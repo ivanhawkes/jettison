@@ -1,6 +1,5 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/geometry/GltfFile.h>
-#include <jettison/render/Texture.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +26,8 @@ extern "C" int LLVMFuzzerInitialize(int * /*argc*/, char *** /*argv*/)
 
 
 // A model file as a resource's bytes, read by GltfFile, then by the two readers of what it accepts:
-// the rig's and the renderer's geometry, its base colour images decoded, as the loaders do.
+// the rig's and the renderer's geometry. Its images are left undecoded: stb_image and libktx are
+// imported, and fuzzing covers the engine's own code (docs/build-and-gates.md, "Fuzzing").
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *pData, std::size_t size)
 {
 	const bool binary = size >= kMagicBytes && std::memcmp(pData, "glTF", kMagicBytes) == 0;
@@ -40,12 +40,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *pData, std::size_t siz
 	        }))
 		return 0;
 	Fuzz::Refuses<std::runtime_error>([&] { Animation::ReadGltfRig(*pFile); });
-	std::unique_ptr<Render::Model> pModel;
-	if (Fuzz::Refuses<std::runtime_error>([&] { pModel = Render::Model::FromGltf(*pFile); }))
-		return 0;
-	for (const Render::ModelPrimitive &primitive : pModel->m_primitives)
-		if (!primitive.baseColorImageData.empty())
-			Fuzz::Refuses<std::runtime_error>(
-			    [&] { primitive.DecodeBaseColor(Render::TranscodeTarget::Rgba8, "fuzz"); });
+	Fuzz::Refuses<std::runtime_error>([&] { Render::Model::FromGltf(*pFile); });
 	return 0;
 }

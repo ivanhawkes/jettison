@@ -234,8 +234,7 @@ names no virtual path could have are left out and listed in `PackSummary::skippe
 A mod can ship a file of any format the engine reads, so each loader checks what a file declares
 before anything follows it ([loading bytes](coding-standards.md#errors)), in one function that names
 the file in its refusal. Where a library parses the format, the engine's checks come first, and the
-library's own refusals after them. Each format has a fuzz target, and its corpus is replayed by the
-gate ([fuzzing](build-and-gates.md#fuzzing)).
+library's own refusals after them. The engine's own loaders are fuzzed on demand, not in the gate ([fuzzing](build-and-gates.md#fuzzing)).
 
 | Format | Loader | Checked before it is read |
 | --- | --- | --- |

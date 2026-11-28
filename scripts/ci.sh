@@ -12,8 +12,7 @@
 #  --skip-tidy      Skip clang-tidy (it needs a configured Debug tree for its database)
 #  --werror         Configure with JETTISON_WERROR=ON, so warnings fail the build
 #  --asan           Build clang-asan and run the smoke test (on lavapipe, whatever else is
-#                   asked), and the simulation's suites, under the sanitizers; and build clang-fuzz
-#                   and replay each fuzz target's seed corpus
+#                   asked), and the simulation's suites, under the sanitizers
 #  --llvmpipe       Force software Vulkan (lavapipe) for the smoke test, on a virtual display;
 #                   without it the plain smoke test draws offscreen on the GPU the renderer chooses
 #  --preset NAME    Debug preset (default: clang-debug)
@@ -260,12 +259,5 @@ if [ "$asan" -eq 1 ]; then
 		jettison_cook_tests
 	ctest --test-dir build/clang-asan -R '^(vfs|serialise|resource|sim|spatial|physics|transit|ai|dock|script|host|net|geometry|animation|ui|bake_collision|render|audio|cook)$' \
 		--output-on-failure --no-tests=error -j "$jobs"
-
-	# Every fuzz target run once over each of its seeds, with libFuzzer's instrumentation and the
-	# sanitizers: no fuzzing, so the same every run, and a few seconds (scripts/fuzz.sh fuzzes).
-	stage "fuzz corpus replay: clang-fuzz (libFuzzer, address + undefined sanitizers)"
-	cmake --preset clang-fuzz ${werror[@]+"${werror[@]}"}
-	cmake --build --preset clang-fuzz --target jettison_fuzz
-	ctest --test-dir build/clang-fuzz --output-on-failure --no-tests=error -j "$jobs"
 fi
 

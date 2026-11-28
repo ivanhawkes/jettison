@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-targets=(gltf pack ktx2 image save net collision clip strings script audio font rml rcss)
+targets=(gltf pack save net collision clip strings)
 usage() { echo "usage: scripts/fuzz.sh <target> [seconds] | --list" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage
 if [ "$1" = "--list" ]; then

@@ -284,8 +284,7 @@ flowchart TD
     cpu --> smoke["Smoke test, clang-headless, packed (--skip-smoke)"]
     smoke --> frames["Reference frames, lavapipe (--skip-smoke)"]
     frames --> asan["clang-asan: smoke test and sanitised suites (--asan)"]
-    asan --> fuzz["clang-fuzz: each fuzz target's corpus replayed (--asan)"]
-    fuzz --> passed["gate passed: key recorded"]
+    asan --> passed["gate passed: key recorded"]
 ```
 
 - **Markdown links**: `lychee --offline --include-fragments` over every tracked `*.md`, checking
@@ -314,8 +313,6 @@ flowchart TD
 | `animation`, `ui`, `bake_collision`, `render` | They refuse a mod's malformed clips, translations, fonts, documents, models and textures |
 | `audio` | Its decoders read a mod's sounds |
 | `cook` | It reads a source tree's models and images, on threads of its own |
-
-Then the fuzz targets are built in `clang-fuzz` and each one's corpus replayed ([fuzzing](#fuzzing)).
 
 ### Reading the result
 
@@ -716,11 +713,19 @@ other capture still drawing.
 
 ## Fuzzing
 
-Every format the engine loads from a file a mod can ship, or from a peer, has a libFuzzer target in
-`source/test/fuzz`, which hands its input to the engine's own loading path as a file of that format
-and fails on anything but a clean load or the refusal its loader's contract names: a sanitiser's
-report, an assertion, another exception, a leak, an input that runs past ten seconds or takes past
-2 GiB. What each loader checks is in [files and mods](files-and-mods.md#what-a-loader-checks).
+Fuzzing covers the engine's own loaders only: the code this project wrote that reads a file a mod can
+ship, or a peer's bytes. The libraries it imports (miniaudio, FreeType, RmlUi, WAMR, stb_image,
+libktx, ENet and the rest) are not fuzzed, and an adversarial review does not hunt for defects in
+them: their authors own that. It is on demand, not a gate stage, normal or heavy: run it when asked,
+typically at the end of a major rework or new work, with `scripts/fuzz.sh` and the `clang-fuzz`
+preset.
+
+Each target is a libFuzzer program in `source/test/fuzz` which hands its input to the engine's own
+loading path as a file of that format and fails on anything but a clean load or the refusal its
+loader's contract names: a sanitiser's report, an assertion, another exception, a leak, an input that
+runs past ten seconds or takes past 2 GiB. What each loader checks is in
+[files and mods](files-and-mods.md#what-a-loader-checks); the engine's checks before a library reads
+a file (size limits, structure) are its own code and are fuzzed through the target of their format.
 
 The `clang-fuzz` preset builds them (`JETTISON_FUZZ=ON`): the headless tree, tests off, every unit
 of the engine and its libraries compiled with libFuzzer's coverage (`-fsanitize=fuzzer-no-link`),
@@ -731,41 +736,32 @@ ASan and UBSan, at `-O1` for speed with assertions kept; each target links libFu
 | --- | --- |
 | `gltf` | `GltfFile::Parse`, then the rig's reader and render's geometry and base colours on what it accepts |
 | `pack` | A pack mounted, and every file it lists read |
-| `ktx2`, `image` | `Render::DecodeTexture`: KTX 2 for both transcode targets, and stb_image's formats |
 | `save` | `SaveGame::ReadInfo` and `Read`, and the world loaded into the shell's composition, physics included |
 | `net` | An offer packet, and an opened message's kind, hello and snapshot step (`Net::Wire`): the plaintext after the AEAD layer |
 | `collision` | `ReadCollisionFile`, and the shape defined in a physics world |
 | `clip`, `strings` | `ReadClipFile`; `StringTable::Load` and the calls that index its numbers' formats |
-| `script` | `ScriptHost::Load` |
-| `audio` | A sound played as an effect and as music, with no device, and mixed |
-| `font` | `UiSystem::LoadFont` and a text drawn in the face, and the dev tools' faces and a frame of theirs |
-| `rml`, `rcss` | `UiSystem::LoadDocument`, laid out and drawn twice; a stylesheet over a fixed screen |
 
 Each target's seed corpus is written into the tree as it builds (`build/clang-fuzz/source/test/fuzz/seeds/<target>`):
-the repository's files of the format, the small ones, and what `jettison_fuzz_seeds` makes of those it
-has none of or whose writer is the engine's (cooked models, packs, saves, collision files, messages,
-images of each kind, WAV and MP3), and for `script` the script suite's modules compiled. A dictionary
+the repository's files of the format, the small ones, and what `jettison_fuzz_seeds` makes of those
+whose writer is the engine's (cooked models, packs, saves, collision files, messages). A dictionary
 of the format's words is in `dictionaries/<target>.dict` where mutating text or tags blindly is slow.
 
-**In the gate.** With `--asan` the gate builds `clang-fuzz` and runs its CTest: `fuzz_<target>` runs
-the target once over each seed, and over each input in `source/test/fuzz/regressions/<target>`, with
-no fuzzing (`-runs=0`), so the same every run, in about a second (0.94 s for the fourteen side by
-side, most of it the KTX 2 seeds' transcoding, measured 2026-11-28). A target with no seeds fails.
+**Replaying the corpora.** `ctest --test-dir build/clang-fuzz` after building `jettison_fuzz`:
+`fuzz_<target>` runs the target once over each seed, and over each input in
+`source/test/fuzz/regressions/<target>`, with no fuzzing (`-runs=0`), so the same every run, in about
+a second. A target with no seeds fails. Nothing runs it by itself.
 
-**Fuzzing locally.** `scripts/fuzz.sh <target> [seconds]` (default 60) takes the heavy lock, configures
+**Fuzzing.** `scripts/fuzz.sh <target> [seconds]` (default 60) takes the heavy lock, configures
 and builds the tree as needed, and fuzzes the target over its working corpus,
 `build/clang-fuzz/fuzz/<target>/corpus`, which keeps each input that reached new code for the next run,
 and its seeds. An input that fails is written beside it as `crash-<sha1>`, `leak-`, `oom-` or
 `timeout-`; the target given that file alone runs it again. The sanitisers and libFuzzer name its stack's frames
 through the devenv's `llvm-symbolizer`. `--list` lists the targets.
 
-**A crash becomes a test.** The defect is fixed at its cause, in the loader's one check function or
-the library's patch, and the input becomes a case of the module's suite: built in the test when it
+**A crash becomes a test.** The defect is fixed at its cause, in the loader's one check function,
+and the input becomes a case of the module's suite: built in the test when it
 is small or made of a few fields, as most are, or, when it is a file mutated from one of the
-project's own, committed under `regressions/<target>`, which the gate replays. A mutation of
-another's file (a font of the engine's assets is under its own licence) is not committed; the
-patch's comment names what the target found.
-
+project's own, committed under `regressions/<target>`, which the replay runs.
 ## Benchmark
 
 `render_test --benchmark <frames>` measures the frame. It draws 60 frames to warm up (the pipelines

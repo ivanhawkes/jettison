@@ -95,7 +95,7 @@ jettison/
         │                       cinematics and grades, cooked by the build; the suites read them
         ├── test_meshes.cpp     jettison_test_meshes: the dense test meshes, made for the cook
         ├── frames/             the reference frames and their views
-        ├── fuzz/               a libFuzzer target a loaded format, their seeds' generator,
+        ├── fuzz/               a libFuzzer target an engine loader (on demand), their seeds' generator,
         │                       dictionaries and regression inputs (JETTISON_FUZZ)
         ├── consumer/           the consumer project: the CPU engine fetched as a game would
         ├── devtools_alone.cpp  devtools linked alone, with no Vulkan or GLFW
