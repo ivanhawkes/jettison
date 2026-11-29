@@ -133,10 +133,11 @@ class WorldService
 
 	// Reads a save's state against the registry the save is being loaded into, which is complete
 	// but not yet the world's, the commands the save queues, in the order they will run, and the time
-	// the save was taken at, which the world's clock will read, without changing the service. A service whose state answers for queued work, such as a ledger of the
-	// requests it queued, checks the two agree. Returns what puts the state in place, which the
-	// world calls once that registry is its own and which does not throw. Throws FormatError,
-	// through reader.Fail, for state that does not fit, and the world is then as it was.
+	// the save was taken at, which the world's clock will read, without changing the service. A service
+	// whose state answers for queued work, such as a ledger of the requests it queued, checks the two
+	// agree. Returns what puts the state in place, which the world calls once that registry is its own
+	// and which does not throw. Throws FormatError, through reader.Fail, for state that does not fit,
+	// and the world is then as it was.
 	virtual std::function<void()> Load(
 	    Serialise::BinaryReader &reader, const entt::registry &loaded,
 	    std::span<const entt::meta_any> queued, double simSeconds) = 0;
