@@ -599,4 +599,50 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 	}
 	CHECK(vertices == vertex);
 	CHECK(palette.size() == joint);
+
+	// A pose of fewer joints than the model's vertices name, as the rig before a reload leaves for a
+	// frame, is drawn at rest rather than read past its palette.
+	const auto body = static_cast<std::size_t>(
+	    std::ranges::find_if(
+	        poses, [](const Animation::MeshPose &pose) { return pose.jointMatrices.size() == 2; }) -
+	    poses.begin());
+	REQUIRE(body < poses.size());
+	Animation::MeshPose shortPose = poses[body];
+	REQUIRE(shortPose.jointMatrices.size() == 2);
+	shortPose.jointMatrices.pop_back();
+	SceneDrawCommand stale = draws[body];
+	stale.pose = &shortPose;
+	std::vector<glm::mat4> restPalette;
+	CHECK(PlanDeforms({stale}, ranges, restPalette) == 0);
+	CHECK(ranges[0].vertices == 0);
+	CHECK(restPalette.empty());
+
+	// Past what every device dispatches for a draw, or binds for the frame's deformed vertices, a draw
+	// is drawn at rest too; one within takes its share.
+	const auto owned = std::ranges::find_if(
+	    set->meshes,
+	    [&](const std::unique_ptr<Model> &pModel) { return pModel.get() == draws[body].model; });
+	REQUIRE(owned != set->meshes.end());
+	Model &model = **owned;
+	model.m_vertexCount = kMaxDeformDrawVertices + 1;
+	CHECK(PlanDeforms({draws[body]}, ranges, restPalette) == 0);
+	model.m_vertexCount = kMaxDeformDrawVertices;
+	restPalette.clear();
+	CHECK(PlanDeforms({draws[body], draws[body]}, ranges, restPalette) == kMaxDeformDrawVertices);
+	CHECK(ranges[0].vertices == kMaxDeformDrawVertices);
+	CHECK(ranges[1].vertices == 0);
+	CHECK(std::uint64_t{kMaxDeformedVertices} * sizeof(GpuDeformedVertex) <= kMinStorageBufferRange);
+}
+
+
+TEST_CASE("Model: a frame buffer doubles as it grows, but not past what a storage binding reaches")
+{
+	CHECK(GrownCapacity(0, 24) == 32);
+	CHECK(GrownCapacity(64, 100) == 128);
+	CHECK(GrownCapacity(128, 100) == 128);
+
+	// Five million deformed vertices grown from one: doubling would reach 24 x 2^23 bytes, past every
+	// device's least range of 2^27, though the bytes asked for fit within it.
+	CHECK(GrownCapacity(24, 120'000'000) == kMinStorageBufferRange);
+	CHECK(GrownCapacity(24, kMinStorageBufferRange + 1) == std::uint64_t{24} << 23);
 }

@@ -90,6 +90,27 @@ struct SceneDrawCommand
 std::vector<SceneDrawCommand> CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models);
 
+// The deform pass's workgroup, as deform.comp declares it.
+inline constexpr std::uint32_t kDeformGroupSize = 64;
+
+// What every Vulkan device gives at least (the specification's required limits): groups in one
+// dispatch along X (maxComputeWorkGroupCount[0]), and the bytes one storage buffer binding reaches
+// (maxStorageBufferRange). The deform pass dispatches each draw along X and binds the frame's deformed
+// vertices and its joint palette each whole, so it plans within both.
+inline constexpr std::uint32_t kMinComputeGroups = 65'535;
+inline constexpr std::uint64_t kMinStorageBufferRange = std::uint64_t{1} << 27;
+
+// The most vertices one draw deforms, the frame's draws together, and their joints together.
+inline constexpr std::uint32_t kMaxDeformDrawVertices = kMinComputeGroups * kDeformGroupSize;
+inline constexpr auto kMaxDeformedVertices =
+    static_cast<std::uint32_t>(kMinStorageBufferRange / sizeof(GpuDeformedVertex));
+inline constexpr auto kMaxPaletteJoints =
+    static_cast<std::uint32_t>(kMinStorageBufferRange / sizeof(glm::mat4));
+
+// The size a frame buffer grows to for this many bytes, doubling from what it has so it seldom grows,
+// but no further than a storage binding is sure to reach while the bytes asked for fit within it.
+std::uint64_t GrownCapacity(std::uint64_t current, std::uint64_t bytes);
+
 // A draw's share of the deform pass (docs/characters.md, "The deform pass"): where its joint matrices
 // start in the frame's skin palette, and where its deformed vertices start in the frame's and how many
 // there are, its model's every vertex. No vertices for a draw at rest.
@@ -103,8 +124,10 @@ struct DeformRange
 };
 
 // Each skinned draw's range, in draw order, its joint matrices appended to the palette; every other
-// draw's is empty. Returns the deformed vertices of every draw together. The palette and the vertices
-// must stay within the shaders' 32-bit offsets, verified in every build.
+// draw's is empty. Returns the deformed vertices of every draw together. A skinned draw is left at
+// rest, its range empty, whose pose has fewer joints than its model's vertices name (a pose of the rig
+// before a reload, for the frame until the new rig's), or which would take the draw or the frame past
+// what every device takes (kMaxDeformDrawVertices, kMaxDeformedVertices, kMaxPaletteJoints).
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::vector<DeformRange> &ranges,
     std::vector<glm::mat4> &palette);

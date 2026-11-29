@@ -183,6 +183,11 @@ std::size_t SetCount(const fastgltf::Mesh &mesh, std::string_view prefix);
 // sorting them.
 std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh);
 
+// The nodes the file's scene draws, by index: those its default scene reaches, or scene 0's when it
+// names none, as the collision bake reads it, so a model's drawn meshes are its collision's; every
+// node of a file with no scene. Another scene's nodes and nodes in none are not drawn.
+std::vector<bool> SceneNodes(const fastgltf::Asset &asset);
+
 // The file at relative within directory, by its weakly canonical path: relative is relative, with no
 // "..", and leads to a path within directory with symbolic links followed, since a link inside it can
 // point out of it. The rule GltfFile::Parse holds a .gltf's buffers to, for a reader of a model's

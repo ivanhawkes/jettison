@@ -28,6 +28,25 @@ const int kMaterial = 0;
 } // namespace
 
 
+TEST_CASE("Draw batches: keys differing only in their primitives sort apart, each one batch")
+{
+	// Every pass's draws of one model and one pass's, as shadow batching keys them (no material):
+	// an order that ignored the primitives would hold All, Opaque, All as one run, which no sort can.
+	const BatchKey all{ModelAt(1), 0, nullptr, 0, BatchPrimitives::All};
+	const BatchKey opaque{ModelAt(1), 0, nullptr, 0, BatchPrimitives::Opaque};
+	const std::vector<BatchInput> inputs{
+	    {all, 0, 10.0, true}, {opaque, 1, 20.0, true}, {all, 2, 30.0, true}, {opaque, 3, 40.0, true}};
+	std::vector<DrawBatch> batches;
+	std::vector<std::uint32_t> instances;
+	BuildBatches(inputs, batches, instances);
+	REQUIRE(batches.size() == 2);
+	CHECK(batches[0].key == all);
+	CHECK(batches[0].instanceCount == 2);
+	CHECK(batches[1].key == opaque);
+	CHECK(batches[1].instanceCount == 2);
+}
+
+
 TEST_CASE("Draw batches: draws sharing a model, a level and a material are one instanced draw")
 {
 	const BatchKey crate{ModelAt(1), 0, nullptr};

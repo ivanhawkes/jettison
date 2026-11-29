@@ -81,8 +81,12 @@ Posing a rig on the CPU waits on no GPU device and needs no module that has one.
 
 The model file's parse accepts a binary `.glb`, or a `.gltf` with its buffers embedded, since a
 resource's decode is given only the file's own bytes. The rig loader refuses a file with no nodes
-or no mesh node, and a clip whose sampler gives other than a value for each key
-(three for a cubic spline), which `Sample` would read past.
+or no mesh node, a file whose mesh nodes take more than 65,536 joints from their skins together
+(each takes its skin's whole list, so one skin named from many nodes multiplies), and a clip whose
+sampler gives other than a value for each key (three for a cubic spline), which `Sample` would read
+past. Its mesh nodes are those the file's scene draws (`Geometry::SceneNodes`: the default scene's,
+or scene 0's, or every node of a file with none), as the collision bake reads them, and the renderer's
+models are made for the same.
 
 A node named `socket-<name>` is an empty that marks where something attaches (Manifest's [art
 standards](../../manifest/docs/art-standards.md#names)). The rig lists them by name, the prefix

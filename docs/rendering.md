@@ -542,6 +542,12 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   and `mesh.vert` reads the position and normal there in place of the vertex's, through the model's
   indices and stream table as they are; a triplanar program still projects the rest pose. One
   dispatch a draw, 64 vertices a workgroup.
+- **Its limits.** The plan keeps within what every Vulkan device takes, the specification's least
+  limits: a draw of at most 65,535 workgroups (`kMaxDeformDrawVertices`, 4,194,240 vertices), the
+  frame's deformed vertices and its joint palette each within a 128 MiB storage binding
+  (`kMaxDeformedVertices`, `kMaxPaletteJoints`), so their buffers grow no further while what is asked
+  fits (`GrownCapacity`). A skinned draw past them is drawn at rest, logged once; so is one whose pose
+  has fewer joints than its model's vertices name, as the rig before a reload leaves for a frame.
 - **Shaped for what reads it next.** A position is three floats at a 24-byte stride, which an
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
   position and normal sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing

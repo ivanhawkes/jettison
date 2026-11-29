@@ -186,6 +186,10 @@ class Model
 	VkDeviceAddress m_vertexAddress{0};
 	std::uint32_t m_vertexCount{0};
 
+	// The fewest joints of the skins of the nodes that draw it, which its vertices' joints are within
+	// (FromGltf), so a pose of fewer is not its rig's.
+	std::size_t m_skinJoints{0};
+
 	// The roles of its sets, in set order (Geometry::MeshSets), which a material's are found among.
 	std::vector<std::string> m_texCoordRoles;
 	std::vector<std::string> m_colorRoles;

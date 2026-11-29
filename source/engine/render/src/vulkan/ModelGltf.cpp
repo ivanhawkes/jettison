@@ -267,9 +267,11 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 	// without a skin: its vertices' joint indices must hold for every node, and the rig that poses
 	// them is the animation module's.
 	std::vector<std::optional<std::size_t>> skinJoints(asset.meshes.size());
-	for (const fastgltf::Node &node : asset.nodes)
+	const std::vector<bool> drawn = Geometry::SceneNodes(asset);
+	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
-		if (!node.meshIndex)
+		const fastgltf::Node &node = asset.nodes[nodeIndex];
+		if (!node.meshIndex || !drawn[nodeIndex])
 			continue;
 		if (*node.meshIndex >= asset.meshes.size())
 			throw std::runtime_error("glTF mesh index is out of range: " + path);

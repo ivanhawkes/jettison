@@ -8,7 +8,8 @@ namespace Jettison::Render
 {
 namespace
 {
-// An order on keys, so equal keys sort together; which way round two keys go does not matter.
+// An order on keys, so equal keys sort together; which way round two keys go does not matter, but it
+// reads every member operator== does, or keys equal to it but unequal would break std::sort's order.
 bool KeyLess(const BatchKey &left, const BatchKey &right)
 {
 	const std::less<const void *> pointerLess;
@@ -18,7 +19,9 @@ bool KeyLess(const BatchKey &left, const BatchKey &right)
 		return left.lod < right.lod;
 	if (left.material != right.material)
 		return pointerLess(left.material, right.material);
-	return left.stencil < right.stencil;
+	if (left.stencil != right.stencil)
+		return left.stencil < right.stencil;
+	return left.primitives < right.primitives;
 }
 
 

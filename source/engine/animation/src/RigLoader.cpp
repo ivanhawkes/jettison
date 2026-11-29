@@ -21,6 +21,12 @@ namespace Jettison::Animation
 {
 namespace
 {
+// The most joints a rig's mesh nodes take from their skins together. Each takes its skin's whole list,
+// so a small file naming one skin from many nodes would make a product of the two; 65,536 is 256
+// meshes of a 256-joint skin.
+constexpr std::size_t kMaxRigJoints = 65'536;
+
+
 glm::vec3 ToGlm(const fastgltf::math::nvec3 &value)
 {
 	return {value[0], value[1], value[2]};
@@ -130,13 +136,15 @@ Rig ReadGltfRig(const ModelFile &file)
 		}
 	}
 
+	const std::vector<bool> drawn = Geometry::SceneNodes(asset);
+	std::size_t jointCopies = 0;
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
 		const fastgltf::Node &node = asset.nodes[nodeIndex];
 		if (const std::string_view name{node.name}; name.starts_with(Geometry::kSocketNodePrefix))
 			rig.sockets.push_back(
 			    {std::string{name.substr(Geometry::kSocketNodePrefix.size())}, nodeIndex});
-		if (!node.meshIndex)
+		if (!node.meshIndex || !drawn[nodeIndex])
 			continue;
 		if (*node.meshIndex >= asset.meshes.size())
 			throw std::runtime_error("glTF mesh index is out of range: " + label);
@@ -148,6 +156,12 @@ Rig ReadGltfRig(const ModelFile &file)
 		if (*node.skinIndex >= asset.skins.size())
 			throw std::runtime_error("glTF skin index is out of range: " + label);
 		const auto &skin = asset.skins[*node.skinIndex];
+		jointCopies += skin.joints.size();
+		if (jointCopies > kMaxRigJoints)
+			throw std::runtime_error(
+			    std::format(
+			        "glTF model's mesh nodes take more than {} joints from their skins together: {}",
+			        kMaxRigJoints, label));
 		mesh.joints.reserve(skin.joints.size());
 		std::vector<glm::mat4> inverseBindMatrices(skin.joints.size(), glm::mat4{1.0f});
 		if (skin.inverseBindMatrices)

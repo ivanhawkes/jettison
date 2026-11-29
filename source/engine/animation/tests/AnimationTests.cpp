@@ -15,9 +15,11 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/geometry/Cook.h>
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -426,6 +428,64 @@ TEST_CASE("Rig loader: a clip whose values do not match its keys is refused, nam
 	CHECK_THROWS_WITH_AS(
 	    ReadGltfRig(*file),
 	    doctest::Contains("has 1 values for 2 keys, where it needs 2: models/slide.gltf"),
+	    std::runtime_error);
+}
+
+
+namespace
+{
+// A triangle's corners for a mesh to name, and the rest of a glTF file around the given nodes, meshes,
+// skins and scenes.
+std::vector<std::byte> TriangleFile(std::string_view parts)
+{
+	const std::string text = std::string{R"({"asset": {"version": "2.0"},
+		"buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,)"} +
+	                         "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" +
+	                         R"("}],
+		"bufferViews": [{"buffer": 0, "byteLength": 36}],
+		"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+		)" + std::string{parts} +
+	                         "}";
+	std::vector<std::byte> bytes(text.size());
+	std::memcpy(bytes.data(), text.data(), text.size());
+	return bytes;
+}
+} // namespace
+
+
+TEST_CASE("Rig loader: only the nodes of the file's scene are posed, as its collision is baked")
+{
+	// Scene 0 draws node 0; scene 1 draws node 1, 100 m off; node 2 is in no scene.
+	const auto bytes = TriangleFile(R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]},
+			{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"nodes": [{"mesh": 0}, {"mesh": 1, "translation": [100, 0, 0]}, {"mesh": 1}],
+		"scenes": [{"nodes": [0]}, {"nodes": [1]}], "scene": 0)");
+	const auto file = ModelFile::Parse(bytes, "models/scenes.gltf");
+	const Rig rig = ReadGltfRig(*file);
+	REQUIRE(rig.meshes.size() == 1);
+	CHECK(rig.meshes[0].nodeIndex == 0);
+	CHECK(Jettison::Geometry::SceneNodes(file->Asset()) == std::vector<bool>{true, false, false});
+}
+
+
+TEST_CASE("Rig loader: a file whose mesh nodes take too many joints from one skin is refused")
+{
+	// 300 mesh nodes, each skinned by one skin of all 300: 90,000 joints copied from a small file.
+	constexpr int kNodes = 300;
+	std::string nodes;
+	std::string joints;
+	for (int node = 0; node < kNodes; ++node)
+	{
+		nodes += std::string{node == 0 ? "" : ", "} + R"({"mesh": 0, "skin": 0})";
+		joints += (node == 0 ? "" : ", ") + std::to_string(node);
+	}
+	const auto bytes = TriangleFile(
+	    R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [)" + nodes +
+	    R"(], "skins": [{"joints": [)" + joints + "]}]");
+	const auto file = ModelFile::Parse(bytes, "models/joints.gltf");
+	CHECK_THROWS_WITH_AS(
+	    ReadGltfRig(*file),
+	    doctest::Contains("take more than 65536 joints from their skins together: models/joints.gltf"),
 	    std::runtime_error);
 }
 

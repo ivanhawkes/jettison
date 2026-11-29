@@ -533,8 +533,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   texture's `uv`, its `vertexColor`) through yaml-cpp, since the material format's reader is in
   render, which the CPU-only cook does not link; moving the material format out of render was
   rejected as an interface change beyond the item. A transparent library material on a model's
-  primitive draws as the default, logged, since a draw's primitives share its pass; splitting a
-  model's draw by pass was left for when a game needs it. [The material
+  primitive draws in the transparent pass: since J70 (2026-11-29) a draw whose level has primitives
+  of both passes is a batch in each, which replaced drawing the default there, logged. [The material
   library](rendering.md#the-material-library)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine

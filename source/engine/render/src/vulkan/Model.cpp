@@ -106,6 +106,7 @@ std::unique_ptr<Model> Model::FromGltf(
 {
 	auto pModel = std::make_unique<Model>();
 	pModel->m_name = name;
+	pModel->m_skinJoints = skinJoints;
 	pModel->ReadGltf(file, meshIndex, skinJoints);
 	return pModel;
 }

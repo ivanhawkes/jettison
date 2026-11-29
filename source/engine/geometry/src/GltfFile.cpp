@@ -940,6 +940,29 @@ bool SameVertices(const fastgltf::Primitive &a, const fastgltf::Primitive &b)
 }
 
 
+std::vector<bool> SceneNodes(const fastgltf::Asset &asset)
+{
+	if (asset.scenes.empty())
+		return std::vector<bool>(asset.nodes.size(), true);
+	const auto &roots = asset.scenes[asset.defaultScene.value_or(0)].nodeIndices;
+	std::vector<bool> drawn(asset.nodes.size(), false);
+	std::vector<std::size_t> pending{roots.begin(), roots.end()};
+	while (!pending.empty())
+	{
+		const std::size_t node = pending.back();
+		pending.pop_back();
+
+		// Met once however often it is named, so a cycle ends.
+		if (node >= drawn.size() || drawn[node])
+			continue;
+		drawn[node] = true;
+		const auto &children = asset.nodes[node].children;
+		pending.insert(pending.end(), children.begin(), children.end());
+	}
+	return drawn;
+}
+
+
 std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh)
 {
 	using Vertices = std::vector<std::pair<std::string_view, std::size_t>>;

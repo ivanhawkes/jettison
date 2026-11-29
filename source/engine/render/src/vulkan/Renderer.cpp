@@ -85,9 +85,6 @@ static_assert(offsetof(DeformPushConstants, firstVertex) == 16);
 // The push constant block's bytes, which end at its last member, before the struct's tail.
 constexpr uint32_t kDeformPushBytes = offsetof(DeformPushConstants, firstVertex) + sizeof(uint32_t);
 
-// And its workgroup, as deform.comp declares it.
-constexpr uint32_t kDeformGroupSize = 64;
-
 
 // The draws are keyed across frames on their entity and part together (SceneDrawCommand).
 std::uint64_t DrawKey(const SceneDrawCommand &draw)
@@ -1465,9 +1462,7 @@ void Renderer::EnsureCapacity(
 
 	// The slot's fence has been waited on, so no submission in flight reads this buffer or the
 	// frame set that points at it; the set is rewritten before this frame records against it.
-	VkDeviceSize size = std::max<VkDeviceSize>(buffer.size, 1);
-	while (size < bytes)
-		size *= 2;
+	const VkDeviceSize size = GrownCapacity(buffer.size, bytes);
 	m_pDeviceContext->DestroyBuffer(buffer);
 	buffer = m_pDeviceContext->CreateBuffer(
 	    size, usage, use,
@@ -1562,6 +1557,19 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 {
 	std::vector<glm::mat4> palette;
 	const std::uint32_t vertices = PlanDeforms(draws, m_deformRanges, palette);
+	for (std::size_t index = 0; index < draws.size() && !m_restDrawReported; ++index)
+	{
+		const SceneDrawCommand &draw = draws[index];
+		if (draw.model == nullptr || !draw.Skinned() || m_deformRanges[index].vertices != 0)
+			continue;
+		m_restDrawReported = true;
+		Core::Log(
+		    Core::Severity::Warning, kRender,
+		    "skinned model {} is drawn at rest: its pose is not its rig's, or it is past the {} "
+		    "vertices "
+		    "a draw or {} a frame that the deform pass takes; reported once",
+		    draw.model->Name(), kMaxDeformDrawVertices, kMaxDeformedVertices);
+	}
 
 	// At least one of each, so the buffers the frame set names are never empty.
 	if (palette.empty())

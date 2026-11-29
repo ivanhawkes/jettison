@@ -737,6 +737,9 @@ class Renderer
 	double m_presentationTime{0.0};
 	bool m_particlesRefused{false};
 
+	// Whether a skinned draw left at rest by the deform plan has been logged (PlanDeforms).
+	bool m_restDrawReported{false};
+
 	// The cluster grid: each cluster's view-space bounds, its offset and count into the index list,
 	// and the list, its allocator first. Device-local, shared by the frames in flight.
 	Buffer m_clusterBounds{};

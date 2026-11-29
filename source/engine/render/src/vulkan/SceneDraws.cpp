@@ -1,9 +1,8 @@
 #include "vulkan/SceneDraws.h"
 
-#include <limits>
+#include <algorithm>
 #include <utility>
 
-#include <jettison/core/Assert.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/PostProcess.h>
 #include <jettison/scene/Components.h>
@@ -134,11 +133,11 @@ std::uint32_t PlanDeforms(
 		if (draw.model == nullptr || !draw.Skinned())
 			continue;
 		const std::vector<glm::mat4> &joints = draw.pose->jointMatrices;
-
-		// Past 2^32 joints or vertices no frame fits in memory; a wrapped offset would write elsewhere.
-		JETTISON_VERIFY(joints.size() <= std::numeric_limits<std::uint32_t>::max() - palette.size());
-		JETTISON_VERIFY(
-		    draw.model->m_vertexCount <= std::numeric_limits<std::uint32_t>::max() - vertices);
+		const std::uint64_t count = draw.model->m_vertexCount;
+		if (joints.size() < draw.model->m_skinJoints || count > kMaxDeformDrawVertices ||
+		    vertices + count > kMaxDeformedVertices ||
+		    palette.size() + joints.size() > kMaxPaletteJoints)
+			continue;
 		ranges[drawIndex] = {
 		    draw.model, static_cast<std::uint32_t>(palette.size()), vertices,
 		    draw.model->m_vertexCount};
@@ -146,6 +145,15 @@ std::uint32_t PlanDeforms(
 		vertices += draw.model->m_vertexCount;
 	}
 	return vertices;
+}
+
+
+std::uint64_t GrownCapacity(std::uint64_t current, std::uint64_t bytes)
+{
+	std::uint64_t size = std::max<std::uint64_t>(current, 1);
+	while (size < bytes)
+		size *= 2;
+	return bytes <= kMinStorageBufferRange ? std::min(size, kMinStorageBufferRange) : size;
 }
 
 
