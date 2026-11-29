@@ -226,11 +226,6 @@ short of what it meets and holds it between a deck and a roof
   frame's change of speed. Closing it changes a public interface (a service's load takes the
   simulation time, so physics can compare the saved origin with where the rails put it), which waits
   for the user.
-- The asteroid reference views' bright fragments and serrated crater rim are not shadow acne (shadows
-  forced fully on or fully off in a capture: the fragments are bumps of the underside that face the
-  sun, which the main lobe's shadow removes where it reaches them, and the rim's teeth are the
-  mesh's, the same with shadows off). Whether the generated rock wants smoother levels of detail is
-  for [J39](#j39)'s cooked levels.
 
 **Why.** None blocks a game today; each is a crash, or a gap in a check or a test.
 
