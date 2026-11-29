@@ -1,5 +1,7 @@
 #include <fastgltf/core.hpp>
+#include <glm/ext/vector_uint4_sized.hpp>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <array>
@@ -10,9 +12,11 @@
 #include <format>
 #include <map>
 #include <numbers>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -23,7 +27,8 @@
 // test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): two
 // asteroids, displaced icospheres, and a station's kit of a corridor, a junction and a panel. Each
 // has positions, texture coordinates and a material, and no normals, which the cook makes; the panel
-// has a second set, its trim, which its cook settings name (station-panel.glb.yaml). The same
+// has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
+// characters' jointed figure: three meshes, two skins and a clip (docs/characters.md). The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -139,6 +144,62 @@ constexpr float kPanelGrooveWidth = 0.06f;
 
 constexpr float kPanelGrooveDepth = 0.04f;
 
+// The jointed figure (docs/characters.md, "Test content"), nearly 2 m tall, facing +Z: a body skinned
+// to its hips and chest, a head skinned to its neck by a skin of its own, and a visor that a child node
+// of the neck carries with no skin, three meshes over one hierarchy, with a clip that leans the chest
+// and nods the head.
+constexpr std::string_view kFigurePath = "models/characters/figure.glb";
+
+// Metres: the hips above the figure's foot, and each joint above the one before.
+constexpr float kHipsHeight = 0.95f;
+
+constexpr float kChestRise = 0.4f;
+
+constexpr float kNeckRise = 0.3f;
+
+// The body's lathe, from the figure's foot to its neck, at its widest; the waist, where the body passes
+// from the hips' joint to the chest's, and how far below and above it the two are blended.
+constexpr float kBodyBottom = 0.0f;
+
+constexpr float kBodyTop = 1.66f;
+
+constexpr float kBodyRadius = 0.21f;
+
+constexpr float kWaistHeight = 1.15f;
+
+constexpr float kWaistBlend = 0.12f;
+
+// The share of its radius the body loses at the waist.
+constexpr float kWaistNarrowing = 0.1f;
+
+constexpr int kBodySegmentsAround = 64;
+
+constexpr int kBodySegmentsAlong = 96;
+
+// The head, its centre above the neck's joint.
+constexpr int kHeadSubdivisions = 4;
+
+constexpr float kHeadRadius = 0.15f;
+
+constexpr float kHeadRise = 0.16f;
+
+// The visor's size, and its node's place from the neck's.
+constexpr glm::vec3 kVisorSize{0.22f, 0.07f, 0.06f};
+
+constexpr glm::vec3 kVisorPlace{0.0f, 0.18f, 0.15f};
+
+// The clip: a key every half second of two, the chest's lean about Z and the neck's nod about X, in
+// radians.
+constexpr std::string_view kFigureClip = "Sway";
+
+constexpr std::array kSwayTimes{0.0f, 0.5f, 1.0f, 1.5f, 2.0f};
+
+constexpr std::array kChestLean{0.0f, 0.3f, 0.0f, -0.3f, 0.0f};
+
+constexpr std::array kNeckNod{0.0f, -0.25f, 0.0f, 0.25f, 0.0f};
+
+constexpr std::size_t kWordBytes = 4;
+
 struct Surface
 {
 	glm::vec4 colour;
@@ -149,6 +210,12 @@ struct Surface
 constexpr Surface kRock{{0.42f, 0.38f, 0.34f, 1.0f}, 0.0f, 0.9f};
 
 constexpr Surface kHull{{0.7f, 0.72f, 0.75f, 1.0f}, 0.6f, 0.45f};
+
+constexpr Surface kCloth{{0.22f, 0.32f, 0.5f, 1.0f}, 0.0f, 0.7f};
+
+constexpr Surface kSkin{{0.78f, 0.58f, 0.46f, 1.0f}, 0.0f, 0.6f};
+
+constexpr Surface kVisor{{0.9f, 0.62f, 0.12f, 1.0f}, 0.8f, 0.25f};
 
 struct Mesh
 {
@@ -456,6 +523,318 @@ void Write(
 	Core::Log(
 	    Core::Severity::Info, kMeshes, "{}: {} triangles", file.string(), mesh.indices.size() / 3);
 }
+
+
+// A skinned mesh of the figure: its vertices' joints, by their place in its skin, and weights.
+struct SkinnedMesh
+{
+	Mesh mesh;
+	std::vector<glm::u16vec4> joints;
+	std::vector<glm::vec4> weights;
+};
+
+
+// A surface of revolution about Y, closed at its foot and its top by a vertex each, its vertices
+// shared round the seam so the cook's normals are smooth across it. profile gives the radius (x) and
+// height (y) from t = 0 at the foot to 1 at the top.
+template <typename Profile> Mesh Lathe(int around, int along, const Profile &profile)
+{
+	Mesh mesh;
+	mesh.positions.emplace_back(0.0f, profile(0.0f).y, 0.0f);
+	for (int ring = 1; ring < along; ++ring)
+	{
+		const glm::vec2 at = profile(static_cast<float>(ring) / static_cast<float>(along));
+		for (int segment = 0; segment < around; ++segment)
+		{
+			const float angle = kTau * static_cast<float>(segment) / static_cast<float>(around);
+			mesh.positions.emplace_back(at.x * std::cos(angle), at.y, at.x * std::sin(angle));
+		}
+	}
+	mesh.positions.emplace_back(0.0f, profile(1.0f).y, 0.0f);
+
+	// Each ring's vertex at a segment, and the poles.
+	const auto rings = static_cast<std::uint32_t>(along - 1);
+	const auto segments = static_cast<std::uint32_t>(around);
+	const auto vertex = [&](std::uint32_t ring, std::uint32_t segment)
+	{ return 1 + (ring * segments) + (segment % segments); };
+	const auto top = static_cast<std::uint32_t>(mesh.positions.size() - 1);
+	for (std::uint32_t segment = 0; segment < segments; ++segment)
+	{
+		mesh.indices.insert(mesh.indices.end(), {0, vertex(0, segment), vertex(0, segment + 1)});
+		for (std::uint32_t ring = 0; ring + 1 < rings; ++ring)
+		{
+			const std::uint32_t a = vertex(ring, segment);
+			const std::uint32_t b = vertex(ring, segment + 1);
+			const std::uint32_t c = vertex(ring + 1, segment + 1);
+			const std::uint32_t d = vertex(ring + 1, segment);
+			mesh.indices.insert(mesh.indices.end(), {a, d, b, b, d, c});
+		}
+		mesh.indices.insert(
+		    mesh.indices.end(), {top, vertex(rings - 1, segment + 1), vertex(rings - 1, segment)});
+	}
+	return mesh;
+}
+
+
+// The body, its weight passing from the hips (joint 0) to the chest (joint 1) across the waist.
+SkinnedMesh MakeBody()
+{
+	SkinnedMesh body;
+	body.mesh = Lathe(
+	    kBodySegmentsAround, kBodySegmentsAlong,
+	    [](float t)
+	    {
+		    // Round at both ends, and narrower at the waist.
+		    const float height = kBodyBottom + (t * (kBodyTop - kBodyBottom));
+		    const float nearWaist =
+		        std::max(0.0f, 1.0f - (std::abs(height - kWaistHeight) / (2.0f * kWaistBlend)));
+		    return glm::vec2{
+		        kBodyRadius * std::sqrt(std::sin(kPi * t)) * (1.0f - (kWaistNarrowing * nearWaist)),
+		        height};
+	    });
+	for (const glm::vec3 &position : body.mesh.positions)
+	{
+		const float chest =
+		    std::clamp((position.y - (kWaistHeight - kWaistBlend)) / (2.0f * kWaistBlend), 0.0f, 1.0f);
+		body.joints.emplace_back(0, 1, 0, 0);
+		body.weights.emplace_back(1.0f - chest, chest, 0.0f, 0.0f);
+	}
+	return body;
+}
+
+
+// The head, wholly its skin's one joint, the neck.
+SkinnedMesh MakeHead()
+{
+	SkinnedMesh head;
+	head.mesh = Icosphere(kHeadSubdivisions);
+	const glm::vec3 centre{0.0f, kHipsHeight + kChestRise + kNeckRise + kHeadRise, 0.0f};
+	for (glm::vec3 &position : head.mesh.positions)
+	{
+		position = centre + (position * kHeadRadius);
+		head.joints.emplace_back(0, 0, 0, 0);
+		head.weights.emplace_back(1.0f, 0.0f, 0.0f, 0.0f);
+	}
+	return head;
+}
+
+
+// A box about its node's origin, a face of four vertices each, so the cook's normals are flat.
+Mesh MakeVisor()
+{
+	Mesh mesh;
+	const glm::vec3 half = kVisorSize * 0.5f;
+
+	// Each face's normal and the two axes across it, whose cross product is the normal, so the corners
+	// in order run anticlockwise seen from outside.
+	constexpr std::array<std::array<glm::vec3, 3>, 6> kFaces{{
+	    {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},
+	    {{{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}}},
+	    {{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}}},
+	    {{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}},
+	    {{{0, 0, 1}, {1, 0, 0}, {0, 1, 0}}},
+	    {{{0, 0, -1}, {0, 1, 0}, {1, 0, 0}}},
+	}};
+	for (const auto &[normal, across, up] : kFaces)
+	{
+		const auto first = static_cast<std::uint32_t>(mesh.positions.size());
+		for (const glm::vec2 corner :
+		     {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}})
+			mesh.positions.push_back((normal + (across * corner.x) + (up * corner.y)) * half);
+		mesh.indices.insert(
+		    mesh.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+	}
+	return mesh;
+}
+
+
+// A GLB under construction: one buffer, and a view and an accessor for each array added to it.
+struct GlbBuilder
+{
+	fastgltf::Asset asset;
+	std::vector<std::byte> bytes;
+
+
+	template <typename T>
+	std::size_t Add(
+	    const std::vector<T> &values, fastgltf::AccessorType type,
+	    fastgltf::ComponentType componentType)
+	{
+		// Every view starts on a word, the alignment of every component type used here.
+		bytes.resize((bytes.size() + kWordBytes - 1) / kWordBytes * kWordBytes);
+		fastgltf::BufferView view{};
+		view.bufferIndex = 0;
+		view.byteOffset = bytes.size();
+		view.byteLength = values.size() * sizeof(T);
+		Append(bytes, values);
+		asset.bufferViews.push_back(std::move(view));
+		fastgltf::Accessor accessor{};
+		accessor.bufferViewIndex = asset.bufferViews.size() - 1;
+		accessor.count = values.size();
+		accessor.type = type;
+		accessor.componentType = componentType;
+		asset.accessors.push_back(std::move(accessor));
+		return asset.accessors.size() - 1;
+	}
+
+
+	// The accessor's bounds, which glTF requires of a position and of a clip's times.
+	void Bound(std::size_t accessor, std::span<const float> low, std::span<const float> high)
+	{
+		auto min = fastgltf::AccessorBoundsArray::ForType<double>(low.size());
+		auto max = fastgltf::AccessorBoundsArray::ForType<double>(high.size());
+		for (std::size_t component = 0; component < low.size(); ++component)
+		{
+			min.data<double>()[component] = double{low[component]};
+			max.data<double>()[component] = double{high[component]};
+		}
+		asset.accessors[accessor].min = std::move(min);
+		asset.accessors[accessor].max = std::move(max);
+	}
+
+
+	// The mesh's positions with their bounds and its indices, as a primitive of a mesh of its own, and
+	// a material for it.
+	fastgltf::Primitive &AddMesh(const Mesh &mesh, const std::string &name, const Surface &surface)
+	{
+		const std::size_t positions =
+		    Add(mesh.positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+		glm::vec3 low = mesh.positions.front();
+		glm::vec3 high = low;
+		for (const glm::vec3 &position : mesh.positions)
+		{
+			low = glm::min(low, position);
+			high = glm::max(high, position);
+		}
+		Bound(positions, {&low.x, 3}, {&high.x, 3});
+		const std::size_t indices =
+		    Add(mesh.indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+
+		fastgltf::Material material{};
+		material.name = name;
+		material.pbrData.baseColorFactor = {
+		    surface.colour.r, surface.colour.g, surface.colour.b, surface.colour.a};
+		material.pbrData.metallicFactor = surface.metallic;
+		material.pbrData.roughnessFactor = surface.roughness;
+		asset.materials.push_back(std::move(material));
+
+		fastgltf::Primitive primitive{};
+		primitive.attributes = {{"POSITION", positions}};
+		primitive.indicesAccessor = indices;
+		primitive.materialIndex = asset.materials.size() - 1;
+		fastgltf::Mesh gltfMesh{};
+		gltfMesh.name = name;
+		gltfMesh.primitives.push_back(std::move(primitive));
+		asset.meshes.push_back(std::move(gltfMesh));
+		return asset.meshes.back().primitives.back();
+	}
+
+
+	void AddSkinned(const SkinnedMesh &skinned, const std::string &name, const Surface &surface)
+	{
+		const std::size_t joints =
+		    Add(skinned.joints, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::UnsignedShort);
+		const std::size_t weights =
+		    Add(skinned.weights, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+		fastgltf::Primitive &primitive = AddMesh(skinned.mesh, name, surface);
+		primitive.attributes.push_back({"JOINTS_0", joints});
+		primitive.attributes.push_back({"WEIGHTS_0", weights});
+	}
+
+
+	// A skin of the joints, each bound where the node stands at rest, which is a move up Y alone.
+	std::size_t AddSkin(std::vector<std::size_t> joints, const std::vector<float> &heights)
+	{
+		std::vector<glm::mat4> inverseBinds;
+		inverseBinds.reserve(heights.size());
+		for (const float height : heights)
+			inverseBinds.push_back(glm::translate(glm::mat4{1.0f}, {0.0f, -height, 0.0f}));
+		fastgltf::Skin skin{};
+		skin.joints = std::move(joints);
+		skin.inverseBindMatrices =
+		    Add(inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
+		asset.skins.push_back(std::move(skin));
+		return asset.skins.size() - 1;
+	}
+
+
+	std::size_t AddNode(
+	    const std::string &name, const glm::vec3 &translation, std::vector<std::size_t> children)
+	{
+		fastgltf::Node node{};
+		node.name = name;
+		node.transform = fastgltf::TRS{{translation.x, translation.y, translation.z}};
+		node.children = std::move(children);
+		asset.nodes.push_back(std::move(node));
+		return asset.nodes.size() - 1;
+	}
+};
+
+
+// A track's turns about an axis, as glTF's quaternions, x, y, z, w.
+std::vector<glm::vec4> Turns(const glm::vec3 &axis, std::span<const float> angles)
+{
+	std::vector<glm::vec4> turns;
+	for (const float angle : angles)
+		turns.emplace_back(axis * std::sin(angle / 2.0f), std::cos(angle / 2.0f));
+	return turns;
+}
+
+
+std::vector<std::byte> WriteFigure()
+{
+	GlbBuilder glb;
+	glb.AddSkinned(MakeBody(), "body", kCloth);
+	glb.AddSkinned(MakeHead(), "head", kSkin);
+	glb.AddMesh(MakeVisor(), "visor", kVisor);
+
+	// The nodes, parents after their children: the visor on the neck, on the chest, on the hips, and
+	// the root holding the hips and the two skinned meshes' nodes.
+	const std::size_t visor = glb.AddNode("visor", kVisorPlace, {});
+	glb.asset.nodes[visor].meshIndex = 2;
+	const std::size_t neck = glb.AddNode("neck", {0.0f, kNeckRise, 0.0f}, {visor});
+	const std::size_t chest = glb.AddNode("chest", {0.0f, kChestRise, 0.0f}, {neck});
+	const std::size_t hips = glb.AddNode("hips", {0.0f, kHipsHeight, 0.0f}, {chest});
+	const std::size_t body = glb.AddNode("body", glm::vec3{0.0f}, {});
+	glb.asset.nodes[body].meshIndex = 0;
+	glb.asset.nodes[body].skinIndex =
+	    glb.AddSkin({hips, chest}, {kHipsHeight, kHipsHeight + kChestRise});
+	const std::size_t head = glb.AddNode("head", glm::vec3{0.0f}, {});
+	glb.asset.nodes[head].meshIndex = 1;
+	glb.asset.nodes[head].skinIndex = glb.AddSkin({neck}, {kHipsHeight + kChestRise + kNeckRise});
+	const std::size_t root = glb.AddNode("figure", glm::vec3{0.0f}, {hips, body, head});
+
+	const std::vector<float> times{kSwayTimes.begin(), kSwayTimes.end()};
+	const std::size_t input =
+	    glb.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
+	fastgltf::Animation sway{};
+	sway.name = kFigureClip;
+	for (const auto &[node, axis, angles] :
+	     {std::tuple{chest, glm::vec3{0, 0, 1}, std::span<const float>{kChestLean}},
+	      std::tuple{neck, glm::vec3{1, 0, 0}, std::span<const float>{kNeckNod}}})
+	{
+		const std::size_t output =
+		    glb.Add(Turns(axis, angles), fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+		sway.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
+		sway.channels.push_back({sway.samplers.size() - 1, node, fastgltf::AnimationPath::Rotation});
+	}
+	glb.asset.animations.push_back(std::move(sway));
+
+	fastgltf::Buffer buffer{};
+	buffer.byteLength = glb.bytes.size();
+	buffer.data = fastgltf::sources::Vector{std::move(glb.bytes)};
+	glb.asset.buffers.push_back(std::move(buffer));
+	glb.asset.scenes.push_back({{root}, "figure"});
+	glb.asset.defaultScene = 0;
+
+	fastgltf::Exporter exporter;
+	auto written = exporter.writeGltfBinary(glb.asset);
+	if (written.error() != fastgltf::Error::None)
+		throw std::runtime_error(
+		    std::format("the figure does not export: {}", fastgltf::getErrorMessage(written.error())));
+	return std::move(written.get().output);
+}
 } // namespace
 
 
@@ -474,6 +853,8 @@ int main(int argc, char **argv)
 		Write(root, kCorridorPath, MakeCorridor(), kHull);
 		Write(root, kJunctionPath, MakeJunction(), kHull);
 		Write(root, kPanelPath, MakePanel(), kHull);
+		Core::WriteFileDurably(root / kFigurePath, WriteFigure());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFigurePath).string());
 	}
 	catch (const std::exception &error)
 	{

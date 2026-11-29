@@ -148,8 +148,8 @@ TEST_CASE("Draw batches: draws of one model at different glows are one draw, eac
 
 	std::array<SceneDrawCommand, 2> draws{};
 	draws[1].emissiveScale = {1.0f, 0.5f, 0.25f, 0.1f};
-	const GpuInstance near = PackInstance(draws[instances[0]], 0, 0, 7);
-	const GpuInstance far = PackInstance(draws[instances[1]], 0, 0, 8);
+	const GpuInstance near = PackInstance(draws[instances[0]], {}, 0, 7);
+	const GpuInstance far = PackInstance(draws[instances[1]], {}, 0, 8);
 	CHECK(near.emissiveScale == glm::vec4{1.0f});
 	CHECK(far.emissiveScale == glm::vec4{1.0f, 0.5f, 0.25f, 0.1f});
 	CHECK(far.skin.w == 8u);

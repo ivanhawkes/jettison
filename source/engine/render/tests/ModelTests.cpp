@@ -2,12 +2,15 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <jettison/animation/Components.h>
 #include <jettison/animation/ModelFile.h>
+#include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/render/Culling.h>
+#include <jettison/render/FrameData.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -27,6 +30,8 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+
+#include "vulkan/SceneDraws.h"
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -48,6 +53,16 @@ std::vector<std::byte> ReadFile(const std::filesystem::path &path)
 std::vector<std::byte> ReadContent(const std::filesystem::path &relative)
 {
 	return ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / relative);
+}
+
+
+// The model of a file of one mesh.
+std::unique_ptr<Model> OnlyMesh(const Geometry::GltfFile &file)
+{
+	std::unique_ptr<ModelSet> set = ModelSet::FromGltf(file);
+	REQUIRE(set->meshes.size() == 1);
+	REQUIRE(set->meshes.front() != nullptr);
+	return std::move(set->meshes.front());
 }
 
 
@@ -119,9 +134,9 @@ TEST_CASE("Model: a model file is read once for its rig and its geometry, and on
 
 		// The loader the renderer registers, less its GPU finish and retire.
 		manager.RegisterLoader(
-		    Resource::DerivedLoader<Model, Animation::ModelFile>{
+		    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
 		        [](const Animation::ModelFile &file, std::string_view)
-		        { return Model::FromGltf(file); },
+		        { return ModelSet::FromGltf(file); },
 		        {},
 		        {}});
 
@@ -130,14 +145,14 @@ TEST_CASE("Model: a model file is read once for its rig and its geometry, and on
 		{
 			CAPTURE(path);
 			const auto rig = manager.Load<Animation::Rig>(path);
-			const auto model = manager.Load<Model>(path);
+			const auto model = manager.Load<ModelSet>(path);
 
 			// The parse's own slot, which both hold: its revision counts the file's reads.
 			const auto parse = manager.Load<Animation::ModelFile>(path);
 			manager.Update();
 			REQUIRE(manager.TryGet(rig) != nullptr);
 			REQUIRE(manager.TryGet(model) != nullptr);
-			CHECK_FALSE(manager.TryGet(model)->m_primitives.empty());
+			CHECK_FALSE(manager.TryGet(model)->meshes.front()->m_primitives.empty());
 			CHECK(manager.TryGet(rig)->HasSkin() == (path == "models/arm.glb"));
 			CHECK(manager.RevisionOf(parse) == 1);
 
@@ -162,7 +177,7 @@ TEST_CASE("Model: a model file is read once for its rig and its geometry, and on
 		}
 
 		// Geometry alone, as a model the scene has no rig for: one read too.
-		const auto model = manager.Load<Model>("models/crate.glb");
+		const auto model = manager.Load<ModelSet>("models/crate.glb");
 		const auto parse = manager.Load<Animation::ModelFile>("models/crate.glb");
 		manager.Update();
 		CHECK(manager.TryGet(model) != nullptr);
@@ -183,8 +198,8 @@ TEST_CASE("Model: a cooked file's levels of detail, and its materials from the f
 		const auto bytes = ReadContent(std::filesystem::path{"models"} / name);
 		const auto source = Geometry::GltfFile::Parse(bytes, name);
 		const auto cooked = Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), name);
-		const auto uncooked = Model::FromGltf(*source);
-		const auto model = Model::FromGltf(*cooked);
+		const auto uncooked = OnlyMesh(*source);
+		const auto model = OnlyMesh(*cooked);
 
 		// A file that was not cooked is one level, exact.
 		REQUIRE(uncooked->m_lods.size() == 1);
@@ -221,7 +236,7 @@ TEST_CASE("Model: a base colour through KHR_texture_basisu decodes as KTX 2, a P
 {
 	const auto image = ReadContent("textures/panels/panels-emissive.ktx2");
 	const auto file = Geometry::GltfFile::Parse(MakeKtx2Triangle(image), "ktx.glb");
-	const auto model = Model::FromGltf(*file);
+	const auto model = OnlyMesh(*file);
 	REQUIRE(model->m_primitives.size() == 1);
 	const ModelPrimitive &primitive = model->m_primitives[0];
 	CHECK(primitive.baseColorKtx2);
@@ -233,8 +248,7 @@ TEST_CASE("Model: a base colour through KHR_texture_basisu decodes as KTX 2, a P
 	CHECK(decoded.height == expected.height);
 	CHECK(decoded.bytes == expected.bytes);
 
-	const auto arm =
-	    Model::FromGltf(*Geometry::GltfFile::Parse(ReadContent("models/arm.glb"), "arm.glb"));
+	const auto arm = OnlyMesh(*Geometry::GltfFile::Parse(ReadContent("models/arm.glb"), "arm.glb"));
 	REQUIRE_FALSE(arm->m_primitives[0].baseColorImageData.empty());
 	CHECK_FALSE(arm->m_primitives[0].baseColorKtx2);
 	CHECK(
@@ -260,7 +274,7 @@ TEST_CASE("Model: a joint of no weight is pointed at the skin's first, since the
 		"meshes": [{"primitives": [{"attributes": {"POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2}}]}]})";
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
-	const auto model = Model::FromGltf(*Geometry::GltfFile::Parse(bytes, "skinned.gltf"));
+	const auto model = OnlyMesh(*Geometry::GltfFile::Parse(bytes, "skinned.gltf"));
 	REQUIRE(model->Vertices().size() == 3);
 	for (const Vertex &vertex : model->Vertices())
 		CHECK(vertex.joints == glm::uvec4{0});
@@ -273,7 +287,7 @@ TEST_CASE("Model: the generated asteroid at the reference views' distances, each
 	    ReadFile(
 	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/asteroids/asteroid-large.glb"),
 	    "asteroid-large.glb");
-	const auto model = Model::FromGltf(*file);
+	const auto model = OnlyMesh(*file);
 	REQUIRE(model->m_lods.size() == 5);
 
 	// The views' camera (scene/asteroid.yaml) in capture.sh's 960 x 540 frame, at the default
@@ -358,8 +372,8 @@ TEST_CASE("Model: a file's missing normals are its faces' summed, as the cook ma
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
 	const auto source = Geometry::GltfFile::Parse(bytes, "tetrahedron.gltf");
-	const auto uncooked = Model::FromGltf(*source);
-	const auto cooked = Model::FromGltf(
+	const auto uncooked = OnlyMesh(*source);
+	const auto cooked = OnlyMesh(
 	    *Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "tetrahedron.glb"));
 	REQUIRE(uncooked->Vertices().size() == 4);
 	REQUIRE(cooked->Vertices().size() == 4);
@@ -403,9 +417,9 @@ TEST_CASE("Model: primitives sharing their vertices have normals made across the
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
 	const auto source = Geometry::GltfFile::Parse(bytes, "split.gltf");
-	const auto uncooked = Model::FromGltf(*source);
-	const auto cooked = Model::FromGltf(
-	    *Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "split.glb"));
+	const auto uncooked = OnlyMesh(*source);
+	const auto cooked =
+	    OnlyMesh(*Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "split.glb"));
 	REQUIRE(uncooked->Vertices().size() == 4);
 
 	// The origin's normal is its three faces', two in one primitive and one in the other.
@@ -447,7 +461,9 @@ TEST_CASE(
 	const auto source = Geometry::GltfFile::Parse(bytes, "missing-uv.gltf");
 	const auto cooked =
 	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "missing-uv.glb");
-	for (const auto &model : {Model::FromGltf(*source), Model::FromGltf(*cooked)})
+	for (const auto &model :
+	     {Model::FromGltf(*source, 0, 0, "missing-uv.gltf"),
+	      Model::FromGltf(*cooked, 0, 0, "missing-uv.glb")})
 	{
 		REQUIRE(model->TexCoordSets().size() == 1);
 		const VertexSetStream &set = model->TexCoordSets()[0];
@@ -468,4 +484,77 @@ TEST_CASE(
 	CHECK(IsStreamTableAligned(kStreamTableAlignment * 3));
 	CHECK_FALSE(IsStreamTableAligned(kStreamTableAlignment / 2));
 	CHECK_FALSE(IsStreamTableAligned(kStreamTableAlignment + 4));
+}
+
+
+TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each skin its own range")
+{
+	const auto bytes =
+	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb");
+	const auto file = Geometry::GltfFile::Parse(bytes, "figure.glb");
+	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
+	REQUIRE(set->meshes.size() == 3);
+	for (const std::unique_ptr<Model> &pModel : set->meshes)
+	{
+		REQUIRE(pModel != nullptr);
+		CHECK(pModel->m_vertexCount == pModel->Vertices().size());
+	}
+	CHECK(set->Mesh(3) == nullptr);
+	CHECK(set->meshes[0]->Name() == "figure.glb#0");
+
+	// The body and the head have skins of their own, two joints and one; the visor has none, and is
+	// placed by its node, the neck's child, which the clip moves.
+	const Animation::Rig rig = Animation::ReadGltfRig(*file);
+	REQUIRE(rig.meshes.size() == 3);
+	std::vector<Animation::MeshPose> poses;
+	rig.EvaluatePose("Sway", 0.5f, poses);
+	REQUIRE(poses.size() == 3);
+	std::vector<std::size_t> joints;
+	joints.reserve(poses.size());
+	for (const Animation::MeshPose &pose : poses)
+		joints.push_back(pose.jointMatrices.size());
+	std::ranges::sort(joints);
+	CHECK(joints == std::vector<std::size_t>{0, 1, 2});
+
+	// A draw for each mesh node, as CollectDraws makes them: the deform pass takes the skinned ones in
+	// draw order, each its joints and every vertex of its model, one after another.
+	std::vector<SceneDrawCommand> draws;
+	for (std::size_t part = 0; part < poses.size(); ++part)
+	{
+		SceneDrawCommand draw;
+		draw.model = set->Mesh(poses[part].mesh);
+		draw.part = static_cast<std::uint32_t>(part);
+		draw.pose = &poses[part];
+		draws.push_back(draw);
+	}
+	std::vector<DeformRange> ranges;
+	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
+	const std::uint32_t vertices = PlanDeforms(draws, ranges, palette);
+	REQUIRE(ranges.size() == 3);
+	std::uint32_t joint = 1;
+	std::uint32_t vertex = 0;
+	for (std::size_t part = 0; part < draws.size(); ++part)
+	{
+		CAPTURE(part);
+		const DeformRange &range = ranges[part];
+		if (poses[part].jointMatrices.empty())
+		{
+			CHECK(range.vertices == 0);
+			CHECK(range.model == nullptr);
+			CHECK(PackInstance(draws[part], range, 0, 0).skin.y == 0u);
+			continue;
+		}
+		CHECK(range.model == draws[part].model);
+		CHECK(range.firstJoint == joint);
+		CHECK(range.firstVertex == vertex);
+		CHECK(range.vertices == draws[part].model->m_vertexCount);
+		CHECK(palette[range.firstJoint] == poses[part].jointMatrices[0]);
+		const GpuInstance instance = PackInstance(draws[part], range, 0, 0);
+		CHECK(instance.skin.x == vertex);
+		CHECK(instance.skin.y == 1u);
+		joint += static_cast<std::uint32_t>(poses[part].jointMatrices.size());
+		vertex += range.vertices;
+	}
+	CHECK(vertices == vertex);
+	CHECK(palette.size() == joint);
 }

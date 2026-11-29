@@ -27,12 +27,16 @@ struct SceneDrawCommand
 {
 	const Model *model{};
 
-	// The mesh's entity, which tells one draw from another across frames.
+	// The mesh's entity, and the place of its mesh node among the entity's (its SkeletonComponent's
+	// order, 0 for a shape), which together tell one draw from another across frames.
 	entt::entity entity{entt::null};
+	std::uint32_t part{0};
 
 	// In render space: metres from the camera, as a float.
 	glm::mat4 renderTransform{1.0f};
-	const Animation::SkeletonComponent *skeleton{};
+
+	// The mesh node's pose, which a skinned one's joint matrices are in; null for a shape.
+	const Animation::MeshPose *pose{};
 
 	// The mesh's material path; empty for the model's own. Points into the scene, which outlives
 	// the frame's draw list.
@@ -75,20 +79,39 @@ struct SceneDrawCommand
 
 	bool Skinned() const
 	{
-		return skeleton != nullptr && !skeleton->jointMatrices.empty();
+		return pose != nullptr && !pose->jointMatrices.empty();
 	}
 };
 
 // Every mesh the scene draws this frame, made camera-relative against the camera's position, with
-// the model the cache has for it. A mesh whose model is still loading is left out, and so is a model
-// file's mesh until its rig has posed it (Scene::SceneUpdateSystem): the rig is what places the mesh
-// within its file.
+// the model the cache has for it: a draw for each mesh node of a model file, and one for a shape. A
+// mesh whose model is still loading is left out, and so is a model file's mesh until its rig has
+// posed it (Scene::SceneUpdateSystem): the rig is what places each mesh within its file.
 std::vector<SceneDrawCommand> CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models);
 
-// The draw's entry in the frame's instance buffer: its transform and glow, where its joints start in
-// the skin palette, its body's place in the frame's list of them (0 for none) and its object ID.
+// A draw's share of the deform pass (docs/characters.md, "The deform pass"): where its joint matrices
+// start in the frame's skin palette, and where its deformed vertices start in the frame's and how many
+// there are, its model's every vertex. No vertices for a draw at rest.
+struct DeformRange
+{
+	// The model whose vertices it deforms, null for a draw at rest.
+	const Model *model{};
+	std::uint32_t firstJoint{0};
+	std::uint32_t firstVertex{0};
+	std::uint32_t vertices{0};
+};
+
+// Each skinned draw's range, in draw order, its joint matrices appended to the palette; every other
+// draw's is empty. Returns the deformed vertices of every draw together. Throws when the palette or
+// the vertices pass what the shaders' 32-bit offsets reach.
+std::uint32_t PlanDeforms(
+    const std::vector<SceneDrawCommand> &draws, std::vector<DeformRange> &ranges,
+    std::vector<glm::mat4> &palette);
+
+// The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
+// start, its body's place in the frame's list of them (0 for none) and its object ID.
 GpuInstance PackInstance(
-    const SceneDrawCommand &draw, std::uint32_t jointOffset, std::uint32_t body,
+    const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body,
     std::uint32_t objectId);
 } // namespace Jettison::Render

@@ -315,6 +315,11 @@ class Renderer
 		VkSemaphore imageAvailable{VK_NULL_HANDLE};
 		Buffer constants{};
 		Buffer joints{};
+
+		// The deformed vertices, which the deform pass writes and the passes after it read: one buffer
+		// a frame in flight, grown as the instance buffer is, after the slot's fence, so no growth
+		// rewrites a set a frame in flight reads (GpuDeformedVertex).
+		Buffer deformed{};
 		Buffer lights{};
 		Buffer lines{};
 		Buffer materials{};
@@ -445,10 +450,11 @@ class Renderer
 
 	void RecreateSwapchain();
 
-	// Grows an upload buffer of a frame slot to hold the bytes asked for, after the slot's fence.
+	// Grows a buffer of a frame slot to hold the bytes asked for, after the slot's fence: an upload
+	// buffer, or one in the device's memory.
 	void EnsureCapacity(
 	    FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage,
-	    const char *name);
+	    const char *name, MemoryUse use = MemoryUse::Upload);
 
 	// Each draw's level of detail, and the planets that hide what is behind them, from this frame's
 	// view.
@@ -466,9 +472,11 @@ class Renderer
 	// The view's draws and each cascade's casters, culled and batched, the transparent draws and the
 	// emitters in view sorted back to front, and every batch's instances into the slot's instance
 	// buffer.
-	void WriteInstances(
-	    FrameData &frame, const std::vector<SceneDrawCommand> &draws,
-	    const std::vector<uint32_t> &jointOffsets);
+	void WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+
+	// The skinned draws' joint matrices into the slot's skin palette, each one's share of the deform
+	// pass (m_deformRanges), and room for their deformed vertices.
+	void WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// The scene's emitters, given their share of the particle pool, into the slot's emitter list, with
 	// the seconds since the last frame.
@@ -486,8 +494,7 @@ class Renderer
 	// step the particles.
 	void WriteFrame(
 	    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
-	    const std::vector<SceneDrawCommand> &draws, std::vector<uint32_t> &jointOffsets,
-	    double seconds);
+	    const std::vector<SceneDrawCommand> &draws, double seconds);
 
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
@@ -512,6 +519,8 @@ class Renderer
 	void RecordClusterReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	void RecordParticles(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	void RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// A batch of the view's, its material's pipeline and set bound when they differ from what is; an
 	// opaque one with its stencil bits as the reference, which only the opaque pipelines take.
@@ -621,6 +630,9 @@ class Renderer
 
 	// The particles' step: the frame set, and the emitter's index as a push constant.
 	VkPipelineLayout m_particleLayout{VK_NULL_HANDLE};
+
+	// The deform pass: the frame set, and a draw's vertices and ranges as push constants.
+	VkPipelineLayout m_deformLayout{VK_NULL_HANDLE};
 	VkDescriptorPool m_descriptorPool{VK_NULL_HANDLE};
 	std::array<VkDescriptorSet, kPostSetCount> m_postSets{};
 
@@ -647,6 +659,7 @@ class Renderer
 	PipelineRef m_prepassPipeline;
 	PipelineRef m_particleStepPipeline;
 	PipelineRef m_particlePipeline;
+	PipelineRef m_deformPipeline;
 
 	// The sun's shadow map: one layer per cascade, a view of the whole array for the lighting
 	// include, one of each layer to render into, and the comparison sampler. Shared by the frames in
@@ -669,10 +682,14 @@ class Renderer
 	LodSelection m_frameLods{};
 	std::vector<std::uint32_t> m_drawLods;
 
-	// Each mesh entity's level this frame and last, sorted by entity, so a draw keeps its level inside
-	// the hysteresis band (SelectLod). Cleared with a replaced scene, whose entities are others.
-	std::vector<std::pair<entt::entity, std::uint32_t>> m_entityLods;
-	std::vector<std::pair<entt::entity, std::uint32_t>> m_lastEntityLods;
+	// Each draw's level this frame and last, sorted by its entity and part (DrawKey), so a draw keeps
+	// its level inside the hysteresis band (SelectLod). Cleared with a replaced scene, whose entities
+	// are others.
+	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_entityLods;
+	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_lastEntityLods;
+
+	// Each draw's share of the deform pass this frame, in draw order.
+	std::vector<DeformRange> m_deformRanges;
 	std::vector<HorizonOccluder> m_occluders;
 	std::vector<DrawBatch> m_viewBatches;
 	std::array<std::vector<DrawBatch>, kShadowCascades> m_shadowBatches;
@@ -762,6 +779,8 @@ class Renderer
 	PassResource m_clusterGridResource;
 	PassResource m_lightIndicesResource;
 	PassResource m_particlesResource;
+	PassResource m_deformedResource;
+	uint32_t m_deformPass{0};
 	uint32_t m_shadowPass{0};
 	uint32_t m_prepassPass{0};
 	uint32_t m_clusterResetPass{0};

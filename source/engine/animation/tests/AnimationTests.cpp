@@ -36,8 +36,7 @@ Rig MakeSlidingRig()
 	child.parent = 0;
 	child.translation = {0.0f, 1.0f, 0.0f};
 	rig.nodes.push_back(child);
-	rig.joints.push_back({1, glm::mat4{1.0f}});
-	rig.meshNodeIndex = 0;
+	rig.meshes.push_back({0, 0, {{1, glm::mat4{1.0f}}}});
 
 	Track slide;
 	slide.nodeIndex = 1;
@@ -89,19 +88,50 @@ TEST_CASE("Rig: a linear clip is sampled between its keys")
 	CHECK(rig.AnimationDuration("slide") == doctest::Approx(2.0f));
 	CHECK(rig.AnimationDuration("missing") == 0.0f);
 
-	std::vector<glm::mat4> joints;
-	glm::mat4 meshNode{0.0f};
-	rig.EvaluateSkin("slide", 0.5f, joints, meshNode);
-	REQUIRE(joints.size() == 1);
-	CHECK(joints[0][3].x == doctest::Approx(0.5f));
-	CHECK(joints[0][3].y == doctest::Approx(1.0f));
-	CHECK(meshNode == glm::mat4{1.0f});
+	std::vector<MeshPose> poses;
+	rig.EvaluatePose("slide", 0.5f, poses);
+	REQUIRE(poses.size() == 1);
+	REQUIRE(poses[0].jointMatrices.size() == 1);
+	CHECK(poses[0].jointMatrices[0][3].x == doctest::Approx(0.5f));
+	CHECK(poses[0].jointMatrices[0][3].y == doctest::Approx(1.0f));
+	CHECK(poses[0].transform == glm::mat4{1.0f});
 
 	// The rest pose, for an empty clip name.
-	rig.EvaluateSkin("", 0.5f, joints, meshNode);
-	CHECK(joints[0][3].x == doctest::Approx(0.0f));
+	rig.EvaluatePose("", 0.5f, poses);
+	CHECK(poses[0].jointMatrices[0][3].x == doctest::Approx(0.0f));
 
-	CHECK_THROWS_AS(rig.EvaluateSkin("missing", 0.0f, joints, meshNode), std::runtime_error);
+	CHECK_THROWS_AS(rig.EvaluatePose("missing", 0.0f, poses), std::runtime_error);
+}
+
+
+TEST_CASE("Rig: each mesh node is posed with its own skin, its joints relative to it")
+{
+	// The sliding rig with two more mesh nodes: one on the child with no skin, which the child's
+	// transform alone places, and one a metre along X skinned to the child alone.
+	Rig rig = MakeSlidingRig();
+	RigNode side;
+	side.translation = {1.0f, 0.0f, 0.0f};
+	rig.nodes.push_back(side);
+	rig.meshes.push_back({1, 1, {}});
+	rig.meshes.push_back({2, 2, {{1, glm::mat4{1.0f}}}});
+
+	std::vector<MeshPose> poses;
+	rig.EvaluatePose("slide", 0.5f, poses);
+	REQUIRE(poses.size() == 3);
+	CHECK(poses[1].mesh == 1);
+	CHECK(poses[1].jointMatrices.empty());
+	CHECK(poses[1].transform[3].x == doctest::Approx(0.5f));
+	CHECK(poses[1].transform[3].y == doctest::Approx(1.0f));
+	REQUIRE(poses[2].jointMatrices.size() == 1);
+	CHECK(poses[2].transform[3].x == doctest::Approx(1.0f));
+
+	// The joint is half a metre along X and a metre up in the model, so half a metre back along X
+	// from the node it is relative to.
+	CHECK(poses[2].jointMatrices[0][3].x == doctest::Approx(-0.5f));
+	CHECK(poses[2].jointMatrices[0][3].y == doctest::Approx(1.0f));
+	CHECK(rig.HasSkin());
+	rig.meshes = {{1, 1, {}}};
+	CHECK_FALSE(rig.HasSkin());
 }
 
 
@@ -348,10 +378,10 @@ TEST_CASE("Rig loader: a glTF file's hierarchy, skin and clips, through the reso
 	CHECK(pArm->HasSkin());
 	CHECK(pArm->HasAnimation("Swing"));
 	CHECK(pArm->AnimationDuration("Swing") > 0.0f);
-	std::vector<glm::mat4> joints;
-	glm::mat4 meshNode{1.0f};
-	pArm->EvaluateSkin("Swing", 0.25f, joints, meshNode);
-	CHECK(joints.size() == pArm->joints.size());
+	std::vector<MeshPose> poses;
+	pArm->EvaluatePose("Swing", 0.25f, poses);
+	REQUIRE(poses.size() == 1);
+	CHECK(poses[0].jointMatrices.size() == pArm->meshes[0].joints.size());
 
 	const Rig *pCrate = resources.TryGet(crate);
 	REQUIRE(pCrate != nullptr);
@@ -424,12 +454,17 @@ TEST_CASE("Rig loader: a cooked model's rig is the file's it was cooked from")
 		CHECK(after.nodes[index].rotation == before.nodes[index].rotation);
 		CHECK(after.nodes[index].scale == before.nodes[index].scale);
 	}
-	CHECK(after.meshNodeIndex == before.meshNodeIndex);
-	REQUIRE(after.joints.size() == before.joints.size());
-	for (std::size_t index = 0; index < before.joints.size(); ++index)
+	REQUIRE(after.meshes.size() == 1);
+	REQUIRE(before.meshes.size() == 1);
+	CHECK(after.meshes[0].nodeIndex == before.meshes[0].nodeIndex);
+	CHECK(after.meshes[0].meshIndex == before.meshes[0].meshIndex);
+	const std::vector<SkinJoint> &beforeJoints = before.meshes[0].joints;
+	const std::vector<SkinJoint> &afterJoints = after.meshes[0].joints;
+	REQUIRE(afterJoints.size() == beforeJoints.size());
+	for (std::size_t index = 0; index < beforeJoints.size(); ++index)
 	{
-		CHECK(after.joints[index].nodeIndex == before.joints[index].nodeIndex);
-		CHECK(after.joints[index].inverseBindMatrix == before.joints[index].inverseBindMatrix);
+		CHECK(afterJoints[index].nodeIndex == beforeJoints[index].nodeIndex);
+		CHECK(afterJoints[index].inverseBindMatrix == beforeJoints[index].inverseBindMatrix);
 	}
 	REQUIRE(after.clips.size() == before.clips.size());
 	for (std::size_t clip = 0; clip < before.clips.size(); ++clip)
@@ -449,13 +484,12 @@ TEST_CASE("Rig loader: a cooked model's rig is the file's it was cooked from")
 	for (const float share : {0.0f, 0.3f, 0.75f})
 	{
 		CAPTURE(share);
-		std::vector<glm::mat4> beforeJoints;
-		std::vector<glm::mat4> afterJoints;
-		glm::mat4 beforeMesh{1.0f};
-		glm::mat4 afterMesh{1.0f};
-		before.EvaluateSkin("Swing", share * duration, beforeJoints, beforeMesh);
-		after.EvaluateSkin("Swing", share * duration, afterJoints, afterMesh);
-		CHECK(afterJoints == beforeJoints);
-		CHECK(afterMesh == beforeMesh);
+		std::vector<MeshPose> beforePoses;
+		std::vector<MeshPose> afterPoses;
+		before.EvaluatePose("Swing", share * duration, beforePoses);
+		after.EvaluatePose("Swing", share * duration, afterPoses);
+		REQUIRE(afterPoses.size() == beforePoses.size());
+		CHECK(afterPoses[0].jointMatrices == beforePoses[0].jointMatrices);
+		CHECK(afterPoses[0].transform == beforePoses[0].transform);
 	}
 }

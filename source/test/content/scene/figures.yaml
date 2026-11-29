@@ -1,0 +1,134 @@
+# The characters' bench: ten of the jointed figure the build generates and cooks
+# (models/characters/figure.glb), each a body and a head skinned by skins of their own and a visor its
+# neck's node carries, all three posed by one hierarchy; each figure plays its sway at its own speed,
+# so no two stand alike. On a deck, under the sun, which shadows each pose onto it.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [3, 0.05, 2]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  # What the camera circles: the figures' middle, a metre up.
+  - id: stage
+    transform:
+      translation: [0, 1, 0]
+  - id: figure-1
+    transform:
+      translation: [-2, 0, 0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 0.5
+      loop: true
+      playing: true
+  - id: figure-2
+    transform:
+      translation: [-1, 0, 0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 0.6
+      loop: true
+      playing: true
+  - id: figure-3
+    transform:
+      translation: [0, 0, 0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 0.7
+      loop: true
+      playing: true
+  - id: figure-4
+    transform:
+      translation: [1, 0, 0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 0.8
+      loop: true
+      playing: true
+  - id: figure-5
+    transform:
+      translation: [2, 0, 0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 0.9
+      loop: true
+      playing: true
+  - id: figure-6
+    transform:
+      translation: [-2, 0, -0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 1.0
+      loop: true
+      playing: true
+  - id: figure-7
+    transform:
+      translation: [-1, 0, -0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 1.1
+      loop: true
+      playing: true
+  - id: figure-8
+    transform:
+      translation: [0, 0, -0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 1.2
+      loop: true
+      playing: true
+  - id: figure-9
+    transform:
+      translation: [1, 0, -0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 1.3
+      loop: true
+      playing: true
+  - id: figure-10
+    transform:
+      translation: [2, 0, -0.7]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 1.4
+      loop: true
+      playing: true
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 6.5
+        yaw: 0.35
+        pitch: 0.2
+        minDistance: 1

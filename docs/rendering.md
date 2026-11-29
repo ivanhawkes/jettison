@@ -86,6 +86,7 @@ the passes in order and the main resources between them.
 ```mermaid
 flowchart TD
     cpu["CPU: collect, cull, batch,<br/>fit cascades, list lights"]
+    deform["deform"]
     shadows["sun-shadows"]
     prepass["depth-prepass<br/>(when needed)"]
     reset["cluster-reset"]
@@ -98,7 +99,7 @@ flowchart TD
     outlines["outline-seeds, -flood, outlines"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
-    cpu --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
+    cpu --> deform --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> bloom --> outlines --> output --> readback
 ```
 
@@ -106,29 +107,31 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 
 1. **CPU preparation:** culling, levels of detail, batching, the cascades' fit and the light list
    ([collecting and culling](#collecting-and-culling)).
-2. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
+2. **`deform`** (compute, `deform`). Each skinned draw's vertices posed by its skin into its share of
+   the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
+3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them.
-3. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
+4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
    IDs. It runs only when a frame needs it (below); otherwise the opaque pass clears the depth.
-4. **`cluster-reset`** (transfer). Zeroes the light index list's allocator.
-5. **`cluster-bounds`** (compute, `cluster_bounds`). Each cluster's view-space bounds, rebuilt only
+5. **`cluster-reset`** (transfer). Zeroes the light index list's allocator.
+6. **`cluster-bounds`** (compute, `cluster_bounds`). Each cluster's view-space bounds, rebuilt only
    in a frame whose projection, viewport or cluster range changed; the buffer keeps its contents.
-6. **`cluster-lights`** (compute, `cluster_lights`). Assigns the lights to the clusters
+7. **`cluster-lights`** (compute, `cluster_lights`). Assigns the lights to the clusters
    ([clustered lights](#clustered-lights)).
-7. **`particles`** (compute). Steps every live emitter's particles in place.
-8. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
+8. **`particles`** (compute). Steps every live emitter's particles in place.
+9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals.
-9. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
-   front to back, then the sky, then the bodies' air and rings, then the transparent draws back to
-   front. As it ends, the colour resolves into a single-sampled HDR target, and the depth and
-   stencil resolve to sample zero.
-10. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
-11. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
+10. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
+    front to back, then the sky, then the bodies' air and rings, then the transparent draws back to
+    front. As it ends, the colour resolves into a single-sampled HDR target, and the depth and
+    stencil resolve to sample zero.
+11. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
+12. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
     has read the frame, so outlines do not bloom.
-12. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with bloom
+13. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with bloom
     added where the stencil allows; then the colour grade, the fade and a cinematic's letterbox;
     then the game UI's overlay and the dev tools over it.
-13. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
+14. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
     **`screenshot`** (transfer) copies the swapchain image as the output pass left it, UI included,
     when one is asked for. It is written as a PNG through stb once that frame's fence is waited on,
     or as the renderer is destroyed, so a run can end on the next frame.
@@ -165,13 +168,14 @@ A mesh is left out of the view when:
   vanishes from afar, while the wide plate it is painted on does not.
 - **Its transform's scale is zero**, as a rig's stowed part is.
 
-A skinned draw's pose can leave its model's bounds, so it is never culled. A model file's mesh is
-not drawn until its rig has placed it within its file.
+A model file is a draw for each of its mesh nodes, each placed by its node and culled by its own
+mesh's bounds. A skinned draw's pose can leave those bounds, so it is never culled. A model file's
+meshes are not drawn until its rig has placed them within its file.
 
 Each kept draw takes the coarsest level of detail whose geometric error, scaled and projected,
 covers no more than the threshold (`SelectLod`): a pixel (`kDefaultLodThreshold`) unless
 `IRenderer::SetLodThreshold`, or the console's `lod_threshold`, sets another. A mesh keeps the
-level it drew last frame, remembered by its entity, while that level's error covers no more than
+level it drew last frame, remembered by its entity and mesh node, while that level's error covers no more than
 `kLodHysteresis` (1.25) times the threshold and the next coarser level's more than the threshold
 over it, so a draw near a switch's distance changes level once as it passes rather than back and
 forth; a level so kept depends on the frames before, such as a first frame drawn at another size.
@@ -388,7 +392,10 @@ of its primitives.
 worker, for both its geometry and its [rig](animation.md#a-gltf-models-rig): the parse is
 `Geometry::GltfFile`, cooked or not ([the cooked model](#the-cooked-model)), registered by the
 animation module as `Animation::ModelFile`, and the model and the rig are each a resource made
-from it (`Resource::DerivedLoader`, [resources](files-and-mods.md#resources)).
+from it (`Resource::DerivedLoader`, [resources](files-and-mods.md#resources)). The model is a
+`Render::Model` for each of the file's meshes that a node draws (`Render::ModelSet`), each with its
+own levels, bounds, sets and buffers, and shared by every node that draws that mesh; a shape is a set
+of one.
 One read on a change makes both again. The model is uploaded by its loader's `finish` on the main
 thread. The scene asks for a model's rig as it loads, and the renderer for the model straight after
 (below), while the rig's read is in flight, so the model is made from that read once it lands, an
@@ -400,9 +407,10 @@ A model's levels of detail are its file's (`GltfFile::Levels`), chosen by `Selec
 and their materials are the finest level's. A file that was not cooked is one level, exact, and is
 logged as a warning naming `jettison_cook`. A model's own base-colour image is a KTX 2 file where
 its texture names it through `KHR_texture_basisu`, as a cooked file's does, and otherwise decoded
-by stb_image (below). The vertex shader reads all eight of a vertex's joint matrices whatever their
+by stb_image (below). The deform pass reads all eight of a vertex's joint matrices whatever their
 weights, so a joint of no weight is read as the skin's first, and one weighed past the skin's
-joints is refused.
+joints is refused: for a mesh several nodes draw, past the fewest of their skins' joints, and a mesh
+with joints that a node draws with no skin is refused too.
 
 A procedural shape (`render/Procedural.h`: UV, ico and cube spheres, rings, cylinders, boxes) is
 made on first use, each with five levels of detail but the box, which has one.
@@ -480,6 +488,48 @@ The `trim` reference view draws the generated station panel with
 `source/test/content/materials/panel-trim.material.yaml`, its floor grid through the panel's trim
 set and its glow through its unique set; the render suite resolves one material's roles on meshes
 whose sets differ in number and order.
+
+### The deform pass
+
+The frame's first pass ([the frame](#the-frame)), in compute (`assets/shaders/deform.comp`), poses
+each skinned draw's vertices once for every pass after it, so the vertex stages do not skin: the
+cascades, the depth prepass and the opaque pass read one pose, and ray tracing's refits
+([J42](roadmap.md#j42)) will read it too. It is the characters track's
+([characters](characters.md#the-deform-pass)), where blend shapes join it ([J52](roadmap.md#j52)).
+
+- **What it reads.** The draw's joint matrices, from the frame's skin palette, and its model's
+  vertices (`Render::Vertex`) by their device address, `render/Mesh.h` asserting the offsets the
+  program reads them at. Each vertex's eight joints are weighed and summed in the order the vertex
+  stage summed them when it skinned, so every reference frame held to the pixel when the pass came in.
+- **What it writes.** Each skinned draw's share of the frame's deformed vertices
+  (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): every vertex of its model, which a cooked
+  file's levels share, as a position and a normal in the model's space, six floats a vertex, at the
+  model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
+  and `mesh.vert` reads the position and normal there in place of the vertex's, through the model's
+  indices and stream table as they are; a triplanar program still projects the rest pose. One
+  dispatch a draw, 64 vertices a workgroup.
+- **Shaped for what reads it next.** A position is three floats at a 24-byte stride, which an
+  acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
+  position and normal sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
+  of the texture coordinate or colour sets is copied, since the indices are the model's
+  ([decided](decisions.md#rendering)). Skinned draws stay on the indexed path when the mesh shaders
+  come ([J40](roadmap.md#j40)).
+- **Synchronisation.** The deformed vertices are a buffer of the pass list (`deformed-vertices`),
+  written by `deform` and read by the vertex stages of `sun-shadows`, `depth-prepass` and
+  `opaque`, so the plan puts the barrier between them. It is bound as a storage buffer, not read by
+  address, so the smoke test's synchronisation validation sees it. There is one a frame in flight, in
+  the device's memory, grown as the instance buffer is, after the slot's fence, so no growth rewrites
+  a set a frame in flight still reads.
+- **Its cost.** `GetFrameStats` reports the draws deformed, their vertices and the bytes the
+  deformed vertices hold, every frame in flight's buffer together, which the dev tools' Renderer
+  panel and `--benchmark` print. Ten of the generated figure (`scene/figures.yaml`: 20 skinned draws
+  of 86,440 vertices) take 0.028 ms on the RTX 5060 Ti at 1920 × 1080, and hold 6 MiB, 3 MiB a frame
+  in flight (2026-11-29). Deforming a coarser level, and drawing the farthest at rest, are the
+  geometry budget's steps ([memory](dense-geometry-and-ray-tracing.md#memory)), with
+  [J43](roadmap.md#j43).
+
+The `figures` reference view draws the ten, each a body and a head deformed by skins of their own
+and a visor its neck's node carries, at its own point in its clip.
 
 ### The cooked model
 
@@ -577,7 +627,7 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
 
 - **Parts.** One for each primitive of each mesh's finest level that has triangles and no
   `JOINTS_0`: a skinned primitive is deformed each frame, so it has none
-  ([J51](roadmap.md#j51)). A model with no such primitive has a file of no parts.
+  ([the deform pass](#the-deform-pass)). A model with no such primitive has a file of no parts.
 - **The hierarchy.** clusterlod (`demo/clusterlod.h` of meshoptimizer v1.3, by its author, MIT)
   cuts the primitive into meshlets, groups them, simplifies each group and cuts it again, depth
   after depth, to one group: its defaults for rasterising, but simplifying as the cooked levels do,
@@ -672,8 +722,8 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   (`RendererOptions`). No path uses the table yet; the paths of
   [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#device-capabilities-and-paths) will.
 - **`Swapchain`** prefers an sRGB format and owns its image views.
-- **`Renderer`** runs the pass list. The frame constants, skin palette, light list, material
-  parameters, instance buffer and command buffer exist once per frame in flight. The render targets,
+- **`Renderer`** runs the pass list. The frame constants, skin palette, deformed vertices, light
+  list, material parameters, instance buffer and command buffer exist once per frame in flight. The render targets,
   the shadow map and the cluster buffers are one shared set: the pass list's barriers order each
   frame's first use after the last frame's last.
 - **`Destroy`** releases every GPU object, in order, after the last frame's fence. No destructor

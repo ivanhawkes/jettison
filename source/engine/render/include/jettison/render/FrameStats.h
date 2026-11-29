@@ -48,5 +48,11 @@ struct FrameStats
 
 	// The outlines drawn: each outlined shape in view (render/PostProcess.h).
 	std::uint32_t outlines{0};
+
+	// The deform pass (docs/characters.md, "The deform pass"): the draws it posed, their vertices, and
+	// the bytes the deformed vertices hold on the device, every frame in flight's buffer together.
+	std::uint32_t deformedDraws{0};
+	std::uint32_t deformedVertices{0};
+	std::uint64_t deformedBytes{0};
 };
 } // namespace Jettison::Render

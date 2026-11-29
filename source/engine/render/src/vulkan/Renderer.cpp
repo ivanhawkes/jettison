@@ -70,6 +70,32 @@ struct ParticlePushConstants
 // And its workgroup, as particles.glsl declares it.
 constexpr uint32_t kParticleGroupSize = 64;
 
+// deform.comp's push constants: a deformed draw's model's vertices and its ranges (DeformRange).
+struct DeformPushConstants
+{
+	VkDeviceAddress vertices{0};
+	uint32_t vertexCount{0};
+	uint32_t firstJoint{0};
+	uint32_t firstVertex{0};
+};
+static_assert(sizeof(DeformPushConstants) == 24);
+static_assert(offsetof(DeformPushConstants, vertexCount) == 8);
+static_assert(offsetof(DeformPushConstants, firstVertex) == 16);
+
+// The push constant block's bytes, which end at its last member, before the struct's tail.
+constexpr uint32_t kDeformPushBytes = offsetof(DeformPushConstants, firstVertex) + sizeof(uint32_t);
+
+// And its workgroup, as deform.comp declares it.
+constexpr uint32_t kDeformGroupSize = 64;
+
+
+// The draws are keyed across frames on their entity and part together (SceneDrawCommand).
+std::uint64_t DrawKey(const SceneDrawCommand &draw)
+{
+	constexpr int kPartBits = 32;
+	return (std::uint64_t{entt::to_integral(draw.entity)} << kPartBits) | draw.part;
+}
+
 
 // The order of a swapchain format's bytes, for one a screenshot can be written from: the 8-bit four
 // channel formats, sRGB-encoded or not (the output pass encodes for a UNORM one).
@@ -232,6 +258,7 @@ void Renderer::Destroy()
 		vkDestroySemaphore(device, frame.imageAvailable, nullptr);
 		m_pDeviceContext->DestroyBuffer(frame.constants);
 		m_pDeviceContext->DestroyBuffer(frame.joints);
+		m_pDeviceContext->DestroyBuffer(frame.deformed);
 		m_pDeviceContext->DestroyBuffer(frame.lights);
 		m_pDeviceContext->DestroyBuffer(frame.lines);
 		m_pDeviceContext->DestroyBuffer(frame.materials);
@@ -300,10 +327,12 @@ void Renderer::Destroy()
 	m_prepassPipeline = VK_NULL_HANDLE;
 	m_particleStepPipeline = VK_NULL_HANDLE;
 	m_particlePipeline = VK_NULL_HANDLE;
+	m_deformPipeline = VK_NULL_HANDLE;
 
 	vkDestroySampler(device, m_outputSampler, nullptr);
 	vkDestroySampler(device, m_linearSampler, nullptr);
 	vkDestroyDescriptorPool(device, m_descriptorPool, nullptr);
+	vkDestroyPipelineLayout(device, m_deformLayout, nullptr);
 	vkDestroyPipelineLayout(device, m_particleLayout, nullptr);
 	vkDestroyPipelineLayout(device, m_clusterLayout, nullptr);
 	vkDestroyPipelineLayout(device, m_lineLayout, nullptr);
@@ -320,6 +349,7 @@ void Renderer::Destroy()
 	m_lineLayout = VK_NULL_HANDLE;
 	m_clusterLayout = VK_NULL_HANDLE;
 	m_particleLayout = VK_NULL_HANDLE;
+	m_deformLayout = VK_NULL_HANDLE;
 	m_meshLayout = VK_NULL_HANDLE;
 	m_postSetLayout = VK_NULL_HANDLE;
 	m_textureSetLayout = VK_NULL_HANDLE;
@@ -357,11 +387,11 @@ void Renderer::CreateLayouts()
 	    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr VkShaderStageFlags kVertexCompute =
 	    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-	const std::array<VkDescriptorSetLayoutBinding, 17> frameBindings{{
+	const std::array<VkDescriptorSetLayoutBinding, 18> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
 	     VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
 	     nullptr},
-	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kDrawStages, nullptr},
 	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -378,6 +408,7 @@ void Renderer::CreateLayouts()
 	     nullptr},
 	    {15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {16, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	}};
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -451,6 +482,17 @@ void Renderer::CreateLayouts()
 		throw std::runtime_error("failed to create the particle pipeline layout");
 	m_pDeviceContext->SetDebugName(m_particleLayout, "particle-pipeline-layout");
 
+	const VkPushConstantRange deformRange{VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes};
+	VkPipelineLayoutCreateInfo deformInfo{};
+	deformInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	deformInfo.setLayoutCount = 1;
+	deformInfo.pSetLayouts = &m_frameSetLayout;
+	deformInfo.pushConstantRangeCount = 1;
+	deformInfo.pPushConstantRanges = &deformRange;
+	if (vkCreatePipelineLayout(device, &deformInfo, nullptr, &m_deformLayout) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the deform pipeline layout");
+	m_pDeviceContext->SetDebugName(m_deformLayout, "deform-pipeline-layout");
+
 	const std::array<VkDescriptorSetLayout, 2> postSets{m_frameSetLayout, m_postSetLayout};
 	const VkPushConstantRange postRange{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPushConstants)};
 	VkPipelineLayoutCreateInfo postInfo{};
@@ -466,7 +508,7 @@ void Renderer::CreateLayouts()
 	// One frame set per frame in flight, and a set for each post pass.
 	const std::array<VkDescriptorPoolSize, 3> poolSizes{{
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 11 * kFramesInFlight},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
 	     5 * kFramesInFlight + kPostBindings * kPostSetCount},
 	}};
@@ -543,11 +585,19 @@ void Renderer::CreatePassList()
 	m_clusterGridResource = m_passes.AddBuffer("cluster-grid");
 	m_lightIndicesResource = m_passes.AddBuffer("light-indices");
 	m_particlesResource = m_passes.AddBuffer("particles");
+	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
+
+	// Each skinned draw's vertices posed into its share of the frame's deformed vertices, before any
+	// pass draws it, so every pass reads one pose.
+	m_deformPass = m_passes.AddPass(
+	    "deform", PassKind::Compute, {{m_deformedResource, Usage::StorageWriteCompute}});
 
 	// Every cascade, one rendering each into its own layer, cleared and then drawn into. A scene
 	// without a sun only clears them, so the plan and its barriers are the same either way.
 	m_shadowPass = m_passes.AddPass(
-	    "sun-shadows", PassKind::Graphics, {{m_shadowMapResource, Usage::DepthAttachment}});
+	    "sun-shadows", PassKind::Graphics,
+	    {{m_shadowMapResource, Usage::DepthAttachment},
+	     {m_deformedResource, Usage::StorageReadVertex}});
 
 	// The opaque surfaces' depth, normals and object IDs, laid down for the opaque pass to test
 	// against and for ambient occlusion and the outlines to read, in a frame that asks for any of
@@ -557,7 +607,8 @@ void Renderer::CreatePassList()
 	    "depth-prepass", PassKind::Graphics,
 	    {{m_depthResource, Usage::DepthAttachment},
 	     {m_normalsResource, Usage::ColorAttachment},
-	     {m_objectIdsResource, Usage::ColorAttachment}});
+	     {m_objectIdsResource, Usage::ColorAttachment},
+	     {m_deformedResource, Usage::StorageReadVertex}});
 
 	// The index list's allocator is zeroed by a fill, so the assignment can reserve from it with
 	// atomic adds; a fill is a transfer, and the plan orders it after the last frame's reads.
@@ -607,7 +658,8 @@ void Renderer::CreatePassList()
 	     {m_shadowMapResource, Usage::SampledFragment},
 	     {m_clusterGridResource, Usage::StorageReadFragment},
 	     {m_lightIndicesResource, Usage::StorageReadFragment},
-	     {m_particlesResource, Usage::StorageReadVertex}});
+	     {m_particlesResource, Usage::StorageReadVertex},
+	     {m_deformedResource, Usage::StorageReadVertex}});
 
 	// Bloom: down the chain from the frame, then back up it, each level adding the one below. Each
 	// step is a pass of its own, so the plan orders a level's reads after its writes; recorded in a
@@ -900,6 +952,9 @@ void Renderer::CreateFrames()
 		frame.joints = m_pDeviceContext->CreateBuffer(
 		    sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "joint-palette-" + slot);
+		frame.deformed = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuDeformedVertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Device,
+		    "deformed-vertices-" + slot);
 		frame.lines = m_pDeviceContext->CreateBuffer(
 		    1024 * sizeof(LineVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, MemoryUse::Upload,
 		    "debug-lines-" + slot);
@@ -938,6 +993,7 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 {
 	const VkDescriptorBufferInfo constants{frame.constants.handle, 0, sizeof(FrameUBO)};
 	const VkDescriptorBufferInfo joints{frame.joints.handle, 0, frame.joints.size};
+	const VkDescriptorBufferInfo deformed{frame.deformed.handle, 0, frame.deformed.size};
 	const VkDescriptorBufferInfo lights{frame.lights.handle, 0, frame.lights.size};
 	const VkDescriptorBufferInfo materials{frame.materials.handle, 0, frame.materials.size};
 	const VkDescriptorBufferInfo instances{frame.instances.handle, 0, frame.instances.size};
@@ -960,7 +1016,7 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	const VkDescriptorBufferInfo outlines{frame.outlines.handle, 0, frame.outlines.size};
 	const VkDescriptorImageInfo access{
 	    m_outputSampler, m_targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 17> writes{};
+	std::array<VkWriteDescriptorSet, 18> writes{};
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1012,6 +1068,9 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	writes[16].dstBinding = 16;
 	writes[16].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[16].pImageInfo = &access;
+	writes[17].dstBinding = 17;
+	writes[17].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	writes[17].pBufferInfo = &deformed;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);
@@ -1168,6 +1227,7 @@ void Renderer::CreatePipelines()
 	particle.vertices = VertexLayout::None;
 	m_particlePipeline = m_pPipelines->Get({"particle", particle, m_meshLayout});
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
+	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
 
 	m_clusterBoundsPipeline = m_pPipelines->GetCompute("cluster_bounds", m_clusterLayout);
 	m_clusterLightsPipeline = m_pPipelines->GetCompute("cluster_lights", m_clusterLayout);
@@ -1397,7 +1457,8 @@ void Renderer::UpdateEnvironment(
 
 
 void Renderer::EnsureCapacity(
-    FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name)
+    FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name,
+    MemoryUse use)
 {
 	if (bytes <= buffer.size)
 		return;
@@ -1409,7 +1470,7 @@ void Renderer::EnsureCapacity(
 		size *= 2;
 	m_pDeviceContext->DestroyBuffer(buffer);
 	buffer = m_pDeviceContext->CreateBuffer(
-	    size, usage, MemoryUse::Upload,
+	    size, usage, use,
 	    std::string{name} + "-" + std::to_string(m_currentFrame) + "-" + std::to_string(size));
 	WriteFrameSet(frame);
 }
@@ -1417,7 +1478,7 @@ void Renderer::EnsureCapacity(
 
 void Renderer::WriteFrame(
     FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
-    const std::vector<SceneDrawCommand> &draws, std::vector<uint32_t> &jointOffsets, double seconds)
+    const std::vector<SceneDrawCommand> &draws, double seconds)
 {
 	FrameUBO constants{};
 	constants.view = RenderViewMatrix(camera);
@@ -1478,27 +1539,9 @@ void Renderer::WriteFrame(
 		m_frameShadows = true;
 	}
 
-	jointOffsets.assign(draws.size(), 0);
-	std::vector<glm::mat4> palette;
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-	{
-		const auto *skeleton = draws[drawIndex].skeleton;
-		if (skeleton == nullptr || skeleton->jointMatrices.empty())
-			continue;
-		if (palette.size() > std::numeric_limits<uint32_t>::max() - skeleton->jointMatrices.size())
-			throw std::runtime_error("Scene skin palette exceeds the Vulkan draw offset range");
-		jointOffsets[drawIndex] = static_cast<uint32_t>(palette.size());
-		palette.insert(palette.end(), skeleton->jointMatrices.begin(), skeleton->jointMatrices.end());
-	}
-	if (palette.empty())
-		palette.emplace_back(1.0f);
-	EnsureCapacity(
-	    frame, frame.joints, palette.size() * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-	    "joint-palette");
-	m_pDeviceContext->WriteBuffer(frame.joints, palette.data(), palette.size() * sizeof(glm::mat4));
-
+	WriteDeforms(frame, draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
-	WriteInstances(frame, draws, jointOffsets);
+	WriteInstances(frame, draws);
 	WriteOutlines(frame);
 
 	// What this frame runs, now that the view's outlines are known: the prepass whenever it is asked
@@ -1512,6 +1555,31 @@ void Renderer::WriteFrame(
 	    m_frameGlows ? 1u : 0u, 0u};
 	m_frameStats.outlines = static_cast<std::uint32_t>(m_outlineScratch.size());
 	m_pDeviceContext->WriteBuffer(frame.constants, &constants, sizeof(constants));
+}
+
+
+void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+{
+	std::vector<glm::mat4> palette;
+	const std::uint32_t vertices = PlanDeforms(draws, m_deformRanges, palette);
+
+	// At least one of each, so the buffers the frame set names are never empty.
+	if (palette.empty())
+		palette.emplace_back(1.0f);
+	EnsureCapacity(
+	    frame, frame.joints, palette.size() * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+	    "joint-palette");
+	m_pDeviceContext->WriteBuffer(frame.joints, palette.data(), palette.size() * sizeof(glm::mat4));
+	EnsureCapacity(
+	    frame, frame.deformed,
+	    VkDeviceSize{std::max(vertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex),
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "deformed-vertices", MemoryUse::Device);
+
+	m_frameStats.deformedDraws = static_cast<std::uint32_t>(std::ranges::count_if(
+	    m_deformRanges, [](const DeformRange &range) { return range.vertices != 0; }));
+	m_frameStats.deformedVertices = vertices;
+	for (const FrameData &slot : m_frames)
+		m_frameStats.deformedBytes += slot.deformed.size;
 }
 
 
@@ -1575,8 +1643,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
 	m_entityLods.clear();
-	const auto byEntity = [](const std::pair<entt::entity, std::uint32_t> &entry)
-	{ return entt::to_integral(entry.first); };
+	const auto byKey = [](const std::pair<std::uint64_t, std::uint32_t> &entry) { return entry.first; };
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
@@ -1586,14 +1653,14 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		// Last frame's level, which may be another model's when the mesh changed model: SelectLod
 		// keeps it only where it is within the band for this one.
 		std::optional<std::uint32_t> previous;
-		const auto found =
-		    std::ranges::lower_bound(m_lastEntityLods, entt::to_integral(draw.entity), {}, byEntity);
-		if (found != m_lastEntityLods.end() && found->first == draw.entity)
+		const std::uint64_t key = DrawKey(draw);
+		const auto found = std::ranges::lower_bound(m_lastEntityLods, key, {}, byKey);
+		if (found != m_lastEntityLods.end() && found->first == key)
 			previous = found->second;
 		const std::uint32_t lod =
 		    SelectLod(draw.model->m_lods, draw.scale, draw.bounds, m_frameLods, previous);
 		m_drawLods[drawIndex] = lod;
-		m_entityLods.emplace_back(draw.entity, lod);
+		m_entityLods.emplace_back(key, lod);
 		if (draw.occluderRadius <= 0.0)
 			continue;
 
@@ -1604,13 +1671,11 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		const auto error = double{draw.model->m_lods[lod].error};
 		m_occluders.push_back({{draw.bounds.center, draw.occluderRadius * (1.0 - error - 1e-6)}});
 	}
-	std::ranges::sort(m_entityLods, {}, byEntity);
+	std::ranges::sort(m_entityLods, {}, byKey);
 }
 
 
-void Renderer::WriteInstances(
-    FrameData &frame, const std::vector<SceneDrawCommand> &draws,
-    const std::vector<uint32_t> &jointOffsets)
+void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
 {
 	m_instanceDraws.clear();
 	m_viewBatches.clear();
@@ -1768,7 +1833,7 @@ void Renderer::WriteInstances(
 	{
 		const std::uint32_t drawIndex = m_instanceDraws[instance];
 		m_instanceScratch[instance] = PackInstance(
-		    draws[drawIndex], jointOffsets[drawIndex], m_drawBodies[drawIndex],
+		    draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
 		    ObjectId(drawIndex, m_drawOutlines[drawIndex]));
 	}
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
@@ -2026,7 +2091,6 @@ bool Renderer::Render(
 	const auto draws = CollectDraws(scene.Registry(), camera.position, *m_pModels);
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry());
-	std::vector<uint32_t> jointOffsets;
 
 	// The materials first: a draw's batch is keyed on the one it resolved to.
 	WriteMaterials(frame, draws, presentationTime);
@@ -2035,7 +2099,7 @@ bool Renderer::Render(
 		m_pModels->ReleaseUnresolved();
 		m_pMaterials->ReleaseUnresolved();
 	}
-	WriteFrame(frame, scene.Registry(), camera, draws, jointOffsets, seconds);
+	WriteFrame(frame, scene.Registry(), camera, draws, seconds);
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && frame.gridReadback.handle == VK_NULL_HANDLE)
 	{
@@ -2166,6 +2230,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
 	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
+	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
 
 	for (const PlannedPass &planned : m_plan.passes)
 	{
@@ -2179,7 +2244,9 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		    static_cast<TracyVkCtx>(m_pProfiler->TracyContext()), passZone, commandBuffer,
 		    m_passes.PassName(planned.pass).data(), true);
 		m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
-		if (planned.pass == m_shadowPass)
+		if (planned.pass == m_deformPass)
+			RecordDeform(frame, commandBuffer);
+		else if (planned.pass == m_shadowPass)
 			RecordShadows(frame, commandBuffer);
 		else if (planned.pass == m_prepassPass)
 			RecordDepthPrepass(frame, commandBuffer);
@@ -2402,6 +2469,30 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 		    &pushConstants);
 		const std::uint32_t slots = m_emitterDraws[emitter].gpu.slots.y;
 		vkCmdDispatch(commandBuffer, (slots + kParticleGroupSize - 1) / kParticleGroupSize, 1, 1);
+	}
+}
+
+
+void Renderer::RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (m_frameStats.deformedDraws == 0)
+		return;
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_deformPipeline);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_deformLayout, 0, 1, &frame.frameSet, 0,
+	    nullptr);
+
+	// Each draw writes its own share of the deformed vertices alone, so none waits on another.
+	for (const DeformRange &range : m_deformRanges)
+	{
+		if (range.vertices == 0)
+			continue;
+		const DeformPushConstants pushConstants{
+		    range.model->m_vertexAddress, range.vertices, range.firstJoint, range.firstVertex};
+		vkCmdPushConstants(
+		    commandBuffer, m_deformLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes,
+		    &pushConstants);
+		vkCmdDispatch(commandBuffer, (range.vertices + kDeformGroupSize - 1) / kDeformGroupSize, 1, 1);
 	}
 }
 

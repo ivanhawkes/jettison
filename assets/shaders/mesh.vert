@@ -8,7 +8,7 @@
 #include "material_block.glsl"
 #include "mesh_vertex.glsl"
 
-// Built as shadow_depth.vert with SHADOW_DEPTH, the sun's shadow pass: the same position, skinned
+// Built as shadow_depth.vert with SHADOW_DEPTH, the sun's shadow pass: the same position, deformed
 // the same way, into the cascade the draw names, with no fragment stage. Built as depth_prepass.vert
 // with DEPTH_PREPASS, the opaque depth prepass: the same position into the view, and for its fragment
 // stage (depth_prepass.frag) the view-space normal and the object's ID.
@@ -38,7 +38,7 @@ layout(location = 2) out vec3 fragNormal;
 layout(location = 3) out vec3 fragRenderPosition;
 #endif
 #ifdef TRIPLANAR
-// Triplanar mapping projects along the object's own axes, in the bind pose before skinning, so the
+// Triplanar mapping projects along the object's own axes, in the rest pose before deforming, so the
 // texture stays on the surface as the object moves and turns. The position is in metres along
 // those axes - object space times the transform's scale - so a box stretched to a 60-metre hull
 // takes its plating at one size on every face, and the repeat rate is per metre.
@@ -68,23 +68,14 @@ layout(location = 9) flat out vec4 fragEmissiveScale;
 void main()
 {
 	Instance instance = instances[gl_InstanceIndex];
-	vec4 localPosition = vec4(inPosition, 1.0);
+	vec3 localPosition = inPosition;
 	vec3 localNormal = inNormal;
 	if (instance.skin.y != 0u)
 	{
-		uint base = instance.skin.x;
-		mat4 skinMatrix = inWeights.x * jointMatrices[base + inJoints.x] +
-		                  inWeights.y * jointMatrices[base + inJoints.y] +
-		                  inWeights.z * jointMatrices[base + inJoints.z] +
-		                  inWeights.w * jointMatrices[base + inJoints.w] +
-		                  inWeights1.x * jointMatrices[base + inJoints1.x] +
-		                  inWeights1.y * jointMatrices[base + inJoints1.y] +
-		                  inWeights1.z * jointMatrices[base + inJoints1.z] +
-		                  inWeights1.w * jointMatrices[base + inJoints1.w];
-		localPosition = skinMatrix * localPosition;
-		localNormal = mat3(skinMatrix) * localNormal;
+		localPosition = DeformedPosition(instance, uint(gl_VertexIndex));
+		localNormal = DeformedNormal(instance, uint(gl_VertexIndex));
 	}
-	vec4 renderPosition = instance.model * localPosition;
+	vec4 renderPosition = instance.model * vec4(localPosition, 1.0);
 #ifdef SHADOW_DEPTH
 	gl_Position = frame.shadowMatrices[draw.shadowCascade] * renderPosition;
 #else

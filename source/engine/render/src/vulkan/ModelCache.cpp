@@ -42,11 +42,15 @@ void ModelCache::Init()
 	if (m_loaderRegistered)
 		return;
 	m_resources.RegisterLoader(
-	    Resource::DerivedLoader<Model, Animation::ModelFile>{
-	        [](const Animation::ModelFile &file, std::string_view) { return Model::FromGltf(file); },
-	        [this](Model &model, std::string_view path)
-	        { model.Upload(*m_pDeviceContext, "model-" + std::string{path}); },
-	        [this](Model &model) { Retire(model); }});
+	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
+	        [](const Animation::ModelFile &file, std::string_view) { return ModelSet::FromGltf(file); },
+	        [this](ModelSet &models, std::string_view)
+	        {
+		        for (const std::unique_ptr<Model> &pModel : models.meshes)
+			        if (pModel)
+				        pModel->Upload(*m_pDeviceContext, "model-" + pModel->Name());
+	        },
+	        [this](ModelSet &models) { Retire(models); }});
 	m_loaderRegistered = true;
 }
 
@@ -62,7 +66,7 @@ void ModelCache::Destroy()
 	for (auto &[key, shape] : m_shapes)
 	{
 		(void)key;
-		Retire(*shape.model);
+		Retire(*shape.models);
 	}
 	m_shapes.clear();
 	for (Retired &retired : m_retired)
@@ -86,7 +90,7 @@ void ModelCache::BeginFrame(std::uint64_t frameNumber)
 }
 
 
-const Model *ModelCache::Resolve(const Scene::MeshComponent &mesh)
+const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 {
 	if (mesh.shape)
 	{
@@ -99,17 +103,18 @@ const Model *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 				levels.push_back(
 				    {std::move(lod.mesh.vertices), std::move(lod.mesh.texCoords),
 				     std::move(lod.mesh.indices), lod.error});
-			auto pModel = Model::FromMeshes(std::move(levels), mesh.color, key);
-			pModel->Upload(*m_pDeviceContext, key);
-			found = m_shapes.emplace(key, ShapeModel{std::move(pModel), m_frame}).first;
+			auto pModels = std::make_unique<ModelSet>();
+			pModels->meshes.push_back(Model::FromMeshes(std::move(levels), mesh.color, key));
+			pModels->meshes.front()->Upload(*m_pDeviceContext, key);
+			found = m_shapes.emplace(key, ShapeModel{std::move(pModels), m_frame}).first;
 		}
 		found->second.resolvedFrame = m_frame;
-		return found->second.model.get();
+		return found->second.models.get();
 	}
 	auto found = m_files.find(mesh.model);
 	if (found == m_files.end())
-		found =
-		    m_files.emplace(mesh.model, FileModel{m_resources.Load<Model>(mesh.model), m_frame}).first;
+		found = m_files.emplace(mesh.model, FileModel{m_resources.Load<ModelSet>(mesh.model), m_frame})
+		            .first;
 	found->second.resolvedFrame = m_frame;
 	return m_resources.TryGet(found->second.handle);
 }
@@ -121,8 +126,8 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 		return true;
 	auto found = m_files.find(mesh.model);
 	if (found == m_files.end())
-		found =
-		    m_files.emplace(mesh.model, FileModel{m_resources.Load<Model>(mesh.model), m_frame}).first;
+		found = m_files.emplace(mesh.model, FileModel{m_resources.Load<ModelSet>(mesh.model), m_frame})
+		            .first;
 	found->second.resolvedFrame = m_frame;
 	const Resource::Status status = m_resources.StatusOf(found->second.handle);
 	return status == Resource::Status::Ready || status == Resource::Status::Failed;
@@ -146,20 +151,26 @@ void ModelCache::ReleaseUnresolved()
 	    {
 		    if (entry.second.resolvedFrame == m_frame)
 			    return false;
-		    Retire(*entry.second.model);
+		    Retire(*entry.second.models);
 		    return true;
 	    });
 }
 
 
-void ModelCache::Retire(Model &model)
+void ModelCache::Retire(ModelSet &models)
 {
-	// The model's own materials are keyed on its address, which the next model may be given once
-	// this one is gone, so they go with it, now.
-	m_materials.Forget(model);
-	Retired retired{m_frame};
-	model.TakeBuffers(retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer);
-	m_retired.push_back(retired);
+	for (const std::unique_ptr<Model> &pModel : models.meshes)
+	{
+		if (!pModel)
+			continue;
+
+		// A model's own materials are keyed on its address, which the next model may be given once
+		// this one is gone, so they go with it, now.
+		m_materials.Forget(*pModel);
+		Retired retired{m_frame};
+		pModel->TakeBuffers(retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer);
+		m_retired.push_back(retired);
+	}
 }
 
 

@@ -40,6 +40,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *pData, std::size_t siz
 	        }))
 		return 0;
 	Fuzz::Refuses<std::runtime_error>([&] { Animation::ReadGltfRig(*pFile); });
-	Fuzz::Refuses<std::runtime_error>([&] { Render::Model::FromGltf(*pFile); });
+	Fuzz::Refuses<std::runtime_error>([&] { Render::ModelSet::FromGltf(*pFile); });
 	return 0;
 }

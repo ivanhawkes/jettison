@@ -54,8 +54,8 @@ Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its p
 [J39](history.md#j39), first, done the same day, then texture coordinate sets by role,
 [J64](history.md#j64), after it in the same lane, done the same day, since J39's pages and J64's
 streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then the
-character controller, [J56](history.md#j56), done; the deform pass, [J51](#j51), on the streams J64
-fixed; then the material library, [J65](#j65), and the standard's names in the cook, [J66](#j66).
+character controller, [J56](history.md#j56), done; the deform pass, [J51](history.md#j51), on the
+streams J64 fixed, done; then the material library, [J65](#j65), and the standard's names in the cook, [J66](#j66).
 J37, also named, was already done.
 
 ## Waiting on you
@@ -384,7 +384,7 @@ the rows below say what each stage is, what it waits on, and which backlog items
 | --- | --- | --- | --- |
 | <a id="j40"></a>J40. GPU culling and mesh-shader drawing | Instances and meshlets culled on the GPU, drawn by task and mesh shaders in the prepass, opaque pass and cascades, in a deterministic order; the indexed path the fallback; the meshlet size timed. | [J39](history.md#j39) | The reference frames, the ground sample's included ([J28](history.md#j28)), recorded again |
 | <a id="j41"></a>J41. Occlusion culling | Two passes against a depth pyramid; scope says In. | J40 | — |
-| <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
+| <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](history.md#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
 | <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)) |
 | <a id="j44"></a>J44. Ray-traced sun shadows | One ray towards the sun in the lit programs' ray-query variant; the cascades the fallback. | J42 | — |
 | <a id="j45"></a>J45. Ray-traced local shadows | `castsShadows` opts a point or spot light in; a bounded number per pixel, nearest first. | J44 | The ray-traced half of [J27](#j27)'s spot and point shadows |
@@ -401,13 +401,13 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
-2026-11-29 ([current deliveries](#current-deliveries)), and J56 is [done](history.md#j56); the rest is scheduled apart from the
+2026-11-29 ([current deliveries](#current-deliveries)), and both are done ([J51](history.md#j51),
+[J56](history.md#j56)); the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
-| <a id="j51"></a>J51. The deform pass and rigs with several meshes | One compute pass skins each animated instance into its own vertex buffer, which every pass reads; several mesh nodes per model. | J37 | [J42](#j42) refits from it |
 | <a id="j52"></a>J52. Blend shapes | glTF morph targets read, cooked and applied in the deform pass; weight tracks; weights set by name. | J51 | — |
 | <a id="j53"></a>J53. Poses, cross-fades and layers | Clips sampled to poses and blended; a changed clip fades from the current pose; layers by joint mask. | J51 | Takes [J20](#j20)'s cross-fade row |
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Events in cooked glTF clips; foot contacts and each clip's speed found by the cook. | J37, J53 | Takes [J20](#j20)'s glTF-clip-events row |

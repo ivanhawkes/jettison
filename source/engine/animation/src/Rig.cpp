@@ -28,6 +28,12 @@ bool Rig::HasAnimation(std::string_view name) const
 }
 
 
+bool Rig::HasSkin() const
+{
+	return std::ranges::any_of(meshes, [](const RigMesh &mesh) { return !mesh.joints.empty(); });
+}
+
+
 float Rig::AnimationDuration(std::string_view name) const
 {
 	const Clip *clip = FindClip(clips, name);
@@ -35,11 +41,11 @@ float Rig::AnimationDuration(std::string_view name) const
 }
 
 
-void Rig::EvaluateSkin(
-    std::string_view animationName, float time, std::vector<glm::mat4> &jointMatrices,
-    glm::mat4 &meshNodeTransform) const
+void Rig::EvaluatePose(std::string_view animationName, float time, std::vector<MeshPose> &poses) const
 {
-	if (nodes.empty() || meshNodeIndex >= nodes.size())
+	if (nodes.empty() ||
+	    std::ranges::any_of(
+	        meshes, [&](const RigMesh &mesh) { return mesh.nodeIndex >= nodes.size(); }))
 		throw std::runtime_error("Cannot evaluate a skin without glTF node data");
 	std::vector<RigNode> pose = nodes;
 	if (!animationName.empty())
@@ -80,11 +86,19 @@ void Rig::EvaluateSkin(
 	for (std::size_t index = 0; index < pose.size(); ++index)
 		computeWorld(index);
 
-	meshNodeTransform = worldTransforms[meshNodeIndex];
-	const glm::mat4 inverseMeshTransform = glm::inverse(meshNodeTransform);
-	jointMatrices.resize(joints.size());
-	for (std::size_t index = 0; index < joints.size(); ++index)
-		jointMatrices[index] = inverseMeshTransform * worldTransforms[joints[index].nodeIndex] *
-		                       joints[index].inverseBindMatrix;
+	poses.resize(meshes.size());
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		const RigMesh &rigMesh = meshes[mesh];
+		MeshPose &meshPose = poses[mesh];
+		meshPose.mesh = rigMesh.meshIndex;
+		meshPose.transform = worldTransforms[rigMesh.nodeIndex];
+		const glm::mat4 inverseMeshTransform = glm::inverse(meshPose.transform);
+		meshPose.jointMatrices.resize(rigMesh.joints.size());
+		for (std::size_t index = 0; index < rigMesh.joints.size(); ++index)
+			meshPose.jointMatrices[index] = inverseMeshTransform *
+			                                worldTransforms[rigMesh.joints[index].nodeIndex] *
+			                                rigMesh.joints[index].inverseBindMatrix;
+	}
 }
 } // namespace Jettison::Animation

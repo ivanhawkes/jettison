@@ -473,7 +473,7 @@ flowchart TD
   TLAS is rebuilt every frame in render space, camera-relative, from instances within the
   ray-tracing range (off-screen casters included), as instance transforms already are. Bodies
   (planets) stay out of it: they are tested analytically, as spheres.
-- **Deforming meshes.** The characters track's deform pass ([J51](roadmap.md#j51)) writes each
+- **Deforming meshes.** The characters track's deform pass ([J51](history.md#j51), [as built](rendering.md#the-deform-pass)) writes each
   animated instance's vertices, blend shapes then skinning, which the raster reads and its
   bottom-level structure is built from. An animated instance is ray traced at the level it is
   drawn at, not at its model's ray-tracing level, so one deformed buffer serves both. While that
@@ -656,7 +656,10 @@ meshlets' fill on the CPU, since nothing draws them before J40, which times them
   same frame as with the scene fully loaded; no frame draws a model with nothing; the pool's
   residency shown in the dev tools; a generated scene with several times the budget's geometry
   stays within it, each share reported, and again with meshlets forced off; a scene whose fixed
-  share passes the budget follows the [overflow order](#memory), each step logged.
+  share passes the budget follows the [overflow order](#memory), each step logged; and many
+  instances of the generated figure under a small budget deform coarser levels, then the farthest
+  draw at rest, each step logged and the total within the budget ([J51](history.md#j51)'s last
+  criterion).
 
 ### J44. Ray-traced sun shadows
 

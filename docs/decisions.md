@@ -427,6 +427,32 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Rendering
 
+- **A skinned draw's posed vertices are its share of one buffer a frame, a position and a normal
+  of three floats each, at the model's vertex indices** (2026-11-29, J51). The deform pass writes,
+  for every vertex of the draw's model, 24 bytes: the position first, so an acceleration
+  structure's build and refit ([J42](roadmap.md#j42)) read it at that stride as it is
+  (`VK_FORMAT_R32G32B32_SFLOAT`), and the normal beside it, so hit shading
+  ([J47](roadmap.md#j47)) and the raster fetch a vertex's two from one place. The indices are the
+  model's, so its index buffer and stream table ([J64](history.md#j64)) serve the deformed vertices
+  unchanged and nothing of the sets is copied. The buffer is bound as a storage buffer, so the
+  smoke test's synchronisation validation sees the pass's write and the draws' reads, and there is
+  one a frame in flight, grown after its slot's fence as the instance buffer is. Rejected: positions
+  and normals as two streams, tighter for a refit, but a vertex stage would need the vertex count to
+  find its normal and hit shading two fetches; a buffer for each instance, a descriptor or an address
+  and a growth of its own each; one buffer shared by the frames in flight, half the memory, but a
+  growth would rewrite the descriptor sets of frames still in flight; the deformed vertices
+  bound as a vertex buffer, which needs a draw for each instance and serves neither J47 nor a mesh
+  shader. Mesh shaders
+  ([J40](roadmap.md#j40)) leave skinned draws on the indexed path, as their plan has it.
+  [Rendering](rendering.md#the-deform-pass)
+- **A model file is a model for each mesh, drawn once for each node** (2026-11-29, J51). A file's
+  geometry is a `Render::Model` for each glTF mesh a node draws (`Render::ModelSet`), and each
+  mesh node of its rig is a draw of its own with its node's transform and its own skin, so every
+  per-model path (levels of detail, materials and their roles, bounds, batching) works on a mesh
+  unchanged, and two nodes drawing one mesh share its model. A draw is told from another across
+  frames by its entity and the node's place in the rig. Rejected: one model holding every mesh as
+  runs of primitives, which would have made each of those paths learn of meshes.
+  [Rendering](rendering.md#models-and-textures)
 - **The cooked GLB is compressed with `EXT_meshopt_compression`, and its levels and cook key are in
   its mesh's and default scene's extras** (2026-11-28, J37a). fastgltf 1.0.1, the pinned reader and
   writer, parses both meshopt extensions but writes only `EXT_meshopt_compression`

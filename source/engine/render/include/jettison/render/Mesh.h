@@ -5,14 +5,16 @@
 // for the files that include it first.
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <cstdint>
 
 namespace Jettison::Render
 {
 // One vertex of a mesh's fixed layout, as the mesh programs read it (assets/shaders/include/
-// mesh_vertex.glsl); the Vulkan backend describes its attributes to the pipeline. Its texture
-// coordinate and colour sets are streams of their own, which the programs fetch by address
-// (render/vulkan/Model.h).
+// mesh_vertex.glsl), the position and normal, and the deform pass reads all of it by address, a word
+// at a time (assets/shaders/deform.comp's kVertex* offsets, which the asserts below hold to this);
+// the Vulkan backend describes its attributes to the pipeline. Its texture coordinate and colour sets
+// are streams of their own, which the programs fetch by address (render/vulkan/Model.h).
 struct Vertex
 {
 	glm::vec3 pos;
@@ -24,6 +26,12 @@ struct Vertex
 
 	bool operator==(const Vertex &other) const = default;
 };
+static_assert(sizeof(Vertex) == 88);
+static_assert(offsetof(Vertex, normal) == 12);
+static_assert(offsetof(Vertex, joints) == 24);
+static_assert(offsetof(Vertex, weights) == 40);
+static_assert(offsetof(Vertex, joints1) == 56);
+static_assert(offsetof(Vertex, weights1) == 72);
 
 // A level of detail: a run of a model's primitives, and its geometric error, the furthest its
 // surface strays from the model's finest, in the model's own units. Every level has the primitives

@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -19,11 +20,24 @@ struct RotationAnimationComponent
 	float angle{0.0f};
 };
 
-// The pose a rig's clip player produced this frame, for the renderer's joint palette.
+// One mesh node of a rig, as its clip posed it this frame (Animation::Rig::EvaluatePose).
+struct MeshPose
+{
+	// The glTF mesh the node draws, by its index in the model file.
+	std::size_t mesh{};
+
+	// The node in the model's space, which places the mesh within its file.
+	glm::mat4 transform{1.0f};
+
+	// A matrix for each of its skin's joints, relative to the node; none for a mesh without a skin.
+	std::vector<glm::mat4> jointMatrices;
+};
+
+// The pose a rig's clip player produced this frame, a pose for each of the rig's mesh nodes in the
+// rig's order, for the renderer's draws and its joint palette.
 struct SkeletonComponent
 {
-	std::vector<glm::mat4> jointMatrices;
-	glm::mat4 meshNodeTransform{1.0f};
+	std::vector<MeshPose> meshes;
 };
 
 struct AnimationPlayerComponent

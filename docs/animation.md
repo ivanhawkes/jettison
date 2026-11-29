@@ -17,7 +17,7 @@ entities, and the sequencer (`scene/Sequence.h`).
 | --- | --- |
 | Track | Keyframes for one path (translation, rotation or scale) of one node, interpolated linearly, by steps or by cubic spline (`Animation::Track`) |
 | Clip | Named tracks and, for a clip file's, named events, with a duration (`Animation::Clip`). Every kind of clip is sampled the same way (`Animation::Sample`) |
-| Rig | A glTF model's node hierarchy, the skin's joints bound to it, and its clips (`Animation::Rig`), read from the model file apart from the renderer |
+| Rig | A glTF model's node hierarchy, its mesh nodes with each one's skin bound to it, and its clips (`Animation::Rig`), read from the model file apart from the renderer |
 | Clip file | `animations/<name>.clip.yaml`: clips of tracks on named nodes, which a player binds to scene entities (`Animation::ClipFile`) |
 | Binding | One of a clip file's node names tied to one scene entity (`Scene::ClipBinding`). A node may be bound to several entities, which then move alike |
 | Clip event | A named moment in a clip, heard as playback crosses it (`Animation::ClipEvent`). The game gives the name its meaning. Not a simulation [event](glossary.md#event) |
@@ -46,7 +46,7 @@ This diagram shows how each kind reaches the screen and the speakers in one fram
 ```mermaid
 flowchart LR
     rot["RotationAnimationComponent"] --> world
-    gltf["AnimationPlayerComponent<br/>+ the model's Rig"] --> skel["SkeletonComponent<br/>joint matrices, mesh node"]
+    gltf["AnimationPlayerComponent<br/>+ the model's Rig"] --> skel["SkeletonComponent<br/>each mesh node's pose and joint matrices"]
     clipfile["ClipPlayerComponent<br/>+ its ClipFile"] --> pose["NodePoseComponent<br/>on each bound entity"]
     pose --> world["WorldTransformComponent<br/>composed in double"]
     skel --> render["Renderer"]
@@ -71,7 +71,8 @@ its last after its last key. It slerps rotations the shorter way and normalises 
 
 ### A glTF model's rig
 
-A model's file carries its rig: the node hierarchy, the skin on its one mesh node, and its clips.
+A model's file carries its rig: the node hierarchy, its mesh nodes, each with a skin of its own or
+none, and its clips.
 `Animation::ReadGltfRig` (`animation/RigLoader.h`) reads it through the resource manager, on the
 I/O worker, from the file's one parse (`Animation::ModelFile`, `geometry`'s reader, which reads a
 [cooked](rendering.md#the-cooked-model) file too), which the renderer's geometry is
@@ -79,14 +80,16 @@ made from too, so the file is read once for both ([models](rendering.md#models-a
 Posing a rig on the CPU waits on no GPU device and needs no module that has one.
 
 The model file's parse accepts a binary `.glb`, or a `.gltf` with its buffers embedded, since a
-resource's decode is given only the file's own bytes. The rig loader refuses a file with no nodes,
-or with other than one mesh node, and a clip whose sampler gives other than a value for each key
+resource's decode is given only the file's own bytes. The rig loader refuses a file with no nodes
+or no mesh node, and a clip whose sampler gives other than a value for each key
 (three for a cubic spline), which `Sample` would read past.
 
 Each frame, the update advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and
-holding one that does not loop at its end. It then calls `Rig::EvaluateSkin`, which writes a matrix
-for each joint, for the shaders' skinning, and the mesh node's transform, which places the mesh
-within its file. So a clip also moves a model with no skin: its mesh node is posed. Until the rig
+holding one that does not loop at its end. It then calls `Rig::EvaluatePose`, which writes a pose for
+each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file,
+and, for a node with a skin, a matrix for each joint, relative to the node, for the renderer's
+[deform pass](rendering.md#the-deform-pass). So a clip also moves a mesh with no skin: its node is
+posed, as a visor on a figure's neck is. Until the rig
 has loaded, the entity has no `SkeletonComponent` and the renderer does not draw the model. A clip
 the rig does not have is reported once, and the model is posed at rest.
 
@@ -413,8 +416,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 - The shell does not collect a sequence's events, so none is heard yet; a shot has no roll or depth
   of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
-- No blend shapes, blend spaces, layers or IK, and one mesh node a model: planned in
-  [characters](characters.md), J51 to J60.
+- No blend shapes, blend spaces, layers or IK: planned in [characters](characters.md), J52 to J60.
 
 ## Decisions
 

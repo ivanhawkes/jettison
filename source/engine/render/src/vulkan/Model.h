@@ -104,13 +104,15 @@ class Model
 
 	Model &operator=(const Model &) = delete;
 
-	// The geometry in a parsed glTF file: its one mesh node's triangle primitives, each with the base
-	// colour image its material names, embedded, since the file's bytes are all there is, and the
-	// mesh's levels of detail as the file has them (one, exact, for a file that was not cooked, which
-	// is logged as a warning). The node hierarchy, skin and clips are the animation module's to read
-	// from the same parse (Animation::ReadGltfRig), so the file is read once for both. Throws naming
-	// the file.
-	static std::unique_ptr<Model> FromGltf(const Geometry::GltfFile &file);
+	// The geometry of one of a parsed glTF file's meshes, by its index: its triangle primitives, each
+	// with the base colour image its material names, embedded, since the file's bytes are all there
+	// is, and its levels of detail as the file has them (one, exact, for a file that was not cooked).
+	// skinJoints is the fewest joints of the skins of the nodes that draw it, which its vertices'
+	// joints must be within, and 0 when one of them has no skin, which refuses a vertex with joints.
+	// Throws naming the file.
+	static std::unique_ptr<Model> FromGltf(
+	    const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints,
+	    std::string_view name);
 
 	// A model from geometry made in code: a primitive per level of detail, finest first, untextured,
 	// with a texture coordinate a vertex as its unique set and one colour as its base set. Each level's
@@ -127,7 +129,8 @@ class Model
 	    std::vector<MeshLevel> levels, const glm::vec3 &color, std::string_view name);
 
 	// Makes the buffers, named for the validation layer, and frees the CPU copy of the vertices and
-	// sets. Throws for sets past what the stream table's offsets reach.
+	// sets. Throws for sets past what the stream table's offsets reach. The vertex buffer has a device
+	// address, which the deform pass reads a skinned model's vertices through.
 	void Upload(DeviceContext &deviceContext, const std::string &name);
 
 	// The CPU copy of the vertices, empty once Upload has freed it.
@@ -173,19 +176,44 @@ class Model
 	// The stream table's address on the device, which a draw pushes (assets/shaders/include/draw.glsl).
 	VkDeviceAddress m_streamAddress{0};
 
+	// The vertices' address on the device, which the deform pass reads (assets/shaders/deform.comp),
+	// and their count, kept once Upload frees the CPU copy: a deformed draw has as many of its own.
+	VkDeviceAddress m_vertexAddress{0};
+	std::uint32_t m_vertexCount{0};
+
 	// The roles of its sets, in set order (Geometry::MeshSets), which a material's are found among.
 	std::vector<std::string> m_texCoordRoles;
 	std::vector<std::string> m_colorRoles;
 
   private:
-	void ReadGltf(const Geometry::GltfFile &file);
+	void ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints);
 
-	void ComputeBounds();
+	// The bounds and the vertex count, once the vertices are read or made.
+	void Finish();
 
 	std::vector<Vertex> m_vertices{};
 	std::vector<uint32_t> m_indices{};
 	std::vector<VertexSetStream> m_texCoordSets;
 	std::vector<VertexSetStream> m_colorSets;
 	std::string m_name;
+};
+
+// A model file's geometry: a Model for each of its meshes that a node draws, by the mesh's index in
+// the file, and null for one no node draws. A rig's mesh nodes (Animation::RigMesh) name their
+// meshes by the same index, and every node drawing one mesh shares its Model. The node hierarchy,
+// skins and clips are the animation module's to read from the same parse (Animation::ReadGltfRig),
+// so the file is read once for both. A procedural shape is a set of one.
+struct ModelSet
+{
+	std::vector<std::unique_ptr<Model>> meshes;
+
+	// Throws naming the file; logs a warning for a file that was not cooked.
+	static std::unique_ptr<ModelSet> FromGltf(const Geometry::GltfFile &file);
+
+	// The model of the mesh at index, or null for one the file has not or no node draws.
+	const Model *Mesh(std::size_t index) const
+	{
+		return index < meshes.size() ? meshes[index].get() : nullptr;
+	}
 };
 } // namespace Jettison::Render

@@ -43,13 +43,6 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	uvec4 effects;
 } frame;
 
-// The skin palette: every skinned draw's joint matrices, one after another. A draw finds its own
-// from the offset in its push constants.
-layout(std430, set = 0, binding = 1) readonly buffer JointPalette
-{
-	mat4 jointMatrices[];
-};
-
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to
 // the grid, and a fragment loops over its cluster's share of them (lighting.glsl).
 struct Light
@@ -77,8 +70,12 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 	Body bodies[];
 };
 
-// Binding 3 is the frame's material blocks, which material_block.glsl declares for the programs that
-// read them, and bindings 4 to 6 are the environment, which lighting.glsl declares. Bindings 7 to 9
+// Binding 1 is the skin palette, every skinned draw's joint matrices one after another, which the
+// deform pass reads (deform.comp), and binding 17 the frame's deformed vertices, which it writes and
+// mesh_vertex.glsl reads, kDeformedVertexFloats a vertex: a position and a normal in the model's
+// space (Render::GpuDeformedVertex). Binding 3 is the frame's material blocks, which
+// material_block.glsl declares for the programs that read them, and bindings 4 to 6 are the
+// environment, which lighting.glsl declares. Bindings 7 to 9
 // are the cluster grid, one set shared by the frames in flight as the render targets are: 7 the
 // clusters' bounds, which only the compute programs read, and 8 and 9 each cluster's offset and
 // count into the light index list, and the list, which the assignment program writes and
@@ -86,5 +83,7 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // the grid is. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
 // passes leave, which lighting.glsl declares.
+
+const uint kDeformedVertexFloats = 6u;
 
 #endif

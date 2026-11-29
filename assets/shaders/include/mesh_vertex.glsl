@@ -1,11 +1,8 @@
-// The mesh vertex, as Render::Vertex lays it out (render/vulkan/Model.h).
+// The mesh vertex's position and normal, as Render::Vertex lays them out (render/Mesh.h), at rest:
+// a deformed draw reads its own from the deform pass's output (DeformedPosition, DeformedNormal).
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
-layout(location = 2) in uvec4 inJoints;
-layout(location = 3) in vec4 inWeights;
-layout(location = 4) in uvec4 inJoints1;
-layout(location = 5) in vec4 inWeights1;
 
 // The model's texture coordinate and colour sets, fetched by address (vertex pulling): its stream
 // table, at the draw's streams, is Render's GpuVertexStream for each texture coordinate set and then
@@ -79,7 +76,7 @@ struct Instance
 {
 	// Object space to render space.
 	mat4 model;
-	// x: where the instance's joint matrices start in the skin palette, y: 1 when it is skinned,
+	// x: where the instance's deformed vertices start in the frame's, y: 1 when it is deformed,
 	// z: one more than its body's index in the frame's body list, 0 for none (frame.glsl), w: its
 	// object ID, which the depth prepass writes (post.glsl's ObjectOutline).
 	uvec4 skin;
@@ -91,3 +88,22 @@ layout(std430, set = 0, binding = 11) readonly buffer Instances
 {
 	Instance instances[];
 };
+
+// The frame's deformed vertices, as the deform pass left them (deform.comp, frame.glsl): a deformed
+// instance's own, at its model's vertex indices from where its skin.x says.
+layout(std430, set = 0, binding = 17) readonly buffer DeformedVertices
+{
+	float deformedVertices[];
+};
+
+vec3 DeformedPosition(Instance instance, uint vertex)
+{
+	uint at = (instance.skin.x + vertex) * kDeformedVertexFloats;
+	return vec3(deformedVertices[at], deformedVertices[at + 1u], deformedVertices[at + 2u]);
+}
+
+vec3 DeformedNormal(Instance instance, uint vertex)
+{
+	uint at = (instance.skin.x + vertex) * kDeformedVertexFloats + 3u;
+	return vec3(deformedVertices[at], deformedVertices[at + 1u], deformedVertices[at + 2u]);
+}

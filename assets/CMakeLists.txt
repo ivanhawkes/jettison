@@ -28,6 +28,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/bloom_up.frag
 	shaders/cluster_bounds.comp
 	shaders/cluster_lights.comp
+	shaders/deform.comp
 	shaders/outline_flood.frag
 	shaders/outline_seed.frag
 	shaders/outlines.frag

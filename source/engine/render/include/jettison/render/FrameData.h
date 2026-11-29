@@ -149,9 +149,9 @@ struct GpuInstance
 	// Object space to render space.
 	glm::mat4 model{1.0f};
 
-	// x: where the instance's joint matrices start in the skin palette, y: 1 when it is skinned, z:
-	// one more than the index of the body in the frame's list of them, 0 for none, w: its object ID
-	// (render/PostProcess.h).
+	// x: where the instance's deformed vertices start in the frame's (GpuDeformedVertex), y: 1 when it
+	// is deformed, z: one more than the index of the body in the frame's list of them, 0 for none, w:
+	// its object ID (render/PostProcess.h).
 	glm::uvec4 skin{0u};
 
 	// A scale on the material's glow, by channel (Scene::MeshComponent::emissiveScale).
@@ -160,6 +160,18 @@ struct GpuInstance
 static_assert(sizeof(GpuInstance) == 96);
 static_assert(offsetof(GpuInstance, skin) == 64);
 static_assert(offsetof(GpuInstance, emissiveScale) == 80);
+
+// One vertex of the frame's deformed vertices, in its model's space: deform.comp writes it and
+// mesh_vertex.glsl reads it, as floats, kDeformedVertexFloats a vertex (frame.glsl). Tightly packed,
+// with no vec4's alignment, so a deformed draw's positions are vertices of three floats at a 24-byte
+// stride, as an acceleration structure's build reads them (docs/characters.md, "The deform pass").
+struct GpuDeformedVertex
+{
+	glm::vec3 position{0.0f};
+	glm::vec3 normal{0.0f};
+};
+static_assert(sizeof(GpuDeformedVertex) == 24);
+static_assert(offsetof(GpuDeformedVertex, normal) == 12);
 
 // A slot of the particle pool, std430: particles.glsl's Particle. Device-local, shared by the frames
 // in flight, and stepped in place once a frame (docs/rendering-effects.md, "Particles").

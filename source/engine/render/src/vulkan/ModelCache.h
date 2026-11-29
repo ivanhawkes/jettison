@@ -57,9 +57,10 @@ class ModelCache
 	// no longer read by any submission, and is freed.
 	void BeginFrame(std::uint64_t frameNumber);
 
-	// The model the mesh draws this frame: null while its file loads for the first time, and after it
-	// failed, which the resource manager reports.
-	const Model *Resolve(const Scene::MeshComponent &mesh);
+	// The models the mesh draws this frame, one for each of its file's meshes, or one for a shape:
+	// null while its file loads for the first time, and after it failed, which the resource manager
+	// reports.
+	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
 
 	// Releases every model this frame did not resolve: after a scene reload, the ones the new scene
 	// does not draw.
@@ -73,12 +74,12 @@ class ModelCache
   private:
 	struct FileModel
 	{
-		Resource::ResourceHandle<Model> handle;
+		Resource::ResourceHandle<ModelSet> handle;
 		std::uint64_t resolvedFrame{0};
 	};
 	struct ShapeModel
 	{
-		std::unique_ptr<Model> model;
+		std::unique_ptr<ModelSet> models;
 		std::uint64_t resolvedFrame{0};
 	};
 	struct Retired
@@ -89,8 +90,8 @@ class ModelCache
 		Buffer streamBuffer{};
 	};
 
-	// The model's buffers and own materials into the queues, as of this frame.
-	void Retire(Model &model);
+	// The models' buffers and own materials into the queues, as of this frame.
+	void Retire(ModelSet &models);
 
 	void Free(Retired &retired);
 

@@ -257,35 +257,55 @@ std::vector<Vertex> ReadVertices(
 } // namespace
 
 
-void Model::ReadGltf(const Geometry::GltfFile &file)
+std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 {
 	const fastgltf::Asset &asset = file.Asset();
 	const std::string &path = file.Name();
-	std::optional<std::size_t> meshNode;
-	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
-	{
-		if (!asset.nodes[nodeIndex].meshIndex)
-			continue;
-		if (meshNode)
-			throw std::runtime_error(
-			    "This renderer currently expects one mesh node per glTF asset: " + path);
-		meshNode = nodeIndex;
-	}
-	if (!meshNode)
-		throw std::runtime_error("glTF model has no mesh node: " + path);
-	const auto meshIndex = *asset.nodes[*meshNode].meshIndex;
-	if (meshIndex >= asset.meshes.size())
-		throw std::runtime_error("glTF mesh index is out of range: " + path);
 
-	// The skin's joints, which the vertices' joint indices are into; the rig that poses them is the
-	// animation module's.
-	std::size_t skinJoints = 0;
-	if (const auto skinIndex = asset.nodes[*meshNode].skinIndex)
+	// For each mesh, the fewest joints of the skins of the nodes drawing it, 0 for one a node draws
+	// without a skin: its vertices' joint indices must hold for every node, and the rig that poses
+	// them is the animation module's.
+	std::vector<std::optional<std::size_t>> skinJoints(asset.meshes.size());
+	for (const fastgltf::Node &node : asset.nodes)
 	{
-		if (*skinIndex >= asset.skins.size())
-			throw std::runtime_error("glTF skin index is out of range: " + path);
-		skinJoints = asset.skins[*skinIndex].joints.size();
+		if (!node.meshIndex)
+			continue;
+		if (*node.meshIndex >= asset.meshes.size())
+			throw std::runtime_error("glTF mesh index is out of range: " + path);
+		std::size_t joints = 0;
+		if (node.skinIndex)
+		{
+			if (*node.skinIndex >= asset.skins.size())
+				throw std::runtime_error("glTF skin index is out of range: " + path);
+			joints = asset.skins[*node.skinIndex].joints.size();
+		}
+		std::optional<std::size_t> &fewest = skinJoints[*node.meshIndex];
+		fewest = std::min(fewest.value_or(joints), joints);
 	}
+	if (std::ranges::none_of(skinJoints, [](const auto &joints) { return joints.has_value(); }))
+		throw std::runtime_error("glTF model has no mesh node: " + path);
+
+	// A model is named as its file, with its mesh's index when the file has several.
+	auto pSet = std::make_unique<ModelSet>();
+	pSet->meshes.resize(asset.meshes.size());
+	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
+		if (skinJoints[mesh])
+			pSet->meshes[mesh] = Model::FromGltf(
+			    file, mesh, *skinJoints[mesh],
+			    asset.meshes.size() == 1 ? path : std::format("{}#{}", path, mesh));
+	if (file.CookKey().empty())
+		Core::Log(
+		    Core::Severity::Warning, kRender,
+		    "model {} was not cooked, so it draws as one level of detail; cook it with jettison_cook",
+		    path);
+	return pSet;
+}
+
+
+void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints)
+{
+	const fastgltf::Asset &asset = file.Asset();
+	const std::string &path = file.Name();
 
 	struct ReadPrimitive
 	{
@@ -301,7 +321,6 @@ void Model::ReadGltf(const Geometry::GltfFile &file)
 
 	// Each set's values for every vertex, as the vertices are read; a primitive without one has zeros
 	// for a texture coordinate and white for a colour, as glTF reads a missing COLOR_0.
-	m_name = path;
 	const auto &mesh = asset.meshes[meshIndex];
 	const Geometry::MeshSets &sets = file.Sets(meshIndex);
 	m_texCoordSets = SetStreams(asset, mesh, sets.texCoords.size(), "TEXCOORD_", kTexCoordComponents);
@@ -405,11 +424,6 @@ void Model::ReadGltf(const Geometry::GltfFile &file)
 
 	for (const Geometry::MeshLevel &level : levels)
 		m_lods.push_back({level.firstPrimitive, level.primitiveCount, level.error});
-	if (file.CookKey().empty())
-		Core::Log(
-		    Core::Severity::Warning, kRender,
-		    "model {} was not cooked, so it draws as one level of detail; cook it with jettison_cook",
-		    path);
-	ComputeBounds();
+	Finish();
 }
 } // namespace Jettison::Render

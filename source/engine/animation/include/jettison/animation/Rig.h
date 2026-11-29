@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <jettison/animation/Clip.h>
+#include <jettison/animation/Components.h>
 
 namespace Jettison::Animation
 {
@@ -27,24 +28,30 @@ struct SkinJoint
 	glm::mat4 inverseBindMatrix{1.0f};
 };
 
-// A mechanical rig: a node hierarchy, the joints of the skin bound to it, and the clips that move
-// it, apart from the renderer so that sampling a clip needs no device. The model loader fills it in
-// from glTF; nothing in it knows the file format. Its clips are sampled as a clip file's are
-// (Clip.h), which move scene nodes rather than a rig's (ClipFile.h); glTF has no place for events,
-// so a rig's clips have none.
+// A node that draws a mesh: the glTF mesh, by its index in the file, and the joints of its skin, none
+// when the node's transform alone places the mesh.
+struct RigMesh
+{
+	std::size_t nodeIndex{};
+	std::size_t meshIndex{};
+	std::vector<SkinJoint> joints;
+};
+
+// A mechanical rig: a node hierarchy, its mesh nodes with the joints of each one's skin bound to it,
+// and the clips that move it, apart from the renderer so that sampling a clip needs no device. The
+// model loader fills it in from glTF; nothing in it knows the file format. Its clips are sampled as a
+// clip file's are (Clip.h), which move scene nodes rather than a rig's (ClipFile.h); glTF has no place
+// for events, so a rig's clips have none.
 struct Rig
 {
 	std::vector<RigNode> nodes;
-	std::vector<SkinJoint> joints;
+
+	// In node order. Every mesh node shares the hierarchy and its clips.
+	std::vector<RigMesh> meshes;
 	std::vector<Clip> clips;
 
-	// The node carrying the mesh the skin deforms. Joint matrices are relative to it.
-	std::size_t meshNodeIndex{};
-
-	bool HasSkin() const
-	{
-		return !joints.empty();
-	}
+	// Whether any of its mesh nodes has a skin.
+	bool HasSkin() const;
 
 	bool HasSceneGraph() const
 	{
@@ -56,12 +63,10 @@ struct Rig
 	// The clip's duration in seconds, or zero for a clip the rig does not have.
 	float AnimationDuration(std::string_view name) const;
 
-	// Poses the rig at time seconds into the named clip, or at rest for an empty name, and writes
-	// one matrix per joint, in mesh-node space, and the mesh node's own transform. Throws for a
-	// clip the rig does not have and for a hierarchy with a cycle: both are load-time errors that
-	// reached the frame loop.
-	void EvaluateSkin(
-	    std::string_view animationName, float time, std::vector<glm::mat4> &jointMatrices,
-	    glm::mat4 &meshNodeTransform) const;
+	// Poses the rig at time seconds into the named clip, or at rest for an empty name, and writes a
+	// pose for each mesh node, in the order of meshes: the node's transform, and for a skinned one a
+	// matrix per joint in the node's space. Throws for a clip the rig does not have and for a hierarchy
+	// with a cycle: both are load-time errors that reached the frame loop.
+	void EvaluatePose(std::string_view animationName, float time, std::vector<MeshPose> &poses) const;
 };
 } // namespace Jettison::Animation

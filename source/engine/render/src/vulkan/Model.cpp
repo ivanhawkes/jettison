@@ -89,11 +89,7 @@ std::vector<VkVertexInputAttributeDescription> VertexAttributeDescriptions()
 {
 	return {
 	    {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, pos)},
-	    {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
-	    {2, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(Vertex, joints)},
-	    {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights)},
-	    {4, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(Vertex, joints1)},
-	    {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights1)}};
+	    {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)}};
 }
 
 
@@ -104,10 +100,13 @@ TextureData ModelPrimitive::DecodeBaseColor(TranscodeTarget target, std::string_
 }
 
 
-std::unique_ptr<Model> Model::FromGltf(const Geometry::GltfFile &file)
+std::unique_ptr<Model> Model::FromGltf(
+    const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints,
+    std::string_view name)
 {
 	auto pModel = std::make_unique<Model>();
-	pModel->ReadGltf(file);
+	pModel->m_name = name;
+	pModel->ReadGltf(file, meshIndex, skinJoints);
 	return pModel;
 }
 
@@ -147,7 +146,7 @@ std::unique_ptr<Model> Model::FromMeshes(
 		model.m_lods.push_back({static_cast<uint32_t>(model.m_primitives.size()), 1, level.error});
 		model.m_primitives.push_back({firstIndex, static_cast<uint32_t>(level.indices.size()), {}});
 	}
-	model.ComputeBounds();
+	model.Finish();
 	return pModel;
 }
 
@@ -156,7 +155,9 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name)
 {
 	m_vertexBuffer = deviceContext.CreateDeviceBuffer(
 	    m_vertices.data(), static_cast<VkDeviceSize>(sizeof(m_vertices[0])) * m_vertices.size(),
-	    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, name + "-vertex");
+	    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	    name + "-vertex");
+	m_vertexAddress = deviceContext.GetBufferAddress(m_vertexBuffer);
 	m_indexBuffer = deviceContext.CreateDeviceBuffer(
 	    m_indices.data(), static_cast<VkDeviceSize>(sizeof(m_indices[0])) * m_indices.size(),
 	    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, name + "-index");
@@ -182,11 +183,15 @@ void Model::TakeBuffers(Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &strea
 	indexBuffer = std::exchange(m_indexBuffer, {});
 	streamBuffer = std::exchange(m_streamBuffer, {});
 	m_streamAddress = 0;
+	m_vertexAddress = 0;
 }
 
 
-void Model::ComputeBounds()
+void Model::Finish()
 {
+	if (m_vertices.size() > std::numeric_limits<std::uint32_t>::max())
+		throw std::runtime_error("A model has more vertices than a 32-bit index reaches: " + m_name);
+	m_vertexCount = static_cast<std::uint32_t>(m_vertices.size());
 	if (m_vertices.empty())
 	{
 		m_bounds = {};

@@ -1594,6 +1594,9 @@ void Application::DrawRendererPanel()
 	    "Transparent: %u draws; %u emitters in %u particle slots", stats.transparentBatches,
 	    stats.emitters, stats.particleSlots);
 	ImGui::Text("Outlines %u", stats.outlines);
+	ImGui::Text(
+	    "Deformed: %u draws, %u vertices, %.1f KiB", stats.deformedDraws, stats.deformedVertices,
+	    static_cast<double>(stats.deformedBytes) / 1024.0);
 	bool prepass = m_pRenderer->GetDepthPrepass();
 	if (ImGui::Checkbox("Depth prepass", &prepass))
 		m_pRenderer->SetDepthPrepass(prepass);
@@ -1665,7 +1668,8 @@ void Application::ReportBenchmark() const
 	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, {} triangles\n"
 	    "Lights {}, {} listed\n"
 	    "Transparent: {} draws; {} emitters in {} particle slots\n"
-	    "Outlines {}",
+	    "Outlines {}\n"
+	    "Deformed: {} draws, {} vertices, {} bytes",
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
@@ -1676,7 +1680,7 @@ void Application::ReportBenchmark() const
 	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0],
 	    stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowTriangles,
 	    stats.lights, stats.listedLights, stats.transparentBatches, stats.emitters, stats.particleSlots,
-	    stats.outlines);
+	    stats.outlines, stats.deformedDraws, stats.deformedVertices, stats.deformedBytes);
 }
 
 

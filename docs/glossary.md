@@ -165,7 +165,8 @@ is the same every run. See [Simulation](simulation.md#definitions).
 ### Deform pass
 
 The compute pass that applies blend shapes and then skinning to each animated instance, once a
-frame, into vertices every later pass and the ray-tracing refits read. Planned: see [characters](characters.md).
+frame, into vertices every later pass and the ray-tracing refits read. Its skinning is built, the
+blend shapes planned: see [rendering](rendering.md#the-deform-pass) and [characters](characters.md).
 
 ### Depth pyramid
 
@@ -594,8 +595,8 @@ a cache learns a resource was released. See [Files, packs and mods](files-and-mo
 
 ### Rig
 
-A model's node hierarchy, the joints of its skin and the clips that move it (`Animation::Rig`),
-loaded from glTF and kept apart from the renderer. See [Animation and cinematics](animation.md).
+A model's node hierarchy, its mesh nodes with the joints of each one's skin, and the clips that move
+them (`Animation::Rig`), loaded from glTF and kept apart from the renderer. See [Animation and cinematics](animation.md).
 
 ### Save
 

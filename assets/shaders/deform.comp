@@ -1,0 +1,92 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// The deform pass (docs/characters.md, "The deform pass"): one dispatch a deformed draw, one
+// invocation a vertex of its model, posed by its skin's joints, up to eight, into the draw's share of
+// the frame's deformed vertices, which every pass that draws it reads in place of the model's own
+// (mesh_vertex.glsl). The position and normal are in the model's space, as the vertex stage made them
+// when it skinned, so the passes after it place them by the instance's transform as before.
+
+#include "frame.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform DeformDispatch
+{
+	// The device address of the model's vertices (Render::Vertex), low word first.
+	uvec2 vertices;
+	uint vertexCount;
+	// Where the draw's joint matrices start in the skin palette, and its vertices in the frame's
+	// deformed vertices (Render::DeformRange).
+	uint firstJoint;
+	uint firstVertex;
+} deform;
+
+layout(std430, set = 0, binding = 1) readonly buffer JointPalette
+{
+	mat4 jointMatrices[];
+};
+
+layout(std430, set = 0, binding = 17) writeonly buffer DeformedVertices
+{
+	float deformedVertices[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ModelVertices
+{
+	uint words[];
+};
+
+// Render::Vertex in words, which render/Mesh.h asserts the offsets of.
+const uint kVertexWords = 22u;
+const uint kVertexNormal = 3u;
+const uint kVertexJoints = 6u;
+const uint kVertexWeights = 10u;
+const uint kVertexJoints1 = 14u;
+const uint kVertexWeights1 = 18u;
+
+vec4 Floats(ModelVertices model, uint at)
+{
+	return uintBitsToFloat(
+	    uvec4(model.words[at], model.words[at + 1u], model.words[at + 2u], model.words[at + 3u]));
+}
+
+uvec4 Words(ModelVertices model, uint at)
+{
+	return uvec4(model.words[at], model.words[at + 1u], model.words[at + 2u], model.words[at + 3u]);
+}
+
+void main()
+{
+	uint vertex = gl_GlobalInvocationID.x;
+	if (vertex >= deform.vertexCount)
+		return;
+	ModelVertices model = ModelVertices(deform.vertices);
+	uint at = vertex * kVertexWords;
+	vec3 position = uintBitsToFloat(uvec3(model.words[at], model.words[at + 1u], model.words[at + 2u]));
+	vec3 normal = uintBitsToFloat(uvec3(
+	    model.words[at + kVertexNormal], model.words[at + kVertexNormal + 1u],
+	    model.words[at + kVertexNormal + 2u]));
+	uvec4 joints = Words(model, at + kVertexJoints) + deform.firstJoint;
+	vec4 weights = Floats(model, at + kVertexWeights);
+	uvec4 joints1 = Words(model, at + kVertexJoints1) + deform.firstJoint;
+	vec4 weights1 = Floats(model, at + kVertexWeights1);
+
+	// Summed in the order the vertex stage summed them when it skinned, so the frames it drew hold.
+	mat4 skin = weights.x * jointMatrices[joints.x] + weights.y * jointMatrices[joints.y] +
+	            weights.z * jointMatrices[joints.z] + weights.w * jointMatrices[joints.w] +
+	            weights1.x * jointMatrices[joints1.x] + weights1.y * jointMatrices[joints1.y] +
+	            weights1.z * jointMatrices[joints1.z] + weights1.w * jointMatrices[joints1.w];
+	vec3 posed = (skin * vec4(position, 1.0)).xyz;
+	vec3 posedNormal = mat3(skin) * normal;
+
+	uint written = (deform.firstVertex + vertex) * kDeformedVertexFloats;
+	deformedVertices[written] = posed.x;
+	deformedVertices[written + 1u] = posed.y;
+	deformedVertices[written + 2u] = posed.z;
+	deformedVertices[written + 3u] = posedNormal.x;
+	deformedVertices[written + 4u] = posedNormal.y;
+	deformedVertices[written + 5u] = posedNormal.z;
+}

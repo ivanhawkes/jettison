@@ -259,8 +259,7 @@ void SceneUpdateSystem::Update(
 				clipName = player->clipName;
 				animationTime = player->time;
 			}
-			rig->EvaluateSkin(
-			    clipName, animationTime, skeleton.jointMatrices, skeleton.meshNodeTransform);
+			rig->EvaluatePose(clipName, animationTime, skeleton.meshes);
 		}
 
 	// Every pose made again from the clips playing this frame, so a node no clip is bound to any

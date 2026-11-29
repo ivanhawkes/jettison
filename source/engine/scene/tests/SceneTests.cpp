@@ -638,7 +638,8 @@ TEST_CASE("Scene: the shipped scenes load, and each model is posed once its rig 
 		CAPTURE(mesh.model);
 		const auto *skeleton = registry.try_get<Animation::SkeletonComponent>(entity);
 		REQUIRE(skeleton != nullptr);
-		if (!skeleton->jointMatrices.empty())
+		REQUIRE(skeleton->meshes.size() == 1);
+		if (!skeleton->meshes[0].jointMatrices.empty())
 		{
 			++skinned;
 

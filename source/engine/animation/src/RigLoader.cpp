@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <format>
 #include <memory>
-#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -129,27 +128,22 @@ Rig ReadGltfRig(const ModelFile &file)
 		}
 	}
 
-	std::optional<std::size_t> meshNode;
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
-		if (!asset.nodes[nodeIndex].meshIndex)
+		const fastgltf::Node &node = asset.nodes[nodeIndex];
+		if (!node.meshIndex)
 			continue;
-		if (meshNode)
-			throw std::runtime_error(
-			    "This renderer currently expects one mesh node per glTF asset: " + label);
-		meshNode = nodeIndex;
-	}
-	if (!meshNode)
-		throw std::runtime_error("glTF model has no mesh node: " + label);
-	rig.meshNodeIndex = *meshNode;
-
-	if (asset.nodes[rig.meshNodeIndex].skinIndex)
-	{
-		const std::size_t skinIndex = *asset.nodes[rig.meshNodeIndex].skinIndex;
-		if (skinIndex >= asset.skins.size())
+		if (*node.meshIndex >= asset.meshes.size())
+			throw std::runtime_error("glTF mesh index is out of range: " + label);
+		RigMesh &mesh = rig.meshes.emplace_back();
+		mesh.nodeIndex = nodeIndex;
+		mesh.meshIndex = *node.meshIndex;
+		if (!node.skinIndex)
+			continue;
+		if (*node.skinIndex >= asset.skins.size())
 			throw std::runtime_error("glTF skin index is out of range: " + label);
-		const auto &skin = asset.skins[skinIndex];
-		rig.joints.reserve(skin.joints.size());
+		const auto &skin = asset.skins[*node.skinIndex];
+		mesh.joints.reserve(skin.joints.size());
 		std::vector<glm::mat4> inverseBindMatrices(skin.joints.size(), glm::mat4{1.0f});
 		if (skin.inverseBindMatrices)
 		{
@@ -164,9 +158,11 @@ Rig ReadGltfRig(const ModelFile &file)
 		{
 			if (skin.joints[index] >= rig.nodes.size())
 				throw std::runtime_error("glTF skin joint node index is out of range");
-			rig.joints.push_back({skin.joints[index], inverseBindMatrices[index]});
+			mesh.joints.push_back({skin.joints[index], inverseBindMatrices[index]});
 		}
 	}
+	if (rig.meshes.empty())
+		throw std::runtime_error("glTF model has no mesh node: " + label);
 
 	for (std::size_t index = 0; index < asset.animations.size(); ++index)
 		rig.clips.push_back(ReadClip(asset, asset.animations[index], index, label));

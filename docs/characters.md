@@ -6,7 +6,7 @@ The plan, agreed on 2026-11-25, for animated people:
 - walking driven by blend spaces over a character controller;
 - skin, eyes and hair cards to shade them.
 
-It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The character controller, J56, is done ([history](history.md#j56)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
+It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, and the character controller, J56, are done ([J51](history.md#j51), [J56](history.md#j56)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
 It began from a Gemini transcript. Every claim in it was checked against this repository, the glTF specification, the Blender exporter's source and the libraries' own repositories; [what was checked](#facts-checked) says which held.
 
@@ -59,11 +59,11 @@ The user's answers in the planning interview, 2026-11-25:
 
 | Part | Today | Where |
 | --- | --- | --- |
-| Rig | One node hierarchy, one skin, one mesh node; a model with more mesh nodes is refused | `animation/Rig.h`, `RigLoader.cpp` |
+| Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](history.md#j51)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
 | Morph channels | Skipped: the rig loader passes over a `weights` channel | `RigLoader.cpp:62` |
 | Playback | One clip per entity (`AnimationPlayerComponent`), no blending; a changed clip starts from its first pose ([J20](roadmap.md#j20)) | `animation/Components.h` |
-| Skinning | In the vertex shaders, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame; a skinned draw is never culled | `render/Mesh.h`, `FrameData.h` |
+| Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
 | Materials | glTF metallic-roughness and materials as data; no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
 | Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
@@ -124,7 +124,7 @@ flowchart LR
 
 ### Rigs with several meshes
 
-A model may have several mesh nodes, each with its own skin or none, sharing one node hierarchy and one set of clips. Shape weights are addressed by name across the model, so `eyeBlinkLeft` set once moves the face mesh and the eyelashes alike; a mesh without the name ignores it. The renderer draws each mesh node's primitives, as it draws primitives now.
+A model may have several mesh nodes, each with its own skin or none, sharing one node hierarchy and one set of clips. Shape weights are addressed by name across the model, so `eyeBlinkLeft` set once moves the face mesh and the eyelashes alike; a mesh without the name ignores it. Each mesh node is a draw of its own, placed by its node and posed by its own skin, and a mesh two nodes draw is one model they share (built in [J51](history.md#j51): [models](rendering.md#models-and-textures)).
 
 ### Blend shapes
 
@@ -136,7 +136,7 @@ A model may have several mesh nodes, each with its own skin or none, sharing one
 
 ### The deform pass
 
-One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own. It applies the shapes, then the joints, up to eight a vertex, as the vertex shaders do now. Every pass reads those vertices, and the vertex shaders stop skinning. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds.
+One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](roadmap.md#j52)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. The joints' part is built ([J51](history.md#j51)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
 
 ### Poses, cross-fades and layers
 
@@ -242,6 +242,8 @@ flowchart LR
 ```
 
 ### J51. The deform pass and rigs with several meshes
+
+Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rendering.md#the-deform-pass). The last criterion, under the geometry budget, moved to [J43](dense-geometry-and-ray-tracing.md#j43-streaming), which delivers the budget.
 
 - **Delivers.**
   - The compute pass that skins each animated instance into its own vertex buffer, with every pass reading it; the vertex shaders' skinning removed.
@@ -387,7 +389,7 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
 | [J44](roadmap.md#j44) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](roadmap.md#j49) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
 | [J21](roadmap.md#j21) | Lip sync needs a voice's play position from audio |
-| [J28](history.md#j28) | Its skinned reference frames are recorded again in J51 if they move |
+| [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |
 | [Dense geometry](dense-geometry-and-ray-tracing.md) | Its "no alpha-tested geometry" holds until J59; its deforming meshes come from J51 |
 
 ## Expected issues
