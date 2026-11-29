@@ -103,8 +103,8 @@ struct DeformRange
 };
 
 // Each skinned draw's range, in draw order, its joint matrices appended to the palette; every other
-// draw's is empty. Returns the deformed vertices of every draw together. Throws when the palette or
-// the vertices pass what the shaders' 32-bit offsets reach.
+// draw's is empty. Returns the deformed vertices of every draw together. The palette and the vertices
+// must stay within the shaders' 32-bit offsets, verified in every build.
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::vector<DeformRange> &ranges,
     std::vector<glm::mat4> &palette);

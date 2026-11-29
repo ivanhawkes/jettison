@@ -1,9 +1,9 @@
 #include "vulkan/SceneDraws.h"
 
 #include <limits>
-#include <stdexcept>
 #include <utility>
 
+#include <jettison/core/Assert.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/PostProcess.h>
 #include <jettison/scene/Components.h>
@@ -134,10 +134,10 @@ std::uint32_t PlanDeforms(
 		if (draw.model == nullptr || !draw.Skinned())
 			continue;
 		const std::vector<glm::mat4> &joints = draw.pose->jointMatrices;
-		if (palette.size() > std::numeric_limits<std::uint32_t>::max() - joints.size())
-			throw std::runtime_error("Scene skin palette exceeds the Vulkan draw offset range");
-		if (draw.model->m_vertexCount > std::numeric_limits<std::uint32_t>::max() - vertices)
-			throw std::runtime_error("Scene deformed vertices exceed the Vulkan draw offset range");
+		// Past 2^32 joints or vertices no frame fits in memory; a wrapped offset would write elsewhere.
+		JETTISON_VERIFY(joints.size() <= std::numeric_limits<std::uint32_t>::max() - palette.size());
+		JETTISON_VERIFY(
+		    draw.model->m_vertexCount <= std::numeric_limits<std::uint32_t>::max() - vertices);
 		ranges[drawIndex] = {
 		    draw.model, static_cast<std::uint32_t>(palette.size()), vertices,
 		    draw.model->m_vertexCount};
