@@ -232,6 +232,48 @@ TEST_CASE("Model: a cooked file's levels of detail, and its materials from the f
 }
 
 
+TEST_CASE(
+    "Model: a cooked primitive draws the library material its material binds, and not its own image")
+{
+	const auto source = Geometry::GltfFile::Parse(ReadContent("models/crate.glb"), "crate.glb");
+	const auto cook = [&](const std::string &sides)
+	{
+		const std::vector<Geometry::LibraryMaterial> library{
+		    {sides, {}, {}}, {"materials/props/crate-frame.material.yaml", {}, {}}};
+		return Geometry::GltfFile::Parse(
+		    Geometry::CookModel(*source, {}, "key", {}, {}, library), "crate.glb");
+	};
+	const auto model = OnlyMesh(*cook("materials/props/crate-sides.material.yaml"));
+	REQUIRE(model->m_lods[0].primitiveCount == 2);
+	CHECK(model->m_primitives[0].material == "materials/props/crate-sides.material.yaml");
+	CHECK(model->m_primitives[1].material == "materials/props/crate-frame.material.yaml");
+	CHECK(model->m_primitives[0].baseColorImageData.empty());
+	CHECK(model->m_primitives[1].baseColorImageData.empty());
+
+	// The path is the file's, read before anything follows it.
+	CHECK_THROWS_WITH_AS(
+	    ModelSet::FromGltf(*cook("../crate-sides.material.yaml")),
+	    doctest::Contains("library material '../crate-sides.material.yaml' is not a virtual path"),
+	    std::runtime_error);
+
+	// Every mesh of a file binds its own: the cooked figure's three.
+	const auto figure = Geometry::GltfFile::Parse(
+	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb"),
+	    "figure.glb");
+	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*figure);
+	REQUIRE(set->meshes.size() == 3);
+	const char *bound[] = {
+	    "materials/characters/figure-cloth.material.yaml",
+	    "materials/characters/figure-skin.material.yaml",
+	    "materials/characters/figure-visor.material.yaml"};
+	for (std::size_t mesh = 0; mesh < set->meshes.size(); ++mesh)
+	{
+		REQUIRE(set->meshes[mesh] != nullptr);
+		CHECK(set->meshes[mesh]->m_primitives[0].material == bound[mesh]);
+	}
+}
+
+
 TEST_CASE("Model: a base colour through KHR_texture_basisu decodes as KTX 2, a PNG through stb_image")
 {
 	const auto image = ReadContent("textures/panels/panels-emissive.ktx2");

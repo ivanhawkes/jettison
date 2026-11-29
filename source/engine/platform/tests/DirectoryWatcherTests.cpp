@@ -1,6 +1,7 @@
 #include <jettison/platform/DirectoryWatcher.h>
 
 #include <doctest/doctest.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -17,7 +18,9 @@ namespace
 {
 struct Tree
 {
-	explicit Tree(const char *name) : root{fs::temp_directory_path() / "jettison-watcher-tests" / name}
+	explicit Tree(const char *name)
+	    : root{
+	          fs::temp_directory_path() / ("jettison-watcher-tests-" + std::to_string(getpid())) / name}
 	{
 		fs::remove_all(root);
 		fs::create_directories(root);

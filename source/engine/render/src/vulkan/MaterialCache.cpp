@@ -424,7 +424,7 @@ void MaterialCache::ReleaseNamed(NamedMaterial &material)
 }
 
 
-void MaterialCache::EnsureModel(const Model &model, std::vector<glm::vec4> &parameters)
+void MaterialCache::EnsureModel(const Model &model, double time, std::vector<glm::vec4> &parameters)
 {
 	ModelMaterials &materials = m_models[&model];
 	if (materials.parameterFrame == m_frame)
@@ -458,6 +458,26 @@ void MaterialCache::EnsureModel(const Model &model, std::vector<glm::vec4> &para
 	for (std::size_t primitive = 0; primitive < materials.primitives.size(); ++primitive)
 	{
 		ModelMaterial &material = materials.primitives[primitive];
+		if (const std::string &library = model.m_primitives[primitive].material; !library.empty())
+		{
+			// Each primitive is recorded in the pass its draw is in, so a transparent one would be
+			// blended among the opaque surfaces, unsorted.
+			const Binding *pBound = Resolve(library, model, time, parameters);
+			if (pBound != nullptr && pBound->transparent && !material.transparentLogged)
+			{
+				material.transparentLogged = true;
+				Core::Log(
+				    Core::Severity::Warning, kRender,
+				    "library material '{}' is transparent, which {}'s own material cannot be: it "
+				    "draws with the default",
+				    library, model.Name());
+			}
+			if (pBound != nullptr && !pBound->transparent)
+			{
+				material.binding = *pBound;
+				continue;
+			}
+		}
 		TextureSlots slots = FallbackSlots(defaults);
 		MaterialSets primitiveSets = sets;
 		const std::size_t texCoords = model.m_primitives[primitive].baseColorTexCoord;
@@ -470,7 +490,8 @@ void MaterialCache::EnsureModel(const Model &model, std::vector<glm::vec4> &para
 				primitiveSets.texCoordMask = 1u << texCoords;
 			}
 		}
-		material.parameterOffset = static_cast<std::uint32_t>(parameters.size());
+		material.binding = {
+		    m_pDefaultProgram->pipeline, static_cast<std::uint32_t>(parameters.size()), false};
 		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}
 	materials.parameterFrame = m_frame;
@@ -483,7 +504,7 @@ MaterialCache::Binding MaterialCache::Ensure(const Model &model, std::size_t pri
 	if (found == m_models.end() || found->second.parameterFrame != m_frame ||
 	    primitiveIndex >= found->second.primitives.size())
 		throw std::runtime_error("A model's own material was drawn before it was placed this frame");
-	return {m_pDefaultProgram->pipeline, found->second.primitives[primitiveIndex].parameterOffset};
+	return found->second.primitives[primitiveIndex].binding;
 }
 
 

@@ -84,6 +84,11 @@ struct ModelPrimitive
 	// The texture coordinate set its base colour texture reads, by index, as glTF names it.
 	std::size_t baseColorTexCoord{0};
 
+	// The library material its glTF material binds, by virtual path, as a cooked file's material
+	// extras name it (Geometry::GltfFile::LibraryMaterial): drawn in place of the base colour image,
+	// which it then has none of. Empty for a primitive that binds none.
+	std::string material{};
+
 	// The image decoded, sRGB as glTF says a base colour is, unless a KTX 2 file says otherwise.
 	TextureData DecodeBaseColor(TranscodeTarget target, std::string_view name) const;
 };
@@ -105,11 +110,11 @@ class Model
 	Model &operator=(const Model &) = delete;
 
 	// The geometry of one of a parsed glTF file's meshes, by its index: its triangle primitives, each
-	// with the base colour image its material names, embedded, since the file's bytes are all there
-	// is, and its levels of detail as the file has them (one, exact, for a file that was not cooked).
-	// skinJoints is the fewest joints of the skins of the nodes that draw it, which its vertices'
-	// joints must be within, and 0 when one of them has no skin, which refuses a vertex with joints.
-	// Throws naming the file.
+	// with the library material its material binds, or else the base colour image its material names,
+	// embedded, since the file's bytes are all there is, and its levels of detail as the file has them
+	// (one, exact, for a file that was not cooked). skinJoints is the fewest joints of the skins of the
+	// nodes that draw it, which its vertices' joints must be within, and 0 when one of them has no
+	// skin, which refuses a vertex with joints. Throws naming the file.
 	static std::unique_ptr<Model> FromGltf(
 	    const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints,
 	    std::string_view name);

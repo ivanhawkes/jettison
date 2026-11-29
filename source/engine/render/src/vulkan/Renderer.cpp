@@ -1984,7 +1984,7 @@ void Renderer::WriteMaterials(FrameData &frame, const std::vector<SceneDrawComma
 	// A draw with no material of its own to draw, or one not drawable yet, draws its model's.
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		if (m_drawMaterials[drawIndex] == nullptr && draws[drawIndex].model != nullptr)
-			m_pMaterials->EnsureModel(*draws[drawIndex].model, m_materialParameters);
+			m_pMaterials->EnsureModel(*draws[drawIndex].model, time, m_materialParameters);
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
 	const VkDeviceSize bytes = m_materialParameters.size() * sizeof(glm::vec4);

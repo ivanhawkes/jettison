@@ -381,8 +381,34 @@ and the dev tools' own shader (`imgui.frag`) are not read again.
 `MaterialCache` loads materials and their textures through the resource manager, and takes a
 texture's new element into the material's block when it reloads. A material that cannot be drawn (its program missing,
 or a parameter its program lacks) is logged once, and the draw falls back to the model's own. A
-model without a material draws with its own base-colour texture through `mesh`, a block for each
-of its primitives.
+draw with no material of its own draws its model's, each primitive's in a block of its own: a cooked
+model's library materials (below), and a model that was not cooked, or a procedural shape, the
+default program with its own base-colour texture.
+
+<a id="the-material-library"></a>**The material library.** A cooked model's look is the library's.
+Each glTF material's name binds the material file of that name, `<name>.material.yaml` anywhere
+under `materials/` (`materials/props/crate-sides.material.yaml` for `crate-sides`, as the [art
+standards](../../manifest/docs/art-standards.md#names) lay the library out), and the glTF's own
+material values are not read, so a shared material, a trim sheet's, changes in one file
+([decided](decisions.md#rendering)). The cook refuses, naming the model and the name, a material with
+no name, or whose name the library has no file for or more than one; and, naming the model, the file
+and the role, a file that does not read as YAML, or whose texture's `uv` or whose `vertexColor`
+names a role the primitive it is on lacks, checked per primitive as glTF's own textures are
+([texture coordinate sets](#texture-coordinate-sets)); a default role a primitive lacks is read as
+nothing. Those two fields are all the cook reads of the file, the rest being the material cache's to
+check as it loads. The file's virtual path goes into the material's extras ([the cooked
+model](#the-cooked-model)), and the files each of a model's names finds, and their bytes, into its cook
+key, so a library file edited, added or removed cooks the models that name it again. The model loader
+takes the path for each primitive (`ModelPrimitive::material`), refusing one that is not a virtual
+path, and the material cache draws it as a named material bound to the model's sets, at the
+presentation time. A mesh's `material` still overrides it for the whole draw. While it loads, or
+once it has failed, the primitive draws the default program at its defaults; so does a transparent
+one, logged once, since a draw's primitives are recorded in one pass (below). A model that was not
+cooked draws each primitive's base-colour texture through `mesh` as before, logged as a warning that
+names `jettison_cook`. Each mesh of a file binds its own primitives' (`Render::ModelSet`). The test
+content's crates, arm, asteroids, station kit and figure bind theirs
+(`source/test/content/materials`), the crates' and the arm's with the images their glTFs carry, and
+the reference frames are the same to the pixel as when they drew those images themselves.
 
 ### Models and textures
 
@@ -405,9 +431,10 @@ memory beside them; a model first asked for after that reads the file again.
 A model's levels of detail are its file's (`GltfFile::Levels`), chosen by `SelectLod`
 (`render/Culling.h`); a cooked file's levels share their source primitive's vertices, read once,
 and their materials are the finest level's. A file that was not cooked is one level, exact, and is
-logged as a warning naming `jettison_cook`. A model's own base-colour image is a KTX 2 file where
-its texture names it through `KHR_texture_basisu`, as a cooked file's does, and otherwise decoded
-by stb_image (below). The deform pass reads all eight of a vertex's joint matrices whatever their
+logged as a warning naming `jettison_cook`. A model's own base-colour image, which a primitive that
+binds a library material does not read ([the material library](#the-material-library)), is a KTX 2
+file where its texture names it through `KHR_texture_basisu`, as a cooked file's does, and otherwise
+decoded by stb_image (below). The deform pass reads all eight of a vertex's joint matrices whatever their
 weights, so a joint of no weight is read as the skin's first, and one weighed past the skin's
 joints is refused: for a mesh several nodes draw, past the fewest of their skins' joints, and a mesh
 with joints that a node draws with no skin is refused too.
@@ -596,12 +623,16 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   file, a mesh with more than eight sets of a kind or with more than one and fewer roles than sets, a
   glTF material whose texture reads a set the primitive it is on lacks (glTF's rule, whatever the
   mesh's other primitives have; a primitive with no set may read set 0, which draws as zeros), and a
-  texture coordinate that is not finite.
-  A material file is bound to a mesh by a scene, which the cook does not read, so the material cache
-  checks its roles when it draws; the material library ([J65](roadmap.md#j65)) binds one in the cook.
+  texture coordinate that is not finite; and a library material reading a role its primitive lacks
+  ([the material library](#the-material-library)). A material file a scene binds to a mesh is checked
+  by the material cache when it draws, since the cook reads no scene.
   The range is in the extras, not in `KHR_texture_transform` on each material's texture as
   `KHR_mesh_quantization` suggests, so another glTF viewer shows a set outside [0, 1] squeezed into it
   ([decided](decisions.md#rendering)).
+- **Materials.** Each material's extras name the library material it binds,
+  `{"jettison": {"material": "materials/props/crate-sides.material.yaml"}}`
+  (`GltfFile::LibraryMaterial`, empty for a material with none); one that is not a string, or is
+  empty, is refused as malformed. The glTF material itself is copied as it was, for other viewers.
 - **The cook key.** `{"jettison": {"cookKey": "..."}}` in the default scene's extras, what the cook
   record names the source by (`GltfFile::CookKey`, empty for a file that was not cooked).
 - **The rest, as it was.** Nodes, materials, textures, samplers, cameras and lights are copied. A
@@ -979,8 +1010,13 @@ committed images.
 - Not yet placed, all in [J27](roadmap.md#j27): shadow tuning, and bodies' shadows past the shadow
   distance; a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; normal mapping on meshes (the BRDF
-  has it, the vertex has no tangents); a glTF model's own metallic-roughness factors (it reads its
-  base-colour image only); air over a mesh; the capture's planets and a gas giant's bands.
+  has it, the vertex has no tangents); air over a mesh; the capture's planets and a gas giant's bands.
+- A transparent library material on a cooked model's primitive draws as the default program, logged:
+  a draw's primitives are recorded in one pass, the opaque one for a model's own materials, so a
+  model whose parts are glass draws them as a mesh of its own with a transparent `material`.
+- The library materials a scene's models bind are loaded as they are first drawn, not with the
+  models the scene waits for ([models and textures](#models-and-textures)), so a primitive draws the
+  default for the frames its material takes to load.
 - No spot or point light shadows; ray-traced ones are [J45](roadmap.md#j45), on devices with ray
   queries.
 - Meshlets, occlusion culling, streaming and ray tracing are planned in [dense geometry and ray

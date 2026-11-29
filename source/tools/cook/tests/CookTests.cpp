@@ -4,6 +4,7 @@
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
 #include <ktx.h>
+#include <unistd.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
@@ -135,7 +136,7 @@ void WriteTerrain(const fs::path &directory, float bump)
 	        R"({{"bufferView":1,"componentType":5126,"count":{},"type":"VEC2"}},)"
 	        R"({{"bufferView":2,"componentType":5125,"count":{},"type":"SCALAR"}}],)"
 	        R"("images":[{{"uri":"textures/terrain-color.png"}}],"textures":[{{"source":0}}],)"
-	        R"("materials":[{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],)"
+	        R"("materials":[{{"name":"panel","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],)"
 	        R"("meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"TEXCOORD_0":1}},"indices":2,"material":0}}]}}],)"
 	        R"("nodes":[{{"mesh":0}}],"scenes":[{{"nodes":[0]}}],"scene":0}})",
 	        bin.size(), positionBytes, positionBytes, texCoordBytes, positionBytes + texCoordBytes,
@@ -144,12 +145,14 @@ void WriteTerrain(const fs::path &directory, float bump)
 }
 
 
-// A source tree of each kind of source, and an output beside it.
+// A source tree of each kind of source, and an output beside it, in a directory of this run's own, so
+// two runs at once (two lanes' builds) do not write each other's trees. Its model's material binds the
+// library's panel.
 struct Fixture
 {
 	explicit Fixture(const char *name)
-	    : root{fs::temp_directory_path() / "jettison-cook-tests" / name}, source{root / "source"},
-	      output{root / "output"}
+	    : root{fs::temp_directory_path() / ("jettison-cook-tests-" + std::to_string(getpid())) / name},
+	      source{root / "source"}, output{root / "output"}
 	{
 		fs::remove_all(root);
 		WriteText(source / "cook.yaml", "version: 1\nlod:\n  maxLevels: 1\n");
@@ -865,4 +868,104 @@ TEST_CASE(
 	    fixture.source / "models" / "terrain.gltf.yaml",
 	    "version: 1\ncolorSets: [a, b, c, d, e, f, g, h, i]\n");
 	CHECK(refusal().find("colorSets names more than the 8 sets") != std::string::npos);
+}
+
+
+TEST_CASE("A model's material binds the library material of its name, whose path its GLB carries")
+{
+	const Fixture fixture{"library"};
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+	const std::string key = ModelKey(fixture);
+
+	// Found below materials/, by its file's name alone; a file of that name elsewhere is not the
+	// library's.
+	fs::remove(fixture.source / "materials" / "panel.material.yaml");
+	WriteText(fixture.source / "materials" / "trims" / "panel.material.yaml", "version: 1\n");
+	WriteText(fixture.source / "notes" / "panel.material.yaml", "version: 1\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/trims/panel.material.yaml");
+	CHECK(ModelKey(fixture) != key);
+
+	// Its file edited cooks the model again.
+	const std::string moved = ModelKey(fixture);
+	WriteText(
+	    fixture.source / "materials" / "trims" / "panel.material.yaml", "version: 1\n# Edited.\n");
+	CHECK(
+	    fixture.Run().cooked ==
+	    std::vector<std::string>{"models/terrain.gltf", "materials/trims/panel.material.yaml"});
+	CHECK(ModelKey(fixture) != moved);
+}
+
+
+TEST_CASE(
+    "A material whose name the library has no file for, or two, is refused, naming the model and name")
+{
+	const Fixture fixture{"library-refused"};
+	EditModel(fixture, R"("name":"panel")", R"("name":"hull")");
+	Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.size() == 1);
+	CHECK(Mentions(
+	    report.refusals,
+	    "models/terrain.gltf: material 'hull' has no library material: no hull.material.yaml under "
+	    "materials/"));
+	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
+
+	// Found twice, in two directories of the library; and, once one goes, cooked.
+	WriteText(fixture.source / "materials" / "hull.material.yaml", "version: 1\n");
+	WriteText(fixture.source / "materials" / "ships" / "hull.material.yaml", "version: 1\n");
+	report = fixture.Run();
+	REQUIRE(report.refusals.size() == 1);
+	CHECK(Mentions(
+	    report.refusals, "models/terrain.gltf: material 'hull' is found more than once in the library: "
+	                     "materials/hull.material.yaml, materials/ships/hull.material.yaml"));
+	fs::remove(fixture.source / "materials" / "ships" / "hull.material.yaml");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/hull.material.yaml");
+
+	// A material with no name binds none.
+	EditModel(fixture, R"("name":"hull",)", "");
+	CHECK(Mentions(fixture.Run().refusals, "models/terrain.gltf: material 0 has no name"));
+}
+
+
+TEST_CASE(
+    "A library material reading a role its primitive's mesh lacks is refused, naming the model, the "
+    "material file and the role")
+{
+	const Fixture fixture{"library-roles"};
+	const fs::path material = fixture.source / "materials" / "panel.material.yaml";
+	const auto refusal = [&]
+	{
+		const Cook::CookReport report = fixture.Run();
+		REQUIRE(report.refusals.size() == 1);
+		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
+		CHECK(Mentions(report.refusals, "materials/panel.material.yaml"));
+		return report.refusals.front();
+	};
+	WriteText(
+	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n"
+	              "    uv: trim\n");
+	CHECK(
+	    refusal().find("the texture coordinate set 'trim', which mesh '' primitive 0 lacks") !=
+	    std::string::npos);
+	WriteText(material, "version: 1\nprogram: mesh\nvertexColor: wear\n");
+	CHECK(refusal().find("the colour set 'wear'") != std::string::npos);
+
+	// The mesh naming the role, the material binds; the default roles it lacks are read as nothing.
+	EditModel(fixture, R"("TEXCOORD_0":1)", R"("TEXCOORD_0":1,"TEXCOORD_1":1)");
+	WriteText(fixture.source / "models" / "terrain.gltf.yaml", "version: 1\nuvSets: [unique, trim]\n");
+	WriteText(
+	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n"
+	              "    uv: trim\n");
+	CHECK(fixture.Run().refusals.empty());
+	WriteText(
+	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n");
+	CHECK(fixture.Run().refusals.empty());
+
+	// A file that does not read is refused, naming it.
+	WriteText(material, "textures: [");
+	CHECK(
+	    refusal().find("binds materials/panel.material.yaml, which does not read") !=
+	    std::string::npos);
 }

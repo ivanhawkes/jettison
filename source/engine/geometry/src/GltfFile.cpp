@@ -116,6 +116,7 @@ struct ParsedExtras
 {
 	std::vector<std::pair<std::size_t, std::vector<MeshLevel>>> levels;
 	std::vector<std::pair<std::size_t, ParsedSets>> sets;
+	std::vector<std::pair<std::size_t, std::string>> materials;
 	std::string cookKey;
 	bool malformed{false};
 };
@@ -208,6 +209,15 @@ void ReadExtras(
 		std::string_view key;
 		if (ours[kCookKeyName].get(key) == simdjson::SUCCESS)
 			parsed.cookKey = key;
+		else
+			parsed.malformed = true;
+		return;
+	}
+	if (category == fastgltf::Category::Materials)
+	{
+		std::string_view path;
+		if (ours[kMaterialName].get(path) == simdjson::SUCCESS && !path.empty())
+			parsed.materials.emplace_back(index, path);
 		else
 			parsed.malformed = true;
 		return;
@@ -1006,6 +1016,15 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	std::unique_ptr<GltfFile> pFile{
 	    new GltfFile{std::make_unique<fastgltf::Asset>(std::move(asset)), std::move(label)}};
 	pFile->m_cookKey = std::move(extras.cookKey);
+	pFile->m_libraryMaterials.resize(pFile->m_pAsset->materials.size());
+	for (auto &[material, path] : extras.materials)
+	{
+		if (material >= pFile->m_libraryMaterials.size())
+			throw std::runtime_error(
+			    "glTF model's extras name a library material for a material it lacks: " +
+			    pFile->m_name);
+		pFile->m_libraryMaterials[material] = std::move(path);
+	}
 	const auto &meshes = pFile->m_pAsset->meshes;
 	pFile->m_levels.resize(meshes.size());
 	for (auto &[mesh, levels] : extras.levels)

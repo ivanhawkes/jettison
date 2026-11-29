@@ -245,7 +245,9 @@ flowchart LR
   source, of every file it references (a glTF's buffers and images), of each settings layer that
   applies (the engine's defaults, `cook.yaml`, its own settings file) and the cook's version. A
   source whose key matches is skipped; an output whose source has gone is deleted; a version change
-  cooks everything again. The record keeps each source's references, so a changed buffer, image or
+  cooks everything again. A model's key also holds the library files its materials' names find, and
+  their bytes ([the material library](rendering.md#the-material-library)). The record keeps each
+  source's references, and a model's materials' names, so a changed buffer, image or
   `cook.yaml` cooks again every source that uses it, in the watch as in a one-shot run. Outputs are
   written to a temporary name and renamed, so a running game never reads half a file, and a model's
   page file is written before its GLB ([the pair](#cooked-formats)).
@@ -295,6 +297,12 @@ at build time below. As built:
   (`Geometry::FileWithin`). Nothing is written or deleted through a link in the output: a source
   whose output has one at or above it is refused, and an output below one is not deleted but
   reported, until a run can delete it (`CookTree.h`).
+- **Materials.** Each of a model's glTF materials binds the library material of its name,
+  `<name>.material.yaml` under `materials/`, whose virtual path the GLB's material extras carry;
+  the cook refuses a model whose material has no name, or a name the library has no file for or more
+  than one, and one whose library material reads a set role a primitive lacks
+  ([the material library](rendering.md#the-material-library)). Material files are copied as any file
+  is.
 - **Settings.** `Cook::Settings` (`Settings.h`): `lod` (`maxLevels`, `reduction`, `maxError`,
   `Geometry::LodSettings`) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
   2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and

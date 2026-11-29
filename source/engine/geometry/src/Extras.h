@@ -10,8 +10,9 @@ namespace Jettison::Geometry
 // levels finest first, each the next run of that many primitives, and its sets in their order, each
 // texture coordinate set with the offset and scale that take its 16 bits back to its range. The
 // default scene's:
-// {"jettison": {"cookKey": "..."}}. fastgltf 1.0.1 writes no asset or primitive extras, which is why
-// they sit on the mesh and the scene.
+// {"jettison": {"cookKey": "..."}}. A material's, the library material it binds:
+// {"jettison": {"material": "materials/hull.material.yaml"}}. fastgltf 1.0.1 writes no asset or
+// primitive extras, which is why they sit on the mesh, the scene and the material.
 inline constexpr std::string_view kExtrasObject = "jettison";
 
 inline constexpr std::string_view kLevelsName = "levels";
@@ -31,4 +32,6 @@ inline constexpr std::string_view kRoleName = "role";
 inline constexpr std::string_view kOffsetName = "offset";
 
 inline constexpr std::string_view kScaleName = "scale";
+
+inline constexpr std::string_view kMaterialName = "material";
 } // namespace Jettison::Geometry

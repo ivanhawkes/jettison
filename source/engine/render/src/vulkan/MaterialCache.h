@@ -76,10 +76,10 @@ struct MaterialBinding
 // Two kinds of material. A named one is a material file, loaded through the resource manager with
 // its textures, and rebuilt when either reloads; it is keyed on its path, so a scene reload does
 // not make it stale, and the renderer releases the ones the new scene no longer draws. A model's
-// own is what a glTF primitive or a procedural shape without a material draws with: the default
-// "mesh" program at its defaults, with the primitive's embedded base-colour image, keyed on the
-// Model's address. The model cache calls Forget as a model goes, before the next allocation can be
-// given the address (render/vulkan/ModelCache.h).
+// own is what a glTF primitive or a procedural shape without a material draws with: a cooked
+// primitive's library material, a named one, or the default "mesh" program at its defaults, with the
+// primitive's embedded base-colour image, keyed on the Model's address. The model cache calls Forget as
+// a model goes, before the next allocation can be given the address (render/vulkan/ModelCache.h).
 //
 // Nothing a frame in flight may read is destroyed on the spot. The image of a texture a reload
 // replaced, and its element of the table, wait in a queue for kFramesInFlight frames.
@@ -128,8 +128,11 @@ class MaterialCache
 	    std::vector<glm::vec4> &parameters);
 
 	// A model's own materials, one a primitive of its levels, made on first use, and their blocks
-	// appended once a frame: for a draw with no named material, before its primitives are recorded.
-	void EnsureModel(const Model &model, std::vector<glm::vec4> &parameters);
+	// appended once a frame: for a draw with no named material, before its primitives are recorded. A
+	// primitive that binds a library material (ModelPrimitive::material) draws it, resolved as a named
+	// one at the presentation time, and while it is loading, or failed, or is transparent, which a
+	// model's own material cannot be (logged once), the default program at its defaults.
+	void EnsureModel(const Model &model, double time, std::vector<glm::vec4> &parameters);
 
 	// A model's own material for one primitive, which EnsureModel made and placed this frame.
 	Binding Ensure(const Model &model, std::size_t primitiveIndex) const;
@@ -150,7 +153,12 @@ class MaterialCache
 		Image image{};
 		VkImageView view{VK_NULL_HANDLE};
 		std::uint32_t texture{kNoTexture};
-		std::uint32_t parameterOffset{0};
+
+		// What it binds this frame: the default program's, or its library material's.
+		Binding binding;
+
+		// Its library material was found transparent, which was logged.
+		bool transparentLogged{false};
 	};
 
 	struct ModelMaterials

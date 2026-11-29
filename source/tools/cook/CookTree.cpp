@@ -33,6 +33,7 @@
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
+#include <yaml-cpp/yaml.h>
 
 namespace Jettison::Cook
 {
@@ -62,6 +63,20 @@ constexpr std::string_view kModelsDirectory = "models";
 
 constexpr std::string_view kCollisionDirectory = "collision";
 
+// The material library: a glTF material's name binds <name>.material.yaml found under materials/
+// (docs/rendering.md, "The material library").
+constexpr std::string_view kMaterialsDirectory = "materials";
+
+constexpr std::string_view kMaterialExtension = ".material.yaml";
+
+// The fields of a material file the cook reads: its textures, each texture's uv role, and its
+// vertexColor role.
+constexpr const char *kTexturesField = "textures";
+
+constexpr const char *kUvField = "uv";
+
+constexpr const char *kVertexColorField = "vertexColor";
+
 constexpr std::array kModelExtensions{std::string_view{".gltf"}, std::string_view{".glb"}};
 
 constexpr std::array kImageExtensions{
@@ -90,6 +105,9 @@ struct RecordEntry
 	std::string key;
 	std::vector<std::string> outputs;
 	std::vector<std::string> references;
+
+	// A model's materials' names, each of which binds a library material.
+	std::vector<std::string> materials;
 };
 
 struct Record
@@ -128,7 +146,19 @@ struct Outcome
 
 	// The files the source references, which are not sources of their own even when it is refused.
 	std::vector<std::string> references;
+	std::vector<std::string> materials;
 };
+
+// What a glTF names outside itself: the files its buffers and images are in, sorted, and its
+// materials' names, in its order.
+struct ModelNames
+{
+	std::vector<std::string> references;
+	std::vector<std::string> materials;
+};
+
+// The library by name: the source paths of each <name>.material.yaml under materials/.
+using Library = std::map<std::string, std::vector<std::string>, std::less<>>;
 
 
 void RegisterTypes()
@@ -139,7 +169,8 @@ void RegisterTypes()
 		RegisterType<RecordEntry>("Cook.RecordEntry")
 		    .Field<&RecordEntry::key>("key", Attribute::Saved)
 		    .Field<&RecordEntry::outputs>("outputs", Attribute::Saved)
-		    .Field<&RecordEntry::references>("references", Attribute::Saved);
+		    .Field<&RecordEntry::references>("references", Attribute::Saved)
+		    .Field<&RecordEntry::materials>("materials", Attribute::Saved);
 		RegisterType<Record>("Cook.Record").Field<&Record::sources>("sources", Attribute::Saved);
 		return true;
 	}();
@@ -260,8 +291,7 @@ std::string ReferencePath(const fs::path &root, const std::string &modelPath, co
 }
 
 
-// The files a glTF's buffers and images are in, sorted.
-std::vector<std::string> References(const Bytes &bytes, const fs::path &root, const std::string &path)
+ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &path)
 {
 	auto data = fastgltf::GltfDataBuffer::FromBytes(bytes.data(), bytes.size());
 	if (data.error() != fastgltf::Error::None)
@@ -283,7 +313,10 @@ std::vector<std::string> References(const Bytes &bytes, const fs::path &root, co
 		add(buffer.data);
 	for (const auto &image : parsed->images)
 		add(image.data);
-	return {references.begin(), references.end()};
+	ModelNames names{{references.begin(), references.end()}, {}};
+	for (const auto &material : parsed->materials)
+		names.materials.emplace_back(material.name);
+	return names;
 }
 
 
@@ -293,8 +326,11 @@ std::uint64_t HashBytes(std::span<const std::byte> bytes)
 }
 
 
+// A model's materials bind the library's files by name, so each name's files, none or more than one
+// included, and their bytes are in its key: a material file added, removed or edited cooks it again.
 std::string CookKey(
     const Bytes &bytes, const fs::path &root, std::span<const std::string> references,
+    std::span<const std::string> materials, const Library &library,
     std::span<const SettingsLayer> layers)
 {
 	std::uint64_t hash = Core::HashCombine(Core::Fnv1a64("jettison_cook"), kCookVersion);
@@ -308,6 +344,19 @@ std::string CookKey(
 		const std::optional<fs::path> within = Geometry::FileWithin(root, reference);
 		const std::optional<Bytes> referenced = within ? TryReadFile(*within) : std::nullopt;
 		hash = Core::HashCombine(hash, referenced ? HashBytes(*referenced) : kMissingFile);
+	}
+	for (const std::string &material : materials)
+	{
+		hash = Core::HashCombine(hash, Core::Fnv1a64(material));
+		const auto found = library.find(material);
+		if (found == library.end())
+			continue;
+		for (const std::string &path : found->second)
+		{
+			const std::optional<Bytes> file = TryReadFile(root / path);
+			hash = Core::HashCombine(hash, Core::Fnv1a64(path));
+			hash = Core::HashCombine(hash, file ? HashBytes(*file) : kMissingFile);
+		}
 	}
 	for (const SettingsLayer &layer : layers)
 	{
@@ -527,6 +576,12 @@ class TreeCook
 			}
 			if (IsSettingsFile(path))
 				continue;
+			const fs::path relative{path};
+			if (relative.begin()->string() == kMaterialsDirectory && path.ends_with(kMaterialExtension))
+			{
+				const std::string name = relative.filename().string();
+				m_library[name.substr(0, name.size() - kMaterialExtension.size())].push_back(path);
+			}
 			if (path == kRecordName)
 			{
 				Refuse(path, std::format("{}: it has the cook record's name", path));
@@ -663,6 +718,7 @@ class TreeCook
 	{
 		Outcome outcome;
 		std::vector<std::string> &references = outcome.references;
+		std::vector<std::string> &materials = outcome.materials;
 		try
 		{
 			const Bytes bytes = ReadFile(m_source / source.path);
@@ -673,12 +729,17 @@ class TreeCook
 			// stands for them, and an unchanged model is not parsed.
 			if (const auto found = m_previous.sources.find(source.path);
 			    found != m_previous.sources.end())
+			{
 				references = found->second.references;
-			std::string key = CookKey(bytes, m_source, references, layers);
+				materials = found->second.materials;
+			}
+			std::string key = CookKey(bytes, m_source, references, materials, m_library, layers);
 			if (!Unchanged(source.path, key) && source.kind == Kind::Model)
 			{
-				references = References(bytes, m_source, source.path);
-				key = CookKey(bytes, m_source, references, layers);
+				ModelNames names = Names(bytes, m_source, source.path);
+				references = std::move(names.references);
+				materials = std::move(names.materials);
+				key = CookKey(bytes, m_source, references, materials, m_library, layers);
 			}
 			if (Unchanged(source.path, key))
 			{
@@ -711,7 +772,7 @@ class TreeCook
 					break;
 			}
 			outcome.result = Result::Cooked;
-			outcome.entry = RecordEntry{key, source.outputs, references};
+			outcome.entry = RecordEntry{key, source.outputs, references, materials};
 			return outcome;
 		}
 		catch (const std::exception &error)
@@ -745,9 +806,14 @@ class TreeCook
 			    settings.textures));
 			CheckModelImage(images.back(), name, spaces[index]);
 		}
+		std::vector<Geometry::LibraryMaterial> library;
+		library.reserve(asset.materials.size());
+		for (std::size_t index = 0; index < asset.materials.size(); ++index)
+			library.push_back(Bind(source.path, index, asset.materials[index].name));
 		const Bytes model = Geometry::CookModel(
 		    *pFile, settings.lod, key, images,
-		    {settings.uvSets, settings.colorSets, source.path + std::string{kSettingsExtension}});
+		    {settings.uvSets, settings.colorSets, source.path + std::string{kSettingsExtension}},
+		    library);
 		const std::string &meshlets = source.outputs[2];
 		const Bytes meshletFile = Geometry::WriteMeshletFile(
 		    Geometry::CookMeshlets(
@@ -760,6 +826,52 @@ class TreeCook
 		    Physics::WriteCollisionFile(Bake::CollisionShape(m_source / source.path), collision));
 		Core::WriteFileDurably(m_output / meshlets, meshletFile);
 		Core::WriteFileDurably(m_output / source.outputs[0], model);
+	}
+
+
+	// The library material a model's material binds by its name, and the roles it reads: each texture's
+	// uv and its vertexColor, the fields of a material file (Render::MaterialDefinition) the cook
+	// checks, the rest being the renderer's to read.
+	Geometry::LibraryMaterial Bind(
+	    const std::string &model, std::size_t index, std::string_view name) const
+	{
+		if (name.empty())
+			throw std::runtime_error(
+			    std::format(
+			        "{}: material {} has no name, which would bind it to a library material", model,
+			        index));
+		const auto found = m_library.find(name);
+		if (found == m_library.end())
+			throw std::runtime_error(
+			    std::format(
+			        "{}: material '{}' has no library material: no {}{} under {}/", model, name, name,
+			        kMaterialExtension, kMaterialsDirectory));
+		if (found->second.size() > 1)
+		{
+			std::string paths;
+			for (const std::string &path : found->second)
+				paths += (paths.empty() ? "" : ", ") + path;
+			throw std::runtime_error(
+			    std::format(
+			        "{}: material '{}' is found more than once in the library: {}", model, name,
+			        paths));
+		}
+		Geometry::LibraryMaterial material{found->second.front(), {}, {}};
+		try
+		{
+			const YAML::Node node = YAML::Load(AsText(ReadFile(m_source / material.path)));
+			for (const YAML::Node &texture : node[kTexturesField])
+				material.texCoordRoles.push_back(texture[kUvField].as<std::string>(std::string{}));
+			material.colorRole = node[kVertexColorField].as<std::string>(std::string{});
+		}
+		catch (const std::exception &error)
+		{
+			throw std::runtime_error(
+			    std::format(
+			        "{}: material '{}' binds {}, which does not read: {}", model, name, material.path,
+			        error.what()));
+		}
+		return material;
 	}
 
 
@@ -799,6 +911,7 @@ class TreeCook
 	Record m_previous;
 	Record m_next;
 	std::set<std::string> m_present;
+	Library m_library;
 	std::optional<SettingsLayer> m_gameSettings;
 	SettingsLayer m_defaults;
 	CookReport m_report;

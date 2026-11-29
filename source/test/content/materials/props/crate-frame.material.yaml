@@ -1,0 +1,6 @@
+# The crate's frame (models/crate.glb's material crate-frame), bound by name in the cook.
+version: 1
+program: mesh
+textures:
+  - slot: baseColor
+    path: textures/props/crate/crate-frame-color.ktx2

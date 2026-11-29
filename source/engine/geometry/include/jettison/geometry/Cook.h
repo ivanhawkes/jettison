@@ -47,6 +47,17 @@ struct SetRoles
 	std::string settingsName;
 };
 
+// The library material a glTF material binds by its name (docs/rendering.md, "The material
+// library"): its virtual path, which the cooked GLB's material extras carry (GltfFile::
+// LibraryMaterial), and the roles it reads, each texture's uv role (empty for the default) and its
+// vertexColor role (empty for the default), which the cook checks against each primitive it is on.
+struct LibraryMaterial
+{
+	std::string path;
+	std::vector<std::string> texCoordRoles;
+	std::string colorRole;
+};
+
 // The engine's cooked GLB for a model (docs/rendering.md, "The cooked model"): every mesh with its
 // normals, its tangents by MikkTSpace where it has normals and texture coordinates and no tangents,
 // its vertices in vertex-cache and fetch order, its levels of detail as runs of primitives, its
@@ -55,6 +66,9 @@ struct SetRoles
 // by role, each texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips,
 // materials, textures and images kept as they are. cookKey is written into the default scene's extras,
 // read back by GltfFile::CookKey.
+//
+// library, when given, has one LibraryMaterial for each of the source's materials, in its order,
+// whose path is written into that material's extras.
 //
 // ktxImages, when given, has one KTX 2 file for each of the source's images, in its order, stored in
 // their place as image/ktx2, and every texture then names its image through KHR_texture_basisu (used
@@ -67,8 +81,11 @@ struct SetRoles
 // kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to. And, naming the
 // settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one and fewer roles
 // than sets; a material whose texture reads a set its primitive lacks; a texture coordinate that is not
-// finite, or a set whose range a float cannot hold.
+// finite, or a set whose range a float cannot hold. And, naming the library material: library not one
+// for each material, or a library material on a primitive that reads a role its mesh does not name or
+// whose set the primitive lacks (a default role either lacks is read as nothing, as the renderer does).
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
-    std::span<const std::vector<std::byte>> ktxImages = {}, const SetRoles &roles = {});
+    std::span<const std::vector<std::byte>> ktxImages = {}, const SetRoles &roles = {},
+    std::span<const LibraryMaterial> library = {});
 } // namespace Jettison::Geometry

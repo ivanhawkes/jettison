@@ -1,0 +1,6 @@
+# The skinned arm's paint (models/arm.glb's material arm-paint), bound by name in the cook.
+version: 1
+program: mesh
+textures:
+  - slot: baseColor
+    path: textures/characters/arm/arm-paint-color.ktx2

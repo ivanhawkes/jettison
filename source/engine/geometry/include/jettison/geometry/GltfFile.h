@@ -95,7 +95,8 @@ class GltfFile
 	// keys together (each channel's sampler's times and values), any index naming what the file
 	// lacks, nodes that are not trees, a primitive whose attributes differ in count, and levels that
 	// are empty, whose finest error is not 0, that have an error past a float's range or less than the
-	// finer level's, or do not cover their mesh's primitives. A file
+	// finer level's, or do not cover their mesh's primitives, and a material's extras whose library
+	// material is not a string or is empty. A file
 	// it returns can be read by fastgltf's accessor tools, as the type its use allows and at any index
 	// it holds, without reading outside its buffers.
 	static std::unique_ptr<GltfFile> Parse(
@@ -135,6 +136,14 @@ class GltfFile
 		return m_sets.at(mesh);
 	}
 
+	// The virtual path of the library material a material binds, as its cook extras name it
+	// (CookModel's library); empty for a material that binds none, as every one of a file that was not
+	// cooked.
+	const std::string &LibraryMaterial(std::size_t material) const
+	{
+		return m_libraryMaterials.at(material);
+	}
+
 	// What the cook wrote it from (CookModel's cookKey); empty for a file that was not cooked.
 	const std::string &CookKey() const
 	{
@@ -148,6 +157,7 @@ class GltfFile
 	std::string m_name;
 	std::vector<std::vector<MeshLevel>> m_levels;
 	std::vector<MeshSets> m_sets;
+	std::vector<std::string> m_libraryMaterials;
 	std::string m_cookKey;
 };
 

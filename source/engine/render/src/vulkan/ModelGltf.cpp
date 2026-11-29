@@ -2,6 +2,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/glm_element_traits.hpp>
@@ -296,7 +297,8 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 	if (file.CookKey().empty())
 		Core::Log(
 		    Core::Severity::Warning, kRender,
-		    "model {} was not cooked, so it draws as one level of detail; cook it with jettison_cook",
+		    "model {} was not cooked, so it draws as one level of detail, with its own base-colour "
+		    "images rather than library materials; cook it with jettison_cook",
 		    path);
 	return pSet;
 }
@@ -325,6 +327,7 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 	const Geometry::MeshSets &sets = file.Sets(meshIndex);
 	m_texCoordSets = SetStreams(asset, mesh, sets.texCoords.size(), "TEXCOORD_", kTexCoordComponents);
 	m_colorSets = SetStreams(asset, mesh, sets.colors.size(), "COLOR_", kRgbComponents);
+
 	// A set some primitive lacks is taken back to its range here, as floats, since its zeros would
 	// otherwise be read through the range's offset as the set's least value; a cooked file's other sets
 	// keep their 16 bits and are taken back in the vertex stage.
@@ -354,8 +357,22 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 			throw std::runtime_error("Only triangle glTF primitives are supported: " + path);
 		ModelPrimitive modelPrimitive;
 		modelPrimitive.firstIndex = static_cast<uint32_t>(m_indices.size());
+
+		// A cooked file's material binds a library material, and its own values are not read.
 		if (m_primitives.size() < levels.front().primitiveCount)
-			ReadBaseColorImageData(asset, primitive, path, modelPrimitive);
+		{
+			const std::string library = primitive.materialIndex
+			                                ? file.LibraryMaterial(*primitive.materialIndex)
+			                                : std::string{};
+			if (library.empty())
+				ReadBaseColorImageData(asset, primitive, path, modelPrimitive);
+			else if (!Vfs::FileSystem::IsValidPath(library))
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's library material '{}' is not a virtual path: {}", library, path));
+			else
+				modelPrimitive.material = library;
+		}
 
 		// Primitives that share their vertices, as a cooked file's levels do, read them once.
 		auto shared = std::ranges::find_if(

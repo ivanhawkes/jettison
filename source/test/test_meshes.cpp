@@ -200,22 +200,25 @@ constexpr std::array kNeckNod{0.0f, -0.25f, 0.0f, 0.25f, 0.0f};
 
 constexpr std::size_t kWordBytes = 4;
 
+// The glTF material: its name, which binds the test content's library material of that name
+// (materials/), and its own values, which a reader of the cooked file does not take.
 struct Surface
 {
+	const char *material;
 	glm::vec4 colour;
 	float metallic;
 	float roughness;
 };
 
-constexpr Surface kRock{{0.42f, 0.38f, 0.34f, 1.0f}, 0.0f, 0.9f};
+constexpr Surface kRock{"asteroid-rock", {0.42f, 0.38f, 0.34f, 1.0f}, 0.0f, 0.9f};
 
-constexpr Surface kHull{{0.7f, 0.72f, 0.75f, 1.0f}, 0.6f, 0.45f};
+constexpr Surface kHull{"station-hull", {0.7f, 0.72f, 0.75f, 1.0f}, 0.6f, 0.45f};
 
-constexpr Surface kCloth{{0.22f, 0.32f, 0.5f, 1.0f}, 0.0f, 0.7f};
+constexpr Surface kCloth{"figure-cloth", {0.22f, 0.32f, 0.5f, 1.0f}, 0.0f, 0.7f};
 
-constexpr Surface kSkin{{0.78f, 0.58f, 0.46f, 1.0f}, 0.0f, 0.6f};
+constexpr Surface kSkin{"figure-skin", {0.78f, 0.58f, 0.46f, 1.0f}, 0.0f, 0.6f};
 
-constexpr Surface kVisor{{0.9f, 0.62f, 0.12f, 1.0f}, 0.8f, 0.25f};
+constexpr Surface kVisor{"figure-visor", {0.9f, 0.62f, 0.12f, 1.0f}, 0.8f, 0.25f};
 
 struct Mesh
 {
@@ -413,7 +416,7 @@ template <typename T> void Append(std::vector<std::byte> &bytes, const std::vect
 }
 
 
-// The mesh as a GLB of one node, one primitive and one material, named as its file.
+// The mesh as a GLB of one node and one primitive, named as its file, and its surface's material.
 std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const Surface &surface)
 {
 	fastgltf::Asset asset;
@@ -482,7 +485,7 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 	asset.accessors[0].max = std::move(max);
 
 	fastgltf::Material material{};
-	material.name = name;
+	material.name = surface.material;
 	material.pbrData.baseColorFactor = {
 	    surface.colour.r, surface.colour.g, surface.colour.b, surface.colour.a};
 	material.pbrData.metallicFactor = surface.metallic;
@@ -711,7 +714,7 @@ struct GlbBuilder
 		    Add(mesh.indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
 
 		fastgltf::Material material{};
-		material.name = name;
+		material.name = surface.material;
 		material.pbrData.baseColorFactor = {
 		    surface.colour.r, surface.colour.g, surface.colour.b, surface.colour.a};
 		material.pbrData.metallicFactor = surface.metallic;

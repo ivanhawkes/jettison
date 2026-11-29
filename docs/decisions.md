@@ -515,7 +515,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   depth and shadow passes as they were; buffer device addresses become a device requirement, as
   descriptor indexing is. A set's range is in the mesh's extras rather than in
   `KHR_texture_transform` on each material's texture, as `KHR_mesh_quantization` suggests: a range
-  is the mesh's, the material library ([J65](roadmap.md#j65)) replaces the glTF's materials, and the
+  is the mesh's, the material library ([J65](history.md#j65)) replaces the glTF's materials, and the
   engine is the cooked GLB's reader; another viewer shows a set outside [0, 1] squeezed into it.
   [Rendering](rendering.md#texture-coordinate-sets)
 - **Texture coordinate sets by role, fetched by vertex pulling** (2026-11-27, the user's). A mesh
@@ -525,7 +525,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   count of sets, was rejected. [Rendering](rendering.md#texture-coordinate-sets)
 - **The material library holds the look** (2026-11-27, the user's). A glTF material's name binds the
   library material of that name, and the glTF's own material values are not read, so a shared
-  material changes in one file. [Roadmap J65](roadmap.md#j65)
+  material changes in one file. [The material library](rendering.md#the-material-library)
+- **The library is found by the cook, and its path carried in the material's extras** (2026-11-29,
+  J65). The cook knows the source tree, so a name found twice or not at all is refused there, naming
+  the model, rather than at draw time; the GLB carries the virtual path, so a mod can shadow the
+  file, and the loader reads no directory. The cook reads only a material file's roles (each
+  texture's `uv`, its `vertexColor`) through yaml-cpp, since the material format's reader is in
+  render, which the CPU-only cook does not link; moving the material format out of render was
+  rejected as an interface change beyond the item. A transparent library material on a model's
+  primitive draws as the default, logged, since a draw's primitives share its pass; splitting a
+  model's draw by pass was left for when a game needs it. [The material
+  library](rendering.md#the-material-library)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to

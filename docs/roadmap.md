@@ -20,7 +20,7 @@ history records the commit that did it.
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
 [characters](#a-separate-track-characters), J51 to J60, and [the art standards'
-support](#a-separate-track-the-art-standards-support), J65 to J67.
+support](#a-separate-track-the-art-standards-support), J66 and J67.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
 added, and kept: an item added later takes the next number (J30 onwards) wherever its tier places
@@ -55,7 +55,8 @@ Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its p
 [J64](history.md#j64), after it in the same lane, done the same day, since J39's pages and J64's
 streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then the
 character controller, [J56](history.md#j56), done; the deform pass, [J51](history.md#j51), on the
-streams J64 fixed, done; then the material library, [J65](#j65), and the standard's names in the cook, [J66](#j66).
+streams J64 fixed, done; then the material library, [J65](history.md#j65), done, and the standard's
+names in the cook, [J66](#j66).
 J37, also named, was already done.
 
 ## Waiting on you
@@ -424,27 +425,9 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 What Jettison builds so Manifest's assets can follow its [art
 standards](../../manifest/docs/art-standards.md), which Manifest defines and the engine's test
 content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
-J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and J64 is done
-([history](history.md#j64)); J67 is scheduled with the dense-geometry track until the user places it.
-
-<a id="j65"></a>
-### J65. The material library
-
-**What remains.** A glTF material's name binds the library material of that name: the cook finds
-`<name>.material.yaml` under `materials/`, refuses a name found twice or not at all (naming the
-model and the name), and writes the material's virtual path into the cooked GLB's material extras,
-which the model loader reads. A mesh component's `material` still overrides it. The glTF's own
-material values are not read. An uncooked GLB keeps today's behaviour, its base-colour image
-through `mesh`, with a warning naming the cook.
-
-**Why.** A shared material, a trim sheet's, is changed in one file for every asset that uses it,
-and a model's look is data a mod can shadow ([decisions](decisions.md#rendering)). It takes
-[J27](#j27)'s row for a glTF model's own factors and textures, which the library replaces.
-
-**What exists.** `MeshComponent` names a material file; a model without one draws its own
-base-colour texture through `mesh` ([materials and programs](rendering.md#materials-and-programs)).
-
-**Feature doc:** [rendering](rendering.md#materials-and-programs).
+J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and J64 and J65
+are done ([history](history.md#j64), [J65](history.md#j65)); J67 is scheduled with the
+dense-geometry track until the user places it.
 
 <a id="j66"></a>
 ### J66. The cook reads the standard's names

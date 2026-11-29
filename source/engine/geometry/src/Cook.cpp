@@ -420,6 +420,7 @@ std::string JsonString(std::string_view text)
 struct WrittenExtras
 {
 	std::vector<std::string> meshes;
+	std::vector<std::string> materials;
 	std::size_t scene{};
 	std::string sceneExtras;
 };
@@ -430,6 +431,8 @@ std::optional<std::string> WriteExtras(std::size_t index, fastgltf::Category cat
 	const auto &extras = *static_cast<const WrittenExtras *>(pUser);
 	if (category == fastgltf::Category::Meshes && index < extras.meshes.size())
 		return extras.meshes[index];
+	if (category == fastgltf::Category::Materials && index < extras.materials.size())
+		return extras.materials[index];
 	if (category == fastgltf::Category::Scenes && index == extras.scene)
 		return extras.sceneExtras;
 	return std::nullopt;
@@ -767,10 +770,16 @@ std::vector<std::string> MeshRoles(
 }
 
 
-// A material whose texture reads a texture coordinate set the primitive it is on lacks, as glTF
-// requires the primitive to have it, whatever the mesh's other primitives have; a primitive with no
-// set at all may read set 0, the one a texture reads by default, which the renderer gives zeros.
-void CheckMaterialSets(const GltfFile &source, const fastgltf::Mesh &mesh, std::string_view settings)
+// What a primitive's materials read that the primitive lacks, checked per primitive, as glTF
+// requires the primitive to have a set its material reads, whatever the mesh's other primitives have.
+// Its glTF material's textures: a primitive with no set at all may read set 0, the one a texture reads
+// by default, which the renderer gives zeros. Its library material's roles, when library is given: a
+// role the mesh does not name, or whose set the primitive lacks; a default role either lacks is read
+// as nothing, zeros or white, as Render::ResolveSets reads it.
+void CheckMaterialSets(
+    const GltfFile &source, const fastgltf::Mesh &mesh, std::span<const LibraryMaterial> library,
+    std::span<const std::string> texCoordRoles, std::span<const std::string> colorRoles,
+    std::string_view settings)
 {
 	const auto &asset = source.Asset();
 	for (std::size_t index = 0; index < mesh.primitives.size(); ++index)
@@ -778,14 +787,16 @@ void CheckMaterialSets(const GltfFile &source, const fastgltf::Mesh &mesh, std::
 		const fastgltf::Primitive &primitive = mesh.primitives[index];
 		if (!primitive.materialIndex)
 			continue;
+		const auto lacks = [&](const std::string &name)
+		{ return primitive.findAttribute(name) == primitive.attributes.end(); };
 		const fastgltf::Material &material = asset.materials.at(*primitive.materialIndex);
-		const bool hasSets = primitive.findAttribute("TEXCOORD_0") != primitive.attributes.end();
+		const bool hasSets = !lacks("TEXCOORD_0");
 		const auto check = [&](const auto &texture, std::string_view slot)
 		{
 			if (!texture || (texture->texCoordIndex == 0 && !hasSets))
 				return;
 			const std::string name = std::format("TEXCOORD_{}", texture->texCoordIndex);
-			if (primitive.findAttribute(name) == primitive.attributes.end())
+			if (lacks(name))
 				throw Error(
 				    source,
 				    std::format(
@@ -798,6 +809,26 @@ void CheckMaterialSets(const GltfFile &source, const fastgltf::Mesh &mesh, std::
 		check(material.normalTexture, "normal");
 		check(material.occlusionTexture, "occlusion");
 		check(material.emissiveTexture, "emissive");
+		if (library.empty())
+			continue;
+		const LibraryMaterial &bound = library[*primitive.materialIndex];
+		const auto checkRole = [&](std::span<const std::string> roles, const std::string &role,
+		                           std::string_view prefix, std::string_view kind)
+		{
+			if (role.empty())
+				return;
+			const auto found = std::ranges::find(roles, role);
+			if (found == roles.end() || lacks(std::format("{}{}", prefix, found - roles.begin())))
+				throw Error(
+				    source,
+				    std::format(
+				        "library material {} reads the {} set '{}', which mesh '{}' primitive {} "
+				        "lacks (its sets' roles in {})",
+				        bound.path, kind, role, mesh.name, index, settings));
+		};
+		for (const std::string &role : bound.texCoordRoles)
+			checkRole(texCoordRoles, role, "TEXCOORD_", "texture coordinate");
+		checkRole(colorRoles, bound.colorRole, "COLOR_", "colour");
 	}
 }
 
@@ -851,7 +882,8 @@ std::vector<TexCoordSet> TexCoordRanges(
 
 fastgltf::Mesh CookMesh(
     const GltfFile &source, const fastgltf::Mesh &mesh, const LodSettings &settings,
-    const SetRoles &roles, fastgltf::Asset &out, Writer &writer, std::string &extras)
+    const SetRoles &roles, std::span<const LibraryMaterial> library, fastgltf::Asset &out,
+    Writer &writer, std::string &extras)
 {
 	const std::string settingsName =
 	    roles.settingsName.empty() ? std::string{"its cook settings"} : roles.settingsName;
@@ -860,7 +892,7 @@ fastgltf::Mesh CookMesh(
 	    kDefaultTexCoordRole, settingsName);
 	const std::vector<std::string> colorRoles = MeshRoles(
 	    source, mesh, "COLOR_", "colour", "colorSets", roles.colors, kDefaultColorRole, settingsName);
-	CheckMaterialSets(source, mesh, settingsName);
+	CheckMaterialSets(source, mesh, library, texCoordRoles, colorRoles, settingsName);
 
 	std::vector<Primitive> primitives;
 	for (const auto &primitive : mesh.primitives)
@@ -960,7 +992,8 @@ bool IsValid(const LodSettings &settings)
 
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
-    std::span<const std::vector<std::byte>> ktxImages, const SetRoles &roles)
+    std::span<const std::vector<std::byte>> ktxImages, const SetRoles &roles,
+    std::span<const LibraryMaterial> library)
 {
 	if (!IsValid(settings))
 		throw Error(source, "its level-of-detail settings are out of range");
@@ -972,6 +1005,11 @@ std::vector<std::byte> CookModel(
 		    source, std::format(
 		                "it has {} images and was given {} to replace them", asset.images.size(),
 		                ktxImages.size()));
+	if (!library.empty() && library.size() != asset.materials.size())
+		throw Error(
+		    source, std::format(
+		                "it has {} materials and was given {} library materials for them",
+		                asset.materials.size(), library.size()));
 
 	// Primitives that share their vertices are read apart here, each cooked on its own, so the source
 	// is held to the reader's limit counted so before any is read.
@@ -1024,10 +1062,14 @@ std::vector<std::byte> CookModel(
 	extras.scene = asset.defaultScene.value_or(0);
 	extras.sceneExtras =
 	    std::format("{{\"{}\":{{\"{}\":{}}}}}", kExtrasObject, kCookKeyName, JsonString(cookKey));
+	for (const LibraryMaterial &material : library)
+		extras.materials.push_back(
+		    std::format(
+		        "{{\"{}\":{{\"{}\":{}}}}}", kExtrasObject, kMaterialName, JsonString(material.path)));
 	extras.meshes.resize(asset.meshes.size());
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
-		out.meshes.push_back(
-		    CookMesh(source, asset.meshes[index], settings, roles, out, writer, extras.meshes[index]));
+		out.meshes.push_back(CookMesh(
+		    source, asset.meshes[index], settings, roles, library, out, writer, extras.meshes[index]));
 
 	// A clip's times are often shared by its samplers, so each accessor is copied once.
 	std::map<std::size_t, std::size_t> copied;

@@ -63,8 +63,8 @@ void WriteText(const fs::path &path, const std::string &text)
 struct Tree
 {
 	explicit Tree(const char *name)
-	    : root{fs::temp_directory_path() / "jettison-cook-cli-tests" / name}, source{root / "source"},
-	      output{root / "output"}
+	    : root{fs::temp_directory_path() / ("jettison-cook-cli-" + std::to_string(getpid())) / name},
+	      source{root / "source"}, output{root / "output"}
 	{
 		fs::remove_all(root);
 		WriteText(source / "notes" / "read-me.txt", "Not cooked, copied.\n");

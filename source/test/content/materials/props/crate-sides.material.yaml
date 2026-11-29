@@ -1,0 +1,7 @@
+# The crate's sides (models/crate.glb's material crate-sides), bound by name in the cook: its own
+# base-colour image, which the glTF also carries, as a texture of the library's.
+version: 1
+program: mesh
+textures:
+  - slot: baseColor
+    path: textures/props/crate/crate-sides-color.ktx2

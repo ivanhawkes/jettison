@@ -7,6 +7,9 @@
 # colour. arm.glb is a cargo arm 1.2 m tall: a lathed column skinned to three bones, with a two-second
 # clip, Swing, that turns the base and bends the two upper joints and back. Both sit on the ground at
 # the origin, metres, +Y up once exported. Nothing is random: the same script makes the same files.
+# Cooked, the models draw their library materials (source/test/content/materials), whose textures are
+# these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
+# image here is written there too, as <material>-color.png.
 import math
 import os
 import bpy

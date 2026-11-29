@@ -4,6 +4,7 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -725,7 +726,8 @@ TEST_CASE("A cooked model given KTX 2 images names them through KHR_texture_basi
 
 TEST_CASE("A .gltf's buffer in a file of its own is read from its directory, and only from within it")
 {
-	const auto directory = std::filesystem::temp_directory_path() / "jettison-geometry-buffers";
+	const auto directory = std::filesystem::temp_directory_path() /
+	                       ("jettison-geometry-buffers-" + std::to_string(getpid()));
 	std::filesystem::remove_all(directory);
 	std::filesystem::create_directories(directory / "inside");
 	const std::vector<glm::vec3> positions{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
@@ -760,7 +762,8 @@ TEST_CASE("A .gltf's buffer in a file of its own is read from its directory, and
 TEST_CASE(
     "A .gltf's buffer file is read only as far as its buffers declare, and they are held to 1 GiB")
 {
-	const auto directory = std::filesystem::temp_directory_path() / "jettison-geometry-buffer-lengths";
+	const auto directory = std::filesystem::temp_directory_path() /
+	                       ("jettison-geometry-buffer-lengths-" + std::to_string(getpid()));
 	std::filesystem::remove_all(directory);
 	std::filesystem::create_directories(directory);
 	std::vector<glm::vec3> positions{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
@@ -1870,4 +1873,73 @@ TEST_CASE(
 	CHECK_THROWS_WITH_AS(
 	    Geometry::CookModel(*good, {}, "key", {}, roles), doctest::Contains("is not embedded"),
 	    std::runtime_error);
+}
+
+
+TEST_CASE(
+    "A cooked material's extras carry its library material, read back, and a library material on a "
+    "primitive is held to the sets that primitive has")
+{
+	// The first primitive has two sets; the second has one, and both are on material 0.
+	const std::string model =
+	    R"({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 96, )"
+	    R"("uri": "data:application/octet-stream;base64,)"
+	    R"(AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAQAAAAAAAAAAA)"
+	    R"(AABAQAAAAAAAAAAAAAAAQAAAgD8AAAAAAACAPgAAgD4AAEA/AACAPgAAgD4AAEA/"}], )"
+	    R"("bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, )"
+	    R"("byteOffset": 36, "byteLength": 36}, {"buffer": 0, "byteOffset": 72, )"
+	    R"("byteLength": 24}], "accessors": [{"bufferView": 0, "componentType": 5126, )"
+	    R"("count": 3, "type": "VEC3"}, {"bufferView": 1, "componentType": 5126, "count": 3, )"
+	    R"("type": "VEC3"}, {"bufferView": 2, "componentType": 5126, "count": 3, )"
+	    R"("type": "VEC2"}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, )"
+	    R"("TEXCOORD_0": 2, "TEXCOORD_1": 2}, "material": 0}, {"attributes": {"POSITION": 1, )"
+	    R"("TEXCOORD_0": 2}, "material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], )"
+	    R"("scene": 0, "materials": [{"name": "hull"}]})";
+	const Geometry::SetRoles roles{{"unique", "trim"}, {}, "library.gltf.yaml"};
+	const auto source = Geometry::GltfFile::Parse(std::as_bytes(std::span{model}), "library.gltf");
+	CHECK(source->LibraryMaterial(0).empty());
+
+	const std::vector<Geometry::LibraryMaterial> unique{{"materials/hull.material.yaml", {""}, ""}};
+	const auto cooked = Geometry::CookModel(*source, {}, "key", {}, roles, unique);
+	CHECK(
+	    Geometry::GltfFile::Parse(cooked, "library.glb")->LibraryMaterial(0) ==
+	    "materials/hull.material.yaml");
+
+	const std::vector<Geometry::LibraryMaterial> trim{{"materials/hull.material.yaml", {"trim"}, ""}};
+	CHECK_THROWS_WITH_AS(
+	    Geometry::CookModel(*source, {}, "key", {}, roles, trim),
+	    doctest::Contains(
+	        "library.gltf: library material materials/hull.material.yaml reads the texture coordinate "
+	        "set 'trim', which mesh '' primitive 1 lacks (its sets' roles in library.gltf.yaml)"),
+	    std::runtime_error);
+	const std::vector<Geometry::LibraryMaterial> wear{{"materials/hull.material.yaml", {}, "wear"}};
+	CHECK_THROWS_WITH_AS(
+	    Geometry::CookModel(*source, {}, "key", {}, roles, wear),
+	    doctest::Contains("reads the colour set 'wear', which mesh '' primitive 0 lacks"),
+	    std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    Geometry::CookModel(*source, {}, "key", {}, roles, std::vector<Geometry::LibraryMaterial>(2)),
+	    doctest::Contains("it has 1 materials and was given 2 library materials"), std::runtime_error);
+}
+
+
+TEST_CASE("A material's cook extras that name no library material are refused as malformed")
+{
+	const auto parse = [](const std::string &extras)
+	{
+		const std::string model =
+		    R"({"asset": {"version": "2.0"}, "materials": [{"name": "hull", "extras": )" + extras +
+		    "}]}";
+		return Geometry::GltfFile::Parse(std::as_bytes(std::span{model}), "extras.gltf");
+	};
+	CHECK(
+	    parse(R"({"jettison": {"material": "materials/hull.material.yaml"}})")->LibraryMaterial(0) ==
+	    "materials/hull.material.yaml");
+	CHECK(parse(R"({"other": 1})")->LibraryMaterial(0).empty());
+	for (const char *malformed :
+	     {R"({"jettison": {}})", R"({"jettison": {"material": 3}})",
+	      R"({"jettison": {"material": ""}})"})
+		CHECK_THROWS_WITH_AS(
+		    parse(malformed), doctest::Contains("cook extras are malformed: extras.gltf"),
+		    std::runtime_error);
 }

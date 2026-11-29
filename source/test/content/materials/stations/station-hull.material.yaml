@@ -1,0 +1,4 @@
+# The generated station kit's plating (source/test/test_meshes.cpp names its material so), bound by
+# name in the cook: the default program at its defaults, as an untextured model's own material is.
+version: 1
+program: mesh
