@@ -273,20 +273,24 @@ class Writer
 		Bytes(&value, sizeof value);
 	}
 
+
 	void Signed(std::int32_t value)
 	{
 		Bytes(&value, sizeof value);
 	}
+
 
 	void Float(float value)
 	{
 		Bytes(&value, sizeof value);
 	}
 
+
 	void Long(std::uint64_t value)
 	{
 		Bytes(&value, sizeof value);
 	}
+
 
 	void Text(std::string_view text)
 	{
@@ -294,6 +298,7 @@ class Writer
 		Bytes(text.data(), text.size());
 		AlignToWord();
 	}
+
 
 	void Bounds(const MeshletBounds &bounds)
 	{
@@ -304,16 +309,19 @@ class Writer
 		Float(bounds.error);
 	}
 
+
 	void Bytes(const void *pData, std::size_t size)
 	{
 		const auto *pBytes = static_cast<const std::byte *>(pData);
 		m_bytes.insert(m_bytes.end(), pBytes, pBytes + size);
 	}
 
+
 	void AlignToWord()
 	{
 		m_bytes.resize(AlignUp(m_bytes.size()));
 	}
+
 
 	std::vector<std::byte> &Data()
 	{
@@ -335,25 +343,30 @@ class Reader
 	{
 	}
 
+
 	std::uint32_t Word()
 	{
 		return Read<std::uint32_t>();
 	}
+
 
 	std::int32_t Signed()
 	{
 		return Read<std::int32_t>();
 	}
 
+
 	float Float()
 	{
 		return Read<float>();
 	}
 
+
 	std::uint64_t Long()
 	{
 		return Read<std::uint64_t>();
 	}
+
 
 	std::string Text()
 	{
@@ -361,6 +374,7 @@ class Reader
 		const std::span<const std::byte> text = Take(AlignUp(size)).first(size);
 		return {reinterpret_cast<const char *>(text.data()), text.size()};
 	}
+
 
 	MeshletBounds Bounds()
 	{
@@ -373,6 +387,7 @@ class Reader
 		return bounds;
 	}
 
+
 	std::span<const std::byte> Take(std::size_t size)
 	{
 		if (size > m_bytes.size())
@@ -381,6 +396,7 @@ class Reader
 		m_bytes = m_bytes.subspan(size);
 		return taken;
 	}
+
 
 	// A count of records of at least recordBytes each, refused before anything is allocated for it
 	// when the bytes left cannot hold them.
@@ -391,6 +407,7 @@ class Reader
 			throw Error(m_name, std::format("claims {} records that its bytes cannot hold", count));
 		return count;
 	}
+
 
 	std::size_t Remaining() const
 	{

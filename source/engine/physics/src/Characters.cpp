@@ -40,6 +40,7 @@ class NoBodies final : public JPH::BodyFilter
 		return false;
 	}
 
+
 	bool ShouldCollideLocked(const JPH::Body & /*body*/) const override
 	{
 		return false;
