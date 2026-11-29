@@ -879,7 +879,8 @@ for each of lanes B and C (2026-11-26), against about 2 warm.
 ## Cross-review
 
 A [cross-review](glossary.md#cross-review) is another model reviewing a change adversarially after
-the gate: Claude writes, Codex (the `codex` CLI) reviews. The gate shows that the change builds and
+the gate: Claude writes, Codex (the `codex` CLI) reviews, or with `--reviewer pi` the local model
+through the `pi` harness. The gate shows that the change builds and
 its tests pass; the review looks for what the tests miss, against `AGENTS.md`, the coding standards,
 the design documents and the change's roadmap row. Git is the medium, not a chat: the reviewer reads
 the tree, builds, runs suites and writes reproductions.
@@ -914,8 +915,9 @@ files and permissions, the documents against the code), which a review of one di
 | `--reply FILE` | A later round: the answer to the last round's findings |
 | `--base REF` | What the change is measured against (default `feature-base`, where work is merged before `main`); kept for later rounds |
 | `--gate-log FILE` | A gate log for the reviewer to read |
-| `--model NAME` | The Codex model (default: Codex's own configuration) |
-| `--effort LEVEL` | Reasoning effort (default `high`; Codex's own default is `none`) |
+| `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them |
+| `--model NAME` | The reviewer's model (default: the harness's own configuration) |
+| `--effort LEVEL` | Reasoning effort, pi's thinking level (default `high` for Codex, whose own default is `none`; pi's own configuration for pi) |
 | `--max-rounds N` | Refuse a round past N (default 3) |
 | `--no-post` | Do not post the round's summary to Discord |
 | `--new` | Discard this branch's earlier rounds and start again |
@@ -928,8 +930,8 @@ files and permissions, the documents against the code), which a review of one di
 | 3 | The review failed, or changed the tree and was discarded |
 
 Codex runs with `workspace-write`, so it can build and run suites in `build/` but not change the
-source tree. Rounds are kept in `build/reviews/<branch>/`: `brief.md`, `round-N.md` (the review),
-`round-N.log` (the transcript), `reply-N.md` and `scratch/` (the reviewer's reproductions). The
+source tree; pi has no sandbox, and the tree check after the round is its only guard. Rounds are kept in `build/reviews/<branch>/`: `brief.md`, `round-N.md` (the review),
+`round-N.log` (the transcript; pi's is its session in `pi-sessions/`), `reply-N.md` and `scratch/` (the reviewer's reproductions). The
 prompt is `scripts/cross-review-prompt.md`. A Discord webhook in `JETTISON_REVIEW_WEBHOOK` or
 `~/.config/jettison/review-webhook` gets each round's verdict and finding titles.
 
