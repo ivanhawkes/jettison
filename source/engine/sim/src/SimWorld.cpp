@@ -415,7 +415,7 @@ void SimWorld::Load(std::span<const std::byte> save)
 		auto &commit = commits[static_cast<std::size_t>(service - m_services.begin())];
 		if (commit)
 			reader.Fail(std::format("the save holds service '{}' twice", name));
-		commit = service->service->Load(reader, registry, pending);
+		commit = service->service->Load(reader, registry, pending, now);
 		if (!commit)
 			reader.Fail(std::format("service '{}' read its state and gave nothing to commit", name));
 	}

@@ -212,7 +212,7 @@ and commands give the same hash in every build, which is what the suites pin.
 A **world service** (`Sim::WorldService`) is state the world keeps outside its registry, such as
 physics' bodies and contacts. The world owns it, saves it after the components and hashes it
 with them. A service loads in two halves: it reads its state against the registry and queue being
-loaded, then commits once they are the world's. Physics is the engine's one service
+loaded and the time the save was taken at, then commits once they are the world's. Physics is the engine's one service
 ([physics](physics.md#determinism-and-saves)).
 
 With `SetRecording(true)`, every command the queue applies is kept with its step (`Recorded()`). Fed

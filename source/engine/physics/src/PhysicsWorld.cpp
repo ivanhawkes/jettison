@@ -221,6 +221,12 @@ bool FloatSquareHolds(const glm::vec3 &velocity)
 }
 
 
+// How far a local frame's saved world may be from where its rails put it at the save's time. The
+// step leaves it there to the bit, so this allows only rounding, and is far below any distance that
+// would move a body.
+constexpr double kSavedOriginTolerance = 1.0e-3;
+
+
 constexpr std::string_view kBadVelocity =
     "has a velocity that is not finite, or whose square a float cannot hold";
 
@@ -1765,7 +1771,7 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 
 std::function<void()> PhysicsWorld::Load(
     Serialise::BinaryReader &reader, const entt::registry & /*loaded*/,
-    std::span<const entt::meta_any> /*queued*/)
+    std::span<const entt::meta_any> /*queued*/, double simSeconds)
 {
 	// The records may name entities the save no longer has, or whose Body, frame or local frame changed
 	// after physics ran in the step the save was taken after: the next step deals with them as it
@@ -1817,6 +1823,21 @@ std::function<void()> PhysicsWorld::Load(
 			        key.frame, key.localFrame, world->frameOrigin.x, world->frameOrigin.y,
 			        world->frameOrigin.z, world->frameVelocity.x, world->frameVelocity.y,
 			        world->frameVelocity.z));
+
+		// The step leaves a local frame's world where its rails put it as the step ends, so one
+		// elsewhere was saved under other rails or edited, and the next step would carry its bodies
+		// the whole way at once, at a change of speed Jolt may not hold.
+		if (!key.localFrame.empty())
+		{
+			const glm::dvec3 railed = impl.Origin(key, simSeconds);
+			if (!(glm::distance(world->frameOrigin, railed) <= kSavedOriginTolerance))
+				reader.Fail(
+				    std::format(
+				        "frame {:#x} '{}''s world is at ({}, {}, {}), not at ({}, {}, {}), where its "
+				        "rails put it at {} s",
+				        key.frame, key.localFrame, world->frameOrigin.x, world->frameOrigin.y,
+				        world->frameOrigin.z, railed.x, railed.y, railed.z, simSeconds));
+		}
 		std::vector<std::uint8_t> sequences;
 		reader.Read(sequences);
 		if (sequences.size() > impl.settings.maxBodies)

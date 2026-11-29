@@ -52,7 +52,7 @@ characters track and the art standards' support stand on, is done, and so is the
 
 Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its page file,
 [J39](history.md#j39), first, done the same day, then texture coordinate sets by role, [J64](#j64), after it in the same lane,
-since J39's pages and J64's streams both shape the cooked mesh; J69's loose ends beside them, then
+since J39's pages and J64's streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then
 the character controller, [J56](#j56); the deform pass, [J51](#j51), once J64 has fixed the streams
 it reads; then the material library, [J65](#j65), and the standard's names in the cook,
 [J66](#j66). J37, also named, was already done.
@@ -215,25 +215,6 @@ short of what it meets and holds it between a deck and a roof
 (`source/engine/ai/src/Steering.cpp`, [steering](ai.md#steering)).
 
 **Feature doc:** [docks](docks.md#a-covered-berth).
-
-<a id="j69"></a>
-### J69. Loose ends from J37 and the loading hardening
-
-**What remains.**
-
-- Saves: a local frame's saved origin far from where its rails put it is not checked at load, since
-  a service is not given the clock as it loads, so its first step may meet Jolt's assertion on the
-  frame's change of speed. Closing it changes a public interface (a service's load takes the
-  simulation time, so physics can compare the saved origin with where the rails put it), which waits
-  for the user.
-
-**Why.** None blocks a game today; each is a crash, or a gap in a check or a test.
-
-**What exists.** The loading rule and each loader's checks ([files and mods](files-and-mods.md)), the
-fuzz targets ([fuzzing](build-and-gates.md#fuzzing)), the patches
-(`source/external/CMakeLists.txt`), and the hardening's record ([history](history.md#loading-bytes)).
-
-**Feature doc:** [build and gates](build-and-gates.md#fuzzing).
 
 ## Tier 4: presentation, when a scene asks
 

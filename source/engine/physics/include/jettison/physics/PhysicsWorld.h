@@ -375,10 +375,11 @@ class PhysicsWorld final : public Sim::WorldService
 	// was: the world steps on, but not to the same bits as the one saved, without the contacts Jolt
 	// warm-starts each step from, and with each awake body's time at rest begun again
 	// (docs/physics.md). What touches is kept, and the contacts Jolt finds again in the first step
-	// begin nothing. A record Jolt would assert on is refused.
+	// begin nothing. A record Jolt would assert on is refused, and so is a local frame's world that is
+	// not where its rails put it at the save's time.
 	std::function<void()> Load(
 	    Serialise::BinaryReader &reader, const entt::registry &loaded,
-	    std::span<const entt::meta_any> queued) override;
+	    std::span<const entt::meta_any> queued, double simSeconds) override;
 
   private:
 	struct Impl;

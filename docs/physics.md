@@ -443,13 +443,16 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   world's origin), or a turn that is no rotation, on both of which Jolt asserts;
 - a velocity that is not finite or whose square a float cannot hold, on which Jolt asserts as it
   clamps it. One within that is clamped to Jolt's limits as the body is made;
+- a local frame's world more than a millimetre from where its rails put it at the save's time,
+  which `Sim::WorldService::Load` is given: the step leaves it there, so one elsewhere was saved
+  under other rails or edited, and the next step would carry its bodies the whole way at once
+  (`RoomTests.cpp`);
 - a pair said to touch that is not two bodies of one world, in order.
 
 A step checks what the game wrote the same way before it writes it to Jolt: a body's place, turn and
 velocity (a place and turn it moved to, or a velocity it set), and a new body's, throwing
 `std::invalid_argument` that names the entity ("cannot be a body: it ...") before the step changes
-anything (`PhysicsTests.cpp`). What the load does not yet check, because a service is not given the
-clock as it loads, is a local frame's saved origin far from where its rails put it ([J69](roadmap.md#j69)).
+anything (`PhysicsTests.cpp`).
 
 `ReplayTests.cpp` cuts physics' part of a save short at every fourth byte, and makes one of four
 changes to each of its bytes: each is refused, or loads and steps.

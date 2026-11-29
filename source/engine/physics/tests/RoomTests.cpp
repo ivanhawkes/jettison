@@ -11,8 +11,10 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -548,6 +550,54 @@ TEST_CASE("Physics: a ship its rails turn is flown every step")
 			stepped.world.Step();
 		REQUIRE(forwarded.world.Save() == stepped.world.Save());
 	}
+}
+
+
+TEST_CASE("Physics: a save whose local frame's world is not where its rails put it is refused")
+{
+	Fixture original;
+	entt::registry &registry = original.world.Registry();
+	const entt::entity plate = original.Add(BodyKind::Kinematic, "plate", {0.0, 0.0, 0.0});
+	registry.emplace<Physics::OnRails>(plate, "lift");
+	registry.emplace<Physics::LocalFrame>(plate, "lift");
+	const entt::entity crate = original.Add(BodyKind::Dynamic, "crate", {0.0, 1.3, 0.0});
+	registry.emplace<Physics::LocalFrame>(crate, "lift");
+	original.Run(1.0);
+	const std::vector<std::byte> save = original.world.Save();
+
+	// The lift's world, the physics state's one: its origin, where the rails put the lift.
+	std::array<std::byte, 2 + 4 + 8> head{};
+	const std::uint16_t layout = 6;
+	const std::uint32_t worlds = 1;
+	std::memcpy(&head[0], &layout, sizeof layout);
+	std::memcpy(&head[2], &worlds, sizeof worlds);
+	std::memcpy(&head[6], &kRoom, sizeof kRoom);
+	const auto physics = std::ranges::search(save, head);
+	REQUIRE_FALSE(physics.empty());
+	const glm::dvec3 origin =
+	    original.physics.RailsPlace(kRoom, Physics::OnRails{"lift"}, original.world.Clock().Now())
+	        .position;
+	const auto *pOrigin = reinterpret_cast<const std::byte *>(&origin);
+	const auto found = std::ranges::search(physics.end(), save.end(), pOrigin, pOrigin + sizeof origin);
+	REQUIRE_FALSE(found.empty());
+	const auto at = static_cast<std::size_t>(found.begin() - save.begin());
+	const auto moved = [&](double by)
+	{
+		std::vector<std::byte> bytes = save;
+		const double x = origin.x + by;
+		std::memcpy(&bytes[at], &x, sizeof x);
+		return bytes;
+	};
+
+	Fixture loaded;
+	CHECK_THROWS_WITH_AS(
+	    loaded.world.Load(moved(1000.0)), doctest::Contains("where its rails put it"),
+	    Serialise::FormatError);
+	CHECK_THROWS_AS(
+	    loaded.world.Load(moved(std::numeric_limits<double>::quiet_NaN())), Serialise::FormatError);
+	loaded.world.Load(moved(1.0e-6));
+	loaded.world.Load(save);
+	CHECK(loaded.world.Save() == save);
 }
 
 
