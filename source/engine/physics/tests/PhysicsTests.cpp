@@ -767,6 +767,64 @@ TEST_CASE("Physics: a body that cannot be made is refused before the step change
 }
 
 
+TEST_CASE(
+    "Physics: a transform or velocity the game wrote past what Jolt takes is refused, changing nothing")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	Body slab = Dynamic("crate");
+	slab.kind = BodyKind::Static;
+	Body mover = Dynamic("crate");
+	mover.kind = BodyKind::Kinematic;
+	const entt::entity ship = fixture.Add(Dynamic("crate"), {0.0, 0.0, 0.0}, {1.0f, 0.0f, 0.0f});
+	const entt::entity wall = fixture.Add(slab, {20.0, 0.0, 0.0});
+	const entt::entity lift = fixture.Add(mover, {40.0, 0.0, 0.0});
+	fixture.world.Step();
+	const glm::dvec3 before = fixture.Position(ship);
+
+	// Each body in turn is written past the range, as nothing a save or a step could have made.
+	constexpr double kPastRange = 2.0e15;
+	for (const entt::entity entity : {ship, wall, lift})
+	{
+		CAPTURE(entt::to_integral(entity));
+		Sim::Transform &transform = registry.get<Sim::Transform>(entity);
+		const Sim::Transform written = transform;
+		transform.position.y = kPastRange;
+		CHECK_THROWS_WITH_AS(
+		    fixture.world.Step(), doctest::Contains("Jolt's broad phase holds"), std::invalid_argument);
+		transform.position.y = std::numeric_limits<double>::quiet_NaN();
+		CHECK_THROWS_WITH_AS(
+		    fixture.world.Step(), doctest::Contains("Jolt's broad phase holds"), std::invalid_argument);
+		transform.position.y = written.position.y;
+		transform.orientation = glm::dquat{0.0, 0.0, 0.0, 0.0};
+		CHECK_THROWS_WITH_AS(
+		    fixture.world.Step(), doctest::Contains("which is not a rotation"), std::invalid_argument);
+		transform = written;
+	}
+	CHECK(fixture.Position(ship) == before);
+	CHECK(fixture.physics.BodyCount() == 3);
+
+	Velocity &velocity = registry.get<Velocity>(ship);
+	velocity.linear.x = 1.0e20f;
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("whose square a float cannot hold"),
+	    std::invalid_argument);
+	velocity.linear.x = std::numeric_limits<float>::infinity();
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("velocity that is not finite"), std::invalid_argument);
+	velocity.linear.x = 1.0f;
+
+	// A body made so is refused too, and the world goes on without it.
+	const entt::entity added = fixture.Add(Dynamic("ball"), {0.0, kPastRange, 0.0});
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("Jolt's broad phase holds"), std::invalid_argument);
+	CHECK(fixture.physics.BodyCount() == 3);
+	registry.destroy(added);
+	fixture.world.Step();
+	CHECK(fixture.Position(ship).x > before.x);
+}
+
+
 TEST_CASE("Physics: a system full of bodies refuses the next")
 {
 	Sim::SimWorld world{kStep, 1};

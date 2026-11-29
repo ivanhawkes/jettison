@@ -221,6 +221,16 @@ bool FloatSquareHolds(const glm::vec3 &velocity)
 }
 
 
+constexpr std::string_view kBadVelocity =
+    "has a velocity that is not finite, or whose square a float cannot hold";
+
+
+bool VelocityHolds(const Velocity &velocity)
+{
+	return FloatSquareHolds(velocity.linear) && FloatSquareHolds(velocity.angular);
+}
+
+
 // Why a body cannot be placed as its record has it in a world whose frame's origin is the one
 // given, or nothing. Jolt asserts on a body whose bounds are past its broad phase's range, as it
 // works them out, or that is not turned by a rotation, which a save can give (the save fuzz target's
@@ -1316,8 +1326,6 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		}
 	}
 
-	impl.contacts.clear();
-
 	// A body is placed once for everything riding on it: a platform's berths, decks and buggies are
 	// dozens, and its body's orbit is the most of a step's cost.
 	std::map<std::pair<const FrameModel *, std::string_view>, Sim::Transform> bodiesAt;
@@ -1349,6 +1357,43 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		}
 		return found->second;
 	};
+
+	// What the game wrote that Jolt would assert on, refused as the load refuses it (Unplaceable,
+	// VelocityHolds), before anything changes: a transform past its broad phase or turned by no
+	// rotation, and a velocity whose square a float cannot hold. A body is checked where the step
+	// would write it to Jolt.
+	const auto refuseUnusable = [&](entt::entity entity, const Body &body, const ShapeEntry &shape,
+	                                const glm::dvec3 &origin, bool placed, bool moved)
+	{
+		std::optional<std::string> problem;
+		if (placed)
+			problem = Unplaceable(registry.get<Sim::Transform>(entity), origin, shape);
+		const Velocity *velocity = registry.try_get<Velocity>(entity);
+		if (!problem && moved && body.kind == BodyKind::Dynamic && velocity &&
+		    !VelocityHolds(*velocity))
+			problem = kBadVelocity;
+		if (problem)
+			throw std::invalid_argument{
+			    std::format("Physics: {} cannot be a body: it {}", Describe(entity), *problem)};
+	};
+	for (const auto &[entity, record] : impl.records)
+	{
+		if (std::ranges::binary_search(removals, entity))
+			continue;
+		const FrameMotion &motion = motionOf(record.key);
+		const bool kinematic = record.body.kind == BodyKind::Kinematic;
+		const Velocity *velocity = registry.try_get<Velocity>(entity);
+		refuseUnusable(
+		    entity, record.body, *impl.FindShape(record.body.shape),
+		    kinematic ? motion.end : motion.start,
+		    kinematic || !Detail::SameTransform(registry.get<Sim::Transform>(entity), record.placed),
+		    velocity && *velocity != record.velocity);
+	}
+	for (const Creation &creation : creations)
+		refuseUnusable(
+		    creation.entity, registry.get<Body>(creation.entity), *creation.shape,
+		    motionOf(creation.key).start, true, true);
+	impl.contacts.clear();
 
 	// A body made again in another local frame of its frame keeps its velocity, relative to the new
 	// frame as it moved over the last step: the world it joins takes its own change of speed off
@@ -1802,11 +1847,8 @@ std::function<void()> PhysicsWorld::Load(
 			reader.Read(record.body);
 			reader.Read(record.placed);
 			reader.Read(record.velocity);
-			if (!FloatSquareHolds(record.velocity.linear) || !FloatSquareHolds(record.velocity.angular))
-				reader.Fail(
-				    std::format(
-				        "{} has a velocity that is not finite, or whose square a float cannot hold",
-				        Describe(entity)));
+			if (!VelocityHolds(record.velocity))
+				reader.Fail(std::format("{} {}", Describe(entity), kBadVelocity));
 
 			// A body made again has to be told it sleeps.
 			bool asleep = false;
