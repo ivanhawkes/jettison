@@ -270,7 +270,7 @@ TEST_CASE("Texture: a development image gets a mip chain, filtered in linear lig
 	CHECK(Texel(srgb, 1, 0) == 188);
 	CHECK(Texel(srgb, 1, 3) == 255);
 
-	const TextureData linear = DecodeImage(pair, false, "pair.linear.png");
+	const TextureData linear = DecodeImage(pair, false, "pair-normal.png");
 	CHECK(linear.format == TextureFormat::Rgba8Unorm);
 	CHECK(Texel(linear, 1, 0) == 128);
 
@@ -289,15 +289,18 @@ TEST_CASE("Texture: a development image gets a mip chain, filtered in linear lig
 }
 
 
-TEST_CASE("Texture: the decoder is chosen by extension, and .linear names linear data")
+TEST_CASE("Texture: the decoder is chosen by extension, and the map word sets the colour space")
 {
 	const std::vector<std::byte> image = Ppm(1, 1, {10, 20, 30});
-	CHECK(
-	    DecodeTexture(image, "textures/plate.ppm", TranscodeTarget::Bc7).format ==
-	    TextureFormat::Rgba8Srgb);
-	CHECK(
-	    DecodeTexture(image, "textures/plate_normal.linear.ppm", TranscodeTarget::Bc7).format ==
-	    TextureFormat::Rgba8Unorm);
+	const auto format = [&](const char *path)
+	{ return DecodeTexture(image, path, TranscodeTarget::Bc7).format; };
+	CHECK(format("textures/plate.ppm") == TextureFormat::Rgba8Srgb);
+	CHECK(format("textures/plate-color.ppm") == TextureFormat::Rgba8Srgb);
+	CHECK(format("textures/plate-emissive.ppm") == TextureFormat::Rgba8Srgb);
+	CHECK(format("textures/plate-normal.ppm") == TextureFormat::Rgba8Unorm);
+	CHECK(format("textures/plate-orm.ppm") == TextureFormat::Rgba8Unorm);
+	CHECK(format("textures/plate-detail-color.ppm") == TextureFormat::Rgba8Unorm);
+	CHECK(format("textures/plate_normal.linear.ppm") == TextureFormat::Rgba8Srgb);
 	CHECK_THROWS_AS(
 	    DecodeTexture(image, "textures/plate.ktx2", TranscodeTarget::Bc7), std::runtime_error);
 

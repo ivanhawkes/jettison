@@ -1040,7 +1040,37 @@ std::vector<std::byte> CookModel(
 	out.cameras = asset.cameras;
 	out.lights = asset.lights;
 	out.materials = asset.materials;
+
+	// A collision- node's mesh is baked from the source into the collision file, so the cooked file
+	// draws none: the node is kept, empty, and a mesh only such nodes name is left out. A mesh no node
+	// names is cooked still.
+	std::vector<bool> named(asset.meshes.size(), false);
+	std::vector<bool> drawn(asset.meshes.size(), false);
+	for (const fastgltf::Node &node : asset.nodes)
+		if (node.meshIndex)
+		{
+			named.at(*node.meshIndex) = true;
+			if (!std::string_view{node.name}.starts_with(kCollisionNodePrefix))
+				drawn.at(*node.meshIndex) = true;
+		}
+	std::vector<std::optional<std::size_t>> cookedMesh(asset.meshes.size());
+	std::size_t cookedMeshes = 0;
+	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
+		if (drawn[mesh] || !named[mesh])
+			cookedMesh[mesh] = cookedMeshes++;
 	out.nodes = asset.nodes;
+	for (fastgltf::Node &node : out.nodes)
+	{
+		if (!node.meshIndex)
+			continue;
+		if (std::string_view{node.name}.starts_with(kCollisionNodePrefix))
+		{
+			node.meshIndex.reset();
+			node.skinIndex.reset();
+		}
+		else
+			node.meshIndex = *cookedMesh[*node.meshIndex];
+	}
 	out.samplers = asset.samplers;
 	out.scenes = asset.scenes;
 	out.textures = asset.textures;
@@ -1066,10 +1096,12 @@ std::vector<std::byte> CookModel(
 		extras.materials.push_back(
 		    std::format(
 		        "{{\"{}\":{{\"{}\":{}}}}}", kExtrasObject, kMaterialName, JsonString(material.path)));
-	extras.meshes.resize(asset.meshes.size());
+	extras.meshes.resize(cookedMeshes);
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
-		out.meshes.push_back(CookMesh(
-		    source, asset.meshes[index], settings, roles, library, out, writer, extras.meshes[index]));
+		if (cookedMesh[index])
+			out.meshes.push_back(CookMesh(
+			    source, asset.meshes[index], settings, roles, library, out, writer,
+			    extras.meshes[*cookedMesh[index]]));
 
 	// A clip's times are often shared by its samplers, so each accessor is copied once.
 	std::map<std::size_t, std::size_t> copied;

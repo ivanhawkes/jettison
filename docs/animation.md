@@ -84,6 +84,11 @@ resource's decode is given only the file's own bytes. The rig loader refuses a f
 or no mesh node, and a clip whose sampler gives other than a value for each key
 (three for a cubic spline), which `Sample` would read past.
 
+A node named `socket-<name>` is an empty that marks where something attaches (Manifest's [art
+standards](../../manifest/docs/art-standards.md#names)). The rig lists them by name, the prefix
+taken off (`Rig::sockets`), and `Rig::SocketTransform` gives one's transform in the model's space,
+at rest: a clip that moves a socket's parent does not move what it gives yet.
+
 Each frame, the update advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and
 holding one that does not loop at its end. It then calls `Rig::EvaluatePose`, which writes a pose for
 each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file,

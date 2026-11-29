@@ -12,7 +12,7 @@
 // with TRIPLANAR defined).
 const uint kBaseColorTexture = 0u;
 const uint kEmissiveTexture = 1u;
-// The orm map, glTF's packing: occlusion in red (not read yet), roughness in green, metallic in blue.
+// The orm map, glTF's packing: occlusion in red, roughness in green, metallic in blue.
 const uint kOrmTexture = 2u;
 
 // The parameters, in the descriptor's order.
@@ -68,6 +68,10 @@ void main()
 	Surface surface = Surface(
 	    albedo.rgb, clamp(metallicRoughness.x * surfaceTexel.b, 0.0, 1.0),
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));
-	vec3 lit = ShadeSurface(surface, normalize(fragNormal), fragRenderPosition);
+	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
+	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials").
+	vec3 lit = ShadeSurfaceSunlit(
+	    surface, normalize(fragNormal), fragRenderPosition, vec3(1.0),
+	    SurfaceAmbientAccess() * surfaceTexel.r);
 	outColor = vec4(lit + emissiveTexel * emissive.rgb * emissive.a, albedo.a);
 }

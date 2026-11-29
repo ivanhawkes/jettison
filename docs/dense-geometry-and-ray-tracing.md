@@ -236,7 +236,9 @@ flowchart LR
   ray-tracing level's error, quantisation and texture encoding.
 - **What it checks.** File names follow the [content-file rule](coding-standards.md#content-files),
   and a source that breaks it is refused, naming the file; a glTF the cook cannot read is refused
-  with fastgltf's error and the path; a settings key it does not know is an error, not ignored. A
+  with fastgltf's error and the path, and one that uses a material extension (`KHR_materials_` and
+  the like, whose texture slots it knows no colour space for) naming the extension; a settings key it
+  does not know is an error, not ignored. A
   model is refused, naming it, when its primitives' vertices, which the cook reads apart where they
   share them, pass the reader's limit, and when `GltfFile::Parse` refuses what it cooks to: every
   level's indices are read, and tangents split vertices, so a source within the reader's limits
@@ -285,7 +287,9 @@ at build time below. As built:
   model references has none, and a model keeps its outputs against a source that is not a model.
   A model's collision file is baked by `Bake::CollisionShape` at the path
   [physics](physics.md#a-models-collision-shape) gives it (`models/rover.gltf`'s at
-  `collision/rover.collision`), written before its GLB. A model's buffers and images are beside it
+  `collision/rover.collision`), written before its GLB. Its `collision-` nodes draw nothing in the GLB: each is kept, empty,
+  and a mesh only such nodes name is left out; its `socket-` nodes are kept as every node is
+  ([a glTF model's rig](animation.md#a-gltf-models-rig)). A model's buffers and images are beside it
   or below it, never `..` (`GltfFile::Parse` reads a `.gltf`'s buffers from its directory and
   refuses one outside it). Hidden files (a leading dot) are not sources, so a source tree can be a
   git checkout, and a model that references one is refused, naming it.
@@ -311,8 +315,11 @@ at build time below. As built:
   with `version: 1`; the first layer whose patch puts a value out of range is named.
 - **Colour.** A model's image is sRGB when a material names it as base colour or emission, data
   otherwise (one named as both is refused); a loose image is sRGB when its map is `color` or
-  `emissive` (not `detail-color`, which the import script encodes as data). Mipmaps are a box
-  filter, in linear light for colour, where `ktx create` uses its own resampler. Normal maps are
+  `emissive` (not `detail-color`, which the import script encodes as data), by its map word
+  (`Geometry::MapWord`), and one whose name ends in none is refused, naming it. Mipmaps are a box
+  filter, in linear light for colour, where `ktx create` uses its own resampler; a 16-bit data image
+  (a normal or height map) is mipmapped at 16 bits and each level rounded to 8, where stb_image's
+  8-bit read truncates. Normal maps are
   taken with green up, as the [content-file rule](coding-standards.md#content-files) says. A data
   image's colour primaries are unspecified, as KHR_texture_basisu requires in a model; a model's
   image whose sides are not multiples of 4, which the extension also requires, is refused, naming

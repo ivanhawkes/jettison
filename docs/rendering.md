@@ -350,7 +350,7 @@ program `slots` reads all sixteen slots, one a cell of a grid, its index non-uni
 
 | Program | For |
 | --- | --- |
-| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights. |
+| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes'. |
 | `mesh_triplanar` | `mesh` built with `TRIPLANAR`: projects textures along the object's axes in metres, for shapes without texture coordinates. |
 | `unlit` | What is a light rather than lit by one: lamps, beacons. |
 | `planet` | A body's surface, its maps read by longitude and latitude, with air, rings, clouds and city lights over it. |
@@ -453,8 +453,9 @@ Textures decode on the I/O worker with no device (`render/Texture.h`):
 - **KTX 2** files transcode from Basis Universal to BC7, or to RGBA8 on a device without block
   compression, keeping the file's colour space.
 - **PNG and JPEG**, through stb_image, are for development. They get a mip chain built on the CPU,
-  averaged in linear light for sRGB data. A name ending `.linear.png` marks linear data, such as a
-  normal map.
+  averaged in linear light for sRGB data. The name's map word sets the colour space, as it does in
+  the cook (`Geometry::MapWord`): `color` and `emissive` sRGB, the rest linear (`panels-normal.png`),
+  and a name with none sRGB.
 
 A file's header claims the size its decoder allocates, so either is refused, naming the file, before
 anything is allocated: a KTX 2 file past 16,384 texels a side (lavapipe's `maxImageDimension2D`),

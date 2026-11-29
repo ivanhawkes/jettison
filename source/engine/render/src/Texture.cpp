@@ -11,9 +11,12 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include <jettison/geometry/TextureMap.h>
 
 namespace Jettison::Render
 {
@@ -314,10 +317,8 @@ TextureData DecodeTexture(
 	{ return virtualPath.size() >= suffix.size() && virtualPath.ends_with(suffix); };
 	if (endsWith(".ktx2"))
 		return DecodeKtx2(bytes, target, virtualPath);
-	const std::size_t extension = virtualPath.rfind('.');
-	const bool linear =
-	    extension != std::string_view::npos && virtualPath.substr(0, extension).ends_with(".linear");
-	return DecodeImage(bytes, !linear, virtualPath);
+	const std::optional<std::string_view> word = Geometry::MapWord(virtualPath);
+	return DecodeImage(bytes, !word || Geometry::IsColourMap(*word), virtualPath);
 }
 
 

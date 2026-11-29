@@ -144,7 +144,8 @@ refuses, naming the model, a node its scene reaches twice, shared or in a cycle:
 | `collision-mesh-<name>` | A mesh of each one's triangles |
 | None named either way | A convex hull of each mesh node, simplified to at most 32 points (`Bake::kDrawnConvexHullPoints`) |
 
-A model with `collision-` nodes collides as them alone, its drawn nodes left out. Each part is moved
+A model with `collision-` nodes collides as them alone, its drawn nodes left out, and its cooked GLB
+draws none of them ([the cook](dense-geometry-and-ray-tracing.md#the-cook)). Each part is moved
 by its node's transform, in the scene's order, a mirroring transform's triangles turned back to face
 out. The simplification is Jolt's convex hull builder (`Physics::ConvexHullPoints`), which keeps the
 points of those given that shape the hull most, none moved; a flat node makes a flat hull. A drawn

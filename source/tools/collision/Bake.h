@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string_view>
 
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Shape.h>
 
@@ -12,7 +13,7 @@ namespace Jettison::Bake
 // A node a model's author made its collision shape of, never drawn (the art standards' role nodes):
 // "collision-<name>" is a convex hull of its vertices, and "collision-mesh-<name>" a mesh of its
 // triangles, which only a static or kinematic body can collide as.
-inline constexpr std::string_view kCollisionPrefix = "collision-";
+inline constexpr std::string_view kCollisionPrefix = Geometry::kCollisionNodePrefix;
 inline constexpr std::string_view kCollisionMeshPrefix = "collision-mesh-";
 
 // The most points a convex hull simplified from a drawn mesh keeps: a contact with a convex hull costs

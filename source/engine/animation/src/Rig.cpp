@@ -19,6 +19,32 @@ glm::mat4 LocalTransform(const RigNode &node)
 	matrix *= glm::mat4_cast(node.rotation);
 	return glm::scale(matrix, node.scale);
 }
+
+
+// Each node's transform in the model's space, its parents' applied to its own.
+std::vector<glm::mat4> WorldTransforms(const std::vector<RigNode> &pose)
+{
+	std::vector<glm::mat4> worldTransforms(pose.size(), glm::mat4{1.0f});
+	std::vector<std::uint8_t> states(pose.size(), 0);
+	std::function<const glm::mat4 &(std::size_t)> computeWorld =
+	    [&](std::size_t index) -> const glm::mat4 &
+	{
+		if (states[index] == 2)
+			return worldTransforms[index];
+		if (states[index] == 1)
+			throw std::runtime_error("glTF node hierarchy contains a cycle");
+		states[index] = 1;
+		const glm::mat4 local = LocalTransform(pose[index]);
+		worldTransforms[index] =
+		    pose[index].parent >= 0 ? computeWorld(static_cast<std::size_t>(pose[index].parent)) * local
+		                            : local;
+		states[index] = 2;
+		return worldTransforms[index];
+	};
+	for (std::size_t index = 0; index < pose.size(); ++index)
+		computeWorld(index);
+	return worldTransforms;
+}
 } // namespace
 
 
@@ -66,25 +92,7 @@ void Rig::EvaluatePose(std::string_view animationName, float time, std::vector<M
 		}
 	}
 
-	std::vector<glm::mat4> worldTransforms(nodes.size(), glm::mat4{1.0f});
-	std::vector<std::uint8_t> states(nodes.size(), 0);
-	std::function<const glm::mat4 &(std::size_t)> computeWorld =
-	    [&](std::size_t index) -> const glm::mat4 &
-	{
-		if (states[index] == 2)
-			return worldTransforms[index];
-		if (states[index] == 1)
-			throw std::runtime_error("glTF node hierarchy contains a cycle");
-		states[index] = 1;
-		const glm::mat4 local = LocalTransform(pose[index]);
-		worldTransforms[index] =
-		    pose[index].parent >= 0 ? computeWorld(static_cast<std::size_t>(pose[index].parent)) * local
-		                            : local;
-		states[index] = 2;
-		return worldTransforms[index];
-	};
-	for (std::size_t index = 0; index < pose.size(); ++index)
-		computeWorld(index);
+	const std::vector<glm::mat4> worldTransforms = WorldTransforms(pose);
 
 	poses.resize(meshes.size());
 	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
@@ -100,5 +108,15 @@ void Rig::EvaluatePose(std::string_view animationName, float time, std::vector<M
 			                                worldTransforms[rigMesh.joints[index].nodeIndex] *
 			                                rigMesh.joints[index].inverseBindMatrix;
 	}
+}
+
+
+std::optional<glm::mat4> Rig::SocketTransform(std::string_view name) const
+{
+	const auto socket = std::ranges::find_if(
+	    sockets, [&](const RigSocket &candidate) { return candidate.name == name; });
+	if (socket == sockets.end())
+		return std::nullopt;
+	return WorldTransforms(nodes).at(socket->nodeIndex);
 }
 } // namespace Jettison::Animation

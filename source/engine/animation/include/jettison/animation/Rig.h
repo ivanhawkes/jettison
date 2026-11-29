@@ -4,6 +4,8 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,6 +39,14 @@ struct RigMesh
 	std::vector<SkinJoint> joints;
 };
 
+// A node named socket-<name> (Geometry::kSocketNodePrefix), an empty that marks where something
+// attaches: its name without the prefix, and the node.
+struct RigSocket
+{
+	std::string name;
+	std::size_t nodeIndex{};
+};
+
 // A mechanical rig: a node hierarchy, its mesh nodes with the joints of each one's skin bound to it,
 // and the clips that move it, apart from the renderer so that sampling a clip needs no device. The
 // model loader fills it in from glTF; nothing in it knows the file format. Its clips are sampled as a
@@ -49,6 +59,9 @@ struct Rig
 	// In node order. Every mesh node shares the hierarchy and its clips.
 	std::vector<RigMesh> meshes;
 	std::vector<Clip> clips;
+
+	// In node order.
+	std::vector<RigSocket> sockets;
 
 	// Whether any of its mesh nodes has a skin.
 	bool HasSkin() const;
@@ -68,5 +81,11 @@ struct Rig
 	// matrix per joint in the node's space. Throws for a clip the rig does not have and for a hierarchy
 	// with a cycle: both are load-time errors that reached the frame loop.
 	void EvaluatePose(std::string_view animationName, float time, std::vector<MeshPose> &poses) const;
+
+	// The named socket's transform in the model's space, at rest; nothing for a name the rig lacks.
+	// Throws for a hierarchy with a cycle, as EvaluatePose does.
+	// shortcut: at rest, not as a clip poses it; pose it as EvaluatePose does once something attaches
+	// to a moving node.
+	std::optional<glm::mat4> SocketTransform(std::string_view name) const;
 };
 } // namespace Jettison::Animation

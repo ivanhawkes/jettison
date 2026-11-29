@@ -18,6 +18,7 @@ textures:
     fallback: White
   - name: emissive
     fallback: White
-  # Occlusion, roughness and metallic in red, green and blue, glTF's packing; red is not read yet.
+  # Occlusion, roughness and metallic in red, green and blue, glTF's packing; the occlusion multiplies
+  # the ambient occlusion passes'.
   - name: orm
     fallback: White

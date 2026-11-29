@@ -19,7 +19,8 @@ enum class ColourSpace
 
 // An image file stb_image reads (PNG, JPEG, TGA) as KTX 2, Basis Universal UASTC with the settings'
 // quality, rate-distortion optimisation, zstd level and mipmaps. One channel stays one (R8), grey with
-// alpha becomes RGBA, three and four stay as they are. A KTX 2 file is returned as it is (a model's
+// alpha becomes RGBA, three and four stay as they are; a 16-bit data image is mipmapped at 16 bits and
+// rounded to 8 a level. A KTX 2 file is returned as it is (a model's
 // is held to KHR_texture_basisu by CheckModelImage). Encoded on
 // one thread, so the same image and settings give the same bytes. A data image's colour primaries are
 // unspecified, as KHR_texture_basisu requires of one in a model. Throws std::runtime_error naming the

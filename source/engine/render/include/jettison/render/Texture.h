@@ -64,8 +64,8 @@ TextureData DecodeKtx2(std::span<const std::byte> bytes, TranscodeTarget target,
 // mip chain. sRGB unless the caller says it holds linear data (a normal or a mask).
 TextureData DecodeImage(std::span<const std::byte> bytes, bool srgb, std::string_view name);
 
-// By the virtual path's extension: ".ktx2" is DecodeKtx2, anything else DecodeImage, sRGB unless
-// the name ends ".linear.<extension>" ("panels-normal.linear.png").
+// By the virtual path's extension: ".ktx2" is DecodeKtx2, anything else DecodeImage, sRGB unless its
+// map word is data (Geometry::MapWord: "panels-normal.png" is linear); a name with no map word is sRGB.
 TextureData DecodeTexture(
     std::span<const std::byte> bytes, std::string_view virtualPath, TranscodeTarget target);
 

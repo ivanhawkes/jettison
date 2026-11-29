@@ -15,6 +15,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace Jettison::Cook
 {
@@ -38,6 +39,11 @@ constexpr int kAlphaChannel = 3;
 
 constexpr float kByteMax = 255.0f;
 
+// A 16-bit sample's largest value, and the byte's, for rounding one to the other.
+constexpr std::uint32_t kWordLargest = 65535;
+
+constexpr std::uint32_t kByteLargest = 255;
+
 // The sRGB transfer function's constants (IEC 61966-2-1).
 constexpr float kSrgbLinearLimit = 0.04045f;
 constexpr float kLinearSrgbLimit = 0.0031308f;
@@ -56,11 +62,12 @@ constexpr std::array<unsigned char, 12> kKtx2Identifier{0xAB, 0x4B, 0x54, 0x58, 
 // What KHR_texture_basisu requires both sides of a model's image to be multiples of.
 constexpr std::uint32_t kBasisuSideMultiple = 4;
 
-struct Level
+// A mip level, its samples 8 bits or, for a 16-bit data source, 16.
+template <typename Sample> struct Level
 {
 	std::uint32_t width{};
 	std::uint32_t height{};
-	std::vector<std::uint8_t> pixels;
+	std::vector<Sample> pixels;
 };
 
 
@@ -83,9 +90,10 @@ std::uint8_t ToSrgb(float linear)
 
 // The level below: each pixel the mean of the two by two above it, an edge's repeated where a side is
 // odd, colour averaged in linear light.
-Level Halve(const Level &level, int channels, ColourSpace colourSpace)
+template <typename Sample>
+Level<Sample> Halve(const Level<Sample> &level, int channels, ColourSpace colourSpace)
 {
-	Level half{std::max(level.width / 2, 1u), std::max(level.height / 2, 1u), {}};
+	Level<Sample> half{std::max(level.width / 2, 1u), std::max(level.height / 2, 1u), {}};
 	half.pixels.resize(std::size_t{half.width} * half.height * static_cast<std::size_t>(channels));
 	const auto at = [&](std::uint32_t x, std::uint32_t y, int channel)
 	{
@@ -99,25 +107,21 @@ Level Halve(const Level &level, int channels, ColourSpace colourSpace)
 		for (std::uint32_t x = 0; x < half.width; ++x)
 			for (int channel = 0; channel < channels; ++channel)
 			{
-				const std::array<std::uint8_t, 4> values{
+				const std::array<Sample, 4> values{
 				    at(2 * x, 2 * y, channel), at((2 * x) + 1, 2 * y, channel),
 				    at(2 * x, (2 * y) + 1, channel), at((2 * x) + 1, (2 * y) + 1, channel)};
-				const bool colour = colourSpace == ColourSpace::Srgb && channel != kAlphaChannel;
-				std::uint8_t mean{};
-				if (colour)
-				{
-					float sum = 0.0f;
-					for (const std::uint8_t value : values)
-						sum += ToLinear(value);
-					mean = ToSrgb(sum / static_cast<float>(values.size()));
-				}
-				else
-				{
-					unsigned sum = 0;
-					for (const std::uint8_t value : values)
-						sum += value;
-					mean = static_cast<std::uint8_t>((sum + (values.size() / 2)) / values.size());
-				}
+				std::uint32_t sum = 0;
+				for (const Sample value : values)
+					sum += value;
+				auto mean = static_cast<Sample>((sum + (values.size() / 2)) / values.size());
+				if constexpr (std::is_same_v<Sample, std::uint8_t>)
+					if (colourSpace == ColourSpace::Srgb && channel != kAlphaChannel)
+					{
+						float linear = 0.0f;
+						for (const std::uint8_t value : values)
+							linear += ToLinear(value);
+						mean = ToSrgb(linear / static_cast<float>(values.size()));
+					}
 				half.pixels
 				    [(((std::size_t{y} * half.width) + x) * static_cast<std::size_t>(channels)) +
 				     static_cast<std::size_t>(channel)] = mean;
@@ -134,6 +138,35 @@ std::uint32_t Format(int channels, ColourSpace colourSpace)
 	if (channels == kRgbaChannels)
 		return srgb ? kR8G8B8A8Srgb : kR8G8B8A8Unorm;
 	return srgb ? kR8G8B8Srgb : kR8G8B8Unorm;
+}
+
+
+// The image's levels, the first as decoded and, while mipmaps are wanted, each below halved from it.
+template <typename Sample>
+std::vector<Level<Sample>> Levels(
+    const Sample *pPixels, int width, int height, int channels, ColourSpace colourSpace, bool mipmaps)
+{
+	std::vector<Level<Sample>> levels(1);
+	levels[0].width = static_cast<std::uint32_t>(width);
+	levels[0].height = static_cast<std::uint32_t>(height);
+	levels[0].pixels.assign(
+	    pPixels, pPixels + (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
+	                        static_cast<std::size_t>(channels)));
+	while (mipmaps && (levels.back().width > 1 || levels.back().height > 1))
+		levels.push_back(Halve(levels.back(), channels, colourSpace));
+	return levels;
+}
+
+
+// A 16-bit level rounded to the 8 bits UASTC holds.
+Level<std::uint8_t> Narrow(const Level<std::uint16_t> &level)
+{
+	Level<std::uint8_t> narrow{level.width, level.height, {}};
+	narrow.pixels.reserve(level.pixels.size());
+	for (const std::uint16_t value : level.pixels)
+		narrow.pixels.push_back(
+		    static_cast<std::uint8_t>(((value * kByteLargest) + (kWordLargest / 2)) / kWordLargest));
+	return narrow;
 }
 
 
@@ -172,22 +205,37 @@ std::vector<std::byte> EncodeTexture(
 	if (stbi_info_from_memory(pImage, length, &width, &height, &channels) == 0)
 		throw std::runtime_error(std::format("Cannot decode {}: {}", name, stbi_failure_reason()));
 	const int wanted = channels == kGreyAlphaChannels ? kRgbaChannels : 0;
-	const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pPixels{
-	    stbi_load_from_memory(pImage, length, &width, &height, &channels, wanted), &stbi_image_free};
-	if (!pPixels)
-		throw std::runtime_error(std::format("Cannot decode {}: {}", name, stbi_failure_reason()));
-	if (wanted != 0)
-		channels = wanted;
+	const auto undecoded = [&]
+	{ return std::runtime_error(std::format("Cannot decode {}: {}", name, stbi_failure_reason())); };
 
-	std::vector<Level> levels(1);
-	levels[0].width = static_cast<std::uint32_t>(width);
-	levels[0].height = static_cast<std::uint32_t>(height);
-	levels[0].pixels.assign(
-	    pPixels.get(),
-	    pPixels.get() + (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
-	                     static_cast<std::size_t>(channels)));
-	while (settings.mipmaps && (levels.back().width > 1 || levels.back().height > 1))
-		levels.push_back(Halve(levels.back(), channels, colourSpace));
+	// A 16-bit data source (a normal or height map) is mipmapped at 16 bits, each level rounded to 8
+	// once: stb_image's 8-bit read truncates, and a level made from truncated bytes passes the loss on
+	// to every level below it. Colour is read as 8 bits, its mipmaps averaged in linear light.
+	std::vector<Level<std::uint8_t>> levels;
+	if (colourSpace == ColourSpace::Linear && stbi_is_16_bit_from_memory(pImage, length) != 0)
+	{
+		const std::unique_ptr<stbi_us, decltype(&stbi_image_free)> pPixels{
+		    stbi_load_16_from_memory(pImage, length, &width, &height, &channels, wanted),
+		    &stbi_image_free};
+		if (!pPixels)
+			throw undecoded();
+		if (wanted != 0)
+			channels = wanted;
+		for (const Level<std::uint16_t> &level :
+		     Levels(pPixels.get(), width, height, channels, colourSpace, settings.mipmaps))
+			levels.push_back(Narrow(level));
+	}
+	else
+	{
+		const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pPixels{
+		    stbi_load_from_memory(pImage, length, &width, &height, &channels, wanted),
+		    &stbi_image_free};
+		if (!pPixels)
+			throw undecoded();
+		if (wanted != 0)
+			channels = wanted;
+		levels = Levels(pPixels.get(), width, height, channels, colourSpace, settings.mipmaps);
+	}
 
 	ktxTextureCreateInfo info{};
 	info.vkFormat = Format(channels, colourSpace);

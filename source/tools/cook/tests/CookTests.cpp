@@ -237,6 +237,94 @@ void EditModel(const Fixture &fixture, const std::string &from, const std::strin
 }
 
 
+// A 16-bit grey PNG of one value, which stb_image_write cannot write: its rows in one of zlib's
+// uncompressed blocks.
+void WriteGreyPng16(const fs::path &path, std::uint16_t value, std::uint32_t side)
+{
+	const auto crc = [](std::span<const unsigned char> bytes)
+	{
+		std::uint32_t c = 0xFFFFFFFFu;
+		for (const unsigned char byte : bytes)
+		{
+			c ^= byte;
+			for (int bit = 0; bit < 8; ++bit)
+				c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+		}
+		return c ^ 0xFFFFFFFFu;
+	};
+	const auto big = [](std::vector<unsigned char> &out, std::uint32_t word)
+	{
+		for (int shift = 24; shift >= 0; shift -= 8)
+			out.push_back(static_cast<unsigned char>(word >> shift));
+	};
+	std::vector<unsigned char> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+	const auto chunk = [&](const char *type, const std::vector<unsigned char> &data)
+	{
+		big(png, static_cast<std::uint32_t>(data.size()));
+		std::vector<unsigned char> typed(type, type + 4);
+		typed.insert(typed.end(), data.begin(), data.end());
+		png.insert(png.end(), typed.begin(), typed.end());
+		big(png, crc(typed));
+	};
+
+	// Width, height, 16 bits, grey, deflate, adaptive filtering, no interlace.
+	std::vector<unsigned char> header;
+	big(header, side);
+	big(header, side);
+	header.insert(header.end(), {16, 0, 0, 0, 0});
+	chunk("IHDR", header);
+
+	std::vector<unsigned char> rows;
+	for (std::uint32_t y = 0; y < side; ++y)
+	{
+		rows.push_back(0);
+		for (std::uint32_t x = 0; x < side; ++x)
+			rows.insert(
+			    rows.end(),
+			    {static_cast<unsigned char>(value >> 8), static_cast<unsigned char>(value & 0xFF)});
+	}
+	const auto length = static_cast<std::uint16_t>(rows.size());
+	const auto inverse = static_cast<std::uint16_t>(~length);
+	std::vector<unsigned char> deflated{
+	    0x78,
+	    0x01,
+	    0x01,
+	    static_cast<unsigned char>(length & 0xFF),
+	    static_cast<unsigned char>(length >> 8),
+	    static_cast<unsigned char>(inverse & 0xFF),
+	    static_cast<unsigned char>(inverse >> 8)};
+	deflated.insert(deflated.end(), rows.begin(), rows.end());
+	std::uint32_t a = 1;
+	std::uint32_t b = 0;
+	for (const unsigned char byte : rows)
+	{
+		a = (a + byte) % 65521;
+		b = (b + a) % 65521;
+	}
+	big(deflated, (b << 16) | a);
+	chunk("IDAT", deflated);
+	chunk("IEND", {});
+	Write(path, png.data(), png.size());
+}
+
+
+// The red of a KTX 2 file's first texel, transcoded to RGBA8.
+int FirstRed(const std::vector<std::byte> &ktx2)
+{
+	ktxTexture2 *pTexture = nullptr;
+	REQUIRE(
+	    ktxTexture2_CreateFromMemory(
+	        reinterpret_cast<const ktx_uint8_t *>(ktx2.data()), ktx2.size(),
+	        KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &pTexture) == KTX_SUCCESS);
+	REQUIRE(ktxTexture2_TranscodeBasis(pTexture, KTX_TTF_RGBA32, 0) == KTX_SUCCESS);
+	ktx_size_t offset = 0;
+	REQUIRE(ktxTexture_GetImageOffset(ktxTexture(pTexture), 0, 0, 0, &offset) == KTX_SUCCESS);
+	const int red = ktxTexture_GetData(ktxTexture(pTexture))[offset];
+	ktxTexture2_Destroy(pTexture);
+	return red;
+}
+
+
 bool Mentions(const std::vector<std::string> &messages, const std::string &text)
 {
 	return std::ranges::any_of(
@@ -968,4 +1056,44 @@ TEST_CASE(
 	CHECK(
 	    refusal().find("binds materials/panel.material.yaml, which does not read") !=
 	    std::string::npos);
+}
+
+
+TEST_CASE("A loose image's map word sets its colour space, and one whose name has none is refused")
+{
+	const Fixture fixture{"map-words"};
+	WritePng(fixture.source / "textures" / "panel.png", 0);
+	WritePng(fixture.source / "textures" / "panel-detail-color.png", 0);
+	WritePng(fixture.source / "textures" / "panel-mask-b.png", 0);
+	const Cook::CookReport report = fixture.Run();
+	CHECK(report.refusals.size() == 1);
+	CHECK(Mentions(report.refusals, "textures/panel.png: its name ends in no map word"));
+	CHECK(!fs::exists(fixture.output / "textures" / "panel.ktx2"));
+	CHECK(Primaries(Read(fixture.output / "textures" / "panel-detail-color.ktx2")) == 0);
+	CHECK(Primaries(Read(fixture.output / "textures" / "panel-mask-b.ktx2")) == 0);
+	CHECK(Primaries(Read(fixture.output / "textures" / "panel-color.ktx2")) == 1);
+}
+
+
+TEST_CASE("A 16-bit data image is rounded to the 8 bits it is encoded in, not truncated")
+{
+	const Fixture fixture{"wide"};
+	// 0x10F0 is 16.88 in 8 bits: rounded, 17, where stb_image's 8-bit read truncates it to 16.
+	WriteGreyPng16(fixture.source / "textures" / "plate-height.png", 0x10F0, 4);
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(FirstRed(Read(fixture.output / "textures" / "plate-height.ktx2")) == 17);
+}
+
+
+TEST_CASE("A model that uses a material extension is refused, naming it")
+{
+	const Fixture fixture{"material-extensions"};
+	EditModel(
+	    fixture, R"({"asset":{"version":"2.0"},)",
+	    R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_clearcoat"],)");
+	const Cook::CookReport report = fixture.Run();
+	CHECK(Mentions(
+	    report.refusals,
+	    "models/terrain.gltf: it uses the material extension KHR_materials_clearcoat"));
+	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 }

@@ -20,7 +20,7 @@ history records the commit that did it.
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
 [characters](#a-separate-track-characters), J51 to J60, and [the art standards'
-support](#a-separate-track-the-art-standards-support), J66, J67 and J70.
+support](#a-separate-track-the-art-standards-support), J67 and J70.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
 added, and kept: an item added later takes the next number (J30 onwards) wherever its tier places
@@ -56,7 +56,7 @@ Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its p
 streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then the
 character controller, [J56](history.md#j56), done; the deform pass, [J51](history.md#j51), on the
 streams J64 fixed, done; then the material library, [J65](history.md#j65), done, and the standard's
-names in the cook, [J66](#j66).
+names in the cook, [J66](history.md#j66), done.
 J37, also named, was already done.
 
 ## Waiting on you
@@ -452,36 +452,10 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 What Jettison builds so Manifest's assets can follow its [art
 standards](../../manifest/docs/art-standards.md), which Manifest defines and the engine's test
 content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
-J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and J64 and J65
-are done ([history](history.md#j64), [J65](history.md#j65)); J67 is scheduled with the
+J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and all three
+are done ([J64](history.md#j64), [J65](history.md#j65), [J66](history.md#j66)); J67 is scheduled with the
 dense-geometry track until the user places it, and J70, J65's two limits (added 2026-11-29), is
 not yet placed.
-
-<a id="j66"></a>
-### J66. The cook reads the standard's names
-
-**What remains.**
-
-- **Map words.** A texture's colour space from its map word (`color` and `emissive` sRGB, the rest
-  linear), not from a `.linear.png` name; a map word the standard lacks is refused, naming the file.
-  16-bit PNG sources for `normal` and `height`.
-- **`orm`.** The `orm` slot's red channel read as occlusion in `mesh`, beneath ray-traced and
-  screen-space occlusion (the slot was renamed from `metallicRoughness` on 2026-11-27). A `mask`
-  slot for programs that take one.
-- **Material extensions.** A glTF source using a material extension is refused, naming it, so no
-  extension's texture slot (specular colour and the like) is cooked as linear, as one is today.
-- **Role nodes.** `collision-` nodes kept out of the drawn mesh and baked into the model's collision
-  file ([physics](physics.md#a-models-collision-shape)); `socket-` nodes kept in the cooked GLB, their transforms found by name on the
-  model.
-
-**Why.** The [art standards](../../manifest/docs/art-standards.md#names) name maps and nodes by
-role, so the source tree carries no engine-specific suffixes and the cook checks what an artist
-could get wrong.
-
-**What exists.** The [content-file rule](coding-standards.md#content-files)'s map words; the
-development PNG loader's `.linear.png` ([models and textures](rendering.md#models-and-textures)).
-
-**Feature doc:** [rendering](rendering.md#models-and-textures).
 
 <a id="j67"></a>
 ### J67. The test content in the standard's layout
@@ -490,7 +464,7 @@ development PNG loader's `.linear.png` ([models and textures](rendering.md#model
 standards](../../manifest/docs/art-standards.md#files) have it: materials in class folders
 (`materials/<class>/<name>.material.yaml`), maps by the standard's words. The [content-file
 rule](coding-standards.md#content-files) becomes a pointer to the art standards, keeping the
-engine's exceptions (shader programs, fonts). Needs [J66](#j66) for `orm`.
+engine's exceptions (shader programs, fonts). `orm` is read since [J66](history.md#j66).
 
 **Why.** One standard serves Manifest and the engine's own consumers, so the test content is the
 standard's first example.

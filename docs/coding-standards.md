@@ -114,9 +114,11 @@ same on any file system and needs no quoting.
 
 - A texture is `textures/<kind>/<asset>/<asset>-<map>.ktx2`. The asset's name is repeated, so a
   file is still identified once it is out of its folder.
-- The map is one of `color`, `normal`, `orm`, `height`, `roughness`, `metallic` and `emissive`, with
-  `detail-` before one of them for a detail layer. These are the material slots' words, spelt as the
-  code spells them.
+- The map is one of `color`, `normal`, `orm`, `height`, `roughness`, `metallic`, `emissive` and
+  `mask` (`mask-b` a second), with `detail-` before one of them for a detail layer. These are the
+  material slots' words, spelt as the code spells them. The map word sets the colour space, `color`
+  and `emissive` sRGB and the rest linear, so the cook refuses an image whose name has none
+  (`Geometry::MapWord`).
 - A material is `materials/<asset>.material.yaml`.
 - A normal map is in tangent space with green up: glTF's convention, Blender's, and Substance's
   "OpenGL" preset. The engine, the cook and the import scripts read it so and flip nothing, so a

@@ -10,11 +10,13 @@ jettison_add_module(geometry
 		include/jettison/geometry/Cook.h
 		include/jettison/geometry/GltfFile.h
 		include/jettison/geometry/Meshlets.h
+		include/jettison/geometry/TextureMap.h
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
 		src/GltfFile.cpp
 		src/Meshlets.cpp
+		src/TextureMap.cpp
 	TESTS
 		tests/GeometryTests.cpp
 	PUBLIC_LIBRARIES

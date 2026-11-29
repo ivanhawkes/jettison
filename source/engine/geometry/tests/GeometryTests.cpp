@@ -28,6 +28,7 @@
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/geometry/TextureMap.h>
 
 using namespace Jettison;
 
@@ -1942,4 +1943,52 @@ TEST_CASE("A material's cook extras that name no library material are refused as
 		CHECK_THROWS_WITH_AS(
 		    parse(malformed), doctest::Contains("cook extras are malformed: extras.gltf"),
 		    std::runtime_error);
+}
+
+
+TEST_CASE("A texture's map word is the last of its name's, a detail layer's with detail- before it")
+{
+	CHECK(Geometry::MapWord("textures/props/crate/crate-sides-color.png") == "color");
+	CHECK(Geometry::MapWord("hull-plating-a-detail-normal.png") == "detail-normal");
+	CHECK(Geometry::MapWord("textures/trims/livery-mask-b.png") == "mask-b");
+	CHECK(Geometry::MapWord("textures/ships/hauler-a/hauler-a-orm.ktx2") == "orm");
+	CHECK(Geometry::MapWord("panel-color.linear.png") == "color");
+	CHECK(Geometry::MapWord("detail-normal.png") == "normal");
+	CHECK(!Geometry::MapWord("textures/panel.png"));
+	CHECK(!Geometry::MapWord("textures/color.png"));
+	CHECK(!Geometry::MapWord("textures/panel-albedo.png"));
+	CHECK(!Geometry::MapWord("textures/panelcolor.png"));
+
+	CHECK(Geometry::IsColourMap("color"));
+	CHECK(Geometry::IsColourMap("emissive"));
+	CHECK(!Geometry::IsColourMap("detail-color"));
+	CHECK(!Geometry::IsColourMap("normal"));
+	CHECK(!Geometry::IsColourMap("mask"));
+}
+
+
+TEST_CASE("A collision- node draws nothing once cooked, and a mesh only such nodes name is left out")
+{
+	const std::string text = TriangleAccessors(
+	    R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}])",
+	    R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]},)"
+	    R"({"primitives":[{"attributes":{"POSITION":0}}]},{"primitives":[{"attributes":{"POSITION":0}}]}],)"
+	    R"("nodes":[{"name":"hull","mesh":0,"children":[1,2]},{"name":"collision-hull","mesh":1},)"
+	    R"({"name":"collision-mesh-deck","mesh":0},{"name":"spare","mesh":2}],)"
+	    R"("scenes":[{"nodes":[0,3]}],"scene":0)");
+	const auto source = Geometry::GltfFile::Parse(AsBytes(text), "hull.gltf");
+	const auto cooked = Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "hull.glb");
+	const fastgltf::Asset &asset = cooked->Asset();
+
+	// The hull's mesh, drawn by a node beside the collision node that names it, and the spare node's.
+	CHECK(asset.meshes.size() == 2);
+	REQUIRE(asset.nodes.size() == 4);
+	REQUIRE(asset.nodes[0].meshIndex.has_value());
+	CHECK(*asset.nodes[0].meshIndex == 0);
+	CHECK(asset.nodes[1].name == "collision-hull");
+	CHECK(!asset.nodes[1].meshIndex.has_value());
+	CHECK(!asset.nodes[2].meshIndex.has_value());
+	REQUIRE(asset.nodes[3].meshIndex.has_value());
+	CHECK(*asset.nodes[3].meshIndex == 1);
+	CHECK(cooked->Levels(1).size() == 1);
 }

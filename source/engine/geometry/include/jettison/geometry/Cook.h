@@ -64,7 +64,9 @@ struct LibraryMaterial
 // attributes quantised (KHR_mesh_quantization), each texture coordinate set to 16 bits over its own
 // range across the mesh, and its vertex and index views compressed (EXT_meshopt_compression); its sets
 // by role, each texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips,
-// materials, textures and images kept as they are. cookKey is written into the default scene's extras,
+// materials, textures and images kept as they are, but that a collision- node (kCollisionNodePrefix)
+// draws nothing, its mesh baked into the collision file instead, and a mesh only such nodes name is
+// left out. cookKey is written into the default scene's extras,
 // read back by GltfFile::CookKey.
 //
 // library, when given, has one LibraryMaterial for each of the source's materials, in its order,

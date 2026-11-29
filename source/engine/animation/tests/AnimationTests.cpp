@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -491,5 +492,35 @@ TEST_CASE("Rig loader: a cooked model's rig is the file's it was cooked from")
 		REQUIRE(afterPoses.size() == beforePoses.size());
 		CHECK(afterPoses[0].jointMatrices == beforePoses[0].jointMatrices);
 		CHECK(afterPoses[0].transform == beforePoses[0].transform);
+	}
+}
+
+
+TEST_CASE("Rig loader: a socket- node is found by name, at rest in the model's space, cooked or not")
+{
+	const std::string text =
+	    R"({"asset": {"version": "2.0"},
+		"buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,)"
+	    "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
+	    R"("}],
+		"bufferViews": [{"buffer": 0, "byteLength": 36}],
+		"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"nodes": [{"name": "body", "mesh": 0, "translation": [0, 1, 0], "children": [1]},
+			{"name": "socket-engine-l", "translation": [2, 0, 0]}],
+		"scenes": [{"nodes": [0]}], "scene": 0})";
+	std::vector<std::byte> bytes(text.size());
+	std::memcpy(bytes.data(), text.data(), text.size());
+	const auto source = ModelFile::Parse(bytes, "models/pod.gltf");
+	const auto cooked = ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "pod.glb");
+	for (const Rig &rig : {ReadGltfRig(*source), ReadGltfRig(*cooked)})
+	{
+		REQUIRE(rig.sockets.size() == 1);
+		CHECK(rig.sockets[0].name == "engine-l");
+		CHECK(rig.sockets[0].nodeIndex == 1);
+		const std::optional<glm::mat4> transform = rig.SocketTransform("engine-l");
+		REQUIRE(transform.has_value());
+		CHECK((*transform)[3] == glm::vec4{2.0f, 1.0f, 0.0f, 1.0f});
+		CHECK(!rig.SocketTransform("engine-r").has_value());
 	}
 }

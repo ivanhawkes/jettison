@@ -44,6 +44,13 @@ inline constexpr std::string_view kDefaultTexCoordRole = "unique";
 
 inline constexpr std::string_view kDefaultColorRole = "base";
 
+// The prefixes of nodes with a role, as Manifest's art standards name them. A collision- node's mesh is
+// its model's collision shape, baked into the collision file and not drawn (docs/physics.md, "A model's
+// collision shape"); a socket- node is an empty that marks where something attaches.
+inline constexpr std::string_view kCollisionNodePrefix = "collision-";
+
+inline constexpr std::string_view kSocketNodePrefix = "socket-";
+
 // A texture coordinate set as a reader takes it: its role, empty for one nothing names, and how a
 // value its accessor gives maps back to the set's own, offset + scale * value, the cook having
 // quantised it to 16 bits over its range.

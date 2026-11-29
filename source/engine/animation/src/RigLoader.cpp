@@ -10,9 +10,11 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/resource/ResourceManager.h>
 
 namespace Jettison::Animation
@@ -131,6 +133,9 @@ Rig ReadGltfRig(const ModelFile &file)
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
 		const fastgltf::Node &node = asset.nodes[nodeIndex];
+		if (const std::string_view name{node.name}; name.starts_with(Geometry::kSocketNodePrefix))
+			rig.sockets.push_back(
+			    {std::string{name.substr(Geometry::kSocketNodePrefix.size())}, nodeIndex});
 		if (!node.meshIndex)
 			continue;
 		if (*node.meshIndex >= asset.meshes.size())

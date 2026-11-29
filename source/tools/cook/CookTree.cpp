@@ -29,6 +29,7 @@
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/geometry/TextureMap.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
@@ -86,11 +87,8 @@ constexpr std::array kImageExtensions{
 // Fonts keep their upstream names (docs/coding-standards.md, "Content files").
 constexpr std::array kFontExtensions{std::string_view{".ttf"}, std::string_view{".otf"}};
 
-// A loose image's map, the last word of its name, that is colour (docs/coding-standards.md, "Content
-// files"); a detail layer's colour is data, as the import script encodes it.
-constexpr std::array kColourMaps{std::string_view{"-color"}, std::string_view{"-emissive"}};
-
-constexpr std::string_view kDetailMap = "-detail";
+// What names a glTF material extension (KHR_materials_clearcoat, EXT_materials_..., a vendor's).
+constexpr std::string_view kMaterialExtensionWord = "_materials_";
 
 // What geometry's reader enables (GltfFile.cpp), so a source it reads lists its references too.
 constexpr auto kGltfExtensions = fastgltf::Extensions::EXT_meshopt_compression |
@@ -385,14 +383,31 @@ std::string CollisionPath(const std::string &modelPath)
 }
 
 
+// By its map word, which sets the colour space of a loose image, so one whose name has none is refused.
 ColourSpace LooseColourSpace(const std::string &path)
 {
-	const std::string name = fs::path{path}.filename().string();
-	const std::string_view stem = std::string_view{name}.substr(0, name.find('.'));
-	for (const std::string_view map : kColourMaps)
-		if (stem.ends_with(map) && !stem.substr(0, stem.size() - map.size()).ends_with(kDetailMap))
-			return ColourSpace::Srgb;
-	return ColourSpace::Linear;
+	const std::optional<std::string_view> word = Geometry::MapWord(path);
+	if (!word)
+		throw std::runtime_error(
+		    std::format(
+		        "{}: its name ends in no map word (color, normal, orm, emissive, height, mask, mask-b, "
+		        "roughness, metallic, each with detail- before it or not), which sets its colour space",
+		        path));
+	return Geometry::IsColourMap(*word) ? ColourSpace::Srgb : ColourSpace::Linear;
+}
+
+
+// A material extension's texture slots are ones the cook knows no colour space for and the engine
+// does not draw (the art standards' materials), so a model that uses one is refused.
+void RefuseMaterialExtensions(const fastgltf::Asset &asset, const std::string &path)
+{
+	for (const std::string &extension : asset.extensionsUsed)
+		if (extension.find(kMaterialExtensionWord) != std::string::npos)
+			throw std::runtime_error(
+			    std::format(
+			        "{}: it uses the material extension {}, which the engine does not draw; export it "
+			        "with glTF's metallic-roughness alone",
+			        path, extension));
 }
 
 
@@ -795,6 +810,7 @@ class TreeCook
 		const auto pFile =
 		    Geometry::GltfFile::Parse(bytes, source.path, (m_source / source.path).parent_path());
 		const fastgltf::Asset &asset = pFile->Asset();
+		RefuseMaterialExtensions(asset, source.path);
 		const std::vector<ColourSpace> spaces = ImageColourSpaces(asset, source.path);
 		std::vector<Bytes> images;
 		images.reserve(asset.images.size());
