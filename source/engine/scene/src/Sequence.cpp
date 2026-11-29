@@ -171,9 +171,9 @@ SequenceShot ToShot(
 	}
 	if (!Finite(record.lookAt))
 		Refuse(file, where + " looks at a point that is not finite");
-	if (record.fov.size() > 2 || std::ranges::any_of(
-	                                 record.fov, [](float fov)
-	                                 { return !(fov > 0.0f) || !(fov < kHalfTurnDegrees); }))
+	if (record.fov.size() > 2 ||
+	    std::ranges::any_of(
+	        record.fov, [](float fov) { return !(fov > 0.0f) || !(fov < kHalfTurnDegrees); }))
 		Refuse(
 		    file, where + " has a field of view of other than one or two angles from 0 to 180 degrees");
 	if (record.roll.size() > 2 ||

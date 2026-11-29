@@ -178,7 +178,8 @@ void ParticlePool::Update(
 			{
 				spread = double{emitter.lifetime};
 				if (emitter.rate > 0.0f)
-					spread = std::min(spread, static_cast<double>(emitter.capacity) / double{emitter.rate});
+					spread =
+					    std::min(spread, static_cast<double>(emitter.capacity) / double{emitter.rate});
 			}
 			state.carry += double{emitter.rate} * spread;
 			const double whole = std::floor(state.carry);

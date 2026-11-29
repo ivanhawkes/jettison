@@ -200,15 +200,17 @@ TEST_CASE("Sequence: a rail is flown at an even speed through its points")
 }
 
 
-TEST_CASE("Sequence: a shot rolls its camera about its view, anticlockwise as it sees, and a blend "
-          "keeps the roll")
+TEST_CASE(
+    "Sequence: a shot rolls its camera about its view, anticlockwise as it sees, and a blend "
+    "keeps the roll")
 {
 	const CameraPose game{{0.0, 0.0, 10.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
 	const auto up = [](const CameraPose &pose) { return pose.orientation * glm::dvec3{0.0, 1.0, 0.0}; };
 
 	// Looking down -Z from a point, its up turns from +Y towards -X over the shot.
 	const Sequence rolled = ReadSequence(
-	    OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    easing: linear\n    roll: [0, 90]"), "rolled");
+	    OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    easing: linear\n    roll: [0, 90]"),
+	    "rolled");
 	CHECK(rolled.shots.front().rollFrom == 0.0f);
 	CHECK(rolled.shots.front().rollTo == 90.0f);
 	CheckNear(up(SampleSequence(rolled, 0.0, {}, game, 45.0f).pose), {0.0, 1.0, 0.0}, 1e-6);
@@ -222,7 +224,9 @@ TEST_CASE("Sequence: a shot rolls its camera about its view, anticlockwise as it
 	const Sequence held =
 	    ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    roll: [-90]"), "held");
 	CheckNear(up(SampleSequence(held, 1.0, {}, game, 45.0f).pose), {1.0, 0.0, 0.0}, 1e-6);
-	CHECK(ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]"), "none").shots.front().rollTo == 0.0f);
+	CHECK(
+	    ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]"), "none").shots.front().rollTo ==
+	    0.0f);
 
 	// A shot blended to from a rolled one starts from its roll and turns to its own.
 	const Sequence cut = ReadSequence(

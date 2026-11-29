@@ -134,6 +134,7 @@ std::uint32_t PlanDeforms(
 		if (draw.model == nullptr || !draw.Skinned())
 			continue;
 		const std::vector<glm::mat4> &joints = draw.pose->jointMatrices;
+
 		// Past 2^32 joints or vertices no frame fits in memory; a wrapped offset would write elsewhere.
 		JETTISON_VERIFY(joints.size() <= std::numeric_limits<std::uint32_t>::max() - palette.size());
 		JETTISON_VERIFY(

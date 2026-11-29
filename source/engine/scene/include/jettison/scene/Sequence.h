@@ -107,9 +107,10 @@ struct Sequence
 
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
 // longer than it, a rail of at least one point and no two in a row the same, a field of view from 0
-// to 180 degrees, a roll of one or two angles from -180 to 180 degrees; the blend out no longer than the sequence, the bars under half the frame, the fade's
-// times rising within the sequence and its amounts from 0 to 1, each event named and in the sequence.
-// Throws Serialise::FormatError naming the file.
+// to 180 degrees, a roll of one or two angles from -180 to 180 degrees; the blend out no longer than
+// the sequence, the bars under half the frame, the fade's times rising within the sequence and its
+// amounts from 0 to 1, each event named and in the sequence. Throws Serialise::FormatError naming the
+// file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
 
 // The point a share of the way along a shot's rail by its length, from 0 to 1: a centripetal

@@ -1078,6 +1078,7 @@ TEST_CASE("A loose image's map word sets its colour space, and one whose name ha
 TEST_CASE("A 16-bit data image is rounded to the 8 bits it is encoded in, not truncated")
 {
 	const Fixture fixture{"wide"};
+
 	// 0x10F0 is 16.88 in 8 bits: rounded, 17, where stb_image's 8-bit read truncates it to 16.
 	WriteGreyPng16(fixture.source / "textures" / "plate-height.png", 0x10F0, 4);
 	REQUIRE(fixture.Run().refusals.empty());
