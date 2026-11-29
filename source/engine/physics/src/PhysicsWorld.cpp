@@ -24,10 +24,8 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <compare>
-#include <cstring>
 #include <format>
 #include <limits>
 #include <map>
@@ -61,35 +59,12 @@ constexpr Core::Category kPhysics{"physics"};
 // The layout Save writes inside the world's save, which a world's own version does not see. Until
 // player testing a change to it changes it in place (docs/decisions.md, "Formats change in place
 // until player testing"), and a save of another layout is refused.
-constexpr std::uint64_t kLayout = 5;
-
-// Jolt's feature bits that change its state or its results (JoltVersion): double precision, the
-// cross-platform determinism and 32-bit object layers, JPH_VERSION_FEATURES' bits 1, 2 and 9.
-constexpr std::uint64_t kStateFeatures = 0b1'0000'0011;
+constexpr std::uint64_t kLayout = 6;
 
 // Jolt's scratch memory for a step: what a step of a busy frame needs, with the heap behind it
 // for one that needs more, rather than Jolt's fixed block failing.
 constexpr JPH::uint kTempAllocatorBytes = 8u * 1024u * 1024u;
 
-
-// Jolt's state begins with its global part (PhysicsSystem::SaveState): what the state holds, the
-// length of the step before it, and the gravity. Jolt's restore takes any finite values there, but
-// the next step scales the impulses it warm-starts from by its own length over that one, without
-// bound, and the gravity is the engine's (FrameWorld sets Jolt's to none). So a state that no world
-// stepping at this one's fixed step could have saved is refused before Jolt reads it.
-bool StateFitsSteps(std::span<const std::uint8_t> state, double fixedStep)
-{
-	std::uint8_t holds = 0;
-	float step = 0.0f;
-	std::array<float, 3> gravity{};
-	if (state.size() < sizeof holds + sizeof step + sizeof gravity)
-		return false;
-	std::memcpy(&holds, state.data(), sizeof holds);
-	std::memcpy(&step, state.data() + sizeof holds, sizeof step);
-	std::memcpy(gravity.data(), state.data() + sizeof holds + sizeof step, sizeof gravity);
-	return holds == static_cast<std::uint8_t>(JPH::EStateRecorderState::All) &&
-	       (step == 0.0f || step == static_cast<float>(fixedStep)) && gravity == std::array<float, 3>{};
-}
 
 struct ShapeEntry
 {
@@ -238,10 +213,18 @@ std::optional<std::string> Unmakeable(
 }
 
 
+// Whether Jolt can take the velocity: it asserts on one whose square in a float is not finite as it
+// clamps it (Make).
+bool FloatSquareHolds(const glm::vec3 &velocity)
+{
+	return std::isfinite(Detail::ToJolt(velocity).LengthSq());
+}
+
+
 // Why a body cannot be placed as its record has it in a world whose frame's origin is the one
 // given, or nothing. Jolt asserts on a body whose bounds are past its broad phase's range, as it
 // works them out, or that is not turned by a rotation, which a save can give (the save fuzz target's
-// save-crash-bounds.bin), and no world that ran could have saved.
+// record-bounds.bin), and no world that ran could have saved.
 std::optional<std::string> Unplaceable(
     const Sim::Transform &placed, const glm::dvec3 &origin, const ShapeEntry &shape)
 {
@@ -787,10 +770,6 @@ struct PhysicsWorld::Impl
 	// By frame: definitions, not state, so neither saved nor hashed.
 	std::map<std::uint64_t, std::unique_ptr<const FrameModel>> frames;
 	bool reportedUpdateError{false};
-	JoltVersion savedJolt{BuiltJoltVersion()};
-
-	// The simulation's, the one length Jolt is stepped by (StateFitsSteps).
-	double fixedStep{0.0};
 
 
 	// The ray's hits that the collector keeps, from every local frame searched: each body once, at
@@ -862,15 +841,6 @@ struct PhysicsWorld::Impl
 };
 
 
-JoltVersion BuiltJoltVersion()
-{
-	// JPH_VERSION_FEATURES names Jolt's integer types unqualified.
-	using JPH::uint64;
-	return {
-	    JPH_VERSION_MAJOR, JPH_VERSION_MINOR, JPH_VERSION_PATCH, JPH_VERSION_FEATURES & kStateFeatures};
-}
-
-
 PhysicsWorld::PhysicsWorld(const PhysicsSettings &settings)
 {
 	if (settings.maxBodies == 0 || settings.maxBodies > JPH::BodyID::cMaxBodyIndex + 1 ||
@@ -896,7 +866,6 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	// Held before it is handed over, so the world's WorldService need not be cast back down.
 	std::unique_ptr<PhysicsWorld> owned{new PhysicsWorld{settings}};
 	PhysicsWorld &physics = *owned;
-	physics.m_pImpl->fixedStep = world.FixedStep();
 	world.AddService(std::string{kServiceName}, std::move(owned));
 	world.RegisterComponent<Body>();
 	world.RegisterComponent<Velocity>();
@@ -1715,10 +1684,6 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 		byWorld[entry.second.key].push_back(&entry);
 
 	writer.WriteUnsigned(kLayout, 2);
-	writer.WriteUnsigned(impl.savedJolt.major, 2);
-	writer.WriteUnsigned(impl.savedJolt.minor, 2);
-	writer.WriteUnsigned(impl.savedJolt.patch, 2);
-	writer.WriteUnsigned(impl.savedJolt.features, 8);
 	writer.WriteUnsigned(impl.worlds.size(), 4);
 	for (const auto &[key, world] : impl.worlds)
 	{
@@ -1739,9 +1704,6 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 			writer.Write(record.velocity);
 			writer.Write(!world->Bodies().IsActive(record.id));
 		}
-		Detail::ByteRecorder recorder;
-		world->System().SaveState(recorder);
-		writer.Write(recorder.Bytes());
 	}
 
 	writer.WriteUnsigned(impl.touching.size(), 4);
@@ -1767,15 +1729,6 @@ std::function<void()> PhysicsWorld::Load(
 	const std::uint64_t layout = reader.ReadUnsigned(2);
 	if (layout != kLayout)
 		reader.Fail(std::format("the physics state is layout {}, not {}", layout, kLayout));
-	JoltVersion jolt;
-	jolt.major = static_cast<std::uint32_t>(reader.ReadUnsigned(2));
-	jolt.minor = static_cast<std::uint32_t>(reader.ReadUnsigned(2));
-	jolt.patch = static_cast<std::uint32_t>(reader.ReadUnsigned(2));
-	jolt.features = reader.ReadUnsigned(8);
-
-	// Another Jolt's state cannot be read, even to check it: its bodies are made from the records,
-	// which already place each one, and its bytes are passed over.
-	const bool rebuild = jolt != BuiltJoltVersion();
 
 	struct Pending
 	{
@@ -1803,6 +1756,21 @@ std::function<void()> PhysicsWorld::Load(
 		std::unique_ptr<Detail::FrameWorld> world = impl.NewWorld();
 		reader.Read(world->frameOrigin);
 		reader.Read(world->frameVelocity);
+
+		// A frame's own world is its frame, which stays put. A local frame's moves with its body, at a
+		// velocity Jolt is given in a float as the frame's speed changes, and asserts on if not finite.
+		const bool still =
+		    world->frameOrigin == glm::dvec3{0.0} && world->frameVelocity == glm::dvec3{0.0};
+		if (key.localFrame.empty()
+		        ? !still
+		        : !Finite(world->frameOrigin) || !FloatSquareHolds(glm::vec3{world->frameVelocity}))
+			reader.Fail(
+			    std::format(
+			        "frame {:#x} '{}''s world is at ({}, {}, {}) moving at ({}, {}, {}), which it "
+			        "cannot be",
+			        key.frame, key.localFrame, world->frameOrigin.x, world->frameOrigin.y,
+			        world->frameOrigin.z, world->frameVelocity.x, world->frameVelocity.y,
+			        world->frameVelocity.z));
 		std::vector<std::uint8_t> sequences;
 		reader.Read(sequences);
 		if (sequences.size() > impl.settings.maxBodies)
@@ -1834,16 +1802,13 @@ std::function<void()> PhysicsWorld::Load(
 			reader.Read(record.body);
 			reader.Read(record.placed);
 			reader.Read(record.velocity);
-			// Jolt asserts on a velocity whose square in a float is not finite as it clamps it (Make).
-			const auto holds = [](const glm::vec3 &vector)
-			{ return std::isfinite(Detail::ToJolt(vector).LengthSq()); };
-			if (!holds(record.velocity.linear) || !holds(record.velocity.angular))
+			if (!FloatSquareHolds(record.velocity.linear) || !FloatSquareHolds(record.velocity.angular))
 				reader.Fail(
 				    std::format(
 				        "{} has a velocity that is not finite, or whose square a float cannot hold",
 				        Describe(entity)));
 
-			// Jolt's state says what sleeps, and a rebuild has to be told.
+			// A body made again has to be told it sleeps.
 			bool asleep = false;
 			reader.Read(asleep);
 			if (index >= sequences.size() || std::ranges::find(held, index) != held.end())
@@ -1867,19 +1832,8 @@ std::function<void()> PhysicsWorld::Load(
 		for (const Made &body : made)
 		{
 			const Record &record = pending->records.at(body.entity);
-			impl.Make(*world, record.id, body.entity, record, *body.shape, rebuild && body.asleep);
+			impl.Make(*world, record.id, body.entity, record, *body.shape, body.asleep);
 		}
-
-		std::vector<std::uint8_t> state;
-		reader.Read(state);
-		const bool fits = StateFitsSteps(state, impl.fixedStep);
-		Detail::ByteRecorder recorder{std::move(state)};
-		if (!rebuild && (!fits || !world->System().RestoreState(recorder) || recorder.IsFailed() ||
-		                 !recorder.IsEOF()))
-			reader.Fail(
-			    std::format(
-			        "frame {:#x} '{}''s Jolt state does not fit its bodies and steps", key.frame,
-			        key.localFrame));
 		pending->worlds.emplace(std::move(key), std::move(world));
 	}
 
@@ -1905,30 +1859,13 @@ std::function<void()> PhysicsWorld::Load(
 	}
 	reader.Read(pending->contacts);
 
-	return [this, pending, rebuild, jolt]
+	return [this, pending]
 	{
-		if (rebuild)
-		{
-			const JoltVersion built = BuiltJoltVersion();
-			Core::Log(
-			    Core::Severity::Info, kPhysics,
-			    "the save's physics is of Jolt {}.{}.{} (features {:#x}), not this build's {}.{}.{} "
-			    "({:#x}): its {} bodies are made again from their records, without the contacts "
-			    "Jolt warm-starts from",
-			    jolt.major, jolt.minor, jolt.patch, jolt.features, built.major, built.minor,
-			    built.patch, built.features, pending->records.size());
-		}
 		m_pImpl->records = std::move(pending->records);
 		m_pImpl->worlds = std::move(pending->worlds);
 		m_pImpl->touching = std::move(pending->touching);
 		m_pImpl->contacts = std::move(pending->contacts);
 		m_pImpl->restingSteps = 0;
 	};
-}
-
-
-void PhysicsWorld::SaveAsJoltVersion(const JoltVersion &version)
-{
-	m_pImpl->savedJolt = version;
 }
 } // namespace Jettison::Physics

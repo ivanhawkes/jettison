@@ -7,7 +7,6 @@
 
 #include <cstdarg>
 #include <cstdio>
-#include <cstring>
 #include <format>
 #include <memory>
 #include <source_location>
@@ -85,25 +84,5 @@ void EnsureJolt()
 {
 	static const Runtime runtime;
 	(void)runtime;
-}
-
-
-void ByteRecorder::WriteBytes(const void *data, std::size_t size)
-{
-	const auto *bytes = static_cast<const std::uint8_t *>(data);
-	m_bytes.insert(m_bytes.end(), bytes, bytes + size);
-}
-
-
-void ByteRecorder::ReadBytes(void *data, std::size_t size)
-{
-	if (m_failed || size > m_bytes.size() - m_read)
-	{
-		m_failed = true;
-		std::memset(data, 0, size);
-		return;
-	}
-	std::memcpy(data, m_bytes.data() + m_read, size);
-	m_read += size;
 }
 } // namespace Jettison::Physics::Detail

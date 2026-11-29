@@ -63,16 +63,23 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Physics
 
-- **Physics is simulation state, saved with Jolt's own state, on one thread** (2026-11-11; the
-  rebuild across Jolt versions 2026-11-13). The world saves Jolt's state as a world service rather
-  than rebuilding it from components on a load: each step warm-starts from Jolt's contact cache, and
-  a world rebuilt without it steps on differently. Physics' layout (5 now) holds Jolt's version and
-  the feature bits that change its state, and a save of another version rebuilds the bodies from the
-  components and physics' records (each body's place, velocity and sleep), losing one step's warm
-  start. The rebuild is tested now, by a load given another version, rather than first run the day
-  Jolt moves. Body identifiers are the engine's (the lowest free index, with a saved sequence
-  number), because Jolt's free list is history a save does not hold. Jolt's job system is
-  single-threaded, as the simulation is ([J07](roadmap.md#j07)). [Physics](physics.md)
+- **Physics is simulation state, on one thread** (2026-11-11). The world saves physics as a world
+  service: each body's record (what it was made from, its place, velocity and sleep) and the
+  contacts as the engine sees them. Body identifiers are the engine's (the lowest free index, with a
+  saved sequence number), because Jolt's free list is history a save does not hold. Jolt's job
+  system is single-threaded, as the simulation is ([J07](roadmap.md#j07)). [Physics](physics.md)
+- **Saves hold no Jolt state** (2026-11-29, the user's, revising Jolt's state kept in saves of
+  2026-11-11 and the rebuild across Jolt versions of 2026-11-13). Every load makes each body again
+  from its record, which was the rebuild of a save of another Jolt version and is now the only path.
+  Jolt's author documents its state saving and restoring as for trusted data only, unvalidated for
+  speed, with a format that changes between Jolt versions and build defines
+  ([jrouwe/JoltPhysics discussion 2265](https://github.com/jrouwe/JoltPhysics/discussions/2265),
+  [Jolt's documentation](https://jrouwe.github.io/JoltPhysics/index.html#saving-shapes)), and a save
+  may come from another player. The cost: a load no longer steps on to the same bits as the world
+  saved, having lost the contacts Jolt warm-starts from, though it stays within a tenth of a
+  millimetre and the same pairs touch each step; two loads of one save still step alike. Rejected:
+  keeping Jolt's state and patching its restore to refuse what it would assert on, which is against
+  Jolt's design and grows with every Jolt version. [Physics](physics.md#determinism-and-saves)
 - **A Jolt world per frame and per local frame** (2026-11-11, revising one world per star system the
   same day). Each frame (`Sim::InFrame`) and each local frame in it (`Physics::LocalFrame`) is a
   Jolt world, made with its first body, its positions metres from the frame's body and its

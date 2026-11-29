@@ -153,7 +153,7 @@ The diagram shows a save file's nesting.
 
 `SimWorld::Save` writes everything a step depends on: the clock, the random generator, the
 [commands](glossary.md#command) still queued (each by its registered name), the entities, every
-registered component's storage in registration order, and each world service's state (physics' Jolt
+registered component's storage in registration order, and each world service's state (physics'
 bodies, for one). A component's Saved fields are all a save keeps of it, so the simulation depends
 on no state outside them. The world's state hash is a hash of these bytes
 ([simulation](simulation.md#saving-hashing-and-replay)).

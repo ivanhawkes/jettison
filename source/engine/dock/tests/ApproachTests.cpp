@@ -270,8 +270,10 @@ TEST_CASE(
 	// stopping, a reservation put off while the vehicle comes nearer (87 s to the corridor, 30 s down,
 	// against the stopgap's 117 and 24); and for the fixtures named by size class, the skiff flown in
 	// place of the shuttle of the same size, by its bytes alone: the old names put back, with the new
-	// classes and ranks, gave the hash before.
-	CHECK(first == 0x46e6ab172843e8a4ull);
+	// classes and ranks, gave the hash before. Pinned again when saves stopped holding Jolt's state,
+	// for the saved bytes alone: with layout 5, Jolt's version and its state written back, it hashes as
+	// before.
+	CHECK(first == 0x533dc5a33bdd6d31ull);
 
 	Approach loaded;
 	loaded.world.Load(*save);
@@ -281,17 +283,15 @@ TEST_CASE(
 }
 
 
-TEST_CASE("Docks: a ship made again from a save of another Jolt docks as it would have, and stays")
+TEST_CASE("Docks: a ship made again from a save docks as it would have, and stays")
 {
 	// A docked vehicle is a kinematic body on its platform's rails, and the clamps are presentation's,
 	// so Jolt holds nothing of a docking that the records do not: the rebuild loses none of it.
 	constexpr int kSaveAt = 60 * 100;
-	const Physics::JoltVersion other{5, 5, 0, Physics::BuiltJoltVersion().features};
 	Approach original;
 	for (int step = 0; step < kSaveAt; ++step)
 		original.Step();
 	REQUIRE(original.Docking()->stage == Dock::Stage::Descending);
-	original.physics.SaveAsJoltVersion(other);
 	const std::vector<std::byte> descending = original.world.Save();
 
 	Approach loaded;

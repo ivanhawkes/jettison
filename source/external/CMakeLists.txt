@@ -543,8 +543,8 @@ endforeach()
 #    Jolt base compiled without RTTI needs type information the library never emitted.
 #  - Assertions in a Debug tree only. JPH_ENABLE_ASSERTS is a public definition and adds members to
 #    some of Jolt's classes, which is why it is one setting per tree rather than per file; none of
-#    them is in the state Jolt saves, so a Debug and a Release tree save the same bytes (the physics
-#    suite pins them). physics routes a failed assertion through the engine's.
+#    them changes a step, so a Debug and a Release tree step to the same bytes (the physics suite
+#    pins them). physics routes a failed assertion through the engine's.
 #  - The external profiler: Jolt's zones become Tracy's (physics/src/JoltProfile.cpp) rather than
 #    Jolt's own sampling profiler, which keeps global state and a mutex for a dump nothing reads.
 #  - The debug renderer on, as Jolt's default has it in Debug and Release, the configurations the
@@ -559,19 +559,9 @@ endforeach()
 # x86-64 with AVX2 either way, which is the decided minimum (docs/decisions.md, "Build and platform"), and
 # USE_AVX512 stays off, because raising it is a new decision.
 #
-# One patch (patches/jolt-restore-state.patch), applied to the clone as it stands, so a changed patch
-# applies again. A save holds each world's Jolt state and may come from another player, so
-# PhysicsSystem::RestoreState reads untrusted bytes, which Jolt trusts: it asserts before each
-# refusal of a body or constraint that is not there, which aborts a Debug tree, and it uses what it
-# reads as it comes. A manifold of more than four contact points overruns the contact constraint
-# the next step copies it into, a static body marked active is a null motion properties, a body
-# listed twice joins the active list twice, a repeated cache key, a bool's byte other than 0 or 1, a
-# rotation not normalised or bounds past cLargeFloat each assert or misbehave, a cached body pair's
-# movement that is not finite has its contacts reused wherever the bodies are, and a count from the
-# stream runs on past a failed read. The patch refuses each without asserting, bounds the counts by
-# the world's own, and stops at a failed read; it refuses nothing Jolt saves. Found by physics'
-# suite corrupting a saved state byte by byte (ReplayTests.cpp, 2026-11-28). Unfixed in Jolt's
-# master on 2026-11-28 (9e53a3f); reported as https://github.com/jrouwe/JoltPhysics/issues/2264.
+# Jolt's own sources, unpatched: a save holds none of Jolt's state (docs/physics.md), which was all
+# the one patch Jolt had served. The patch step puts back any of its sources a clone still holds
+# from it, which the update step leaves, a clone at its tag being taken as up to date.
 block()
 	set(DOUBLE_PRECISION ON)
 	set(CROSS_PLATFORM_DETERMINISTIC ON)
@@ -594,17 +584,12 @@ block()
 	set(TARGET_SAMPLES OFF)
 	set(TARGET_VIEWER OFF)
 	find_package(Git REQUIRED)
-	jettison_patches_hash(jolt_patches_hash
-		"${CMAKE_CURRENT_SOURCE_DIR}/patches/jolt-restore-state.patch")
 	FetchContent_Declare(
 	  JoltPhysics
 	  GIT_REPOSITORY https://github.com/jrouwe/JoltPhysics.git
 	  GIT_TAG v5.6.0
 	  GIT_SHALLOW TRUE
 	  PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
-	  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${jolt_patches_hash}"
-	  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply
-	    "${CMAKE_CURRENT_SOURCE_DIR}/patches/jolt-restore-state.patch"
 	  SOURCE_SUBDIR Build
 	  SYSTEM
 	  EXCLUDE_FROM_ALL

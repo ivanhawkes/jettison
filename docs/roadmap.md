@@ -216,7 +216,9 @@ short of what it meets and holds it between a deck and a roof
 
 - Saves: a non-finite frame velocity is not refused (it reaches Jolt only on the next step, which
   the save fuzz target never takes); and a game writing a transform past Jolt's range during a normal
-  step still meets Jolt's assertion, as a save once did (`PhysicsWorld::Step`).
+  step still meets Jolt's assertion, as a save once did (`PhysicsWorld::Step`); and a local frame's
+  saved origin far from where its rails put it is not checked at load, since a service is not given
+  the clock as it loads.
 - `CrashTests.cpp:273` fails in the sanitised tree: `InstallCrashHandler` returns under the address
   sanitiser before it checks its directory. The platform suite is not in the gate's sanitised run.
 - The asteroid reference views show small bright fragments apart from the rock and a banded crater

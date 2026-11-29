@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -346,51 +345,26 @@ void Run(Sim::SimWorld &world, std::uint64_t until)
 }
 
 
-// Where a world's Jolt state lies in a save: a vector of bytes after its count, which begins with
-// Jolt's flags for a whole state and the length of the last step as a float.
-struct JoltState
+// Where physics' part of a save begins: its layout, its count of worlds and the first world's
+// frame. It runs to the save's end, physics being the world's one service.
+std::size_t PhysicsPart(const std::vector<std::byte> &save)
 {
-	std::size_t at;
-	std::uint32_t size;
-};
-
-
-std::vector<JoltState> JoltStates(const std::vector<std::byte> &save)
-{
-	const auto step = static_cast<float>(kStep);
-	std::array<std::byte, 1 + sizeof step> head{std::byte{0x0f}};
-	std::memcpy(&head[1], &step, sizeof step);
-	std::vector<JoltState> states;
-	for (std::size_t at = sizeof(std::uint32_t); at + head.size() <= save.size(); ++at)
-	{
-		std::uint32_t size = 0;
-		std::memcpy(&size, &save[at - sizeof size], sizeof size);
-		if (std::equal(head.begin(), head.end(), save.begin() + static_cast<std::ptrdiff_t>(at)) &&
-		    size >= head.size() && size <= save.size() - at)
-			states.push_back({at, size});
-	}
-	return states;
+	std::array<std::byte, 2 + 4 + 8> head{};
+	const std::uint16_t layout = 6;
+	const std::uint32_t worlds = 2;
+	const std::uint64_t frame = std::min(kHalcyon, kVesper);
+	std::memcpy(&head[0], &layout, sizeof layout);
+	std::memcpy(&head[2], &worlds, sizeof worlds);
+	std::memcpy(&head[6], &frame, sizeof frame);
+	const auto found = std::ranges::search(save, head);
+	REQUIRE(!found.empty());
+	REQUIRE(std::ranges::search(found.end(), save.end(), head.begin(), head.end()).empty());
+	return static_cast<std::size_t>(found.begin() - save.begin());
 }
 
 
-// The save with a world's state replaced, its count with it.
-std::vector<std::byte> WithState(
-    const std::vector<std::byte> &save, const JoltState &state, std::span<const std::byte> bytes)
-{
-	const auto begin = save.begin() + static_cast<std::ptrdiff_t>(state.at - sizeof state.size);
-	std::vector<std::byte> changed(save.begin(), begin);
-	const auto size = static_cast<std::uint32_t>(bytes.size());
-	const auto *count = reinterpret_cast<const std::byte *>(&size);
-	changed.insert(changed.end(), count, count + sizeof size);
-	changed.insert(changed.end(), bytes.begin(), bytes.end());
-	changed.insert(
-	    changed.end(), save.begin() + static_cast<std::ptrdiff_t>(state.at + state.size), save.end());
-	return changed;
-}
-
-
-// Whether the world loads the save; one it loads is stepped on, which a state Jolt should have
-// refused would fail by asserting.
+// Whether the world loads the save; one it loads is stepped on, which a record Jolt would assert
+// on would fail by asserting.
 bool LoadsAndSteps(Sim::SimWorld &world, const std::vector<std::byte> &save)
 {
 	try
@@ -442,12 +416,14 @@ TEST_CASE("Physics replay: bodies collide, and the same commands give the same s
 	// change here is a change to physics' results or to what a save holds, and either is a
 	// decision, not drift.
 	// Pinned again in the space extraction's slice 7 for the saved names alone: with the old names, the
-	// world's version 4 and the dropped storages put back, it hashes as before.
-	CHECK(first.StateHash() == 0xc81b78eb70a70fcdull);
+	// world's version 4 and the dropped storages put back, it hashes as before. Pinned again when saves
+	// stopped holding Jolt's state, for the saved bytes alone: with layout 5, Jolt's version and its
+	// state written back, it hashes as before.
+	CHECK(first.StateHash() == 0xd7aaad927b7a8761ull);
 }
 
 
-TEST_CASE("Physics replay: a world saved part-way and loaded carries on exactly as the original")
+TEST_CASE("Physics replay: a world saved part-way and loaded saves the same, and two loads step alike")
 {
 	Sim::SimWorld original{kStep, kSeed};
 	Populate(original);
@@ -463,9 +439,14 @@ TEST_CASE("Physics replay: a world saved part-way and loaded carries on exactly 
 	CHECK(loaded.Save() == save);
 	CHECK(physics.BodyCount() == 14);
 
-	Run(original, kSteps);
+	// A load makes each body again from its record, so it is not the world saved, but every load of
+	// one save is the same world, and steps on to the same bytes.
+	Sim::SimWorld twin{kStep, 1};
+	Populate(twin);
+	twin.Load(save);
 	Run(loaded, kSteps);
-	CHECK(loaded.Save() == original.Save());
+	Run(twin, kSteps);
+	CHECK(twin.Save() == loaded.Save());
 }
 
 
@@ -524,135 +505,48 @@ TEST_CASE("Physics replay: a save naming a shape this world does not define is r
 }
 
 
-TEST_CASE("Physics replay: a Jolt state cut short or corrupted is refused, or loads and steps on")
+TEST_CASE("Physics replay: physics' records cut short or corrupted are refused, or load and step on")
 {
-	// Saved at step 180, as three pairs touch, so Halcyon's state holds a contact cache as well as
-	// its bodies. A save may come from another player, so Jolt reads its state as untrusted bytes.
+	// Saved at step 180, as three pairs touch. A save may come from another player, and its records
+	// are all physics makes its bodies from.
 	Sim::SimWorld original{kStep, kSeed};
 	Populate(original);
 	Run(original, 180);
 	const std::vector<std::byte> save = original.Save();
-
-	const std::vector<JoltState> states = JoltStates(save);
-	REQUIRE(states.size() == 2);
-	const auto with = [&save](const JoltState &state, std::span<const std::byte> bytes)
-	{ return WithState(save, state, bytes); };
+	const std::size_t physics = PhysicsPart(save);
 
 	// One world loads every save in turn: a refused load leaves it as it was, and an accepted one is
-	// stepped on, which a state Jolt should have refused would fail by asserting.
+	// stepped on, which a body Jolt should not have been given would fail by asserting.
 	Sim::SimWorld loaded{kStep, 1};
 	Populate(loaded);
 	const auto load = [&loaded](const std::vector<std::byte> &bytes)
 	{ return LoadsAndSteps(loaded, bytes); };
 	const auto set = [](std::vector<std::byte> &bytes, std::size_t at, std::uint32_t value)
 	{ std::memcpy(&bytes[at], &value, std::min(sizeof value, bytes.size() - at)); };
+	REQUIRE(load(save));
 
-	for (const JoltState &state : states)
+	// Cut short anywhere in physics' part, it is refused, at every fourth byte.
+	for (std::size_t size = physics; size < save.size(); size += 4)
 	{
-		CAPTURE(state.at);
-		const std::span<const std::byte> bytes{&save[state.at], state.size};
-		REQUIRE(load(with(state, bytes)));
-
-		// Cut short anywhere, it is refused. At every fourth byte, and with one change to each byte
-		// below, as each load makes two Jolt systems of the default capacities: 20 s under the
-		// sanitisers, where every cut and four changes to every byte took 75 s (measured 2026-11-28).
-		for (std::size_t size = 0; size < bytes.size(); size += 4)
-		{
-			CAPTURE(size);
-			CHECK_FALSE(load(with(state, bytes.first(size))));
-		}
-
-		// A count of bodies past any world's, and a body that is not there: the count follows the
-		// flags, the last step's length and the gravity, and the first body's identifier follows it.
-		constexpr std::size_t kBodies = 1 + 4 + 12;
-		std::vector<std::byte> changed{bytes.begin(), bytes.end()};
-		set(changed, kBodies, 0xffffffffu);
-		CHECK_FALSE(load(with(state, changed)));
-		changed.assign(bytes.begin(), bytes.end());
-		set(changed, kBodies + 4, 0x007fffffu);
-		CHECK_FALSE(load(with(state, changed)));
-
-		// A last step far shorter than the world's, which the next would divide by, and a gravity
-		// the world never has.
-		changed.assign(bytes.begin(), bytes.end());
-		set(changed, 1, 1u);
-		CHECK_FALSE(load(with(state, changed)));
-		changed.assign(bytes.begin(), bytes.end());
-		set(changed, 1 + 4, std::bit_cast<std::uint32_t>(1.0e30f));
-		CHECK_FALSE(load(with(state, changed)));
-
-		// Each byte with a bit flipped, or made a bool's byte that is neither 0 nor 1, or the start of
-		// a count or an identifier set huge or small, in turn: each is refused, or loads and steps.
-		for (std::size_t at = 0; at < bytes.size(); ++at)
-		{
-			CAPTURE(at);
-			changed.assign(bytes.begin(), bytes.end());
-			switch (at % 4)
-			{
-				case 0: changed[at] ^= std::byte{1} << (at / 4 % 8); break;
-				case 1: changed[at] = std::byte{2}; break;
-				case 2: set(changed, at, 0xffffffffu); break;
-				default: set(changed, at, static_cast<std::uint32_t>(at / 4 % 16)); break;
-			}
-			load(with(state, changed));
-		}
-	}
-}
-
-
-TEST_CASE("Physics replay: a contact cache's movement that is not finite is refused")
-{
-	Sim::SimWorld original{kStep, kSeed};
-	Populate(original);
-	Run(original, 180);
-	const std::vector<std::byte> save = original.Save();
-	const std::vector<JoltState> states = JoltStates(save);
-	REQUIRE(states.size() == 2);
-
-	// Jolt 5.6's layout in double precision (BodyManager, Body and MotionProperties::SaveState): the
-	// flags, last step and gravity, the count of bodies, then each body's identifier and whether it
-	// is active, its position and rotation, and for any but a static body its velocities, force,
-	// torque, sleep test offset, spheres and timer, and whether it may sleep. The bay is Halcyon's one
-	// static body. The contact cache follows: its count of body pairs, then the first pair's key and
-	// how the pair had moved when it was cached, a position and a rotation, which Jolt compares with
-	// how it has moved since to reuse the pair's contacts, so that a NaN reuses them wherever it is.
-	constexpr std::size_t kBodies = 1 + 4 + 12;
-	constexpr std::size_t kStaticBody = 4 + 1 + 24 + 16;
-	constexpr std::size_t kMovingBody =
-	    kStaticBody + (std::size_t{4} * 12) + 24 + (std::size_t{3} * 16) + 4 + 1;
-	const auto read = [](std::span<const std::byte> bytes, std::size_t at)
-	{
-		std::uint32_t value = 0;
-		std::memcpy(&value, &bytes[at], sizeof value);
-		return value;
-	};
-	const auto halcyon = std::ranges::find_if(
-	    states,
-	    [&](const JoltState &state) { return read({&save[state.at], state.size}, kBodies) > 2; });
-	REQUIRE(halcyon != states.end());
-	const std::span<const std::byte> bytes{&save[halcyon->at], halcyon->size};
-	const std::size_t pairs = kBodies + 4 + kStaticBody + ((read(bytes, kBodies) - 1) * kMovingBody);
-	const std::size_t moved = pairs + 4 + 8;
-	REQUIRE(moved + 24 <= bytes.size());
-	REQUIRE(read(bytes, pairs) >= 1);
-	REQUIRE(read(bytes, pairs + 4) != read(bytes, pairs + 8));
-	for (std::size_t component = 0; component < 6; ++component)
-	{
-		float value = 0.0f;
-		std::memcpy(&value, &bytes[moved + (component * sizeof value)], sizeof value);
-		REQUIRE(std::abs(value) <= 2.0f * kBay);
+		CAPTURE(size);
+		CHECK_FALSE(load({save.begin(), save.begin() + static_cast<std::ptrdiff_t>(size)}));
 	}
 
-	Sim::SimWorld loaded{kStep, 1};
-	Populate(loaded);
-	REQUIRE(LoadsAndSteps(loaded, WithState(save, *halcyon, bytes)));
-	for (std::size_t component = 0; component < 6; ++component)
+	// Each byte with a bit flipped, or made a bool's byte that is neither 0 nor 1, or the start of a
+	// count, an index or a value set huge or small, in turn: each is refused, or loads and steps.
+	std::vector<std::byte> changed;
+	for (std::size_t at = physics; at < save.size(); ++at)
 	{
-		CAPTURE(component);
-		std::vector<std::byte> changed{bytes.begin(), bytes.end()};
-		const float nan = std::numeric_limits<float>::quiet_NaN();
-		std::memcpy(&changed[moved + (component * sizeof nan)], &nan, sizeof nan);
-		CHECK_FALSE(LoadsAndSteps(loaded, WithState(save, *halcyon, changed)));
+		CAPTURE(at);
+		changed.assign(save.begin(), save.end());
+		switch (at % 4)
+		{
+			case 0: changed[at] ^= std::byte{1} << (at / 4 % 8); break;
+			case 1: changed[at] = std::byte{2}; break;
+			case 2: set(changed, at, 0xffffffffu); break;
+			default: set(changed, at, static_cast<std::uint32_t>(at / 4 % 16)); break;
+		}
+		load(changed);
 	}
 }
 
@@ -660,30 +554,19 @@ TEST_CASE("Physics replay: a contact cache's movement that is not finite is refu
 TEST_CASE("Physics replay: a body's record Jolt would assert on as it made the body is refused")
 {
 	// Placed past Jolt's range, turned by no rotation, or moving faster than a float squares (the
-	// save fuzz target's save-crash-bounds.bin and its velocity's square). Each value is the last
-	// copy of the body's before Halcyon's Jolt state: its component comes first, then its record. The
-	// paddle turns where it was launched.
+	// save fuzz target's record-bounds.bin and velocity-square.bin). Each value is the last
+	// copy of the body's in the save: its component comes first, then its record. The paddle turns
+	// where it was launched.
 	Sim::SimWorld original{kStep, kSeed};
 	Populate(original);
 	Run(original, 180);
 	const std::vector<std::byte> save = original.Save();
-	constexpr std::size_t kBodies = 1 + 4 + 12;
-	const std::vector<JoltState> states = JoltStates(save);
-	const auto halcyon = std::ranges::find_if(
-	    states,
-	    [&](const JoltState &state)
-	    {
-		    std::uint32_t count = 0;
-		    std::memcpy(&count, &save[state.at + kBodies], sizeof count);
-		    return count > 2;
-	    });
-	REQUIRE(halcyon != states.end());
+	const std::size_t physics = PhysicsPart(save);
 	const auto inRecord = [&](const auto &value)
 	{
 		const auto *bytes = reinterpret_cast<const std::byte *>(&value);
-		const auto end = save.begin() + static_cast<std::ptrdiff_t>(halcyon->at);
-		const auto found = std::ranges::find_end(save.begin(), end, bytes, bytes + sizeof value);
-		REQUIRE(found.begin() != end);
+		const auto found = std::ranges::find_end(save, std::span{bytes, sizeof value});
+		REQUIRE(found.begin() - save.begin() >= static_cast<std::ptrdiff_t>(physics));
 		return static_cast<std::size_t>(found.begin() - save.begin());
 	};
 	const std::size_t place = inRecord(glm::dvec3{0.0, -10.0, 0.0});
@@ -715,13 +598,23 @@ TEST_CASE("Physics replay: a body's record Jolt would assert on as it made the b
 	    loaded.Load(changed(moving, std::numeric_limits<float>::infinity())),
 	    doctest::Contains("velocity that is not finite"), Serialise::FormatError);
 
+	// A frame's own world away from its frame, or moving, which the step would carry its bodies by.
+	// Its origin follows the first world's frame and its local frame, which is none.
+	const std::size_t origin = physics + 2 + 4 + 8 + 4;
+	CHECK_THROWS_WITH_AS(
+	    loaded.Load(changed(origin, 1.0)), doctest::Contains("which it cannot be"),
+	    Serialise::FormatError);
+	CHECK_THROWS_WITH_AS(
+	    loaded.Load(changed(origin + sizeof(glm::dvec3), std::numeric_limits<double>::infinity())),
+	    doctest::Contains("which it cannot be"), Serialise::FormatError);
+
 	// Far out but in range, and fast but within what Jolt clamps, it loads and steps.
 	CHECK(LoadsAndSteps(loaded, changed(place, 1.0e12)));
 	CHECK(LoadsAndSteps(loaded, changed(moving, 1.0e18f)));
 }
 
 
-TEST_CASE("Physics replay: a save of another Jolt is made again from its records, and steps on")
+TEST_CASE("Physics replay: a loaded world is made again from its records, and steps on near the saved")
 {
 	// Saved at step 180, as three pairs touch: a ball and a shard against the bay's walls, and the
 	// drum launched at step 120 against the turning paddle.
@@ -730,13 +623,12 @@ TEST_CASE("Physics replay: a save of another Jolt is made again from its records
 	Run(original, 180);
 	REQUIRE(saving.Touching(Id(0)).size() == 2);
 	REQUIRE(saving.Touching(Id(1)).size() == 1);
-	saving.SaveAsJoltVersion({5, 5, 0, Physics::BuiltJoltVersion().features});
 	const std::vector<std::byte> save = original.Save();
-	saving.SaveAsJoltVersion(Physics::BuiltJoltVersion());
 
 	Sim::SimWorld loaded{kStep, 1};
 	const Physics::PhysicsWorld &physics = Populate(loaded);
 	loaded.Load(save);
+	CHECK(loaded.Save() == save);
 	CHECK(physics.BodyCount() == 14);
 	for (const entt::entity entity : original.Registry().view<const Body>())
 	{
@@ -772,14 +664,4 @@ TEST_CASE("Physics replay: a save of another Jolt is made again from its records
 	}
 	CHECK(farthest > 0.0);
 	CHECK(farthest < 1.0e-4);
-
-	// Saved again, it is this build's Jolt's, and a world loaded from it carries on exactly.
-	const std::vector<std::byte> again = loaded.Save();
-	Sim::SimWorld reloaded{kStep, 1};
-	Populate(reloaded);
-	reloaded.Load(again);
-	CHECK(reloaded.Save() == again);
-	Run(loaded, kSteps + 60);
-	Run(reloaded, kSteps + 60);
-	CHECK(reloaded.Save() == loaded.Save());
 }

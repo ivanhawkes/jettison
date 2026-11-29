@@ -618,14 +618,34 @@ TEST_CASE("Steering: the same start gives the same flight, and a save part-way c
 	// version 4 and the dropped storages put back, it hashes as before. Pinned again for J08's
 	// waypointsOnEntity, the saved bytes alone: with the field not saved, it hashes to
 	// 0xcae5d971cee21f0c; and for J09's corridor likewise, unsaved hashing to 0x160522fb8e1f5cf2.
-	CHECK(first == 0xef370cda6f4f3e57ull);
+	// Pinned again when saves stopped holding Jolt's state, for the saved bytes alone: with layout 5,
+	// Jolt's version and its state written back, it hashes as before.
+	CHECK(first == 0x16d9367c24424089ull);
 
+	// A load makes each ship's body again from its record, so the world steps on near the one saved,
+	// not to its bits: a picometre out over the 25 s after it (measured).
 	Fixture loaded;
 	(void)Gathering(loaded);
 	loaded.world.Load(*save);
+	CHECK(loaded.world.Save() == *save);
+	Fixture unbroken;
+	const std::vector<entt::entity> ships = Gathering(unbroken);
+	for (int step = 0; step < 60 * 15; ++step)
+		unbroken.Step();
+	double farthest = 0.0;
 	for (int step = 60 * 15; step < 60 * 40; ++step)
+	{
 		loaded.Step();
-	CHECK(loaded.world.StateHash() == first);
+		unbroken.Step();
+		for (const entt::entity ship : ships)
+			farthest = std::max(
+			    farthest, glm::distance(
+			                  loaded.world.Registry().get<Sim::Transform>(ship).position,
+			                  unbroken.world.Registry().get<Sim::Transform>(ship).position));
+	}
+	CHECK(farthest < 1.0e-4);
+	CHECK(loaded.collisions == unbroken.collisions);
+	CHECK(loaded.Events<Ai::Arrived>().size() == ships.size());
 }
 
 

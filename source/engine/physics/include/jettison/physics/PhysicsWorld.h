@@ -135,24 +135,6 @@ struct Picked
 	glm::vec3 normal{0.0f};
 };
 
-// The Jolt a save's physics state was written by: its version, and those of the build's feature bits
-// (Jolt's JPH_VERSION_FEATURES) that change what Jolt saves or how it steps, double precision, the
-// cross-platform determinism and the width of an object layer. The others (assertions, the
-// profiler, the debug renderer) differ between a Debug and a Release tree and change neither, so a
-// save moves between them with Jolt's state kept.
-struct JoltVersion
-{
-	std::uint32_t major{0};
-	std::uint32_t minor{0};
-	std::uint32_t patch{0};
-	std::uint64_t features{0};
-
-	bool operator==(const JoltVersion &) const = default;
-};
-
-// This build's: what a save is written as, and a load keeps Jolt's state for.
-JoltVersion BuiltJoltVersion();
-
 // What a frame holds besides its bodies (PhysicsWorld::DefineFrame): the bodies of the game's that
 // rails and local frames name (OnRails, LocalFrame), each where the game's rules put it at a time, and
 // the frame's gravity. A definition, not state: neither saved nor hashed, so it gives the same answer
@@ -384,27 +366,19 @@ class PhysicsWorld final : public Sim::WorldService
 	    std::uint64_t frame, const glm::dvec3 &centre, double radius,
 	    const CastOptions &options = {}) const;
 
-	// Every frame's bodies, each with what it was made from and was last placed at, and Jolt's own
-	// state, under its version: positions, velocities, sleep, and the contacts each step starts
-	// from; and the contacts as the engine sees them, what touches and what the last step began and
-	// ended.
+	// Every frame's bodies, each with what it was made from, where it was last placed, its velocity
+	// and whether it sleeps; and the contacts as the engine sees them, what touches and what the last
+	// step began and ended. Not Jolt's own state, which Jolt reads unchecked (docs/physics.md).
 	void Save(Serialise::BinaryWriter &writer) const override;
 
-	// A save of this build's Jolt is loaded as it was saved, and steps on exactly as the world saved
-	// would have. One of another Jolt, whose state this build cannot read, is loaded by rebuilding
-	// its bodies from physics' records instead, each where it was placed, moving as it was, and
-	// asleep if it was: the world steps on, but not as the one saved would have, without the
-	// contacts Jolt warm-starts each step from, and with each awake body's time at rest begun again
-	// (docs/persistence.md). What touches is kept, and the contacts Jolt finds
-	// again in the first step begin nothing.
+	// Makes each body again from its record, where it was placed, moving as it was, and asleep if it
+	// was: the world steps on, but not to the same bits as the one saved, without the contacts Jolt
+	// warm-starts each step from, and with each awake body's time at rest begun again
+	// (docs/physics.md). What touches is kept, and the contacts Jolt finds again in the first step
+	// begin nothing. A record Jolt would assert on is refused.
 	std::function<void()> Load(
 	    Serialise::BinaryReader &reader, const entt::registry &loaded,
 	    std::span<const entt::meta_any> queued) override;
-
-	// What Save writes as Jolt's version, in place of this build's: a save that a load rebuilds, as
-	// it would one of a Jolt upgrade, which one build's single Jolt cannot otherwise give a test. The
-	// state saved is still this build's Jolt's, and the load does not read it.
-	void SaveAsJoltVersion(const JoltVersion &version);
 
   private:
 	struct Impl;

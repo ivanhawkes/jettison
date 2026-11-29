@@ -406,43 +406,47 @@ loaded from a save makes the same identifiers as the world saved.
 the components and hashed with them ([Persistence](persistence.md)). A save holds:
 
 - each local frame's origin, and its velocity over the last step;
-- each body's record: what it was made from, where it was last placed, and whether it sleeps;
-- Jolt's own state: positions, velocities, sleep, and the contact cache each step warm-starts
-  from;
-- the contacts as the engine sees them: what touches, and what the last step began and ended;
-- the Jolt version that wrote it (`Physics::JoltVersion`).
+- each body's record: what it was made from, where it was last placed, its velocity, and whether it
+  sleeps;
+- the contacts as the engine sees them: what touches, and what the last step began and ended.
 
-Physics' save layout is 5. A save of another layout is refused, since formats change in place until
+Physics' save layout is 6. A save of another layout is refused, since formats change in place until
 player testing ([decisions](decisions.md#persistence)).
 
-The Jolt version is Jolt's major, minor and patch (`BuiltJoltVersion()`: 5.6.0 today), and the
-feature bits that change what Jolt saves or how it steps: double precision, cross-platform
-determinism, and 32-bit object layers. Assertions and the profiler differ between Debug and Release
-and change neither, so a save moves between those builds with Jolt's state kept.
+A save holds none of Jolt's own state. Jolt's author documents its state saving and restoring as for
+trusted data only, unvalidated for speed, and its format as changing between Jolt versions and build
+defines ([the discussion](https://github.com/jrouwe/JoltPhysics/discussions/2265),
+[Jolt's documentation](https://jrouwe.github.io/JoltPhysics/index.html#saving-shapes)). A save may
+come from another player, so it never reaches those functions ([decided](decisions.md#physics)).
 
-A save written by another Jolt version cannot have its Jolt state read. It is loaded, with a log
-line, by rebuilding each body from its record: where it was placed, moving as it was, asleep if it
-was. The world steps on, but not to the same bits: Jolt loses its warm start, and each awake body's
-time at rest begins again. What touches is kept, and the contacts Jolt finds again in the first
-step begin nothing. The same pairs begin and end touching each step, and bodies stay within a tenth
-of a millimetre of the unbroken run (`ReplayTests.cpp`). Saved again, the world holds this build's
-Jolt state and reloads exactly. A docked vehicle loses nothing, being kinematic on its platform's
-rails. `PhysicsWorld::SaveAsJoltVersion` writes a save marked as another version, so the tests
-exercise this path before Jolt is ever upgraded.
+A load makes each body again from its record: where it was placed, moving as it was, asleep if it
+was. The world steps on, but not to the same bits as the one saved: Jolt has lost the contacts it
+warm-starts each step from, and each awake body's time at rest begins again. What touches is kept,
+and the contacts Jolt finds again in the first step begin nothing. The same pairs begin and end
+touching each step, and bodies stay within a tenth of a millimetre of the unbroken run
+(`ReplayTests.cpp`: 2 nm after a step, 57 µm by two seconds on). Two loads of one save are the same
+world and step on to the same bytes, and a world saved straight after a load saves the bytes it was
+loaded from. A docked vehicle loses nothing, being kinematic on its platform's rails.
 
-A save may come from another player, so this build's Jolt state is read as untrusted bytes, and one
-that does not fit the world is refused, naming its frame, with the world left as it was. Physics
-checks what Jolt cannot judge: the state's last step is none or the world's fixed step, which the
-next step divides by to warm-start its contacts, and its gravity is none, gravity being physics'
-own. Before it makes a body from its record, it refuses one the record places with bounds past
-Jolt's broad phase's range (`JPH::cLargeFloat`, 10^15 m from its world's origin) or turns by no
-rotation, on which Jolt asserts. Jolt's restore is patched to refuse, without asserting, a body,
-contact or count that does not fit and a value its steps cannot take: one not finite, a rotation
-not normalised, bounds past its limit, or a cached pair of bodies' movement that is not finite,
-with which Jolt would reuse their contacts wherever the bodies are
-(`source/external/CMakeLists.txt`). `ReplayTests.cpp` cuts a
-saved state short at every fourth byte and makes one of four changes to each byte, and each is
-refused or loads and steps; a NaN in a cached pair's movement is refused.
+The records are all a save holds for physics, so physics checks every value in them before any
+reaches Jolt, and refuses a save, naming its entity or frame, with the world left as it was:
+
+- a frame's own world anywhere but at its frame's origin and still, and a local frame's world at a
+  place that is not finite or moving at a velocity whose square a float cannot hold, which the next
+  step adds to its bodies' as the frame's speed changes;
+- a body index that is not free, or past the frame's identifiers, and more identifiers than the
+  world's capacity;
+- a body that names an undefined shape or layer, Jolt's group for none, a friction, restitution or
+  damping that is not a finite amount of none or more, a dynamic mesh or a dynamic body of no finite
+  positive mass, a continuous sensor, or a static body in a local frame;
+- a place whose bounds are past Jolt's broad phase's range (`JPH::cLargeFloat`, 10^15 m from its
+  world's origin), or a turn that is no rotation, on both of which Jolt asserts;
+- a velocity that is not finite or whose square a float cannot hold, on which Jolt asserts as it
+  clamps it. One within that is clamped to Jolt's limits as the body is made;
+- a pair said to touch that is not two bodies of one world, in order.
+
+`ReplayTests.cpp` cuts physics' part of a save short at every fourth byte, and makes one of four
+changes to each of its bytes: each is refused, or loads and steps.
 
 Jolt asserts through the engine's assertions in a Debug tree, and its profiler zones appear on
 Tracy's timeline (`source/engine/physics/src/JoltProfile.cpp`).
@@ -693,7 +697,7 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 ## Decisions
 
 The settled choices (Jolt in the simulation, a Jolt world per local frame, gravity from the game's
-frame model, contacts from Jolt's cache, picking as a command, Jolt's state kept across saves,
+frame model, contacts from Jolt's cache, picking as a command, saves without Jolt's state,
 layers as definitions, a model's collision file) are in [decisions](decisions.md#physics). How the
 module was built is in [history](history.md).
 
@@ -705,7 +709,7 @@ flags stay inside it.
 
 | Header | Holds |
 | --- | --- |
-| `source/engine/physics/include/jettison/physics/PhysicsWorld.h` | `PhysicsWorld`, `PhysicsSettings`, `FrameModel`, contacts, casts and overlaps, `Pick` and `Picked`, `JoltVersion` |
+| `source/engine/physics/include/jettison/physics/PhysicsWorld.h` | `PhysicsWorld`, `PhysicsSettings`, `FrameModel`, contacts, casts and overlaps, `Pick` and `Picked` |
 | `source/engine/physics/include/jettison/physics/SnapshotPicker.h` | `SnapshotPicker`, `PickOptions`: picks against the snapshots, and draws their bodies as Jolt has their shapes (`DrawBodies`, `BodyLine`) |
 | `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RegisterTypes` |
 | `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind` |

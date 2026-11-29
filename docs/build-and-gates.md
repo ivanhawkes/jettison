@@ -44,7 +44,7 @@ reviewed on 2026-11-10; ENet and libsodium were added on 2026-11-20, meshoptimiz
 | FastNoiseLite | v1.1.1 | `math` | Header-only; output pinned by recorded values |
 | MikkTSpace | 2020 (only commit) | `math` | |
 | meshoptimizer | v1.3 | `geometry`, privately | Its vertex and index codecs are `EXT_meshopt_compression`'s ([the cooked model](rendering.md#the-cooked-model)) |
-| Jolt Physics | v5.6.0 | `physics`, privately | Double precision, deterministic across build types; one patch, a state restore that refuses untrusted bytes (`source/external/CMakeLists.txt`) |
+| Jolt Physics | v5.6.0 | `physics`, privately | Double precision, deterministic across build types |
 | FreeType | 2.15.0 | `ui`, RmlUi, ImGui | Answers RmlUi's `find_package(Freetype)` |
 | RmlUi | 6.3 | `ui`, privately | One patch, two null pointers from FreeType it followed |
 | miniaudio | 0.11.26 | `audio`, privately | Vorbis and Opus off; backends loaded at run time |
