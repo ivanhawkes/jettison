@@ -354,6 +354,33 @@ palette](ui.md)). `em` draws in Roboto Italic.
 
 **Feature doc:** [rendering](rendering.md).
 
+<a id="j71"></a>
+### J71. What loads late fades in
+
+**What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
+fades in over a few frames rather than appearing at once, so pop-in distracts less.
+
+- **Models.** A model drawn for the first time after the scene is shown (one past the prefetch's
+  wait, one a game adds later, a streamed page's finer level once [J43](#j43) has them) fades from
+  nothing to whole. An opaque draw fades by a dither in its depth and colour passes, so it needs no
+  sorting and its depth stays right; [J49](#j49)'s temporal AA smooths the dither once it exists.
+- **Textures.** A texture that replaces its placeholder, or a finer mip level that arrives, blends
+  from what was drawn to the new image, so a material sharpens rather than snaps.
+- **Its length** is a time, not a count of frames, so it looks the same at any frame rate. A
+  [reference frame](build-and-gates.md#reference-frames) and a capture can turn it off, so they
+  stay the same to the byte.
+
+**Why.** A model or texture that appears in one frame draws the eye to it, away from what the
+player is doing; a short fade reads as the world settling. The prefetch's full fade hides the
+scene's first load ([models and textures](rendering.md#models-and-textures)), but not what loads
+after it.
+
+**What exists.** The shell holds a scene behind a full fade until its models load; nothing fades a
+single model or texture in. [J70](#j70) loads a model's library materials with it, so a fade has a
+whole model to show.
+
+**Feature doc:** [rendering](rendering.md#models-and-textures).
+
 ## Tier 5: the engine's own samples
 
 Loose ends of the [samples](sample-game.md), for when a sample is next extended; none is an engine
