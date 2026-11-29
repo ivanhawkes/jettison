@@ -50,6 +50,13 @@ files, [J37](history.md#j37), the dense-geometry track's stage that the rest of 
 characters track and the art standards' support stand on, is done, and so is the cook's watch mode,
 [J38](history.md#j38), placed the same day.
 
+Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its page file,
+[J39](#j39), first, then texture coordinate sets by role, [J64](#j64), after it in the same lane,
+since J39's pages and J64's streams both shape the cooked mesh; J69's loose ends beside them, then
+the character controller, [J56](#j56); the deform pass, [J51](#j51), once J64 has fixed the streams
+it reads; then the material library, [J65](#j65), and the standard's names in the cook,
+[J66](#j66). J37, also named, was already done.
+
 ## Waiting on you
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
@@ -214,9 +221,8 @@ short of what it meets and holds it between a deck and a roof
 
 **What remains.**
 
-- Saves: a non-finite frame velocity is not refused (it reaches Jolt only on the next step, which
-  the save fuzz target never takes); and a game writing a transform past Jolt's range during a normal
-  step still meets Jolt's assertion, as a save once did (`PhysicsWorld::Step`); and a local frame's
+- Saves: a game writing a transform past Jolt's range during a normal step still meets Jolt's
+  assertion, as a save once did (`PhysicsWorld::Step`); and a local frame's
   saved origin far from where its rails put it is not checked at load, since a service is not given
   the clock as it loads.
 - `CrashTests.cpp:273` fails in the sanitised tree: `InstallCrashHandler` returns under the address
@@ -224,8 +230,7 @@ short of what it meets and holds it between a deck and a roof
 - The asteroid reference views show small bright fragments apart from the rock and a banded crater
   rim, possibly shadow acne.
 - `cook-record.yaml` is packed into the test content's `content.pack` (the packer cannot leave a file
-  out); `jettison_cook`'s command-line exit codes have no test; texture slots from material
-  extensions (specular colour and the like) are encoded as linear.
+  out); `jettison_cook`'s command-line exit codes have no test.
 
 **Why.** None blocks a game today; each is a crash, or a gap in a check or a test.
 
@@ -393,7 +398,7 @@ Nothing stands on it.
 Meshlets drawn by mesh shaders, an asset cook, streaming, and ray-traced shadows, ambient occlusion
 and reflections, with RTX Mega Geometry on NVIDIA: the plan agreed on 2026-11-25, for Manifest's
 station kits, instance fields and asteroids. It is scheduled apart from the backlog's tiers until
-the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built ([current
+the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built, and J39 was placed on 2026-11-29 ([current
 deliveries](#current-deliveries)). Its design, decisions, budgets, risks and each
 stage's exit criterion are in [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#stages);
 the rows below say what each stage is, what it waits on, and which backlog items it touches.
@@ -419,9 +424,9 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 ## A separate track: characters
 
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
-agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. It is scheduled apart from the
-backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42), and
-none of it is started. Its design, decisions, risks and each stage's exit criterion are in
+agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
+2026-11-29 ([current deliveries](#current-deliveries)); the rest is scheduled apart from the
+backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
 | Stage | What it is | Needs | Touches |
@@ -443,8 +448,9 @@ none of it is started. Its design, decisions, risks and each stage's exit criter
 
 What Jettison builds so Manifest's assets can follow its [art
 standards](../../manifest/docs/art-standards.md), which Manifest defines and the engine's test
-content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37), and is scheduled
-with the dense-geometry track until the user places it; none is started.
+content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
+J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)); J67 is scheduled with the
+dense-geometry track until the user places it.
 
 <a id="j64"></a>
 ### J64. Texture coordinate sets by role, fetched by vertex pulling
@@ -506,7 +512,8 @@ base-colour texture through `mesh` ([materials and programs](rendering.md#materi
 - **`orm`.** The `orm` slot's red channel read as occlusion in `mesh`, beneath ray-traced and
   screen-space occlusion (the slot was renamed from `metallicRoughness` on 2026-11-27). A `mask`
   slot for programs that take one.
-- **Material extensions.** A glTF source using a material extension is refused, naming it.
+- **Material extensions.** A glTF source using a material extension is refused, naming it, so no
+  extension's texture slot (specular colour and the like) is cooked as linear, as one is today.
 - **Role nodes.** `collision-` nodes kept out of the drawn mesh and baked into the model's collision
   file ([physics](physics.md#a-models-collision-shape)); `socket-` nodes kept in the cooked GLB, their transforms found by name on the
   model.
