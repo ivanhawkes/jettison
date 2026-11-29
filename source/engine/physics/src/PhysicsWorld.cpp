@@ -39,12 +39,14 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Snapshot.h>
 
+#include "Characters.h"
 #include "Convert.h"
 #include "FrameWorld.h"
 #include "JoltRuntime.h"
@@ -150,6 +152,10 @@ struct Record
 	// The same, for a moving body's velocity, relative to its frame.
 	Velocity velocity;
 	Detail::FrameWorld *world{nullptr};
+
+	// A character's walker, made by the first step that walks it, a load's included: not state
+	// (Detail::Walker).
+	std::unique_ptr<Detail::Walker> walker;
 };
 
 // Where a frame is over one step: its origin as the step begins and ends, the velocity that
@@ -174,9 +180,11 @@ std::string Describe(entt::entity entity)
 }
 
 
-// Why a body of this description cannot be made, or nothing.
+// Why a body of this description cannot be made, or nothing, in a world that saves characters or
+// does not (PhysicsWorld::AttachCharacters).
 std::optional<std::string> Unmakeable(
-    const Body &body, const ShapeEntry *shape, const WorldKey &key, const LayerNumbers &layers)
+    const Body &body, const ShapeEntry *shape, const WorldKey &key, const LayerNumbers &layers,
+    bool characters)
 {
 	if (!shape)
 		return std::format("names shape '{}', which is not defined", body.shape);
@@ -203,6 +211,18 @@ std::optional<std::string> Unmakeable(
 		if (!std::isfinite(body.mass) || body.mass <= 0.0f)
 			return std::format("is dynamic with a mass of {} kg", body.mass);
 	}
+	if (body.kind == BodyKind::Character)
+	{
+		if (!characters)
+			return "is a character, which this world does not save: PhysicsWorld::AttachCharacters";
+		if (shape->mesh)
+			return std::format(
+			    "is a character, and its shape '{}' is a mesh, which has no inside", body.shape);
+		if (!std::isfinite(body.mass) || body.mass < 0.0f)
+			return std::format("is a character with a mass of {} kg", body.mass);
+		if (body.sensor)
+			return "is a character and a sensor: a character stands on what it meets";
+	}
 	if (body.sensor && body.continuous)
 		return "is a sensor and continuous: a sensor is placed, not swept";
 	if (body.kind == BodyKind::Static && !key.localFrame.empty())
@@ -218,6 +238,19 @@ std::optional<std::string> Unmakeable(
 bool FloatSquareHolds(const glm::vec3 &velocity)
 {
 	return std::isfinite(Detail::ToJolt(velocity).LengthSq());
+}
+
+
+// Why the character cannot walk as the game has it, or nothing: its Character and its controls,
+// either of which it may lack (Detail::Unwalkable, Detail::Unwanted).
+std::optional<std::string> CannotWalk(const entt::registry &registry, entt::entity entity)
+{
+	if (const auto *character = registry.try_get<Character>(entity))
+		if (std::optional<std::string> problem = Detail::Unwalkable(*character))
+			return problem;
+	if (const auto *controls = registry.try_get<CharacterControls>(entity))
+		return Detail::Unwanted(*controls);
+	return std::nullopt;
 }
 
 
@@ -269,8 +302,10 @@ JPH::BodyCreationSettings MakeSettings(
 {
 	// A static sensor is kinematic to Jolt, never moved but by placing it: a static sensor sees only
 	// bodies that are awake, and a vehicle come to rest in a docking zone would leave it as it slept.
+	// A character's body is kinematic, put where its walker leaves it, as Jolt's own inner body is.
 	static constexpr JPH::EMotionType kMotion[] = {
-	    JPH::EMotionType::Static, JPH::EMotionType::Kinematic, JPH::EMotionType::Dynamic};
+	    JPH::EMotionType::Static, JPH::EMotionType::Kinematic, JPH::EMotionType::Dynamic,
+	    JPH::EMotionType::Kinematic};
 	const bool joltStatic = body.kind == BodyKind::Static && !body.sensor;
 	JPH::BodyCreationSettings creation{
 	    shape.shape, Detail::ToJolt(transform.position - origin),
@@ -281,7 +316,7 @@ JPH::BodyCreationSettings MakeSettings(
 	if (body.group)
 		creation.mCollisionGroup = JPH::CollisionGroup{&groups, *body.group, 0};
 	creation.mIsSensor = body.sensor;
-	creation.mAllowSleeping = !body.sensor;
+	creation.mAllowSleeping = !body.sensor && body.kind != BodyKind::Character;
 	creation.mFriction = body.friction;
 	creation.mRestitution = body.restitution;
 	creation.mLinearDamping = body.linearDamping;
@@ -292,6 +327,7 @@ JPH::BodyCreationSettings MakeSettings(
 	{
 		case BodyKind::Static: break;
 		case BodyKind::Kinematic:
+		case BodyKind::Character:
 			// Nothing pushes a kinematic body, so its mass is never used; a mesh has none Jolt can
 			// work out, so one is given rather than computed.
 			creation.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
@@ -447,6 +483,12 @@ class CastBodies final : public JPH::BodyFilter
 
 
 bool Finite(const glm::dvec3 &value)
+{
+	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+
+bool FiniteFloat(const glm::vec3 &value)
 {
 	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
@@ -788,6 +830,9 @@ struct PhysicsWorld::Impl
 	std::map<std::uint64_t, std::unique_ptr<const FrameModel>> frames;
 	bool reportedUpdateError{false};
 
+	// Whether the world saves characters (AttachCharacters), so a character can be made.
+	bool characters{false};
+
 
 	// The ray's hits that the collector keeps, from every local frame searched: each body once, at
 	// its nearest, nearest first and a tie by entity.
@@ -938,7 +983,8 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	world.RegisterSystem(
 	    {std::string{kSystemName},
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<Body, Sim::InFrame, OnRails, LocalFrame>().Writing<Sim::Transform, Velocity>(),
+	     Ecs::Access::Of<Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls>()
+	         .Writing<Sim::Transform, Velocity, CharacterState>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
 	     { physics.Step(registry, world.Clock().Now(), fixedStep); }},
@@ -947,6 +993,37 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	     .skip = [&physics](Sim::SimWorld &target, std::uint64_t /*passed*/, double lastBegan)
 	     { physics.Skip(target.Registry(), lastBegan, target.Clock().Now(), target.FixedStep()); }});
 	return physics;
+}
+
+
+void PhysicsWorld::AttachCharacters(Sim::SimWorld &world)
+{
+	if (m_pImpl->characters)
+		throw std::logic_error{"Physics: characters are already attached"};
+	world.RegisterComponent<Character>();
+	world.RegisterComponent<CharacterControls>();
+	world.RegisterComponent<CharacterState>();
+	world.ShowInSnapshots<CharacterState>();
+	world.RegisterCommand<SetCharacterControls>(
+	    [](Sim::SimWorld &target, const SetCharacterControls &command)
+	    {
+		    entt::registry &registry = target.Registry();
+		    if (!registry.valid(command.character))
+			    return;
+		    const auto refuse = [&](Reason reason)
+		    {
+			    target.Events().Emit(
+			        CharacterControlsRefused{
+			            command.sender, command.character, Sim::MakeReason(reason)});
+		    };
+		    if (!Sim::MayCommand(registry, command.character, command.sender))
+			    refuse(Reason::NotController);
+		    else if (Detail::Unwanted(command.controls))
+			    refuse(Reason::NotAVelocity);
+		    else
+			    registry.emplace_or_replace<CharacterControls>(command.character, command.controls);
+	    });
+	m_pImpl->characters = true;
 }
 
 
@@ -1309,7 +1386,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		    (impl.records.contains(entity) && !std::ranges::binary_search(removals, entity)))
 			continue;
 		const ShapeEntry *shape = impl.FindShape(body.shape);
-		std::optional<std::string> problem = Unmakeable(body, shape, key, impl.layerNumbers);
+		std::optional<std::string> problem =
+		    Unmakeable(body, shape, key, impl.layerNumbers, impl.characters);
 		if (!problem)
 			problem = impl.UnknownFrame(key);
 		if (problem)
@@ -1376,9 +1454,11 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		if (placed)
 			problem = Unplaceable(registry.get<Sim::Transform>(entity), origin, shape);
 		const Velocity *velocity = registry.try_get<Velocity>(entity);
-		if (!problem && moved && body.kind == BodyKind::Dynamic && velocity &&
-		    !VelocityHolds(*velocity))
+		if (!problem && moved && (body.kind == BodyKind::Dynamic || body.kind == BodyKind::Character) &&
+		    velocity && !VelocityHolds(*velocity))
 			problem = kBadVelocity;
+		if (!problem && body.kind == BodyKind::Character)
+			problem = CannotWalk(registry, entity);
 		if (problem)
 			throw std::invalid_argument{
 			    std::format("Physics: {} cannot be a body: it {}", Describe(entity), *problem)};
@@ -1451,10 +1531,27 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	// platform that leaves the tide, a few ten-thousandths of a metre a second squared.
 	const auto step = static_cast<float>(fixedStep);
 	std::set<const Detail::FrameWorld *> moving;
+	std::set<const Detail::FrameWorld *> walking;
 	for (const auto &[entity, record] : impl.records)
-		if (record.body.kind == BodyKind::Dynamic)
+	{
+		if (record.body.kind == BodyKind::Dynamic || record.body.kind == BodyKind::Character)
 			moving.insert(record.world);
-	std::map<std::uint64_t, std::function<glm::dvec3(const glm::dvec3 &)>> fields;
+		if (record.body.kind == BodyKind::Character)
+			walking.insert(record.world);
+	}
+	using GravityField = std::function<glm::dvec3(const glm::dvec3 &)>;
+	std::map<std::uint64_t, GravityField> fields;
+	const GravityField none;
+	const auto fieldOf = [&](std::uint64_t frame) -> const GravityField &
+	{
+		const FrameModel *model = impl.FindFrame(frame);
+		if (!model)
+			return none;
+		auto [found, made] = fields.try_emplace(frame);
+		if (made)
+			found->second = model->GravityAt(simSeconds);
+		return found->second;
+	};
 	for (auto &[entity, record] : impl.records)
 	{
 		JPH::BodyInterface &bodies = record.world->Bodies();
@@ -1478,6 +1575,15 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 			case BodyKind::Kinematic:
 				if (moving.contains(record.world))
 				{
+					// Moved from exactly where it was put, in a world a character walks in, as a load
+					// makes it, rather than from where Jolt's integration left it, rounded: so a
+					// character on a turning deck walks on in a world loaded mid-walk as it did in the
+					// one saved.
+					if (walking.contains(record.world))
+						bodies.SetPositionAndRotation(
+						    record.id, Detail::ToJolt(record.placed.position - motion.start),
+						    Detail::ToJolt(record.placed.orientation).Normalized(),
+						    JPH::EActivation::DontActivate);
 					bodies.MoveKinematic(
 					    record.id, Detail::ToJolt(transform.position - motion.end),
 					    Detail::ToJolt(transform.orientation).Normalized(), step);
@@ -1508,6 +1614,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 				}
 				record.placed = transform;
 				break;
+
+			// Walked below, once every other body is where the step starts it from.
+			case BodyKind::Character: break;
 		}
 		if (record.body.kind != BodyKind::Dynamic)
 			continue;
@@ -1522,14 +1631,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 			    record.id, Detail::ToJolt(velocity.linear), Detail::ToJolt(velocity.angular));
 			record.velocity = velocity;
 		}
-		if (const FrameModel *model = impl.FindFrame(record.key.frame))
-		{
-			auto [found, made] = fields.try_emplace(record.key.frame);
-			if (made)
-				found->second = model->GravityAt(simSeconds);
-			if (found->second)
-				change += found->second(record.placed.position) * fixedStep;
-		}
+		if (const GravityField &field = fieldOf(record.key.frame))
+			change += field(record.placed.position) * fixedStep;
 		if (change != glm::dvec3{0.0})
 			bodies.AddLinearVelocity(record.id, Detail::ToJolt(glm::vec3{change}));
 	}
@@ -1538,6 +1641,53 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		const FrameMotion &motion = motions.at(key);
 		world->frameOrigin = motion.end;
 		world->frameVelocity = motion.velocity;
+	}
+
+	// Each character walked over the step, in entity order, before Jolt steps the rest: kinematic
+	// bodies have the velocity of their move and dynamic ones theirs, so what it stands on carries it,
+	// and its body is put where it walks to, as Jolt's own inner body is. Each is walked from its
+	// record, its Transform if the game put it elsewhere and its Velocity if the game wrote one, so a
+	// character a load made walks as the one saved.
+	for (auto &[entity, record] : impl.records)
+	{
+		if (record.body.kind != BodyKind::Character)
+			continue;
+		const FrameMotion &motion = motions.at(record.key);
+		Sim::Transform &transform = registry.get<Sim::Transform>(entity);
+		if (!Detail::SameTransform(transform, record.placed))
+			record.placed = transform;
+		Velocity &velocity = registry.get_or_emplace<Velocity>(entity);
+		if (velocity != record.velocity)
+			record.velocity = velocity;
+		if (!record.walker)
+			record.walker = std::make_unique<Detail::Walker>(
+			    *record.world, *impl.FindShape(record.body.shape)->shape, entity, record.id,
+			    impl.layers->pairs, Detail::Layers::Moving(impl.LayerNumber(record.body.layer)),
+			    record.body.group ? JPH::CollisionGroup{impl.groups.GetPtr(), *record.body.group, 0}
+			                      : JPH::CollisionGroup{},
+			    step, impl.scratch);
+		const GravityField &field = fieldOf(record.key.frame);
+		const glm::dvec3 gravity = field ? field(record.placed.position) : glm::dvec3{0.0};
+		const auto *character = registry.try_get<Character>(entity);
+		const auto *controls = registry.try_get<CharacterControls>(entity);
+		const JPH::Quat rotation = Detail::ToJolt(record.placed.orientation).Normalized();
+
+		// Its velocity is relative to the frame as the last step moved it, as a dynamic body's is.
+		const Detail::Strode strode = record.walker->Walk(
+		    {Detail::ToJolt(record.placed.position - motion.start), rotation,
+		     Detail::ToJolt(
+		         glm::vec3{glm::dvec3{record.velocity.linear} + motion.before - motion.velocity}),
+		     rotation * Detail::ToJolt(controls ? controls->velocity : glm::vec3{0.0f}),
+		     Detail::ToJolt(glm::vec3{gravity}), record.body.mass,
+		     character ? *character : Character{}},
+		    step, impl.scratch);
+		record.world->Bodies().SetPositionAndRotation(
+		    record.id, strode.position, strode.rotation, JPH::EActivation::DontActivate);
+		record.placed = {motion.end + Detail::ToGlm(strode.position), Detail::ToGlm(strode.rotation)};
+		record.velocity = {Detail::ToGlmFloat(strode.linear), Detail::ToGlmFloat(strode.angular)};
+		transform = record.placed;
+		velocity = record.velocity;
+		registry.emplace_or_replace<CharacterState>(entity, strode.state);
 	}
 
 	// 4. The step.
@@ -1563,7 +1713,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	// moved to, and its velocity is what moving it there took.
 	for (auto &[entity, record] : impl.records)
 	{
-		if (record.body.kind == BodyKind::Static)
+		// A character's are written as it is walked.
+		if (record.body.kind == BodyKind::Static || record.body.kind == BodyKind::Character)
 			continue;
 		const JPH::BodyInterface &bodies = record.world->Bodies();
 		if (record.body.kind == BodyKind::Dynamic || moving.contains(record.world))
@@ -1770,7 +1921,7 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 
 
 std::function<void()> PhysicsWorld::Load(
-    Serialise::BinaryReader &reader, const entt::registry & /*loaded*/,
+    Serialise::BinaryReader &reader, const entt::registry &loaded,
     std::span<const entt::meta_any> /*queued*/, double simSeconds)
 {
 	// The records may name entities the save no longer has, or whose Body, frame or local frame changed
@@ -1879,7 +2030,10 @@ std::function<void()> PhysicsWorld::Load(
 				reader.Fail(
 				    std::format("{} has body index {}, which is not free", Describe(entity), index));
 			const ShapeEntry *shape = impl.FindShape(record.body.shape);
-			std::optional<std::string> problem = Unmakeable(record.body, shape, key, impl.layerNumbers);
+			std::optional<std::string> problem =
+			    Unmakeable(record.body, shape, key, impl.layerNumbers, impl.characters);
+			if (!problem && asleep && record.body.kind == BodyKind::Character)
+				problem = "is a character asleep, which a character never is";
 			if (!problem)
 				problem = Unplaceable(record.placed, world->frameOrigin, *shape);
 			if (problem)
@@ -1887,7 +2041,7 @@ std::function<void()> PhysicsWorld::Load(
 			record.key = key;
 			record.id = JPH::BodyID{index, sequences[index]};
 			record.world = world.get();
-			if (!pending->records.emplace(entity, record).second)
+			if (!pending->records.emplace(entity, std::move(record)).second)
 				reader.Fail(std::format("{} is a body twice", Describe(entity)));
 			held.push_back(index);
 			made.push_back({entity, shape, asleep});
@@ -1922,6 +2076,28 @@ std::function<void()> PhysicsWorld::Load(
 		pending->touching.emplace(pair, sensor);
 	}
 	reader.Read(pending->contacts);
+
+	// The characters' components are the registry's, which physics reads as it walks them.
+	if (const auto *characters = loaded.storage<Character>())
+		for (const auto [entity, character] : characters->each())
+			if (const std::optional<std::string> problem = Detail::Unwalkable(character))
+				reader.Fail(std::format("{} {}", Describe(entity), *problem));
+	if (const auto *controls = loaded.storage<CharacterControls>())
+		for (const auto [entity, control] : controls->each())
+			if (const std::optional<std::string> problem = Detail::Unwanted(control))
+				reader.Fail(std::format("{} {}", Describe(entity), *problem));
+	if (const auto *states = loaded.storage<CharacterState>())
+		for (const auto [entity, state] : states->each())
+		{
+			if (state.groundEntity != entt::null && !loaded.valid(state.groundEntity))
+				reader.Fail(
+				    std::format(
+				        "{} stands on {}, which is no entity", Describe(entity),
+				        Describe(state.groundEntity)));
+			if (!FiniteFloat(state.groundNormal) || !FiniteFloat(state.groundVelocity) ||
+			    !FiniteFloat(state.locomotion))
+				reader.Fail(std::format("{} stands on ground that is not finite", Describe(entity)));
+		}
 
 	return [this, pending]
 	{

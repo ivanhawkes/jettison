@@ -89,7 +89,7 @@ How: [physics](physics.md).
 | Flight model | In | Thrust as accelerations, with an assist that holds a demanded velocity |
 | Rails and moving frames | In | The game's `FrameModel` moves a frame's bodies and gives its gravity |
 | Ray queries and picking | In | Jolt ray casts; picks against the snapshots, paused or not, and under the cursor each frame |
-| Character controller | Open | Walking, steps, slopes and moving decks over Jolt's `CharacterVirtual`, in the simulation ([J56](roadmap.md#j56)) |
+| Character controller | In | Walking, steps, slopes and moving decks over Jolt's `CharacterVirtual`, in the simulation ([physics](physics.md#characters), [J56](history.md#j56)) |
 | Ragdoll | Out | No consumer asks for characters that fall limp |
 | Water, wind | Out | No consumer has them; a game can apply its own forces |
 | Physical particles | Out | Particles are a render effect |

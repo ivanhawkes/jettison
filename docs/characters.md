@@ -6,7 +6,7 @@ The plan, agreed on 2026-11-25, for animated people:
 - walking driven by blend spaces over a character controller;
 - skin, eyes and hair cards to shade them.
 
-It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it, and none of it is started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
+It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The character controller, J56, is done ([history](history.md#j56)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
 It began from a Gemini transcript. Every claim in it was checked against this repository, the glTF specification, the Blender exporter's source and the libraries' own repositories; [what was checked](#facts-checked) says which held.
 
@@ -66,7 +66,7 @@ The user's answers in the planning interview, 2026-11-25:
 | Skinning | In the vertex shaders, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame; a skinned draw is never culled | `render/Mesh.h`, `FrameData.h` |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
 | Materials | glTF metallic-roughness and materials as data; no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
-| Characters in physics | None; Jolt's `CharacterVirtual` is in the pinned source, unused | `_deps/joltphysics-src/Jolt/Physics/Character` |
+| Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
 
 ## Facts checked
 
@@ -185,7 +185,7 @@ One compute pass, early in the frame, writes each animated instance's posed vert
 - standing on a moving body, such as a ship's deck or a turning platform, carried by the ground's velocity, which Jolt reports at the contact (`GetGroundVelocity`); a [local frame](glossary.md#local-frame) translates and does not rotate, so rotation comes from the body.
 - a **locomotion velocity**: its velocity minus the ground's, in the character's frame, published in the snapshot. A passenger standing still on a turning deck has none, though it moves through the frame, so the blend space plays its idle.
 
-Its state is saved and replayed with the simulation's. The game decides what makes it move; the blend space reads its locomotion velocity and ground state.
+Its state is saved and replayed with the simulation's. The game decides what makes it move; the blend space reads its locomotion velocity and ground state. As built ([J56](history.md#j56)), the locomotion velocity is how it moved over the ground rather than what it was asked, so a character walking into a wall plays its idle too; the controller's design is in [physics](physics.md#characters).
 
 ### Later: two-bone IK and look-at
 
@@ -313,6 +313,8 @@ flowchart LR
 
 ### J56. The character controller
 
+Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](physics.md#characters).
+
 - **Delivers.**
   - `CharacterVirtual` behind the physics interface: walking, steps, slopes and ground state.
   - Carriage on a moving body by the ground's velocity.
@@ -399,7 +401,7 @@ flowchart LR
 | Alpha-tested cards shimmer | Hair flickers in motion | Alpha to coverage now, dither and temporal AA from J49 |
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |
 | Quaternion signs in blends | A limb flips through a blend | Every rotation aligned to the first's hemisphere before summing |
-| A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test |
+| A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |
 | Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
 
 ## Sources

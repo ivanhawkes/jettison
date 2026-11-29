@@ -29,3 +29,5 @@ reason:
     no_such_tree: es gibt kein Verhalten {0}
   physics:
     not_at_helm: der Absender ist nicht am Steuer des Fahrzeugs
+    not_controller: der Absender befehligt die Figur nicht
+    not_a_velocity: die Geschwindigkeit, mit der die Figur gehen soll, ist keine

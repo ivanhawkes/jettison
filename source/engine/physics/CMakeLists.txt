@@ -11,6 +11,7 @@ jettison_add_module(physics
 		sim
 		vfs
 	HEADERS
+		include/jettison/physics/Character.h
 		include/jettison/physics/CollisionFile.h
 		include/jettison/physics/Components.h
 		include/jettison/physics/Flight.h
@@ -19,6 +20,8 @@ jettison_add_module(physics
 		include/jettison/physics/Shape.h
 		include/jettison/physics/SnapshotPicker.h
 	SOURCES
+		src/Characters.cpp
+		src/Characters.h
 		src/CollisionFile.cpp
 		src/Components.cpp
 		src/Convert.h
@@ -33,6 +36,7 @@ jettison_add_module(physics
 		src/Shapes.h
 		src/SnapshotPicker.cpp
 	TESTS
+		tests/CharacterTests.cpp
 		tests/CollisionFileTests.cpp
 		tests/PhysicsTests.cpp
 		tests/ReplayTests.cpp

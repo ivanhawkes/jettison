@@ -15,6 +15,13 @@
 
 namespace Jettison::Physics::Detail
 {
+// The farthest a shape's point or size reaches, in metres. A shape is a model's, about its body, and
+// in float a coordinate past this is held to a metre, which no shape a body collides as is; within it
+// Jolt's convex builder, which takes a face's area squared, a coordinate to the fourth power, stays
+// far inside a float. A point at 1.8e31 m from a fuzzed collision file overflowed it, and Jolt asserted
+// (normal_len > 0, ConvexHullBuilder::DetermineMaxError) where it should have refused (2026-11-28).
+inline constexpr float kMaxCoordinate = 1.0e7f;
+
 // The Jolt shape a definition describes. Throws std::invalid_argument naming the shape for one
 // that does not describe a shape: a mesh whose indices are not whole triangles or name vertices it
 // does not have, sizes that are not positive and finite, an offset or turn that places nothing, a

@@ -29,3 +29,5 @@ reason:
     no_such_tree: "il n’y a pas de comportement {0}"
   physics:
     not_at_helm: "l’expéditeur n’est pas aux commandes du véhicule"
+    not_controller: "l’expéditeur ne commande pas le personnage"
+    not_a_velocity: "la vitesse demandée au personnage n’en est pas une"

@@ -33,6 +33,7 @@ The kind says what moves the body:
 | `Static` | Nothing. The game moves it only by writing its `Transform` again | Ground, walls |
 | `Kinematic` | The game or its rails, through its `Transform`. Physics moves it there over the step, so it pushes what it meets | A lift, a platform on its orbit |
 | `Dynamic` | Physics, which writes its `Transform` and `Velocity` after every step | Crates, vehicles |
+| `Character` | Physics, walking it as its controls ask, carried by what it stands on ([characters](#characters)) | People |
 
 Physics reads `Body` when it makes the body; changing any field makes it again at the next step,
 keeping its velocity. The fields are floats, as Jolt keeps them; only positions are double.
@@ -246,6 +247,70 @@ recording holds few commands. `Sim::MayFly` accepts it only from a sender at the
 Otherwise physics raises `Physics::FlightControlsRefused` with the [reason](glossary.md#reason)
 `reason.physics.not_at_helm`.
 
+### Characters
+
+A character is a body of kind `Character`: a capsule, or any convex shape, that physics walks over
+Jolt's `CharacterVirtual` (`physics/Character.h`). It is neutral of genre: the game decides what
+makes it move, and animation reads how it walked. A world has characters only once the game calls
+`PhysicsWorld::AttachCharacters`, which registers their three components and their command; a
+world that does not saves, and hashes, as it did before characters existed, and a character in it
+cannot be made ([why](decisions.md#physics)).
+
+| Component | Holds |
+| --- | --- |
+| `Physics::Character` | How it walks, read every step: its steepest slope, its highest step, and the most it pushes with. One without walks by Jolt's defaults: 50 degrees, 40 cm and 100 N |
+| `Physics::CharacterControls` | The velocity it is asked to walk at, relative to what it stands on, in its own axes (+X right, +Y up, forward along -Z, as a vehicle's). State, set only by the command `Physics::SetCharacterControls` |
+| `Physics::CharacterState` | What it stood on as the last step ended: its `GroundState` (on the ground, on ground too steep, touching what does not hold it, in the air), the entity, the ground's normal and velocity, and its **locomotion velocity**. Written every step, saved, and shown in snapshots |
+
+Its `Body` gives its shape, layer, group and mass, the mass pressing on what it stands on. Its
+`Sim::Transform` is where its shape is, as any body's, and its up is its own +Y: the game turns it
+by writing its orientation, and puts it elsewhere by writing its position.
+
+Each step, after the other bodies are moved and before Jolt steps them, each character in entity
+order:
+
+- finds the ground where it stands;
+- on the ground, takes the ground's velocity there (`GetGroundVelocity`) and walks over it at its
+  controls' velocity, an upward part being a jump; on ground too steep it slides and may walk along
+  it, not up it; in the air it carries on as it left the ground, under its frame's gravity;
+- is walked by Jolt's `ExtendedUpdate`: it slides along what it meets, walks up a step no higher
+  than its `stepHeight` and is held down to a floor it walks off by as much, and cannot walk up
+  ground steeper than its `maxSlope`;
+- turns with what it stands on about its up. A [local frame](#frames-and-local-frames) translates
+  and does not turn, so a passenger on a turning deck is carried round by the deck's velocity and
+  turned by the deck's own turn;
+- has its body put where it walked to, so casts, picks, contacts with what moves and the bodies
+  drawn meet the shape it walks as.
+
+The locomotion velocity is how it moved over the ground: its velocity over the step less the
+ground's, along the ground, in its own axes. It is what a blend space walks by
+([characters](characters.md#blend-spaces)). A character walking into a wall walks nowhere, though
+its controls ask it to, and a passenger standing still on a turning deck has none, though the deck
+carries it through its frame: slower than a millimetre a second is standing still, which the
+rounding of a deck's carriage, about 10^-7 m/s, is far below.
+
+`SetCharacterControls` is refused, with `Physics::CharacterControlsRefused`, from a sender that does
+not command the character (`Sim::MayCommand`, `reason.physics.not_controller`), and for a velocity
+that is not finite or whose square a float cannot hold (`reason.physics.not_a_velocity`). From the
+character suite's fixture (`source/engine/physics/tests/CharacterTests.cpp`, shortened):
+
+```cpp
+physics.AttachCharacters(world);
+const entt::entity walker = registry.create();
+registry.emplace<Sim::Transform>(walker, Sim::Transform{{0.0, 1.0, 0.0}});
+registry.emplace<Sim::InFrame>(walker, kRoom);
+registry.emplace<Physics::Body>(walker, Physics::Body{BodyKind::Character, "walker", 70.0f});
+world.Commands().Push(Physics::SetCharacterControls{{}, walker, {{0.0f, 0.0f, -1.5f}}});
+```
+
+A character's state is its body's record, where it was placed and the velocity it walks at, and its
+components; Jolt's character holds none, being set again from them every step, the contacts it walks
+by found again where it stands. So a world loaded mid-walk walks on to the same bits as the world
+saved, which no other moving body does ([determinism and saves](#determinism-and-saves)). In a world
+a character walks in, each kinematic body is moved from exactly where it was last put, as a load
+makes it, rather than from where Jolt's integration left it, so that holds on a turning deck too. A
+world with a character is never [quiet](#quiet-steps).
+
 ### Contacts
 
 Contacts are the simulation's to read, not presentation's. A game rule decides in the step what a
@@ -346,7 +411,7 @@ from `Now` to `Now + step` in six stages, detailed below the diagram:
 flowchart TD
     A["1. Rails: put entities on rails where their bodies are as the step ends"] --> B
     B["2. Make and remove bodies (checked first; a step that cannot throws before changing anything)"] --> C
-    C["3. Apply what the game wrote; move kinematic bodies; add gravity less the frame's change of speed"] --> D
+    C["3. Apply what the game wrote; move kinematic bodies; add gravity less the frame's change of speed; walk the characters"] --> D
     D["4. Step each Jolt world, in frame order, on one thread"] --> E
     E["5. Write back Velocity, and dynamic bodies' Transform"] --> F
     F["6. Work out the contacts that began and ended"]
@@ -363,7 +428,7 @@ flowchart TD
    last placed it is put there; a dynamic body whose `Velocity` was written takes it. A kinematic
    body is moved towards its `Transform` over the step, pushing what it meets. In a world with
    nothing dynamic it is instead put there at rest and asleep, its `Velocity` still what the move
-   implies ([quiet steps](#quiet-steps) say why).
+   implies ([quiet steps](#quiet-steps) say why). Then each [character](#characters) is walked.
 4. **Jolt steps** each local frame's world, in order of frame and local frame; continuous bodies
    are swept.
 5. **Write-back.** Each moving body's `Velocity`, and each dynamic body's `Transform`, are
@@ -426,7 +491,13 @@ and the contacts Jolt finds again in the first step begin nothing. The same pair
 touching each step, and bodies stay within a tenth of a millimetre of the unbroken run
 (`ReplayTests.cpp`: 2 nm after a step, 57 µm by two seconds on). Two loads of one save are the same
 world and step on to the same bytes, and a world saved straight after a load saves the bytes it was
-loaded from. A docked vehicle loses nothing, being kinematic on its platform's rails.
+loaded from. A docked vehicle loses nothing, being kinematic on its platform's rails, and a world of
+characters and the static and kinematic bodies they walk on steps on to the same bits as the one
+saved ([characters](#characters)).
+
+A character adds nothing to the layout: its body's record is a body's, and its `Character`,
+`CharacterControls` and `CharacterState` are components, saved with the registry in a world that
+attaches characters. A world without them saves the bytes it did before characters existed.
 
 The records are all a save holds for physics, so physics checks every value in them before any
 reaches Jolt, and refuses a save, naming its entity or frame, with the world left as it was:
@@ -447,7 +518,13 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   which `Sim::WorldService::Load` is given: the step leaves it there, so one elsewhere was saved
   under other rails or edited, and the next step would carry its bodies the whole way at once
   (`RoomTests.cpp`);
-- a pair said to touch that is not two bodies of one world, in order.
+- a pair said to touch that is not two bodies of one world, in order;
+- a character in a world that has none (`AttachCharacters`), whose shape is a mesh, whose mass is not
+  a finite amount of none or more, that is a sensor or that sleeps; a `Character` whose slope is not
+  from level to a right angle, or whose step or push is not finite and of none or more, the step no
+  higher than a shape may reach; controls whose velocity is not finite or whose square a float
+  cannot hold; and a `CharacterState` standing on an entity the save does not have, or on ground
+  that is not finite.
 
 A step checks what the game wrote the same way before it writes it to Jolt: a body's place, turn and
 velocity (a place and turn it moved to, or a velocity it set), and a new body's, throwing
@@ -464,7 +541,7 @@ Tracy's timeline (`source/engine/physics/src/JoltProfile.cpp`).
 
 `SimWorld::FastForward` can pass over [quiet steps](glossary.md#quiet-step), steps in which
 nothing happens but what a formula of the clock gives ([Simulation](simulation.md)). Physics is
-quiet once two steps have ended with nothing dynamic, nothing awake and no body made or removed.
+quiet once two steps have ended with nothing dynamic or walking, nothing awake and no body made or removed.
 It stays quiet while no body needs to be made, removed or placed, every kinematic body is on rails,
 and every body on rails is where its rails put it now. Its skip places every entity on rails and
 every local frame's origin over the passed steps.
@@ -679,7 +756,7 @@ The dev tools draw the bodies as Jolt has their shapes: the Scene panel's Physic
 the console's `bodies on`. Each body of the frame the game picks in (`Game::PickIn`) is drawn by
 Jolt's own debug renderer in wireframe, every edge of its shape's triangles, compound parts and
 offsets included, over the scene: static bodies grey, kinematic amber, dynamic green and sensors
-violet. A game that picks in no frame draws none.
+violet, and characters cyan. A game that picks in no frame draws none.
 
 It is presentation, as a pick against the snapshots is: `SnapshotPicker::DrawBodies` places each
 body as `CastRay` does, between the two newest snapshots at the alpha the frame shows, from its
@@ -702,6 +779,11 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
   [J07](roadmap.md#j07).
 - A drawn mesh node collides as one convex hull: the baker makes no convex decomposition, so a
   concave part needs `collision-` nodes ([a model's collision shape](#a-models-collision-shape)).
+- A static or kinematic sensor does not see a character, and a character makes no contact with
+  static ground or kinematic bodies, its body being kinematic: what it stands on is its
+  `CharacterState`'s.
+- A character in the air is not steered by its controls, and characters meet each other only as
+  bodies, through what each stands on or walks into.
 
 ## Decisions
 
@@ -721,13 +803,16 @@ flags stay inside it.
 | `source/engine/physics/include/jettison/physics/PhysicsWorld.h` | `PhysicsWorld`, `PhysicsSettings`, `FrameModel`, contacts, casts and overlaps, `Pick` and `Picked` |
 | `source/engine/physics/include/jettison/physics/SnapshotPicker.h` | `SnapshotPicker`, `PickOptions`: picks against the snapshots, and draws their bodies as Jolt has their shapes (`DrawBodies`, `BodyLine`) |
 | `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RegisterTypes` |
+| `source/engine/physics/include/jettison/physics/Character.h` | `Character`, `CharacterControls`, `SetCharacterControls`, `CharacterControlsRefused`, `GroundState`, `CharacterState` |
 | `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind` |
 | `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
 | `source/engine/physics/include/jettison/physics/Layer.h` | `LayerDefinition`: a collision layer and what it meets; `LayersMeet`, the rule over them |
 | `source/engine/physics/include/jettison/physics/Flight.h` | `Handling`, `FlightControls`, `SetFlightControls`, `Thrust`, `Reason`, `StepFlight` |
 
 Tests: `source/engine/physics/tests/PhysicsTests.cpp` (bodies, shapes, offsets and compounds,
-layers and groups, capacities, the bodies drawn), `CollisionFileTests.cpp` (collision files written
+layers and groups, capacities, the bodies drawn), `CharacterTests.cpp` (characters walked up steps
+and a slope and stopped by a steeper one, carried on a turning deck the same every run, saved and
+loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
 would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps) and
 `ReplayTests.cpp` (a recorded run pinned to a state hash, saves, and the rebuild across Jolt

@@ -29,3 +29,5 @@ reason:
     no_such_tree: "振る舞い{0}は存在しません"
   physics:
     not_at_helm: "送信者は機体を操縦していません"
+    not_controller: "送信者はそのキャラクターを指揮していません"
+    not_a_velocity: "キャラクターに求めた速度が有効な値ではありません"

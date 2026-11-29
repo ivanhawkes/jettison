@@ -1,5 +1,6 @@
 #include <jettison/physics/Components.h>
 
+#include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/Layer.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -31,7 +32,8 @@ void RegisterTypes()
 		RegisterEnum<BodyKind>("Physics.BodyKind")
 		    .Value<BodyKind::Static>("Static")
 		    .Value<BodyKind::Kinematic>("Kinematic")
-		    .Value<BodyKind::Dynamic>("Dynamic");
+		    .Value<BodyKind::Dynamic>("Dynamic")
+		    .Value<BodyKind::Character>("Character");
 		RegisterType<Body>("Physics.Body")
 		    .Field<&Body::kind>("kind", Attribute::Saved)
 		    .Field<&Body::shape>("shape", Attribute::Saved)
@@ -71,11 +73,40 @@ void RegisterTypes()
 		    .Field<&SetFlightControls::sender>("sender", Attribute::Saved)
 		    .Field<&SetFlightControls::vehicle>("vehicle", Attribute::Saved)
 		    .Field<&SetFlightControls::controls>("controls", Attribute::Saved);
-		RegisterEnum<Reason>("Physics.Reason").Value<Reason::NotAtHelm>("not_at_helm");
+		RegisterEnum<Reason>("Physics.Reason")
+		    .Value<Reason::NotAtHelm>("not_at_helm")
+		    .Value<Reason::NotController>("not_controller")
+		    .Value<Reason::NotAVelocity>("not_a_velocity");
 		RegisterType<FlightControlsRefused>("Physics.FlightControlsRefused")
 		    .Field<&FlightControlsRefused::sender>("sender", Attribute::Saved)
 		    .Field<&FlightControlsRefused::vehicle>("vehicle", Attribute::Saved)
 		    .Field<&FlightControlsRefused::reason>("reason", Attribute::Saved);
+
+		RegisterType<Character>("Physics.Character")
+		    .Field<&Character::maxSlope>("maxSlope", Attribute::Saved)
+		    .Field<&Character::stepHeight>("stepHeight", Attribute::Saved)
+		    .Field<&Character::maxStrength>("maxStrength", Attribute::Saved);
+		RegisterType<CharacterControls>("Physics.CharacterControls")
+		    .Field<&CharacterControls::velocity>("velocity", Attribute::Saved);
+		RegisterType<SetCharacterControls>("Physics.SetCharacterControls")
+		    .Field<&SetCharacterControls::sender>("sender", Attribute::Saved)
+		    .Field<&SetCharacterControls::character>("character", Attribute::Saved)
+		    .Field<&SetCharacterControls::controls>("controls", Attribute::Saved);
+		RegisterType<CharacterControlsRefused>("Physics.CharacterControlsRefused")
+		    .Field<&CharacterControlsRefused::sender>("sender", Attribute::Saved)
+		    .Field<&CharacterControlsRefused::character>("character", Attribute::Saved)
+		    .Field<&CharacterControlsRefused::reason>("reason", Attribute::Saved);
+		RegisterEnum<GroundState>("Physics.GroundState")
+		    .Value<GroundState::OnGround>("OnGround")
+		    .Value<GroundState::OnSteepGround>("OnSteepGround")
+		    .Value<GroundState::NotSupported>("NotSupported")
+		    .Value<GroundState::InAir>("InAir");
+		RegisterType<CharacterState>("Physics.CharacterState")
+		    .Field<&CharacterState::ground>("ground", Attribute::Saved)
+		    .Field<&CharacterState::groundEntity>("groundEntity", Attribute::Saved)
+		    .Field<&CharacterState::groundNormal>("groundNormal", Attribute::Saved)
+		    .Field<&CharacterState::groundVelocity>("groundVelocity", Attribute::Saved)
+		    .Field<&CharacterState::locomotion>("locomotion", Attribute::Saved);
 
 		RegisterEnum<ContactPhase>("Physics.ContactPhase")
 		    .Value<ContactPhase::Began>("Began")

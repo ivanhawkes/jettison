@@ -14,12 +14,15 @@ namespace Jettison::Physics
 // How a body moves. A static body stays where its Transform puts it and is moved only by writing
 // the Transform again; a kinematic body follows its Transform, which its owner writes before
 // physics runs (a body on its orbit), and pushes what it meets with the velocity that implies;
-// a dynamic body is moved by physics, which writes its Transform and Velocity after every step.
+// a dynamic body is moved by physics, which writes its Transform and Velocity after every step; and a
+// character is walked by physics at the velocity its controls ask for (Character.h), standing on what
+// is under it and carried by it, its Transform and Velocity written after every step.
 enum class BodyKind : std::uint8_t
 {
 	Static,
 	Kinematic,
-	Dynamic
+	Dynamic,
+	Character
 };
 
 // A simulation entity in the physics world (PhysicsWorld.h): with a Sim::Transform and a
@@ -37,8 +40,9 @@ struct Body
 	// A shape defined in the physics world, by name (PhysicsWorld::DefineShape).
 	std::string shape;
 
-	// In kilograms, for a dynamic body, whose inertia is the shape's scaled to it. Static and
-	// kinematic bodies do not use it.
+	// In kilograms, for a dynamic body, whose inertia is the shape's scaled to it, and for a
+	// character, which presses down on what it stands on with it, none or more. Static and kinematic
+	// bodies do not use it.
 	float mass{0.0f};
 	float friction{0.2f};
 	float restitution{0.0f};
@@ -80,9 +84,10 @@ struct Body
 };
 
 // A moving body's velocity relative to its frame (LocalFrame): metres a second, and radians a second
-// about each axis. Physics writes it after every step, for a dynamic body and for a kinematic one,
-// whose velocity is what moving it to its Transform took; a value written over a dynamic body's
-// before a step is the body's new velocity, and one written over a kinematic body's is replaced.
+// about each axis. Physics writes it after every step, for a dynamic body, for a kinematic one,
+// whose velocity is what moving it to its Transform took, and for a character, what it walks at and
+// turns with the ground at; a value written over a dynamic body's or a character's before a step is
+// its new velocity (a character's turn aside), and one written over a kinematic body's is replaced.
 // Physics adds one, at rest, to a moving body that has none. Floats, as Jolt keeps it, which is
 // why it is relative to the frame: a vehicle beside a platform is a few metres a second from still,
 // where in the enclosing frame it moves at the planet's 30 km/s, and a float's step there is

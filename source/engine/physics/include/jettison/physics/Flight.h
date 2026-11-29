@@ -78,7 +78,11 @@ struct SetFlightControls
 // reason.physics.<name>. Registered with Reflect as "Physics.Reason" by RegisterTypes.
 enum class Reason : std::uint8_t
 {
-	NotAtHelm
+	NotAtHelm,
+
+	// For a character's controls (Character.h).
+	NotController,
+	NotAVelocity
 };
 
 // Raised as flight controls are refused, saying why. Registered with Reflect, every field Saved, by

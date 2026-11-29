@@ -245,10 +245,12 @@ void DrawLight(
 
 
 // A body's shape as the dev tools draw it, by what moves it: the ground and walls grey, what the
-// game moves amber, what physics moves green, and a sensor, which meets nothing, violet.
+// game moves amber, what physics moves green, a character cyan, and a sensor, which meets nothing,
+// violet.
 constexpr glm::vec4 kStaticBody{0.55f, 0.6f, 0.65f, 1.0f};
 constexpr glm::vec4 kKinematicBody{1.0f, 0.65f, 0.15f, 1.0f};
 constexpr glm::vec4 kDynamicBody{0.3f, 1.0f, 0.4f, 1.0f};
+constexpr glm::vec4 kCharacterBody{0.3f, 0.85f, 1.0f, 1.0f};
 constexpr glm::vec4 kSensorBody{0.75f, 0.4f, 1.0f, 1.0f};
 
 
@@ -261,6 +263,7 @@ glm::vec4 BodyColour(const Physics::Body &body)
 		case Physics::BodyKind::Static: return kStaticBody;
 		case Physics::BodyKind::Kinematic: return kKinematicBody;
 		case Physics::BodyKind::Dynamic: return kDynamicBody;
+		case Physics::BodyKind::Character: return kCharacterBody;
 	}
 	return kDynamicBody;
 }

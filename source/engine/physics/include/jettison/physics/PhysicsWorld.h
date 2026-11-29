@@ -188,11 +188,12 @@ class FrameModel
 //      step moves it with its orbit's velocity from the first.
 //   3. What the game wrote is applied: a static or dynamic body whose Transform was written is
 //      placed there, a dynamic body whose Velocity was written takes it, and every kinematic body
-//      is moved towards its Transform over the step; in a world with nothing dynamic it is put
-//      there instead, at rest and asleep, its Velocity what the move implies, so its state is its
+//      is moved towards its Transform over the step; in a world with nothing dynamic or walking it is
+//      put there instead, at rest and asleep, its Velocity what the move implies, so its state is its
 //      place alone (docs/simulation.md, "Quiet steps and fast-forward"). Then each dynamic body in a
 //      defined frame gains what its frame's gravity gives it over the step, from where the bodies are
-//      as the step begins.
+//      as the step begins, and each character is walked over the step (Character.h), its body put
+//      where it walks to and its Transform, Velocity and CharacterState written.
 //   4. Each frame's worlds step, in identifier order, on one thread.
 //   5. Each moving body's Velocity, and each dynamic body's Transform, are written from it.
 //   6. The contacts the step began and ended are what Contacts() returns until the next.
@@ -223,6 +224,14 @@ class PhysicsWorld final : public Sim::WorldService
 	static PhysicsWorld &Attach(Sim::SimWorld &world, const PhysicsSettings &settings = {});
 
 	~PhysicsWorld() override;
+
+	// Lets the world have characters (BodyKind::Character, Character.h): registers Character,
+	// CharacterControls and CharacterState as components, shows CharacterState in the snapshots, and
+	// registers the SetCharacterControls command, on the world this physics is attached to. A world
+	// that does not save no character state, so it saves and hashes as it did before characters
+	// existed, and a character in it cannot be made. Throws std::logic_error the second time, and as
+	// SimWorld's registrations do.
+	void AttachCharacters(Sim::SimWorld &world);
 
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument
 	// naming it, as does a name already defined. Definitions are the game's start-up, the same
@@ -376,7 +385,8 @@ class PhysicsWorld final : public Sim::WorldService
 	// warm-starts each step from, and with each awake body's time at rest begun again
 	// (docs/physics.md). What touches is kept, and the contacts Jolt finds again in the first step
 	// begin nothing. A record Jolt would assert on is refused, and so is a local frame's world that is
-	// not where its rails put it at the save's time.
+	// not where its rails put it at the save's time, and a character's components (Character.h) it
+	// could not walk by. A character walks on from its record as the one saved did.
 	std::function<void()> Load(
 	    Serialise::BinaryReader &reader, const entt::registry &loaded,
 	    std::span<const entt::meta_any> queued, double simSeconds) override;

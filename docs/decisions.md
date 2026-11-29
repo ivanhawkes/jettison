@@ -159,6 +159,20 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   convex decomposition and no new dependency. A dock's vehicle names its file
   (`VehicleDefinition::collision`), and one holding a mesh is refused, a vehicle being dynamic.
   [Physics](physics.md#a-models-collision-shape)
+- **Characters are bodies walked from their records, and a world attaches them** (2026-11-29, J56).
+  A character is a `Body` of a fourth kind, `Character`, walked by Jolt's `CharacterVirtual` and
+  followed by a kinematic body of its own, as Jolt's inner body would be, so the records, identifiers,
+  checks, casts and picks bodies have serve it. Jolt's character keeps no state between steps: each
+  step sets it again from the record and finds its contacts again, so a world loaded mid-walk walks
+  on to the same bits, where Jolt's character state would be a save Jolt reads unchecked. Its
+  settings, controls and state are components a world registers by `PhysicsWorld::AttachCharacters`
+  rather than `Attach`, because registering a component writes its storage into every save: worlds
+  without characters, Manifest's among them, save and hash as before, and no pin moved. In a world a
+  character walks in, kinematic bodies are moved from exactly where they were put, as a load makes
+  them; elsewhere they move on from Jolt's integration as before, so the existing worlds' bytes stay.
+  The locomotion velocity is the character's motion over the ground, not its controls, so one walking
+  into a wall stands still. Rejected: a component on any body that makes it a character, which would
+  leave `BodyKind`'s table wrong about what moves it. [Physics](physics.md#characters)
 
 ## Transit
 

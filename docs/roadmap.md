@@ -53,7 +53,7 @@ characters track and the art standards' support stand on, is done, and so is the
 Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its page file,
 [J39](history.md#j39), first, done the same day, then texture coordinate sets by role, [J64](#j64), after it in the same lane,
 since J39's pages and J64's streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then
-the character controller, [J56](#j56); the deform pass, [J51](#j51), once J64 has fixed the streams
+the character controller, [J56](history.md#j56), done; the deform pass, [J51](#j51), once J64 has fixed the streams
 it reads; then the material library, [J65](#j65), and the standard's names in the cook,
 [J66](#j66). J37, also named, was already done.
 
@@ -400,7 +400,7 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
-2026-11-29 ([current deliveries](#current-deliveries)); the rest is scheduled apart from the
+2026-11-29 ([current deliveries](#current-deliveries)), and J56 is [done](history.md#j56); the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
@@ -411,11 +411,10 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 | <a id="j53"></a>J53. Poses, cross-fades and layers | Clips sampled to poses and blended; a changed clip fades from the current pose; layers by joint mask. | J51 | Takes [J20](#j20)'s cross-fade row |
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Events in cooked glTF clips; foot contacts and each clip's speed found by the cook. | J37, J53 | Takes [J20](#j20)'s glTF-clip-events row |
 | <a id="j55"></a>J55. Blend spaces | 1D and 2D blend spaces in files, kept in step on sync markers, at a rate matched to speed; the ground sample's walker. | J54 | — |
-| <a id="j56"></a>J56. The character controller | Jolt's `CharacterVirtual` behind the physics interface: walking, steps, slopes, moving decks. | — | — |
 | <a id="j57"></a>J57. Lip sync at cook time | Rhubarb Lip Sync run by the cook on dialogue audio, mapped to ARKit-named shapes, played with the voice. | J52, J53 | A voice's play position from [J21](#j21)'s audio |
 | <a id="j58"></a>J58. Skin and eyes | Pre-integrated skin and an eye material. | J37 | — |
 | <a id="j59"></a>J59. Hair cards and alpha-tested materials | The first alpha-tested materials, in the raster passes and as non-opaque geometry for ray queries. | J51 | [J44](#j44)'s shadow rays; [J49](#j49)'s dither |
-| <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, J56 | — |
+| <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, [J56](history.md#j56) | — |
 
 **Feature doc:** [characters](characters.md).
 
