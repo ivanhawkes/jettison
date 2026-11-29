@@ -49,10 +49,10 @@ struct CrashOptions
 };
 
 // Installs the handler for the fatal signals, and a std::terminate handler that logs the exception
-// that went uncaught at Fatal before it aborts. Installing again replaces the options. Returns false,
-// having installed nothing, under the address sanitiser. Throws std::runtime_error naming the
-// directory when it cannot be made, or a path too long for the handler's buffers. Call it from the
-// main thread, before other threads are started.
+// that went uncaught at Fatal before it aborts. Installing again replaces the options. Throws
+// std::runtime_error naming the directory when it cannot be made, or a path too long for the
+// handler's buffers. Returns false, having installed nothing, under the address sanitiser, after the
+// directory is made. Call it from the main thread, before other threads are started.
 bool InstallCrashHandler(const CrashOptions &options);
 
 // Puts back the signals' actions and the terminate handler as they were before it was installed.

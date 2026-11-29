@@ -286,7 +286,8 @@ have), else by its name. Every binary the engine links carries a SHA-1 build ID
 (`--build-id=sha1`). The handler runs on a stack of its own on the thread that installs it and on
 each thread holding a `Platform::ThreadCrashStack`, as the I/O worker and the scripts' watchdog do,
 so any of those overflowing its stack is reported. Under the address sanitiser nothing is installed and `InstallCrashHandler` returns
-false, since the sanitiser's report names more. Tracy's crash handler is compiled out
+false, since the sanitiser's report names more, after it has made its directory, so a bad one is
+refused there as in any build. Tracy's crash handler is compiled out
 (`TRACY_NO_CRASH_HANDLER`), so there is only one. The console's `crash fault | assert |
 exception` command crashes the shell each way, to see a report.
 

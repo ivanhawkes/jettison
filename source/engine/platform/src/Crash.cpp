@@ -876,14 +876,6 @@ void OnSignal(int signal, siginfo_t *pInfo, void *pContext)
 
 bool InstallCrashHandler(const CrashOptions &options)
 {
-	if (kSanitised)
-	{
-		Core::Log(
-		    Core::Severity::Info, kCrash,
-		    "No crash handler: the address sanitiser reports fatal signals in this build");
-		return false;
-	}
-
 	try
 	{
 		Core::CreateDirectoriesDurably(options.directory);
@@ -891,6 +883,15 @@ bool InstallCrashHandler(const CrashOptions &options)
 	catch (const std::runtime_error &problem)
 	{
 		throw std::runtime_error(std::format("Crash handler: {}", problem.what()));
+	}
+
+	// After the directory, so a bad one is refused in a sanitised build as in any other.
+	if (kSanitised)
+	{
+		Core::Log(
+		    Core::Severity::Info, kCrash,
+		    "No crash handler: the address sanitiser reports fatal signals in this build");
+		return false;
 	}
 	std::string symboliser;
 	if (options.symbolise)

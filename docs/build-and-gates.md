@@ -314,6 +314,7 @@ flowchart TD
 | `animation`, `ui`, `bake_collision`, `render` | They refuse a mod's malformed clips, translations, fonts, documents, models and textures |
 | `audio` | Its decoders read a mod's sounds |
 | `cook` | It reads a source tree's models and images, on threads of its own |
+| `platform` | The crash handler installs nothing under the sanitiser, which its suite expects |
 
 ### Reading the result
 
