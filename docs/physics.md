@@ -320,7 +320,8 @@ the [event](glossary.md#event) queue, which presentation drains.
 - `PhysicsWorld::Contacts()` is what the last step began and ended, in order of pair. Each
   `ContactEvent` names the pair in entity order and whether one is a sensor. A beginning also
   carries the point, the normal from the first body towards the second, and the speed they closed
-  at: what a game judges an impact's damage or sound by.
+  at: what a game judges an impact's damage or sound by. A [character](#characters)'s is the
+  velocity it walked at over the step, its body being put where it walks to and so still to Jolt.
 - `PhysicsWorld::Touching(entity)` is what touches a body now, in entity order.
 
 A contact is between two bodies, not their parts: a compound body touching another with two parts
@@ -523,8 +524,9 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   a finite amount of none or more, that is a sensor or that sleeps; a `Character` whose slope is not
   from level to a right angle, or whose step or push is not finite and of none or more, the step no
   higher than a shape may reach; controls whose velocity is not finite or whose square a float
-  cannot hold; and a `CharacterState` standing on an entity the save does not have, or on ground
-  that is not finite.
+  cannot hold; and a `CharacterState` on ground that is not finite. Its ground's entity is what the
+  last step stood on, and may have gone since, as a record's entity may: physics reads none of it,
+  and the next step finds the ground again.
 
 A step checks what the game wrote the same way before it writes it to Jolt: a body's place, turn and
 velocity (a place and turn it moved to, or a velocity it set), and a new body's, throwing

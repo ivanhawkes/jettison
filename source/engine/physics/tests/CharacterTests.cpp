@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -451,14 +452,65 @@ TEST_CASE(
 		    walker, CharacterControls{{0.0f, std::numeric_limits<float>::max(), 0.0f}});
 		refused("not finite");
 		registry.replace<CharacterControls>(walker);
-		const entt::entity gone = registry.create();
-		registry.destroy(gone);
-		registry.get<CharacterState>(walker).groundEntity = gone;
-		refused("which is no entity");
-		registry.get<CharacterState>(walker).groundEntity = entt::null;
 		registry.get<CharacterState>(walker).locomotion.x = std::numeric_limits<float>::infinity();
 		refused("not finite");
 		registry.get<CharacterState>(walker).locomotion.x = 0.0f;
 		loaded.world.Load(original.world.Save());
 	}
+}
+
+TEST_CASE("Physics: a character made far off pushes nothing at its world's origin")
+{
+	// Jolt makes its character at the origin; the crate there overlaps one made there.
+	Fixture fixture;
+	const std::uint64_t empty = Sim::FrameId("Empty");
+	const entt::entity crate = fixture.Add(BodyKind::Dynamic, "walker", empty, {0.45, 0.0, 0.0});
+	fixture.Walker(empty, {10.0, 0.0, 0.0});
+	fixture.world.Step();
+	CHECK(fixture.world.Registry().get<Physics::Velocity>(crate).linear == glm::vec3{0.0f});
+}
+
+
+TEST_CASE("Physics: a character's ground gone after the step still saves and loads")
+{
+	Fixture original;
+	original.BuildDeck();
+	const entt::entity walker = original.Walker(kDeckFrame, {0.0, 0.95, 0.0}, "deck");
+	original.Run(0.5);
+	REQUIRE(original.State(walker).groundEntity == original.deck);
+	original.world.Registry().destroy(original.deck);
+	const std::vector<std::byte> save = original.world.Save();
+
+	Fixture loaded;
+	loaded.world.Load(save);
+	CHECK(loaded.world.Save() == save);
+	loaded.world.Step();
+	original.world.Step();
+	CHECK(loaded.State(walker).groundEntity == entt::null);
+	CHECK(loaded.world.StateHash() == original.world.StateHash());
+}
+
+
+TEST_CASE("Physics: a character walking into a body begins the contact at the speed it walked")
+{
+	Fixture fixture;
+	fixture.BuildRoom();
+	const entt::entity walker = fixture.Walker(kRoom, {0.0, 1.0, 0.0});
+	const entt::entity crate = fixture.Add(BodyKind::Dynamic, "walker", kRoom, {0.0, 1.0, -2.0});
+	fixture.Run(0.5);
+	fixture.Walk(walker, {0.0f, 0.0f, -2.0f});
+	std::optional<Physics::ContactEvent> met;
+	for (int step = 0; step < 90 && !met; ++step)
+	{
+		fixture.world.Step();
+		for (const Physics::ContactEvent &contact : fixture.physics.Contacts())
+			if (contact.phase == Physics::ContactPhase::Began && contact.first == walker &&
+			    contact.second == crate)
+				met = contact;
+	}
+	REQUIRE(met);
+
+	// 1.80 m/s (measured): its 2 m/s less the 0.20 m/s the crate already has from its push this step,
+	// as a dynamic body's impact is judged before the contact is solved.
+	CHECK(met->speed == doctest::Approx(1.8f).epsilon(0.02));
 }

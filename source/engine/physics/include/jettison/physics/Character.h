@@ -96,7 +96,8 @@ struct CharacterState
 {
 	GroundState ground{GroundState::InAir};
 
-	// The body it stands on or touches, or null for none.
+	// The body it stands on or touches, or null for none: as the last step saw it, so one destroyed
+	// since is still named until the next.
 	entt::entity groundEntity{entt::null};
 
 	// The ground's normal, facing the character, and its velocity under the character, relative to

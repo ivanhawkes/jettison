@@ -30,6 +30,23 @@ constexpr float kLeavingSpeed = 0.1f;
 constexpr float kStillSpeed = 1.0e-3f;
 
 
+// What a new character's first update meets: nothing. It is made at its world's origin, wherever the
+// body it walks for is, so meeting what is there would push it with Jolt's default strength.
+class NoBodies final : public JPH::BodyFilter
+{
+  public:
+	bool ShouldCollide(const JPH::BodyID & /*body*/) const override
+	{
+		return false;
+	}
+
+	bool ShouldCollideLocked(const JPH::Body & /*body*/) const override
+	{
+		return false;
+	}
+};
+
+
 GroundState FromJolt(JPH::CharacterBase::EGroundState state)
 {
 	switch (state)
@@ -98,9 +115,10 @@ Walker::Walker(
 	    &world.System());
 	m_pCharacter = character;
 
-	// Weightless, so it pushes nothing down; where it ends and what it touches are set again by Walk.
+	// An update that meets nothing, for its step alone: where it ends and what it touches are set
+	// again by Walk.
 	m_pCharacter->SetMass(0.0f);
-	m_pCharacter->Update(step, JPH::Vec3::sZero(), {}, m_layer, m_bodies, {}, scratch);
+	m_pCharacter->Update(step, JPH::Vec3::sZero(), {}, m_layer, NoBodies{}, {}, scratch);
 }
 
 

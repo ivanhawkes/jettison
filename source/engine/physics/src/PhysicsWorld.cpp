@@ -433,6 +433,15 @@ class ContactRecorder final : public JPH::ContactListener
 	}
 
 
+	// The characters' velocities over the step about to be taken, by entity: a character's body is put
+	// where it walks to, so Jolt has it still, and an impact is judged by how it walked into what it
+	// met.
+	void Walking(std::map<entt::entity, Velocity> walking)
+	{
+		m_walking = std::move(walking);
+	}
+
+
 	void OnContactAdded(
 	    const JPH::Body &body1, const JPH::Body &body2, const JPH::ContactManifold &manifold,
 	    JPH::ContactSettings & /*unused*/) override
@@ -447,8 +456,9 @@ class ContactRecorder final : public JPH::ContactListener
 
 		// Jolt's normal is the way body 2 is pushed out, from body 1; the bodies' velocities are as
 		// they were before the contact was solved.
-		const float closing = (body1.GetPointVelocity(point) - body2.GetPointVelocity(point))
-		                          .Dot(manifold.mWorldSpaceNormal);
+		const float closing =
+		    (PointVelocity(body1, entity1, point) - PointVelocity(body2, entity2, point))
+		        .Dot(manifold.mWorldSpaceNormal);
 		const JPH::Vec3 normal =
 		    entity1 < entity2 ? manifold.mWorldSpaceNormal : -manifold.mWorldSpaceNormal;
 		const Meeting meeting{
@@ -460,8 +470,19 @@ class ContactRecorder final : public JPH::ContactListener
 	}
 
   private:
+	JPH::Vec3 PointVelocity(const JPH::Body &body, entt::entity entity, JPH::RVec3Arg point) const
+	{
+		const auto walking = m_walking.find(entity);
+		if (walking == m_walking.end())
+			return body.GetPointVelocity(point);
+		return Detail::ToJolt(walking->second.linear) +
+		       Detail::ToJolt(walking->second.angular)
+		           .Cross(JPH::Vec3{point - body.GetCenterOfMassPosition()});
+	}
+
 	glm::dvec3 m_origin{0.0};
 	std::map<Pair, Meeting> m_meetings;
+	std::map<entt::entity, Velocity> m_walking;
 };
 
 class CastBodies final : public JPH::BodyFilter
@@ -1648,6 +1669,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	// and its body is put where it walks to, as Jolt's own inner body is. Each is walked from its
 	// record, its Transform if the game put it elsewhere and its Velocity if the game wrote one, so a
 	// character a load made walks as the one saved.
+	std::map<entt::entity, Velocity> walked;
 	for (auto &[entity, record] : impl.records)
 	{
 		if (record.body.kind != BodyKind::Character)
@@ -1688,7 +1710,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		transform = record.placed;
 		velocity = record.velocity;
 		registry.emplace_or_replace<CharacterState>(entity, strode.state);
+		walked.emplace(entity, record.velocity);
 	}
+	impl.recorder.Walking(std::move(walked));
 
 	// 4. The step.
 	for (const auto &[key, world] : impl.worlds)
@@ -2077,7 +2101,9 @@ std::function<void()> PhysicsWorld::Load(
 	}
 	reader.Read(pending->contacts);
 
-	// The characters' components are the registry's, which physics reads as it walks them.
+	// The characters' components are the registry's, which physics reads as it walks them. A state's
+	// ground is what the step saw, as a body's record is, and may have gone since: physics reads none
+	// of it, and the next step finds the ground again.
 	if (const auto *characters = loaded.storage<Character>())
 		for (const auto [entity, character] : characters->each())
 			if (const std::optional<std::string> problem = Detail::Unwalkable(character))
@@ -2089,11 +2115,6 @@ std::function<void()> PhysicsWorld::Load(
 	if (const auto *states = loaded.storage<CharacterState>())
 		for (const auto [entity, state] : states->each())
 		{
-			if (state.groundEntity != entt::null && !loaded.valid(state.groundEntity))
-				reader.Fail(
-				    std::format(
-				        "{} stands on {}, which is no entity", Describe(entity),
-				        Describe(state.groundEntity)));
 			if (!FiniteFloat(state.groundNormal) || !FiniteFloat(state.groundVelocity) ||
 			    !FiniteFloat(state.locomotion))
 				reader.Fail(std::format("{} stands on ground that is not finite", Describe(entity)));
