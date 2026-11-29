@@ -163,6 +163,7 @@ struct ParticlesRecord
 	std::uint32_t capacity{ParticleEmitterComponent{}.capacity};
 	std::uint32_t seed{ParticleEmitterComponent{}.seed};
 	bool active{ParticleEmitterComponent{}.active};
+	bool warm{ParticleEmitterComponent{}.warm};
 	std::optional<std::string> frame;
 };
 
@@ -323,6 +324,7 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::capacity>("capacity", kSaved)
 		    .Field<&ParticlesRecord::seed>("seed", kSaved)
 		    .Field<&ParticlesRecord::active>("active", kSaved)
+		    .Field<&ParticlesRecord::warm>("warm", kSaved)
 		    .Field<&ParticlesRecord::frame>("frame", kSaved);
 		RegisterType<TransformAnimationRecord>("Scene.TransformAnimation")
 		    .Field<&TransformAnimationRecord::axis>("axis", kSaved)
@@ -773,6 +775,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.capacity = record.capacity;
 	emitter.seed = record.seed;
 	emitter.active = record.active;
+	emitter.warm = record.warm;
 	emitter.frameId = record.frame.value_or("");
 	return emitter;
 }
@@ -799,6 +802,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.capacity = emitter.capacity;
 	record.seed = emitter.seed;
 	record.active = emitter.active;
+	record.warm = emitter.warm;
 	if (!emitter.frameId.empty())
 		record.frame = emitter.frameId;
 	return record;

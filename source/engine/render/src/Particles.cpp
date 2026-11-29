@@ -168,10 +168,19 @@ void ParticlePool::Update(
 		state.frameKey = input.frameKey;
 		const glm::dvec3 velocity = step > 0.0 ? (at - state.previous) / step : glm::dvec3{0.0};
 
+		// The seconds this frame's births are spread through: a warm emitter's first, a lifetime or
+		// as much of one as its slots hold at its rate, in which its slots were never stepped.
+		double spread = step;
 		std::uint64_t births = 0;
 		if (emitter.active)
 		{
-			state.carry += double{emitter.rate} * step;
+			if (emitter.warm && state.fresh && !state.burst)
+			{
+				spread = double{emitter.lifetime};
+				if (emitter.rate > 0.0f)
+					spread = std::min(spread, static_cast<double>(emitter.capacity) / double{emitter.rate});
+			}
+			state.carry += double{emitter.rate} * spread;
 			const double whole = std::floor(state.carry);
 			births = static_cast<std::uint64_t>(whole);
 			state.carry -= whole;
@@ -206,7 +215,7 @@ void ParticlePool::Update(
 		toRender[3] = glm::dvec4{glm::dvec3{frame[3]} - camera, 1.0};
 		gpu.frameToRender = glm::mat4{toRender};
 		gpu.origin = glm::vec4{glm::vec3{at}, emitter.radius};
-		gpu.previous = glm::vec4{glm::vec3{state.previous}, static_cast<float>(step)};
+		gpu.previous = glm::vec4{glm::vec3{state.previous}, static_cast<float>(spread)};
 		gpu.axis = glm::vec4{glm::vec3{axis}, std::cos(emitter.spread)};
 		gpu.motion = glm::vec4{emitter.speed, emitter.speedJitter, emitter.drag, emitter.lifetime};
 		gpu.inherited = glm::vec4{glm::vec3{velocity}, emitter.lifetimeJitter};

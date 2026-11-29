@@ -94,7 +94,10 @@ An emitter sends sprites along its entity's -Z axis, as a spotlight shines, with
 (`spread`), from anywhere inside a sphere (`radius`). It emits at a `rate` per second while
 `active`, and in a `burst`: once when first drawn active, and again each time the game raises its
 `pulses` count. Each particle lives its `lifetime`, is slowed by `drag`, and mixes its size and
-colour from its birth values to its death values.
+colour from its birth values to its death values. A `warm` emitter starts as if it had been
+running: its first frame active is born a lifetime of its rate, or as much as its `capacity` holds,
+spread through that time and moved on as each would have been, so a smoke column is whole in the
+first frame shown. Its first burst is spread with them.
 
 A sprite adds its colour times its intensity (the colour's alpha), in the HDR target's linear units.
 It hides its `opacity` share of what is behind it. With a non-zero `albedo` it is also lit, as a
@@ -438,8 +441,7 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
 ## Limits and open work
 
 - No refraction through glass, soft particles, sorting within an emitter, tinted transparent
-  shadows, glTF `BLEND` primitives (they draw opaque), or an emitter started warm:
-  [J24](roadmap.md#j24).
+  shadows, or glTF `BLEND` primitives (they draw opaque): [J24](roadmap.md#j24).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
   not under a mask; ambient occlusion has no cheaper half-size mode: [J25](roadmap.md#j25).
 - A grade blended between two tables, for a sequence's own look: [J22](roadmap.md#j22).

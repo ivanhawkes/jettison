@@ -158,6 +158,49 @@ TEST_CASE("Particles: births follow the rate across frames, with a burst first a
 }
 
 
+TEST_CASE("Particles: a warm emitter's first frame is born a lifetime, spread through it, or what fits")
+{
+	ParticlePool pool{1024};
+	ParticleEmitterComponent emitter;
+	emitter.rate = 30.0f;
+	emitter.lifetime = 2.0f;
+	emitter.capacity = 100;
+	emitter.warm = true;
+
+	// Two seconds at 30 a second, the oldest nearly a lifetime old and the youngest just born.
+	auto draws = Step(pool, {At(1, emitter, {})}, 1.0 / 60.0);
+	REQUIRE(draws.size() == 1);
+	const GpuEmitter first = draws[0].gpu;
+	CHECK(first.slots.w == 60u);
+	CHECK(first.previous.w == Approx(2.0));
+	CHECK(SpawnParticle(first, 0, 0, 60).positionAge.w == Approx(2.0 * 59.0 / 60.0));
+	CHECK(SpawnParticle(first, 59, 59, 60).positionAge.w == Approx(0.0));
+	CHECK(SpawnParticle(first, 0, 0, 60).velocityLifetime.w > 0.0f);
+
+	// After it, a frame's births at its rate over the frame's seconds.
+	draws = Step(pool, {At(1, emitter, {})}, 0.1);
+	CHECK(draws[0].gpu.slots.w == 3u);
+	CHECK(draws[0].gpu.previous.w == Approx(0.1));
+
+	// One whose slots cannot hold a lifetime is born as many as they hold, over the time they last.
+	ParticlePool small{1024};
+	ParticleEmitterComponent narrow = emitter;
+	narrow.capacity = 40;
+	draws = Step(small, {At(1, narrow, {})}, 1.0 / 60.0);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.slots.w == 40u);
+	CHECK(draws[0].gpu.previous.w == Approx(40.0 / 30.0));
+
+	// A cold one starts with a frame's births.
+	ParticlePool cold{1024};
+	ParticleEmitterComponent started = emitter;
+	started.warm = false;
+	draws = Step(cold, {At(1, started, {})}, 0.1);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.slots.w == 3u);
+}
+
+
 TEST_CASE("Particles: an emitter is placed in its particles' frame, and moves through it")
 {
 	ParticlePool pool{256};

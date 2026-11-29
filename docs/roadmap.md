@@ -299,8 +299,6 @@ Until then RmlUi's defaults draw nothing for them, and no screen uses them.
   target would give were the transparent draws a node of their own.
 - A glTF primitive's `BLEND` alpha mode, which today draws opaque.
 - A transparent surface's tinted shadow, which the sun's depth-only cascades cannot hold.
-- An emitter started warm, as if it had been running; a capture of a smoke column waits three
-  seconds instead.
 
 **Feature doc:** [transparency, particles and post-processing](rendering-effects.md).
 

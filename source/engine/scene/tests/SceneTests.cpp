@@ -571,6 +571,7 @@ entities:
       color: [0.5, 0.7, 1, 6]
       opacity: 0.2
       capacity: 512
+      warm: true
       frame: station
 )");
 	auto &registry = scene.Registry();
@@ -580,10 +581,12 @@ entities:
 	CHECK(emitter.size == glm::vec2{0.4f, 3.0f});
 	CHECK(emitter.colorEnd == ParticleEmitterComponent{}.colorEnd);
 	CHECK(emitter.capacity == 512u);
+	CHECK(emitter.warm);
 	REQUIRE(registry.valid(emitter.frame));
 	CHECK(registry.get<SceneEntityId>(emitter.frame).value == "station");
 	const std::string saved = scene.SaveText();
 	CHECK(saved.find("frame: station") != std::string::npos);
+	CHECK(saved.find("warm: true") != std::string::npos);
 	Scene again;
 	again.LoadText(saved);
 	CHECK(again.SaveText() == saved);

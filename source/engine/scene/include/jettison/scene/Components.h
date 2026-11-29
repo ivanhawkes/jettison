@@ -440,6 +440,11 @@ struct ParticleEmitterComponent
 	std::uint32_t seed{1};
 	bool active{true};
 
+	// Started as if it had been running: its first frame active is born a lifetime of its rate, or
+	// as much of one as its slots hold, spread through that time, so a smoke column is whole from the
+	// first frame shown. Its first burst is spread with them.
+	bool warm{false};
+
 	// The entity whose frame the particles are at rest in, null for the emitter's own, and the file's
 	// id for it; the entity is runtime state, as an orbit camera's target is.
 	std::string frameId;
