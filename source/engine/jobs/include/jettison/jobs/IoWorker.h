@@ -35,9 +35,10 @@ class IoWorker
 	// Runs work on the worker, then completion on a later Drain(). Safe from any thread.
 	void Enqueue(Work work, Completion completion);
 
-	// Runs the completions of finished work, in order. Main thread only. If a work item threw,
-	// the completions before it run, then its exception is rethrown; the ones after it wait for
-	// the next Drain().
+	// Runs the completions of the work finished when it is called, in order; work a completion
+	// enqueues completes in a later Drain(), however fast the worker runs it. Main thread only. If a
+	// work item threw, the completions before it run, then its exception is rethrown; the ones after
+	// it wait for the next Drain().
 	void Drain();
 
 	// Blocks until every item enqueued so far has run on the worker. Their completions wait for

@@ -82,7 +82,7 @@ TEST_CASE("Jobs: work that throws skips its completion, and Drain rethrows it on
 }
 
 
-TEST_CASE("Jobs: a completion can enqueue more work")
+TEST_CASE("Jobs: a completion can enqueue more work, which completes in the next drain")
 {
 	IoWorker worker;
 	int stage = 0;
@@ -92,6 +92,9 @@ TEST_CASE("Jobs: a completion can enqueue more work")
 	    {
 		    stage = 1;
 		    worker.Enqueue([] {}, [&] { stage = 2; });
+
+		    // The new work finishes before this drain ends, as a fast worker's can: it still waits.
+		    worker.WaitIdle();
 	    });
 	worker.WaitIdle();
 	worker.Drain();

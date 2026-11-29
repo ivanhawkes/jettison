@@ -3,6 +3,7 @@
 #include <jettison/platform/Crash.h>
 
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <exception>
 #include <mutex>
@@ -104,13 +105,18 @@ void IoWorker::Enqueue(Work work, Completion completion)
 
 void IoWorker::Drain()
 {
-	for (;;)
+	// Only what had finished as the drain began: work a completion enqueues completes in a later
+	// drain, so how much one drain runs does not depend on how fast the worker is.
+	std::size_t count = 0;
+	{
+		const std::scoped_lock lock{m_pState->mutex};
+		count = m_pState->finished.size();
+	}
+	for (; count > 0; --count)
 	{
 		Finished item;
 		{
 			const std::scoped_lock lock{m_pState->mutex};
-			if (m_pState->finished.empty())
-				return;
 			item = std::move(m_pState->finished.front());
 			m_pState->finished.pop_front();
 		}
