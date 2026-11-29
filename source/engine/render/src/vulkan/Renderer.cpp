@@ -42,8 +42,10 @@ struct DrawPushConstants
 {
 	uint32_t materialOffset{};
 	uint32_t shadowCascade{};
+	VkDeviceAddress streams{0};
 };
-static_assert(sizeof(DrawPushConstants) == 8);
+static_assert(sizeof(DrawPushConstants) == 16);
+static_assert(offsetof(DrawPushConstants, streams) == 8);
 constexpr VkShaderStageFlags kDrawStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
 // Every post program's push constants, and the output's: three vec4s, which each program reads as its
@@ -361,7 +363,7 @@ void Renderer::CreateLayouts()
 	     nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
-	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kDrawStages, nullptr},
 	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -1909,9 +1911,10 @@ void Renderer::WriteMaterials(FrameData &frame, const std::vector<SceneDrawComma
 {
 	m_drawMaterials.assign(draws.size(), nullptr);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-		if (draws[drawIndex].material != nullptr && !draws[drawIndex].material->empty())
-			m_drawMaterials[drawIndex] =
-			    m_pMaterials->Resolve(*draws[drawIndex].material, time, m_materialParameters);
+		if (draws[drawIndex].material != nullptr && !draws[drawIndex].material->empty() &&
+		    draws[drawIndex].model != nullptr)
+			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
+			    *draws[drawIndex].material, *draws[drawIndex].model, time, m_materialParameters);
 
 	// A draw with no material of its own to draw, or one not drawable yet, draws its model's.
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -2636,7 +2639,7 @@ void Renderer::RecordMeshBatch(
 		}
 
 		// A model's own materials are a block each primitive, its base-colour texture differing.
-		const DrawPushConstants pushConstants{material.parameterOffset, 0u};
+		const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, kDrawStages, 0, sizeof(DrawPushConstants), &pushConstants);
 		const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];

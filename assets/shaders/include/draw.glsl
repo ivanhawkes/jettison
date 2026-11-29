@@ -8,4 +8,7 @@ layout(push_constant) uniform Draw
 	uint materialOffset;
 	// The cascade a shadow-depth draw renders into (shadow_depth.vert); other draws ignore it.
 	uint shadowCascade;
+	// The device address of the draw's model's stream table (mesh_vertex.glsl), low word first; a
+	// draw that fetches no set ignores it.
+	uvec2 streams;
 } draw;

@@ -796,3 +796,73 @@ TEST_CASE("The watch cooks within a bound while a file changes without end, hidd
 		    [&] { return ReadText(fixture.output / "notes" / "read-me.txt") == "Edited.\n"; }));
 	}
 }
+
+
+TEST_CASE("uvSets names a model's texture coordinate sets by role, in their order, in its GLB")
+{
+	const Fixture fixture{"uv-sets"};
+	EditModel(fixture, R"("TEXCOORD_0":1)", R"("TEXCOORD_0":1,"TEXCOORD_1":1)");
+	WriteText(
+	    fixture.source / "models" / "terrain.gltf.yaml",
+	    "version: 1\nlod:\n  maxLevels: 2\nuvSets: [unique, trim]\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	const auto model = fixture.Model();
+	const auto &sets = model->Sets(0);
+	REQUIRE(sets.texCoords.size() == 2);
+	CHECK(sets.texCoords[0].role == "unique");
+	CHECK(sets.texCoords[1].role == "trim");
+	CHECK(sets.colors.empty());
+
+	// A single set named by none is the default role's.
+	EditModel(fixture, R"(,"TEXCOORD_1":1)", "");
+	WriteText(fixture.source / "models" / "terrain.gltf.yaml", "version: 1\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	REQUIRE(fixture.Model()->Sets(0).texCoords.size() == 1);
+	CHECK(fixture.Model()->Sets(0).texCoords[0].role == Geometry::kDefaultTexCoordRole);
+}
+
+
+TEST_CASE(
+    "A mesh with more than one set and no uvSets, with more than eight, or a material reading a set "
+    "its mesh lacks, is refused, naming the model and its settings")
+{
+	const Fixture fixture{"uv-sets-refused"};
+	const auto refusal = [&]
+	{
+		const Cook::CookReport report = fixture.Run();
+		REQUIRE(report.refusals.size() == 1);
+		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
+		CHECK(Mentions(report.refusals, "models/terrain.gltf.yaml"));
+		return report.refusals.front();
+	};
+
+	EditModel(fixture, R"("TEXCOORD_0":1)", R"("TEXCOORD_0":1,"TEXCOORD_1":1)");
+	std::string refused = refusal();
+	CHECK(refused.find("2 texture coordinate sets") != std::string::npos);
+	CHECK(refused.find("uvSets") != std::string::npos);
+
+	std::string nine = R"("TEXCOORD_0":1)";
+	for (int set = 1; set < 9; ++set)
+		nine += std::format(R"(,"TEXCOORD_{}":1)", set);
+	EditModel(fixture, R"("TEXCOORD_0":1,"TEXCOORD_1":1)", nine);
+	refused = refusal();
+	CHECK(refused.find("9 texture coordinate sets, more than the 8") != std::string::npos);
+
+	EditModel(fixture, nine, R"("TEXCOORD_0":1)");
+	EditModel(
+	    fixture, R"("baseColorTexture":{"index":0})", R"("baseColorTexture":{"index":0,"texCoord":1})");
+	refused = refusal();
+	CHECK(
+	    refused.find("reads texture coordinate set 1 for its base colour texture") !=
+	    std::string::npos);
+
+	// The settings' own: a role named twice, or more than eight.
+	EditModel(fixture, R"("texCoord":1)", R"("texCoord":0)");
+	WriteText(
+	    fixture.source / "models" / "terrain.gltf.yaml", "version: 1\nuvSets: [unique, unique]\n");
+	CHECK(refusal().find("uvSets names the role 'unique' twice") != std::string::npos);
+	WriteText(
+	    fixture.source / "models" / "terrain.gltf.yaml",
+	    "version: 1\ncolorSets: [a, b, c, d, e, f, g, h, i]\n");
+	CHECK(refusal().find("colorSets names more than the 8 sets") != std::string::npos);
+}

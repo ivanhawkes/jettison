@@ -36,6 +36,9 @@ dock-sequence --scene $CONTENT/scene/orbit.yaml --run orbit|3.14|0.15|30|ship --
 # The texture table's bench: the sixteen-slot fixture program on a board, each slot in a cell of a four
 # by four grid from the bottom left, seven textures past the eighth slot and four fallbacks among them.
 slots --scene $CONTENT/scene/slots.yaml
+# The texture coordinate sets' bench: the station panel's floor grid read through its trim set, twice
+# across it, and the panels' glow through its unique set, once across it.
+trim --scene $CONTENT/scene/trim.yaml
 # The models scene as it opens (the smoke test's default): the cooked crates and the skinned arm on
 # the deck, each model's base colour a KTX 2 image the cook encoded from the source's PNG.
 models --scene $CONTENT/scene/main.yaml

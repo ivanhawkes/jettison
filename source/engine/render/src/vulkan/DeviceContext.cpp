@@ -472,9 +472,9 @@ std::string DeviceContext::Unsuitable(VkPhysicalDevice device)
 	vkGetPhysicalDeviceFeatures2(device, &features);
 	if (!features.features.samplerAnisotropy || !features.features.depthClamp ||
 	    !features.features.dualSrcBlend || !features12.separateDepthStencilLayouts ||
-	    !features13.dynamicRendering || !features13.synchronization2)
+	    !features12.bufferDeviceAddress || !features13.dynamicRendering || !features13.synchronization2)
 		return "it lacks anisotropic sampling, depth clamp, dual-source blending, separate depth and "
-		       "stencil layouts, dynamic rendering or synchronization2";
+		       "stencil layouts, buffer device addresses, dynamic rendering or synchronization2";
 
 	VkPhysicalDeviceVulkan12Properties properties12{};
 	properties12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
@@ -601,6 +601,9 @@ void DeviceContext::CreateLogicalDevice()
 	features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 	features12.pNext = &features13;
 	features12.separateDepthStencilLayouts = VK_TRUE;
+
+	// The mesh programs fetch a model's texture coordinate and colour sets by address (Model.h).
+	features12.bufferDeviceAddress = VK_TRUE;
 
 	// The texture table (MaterialCache): one array of every material texture, partially bound, an
 	// element written as its texture finishes while a frame in flight reads others.

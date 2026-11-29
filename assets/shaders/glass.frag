@@ -6,6 +6,7 @@
 #include "frame.glsl"
 #include "lighting.glsl"
 #include "material.glsl"
+#include "mesh_tex_coords.glsl"
 
 // Glass (docs/rendering-effects.md, "Transparency"): a thin dielectric pane, a canopy or a window, drawn
 // in the transparent pass. Its surface reflects as any dielectric does, through the one lighting
@@ -26,7 +27,6 @@ const uint kSurface = 1u;
 const uint kEmissive = 2u;
 
 layout(location = 0) in vec3 fragColor;
-layout(location = 1) in vec2 fragTexCoord;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 layout(location = 9) flat in vec4 fragEmissiveScale;
@@ -43,7 +43,8 @@ void main()
 	    Surface(vec3(0.0), 0.0, clamp(MaterialParameter(kSurface).x, 0.0, 1.0));
 	vec3 reflected = ShadeTransparentSurface(surface, normal, fragRenderPosition);
 	vec3 reflectance = SpecularReflectance(surface, normal, fragRenderPosition);
-	vec3 tint = MaterialParameter(kTint).rgb * MaterialTexture(kTintTexture, fragTexCoord).rgb;
+	vec3 tint = MaterialParameter(kTint).rgb *
+	            MaterialTexture(kTintTexture, MaterialTexCoord(kTintTexture)).rgb;
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
 	outColor = vec4(reflected + emissive.rgb * emissive.a, 0.0);
 	outThrough = vec4(tint * (vec3(1.0) - reflectance), 1.0);

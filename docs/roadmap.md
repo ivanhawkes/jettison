@@ -20,7 +20,7 @@ history records the commit that did it.
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
 [characters](#a-separate-track-characters), J51 to J60, and [the art standards'
-support](#a-separate-track-the-art-standards-support), J64 to J67.
+support](#a-separate-track-the-art-standards-support), J65 to J67.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
 added, and kept: an item added later takes the next number (J30 onwards) wherever its tier places
@@ -51,11 +51,12 @@ characters track and the art standards' support stand on, is done, and so is the
 [J38](history.md#j38), placed the same day.
 
 Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its page file,
-[J39](history.md#j39), first, done the same day, then texture coordinate sets by role, [J64](#j64), after it in the same lane,
-since J39's pages and J64's streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then
-the character controller, [J56](history.md#j56), done; the deform pass, [J51](#j51), once J64 has fixed the streams
-it reads; then the material library, [J65](#j65), and the standard's names in the cook,
-[J66](#j66). J37, also named, was already done.
+[J39](history.md#j39), first, done the same day, then texture coordinate sets by role,
+[J64](history.md#j64), after it in the same lane, done the same day, since J39's pages and J64's
+streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then the
+character controller, [J56](history.md#j56), done; the deform pass, [J51](#j51), on the streams J64
+fixed; then the material library, [J65](#j65), and the standard's names in the cook, [J66](#j66).
+J37, also named, was already done.
 
 ## Waiting on you
 
@@ -423,38 +424,8 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 What Jettison builds so Manifest's assets can follow its [art
 standards](../../manifest/docs/art-standards.md), which Manifest defines and the engine's test
 content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
-J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)); J67 is scheduled with the
-dense-geometry track until the user places it.
-
-<a id="j64"></a>
-### J64. Texture coordinate sets by role, fetched by vertex pulling
-
-**What remains.** The shaders fetch vertex attributes from per-mesh streams by buffer address
-(vertex pulling), not through a fixed vertex layout: one stream a texture-coordinate set, up to
-eight a mesh, each quantised by the cook to 16 bits over its own range. An asset's cook settings
-name its sets by role in their order (`uvSets: [unique, trim, decal]`), and a material's texture
-slot names the role it reads (`uv: trim`, `unique` when unset). The material cache resolves roles to
-set indices when a material binds to a mesh, so a shader fetches only the sets its slots read. The
-cook refuses a mesh with more than one set and no `uvSets`, a mesh with more than eight sets, and a
-material reading a role its mesh lacks, each error naming the files. Vertex colour sets (`COLOR_n`,
-`colorSets`) go the same way. The indexed path, the mesh shaders ([J40](#j40)), the deform pass
-([J51](#j51)) and ray-traced hit shading ([J47](#j47)) read the same streams.
-
-**Why.** Some of Manifest's assets need six sets, and a library material is shared by assets whose
-sets differ in number and order ([texture coordinate
-sets](../../manifest/docs/art-standards.md#texture-coordinate-sets)). A fixed vertex holding eight
-sets pays them on every vertex, in memory the meshlets, ray-tracing levels and deformed instances
-all hold; a shader variant per count of sets multiplies the pipelines and splits a shared material
-in two. Mesh shaders and hit shading pull vertices by address anyway, so one path serves all three
-([decisions](decisions.md#rendering)). A material's sixteen slots ([J68](history.md#j68)) can read all
-eight.
-
-**What exists.** `Render::Vertex` has one `texCoord` and one `color`
-(`source/engine/render/include/jettison/render/Mesh.h`), bound as fixed attributes
-(`render/src/vulkan/Model.cpp`); the glTF loader reads `TEXCOORD_0` alone
-(`render/src/vulkan/ModelGltf.cpp`). Triplanar programs need no set.
-
-**Feature doc:** [rendering](rendering.md#models-and-textures).
+J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and J64 is done
+([history](history.md#j64)); J67 is scheduled with the dense-geometry track until the user places it.
 
 <a id="j65"></a>
 ### J65. The material library

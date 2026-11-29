@@ -53,7 +53,8 @@ struct MaterialBinding
 	PipelineRef pipeline;
 
 	// Where its block starts in the frame's material buffer: its slots' indices into the texture
-	// table, then its parameters (assets/shaders/include/material.glsl).
+	// table, the mesh's sets it reads, then its parameters
+	// (assets/shaders/include/material_block.glsl).
 	std::uint32_t parameterOffset{0};
 
 	// Its program's blend is ProgramBlend::Transparent: drawn in the transparent pass, sorted back to
@@ -117,11 +118,14 @@ class MaterialCache
 	// default program's, at offset 0.
 	void BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4> &parameters);
 
-	// A named material for this frame, its block appended once a frame, its parameters evaluated at
-	// the presentation time. Null while it or one of its textures is loading for the first time,
-	// and after it failed (logged once), when the draw falls back to the model's own.
+	// A named material for this frame, bound to a model's sets: its roles found among the model's
+	// (ResolveSets), its block appended once a frame for each set of roles it is drawn on, its
+	// parameters evaluated at the presentation time. Null while it or one of its textures is loading
+	// for the first time, and after it failed or reads a role the model lacks (logged once, naming
+	// the material and the model), when the draw falls back to the model's own.
 	const Binding *Resolve(
-	    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters);
+	    const std::string &virtualPath, const Model &model, double time,
+	    std::vector<glm::vec4> &parameters);
 
 	// A model's own materials, one a primitive of its levels, made on first use, and their blocks
 	// appended once a frame: for a draw with no named material, before its primitives are recorded.
@@ -157,6 +161,21 @@ class MaterialCache
 		std::uint64_t parameterFrame{~std::uint64_t{0}};
 	};
 
+	// A named material on the meshes whose sets have one set of roles.
+	struct BoundMaterial
+	{
+		MaterialSets sets;
+
+		// Set when a role it reads is not among them; a reload of the material clears it.
+		bool failed{false};
+
+		// The last frame that placed its block.
+		std::uint64_t parameterFrame{~std::uint64_t{0}};
+		Binding binding;
+	};
+
+	using SetRoles = std::pair<std::vector<std::string>, std::vector<std::string>>;
+
 	struct NamedMaterial
 	{
 		Resource::ResourceHandle<MaterialDefinition> definition;
@@ -175,10 +194,14 @@ class MaterialCache
 		// Set when the definition at definitionRevision cannot be drawn; a reload clears it.
 		bool failed{false};
 
-		// The last frame that resolved it, and the last that evaluated its parameters.
+		// The last frame that resolved it.
 		std::uint64_t resolvedFrame{0};
-		std::uint64_t parameterFrame{~std::uint64_t{0}};
+
+		// What every binding of it binds but its block.
 		Binding binding;
+
+		// By the texture coordinate and colour roles of the meshes it is drawn on.
+		std::map<SetRoles, BoundMaterial> bound;
 	};
 
 	// What waits for the frames in flight to be done with it.
@@ -214,10 +237,11 @@ class MaterialCache
 	std::uint32_t Upload(
 	    const TextureData &data, const std::string &name, Image &image, VkImageView &view);
 
-	// A material's block: its slots' elements, then its parameters at a presentation time.
+	// A material's block: its slots' elements, the sets it reads, then its parameters at a
+	// presentation time.
 	static void AppendBlock(
-	    const TextureSlots &slots, const ResolvedMaterial &material, double time,
-	    std::vector<glm::vec4> &parameters);
+	    const TextureSlots &slots, const MaterialSets &sets, const ResolvedMaterial &material,
+	    double time, std::vector<glm::vec4> &parameters);
 
 	static TextureSlots FallbackSlots(const ResolvedMaterial &material);
 

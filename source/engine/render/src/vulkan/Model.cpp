@@ -1,8 +1,11 @@
 #include "vulkan/Model.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -11,6 +14,68 @@
 
 namespace Jettison::Render
 {
+namespace
+{
+// A stream's values and the table's entries are read a 32-bit word at a time (mesh_vertex.glsl), so
+// every offset and stride is whole words; a stream starts on 16 bytes, a vec4's alignment.
+constexpr std::size_t kStreamWord = 4;
+
+constexpr std::size_t kStreamAlignment = 16;
+
+constexpr float kUnorm16 = 65535.0f;
+
+
+std::size_t AlignUp(std::size_t value, std::size_t alignment)
+{
+	return (value + alignment - 1) / alignment * alignment;
+}
+
+
+// The stream table, then each set's values as its entry says, in set order.
+std::vector<std::byte> PackStreams(
+    const std::vector<VertexSetStream> &texCoords, const std::vector<VertexSetStream> &colors,
+    std::size_t vertexCount, const std::string &name)
+{
+	std::array<GpuVertexStream, kStreamTableEntries> table{};
+	std::vector<std::byte> bytes(sizeof table);
+	const auto add = [&](const VertexSetStream &set, GpuVertexStream &entry)
+	{
+		const bool unorm16 = set.type == VertexSetStream::Type::Unorm16;
+		const std::size_t stride =
+		    AlignUp((unorm16 ? sizeof(std::uint16_t) : sizeof(float)) * set.components, kStreamWord);
+		const std::size_t offset = AlignUp(bytes.size(), kStreamAlignment);
+		if (stride * vertexCount > std::numeric_limits<std::uint32_t>::max() - offset)
+			throw std::runtime_error(
+			    "A model's texture coordinate and colour sets are past 4 GiB together: " + name);
+		entry = {
+		    static_cast<std::uint32_t>(offset), static_cast<std::uint32_t>(stride), set.components,
+		    set.type, set.dequant};
+		bytes.resize(offset + (stride * vertexCount));
+		for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
+			for (std::uint32_t component = 0; component < set.components; ++component)
+			{
+				const float value = set.values[(vertex * set.components) + component];
+				std::byte *pAt = bytes.data() + offset + (vertex * stride);
+				if (unorm16)
+				{
+					const auto stored = static_cast<std::uint16_t>(
+					    std::lround(std::clamp(value, 0.0f, 1.0f) * kUnorm16));
+					std::memcpy(pAt + (component * sizeof stored), &stored, sizeof stored);
+				}
+				else
+					std::memcpy(pAt + (component * sizeof value), &value, sizeof value);
+			}
+	};
+	for (std::size_t set = 0; set < texCoords.size(); ++set)
+		add(texCoords[set], table.at(set));
+	for (std::size_t set = 0; set < colors.size(); ++set)
+		add(colors[set], table.at(Geometry::kMaxVertexSets + set));
+	std::memcpy(bytes.data(), table.data(), sizeof table);
+	return bytes;
+}
+} // namespace
+
+
 VkVertexInputBindingDescription VertexBindingDescription()
 {
 	VkVertexInputBindingDescription bindingDescription{};
@@ -25,13 +90,11 @@ std::vector<VkVertexInputAttributeDescription> VertexAttributeDescriptions()
 {
 	return {
 	    {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, pos)},
-	    {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, color)},
-	    {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, texCoord)},
-	    {3, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
-	    {4, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(Vertex, joints)},
-	    {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights)},
-	    {6, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(Vertex, joints1)},
-	    {7, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights1)}};
+	    {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, normal)},
+	    {2, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(Vertex, joints)},
+	    {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights)},
+	    {4, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(Vertex, joints1)},
+	    {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, weights1)}};
 }
 
 
@@ -50,17 +113,31 @@ std::unique_ptr<Model> Model::FromGltf(const Geometry::GltfFile &file)
 }
 
 
-std::unique_ptr<Model> Model::FromMeshes(std::vector<MeshLevel> levels, std::string_view name)
+std::unique_ptr<Model> Model::FromMeshes(
+    std::vector<MeshLevel> levels, const glm::vec3 &color, std::string_view name)
 {
 	if (levels.empty())
 		throw std::runtime_error("A procedural model needs a level of detail: " + std::string{name});
 	auto pModel = std::make_unique<Model>();
 	Model &model = *pModel;
+	model.m_name = name;
+	model.m_texCoordRoles = {std::string{Geometry::kDefaultTexCoordRole}};
+	model.m_colorRoles = {std::string{Geometry::kDefaultColorRole}};
+	VertexSetStream &texCoords = model.m_texCoordSets.emplace_back();
+	texCoords.components = 2;
+	VertexSetStream &colors = model.m_colorSets.emplace_back();
+	colors.components = 3;
 	for (MeshLevel &level : levels)
 	{
-		if (level.vertices.empty() || level.indices.empty())
+		if (level.vertices.empty() || level.indices.empty() ||
+		    level.texCoords.size() != level.vertices.size())
 			throw std::runtime_error(
-			    "A procedural model needs vertices and indices: " + std::string{name});
+			    "A procedural model needs vertices, a texture coordinate each, and indices: " +
+			    std::string{name});
+		for (const glm::vec2 &texCoord : level.texCoords)
+			texCoords.values.insert(texCoords.values.end(), {texCoord.x, texCoord.y});
+		for (std::size_t vertex = 0; vertex < level.vertices.size(); ++vertex)
+			colors.values.insert(colors.values.end(), {color.r, color.g, color.b});
 
 		// One vertex and index buffer for every level, so a level is a run of indices into it.
 		const auto base = static_cast<uint32_t>(model.m_vertices.size());
@@ -84,17 +161,26 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name)
 	m_indexBuffer = deviceContext.CreateDeviceBuffer(
 	    m_indices.data(), static_cast<VkDeviceSize>(sizeof(m_indices[0])) * m_indices.size(),
 	    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, name + "-index");
+	const std::vector<std::byte> streams =
+	    PackStreams(m_texCoordSets, m_colorSets, m_vertices.size(), name);
+	m_streamBuffer = deviceContext.CreateDeviceBuffer(
+	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, name + "-streams");
+	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
 
 	// The device has its copy; the primitives keep their index counts, and the bounds are made.
 	std::vector<Vertex>{}.swap(m_vertices);
 	std::vector<uint32_t>{}.swap(m_indices);
+	std::vector<VertexSetStream>{}.swap(m_texCoordSets);
+	std::vector<VertexSetStream>{}.swap(m_colorSets);
 }
 
 
-void Model::TakeBuffers(Buffer &vertexBuffer, Buffer &indexBuffer)
+void Model::TakeBuffers(Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer)
 {
 	vertexBuffer = std::exchange(m_vertexBuffer, {});
 	indexBuffer = std::exchange(m_indexBuffer, {});
+	streamBuffer = std::exchange(m_streamBuffer, {});
+	m_streamAddress = 0;
 }
 
 

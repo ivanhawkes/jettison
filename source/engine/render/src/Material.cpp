@@ -1,7 +1,10 @@
 #include <jettison/render/Material.h>
 
+#include <algorithm>
 #include <set>
+#include <stdexcept>
 
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 
@@ -37,7 +40,8 @@ void RegisterTypes()
 		    .Field<&MaterialParameter::value>("value", Attribute::Saved);
 		RegisterType<MaterialTexture>("Render.MaterialTexture")
 		    .Field<&MaterialTexture::slot>("slot", Attribute::Saved)
-		    .Field<&MaterialTexture::path>("path", Attribute::Saved);
+		    .Field<&MaterialTexture::path>("path", Attribute::Saved)
+		    .Field<&MaterialTexture::uv>("uv", Attribute::Saved);
 		RegisterType<AnimatedParameter>("Render.AnimatedParameter")
 		    .Field<&AnimatedParameter::name>("name", Attribute::Saved)
 		    .Field<&AnimatedParameter::wave>("wave", Attribute::Saved)
@@ -49,7 +53,8 @@ void RegisterTypes()
 		    .Field<&MaterialDefinition::program>("program", Attribute::Saved)
 		    .Field<&MaterialDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&MaterialDefinition::textures>("textures", Attribute::Saved)
-		    .Field<&MaterialDefinition::animated>("animated", Attribute::Saved);
+		    .Field<&MaterialDefinition::animated>("animated", Attribute::Saved)
+		    .Field<&MaterialDefinition::vertexColor>("vertexColor", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -191,8 +196,47 @@ ResolvedMaterial ResolveMaterial(
 			    "Material", name,
 			    "program '" + material.program + "' has no texture slot '" + texture.slot + "'");
 		resolved.textures[binding] = texture.path;
+		resolved.uvRoles[binding] = texture.uv;
 	}
+	resolved.vertexColorRole = material.vertexColor;
 	return resolved;
+}
+
+
+MaterialSets ResolveSets(
+    const ResolvedMaterial &material, std::span<const std::string> texCoordRoles,
+    std::span<const std::string> colorRoles, std::string_view name)
+{
+	// The set a role names, or none for the default role the mesh lacks.
+	const auto find = [&](std::span<const std::string> roles, const std::string &named,
+	                      std::string_view fallback,
+	                      std::string_view kind) -> std::optional<std::uint32_t>
+	{
+		const std::string_view role = named.empty() ? fallback : std::string_view{named};
+		const auto found = std::ranges::find(roles, role);
+		if (found != roles.end())
+			return static_cast<std::uint32_t>(found - roles.begin());
+		if (named.empty())
+			return std::nullopt;
+		throw std::runtime_error(
+		    "material '" + std::string{name} + "' reads the " + std::string{kind} + " set '" + named +
+		    "', which the mesh lacks");
+	};
+	MaterialSets sets;
+	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	{
+		if (material.textures[slot].empty())
+			continue;
+		const auto set = find(
+		    texCoordRoles, material.uvRoles[slot], Geometry::kDefaultTexCoordRole,
+		    "texture coordinate");
+		if (!set)
+			continue;
+		sets.slotSets[slot] = static_cast<std::uint8_t>(*set);
+		sets.texCoordMask |= 1u << *set;
+	}
+	sets.color = find(colorRoles, material.vertexColorRole, Geometry::kDefaultColorRole, "colour");
+	return sets;
 }
 
 

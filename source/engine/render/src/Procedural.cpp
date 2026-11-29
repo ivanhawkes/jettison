@@ -42,16 +42,14 @@ constexpr std::array<std::array<glm::vec3, 3>, 6> kCubeFaces{{
 }};
 
 
-Vertex MakeVertex(
-    const glm::vec3 &position, const glm::vec3 &normal, const glm::vec2 &texCoord,
-    const glm::vec3 &color)
+void AddVertex(
+    MeshData &mesh, const glm::vec3 &position, const glm::vec3 &normal, const glm::vec2 &texCoord)
 {
 	Vertex vertex{};
 	vertex.pos = position;
 	vertex.normal = normal;
-	vertex.texCoord = texCoord;
-	vertex.color = color;
-	return vertex;
+	mesh.vertices.push_back(vertex);
+	mesh.texCoords.push_back(texCoord);
 }
 
 
@@ -77,7 +75,7 @@ void CheckSegments(int segments, int minimum, const char *shape)
 } // namespace
 
 
-MeshData UvSphere(int segments, const glm::vec3 &color)
+MeshData UvSphere(int segments)
 {
 	if (segments < 4 || segments % 2 != 0)
 		throw std::invalid_argument("A UV sphere needs an even number of segments, four or more");
@@ -94,14 +92,10 @@ MeshData UvSphere(int segments, const glm::vec3 &color)
 			    static_cast<float>(std::sin(polar) * std::cos(azimuth)),
 			    static_cast<float>(std::cos(polar)),
 			    static_cast<float>(-std::sin(polar) * std::sin(azimuth))};
-			Vertex vertex{};
-			vertex.pos = normal;
-			vertex.normal = normal;
-			vertex.color = color;
-			vertex.texCoord = {
-			    static_cast<float>(segment) / static_cast<float>(segments),
-			    static_cast<float>(ring) / static_cast<float>(rings)};
-			mesh.vertices.push_back(vertex);
+			AddVertex(
+			    mesh, normal, normal,
+			    {static_cast<float>(segment) / static_cast<float>(segments),
+			     static_cast<float>(ring) / static_cast<float>(rings)});
 		}
 	}
 	const auto at = [segments](int ring, int segment)
@@ -123,7 +117,7 @@ MeshData UvSphere(int segments, const glm::vec3 &color)
 }
 
 
-MeshData Box(const glm::vec3 &color)
+MeshData Box()
 {
 	MeshData mesh;
 	for (const auto &[normal, across, up] : kCubeFaces)
@@ -132,12 +126,7 @@ MeshData Box(const glm::vec3 &color)
 		for (const glm::vec2 corner :
 		     {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}})
 		{
-			Vertex vertex{};
-			vertex.pos = normal + across * corner.x + up * corner.y;
-			vertex.normal = normal;
-			vertex.color = color;
-			vertex.texCoord = (corner + 1.0f) * 0.5f;
-			mesh.vertices.push_back(vertex);
+			AddVertex(mesh, normal + across * corner.x + up * corner.y, normal, (corner + 1.0f) * 0.5f);
 		}
 		mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 	}
@@ -145,7 +134,7 @@ MeshData Box(const glm::vec3 &color)
 }
 
 
-MeshData IcoSphere(int subdivisions, const glm::vec3 &color)
+MeshData IcoSphere(int subdivisions)
 {
 	if (subdivisions < 0 || subdivisions > 9)
 		throw std::invalid_argument("An ico sphere takes from 0 to 9 subdivisions");
@@ -197,13 +186,13 @@ MeshData IcoSphere(int subdivisions, const glm::vec3 &color)
 	MeshData mesh;
 	mesh.vertices.reserve(positions.size());
 	for (const glm::vec3 &position : positions)
-		mesh.vertices.push_back(MakeVertex(position, position, SphericalTexCoord(position), color));
+		AddVertex(mesh, position, position, SphericalTexCoord(position));
 	mesh.indices = std::move(indices);
 	return mesh;
 }
 
 
-MeshData CubeSphere(int segments, const glm::vec3 &color)
+MeshData CubeSphere(int segments)
 {
 	CheckSegments(segments, 1, "cube sphere");
 	MeshData mesh;
@@ -234,7 +223,7 @@ MeshData CubeSphere(int segments, const glm::vec3 &color)
 				// The mapping lands on the sphere to within float rounding; the normalise is for the
 				// normal, which has to be unit length.
 				const glm::vec3 unit = glm::normalize(sphere);
-				mesh.vertices.push_back(MakeVertex(unit, unit, at, color));
+				AddVertex(mesh, unit, unit, at);
 			}
 		for (std::uint32_t row = 0; row < static_cast<std::uint32_t>(segments); ++row)
 			for (std::uint32_t column = 0; column < static_cast<std::uint32_t>(segments); ++column)
@@ -249,7 +238,7 @@ MeshData CubeSphere(int segments, const glm::vec3 &color)
 }
 
 
-MeshData Ring(int segments, float innerRadius, const glm::vec3 &color)
+MeshData Ring(int segments, float innerRadius)
 {
 	CheckSegments(segments, 3, "ring");
 
@@ -271,11 +260,10 @@ MeshData Ring(int segments, float innerRadius, const glm::vec3 &color)
 				const glm::vec3 position{
 				    radius * static_cast<float>(std::cos(azimuth)), 0.0f,
 				    -radius * static_cast<float>(std::sin(azimuth))};
-				mesh.vertices.push_back(MakeVertex(
-				    position, normal,
+				AddVertex(
+				    mesh, position, normal,
 				    {static_cast<float>(segment) / static_cast<float>(segments),
-				     radius == 1.0f ? 1.0f : 0.0f},
-				    color));
+				     radius == 1.0f ? 1.0f : 0.0f});
 			}
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(segments); ++segment)
 		{
@@ -295,7 +283,7 @@ MeshData Ring(int segments, float innerRadius, const glm::vec3 &color)
 }
 
 
-MeshData Cylinder(int segments, const glm::vec3 &color)
+MeshData Cylinder(int segments)
 {
 	CheckSegments(segments, 3, "cylinder");
 	MeshData mesh;
@@ -312,10 +300,9 @@ MeshData Cylinder(int segments, const glm::vec3 &color)
 		for (int segment = 0; segment <= segments; ++segment)
 		{
 			const glm::vec3 around = rim(segment);
-			mesh.vertices.push_back(MakeVertex(
-			    around + glm::vec3{0.0f, y, 0.0f}, around,
-			    {static_cast<float>(segment) / static_cast<float>(segments), y > 0.0f ? 0.0f : 1.0f},
-			    color));
+			AddVertex(
+			    mesh, around + glm::vec3{0.0f, y, 0.0f}, around,
+			    {static_cast<float>(segment) / static_cast<float>(segments), y > 0.0f ? 0.0f : 1.0f});
 		}
 	for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(segments); ++segment)
 	{
@@ -329,12 +316,11 @@ MeshData Cylinder(int segments, const glm::vec3 &color)
 	{
 		const auto centre = static_cast<std::uint32_t>(mesh.vertices.size());
 		const glm::vec3 normal{0.0f, y, 0.0f};
-		mesh.vertices.push_back(MakeVertex(normal, normal, {0.5f, 0.5f}, color));
+		AddVertex(mesh, normal, normal, {0.5f, 0.5f});
 		for (int segment = 0; segment < segments; ++segment)
 		{
 			const glm::vec3 around = rim(segment);
-			mesh.vertices.push_back(MakeVertex(
-			    around + normal, normal, {0.5f + 0.5f * around.x, 0.5f + 0.5f * around.z}, color));
+			AddVertex(mesh, around + normal, normal, {0.5f + 0.5f * around.x, 0.5f + 0.5f * around.z});
 		}
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(segments); ++segment)
 		{
@@ -390,25 +376,25 @@ MeshLod SphereLevel(MeshData mesh)
 
 // Each level halves the segments around, which about quadruples the error: a chord's sagitta grows
 // with the square of the angle it spans.
-MeshLod Level(Shape shape, int level, const glm::vec3 &color, float innerRadius)
+MeshLod Level(Shape shape, int level, float innerRadius)
 {
 	switch (shape)
 	{
-		case Shape::Sphere: return SphereLevel(UvSphere(kSphereSegments >> level, color));
-		case Shape::Box: return {Box(color), 0.0f};
-		case Shape::IcoSphere: return SphereLevel(IcoSphere(kIcoSubdivisions - level, color));
-		case Shape::CubeSphere: return SphereLevel(CubeSphere(kCubeSphereSegments >> level, color));
+		case Shape::Sphere: return SphereLevel(UvSphere(kSphereSegments >> level));
+		case Shape::Box: return {Box(), 0.0f};
+		case Shape::IcoSphere: return SphereLevel(IcoSphere(kIcoSubdivisions - level));
+		case Shape::CubeSphere: return SphereLevel(CubeSphere(kCubeSphereSegments >> level));
 		case Shape::Ring:
-			return RoundLevel(Ring(kRingSegments >> level, innerRadius, color), kRingSegments >> level);
+			return RoundLevel(Ring(kRingSegments >> level, innerRadius), kRingSegments >> level);
 		case Shape::Cylinder:
-			return RoundLevel(Cylinder(kCylinderSegments >> level, color), kCylinderSegments >> level);
+			return RoundLevel(Cylinder(kCylinderSegments >> level), kCylinderSegments >> level);
 	}
 	throw std::invalid_argument("Unknown procedural shape");
 }
 } // namespace
 
 
-std::vector<MeshLod> GenerateLods(Shape shape, const glm::vec3 &color, float innerRadius)
+std::vector<MeshLod> GenerateLods(Shape shape, float innerRadius)
 {
 	// Five levels take a cylinder from 64 segments to 4 and a sphere from 256 to 16: the coarsest is
 	// a few pixels across where it is drawn.
@@ -416,7 +402,7 @@ std::vector<MeshLod> GenerateLods(Shape shape, const glm::vec3 &color, float inn
 	std::vector<MeshLod> lods;
 	lods.reserve(static_cast<std::size_t>(levels));
 	for (int level = 0; level < levels; ++level)
-		lods.push_back(Level(shape, level, color, innerRadius));
+		lods.push_back(Level(shape, level, innerRadius));
 	return lods;
 }
 } // namespace Jettison::Render

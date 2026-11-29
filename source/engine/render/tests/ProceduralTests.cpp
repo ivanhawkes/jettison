@@ -127,7 +127,6 @@ bool IndicesInRange(const MeshData &mesh)
 
 TEST_CASE("Procedural: every closed shape is watertight, wound outwards, and of the right volume")
 {
-	const glm::vec3 color{1.0f};
 	const double sphere = 4.0 / 3.0 * std::numbers::pi;
 	struct Case
 	{
@@ -139,11 +138,11 @@ TEST_CASE("Procedural: every closed shape is watertight, wound outwards, and of 
 		double tolerance;
 	};
 	const std::vector<Case> cases{
-	    {"uv sphere", UvSphere(64, color), sphere, 0.01},
-	    {"box", Box(color), 8.0, 1e-9},
-	    {"ico sphere", IcoSphere(4, color), sphere, 0.01},
-	    {"cube sphere", CubeSphere(16, color), sphere, 0.01},
-	    {"cylinder", Cylinder(64, color), 2.0 * std::numbers::pi, 0.01},
+	    {"uv sphere", UvSphere(64), sphere, 0.01},
+	    {"box", Box(), 8.0, 1e-9},
+	    {"ico sphere", IcoSphere(4), sphere, 0.01},
+	    {"cube sphere", CubeSphere(16), sphere, 0.01},
+	    {"cylinder", Cylinder(64), 2.0 * std::numbers::pi, 0.01},
 	};
 	for (const Case &shape : cases)
 	{
@@ -164,21 +163,21 @@ TEST_CASE("Procedural: an ico sphere has 10 * 4^n + 2 shared vertices, all on th
 	for (int subdivisions = 0; subdivisions <= 4; ++subdivisions)
 	{
 		CAPTURE(subdivisions);
-		const MeshData mesh = IcoSphere(subdivisions, glm::vec3{1.0f});
+		const MeshData mesh = IcoSphere(subdivisions);
 		const std::size_t faces = std::size_t{20} << (2 * subdivisions);
 		CHECK(mesh.vertices.size() == 10 * (std::size_t{1} << (2 * subdivisions)) + 2);
 		CHECK(mesh.indices.size() == faces * 3);
 		for (const Vertex &vertex : mesh.vertices)
 			CHECK(std::abs(glm::length(vertex.pos) - 1.0f) < 1e-5f);
 	}
-	CHECK_THROWS_AS(IcoSphere(-1, glm::vec3{1.0f}), std::invalid_argument);
+	CHECK_THROWS_AS(IcoSphere(-1), std::invalid_argument);
 }
 
 
 TEST_CASE("Procedural: a cube sphere's faces each cover 0 to 1 in texture space")
 {
 	const int segments = 8;
-	const MeshData mesh = CubeSphere(segments, glm::vec3{1.0f});
+	const MeshData mesh = CubeSphere(segments);
 	const auto columns = static_cast<std::size_t>(segments) + 1;
 	const std::size_t perFace = columns * columns;
 	REQUIRE(mesh.vertices.size() == 6 * perFace);
@@ -189,8 +188,8 @@ TEST_CASE("Procedural: a cube sphere's faces each cover 0 to 1 in texture space"
 		glm::vec2 high{0.0f};
 		for (std::size_t index = face * perFace; index < (face + 1) * perFace; ++index)
 		{
-			low = glm::min(low, mesh.vertices[index].texCoord);
-			high = glm::max(high, mesh.vertices[index].texCoord);
+			low = glm::min(low, mesh.texCoords[index]);
+			high = glm::max(high, mesh.texCoords[index]);
 			CHECK(std::abs(glm::length(mesh.vertices[index].pos) - 1.0f) < 1e-5f);
 		}
 		CHECK(low == glm::vec2{0.0f});
@@ -203,7 +202,7 @@ TEST_CASE("Procedural: a ring is a flat annulus with a face up and a face down")
 {
 	const std::size_t segments = 32;
 	const float inner = 0.6f;
-	const MeshData mesh = Ring(static_cast<int>(segments), inner, glm::vec3{1.0f});
+	const MeshData mesh = Ring(static_cast<int>(segments), inner);
 
 	// Two faces of two rims, a column per segment and one for the seam; two triangles a segment
 	// a face.
@@ -236,8 +235,8 @@ TEST_CASE("Procedural: a ring is a flat annulus with a face up and a face down")
 		CHECK((std::abs(radius - 1.0f) < 1e-5f || std::abs(radius - inner) < 1e-5f));
 	}
 
-	CHECK_THROWS_AS(Ring(32, 1.0f, glm::vec3{1.0f}), std::invalid_argument);
-	CHECK_THROWS_AS(Ring(2, 0.5f, glm::vec3{1.0f}), std::invalid_argument);
+	CHECK_THROWS_AS(Ring(32, 1.0f), std::invalid_argument);
+	CHECK_THROWS_AS(Ring(2, 0.5f), std::invalid_argument);
 }
 
 
@@ -245,12 +244,11 @@ TEST_CASE(
     "Procedural: each shape's levels of detail are closed, coarser in turn, and their errors bound "
     "the surface")
 {
-	const glm::vec3 color{1.0f};
 	for (const Shape shape :
 	     {Shape::Sphere, Shape::IcoSphere, Shape::CubeSphere, Shape::Cylinder, Shape::Ring})
 	{
 		CAPTURE(ShapeName(shape));
-		const std::vector<MeshLod> lods = GenerateLods(shape, color, 0.4f);
+		const std::vector<MeshLod> lods = GenerateLods(shape, 0.4f);
 		REQUIRE(lods.size() == 5);
 		for (std::size_t level = 0; level < lods.size(); ++level)
 		{
@@ -308,7 +306,7 @@ TEST_CASE(
 			CHECK(furthest >= 0.7 * lod.error);
 		}
 	}
-	const std::vector<MeshLod> box = GenerateLods(Shape::Box, color);
+	const std::vector<MeshLod> box = GenerateLods(Shape::Box);
 	REQUIRE(box.size() == 1);
 	CHECK(box[0].error == 0.0f);
 }

@@ -52,8 +52,9 @@ template <typename T> void Append(std::vector<std::byte> &bytes, const std::vect
 
 
 // A rock: an icosphere subdivided four times (5120 triangles), its radius displaced so the simplifier
-// has detail to take away, with texture coordinates and no normals, so the cook makes both.
-std::vector<std::byte> MakeRock(bool withScene = true)
+// has detail to take away, with texture coordinates, each scaled by texCoordScale, and no normals, so
+// the cook makes both.
+std::vector<std::byte> MakeRock(bool withScene = true, glm::vec2 texCoordScale = glm::vec2{1.0f})
 {
 	const float t = (1.0f + std::sqrt(5.0f)) / 2.0f;
 	std::vector<glm::vec3> positions{{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0},
@@ -90,9 +91,10 @@ std::vector<std::byte> MakeRock(bool withScene = true)
 		const glm::vec3 direction = glm::normalize(position);
 		position = direction * (1.0f + 0.1f * std::sin(5.0f * direction.x) *
 		                                   std::sin(7.0f * direction.y) * std::sin(3.0f * direction.z));
-		texCoords.emplace_back(
-		    0.5f + std::atan2(direction.z, direction.x) / 6.2831853f,
-		    std::acos(std::clamp(direction.y, -1.0f, 1.0f)) / 3.1415927f);
+		texCoords.push_back(
+		    texCoordScale * glm::vec2{
+		                        0.5f + std::atan2(direction.z, direction.x) / 6.2831853f,
+		                        std::acos(std::clamp(direction.y, -1.0f, 1.0f)) / 3.1415927f});
 	}
 
 	fastgltf::Asset asset;
@@ -934,6 +936,104 @@ TEST_CASE(
 	const auto file = Geometry::GltfFile::Parse(AsBytes(twoLevels("0", "0.5")), "levels.gltf");
 	REQUIRE(file->Levels(0).size() == 2);
 	CHECK(file->Levels(0)[1].error == 0.5f);
+}
+
+
+TEST_CASE(
+    "Sets in a mesh's extras that are not as the cook writes them, or not as many as the mesh has, are "
+    "refused")
+{
+	constexpr const char *kPositions =
+	    R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}])";
+	const auto withSets = [&](const std::string &sets)
+	{
+		return TriangleAccessors(
+		    kPositions, OneMesh(
+		                    R"({"POSITION":0})",
+		                    R"({"jettison":{"levels":[{"primitives":1,"error":0}],)" + sets + "}}"));
+	};
+	for (const char *sets :
+	     {R"("uvSets":[{"role":"unique","offset":[0,0,0],"scale":[1,1]}])",
+	      R"("uvSets":[{"role":"unique","offset":[0,0],"scale":[1,"x"]}])",
+	      R"("uvSets":[{"role":3,"offset":[0,0],"scale":[1,1]}])",
+	      R"("uvSets":[{"role":"unique","offset":[0,0],"scale":[1,1e300]}])", R"("uvSets":{})",
+	      R"("colorSets":["a","b","c","d","e","f","g","h","i"])", R"("colorSets":[1])"})
+	{
+		CAPTURE(sets);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(AsBytes(withSets(sets)), "sets.gltf"),
+		    doctest::Contains("extras are malformed: sets.gltf"), std::runtime_error);
+	}
+	CHECK_THROWS_WITH_AS(
+	    Geometry::GltfFile::Parse(
+	        AsBytes(withSets(R"("uvSets":[{"role":"unique","offset":[0,0],"scale":[1,1]}])")),
+	        "sets.gltf"),
+	    doctest::Contains("name 1 texture coordinate sets for mesh 0, which has 0: sets.gltf"),
+	    std::runtime_error);
+	const auto none =
+	    Geometry::GltfFile::Parse(AsBytes(withSets(R"("uvSets":[],"colorSets":[])")), "sets.gltf");
+	CHECK(none->Sets(0).texCoords.empty());
+	CHECK(none->Sets(0).colors.empty());
+}
+
+
+TEST_CASE(
+    "A texture coordinate set is cooked to 16 bits over its own range, and read back within a step of "
+    "it")
+{
+	// A tiling set, a dozen repeats across and three back the other way.
+	const auto source = Geometry::GltfFile::Parse(MakeRock(true, {12.0f, -3.0f}), "tiled.glb");
+	const auto cooked = Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "tiled.glb");
+	const auto &sets = cooked->Sets(0);
+	REQUIRE(sets.texCoords.size() == 1);
+	CHECK(sets.texCoords[0].role == Geometry::kDefaultTexCoordRole);
+	CHECK(sets.colors.empty());
+
+	const auto read = [](const fastgltf::Asset &asset, const fastgltf::Primitive &primitive)
+	{
+		const auto &accessor = asset.accessors[primitive.findAttribute("TEXCOORD_0")->accessorIndex];
+		std::vector<glm::vec2> values(accessor.count);
+		fastgltf::iterateAccessorWithIndex<glm::vec2>(
+		    asset, accessor, [&](glm::vec2 value, std::size_t index) { values[index] = value; });
+		return std::pair{accessor.componentType, values};
+	};
+	const auto &sourceAsset = source->Asset();
+	const auto &sourcePrimitive = sourceAsset.meshes[0].primitives[0];
+	const auto sourcePositions = Positions(sourceAsset, sourcePrimitive);
+	const auto [sourceType, sourceValues] = read(sourceAsset, sourcePrimitive);
+	std::map<std::tuple<float, float, float>, glm::vec2> byPosition;
+	glm::vec2 low{FLT_MAX};
+	glm::vec2 high{-FLT_MAX};
+	for (std::size_t vertex = 0; vertex < sourcePositions.size(); ++vertex)
+	{
+		const glm::vec3 &position = sourcePositions[vertex];
+		byPosition[{position.x, position.y, position.z}] = sourceValues[vertex];
+		low = glm::min(low, sourceValues[vertex]);
+		high = glm::max(high, sourceValues[vertex]);
+	}
+	const Geometry::TexCoordSet &set = sets.texCoords[0];
+	CHECK(set.offset[0] == low.x);
+	CHECK(set.offset[1] == low.y);
+	CHECK(set.offset[0] + set.scale[0] == doctest::Approx(high.x));
+	CHECK(set.offset[1] + set.scale[1] == doctest::Approx(high.y));
+	CHECK(high.x - low.x > 11.0f);
+
+	const auto &asset = cooked->Asset();
+	const auto &primitive = asset.meshes[0].primitives[0];
+	const auto [type, values] = read(asset, primitive);
+	CHECK(type == fastgltf::ComponentType::UnsignedShort);
+	const auto positions = Positions(asset, primitive);
+	const glm::vec2 step = glm::vec2{set.scale[0], set.scale[1]} / 65535.0f;
+	for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+	{
+		const glm::vec3 &position = positions[vertex];
+		const auto found = byPosition.find({position.x, position.y, position.z});
+		REQUIRE(found != byPosition.end());
+		const glm::vec2 back = glm::vec2{set.offset[0], set.offset[1]} +
+		                       glm::vec2{set.scale[0], set.scale[1]} * values[vertex];
+		CHECK(std::abs(back.x - found->second.x) <= step.x);
+		CHECK(std::abs(back.y - found->second.y) <= step.y);
+	}
 }
 
 

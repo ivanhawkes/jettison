@@ -25,9 +25,16 @@ constexpr Core::Category kRender{"render"};
 // The program every draw without a material of its own uses.
 constexpr const char *kDefaultProgram = "mesh";
 
-// A material block's slot indices go four to a vec4 (assets/shaders/include/material.glsl).
+// A material block's slot indices go four to a vec4 (assets/shaders/include/material_block.glsl).
 constexpr std::size_t kSlotsPerVector = 4;
 static_assert(kMaterialTextureSlots % kSlotsPerVector == 0);
+
+// Each slot's texture coordinate set takes a nibble of the block's sets vector, eight to a word.
+constexpr std::uint32_t kSetBitsPerSlot = 4;
+
+constexpr std::size_t kSlotSetsPerWord = 8;
+static_assert(kMaterialTextureSlots == 2 * kSlotSetsPerWord);
+static_assert(MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 
 
 // The address of a Model is the key its materials live under, so it is the identifier a reader of
@@ -267,7 +274,8 @@ void MaterialCache::BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4>
 	parameters.clear();
 	if (m_pDefaultProgram != nullptr)
 		AppendBlock(
-		    FallbackSlots(m_pDefaultProgram->defaults), m_pDefaultProgram->defaults, 0.0, parameters);
+		    FallbackSlots(m_pDefaultProgram->defaults), {}, m_pDefaultProgram->defaults, 0.0,
+		    parameters);
 }
 
 
@@ -290,7 +298,7 @@ const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 
 
 const MaterialCache::Binding *MaterialCache::Resolve(
-    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters)
+    const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters)
 {
 	auto [entry, inserted] = m_named.try_emplace(virtualPath);
 	NamedMaterial &material = entry->second;
@@ -299,13 +307,36 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	material.resolvedFrame = m_frame;
 	if (!Refresh(virtualPath, material))
 		return nullptr;
-	if (material.parameterFrame != m_frame)
+
+	auto [found, made] =
+	    material.bound.try_emplace(SetRoles{model.m_texCoordRoles, model.m_colorRoles});
+	BoundMaterial &bound = found->second;
+	if (made)
 	{
-		material.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
-		AppendBlock(material.slots, material.resolved, time, parameters);
-		material.parameterFrame = m_frame;
+		try
+		{
+			bound.sets =
+			    ResolveSets(material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
+		}
+		catch (const std::exception &error)
+		{
+			bound.failed = true;
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "material '{}' cannot be drawn on {}, which falls back: {}", virtualPath, model.Name(),
+			    error.what());
+		}
 	}
-	return &material.binding;
+	if (bound.failed)
+		return nullptr;
+	if (bound.parameterFrame != m_frame)
+	{
+		bound.binding = material.binding;
+		bound.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
+		AppendBlock(material.slots, bound.sets, material.resolved, time, parameters);
+		bound.parameterFrame = m_frame;
+	}
+	return &bound.binding;
 }
 
 
@@ -343,6 +374,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 					m_resources.Release(texture);
 			material.textures = textures;
 			material.resolved = std::move(resolved);
+			material.bound.clear();
 			material.pipeline = program.pipeline;
 			material.transparent = program.definition.blend == ProgramBlend::Transparent;
 		}
@@ -416,14 +448,30 @@ void MaterialCache::EnsureModel(const Model &model, std::vector<glm::vec4> &para
 		materials.primitives.push_back(material);
 	}
 
+	// The primitive's base colour reads the set its glTF texture names, and its colour is the model's
+	// colour set of the default role, as glTF's COLOR_0 and a shape's colour are.
 	const ResolvedMaterial &defaults = m_pDefaultProgram->defaults;
-	for (ModelMaterial &material : materials.primitives)
+	MaterialSets sets;
+	const auto color = std::ranges::find(model.m_colorRoles, Geometry::kDefaultColorRole);
+	if (color != model.m_colorRoles.end())
+		sets.color = static_cast<std::uint32_t>(color - model.m_colorRoles.begin());
+	for (std::size_t primitive = 0; primitive < materials.primitives.size(); ++primitive)
 	{
+		ModelMaterial &material = materials.primitives[primitive];
 		TextureSlots slots = FallbackSlots(defaults);
+		MaterialSets primitiveSets = sets;
+		const std::size_t texCoords = model.m_primitives[primitive].baseColorTexCoord;
 		if (material.texture != kNoTexture)
+		{
 			slots[0] = material.texture;
+			if (texCoords < model.m_texCoordRoles.size())
+			{
+				primitiveSets.slotSets[0] = static_cast<std::uint8_t>(texCoords);
+				primitiveSets.texCoordMask = 1u << texCoords;
+			}
+		}
 		material.parameterOffset = static_cast<std::uint32_t>(parameters.size());
-		AppendBlock(slots, defaults, 0.0, parameters);
+		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}
 	materials.parameterFrame = m_frame;
 }
@@ -481,7 +529,7 @@ std::uint32_t MaterialCache::Upload(
 
 
 void MaterialCache::AppendBlock(
-    const TextureSlots &slots, const ResolvedMaterial &material, double time,
+    const TextureSlots &slots, const MaterialSets &sets, const ResolvedMaterial &material, double time,
     std::vector<glm::vec4> &parameters)
 {
 	// The indices' bits in floats' places, since the buffer is the parameters' vec4s: the shader
@@ -490,6 +538,18 @@ void MaterialCache::AppendBlock(
 		parameters.emplace_back(
 		    std::bit_cast<float>(slots[slot]), std::bit_cast<float>(slots[slot + 1]),
 		    std::bit_cast<float>(slots[slot + 2]), std::bit_cast<float>(slots[slot + 3]));
+
+	// The sets: each slot's in x and y, the ones the vertex stage fetches in z, and one more than the
+	// colour set in w, 0 for none.
+	std::array<std::uint32_t, 2> slotSets{};
+	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+		slotSets.at(slot / kSlotSetsPerWord) |=
+		    std::uint32_t{sets.slotSets[slot]}
+		    << (kSetBitsPerSlot * static_cast<std::uint32_t>(slot % kSlotSetsPerWord));
+	parameters.emplace_back(
+	    std::bit_cast<float>(slotSets[0]), std::bit_cast<float>(slotSets[1]),
+	    std::bit_cast<float>(sets.texCoordMask),
+	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u));
 	EvaluateParameters(material, time, parameters);
 }
 

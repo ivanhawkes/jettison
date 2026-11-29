@@ -6,6 +6,7 @@
 #include "frame.glsl"
 #include "lighting.glsl"
 #include "material.glsl"
+#include "mesh_tex_coords.glsl"
 
 // The texture slots (mesh.program.yaml, and mesh_triplanar.program.yaml, which is this file built
 // with TRIPLANAR defined).
@@ -26,7 +27,6 @@ const uint kTriplanar = 3u;
 #endif
 
 layout(location = 0) in vec3 fragColor;
-layout(location = 1) in vec2 fragTexCoord;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 #ifdef TRIPLANAR
@@ -60,9 +60,9 @@ void main()
 	vec3 emissiveTexel = SampleTriplanar(kEmissiveTexture, projected, weights).rgb;
 	vec4 surfaceTexel = SampleTriplanar(kOrmTexture, projected, weights);
 #else
-	vec4 baseTexel = MaterialTexture(kBaseColorTexture, fragTexCoord);
-	vec3 emissiveTexel = MaterialTexture(kEmissiveTexture, fragTexCoord).rgb;
-	vec4 surfaceTexel = MaterialTexture(kOrmTexture, fragTexCoord);
+	vec4 baseTexel = MaterialTexture(kBaseColorTexture, MaterialTexCoord(kBaseColorTexture));
+	vec3 emissiveTexel = MaterialTexture(kEmissiveTexture, MaterialTexCoord(kEmissiveTexture)).rgb;
+	vec4 surfaceTexel = MaterialTexture(kOrmTexture, MaterialTexCoord(kOrmTexture));
 #endif
 	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * vec4(fragColor, 1.0);
 	Surface surface = Surface(

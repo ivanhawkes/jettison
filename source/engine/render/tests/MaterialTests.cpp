@@ -141,8 +141,62 @@ TEST_CASE("Material: resolving binds parameters and textures in the program's or
 	CHECK_THROWS_AS(ResolveMaterial(program, unknownParameter, "rough"), FormatError);
 	MaterialDefinition unknownSlot;
 	unknownSlot.program = "lit";
-	unknownSlot.textures.push_back({"occlusion", "textures/ao.png"});
+	unknownSlot.textures.push_back({"occlusion", "textures/ao.png", {}});
 	CHECK_THROWS_AS(ResolveMaterial(program, unknownSlot, "occluded"), FormatError);
+}
+
+
+TEST_CASE(
+    "Material: a material's roles resolve to a mesh's sets by name, wherever the mesh has them, a role "
+    "it lacks refused and the default one read as none")
+{
+	const ProgramDefinition program = ReadProgram(kProgram, "lit.program.yaml");
+	const ResolvedMaterial material = ResolveMaterial(
+	    program,
+	    ReadMaterial(
+	        "version: 1\nprogram: lit\nvertexColor: wear\ntextures:\n  - slot: baseColor\n"
+	        "    path: textures/trim.png\n    uv: trim\n  - slot: normal\n"
+	        "    path: textures/plate.linear.png\n",
+	        "trim.material.yaml"),
+	    "trim.material.yaml");
+	CHECK(material.uvRoles[0] == "trim");
+	CHECK(material.uvRoles[1].empty());
+	CHECK(material.vertexColorRole == "wear");
+
+	// One library material on two meshes whose sets differ in number and order.
+	const std::vector<std::string> hull{"unique", "trim", "decal"};
+	const std::vector<std::string> pod{"trim", "detail", "atlas", "unique"};
+	const std::vector<std::string> colors{"base", "wear"};
+	const MaterialSets onHull = ResolveSets(material, hull, colors, "trim.material.yaml");
+	CHECK(onHull.slotSets[0] == 1);
+	CHECK(onHull.slotSets[1] == 0);
+	CHECK(onHull.texCoordMask == 0b11u);
+	CHECK(onHull.color == 1u);
+	const MaterialSets onPod = ResolveSets(material, pod, std::vector<std::string>{"wear"}, "trim");
+	CHECK(onPod.slotSets[0] == 0);
+	CHECK(onPod.slotSets[1] == 3);
+	CHECK(onPod.texCoordMask == 0b1001u);
+	CHECK(onPod.color == 0u);
+
+	// A slot with no texture reads no set; the default role a mesh lacks reads none, and a named one
+	// it lacks is refused, naming the material and the role.
+	CHECK(onHull.slotSets[2] == MaterialSets::kNoSet);
+	const std::vector<std::string> trimOnly{"trim"};
+	const MaterialSets noUnique = ResolveSets(material, trimOnly, colors, "trim");
+	CHECK(noUnique.slotSets[1] == MaterialSets::kNoSet);
+	CHECK(noUnique.texCoordMask == 0b1u);
+	CHECK_THROWS_WITH(
+	    ResolveSets(material, std::vector<std::string>{"unique"}, colors, "trim.material.yaml"),
+	    doctest::Contains("'trim.material.yaml' reads the texture coordinate set 'trim'"));
+	CHECK_THROWS_WITH(
+	    ResolveSets(material, hull, std::vector<std::string>{"base"}, "trim.material.yaml"),
+	    doctest::Contains("the colour set 'wear'"));
+	const ResolvedMaterial defaults = ResolveMaterial(
+	    program,
+	    ReadMaterial(
+	        "version: 1\nprogram: lit\ntextures:\n  - slot: baseColor\n    path: a.png\n", "a"),
+	    "a");
+	CHECK_FALSE(ResolveSets(defaults, trimOnly, trimOnly, "a").color.has_value());
 }
 
 

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -22,6 +23,12 @@ namespace Jettison::Render
 namespace
 {
 constexpr Core::Category kRender{"render"};
+
+constexpr std::uint32_t kTexCoordComponents = 2;
+
+constexpr std::uint32_t kRgbComponents = 3;
+
+constexpr std::uint32_t kRgbaComponents = 4;
 
 
 // The primitive's base colour image, and whether it is KTX 2: a cooked file's textures name theirs
@@ -37,6 +44,7 @@ void ReadBaseColorImageData(
 	const auto &baseColorTexture = asset.materials[*primitive.materialIndex].pbrData.baseColorTexture;
 	if (!baseColorTexture)
 		return;
+	target.baseColorTexCoord = baseColorTexture->texCoordIndex;
 	if (baseColorTexture->textureIndex >= asset.textures.size())
 		throw std::runtime_error("glTF base-color texture index is out of range: " + path);
 	const auto &texture = asset.textures[baseColorTexture->textureIndex];
@@ -68,6 +76,67 @@ void ReadBaseColorImageData(
 }
 
 
+// Each of a mesh's sets of a kind as the model stores it, before any is read: the most components any
+// primitive's accessor has (a colour's alpha, which is one for an RGB colour), and 16 bits unsigned
+// normalised where every primitive that has it has it so, as a cooked file's do, float otherwise.
+std::vector<VertexSetStream> SetStreams(
+    const fastgltf::Asset &asset, const fastgltf::Mesh &mesh, std::size_t count,
+    std::string_view prefix, std::uint32_t components)
+{
+	std::vector<VertexSetStream> sets(count);
+	for (std::size_t set = 0; set < count; ++set)
+	{
+		sets[set].components = components;
+		sets[set].type = VertexSetStream::Type::Unorm16;
+		const std::string name = std::format("{}{}", prefix, set);
+		for (const auto &primitive : mesh.primitives)
+		{
+			const auto attribute = primitive.findAttribute(name);
+			if (attribute == primitive.attributes.end())
+				continue;
+			const auto &accessor = asset.accessors[attribute->accessorIndex];
+			if (accessor.type == fastgltf::AccessorType::Vec4)
+				sets[set].components = kRgbaComponents;
+			if (accessor.componentType != fastgltf::ComponentType::UnsignedShort ||
+			    !accessor.normalized)
+				sets[set].type = VertexSetStream::Type::Float;
+		}
+	}
+	return sets;
+}
+
+
+// A primitive's values of a set, appended to the set's: missing ones as fill, an RGB colour's alpha
+// one.
+void ReadSet(
+    const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, const std::string &name,
+    std::size_t vertexCount, float fill, VertexSetStream &set)
+{
+	const std::size_t first = set.values.size();
+	set.values.resize(first + (vertexCount * set.components), fill);
+	const auto attribute = primitive.findAttribute(name);
+	if (attribute == primitive.attributes.end())
+		return;
+	const auto &accessor = asset.accessors[attribute->accessorIndex];
+	const auto store = [&](const auto &value, std::size_t index)
+	{
+		for (glm::length_t component = 0; component < value.length(); ++component)
+			set.values[first + (index * set.components) + static_cast<std::size_t>(component)] =
+			    value[component];
+	};
+	switch (accessor.type)
+	{
+		case fastgltf::AccessorType::Vec2:
+			fastgltf::iterateAccessorWithIndex<glm::vec2>(asset, accessor, store);
+			break;
+		case fastgltf::AccessorType::Vec3:
+			fastgltf::iterateAccessorWithIndex<glm::vec3>(asset, accessor, store);
+			break;
+		default: fastgltf::iterateAccessorWithIndex<glm::vec4>(asset, accessor, store); break;
+	}
+}
+
+
 // A primitive's vertices, its normals left zero where the file has none.
 std::vector<Vertex> ReadVertices(
     const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, std::size_t skinJoints)
@@ -87,14 +156,6 @@ std::vector<Vertex> ReadVertices(
 		fastgltf::iterateAccessorWithIndex<glm::vec3>(
 		    asset, asset.accessors[attribute->accessorIndex],
 		    [&](glm::vec3 value, std::size_t index) { normals[index] = value; });
-	}
-	std::vector<glm::vec2> texCoords(positionAccessor.count, glm::vec2{0.0f});
-	if (const auto attribute = primitive.findAttribute("TEXCOORD_0");
-	    attribute != primitive.attributes.end())
-	{
-		fastgltf::iterateAccessorWithIndex<glm::vec2>(
-		    asset, asset.accessors[attribute->accessorIndex],
-		    [&](glm::vec2 value, std::size_t index) { texCoords[index] = value; });
 	}
 	std::vector<glm::u16vec4> joints(positionAccessor.count, glm::u16vec4{0});
 	std::vector<glm::vec4> weights(positionAccessor.count, glm::vec4{0.0f});
@@ -142,8 +203,6 @@ std::vector<Vertex> ReadVertices(
 		Vertex vertex{};
 		vertex.pos = positions[index];
 		vertex.normal = normals[index];
-		vertex.texCoord = texCoords[index];
-		vertex.color = glm::vec3{1.0f};
 		vertex.joints = glm::uvec4{joints[index]};
 		vertex.weights = weights[index];
 		vertex.joints1 = glm::uvec4{joints1[index]};
@@ -226,9 +285,25 @@ void Model::ReadGltf(const Geometry::GltfFile &file)
 	// Whether each vertex's normal is made here, its file having none.
 	std::vector<bool> madeNormals;
 
+	// Each set's values for every vertex, as the vertices are read; a primitive without one has zeros
+	// for a texture coordinate and white for a colour, as glTF reads a missing COLOR_0.
+	m_name = path;
+	const auto &mesh = asset.meshes[meshIndex];
+	const Geometry::MeshSets &sets = file.Sets(meshIndex);
+	m_texCoordSets = SetStreams(asset, mesh, sets.texCoords.size(), "TEXCOORD_", kTexCoordComponents);
+	m_colorSets = SetStreams(asset, mesh, sets.colors.size(), "COLOR_", kRgbComponents);
+	for (std::size_t set = 0; set < sets.texCoords.size(); ++set)
+	{
+		const Geometry::TexCoordSet &texCoords = sets.texCoords[set];
+		m_texCoordRoles.push_back(texCoords.role);
+		m_texCoordSets[set].dequant = {
+		    texCoords.offset[0], texCoords.offset[1], texCoords.scale[0], texCoords.scale[1]};
+	}
+	m_colorRoles = sets.colors;
+
 	// Every level has the finest's materials, which the material cache makes from its primitives.
 	const auto levels = file.Levels(meshIndex);
-	for (const auto &primitive : asset.meshes[meshIndex].primitives)
+	for (const auto &primitive : mesh.primitives)
 	{
 		if (primitive.type != fastgltf::PrimitiveType::Triangles)
 			throw std::runtime_error("Only triangle glTF primitives are supported: " + path);
@@ -244,6 +319,14 @@ void Model::ReadGltf(const Geometry::GltfFile &file)
 		if (shared == read.end())
 		{
 			const std::vector<Vertex> vertices = ReadVertices(asset, primitive, skinJoints);
+			for (std::size_t set = 0; set < m_texCoordSets.size(); ++set)
+				ReadSet(
+				    asset, primitive, std::format("TEXCOORD_{}", set), vertices.size(), 0.0f,
+				    m_texCoordSets[set]);
+			for (std::size_t set = 0; set < m_colorSets.size(); ++set)
+				ReadSet(
+				    asset, primitive, std::format("COLOR_{}", set), vertices.size(), 1.0f,
+				    m_colorSets[set]);
 			read.push_back({&primitive, m_vertices.size(), vertices.size()});
 			m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
 			madeNormals.resize(

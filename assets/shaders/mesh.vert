@@ -1,8 +1,11 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 #include "draw.glsl"
 #include "frame.glsl"
+#include "material_block.glsl"
 #include "mesh_vertex.glsl"
 
 // Built as shadow_depth.vert with SHADOW_DEPTH, the sun's shadow pass: the same position, skinned
@@ -19,10 +22,13 @@ invariant gl_Position;
 
 // Built as planet.vert with PLANET, for planet.frag, which works out its texture coordinates and
 // normal from the direction out of the body's centre, and so takes neither these nor the vertex
-// normal.
+// normal. The colour is the material's colour set's, white for none; the texture coordinate sets are
+// the ones the material's slots read, fetched from the model's streams, two to a vec4 and zeros for
+// the rest (mesh_tex_coords.glsl).
 #if !defined(DEPTH_ONLY) && !defined(PLANET)
+#define PULLS_SETS
 layout(location = 0) out vec3 fragColor;
-layout(location = 1) out vec2 fragTexCoord;
+layout(location = 10) out vec4 fragTexCoordSets[4];
 #endif
 #if !defined(UNLIT) && !defined(DEPTH_ONLY)
 // Built as unlit.vert with UNLIT, for a program that is not lit and so takes neither.
@@ -84,9 +90,22 @@ void main()
 #else
 	gl_Position = frame.projection * frame.view * renderPosition;
 #endif
-#if !defined(DEPTH_ONLY) && !defined(PLANET)
-	fragColor = inColor;
-	fragTexCoord = inTexCoord;
+#ifdef PULLS_SETS
+	uvec4 sets = MaterialSets();
+	uint vertex = uint(gl_VertexIndex);
+	fragColor = sets.w == 0u ? vec3(1.0) : FetchColor(sets.w - 1u, vertex).rgb;
+	vec4 texCoordSets[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+	for (uint set = 0u; set < kVertexSets; ++set)
+	{
+		if ((sets.z & (1u << set)) == 0u)
+			continue;
+		vec2 texCoord = FetchTexCoord(set, vertex);
+		if (set % 2u == 0u)
+			texCoordSets[set / 2u].xy = texCoord;
+		else
+			texCoordSets[set / 2u].zw = texCoord;
+	}
+	fragTexCoordSets = texCoordSets;
 #endif
 #if !defined(UNLIT) && !defined(DEPTH_ONLY)
 #ifndef PLANET

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -36,12 +37,24 @@ struct LodSettings
 // Whether CookModel takes them: maxLevels at least 1, reduction within (0, 1), maxError at least 0.
 bool IsValid(const LodSettings &settings);
 
+// The roles a model's texture coordinate sets play, and its colour sets, in set order (TEXCOORD_0 and
+// COLOR_0 first), from its cook settings (uvSets, colorSets), and the name of the settings file that
+// gives them, which a refusal names. A mesh takes the first as many as it has.
+struct SetRoles
+{
+	std::vector<std::string> texCoords;
+	std::vector<std::string> colors;
+	std::string settingsName;
+};
+
 // The engine's cooked GLB for a model (docs/rendering.md, "The cooked model"): every mesh with its
 // normals, its tangents by MikkTSpace where it has normals and texture coordinates and no tangents,
 // its vertices in vertex-cache and fetch order, its levels of detail as runs of primitives, its
-// attributes quantised (KHR_mesh_quantization) and its vertex and index views compressed
-// (EXT_meshopt_compression); the nodes, skins, clips, materials, textures and images kept as they
-// are. cookKey is written into the default scene's extras, read back by GltfFile::CookKey.
+// attributes quantised (KHR_mesh_quantization), each texture coordinate set to 16 bits over its own
+// range across the mesh, and its vertex and index views compressed (EXT_meshopt_compression); its sets
+// by role, each texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips,
+// materials, textures and images kept as they are. cookKey is written into the default scene's extras,
+// read back by GltfFile::CookKey.
 //
 // ktxImages, when given, has one KTX 2 file for each of the source's images, in its order, stored in
 // their place as image/ktx2, and every texture then names its image through KHR_texture_basisu (used
@@ -51,8 +64,11 @@ bool IsValid(const LodSettings &settings);
 // source for what it cannot cook: a primitive that is not triangles or has morph targets, a model
 // with no scene, an image that is not embedded and not replaced, ktxImages not one for each image,
 // settings out of range, primitives whose vertices, read apart where they share them, pass
-// kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to.
+// kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to. And, naming the
+// settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one and fewer roles
+// than sets; a material whose texture reads a set its mesh lacks; a texture coordinate that is not
+// finite, or a set whose range a float cannot hold.
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
-    std::span<const std::vector<std::byte>> ktxImages = {});
+    std::span<const std::vector<std::byte>> ktxImages = {}, const SetRoles &roles = {});
 } // namespace Jettison::Geometry

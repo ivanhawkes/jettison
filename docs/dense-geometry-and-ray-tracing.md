@@ -297,9 +297,10 @@ at build time below. As built:
   reported, until a run can delete it (`CookTree.h`).
 - **Settings.** `Cook::Settings` (`Settings.h`): `lod` (`maxLevels`, `reduction`, `maxError`,
   `Geometry::LodSettings`) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
-  2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line). A
-  layer is a YAML document with `version: 1`; the first layer whose patch puts a value out of range
-  is named.
+  2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and
+  `uvSets` and `colorSets`, the roles of a model's sets in their order, at most eight each and none
+  twice ([texture coordinate sets](rendering.md#texture-coordinate-sets)). A layer is a YAML document
+  with `version: 1`; the first layer whose patch puts a value out of range is named.
 - **Colour.** A model's image is sRGB when a material names it as base colour or emission, data
   otherwise (one named as both is refused); a loose image is sRGB when its map is `color` or
   `emissive` (not `detail-color`, which the import script encodes as data). Mipmaps are a box

@@ -343,6 +343,10 @@ class DeviceContext
 	Buffer CreateDeviceBuffer(
 	    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name);
 
+	// Where a buffer made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT is on the device, for a
+	// shader that reads it by address.
+	VkDeviceAddress GetBufferAddress(const Buffer &buffer) const;
+
 	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
 
 	void CopyBufferToImage(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height);

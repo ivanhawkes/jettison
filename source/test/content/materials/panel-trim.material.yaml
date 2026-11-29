@@ -1,0 +1,14 @@
+# The station panel's two texture coordinate sets read at once (models/station/station-panel.glb.yaml
+# names them): the floor grid through its trim set, twice across the panel, and the panels' glow
+# through its unique set, once across it.
+version: 1
+program: mesh
+parameters:
+  - name: emissive
+    value: [1, 0.9, 0.8, 1]
+textures:
+  - slot: baseColor
+    path: textures/debug/floor-grid/floor-grid-color.ktx2
+    uv: trim
+  - slot: emissive
+    path: textures/panels/panels-emissive.ktx2

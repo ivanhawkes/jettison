@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,9 +22,9 @@ namespace Jettison::Render
 //
 // The program format's limits. On the device a material is a block in the frame's material buffer:
 // an index into the texture table for each of its kMaterialTextureSlots slots, in the program's slot
-// order, then its parameters as vec4s, in the program's parameter order
-// (assets/shaders/include/material.glsl, which repeats the slot count). The table is one descriptor
-// array, so the slot count is not the descriptor layout's.
+// order, then the mesh's sets it reads (MaterialSets), then its parameters as vec4s, in the program's
+// parameter order (assets/shaders/include/material_block.glsl, which repeats the slot count). The
+// table is one descriptor array, so the slot count is not the descriptor layout's.
 constexpr std::size_t kMaterialTextureSlots = 16;
 constexpr std::size_t kMaxMaterialParameters = 8;
 constexpr std::uint32_t kMaterialFormatVersion = 1;
@@ -84,6 +86,10 @@ struct MaterialTexture
 
 	// A virtual path (assets/, through the VFS).
 	std::string path;
+
+	// The role of the mesh's texture coordinate set it is read through (docs/rendering.md, "Texture
+	// coordinate sets"); Geometry::kDefaultTexCoordRole when empty.
+	std::string uv;
 };
 
 // A parameter that moves between two values with presentation time. It replaces any static value
@@ -109,6 +115,10 @@ struct MaterialDefinition
 	std::vector<MaterialParameter> parameters;
 	std::vector<MaterialTexture> textures;
 	std::vector<AnimatedParameter> animated;
+
+	// The role of the mesh's colour set the program multiplies by; Geometry::kDefaultColorRole when
+	// empty.
+	std::string vertexColor;
 };
 
 // Read and written through Serialise::YamlArchive; reading also checks what the format alone does
@@ -139,10 +149,40 @@ struct ResolvedMaterial
 	std::vector<glm::vec4> parameters;
 	std::vector<Animation> animations;
 
-	// Per binding, the texture's virtual path, or empty for the slot's fallback.
+	// Per binding, the texture's virtual path, or empty for the slot's fallback, and the role of the
+	// set it reads, empty for the default.
 	std::array<std::string, kMaterialTextureSlots> textures;
 	std::array<TextureFallback, kMaterialTextureSlots> fallbacks{};
+	std::array<std::string, kMaterialTextureSlots> uvRoles;
+	std::string vertexColorRole;
 };
+
+// Which of a mesh's sets a material reads, as its block holds them (material_block.glsl): the texture
+// coordinate set each slot samples through, the sets the vertex stage fetches, one bit a set, and the
+// colour set it multiplies by, none for white.
+struct MaterialSets
+{
+	// What a slot that reads no set holds, which the shader reads as zeros.
+	static constexpr std::uint8_t kNoSet = 0xF;
+
+	std::array<std::uint8_t, kMaterialTextureSlots> slotSets = []
+	{
+		std::array<std::uint8_t, kMaterialTextureSlots> none{};
+		none.fill(kNoSet);
+		return none;
+	}();
+	std::uint32_t texCoordMask{0};
+	std::optional<std::uint32_t> color;
+};
+
+// A material bound to a mesh: its roles found among the mesh's, given in set order (an empty one
+// names none). Only a slot that holds a texture reads a set. A role the material names that the mesh
+// lacks throws std::runtime_error naming the material and the role; the default role the mesh lacks
+// is read as nothing, zeros for a texture coordinate and white for a colour, as a mesh without the
+// attribute always was.
+MaterialSets ResolveSets(
+    const ResolvedMaterial &material, std::span<const std::string> texCoordRoles,
+    std::span<const std::string> colorRoles, std::string_view name);
 
 // The program's defaults, for a draw that names no material.
 ResolvedMaterial ResolveDefaults(const ProgramDefinition &program);

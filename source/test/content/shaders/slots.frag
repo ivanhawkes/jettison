@@ -4,6 +4,7 @@
 
 #include "draw.glsl"
 #include "material.glsl"
+#include "mesh_tex_coords.glsl"
 
 // A fixture of the test content (slots.program.yaml): every one of a program's sixteen texture
 // slots, twice what set 1 held before the texture table, each shown unlit in its own cell of a four
@@ -16,14 +17,13 @@ const uint kColor = 0u;
 const float kCells = 4.0;
 
 layout(location = 0) in vec3 fragColor;
-layout(location = 1) in vec2 fragTexCoord;
 layout(location = 9) flat in vec4 fragEmissiveScale;
 
 layout(location = 0) out vec4 outColor;
 
 void main()
 {
-	vec2 grid = fragTexCoord * kCells;
+	vec2 grid = MaterialTexCoord(0u) * kCells;
 	uvec2 cell = uvec2(clamp(grid, vec2(0.0), vec2(kCells - 1.0)));
 	uint slot = cell.y * uint(kCells) + cell.x;
 	vec4 texel = textureGrad(

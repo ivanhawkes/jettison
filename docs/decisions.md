@@ -469,16 +469,34 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A meshlet's vertices in its page, as the GLB stores them** (2026-11-29, J39). A page holds each
   of its meshlets' vertices in every attribute of the primitive's, at the GLB's component types, so
   a streamed page is drawn without the GLB's streams resident and one fetch, by stream, serves both
-  ([J64](roadmap.md#j64)). Indices into the GLB's vertices alone were rejected: the streams would
+  ([J64](history.md#j64)). Indices into the GLB's vertices alone were rejected: the streams would
   have to stay loaded whole, and they are the bulk of a model's memory, which [J43](roadmap.md#j43)
   streams. The meshlet size, 128 vertices and 128 triangles, was chosen by the cooked meshlets'
   fill, 99% against 74 to 82% for the plan's other two, before a GPU draws them; J40 times the
   three. [Rendering](rendering.md#the-meshlet-page-file)
+- **A model's sets are fetched by address through a table of streams, and a material's roles are
+  resolved into its block** (2026-11-29, J64). A model has one buffer of its texture coordinate and
+  colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,
+  type and, for texture coordinates, its range, then the streams as the cooked GLB stores them. A
+  draw pushes the table's device address and the vertex stage fetches the sets its material's block
+  names, so the mesh shaders ([J40](roadmap.md#j40)) read a page's streams through the same entries
+  at the page's address, and hit shading ([J47](roadmap.md#j47)) a geometry's table by its address,
+  with one decoder for all three. A material's roles are matched to a model's on the CPU, once for
+  each set of roles it is drawn on, and the sets written into its block, which hit shading reads as
+  a draw does. Rejected: matching roles in the shader from a per-model table of role names, a lookup
+  on every fetch; a descriptor per model's streams, which a table of addresses makes unneeded. The
+  position, normal and skin stay in the fixed vertex until J40 pulls them, so this change leaves the
+  depth and shadow passes as they were; buffer device addresses become a device requirement, as
+  descriptor indexing is. A set's range is in the mesh's extras rather than in
+  `KHR_texture_transform` on each material's texture, as `KHR_mesh_quantization` suggests: a range
+  is the mesh's, the material library ([J65](roadmap.md#j65)) replaces the glTF's materials, and the
+  engine is the cooked GLB's reader; another viewer shows a set outside [0, 1] squeezed into it.
+  [Rendering](rendering.md#texture-coordinate-sets)
 - **Texture coordinate sets by role, fetched by vertex pulling** (2026-11-27, the user's). A mesh
   carries up to eight sets, each named by a role in its asset's cook settings, and a material's slot
   reads a role; the shaders fetch only the sets a material reads, from per-mesh streams, on the
   indexed, mesh-shader and ray-traced paths alike. A fixed vertex with every set, or a variant per
-  count of sets, was rejected. [Roadmap J64](roadmap.md#j64)
+  count of sets, was rejected. [Rendering](rendering.md#texture-coordinate-sets)
 - **The material library holds the look** (2026-11-27, the user's). A glTF material's name binds the
   library material of that name, and the glTF's own material values are not read, so a shared
   material changes in one file. [Roadmap J65](roadmap.md#j65)

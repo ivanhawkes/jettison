@@ -316,8 +316,10 @@ defaults), its texture slots (each with a fallback: white, black or a flat norma
 opaque or transparent. A material is checked against its program when it loads, not when it draws.
 Every scene program shares one layout. Its texture slots, up to sixteen (`kMaterialTextureSlots`,
 the program format's limit), and up to eight parameters are a block in the frame's material
-buffer: an index into the texture table for each slot, then the parameters, which
-`material.glsl` reads from the draw's offset (`MaterialTexture`, `MaterialParameter`). A new
+buffer: an index into the texture table for each slot, then the mesh's sets it reads
+([texture coordinate sets](#texture-coordinate-sets)), then the parameters, which
+`material_block.glsl` and `material.glsl` read from the draw's offset (`MaterialTexture`,
+`MaterialParameter`). A new
 program is therefore data plus GLSL, not a new code path.
 
 <a id="a-draws-own-glow"></a>**A draw's own glow.** A mesh's `emissiveScale`
@@ -432,6 +434,48 @@ opaque pass's cost (measured 2026-11-11 and 2026-11-12, [decided](decisions.md#r
 Nothing a frame in flight may read is freed on the spot. A model, or a texture and its element of
 the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
 
+### Texture coordinate sets
+
+A model's texture coordinate sets (`TEXCOORD_n`) and colour sets (`COLOR_n`), up to eight of each
+(`Geometry::kMaxVertexSets`), are streams of their own rather than part of the fixed vertex
+(`Render::Vertex`), which keeps the position, the normal and the skin until the mesh shaders of
+[J40](roadmap.md#j40) pull those too. A set is named by a role, so a material written for one asset
+reads the right set on another whose sets differ in number and order
+([decided](decisions.md#rendering)); the roles are Manifest's art standards'
+([texture coordinate sets](../../manifest/docs/art-standards.md#texture-coordinate-sets)).
+
+- **Roles.** An asset's cook settings name its sets in their order, `uvSets: [unique, trim]` and
+  `colorSets: [base, wear]` ([the cook](dense-geometry-and-ray-tracing.md#the-cook)). A mesh's only
+  set of a kind, named by none, plays the default role, `unique` for texture coordinates and `base`
+  for colours; a model that was not cooked has its first of each so, and the rest unnamed
+  (`Geometry::GltfFile::Sets`). A procedural shape's texture coordinates are `unique`, and its colour
+  `base`.
+- **Reading them.** A material's texture slot names the role it reads, `uv: trim`, `unique` when it
+  names none, and its `vertexColor` the colour set its program multiplies by, `base` when it names
+  none. When a material binds to a model, the material cache finds its roles among the model's
+  (`Render::ResolveSets`) and writes what it found into a block of its own for each set of roles the
+  material is drawn on: each slot's set, the sets the vertex stage fetches, and the colour set. A role
+  the material names and the model lacks makes the draw fall back to the model's own material,
+  logged once, naming the material and the model; the default role the model lacks is read as zeros,
+  or white for a colour, as a mesh without the attribute always was. A model's own material reads
+  the set its glTF texture names (`texCoord`) and its `base` colour set, as glTF's `COLOR_0` is
+  read. Triplanar programs read no set.
+- **On the device.** Each model has a stream buffer: a table of sixteen entries, its texture
+  coordinate sets and then its colour sets (`Render::GpuVertexStream`, `mesh_vertex.glsl`'s
+  `VertexStream`), each the set's offset from the table, its stride, components, type (float, or 16
+  bits unsigned normalised) and, for a texture coordinate set, the offset and scale that take a value
+  back to its range; then each set's values, as the cooked GLB stores them, so a meshlet page's
+  streams ([below](#the-meshlet-page-file)) are read through the same entries at their own address.
+  A draw pushes the table's device address (`draw.glsl`), and `mesh.vert` fetches, by
+  `GL_EXT_buffer_reference`, only the sets the material's block names, handing them on two to a vec4;
+  a fragment program reads a slot's through `MaterialTexCoord` (`mesh_tex_coords.glsl`). Device
+  choice refuses a device without buffer device addresses.
+
+The `trim` reference view draws the generated station panel with
+`source/test/content/materials/panel-trim.material.yaml`, its floor grid through the panel's trim
+set and its glow through its unique set; the render suite resolves one material's roles on meshes
+whose sets differ in number and order.
+
 ### The cooked model
 
 The cook's model file (`Geometry::CookModel`, `geometry/Cook.h`), a binary glTF 2.0 that any
@@ -470,7 +514,8 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   | --- | --- |
   | `POSITION` | float, with its bounds |
   | `NORMAL`, `TANGENT` | 16-bit signed, normalised |
-  | `TEXCOORD_n`, `COLOR_n` | 16-bit unsigned, normalised, where every value is within [0, 1]; float otherwise, kept exactly |
+  | `TEXCOORD_n` | 16-bit unsigned, normalised, over the set's own range across the mesh, which the mesh's extras give |
+  | `COLOR_n` | 16-bit unsigned, normalised, where every value is within [0, 1]; float otherwise, kept exactly |
   | `WEIGHTS_n` | 16-bit unsigned, normalised, clamped to [0, 1] as glTF requires, with a warning naming the file, mesh, primitive and attribute |
   | `JOINTS_n` | 8-bit unsigned, or 16-bit past joint 255 |
   | any other | float |
@@ -487,6 +532,19 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   `{"jettison": {"levels": [{"primitives": 2, "error": 0}, {"primitives": 2, "error": 0.0037}]}}`;
   levels that are empty, a finest level's error that is not 0, or an error past a float's range or
   less than the finer level's, are refused as malformed.
+- **Sets.** The mesh's extras name its sets by role ([texture coordinate
+  sets](#texture-coordinate-sets)), each texture coordinate set with the offset and scale that take its
+  16 bits back to its range, `offset + scale × value`:
+  `"uvSets": [{"role": "unique", "offset": [0, 0], "scale": [1, 1]}], "colorSets": ["base"]`. More
+  than eight of a kind, a role that is not a string, an offset or scale that is not two floats, or
+  not as many sets as the mesh has, is refused. The cook refuses, naming the model and its settings
+  file, a mesh with more than eight sets of a kind or with more than one and fewer roles than sets, a
+  glTF material whose texture reads a set its mesh lacks, and a texture coordinate that is not finite.
+  A material file is bound to a mesh by a scene, which the cook does not read, so the material cache
+  checks its roles when it draws; the material library ([J65](roadmap.md#j65)) binds one in the cook.
+  The range is in the extras, not in `KHR_texture_transform` on each material's texture as
+  `KHR_mesh_quantization` suggests, so another glTF viewer shows a set outside [0, 1] squeezed into it
+  ([decided](decisions.md#rendering)).
 - **The cook key.** `{"jettison": {"cookKey": "..."}}` in the default scene's extras, what the cook
   record names the source by (`GltfFile::CookKey`, empty for a file that was not cooked).
 - **The rest, as it was.** Nodes, materials, textures, samplers, cameras and lights are copied. A
@@ -523,8 +581,8 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
   its refined group's (the finer group it was simplified from) is not, or it has none.
 - **Vertices.** A meshlet's vertices are its own, every attribute of the primitive's as the GLB
   stores it (the same component type, normalisation and count, each vertex's value padded to whole
-  words), so one fetch serves a page and the GLB's streams alike ([J64](roadmap.md#j64)); its
-  triangles are three local indices a byte each.
+  words), so one fetch serves a page and the GLB's streams alike ([texture coordinate
+  sets](#texture-coordinate-sets)); its triangles are three local indices a byte each.
 - **Pages.** A part's meshlets fill pages in group order, a meshlet never split, each page decoding
   to at most 128 KiB (`kMeshletPageBytes`), the pool page [J43](roadmap.md#j43) streams into: for
   each stream in turn, the page's vertices at its stride, then each meshlet's triangles, the whole
@@ -787,6 +845,16 @@ animated:
     period: 7
     from: [1, 0.92, 0.82, 1.2]
     to: [1, 1, 1, 2.4]
+```
+
+A slot reads a texture coordinate set by its role (`uv`, [texture coordinate
+sets](#texture-coordinate-sets)), as `source/test/content/materials/panel-trim.material.yaml` does:
+
+```yaml
+textures:
+  - slot: baseColor
+    path: textures/debug/floor-grid/floor-grid-color.ktx2
+    uv: trim
 ```
 
 A mesh names a material by path, as the deck in `source/test/content/scene/main.yaml` does with

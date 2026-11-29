@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -31,6 +32,34 @@ namespace Jettison::Geometry
 inline constexpr std::size_t kMaxReadVertices = 22'369'621;
 
 inline constexpr std::size_t kMaxReadIndices = 67'108'864;
+
+// The most texture coordinate sets a mesh has, and the most colour sets: a material reads its sets
+// through its sixteen texture slots, and the art standards hold a mesh to eight
+// (docs/rendering.md, "Texture coordinate sets").
+inline constexpr std::size_t kMaxVertexSets = 8;
+
+// The role a mesh's only set of a kind plays when its cook settings name none, and the role a
+// material reads when it names none.
+inline constexpr std::string_view kDefaultTexCoordRole = "unique";
+
+inline constexpr std::string_view kDefaultColorRole = "base";
+
+// A texture coordinate set as a reader takes it: its role, empty for one nothing names, and how a
+// value its accessor gives maps back to the set's own, offset + scale * value, the cook having
+// quantised it to 16 bits over its range.
+struct TexCoordSet
+{
+	std::string role;
+	std::array<float, 2> offset{0.0f, 0.0f};
+	std::array<float, 2> scale{1.0f, 1.0f};
+};
+
+// A mesh's sets in their order, TEXCOORD_0 and COLOR_0 first.
+struct MeshSets
+{
+	std::vector<TexCoordSet> texCoords;
+	std::vector<std::string> colors;
+};
 
 // A level of detail of one mesh: a run of its primitives and its geometric error, the furthest its
 // surface strays from the finest level's, in the mesh's own units. Every level has the primitives
@@ -98,6 +127,14 @@ class GltfFile
 		return m_levels.at(mesh);
 	}
 
+	// A mesh's sets: as its cook extras name them, or for a file that was not cooked, as many as
+	// SetCount finds up to kMaxVertexSets, the first of each kind by its default role and the rest
+	// by none.
+	const MeshSets &Sets(std::size_t mesh) const
+	{
+		return m_sets.at(mesh);
+	}
+
 	// What the cook wrote it from (CookModel's cookKey); empty for a file that was not cooked.
 	const std::string &CookKey() const
 	{
@@ -110,6 +147,7 @@ class GltfFile
 	std::unique_ptr<fastgltf::Asset> m_pAsset;
 	std::string m_name;
 	std::vector<std::vector<MeshLevel>> m_levels;
+	std::vector<MeshSets> m_sets;
 	std::string m_cookKey;
 };
 
@@ -118,6 +156,10 @@ class GltfFile
 // vertices. A normal the renderer or the cook makes is summed over all such primitives' triangles, so
 // a cooked and an uncooked file shade alike across the split.
 bool SameVertices(const fastgltf::Primitive &a, const fastgltf::Primitive &b);
+
+// How many sets of a kind a mesh has, its prefix TEXCOORD_ or COLOR_: the first n from 0 that none of
+// its primitives has an attribute for.
+std::size_t SetCount(const fastgltf::Mesh &mesh, std::string_view prefix);
 
 // For each of a mesh's primitives, the first that shares its vertices (SameVertices), itself if no
 // earlier one does: found through a sorted map, so a mesh of many primitives costs no more than

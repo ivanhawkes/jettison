@@ -86,6 +86,7 @@ class ModelCache
 		std::uint64_t frame{0};
 		Buffer vertexBuffer{};
 		Buffer indexBuffer{};
+		Buffer streamBuffer{};
 	};
 
 	// The model's buffers and own materials into the queues, as of this frame.

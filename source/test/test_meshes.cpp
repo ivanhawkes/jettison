@@ -22,7 +22,8 @@
 // jettison_test_meshes <directory>: the dense test meshes, written as GLB files under <directory>, the
 // test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): two
 // asteroids, displaced icospheres, and a station's kit of a corridor, a junction and a panel. Each
-// has positions, texture coordinates and a material, and no normals, which the cook makes. The same
+// has positions, texture coordinates and a material, and no normals, which the cook makes; the panel
+// has a second set, its trim, which its cook settings name (station-panel.glb.yaml). The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -130,6 +131,10 @@ constexpr int kPanelCells = 128;
 
 constexpr int kPanelTiles = 4;
 
+// The panel's trim set repeats across it twice where its unique set spans it once, so it is plain which
+// set a texture is read through.
+constexpr float kPanelTrimRepeats = 2.0f;
+
 constexpr float kPanelGrooveWidth = 0.06f;
 
 constexpr float kPanelGrooveDepth = 0.04f;
@@ -149,6 +154,9 @@ struct Mesh
 {
 	std::vector<glm::vec3> positions;
 	std::vector<glm::vec2> texCoords;
+
+	// A second set, TEXCOORD_1, for a mesh that has one.
+	std::vector<glm::vec2> trimCoords;
 	std::vector<std::uint32_t> indices;
 };
 
@@ -325,6 +333,8 @@ Mesh MakePanel()
 		        (at.x - 0.5f) * kPanelSize, inGroove ? -kPanelGrooveDepth : 0.0f,
 		        (0.5f - at.y) * kPanelSize};
 	    });
+	for (const glm::vec2 &at : mesh.texCoords)
+		mesh.trimCoords.push_back(at * kPanelTrimRepeats);
 	return mesh;
 }
 
@@ -344,6 +354,7 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 	Append(bytes, mesh.positions);
 	Append(bytes, mesh.texCoords);
 	Append(bytes, mesh.indices);
+	Append(bytes, mesh.trimCoords);
 	fastgltf::Buffer buffer{};
 	buffer.byteLength = bytes.size();
 	buffer.data = fastgltf::sources::Vector{std::move(bytes)};
@@ -352,9 +363,14 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 	const std::size_t positionBytes = mesh.positions.size() * sizeof(glm::vec3);
 	const std::size_t texCoordBytes = mesh.texCoords.size() * sizeof(glm::vec2);
 	const std::size_t indexBytes = mesh.indices.size() * sizeof(std::uint32_t);
-	for (const auto [offset, length] :
-	     {std::pair{std::size_t{0}, positionBytes}, std::pair{positionBytes, texCoordBytes},
-	      std::pair{positionBytes + texCoordBytes, indexBytes}})
+	const std::size_t trimBytes = mesh.trimCoords.size() * sizeof(glm::vec2);
+	std::vector<std::pair<std::size_t, std::size_t>> views{
+	    {0, positionBytes},
+	    {positionBytes, texCoordBytes},
+	    {positionBytes + texCoordBytes, indexBytes}};
+	if (trimBytes != 0)
+		views.emplace_back(positionBytes + texCoordBytes + indexBytes, trimBytes);
+	for (const auto [offset, length] : views)
 	{
 		fastgltf::BufferView view{};
 		view.bufferIndex = 0;
@@ -376,6 +392,9 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 	accessor(1, mesh.texCoords.size(), fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 	accessor(
 	    2, mesh.indices.size(), fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+	if (!mesh.trimCoords.empty())
+		accessor(
+		    3, mesh.trimCoords.size(), fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 
 	// glTF requires a position accessor's bounds.
 	glm::vec3 low = mesh.positions.front();
@@ -405,6 +424,8 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 
 	fastgltf::Primitive primitive{};
 	primitive.attributes = {{"POSITION", 0}, {"TEXCOORD_0", 1}};
+	if (!mesh.trimCoords.empty())
+		primitive.attributes.push_back({"TEXCOORD_1", 3});
 	primitive.indicesAccessor = 2;
 	primitive.materialIndex = 0;
 	fastgltf::Mesh gltfMesh{};

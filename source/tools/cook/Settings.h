@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 #include <jettison/geometry/Cook.h>
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 
 namespace Jettison::Cook
@@ -45,11 +47,20 @@ struct TextureSettings
 //   lod: {maxLevels: 3, reduction: 0.5, maxError: 0.02}
 //   meshlets: {maxVertices: 128, maxTriangles: 128}
 //   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true}
+//   uvSets: [unique, trim]
+//   colorSets: [base]
 struct Settings
 {
 	Geometry::LodSettings lod;
 	Geometry::MeshletSettings meshlets;
 	TextureSettings textures;
+
+	// The roles of a model's texture coordinate sets and of its colour sets, in set order, at most
+	// Geometry::kMaxVertexSets of each, none repeated (Geometry::SetRoles): a mesh with more than one
+	// set of a kind needs them, and one with a single set and none named reads it by the kind's
+	// default role.
+	std::vector<std::string> uvSets;
+	std::vector<std::string> colorSets;
 };
 
 // A layer's name, which its errors and the cook key carry, and its text.

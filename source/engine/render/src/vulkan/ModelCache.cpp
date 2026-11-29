@@ -95,10 +95,11 @@ const Model *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 		if (found == m_shapes.end())
 		{
 			std::vector<Model::MeshLevel> levels;
-			for (MeshLod &lod : GenerateLods(*mesh.shape, mesh.color, mesh.innerRadius))
+			for (MeshLod &lod : GenerateLods(*mesh.shape, mesh.innerRadius))
 				levels.push_back(
-				    {std::move(lod.mesh.vertices), std::move(lod.mesh.indices), lod.error});
-			auto pModel = Model::FromMeshes(std::move(levels), key);
+				    {std::move(lod.mesh.vertices), std::move(lod.mesh.texCoords),
+				     std::move(lod.mesh.indices), lod.error});
+			auto pModel = Model::FromMeshes(std::move(levels), mesh.color, key);
 			pModel->Upload(*m_pDeviceContext, key);
 			found = m_shapes.emplace(key, ShapeModel{std::move(pModel), m_frame}).first;
 		}
@@ -157,13 +158,14 @@ void ModelCache::Retire(Model &model)
 	// this one is gone, so they go with it, now.
 	m_materials.Forget(model);
 	Retired retired{m_frame};
-	model.TakeBuffers(retired.vertexBuffer, retired.indexBuffer);
+	model.TakeBuffers(retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer);
 	m_retired.push_back(retired);
 }
 
 
 void ModelCache::Free(Retired &retired)
 {
+	m_pDeviceContext->DestroyBuffer(retired.streamBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.indexBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.vertexBuffer);
 }

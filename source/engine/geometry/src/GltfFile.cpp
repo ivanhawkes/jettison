@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <format>
 #include <fstream>
 #include <initializer_list>
@@ -16,8 +17,10 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <tuple>
 #include <utility>
@@ -103,9 +106,16 @@ bool IsGltf(std::string_view path)
 
 // The extras as parsed; fastgltf's callback cannot throw through the parser, so a malformed one is
 // noted and refused once it returns.
+struct ParsedSets
+{
+	std::optional<std::vector<TexCoordSet>> texCoords;
+	std::optional<std::vector<std::string>> colors;
+};
+
 struct ParsedExtras
 {
 	std::vector<std::pair<std::size_t, std::vector<MeshLevel>>> levels;
+	std::vector<std::pair<std::size_t, ParsedSets>> sets;
 	std::string cookKey;
 	bool malformed{false};
 };
@@ -119,6 +129,69 @@ bool ReadNumber(simdjson::dom::element element, double &value)
 	if (element.get(integer) != simdjson::SUCCESS)
 		return false;
 	value = static_cast<double>(integer);
+	return true;
+}
+
+
+// Two finite numbers a float holds.
+bool ReadPair(simdjson::dom::element element, std::array<float, 2> &pair)
+{
+	simdjson::dom::array array;
+	if (element.get(array) != simdjson::SUCCESS || array.size() != pair.size())
+		return false;
+	std::size_t index = 0;
+	for (const simdjson::dom::element value : array)
+	{
+		double read{};
+		if (!ReadNumber(value, read) || !std::isfinite(read) ||
+		    std::abs(read) > std::numeric_limits<float>::max())
+			return false;
+		pair[index++] = static_cast<float>(read);
+	}
+	return true;
+}
+
+
+// A mesh's sets, which a file whose extras lack them has none of: at most kMaxVertexSets of each kind,
+// each role a string, a texture coordinate set's offset and scale pairs of floats.
+bool ReadSets(simdjson::dom::object ours, ParsedSets &sets)
+{
+	simdjson::dom::element element;
+	if (ours[kTexCoordSetsName].get(element) == simdjson::SUCCESS)
+	{
+		simdjson::dom::array array;
+		if (element.get(array) != simdjson::SUCCESS || array.size() > kMaxVertexSets)
+			return false;
+		auto &read = sets.texCoords.emplace();
+		for (const simdjson::dom::element set : array)
+		{
+			TexCoordSet texCoords;
+			std::string_view role;
+			simdjson::dom::element offset;
+			simdjson::dom::element scale;
+			if (set[kRoleName].get(role) != simdjson::SUCCESS ||
+			    set[kOffsetName].get(offset) != simdjson::SUCCESS ||
+			    set[kScaleName].get(scale) != simdjson::SUCCESS ||
+			    !ReadPair(offset, texCoords.offset) || !ReadPair(scale, texCoords.scale))
+				return false;
+			texCoords.role = role;
+			read.push_back(std::move(texCoords));
+		}
+	}
+	if (ours[kColorSetsName].get(element) == simdjson::SUCCESS)
+	{
+		simdjson::dom::array array;
+		if (element.get(array) != simdjson::SUCCESS || array.size() > kMaxVertexSets)
+			return false;
+		auto &read = sets.colors.emplace();
+		for (const simdjson::dom::element set : array)
+		{
+			std::string_view role;
+			if (set.get(role) != simdjson::SUCCESS)
+				return false;
+			read.emplace_back(role);
+		}
+	}
 	return true;
 }
 
@@ -171,6 +244,13 @@ void ReadExtras(
 		first += static_cast<std::uint32_t>(count);
 	}
 	parsed.levels.emplace_back(index, std::move(read));
+	ParsedSets sets;
+	if (!ReadSets(ours, sets))
+	{
+		parsed.malformed = true;
+		return;
+	}
+	parsed.sets.emplace_back(index, std::move(sets));
 }
 
 
@@ -945,7 +1025,57 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		if (pFile->m_levels[mesh].empty())
 			pFile->m_levels[mesh] = {
 			    {0, static_cast<std::uint32_t>(meshes[mesh].primitives.size()), 0.0f}};
+
+	// The cook names every set a mesh has; a file that was not cooked has its first of each kind by
+	// its default role, the rest by none, and no more than a reader takes.
+	pFile->m_sets.resize(meshes.size());
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		MeshSets &sets = pFile->m_sets[mesh];
+		sets.texCoords.resize(std::min(SetCount(meshes[mesh], "TEXCOORD_"), kMaxVertexSets));
+		sets.colors.resize(std::min(SetCount(meshes[mesh], "COLOR_"), kMaxVertexSets));
+		if (!sets.texCoords.empty())
+			sets.texCoords.front().role = kDefaultTexCoordRole;
+		if (!sets.colors.empty())
+			sets.colors.front() = kDefaultColorRole;
+	}
+	for (auto &[mesh, sets] : extras.sets)
+	{
+		// The levels' own check has held the mesh to the file's.
+		MeshSets &named = pFile->m_sets[mesh];
+		const auto check = [&](std::size_t count, std::size_t has, std::string_view kind)
+		{
+			if (count != has)
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's extras name {} {} sets for mesh {}, which has {}: {}", count,
+				        kind, mesh, has, pFile->m_name));
+		};
+		if (sets.texCoords)
+		{
+			check(sets.texCoords->size(), SetCount(meshes[mesh], "TEXCOORD_"), "texture coordinate");
+			named.texCoords = std::move(*sets.texCoords);
+		}
+		if (sets.colors)
+		{
+			check(sets.colors->size(), SetCount(meshes[mesh], "COLOR_"), "colour");
+			named.colors = std::move(*sets.colors);
+		}
+	}
 	return pFile;
+}
+
+
+std::size_t SetCount(const fastgltf::Mesh &mesh, std::string_view prefix)
+{
+	for (std::size_t count = 0;; ++count)
+	{
+		const std::string name = std::format("{}{}", prefix, count);
+		if (std::ranges::none_of(
+		        mesh.primitives, [&](const fastgltf::Primitive &primitive)
+		        { return primitive.findAttribute(name) != primitive.attributes.end(); }))
+			return count;
+	}
 }
 
 

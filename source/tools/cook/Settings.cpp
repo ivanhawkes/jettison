@@ -1,7 +1,9 @@
 #include "Settings.h"
 
 #include <format>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include <jettison/reflect/Reflect.h>
@@ -36,10 +38,30 @@ void RegisterTypes()
 		RegisterType<Settings>("Cook.Settings")
 		    .Field<&Settings::lod>("lod", Attribute::Saved)
 		    .Field<&Settings::meshlets>("meshlets", Attribute::Saved)
-		    .Field<&Settings::textures>("textures", Attribute::Saved);
+		    .Field<&Settings::textures>("textures", Attribute::Saved)
+		    .Field<&Settings::uvSets>("uvSets", Attribute::Saved)
+		    .Field<&Settings::colorSets>("colorSets", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
+}
+
+
+// What is wrong with a list of roles, or empty.
+std::string RolesProblem(const std::vector<std::string> &roles, std::string_view key)
+{
+	if (roles.size() > Geometry::kMaxVertexSets)
+		return std::format(
+		    "{} names more than the {} sets a mesh may have", key, Geometry::kMaxVertexSets);
+	std::set<std::string_view> seen;
+	for (const std::string &role : roles)
+	{
+		if (role.empty())
+			return std::format("{} names a set with no role", key);
+		if (!seen.insert(role).second)
+			return std::format("{} names the role '{}' twice", key, role);
+	}
+	return {};
 }
 
 
@@ -61,7 +83,9 @@ std::string Problem(const Settings &settings)
 		return std::format(
 		    "textures need a quality of 0 to {} and a zstdLevel of 1 to {}",
 		    TextureSettings::kMaxQuality, TextureSettings::kMaxZstdLevel);
-	return {};
+	if (std::string problem = RolesProblem(settings.uvSets, "uvSets"); !problem.empty())
+		return problem;
+	return RolesProblem(settings.colorSets, "colorSets");
 }
 } // namespace
 

@@ -20,6 +20,9 @@ void DeviceContext::CreateAllocator()
 	createInfo.instance = m_instance;
 	createInfo.physicalDevice = m_physicalDevice;
 	createInfo.device = m_logicalDevice;
+
+	// The model streams are read by address (Model.h), which their memory has to allow.
+	createInfo.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
 	if (vmaCreateAllocator(&createInfo, &m_allocator) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the Vulkan Memory Allocator");
 }
@@ -135,6 +138,15 @@ Buffer DeviceContext::CreateDeviceBuffer(
 	}
 	DestroyBuffer(staging);
 	return buffer;
+}
+
+
+VkDeviceAddress DeviceContext::GetBufferAddress(const Buffer &buffer) const
+{
+	VkBufferDeviceAddressInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+	info.buffer = buffer.handle;
+	return vkGetBufferDeviceAddress(m_logicalDevice, &info);
 }
 
 

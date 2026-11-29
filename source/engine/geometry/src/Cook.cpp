@@ -614,13 +614,41 @@ bool Within(const Stream &stream, float low, float high)
 }
 
 
-// KHR_mesh_quantization's types by attribute: unit vectors and weights in 16 bits normalised, weights
-// clamped to [0, 1] as glTF requires them to be (CookMesh warns of it); colours and texture
-// coordinates in 16 bits normalised where every value lies within [0, 1], float otherwise, so an HDR
-// colour or a tiling coordinate is kept exactly; joints in 8 bits where they fit; positions, and any
-// attribute the cook does not know, stay float.
-StoredStream Store(const Stream &stream, std::size_t vertexCount)
+// A texture coordinate set in 16 bits normalised over its range across the mesh, which set gives:
+// what a set needs of its precision whatever its range, a tiling one's or a trim sheet's.
+StoredStream StoreTexCoords(const Stream &stream, std::size_t vertexCount, const TexCoordSet &set)
 {
+	StoredStream stored{
+	    fastgltf::ComponentType::UnsignedShort,
+	    true,
+	    AlignUp(sizeof(std::uint16_t) * stream.components),
+	    {}};
+	stored.bytes.resize(stored.stride * vertexCount);
+	for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
+		for (std::uint32_t component = 0; component < stream.components; ++component)
+		{
+			const float value = stream.values[(vertex * stream.components) + component];
+			const float scale = set.scale.at(component);
+			const float at = scale == 0.0f ? 0.0f : (value - set.offset.at(component)) / scale;
+			const auto stored16 =
+			    static_cast<std::uint16_t>(std::lround(std::clamp(at, 0.0f, 1.0f) * kUnorm16));
+			std::memcpy(
+			    stored.bytes.data() + (vertex * stored.stride) + (component * sizeof(std::uint16_t)),
+			    &stored16, sizeof stored16);
+		}
+	return stored;
+}
+
+
+// KHR_mesh_quantization's types by attribute: unit vectors and weights in 16 bits normalised, weights
+// clamped to [0, 1] as glTF requires them to be (CookMesh warns of it); texture coordinates in 16 bits
+// over their set's range (StoreTexCoords); colours in 16 bits normalised where every value lies within
+// [0, 1], float otherwise, so an HDR colour is kept exactly; joints in 8 bits where they fit;
+// positions, and any attribute the cook does not know, stay float.
+StoredStream Store(const Stream &stream, std::size_t vertexCount, const TexCoordSet *pSet)
+{
+	if (pSet != nullptr)
+		return StoreTexCoords(stream, vertexCount, *pSet);
 	const auto within = [&](float low, float high) { return Within(stream, low, high); };
 	const auto snorm16 = [](float value)
 	{ return static_cast<std::int16_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * kSnorm16)); };
@@ -631,8 +659,7 @@ StoredStream Store(const Stream &stream, std::size_t vertexCount)
 	if (name == "NORMAL" || name == "TANGENT")
 		return Quantise<std::int16_t>(
 		    stream, vertexCount, fastgltf::ComponentType::Short, true, snorm16);
-	const bool unitRange = name.starts_with("COLOR_") || name.starts_with("TEXCOORD_");
-	if (name.starts_with("WEIGHTS_") || (unitRange && within(0.0f, 1.0f)))
+	if (name.starts_with("WEIGHTS_") || (name.starts_with("COLOR_") && within(0.0f, 1.0f)))
 		return Quantise<std::uint16_t>(
 		    stream, vertexCount, fastgltf::ComponentType::UnsignedShort, true, unorm16);
 	if (name.starts_with("JOINTS_"))
@@ -651,9 +678,10 @@ StoredStream Store(const Stream &stream, std::size_t vertexCount)
 
 
 std::size_t AddVertexStream(
-    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount)
+    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount,
+    const TexCoordSet *pSet)
 {
-	const StoredStream stored = Store(stream, vertexCount);
+	const StoredStream stored = Store(stream, vertexCount, pSet);
 	std::vector<unsigned char> encoded(meshopt_encodeVertexBufferBound(vertexCount, stored.stride));
 	encoded.resize(meshopt_encodeVertexBufferLevel(
 	    encoded.data(), encoded.size(), stored.bytes.data(), vertexCount, stored.stride,
@@ -687,21 +715,148 @@ std::size_t AddIndices(
 }
 
 
-std::string LevelsExtras(const std::vector<Level> &levels)
+// The mesh's levels and its sets (Extras.h).
+std::string MeshExtras(
+    const std::vector<Level> &levels, const std::vector<TexCoordSet> &texCoords,
+    const std::vector<std::string> &colors)
 {
 	std::string json = std::format("{{\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
 		json += std::format(
 		    "{}{{\"{}\":{},\"{}\":{}}}", index == 0 ? "" : ",", kPrimitivesName,
 		    levels[index].indices.size(), kErrorName, levels[index].error);
+	json += std::format("],\"{}\":[", kTexCoordSetsName);
+	for (std::size_t index = 0; index < texCoords.size(); ++index)
+	{
+		const TexCoordSet &set = texCoords[index];
+		json += std::format(
+		    "{}{{\"{}\":{},\"{}\":[{},{}],\"{}\":[{},{}]}}", index == 0 ? "" : ",", kRoleName,
+		    JsonString(set.role), kOffsetName, set.offset[0], set.offset[1], kScaleName, set.scale[0],
+		    set.scale[1]);
+	}
+	json += std::format("],\"{}\":[", kColorSetsName);
+	for (std::size_t index = 0; index < colors.size(); ++index)
+		json += std::format("{}{}", index == 0 ? "" : ",", JsonString(colors[index]));
 	return json + "]}}";
+}
+
+
+// The roles a mesh's sets of a kind play, as many as it has: its settings' first ones, or the default
+// role for its only set when they name none.
+std::vector<std::string> MeshRoles(
+    const GltfFile &source, const fastgltf::Mesh &mesh, std::string_view prefix, std::string_view kind,
+    std::string_view key, std::span<const std::string> named, std::string_view defaultRole,
+    std::string_view settings)
+{
+	const std::size_t count = SetCount(mesh, prefix);
+	if (count > kMaxVertexSets)
+		throw Error(
+		    source, std::format(
+		                "mesh '{}' has {} {} sets, more than the {} a mesh may have (named in {})",
+		                mesh.name, count, kind, kMaxVertexSets, settings));
+	if (count == 1 && named.empty())
+		return {std::string{defaultRole}};
+	if (named.size() < count)
+		throw Error(
+		    source,
+		    std::format(
+		        "mesh '{}' has {} {} sets, and {} names {} of them with {}: a mesh with more than one "
+		        "names each by its role",
+		        mesh.name, count, kind, settings, named.size(), key));
+	return {named.begin(), named.begin() + static_cast<std::ptrdiff_t>(count)};
+}
+
+
+// A material of the mesh's whose texture reads a texture coordinate set it lacks; with none, set 0 is
+// the one a texture reads by default, which the renderer gives zeros.
+void CheckMaterialSets(
+    const GltfFile &source, const fastgltf::Mesh &mesh, std::size_t sets, std::string_view settings)
+{
+	const auto &asset = source.Asset();
+	for (const auto &primitive : mesh.primitives)
+	{
+		if (!primitive.materialIndex)
+			continue;
+		const fastgltf::Material &material = asset.materials.at(*primitive.materialIndex);
+		const auto check = [&](const auto &texture, std::string_view slot)
+		{
+			if (texture && texture->texCoordIndex >= std::max<std::size_t>(sets, 1))
+				throw Error(
+				    source,
+				    std::format(
+				        "material '{}' reads texture coordinate set {} for its {} texture, and "
+				        "mesh '{}' has {} (uvSets in {})",
+				        material.name, texture->texCoordIndex, slot, mesh.name, sets, settings));
+		};
+		check(material.pbrData.baseColorTexture, "base colour");
+		check(material.pbrData.metallicRoughnessTexture, "metallic-roughness");
+		check(material.normalTexture, "normal");
+		check(material.occlusionTexture, "occlusion");
+		check(material.emissiveTexture, "emissive");
+	}
+}
+
+
+// Each texture coordinate set's range across the mesh's primitives, with its role, as the offset and
+// scale that take its 16 bits back to it. A set no primitive has values for maps as it is.
+std::vector<TexCoordSet> TexCoordRanges(
+    const GltfFile &source, const fastgltf::Mesh &mesh, const std::vector<Primitive> &primitives,
+    std::span<const std::string> roles)
+{
+	std::vector<TexCoordSet> sets(roles.size());
+	for (std::size_t set = 0; set < sets.size(); ++set)
+	{
+		sets[set].role = roles[set];
+		const std::string name = std::format("TEXCOORD_{}", set);
+		std::array<float, 2> low{
+		    std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()};
+		std::array<float, 2> high{-low[0], -low[1]};
+		for (const Primitive &primitive : primitives)
+		{
+			const auto stream = std::ranges::find(primitive.streams, name, &Stream::name);
+			if (stream == primitive.streams.end())
+				continue;
+			for (std::size_t index = 0; index < stream->values.size(); ++index)
+			{
+				const float value = stream->values[index];
+				if (!std::isfinite(value))
+					throw Error(
+					    source,
+					    std::format("mesh '{}': {} has a value that is not finite", mesh.name, name));
+				const std::size_t component = index % low.size();
+				low.at(component) = std::min(low.at(component), value);
+				high.at(component) = std::max(high.at(component), value);
+			}
+		}
+		for (std::size_t component = 0; component < low.size(); ++component)
+		{
+			if (low.at(component) > high.at(component))
+				continue;
+			sets[set].offset.at(component) = low.at(component);
+			sets[set].scale.at(component) = high.at(component) - low.at(component);
+			if (!std::isfinite(sets[set].scale.at(component)))
+				throw Error(
+				    source,
+				    std::format("mesh '{}': {} spans more than a float holds", mesh.name, name));
+		}
+	}
+	return sets;
 }
 
 
 fastgltf::Mesh CookMesh(
     const GltfFile &source, const fastgltf::Mesh &mesh, const LodSettings &settings,
-    fastgltf::Asset &out, Writer &writer, std::string &extras)
+    const SetRoles &roles, fastgltf::Asset &out, Writer &writer, std::string &extras)
 {
+	const std::string settingsName =
+	    roles.settingsName.empty() ? std::string{"its cook settings"} : roles.settingsName;
+	const std::vector<std::string> texCoordRoles = MeshRoles(
+	    source, mesh, "TEXCOORD_", "texture coordinate", "uvSets", roles.texCoords,
+	    kDefaultTexCoordRole, settingsName);
+	const std::vector<std::string> colorRoles = MeshRoles(
+	    source, mesh, "COLOR_", "colour", "colorSets", roles.colors, kDefaultColorRole, settingsName);
+	CheckMaterialSets(source, mesh, texCoordRoles.size(), settingsName);
+
 	std::vector<Primitive> primitives;
 	for (const auto &primitive : mesh.primitives)
 	{
@@ -721,14 +876,21 @@ fastgltf::Mesh CookMesh(
 		Optimise(read);
 	}
 	const std::vector<Level> levels = BuildLevels(primitives, settings);
+	const std::vector<TexCoordSet> texCoords = TexCoordRanges(source, mesh, primitives, texCoordRoles);
 
 	std::vector<std::vector<fastgltf::Attribute>> attributes;
 	for (const Primitive &primitive : primitives)
 	{
 		auto &written = attributes.emplace_back();
 		for (const Stream &stream : primitive.streams)
+		{
+			const TexCoordSet *pSet = nullptr;
+			for (std::size_t set = 0; set < texCoords.size(); ++set)
+				if (stream.name == std::format("TEXCOORD_{}", set))
+					pSet = &texCoords[set];
 			written.push_back(
-			    {stream.name, AddVertexStream(out, writer, stream, primitive.vertexCount)});
+			    {stream.name, AddVertexStream(out, writer, stream, primitive.vertexCount, pSet)});
+		}
 	}
 
 	fastgltf::Mesh cooked{};
@@ -745,7 +907,7 @@ fastgltf::Mesh CookMesh(
 			    AddIndices(out, writer, level.indices[index], primitives[index].vertexCount);
 			cooked.primitives.push_back(std::move(primitive));
 		}
-	extras = LevelsExtras(levels);
+	extras = MeshExtras(levels, texCoords, colorRoles);
 	return cooked;
 }
 
@@ -793,7 +955,7 @@ bool IsValid(const LodSettings &settings)
 
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
-    std::span<const std::vector<std::byte>> ktxImages)
+    std::span<const std::vector<std::byte>> ktxImages, const SetRoles &roles)
 {
 	if (!IsValid(settings))
 		throw Error(source, "its level-of-detail settings are out of range");
@@ -860,7 +1022,7 @@ std::vector<std::byte> CookModel(
 	extras.meshes.resize(asset.meshes.size());
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
 		out.meshes.push_back(
-		    CookMesh(source, asset.meshes[index], settings, out, writer, extras.meshes[index]));
+		    CookMesh(source, asset.meshes[index], settings, roles, out, writer, extras.meshes[index]));
 
 	// A clip's times are often shared by its samplers, so each accessor is copied once.
 	std::map<std::size_t, std::size_t> copied;

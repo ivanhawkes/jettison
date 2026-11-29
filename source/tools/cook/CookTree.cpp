@@ -745,7 +745,9 @@ class TreeCook
 			    settings.textures));
 			CheckModelImage(images.back(), name, spaces[index]);
 		}
-		const Bytes model = Geometry::CookModel(*pFile, settings.lod, key, images);
+		const Bytes model = Geometry::CookModel(
+		    *pFile, settings.lod, key, images,
+		    {settings.uvSets, settings.colorSets, source.path + std::string{kSettingsExtension}});
 		const std::string &meshlets = source.outputs[2];
 		const Bytes meshletFile = Geometry::WriteMeshletFile(
 		    Geometry::CookMeshlets(
