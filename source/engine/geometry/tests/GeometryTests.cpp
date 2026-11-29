@@ -1569,7 +1569,7 @@ TEST_CASE("Primitives that meet stay joined at every cut")
 	// At every pair of cuts, an edge only one triangle has lies on the grid's outer border.
 	const auto onBorder = [](const std::array<float, 3> &point)
 	{
-		constexpr float kLast = static_cast<float>(kSide - 1);
+		constexpr auto kLast = static_cast<float>(kSide - 1);
 		return point[0] == 0.0f || point[0] == kLast || point[2] == 0.0f || point[2] == kLast;
 	};
 	for (const float left : Thresholds(cut.file, cut.file.parts[0]))
