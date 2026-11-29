@@ -130,7 +130,18 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 		            .first;
 	found->second.resolvedFrame = m_frame;
 	const Resource::Status status = m_resources.StatusOf(found->second.handle);
-	return status == Resource::Status::Ready || status == Resource::Status::Failed;
+	if (status != Resource::Status::Ready)
+		return status == Resource::Status::Failed;
+
+	// Its library materials and their textures load with it, so no primitive draws the default for
+	// the frames they take.
+	bool settled = true;
+	for (const std::unique_ptr<Model> &pModel : m_resources.TryGet(found->second.handle)->meshes)
+		if (pModel)
+			for (const ModelPrimitive &primitive : pModel->m_primitives)
+				if (!primitive.material.empty())
+					settled = m_materials.Prefetch(primitive.material) && settled;
+	return settled;
 }
 
 

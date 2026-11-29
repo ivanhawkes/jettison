@@ -131,9 +131,10 @@ class IRenderer
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
 	    double presentationTime) = 0;
 
-	// Asks for every model file the scene's meshes name, so each loads before the scene draws it; true
-	// once each has loaded or failed. The shell calls it each frame after a scene loads, and holds the
-	// scene behind a full fade until it is true (App::Shell::SceneReady).
+	// Asks for every model file the scene's meshes name, and the library materials those bind with
+	// their textures, so each loads before the scene draws it; true once each has loaded or failed. The
+	// shell calls it each frame after a scene loads, and holds the scene behind a full fade until it is
+	// true (App::Shell::SceneReady).
 	virtual bool PrefetchScene(const Scene::Scene &scene) = 0;
 
 	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and returns how

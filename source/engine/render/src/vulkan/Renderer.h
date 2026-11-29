@@ -170,8 +170,8 @@ class Renderer
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
 	    ImGuiRenderer &imguiRenderer, double presentationTime);
 
-	// Asks for every model file the scene's meshes name; true once each has loaded or failed
-	// (IRenderer::PrefetchScene).
+	// Asks for every model file the scene's meshes name, and the library materials they bind; true once
+	// each has loaded or failed (IRenderer::PrefetchScene).
 	bool PrefetchScene(const Scene::Scene &scene);
 
 	// IRenderer::ReloadChangedPrograms.
@@ -511,6 +511,10 @@ class Renderer
 	void RecordDepthBatches(
 	    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches,
 	    std::uint32_t cascade) const;
+
+	// Whether a batch records a primitive of its level (BatchPrimitives): by the pass of the model's
+	// own material for it, which the material cache placed this frame, when the batch is of one pass.
+	bool Records(const BatchKey &key, std::uint32_t primitiveIndex) const;
 
 	void RecordClusterBounds(const FrameData &frame, VkCommandBuffer commandBuffer);
 

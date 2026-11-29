@@ -401,12 +401,17 @@ model](#the-cooked-model)), and the files each of a model's names finds, and the
 key, so a library file edited, added or removed cooks the models that name it again. The model loader
 takes the path for each primitive (`ModelPrimitive::material`), refusing one that is not a virtual
 path, and the material cache draws it as a named material bound to the model's sets, at the
-presentation time. A mesh's `material` still overrides it for the whole draw. While it loads, or
-once it has failed, the primitive draws the default program at its defaults; so does a transparent
-one, logged once, since a draw's primitives are recorded in one pass (below). A model that was not
+presentation time. A mesh's `material` still overrides it for the whole draw. A transparent one is
+drawn in the transparent pass, sorted with the other transparent draws by its draw's centre, and
+casts no shadow: a draw whose level has primitives of both passes has a batch in each, and each
+records that pass's primitives alone (`Render::BatchPrimitives`), the opaque ones in the prepass,
+the cascades and the opaque pass. The library materials a model binds, and their textures, are asked
+for as the model loads, so a scene's wait for its models (below) waits for them; once one has
+failed, its primitives draw the default program at its defaults. A model that was not
 cooked draws each primitive's base-colour texture through `mesh` as before, logged as a warning that
 names `jettison_cook`. Each mesh of a file binds its own primitives' (`Render::ModelSet`). The test
-content's crates, arm, asteroids, station kit and figure bind theirs
+content's crates, arm, asteroids, station kit, figure and window (on the transparent pass's bench, a
+frame round a pane of glass in one mesh) bind theirs
 (`source/test/content/materials`), the crates' and the arm's with the images their glTFs carry, and
 the reference frames are the same to the pixel as when they drew those images themselves.
 
@@ -443,8 +448,9 @@ A procedural shape (`render/Procedural.h`: UV, ico and cube spheres, rings, cyli
 made on first use, each with five levels of detail but the box, which has one.
 
 A scene's models are asked for as it loads (`IRenderer::PrefetchScene`), not the first frame that
-draws each, and the shell holds the scene behind a full fade until every model file it names has
-loaded or failed, `App::kPrefetchSeconds` (5 s) at most, so the first frame shown draws complete;
+draws each, and the shell holds the scene behind a full fade until every model file it names, and
+the library materials those bind with their textures ([the material library](#the-material-library)),
+has loaded or failed, `App::kPrefetchSeconds` (5 s) at most, so the first frame shown draws complete;
 past it, the scene is shown as it stands and the wait is logged. A game can wait on the same
 (`Shell::SceneReady`), holding its own effect over a change of scene.
 
@@ -1012,13 +1018,6 @@ committed images.
   distance; a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; normal mapping on meshes (the BRDF
   has it, the vertex has no tangents); air over a mesh; the capture's planets and a gas giant's bands.
-- A transparent library material on a cooked model's primitive draws as the default program, logged:
-  a draw's primitives are recorded in one pass, the opaque one for a model's own materials, so a
-  model whose parts are glass draws them as a mesh of its own with a transparent `material`
-  ([J70](roadmap.md#j70)).
-- The library materials a scene's models bind are loaded as they are first drawn, not with the
-  models the scene waits for ([models and textures](#models-and-textures)), so a primitive draws the
-  default for the frames its material takes to load ([J70](roadmap.md#j70)).
 - No spot or point light shadows; ray-traced ones are [J45](roadmap.md#j45), on devices with ray
   queries.
 - Meshlets, occlusion culling, streaming and ray tracing are planned in [dense geometry and ray

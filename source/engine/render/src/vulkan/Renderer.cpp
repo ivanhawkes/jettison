@@ -1684,7 +1684,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 	const auto nearest = [](const BoundingSphere &bounds)
 	{ return std::max(glm::length(bounds.center) - bounds.radius, 0.0); };
-	const auto triangles = [](const std::vector<DrawBatch> &batches)
+	const auto triangles = [this](const std::vector<DrawBatch> &batches)
 	{
 		std::uint64_t total = 0;
 		for (const DrawBatch &batch : batches)
@@ -1692,7 +1692,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const ModelLod &lod = batch.key.model->m_lods[batch.key.lod];
 			std::uint64_t indices = 0;
 			for (std::uint32_t primitive = 0; primitive < lod.primitiveCount; ++primitive)
-				indices += batch.key.model->m_primitives[lod.firstPrimitive + primitive].indexCount;
+				if (Records(batch.key, lod.firstPrimitive + primitive))
+					indices += batch.key.model->m_primitives[lod.firstPrimitive + primitive].indexCount;
 			total += indices / 3 * batch.instanceCount;
 		}
 		return total;
@@ -1706,6 +1707,35 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	m_outlineScratch.clear();
 	m_outlineOwners.clear();
 	m_drawOutlines.assign(draws.size(), kMaxOutlines);
+
+	// How many of a draw's primitives each pass draws: all of them one pass's, by its material's
+	// blend, or, for a draw of its model's own materials, each by its own's.
+	struct Passes
+	{
+		std::uint32_t opaque{0};
+		std::uint32_t transparent{0};
+	};
+	const auto passesOf = [&](std::size_t drawIndex)
+	{
+		const Model &model = *draws[drawIndex].model;
+		const ModelLod &lod = model.m_lods[m_drawLods[drawIndex]];
+		Passes passes;
+		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+		{
+			(material->transparent ? passes.transparent : passes.opaque) = lod.primitiveCount;
+			return passes;
+		}
+		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+		{
+			const std::uint32_t primitive = model.MaterialPrimitive(lod.firstPrimitive + index);
+			++(m_pMaterials->Ensure(model, primitive).transparent ? passes.transparent : passes.opaque);
+		}
+		return passes;
+	};
+
+	// A draw of both passes' primitives has a batch in each, of that pass's alone.
+	const auto split = [](const Passes &passes, BatchPrimitives part)
+	{ return passes.opaque != 0 && passes.transparent != 0 ? part : BatchPrimitives::All; };
 
 	// A kept draw's outline, numbered by the entity that has it in the order the draws first name it,
 	// so every mesh under one outline is one shape to it.
@@ -1757,23 +1787,24 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			continue;
 		}
 
-		// A transparent material's draw goes back to front with the others, by its centre. It writes
-		// no stencil, and is not in the prepass, so it is no part of an outlined shape.
-		if (const MaterialBinding *material = m_drawMaterials[drawIndex];
-		    material != nullptr && material->transparent)
-		{
-			const std::uint32_t lod = m_drawLods[drawIndex];
+		// What is transparent goes back to front with the other transparent draws, by the draw's
+		// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
+		// shape.
+		const MaterialBinding *material = m_drawMaterials[drawIndex];
+		const std::uint32_t lod = m_drawLods[drawIndex];
+		const Passes passes = passesOf(drawIndex);
+		if (passes.transparent != 0)
 			m_sortedScratch.push_back(
-			    {{draw.model, lod, material},
+			    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent)},
 			     static_cast<std::uint32_t>(drawIndex),
 			     glm::length(draw.bounds.center),
 			     false,
-			     !skinned && draw.model->m_lods[lod].primitiveCount == 1});
+			     !skinned && passes.transparent == 1});
+		if (passes.opaque == 0)
 			continue;
-		}
 		keepOutline(drawIndex);
 		m_batchScratch.push_back(
-		    {{draw.model, m_drawLods[drawIndex], m_drawMaterials[drawIndex], draw.stencil},
+		    {{draw.model, lod, material, draw.stencil, split(passes, BatchPrimitives::Opaque)},
 		     static_cast<std::uint32_t>(drawIndex),
 		     nearest(draw.bounds),
 		     !skinned});
@@ -1796,13 +1827,14 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				const bool skinned = draw.Skinned();
 
 				// What lets light through casts no shadow.
-				if (const MaterialBinding *material = m_drawMaterials[drawIndex];
-				    material != nullptr && material->transparent)
+				const Passes passes = passesOf(drawIndex);
+				if (passes.opaque == 0)
 					continue;
 				if (!skinned && !CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
 					continue;
 				m_batchScratch.push_back(
-				    {{draw.model, m_drawLods[drawIndex], nullptr},
+				    {{draw.model, m_drawLods[drawIndex], nullptr, 0,
+				      split(passes, BatchPrimitives::Opaque)},
 				     static_cast<std::uint32_t>(drawIndex),
 				     nearest(draw.bounds),
 				     !skinned});
@@ -2320,12 +2352,24 @@ void Renderer::RecordDepthBatches(
 		const ModelLod &lod = model.m_lods[batch.key.lod];
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
+			if (!Records(batch.key, lod.firstPrimitive + index))
+				continue;
 			const ModelPrimitive &primitive = model.m_primitives[lod.firstPrimitive + index];
 			vkCmdDrawIndexed(
 			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
 			    batch.firstInstance);
 		}
 	}
+}
+
+
+bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
+{
+	if (key.primitives == BatchPrimitives::All)
+		return true;
+	const bool transparent =
+	    m_pMaterials->Ensure(*key.model, key.model->MaterialPrimitive(primitiveIndex)).transparent;
+	return transparent == (key.primitives == BatchPrimitives::Transparent);
 }
 
 
@@ -2723,6 +2767,9 @@ void Renderer::RecordMeshBatch(
 		const MaterialBinding material =
 		    pNamed != nullptr ? *pNamed
 		                      : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
+		if (batch.key.primitives != BatchPrimitives::All &&
+		    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
+			continue;
 		if (material.pipeline != boundPipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, material.pipeline);

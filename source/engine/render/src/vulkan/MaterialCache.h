@@ -58,7 +58,7 @@ struct MaterialBinding
 	std::uint32_t parameterOffset{0};
 
 	// Its program's blend is ProgramBlend::Transparent: drawn in the transparent pass, sorted back to
-	// front, and casting no shadow. A model's own material never is.
+	// front, and casting no shadow. A model's own material is when its library material is.
 	bool transparent{false};
 };
 
@@ -127,11 +127,16 @@ class MaterialCache
 	    const std::string &virtualPath, const Model &model, double time,
 	    std::vector<glm::vec4> &parameters);
 
+	// Asks for a named material and its textures now, as Resolve does, without drawing it, and says
+	// whether it is settled: loaded with its textures, or failed (logged, or the resource manager's to
+	// report), when a draw of it falls back.
+	bool Prefetch(const std::string &virtualPath);
+
 	// A model's own materials, one a primitive of its levels, made on first use, and their blocks
 	// appended once a frame: for a draw with no named material, before its primitives are recorded. A
 	// primitive that binds a library material (ModelPrimitive::material) draws it, resolved as a named
-	// one at the presentation time, and while it is loading, or failed, or is transparent, which a
-	// model's own material cannot be (logged once), the default program at its defaults.
+	// one at the presentation time, transparent or not, and while it is loading, or failed, the default
+	// program at its defaults.
 	void EnsureModel(const Model &model, double time, std::vector<glm::vec4> &parameters);
 
 	// A model's own material for one primitive, which EnsureModel made and placed this frame.
@@ -156,9 +161,6 @@ class MaterialCache
 
 		// What it binds this frame: the default program's, or its library material's.
 		Binding binding;
-
-		// Its library material was found transparent, which was logged.
-		bool transparentLogged{false};
 	};
 
 	struct ModelMaterials
@@ -229,6 +231,9 @@ class MaterialCache
 	};
 
 	void RegisterLoaders();
+
+	// The named material at the path, asked for on first use, marked resolved this frame.
+	NamedMaterial &Named(const std::string &virtualPath);
 
 	// The program's descriptor and pipeline, read and built once; throws for a program that is not
 	// in the asset tree.

@@ -28,7 +28,8 @@
 // asteroids, displaced icospheres, and a station's kit of a corridor, a junction and a panel. Each
 // has positions, texture coordinates and a material, and no normals, which the cook makes; the panel
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
-// characters' jointed figure: three meshes, two skins and a clip (docs/characters.md). The same
+// characters' jointed figure: three meshes, two skins and a clip (docs/characters.md), and a window of
+// an opaque frame and a glass pane in one mesh. The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -219,6 +220,23 @@ constexpr Surface kCloth{"figure-cloth", {0.22f, 0.32f, 0.5f, 1.0f}, 0.0f, 0.7f}
 constexpr Surface kSkin{"figure-skin", {0.78f, 0.58f, 0.46f, 1.0f}, 0.0f, 0.6f};
 
 constexpr Surface kVisor{"figure-visor", {0.9f, 0.62f, 0.12f, 1.0f}, 0.8f, 0.25f};
+
+// A window (docs/rendering.md, "The material library"), one mesh of two primitives: a frame of four
+// bars, bound to an opaque library material, round a pane bound to the clear glass, a transparent one.
+// Metres, the window facing +Z about its centre.
+constexpr std::string_view kWindowPath = "models/props/window.glb";
+
+constexpr glm::vec2 kWindowSize{1.6f, 1.2f};
+
+constexpr float kWindowBar = 0.1f;
+
+constexpr float kWindowDepth = 0.08f;
+
+constexpr float kPaneThickness = 0.02f;
+
+constexpr Surface kWindowFrame{"window-frame", {0.25f, 0.27f, 0.3f, 1.0f}, 0.8f, 0.4f};
+
+constexpr Surface kWindowPane{"glass", {0.86f, 0.9f, 0.94f, 0.1f}, 0.0f, 0.05f};
 
 struct Mesh
 {
@@ -622,11 +640,11 @@ SkinnedMesh MakeHead()
 }
 
 
-// A box about its node's origin, a face of four vertices each, so the cook's normals are flat.
-Mesh MakeVisor()
+// A box of the size about a centre, added to the mesh, a face of four vertices each, so the cook's
+// normals are flat.
+void AddBox(Mesh &mesh, const glm::vec3 &size, const glm::vec3 &centre)
 {
-	Mesh mesh;
-	const glm::vec3 half = kVisorSize * 0.5f;
+	const glm::vec3 half = size * 0.5f;
 
 	// Each face's normal and the two axes across it, whose cross product is the normal, so the corners
 	// in order run anticlockwise seen from outside.
@@ -643,10 +661,49 @@ Mesh MakeVisor()
 		const auto first = static_cast<std::uint32_t>(mesh.positions.size());
 		for (const glm::vec2 corner :
 		     {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}})
-			mesh.positions.push_back((normal + (across * corner.x) + (up * corner.y)) * half);
+			mesh.positions.push_back(
+			    centre + ((normal + (across * corner.x) + (up * corner.y)) * half));
 		mesh.indices.insert(
 		    mesh.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
 	}
+}
+
+
+// A box about its node's origin.
+Mesh MakeVisor()
+{
+	Mesh mesh;
+	AddBox(mesh, kVisorSize, glm::vec3{0.0f});
+	return mesh;
+}
+
+
+// The window's frame: a bar across its top and its foot, and one up each side between them.
+Mesh MakeWindowFrame()
+{
+	Mesh mesh;
+	const glm::vec2 half = kWindowSize * 0.5f;
+	const float across = (half.y - (kWindowBar * 0.5f));
+	const float up = (half.x - (kWindowBar * 0.5f));
+	for (const float side : {-1.0f, 1.0f})
+	{
+		AddBox(mesh, {kWindowSize.x, kWindowBar, kWindowDepth}, {0.0f, side * across, 0.0f});
+		AddBox(
+		    mesh, {kWindowBar, kWindowSize.y - (2.0f * kWindowBar), kWindowDepth},
+		    {side * up, 0.0f, 0.0f});
+	}
+	return mesh;
+}
+
+
+// The window's pane, filling the frame's opening.
+Mesh MakeWindowPane()
+{
+	Mesh mesh;
+	AddBox(
+	    mesh,
+	    {kWindowSize.x - (2.0f * kWindowBar), kWindowSize.y - (2.0f * kWindowBar), kPaneThickness},
+	    glm::vec3{0.0f});
 	return mesh;
 }
 
@@ -696,9 +753,9 @@ struct GlbBuilder
 	}
 
 
-	// The mesh's positions with their bounds and its indices, as a primitive of a mesh of its own, and
-	// a material for it.
-	fastgltf::Primitive &AddMesh(const Mesh &mesh, const std::string &name, const Surface &surface)
+	// The mesh's positions with their bounds and its indices, as a primitive with a material of its
+	// own, which the caller places in a mesh.
+	fastgltf::Primitive AddPrimitive(const Mesh &mesh, const Surface &surface)
 	{
 		const std::size_t positions =
 		    Add(mesh.positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
@@ -725,9 +782,16 @@ struct GlbBuilder
 		primitive.attributes = {{"POSITION", positions}};
 		primitive.indicesAccessor = indices;
 		primitive.materialIndex = asset.materials.size() - 1;
+		return primitive;
+	}
+
+
+	// The mesh as the one primitive of a mesh of its own.
+	fastgltf::Primitive &AddMesh(const Mesh &mesh, const std::string &name, const Surface &surface)
+	{
 		fastgltf::Mesh gltfMesh{};
 		gltfMesh.name = name;
-		gltfMesh.primitives.push_back(std::move(primitive));
+		gltfMesh.primitives.push_back(AddPrimitive(mesh, surface));
 		asset.meshes.push_back(std::move(gltfMesh));
 		return asset.meshes.back().primitives.back();
 	}
@@ -770,6 +834,26 @@ struct GlbBuilder
 		node.children = std::move(children);
 		asset.nodes.push_back(std::move(node));
 		return asset.nodes.size() - 1;
+	}
+
+
+	// The GLB, its buffer the arrays added and its one scene the root node's, named.
+	std::vector<std::byte> Export(std::size_t root, const std::string &name)
+	{
+		fastgltf::Buffer buffer{};
+		buffer.byteLength = bytes.size();
+		buffer.data = fastgltf::sources::Vector{std::move(bytes)};
+		asset.buffers.push_back(std::move(buffer));
+		asset.scenes.push_back({{root}, name});
+		asset.defaultScene = 0;
+
+		fastgltf::Exporter exporter;
+		auto written = exporter.writeGltfBinary(asset);
+		if (written.error() != fastgltf::Error::None)
+			throw std::runtime_error(
+			    std::format(
+			        "the {} does not export: {}", name, fastgltf::getErrorMessage(written.error())));
+		return std::move(written.get().output);
 	}
 };
 
@@ -823,20 +907,18 @@ std::vector<std::byte> WriteFigure()
 		sway.channels.push_back({sway.samplers.size() - 1, node, fastgltf::AnimationPath::Rotation});
 	}
 	glb.asset.animations.push_back(std::move(sway));
+	return glb.Export(root, "figure");
+}
 
-	fastgltf::Buffer buffer{};
-	buffer.byteLength = glb.bytes.size();
-	buffer.data = fastgltf::sources::Vector{std::move(glb.bytes)};
-	glb.asset.buffers.push_back(std::move(buffer));
-	glb.asset.scenes.push_back({{root}, "figure"});
-	glb.asset.defaultScene = 0;
 
-	fastgltf::Exporter exporter;
-	auto written = exporter.writeGltfBinary(glb.asset);
-	if (written.error() != fastgltf::Error::None)
-		throw std::runtime_error(
-		    std::format("the figure does not export: {}", fastgltf::getErrorMessage(written.error())));
-	return std::move(written.get().output);
+std::vector<std::byte> WriteWindow()
+{
+	GlbBuilder glb;
+	glb.AddMesh(MakeWindowFrame(), "window", kWindowFrame);
+	glb.asset.meshes.back().primitives.push_back(glb.AddPrimitive(MakeWindowPane(), kWindowPane));
+	const std::size_t root = glb.AddNode("window", glm::vec3{0.0f}, {});
+	glb.asset.nodes[root].meshIndex = 0;
+	return glb.Export(root, "window");
 }
 } // namespace
 
@@ -858,6 +940,8 @@ int main(int argc, char **argv)
 		Write(root, kPanelPath, MakePanel(), kHull);
 		Core::WriteFileDurably(root / kFigurePath, WriteFigure());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFigurePath).string());
+		Core::WriteFileDurably(root / kWindowPath, WriteWindow());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kWindowPath).string());
 	}
 	catch (const std::exception &error)
 	{

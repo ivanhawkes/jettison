@@ -297,14 +297,29 @@ const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 }
 
 
-const MaterialCache::Binding *MaterialCache::Resolve(
-    const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters)
+MaterialCache::NamedMaterial &MaterialCache::Named(const std::string &virtualPath)
 {
 	auto [entry, inserted] = m_named.try_emplace(virtualPath);
 	NamedMaterial &material = entry->second;
 	if (inserted)
 		material.definition = m_resources.Load<MaterialDefinition>(virtualPath);
 	material.resolvedFrame = m_frame;
+	return material;
+}
+
+
+bool MaterialCache::Prefetch(const std::string &virtualPath)
+{
+	NamedMaterial &material = Named(virtualPath);
+	return Refresh(virtualPath, material) || material.failed ||
+	       m_resources.StatusOf(material.definition) == Resource::Status::Failed;
+}
+
+
+const MaterialCache::Binding *MaterialCache::Resolve(
+    const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters)
+{
+	NamedMaterial &material = Named(virtualPath);
 	if (!Refresh(virtualPath, material))
 		return nullptr;
 
@@ -459,25 +474,11 @@ void MaterialCache::EnsureModel(const Model &model, double time, std::vector<glm
 	{
 		ModelMaterial &material = materials.primitives[primitive];
 		if (const std::string &library = model.m_primitives[primitive].material; !library.empty())
-		{
-			// Each primitive is recorded in the pass its draw is in, so a transparent one would be
-			// blended among the opaque surfaces, unsorted.
-			const Binding *pBound = Resolve(library, model, time, parameters);
-			if (pBound != nullptr && pBound->transparent && !material.transparentLogged)
-			{
-				material.transparentLogged = true;
-				Core::Log(
-				    Core::Severity::Warning, kRender,
-				    "library material '{}' is transparent, which {}'s own material cannot be: it "
-				    "draws with the default",
-				    library, model.Name());
-			}
-			if (pBound != nullptr && !pBound->transparent)
+			if (const Binding *pBound = Resolve(library, model, time, parameters); pBound != nullptr)
 			{
 				material.binding = *pBound;
 				continue;
 			}
-		}
 		TextureSlots slots = FallbackSlots(defaults);
 		MaterialSets primitiveSets = sets;
 		const std::size_t texCoords = model.m_primitives[primitive].baseColorTexCoord;

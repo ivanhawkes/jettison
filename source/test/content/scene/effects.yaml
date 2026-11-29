@@ -8,6 +8,8 @@
 #   - An engine's plume to the right: light alone, blue-white and stretched along its way.
 #   - Smoke rising on the left: lit by the sun, the sky and the lamp, hiding part of what is behind.
 #   - Sparks off the wall: short orange streaks, slowed by drag, by an orange light of their own.
+#   - A window up on the right (models/props/window.glb), one mesh of two primitives: its frame drawn
+#     opaque, casting a shadow, and its pane of clear glass drawn among the transparent draws.
 version: 3
 entities:
   - id: sun
@@ -81,6 +83,14 @@ entities:
       shape: box
       color: [0.6, 0.4, 0.1]
       material: materials/glass-amber.material.yaml
+  - id: window
+    parent: bench
+    transform:
+      translation: [2.3, 1.6, -2.4]
+      rotation: [0, -0.25, 0]
+      scale: [1.8, 1.8, 1.8]
+    mesh:
+      model: models/props/window.glb
   - id: lamp
     parent: bench
     transform:

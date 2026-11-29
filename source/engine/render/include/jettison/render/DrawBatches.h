@@ -13,6 +13,17 @@ class Model;
 // buffer by gl_InstanceIndex. A skinned draw is a batch of its own, since its vertices are its own
 // pose. Nothing here touches the device, so the render suite checks the grouping and the order.
 
+// Which of a draw's primitives its batch records: every one, or, for a draw of its model's own
+// materials whose level has primitives of both passes, those of one pass (docs/rendering.md, "The
+// material library"): the opaque ones in the view and the shadow cascades, the transparent ones in the
+// transparent pass.
+enum class BatchPrimitives : std::uint8_t
+{
+	All,
+	Opaque,
+	Transparent,
+};
+
 struct BatchKey
 {
 	const Model *model{};
@@ -25,6 +36,7 @@ struct BatchKey
 	// The stencil bits its draws write (render/PostProcess.h), which are the draw's reference, so
 	// draws that differ in them are not one draw; the passes that write none pass 0.
 	std::uint8_t stencil{0};
+	BatchPrimitives primitives{BatchPrimitives::All};
 
 	friend bool operator==(const BatchKey &, const BatchKey &) = default;
 };

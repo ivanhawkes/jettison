@@ -1,0 +1,9 @@
+# The window's frame (models/props/window.glb's material window-frame, which source/test/test_meshes.cpp
+# writes), bound by name in the cook: dark metal round the pane, which binds the clear glass.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.25, 0.27, 0.3, 1]
+  - name: metallicRoughness
+    value: [0.8, 0.4, 0, 0]

@@ -34,6 +34,7 @@ set(test_meshes
 	models/station/station-junction.glb
 	models/station/station-panel.glb
 	models/characters/figure.glb
+	models/props/window.glb
 )
 list(TRANSFORM test_meshes PREPEND "${content_source}/")
 add_custom_command(

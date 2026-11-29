@@ -20,7 +20,7 @@ history records the commit that did it.
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
 [characters](#a-separate-track-characters), J51 to J60, and [the art standards'
-support](#a-separate-track-the-art-standards-support), J67 and J70.
+support](#a-separate-track-the-art-standards-support), J67.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
 added, and kept: an item added later takes the next number (J30 onwards) wherever its tier places
@@ -56,7 +56,8 @@ Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its p
 streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then the
 character controller, [J56](history.md#j56), done; the deform pass, [J51](history.md#j51), on the
 streams J64 fixed, done; then the material library, [J65](history.md#j65), done, and the standard's
-names in the cook, [J66](history.md#j66), done.
+names in the cook, [J66](history.md#j66), done, then a model's library materials drawn as it has
+them, [J70](history.md#j70), after it in the same lane, done.
 J37, also named, was already done.
 
 ## Waiting on you
@@ -376,8 +377,8 @@ scene's first load ([models and textures](rendering.md#models-and-textures)), bu
 after it.
 
 **What exists.** The shell holds a scene behind a full fade until its models load; nothing fades a
-single model or texture in. [J70](#j70) loads a model's library materials with it, so a fade has a
-whole model to show.
+single model or texture in. [J70](history.md#j70) loads a model's library materials with it, so a
+fade has a whole model to show.
 
 **Feature doc:** [rendering](rendering.md#models-and-textures).
 
@@ -454,8 +455,8 @@ standards](../../manifest/docs/art-standards.md), which Manifest defines and the
 content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
 J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and all three
 are done ([J64](history.md#j64), [J65](history.md#j65), [J66](history.md#j66)); J67 is scheduled with the
-dense-geometry track until the user places it, and J70, J65's two limits (added 2026-11-29), is
-not yet placed.
+dense-geometry track until the user places it. J70, J65's two limits, was placed by the user on
+2026-11-29 and is [done](history.md#j70).
 
 <a id="j67"></a>
 ### J67. The test content in the standard's layout
@@ -473,26 +474,3 @@ standard's first example.
 under `textures/<kind>/<asset>/`.
 
 **Feature doc:** [samples and test consumers](sample-game.md).
-
-<a id="j70"></a>
-### J70. A model's library materials drawn as it has them
-
-**What remains.**
-
-- **Transparent parts.** A model whose primitives bind a transparent library material draws those
-  primitives in the transparent pass, sorted as other transparent draws are, and the rest in the
-  opaque pass: a draw's primitives are split by the pass their material needs, not recorded in one.
-  The warning and the default program for such a primitive go.
-- **Loaded with the model.** The library materials a model binds, and their textures, are loaded
-  with the model, so a scene that waits for its models waits for them too, and no primitive draws
-  the default for the frames its material takes to load.
-
-**Why.** The [art standards](../../manifest/docs/art-standards.md) put a model's glass in the
-model (a ship's `hauler-a-glass` beside its hull), which today must be split into a mesh of its own
-with a transparent `material`. A first frame that shows the default where a material belongs is
-wrong in a capture, a reference frame and a player's first look.
-
-**What exists.** [J65](history.md#j65) binds a glTF material's name to its library material; both
-limits are in [rendering's open work](rendering.md#limits-and-open-work).
-
-**Feature doc:** [rendering](rendering.md#materials-and-programs).
