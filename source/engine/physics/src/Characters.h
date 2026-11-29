@@ -13,10 +13,12 @@
 
 #include <entt/entt.hpp>
 
+#include <map>
 #include <optional>
 #include <string>
 
 #include <jettison/physics/Character.h>
+#include <jettison/physics/Components.h>
 
 namespace Jettison::Physics::Detail
 {
@@ -27,6 +29,11 @@ class FrameWorld;
 // placed where its shape is, as every body's, so a cast, a pick and the bodies drawn meet the shape the
 // character walks as.
 inline constexpr float kCharacterPadding = 0.02f;
+
+// The heaviest a character may be, in kilograms: a hundred tonnes, past any walker or suit. Jolt
+// presses a character's weight on its ground as an impulse in float arithmetic, unbounded
+// (CharacterVirtual::Update), which a heavier one could overflow.
+inline constexpr float kMaxCharacterMass = 1.0e5f;
 
 // Why a character cannot walk by these settings, or nothing: a slope that is not from level to a
 // right angle, a step or push that is not finite and of none or more, or a step past what a shape may
@@ -50,6 +57,10 @@ struct Stride
 	JPH::Vec3 wanted;
 	JPH::Vec3 gravity;
 	float mass{0.0f};
+
+	// The world's speed limit, in metres a second (PhysicsSettings::maxLinearVelocity), to which Jolt
+	// holds its bodies but not its characters.
+	float maxSpeed{0.0f};
 	Character settings;
 };
 
@@ -60,6 +71,10 @@ struct Strode
 	JPH::Quat rotation;
 	JPH::Vec3 linear;
 	JPH::Vec3 angular;
+
+	// Its velocity as it walked into what it met, before that slowed it: what its impacts are judged
+	// by.
+	JPH::Vec3 approach;
 	CharacterState state;
 };
 
@@ -85,8 +100,12 @@ class Walker
 
 	// One step: the ground found where it stands, its velocity set from the ground's and its
 	// controls', or carried on if it is not on the ground, then Jolt's walk, its stairs and its hold on
-	// a floor; turned with the ground under it, since a local frame does not turn.
-	Strode Walk(const Stride &stride, float step, JPH::TempAllocator &scratch);
+	// a floor; turned with the ground under it, since a local frame does not turn. Each body it meets
+	// is added to met with the velocity it had then, unless already there: before any character
+	// pushed it this step.
+	Strode Walk(
+	    const Stride &stride, float step, std::map<entt::entity, Velocity> &met,
+	    JPH::TempAllocator &scratch);
 
   private:
 	// What it walks against: every body but its own and those of its group.

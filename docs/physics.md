@@ -310,7 +310,8 @@ by found again where it stands. So a world loaded mid-walk walks on to the same 
 saved, which no other moving body does ([determinism and saves](#determinism-and-saves)). In a world
 a character walks in, each kinematic body is moved from exactly where it was last put, as a load
 makes it, rather than from where Jolt's integration left it, so that holds on a turning deck too. A
-world with a character is never [quiet](#quiet-steps).
+world with a character is never [quiet](#quiet-steps). Its velocity, saved or asked for, is held to
+the world's speed limit (`PhysicsSettings::maxLinearVelocity`) as it walks, as Jolt holds a body's.
 
 ### Contacts
 
@@ -322,7 +323,8 @@ the [event](glossary.md#event) queue, which presentation drains.
   `ContactEvent` names the pair in entity order and whether one is a sensor. A beginning also
   carries the point, the normal from the first body towards the second, and the speed they closed
   at: what a game judges an impact's damage or sound by. A [character](#characters)'s is the
-  velocity it walked at over the step, its body being put where it walks to and so still to Jolt.
+  velocity it walked at over the step, its body being put where it walks to and so still to Jolt,
+  and what it met is taken as it was before any character pushed it that step, spin included.
 - `PhysicsWorld::Touching(entity)` is what touches a body now, in entity order.
 
 A contact is between two bodies, not their parts: a compound body touching another with two parts
@@ -511,7 +513,7 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   world's capacity;
 - a body that names an undefined shape or layer, Jolt's group for none, a friction, restitution or
   damping that is not a finite amount of none or more, a dynamic mesh or a dynamic body of no finite
-  positive mass, a continuous sensor, or a static body in a local frame;
+  mass of a gram or more (a character's weight is pressed on a lighter one past what a float holds), a continuous sensor, or a static body in a local frame;
 - a place whose bounds are past Jolt's broad phase's range (`JPH::cLargeFloat`, 10^15 m from its
   world's origin), or a turn that is no rotation, on both of which Jolt asserts;
 - a velocity that is not finite or whose square a float cannot hold, on which Jolt asserts as it
@@ -522,7 +524,7 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   (`RoomTests.cpp`);
 - a pair said to touch that is not two bodies of one world, in order;
 - a character in a world that has none (`AttachCharacters`), whose shape is a mesh, whose mass is not
-  a finite amount of none or more, that is a sensor or that sleeps; a `Character` whose slope is not
+  of none to 100 tonnes (Jolt presses its weight on its ground in float arithmetic, unbounded), that is a sensor or that sleeps; a `Character` whose slope is not
   from level to a right angle, or whose step or push is not finite and of none or more, the step no
   higher than a shape may reach; controls whose velocity is not finite or whose square a float
   cannot hold; and a `CharacterState` on ground that is not finite. Its ground's entity is what the

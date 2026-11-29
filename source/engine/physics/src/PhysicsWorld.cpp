@@ -180,6 +180,12 @@ std::string Describe(entt::entity entity)
 }
 
 
+// The lightest a dynamic body may be, in kilograms: a gram. A character's weight is pressed on what it
+// stands on as an impulse (Detail::kMaxCharacterMass), which moves a body by itself over the body's
+// mass, and a lighter body could be moved past what a float holds.
+constexpr float kMinDynamicMass = 1.0e-3f;
+
+
 // Why a body of this description cannot be made, or nothing, in a world that saves characters or
 // does not (PhysicsWorld::AttachCharacters).
 std::optional<std::string> Unmakeable(
@@ -208,8 +214,10 @@ std::optional<std::string> Unmakeable(
 		if (shape->mesh)
 			return std::format(
 			    "is dynamic, and its shape '{}' is a mesh, which has no inside", body.shape);
-		if (!std::isfinite(body.mass) || body.mass <= 0.0f)
-			return std::format("is dynamic with a mass of {} kg", body.mass);
+		if (!std::isfinite(body.mass) || body.mass < kMinDynamicMass)
+			return std::format(
+			    "is dynamic with a mass of {} kg, not a finite {} kg or more", body.mass,
+			    kMinDynamicMass);
 	}
 	if (body.kind == BodyKind::Character)
 	{
@@ -218,8 +226,10 @@ std::optional<std::string> Unmakeable(
 		if (shape->mesh)
 			return std::format(
 			    "is a character, and its shape '{}' is a mesh, which has no inside", body.shape);
-		if (!std::isfinite(body.mass) || body.mass < 0.0f)
-			return std::format("is a character with a mass of {} kg", body.mass);
+		if (!std::isfinite(body.mass) || body.mass < 0.0f || body.mass > Detail::kMaxCharacterMass)
+			return std::format(
+			    "is a character with a mass of {} kg, not of none to {:.0f} kg", body.mass,
+			    Detail::kMaxCharacterMass);
 		if (body.sensor)
 			return "is a character and a sensor: a character stands on what it meets";
 	}
@@ -435,10 +445,12 @@ class ContactRecorder final : public JPH::ContactListener
 
 	// The characters' velocities over the step about to be taken, by entity: a character's body is put
 	// where it walks to, so Jolt has it still, and an impact is judged by how it walked into what it
-	// met.
-	void Walking(std::map<entt::entity, Velocity> walking)
+	// met. And what they met, as it was before they pushed it, which a contact with a character is
+	// judged by.
+	void Walking(std::map<entt::entity, Velocity> walking, std::map<entt::entity, Velocity> met)
 	{
 		m_walking = std::move(walking);
+		m_met = std::move(met);
 	}
 
 
@@ -456,9 +468,9 @@ class ContactRecorder final : public JPH::ContactListener
 
 		// Jolt's normal is the way body 2 is pushed out, from body 1; the bodies' velocities are as
 		// they were before the contact was solved.
-		const float closing =
-		    (PointVelocity(body1, entity1, point) - PointVelocity(body2, entity2, point))
-		        .Dot(manifold.mWorldSpaceNormal);
+		const float closing = (PointVelocity(body1, entity1, entity2, point) -
+		                       PointVelocity(body2, entity2, entity1, point))
+		                          .Dot(manifold.mWorldSpaceNormal);
 		const JPH::Vec3 normal =
 		    entity1 < entity2 ? manifold.mWorldSpaceNormal : -manifold.mWorldSpaceNormal;
 		const Meeting meeting{
@@ -470,19 +482,32 @@ class ContactRecorder final : public JPH::ContactListener
 	}
 
   private:
-	JPH::Vec3 PointVelocity(const JPH::Body &body, entt::entity entity, JPH::RVec3Arg point) const
+	JPH::Vec3 PointVelocity(
+	    const JPH::Body &body, entt::entity entity, entt::entity other, JPH::RVec3Arg point) const
 	{
-		const auto walking = m_walking.find(entity);
-		if (walking == m_walking.end())
+		const Velocity *known = Known(entity, other);
+		if (known == nullptr)
 			return body.GetPointVelocity(point);
-		return Detail::ToJolt(walking->second.linear) +
-		       Detail::ToJolt(walking->second.angular)
-		           .Cross(JPH::Vec3{point - body.GetCenterOfMassPosition()});
+		return Detail::ToJolt(known->linear) +
+		       Detail::ToJolt(known->angular).Cross(JPH::Vec3{point - body.GetCenterOfMassPosition()});
+	}
+
+
+	// A character's walk, or what a character met as it was before the push, if the other is one.
+	const Velocity *Known(entt::entity entity, entt::entity other) const
+	{
+		if (const auto walking = m_walking.find(entity); walking != m_walking.end())
+			return &walking->second;
+		if (!m_walking.contains(other))
+			return nullptr;
+		const auto met = m_met.find(entity);
+		return met != m_met.end() ? &met->second : nullptr;
 	}
 
 	glm::dvec3 m_origin{0.0};
 	std::map<Pair, Meeting> m_meetings;
 	std::map<entt::entity, Velocity> m_walking;
+	std::map<entt::entity, Velocity> m_met;
 };
 
 class CastBodies final : public JPH::BodyFilter
@@ -1670,6 +1695,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	// record, its Transform if the game put it elsewhere and its Velocity if the game wrote one, so a
 	// character a load made walks as the one saved.
 	std::map<entt::entity, Velocity> walked;
+	std::map<entt::entity, Velocity> met;
 	for (auto &[entity, record] : impl.records)
 	{
 		if (record.body.kind != BodyKind::Character)
@@ -1700,9 +1726,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		     Detail::ToJolt(
 		         glm::vec3{glm::dvec3{record.velocity.linear} + motion.before - motion.velocity}),
 		     rotation * Detail::ToJolt(controls ? controls->velocity : glm::vec3{0.0f}),
-		     Detail::ToJolt(glm::vec3{gravity}), record.body.mass,
+		     Detail::ToJolt(glm::vec3{gravity}), record.body.mass, impl.settings.maxLinearVelocity,
 		     character ? *character : Character{}},
-		    step, impl.scratch);
+		    step, met, impl.scratch);
 		record.world->Bodies().SetPositionAndRotation(
 		    record.id, strode.position, strode.rotation, JPH::EActivation::DontActivate);
 		record.placed = {motion.end + Detail::ToGlm(strode.position), Detail::ToGlm(strode.rotation)};
@@ -1710,9 +1736,10 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		transform = record.placed;
 		velocity = record.velocity;
 		registry.emplace_or_replace<CharacterState>(entity, strode.state);
-		walked.emplace(entity, record.velocity);
+		walked.emplace(
+		    entity, Velocity{Detail::ToGlmFloat(strode.approach), Detail::ToGlmFloat(strode.angular)});
 	}
-	impl.recorder.Walking(std::move(walked));
+	impl.recorder.Walking(std::move(walked), std::move(met));
 
 	// 4. The step.
 	for (const auto &[key, world] : impl.worlds)

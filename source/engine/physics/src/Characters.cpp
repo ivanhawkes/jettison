@@ -48,6 +48,55 @@ class NoBodies final : public JPH::BodyFilter
 };
 
 
+// Records each body a character meets as it was then. Jolt tells of a contact before it pushes the
+// body (CharacterVirtual::HandleContact), so the first a step records is from before any push.
+class Meetings final : public JPH::CharacterContactListener
+{
+  public:
+	Meetings(const JPH::BodyLockInterface &locks, std::map<entt::entity, Velocity> &met)
+	    : m_locks{locks}, m_met{met}
+	{
+	}
+
+	void OnContactAdded(
+	    const JPH::CharacterVirtual * /*character*/, const JPH::CharacterContact &contact,
+	    JPH::CharacterContactSettings & /*settings*/) override
+	{
+		Keep(contact.mBodyB);
+	}
+
+	void OnContactPersisted(
+	    const JPH::CharacterVirtual * /*character*/, const JPH::CharacterContact &contact,
+	    JPH::CharacterContactSettings & /*settings*/) override
+	{
+		Keep(contact.mBodyB);
+	}
+
+  private:
+	void Keep(const JPH::BodyID &id)
+	{
+		const JPH::BodyLockRead lock{m_locks, id};
+		if (!lock.Succeeded())
+			return;
+		const JPH::Body &body = lock.GetBody();
+		m_met.try_emplace(
+		    static_cast<entt::entity>(static_cast<entt::id_type>(body.GetUserData())),
+		    Velocity{ToGlmFloat(body.GetLinearVelocity()), ToGlmFloat(body.GetAngularVelocity())});
+	}
+
+	const JPH::BodyLockInterface &m_locks;
+	std::map<entt::entity, Velocity> &m_met;
+};
+
+
+// The velocity held to a speed limit, as Jolt holds a body's (MotionProperties::ClampLinearVelocity).
+JPH::Vec3 Limited(JPH::Vec3Arg velocity, float limit)
+{
+	const float squared = velocity.LengthSq();
+	return squared > limit * limit ? velocity * (limit / std::sqrt(squared)) : velocity;
+}
+
+
 GroundState FromJolt(JPH::CharacterBase::EGroundState state)
 {
 	switch (state)
@@ -123,9 +172,18 @@ Walker::Walker(
 }
 
 
-Strode Walker::Walk(const Stride &stride, float step, JPH::TempAllocator &scratch)
+Strode Walker::Walk(
+    const Stride &stride, float step, std::map<entt::entity, Velocity> &met,
+    JPH::TempAllocator &scratch)
 {
 	JPH::CharacterVirtual &character = *m_pCharacter;
+	Meetings meetings{m_world.System().GetBodyLockInterfaceNoLock(), met};
+	character.SetListener(&meetings);
+
+	// Held to the world's speed limit, each part and their sum, so none walks its shape past what
+	// Jolt's broad phase can place.
+	const JPH::Vec3 carried = Limited(stride.carried, stride.maxSpeed);
+	const JPH::Vec3 wanted = Limited(stride.wanted, stride.maxSpeed);
 	const JPH::Vec3 up = stride.rotation * JPH::Vec3::sAxisY();
 	character.SetUp(up);
 	character.SetMaxSlopeAngle(stride.settings.maxSlope);
@@ -133,20 +191,20 @@ Strode Walker::Walk(const Stride &stride, float step, JPH::TempAllocator &scratc
 	character.SetMaxStrength(stride.settings.maxStrength);
 	character.SetPosition(stride.position - JPH::RVec3{kCharacterPadding * up});
 	character.SetRotation(stride.rotation);
-	character.SetLinearVelocity(stride.carried);
+	character.SetLinearVelocity(carried);
 	character.RefreshContacts({}, m_layer, m_bodies, {}, scratch);
 
 	// On the ground it moves with the ground, and walks over it as asked. Otherwise it carries on, but
 	// on ground too steep to stand on it may still walk along it, not up it.
 	const JPH::Vec3 ground = character.GetGroundVelocity();
 	const JPH::CharacterBase::EGroundState before = character.GetGroundState();
-	JPH::Vec3 velocity = stride.carried;
+	JPH::Vec3 velocity = carried;
 	if (before == JPH::CharacterBase::EGroundState::OnGround &&
-	    (stride.carried - ground).Dot(up) < kLeavingSpeed)
-		velocity = ground + stride.wanted;
+	    (carried - ground).Dot(up) < kLeavingSpeed)
+		velocity = ground + wanted;
 	else if (before == JPH::CharacterBase::EGroundState::OnSteepGround)
-		velocity = stride.carried.Dot(up) * up + stride.wanted - stride.wanted.Dot(up) * up;
-	velocity += stride.gravity * step;
+		velocity = carried.Dot(up) * up + wanted - wanted.Dot(up) * up;
+	velocity = Limited(velocity + stride.gravity * step, stride.maxSpeed);
 
 	// The turn of what it stands on, about its up: a local frame translates and does not turn.
 	float turn = 0.0f;
@@ -159,6 +217,7 @@ Strode Walker::Walk(const Stride &stride, float step, JPH::TempAllocator &scratc
 	update.mStickToFloorStepDown = -stride.settings.stepHeight * up;
 	update.mWalkStairsStepUp = stride.settings.stepHeight * up;
 	character.ExtendedUpdate(step, stride.gravity, update, {}, m_layer, m_bodies, {}, scratch);
+	character.SetListener(nullptr);
 
 	Strode strode;
 	strode.rotation = turn != 0.0f
@@ -167,6 +226,7 @@ Strode Walker::Walk(const Stride &stride, float step, JPH::TempAllocator &scratc
 	strode.position = character.GetPosition() + JPH::RVec3{kCharacterPadding * up};
 	strode.linear = character.GetLinearVelocity();
 	strode.angular = turn * up;
+	strode.approach = velocity;
 
 	strode.state.ground = FromJolt(character.GetGroundState());
 	const JPH::BodyID groundBody = character.GetGroundBodyID();

@@ -752,6 +752,10 @@ TEST_CASE("Physics: a body that cannot be made is refused before the step change
 	CHECK_THROWS_WITH_AS(
 	    fixture.world.Step(), doctest::Contains("is dynamic with a mass of 0 kg"),
 	    std::invalid_argument);
+	registry.get<Body>(ghost) = Dynamic("crate", 1.0e-4f);
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("not a finite 0.001 kg or more"),
+	    std::invalid_argument);
 	Body slick = Dynamic("crate");
 	slick.friction = std::nanf("");
 	registry.get<Body>(ghost) = slick;

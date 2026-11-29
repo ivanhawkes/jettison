@@ -457,6 +457,16 @@ TEST_CASE(
 		registry.get<CharacterState>(walker).locomotion.x = 0.0f;
 		loaded.world.Load(original.world.Save());
 	}
+	SUBCASE("a save holding a character heavier than any, refused as its body is made")
+	{
+		Fixture original;
+		original.Add(BodyKind::Dynamic, "floor", kRoom, {0.0, -0.5, 0.0});
+		const entt::entity walker = original.Walker(kRoom, {0.0, 0.92, 0.0});
+		original.world.Registry().get<Body>(walker).mass = std::numeric_limits<float>::max();
+		Fixture loaded;
+		loaded.world.Load(original.world.Save());
+		CHECK_THROWS_WITH(loaded.world.Step(), doctest::Contains("not of none to 100000 kg"));
+	}
 }
 
 
@@ -511,7 +521,94 @@ TEST_CASE("Physics: a character walking into a body begins the contact at the sp
 	}
 	REQUIRE(met);
 
-	// 1.80 m/s (measured): its 2 m/s less the 0.20 m/s the crate already has from its push this step,
-	// as a dynamic body's impact is judged before the contact is solved.
-	CHECK(met->speed == doctest::Approx(1.8f).epsilon(0.02));
+	// Its 2 m/s, the crate still before it: the crate is judged as it was before the character pushed
+	// it.
+	CHECK(met->speed == doctest::Approx(2.0f).epsilon(0.02));
+}
+
+
+TEST_CASE("Physics: a character's impact is judged before its push, however hard it pushes")
+{
+	for (const float strength : {100.0f, 500.0f, 1000.0f})
+	{
+		CAPTURE(strength);
+		Fixture fixture;
+		fixture.BuildRoom();
+		const entt::entity walker = fixture.Walker(kRoom, {0.0, 1.0, 0.0});
+		fixture.world.Registry().emplace<Character>(walker, Character{.maxStrength = strength});
+		const entt::entity crate = fixture.Add(BodyKind::Dynamic, "walker", kRoom, {0.0, 1.0, -2.0});
+		fixture.Run(0.5);
+		fixture.Walk(walker, {0.0f, 0.0f, -2.0f});
+		bool met = false;
+		for (int step = 0; step < 90 && !met; ++step)
+		{
+			// The crate as the step begins, before the walker pushes it.
+			const entt::registry &registry = fixture.world.Registry();
+			const glm::vec3 walking = registry.get<Physics::Velocity>(walker).linear;
+			const Physics::Velocity pushed = registry.get<Physics::Velocity>(crate);
+			const glm::dvec3 centre = fixture.Place(crate).position;
+			fixture.world.Step();
+			for (const Physics::ContactEvent &contact : fixture.physics.Contacts())
+			{
+				if (contact.phase != Physics::ContactPhase::Began || contact.first != walker ||
+				    contact.second != crate)
+					continue;
+				// Pushed above its centre in the steps before, the crate tips, so its spin counts.
+				const glm::vec3 at =
+				    pushed.linear + glm::cross(pushed.angular, glm::vec3{contact.point - centre});
+				CHECK(
+				    contact.speed ==
+				    doctest::Approx(glm::dot(walking - at, contact.normal)).epsilon(0.01));
+				met = true;
+			}
+		}
+		CHECK(met);
+	}
+}
+
+
+TEST_CASE("Physics: the heaviest character stands on the lightest body")
+{
+	Fixture fixture;
+	const entt::entity floor = fixture.Add(BodyKind::Dynamic, "floor", kRoom, {0.0, -0.5, 0.0});
+	fixture.world.Registry().get<Body>(floor).mass = 1.0e-3f;
+	const entt::entity walker = fixture.Walker(kRoom, {0.0, 0.92, 0.0});
+	fixture.world.Registry().get<Body>(walker).mass = 1.0e5f;
+	fixture.Run(0.25);
+	CHECK(glm::length(fixture.world.Registry().get<Physics::Velocity>(floor).linear) <= 1.0e5f);
+}
+
+
+TEST_CASE("Physics: a character is held to the world's speed limit")
+{
+	SUBCASE("its saved velocity")
+	{
+		Fixture original;
+		const entt::entity walker = original.Walker(77, {0.0, 0.0, 0.0});
+		original.world.Registry().emplace<Physics::Velocity>(
+		    walker, Physics::Velocity{{1.0e18f, 0.0f, 0.0f}});
+		Fixture loaded;
+		loaded.world.Load(original.world.Save());
+		loaded.world.Step();
+		CHECK(glm::length(loaded.world.Registry().get<Physics::Velocity>(walker).linear) <= 1.0e5f);
+	}
+	SUBCASE("its controls")
+	{
+		Fixture fixture;
+		fixture.BuildRoom();
+		const entt::entity walker = fixture.Walker(kRoom, {0.0, 1.0, 0.0});
+		fixture.Run(0.5);
+		fixture.Walk(walker, {1.0e18f, 0.0f, 0.0f});
+		fixture.world.Step();
+		CHECK(glm::length(fixture.world.Registry().get<Physics::Velocity>(walker).linear) <= 1.0e5f);
+	}
+	SUBCASE("a velocity past the limit, though one Jolt could take")
+	{
+		Fixture fixture;
+		const entt::entity walker = fixture.Walker(77, {0.0, 0.0, 0.0});
+		fixture.world.Registry().emplace<Physics::Velocity>(
+		    walker, Physics::Velocity{{2.0e5f, 0.0f, 0.0f}});
+		fixture.world.Step();
+		CHECK(glm::length(fixture.world.Registry().get<Physics::Velocity>(walker).linear) <= 1.0e5f);
+	}
 }
