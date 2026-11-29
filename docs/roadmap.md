@@ -20,7 +20,7 @@ history records the commit that did it.
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
 [characters](#a-separate-track-characters), J51 to J60, and [the art standards'
-support](#a-separate-track-the-art-standards-support), J66 and J67.
+support](#a-separate-track-the-art-standards-support), J66, J67 and J70.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
 added, and kept: an item added later takes the next number (J30 onwards) wherever its tier places
@@ -427,7 +427,8 @@ standards](../../manifest/docs/art-standards.md), which Manifest defines and the
 content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
 J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and J64 and J65
 are done ([history](history.md#j64), [J65](history.md#j65)); J67 is scheduled with the
-dense-geometry track until the user places it.
+dense-geometry track until the user places it, and J70, J65's two limits (added 2026-11-29), is
+not yet placed.
 
 <a id="j66"></a>
 ### J66. The cook reads the standard's names
@@ -471,3 +472,26 @@ standard's first example.
 under `textures/<kind>/<asset>/`.
 
 **Feature doc:** [samples and test consumers](sample-game.md).
+
+<a id="j70"></a>
+### J70. A model's library materials drawn as it has them
+
+**What remains.**
+
+- **Transparent parts.** A model whose primitives bind a transparent library material draws those
+  primitives in the transparent pass, sorted as other transparent draws are, and the rest in the
+  opaque pass: a draw's primitives are split by the pass their material needs, not recorded in one.
+  The warning and the default program for such a primitive go.
+- **Loaded with the model.** The library materials a model binds, and their textures, are loaded
+  with the model, so a scene that waits for its models waits for them too, and no primitive draws
+  the default for the frames its material takes to load.
+
+**Why.** The [art standards](../../manifest/docs/art-standards.md) put a model's glass in the
+model (a ship's `hauler-a-glass` beside its hull), which today must be split into a mesh of its own
+with a transparent `material`. A first frame that shows the default where a material belongs is
+wrong in a capture, a reference frame and a player's first look.
+
+**What exists.** [J65](history.md#j65) binds a glTF material's name to its library material; both
+limits are in [rendering's open work](rendering.md#limits-and-open-work).
+
+**Feature doc:** [rendering](rendering.md#materials-and-programs).

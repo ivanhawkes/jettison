@@ -1013,10 +1013,11 @@ committed images.
   has it, the vertex has no tangents); air over a mesh; the capture's planets and a gas giant's bands.
 - A transparent library material on a cooked model's primitive draws as the default program, logged:
   a draw's primitives are recorded in one pass, the opaque one for a model's own materials, so a
-  model whose parts are glass draws them as a mesh of its own with a transparent `material`.
+  model whose parts are glass draws them as a mesh of its own with a transparent `material`
+  ([J70](roadmap.md#j70)).
 - The library materials a scene's models bind are loaded as they are first drawn, not with the
   models the scene waits for ([models and textures](#models-and-textures)), so a primitive draws the
-  default for the frames its material takes to load.
+  default for the frames its material takes to load ([J70](roadmap.md#j70)).
 - No spot or point light shadows; ray-traced ones are [J45](roadmap.md#j45), on devices with ray
   queries.
 - Meshlets, occlusion culling, streaming and ray tracing are planned in [dense geometry and ray
