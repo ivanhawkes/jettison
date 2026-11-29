@@ -11,4 +11,4 @@ textures:
     path: textures/debug/floor-grid/floor-grid-color.ktx2
     uv: trim
   - slot: emissive
-    path: textures/panels/panels-emissive.ktx2
+    path: textures/trims/panels/panels-emissive.ktx2

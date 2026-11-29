@@ -125,7 +125,7 @@ std::vector<std::byte> Rgba8Ktx2(std::uint32_t width, std::uint32_t height)
 
 std::filesystem::path Sample(const char *name)
 {
-	return std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "textures" / "panels" / name;
+	return std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "textures" / "trims" / "panels" / name;
 }
 } // namespace
 

@@ -40,7 +40,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: wall
     parent: bench
     transform:
@@ -49,7 +49,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: crate-selected
     parent: bench
     transform:
@@ -107,7 +107,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.9, 0.7]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: panel-unprocessed
     parent: bench
     transform:
@@ -116,7 +116,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.9, 0.7]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
     mask:
       unprocessed: true
   - id: beacon
@@ -126,7 +126,7 @@ entities:
       scale: [0.15, 0.15, 0.15]
     mesh:
       shape: icosphere
-      material: materials/beacon.material.yaml
+      material: materials/effects/beacon.material.yaml
   - id: beacon-light
     parent: beacon
     transform:

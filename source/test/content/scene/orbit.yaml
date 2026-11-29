@@ -15,7 +15,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1
     parent: highport
     transform:
@@ -25,7 +25,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-10
     parent: pad
     layer: effects
@@ -55,7 +55,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1001
     parent: built-998
     transform:
@@ -122,7 +122,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-101
     parent: built-86
     layer: effects
@@ -538,7 +538,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1045
     parent: built-1015
     transform:
@@ -581,7 +581,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1049
     parent: built-1015
     transform:
@@ -634,7 +634,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1053
     parent: built-1015
     transform:
@@ -677,7 +677,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1057
     parent: built-1015
     transform:
@@ -730,7 +730,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1061
     parent: built-1015
     transform:
@@ -773,7 +773,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1065
     parent: built-1015
     transform:
@@ -816,7 +816,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1069
     parent: built-1015
     transform:
@@ -869,7 +869,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1073
     parent: built-1015
     transform:
@@ -897,7 +897,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1077
     parent: built-1074
     transform:
@@ -974,7 +974,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1086
     parent: built-1083
     transform:
@@ -1051,7 +1051,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1095
     parent: built-1092
     transform:
@@ -1137,7 +1137,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1104
     parent: built-1101
     transform:
@@ -1201,7 +1201,7 @@ entities:
     mesh:
       shape: cylinder
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1111
     parent: built-1109
     transform:
@@ -1211,7 +1211,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1112
     parent: built-1109
     transform:
@@ -1221,7 +1221,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1113
     parent: built-1109
     transform:
@@ -1231,7 +1231,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1114
     parent: built-1109
     transform:
@@ -1241,7 +1241,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1115
     parent: built-1109
     transform:
@@ -1260,7 +1260,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1117
     parent: built-1109
     transform:
@@ -1279,7 +1279,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1119
     parent: built-1109
     transform:
@@ -1312,7 +1312,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1121
     parent: highport
     transform:
@@ -1447,7 +1447,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1130
     parent: built-1121
     layer: effects
@@ -1659,7 +1659,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-115
     parent: built-86
     transform:
@@ -1711,7 +1711,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1154
     parent: built-1121
     transform:
@@ -1754,7 +1754,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1158
     parent: built-1121
     transform:
@@ -1811,7 +1811,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1162
     parent: built-1121
     transform:
@@ -1854,7 +1854,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1166
     parent: built-1121
     transform:
@@ -1897,7 +1897,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-117
     parent: built-86
     layer: effects
@@ -1908,7 +1908,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1170
     parent: built-1121
     transform:
@@ -1951,7 +1951,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1174
     parent: built-1121
     transform:
@@ -1994,7 +1994,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1178
     parent: built-1121
     transform:
@@ -2031,7 +2031,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1182
     parent: built-1179
     transform:
@@ -2107,7 +2107,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1191
     parent: built-1188
     transform:
@@ -2174,7 +2174,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-12
     parent: pad
     layer: effects
@@ -2265,7 +2265,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1209
     parent: built-1206
     transform:
@@ -2282,7 +2282,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1210
     parent: built-1209
     transform:
@@ -2331,7 +2331,7 @@ entities:
     mesh:
       shape: cylinder
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1216
     parent: built-1214
     transform:
@@ -2341,7 +2341,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1217
     parent: built-1214
     transform:
@@ -2351,7 +2351,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1218
     parent: built-1214
     transform:
@@ -2361,7 +2361,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1219
     parent: built-1214
     transform:
@@ -2371,7 +2371,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-122
     parent: built-86
     transform:
@@ -2399,7 +2399,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1222
     parent: built-1214
     transform:
@@ -2418,7 +2418,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1224
     parent: built-1214
     transform:
@@ -2437,7 +2437,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1226
     parent: highport
     transform:
@@ -2745,7 +2745,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1250
     parent: built-1226
     layer: effects
@@ -2808,7 +2808,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1256
     parent: built-1226
     transform:
@@ -2851,7 +2851,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-126
     parent: built-86
     transform:
@@ -2903,7 +2903,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1264
     parent: built-1226
     transform:
@@ -2946,7 +2946,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1268
     parent: built-1226
     transform:
@@ -2983,7 +2983,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1272
     parent: built-1269
     transform:
@@ -3064,7 +3064,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1281
     parent: built-1278
     transform:
@@ -3131,7 +3131,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-129
     parent: built-86
     layer: effects
@@ -3142,7 +3142,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1290
     parent: built-1287
     transform:
@@ -3209,7 +3209,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1299
     parent: built-1296
     transform:
@@ -3283,7 +3283,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1306
     parent: built-1304
     transform:
@@ -3293,7 +3293,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-1307
     parent: built-1304
     transform:
@@ -3303,7 +3303,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1308
     parent: built-1304
     transform:
@@ -3322,7 +3322,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-131
     parent: built-86
     transform:
@@ -3350,7 +3350,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1312
     parent: highport
     transform:
@@ -3589,7 +3589,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1330
     parent: built-1312
     layer: effects
@@ -3728,7 +3728,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1343
     parent: built-1312
     transform:
@@ -3771,7 +3771,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1347
     parent: built-1312
     transform:
@@ -3820,7 +3820,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1351
     parent: built-1312
     transform:
@@ -3863,7 +3863,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1355
     parent: built-1312
     transform:
@@ -3891,7 +3891,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1359
     parent: built-1356
     transform:
@@ -3964,7 +3964,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1368
     parent: built-1365
     transform:
@@ -3989,7 +3989,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1370
     parent: built-1368
     transform:
@@ -4041,7 +4041,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1377
     parent: built-1374
     transform:
@@ -4114,7 +4114,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1386
     parent: built-1383
     transform:
@@ -4178,7 +4178,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1393
     parent: built-1391
     transform:
@@ -4188,7 +4188,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-1394
     parent: built-1391
     transform:
@@ -4198,7 +4198,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1395
     parent: built-1391
     transform:
@@ -4217,7 +4217,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1397
     parent: built-1391
     transform:
@@ -4236,7 +4236,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1399
     parent: highport
     transform:
@@ -4587,7 +4587,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1427
     parent: built-1399
     transform:
@@ -4636,7 +4636,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1431
     parent: built-1399
     transform:
@@ -4679,7 +4679,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1435
     parent: built-1399
     transform:
@@ -4722,7 +4722,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1439
     parent: built-1399
     transform:
@@ -4756,7 +4756,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1443
     parent: built-1440
     transform:
@@ -4829,7 +4829,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1452
     parent: built-1449
     transform:
@@ -4896,7 +4896,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1460
     parent: built-1459
     transform:
@@ -4906,7 +4906,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1461
     parent: built-1458
     transform:
@@ -4973,7 +4973,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-147
     parent: built-144
     transform:
@@ -5034,7 +5034,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1477
     parent: built-1475
     transform:
@@ -5044,7 +5044,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-1478
     parent: built-1475
     transform:
@@ -5054,7 +5054,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1479
     parent: built-1475
     transform:
@@ -5082,7 +5082,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1481
     parent: built-1475
     transform:
@@ -5101,7 +5101,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1483
     parent: highport
     transform:
@@ -5492,7 +5492,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1515
     parent: built-1483
     transform:
@@ -5535,7 +5535,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1519
     parent: built-1483
     transform:
@@ -5584,7 +5584,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1523
     parent: built-1483
     transform:
@@ -5627,7 +5627,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.3, 0.5, 1]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1527
     parent: built-1483
     transform:
@@ -5661,7 +5661,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1531
     parent: built-1528
     transform:
@@ -5728,7 +5728,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-154
     parent: built-153
     transform:
@@ -5801,7 +5801,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1549
     parent: built-1546
     transform:
@@ -5817,7 +5817,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1550
     parent: built-1549
     transform:
@@ -5878,7 +5878,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1558
     parent: built-1555
     transform:
@@ -5939,7 +5939,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1565
     parent: built-1563
     transform:
@@ -5949,7 +5949,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-1566
     parent: built-1563
     transform:
@@ -5959,7 +5959,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1567
     parent: built-1563
     transform:
@@ -5978,7 +5978,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1569
     parent: built-1563
     transform:
@@ -6006,7 +6006,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-1571
     parent: highport
     transform:
@@ -6059,7 +6059,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1577
     parent: highport
     transform:
@@ -6121,7 +6121,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1583
     parent: highport
     transform:
@@ -6174,7 +6174,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1589
     parent: highport
     transform:
@@ -6233,7 +6233,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1595
     parent: highport
     layer: effects
@@ -6594,7 +6594,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1628
     parent: ostra-anchorage
     transform:
@@ -6604,7 +6604,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-1629
     parent: ostra-anchorage
     transform:
@@ -6614,7 +6614,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-163
     parent: built-162
     transform:
@@ -6764,7 +6764,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1640
     parent: built-1630
     layer: effects
@@ -6923,7 +6923,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1655
     parent: built-1630
     transform:
@@ -6966,7 +6966,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1659
     parent: built-1630
     transform:
@@ -7018,7 +7018,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1663
     parent: built-1630
     transform:
@@ -7061,7 +7061,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1667
     parent: built-1630
     transform:
@@ -7098,7 +7098,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1671
     parent: built-1668
     transform:
@@ -7165,7 +7165,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-168
     parent: built-165
     transform:
@@ -7238,7 +7238,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1689
     parent: built-1686
     transform:
@@ -7314,7 +7314,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1698
     parent: built-1695
     transform:
@@ -7754,7 +7754,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1731
     parent: built-1703
     transform:
@@ -7797,7 +7797,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1735
     parent: built-1703
     transform:
@@ -7840,7 +7840,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1739
     parent: built-1703
     transform:
@@ -7893,7 +7893,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1743
     parent: built-1703
     transform:
@@ -7921,7 +7921,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1747
     parent: built-1744
     transform:
@@ -7998,7 +7998,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1756
     parent: built-1753
     transform:
@@ -8075,7 +8075,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1765
     parent: built-1762
     transform:
@@ -8152,7 +8152,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1774
     parent: built-1771
     transform:
@@ -8548,7 +8548,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1807
     parent: built-1779
     transform:
@@ -8601,7 +8601,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1811
     parent: built-1779
     transform:
@@ -8644,7 +8644,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1815
     parent: built-1779
     transform:
@@ -8687,7 +8687,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1819
     parent: built-1779
     transform:
@@ -8725,7 +8725,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1823
     parent: built-1820
     transform:
@@ -8802,7 +8802,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1832
     parent: built-1829
     transform:
@@ -8879,7 +8879,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1841
     parent: built-1838
     transform:
@@ -8946,7 +8946,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-185
     parent: built-170
     layer: effects
@@ -9332,7 +9332,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1882
     parent: built-1855
     transform:
@@ -9375,7 +9375,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1886
     parent: built-1855
     transform:
@@ -9418,7 +9418,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-189
     parent: built-170
     layer: effects
@@ -9471,7 +9471,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1894
     parent: built-1855
     transform:
@@ -9499,7 +9499,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1898
     parent: built-1895
     transform:
@@ -9586,7 +9586,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1907
     parent: built-1904
     transform:
@@ -9663,7 +9663,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1916
     parent: built-1913
     transform:
@@ -9740,7 +9740,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1925
     parent: built-1922
     transform:
@@ -10124,7 +10124,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1958
     parent: built-1930
     transform:
@@ -10181,7 +10181,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1962
     parent: built-1930
     transform:
@@ -10224,7 +10224,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1966
     parent: built-1930
     transform:
@@ -10267,7 +10267,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-197
     parent: built-170
     layer: effects
@@ -10278,7 +10278,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-1970
     parent: built-1930
     transform:
@@ -10306,7 +10306,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1974
     parent: built-1971
     transform:
@@ -10382,7 +10382,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1983
     parent: built-1980
     transform:
@@ -10458,7 +10458,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-1992
     parent: built-1989
     transform:
@@ -10525,7 +10525,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-20
     parent: pad
     layer: effects
@@ -10559,7 +10559,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2001
     parent: built-1998
     transform:
@@ -10683,7 +10683,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2010
     parent: built-2006
     layer: effects
@@ -10954,7 +10954,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2035
     parent: built-2006
     transform:
@@ -10997,7 +10997,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2039
     parent: built-2006
     transform:
@@ -11054,7 +11054,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2043
     parent: built-2006
     transform:
@@ -11097,7 +11097,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2047
     parent: built-2006
     transform:
@@ -11126,7 +11126,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2050
     parent: built-2049
     transform:
@@ -11136,7 +11136,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2051
     parent: built-2048
     transform:
@@ -11203,7 +11203,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-206
     parent: built-170
     transform:
@@ -11279,7 +11279,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2069
     parent: built-2066
     transform:
@@ -11355,7 +11355,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2078
     parent: built-2075
     transform:
@@ -11461,7 +11461,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2089
     parent: ostra-anchorage
     transform:
@@ -11478,7 +11478,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2090
     parent: built-2089
     transform:
@@ -11525,7 +11525,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2095
     parent: ostra-anchorage
     transform:
@@ -11606,7 +11606,7 @@ entities:
     mesh:
       shape: box
       color: [1, 0.62, 0.2]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2102
     parent: ostra-anchorage
     layer: effects
@@ -11771,7 +11771,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2118
     parent: built-2116
     transform:
@@ -11781,7 +11781,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2119
     parent: built-2116
     transform:
@@ -11791,7 +11791,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-212
     parent: built-170
     transform:
@@ -11906,7 +11906,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2130
     parent: built-2116
     transform:
@@ -12060,7 +12060,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2146
     parent: built-2116
     layer: effects
@@ -12105,7 +12105,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2149
     parent: built-2116
     layer: effects
@@ -12159,7 +12159,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2152
     parent: built-2116
     layer: effects
@@ -12221,7 +12221,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2155
     parent: built-2116
     layer: effects
@@ -12257,7 +12257,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2157
     parent: built-2116
     layer: effects
@@ -12293,7 +12293,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2159
     parent: built-2116
     layer: effects
@@ -12343,7 +12343,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2161
     parent: built-2116
     layer: effects
@@ -12379,7 +12379,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2163
     parent: built-2116
     layer: effects
@@ -12415,7 +12415,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2165
     parent: built-2116
     layer: effects
@@ -12451,7 +12451,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2167
     parent: built-2116
     layer: effects
@@ -12487,7 +12487,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2169
     parent: built-2116
     layer: effects
@@ -12524,7 +12524,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-2170
     parent: built-2116
     transform:
@@ -12534,7 +12534,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2171
     parent: built-2116
     layer: effects
@@ -12570,7 +12570,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2173
     parent: built-2116
     layer: effects
@@ -12606,7 +12606,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2175
     parent: built-2116
     layer: effects
@@ -12642,7 +12642,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2177
     parent: built-2116
     layer: effects
@@ -12678,7 +12678,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2179
     parent: built-2116
     layer: effects
@@ -12720,7 +12720,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2181
     layer: traffic
     transform:
@@ -12736,7 +12736,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2183
     parent: built-2181
     transform:
@@ -12746,7 +12746,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2184
     parent: built-2181
     transform:
@@ -12756,7 +12756,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2185
     parent: built-2181
     transform:
@@ -13013,7 +13013,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2210
     parent: built-2181
     transform:
@@ -13023,7 +13023,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2211
     parent: built-2181
     layer: effects
@@ -13068,7 +13068,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2214
     parent: built-2181
     layer: effects
@@ -13113,7 +13113,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2217
     parent: built-2181
     layer: effects
@@ -13175,7 +13175,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-222
     parent: built-219
     transform:
@@ -13217,7 +13217,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2222
     parent: built-2181
     layer: effects
@@ -13253,7 +13253,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2224
     parent: built-2181
     layer: effects
@@ -13289,7 +13289,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2226
     parent: built-2181
     layer: effects
@@ -13325,7 +13325,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2228
     parent: built-2181
     layer: effects
@@ -13361,7 +13361,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-223
     parent: built-222
     transform:
@@ -13406,7 +13406,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2232
     parent: built-2181
     layer: effects
@@ -13442,7 +13442,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2234
     parent: built-2181
     layer: effects
@@ -13478,7 +13478,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2236
     parent: built-2181
     layer: effects
@@ -13514,7 +13514,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2238
     parent: built-2181
     layer: effects
@@ -13550,7 +13550,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-224
     parent: built-222
     transform:
@@ -13595,7 +13595,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2242
     parent: built-2181
     layer: effects
@@ -13631,7 +13631,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2244
     parent: built-2181
     layer: effects
@@ -13667,7 +13667,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2246
     layer: traffic
     transform:
@@ -13683,7 +13683,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2248
     parent: built-2246
     transform:
@@ -13693,7 +13693,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2249
     parent: built-2246
     transform:
@@ -13703,7 +13703,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-225
     parent: built-222
     transform:
@@ -13959,7 +13959,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2276
     parent: built-2246
     layer: effects
@@ -14004,7 +14004,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2279
     parent: built-2246
     layer: effects
@@ -14055,7 +14055,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2282
     parent: built-2246
     layer: effects
@@ -14117,7 +14117,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2285
     parent: built-2246
     layer: effects
@@ -14153,7 +14153,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2287
     parent: built-2246
     layer: effects
@@ -14189,7 +14189,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2289
     parent: built-2246
     layer: effects
@@ -14231,7 +14231,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2291
     parent: built-2246
     layer: effects
@@ -14267,7 +14267,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2293
     parent: built-2246
     layer: effects
@@ -14303,7 +14303,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2295
     parent: built-2246
     layer: effects
@@ -14339,7 +14339,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2297
     parent: built-2246
     layer: effects
@@ -14375,7 +14375,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2299
     parent: built-2246
     layer: effects
@@ -14421,7 +14421,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2300
     parent: built-2246
     transform:
@@ -14431,7 +14431,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2301
     parent: built-2246
     layer: effects
@@ -14467,7 +14467,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2303
     parent: built-2246
     layer: effects
@@ -14503,7 +14503,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2305
     parent: built-2246
     layer: effects
@@ -14539,7 +14539,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2307
     parent: built-2246
     layer: effects
@@ -14575,7 +14575,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2309
     parent: built-2246
     layer: effects
@@ -14617,7 +14617,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2311
     layer: traffic
     transform:
@@ -14633,7 +14633,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2313
     parent: built-2311
     transform:
@@ -14643,7 +14643,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-2314
     parent: built-2311
     transform:
@@ -14653,7 +14653,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2315
     parent: built-2311
     transform:
@@ -14690,7 +14690,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2319
     parent: built-2311
     layer: effects
@@ -14762,7 +14762,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2324
     parent: built-2311
     layer: effects
@@ -14824,7 +14824,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2327
     parent: built-2311
     layer: effects
@@ -14860,7 +14860,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2329
     parent: built-2311
     layer: effects
@@ -14905,7 +14905,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2331
     parent: built-2311
     layer: effects
@@ -14941,7 +14941,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2333
     parent: built-2311
     layer: effects
@@ -14977,7 +14977,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2335
     parent: built-2311
     layer: effects
@@ -15013,7 +15013,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2337
     parent: built-2311
     layer: effects
@@ -15049,7 +15049,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2339
     parent: built-2311
     layer: effects
@@ -15091,7 +15091,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2341
     parent: built-2311
     layer: effects
@@ -15127,7 +15127,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2343
     parent: built-2311
     layer: effects
@@ -15163,7 +15163,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2345
     parent: built-2311
     layer: effects
@@ -15199,7 +15199,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2347
     parent: built-2311
     layer: effects
@@ -15235,7 +15235,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2349
     parent: built-2311
     layer: effects
@@ -15280,7 +15280,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2351
     parent: built-2311
     layer: effects
@@ -15316,7 +15316,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2353
     layer: traffic
     transform:
@@ -15332,7 +15332,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2355
     parent: built-2353
     transform:
@@ -15342,7 +15342,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-2356
     parent: built-2353
     transform:
@@ -15352,7 +15352,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2357
     parent: built-2353
     transform:
@@ -15395,7 +15395,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2361
     parent: built-2353
     layer: effects
@@ -15458,7 +15458,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2366
     parent: built-2353
     layer: effects
@@ -15520,7 +15520,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2369
     parent: built-2353
     layer: effects
@@ -15562,7 +15562,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2371
     parent: built-2353
     layer: effects
@@ -15598,7 +15598,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2373
     parent: built-2353
     layer: effects
@@ -15634,7 +15634,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2375
     parent: built-2353
     layer: effects
@@ -15670,7 +15670,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2377
     parent: built-2353
     layer: effects
@@ -15706,7 +15706,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2379
     parent: built-2353
     layer: effects
@@ -15748,7 +15748,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2381
     parent: built-2353
     layer: effects
@@ -15784,7 +15784,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2383
     parent: built-2353
     layer: effects
@@ -15820,7 +15820,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2385
     parent: built-2353
     layer: effects
@@ -15856,7 +15856,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2387
     parent: built-2353
     layer: effects
@@ -15892,7 +15892,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2389
     parent: built-2353
     layer: effects
@@ -15928,7 +15928,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2390
     parent: built-2353
     transform:
@@ -15938,7 +15938,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2391
     parent: built-2353
     layer: effects
@@ -15974,7 +15974,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2393
     parent: built-2353
     layer: effects
@@ -16010,7 +16010,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2395
     layer: traffic
     transform:
@@ -16026,7 +16026,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2397
     parent: built-2395
     transform:
@@ -16036,7 +16036,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-2398
     parent: built-2395
     transform:
@@ -16046,7 +16046,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2399
     parent: built-2395
     transform:
@@ -16081,7 +16081,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2401
     parent: built-2395
     layer: effects
@@ -16126,7 +16126,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2404
     parent: built-2395
     layer: effects
@@ -16188,7 +16188,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2407
     parent: built-2395
     layer: effects
@@ -16224,7 +16224,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2409
     parent: built-2395
     layer: effects
@@ -16269,7 +16269,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2411
     parent: built-2395
     layer: effects
@@ -16305,7 +16305,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2413
     parent: built-2395
     layer: effects
@@ -16341,7 +16341,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2415
     parent: built-2395
     layer: effects
@@ -16377,7 +16377,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2417
     parent: built-2395
     layer: effects
@@ -16413,7 +16413,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2419
     parent: built-2395
     layer: effects
@@ -16458,7 +16458,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2421
     parent: built-2395
     layer: effects
@@ -16494,7 +16494,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2423
     parent: built-2395
     layer: effects
@@ -16530,7 +16530,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2425
     parent: built-2395
     layer: effects
@@ -16566,7 +16566,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2427
     parent: built-2395
     layer: effects
@@ -16602,7 +16602,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2429
     parent: built-2395
     layer: effects
@@ -16644,7 +16644,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2431
     parent: built-2395
     layer: effects
@@ -16680,7 +16680,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2433
     layer: traffic
     transform:
@@ -16696,7 +16696,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2435
     parent: built-2433
     transform:
@@ -16706,7 +16706,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-2436
     parent: built-2433
     transform:
@@ -16716,7 +16716,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2437
     parent: built-2433
     transform:
@@ -16762,7 +16762,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2441
     parent: built-2433
     layer: effects
@@ -16825,7 +16825,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2446
     parent: built-2433
     layer: effects
@@ -16887,7 +16887,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2449
     parent: built-2433
     layer: effects
@@ -16929,7 +16929,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2451
     parent: built-2433
     layer: effects
@@ -16965,7 +16965,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2453
     parent: built-2433
     layer: effects
@@ -17001,7 +17001,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2455
     parent: built-2433
     layer: effects
@@ -17037,7 +17037,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2457
     parent: built-2433
     layer: effects
@@ -17073,7 +17073,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2459
     parent: built-2433
     layer: effects
@@ -17115,7 +17115,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2461
     parent: built-2433
     layer: effects
@@ -17151,7 +17151,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2463
     parent: built-2433
     layer: effects
@@ -17187,7 +17187,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2465
     parent: built-2433
     layer: effects
@@ -17223,7 +17223,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2467
     parent: built-2433
     layer: effects
@@ -17259,7 +17259,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2469
     parent: built-2433
     layer: effects
@@ -17301,7 +17301,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2471
     parent: built-2433
     layer: effects
@@ -17337,7 +17337,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2473
     parent: built-2433
     layer: effects
@@ -17373,7 +17373,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2475
     layer: traffic
     transform:
@@ -17389,7 +17389,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2477
     parent: built-2475
     transform:
@@ -17399,7 +17399,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-2478
     parent: built-2475
     transform:
@@ -17409,7 +17409,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2479
     parent: built-2475
     transform:
@@ -17428,7 +17428,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2480
     parent: built-2475
     transform:
@@ -17456,7 +17456,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2483
     parent: built-2475
     layer: effects
@@ -17519,7 +17519,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2488
     parent: built-2475
     layer: effects
@@ -17587,7 +17587,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2491
     parent: built-2475
     layer: effects
@@ -17623,7 +17623,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2493
     parent: built-2475
     layer: effects
@@ -17659,7 +17659,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2495
     parent: built-2475
     layer: effects
@@ -17695,7 +17695,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2497
     parent: built-2475
     layer: effects
@@ -17731,7 +17731,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2499
     parent: built-2475
     layer: effects
@@ -17786,7 +17786,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2501
     parent: built-2475
     layer: effects
@@ -17822,7 +17822,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2503
     parent: built-2475
     layer: effects
@@ -17858,7 +17858,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2505
     parent: built-2475
     layer: effects
@@ -17894,7 +17894,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2507
     parent: built-2475
     layer: effects
@@ -17930,7 +17930,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2509
     parent: built-2475
     layer: effects
@@ -17975,7 +17975,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2511
     parent: built-2475
     layer: effects
@@ -18011,7 +18011,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2513
     parent: built-2475
     layer: effects
@@ -18047,7 +18047,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2515
     parent: built-2475
     layer: effects
@@ -18083,7 +18083,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.39375, 0.39375, 0.39375]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2517
     parent: ship
     transform:
@@ -18093,7 +18093,7 @@ entities:
     mesh:
       shape: box
       color: [0.7, 0.7, 0.74]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-2518
     parent: ship
     transform:
@@ -18103,7 +18103,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.08, 0.1, 0.16]
-      material: materials/glass.material.yaml
+      material: materials/effects/glass.material.yaml
   - id: built-2519
     parent: ship
     transform:
@@ -18113,7 +18113,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-252
     parent: built-249
     transform:
@@ -18138,7 +18138,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2522
     parent: ship
     layer: effects
@@ -18183,7 +18183,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2525
     parent: ship
     layer: effects
@@ -18245,7 +18245,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2528
     parent: ship
     layer: effects
@@ -18281,7 +18281,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-253
     parent: built-252
     transform:
@@ -18326,7 +18326,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2532
     parent: ship
     layer: effects
@@ -18362,7 +18362,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2534
     parent: ship
     layer: effects
@@ -18398,7 +18398,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2536
     parent: ship
     layer: effects
@@ -18434,7 +18434,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2538
     parent: ship
     layer: effects
@@ -18470,7 +18470,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-254
     parent: highport
     transform:
@@ -18551,7 +18551,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2542
     parent: ship
     layer: effects
@@ -18587,7 +18587,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2544
     parent: ship
     layer: effects
@@ -18623,7 +18623,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2546
     parent: ship
     layer: effects
@@ -18659,7 +18659,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2548
     parent: ship
     layer: effects
@@ -18695,7 +18695,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-255
     parent: built-254
     transform:
@@ -18740,7 +18740,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-2552
     parent: ship
     layer: effects
@@ -18776,7 +18776,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.03, 0.03, 0.03]
-      material: materials/engine.material.yaml
+      material: materials/effects/engine.material.yaml
   - id: built-256
     parent: built-254
     layer: effects
@@ -19061,7 +19061,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-281
     parent: built-254
     transform:
@@ -19104,7 +19104,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-285
     parent: built-254
     transform:
@@ -19147,7 +19147,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-289
     parent: built-254
     transform:
@@ -19167,7 +19167,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-290
     parent: built-254
     transform:
@@ -19201,7 +19201,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-293
     parent: built-254
     transform:
@@ -19244,7 +19244,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-297
     parent: built-254
     transform:
@@ -19286,7 +19286,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-30
     parent: pad
     transform:
@@ -19306,7 +19306,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-301
     parent: built-254
     transform:
@@ -19334,7 +19334,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-305
     parent: built-302
     transform:
@@ -19410,7 +19410,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-314
     parent: built-311
     transform:
@@ -19491,7 +19491,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-323
     parent: built-320
     transform:
@@ -19553,7 +19553,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-330
     parent: built-329
     transform:
@@ -19569,7 +19569,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-332
     parent: built-329
     transform:
@@ -19957,7 +19957,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-365
     parent: built-337
     transform:
@@ -20000,7 +20000,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-369
     parent: built-337
     transform:
@@ -20020,7 +20020,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-370
     parent: built-337
     transform:
@@ -20054,7 +20054,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-373
     parent: built-337
     transform:
@@ -20097,7 +20097,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-377
     parent: built-337
     transform:
@@ -20149,7 +20149,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-381
     parent: built-337
     transform:
@@ -20192,7 +20192,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-385
     parent: built-337
     transform:
@@ -20220,7 +20220,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-389
     parent: built-386
     transform:
@@ -20296,7 +20296,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-398
     parent: built-395
     transform:
@@ -20321,7 +20321,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-40
     parent: pad
     transform:
@@ -20387,7 +20387,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-407
     parent: built-404
     transform:
@@ -20422,7 +20422,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-410
     parent: built-407
     transform:
@@ -20465,7 +20465,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-416
     parent: built-413
     transform:
@@ -20863,7 +20863,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-45
     parent: pad
     layer: effects
@@ -20874,7 +20874,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-450
     parent: built-421
     transform:
@@ -20917,7 +20917,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-454
     parent: built-421
     transform:
@@ -20960,7 +20960,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-458
     parent: built-421
     transform:
@@ -21012,7 +21012,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-462
     parent: built-421
     transform:
@@ -21055,7 +21055,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-466
     parent: built-421
     transform:
@@ -21098,7 +21098,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-47
     parent: pad
     transform:
@@ -21135,7 +21135,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-474
     parent: built-471
     transform:
@@ -21216,7 +21216,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-483
     parent: built-480
     transform:
@@ -21278,7 +21278,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-490
     parent: built-489
     transform:
@@ -21294,7 +21294,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-492
     parent: built-489
     transform:
@@ -21361,7 +21361,7 @@ entities:
     mesh:
       shape: box
       color: [0.55, 0.56, 0.6]
-      material: materials/deck.material.yaml
+      material: materials/trims/deck.material.yaml
   - id: built-50
     parent: pad
     transform:
@@ -21377,7 +21377,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-501
     parent: built-498
     transform:
@@ -21710,7 +21710,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-530
     parent: built-506
     transform:
@@ -21735,7 +21735,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-532
     parent: built-506
     transform:
@@ -21778,7 +21778,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-536
     parent: built-506
     transform:
@@ -21821,7 +21821,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-54
     parent: built-51
     transform:
@@ -21870,7 +21870,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-544
     parent: built-506
     transform:
@@ -21913,7 +21913,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-548
     parent: built-506
     transform:
@@ -21965,7 +21965,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-552
     parent: built-506
     transform:
@@ -21993,7 +21993,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-556
     parent: built-553
     transform:
@@ -22069,7 +22069,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-565
     parent: built-562
     transform:
@@ -22142,7 +22142,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-574
     parent: built-571
     transform:
@@ -22218,7 +22218,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-583
     parent: built-580
     transform:
@@ -22621,7 +22621,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-618
     parent: built-588
     transform:
@@ -22649,7 +22649,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-620
     parent: built-588
     transform:
@@ -22674,7 +22674,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-622
     parent: built-588
     transform:
@@ -22717,7 +22717,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-626
     parent: built-588
     transform:
@@ -22760,7 +22760,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-63
     parent: built-60
     transform:
@@ -22809,7 +22809,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-634
     parent: built-588
     transform:
@@ -22852,7 +22852,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-638
     parent: built-588
     transform:
@@ -22889,7 +22889,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-642
     parent: built-639
     transform:
@@ -22965,7 +22965,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-651
     parent: built-648
     transform:
@@ -23032,7 +23032,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-66
     parent: built-63
     transform:
@@ -23105,7 +23105,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-669
     parent: built-666
     transform:
@@ -23508,7 +23508,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-703
     parent: built-674
     transform:
@@ -23551,7 +23551,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-707
     parent: built-674
     transform:
@@ -23593,7 +23593,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-710
     parent: built-674
     layer: effects
@@ -23604,7 +23604,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-711
     parent: built-674
     transform:
@@ -23647,7 +23647,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-715
     parent: built-674
     transform:
@@ -23690,7 +23690,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-719
     parent: built-674
     transform:
@@ -23739,7 +23739,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-723
     parent: built-674
     transform:
@@ -23767,7 +23767,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-727
     parent: built-724
     transform:
@@ -23843,7 +23843,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-736
     parent: built-733
     transform:
@@ -23919,7 +23919,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-745
     parent: built-742
     transform:
@@ -23992,7 +23992,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-754
     parent: built-751
     transform:
@@ -24399,7 +24399,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-79
     parent: built-78
     transform:
@@ -24448,7 +24448,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-794
     parent: built-759
     transform:
@@ -24491,7 +24491,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-798
     parent: built-759
     transform:
@@ -24529,7 +24529,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-800
     parent: built-759
     transform:
@@ -24554,7 +24554,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-802
     parent: built-759
     transform:
@@ -24597,7 +24597,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-806
     parent: built-759
     transform:
@@ -24640,7 +24640,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-81
     parent: built-78
     transform:
@@ -24674,7 +24674,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-814
     parent: built-811
     transform:
@@ -24750,7 +24750,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-823
     parent: built-820
     transform:
@@ -24826,7 +24826,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-832
     parent: built-829
     transform:
@@ -24899,7 +24899,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-841
     parent: built-838
     transform:
@@ -25308,7 +25308,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-873
     parent: built-846
     transform:
@@ -25351,7 +25351,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-877
     parent: built-846
     transform:
@@ -25404,7 +25404,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-881
     parent: built-846
     transform:
@@ -25447,7 +25447,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-885
     parent: built-846
     transform:
@@ -25490,7 +25490,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-889
     parent: built-846
     transform:
@@ -25543,7 +25543,7 @@ entities:
     mesh:
       shape: icosphere
       color: [1, 0.08, 0.04]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-893
     parent: built-846
     transform:
@@ -25571,7 +25571,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-897
     parent: built-894
     transform:
@@ -25658,7 +25658,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-906
     parent: built-903
     transform:
@@ -25735,7 +25735,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-915
     parent: built-912
     transform:
@@ -25812,7 +25812,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-924
     parent: built-921
     transform:
@@ -26218,7 +26218,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-959
     parent: built-929
     transform:
@@ -26271,7 +26271,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-963
     parent: built-929
     transform:
@@ -26314,7 +26314,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-967
     parent: built-929
     transform:
@@ -26367,7 +26367,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-971
     parent: built-929
     transform:
@@ -26410,7 +26410,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-975
     parent: built-929
     transform:
@@ -26453,7 +26453,7 @@ entities:
     mesh:
       shape: icosphere
       color: [0.15, 1, 0.25]
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
   - id: built-979
     parent: built-929
     transform:
@@ -26491,7 +26491,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-983
     parent: built-980
     transform:
@@ -26568,7 +26568,7 @@ entities:
     mesh:
       shape: box
       color: [0.36, 0.37, 0.4]
-      material: materials/hull.material.yaml
+      material: materials/trims/hull.material.yaml
   - id: built-992
     parent: built-989
     transform:
@@ -26706,7 +26706,7 @@ entities:
     mesh:
       shape: sphere
       color: [0.2, 0.24, 0.23]
-      material: materials/habitable-earthlike-a.material.yaml
+      material: materials/planets/habitable-earthlike-a.material.yaml
   - id: ostra-anchorage
     transform:
       translation: [-26515460803.075268, 3544352.31599361, -144687839447.39337]

@@ -276,7 +276,7 @@ TEST_CASE(
 
 TEST_CASE("Model: a base colour through KHR_texture_basisu decodes as KTX 2, a PNG through stb_image")
 {
-	const auto image = ReadContent("textures/panels/panels-emissive.ktx2");
+	const auto image = ReadContent("textures/trims/panels/panels-emissive.ktx2");
 	const auto file = Geometry::GltfFile::Parse(MakeKtx2Triangle(image), "ktx.glb");
 	const auto model = OnlyMesh(*file);
 	REQUIRE(model->m_primitives.size() == 1);

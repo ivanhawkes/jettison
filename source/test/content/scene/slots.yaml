@@ -1,5 +1,5 @@
 # The texture table's test bench: a board drawn with the sixteen-slot fixture
-# (materials/slots.material.yaml), each of its slots in a cell of a four by four grid on the face
+# (materials/debug/slots.material.yaml), each of its slots in a cell of a four by four grid on the face
 # turned to the camera.
 version: 3
 entities:
@@ -9,7 +9,7 @@ entities:
     mesh:
       shape: box
       color: [1, 1, 1]
-      material: materials/slots.material.yaml
+      material: materials/debug/slots.material.yaml
   - id: camera
     camera:
       fov: 50

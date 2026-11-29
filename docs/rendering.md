@@ -21,7 +21,7 @@ outlines, masks and colour grading have their own document,
 | Pass | One node of the frame: graphics, compute or transfer. It declares the images and buffers it touches and how (`Render::PassList`). |
 | Frame in flight | One of two slots (`Renderer::kFramesInFlight`) the CPU writes a frame's data into while the GPU draws the other. |
 | Program | A shader pair (or a compute shader) found by name in `assets/shaders`, with a descriptor, `<program>.program.yaml`, listing its parameters and texture slots. |
-| Material | A YAML file naming a program and setting its parameters and textures, some moving with time (`materials/<name>.material.yaml`). |
+| Material | A YAML file naming a program and setting its parameters and textures, some moving with time (`materials/<class>/<name>.material.yaml`). |
 | Model | What a mesh draws: a glTF file, or a procedural shape made in code. |
 | Level of detail | One version of a model's geometry and its geometric error in metres. The renderer draws the coarsest whose error covers under a pixel. |
 | Batch | Draws that share a model, a level, a material and stencil bits, drawn as one instanced draw. |
@@ -519,7 +519,7 @@ reads the right set on another whose sets differ in number and order
   choice refuses a device without buffer device addresses.
 
 The `trim` reference view draws the generated station panel with
-`source/test/content/materials/panel-trim.material.yaml`, its floor grid through the panel's trim
+`source/test/content/materials/trims/panel-trim.material.yaml`, its floor grid through the panel's trim
 set and its glow through its unique set; the render suite resolves one material's roles on meshes
 whose sets differ in number and order.
 
@@ -919,7 +919,7 @@ textures:
 ```
 
 A material over `mesh_triplanar` with two textures and an animated emissive glow
-(`source/test/content/materials/hull.material.yaml`):
+(`source/test/content/materials/trims/hull.material.yaml`):
 
 ```yaml
 version: 1
@@ -931,9 +931,9 @@ parameters:
     value: [0.0625, 6, 0, 0]
 textures:
   - slot: baseColor
-    path: textures/panels/panels-color.ktx2
+    path: textures/trims/panels/panels-color.ktx2
   - slot: emissive
-    path: textures/panels/panels-emissive.ktx2
+    path: textures/trims/panels/panels-emissive.ktx2
 animated:
   - name: emissive
     wave: Sine
@@ -943,7 +943,7 @@ animated:
 ```
 
 A slot reads a texture coordinate set by its role (`uv`, [texture coordinate
-sets](#texture-coordinate-sets)), as `source/test/content/materials/panel-trim.material.yaml` does:
+sets](#texture-coordinate-sets)), as `source/test/content/materials/trims/panel-trim.material.yaml` does:
 
 ```yaml
 textures:
@@ -953,7 +953,7 @@ textures:
 ```
 
 A mesh names a material by path, as the deck in `source/test/content/scene/main.yaml` does with
-`material: materials/deck.material.yaml`.
+`material: materials/trims/deck.material.yaml`.
 
 ### A body with air and rings
 
@@ -979,7 +979,7 @@ surface's radius is the transform's smallest scale; the rings' radii are in metr
       seed: 5
     mesh:
       shape: sphere
-      material: materials/gas-giant-a.material.yaml
+      material: materials/planets/gas-giant-a.material.yaml
 ```
 
 ### Testing without a device

@@ -1,6 +1,6 @@
 # The texture coordinate sets' bench: the station panel the build generates and cooks
 # (models/station/station-panel.glb), drawn with a material that reads its trim set for its base colour
-# and its unique set for its glow (materials/panel-trim.material.yaml), under the sun, from above.
+# and its unique set for its glow (materials/trims/panel-trim.material.yaml), under the sun, from above.
 version: 3
 entities:
   - id: sun
@@ -14,7 +14,7 @@ entities:
       translation: [0, 0, 0]
     mesh:
       model: models/station/station-panel.glb
-      material: materials/panel-trim.material.yaml
+      material: materials/trims/panel-trim.material.yaml
   - id: camera
     camera:
       fov: 45

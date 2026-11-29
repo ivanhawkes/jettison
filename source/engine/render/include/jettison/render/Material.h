@@ -108,7 +108,7 @@ struct AnimatedParameter
 	glm::vec4 to{1.0f};
 };
 
-// materials/<name>.material.yaml.
+// materials/<class>/<name>.material.yaml.
 struct MaterialDefinition
 {
 	std::string program;

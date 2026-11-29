@@ -320,7 +320,7 @@ at build time below. As built:
   filter, in linear light for colour, where `ktx create` uses its own resampler; a 16-bit data image
   (a normal or height map) is mipmapped at 16 bits and each level rounded to 8, where stb_image's
   8-bit read truncates. Normal maps are
-  taken with green up, as the [content-file rule](coding-standards.md#content-files) says. A data
+  taken with green up, as the [art standards](../../manifest/docs/art-standards.md#textures) say. A data
   image's colour primaries are unspecified, as KHR_texture_basisu requires in a model; a model's
   image whose sides are not multiples of 4, which the extension also requires, is refused, naming
   the model and the image, for its source to be resized. A model's image that is KTX 2 already is

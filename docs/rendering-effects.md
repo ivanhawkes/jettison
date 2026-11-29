@@ -292,7 +292,7 @@ is shown as tonemapped. A table that fails to load is logged once as a warning.
 ### A glass material
 
 A material names the glass program and sets its tint. From
-`source/test/content/materials/glass-amber.material.yaml`:
+`source/test/content/materials/effects/glass-amber.material.yaml`:
 
 ```yaml
 version: 1
@@ -316,7 +316,7 @@ A mesh in a scene uses it as any material (`source/test/content/scene/effects.ya
     mesh:
       shape: box
       color: [0.6, 0.4, 0.1]
-      material: materials/glass-amber.material.yaml
+      material: materials/effects/glass-amber.material.yaml
 ```
 
 A new transparent program says so in its descriptor, as `assets/shaders/glass.program.yaml` does
@@ -392,7 +392,7 @@ outlined with it, as one shape), and a lamp panel that post-processing leaves al
   - id: panel-unprocessed
     mesh:
       shape: box
-      material: materials/lamp.material.yaml
+      material: materials/effects/lamp.material.yaml
     mask:
       unprocessed: true
 ```

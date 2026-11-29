@@ -238,8 +238,9 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 {
 	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
 	const std::filesystem::path content{JETTISON_TEST_CONTENT_DIR};
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
 	std::size_t materials = 0;
-	for (const auto &entry : std::filesystem::directory_iterator{content / "materials"})
+	for (const auto &entry : std::filesystem::recursive_directory_iterator{content / "materials"})
 	{
 		const std::string name = entry.path().filename().string();
 		if (!name.ends_with(".material.yaml"))
@@ -256,7 +257,8 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 		const ResolvedMaterial resolved = ResolveMaterial(program, material, name);
 		for (const std::string &texture : resolved.textures)
 			if (!texture.empty())
-				CHECK(std::filesystem::is_regular_file(content / texture));
+				CHECK(
+				    std::filesystem::is_regular_file(cooked / texture)); // A PNG's KTX 2 is the cook's.
 		++materials;
 	}
 	CHECK(materials >= 3);

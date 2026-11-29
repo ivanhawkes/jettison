@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Rebuilds the test content's panel textures in source/test/content/textures/panels:
+# Rebuilds the test content's panel textures in source/test/content/textures/trims/panels:
 # painted plating (its colour) and a mask of lit windows (its emissive), both 256x256 and tileable. Writes the PNGs to the
 # current directory; the KTX 2 files are encoded from them with KTX-Software's ktx tool (nixpkgs
 # ktx-tools, the version the engine reads, in devenv):
@@ -7,10 +7,10 @@
 #   python3 scripts/make-sample-textures.py
 #   ktx create --format R8G8B8_SRGB --encode uastc --uastc-quality 2 --zstd 19 \
 #       --generate-mipmap panels-color.png \
-#       source/test/content/textures/panels/panels-color.ktx2
+#       source/test/content/textures/trims/panels/panels-color.ktx2
 #   ktx create --format R8G8B8_SRGB --encode basis-lz --clevel 2 --qlevel 192 \
 #       --generate-mipmap panels-emissive.png \
-#       source/test/content/textures/panels/panels-emissive.ktx2
+#       source/test/content/textures/trims/panels/panels-emissive.ktx2
 #
 # The two encodings are Basis Universal's two modes, UASTC and ETC1S, so the test content takes
 # both through the transcoder. The seed is fixed: the same script makes the same images.

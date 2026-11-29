@@ -20,7 +20,7 @@ history records the commit that did it.
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
 [characters](#a-separate-track-characters), J51 to J60, and [the art standards'
-support](#a-separate-track-the-art-standards-support), J67.
+support](#a-separate-track-the-art-standards-support), whose items are done.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
 added, and kept: an item added later takes the next number (J30 onwards) wherever its tier places
@@ -58,7 +58,8 @@ character controller, [J56](history.md#j56), done; the deform pass, [J51](histor
 streams J64 fixed, done; then the material library, [J65](history.md#j65), done, and the standard's
 names in the cook, [J66](history.md#j66), done, then a model's library materials drawn as it has
 them, [J70](history.md#j70), after it in the same lane, done.
-J37, also named, was already done.
+J37, also named, was already done. The test content in the standard's layout,
+[J67](history.md#j67), placed later the same day, is done.
 
 ## Waiting on you
 
@@ -452,25 +453,7 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 
 What Jettison builds so Manifest's assets can follow its [art
 standards](../../manifest/docs/art-standards.md), which Manifest defines and the engine's test
-content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37).
-J64 to J66 were placed on 2026-11-29 ([current deliveries](#current-deliveries)), and all three
-are done ([J64](history.md#j64), [J65](history.md#j65), [J66](history.md#j66)); J67 is scheduled with the
-dense-geometry track until the user places it. J70, J65's two limits, was placed by the user on
-2026-11-29 and is [done](history.md#j70).
-
-<a id="j67"></a>
-### J67. The test content in the standard's layout
-
-**What remains.** `source/test/content` laid out and named as the [art
-standards](../../manifest/docs/art-standards.md#files) have it: materials in class folders
-(`materials/<class>/<name>.material.yaml`), maps by the standard's words. The [content-file
-rule](coding-standards.md#content-files) becomes a pointer to the art standards, keeping the
-engine's exceptions (shader programs, fonts). `orm` is read since [J66](history.md#j66).
-
-**Why.** One standard serves Manifest and the engine's own consumers, so the test content is the
-standard's first example.
-
-**What exists.** The test content's eleven materials, flat under `materials/`, and its textures
-under `textures/<kind>/<asset>/`.
-
-**Feature doc:** [samples and test consumers](sample-game.md).
+content follows too (decided 2026-11-27). Each stands on the cook, [J37](history.md#j37). No item
+is open in this track: J64 to J67 and J70 were placed by the user on 2026-11-29 and are done
+([J64](history.md#j64), [J65](history.md#j65), [J66](history.md#j66), [J67](history.md#j67),
+[J70](history.md#j70)).

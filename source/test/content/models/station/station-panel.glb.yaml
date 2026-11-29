@@ -1,4 +1,4 @@
 # The station panel's cook settings: its second texture coordinate set is its trim, which
-# materials/panel-trim.material.yaml reads (source/test/test_meshes.cpp makes the panel).
+# materials/trims/panel-trim.material.yaml reads (source/test/test_meshes.cpp makes the panel).
 version: 1
 uvSets: [unique, trim]
