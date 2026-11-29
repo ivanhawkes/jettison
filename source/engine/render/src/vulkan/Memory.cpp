@@ -51,7 +51,8 @@ void DeviceContext::DestroyAllocator()
 
 
 Buffer DeviceContext::CreateBuffer(
-    VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse memory, const std::string &name)
+    VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse memory, const std::string &name,
+    VkDeviceSize minAlignment)
 {
 	VkBufferCreateInfo bufferInfo{};
 	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -61,6 +62,7 @@ Buffer DeviceContext::CreateBuffer(
 
 	VmaAllocationCreateInfo allocationInfo{};
 	allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
+	allocationInfo.minAlignment = minAlignment;
 	if (memory == MemoryUse::Upload)
 		allocationInfo.flags =
 		    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -117,7 +119,8 @@ void DeviceContext::ReadBuffer(const Buffer &buffer, void *data, VkDeviceSize si
 
 
 Buffer DeviceContext::CreateDeviceBuffer(
-    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name)
+    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name,
+    VkDeviceSize minAlignment)
 {
 	Buffer staging =
 	    CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload, name + "-staging");
@@ -125,7 +128,8 @@ Buffer DeviceContext::CreateDeviceBuffer(
 	try
 	{
 		WriteBuffer(staging, data, size);
-		buffer = CreateBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device, name);
+		buffer = CreateBuffer(
+		    size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device, name, minAlignment);
 
 		// CopyBuffer waits for the queue, so the staging buffer is free to go when it returns.
 		CopyBuffer(staging.handle, buffer.handle, size);

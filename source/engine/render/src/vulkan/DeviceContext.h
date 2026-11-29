@@ -322,9 +322,12 @@ class DeviceContext
 	// Every buffer and image the engine allocates goes through these, and through VMA: one
 	// allocator per device, sub-allocating from large blocks where vkAllocateMemory would make
 	// each its own allocation against a driver limit of as few as 4096. The name goes to the
-	// object and to its allocation, so a leak reported at teardown says what leaked.
+	// object and to its allocation, so a leak reported at teardown says what leaked. minAlignment, a
+	// power of two or 0, is the least alignment of the buffer's start beyond what the device asks, for
+	// a shader that reads it by address at an alignment it declares (VMA's own minimum is 1).
 	Buffer CreateBuffer(
-	    VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse memory, const std::string &name);
+	    VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse memory, const std::string &name,
+	    VkDeviceSize minAlignment = 0);
 
 	void DestroyBuffer(Buffer &buffer);
 
@@ -339,9 +342,10 @@ class DeviceContext
 	void ReadBuffer(const Buffer &buffer, void *data, VkDeviceSize size, VkDeviceSize offset = 0);
 
 	// A device-local buffer holding the bytes given, filled through a staging buffer that is gone
-	// by the time this returns.
+	// by the time this returns; minAlignment as CreateBuffer's.
 	Buffer CreateDeviceBuffer(
-	    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name);
+	    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name,
+	    VkDeviceSize minAlignment = 0);
 
 	// Where a buffer made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT is on the device, for a
 	// shader that reads it by address.

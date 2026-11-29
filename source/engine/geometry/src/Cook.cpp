@@ -767,26 +767,31 @@ std::vector<std::string> MeshRoles(
 }
 
 
-// A material of the mesh's whose texture reads a texture coordinate set it lacks; with none, set 0 is
-// the one a texture reads by default, which the renderer gives zeros.
-void CheckMaterialSets(
-    const GltfFile &source, const fastgltf::Mesh &mesh, std::size_t sets, std::string_view settings)
+// A material whose texture reads a texture coordinate set the primitive it is on lacks, as glTF
+// requires the primitive to have it, whatever the mesh's other primitives have; a primitive with no
+// set at all may read set 0, the one a texture reads by default, which the renderer gives zeros.
+void CheckMaterialSets(const GltfFile &source, const fastgltf::Mesh &mesh, std::string_view settings)
 {
 	const auto &asset = source.Asset();
-	for (const auto &primitive : mesh.primitives)
+	for (std::size_t index = 0; index < mesh.primitives.size(); ++index)
 	{
+		const fastgltf::Primitive &primitive = mesh.primitives[index];
 		if (!primitive.materialIndex)
 			continue;
 		const fastgltf::Material &material = asset.materials.at(*primitive.materialIndex);
+		const bool hasSets = primitive.findAttribute("TEXCOORD_0") != primitive.attributes.end();
 		const auto check = [&](const auto &texture, std::string_view slot)
 		{
-			if (texture && texture->texCoordIndex >= std::max<std::size_t>(sets, 1))
+			if (!texture || (texture->texCoordIndex == 0 && !hasSets))
+				return;
+			const std::string name = std::format("TEXCOORD_{}", texture->texCoordIndex);
+			if (primitive.findAttribute(name) == primitive.attributes.end())
 				throw Error(
 				    source,
 				    std::format(
-				        "material '{}' reads texture coordinate set {} for its {} texture, and "
-				        "mesh '{}' has {} (uvSets in {})",
-				        material.name, texture->texCoordIndex, slot, mesh.name, sets, settings));
+				        "material '{}' reads texture coordinate set {} for its {} texture, "
+				        "and mesh '{}' primitive {} has no {} (uvSets in {})",
+				        material.name, texture->texCoordIndex, slot, mesh.name, index, name, settings));
 		};
 		check(material.pbrData.baseColorTexture, "base colour");
 		check(material.pbrData.metallicRoughnessTexture, "metallic-roughness");
@@ -855,7 +860,7 @@ fastgltf::Mesh CookMesh(
 	    kDefaultTexCoordRole, settingsName);
 	const std::vector<std::string> colorRoles = MeshRoles(
 	    source, mesh, "COLOR_", "colour", "colorSets", roles.colors, kDefaultColorRole, settingsName);
-	CheckMaterialSets(source, mesh, texCoordRoles.size(), settingsName);
+	CheckMaterialSets(source, mesh, settingsName);
 
 	std::vector<Primitive> primitives;
 	for (const auto &primitive : mesh.primitives)

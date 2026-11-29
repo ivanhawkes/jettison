@@ -60,6 +60,16 @@ static_assert(offsetof(GpuVertexStream, dequant) == 16);
 // many as a mesh may have, unused ones zero.
 inline constexpr std::size_t kStreamTableEntries = 2 * Geometry::kMaxVertexSets;
 
+// The alignment mesh_vertex.glsl's VertexStreams declares (buffer_reference_align), which the stream
+// buffer's start is allocated at and every stream's offset in it is rounded up to.
+inline constexpr VkDeviceSize kStreamTableAlignment = 16;
+
+// Whether a stream table's device address is one the shader may read it at.
+constexpr bool IsStreamTableAligned(VkDeviceAddress address)
+{
+	return address % kStreamTableAlignment == 0;
+}
+
 struct ModelPrimitive
 {
 	uint32_t firstIndex{};

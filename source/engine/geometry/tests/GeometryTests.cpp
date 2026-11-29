@@ -1829,3 +1829,45 @@ TEST_CASE("A meshlet file that does not hold what it claims is refused, naming i
 	    Geometry::DecodeMeshletPage(edited, 0, "rock.meshlets"), doctest::Contains("rock.meshlets"),
 	    std::runtime_error);
 }
+
+
+TEST_CASE(
+    "A material whose texture reads a set its own primitive lacks is refused, whatever the mesh's "
+    "other "
+    "primitives have")
+{
+	// The first primitive has two sets; the second has none, and its material reads set 1.
+	const std::string lacking =
+	    R"({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 96, )"
+	    R"("uri": "data:application/octet-stream;base64,)"
+	    R"(AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAQAAAAAAAAAAA)"
+	    R"(AABAQAAAAAAAAAAAAAAAQAAAgD8AAAAAAACAPgAAgD4AAEA/AACAPgAAgD4AAEA/"}], )"
+	    R"("bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, )"
+	    R"("byteOffset": 36, "byteLength": 36}, {"buffer": 0, "byteOffset": 72, )"
+	    R"("byteLength": 24}], "accessors": [{"bufferView": 0, "componentType": 5126, )"
+	    R"("count": 3, "type": "VEC3"}, {"bufferView": 1, "componentType": 5126, "count": 3, )"
+	    R"("type": "VEC3"}, {"bufferView": 2, "componentType": 5126, "count": 3, )"
+	    R"("type": "VEC2"}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, )"
+	    R"("TEXCOORD_0": 2, "TEXCOORD_1": 2}}, {"attributes": {"POSITION": 1}, )"
+	    R"("material": 0}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0, )"
+	    R"("materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, )"
+	    R"("texCoord": 1}}}], "images": [{"uri": "unused.png"}], "textures": [{"source": 0}]})";
+	const Geometry::SetRoles roles{{"unique", "trim"}, {}, "missing-material-set.gltf.yaml"};
+	const auto source =
+	    Geometry::GltfFile::Parse(std::as_bytes(std::span{lacking}), "missing-material-set.gltf");
+	CHECK_THROWS_WITH_AS(
+	    Geometry::CookModel(*source, {}, "key", {}, roles),
+	    doctest::Contains("primitive 1 has no TEXCOORD_1 (uvSets in missing-material-set.gltf.yaml)"),
+	    std::runtime_error);
+
+	// On the primitive that has both sets, it is not refused for them.
+	std::string having = lacking;
+	const std::string from = R"({"attributes": {"POSITION": 1}, "material": 0})";
+	REQUIRE(having.find(from) != std::string::npos);
+	having.replace(having.find(from), from.size(), R"({"attributes": {"POSITION": 1}})");
+	having.replace(having.find(R"("TEXCOORD_1": 2}})"), 17, R"("TEXCOORD_1": 2}, "material": 0})");
+	const auto good = Geometry::GltfFile::Parse(std::as_bytes(std::span{having}), "having.gltf");
+	CHECK_THROWS_WITH_AS(
+	    Geometry::CookModel(*good, {}, "key", {}, roles), doctest::Contains("is not embedded"),
+	    std::runtime_error);
+}

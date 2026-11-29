@@ -66,7 +66,7 @@ struct SetRoles
 // settings out of range, primitives whose vertices, read apart where they share them, pass
 // kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to. And, naming the
 // settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one and fewer roles
-// than sets; a material whose texture reads a set its mesh lacks; a texture coordinate that is not
+// than sets; a material whose texture reads a set its primitive lacks; a texture coordinate that is not
 // finite, or a set whose range a float cannot hold.
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,

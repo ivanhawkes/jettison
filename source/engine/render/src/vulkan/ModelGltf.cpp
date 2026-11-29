@@ -106,11 +106,20 @@ std::vector<VertexSetStream> SetStreams(
 }
 
 
-// A primitive's values of a set, appended to the set's: missing ones as fill, an RGB colour's alpha
-// one.
+// Whether a primitive of the mesh lacks the attribute.
+bool SomePrimitiveLacks(const fastgltf::Mesh &mesh, const std::string &name)
+{
+	return std::ranges::any_of(
+	    mesh.primitives, [&](const fastgltf::Primitive &primitive)
+	    { return primitive.findAttribute(name) == primitive.attributes.end(); });
+}
+
+
+// A primitive's values of a set, appended to the set's: each present one's first two components taken
+// through dequant (offset xy, scale zw), missing ones as fill, an RGB colour's alpha one.
 void ReadSet(
     const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, const std::string &name,
-    std::size_t vertexCount, float fill, VertexSetStream &set)
+    std::size_t vertexCount, float fill, const glm::vec4 &dequant, VertexSetStream &set)
 {
 	const std::size_t first = set.values.size();
 	set.values.resize(first + (vertexCount * set.components), fill);
@@ -121,8 +130,13 @@ void ReadSet(
 	const auto store = [&](const auto &value, std::size_t index)
 	{
 		for (glm::length_t component = 0; component < value.length(); ++component)
-			set.values[first + (index * set.components) + static_cast<std::size_t>(component)] =
-			    value[component];
+		{
+			float stored = value[component];
+			constexpr auto kDequantScale = static_cast<glm::length_t>(kTexCoordComponents);
+			if (component < kDequantScale)
+				stored = dequant[component] + (dequant[component + kDequantScale] * stored);
+			set.values[first + (index * set.components) + static_cast<std::size_t>(component)] = stored;
+		}
 	};
 	switch (accessor.type)
 	{
@@ -292,12 +306,24 @@ void Model::ReadGltf(const Geometry::GltfFile &file)
 	const Geometry::MeshSets &sets = file.Sets(meshIndex);
 	m_texCoordSets = SetStreams(asset, mesh, sets.texCoords.size(), "TEXCOORD_", kTexCoordComponents);
 	m_colorSets = SetStreams(asset, mesh, sets.colors.size(), "COLOR_", kRgbComponents);
+	// A set some primitive lacks is taken back to its range here, as floats, since its zeros would
+	// otherwise be read through the range's offset as the set's least value; a cooked file's other sets
+	// keep their 16 bits and are taken back in the vertex stage.
+	const glm::vec4 identity = VertexSetStream{}.dequant;
+	std::vector<glm::vec4> readDequant(sets.texCoords.size(), identity);
 	for (std::size_t set = 0; set < sets.texCoords.size(); ++set)
 	{
 		const Geometry::TexCoordSet &texCoords = sets.texCoords[set];
 		m_texCoordRoles.push_back(texCoords.role);
-		m_texCoordSets[set].dequant = {
+		const glm::vec4 dequant{
 		    texCoords.offset[0], texCoords.offset[1], texCoords.scale[0], texCoords.scale[1]};
+		if (SomePrimitiveLacks(mesh, std::format("TEXCOORD_{}", set)))
+		{
+			readDequant[set] = dequant;
+			m_texCoordSets[set].type = VertexSetStream::Type::Float;
+		}
+		else
+			m_texCoordSets[set].dequant = dequant;
 	}
 	m_colorRoles = sets.colors;
 
@@ -322,10 +348,10 @@ void Model::ReadGltf(const Geometry::GltfFile &file)
 			for (std::size_t set = 0; set < m_texCoordSets.size(); ++set)
 				ReadSet(
 				    asset, primitive, std::format("TEXCOORD_{}", set), vertices.size(), 0.0f,
-				    m_texCoordSets[set]);
+				    readDequant[set], m_texCoordSets[set]);
 			for (std::size_t set = 0; set < m_colorSets.size(); ++set)
 				ReadSet(
-				    asset, primitive, std::format("COLOR_{}", set), vertices.size(), 1.0f,
+				    asset, primitive, std::format("COLOR_{}", set), vertices.size(), 1.0f, identity,
 				    m_colorSets[set]);
 			read.push_back({&primitive, m_vertices.size(), vertices.size()});
 			m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());

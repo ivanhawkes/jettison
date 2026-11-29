@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include <jettison/core/Assert.h>
 #include <jettison/geometry/GltfFile.h>
 
 namespace Jettison::Render
@@ -17,10 +18,8 @@ namespace Jettison::Render
 namespace
 {
 // A stream's values and the table's entries are read a 32-bit word at a time (mesh_vertex.glsl), so
-// every offset and stride is whole words; a stream starts on 16 bytes, a vec4's alignment.
+// every offset and stride is whole words; a stream starts on kStreamTableAlignment, a vec4's.
 constexpr std::size_t kStreamWord = 4;
-
-constexpr std::size_t kStreamAlignment = 16;
 
 constexpr float kUnorm16 = 65535.0f;
 
@@ -43,7 +42,7 @@ std::vector<std::byte> PackStreams(
 		const bool unorm16 = set.type == VertexSetStream::Type::Unorm16;
 		const std::size_t stride =
 		    AlignUp((unorm16 ? sizeof(std::uint16_t) : sizeof(float)) * set.components, kStreamWord);
-		const std::size_t offset = AlignUp(bytes.size(), kStreamAlignment);
+		const std::size_t offset = AlignUp(bytes.size(), kStreamTableAlignment);
 		if (stride * vertexCount > std::numeric_limits<std::uint32_t>::max() - offset)
 			throw std::runtime_error(
 			    "A model's texture coordinate and colour sets are past 4 GiB together: " + name);
@@ -164,8 +163,10 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name)
 	const std::vector<std::byte> streams =
 	    PackStreams(m_texCoordSets, m_colorSets, m_vertices.size(), name);
 	m_streamBuffer = deviceContext.CreateDeviceBuffer(
-	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, name + "-streams");
+	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, name + "-streams",
+	    kStreamTableAlignment);
 	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
+	JETTISON_VERIFY(IsStreamTableAligned(m_streamAddress));
 
 	// The device has its copy; the primitives keep their index counts, and the bounds are made.
 	std::vector<Vertex>{}.swap(m_vertices);

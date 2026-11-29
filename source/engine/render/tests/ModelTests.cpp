@@ -423,3 +423,49 @@ TEST_CASE("Model: primitives sharing their vertices have normals made across the
 		CHECK(glm::length(match->normal - vertex.normal) < 1e-4f);
 	}
 }
+
+
+TEST_CASE(
+    "Model: a texture coordinate set one primitive lacks reads as zeros there, cooked or not, and the "
+    "stream table's alignment is the shader's")
+{
+	// Two primitives, the first with texture coordinates from 0.25 to 0.75, the second with none.
+	const std::string gltf =
+	    R"({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 96, )"
+	    R"("uri": "data:application/octet-stream;base64,)"
+	    R"(AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAQAAAAAAAAAAA)"
+	    R"(AABAQAAAAAAAAAAAAAAAQAAAgD8AAAAAAACAPgAAgD4AAEA/AACAPgAAgD4AAEA/"}], )"
+	    R"("bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, )"
+	    R"("byteOffset": 36, "byteLength": 36}, {"buffer": 0, "byteOffset": 72, )"
+	    R"("byteLength": 24}], "accessors": [{"bufferView": 0, "componentType": 5126, )"
+	    R"("count": 3, "type": "VEC3"}, {"bufferView": 1, "componentType": 5126, "count": 3, )"
+	    R"("type": "VEC3"}, {"bufferView": 2, "componentType": 5126, "count": 3, )"
+	    R"("type": "VEC2"}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0, )"
+	    R"("TEXCOORD_0": 2}}, {"attributes": {"POSITION": 1}}]}], "nodes": [{"mesh": 0}], )"
+	    R"("scenes": [{"nodes": [0]}], "scene": 0})";
+	const auto bytes = std::as_bytes(std::span{gltf});
+	const auto source = Geometry::GltfFile::Parse(bytes, "missing-uv.gltf");
+	const auto cooked =
+	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "missing-uv.glb");
+	for (const auto &model : {Model::FromGltf(*source), Model::FromGltf(*cooked)})
+	{
+		REQUIRE(model->TexCoordSets().size() == 1);
+		const VertexSetStream &set = model->TexCoordSets()[0];
+		REQUIRE(set.values.size() == 12);
+		const auto at = [&](std::size_t vertex)
+		{
+			return glm::vec2{set.dequant.x, set.dequant.y} +
+			       (glm::vec2{set.dequant.z, set.dequant.w} *
+			        glm::vec2{set.values[vertex * 2], set.values[(vertex * 2) + 1]});
+		};
+		CHECK(at(0).x == doctest::Approx(0.25f).epsilon(1e-4));
+		CHECK(at(1).x == doctest::Approx(0.75f).epsilon(1e-4));
+		for (std::size_t vertex = 3; vertex < 6; ++vertex)
+			CHECK(at(vertex) == glm::vec2{0.0f});
+	}
+
+	CHECK(IsStreamTableAligned(0));
+	CHECK(IsStreamTableAligned(kStreamTableAlignment * 3));
+	CHECK_FALSE(IsStreamTableAligned(kStreamTableAlignment / 2));
+	CHECK_FALSE(IsStreamTableAligned(kStreamTableAlignment + 4));
+}

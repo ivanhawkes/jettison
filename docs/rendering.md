@@ -466,6 +466,11 @@ reads the right set on another whose sets differ in number and order
   bits unsigned normalised) and, for a texture coordinate set, the offset and scale that take a value
   back to its range; then each set's values, as the cooked GLB stores them, so a meshlet page's
   streams ([below](#the-meshlet-page-file)) are read through the same entries at their own address.
+  A texture coordinate set that some of the mesh's primitives lack is the exception: it is taken back
+  to its range as it is read and stored as floats, so the zeros of a primitive without it stay zeros
+  rather than reading as the range's least value. The buffer is allocated at the 16 bytes
+  `VertexStreams` declares (`Render::kStreamTableAlignment`), every stream's offset rounded up to
+  them, and its address is checked against them.
   A draw pushes the table's device address (`draw.glsl`), and `mesh.vert` fetches, by
   `GL_EXT_buffer_reference`, only the sets the material's block names, handing them on two to a vec4;
   a fragment program reads a slot's through `MaterialTexCoord` (`mesh_tex_coords.glsl`). Device
@@ -539,7 +544,9 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   than eight of a kind, a role that is not a string, an offset or scale that is not two floats, or
   not as many sets as the mesh has, is refused. The cook refuses, naming the model and its settings
   file, a mesh with more than eight sets of a kind or with more than one and fewer roles than sets, a
-  glTF material whose texture reads a set its mesh lacks, and a texture coordinate that is not finite.
+  glTF material whose texture reads a set the primitive it is on lacks (glTF's rule, whatever the
+  mesh's other primitives have; a primitive with no set may read set 0, which draws as zeros), and a
+  texture coordinate that is not finite.
   A material file is bound to a mesh by a scene, which the cook does not read, so the material cache
   checks its roles when it draws; the material library ([J65](roadmap.md#j65)) binds one in the cook.
   The range is in the extras, not in `KHR_texture_transform` on each material's texture as
