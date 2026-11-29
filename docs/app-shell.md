@@ -281,7 +281,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `saves [on or off]` | Lists the saves, or shows or hides their screen |
 | `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |
 | `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or lists them |
-| `music [on or off]` | Starts or stops the music |
+| `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
 | `screenshot <file.png>` | Writes the next frame, UI and all, without ending the run |
 | `view shaded, clusters, cascades or occlusion` | Shows the shaded scene or a debug view, as F3, F4 and F6 do |

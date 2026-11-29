@@ -571,7 +571,6 @@ class Application final : private Shell
 	std::unique_ptr<Audio::AudioSystem> m_pAudio;
 	std::optional<Audio::EventSounds> m_eventSounds;
 	Audio::SoundSources m_soundSources;
-	Audio::SourceHandle m_music;
 
 	// The warnings and errors the audio logged over the run, and the sounds that would not play,
 	// which the headless run holds at none.

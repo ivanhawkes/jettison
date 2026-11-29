@@ -370,6 +370,87 @@ TEST_CASE("Audio: music streams, loops, and a second piece replaces the first")
 }
 
 
+TEST_CASE("Audio: a new piece fades in as the one playing fades out, which is then released")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle first = audio.PlayMusic(kMusic);
+	MixPeaks(audio, 1.0);
+	CHECK(audio.FadeVolume(first) == 1.0f);
+
+	// Over two seconds both are heard, the first falling as the second rises.
+	const Audio::SourceHandle second = audio.PlayMusic(kMusic, true, 2.0f);
+	CHECK(audio.Music() == second);
+	MixPeaks(audio, 0.5);
+	CHECK(audio.Playing() == 2);
+	CHECK(audio.FadeVolume(first) == doctest::Approx(0.75f).epsilon(0.02));
+	CHECK(audio.FadeVolume(second) == doctest::Approx(0.25f).epsilon(0.02));
+	CHECK(MixPeaks(audio, 0.5).Both() > 0.05f);
+	CHECK(audio.FadeVolume(first) == doctest::Approx(0.5f).epsilon(0.02));
+	CHECK(audio.FadeVolume(second) == doctest::Approx(0.5f).epsilon(0.02));
+
+	// Faded out, the first stops and is let go.
+	MixPeaks(audio, 1.1);
+	CHECK_FALSE(audio.IsPlaying(first));
+	CHECK(audio.Playing() == 1);
+	CHECK(audio.FadeVolume(second) == 1.0f);
+
+	// Stopped with a fade, the music is no longer the piece, which plays on until it is silent.
+	audio.StopMusic(0.5f);
+	CHECK(audio.Music() == Audio::SourceHandle{});
+	MixPeaks(audio, 0.25);
+	CHECK(audio.IsPlaying(second));
+	CHECK(audio.FadeVolume(second) == doctest::Approx(0.5f).epsilon(0.02));
+	MixPeaks(audio, 0.35);
+	CHECK(audio.Playing() == 0);
+	CHECK(MixPeaks(audio, 0.1).Both() == 0.0f);
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a playlist plays its pieces in turn, each fading into the next near its end")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const auto started = [&] { return audio.Counters().started[static_cast<std::size_t>(Bus::Music)]; };
+
+	// The effect is 1.1 s long and the chime 0.45 s, and each fades into the next over 0.12 s. The
+	// missing piece is dropped from the list when its turn comes.
+	audio.PlayPlaylist({kDocked, "music/missing.flac", kFilled}, 0.12f);
+	const Audio::SourceHandle docked = audio.Music();
+	REQUIRE(docked != Audio::SourceHandle{});
+	MixPeaks(audio, 0.9);
+	CHECK(started() == 1);
+
+	// Updated 1 s in, the effect is within the crossfade of its end, and the chime starts under it.
+	MixPeaks(audio, 0.1);
+	const Audio::SourceHandle filled = audio.Music();
+	CHECK(started() == 2);
+	CHECK(audio.Counters().failed == 1);
+	CHECK(filled != docked);
+	CHECK(audio.Playing() == 2);
+	CHECK(MixPeaks(audio, 0.06).Both() > 0.05f);
+	CHECK(audio.FadeVolume(docked) == doctest::Approx(0.5f).epsilon(0.05));
+	CHECK(audio.FadeVolume(filled) == doctest::Approx(0.5f).epsilon(0.05));
+
+	MixPeaks(audio, 0.14);
+	CHECK_FALSE(audio.IsPlaying(docked));
+	CHECK(audio.IsPlaying(filled));
+
+	// The chime's turn ends 0.4 s in, and the list starts again, without the missing piece.
+	MixPeaks(audio, 0.2);
+	CHECK(started() == 3);
+	CHECK(audio.Music() != filled);
+	CHECK(audio.Counters().failed == 1);
+
+	// Stopping the music ends the list.
+	audio.StopMusic();
+	MixPeaks(audio, 2.0);
+	CHECK(started() == 3);
+	CHECK(audio.Playing() == 0);
+}
+
+
 TEST_CASE("Audio: a sound that cannot be played is reported and counted, not thrown")
 {
 	Scratch scratch;

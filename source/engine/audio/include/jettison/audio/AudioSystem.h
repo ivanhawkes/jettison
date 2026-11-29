@@ -9,7 +9,9 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace Jettison::Vfs
 {
@@ -131,10 +133,20 @@ class AudioSystem
 	SourceHandle PlayFlat(std::string_view virtualPath, Bus bus, bool loop = false);
 
 	// Music, streamed: decoded a little at a time as it plays, never whole, on the music bus with no
-	// position. One piece at a time; a second replaces the first.
-	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true);
+	// position. One piece at a time: a second fades in over fadeSeconds while the first fades out over
+	// the same time and is then released; 0 cuts. Ends a playlist.
+	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f);
 
-	void StopMusic();
+	// The pieces one after another, in turn, the last followed by the first; each fades into the next
+	// over crossfadeSeconds as it nears its end, and the first in from silence. A piece that cannot be
+	// played is dropped from the list. Ended by PlayMusic or StopMusic.
+	void PlayPlaylist(std::vector<std::string> pieces, float crossfadeSeconds);
+
+	// Fades the music out over fadeSeconds, then releases it; 0 cuts. Ends a playlist.
+	void StopMusic(float fadeSeconds = 0.0f);
+
+	// The piece playing now, not one fading out: an empty handle once the music is stopped.
+	SourceHandle Music() const;
 
 	// Do nothing for a handle that names nothing.
 	void Stop(SourceHandle source);
@@ -146,6 +158,9 @@ class AudioSystem
 
 	bool IsPlaying(SourceHandle source) const;
 
+	// How far into its fade a sound is, from 0 to 1: 1 with none, 0 for a handle that names nothing.
+	float FadeVolume(SourceHandle source) const;
+
 	// Sounds playing now, music included.
 	std::size_t Playing() const;
 
@@ -154,7 +169,8 @@ class AudioSystem
 	void SetListener(const glm::dvec3 &position, const glm::dquat &orientation);
 
 	// Once a frame, after the presentation phase has moved the sources and the listener: places the
-	// positioned sources relative to the listener, and lets go of the ones that ended.
+	// positioned sources relative to the listener, lets go of the ones that ended or faded out, and
+	// starts a playlist's next piece when the one playing nears its end.
 	void Update();
 
 	// With no device, mixes the next frames of output into the buffer, interleaved stereo float, and

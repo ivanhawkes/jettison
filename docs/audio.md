@@ -18,7 +18,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Source | One sound playing, named by a generational `Audio::SourceHandle`. A handle to a sound that has ended names nothing. |
 | Flat sound | A sound with no position, heard alike wherever the listener is: the UI's (`PlayFlat`). |
 | Positioned sound | A sound at a point in the [frame](glossary.md#frame-coordinates), quieter with distance from the listener (`Play`). |
-| Music | A streamed piece on the music bus, one at a time (`PlayMusic`). |
+| Music | A streamed piece on the music bus, one at a time (`PlayMusic`), or a playlist's pieces in turn (`PlayPlaylist`), each fading into the next. |
 | Listener | Where the player hears from: the active camera. |
 | Falloff | How a positioned sound fades with distance (`Audio::Falloff`: `minDistance`, `maxDistance`, `rolloff`, in metres). |
 | Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) mapping a simulation event's type, or a clip's event by name, to a sound. |
@@ -57,17 +57,32 @@ There are three ways to play a sound:
 | --- | --- | --- | --- |
 | `Play(path, bus, position, loop, falloff)` | a point in the frame, `double` | whole, as it starts | the one given |
 | `PlayFlat(path, bus, loop)` | none | whole, as it starts | the one given |
-| `PlayMusic(path, loop)` | none | streamed, a page at a time | music |
+| `PlayMusic(path, loop, fadeSeconds)` | none | streamed, a page at a time | music |
 
 A short sound is decoded whole when it starts, to the mixer's format and rate, and every play of the
 same file at once shares that copy until the last ends. Music is decoded a little at a time as it
-plays, never whole. One piece plays at a time; a second `PlayMusic` replaces the first, with no
-crossfade.
+plays, never whole ([music](#music)).
 
 A source handle is an index into a table of slots and the slot's generation. When a sound ends or is
 stopped, the generation moves on, so calls on the old handle do nothing. `AudioSystem::Update`
 releases the sounds that have reached their end; a looping sound never does, and plays until `Stop`.
 Index 0 is the empty handle, which `Play` returns when a sound cannot be played.
+
+### Music
+
+One piece is the music at a time (`Music` names it). A second `PlayMusic` fades in over
+`fadeSeconds` while the first fades out over the same time, then stops and is released by the next
+`Update`; 0, the default, cuts from one to the other. `StopMusic(fadeSeconds)` fades the music out
+the same way, and `Music` names nothing from the call on. The fades are miniaudio's, applied to
+each sound as it mixes, so they are seconds of output, the same at any frame rate; with no device,
+seconds of what `Mix` has mixed. `FadeVolume` says how far into its fade a sound is, 0 to 1.
+
+`PlayPlaylist(pieces, crossfadeSeconds)` plays the pieces one after another, the last followed by
+the first, the first fading in from silence. Each piece plays once through; `Update` starts the next
+when the one playing is within `crossfadeSeconds` of its end, as `PlayMusic` would with that fade,
+so the crossfade begins within a frame of that point. A piece whose length its decoder does not know
+plays to its end, and the next fades in then. A piece that cannot be played is logged, counted
+(`Problems`) and dropped from the list. `PlayMusic` or `StopMusic` ends the playlist.
 
 A positioned sound falls off with the inverse model. It is at full volume within `minDistance`,
 then its gain is `minDistance / (minDistance + rolloff × (distance − minDistance))`, held from
@@ -319,7 +334,7 @@ if the content has it, as the test content does. Two console commands drive it:
 ```text
 volume                 # prints every bus's volume
 volume music 0.25      # sets the music bus, 0 to 4, and saves it in the settings
-music off              # stops the music; "music on" starts it, "music" toggles
+music off              # fades the music out over a second; "music on" fades it in, "music" toggles
 ```
 
 `--no-sound` plays to the null backend; `scripts/capture.sh` passes it
@@ -327,8 +342,10 @@ music off              # stops the music; "music on" starts it, "music" toggles
 
 ## Limits and open work
 
-- Music crossfades and a playlist, Doppler, a vehicle's own sounds, occlusion, and a sound streamed
-  from its mount rather than read whole: [J21](roadmap.md#j21).
+- Doppler, a vehicle's own sounds, occlusion, and a sound streamed from its mount rather than read
+  whole: [J21](roadmap.md#j21).
+- A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
+  shuffles the list it passes). The shell plays its one piece, not a playlist.
 - The voice bus has nothing on it yet.
 - WAV, FLAC and MP3 only.
 - The test content and the ground sample ship no `defs/sounds`; only the suites exercise event
@@ -343,8 +360,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio`: the module. Its dependencies are `core`, `reflect`, `vfs`, `sim` (it
   reads events and definitions, and nothing in `sim` sees it) and `scene` (world transforms).
   miniaudio is a private library.
-- `source/engine/audio/include/jettison/audio/AudioSystem.h`: buses, sources, falloff, the
-  listener, output, `Mix`, counters.
+- `source/engine/audio/include/jettison/audio/AudioSystem.h`: buses, sources, music and
+  playlists, falloff, the listener, output, `Mix`, counters.
 - `source/engine/audio/include/jettison/audio/EventSounds.h`: `EventSound` and `EventSounds`.
 - `source/engine/audio/include/jettison/audio/SoundSources.h`: `SoundComponent` and
   `SoundSources`.

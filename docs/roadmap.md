@@ -245,15 +245,14 @@ vehicle, on its box or its collision shape (`Dock::Docks::FindClampGrips`, [dock
 
 **What remains.**
 
-- Music that crossfades between pieces, and a playlist to choose them.
 - Doppler, once something reports velocities to presentation.
 - A vehicle's own sounds, and occlusion by what is in the way.
 - A sound file streamed from its mount rather than read whole. That waits on a streaming read in the
   VFS: a pack's stored files could be read in ranges, its compressed ones would want zstd's
   streaming decoder.
 
-**What exists.** One piece of music at a time, read whole and decoded as it plays, and a voice bus
-with nothing on it ([audio](audio.md), `source/engine/audio/include/jettison/audio/AudioSystem.h`).
+**What exists.** Music read whole and decoded as it plays, crossfading from one piece to the next and
+from a playlist's pieces in turn, and a voice bus with nothing on it ([audio](audio.md), `source/engine/audio/include/jettison/audio/AudioSystem.h`).
 
 **Feature doc:** [audio](audio.md).
 

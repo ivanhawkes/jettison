@@ -444,6 +444,68 @@ class AudioState
 	AudioState &operator=(const AudioState &) = delete;
 
 
+	ma_uint64 Frames(float seconds) const
+	{
+		return static_cast<ma_uint64>(std::max(seconds, 0.0f) * static_cast<float>(m_sampleRate));
+	}
+
+
+	// The music playing fades out over that many frames, then stops and is released; none cuts.
+	void StopMusic(ma_uint64 fadeFrames)
+	{
+		if (Source *pSource = Find(m_music))
+		{
+			if (fadeFrames == 0)
+				Release(m_music.index);
+			else
+				ma_sound_stop_with_fade_in_pcm_frames(pSource->pSound.get(), fadeFrames);
+		}
+		m_music = {};
+	}
+
+
+	// The music playing fades out over that many frames as the new piece fades in; none cuts.
+	SourceHandle StartMusic(std::string_view virtualPath, bool loop, ma_uint64 fadeFrames)
+	{
+		StopMusic(fadeFrames);
+		m_music = Start(
+		    virtualPath, Bus::Music, MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
+		if (Source *pSource = Find(m_music))
+		{
+			if (fadeFrames > 0)
+				ma_sound_set_fade_in_pcm_frames(pSource->pSound.get(), 0.0f, 1.0f, fadeFrames);
+			ma_sound_start(pSource->pSound.get());
+		}
+		return m_music;
+	}
+
+
+	// Starts the next piece once the one playing is within the crossfade of its end, or has ended. A
+	// piece whose length the decoder does not know is played to its end.
+	void AdvancePlaylist()
+	{
+		if (const Source *pSource = Find(m_music))
+		{
+			ma_uint64 cursor = 0;
+			ma_uint64 length = 0;
+			ma_sound_get_cursor_in_pcm_frames(pSource->pSound.get(), &cursor);
+			ma_sound_get_length_in_pcm_frames(pSource->pSound.get(), &length);
+			if (length == 0 || cursor + m_crossfadeFrames < length)
+				return;
+		}
+		while (!m_playlist.empty())
+		{
+			m_nextPiece %= m_playlist.size();
+			if (StartMusic(m_playlist[m_nextPiece], false, m_crossfadeFrames) != SourceHandle{})
+			{
+				++m_nextPiece;
+				return;
+			}
+			m_playlist.erase(m_playlist.begin() + static_cast<std::ptrdiff_t>(m_nextPiece));
+		}
+	}
+
+
 	SourceHandle Start(std::string_view virtualPath, Bus bus, ma_uint32 flags, bool loop)
 	{
 		const std::string path(virtualPath);
@@ -550,6 +612,9 @@ class AudioState
 	std::vector<Source> m_sources;
 	std::vector<std::uint32_t> m_free;
 	SourceHandle m_music;
+	std::vector<std::string> m_playlist;
+	std::size_t m_nextPiece{0};
+	ma_uint64 m_crossfadeFrames{0};
 	glm::dvec3 m_listenerPosition{0.0};
 	AudioCounters m_counters;
 
@@ -637,21 +702,33 @@ SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool l
 }
 
 
-SourceHandle AudioSystem::PlayMusic(std::string_view virtualPath, bool loop)
+SourceHandle AudioSystem::PlayMusic(std::string_view virtualPath, bool loop, float fadeSeconds)
 {
-	StopMusic();
-	m_pState->m_music = m_pState->Start(
-	    virtualPath, Bus::Music, MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
-	if (Detail::Source *pSource = m_pState->Find(m_pState->m_music))
-		ma_sound_start(pSource->pSound.get());
-	return m_pState->m_music;
+	m_pState->m_playlist.clear();
+	return m_pState->StartMusic(virtualPath, loop, m_pState->Frames(fadeSeconds));
 }
 
 
-void AudioSystem::StopMusic()
+void AudioSystem::PlayPlaylist(std::vector<std::string> pieces, float crossfadeSeconds)
 {
-	Stop(m_pState->m_music);
-	m_pState->m_music = {};
+	m_pState->m_playlist = std::move(pieces);
+	m_pState->m_nextPiece = 0;
+	m_pState->m_crossfadeFrames = m_pState->Frames(crossfadeSeconds);
+	m_pState->StopMusic(m_pState->m_crossfadeFrames);
+	m_pState->AdvancePlaylist();
+}
+
+
+void AudioSystem::StopMusic(float fadeSeconds)
+{
+	m_pState->m_playlist.clear();
+	m_pState->StopMusic(m_pState->Frames(fadeSeconds));
+}
+
+
+SourceHandle AudioSystem::Music() const
+{
+	return m_pState->m_music;
 }
 
 
@@ -679,6 +756,13 @@ void AudioSystem::SetVolume(SourceHandle source, float volume)
 bool AudioSystem::IsPlaying(SourceHandle source) const
 {
 	return m_pState->Find(source) != nullptr;
+}
+
+
+float AudioSystem::FadeVolume(SourceHandle source) const
+{
+	const Detail::Source *pSource = m_pState->Find(source);
+	return pSource != nullptr ? ma_sound_get_current_fade_volume(pSource->pSound.get()) : 0.0f;
 }
 
 
@@ -712,8 +796,10 @@ void AudioSystem::Update()
 		if (!source.pSound)
 			continue;
 
-		// A looping sound is never at its end; one that ended is let go, so its handle names nothing.
-		if (ma_sound_at_end(source.pSound.get()) != MA_FALSE)
+		// A looping sound is never at its end; one that ended, or that faded out and stopped, is let
+		// go, so its handle names nothing.
+		if (ma_sound_at_end(source.pSound.get()) != MA_FALSE ||
+		    ma_sound_is_playing(source.pSound.get()) == MA_FALSE)
 		{
 			m_pState->Release(index);
 			continue;
@@ -721,6 +807,8 @@ void AudioSystem::Update()
 		if (source.positioned)
 			m_pState->Place(source);
 	}
+	if (!m_pState->m_playlist.empty())
+		m_pState->AdvancePlaylist();
 }
 
 

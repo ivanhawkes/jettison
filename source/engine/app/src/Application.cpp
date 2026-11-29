@@ -191,6 +191,10 @@ constexpr std::size_t kFirstGameMount = 1;
 // The shell's music, played from the content where it has it.
 constexpr std::string_view kMusic = "audio/music/drift.flac";
 
+// How long "music on" and "music off" fade the music in and out: heard as a fade, and still an
+// answer to the command.
+constexpr float kMusicFadeSeconds = 1.0f;
+
 // The language the screens are in (StringTable), in the settings.
 constexpr std::string_view kLanguageKey = "ui.language";
 
@@ -510,11 +514,12 @@ Application::Application(
 	    {
 		    if (!m_pAudio)
 			    return;
-		    const bool on = arguments.empty() ? !m_pAudio->IsPlaying(m_music) : arguments[0] != "off";
+		    const bool on =
+		        arguments.empty() ? !m_pAudio->IsPlaying(m_pAudio->Music()) : arguments[0] != "off";
 		    if (on)
-			    m_music = m_pAudio->PlayMusic(kMusic);
+			    m_pAudio->PlayMusic(kMusic, true, kMusicFadeSeconds);
 		    else
-			    m_pAudio->StopMusic();
+			    m_pAudio->StopMusic(kMusicFadeSeconds);
 	    });
 	m_console.RegisterCommand(
 	    "screenshot", "Writes the next frame to a PNG, with the UI over it: screenshot <file.png>",
@@ -1263,7 +1268,7 @@ void Application::InitAudio()
 
 	// Content with no music, as the engine with none runs, starts in silence and says nothing.
 	if (m_assets.Find(kMusic))
-		m_music = m_pAudio->PlayMusic(kMusic);
+		m_pAudio->PlayMusic(kMusic);
 }
 
 
