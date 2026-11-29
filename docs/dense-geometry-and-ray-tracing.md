@@ -406,7 +406,7 @@ cook and holds none back. An editor's save, written to a temporary name and rena
   children), groups and meshlets, then pages, each meshlets with their vertices and local indices,
   decoding to at most a fixed size and compressed by meshoptimizer's codecs (built in J39:
   [the meshlet page file](rendering.md#the-meshlet-page-file)). A pack stores it as it is, since it is already compressed,
-  so a page is read by its offset and size ([J43](roadmap.md#j43) adds ranged reads to the VFS).
+  so a page is read by its offset and size ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)).
   Its header repeats the GLB's cook key.
 - **The pair.** A page file is used only when it comes from the same mount as its GLB and its cook
   key matches the GLB's; otherwise the model draws on the indexed path, with a warning naming both
@@ -661,8 +661,7 @@ meshlets' fill on the CPU, since nothing draws them before J40, which times them
 
 ### J43. Streaming
 
-- **Delivers.** Ranged reads in the VFS for loose and stored pack files; the feedback buffer and the
-  pages' use stamps; traversal stopping at resident nodes; the page pool and its eviction; the
+- **Delivers.** The feedback buffer and the pages' use stamps; traversal stopping at resident nodes; the page pool and its eviction; the
   coarsest levels pinned. The [geometry memory](#memory) budget, a
   setting, over everything geometry holds on the GPU; a model on the streamed path uploads from its
   GLB only the level rays use, never the finest; one on the indexed path loads its levels coarsest

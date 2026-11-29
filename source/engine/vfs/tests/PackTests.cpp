@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 using Jettison::Vfs::FileSystem;
@@ -151,6 +152,43 @@ TEST_CASE("Pack: a packed directory reads as the directory does")
 	CHECK_FALSE(packed.Read("defs/goods/wine.yaml"));
 	CHECK(packed.Read("empty.txt")->empty());
 	CHECK_THROWS_AS((void)packed.Read("../base.pack"), std::invalid_argument);
+}
+
+
+TEST_CASE("Pack: a range of a stored or a compressed file reads as the loose file's does")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	FileSystem loose;
+	loose.AddMount({"base", scratch.Path("assets")});
+	FileSystem packed;
+	packed.AddMount({"base", scratch.Path("base.pack")});
+
+	// The noise is stored, the text compressed; each range as the loose file has it.
+	for (const std::string path : {"textures/noise.ktx2", "defs/goods/beer.yaml"})
+		for (const auto &[offset, size] :
+		     {std::pair<std::uint64_t, std::uint64_t>{0, 1}, {100, 1000}, {4000, 96}, {4096, 0}})
+		{
+			CAPTURE(path);
+			CAPTURE(offset);
+			CHECK(
+			    Text(packed.ReadRange(path, offset, size)) ==
+			    Text(loose.ReadRange(path, offset, size)));
+		}
+	CHECK_FALSE(packed.ReadRange("defs/goods/wine.yaml", 0, 0));
+
+	// Past a file's end, though not past the pack's: the next file's bytes are not read.
+	for (const std::string path : {"textures/noise.ktx2", "defs/goods/beer.yaml"})
+	{
+		CAPTURE(path);
+		const std::uint64_t size = packed.Find(path)->size;
+		CHECK_THROWS_WITH_AS(
+		    (void)packed.ReadRange(path, size - 1, 2),
+		    doctest::Contains(path + " in the pack " + scratch.Path("base.pack").string()),
+		    std::runtime_error);
+		CHECK_THROWS_AS((void)packed.ReadRange(path, ~std::uint64_t{0}, 2), std::runtime_error);
+	}
 }
 
 

@@ -247,9 +247,9 @@ vehicle, on its box or its collision shape (`Dock::Docks::FindClampGrips`, [dock
 
 - Doppler, once something reports velocities to presentation.
 - A vehicle's own sounds, and occlusion by what is in the way.
-- A sound file streamed from its mount rather than read whole. That waits on a streaming read in the
-  VFS: a pack's stored files could be read in ranges, its compressed ones would want zstd's
-  streaming decoder.
+- A sound file streamed from its mount rather than read whole, through the VFS's ranged reads
+  (`FileSystem::ReadRange`). A compressed file in a pack is cut from the whole file for a range,
+  which zstd's streaming decoder would avoid.
 
 **What exists.** Music read whole and decoded as it plays, crossfading from one piece to the next and
 from a playlist's pieces in turn, and a voice bus with nothing on it ([audio](audio.md), `source/engine/audio/include/jettison/audio/AudioSystem.h`).

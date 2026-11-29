@@ -194,7 +194,7 @@ class PackSource final : public Detail::Source
 		const Entry *entry = Lookup(virtualPath);
 		if (!entry)
 			return std::nullopt;
-		std::vector<std::byte> stored = ReadRange(entry->offset, entry->stored, entry->path);
+		std::vector<std::byte> stored = ReadAt(entry->offset, entry->stored, entry->path);
 		if (entry->method == Method::Stored)
 			return stored;
 
@@ -211,6 +211,25 @@ class PackSource final : public Detail::Source
 			    "Vfs: {} in the pack {} is damaged: {}", entry->path, m_name,
 			    ZSTD_isError(written) ? ZSTD_getErrorName(written) : "it is short")};
 		return bytes;
+	}
+
+
+	std::optional<std::vector<std::byte>> ReadRange(
+	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
+	{
+		const Entry *entry = Lookup(virtualPath);
+		if (!entry)
+			return std::nullopt;
+		Detail::CheckRange(
+		    std::format("{} in the pack {}", entry->path, m_name), offset, size, entry->size);
+		if (entry->method == Method::Stored)
+			return ReadAt(entry->offset + offset, size, entry->path);
+
+		// shortcut: a compressed file is decompressed whole to cut its range; zstd's streaming decoder
+		// would stop at the range's end, when something reads compressed files in ranges.
+		std::vector<std::byte> bytes = *Read(virtualPath);
+		const auto first = bytes.begin() + static_cast<std::ptrdiff_t>(offset);
+		return std::vector<std::byte>{first, first + static_cast<std::ptrdiff_t>(size)};
 	}
 
 
@@ -242,8 +261,7 @@ class PackSource final : public Detail::Source
 	}
 
 
-	std::vector<std::byte> ReadRange(
-	    std::uint64_t offset, std::uint64_t size, std::string_view what) const
+	std::vector<std::byte> ReadAt(std::uint64_t offset, std::uint64_t size, std::string_view what) const
 	{
 		std::vector<std::byte> bytes(size);
 		std::size_t done = 0;
@@ -268,7 +286,7 @@ class PackSource final : public Detail::Source
 	{
 		if (m_fileSize < kHeaderSize)
 			Fail("it is shorter than a header");
-		const std::vector<std::byte> header = ReadRange(0, kHeaderSize, "the header");
+		const std::vector<std::byte> header = ReadAt(0, kHeaderSize, "the header");
 		if (std::memcmp(header.data(), kMagic.data(), kMagic.size()) != 0)
 			Fail("it does not begin as a pack does");
 		Cursor fields{std::span{header}.subspan(kMagic.size())};
@@ -284,7 +302,7 @@ class PackSource final : public Detail::Source
 		if (count > indexSize / kRecordSize)
 			Fail("its index is too short for the files its header counts");
 
-		const std::vector<std::byte> index = ReadRange(indexOffset, indexSize, "the index");
+		const std::vector<std::byte> index = ReadAt(indexOffset, indexSize, "the index");
 		Cursor records{index};
 		m_entries.reserve(count);
 		for (std::uint64_t record = 0; record < count; ++record)
@@ -362,6 +380,13 @@ class ReopeningPackSource final : public Detail::Source
 	std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const override
 	{
 		return Current()->Read(virtualPath);
+	}
+
+
+	std::optional<std::vector<std::byte>> ReadRange(
+	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
+	{
+		return Current()->ReadRange(virtualPath, offset, size);
 	}
 
 

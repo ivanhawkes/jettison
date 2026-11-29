@@ -198,8 +198,9 @@ device. Everything else in `AudioSystem` is for the main thread only.
 ### Files and formats
 
 miniaudio opens files through callbacks over `Vfs::FileSystem`, from a directory or a
-[pack](glossary.md#pack) alike ([files, packs and mods](files-and-mods.md)). The file system has no
-streaming read, so a file is read whole as it is opened. Music is then decoded a page at a time from
+[pack](glossary.md#pack) alike ([files, packs and mods](files-and-mods.md)). The callbacks read a
+file whole as it is opened, though the file system can read a range of one
+([`ReadRange`](files-and-mods.md#the-file-system)). Music is then decoded a page at a time from
 that copy in memory. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
 miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off, because each is a

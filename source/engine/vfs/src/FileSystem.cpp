@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <fstream>
 #include <iterator>
 #include <ranges>
 #include <stdexcept>
@@ -57,6 +58,27 @@ class DirectorySource final : public Detail::Source
 	}
 
 
+	std::optional<std::vector<std::byte>> ReadRange(
+	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
+	{
+		const std::filesystem::path path = m_root / virtualPath;
+		std::error_code error;
+		if (!std::filesystem::is_regular_file(path, error))
+			return std::nullopt;
+		std::ifstream file{path, std::ios::binary | std::ios::ate};
+		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
+		if (end < 0)
+			throw std::runtime_error{std::format("Vfs: {} could not be opened", path.string())};
+		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(end));
+		std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+		file.seekg(static_cast<std::streamoff>(offset));
+		file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(size));
+		if (file.gcount() != static_cast<std::streamsize>(size))
+			throw std::runtime_error{std::format("Vfs: {} could not be read", path.string())};
+		return bytes;
+	}
+
+
 	void List(std::string_view virtualDirectory, std::vector<std::string> &paths) const override
 	{
 		const std::filesystem::path root = m_root / virtualDirectory;
@@ -90,6 +112,16 @@ class DirectorySource final : public Detail::Source
 std::shared_ptr<const Detail::Source> Detail::MakeDirectorySource(std::filesystem::path root)
 {
 	return std::make_shared<DirectorySource>(std::move(root));
+}
+
+
+void Detail::CheckRange(
+    std::string_view what, std::uint64_t offset, std::uint64_t size, std::uint64_t fileSize)
+{
+	if (offset > fileSize || size > fileSize - offset)
+		throw std::runtime_error{std::format(
+		    "Vfs: {} holds {} bytes, and {} from byte {} are not within them", what, fileSize, size,
+		    offset)};
 }
 
 
@@ -193,6 +225,19 @@ std::optional<std::vector<std::byte>> FileSystem::Read(std::string_view virtualP
 	for (const auto &source : std::ranges::reverse_view(m_sources))
 	{
 		if (std::optional<std::vector<std::byte>> bytes = source->Read(virtualPath))
+			return bytes;
+	}
+	return std::nullopt;
+}
+
+
+std::optional<std::vector<std::byte>> FileSystem::ReadRange(
+    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const
+{
+	Validate(virtualPath);
+	for (const auto &source : std::ranges::reverse_view(m_sources))
+	{
+		if (std::optional<std::vector<std::byte>> bytes = source->ReadRange(virtualPath, offset, size))
 			return bytes;
 	}
 	return std::nullopt;

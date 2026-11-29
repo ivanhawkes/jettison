@@ -43,6 +43,7 @@ whether a mount is a directory or a pack.
 | `AddMount` | Adds a mount on top. A regular file is mounted as a pack. Names must be unique |
 | `Exists`, `Find` | Whether a file is there; `Find` also gives its mount index, time and size |
 | `Read` | The topmost file's bytes, or none |
+| `ReadRange` | A range of the topmost file's bytes, from an offset, for a size, without reading the rest ([packs](#packs)); a range past the file's end is refused, naming it |
 | `ReadLayers` | The file at the path in every mount that has one, the bottom mount's first |
 | `ReadPatched` | A file with its patches, by the layering rules below: the topmost whole file, then the patches over it in mount order |
 | `Refresh` | Opens again each pack whose file has changed on the disk ([packs](#packs)) |
@@ -204,6 +205,10 @@ truncated prefix included, is refused with a message naming what is wrong, and s
 file whose size is more than its stored bytes can hold: a zstd block regenerates at most 128 KiB
 and takes four bytes at the least, so a size past 32,768 times the stored bytes is never allocated.
 A compressed file's frame checksum and size are checked as it is read; a stored file is not checked.
+`ReadRange` reads a stored file's range in place, from the pack's file, and a loose file's from the
+disk. A compressed file's frame cannot be entered part-way, so its range is cut from the whole
+file, decompressed: no cheaper than `Read`. The cook's meshlet page files are stored, since they
+are compressed already, so their pages read by offset and size.
 
 A file is compressed only where that pays. The packer tries zstd at level 1 and stores the file as
 it is unless that saves at least a thirty-second of it, then compresses the files that pass at the
@@ -541,8 +546,8 @@ manager.Release(handle);
 
 - The menu over `mods.yaml` is the game's to build; until then the player edits the file.
 - A pack is not signed as a whole, and a stored file in it is not checked: [J19](roadmap.md#j19).
-- The file system reads a file whole; there is no streaming read for long audio:
-  [J21](roadmap.md#j21).
+- A range of a compressed file in a pack is cut from the whole file, and audio still reads a sound
+  whole: [J21](roadmap.md#j21).
 
 ## Decisions
 

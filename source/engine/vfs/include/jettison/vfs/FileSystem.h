@@ -98,6 +98,13 @@ class FileSystem
 	// or is damaged in its pack.
 	std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const;
 
+	// The size bytes from the offset of the topmost file at the path, without reading the rest: a
+	// loose file and a file stored in a pack are read in place; a compressed one is read whole and
+	// cut, as its frame cannot be entered part-way. Throws std::runtime_error naming the file and the
+	// range for a range not within it, before anything is allocated, and as Read does.
+	std::optional<std::vector<std::byte>> ReadRange(
+	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const;
+
 	// The file at the path in every mount that has one, the bottom mount's first. Throws as Read
 	// does.
 	std::vector<Layer> ReadLayers(std::string_view virtualPath) const;

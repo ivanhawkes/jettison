@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -24,6 +25,9 @@ class Source
 
 	virtual std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const = 0;
 
+	virtual std::optional<std::vector<std::byte>> ReadRange(
+	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const = 0;
+
 	// Appends every file under the directory (a valid virtual path, or empty for the root).
 	virtual void List(std::string_view virtualDirectory, std::vector<std::string> &paths) const = 0;
 
@@ -37,6 +41,10 @@ std::shared_ptr<const Source> MakeDirectorySource(std::filesystem::path root);
 
 // Throws std::runtime_error naming the pack and what is wrong with it.
 std::shared_ptr<const Source> MakePackSource(const std::filesystem::path &pack);
+
+// Throws std::runtime_error naming the file unless the range lies within its size.
+void CheckRange(
+    std::string_view what, std::uint64_t offset, std::uint64_t size, std::uint64_t fileSize);
 
 // A file on the disk, whole. Throws std::runtime_error naming it if it cannot be opened or read.
 std::vector<std::byte> ReadWhole(const std::filesystem::path &path);

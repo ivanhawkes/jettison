@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -9,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 using Jettison::Vfs::FileSystem;
@@ -129,6 +131,39 @@ TEST_CASE("Vfs: a later mount shadows an earlier one path by path")
 	// An empty file is a file, read as no bytes.
 	scratch.Put("base/empty.txt", "");
 	CHECK(fileSystem.Read("empty.txt")->empty());
+}
+
+
+TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refused, naming it")
+{
+	const Scratch scratch;
+	scratch.Put("base/pages.bin", "base pages");
+	scratch.Put("mod/pages.bin", "0123456789");
+	const FileSystem fileSystem = scratch.Mounted();
+
+	CHECK(Text(fileSystem.ReadRange("pages.bin", 2, 5)) == "23456");
+	CHECK(Text(fileSystem.ReadRange("pages.bin", 0, 10)) == "0123456789");
+	CHECK(fileSystem.ReadRange("pages.bin", 10, 0)->empty());
+	CHECK_FALSE(fileSystem.ReadRange("missing.bin", 0, 0));
+	CHECK_THROWS_AS((void)fileSystem.ReadRange("../pages.bin", 0, 1), std::invalid_argument);
+	for (const auto &[offset, size] :
+	     {std::pair<std::uint64_t, std::uint64_t>{8, 3},
+	      {11, 0},
+	      {1, ~std::uint64_t{0}},
+	      {~std::uint64_t{0}, 2}})
+	{
+		CAPTURE(offset);
+		CAPTURE(size);
+		try
+		{
+			(void)fileSystem.ReadRange("pages.bin", offset, size);
+			FAIL("a range past the file's end was read");
+		}
+		catch (const std::runtime_error &error)
+		{
+			CHECK(std::string{error.what()}.find("pages.bin holds 10 bytes") != std::string::npos);
+		}
+	}
 }
 
 
