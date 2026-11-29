@@ -205,7 +205,7 @@ How: [rendering](rendering.md), and
 | Triplanar mapping | In | Surfaces without authored texture coordinates |
 | Textures | In | KTX 2 with Basis Universal or BC7 for shipping; stb_image for development; cube maps and arrays are [J27](roadmap.md#j27) |
 | Instancing and levels of detail | In | Draws that share a model, level and material become one instanced draw |
-| Meshlets and GPU-driven drawing | Open | Models cooked into a meshlet hierarchy, culled on the GPU and drawn by mesh shaders, the indexed path the fallback ([J39](roadmap.md#j39), [J40](roadmap.md#j40)) |
+| Meshlets and GPU-driven drawing | Open | Models cooked into a meshlet hierarchy, culled on the GPU and drawn by mesh shaders, the indexed path the fallback ([J39](history.md#j39), [J40](roadmap.md#j40)) |
 | Visibility buffer, software raster | Open | Temporal AA makes one sample a pixel enough ([J50](roadmap.md#j50)) |
 | Virtual shadow maps | Out | Ray-traced sun shadows serve, with the cascades as the fallback |
 | Procedural geometry | In | Spheres, cubes and cube-spheres at levels of detail |

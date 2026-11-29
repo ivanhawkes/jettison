@@ -25,6 +25,9 @@ void RegisterTypes()
 		    .Field<&Geometry::LodSettings::maxLevels>("maxLevels", Attribute::Saved)
 		    .Field<&Geometry::LodSettings::reduction>("reduction", Attribute::Saved)
 		    .Field<&Geometry::LodSettings::maxError>("maxError", Attribute::Saved);
+		RegisterType<Geometry::MeshletSettings>("Cook.MeshletSettings")
+		    .Field<&Geometry::MeshletSettings::maxVertices>("maxVertices", Attribute::Saved)
+		    .Field<&Geometry::MeshletSettings::maxTriangles>("maxTriangles", Attribute::Saved);
 		RegisterType<TextureSettings>("Cook.TextureSettings")
 		    .Field<&TextureSettings::quality>("quality", Attribute::Saved)
 		    .Field<&TextureSettings::rdo>("rdo", Attribute::Saved)
@@ -32,6 +35,7 @@ void RegisterTypes()
 		    .Field<&TextureSettings::mipmaps>("mipmaps", Attribute::Saved);
 		RegisterType<Settings>("Cook.Settings")
 		    .Field<&Settings::lod>("lod", Attribute::Saved)
+		    .Field<&Settings::meshlets>("meshlets", Attribute::Saved)
 		    .Field<&Settings::textures>("textures", Attribute::Saved);
 		return true;
 	}();
@@ -45,6 +49,12 @@ std::string Problem(const Settings &settings)
 {
 	if (!Geometry::IsValid(settings.lod))
 		return "lod needs maxLevels of at least 1, reduction within (0, 1) and maxError of at least 0";
+	if (!Geometry::IsValid(settings.meshlets))
+		return std::format(
+		    "meshlets need maxVertices of 3 to {} and maxTriangles of {} to {}",
+		    Geometry::MeshletSettings::kLargestMaxVertices,
+		    Geometry::MeshletSettings::kLeastMaxTriangles,
+		    Geometry::MeshletSettings::kLargestMaxTriangles);
 	const TextureSettings &textures = settings.textures;
 	if (textures.quality > TextureSettings::kMaxQuality || textures.zstdLevel < 1 ||
 	    textures.zstdLevel > TextureSettings::kMaxZstdLevel)

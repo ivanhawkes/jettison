@@ -452,6 +452,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a vec4, a tint with the scale, since the instance is padded to 16 bytes anyway; and authored,
   written only when it is not one, so a scene file without it reads and saves as before.
   [Rendering](rendering.md#a-draws-own-glow)
+- **A meshlet's vertices in its page, as the GLB stores them** (2026-11-29, J39). A page holds each
+  of its meshlets' vertices in every attribute of the primitive's, at the GLB's component types, so
+  a streamed page is drawn without the GLB's streams resident and one fetch, by stream, serves both
+  ([J64](roadmap.md#j64)). Indices into the GLB's vertices alone were rejected: the streams would
+  have to stay loaded whole, and they are the bulk of a model's memory, which [J43](roadmap.md#j43)
+  streams. The meshlet size, 128 vertices and 128 triangles, was chosen by the cooked meshlets'
+  fill, 99% against 74 to 82% for the plan's other two, before a GPU draws them; J40 times the
+  three. [Rendering](rendering.md#the-meshlet-page-file)
 - **Texture coordinate sets by role, fetched by vertex pulling** (2026-11-27, the user's). A mesh
   carries up to eight sets, each named by a role in its asset's cook settings, and a material's slot
   reads a role; the shaders fetch only the sets a material reads, from per-mesh streams, on the

@@ -332,7 +332,8 @@ add_library(mikktspace STATIC EXCLUDE_FROM_ALL "${mikktspace_SOURCE_DIR}/mikktsp
 target_include_directories(mikktspace SYSTEM PUBLIC "${mikktspace_SOURCE_DIR}")
 
 # Mesh optimisation, behind geometry: vertex cache and fetch order, simplification for levels of
-# detail, and the vertex and index codecs of the cooked GLB's EXT_meshopt_compression. Chosen
+# detail, the vertex and index codecs of the cooked GLB's EXT_meshopt_compression, and the meshlet
+# hierarchy of the page file with the meshlet codec. Chosen
 # because it is the reference for all three (its author wrote the extension), MIT, plain C++ with no
 # dependencies, and deterministic for the same input, which the cook's same-bytes rule needs.
 # In every tree, because geometry is a CPU module.
@@ -350,6 +351,13 @@ block()
 	  EXCLUDE_FROM_ALL
 	)
 	FetchContent_MakeAvailable(meshoptimizer)
+
+	# clusterlod.h, which builds the meshlet hierarchy (Geometry::CookMeshlets): a header in the
+	# release's demo folder, by meshoptimizer's author and under its MIT licence, compiled into
+	# geometry's Meshlets.cpp, the one file that defines CLUSTERLOD_IMPLEMENTATION.
+	add_library(meshoptimizer_clusterlod INTERFACE)
+	target_include_directories(meshoptimizer_clusterlod SYSTEM INTERFACE "${meshoptimizer_SOURCE_DIR}/demo")
+	target_link_libraries(meshoptimizer_clusterlod INTERFACE meshoptimizer)
 endblock()
 
 # Profiling, behind profile's Profile.h. Held at 0.13.1, two releases behind upstream's 0.15.0:

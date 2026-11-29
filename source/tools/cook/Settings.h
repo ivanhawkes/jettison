@@ -5,6 +5,7 @@
 #include <string>
 
 #include <jettison/geometry/Cook.h>
+#include <jettison/geometry/Meshlets.h>
 
 namespace Jettison::Cook
 {
@@ -42,10 +43,12 @@ struct TextureSettings
 //
 //   version: 1
 //   lod: {maxLevels: 3, reduction: 0.5, maxError: 0.02}
+//   meshlets: {maxVertices: 128, maxTriangles: 128}
 //   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true}
 struct Settings
 {
 	Geometry::LodSettings lod;
+	Geometry::MeshletSettings meshlets;
 	TextureSettings textures;
 };
 

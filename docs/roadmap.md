@@ -51,7 +51,7 @@ characters track and the art standards' support stand on, is done, and so is the
 [J38](history.md#j38), placed the same day.
 
 Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its page file,
-[J39](#j39), first, then texture coordinate sets by role, [J64](#j64), after it in the same lane,
+[J39](history.md#j39), first, done the same day, then texture coordinate sets by role, [J64](#j64), after it in the same lane,
 since J39's pages and J64's streams both shape the cooked mesh; J69's loose ends beside them, then
 the character controller, [J56](#j56); the deform pass, [J51](#j51), once J64 has fixed the streams
 it reads; then the material library, [J65](#j65), and the standard's names in the cook,
@@ -398,15 +398,14 @@ Nothing stands on it.
 Meshlets drawn by mesh shaders, an asset cook, streaming, and ray-traced shadows, ambient occlusion
 and reflections, with RTX Mega Geometry on NVIDIA: the plan agreed on 2026-11-25, for Manifest's
 station kits, instance fields and asteroids. It is scheduled apart from the backlog's tiers until
-the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built, and J39 was placed on 2026-11-29 ([current
+the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built, and so is J39, placed on 2026-11-29 ([current
 deliveries](#current-deliveries)). Its design, decisions, budgets, risks and each
 stage's exit criterion are in [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#stages);
 the rows below say what each stage is, what it waits on, and which backlog items it touches.
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
-| <a id="j39"></a>J39. The meshlet hierarchy, cooked, and its page file | Each static mesh cooked into a meshlet hierarchy (`clusterlod.h`) and a page file beside its GLB; the meshlet size chosen by measurement. | J37 | — |
-| <a id="j40"></a>J40. GPU culling and mesh-shader drawing | Instances and meshlets culled on the GPU, drawn by task and mesh shaders in the prepass, opaque pass and cascades, in a deterministic order; the indexed path the fallback. | J39 | The reference frames, the ground sample's included ([J28](history.md#j28)), recorded again |
+| <a id="j40"></a>J40. GPU culling and mesh-shader drawing | Instances and meshlets culled on the GPU, drawn by task and mesh shaders in the prepass, opaque pass and cascades, in a deterministic order; the indexed path the fallback; the meshlet size timed. | [J39](history.md#j39) | The reference frames, the ground sample's included ([J28](history.md#j28)), recorded again |
 | <a id="j41"></a>J41. Occlusion culling | Two passes against a depth pyramid; scope says In. | J40 | — |
 | <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
 | <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)) |

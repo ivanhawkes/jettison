@@ -28,6 +28,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
@@ -50,6 +51,8 @@ constexpr std::string_view kSettingsExtension = ".yaml";
 constexpr std::string_view kModelOutputExtension = ".glb";
 
 constexpr std::string_view kTextureOutputExtension = ".ktx2";
+
+constexpr std::string_view kMeshletsOutputExtension = ".meshlets";
 
 // A model's collision file is at its path with collision/ for models/ and this extension
 // (docs/physics.md, "A model's collision shape"); one outside models/ is under collision/ whole.
@@ -534,7 +537,8 @@ class TreeCook
 				source = {
 				    path,
 				    Kind::Model,
-				    {WithExtension(path, kModelOutputExtension), CollisionPath(path)}};
+				    {WithExtension(path, kModelOutputExtension), CollisionPath(path),
+				     WithExtension(path, kMeshletsOutputExtension)}};
 			else if (HasExtension(path, kImageExtensions))
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
 			sources.push_back(std::move(source));
@@ -719,7 +723,9 @@ class TreeCook
 	}
 
 
-	// The model's collision file is written before its GLB, which names the cook key the pair shares.
+	// The model's collision and meshlet files are written before its GLB, which names the cook key the
+	// meshlet file repeats, so a reader that finds the GLB finds the others whole
+	// (docs/dense-geometry-and-ray-tracing.md, "The pair").
 	void CookModel(
 	    const Source &source, const Bytes &bytes, std::span<const SettingsLayer> layers,
 	    const std::string &key) const
@@ -740,11 +746,17 @@ class TreeCook
 			CheckModelImage(images.back(), name, spaces[index]);
 		}
 		const Bytes model = Geometry::CookModel(*pFile, settings.lod, key, images);
+		const std::string &meshlets = source.outputs[2];
+		const Bytes meshletFile = Geometry::WriteMeshletFile(
+		    Geometry::CookMeshlets(
+		        *Geometry::GltfFile::Parse(model, source.outputs[0]), settings.meshlets, key),
+		    meshlets);
 
 		const std::string &collision = source.outputs[1];
 		Core::WriteFileDurably(
 		    m_output / collision,
 		    Physics::WriteCollisionFile(Bake::CollisionShape(m_source / source.path), collision));
+		Core::WriteFileDurably(m_output / meshlets, meshletFile);
 		Core::WriteFileDurably(m_output / source.outputs[0], model);
 	}
 

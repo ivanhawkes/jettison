@@ -68,7 +68,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Area | Today | What this plan changes |
 | --- | --- | --- |
 | Level-of-detail metric | `SelectLod` (`render/Culling.h`): a level is chosen when its error, projected, is within the threshold's pixels (`kDefaultLodThreshold = 1.0`, `IRenderer::SetLodThreshold`), kept across frames inside a hysteresis band ([rendering](rendering.md#collecting-and-culling)); the same rule Nanite applies per cluster | The same rule and threshold, per meshlet, on the GPU |
-| Levels of detail | Procedural shapes have five; a glTF model has its file's: a cooked file's levels, or one of error 0, with a warning naming the cook, for a file that was not cooked (`ModelGltf.cpp`) | The cook makes levels for every model ([J37](history.md#j37)) and a meshlet hierarchy ([J39](roadmap.md#j39)) |
+| Levels of detail | Procedural shapes have five; a glTF model has its file's: a cooked file's levels, or one of error 0, with a warning naming the cook, for a file that was not cooked (`ModelGltf.cpp`) | The cook makes levels for every model ([J37](history.md#j37)) and a meshlet hierarchy ([J39](history.md#j39)) |
 | Model loading | glTF, cooked or not, read and parsed once at run time on the I/O worker by `geometry`'s `GltfFile` (`animation`'s `ModelFile`), and `render`'s geometry and `animation`'s rig made from that parse | The meshlet page file read beside the cooked GLB |
 | Vertex | One 108-byte `Vertex` for every mesh, with two joint and weight sets | Meshlet vertices in a compact static layout; skinned meshes keep the current vertex |
 | Culling | CPU, per draw, in double precision: frustum, horizon, `TooSmallToSee`, `CastsInto` per cascade | GPU culling per instance and per meshlet, camera-relative in float, which render space already is |
@@ -274,7 +274,7 @@ flowchart LR
 
 **Built (J37c): one-shot mode.** `jettison_cook <source> <output>` (`source/tools/cook`, the
 library `Cook::CookTree`, `CookTree.h`, which documents the contract); the watch is
-below, the meshlet page file [J39](roadmap.md#j39), the engine's own content cooked
+below, the meshlet page file [J39](history.md#j39), the engine's own content cooked
 at build time below. As built:
 
 - **Outputs.** A model (`.gltf`, `.glb`) becomes `.glb` through `Geometry::CookModel`, every one of
@@ -387,8 +387,9 @@ cook and holds none back. An editor's save, written to a temporary name and rena
   meshlet file beside it draws on the indexed path, so an uncooked glTF keeps working, with a
   warning naming the cook.
 - **The meshlet page file, `<name>.meshlets`.** A header, the hierarchy's nodes (bounds, errors,
-  children), then fixed-size pages, each a group of meshlets with their vertices and local indices,
-  compressed by meshoptimizer's codecs. A pack stores it as it is, since it is already compressed,
+  children), groups and meshlets, then pages, each meshlets with their vertices and local indices,
+  decoding to at most a fixed size and compressed by meshoptimizer's codecs (built in J39:
+  [the meshlet page file](rendering.md#the-meshlet-page-file)). A pack stores it as it is, since it is already compressed,
   so a page is read by its offset and size ([J43](roadmap.md#j43) adds ranged reads to the VFS).
   Its header repeats the GLB's cook key.
 - **The pair.** A page file is used only when it comes from the same mount as its GLB and its cook
@@ -597,6 +598,10 @@ Done 2026-11-27 ([history](history.md#j36)). The table is `Render::DeviceCapabil
 
 ### J39. The meshlet hierarchy, cooked, and its page file
 
+Done 2026-11-29 ([history](history.md#j39)), [the meshlet page file](rendering.md#the-meshlet-page-file)
+as built. The size, 128 vertices and 128 triangles, was chosen among the three by the cooked
+meshlets' fill on the CPU, since nothing draws them before J40, which times them.
+
 - **Delivers.** `clusterlod.h`'s hierarchy per static mesh in the cook; the page file and its reader.
   The meshlet size chosen by measurement on the 5060 Ti and lavapipe, among 64 vertices and 124
   triangles, 128 and 128, and 128 and 256 (AMD's guidance, standing in for an AMD device, which
@@ -610,7 +615,9 @@ Done 2026-11-27 ([history](history.md#j36)). The table is `Render::DeviceCapabil
 - **Delivers.** The task and mesh shaders, culling per instance and per meshlet, the variants of the
   prepass, opaque and cascade programs, compaction in index order, the meshlet check, the indexed
   path for devices without mesh shaders; [the pair](#cooked-formats) check, with the VFS's lookup
-  within one mount. Skinned and transparent draws stay on the indexed path.
+  within one mount. Skinned and transparent draws stay on the indexed path. J39's three meshlet
+  sizes timed on the 5060 Ti and lavapipe, the default (128 and 128, chosen by fill) kept unless one
+  is 15% faster.
 - **Exit criterion.** Reference views of the station kit and the asteroid field on lavapipe, the
   same with meshlets forced off; the meshlet check clean in the smoke test; the benchmark scene
   (a station kit and 10,000 asteroid instances) recorded on the 5060 Ti against the indexed path; a
@@ -808,7 +815,7 @@ order, logging each step with the model's name:
 | A GLB and its page file out of step (a reload, a mod) | The wrong meshlets drawn | [The pair](#cooked-formats) check: the same mount and cook key, or the indexed path |
 | Hit shading has no local lights | Reflections darker than the scene near lamps | The emission and the environment carry most of a space scene; measured with art in J47 |
 | The prepass, off by decision for its cost | Ray-traced effects with it off trace hidden fragments | Measured in J44; on whenever an effect needs it, as for ambient occlusion |
-| Load time of cooking dense models | Slow cooks for artists | The watch cooks one file at a time; measured on the generated meshes in J39 (about 0.2 s per 100,000 triangles on one core, from meshoptimizer's author) |
+| Load time of cooking dense models | Slow cooks for artists | The watch cooks one file at a time; measured on the generated meshes in J39: 0.18 s for the 81,920-triangle asteroid's hierarchy in Debug, on one core |
 | Cooked binaries in a game's repository | The repository grows | The game's choice (Git LFS or otherwise); the cook's same-bytes rule keeps churn down |
 | Tuned on NVIDIA alone | Meshlet and workgroup sizes, and the budgets, fit the 5060 Ti and may be slower on AMD | Workgroup sizes from the device's `maxPreferredTaskWorkGroupInvocations` and `maxPreferredMeshWorkGroupInvocations`, not constants; AMD's guidance among J39's sizes; measured on AMD when someone has the hardware |
 | Vulkan 1.4 drops devices at 1.3 | GCN 1 and 2 and old Mesa can no longer run | None of them has ray queries or mesh shaders; recorded in decisions |

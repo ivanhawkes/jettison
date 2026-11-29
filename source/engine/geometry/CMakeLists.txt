@@ -1,5 +1,6 @@
 # Triangle meshes as the cook and the loaders see them: a glTF file read, cooked or not (GltfFile), and
-# a model cooked into the engine's GLB, its meshes given levels of detail (Cook.h). CPU only, so the
+# a model cooked into the engine's GLB, its meshes given levels of detail (Cook.h), and its meshlet
+# page file (Meshlets.h). CPU only, so the
 # cook and the CPU-only SDK build it; the device never appears here
 # (docs/dense-geometry-and-ray-tracing.md, "Where the code goes").
 jettison_add_module(geometry
@@ -8,10 +9,12 @@ jettison_add_module(geometry
 	HEADERS
 		include/jettison/geometry/Cook.h
 		include/jettison/geometry/GltfFile.h
+		include/jettison/geometry/Meshlets.h
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
 		src/GltfFile.cpp
+		src/Meshlets.cpp
 	TESTS
 		tests/GeometryTests.cpp
 	PUBLIC_LIBRARIES
@@ -19,6 +22,7 @@ jettison_add_module(geometry
 	PRIVATE_LIBRARIES
 		fastgltf::simdjson
 		meshoptimizer
+		meshoptimizer_clusterlod
 )
 
 # The suite cooks the test content's models (source/test/content).

@@ -9,7 +9,7 @@
 namespace Jettison::Cook
 {
 // Part of every cook key, so a change to what the cook writes cooks every source again.
-inline constexpr std::uint32_t kCookVersion = 4;
+inline constexpr std::uint32_t kCookVersion = 5;
 
 // The game's settings, at the source root (Settings.h).
 inline constexpr std::string_view kGameSettingsName = "cook.yaml";
@@ -41,7 +41,8 @@ bool IsHidden(const std::filesystem::path &relative);
 // Cooks the source tree into the output tree once (docs/dense-geometry-and-ray-tracing.md, "The
 // cook"). A source's output is at its relative path: a model (.gltf, .glb) as the engine's GLB
 // (Geometry::CookModel), its images KTX 2 inside it, with its collision file
-// (docs/physics.md, "A model's collision shape"); an image (.png, .jpg, .jpeg, .tga) that no model
+// (docs/physics.md, "A model's collision shape") and its meshlet page file beside it
+// (Geometry::CookMeshlets, <name>.meshlets); an image (.png, .jpg, .jpeg, .tga) that no model
 // references as .ktx2; anything else copied. A settings file (cook.yaml at the root, or a source's
 // name with .yaml after it) is no output, nor is a file a model references. Hidden files and
 // directories (a leading dot) are not sources.

@@ -27,6 +27,7 @@
 #include "Texture.h"
 #include "Watch.h"
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
 
 using namespace Jettison;
@@ -291,7 +292,8 @@ class Watching
 } // namespace
 
 
-TEST_CASE("The cook mirrors a tree: models with their textures and collision, loose images, copies")
+TEST_CASE(
+    "The cook mirrors a tree: models with their textures, collision and meshlets, loose images, copies")
 {
 	const Fixture fixture{"tree"};
 	const Cook::CookReport report = fixture.Run();
@@ -299,8 +301,9 @@ TEST_CASE("The cook mirrors a tree: models with their textures and collision, lo
 	CHECK(report.cooked.size() == 4);
 
 	for (const char *output :
-	     {"models/terrain.glb", "collision/terrain.collision", "textures/panel-color.ktx2",
-	      "materials/panel.material.yaml", "notes/read-me.txt", "cook-record.yaml"})
+	     {"models/terrain.glb", "collision/terrain.collision", "models/terrain.meshlets",
+	      "textures/panel-color.ktx2", "materials/panel.material.yaml", "notes/read-me.txt",
+	      "cook-record.yaml"})
 		CHECK_MESSAGE(fs::exists(fixture.output / output), output);
 	for (const char *notOutput :
 	     {"cook.yaml", "models/terrain.gltf.yaml", "models/terrain.bin",
@@ -331,6 +334,12 @@ TEST_CASE("The cook mirrors a tree: models with their textures and collision, lo
 	const auto shape = Physics::ReadCollisionFile(
 	    Read(fixture.output / "collision" / "terrain.collision"), "collision/terrain.collision");
 	CHECK(shape.parts.size() == 1);
+
+	// The page file repeats the GLB's key, so a reader can tell the two are one cook's.
+	const auto meshlets = Geometry::ReadMeshletFile(
+	    Read(fixture.output / "models" / "terrain.meshlets"), "models/terrain.meshlets");
+	CHECK(meshlets.cookKey == model->CookKey());
+	CHECK(meshlets.parts.size() == asset.meshes.size());
 }
 
 
@@ -356,6 +365,13 @@ TEST_CASE(
 	CHECK(report.refusals.size() == 1);
 	CHECK(Mentions(report.refusals, "models/terrain.gltf.yaml"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
+
+	WriteText(
+	    fixture.source / "models" / "terrain.gltf.yaml",
+	    "version: 1\nmeshlets:\n  maxTriangles: 512\n");
+	report = fixture.Run();
+	CHECK(Mentions(report.refusals, "maxTriangles of 4 to 256"));
+	CHECK(!fs::exists(fixture.output / "models" / "terrain.meshlets"));
 
 	WriteText(fixture.source / "cook.yaml", "version: 1\nlod:\n  maxLevelz: 2\n");
 	report = fixture.Run();
@@ -408,9 +424,9 @@ TEST_CASE("An output whose source has gone is deleted, and no other file in the 
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.empty());
 	CHECK(
-	    report.deleted ==
-	    std::vector<std::string>{
-	        "models/terrain.glb", "collision/terrain.collision", "notes/read-me.txt"});
+	    report.deleted == std::vector<std::string>{
+	                          "models/terrain.glb", "collision/terrain.collision",
+	                          "models/terrain.meshlets", "notes/read-me.txt"});
 	CHECK(!fs::exists(fixture.output / "notes" / "read-me.txt"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 	CHECK(fs::exists(fixture.output / "notes" / "mine.txt"));
@@ -435,7 +451,7 @@ TEST_CASE("The same tree cooks to the same bytes twice")
 			    Read(entry.path()) == Read(fixture.root / "second" / relative), relative.string());
 			++compared;
 		}
-	CHECK(compared == 6);
+	CHECK(compared == 7);
 }
 
 

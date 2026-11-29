@@ -503,6 +503,72 @@ triangles into five levels of 5,120, 2,560, 1,280, 640 and 320 with errors 0, 0.
 0.0145 and 0.0279 on its 2 m, 113 KB into 84 KB; the arm with its skin, clip and image as they were;
 and the crate's two primitives into every level.
 
+### The meshlet page file
+
+The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry::CookMeshlets`, then
+`WriteMeshletFile`; `geometry/Meshlets.h`), read back by `ReadMeshletFile` and a page by
+`DecodeMeshletPage`. Nothing draws from it yet: the mesh shaders of
+[J40](roadmap.md#j40) are its first reader, and check [the pair](dense-geometry-and-ray-tracing.md#cooked-formats).
+
+- **Parts.** One for each primitive of each mesh's finest level that has triangles and no
+  `JOINTS_0`: a skinned primitive is deformed each frame, so it has none
+  ([J51](roadmap.md#j51)). A model with no such primitive has a file of no parts.
+- **The hierarchy.** clusterlod (`demo/clusterlod.h` of meshoptimizer v1.3, by its author, MIT)
+  cuts the primitive into meshlets, groups them, simplifies each group and cuts it again, depth
+  after depth, to one group: its defaults for rasterising, but simplifying as the cooked levels do,
+  keeping attribute seams, with the sloppy simplifier where that gets stuck. A vertex where another
+  of the mesh's primitives' triangles meet this one's is locked, so the primitives stay joined at
+  every cut. Over each depth's groups is a tree of 8 children a node. A group's error is its
+  simplified meshlets'; a meshlet is drawn at a threshold when its group's error is over it and
+  its refined group's (the finer group it was simplified from) is not, or it has none.
+- **Vertices.** A meshlet's vertices are its own, every attribute of the primitive's as the GLB
+  stores it (the same component type, normalisation and count, each vertex's value padded to whole
+  words), so one fetch serves a page and the GLB's streams alike ([J64](roadmap.md#j64)); its
+  triangles are three local indices a byte each.
+- **Pages.** A part's meshlets fill pages in group order, a meshlet never split, each page decoding
+  to at most 128 KiB (`kMeshletPageBytes`), the pool page [J43](roadmap.md#j43) streams into: for
+  each stream in turn, the page's vertices at its stride, then each meshlet's triangles, the whole
+  padded to 4 bytes. Encoded, a page is a block for each stream (meshoptimizer's vertex codec) and a
+  block for each meshlet's triangles (its meshlet codec), each after its size as a word and padded
+  to one. A pack stores the file as it is, since compressing it does not pay.
+- **Layout.** Little-endian words, every record 4-byte aligned:
+
+  | Field | Words |
+  | --- | --- |
+  | `JMLT`, then the cook key (its length, its bytes padded to a word) | |
+  | The settings: `maxVertices`, `maxTriangles` | 2 |
+  | Parts: a count, then each part's mesh, primitive, vertices, and its first and count of streams, nodes (with its depths), groups, meshlets and pages | 14 each |
+  | Streams: a count, then each one's name (as the key), glTF component type, components, normalised and stride | 4 and its name |
+  | Nodes: a count, then each one's bounds (centre, radius, error), group (-1 for an inner node), first child and children | 8 each |
+  | Groups: a count, then each one's bounds, depth, first meshlet and meshlets | 8 each |
+  | Meshlets: a count, then each one's bounds, refined group (-1 for the finest), group, page, first vertex, vertices, first triangle and triangles | 12 each |
+  | Pages: a count, then each one's offset in the page data (two words), size, vertices, first meshlet and meshlets | 6 each |
+  | The page data: its length (two words), then its bytes | |
+
+  Every index is the file's, into its tables, and within its part's range. The reader refuses
+  what does not hold what it claims (`ReadMeshletFile` lists each refusal), the writer the same
+  through one check, and a page's decoder a triangle past its meshlet's vertices.
+- **The size**, 128 vertices and 128 triangles by default, a setting (`meshlets: {maxVertices,
+  maxTriangles}`, at most 256 each) measured over the test content's dense meshes on 2026-11-29 in
+  Debug, the three sizes the plan named:
+
+  | Size | Fill of the finest meshlets | Meshlets, all depths | Page file | Cook |
+  | --- | --- | --- | --- | --- |
+  | 64 and 124 | 74 to 78% | 1,829 | 2.78 MB | 182 ms |
+  | 128 and 128 | 99% | 1,348 | 2.68 MB | 185 ms |
+  | 128 and 256 | 78 to 82% | 840 | 2.51 MB | 197 ms |
+
+  The meshlets, file and cook are the 81,920-triangle asteroid's; the fills range over all five
+  meshes. 128 and 128 fills its meshlets where the others leave a fifth to a quarter empty, its file
+  4% smaller than 64 and 124's and 7% larger than 128 and 256's. Their time on a GPU waits for [J40](roadmap.md#j40), which draws them.
+
+The geometry suite cuts a closed rock and finds every cut closed, each edge two triangles', fewer
+triangles at a higher threshold and the finest cut the rock whole; two primitives of a grid joined
+at every pair of their cuts; errors that never shrink towards a root, and bounds that hold their
+children's; the file the same bytes twice and read back as written; each of the three sizes within
+its bounds; no part for the skinned arm; and a file cut short or long, not one, or with a meshlet,
+refined group, page, node, error, stride or part out of range refused, naming it.
+
 ### Cameras
 
 The renderer draws from the scene's active camera (`Render::ActiveCameraView`). Its projection is

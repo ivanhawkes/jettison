@@ -6,12 +6,17 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
+#include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -21,6 +26,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Meshlets.h>
 
 using namespace Jettison;
 
@@ -319,49 +325,45 @@ std::string Compressed(
 }
 
 
-// A mesh of these triangles and no normals, its one set of vertices named by this many primitives,
-// and the mesh by this many nodes.
-std::vector<std::byte> MakeMesh(
-    const std::vector<glm::vec3> &positions, const std::vector<std::uint32_t> &indices,
-    std::size_t primitives = 1, std::size_t nodes = 1)
+// A mesh of one set of vertices with no normals, a primitive for each list of triangles, named by
+// this many nodes.
+std::vector<std::byte> MakeParts(
+    const std::vector<glm::vec3> &positions, const std::vector<std::vector<std::uint32_t>> &parts,
+    std::size_t nodes = 1)
 {
 	fastgltf::Asset asset;
 	std::vector<std::byte> bytes;
 	Append(bytes, positions);
-	Append(bytes, indices);
+	asset.bufferViews.push_back({});
+	asset.bufferViews[0].byteLength = bytes.size();
+	asset.accessors.push_back({});
+	asset.accessors[0].bufferViewIndex = 0;
+	asset.accessors[0].count = positions.size();
+	asset.accessors[0].type = fastgltf::AccessorType::Vec3;
+	asset.accessors[0].componentType = fastgltf::ComponentType::Float;
+	fastgltf::Mesh mesh{};
+	for (const std::vector<std::uint32_t> &indices : parts)
+	{
+		fastgltf::BufferView view{};
+		view.byteOffset = bytes.size();
+		view.byteLength = indices.size() * sizeof(std::uint32_t);
+		asset.bufferViews.push_back(std::move(view));
+		Append(bytes, indices);
+		fastgltf::Accessor accessor{};
+		accessor.bufferViewIndex = asset.bufferViews.size() - 1;
+		accessor.count = indices.size();
+		accessor.type = fastgltf::AccessorType::Scalar;
+		accessor.componentType = fastgltf::ComponentType::UnsignedInt;
+		asset.accessors.push_back(std::move(accessor));
+		fastgltf::Primitive primitive{};
+		primitive.attributes = {{"POSITION", 0}};
+		primitive.indicesAccessor = asset.accessors.size() - 1;
+		mesh.primitives.push_back(std::move(primitive));
+	}
 	fastgltf::Buffer buffer{};
 	buffer.byteLength = bytes.size();
 	buffer.data = fastgltf::sources::Vector{std::move(bytes)};
 	asset.buffers.push_back(std::move(buffer));
-	const std::size_t positionBytes = positions.size() * sizeof(glm::vec3);
-	asset.bufferViews.push_back({});
-	asset.bufferViews[0].byteLength = positionBytes;
-	asset.bufferViews.push_back({});
-	asset.bufferViews[1].byteOffset = positionBytes;
-	asset.bufferViews[1].byteLength = indices.size() * sizeof(std::uint32_t);
-	for (const auto &[view, count, type, component] :
-	     {std::tuple{
-	          std::size_t{0}, positions.size(), fastgltf::AccessorType::Vec3,
-	          fastgltf::ComponentType::Float},
-	      std::tuple{
-	          std::size_t{1}, indices.size(), fastgltf::AccessorType::Scalar,
-	          fastgltf::ComponentType::UnsignedInt}})
-	{
-		fastgltf::Accessor accessor{};
-		accessor.bufferViewIndex = view;
-		accessor.count = count;
-		accessor.type = type;
-		accessor.componentType = component;
-		asset.accessors.push_back(std::move(accessor));
-	}
-	fastgltf::Mesh mesh{};
-	for (std::size_t index = 0; index < primitives; ++index)
-	{
-		fastgltf::Primitive primitive{};
-		primitive.attributes = {{"POSITION", 0}};
-		primitive.indicesAccessor = 1;
-		mesh.primitives.push_back(std::move(primitive));
-	}
 	asset.meshes.push_back(std::move(mesh));
 	for (std::size_t index = 0; index < nodes; ++index)
 	{
@@ -376,6 +378,16 @@ std::vector<std::byte> MakeMesh(
 	auto written = exporter.writeGltfBinary(asset);
 	REQUIRE(written.error() == fastgltf::Error::None);
 	return std::move(written.get().output);
+}
+
+
+// A mesh of these triangles and no normals, its one set of vertices named by this many primitives,
+// and the mesh by this many nodes.
+std::vector<std::byte> MakeMesh(
+    const std::vector<glm::vec3> &positions, const std::vector<std::uint32_t> &indices,
+    std::size_t primitives = 1, std::size_t nodes = 1)
+{
+	return MakeParts(positions, std::vector(primitives, indices), nodes);
 }
 
 
@@ -1400,5 +1412,320 @@ TEST_CASE("Compressed views naming the same bytes of a stream are refused before
 	CHECK_THROWS_WITH_AS(
 	    Geometry::GltfFile::Parse(AsBytes(overlap), "overlap.gltf"),
 	    doctest::Contains("name the same bytes of a stream, which the cook never writes: overlap.gltf"),
+	    std::runtime_error);
+}
+
+
+namespace
+{
+// A cooked model's meshlet file, and each of its pages decoded.
+struct Cut
+{
+	Geometry::MeshletFile file;
+	std::vector<std::vector<std::byte>> pages;
+};
+
+
+Cut CookCut(
+    const std::vector<std::byte> &bytes, const char *name,
+    const Geometry::MeshletSettings &settings = {})
+{
+	const auto cooked = Cook(bytes, name);
+	Cut cut{Geometry::CookMeshlets(*cooked, settings, "key-1"), {}};
+	for (std::size_t page = 0; page < cut.file.pages.size(); ++page)
+		cut.pages.push_back(Geometry::DecodeMeshletPage(cut.file, page, name));
+	return cut;
+}
+
+
+using Triangle = std::array<glm::vec3, 3>;
+
+
+// The triangles a part draws at an error threshold: each meshlet whose group's error is over it and
+// whose refined group's is not, by the positions its page holds.
+std::vector<Triangle> TrianglesAt(const Cut &cut, const Geometry::MeshletPart &part, float threshold)
+{
+	const auto streams = std::span{cut.file.streams}.subspan(part.firstStream, part.streamCount);
+	REQUIRE(streams.front().name == "POSITION");
+	std::size_t streamBytes = 0;
+	for (const auto &stream : streams)
+		streamBytes += stream.stride;
+	std::vector<Triangle> triangles;
+	for (std::uint32_t index = part.firstMeshlet; index < part.firstMeshlet + part.meshletCount;
+	     ++index)
+	{
+		const Geometry::Meshlet &meshlet = cut.file.meshlets[index];
+		const bool coarseEnough =
+		    meshlet.refined == -1 ||
+		    cut.file.groups[static_cast<std::size_t>(meshlet.refined)].bounds.error <= threshold;
+		if (cut.file.groups[meshlet.group].bounds.error <= threshold || !coarseEnough)
+			continue;
+		const auto &page = cut.pages[meshlet.page];
+		const std::size_t vertices = cut.file.pages[meshlet.page].vertexCount;
+		const auto position = [&](std::uint8_t local)
+		{
+			glm::vec3 value;
+			std::memcpy(
+			    &value, page.data() + (std::size_t{meshlet.firstVertex + local} * sizeof(glm::vec3)),
+			    sizeof value);
+			return value;
+		};
+		const std::byte *pTriangles =
+		    page.data() + (streamBytes * vertices) + (std::size_t{meshlet.firstTriangle} * 3);
+		for (std::uint32_t triangle = 0; triangle < meshlet.triangleCount; ++triangle)
+		{
+			const auto corner = [&](std::size_t at)
+			{
+				return position(
+				    std::to_integer<std::uint8_t>(pTriangles[(std::size_t{triangle} * 3) + at]));
+			};
+			triangles.push_back({corner(0), corner(1), corner(2)});
+		}
+	}
+	return triangles;
+}
+
+
+// Each edge, its ends welded by position, with the triangles that have it.
+std::map<std::pair<std::array<float, 3>, std::array<float, 3>>, int> Edges(
+    const std::vector<Triangle> &triangles)
+{
+	const auto key = [](glm::vec3 point) { return std::array{point.x, point.y, point.z}; };
+	std::map<std::pair<std::array<float, 3>, std::array<float, 3>>, int> edges;
+	for (const Triangle &triangle : triangles)
+		for (std::size_t corner = 0; corner < 3; ++corner)
+		{
+			auto a = key(triangle[corner]);
+			auto b = key(triangle[(corner + 1) % 3]);
+			if (b < a)
+				std::swap(a, b);
+			++edges[{a, b}];
+		}
+	return edges;
+}
+
+
+// The thresholds at which a part's cut changes, and one past them all: every cut it has.
+std::vector<float> Thresholds(const Geometry::MeshletFile &file, const Geometry::MeshletPart &part)
+{
+	std::set<float> errors{0.0f};
+	for (std::uint32_t group = part.firstGroup; group < part.firstGroup + part.groupCount; ++group)
+		if (file.groups[group].bounds.error < FLT_MAX)
+			errors.insert(file.groups[group].bounds.error);
+	errors.insert(*errors.rbegin() * 2.0f + 1.0f);
+	return {errors.begin(), errors.end()};
+}
+} // namespace
+
+
+TEST_CASE(
+    "Every cut of a closed mesh's meshlet hierarchy is closed, and coarser as its threshold grows")
+{
+	const Cut cut = CookCut(MakeRock(), "rock.glb");
+	REQUIRE(cut.file.parts.size() == 1);
+	const auto &part = cut.file.parts.front();
+	CHECK(part.depthCount > 1);
+	const std::vector<float> thresholds = Thresholds(cut.file, part);
+	REQUIRE(thresholds.size() > 2);
+	std::size_t last = std::numeric_limits<std::size_t>::max();
+	for (const float threshold : thresholds)
+	{
+		CAPTURE(threshold);
+		const std::vector<Triangle> triangles = TrianglesAt(cut, part, threshold);
+		REQUIRE_FALSE(triangles.empty());
+		CHECK(triangles.size() <= last);
+		last = triangles.size();
+		for (const auto &[edge, count] : Edges(triangles))
+			REQUIRE(count == 2);
+	}
+	CHECK(TrianglesAt(cut, part, 0.0f).size() == 5120);
+	CHECK(last < 5120 / 4);
+}
+
+
+TEST_CASE("Primitives that meet stay joined at every cut")
+{
+	constexpr std::uint32_t kSide = 48;
+	std::vector<glm::vec3> positions;
+	for (std::uint32_t row = 0; row < kSide; ++row)
+		for (std::uint32_t column = 0; column < kSide; ++column)
+		{
+			const auto x = static_cast<float>(column);
+			const auto z = static_cast<float>(row);
+			positions.emplace_back(x, 0.1f * std::sin(0.3f * x) * std::cos(0.3f * z), z);
+		}
+	std::vector<std::vector<std::uint32_t>> halves(2);
+	for (std::uint32_t row = 0; row + 1 < kSide; ++row)
+		for (std::uint32_t column = 0; column + 1 < kSide; ++column)
+		{
+			const std::uint32_t corner = (row * kSide) + column;
+			halves[column < kSide / 2 ? 0 : 1].insert(
+			    halves[column < kSide / 2 ? 0 : 1].end(),
+			    {corner, corner + kSide, corner + 1, corner + 1, corner + kSide, corner + kSide + 1});
+		}
+	const Cut cut = CookCut(MakeParts(positions, halves), "halves.glb");
+	REQUIRE(cut.file.parts.size() == 2);
+
+	// At every pair of cuts, an edge only one triangle has lies on the grid's outer border.
+	const auto onBorder = [](const std::array<float, 3> &point)
+	{
+		constexpr float kLast = static_cast<float>(kSide - 1);
+		return point[0] == 0.0f || point[0] == kLast || point[2] == 0.0f || point[2] == kLast;
+	};
+	for (const float left : Thresholds(cut.file, cut.file.parts[0]))
+		for (const float right : Thresholds(cut.file, cut.file.parts[1]))
+		{
+			std::vector<Triangle> triangles = TrianglesAt(cut, cut.file.parts[0], left);
+			const std::vector<Triangle> others = TrianglesAt(cut, cut.file.parts[1], right);
+			triangles.insert(triangles.end(), others.begin(), others.end());
+			for (const auto &[edge, count] : Edges(triangles))
+			{
+				CAPTURE(left);
+				CAPTURE(right);
+				REQUIRE(count <= 2);
+				if (count == 1)
+					REQUIRE((onBorder(edge.first) && onBorder(edge.second)));
+			}
+		}
+}
+
+
+TEST_CASE("A meshlet hierarchy's errors never shrink towards its roots")
+{
+	const Cut cut = CookCut(MakeRock(), "rock.glb");
+	const auto &file = cut.file;
+	for (const Geometry::Meshlet &meshlet : file.meshlets)
+	{
+		const float own = file.groups[meshlet.group].bounds.error;
+		if (meshlet.refined == -1)
+		{
+			CHECK(meshlet.bounds.error == 0.0f);
+			continue;
+		}
+		const float refined = file.groups[static_cast<std::size_t>(meshlet.refined)].bounds.error;
+		CHECK(meshlet.bounds.error == refined);
+		CHECK(refined <= own);
+		CHECK(
+		    file.groups[static_cast<std::size_t>(meshlet.refined)].depth <
+		    file.groups[meshlet.group].depth);
+	}
+	for (const Geometry::MeshletNode &node : file.nodes)
+		for (std::uint32_t child = node.firstChild; child < node.firstChild + node.childCount; ++child)
+		{
+			CHECK(file.nodes[child].bounds.error <= node.bounds.error);
+			CHECK(
+			    glm::distance(file.nodes[child].bounds.centre, node.bounds.centre) +
+			        file.nodes[child].bounds.radius <=
+			    node.bounds.radius * 1.0001f + 1e-5f);
+		}
+}
+
+
+TEST_CASE("A meshlet file round-trips, the same bytes every time")
+{
+	const auto cooked = Cook(MakeRock(), "rock.glb");
+	const Geometry::MeshletFile file = Geometry::CookMeshlets(*cooked, {}, "key-1");
+	const std::vector<std::byte> bytes = Geometry::WriteMeshletFile(file, "rock.meshlets");
+	CHECK(Geometry::ReadMeshletFile(bytes, "rock.meshlets") == file);
+	CHECK(
+	    Geometry::WriteMeshletFile(Geometry::CookMeshlets(*cooked, {}, "key-1"), "rock.meshlets") ==
+	    bytes);
+	CHECK(file.cookKey == "key-1");
+
+	// The pages hold every attribute the GLB stores, as it stores them.
+	const auto &primitive = cooked->Asset().meshes[0].primitives[0];
+	REQUIRE(file.streams.size() == primitive.attributes.size());
+	for (std::size_t index = 0; index < file.streams.size(); ++index)
+	{
+		const auto &accessor = cooked->Asset().accessors[primitive.attributes[index].accessorIndex];
+		CHECK(file.streams[index].name == primitive.attributes[index].name);
+		CHECK(file.streams[index].componentType == static_cast<std::uint32_t>(accessor.componentType));
+		CHECK(file.streams[index].normalized == accessor.normalized);
+	}
+}
+
+
+TEST_CASE("Each meshlet size gives a hierarchy within its bounds")
+{
+	for (const auto &[vertices, triangles] :
+	     {std::pair{64u, 124u}, std::pair{128u, 128u}, std::pair{128u, 256u}})
+	{
+		CAPTURE(vertices);
+		const Cut cut = CookCut(MakeRock(), "rock.glb", {vertices, triangles});
+		for (const Geometry::Meshlet &meshlet : cut.file.meshlets)
+		{
+			CHECK(meshlet.vertexCount <= vertices);
+			CHECK(meshlet.triangleCount <= triangles);
+		}
+		CHECK(TrianglesAt(cut, cut.file.parts.front(), 0.0f).size() == 5120);
+	}
+}
+
+
+TEST_CASE("A skinned primitive has no meshlets")
+{
+	const auto cooked = Cook(ReadContent("models/arm.glb"), "arm.glb");
+	CHECK(Geometry::CookMeshlets(*cooked, {}, "key").parts.empty());
+}
+
+
+TEST_CASE("A meshlet file that does not hold what it claims is refused, naming it")
+{
+	const auto cooked = Cook(MakeRock(), "rock.glb");
+	const Geometry::MeshletFile file = Geometry::CookMeshlets(*cooked, {}, "key-1");
+	const std::vector<std::byte> bytes = Geometry::WriteMeshletFile(file, "rock.meshlets");
+	const auto refused = [](const Geometry::MeshletFile &edited, const char *what)
+	{
+		CAPTURE(what);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::WriteMeshletFile(edited, "rock.meshlets"), doctest::Contains("rock.meshlets"),
+		    std::runtime_error);
+	};
+
+	CHECK_THROWS_WITH_AS(
+	    Geometry::ReadMeshletFile(std::span{bytes}.first(bytes.size() - 1), "rock.meshlets"),
+	    doctest::Contains("rock.meshlets"), std::runtime_error);
+	std::vector<std::byte> longer = bytes;
+	longer.push_back(std::byte{0});
+	CHECK_THROWS_AS(Geometry::ReadMeshletFile(longer, "rock.meshlets"), std::runtime_error);
+	std::vector<std::byte> notOne = bytes;
+	notOne[0] = std::byte{'X'};
+	CHECK_THROWS_WITH_AS(
+	    Geometry::ReadMeshletFile(notOne, "rock.meshlets"), doctest::Contains("not a meshlet file"),
+	    std::runtime_error);
+	CHECK_THROWS_AS(Geometry::CookMeshlets(*cooked, {2, 124}, "key"), std::runtime_error);
+	CHECK_THROWS_AS(Geometry::CookMeshlets(*cooked, {64, 300}, "key"), std::runtime_error);
+
+	auto edited = file;
+	edited.meshlets.front().vertexCount = file.settings.maxVertices + 1;
+	refused(edited, "a meshlet past its vertices");
+	edited = file;
+	edited.meshlets.back().refined = static_cast<std::int32_t>(file.groups.size());
+	refused(edited, "a refined group past the groups");
+	edited = file;
+	edited.pages.back().size += 1;
+	refused(edited, "a page past the page data");
+	edited = file;
+	edited.nodes.back().firstChild = 0;
+	edited.nodes.back().childCount = 1;
+	edited.nodes.back().group = -1;
+	refused(edited, "a node whose child is a root");
+	edited = file;
+	edited.groups.front().bounds.error = std::nanf("");
+	refused(edited, "an error that is not a number");
+	edited = file;
+	edited.streams.front().stride = 13;
+	refused(edited, "a stride not of whole words");
+	edited = file;
+	edited.parts.front().pageCount -= 1;
+	refused(edited, "meshlets on no page");
+
+	// A page's bytes that decode to a triangle past its meshlet's vertices.
+	edited = file;
+	const auto &page = edited.pages.front();
+	for (std::size_t offset = page.offset; offset < page.offset + page.size; ++offset)
+		edited.pageData[offset] = std::byte{0xff};
+	CHECK_THROWS_WITH_AS(
+	    Geometry::DecodeMeshletPage(edited, 0, "rock.meshlets"), doctest::Contains("rock.meshlets"),
 	    std::runtime_error);
 }
