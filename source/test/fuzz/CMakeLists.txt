@@ -1,7 +1,7 @@
 # The fuzz targets (docs/build-and-gates.md, "Fuzzing"): one libFuzzer program a format the engine
 # loads, each its loading path given an input as a file of that format; only the engine's own code
-# is fuzzed, never an imported library's. Built in the clang-fuzz tree, where everything is compiled
-# with libFuzzer's coverage and the sanitisers, and linked here with libFuzzer's main. Each target's seed corpus is written into the tree as it builds, and its replay,
+# is fuzzed, never an imported library's. Built in the clang-fuzz tree, where the project's own code is
+# compiled with libFuzzer's coverage and the sanitisers, and linked here with libFuzzer's main. Each target's seed corpus is written into the tree as it builds, and its replay,
 # every seed run once, is a test.
 set(seeds "${CMAKE_CURRENT_BINARY_DIR}/seeds")
 

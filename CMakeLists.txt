@@ -114,8 +114,8 @@ endfunction()
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
-# Warnings live on an interface target that the project's own targets link privately, not
-# on CMAKE_CXX_FLAGS: source/external pulls in third-party code through FetchContent, and
+# Warnings live on an interface target that every one of the project's own targets links privately,
+# not on CMAKE_CXX_FLAGS: source/external pulls in third-party code through FetchContent, and
 # flags on the global variable would reach every dependency. The set is measured on this
 # tree, not aspirational: it is clean, so JETTISON_WERROR can gate on it.
 add_library(jettison_warnings INTERFACE)
@@ -142,6 +142,18 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
 	if (JETTISON_WERROR)
 		target_compile_options(jettison_warnings INTERFACE -Werror)
 	endif()
+endif()
+
+# The sanitisers of a sanitised tree (the clang-asan and clang-fuzz presets) ride on the same target,
+# so they instrument the project's own code and no dependency's (docs/build-and-gates.md,
+# "Sanitisers"). Every executable links their runtime. The presets set the C and C++ flags empty, so
+# a tree configured when they carried the sanitisers loses them.
+set(JETTISON_SANITIZE "" CACHE STRING "Sanitisers for the project's own code (address;undefined)")
+if (JETTISON_SANITIZE)
+	list(JOIN JETTISON_SANITIZE "," sanitizers)
+	target_compile_options(jettison_warnings INTERFACE
+		-fsanitize=${sanitizers} -fno-omit-frame-pointer -fno-sanitize-recover=all)
+	add_link_options(-fsanitize=${sanitizers})
 endif()
 
 # Every executable and library linked here carries a GNU build ID, which a crash report lists for

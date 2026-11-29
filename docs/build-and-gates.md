@@ -42,16 +42,16 @@ reviewed on 2026-11-10; ENet and libsodium were added on 2026-11-20, meshoptimiz
 | Tracy | v0.13.1 | `profile` | **Held back** from 0.15.0 to match devenv's profiler ([profiling](#profiling)) |
 | Vulkan Memory Allocator | v3.5.0 | `render`, privately | Header-only; `render` compiles the implementation |
 | FastNoiseLite | v1.1.1 | `math` | Header-only; output pinned by recorded values |
-| MikkTSpace | 2020 (only commit) | `math` | One patch, an undefined shift (`source/external/CMakeLists.txt`) |
+| MikkTSpace | 2020 (only commit) | `math` | |
 | meshoptimizer | v1.3 | `geometry`, privately | Its vertex and index codecs are `EXT_meshopt_compression`'s ([the cooked model](rendering.md#the-cooked-model)) |
 | Jolt Physics | v5.6.0 | `physics`, privately | Double precision, deterministic across build types; one patch, a state restore that refuses untrusted bytes (`source/external/CMakeLists.txt`) |
 | FreeType | 2.15.0 | `ui`, RmlUi, ImGui | Answers RmlUi's `find_package(Freetype)` |
 | RmlUi | 6.3 | `ui`, privately | One patch, two null pointers from FreeType it followed |
 | miniaudio | 0.11.26 | `audio`, privately | Vorbis and Opus off; backends loaded at run time |
-| KTX-Software | v4.4.2 | `render` (`ktx_read`), `jettison_cook` (`ktx`, the encoder), never both in one program | **Held back** from v5.0.0-rc2, a release candidate on 2026-11-11; fetched in every tree; both built against the engine's zstd; five patches, a deterministic encoding, two leaks, its methods' types and an ETC1S file's bad data (`source/external/CMakeLists.txt`) |
-| WAMR | 2.4.5 | `script`, privately | Fast interpreter with instruction metering; no libc or WASI ([scripts](scripts.md)); two patches, and UBSan's alignment check left out (`source/external/wamr/CMakeLists.txt`) |
+| KTX-Software | v4.4.2 | `render` (`ktx_read`), `jettison_cook` (`ktx`, the encoder), never both in one program | **Held back** from v5.0.0-rc2, a release candidate on 2026-11-11; fetched in every tree; both built against the engine's zstd; four patches, a deterministic encoding, two leaks and an ETC1S file's bad data (`source/external/CMakeLists.txt`) |
+| WAMR | 2.4.5 | `script`, privately | Fast interpreter with instruction metering; no libc or WASI ([scripts](scripts.md)); one patch, the fuel a call left (`source/external/wamr/CMakeLists.txt`) |
 | zstd | v1.5.7 | `vfs`, privately; `ktx_read` and `ktx` | The library alone, static |
-| ENet | v1.3.18 | `net`, privately | Reliable and unreliable channels over UDP ([networking](networking.md)); one patch, a null pointer's member for `offsetof` |
+| ENet | v1.3.18 | `net`, privately | Reliable and unreliable channels over UDP ([networking](networking.md)) |
 | libsodium | robinlinden/libsodium-cmake 9b2848d | `net`, privately | libsodium 1.0.20 (stable branch) through a CMake wrapper, static |
 
 Three tool sets come from the devenv shell, not from `FetchContent`:
@@ -133,8 +133,8 @@ Wayland development libraries. `devenv.nix` supplies all of them.
 | `clang-debug` | Debug | Development, on Wayland | the base: tests, presentation and the planned set ON, GLFW X11 OFF |
 | `clang-release` | Release | Holding Release to Debug's results; benchmarks | as `clang-debug`, with `-gline-tables-only`: file and line for a crash report, the machine code unchanged |
 | `clang-headless` | Debug | The smoke test and reference frames under Xvfb | `JETTISON_GLFW_X11=ON`, planned set OFF |
-| `clang-asan` | Debug | `clang-headless` with AddressSanitizer and UndefinedBehaviorSanitizer | `-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all`, on C and C++ |
-| `clang-fuzz` | Debug, at `-O1` | The fuzz targets ([fuzzing](#fuzzing)) | `clang-headless` with `JETTISON_FUZZ=ON`, tests off, and `-fsanitize=fuzzer-no-link,address,undefined` on C and C++ |
+| `clang-asan` | Debug | `clang-headless` with AddressSanitizer and UndefinedBehaviorSanitizer | `JETTISON_SANITIZE=address;undefined`: the project's own code instrumented ([sanitisers](#sanitisers)) |
+| `clang-fuzz` | Debug, at `-O1` | The fuzz targets ([fuzzing](#fuzzing)) | `clang-headless` with `JETTISON_FUZZ=ON`, tests off, and `JETTISON_SANITIZE=fuzzer-no-link;address;undefined` |
 | `clang-cpu` | Debug | The CPU engine a game's server builds | `JETTISON_PRESENTATION=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_Vulkan=ON`, planned set OFF |
 
 Each tree is `build/<preset>`, and every preset has a build preset of its name. Only `clang-debug`
@@ -148,6 +148,7 @@ has a test preset; for another tree, use `ctest --test-dir build/<preset>`.
 | `JETTISON_PRESENTATION` | ON | Builds the renderer, UI, audio and the shell (`render`, `audio`, `ui`, `devtools`, `app`), the assets and shaders, Flotsam, the ground sample and the render harness, and fetches what only they use (Vulkan and `glslc`, GLFW, FreeType, RmlUi, miniaudio, ImGui, VMA). OFF leaves the CPU modules, the host, their suites, the packer, the collision baker and the cook. |
 | `JETTISON_PLANNED_DEPENDENCIES` | ON | Fetches libraries planned for later work and builds `dependency_probe` ([above](#planned-dependencies-and-the-probe)). |
 | `JETTISON_FUZZ` | OFF | Builds the fuzz targets (`source/test/fuzz`) and registers their corpus replays with CTest ([fuzzing](#fuzzing)); the `clang-fuzz` preset sets it |
+| `JETTISON_SANITIZE` | empty | The sanitisers for the project's own code, a list (`address;undefined`), and their runtime linked into every executable; the dependencies build without them ([sanitisers](#sanitisers)). `clang-asan` and `clang-fuzz` set it |
 | `JETTISON_WERROR` | OFF | Adds `-Werror` to the project's warnings ([warnings](#warnings)). `ci.sh --werror` sets it. |
 | `JETTISON_CCACHE` | ON | Compiles through ccache when it is on the `PATH` ([compiler cache](#compiler-cache)). A `CMAKE_CXX_COMPILER_LAUNCHER` you set wins. |
 | `JETTISON_GLFW_X11` | OFF | Builds GLFW with its X11 backend instead of Wayland, for Xvfb ([sanitisers](#sanitisers)). |
@@ -519,10 +520,13 @@ and does nothing outside the devenv shell, which may lack a new enough clang-for
 ### Sanitisers
 
 `clang-asan` builds ASan and UBSan into the headless tree with `-fno-sanitize-recover=all`, so the
-first finding stops the run. C is compiled with them as C++ is, so the C libraries a mod's bytes
-reach (FreeType, miniaudio, WAMR, zstd, libktx's C, ENet) run instrumented too; they were not until
-2026-11-28, and the UBSan findings that came out with them are the patches the dependency table
-names.
+first finding stops the run. They instrument the project's own code alone: `JETTISON_SANITIZE`
+(`CMakeLists.txt`) puts them on `jettison_warnings`, which every target of the project links, and
+every executable links their runtime, so LeakSanitizer still sees every allocation. The imported
+libraries build uninstrumented (the user's decision, 2026-11-29): the gate's sanitised run is for
+the project's code, and instrumenting the libraries' C on 2026-11-28 cost a patch per finding of
+theirs to carry through every update. A library that crashes a real run is instrumented then, to
+find the cause.
 
 ```bash
 ./scripts/smoke-test.sh --preset clang-asan --llvmpipe    # the sanitised smoke test alone
@@ -533,9 +537,6 @@ names.
 - **Its GLFW is X11 only.** With both backends compiled in, an X11 run still loads libwayland, and
   LeakSanitizer reports 192 bytes in libwayland-client 1.26.0 at disconnect; a suppression would
   hide the findings the preset exists for.
-- **WAMR runs without UBSan's alignment check.** Its fast interpreter reads through pointers at any
-  byte by design, and its build for processors without unaligned loads fails the script suite on
-  x86-64 (`source/external/wamr/CMakeLists.txt` has the measurement).
 - **X11 is loaded at run time.** GLFW `dlopen`s the X11 libraries, so they must be on
   `LD_LIBRARY_PATH`, which `devenv.nix` builds in `enterShell`. An older shell fails with
   `X11: Failed to load Xlib`, and `smoke-test.sh` says which library and variable.
@@ -728,9 +729,9 @@ runs past ten seconds or takes past 2 GiB. What each loader checks is in
 a file (size limits, structure) are its own code and are fuzzed through the target of their format.
 
 The `clang-fuzz` preset builds them (`JETTISON_FUZZ=ON`): the headless tree, tests off, every unit
-of the engine and its libraries compiled with libFuzzer's coverage (`-fsanitize=fuzzer-no-link`),
-ASan and UBSan, at `-O1` for speed with assertions kept; each target links libFuzzer's `main`
-(`-fsanitize=fuzzer`). `jettison_fuzz` builds them all.
+of the project's own code compiled with libFuzzer's coverage (`-fsanitize=fuzzer-no-link`), ASan and
+UBSan, the libraries uninstrumented as in [the sanitised tree](#sanitisers), at `-O1` for speed with
+assertions kept; each target links libFuzzer's `main` (`-fsanitize=fuzzer`). `jettison_fuzz` builds them all.
 
 | Target | Loading path |
 | --- | --- |

@@ -319,21 +319,12 @@ target_include_directories(FastNoiseLite SYSTEM INTERFACE "${fastnoiselite_SOURC
 
 # Tangent generation, behind math's Tangents.h: the reference MikkTSpace, which is what glTF
 # specifies. It has no releases and one commit. In every tree since phase 2, because math links it.
-# One patch, mikktspace-rotate-shift.patch: its quicksort's pseudo-random rotation shifts a 32-bit
-# value by 32 when the rotation is 0, which is undefined, and which UBSan stopped the geometry,
-# animation and render suites for once the sanitised tree compiled C with the sanitisers
-# (2026-11-28). The patch masks the shift to 0, what x86-64 does with the shift as written, so the
-# same tangents come out. The repository has had no commit since 2020.
-jettison_patches_hash(mikktspace_patches_hash
-	"${CMAKE_CURRENT_SOURCE_DIR}/patches/mikktspace-rotate-shift.patch")
+# Unpatched: its patch step only undoes the patch a tree fetched before 2026-11-29 holds.
 FetchContent_Declare(
   mikktspace
   GIT_REPOSITORY https://github.com/mmikk/MikkTSpace.git
   GIT_TAG 3e895b49d05ea07e4c2133156cfa94369e19e409
   PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
-  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${mikktspace_patches_hash}"
-  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply
-    "${CMAKE_CURRENT_SOURCE_DIR}/patches/mikktspace-rotate-shift.patch"
   SOURCE_SUBDIR _fetchcontent_no_cmake
 )
 FetchContent_MakeAvailable(mikktspace)
@@ -436,7 +427,7 @@ endif()
 #    this project's gate, so ASTCENC_WERROR is off.
 #  - libktx publicly defines DEBUG in Debug builds. It is linked privately by whatever uses it,
 #    so the definition stays out of public engine headers.
-#  - Five patches (patches/), applied to the clone as it stands, so a changed list applies again:
+#  - Four patches (patches/), applied to the clone as it stands, so a changed list applies again:
 #    - ktx-uastc-rdo-hash.patch: Basis Universal's UASTC rate-distortion pass hashes a key's
 #      padding, four bytes nothing writes, into its history table, so a lookup could miss what it
 #      holds and the same image encode to other bytes. Found by the cook's tree giving a different
@@ -455,12 +446,6 @@ endif()
 #      texture's, which every later failure destructs with it. LeakSanitizer fails render's suite
 #      for it, which refuses such files; the patch destructs the stream there. Unfixed in
 #      KTX-Software's main on 2026-11-28 (lib/src/texture2.c).
-#    - ktx-method-types.patch: a texture's method table holds its KTX 2 methods cast to the table's
-#      types, which take a ktxTexture, so every call through it (ktxTexture_Destroy and the other
-#      macros, the writer's own calls) calls a function through another type than its own, which C
-#      leaves undefined. UBSan stopped render's suite for it once the sanitised tree compiled C with
-#      the sanitisers (2026-11-28); the patch fills the table with functions of its types that call
-#      the methods. The KTX 1 table, which nothing here makes a texture with, is left as it is.
 #    - ktx-etc1s-data.patch, for two of an ETC1S texture's data a fuzzed file broke, each found by
 #      the ktx2 fuzz target (2026-11-28). Its palettes and Huffman tables are decoded from its
 #      supercompression global data and the decoders' failures ignored (lib/basis_transcode.cpp), so
@@ -512,7 +497,6 @@ block()
 		"${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-uastc-rdo-hash.patch"
 		"${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-writer-leak.patch"
 		"${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-short-header-leak.patch"
-		"${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-method-types.patch"
 		"${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-etc1s-data.patch")
 	FetchContent_Declare(
 	  KTX-Software
@@ -527,7 +511,6 @@ block()
 	    "${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-uastc-rdo-hash.patch"
 	    "${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-writer-leak.patch"
 	    "${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-short-header-leak.patch"
-	    "${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-method-types.patch"
 	    "${CMAKE_CURRENT_SOURCE_DIR}/patches/ktx-etc1s-data.patch"
 	  SYSTEM
 	  EXCLUDE_FROM_ALL
@@ -633,12 +616,17 @@ endblock()
 # began (docs/decisions.md, "Scripts"). WAMR's top-level CMakeLists.txt is the build for WAMR's own
 # iwasm program, with AOT and WASI on by default. The library is built from WAMR's documented
 # embedding script instead, in a directory of its own, because that script sets C flags and compile
-# definitions for the whole directory it runs in; wamr/CMakeLists.txt says what is on.
+# definitions for the whole directory it runs in; wamr/CMakeLists.txt says what is on, and what its
+# one patch is for.
+jettison_patches_hash(wamr_patches_hash "${CMAKE_CURRENT_SOURCE_DIR}/wamr/fuel-left.patch")
 FetchContent_Declare(
   wamr
   GIT_REPOSITORY https://github.com/bytecodealliance/wasm-micro-runtime.git
   GIT_TAG WAMR-2.4.5
   GIT_SHALLOW TRUE
+  PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
+  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${wamr_patches_hash}"
+  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/wamr/fuel-left.patch"
   SOURCE_SUBDIR _fetchcontent_no_cmake
 )
 FetchContent_MakeAvailable(wamr)
@@ -648,20 +636,14 @@ add_subdirectory(wamr)
 # over UDP, so one stack carries an idle game's requests and a real-time game's snapshots and inputs
 # (decided 2026-11-20). TCP through Asio would serve the first and not the second; yojimbo's connect
 # tokens would shape the game's accounts. 1.3.18 is the newest release. Its build puts its headers
-# on the directory, not the target, so the target is given them here. One patch, enet-offsetof.patch:
-# a datagram's header length is taken as the address of a member of a null pointer, which UBSan stops
-# net's suite for (member access within null pointer, protocol.c) once the sanitised tree compiles C
-# with the sanitisers (2026-11-28); the patch uses offsetof, the same number defined.
-jettison_patches_hash(enet_patches_hash
-	"${CMAKE_CURRENT_SOURCE_DIR}/patches/enet-offsetof.patch")
+# on the directory, not the target, so the target is given them here. Unpatched: its patch step only
+# undoes the patch a tree fetched before 2026-11-29 holds.
 FetchContent_Declare(
   enet
   GIT_REPOSITORY https://github.com/lsalzman/enet.git
   GIT_TAG v1.3.18
   GIT_SHALLOW TRUE
   PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
-  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${enet_patches_hash}"
-  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/enet-offsetof.patch"
   SYSTEM
 )
 FetchContent_MakeAvailable(enet)
