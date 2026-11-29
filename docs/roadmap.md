@@ -360,7 +360,10 @@ palette](ui.md)). `em` draws in Roboto Italic.
 ### J71. What loads late fades in
 
 **What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
-fades in over a few frames rather than appearing at once, so pop-in distracts less.
+fades in over a few frames rather than appearing at once, so pop-in distracts less. Placed by the
+user the same day right after [J43](#j43): streaming is what makes late arrivals common, a
+texture's finer mips only arrive late once they stream, and after [J40](#j40) the model fade is
+written once, for the mesh-shader path and its fallback.
 
 - **Models.** A model drawn for the first time after the scene is shown (one past the prefetch's
   wait, one a game adds later, a streamed page's finer level once [J43](#j43) has them) fades from
@@ -415,7 +418,7 @@ the rows below say what each stage is, what it waits on, and which backlog items
 | <a id="j40"></a>J40. GPU culling and mesh-shader drawing | Instances and meshlets culled on the GPU, drawn by task and mesh shaders in the prepass, opaque pass and cascades, in a deterministic order; the indexed path the fallback; the meshlet size timed. | [J39](history.md#j39) | The reference frames, the ground sample's included ([J28](history.md#j28)), recorded again |
 | <a id="j41"></a>J41. Occlusion culling | Two passes against a depth pyramid; scope says In. | J40 | — |
 | <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](history.md#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
-| <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)) |
+| <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)); [J71](#j71), the fade of what loads late, follows it |
 | <a id="j44"></a>J44. Ray-traced sun shadows | One ray towards the sun in the lit programs' ray-query variant; the cascades the fallback. | J42 | — |
 | <a id="j45"></a>J45. Ray-traced local shadows | `castsShadows` opts a point or spot light in; a bounded number per pixel, nearest first. | J44 | The ray-traced half of [J27](#j27)'s spot and point shadows |
 | <a id="j46"></a>J46. Ray-traced ambient occlusion | Rays in the existing ambient-occlusion pass, with its inputs and blur. | J42 | — |
