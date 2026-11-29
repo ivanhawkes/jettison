@@ -57,11 +57,22 @@ jettison_compile_shaders(jettison_test_content content/shaders/slots.frag)
 jettison_compile_shader_variant(jettison_test_content
 	SOURCE ../../assets/shaders/mesh.vert OUTPUT content/shaders/slots.vert DEFINES UNLIT)
 set_property(TARGET jettison_test_content PROPERTY FOLDER "Test")
+# The pack names what the game reads, not the whole tree, so the cook's record (cook-record.yaml)
+# stays out: a new top-level directory or file of the content is named here as well.
+set(content_packed animations audio cinematics collision grades materials models mod.yaml scene shaders
+	textures)
 jettison_add_pack(jettison_test_content_pack
 	SOURCE "${content_cooked}"
 	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.pack"
+	DIRECTORIES ${content_packed}
 	DEPENDS jettison_test_content
 )
+if(JETTISON_BUILD_TESTS)
+	# Packs the cooked tree as the target does, into the test's own file, since a test builds nothing.
+	add_test(NAME test_content_pack COMMAND "${CMAKE_COMMAND}" -DPACKER=$<TARGET_FILE:jettison_pack>
+		-DSOURCE=${content_cooked} -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/content-check.pack
+		"-DDIRECTORIES=${content_packed}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckContentPack.cmake")
+endif()
 
 # The render smoke harness. It was "test" until CTest arrived: CMake reserves that target name once
 # testing is enabled, and Ninja generates a phony source/test/test for the directory's tests,

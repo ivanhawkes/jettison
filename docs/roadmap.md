@@ -221,16 +221,16 @@ short of what it meets and holds it between a deck and a roof
 
 **What remains.**
 
-- Saves: a game writing a transform past Jolt's range during a normal step still meets Jolt's
-  assertion, as a save once did (`PhysicsWorld::Step`); and a local frame's
-  saved origin far from where its rails put it is not checked at load, since a service is not given
-  the clock as it loads.
-- `CrashTests.cpp:273` fails in the sanitised tree: `InstallCrashHandler` returns under the address
-  sanitiser before it checks its directory. The platform suite is not in the gate's sanitised run.
-- The asteroid reference views show small bright fragments apart from the rock and a banded crater
-  rim, possibly shadow acne.
-- `cook-record.yaml` is packed into the test content's `content.pack` (the packer cannot leave a file
-  out); `jettison_cook`'s command-line exit codes have no test.
+- Saves: a local frame's saved origin far from where its rails put it is not checked at load, since
+  a service is not given the clock as it loads, so its first step may meet Jolt's assertion on the
+  frame's change of speed. Closing it changes a public interface (a service's load takes the
+  simulation time, so physics can compare the saved origin with where the rails put it), which waits
+  for the user.
+- The asteroid reference views' bright fragments and serrated crater rim are not shadow acne (shadows
+  forced fully on or fully off in a capture: the fragments are bumps of the underside that face the
+  sun, which the main lobe's shadow removes where it reaches them, and the rim's teeth are the
+  mesh's, the same with shadows off). Whether the generated rock wants smoother levels of detail is
+  for [J39](#j39)'s cooked levels.
 
 **Why.** None blocks a game today; each is a crash, or a gap in a check or a test.
 

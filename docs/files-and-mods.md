@@ -498,9 +498,14 @@ In the build, as the test content is packed in `source/test/CMakeLists.txt`:
 jettison_add_pack(jettison_test_content_pack
 	SOURCE "${content_cooked}"
 	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.pack"
+	DIRECTORIES ${content_packed}
 	DEPENDS jettison_test_content
 )
 ```
+
+`content_packed` names what the game reads and not the cook's record (`cook-record.yaml`), which the
+cooked tree holds beside it; the `test_content_pack` test packs the tree so and checks the record is
+not in the pack.
 
 A dedicated server's bundle packs a package's world alone, with `SERVER` (`Host::WriteServerPack`): its
 `mod.yaml`, `defs/` and `scripts/`, and none of its presentation. A package for the client alone, or

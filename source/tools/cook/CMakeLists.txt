@@ -24,4 +24,13 @@ if(JETTISON_BUILD_TESTS)
 		jettison_warnings)
 	set_target_properties(jettison_cook_tests PROPERTIES FOLDER "Test")
 	add_test(NAME cook COMMAND jettison_cook_tests)
+
+	# The tool's exit codes, run as a process.
+	add_executable(jettison_cook_cli_tests tests/CommandLineTests.cpp)
+	target_compile_definitions(jettison_cook_cli_tests PRIVATE
+		JETTISON_COOK_PATH="$<TARGET_FILE:jettison_cook>")
+	target_link_libraries(jettison_cook_cli_tests PRIVATE doctest::doctest_with_main jettison_warnings)
+	add_dependencies(jettison_cook_cli_tests jettison_cook)
+	set_target_properties(jettison_cook_cli_tests PROPERTIES FOLDER "Test")
+	add_test(NAME cook_cli COMMAND jettison_cook_cli_tests)
 endif()

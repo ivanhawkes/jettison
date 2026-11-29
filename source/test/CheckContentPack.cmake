@@ -1,0 +1,16 @@
+# The test_content_pack test: the packed test content holds the game's files and not the cook's record.
+set(flags)
+foreach(directory IN LISTS DIRECTORIES)
+	list(APPEND flags --directory ${directory})
+endforeach()
+execute_process(COMMAND "${PACKER}" "${SOURCE}" "${OUTPUT}" --level 1 ${flags} COMMAND_ERROR_IS_FATAL ANY)
+# A pack's index holds its paths as they are, so a file's name is found in the pack's bytes.
+execute_process(COMMAND grep -c -a -F "mod.yaml" "${OUTPUT}" OUTPUT_VARIABLE named OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(named LESS 1)
+	message(FATAL_ERROR "${OUTPUT} does not name mod.yaml, so this check finds nothing")
+endif()
+execute_process(COMMAND grep -c -a -F "cook-record.yaml" "${OUTPUT}" OUTPUT_VARIABLE recorded OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(recorded GREATER 0)
+	message(FATAL_ERROR "${OUTPUT} holds the cook's record, cook-record.yaml")
+endif()
+file(REMOVE "${OUTPUT}")
