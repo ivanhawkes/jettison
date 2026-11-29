@@ -62,7 +62,6 @@ struct DeviceCapabilities
 	std::uint32_t maxTrianglesPerCluster{0};
 };
 
-
 // Asks the device what it offers. The device is at Vulkan 1.4, as the chosen one is.
 DeviceCapabilities ReadCapabilities(VkPhysicalDevice_T *device);
 
@@ -99,10 +98,8 @@ struct DevicePaths
 	PathState megaGeometry;
 };
 
-
 // Each path's state, from what the device offers and what the player allows.
 DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettings &settings);
-
 
 // The table and the paths as the lines the log carries at start-up, one fact or group to a line.
 std::vector<std::string> DescribeCapabilities(

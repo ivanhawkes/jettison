@@ -97,6 +97,7 @@ std::vector<std::byte> MakeKtx2Triangle(const std::vector<std::byte> &image)
 }
 } // namespace
 
+
 TEST_CASE("Model: a model file is read once for its rig and its geometry, and once again a change")
 {
 	const std::filesystem::path directory =

@@ -615,6 +615,7 @@ void WriteBuildId(Writer &writer, const Module &module) noexcept
 	Elf64_Ehdr header{};
 	if (!InHeader(module, module.header, sizeof header))
 		return;
+
 	// NOLINTNEXTLINE(performance-no-int-to-ptr): the addresses are the mapping's, from the kernel.
 	std::memcpy(&header, reinterpret_cast<const void *>(module.header), sizeof header);
 	for (std::size_t index = 0; index < header.e_phnum; ++index)
@@ -623,6 +624,7 @@ void WriteBuildId(Writer &writer, const Module &module) noexcept
 		const std::uintptr_t at = module.header + header.e_phoff + index * sizeof(Elf64_Phdr);
 		if (!InHeader(module, at, sizeof program))
 			return;
+
 		// NOLINTNEXTLINE(performance-no-int-to-ptr)
 		std::memcpy(&program, reinterpret_cast<const void *>(at), sizeof program);
 		if (program.p_type != PT_NOTE)
@@ -632,6 +634,7 @@ void WriteBuildId(Writer &writer, const Module &module) noexcept
 		while (note + sizeof(Elf64_Nhdr) <= notesEnd && InHeader(module, note, sizeof(Elf64_Nhdr)))
 		{
 			Elf64_Nhdr head{};
+
 			// NOLINTNEXTLINE(performance-no-int-to-ptr)
 			std::memcpy(&head, reinterpret_cast<const void *>(note), sizeof head);
 			const std::uintptr_t name = note + sizeof head;

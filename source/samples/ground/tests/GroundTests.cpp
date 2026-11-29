@@ -33,6 +33,7 @@ namespace
 constexpr double kStep = 1.0 / 60.0;
 constexpr Sim::Controller kPlayer{Sim::ControllerKind::Player, 0};
 
+
 // The ground sample's world, started through a session over its content as the shell starts it.
 std::unique_ptr<Host::Session> StartGround()
 {

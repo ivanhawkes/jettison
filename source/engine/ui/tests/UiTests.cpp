@@ -211,17 +211,20 @@ class Words
 		m_bytes.push_back(static_cast<char>(value & 0xff));
 	}
 
+
 	void U32(std::uint32_t value)
 	{
 		U16(value >> 16);
 		U16(value & 0xffff);
 	}
 
+
 	void Pad()
 	{
 		while (m_bytes.size() % 4 != 0)
 			m_bytes.push_back('\0');
 	}
+
 
 	std::string &Bytes()
 	{
@@ -457,6 +460,7 @@ TEST_CASE("Ui: a game's face under fonts/ draws what the engine's lack, and what
 		// The engine's own fonts, in the bottom mount, are not read again.
 		if (gameFonts)
 			CHECK(ui.LoadFallbackFonts("fonts", 1) == 1);
+
 		// Read twice, so its character is met twice.
 		ui.LoadDocument("ui/day.rml");
 		const Ui::DocumentHandle document = ui.LoadDocument("ui/day.rml");

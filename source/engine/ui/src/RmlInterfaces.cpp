@@ -81,6 +81,7 @@ std::optional<std::vector<std::byte>> ReadStylesheet(
 	return text;
 }
 
+
 // The image's top level, alpha premultiplied, as RmlUi draws it; a file holds it straight. Throws
 // std::runtime_error naming the file for one stb_image cannot read.
 Render::OverlayTexture DecodeForOverlay(std::span<const std::byte> bytes, std::string_view source)
@@ -100,6 +101,7 @@ Render::OverlayTexture DecodeForOverlay(std::span<const std::byte> bytes, std::s
 	}
 	return texture;
 }
+
 
 // How deep the document's elements nest at most, read as RmlUi's XML parser reads tags: an element
 // opens at "<" and a letter and closes at "</" or at the "/>" ending its tag, a quoted attribute's

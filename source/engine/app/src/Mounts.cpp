@@ -254,6 +254,7 @@ std::vector<Sim::ModVersion> MountAssets(
 				    std::format("its name is the shell's own mount, {}", entry.mod)};
 			const Host::PackageDescription description =
 			    Describe(*pPath, std::format("The mod {}", entry.mod));
+
 			// A mod may require the content, by its name, or a mod mounted before it.
 			for (const std::string &required : description.required)
 				if ((required != contentMount || content.empty()) &&

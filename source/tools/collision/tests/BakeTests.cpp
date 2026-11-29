@@ -76,14 +76,18 @@ class Ground
 		m_world.Step();
 	}
 
+
 	~Ground()
 	{
 		std::filesystem::remove_all(m_directory);
 	}
 
+
 	Ground(const Ground &) = delete;
 
+
 	Ground &operator=(const Ground &) = delete;
+
 
 	std::optional<double> Top(double x) const
 	{

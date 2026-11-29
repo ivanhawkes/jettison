@@ -418,6 +418,7 @@ class Reader
 		}
 	}
 
+
 	// Strings and arrays may point at the same bytes, so each read is paid for from the memory's
 	// size: a value cannot make the host copy more than the script's memory could hold apart.
 	void Spend(std::uint64_t bytes, std::string_view path)

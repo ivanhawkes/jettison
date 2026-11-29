@@ -480,6 +480,7 @@ TEST_CASE(
 			const auto *docking = registry.try_get<Dock::Docking>(vehicle);
 			return docking && docking->stage == Dock::Stage::Docked;
 		};
+
 		// Each contact in the berth's axes from the middle of its face, as the berth was then.
 		std::vector<glm::dvec3> touched;
 		for (int step = 0; step < 60 * 180 && !docked(); ++step)

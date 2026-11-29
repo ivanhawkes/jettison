@@ -715,6 +715,7 @@ struct PhysicsWorld::Impl
 		            : JPH::EActivation::Activate);
 	}
 
+
 	// The number of a layer the body or cast is in, checked to be defined (Unmakeable, CastLayer).
 	std::uint32_t LayerNumber(const std::optional<std::string> &layer) const
 	{

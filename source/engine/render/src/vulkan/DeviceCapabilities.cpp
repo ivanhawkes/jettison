@@ -28,6 +28,7 @@ bool Lists(std::span<const VkExtensionProperties> extensions, std::string_view n
 // A requirement and the name it is called by in the reason.
 using Requirement = std::pair<std::string_view, bool>;
 
+
 // The names of the requirements not met, joined, or empty when all are.
 std::string Lacking(std::initializer_list<Requirement> requirements)
 {

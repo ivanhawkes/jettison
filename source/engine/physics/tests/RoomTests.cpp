@@ -564,6 +564,7 @@ TEST_CASE("Physics: a room saved part-way and loaded saves the same, and steps o
 	CHECK(loaded.physics.BodyCount() == 3);
 	original.Run(2.0);
 	loaded.Run(2.0);
+
 	// Without the contacts Jolt warm-starts from, the stack settles a little differently: 12 µm out
 	// after two seconds (measured).
 	double farthest = 0.0;

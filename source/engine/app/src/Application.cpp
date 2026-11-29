@@ -76,6 +76,7 @@ constexpr int kSmokeWindowHeight = 480;
 constexpr std::uint32_t kBenchmarkWarmUp = 60;
 constexpr Core::Category kShell{"shell"};
 
+
 // The locale the messages are in, by the variables in POSIX's order; empty for none.
 std::string_view MessagesLocale()
 {

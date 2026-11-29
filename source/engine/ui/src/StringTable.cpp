@@ -94,6 +94,7 @@ std::optional<References> FindReferences(std::string_view text)
 				continue;
 			}
 			std::size_t cursor = at + 1;
+
 			// An index past the arguments a text formats names none, and is refused before its digits
 			// could wrap round to one that does.
 			unsigned index = 0;

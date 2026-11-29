@@ -86,6 +86,7 @@ struct Pods : DockTests::Fixture
 
 	Pods(const Pods &) = delete;
 
+
 	Pods &operator=(const Pods &) = delete;
 };
 } // namespace

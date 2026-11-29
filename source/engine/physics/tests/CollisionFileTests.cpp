@@ -91,20 +91,25 @@ struct Scratch
 	const std::filesystem::path directory = std::filesystem::temp_directory_path() /
 	                                        ("jettison-physics-collision-" + std::to_string(getpid()));
 
+
 	Scratch()
 	{
 		std::filesystem::remove_all(directory);
 		std::filesystem::create_directories(directory / "collision");
 	}
 
+
 	~Scratch()
 	{
 		std::filesystem::remove_all(directory);
 	}
 
+
 	Scratch(const Scratch &) = delete;
 
+
 	Scratch &operator=(const Scratch &) = delete;
+
 
 	void Put(const std::string &path, const std::vector<std::byte> &bytes) const
 	{

@@ -405,6 +405,7 @@ TEST_CASE("File: of writers making the same new file at once, one wins whole and
 		const std::string content = ReadFile(path);
 		CHECK(content == std::string(kSize, content.empty() ? '\0' : content.front()));
 	}
+
 	// Each round left its one file and no partial.
 	CHECK(std::distance(std::filesystem::directory_iterator{directory}, {}) == kRounds);
 	std::filesystem::remove_all(directory);
