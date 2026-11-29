@@ -646,14 +646,47 @@ TEST_CASE("Audio: an event sound naming what does not exist is refused, naming t
 	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: Ui\nat: count\n")
 	        .find("no entity field count") != std::string::npos);
 
-	// A clip's event and a simulation event both, neither, and a clip's placed at a field.
+	// A clip's event and a simulation event both, a clip's and a sequence's both, neither, and a clip's
+	// or a sequence's placed at a field.
 	CHECK(
 	    refusal("version: 1\nevent: AudioTests.Docked\nclip: clamp.closed\nsound: a.wav\n")
+	        .find("names one of them") != std::string::npos);
+	CHECK(
+	    refusal("version: 1\nclip: clamp.closed\nsequence: dock.closing\nsound: a.wav\n")
 	        .find("names one of them") != std::string::npos);
 	CHECK(refusal("version: 1\nsound: a.wav\n").find("names one of them") != std::string::npos);
 	CHECK(
 	    refusal("version: 1\nclip: clamp.closed\nsound: a.wav\nat: station\n")
 	        .find("placed at no field") != std::string::npos);
+	CHECK(
+	    refusal("version: 1\nsequence: dock.closing\nsound: a.wav\nat: station\n")
+	        .find("placed at no field") != std::string::npos);
+}
+
+
+TEST_CASE("Audio: a sequence's event plays its sounds flat, and a clip's of the same name does not")
+{
+	RegisterTestTypes();
+	Scratch scratch;
+	scratch.Put(
+	    "defs/sounds/closing.yaml",
+	    "version: 1\nsequence: dock.closing\nsound: effects/docked.wav\nbus: Effects\n");
+	Sim::DefinitionRegistry definitions(scratch.Files());
+	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
+	const Audio::EventSounds sounds(definitions);
+	CHECK(sounds.Events() == 1);
+	CHECK(sounds.Sounds() == 1);
+
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.SetListener({0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
+	CHECK(sounds.PlayClipEvent("dock.closing", glm::dvec3{-10.0, 0.0, 0.0}, audio) == 0);
+	CHECK(sounds.PlaySequenceEvent("dock.opening", audio) == 0);
+	CHECK(sounds.PlaySequenceEvent("dock.closing", audio) == 1);
+	const Peaks flat = MixPeaks(audio, 1.2);
+	CHECK(flat.left > 0.0f);
+	CHECK(flat.left == doctest::Approx(flat.right).epsilon(0.01));
+	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 1);
+	CHECK(audio.Problems() == 0);
 }
 
 

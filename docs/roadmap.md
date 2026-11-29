@@ -261,8 +261,7 @@ from a playlist's pieces in turn, and a voice bus with nothing on it ([audio](au
 
 **What remains.**
 
-- A sequence's events heard by the shell, so data alone can tie a sound to one.
-- A shot's roll, and depth of field.
+- A shot's depth of field.
 - A camera blend that steers round an object rather than along a line; a rail is drawn to avoid it.
 - A grade blended between two tables, for a sequence's own look or a scene's change of one.
 

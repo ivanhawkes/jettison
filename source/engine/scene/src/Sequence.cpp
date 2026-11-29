@@ -16,6 +16,8 @@ namespace Jettison::Scene
 {
 namespace
 {
+// The widest field of view and the furthest roll either way, in degrees.
+constexpr float kHalfTurnDegrees = 180.0f;
 
 struct FadeKeyRecord
 {
@@ -39,6 +41,7 @@ struct ShotRecord
 	std::string look;
 	glm::dvec3 lookAt{0.0};
 	std::vector<float> fov;
+	std::vector<float> roll;
 };
 
 struct SequenceRecord
@@ -83,7 +86,8 @@ void RegisterTypes()
 		    .Field<&ShotRecord::easing>("easing", Attribute::Saved)
 		    .Field<&ShotRecord::look>("look", Attribute::Saved)
 		    .Field<&ShotRecord::lookAt>("lookAt", Attribute::Saved)
-		    .Field<&ShotRecord::fov>("fov", Attribute::Saved);
+		    .Field<&ShotRecord::fov>("fov", Attribute::Saved)
+		    .Field<&ShotRecord::roll>("roll", Attribute::Saved);
 		RegisterType<SequenceRecord>("Scene.Sequence", Attribute::Moddable)
 		    .Field<&SequenceRecord::letterbox>("letterbox", Attribute::Saved)
 		    .Field<&SequenceRecord::blendOut>("blendOut", Attribute::Saved)
@@ -167,10 +171,15 @@ SequenceShot ToShot(
 	}
 	if (!Finite(record.lookAt))
 		Refuse(file, where + " looks at a point that is not finite");
-	if (record.fov.size() > 2 ||
-	    std::ranges::any_of(record.fov, [](float fov) { return !(fov > 0.0f) || !(fov < 180.0f); }))
+	if (record.fov.size() > 2 || std::ranges::any_of(
+	                                 record.fov, [](float fov)
+	                                 { return !(fov > 0.0f) || !(fov < kHalfTurnDegrees); }))
 		Refuse(
 		    file, where + " has a field of view of other than one or two angles from 0 to 180 degrees");
+	if (record.roll.size() > 2 ||
+	    std::ranges::any_of(
+	        record.roll, [](float roll) { return !(std::abs(roll) <= kHalfTurnDegrees); }))
+		Refuse(file, where + " has a roll of other than one or two angles from -180 to 180 degrees");
 
 	SequenceShot shot;
 	shot.duration = record.duration;
@@ -184,6 +193,11 @@ SequenceShot ToShot(
 	{
 		shot.fovFrom = record.fov.front();
 		shot.fovTo = record.fov.back();
+	}
+	if (!record.roll.empty())
+	{
+		shot.rollFrom = record.roll.front();
+		shot.rollTo = record.roll.back();
 	}
 
 	// The length along the spline at each sample, which RailPoint walks to fly it evenly.
@@ -243,7 +257,13 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 	const float fov = shot.fovFrom > 0.0f
 	                      ? shot.fovFrom + (shot.fovTo - shot.fovFrom) * static_cast<float>(share)
 	                      : gameFov;
-	return {{position, LookRotation(target - position, up)}, target, fov};
+
+	// About the camera's +Z, the reverse of its view: a positive turn is anticlockwise as it sees.
+	const double roll = glm::radians(
+	    static_cast<double>(shot.rollFrom + (shot.rollTo - shot.rollFrom) * static_cast<float>(share)));
+	const glm::dquat rolled =
+	    LookRotation(target - position, up) * glm::angleAxis(roll, glm::dvec3{0.0, 0.0, 1.0});
+	return {{position, rolled}, target, fov};
 }
 
 

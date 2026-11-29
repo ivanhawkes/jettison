@@ -23,6 +23,7 @@ void RegisterTypes()
 		RegisterType<EventSound>("Audio.EventSound", Attribute::Moddable)
 		    .Field<&EventSound::event>("event", Attribute::Saved)
 		    .Field<&EventSound::clip>("clip", Attribute::Saved)
+		    .Field<&EventSound::sequence>("sequence", Attribute::Saved)
 		    .Field<&EventSound::sound>("sound", Attribute::Saved)
 		    .Field<&EventSound::bus>("bus", Attribute::Saved)
 		    .Field<&EventSound::at>("at", Attribute::Saved)
@@ -40,19 +41,26 @@ EventSounds::EventSounds(const Sim::DefinitionRegistry &definitions)
 	for (const std::string &name : definitions.Names<EventSound>())
 	{
 		const EventSound &sound = *definitions.Find<EventSound>(name);
-		if (sound.event.empty() == sound.clip.empty())
+		const int named = (sound.event.empty() ? 0 : 1) + (sound.clip.empty() ? 0 : 1) +
+		                  (sound.sequence.empty() ? 0 : 1);
+		if (named != 1)
 			throw std::runtime_error(
 			    std::format(
-			        "{}/{}: a sound is for a simulation event or a clip's, and names one of them",
+			        "{}/{}: a sound is for a simulation event, a clip's or a sequence's, and names one "
+			        "of them",
 			        kEventSoundDirectory, name));
-		if (!sound.clip.empty())
+		if (sound.event.empty())
 		{
 			if (!sound.at.empty())
 				throw std::runtime_error(
 				    std::format(
-				        "{}/{}: a clip's event is heard from its player, and is placed at no field",
+				        "{}/{}: a clip's event is heard from its player and a sequence's flat, and is "
+				        "placed at no field",
 				        kEventSoundDirectory, name));
-			m_clipSounds[sound.clip].push_back(sound);
+			if (sound.clip.empty())
+				m_sequenceSounds[sound.sequence].push_back(sound);
+			else
+				m_clipSounds[sound.clip].push_back(sound);
 			continue;
 		}
 		const entt::meta_type type = Reflect::Resolve(sound.event);
@@ -103,8 +111,22 @@ std::size_t EventSounds::Play(
 std::size_t EventSounds::PlayClipEvent(
     std::string_view name, const std::optional<glm::dvec3> &position, AudioSystem &audio) const
 {
-	const auto found = m_clipSounds.find(name);
-	if (found == m_clipSounds.end())
+	return PlayNamed(m_clipSounds, name, position, audio);
+}
+
+
+std::size_t EventSounds::PlaySequenceEvent(std::string_view name, AudioSystem &audio) const
+{
+	return PlayNamed(m_sequenceSounds, name, std::nullopt, audio);
+}
+
+
+std::size_t EventSounds::PlayNamed(
+    const ByName &sounds, std::string_view name, const std::optional<glm::dvec3> &position,
+    AudioSystem &audio)
+{
+	const auto found = sounds.find(name);
+	if (found == sounds.end())
 		return 0;
 	std::size_t started = 0;
 	for (const EventSound &sound : found->second)
@@ -115,7 +137,7 @@ std::size_t EventSounds::PlayClipEvent(
 
 std::size_t EventSounds::Events() const
 {
-	return m_sounds.size() + m_clipSounds.size();
+	return m_sounds.size() + m_clipSounds.size() + m_sequenceSounds.size();
 }
 
 
@@ -125,6 +147,8 @@ std::size_t EventSounds::Sounds() const
 	for (const auto &[type, sounds] : m_sounds)
 		count += sounds.size();
 	for (const auto &[clip, sounds] : m_clipSounds)
+		count += sounds.size();
+	for (const auto &[sequence, sounds] : m_sequenceSounds)
 		count += sounds.size();
 	return count;
 }

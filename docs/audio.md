@@ -111,12 +111,13 @@ default), so the move does not click.
 
 What a simulation event sounds like is an `Audio::EventSound` definition under `defs/sounds`,
 loaded through the [definition registry](glossary.md#definition-registry). Each definition names
-either a simulation event or a clip's event, never both:
+one of a simulation event, a clip's event and a sequence's event:
 
 | Field | Meaning |
 | --- | --- |
 | `event` | The event's type, as Reflect names it (`AudioTests.Docked`). |
 | `clip` | Instead of `event`: a clip's event by name (`clamp.closed`). |
+| `sequence` | Instead of `event`: a [sequence](animation.md#sequences)'s event by name (`dock.closing`). |
 | `sound` | The sound file's virtual path. |
 | `bus` | `Master`, `Music`, `Effects` (the default), `Ui` or `Voice`. |
 | `at` | For a simulation event: the event's field holding the entity the sound is placed at. Empty: flat. |
@@ -125,8 +126,9 @@ either a simulation event or a clip's event, never both:
 
 `Audio::EventSounds` is built from every loaded definition and checks each against the types Reflect
 knows. It throws `std::runtime_error`, naming the definition, for an unregistered event type, an
-`at` that is not one of the event's fields holding an entity, both `event` and `clip` or neither,
-and a clip's event placed `at` a field, so a mistake in the data is a start-up error. Several
+`at` that is not one of the event's fields holding an entity, other than one of `event`, `clip`
+and `sequence`, and a clip's or a sequence's event placed `at` a field, so a mistake in the data is
+a start-up error. Several
 definitions may name one event; each plays, in the order of their names.
 
 `EventSounds::Play` plays what an event's type maps to. It reads the `at` field from the event
@@ -134,12 +136,13 @@ and asks the caller where presentation shows that entity (`Audio::PositionOf`). 
 entity is null, or that presentation cannot place, plays flat rather than not at all: the player
 still hears that the event happened. `PlayClipEvent` plays what a clip's event maps to, from the
 position of the entity whose clip crossed it, or flat when there is none
-([animation](animation.md)).
+([animation](animation.md)). `PlaySequenceEvent` plays what a sequence's event maps to, flat: a
+cinematic's sound belongs to the shot, not to a place in it.
 
 The [game](glossary.md#game) chooses which simulation events the player hears. The
 [shell](glossary.md#shell) asks `Game::Hears` for each event it takes, and plays its sounds only
 when the game says yes: the player's own trades, say, and not every trader's. The default answers
-no. Clip events do not go through `Hears`.
+no. Clip and sequence events do not go through `Hears`.
 
 ### Sounds on entities
 
@@ -167,7 +170,8 @@ flowchart TD
     end
     subgraph Presentation["Presentation phase: audio.update"]
         Listener["SetListener(active camera)"] --> Clips["PlayClipEvent for each clip event"]
-        Clips --> Sources["SoundSources::Update"]
+        Clips --> Sequences["PlaySequenceEvent for each sequence event"]
+        Sequences --> Sources["SoundSources::Update"]
         Sources --> Update["AudioSystem::Update: place sources, release ended"]
     end
     Sync --> Presentation

@@ -128,6 +128,9 @@ TEST_CASE("Sequence: what a sequence cannot be is refused, naming the file")
 	CHECK(
 	    Refusal(OneShot(rail + "\n    fov: [40, 30, 20]")).find("field of view") != std::string::npos);
 	CHECK(Refusal(OneShot(rail + "\n    fov: [180]")).find("field of view") != std::string::npos);
+	CHECK(Refusal(OneShot(rail + "\n    roll: [0, 10, 20]")).find("a roll of") != std::string::npos);
+	CHECK(Refusal(OneShot(rail + "\n    roll: [181]")).find("a roll of") != std::string::npos);
+	CHECK(Refusal(OneShot(rail + "\n    roll: [-180, 180]")).empty());
 	CHECK(Refusal(OneShot(rail, "blendOut: 3\n")).find("blend out is longer") != std::string::npos);
 	CHECK(Refusal(OneShot(rail, "letterbox: 0.5\n")).find("letterbox") != std::string::npos);
 	CHECK(Refusal(OneShot(rail, "fadeColor: [-1, 0, 0]\n")).find("not a colour") != std::string::npos);
@@ -194,6 +197,41 @@ TEST_CASE("Sequence: a rail is flown at an even speed through its points")
 	// A rail of one point holds the camera there.
 	const Sequence held = ReadSequence(OneShot("duration: 1\n    rail: [[1, 2, 3]]"), "held");
 	CheckNear(RailPoint(held.shots.front(), 0.7), {1.0, 2.0, 3.0});
+}
+
+
+TEST_CASE("Sequence: a shot rolls its camera about its view, anticlockwise as it sees, and a blend "
+          "keeps the roll")
+{
+	const CameraPose game{{0.0, 0.0, 10.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	const auto up = [](const CameraPose &pose) { return pose.orientation * glm::dvec3{0.0, 1.0, 0.0}; };
+
+	// Looking down -Z from a point, its up turns from +Y towards -X over the shot.
+	const Sequence rolled = ReadSequence(
+	    OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    easing: linear\n    roll: [0, 90]"), "rolled");
+	CHECK(rolled.shots.front().rollFrom == 0.0f);
+	CHECK(rolled.shots.front().rollTo == 90.0f);
+	CheckNear(up(SampleSequence(rolled, 0.0, {}, game, 45.0f).pose), {0.0, 1.0, 0.0}, 1e-6);
+	const double half = std::sqrt(0.5);
+	CheckNear(up(SampleSequence(rolled, 1.0, {}, game, 45.0f).pose), {-half, half, 0.0}, 1e-6);
+	const CameraPose end = SampleSequence(rolled, 1.999999, {}, game, 45.0f).pose;
+	CheckNear(up(end), {-1.0, 0.0, 0.0}, 1e-5);
+	CheckNear(Forward(end), {0.0, 0.0, -1.0}, 1e-9);
+
+	// One angle holds it; none is no roll.
+	const Sequence held =
+	    ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    roll: [-90]"), "held");
+	CheckNear(up(SampleSequence(held, 1.0, {}, game, 45.0f).pose), {1.0, 0.0, 0.0}, 1e-6);
+	CHECK(ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]"), "none").shots.front().rollTo == 0.0f);
+
+	// A shot blended to from a rolled one starts from its roll and turns to its own.
+	const Sequence cut = ReadSequence(
+	    "version: 1\nshots:\n  - duration: 1\n    rail: [[0, 0, 10]]\n    roll: [90]\n"
+	    "  - duration: 2\n    blend: 1\n    rail: [[0, 0, 10]]\n",
+	    "cut");
+	CheckNear(up(SampleSequence(cut, 1.0, {}, game, 45.0f).pose), {-1.0, 0.0, 0.0}, 1e-6);
+	CheckNear(up(SampleSequence(cut, 1.5, {}, game, 45.0f).pose), {-half, half, 0.0}, 1e-6);
+	CheckNear(up(SampleSequence(cut, 2.0, {}, game, 45.0f).pose), {0.0, 1.0, 0.0}, 1e-6);
 }
 
 

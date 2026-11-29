@@ -37,10 +37,16 @@ namespace Jettison::Audio
 // where the entity playing the clip is, so it has no field to be placed at:
 //
 //   clip: clamp.closed
+//
+// A sequence's event (Scene::SequenceEventFired) names it as the sequence file does, and is heard
+// flat, as the cinematic's own sound, with no field to be placed at either:
+//
+//   sequence: dock.closing
 struct EventSound
 {
 	std::string event;
 	std::string clip;
+	std::string sequence;
 	std::string sound;
 	Bus bus{Bus::Effects};
 	std::string at;
@@ -66,9 +72,9 @@ class EventSounds
   public:
 	// Every EventSound loaded in the registry, checked against the types Reflect knows: throws
 	// std::runtime_error naming the definition for an event type that is not registered, an `at`
-	// that is not one of its fields holding an entity, a definition naming both a simulation event
-	// and a clip's or neither, and a clip's placed at a field. Several definitions may name one event;
-	// each plays, in the order of their names.
+	// that is not one of its fields holding an entity, a definition naming other than one of a
+	// simulation event, a clip's and a sequence's, and a clip's or a sequence's placed at a field.
+	// Several definitions may name one event; each plays, in the order of their names.
 	explicit EventSounds(const Sim::DefinitionRegistry &definitions);
 
 	// Plays the sounds the event's type maps to, and returns how many started. A sound placed `at`
@@ -82,7 +88,10 @@ class EventSounds
 	std::size_t PlayClipEvent(
 	    std::string_view name, const std::optional<glm::dvec3> &position, AudioSystem &audio) const;
 
-	// The event types and clip events mapped, and the sounds in all.
+	// Plays the sounds a sequence's event of that name maps to, flat, and returns how many started.
+	std::size_t PlaySequenceEvent(std::string_view name, AudioSystem &audio) const;
+
+	// The event types, clip events and sequence events mapped, and the sounds in all.
 	std::size_t Events() const;
 
 	std::size_t Sounds() const;
@@ -98,6 +107,13 @@ class EventSounds
 	    const EventSound &sound, const std::optional<glm::dvec3> &position, AudioSystem &audio);
 
 	std::map<entt::id_type, std::vector<Mapped>> m_sounds;
-	std::map<std::string, std::vector<EventSound>, std::less<>> m_clipSounds;
+	using ByName = std::map<std::string, std::vector<EventSound>, std::less<>>;
+
+	static std::size_t PlayNamed(
+	    const ByName &sounds, std::string_view name, const std::optional<glm::dvec3> &position,
+	    AudioSystem &audio);
+
+	ByName m_clipSounds;
+	ByName m_sequenceSounds;
 };
 } // namespace Jettison::Audio

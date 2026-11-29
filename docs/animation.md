@@ -179,7 +179,9 @@ origin as near it. A shot with no `frame` has its rail in the scene's own coordi
 the ends' missing neighbours reflected through them). It neither overshoots nor loops where points
 bunch. The camera flies it at an even speed, measured by a table of the spline's length at 32
 samples a span (`kRailSamples`). The shot's easing (`Math::Easing`) spends the shot's time along
-that length. A rail of one point holds the camera still. The camera's up is its frame's +Y.
+that length. A rail of one point holds the camera still. The camera's up is its frame's +Y, turned
+by the shot's `roll`: degrees anticlockwise about its view, as the camera sees it, from the shot's
+first value to its second, eased as the rail is. With no `roll` it is 0.
 
 **Looking.** The camera looks at `lookAt`, a point in the `look` role's frame, or in the shot's own
 frame when there is no `look`. Its field of view goes from the shot's first value to its second.
@@ -212,7 +214,8 @@ sequence's `fadeColor`.
 
 **Events.** A sequence's events sit on a clip with no tracks (`Sequence::timeline`), so they are
 crossed exactly as a clip's are. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
-the camera that played them.
+the camera that played them. The shell plays the sounds an event sound under `defs/sounds/` names
+for one with `sequence:`, flat ([event sounds](audio.md#event-sounds)).
 
 ### Playing a sequence
 
@@ -384,7 +387,7 @@ shots:
 The format's other fields (`fadeColor`, `fade` keys, `events`) are shown in the example in
 `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
-180 degrees, bars of half the frame or more, and fade keys out of order or outside 0 to 1.
+180 degrees, a roll outside -180 to 180 degrees, bars of half the frame or more, and fade keys out of order or outside 0 to 1.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):
@@ -418,8 +421,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 - A glTF clip has no events, and a clip changed part-way starts from the new clip's first pose
   rather than blending from where the rig is: [J54](roadmap.md#j54) and [J53](roadmap.md#j53).
-- The shell does not collect a sequence's events, so none is heard yet; a shot has no roll or depth
-  of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
+- A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
 - No blend shapes, blend spaces, layers or IK: planned in [characters](characters.md), J52 to J60.
 
@@ -434,7 +436,7 @@ were built is in [history](history.md).
 | --- | --- |
 | `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h`, `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader) |
 | `engine/scene` | `scene/Sequence.h` (the sequence's format, rails, sampling and loader), `scene/SceneSystems.h` (`SceneUpdateSystem`, `SequenceSystem`, `ClipEventFired`, `SequenceEventFired`), `scene/Components.h` (`ClipPlayerComponent`, `NodePoseComponent`, `SequencePlayerComponent`, `CameraPoseComponent`) |
-| `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip events to sounds) |
+| `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
 `source/engine/animation/tests/AnimationTests.cpp` (sampling, playback, events, clip files, the rig

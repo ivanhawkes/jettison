@@ -385,6 +385,7 @@ class Application final : private Shell
 
 	// The clips' events the scene's update crossed this frame, for the audio's update to play.
 	std::vector<Scene::ClipEventFired> m_clipEvents;
+	std::vector<Scene::SequenceEventFired> m_sequenceEvents;
 
 	// The cinematics' player, after the camera rigs; made with the resource manager it reads them
 	// from.

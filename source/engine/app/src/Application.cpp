@@ -751,7 +751,8 @@ void Application::RegisterFrameSystems()
 	     [this](entt::registry &registry, double deltaTime)
 	     {
 		     JETTISON_PROFILE_ZONE("camera.sequence");
-		     m_sequences->Update(registry, deltaTime);
+		     m_sequenceEvents.clear();
+		     m_sequences->Update(registry, deltaTime, &m_sequenceEvents);
 		     ShowSequence(registry);
 	     }});
 
@@ -1305,6 +1306,11 @@ void Application::UpdateAudio(entt::registry &registry)
 			    event.name, world ? std::optional{glm::dvec3{world->matrix[3]}} : std::nullopt,
 			    *m_pAudio);
 		}
+
+	// The sequences' events, flat: a cinematic's sound is the shot's, not a place's.
+	if (m_eventSounds)
+		for (const Scene::SequenceEventFired &event : m_sequenceEvents)
+			m_eventSounds->PlaySequenceEvent(event.name, *m_pAudio);
 	m_soundSources.Update(registry, *m_pAudio);
 	m_pAudio->Update();
 }

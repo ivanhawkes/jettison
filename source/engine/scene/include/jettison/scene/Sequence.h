@@ -46,10 +46,12 @@ namespace Jettison::Scene
 //       look: vehicle         # the role looked at, at lookAt in its frame; none for lookAt in the
 //       lookAt: [0, 1, 0]     # shot's frame
 //       fov: [40, 30]         # degrees, from the shot's start to its end; none for the camera's own
+//       roll: [0, -15]        # degrees the camera is turned anticlockwise about its view, as it
+//                             # sees it, from the shot's start to its end; none for 0
 //   events:                   # names for the game, heard as the timeline crosses them
 //     - {time: 2.5, name: dock.closing}
 //
-// The camera's up is its frame's +Y. A sequence lasts as long as its shots.
+// The camera's up is its frame's +Y, before its roll. A sequence lasts as long as its shots.
 inline constexpr std::uint32_t kSequenceVersion = 1;
 inline constexpr std::size_t kNoRole = std::numeric_limits<std::size_t>::max();
 
@@ -75,6 +77,10 @@ struct SequenceShot
 	// Degrees at the start and the end; 0 for the camera's own.
 	float fovFrom{0.0f};
 	float fovTo{0.0f};
+
+	// Degrees at the start and the end, anticlockwise about the view as the camera sees it.
+	float rollFrom{0.0f};
+	float rollTo{0.0f};
 };
 
 struct SequenceFadeKey
@@ -101,7 +107,7 @@ struct Sequence
 
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
 // longer than it, a rail of at least one point and no two in a row the same, a field of view from 0
-// to 180 degrees; the blend out no longer than the sequence, the bars under half the frame, the fade's
+// to 180 degrees, a roll of one or two angles from -180 to 180 degrees; the blend out no longer than the sequence, the bars under half the frame, the fade's
 // times rising within the sequence and its amounts from 0 to 1, each event named and in the sequence.
 // Throws Serialise::FormatError naming the file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
