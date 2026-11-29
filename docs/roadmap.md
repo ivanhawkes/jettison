@@ -59,12 +59,25 @@ streams J64 fixed, done; then the material library, [J65](history.md#j65), done,
 names in the cook, [J66](history.md#j66), done, then a model's library materials drawn as it has
 them, [J70](history.md#j70), after it in the same lane, done.
 J37, also named, was already done. The test content in the standard's layout,
-[J67](history.md#j67), placed later the same day, is done.
+[J67](history.md#j67), placed later the same day, is done. Placed later still, each low in clash
+with the work under review: music crossfades and playlists, [J21's row](history.md#j21-music), a
+sequence's events heard and a shot's roll, [J22's rows](history.md#j22-events-and-roll), an emitter
+started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
+[J43's first delivery](history.md#j43-ranged-reads), all done and pushed (`8a070f1`).
+
+**Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2
+of J56 and J64 (`review-j56-j64`, `98c45ba`, with its first round's reply); one round of J51, J65,
+J66 and J70 (to `e568a05`, `--base 98c45ba`); one round of J21, J22, J24 and the ranged reads
+(`--base 192f474` to `8a070f1`). Each finding is answered with a fix or evidence, three rounds at
+most ([cross-review](build-and-gates.md#cross-review)).
 
 ## Waiting on you
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
-Nothing waits on the user now.
+
+- Whether J67 (`5c6a0ec`) and Manifest's L57 (`9750ec7`) join one of the cross-review rounds above
+  or wait for the stage's review.
+- Whether the reviewer's finding F5 of J56 and J64 (its leniency) stands, if round 2 holds it.
 
 ## The backlog
 
