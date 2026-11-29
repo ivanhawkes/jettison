@@ -46,11 +46,13 @@ GroundState FromJolt(JPH::CharacterBase::EGroundState state)
 
 std::optional<std::string> Unwalkable(const Character &character)
 {
-	if (!(character.maxSlope >= 0.0f && character.maxSlope <= std::numbers::pi_v<float> / 2.0f))
+	if (std::isnan(character.maxSlope) || character.maxSlope < 0.0f ||
+	    character.maxSlope > std::numbers::pi_v<float> / 2.0f)
 		return std::format(
 		    "walks up a slope of {} radians, which is not from level to a right angle",
 		    character.maxSlope);
-	if (!(character.stepHeight >= 0.0f && character.stepHeight <= kMaxCoordinate))
+	if (std::isnan(character.stepHeight) || character.stepHeight < 0.0f ||
+	    character.stepHeight > kMaxCoordinate)
 		return std::format(
 		    "walks up a step of {} m, which is not a height of none to {} m", character.stepHeight,
 		    kMaxCoordinate);
@@ -91,9 +93,10 @@ Walker::Walker(
 	// Jolt numbers characters from a counter of the process's, which a save does not hold; the entity
 	// is the same in a world loaded from it.
 	settings->mID = JPH::CharacterID{entt::to_integral(entity)};
-	m_pCharacter = new JPH::CharacterVirtual(
+	const JPH::Ref<JPH::CharacterVirtual> character = new JPH::CharacterVirtual(
 	    settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), entt::to_integral(entity),
 	    &world.System());
+	m_pCharacter = character;
 
 	// Weightless, so it pushes nothing down; where it ends and what it touches are set again by Walk.
 	m_pCharacter->SetMass(0.0f);
