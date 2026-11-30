@@ -6,6 +6,7 @@ jettison_add_module(render
 	DEPENDS
 		animation
 		geometry
+		jobs
 		math
 		profile
 		reflect
@@ -28,6 +29,7 @@ jettison_add_module(render
 		include/jettison/render/Material.h
 		include/jettison/render/Mesh.h
 		include/jettison/render/MeshletCull.h
+		include/jettison/render/MeshletResidency.h
 		include/jettison/render/Overlay.h
 		include/jettison/render/Particles.h
 		include/jettison/render/PassList.h
@@ -48,6 +50,7 @@ jettison_add_module(render
 		src/FontFile.cpp
 		src/Material.cpp
 		src/MeshletCull.cpp
+		src/MeshletResidency.cpp
 		src/Overlay.cpp
 		src/Particles.cpp
 		src/PassList.cpp
@@ -72,6 +75,8 @@ jettison_add_module(render
 		src/vulkan/Memory.cpp
 		src/vulkan/MeshletPagePool.cpp
 		src/vulkan/MeshletPagePool.h
+		src/vulkan/MeshletStreamer.cpp
+		src/vulkan/MeshletStreamer.h
 		src/vulkan/Model.cpp
 		src/vulkan/Model.h
 		src/vulkan/ModelCache.cpp

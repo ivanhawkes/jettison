@@ -1035,6 +1035,18 @@ void DeviceContext::CopyBuffer(
     VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
 {
 	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
+
+	// After whatever was queued before it has read the destination: a meshlet page placed in a slot
+	// another was evicted from, which a frame in flight may still draw.
+	VkMemoryBarrier2 read{};
+	read.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	read.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	read.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+	VkDependencyInfo before{};
+	before.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	before.memoryBarrierCount = 1;
+	before.pMemoryBarriers = &read;
+	vkCmdPipelineBarrier2(commandBuffer, &before);
 	vkCmdCopyBuffer(
 	    commandBuffer, srcBuffer, dstBuffer, static_cast<std::uint32_t>(regions.size()),
 	    regions.data());

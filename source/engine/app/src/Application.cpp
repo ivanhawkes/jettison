@@ -1187,6 +1187,7 @@ void Application::InitRenderer()
 	options.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
 	options.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
+	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
 	options.offscreen = m_arguments.offscreen;
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, std::move(options));
 	m_pRenderer->Init();
@@ -1498,7 +1499,7 @@ void Application::RunCommandLine(const std::string &line)
 void Application::Tick()
 {
 	JETTISON_PROFILE_FUNCTION();
-	const bool loading = m_pResources->Loading() != 0;
+	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
 	++m_frameIndex;
 	for (const std::string &line :
 	     TakeDueCommands(m_pendingCommands, m_frameIndex, m_pSession->World().Clock().Now()))

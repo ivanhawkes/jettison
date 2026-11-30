@@ -61,6 +61,7 @@ class VulkanRenderer final : public IRenderer
 		    m_options.ambientOcclusion.value_or(!m_pDeviceContext->IsCpu()));
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
+		m_pRenderer->SetMeshletPoolSlots(m_options.meshletPoolSlots);
 		m_pRenderer->Init();
 
 		m_pImGuiRenderer = std::make_unique<ImGuiRenderer>(m_pDeviceContext, m_assets);
@@ -132,6 +133,12 @@ class VulkanRenderer final : public IRenderer
 	bool PrefetchScene(const Scene::Scene &scene) override
 	{
 		return m_pRenderer->PrefetchScene(scene);
+	}
+
+
+	bool Streaming() const override
+	{
+		return m_pRenderer->Streaming();
 	}
 
 

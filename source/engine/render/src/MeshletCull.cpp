@@ -199,6 +199,33 @@ std::vector<std::uint32_t> CullMeshlets(
 }
 
 
+void WriteMeshletFeedback(
+    const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
+    std::span<const std::uint32_t> meshletPages, std::span<std::uint32_t> words, std::uint32_t stamp)
+{
+	if (std::size_t{instance.firstMeshlet} + instance.meshletCount > tables.meshlets.size() ||
+	    meshletPages.size() != tables.meshlets.size() || words.size() < tables.groups.size())
+		throw std::out_of_range("an instance's meshlets are past its cull table or its feedback");
+	const std::size_t pageCount = words.size() - tables.groups.size();
+	if (std::ranges::any_of(meshletPages, [&](std::uint32_t page) { return page >= pageCount; }))
+		throw std::out_of_range("a meshlet's page is past the feedback's");
+	const Glsl::MeshletView glslView = ToGlsl(view);
+	for (std::uint32_t index = instance.firstMeshlet;
+	     index < instance.firstMeshlet + instance.meshletCount; ++index)
+	{
+		const GpuMeshletCull &meshlet = tables.meshlets[index];
+		const Glsl::MeshletGroupEntry group = ToGlsl(tables.groups.at(meshlet.group));
+		const Glsl::MeshletGroupEntry refined =
+		    meshlet.refined == kMeshletNoGroup ? group : ToGlsl(tables.groups.at(meshlet.refined));
+		if (Glsl::MeshletGroupRefines(group, instance.model, instance.scale, glslView, 0.0f))
+			words[meshletPages[index]] = stamp;
+		if (Glsl::MeshletWants(
+		        ToGlsl(meshlet), group, refined, instance.model, instance.scale, glslView))
+			words[pageCount + meshlet.refined] = stamp;
+	}
+}
+
+
 std::string CheckKeptMeshlets(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
     std::span<const std::uint32_t> kept, std::uint64_t firstBit)

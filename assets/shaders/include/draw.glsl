@@ -18,7 +18,8 @@ layout(push_constant) uniform Draw
 	// view it is culled against (frame.glsl's meshletViews); and the meshlet check's bits, which the
 	// task stage sets for each meshlet it keeps (meshlets.glsl's MeshletKept), 0 when it is off; and
 	// the frame's meshlet counts, which it adds what it keeps to (MeshletCounts), 0 for a draw not
-	// counted. Render's MeshletPushConstants.
+	// counted; and the stamp the task stage writes to the model's feedback (MeshletFeedback). Render's
+	// MeshletPushConstants.
 	uvec2 meshlets;
 	uint firstMeshlet;
 	uint meshletCount;
@@ -26,5 +27,7 @@ layout(push_constant) uniform Draw
 	uint view;
 	uvec2 kept;
 	uvec2 counts;
+	uint stamp;
+	uint unused;
 #endif
 } draw;

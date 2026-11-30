@@ -21,8 +21,9 @@ namespace
 {
 constexpr Core::Category kRender{"render"};
 
-// The page pool's slots, at kMeshletSlotBytes each 129 MiB: the cooked test content's 13 page files
-// together are 14.5 MB encoded. Fixed until the geometry budget (J43) sizes it.
+// The page pool's slots unless the renderer is given others, at kMeshletSlotBytes each 129 MiB: the
+// cooked test content's 13 page files together are 14.5 MB encoded. Until the geometry budget (J43)
+// sizes it.
 constexpr std::uint32_t kMeshletPoolSlots = 1024;
 
 // One model per shape and colour, shared by every entity that asks for it, as a model file is.
@@ -47,12 +48,14 @@ ModelCache::ModelCache(
 }
 
 
-void ModelCache::Init(bool meshlets)
+void ModelCache::Init(bool meshlets, std::uint32_t poolSlots)
 {
 	if (m_loaderRegistered)
 		return;
 	if (meshlets)
-		m_pPagePool = std::make_unique<MeshletPagePool>(m_pDeviceContext, kMeshletPoolSlots);
+		m_pStreamer = std::make_unique<MeshletStreamer>(
+		    m_pDeviceContext, m_fileSystem, m_resources.Worker(),
+		    poolSlots != 0 ? poolSlots : kMeshletPoolSlots, m_framesInFlight);
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
 	        [&files = m_fileSystem, meshlets](const Animation::ModelFile &file, std::string_view)
@@ -89,7 +92,7 @@ void ModelCache::Init(bool meshlets)
 			        for (const std::unique_ptr<Model> &pModel : models.meshes)
 				        if (pModel)
 					        pModel->Upload(
-					            *m_pDeviceContext, "model-" + pModel->Name(), m_pPagePool.get());
+					            *m_pDeviceContext, "model-" + pModel->Name(), m_pStreamer.get());
 		        }
 		        catch (...)
 		        {
@@ -98,9 +101,12 @@ void ModelCache::Init(bool meshlets)
 				        if (!pModel)
 					        continue;
 				        Retired made{m_frame};
+				        std::uint64_t stream = 0;
 				        pModel->TakeBuffers(
 				            made.vertexBuffer, made.indexBuffer, made.streamBuffer, made.meshletBuffer,
-				            made.meshletSlots);
+				            stream);
+				        if (stream != 0)
+					        made.meshletSlots = m_pStreamer->Remove(stream);
 				        Free(made);
 			        }
 			        throw;
@@ -128,15 +134,17 @@ void ModelCache::Destroy()
 	for (Retired &retired : m_retired)
 		Free(retired);
 	m_retired.clear();
-	if (m_pPagePool)
-		m_pPagePool->Destroy();
-	m_pPagePool.reset();
+	if (m_pStreamer)
+		m_pStreamer->Destroy();
+	m_pStreamer.reset();
 }
 
 
-void ModelCache::BeginFrame(std::uint64_t frameNumber)
+void ModelCache::BeginFrame(std::uint64_t frameNumber, std::uint32_t slot)
 {
 	m_frame = frameNumber;
+	if (m_pStreamer)
+		m_pStreamer->BeginFrame(frameNumber, slot);
 
 	// As the material cache's: frame N's slot fence has been waited on, so frames up to
 	// N - kFramesInFlight are done, and an item retired at frame R was last recorded by frame R.
@@ -227,6 +235,33 @@ void ModelCache::ReleaseUnresolved()
 }
 
 
+void ModelCache::Stream()
+{
+	if (m_pStreamer)
+		m_pStreamer->Stream();
+}
+
+
+void ModelCache::RecordUploads(VkCommandBuffer commandBuffer) const
+{
+	if (m_pStreamer)
+		m_pStreamer->RecordUploads(commandBuffer);
+}
+
+
+void ModelCache::RecordFeedback(VkCommandBuffer commandBuffer)
+{
+	if (m_pStreamer)
+		m_pStreamer->RecordFeedback(commandBuffer);
+}
+
+
+bool ModelCache::Streaming() const
+{
+	return m_pStreamer && m_pStreamer->Busy();
+}
+
+
 void ModelCache::Retire(ModelSet &models)
 {
 	for (const std::unique_ptr<Model> &pModel : models.meshes)
@@ -238,10 +273,13 @@ void ModelCache::Retire(ModelSet &models)
 		// this one is gone, so they go with it, now.
 		m_materials.Forget(*pModel);
 		Retired retired{m_frame};
+		std::uint64_t stream = 0;
 		pModel->TakeBuffers(
 		    retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer, retired.meshletBuffer,
-		    retired.meshletSlots);
-		m_retired.push_back(retired);
+		    stream);
+		if (stream != 0)
+			retired.meshletSlots = m_pStreamer->Remove(stream);
+		m_retired.push_back(std::move(retired));
 	}
 }
 
@@ -249,8 +287,8 @@ void ModelCache::Retire(ModelSet &models)
 void ModelCache::Free(Retired &retired)
 {
 	m_pDeviceContext->DestroyBuffer(retired.meshletBuffer);
-	if (m_pPagePool)
-		m_pPagePool->Free(retired.meshletSlots);
+	if (m_pStreamer)
+		m_pStreamer->Free(retired.meshletSlots);
 	m_pDeviceContext->DestroyBuffer(retired.streamBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.indexBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.vertexBuffer);

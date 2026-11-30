@@ -260,6 +260,12 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	bool Streaming() const override
+	{
+		return false;
+	}
+
+
 	std::size_t ReloadChangedPrograms() override
 	{
 		return 0;

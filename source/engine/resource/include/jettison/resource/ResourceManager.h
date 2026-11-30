@@ -201,6 +201,10 @@ class ResourceManager
 	// game waits on before a scene it changes to is shown.
 	std::size_t Loading() const;
 
+	// The worker it loads on, for other reads that complete on its Drain, as a model's meshlet pages
+	// do (docs/rendering.md, "Streaming meshlets").
+	Jobs::IoWorker &Worker() const;
+
 	// Drains the worker, finishing the loads it completed, and with hot reload on checks for
 	// changed files once per poll interval.
 	void Update();

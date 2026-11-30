@@ -679,8 +679,10 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
 `WriteMeshletFile`; `geometry/Meshlets.h`), read back by `ReadMeshletFile` and a page by
 `DecodeMeshletPage`. The model loader reads it with its GLB, on the I/O worker
 (`ReadModelMeshlets`, `render/vulkan/Model.h`) where the meshlet path is on (it reads no page file
-where it is off), decodes every page, one after another, each only as large as it decodes to and all
-of them at most 4 GiB (`DecodeMeshletPages`), and packs each mesh's for the meshlet stages
+where it is off), decodes its pinned pages, those holding a meshlet of a group simplified no further,
+each only as large as it decodes to and all of them at most 4 GiB (`DecodeMeshletPages`), notes
+where the page data starts for the rest, which are read by range as the view wants them
+([streaming meshlets](#streaming-meshlets)), and packs each mesh's for the meshlet stages
 ([drawing meshlets](#drawing-meshlets)). Whatever reading the page file throws (a loose file that
 will not open, a pack entry that will not decompress), a page stream the stages cannot read (a set's
 stream of other than two components for texture coordinates, three or four for a colour), or a
@@ -866,12 +868,54 @@ with the path on whose check compared none fails.
 
 Every model's meshlet pages are in one buffer of slots (`MeshletPagePool`,
 `render/vulkan/MeshletPagePool.h`), each `kMeshletSlotBytes`: a page's stream table, the colour a
-set it lacks reads, and the 128 KiB a page decodes to at most. A slot is handed out lowest first, so
-the same loads place the same pages in the same slots, and a model's pages are placed together or
-not at all, through one staging copy as its buffers are made. A model retired gives its slots back
-once no frame in flight reads them, with its buffers. The pool has 1,024 slots (129 MiB) for now;
-a model whose pages it cannot hold draws indexed, with a warning saying how many were free. The
-geometry budget of [J43](roadmap.md#j43) sizes it, and streaming fills it as the view needs.
+set it lacks reads, and the 128 KiB a page decodes to at most. Which page is in which slot is
+`MeshletResidency`'s to say (`render/MeshletResidency.h`), on the CPU. A model's pinned pages are
+placed as its buffers are made, in the lowest free slots, or in evicted ones, through one staging
+copy that waits for the frames queued before it, and its meshlet buffer is made with its groups
+marked resident as those alone make them; a model whose pinned pages the pool cannot hold draws
+indexed, with a warning saying how many slots were free. A model retired gives its slots back once
+no frame in flight reads them, with its buffers. The pool has 1,024 slots (129 MiB) unless
+`--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`), until the
+geometry budget of [J43](roadmap.md#j43) sizes it.
+
+### Streaming meshlets
+
+The rest of a model's pages are read as the view wants them (`MeshletStreamer`,
+`render/vulkan/MeshletStreamer.h`), so a model first draws its coarsest cut and refines frame by
+frame to the one its distance takes.
+
+- **Feedback.** Each model's meshlet buffer ends in its feedback, a word a page and then a word a
+  group. The task stage writes the frame's stamp, a push constant, to the page of each meshlet whose
+  group refines, as that page is in use, and to the group a meshlet in the cut and in the view was
+  simplified from where that group is not resident and the meshlet is too coarse
+  (`meshlet_cull.glsl`'s `MeshletWants`; `WriteMeshletFeedback` is the same on the CPU). Every
+  invocation writes the same stamp, so it needs no atomics, and no clearing between frames. Last in
+  the frame, the models' feedback is copied to a readback buffer of the frame in flight, read once
+  its fence is waited on.
+- **Reading.** A wanted group's pages are asked for together with those of every coarser group its
+  residency waits on, the coarsest wanted first, and only when the pool has room for all of them:
+  free slots and pages the last feedback did not use, less those being read. A group read in part
+  would draw nothing finer, and in a pool too small for the view its pages, unused, would be evicted
+  for the next read, frame after frame. At most 64 pages are read at once, each on the I/O worker by
+  a ranged read of its page file in the mount its model's was read from, decoded, and put behind
+  its stream table; one that fails leaves its groups out, with a warning.
+- **Placing.** At most 32 pages a frame are placed, once the frame is sure to be drawn: in a free
+  slot, or in the slot of the least recently used page the last feedback did not use, which is
+  evicted. A page placed counts as used in its frame, so a group read across several pages is not
+  evicted before it is whole. Each model whose pages came or went has its groups marked again
+  (`MarkResidentGroups`): its tables for the meshlet check, and the group table on the device.
+- **The copies.** First in the frame's commands, after a barrier on everything queued before, since
+  a frame in flight may still read an evicted slot: the pages into their slots through the frame's
+  staging buffer, each one's page table entry, and the group tables. One queue orders every frame,
+  so a frame draws with the residency it was recorded with, and the meshlet check compares it with
+  the same tables.
+- **Settling.** While pages are being read, or wanted past the reads in flight, the renderer is
+  streaming (`IRenderer::Streaming`), which the shell counts as loading: a fixed-step run's clocks
+  hold and its screenshot waits. Pages wanted that the pool has no room for are not waited on: they
+  draw coarser, and the pool's being full is logged once. The run's last line from the streamer
+  says how many pages were read and evicted, and the most slots in use. Two reference views fly
+  through the asteroid field, the second in a pool of 20 slots of the 33 the flight uses, and end
+  on the same frame.
 
 ### Cameras
 

@@ -44,9 +44,19 @@ void main()
 		MeshletGroupEntry refined =
 		    entry.refined == kMeshletNoGroup ? group : groups.groups[entry.refined];
 		Instance instance = instances[instanceIndex];
+		MeshletView view = frame.meshletViews[draw.view];
 		keep = MeshletVisible(
-		    entry, group, refined, instance.model, instance.meshlet.x, instance.meshlet.y,
-		    frame.meshletViews[draw.view], 0.0);
+		    entry, group, refined, instance.model, instance.meshlet.x, instance.meshlet.y, view, 0.0);
+
+		// What the streaming reads back: the page in use where the group refines, and the group
+		// simplified from wanted where it is not resident and this meshlet is too coarse. Every
+		// invocation that writes a word writes the frame's stamp, so they need no atomics.
+		MeshletFeedback feedback = MeshletFeedback(MeshletAddress(header.feedbackOffset));
+		if (MeshletGroupRefines(group, instance.model, instance.meshlet.x, view, 0.0))
+			feedback.words[MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet].page] =
+			    draw.stamp;
+		if (MeshletWants(entry, group, refined, instance.model, instance.meshlet.x, view))
+			feedback.words[header.pageCount + entry.refined] = draw.stamp;
 		uint firstBit = floatBitsToUint(instance.meshlet.z);
 		if (keep && any(notEqual(draw.kept, uvec2(0u))) && firstBit != kMeshletUnchecked)
 			checkBit = firstBit + meshlet;

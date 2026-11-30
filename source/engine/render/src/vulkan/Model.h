@@ -13,6 +13,7 @@
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/render/Mesh.h>
 #include <jettison/render/MeshletCull.h>
+#include <jettison/render/MeshletResidency.h>
 #include <jettison/render/Texture.h>
 
 #include "vulkan/DeviceContext.h"
@@ -24,7 +25,7 @@ class FileSystem;
 
 namespace Jettison::Render
 {
-class MeshletPagePool;
+class MeshletStreamer;
 }
 
 namespace Jettison::Render
@@ -93,17 +94,35 @@ struct MeshletRange
 	std::uint32_t meshletCount{};
 };
 
+// Where a model's meshlet pages are read from as the view wants them (MeshletStreamer), on the I/O
+// worker: its page file, in the mount its GLB was read from, whose page data starts dataOffset bytes
+// in; the file without that data; and for each of the model's pages, its page in the file, its
+// slot's bytes before its data (its stream table and the colour a set it lacks reads), and the bytes
+// of its data its meshlets read.
+struct MeshletPageSource
+{
+	std::string path;
+	std::size_t mount{0};
+	std::uint64_t dataOffset{0};
+	Geometry::MeshletFile file;
+	std::vector<std::uint32_t> filePages;
+	std::vector<std::vector<std::byte>> heads;
+	std::vector<std::size_t> dataBytes;
+};
+
 // A model's meshlets, as PackMeshlets lays them out for the meshlet stages, before Upload makes
 // its buffer and places its pages in the pool: the buffer's bytes, its page table zero until then;
-// each page as its slot holds it; each primitive of its finest level's run of them; and the cull and
-// group tables the buffer holds, for the meshlet check to cull them with on the CPU
-// (CheckKeptMeshlets).
+// each page as its slot holds it where it was decoded with the model, and empty where it was not;
+// the pages' map, whose tables are the cull and group tables the buffer holds, for the meshlet check
+// to cull them with on the CPU (CheckKeptMeshlets); where the rest are read from; and each primitive
+// of its finest level's run of them.
 struct MeshletGeometry
 {
 	std::vector<std::byte> bytes;
 	std::vector<std::vector<std::byte>> pages;
+	MeshletPageMap map;
+	std::shared_ptr<const MeshletPageSource> source;
 	std::vector<MeshletRange> primitives;
-	std::shared_ptr<const MeshletCullTables> tables;
 };
 
 // The most a meshlet holds that the mesh stage draws (assets/shaders/include/meshlets.glsl): a
@@ -123,7 +142,7 @@ inline constexpr std::size_t kMeshletNormalStream = kStreamTableEntries + 1;
 inline constexpr std::size_t kMeshletPageStreams = kStreamTableEntries + 2;
 
 // The meshlet buffer's header, as meshlets.glsl's MeshletHeader: where its cull, group, draw and
-// page tables start, in bytes from its start, its meshlets and its pages.
+// page tables and its feedback start, in bytes from its start, its meshlets and its pages.
 struct GpuMeshletHeader
 {
 	std::uint32_t cullOffset{};
@@ -132,8 +151,8 @@ struct GpuMeshletHeader
 	std::uint32_t meshletCount{};
 	std::uint32_t pageOffset{};
 	std::uint32_t pageCount{};
-	std::uint32_t unused0{};
-	std::uint32_t unused1{};
+	std::uint32_t feedbackOffset{};
+	std::uint32_t unused{};
 };
 static_assert(sizeof(GpuMeshletHeader) == 32);
 
@@ -221,13 +240,14 @@ class Model
 	static std::unique_ptr<Model> FromMeshes(
 	    std::vector<MeshLevel> levels, const glm::vec3 &color, std::string_view name);
 
-	// Makes the buffers, named for the validation layer, places the meshlets' pages in the pool, and
-	// frees the CPU copy of the vertices, sets and meshlets. Throws for sets past what the stream
-	// table's offsets reach. The vertex buffer has a device address, which the deform pass reads a
-	// skinned model's vertices through. A model whose meshlet buffer the device cannot hold, or whose
-	// pages the pool has no room for, or given no pool, draws on the indexed path.
+	// Makes the buffers, named for the validation layer, hands the meshlets' pages to the streamer,
+	// which places the pinned ones in the pool and reads the rest as the view wants them, and frees the
+	// CPU copy of the vertices, sets and meshlets. Throws for sets past what the stream table's offsets
+	// reach. The vertex buffer has a device address, which the deform pass reads a skinned model's
+	// vertices through. A model whose meshlet buffer the device cannot hold, or whose pinned pages the
+	// pool has no room for, or given no streamer, draws on the indexed path.
 	void Upload(
-	    DeviceContext &deviceContext, const std::string &name, MeshletPagePool *pPagePool = nullptr);
+	    DeviceContext &deviceContext, const std::string &name, MeshletStreamer *pStreamer = nullptr);
 
 	// Its meshlets, for Upload to make the meshlet buffer of: a model with them draws by meshlets
 	// where the device and the draw can (docs/rendering.md, "Culling meshlets").
@@ -257,11 +277,11 @@ class Model
 		return m_name;
 	}
 
-	// Hands the buffers and the pool's slots over, leaving the model with none: to whoever frees them
-	// once no frame in flight reads them.
+	// Hands the buffers and its id in the streamer over (0 for none), leaving the model with none: to
+	// whoever frees them once no frame in flight reads them.
 	void TakeBuffers(
 	    Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer, Buffer &meshletBuffer,
-	    std::vector<std::uint32_t> &meshletSlots);
+	    std::uint64_t &meshletStream);
 
 	// The primitive whose material a primitive of any level draws with.
 	uint32_t MaterialPrimitive(uint32_t primitive) const
@@ -290,11 +310,12 @@ class Model
 	VkDeviceAddress m_meshletAddress{0};
 	std::vector<MeshletRange> m_meshletRanges;
 
-	// The pool's slots its pages are in, a page each, in the page table's order.
-	std::vector<std::uint32_t> m_meshletSlots;
+	// Its id in the streamer, 0 for none.
+	std::uint64_t m_meshletStream{0};
 
-	// The cull and group tables m_meshletBuffer holds, shared with a frame the meshlet check has yet
-	// to compare, which a model retired meanwhile does not outlive.
+	// The cull and group tables m_meshletBuffer holds, its groups marked as its pages' residency has
+	// them this frame (MeshletStreamer), shared with a frame the meshlet check has yet to compare,
+	// which a model retired meanwhile does not outlive.
 	std::shared_ptr<const MeshletCullTables> m_meshletTables;
 
 	// The vertices' address on the device, which the deform pass reads (assets/shaders/deform.comp),
@@ -322,26 +343,35 @@ class Model
 	std::vector<VertexSetStream> m_colorSets;
 	std::vector<std::byte> m_meshletBytes;
 	std::vector<std::vector<std::byte>> m_meshletPages;
+	MeshletPageMap m_meshletMap;
+	std::shared_ptr<const MeshletPageSource> m_meshletSource;
 	std::string m_name;
 };
 
-// A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, and
-// every page of it decoded, one after another, page n's bytes from pageOffsets[n] to
-// pageOffsets[n + 1]. The file's encoded page data is dropped once decoded.
+// A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, whose
+// encoded page data is dropped once read, and its pages decoded, a vector a page of the file's, empty
+// for one left to stream; and where the page file is, for the rest: its virtual path, its mount, by
+// index, and where its page data starts.
 struct ModelMeshlets
 {
 	Geometry::MeshletFile file;
-	std::vector<std::byte> pages;
-	std::vector<std::size_t> pageOffsets;
+	std::vector<std::vector<std::byte>> decoded;
+	std::string path;
+	std::size_t mount{0};
+	std::uint64_t dataOffset{0};
 };
 
-// Decodes every page of the file into pages, each only as large as it decodes to, so what is held
-// grows with what was checked, and refuses, naming the file, pages that decode to more than
-// kMeshletDecodedLimit together.
-void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name);
+// Whether the file's page is pinned: it holds a meshlet of a group simplified no further, so its part
+// always has a cut to draw (MeshletPageMap).
+bool IsPinnedMeshletPage(const Geometry::MeshletFile &file, std::size_t page);
 
-// The most a model's pages decode to together, which its load holds at once: a bound on what a page
-// file's counts can make it allocate.
+// Decodes the file's pinned pages, or with all every page, each only as large as it decodes to, so
+// what is held grows with what was checked, and refuses, naming the file, pages that decode to more
+// than kMeshletDecodedLimit together.
+void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name, bool all = false);
+
+// The most a model's pages decoded with it come to, which its load holds at once: a bound on what a
+// page file's counts can make it allocate.
 inline constexpr std::size_t kMeshletDecodedLimit = std::size_t{1} << 32;
 
 // The meshlets of a cooked GLB, from the page file beside it in the GLB's own mount (<name>.meshlets

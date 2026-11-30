@@ -219,4 +219,11 @@ MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view n
 // index past its meshlet's vertices.
 std::vector<std::byte> DecodeMeshletPage(
     const MeshletFile &file, std::size_t page, std::string_view name);
+
+// The same from the page's encoded bytes alone, as a ranged read of the file returns them, for a file
+// whose page data was not kept: they are the page's size. Throws as the other, and for bytes not the
+// page's size.
+std::vector<std::byte> DecodeMeshletPage(
+    const MeshletFile &file, std::size_t page, std::span<const std::byte> encoded,
+    std::string_view name);
 } // namespace Jettison::Geometry

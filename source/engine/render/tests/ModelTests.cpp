@@ -752,7 +752,7 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 		return ReadModelMeshlets(files, *Geometry::GltfFile::Parse(*top, "models/crate.glb"));
 	};
 
-	// The cooked pair in one mount: every page decoded, at its place in the pool.
+	// The cooked pair in one mount: its pinned pages decoded, and where the rest are read from.
 	put("base", "crate.glb", glb);
 	put("base", "crate.meshlets", pages);
 	std::filesystem::create_directories(directory / "mod");
@@ -761,17 +761,32 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 		REQUIRE(pMeshlets != nullptr);
 		CHECK_FALSE(pMeshlets->file.parts.empty());
 		CHECK(pMeshlets->file.pageData.empty());
+		CHECK(pMeshlets->path == "models/crate.meshlets");
+		CHECK(pMeshlets->mount == 0);
 		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(pages, "crate.meshlets");
-		REQUIRE(pMeshlets->pageOffsets.size() == file.pages.size() + 1);
-		CHECK(pMeshlets->pages.size() == pMeshlets->pageOffsets.back());
-		const std::vector<std::byte> last =
-		    Geometry::DecodeMeshletPage(file, file.pages.size() - 1, "crate");
-		CHECK(pMeshlets->pages.size() - pMeshlets->pageOffsets[file.pages.size() - 1] == last.size());
-		CHECK(
-		    std::equal(
-		        last.begin(), last.end(),
-		        pMeshlets->pages.begin() +
-		            static_cast<std::ptrdiff_t>(pMeshlets->pageOffsets[file.pages.size() - 1])));
+		CHECK(pMeshlets->dataOffset == pages.size() - file.pageData.size());
+		REQUIRE(pMeshlets->decoded.size() == file.pages.size());
+		bool anyPinned = false;
+		for (std::size_t page = 0; page < file.pages.size(); ++page)
+		{
+			CAPTURE(page);
+			const bool pinned = IsPinnedMeshletPage(file, page);
+			anyPinned = anyPinned || pinned;
+			if (pinned)
+				CHECK(pMeshlets->decoded[page] == Geometry::DecodeMeshletPage(file, page, "crate"));
+			else
+				CHECK(pMeshlets->decoded[page].empty());
+
+			// A page read by its range decodes as the whole file's does.
+			const Geometry::MeshletPage &entry = file.pages[page];
+			const auto first =
+			    pages.begin() + static_cast<std::ptrdiff_t>(pMeshlets->dataOffset + entry.offset);
+			CHECK(
+			    Geometry::DecodeMeshletPage(
+			        file, page, std::vector<std::byte>(first, first + entry.size), "crate") ==
+			    Geometry::DecodeMeshletPage(file, page, "crate"));
+		}
+		CHECK(anyPinned);
 	}
 
 	// A mod's uncooked GLB over the cooked base draws indexed, and so does a mod's cooked one whose
@@ -816,7 +831,7 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	ModelMeshlets meshlets;
 	meshlets.file = Geometry::ReadMeshletFile(
 	    ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
-	DecodeMeshletPages(meshlets, "asteroid-small.meshlets");
+	DecodeMeshletPages(meshlets, "asteroid-small.meshlets", true);
 	const MeshletGeometry geometry = PackMeshlets(meshlets, *pGlb, 0);
 	const fastgltf::Asset &asset = pGlb->Asset();
 	const std::uint32_t finest = pGlb->Levels(0).front().primitiveCount;
@@ -826,12 +841,51 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	CHECK(header.meshletCount == meshlets.file.meshlets.size());
 	CHECK(header.pageCount == geometry.pages.size());
 	CHECK(header.pageCount == meshlets.file.pages.size());
-	CHECK(bytes.size() == header.pageOffset + (header.pageCount * sizeof(GpuMeshletPage)));
-	for (const std::vector<std::byte> &page : geometry.pages)
-		CHECK(page.size() <= kMeshletSlotBytes);
 	std::uint32_t groups = 0;
 	for (const Geometry::MeshletPart &part : meshlets.file.parts)
 		groups += part.groupCount;
+
+	// The page table, then the feedback: a word a page and a group.
+	CHECK(header.feedbackOffset >= header.pageOffset + (header.pageCount * sizeof(GpuMeshletPage)));
+	CHECK(
+	    bytes.size() == header.feedbackOffset + ((header.pageCount + groups) * sizeof(std::uint32_t)));
+	for (const std::vector<std::byte> &page : geometry.pages)
+		CHECK(page.size() <= kMeshletSlotBytes);
+
+	// The map: each meshlet's page its draw entry's, and the pages pinned that the file pins; and
+	// each page's head, what its slot holds before its data.
+	REQUIRE(geometry.map.tables != nullptr);
+	REQUIRE(geometry.map.meshletPages.size() == header.meshletCount);
+	REQUIRE(geometry.map.pinned.size() == header.pageCount);
+	REQUIRE(geometry.source != nullptr);
+	CHECK(geometry.source->heads.size() == header.pageCount);
+	for (std::uint32_t meshlet = 0; meshlet < header.meshletCount; ++meshlet)
+		CHECK(
+		    geometry.map.meshletPages[meshlet] ==
+		    At<GpuMeshletDraw>(bytes, header.drawOffset + (meshlet * sizeof(GpuMeshletDraw))).page);
+	for (std::uint32_t page = 0; page < header.pageCount; ++page)
+	{
+		CAPTURE(page);
+		CHECK(geometry.map.pinned[page] == IsPinnedMeshletPage(meshlets.file, page));
+		const std::vector<std::byte> &head = geometry.source->heads[page];
+		CHECK(std::equal(head.begin(), head.end(), geometry.pages[page].begin()));
+		CHECK(geometry.pages[page].size() == head.size() + geometry.source->dataBytes[page]);
+	}
+
+	// Packed with its pinned pages alone decoded, the others are left to read; with none, the
+	// pinned ones it cannot place are refused.
+	ModelMeshlets pinnedOnly = meshlets;
+	DecodeMeshletPages(pinnedOnly, "asteroid-small.meshlets");
+	const MeshletGeometry streamed = PackMeshlets(pinnedOnly, *pGlb, 0);
+	CHECK(streamed.bytes == geometry.bytes);
+	for (std::uint32_t page = 0; page < header.pageCount; ++page)
+		CHECK(
+		    streamed.pages[page] ==
+		    (geometry.map.pinned[page] ? geometry.pages[page] : std::vector<std::byte>{}));
+	ModelMeshlets none = meshlets;
+	none.decoded.assign(none.file.pages.size(), {});
+	CHECK_THROWS_WITH_AS(
+	    PackMeshlets(none, *pGlb, 0), doctest::Contains("pinned page"), std::runtime_error);
 
 	for (std::uint32_t primitive = 0; primitive < finest; ++primitive)
 	{
@@ -915,8 +969,6 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 
 	// A page that decodes to less than its meshlets hold is refused, not read past.
 	ModelMeshlets cut = meshlets;
-	cut.pages.resize(cut.pageOffsets[1] - 1);
-	cut.pageOffsets.resize(2);
-	cut.pageOffsets[1] = cut.pages.size();
+	cut.decoded[0].pop_back();
 	CHECK_THROWS_WITH_AS(PackMeshlets(cut, *pGlb, 0), doctest::Contains("page 0"), std::runtime_error);
 }

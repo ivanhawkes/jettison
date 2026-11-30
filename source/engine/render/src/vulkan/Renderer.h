@@ -179,6 +179,15 @@ class Renderer
 	// each has loaded or failed (IRenderer::PrefetchScene).
 	bool PrefetchScene(const Scene::Scene &scene);
 
+	// IRenderer::Streaming.
+	bool Streaming() const;
+
+	// RendererOptions::meshletPoolSlots, before Init.
+	void SetMeshletPoolSlots(std::uint32_t slots)
+	{
+		m_meshletPoolSlots = slots;
+	}
+
 	// IRenderer::ReloadChangedPrograms.
 	std::size_t ReloadChangedPrograms()
 	{
@@ -783,6 +792,7 @@ class Renderer
 	float m_lodThreshold{kDefaultLodThreshold};
 	bool m_depthPrepass{false};
 	bool m_drawEveryFrame{false};
+	std::uint32_t m_meshletPoolSlots{0};
 	bool m_ambientOcclusion{true};
 	float m_bloom{kDefaultBloom};
 

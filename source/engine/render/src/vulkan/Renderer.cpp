@@ -63,8 +63,11 @@ struct MeshletPushConstants
 	uint32_t view{0};
 	VkDeviceAddress kept{0};
 	VkDeviceAddress counts{0};
+	uint32_t stamp{0};
+	uint32_t unused{0};
 };
-static_assert(sizeof(MeshletPushConstants) == 56);
+static_assert(sizeof(MeshletPushConstants) == 64);
+static_assert(offsetof(MeshletPushConstants, stamp) == 56);
 static_assert(offsetof(MeshletPushConstants, counts) == 48);
 static_assert(offsetof(MeshletPushConstants, kept) == 40);
 static_assert(offsetof(MeshletPushConstants, meshlets) == 16);
@@ -1209,7 +1212,7 @@ void Renderer::CreatePipelines()
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws.
 	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, m_meshlets);
-	m_pModels->Init(m_meshlets);
+	m_pModels->Init(m_meshlets, m_meshletPoolSlots);
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
 	// covered the depth buffer's clear; it writes no depth, so the lines drawn after it are tested
@@ -2296,6 +2299,12 @@ void Renderer::WriteMaterials(FrameData &frame, const std::vector<SceneDrawComma
 }
 
 
+bool Renderer::Streaming() const
+{
+	return m_pModels->Streaming();
+}
+
+
 bool Renderer::PrefetchScene(const Scene::Scene &scene)
 {
 	bool settled = true;
@@ -2315,7 +2324,7 @@ bool Renderer::Render(
 
 	// The slot's last frame is done, and with it everything retired long enough ago to free.
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
-	m_pModels->BeginFrame(m_frameNumber);
+	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	m_pProfiler->Collect(m_currentFrame);
 	if (frame.checkPending)
 		CheckClusters(frame);
@@ -2377,6 +2386,9 @@ bool Renderer::Render(
 	if (m_imagesInFlight[imageIndex] != VK_NULL_HANDLE)
 		vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX);
 	m_imagesInFlight[imageIndex] = frame.inFlight;
+
+	// The frame is recorded from here, so the pages it places are copied in by it.
+	m_pModels->Stream();
 
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene
 	// whose contents were replaced leaves none of them stale: the ones the new contents still draw
@@ -2513,6 +2525,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 	// Labels are commands, so they go inside the recording.
 	m_pDeviceContext->BeginDebugLabel(commandBuffer, "frame-image-" + std::to_string(imageIndex));
 	m_pProfiler->BeginFrame(commandBuffer, m_currentFrame);
+	m_pModels->RecordUploads(commandBuffer);
 
 	// This frame's images, in the pass list's resource order.
 	std::vector<BoundResource> bound(m_passes.ResourceCount());
@@ -2602,6 +2615,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 	RecordBarriers(commandBuffer, m_plan.final, bound);
+	m_pModels->RecordFeedback(commandBuffer);
 	RecordMeshletReadback(frame, commandBuffer);
 
 	m_pDeviceContext->EndDebugLabel(commandBuffer);
@@ -2683,7 +2697,8 @@ void Renderer::RecordMeshlets(
 		    batch.firstInstance + dispatch.firstInstance,
 		    view,
 		    kept,
-		    counted ? m_meshletCountsAddress : 0};
+		    counted ? m_meshletCountsAddress : 0,
+		    MeshletStreamer::Stamp(m_frameNumber)};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
 		m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);

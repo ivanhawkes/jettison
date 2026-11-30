@@ -63,6 +63,13 @@ kit-indexed --scene $CONTENT/scene/kit.yaml --no-meshlets
 # with meshlets forced off.
 field --scene $CONTENT/scene/field.yaml
 field-indexed --scene $CONTENT/scene/field.yaml --no-meshlets
+# A flight through the field, its meshlet pages streamed in as each stop wants them (docs/rendering.md,
+# "Streaming meshlets"): out to 160 m, in to 70 m off the large asteroid, and back to 110 m, where it
+# ends. Then the same flight in a pool of 20 slots, fewer than the 33 the flight uses, so pages are
+# evicted on the way: its reference is a copy of field-flight.png, so the streaming ends on the frame
+# drawn with every page it wants (J43's exit criterion).
+field-flight --scene $CONTENT/scene/field.yaml --run @0.25s|orbit|2.4|0.3|160|asteroid --run @0.5s|orbit|4.2|-0.2|70|asteroid --run @0.75s|orbit|0.9|0.25|110|asteroid --after-frames 60
+field-flight-pool --scene $CONTENT/scene/field.yaml --run @0.25s|orbit|2.4|0.3|160|asteroid --run @0.5s|orbit|4.2|-0.2|70|asteroid --run @0.75s|orbit|0.9|0.25|110|asteroid --after-frames 60 --meshlet-pool 20
 # The ground sample as it opens (--ground: its own program, over its own content): the rover on its
 # slab, from the chase camera behind it.
 ground --ground

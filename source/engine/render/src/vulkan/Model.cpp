@@ -18,7 +18,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
 
-#include "vulkan/MeshletPagePool.h"
+#include "vulkan/MeshletStreamer.h"
 
 namespace Jettison::Render
 {
@@ -161,7 +161,7 @@ std::unique_ptr<Model> Model::FromMeshes(
 }
 
 
-void Model::Upload(DeviceContext &deviceContext, const std::string &name, MeshletPagePool *pPagePool)
+void Model::Upload(DeviceContext &deviceContext, const std::string &name, MeshletStreamer *pStreamer)
 {
 	m_vertexBuffer = deviceContext.CreateDeviceBuffer(
 	    m_vertices.data(), static_cast<VkDeviceSize>(sizeof(m_vertices[0])) * m_vertices.size(),
@@ -184,39 +184,50 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 		// not fit on the device leaves the model drawing indexed.
 		try
 		{
-			if (pPagePool == nullptr)
-				throw std::runtime_error("no page pool to place its pages in");
-			std::optional<std::vector<std::uint32_t>> slots =
-			    pPagePool->Allocate(m_meshletPages.size());
-			if (!slots)
+			if (pStreamer == nullptr)
+				throw std::runtime_error("no streamer to place its pages");
+			const std::size_t pinned =
+			    static_cast<std::size_t>(std::ranges::count(m_meshletMap.pinned, true));
+			std::optional<MeshletStreamer::Added> added =
+			    pStreamer->Add(*this, std::move(m_meshletMap), m_meshletPages, m_meshletSource);
+			if (!added)
 				throw std::runtime_error(
 				    std::format(
-				        "the page pool has {} of its {} slots free, not the {} its pages take",
-				        pPagePool->SlotCount() - pPagePool->UsedSlots(), pPagePool->SlotCount(),
-				        m_meshletPages.size()));
-			m_meshletSlots = std::move(*slots);
-			pPagePool->Write(m_meshletSlots, m_meshletPages);
+				        "the page pool has {} of its {} slots free or evictable, not the {} its "
+				        "pinned pages take",
+				        pStreamer->SlotCount() - pStreamer->UsedSlots(), pStreamer->SlotCount(),
+				        pinned));
+			m_meshletStream = added->id;
+			m_meshletTables = std::move(added->tables);
+			// Its pinned pages' places, and its groups resident as those alone make them: the pages
+			// that are not have no place for the stages to read.
 			GpuMeshletHeader header;
 			std::memcpy(&header, m_meshletBytes.data(), sizeof header);
-			for (std::size_t page = 0; page < m_meshletSlots.size(); ++page)
-			{
-				const GpuMeshletPage address = pPagePool->Address(m_meshletSlots[page]);
-				std::memcpy(
-				    m_meshletBytes.data() + header.pageOffset + (page * sizeof address), &address,
-				    sizeof address);
-			}
+			std::memcpy(
+			    m_meshletBytes.data() + header.pageOffset, added->addresses.data(),
+			    added->addresses.size() * sizeof(GpuMeshletPage));
+			std::memcpy(
+			    m_meshletBytes.data() + header.groupOffset, m_meshletTables->groups.data(),
+			    m_meshletTables->groups.size() * sizeof(GpuMeshletGroup));
+
+			// The streamer copies pages' entries and group tables in, and the feedback out.
 			m_meshletBuffer = deviceContext.CreateDeviceBuffer(
-			    m_meshletBytes.data(), m_meshletBytes.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+			    m_meshletBytes.data(), m_meshletBytes.size(),
+			    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+			        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 			    name + "-meshlets", kStreamTableAlignment);
 			m_meshletAddress = deviceContext.GetBufferAddress(m_meshletBuffer);
 			JETTISON_VERIFY(IsStreamTableAligned(m_meshletAddress));
+			pStreamer->Attach(m_meshletStream, m_meshletBuffer.handle, header);
 		}
 		catch (const std::exception &error)
 		{
 			deviceContext.DestroyBuffer(m_meshletBuffer);
-			if (pPagePool != nullptr)
-				pPagePool->Free(m_meshletSlots);
-			m_meshletSlots.clear();
+
+			// No frame has drawn from its slots.
+			if (m_meshletStream != 0)
+				pStreamer->Free(pStreamer->Remove(m_meshletStream));
+			m_meshletStream = 0;
 			m_meshletAddress = 0;
 			m_meshletRanges.clear();
 			m_meshletTables.reset();
@@ -233,6 +244,8 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 	std::vector<VertexSetStream>{}.swap(m_colorSets);
 	std::vector<std::byte>{}.swap(m_meshletBytes);
 	std::vector<std::vector<std::byte>>{}.swap(m_meshletPages);
+	m_meshletMap = {};
+	m_meshletSource.reset();
 }
 
 
@@ -241,15 +254,17 @@ void Model::SetMeshlets(MeshletGeometry geometry)
 	m_meshletBytes = std::move(geometry.bytes);
 	m_meshletPages = std::move(geometry.pages);
 	m_meshletRanges = std::move(geometry.primitives);
-	m_meshletTables = std::move(geometry.tables);
+	m_meshletTables = geometry.map.tables;
+	m_meshletMap = std::move(geometry.map);
+	m_meshletSource = std::move(geometry.source);
 }
 
 
 void Model::TakeBuffers(
     Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer, Buffer &meshletBuffer,
-    std::vector<std::uint32_t> &meshletSlots)
+    std::uint64_t &meshletStream)
 {
-	meshletSlots = std::exchange(m_meshletSlots, {});
+	meshletStream = std::exchange(m_meshletStream, 0);
 	vertexBuffer = std::exchange(m_vertexBuffer, {});
 	indexBuffer = std::exchange(m_indexBuffer, {});
 	streamBuffer = std::exchange(m_streamBuffer, {});

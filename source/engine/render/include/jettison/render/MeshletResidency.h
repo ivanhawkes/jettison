@@ -1,0 +1,192 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include <jettison/render/MeshletCull.h>
+
+namespace Jettison::Render
+{
+// A model's meshlet pages as residency is told of them: its cull tables with every group resident,
+// each meshlet's page by its index, and a flag a page for the pinned ones, loaded with the model and
+// never evicted. A page is pinned when it holds a meshlet of a group simplified no further, so each
+// part always has its coarsest cut to draw.
+struct MeshletPageMap
+{
+	std::shared_ptr<const MeshletCullTables> tables;
+	std::vector<std::uint32_t> meshletPages;
+	std::vector<bool> pinned;
+};
+
+// Which of the models' meshlet pages are in the page pool's slots, and which to read, place and evict
+// (docs/rendering.md, "Streaming meshlets"), on the CPU; MeshletStreamer does the reading and the
+// copies. Each frame's feedback from the task stage (WriteMeshletFeedback) says which pages the frame
+// used, those of each group that refined, and which groups it wanted. A wanted group's pages are read,
+// with those of every coarser group its residency waits on (MarkResidentGroups), coarsest wanted
+// first, and only when the pool has room for all of them: a group read in part draws nothing finer,
+// and its pages, unused, would be evicted for the next read, again and again, in a pool too small for
+// the view. A page read goes to a free slot, or to the least recently used page's that the last
+// feedback did not use, which is evicted; a page placed counts as used in its frame, so a group read
+// across several pages is not evicted page by page before it is whole. The same feedback, requests
+// and placements give the same slots.
+//
+// shortcut: eviction scans every page for the least recently used, linear in the pool's slots; an
+// ordered set when a pool of many thousands of slots shows in a profile.
+class MeshletResidency
+{
+  public:
+	using ModelId = std::uint64_t;
+
+	static constexpr std::uint32_t kNoSlot = 0xffff'ffffu;
+
+	explicit MeshletResidency(std::uint32_t slotCount);
+
+	// A model added: its id, a slot a page (kNoSlot for a page left to stream), and its tables, its
+	// groups marked resident as those slots make them.
+	struct Added
+	{
+		ModelId id{0};
+		std::vector<std::uint32_t> slots;
+		std::shared_ptr<const MeshletCullTables> tables;
+	};
+
+	// Places the model's pinned pages, in free slots lowest first and then in evicted ones, as of the
+	// frame. Nullopt, with nothing changed, when the pool cannot hold them. Throws
+	// std::invalid_argument for a map with no tables, a meshlet's page past its flags, or flags not
+	// one a meshlet.
+	std::optional<Added> Add(MeshletPageMap map, std::uint64_t frame);
+
+	// Forgets the model, and hands back the slots its pages are in, to Free once no frame in flight
+	// reads them. Its pages being read are placed nowhere.
+	std::vector<std::uint32_t> Remove(ModelId id);
+
+	void Free(std::span<const std::uint32_t> slots);
+
+	// The model's feedback from the frame: a word a page, then a word a group, those the frame wrote
+	// holding its stamp. Ignored for a model removed since. Throws std::invalid_argument for words not
+	// one a page and group.
+	void Feedback(
+	    ModelId id, std::span<const std::uint32_t> words, std::uint32_t stamp, std::uint64_t frame);
+
+	struct Request
+	{
+		ModelId id{0};
+		std::uint32_t page{0};
+	};
+
+	// The pages to read for what the last feedback wanted, a wanted group's all together: at most
+	// limit, unless one group alone waits on more, and no more than the pool has room for, counting
+	// those being read: free slots and evictable pages. Each is being read until Place or Fail.
+	std::vector<Request> Requests(std::size_t limit);
+
+	// The slot for a page read, its page now resident, as of the frame: a free one, or one evicted.
+	// Nullopt for a model removed, or when nothing can be evicted, and the page is asked for again
+	// when it is next wanted. Throws std::logic_error for a page not being read.
+	std::optional<std::uint32_t> Place(ModelId id, std::uint32_t page, std::uint64_t frame);
+
+	// A page that could not be read, never asked for again: the groups it is in stay out.
+	void Fail(ModelId id, std::uint32_t page);
+
+	// The model's tables as its pages' residency marks them, when they have changed since they were
+	// last taken (or added); null otherwise, and for a model removed.
+	std::shared_ptr<const MeshletCullTables> TakeTables(ModelId id);
+
+	// Whether pages are being read, or the last Requests left wanted ones for its limit: what a
+	// capture waits on. Wanted pages the pool has no room for are not waited on.
+	bool Busy() const
+	{
+		return m_reading > 0 || m_unmet;
+	}
+
+	// The pages being read: asked for, and not placed or failed yet.
+	std::size_t Reading() const
+	{
+		return m_reading;
+	}
+
+	// Whether the last Requests left wanted pages unread for want of room in the pool.
+	bool Full() const
+	{
+		return m_full;
+	}
+
+	std::uint32_t SlotCount() const
+	{
+		return m_slotCount;
+	}
+
+	std::uint32_t UsedSlots() const
+	{
+		return m_slotCount - static_cast<std::uint32_t>(m_free.size());
+	}
+
+	// The pages evicted so far.
+	std::uint64_t Evicted() const
+	{
+		return m_evicted;
+	}
+
+  private:
+	struct Page
+	{
+		std::uint32_t slot{kNoSlot};
+		std::uint64_t lastUse{0};
+		bool pinned{false};
+		bool reading{false};
+		bool failed{false};
+	};
+	struct Model
+	{
+		// Every group resident, as added, and as the pages' residency marks them.
+		std::shared_ptr<const MeshletCullTables> all;
+		std::shared_ptr<const MeshletCullTables> tables;
+		std::vector<std::uint32_t> meshletPages;
+		std::vector<Page> pages;
+
+		// Each group's pages, and the groups its residency waits on: those of the meshlets simplified
+		// from it.
+		std::vector<std::vector<std::uint32_t>> groupPages;
+		std::vector<std::vector<std::uint32_t>> coarser;
+
+		// What the last feedback wanted.
+		std::vector<std::uint32_t> wanted;
+
+		// The pages' residency changed since the tables were marked, and since they were taken.
+		bool stale{false};
+		bool fresh{false};
+	};
+
+	// Marks the model's tables again if its pages changed.
+	static void Mark(Model &model);
+
+	// A free slot, or an evicted page's; nullopt when there is neither.
+	std::optional<std::uint32_t> TakeSlot();
+
+	// The pages that could be evicted.
+	std::size_t Evictable() const;
+
+	bool CanEvict(const Page &page) const
+	{
+		return page.slot != kNoSlot && !page.pinned && page.lastUse < m_lastFeedback;
+	}
+
+	std::uint32_t m_slotCount{0};
+
+	// Highest first, so the lowest is taken from the back.
+	std::vector<std::uint32_t> m_free;
+	std::map<ModelId, Model> m_models;
+	ModelId m_nextId{1};
+
+	// The latest frame whose feedback was read, which a page not used since may be evicted after.
+	std::uint64_t m_lastFeedback{0};
+	std::size_t m_reading{0};
+	std::uint64_t m_evicted{0};
+	bool m_unmet{false};
+	bool m_full{false};
+};
+} // namespace Jettison::Render

@@ -357,8 +357,8 @@ class DeviceContext
 
 	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
 
-	// Each region copied, the queue waited on, and the writes made visible to what reads the buffer
-	// after.
+	// Each region copied after the work queued before it, the queue waited on, and the writes made
+	// visible to what reads the buffer after.
 	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions);
 
 	void CopyBufferToImage(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height);

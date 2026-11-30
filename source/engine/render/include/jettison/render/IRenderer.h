@@ -93,6 +93,10 @@ struct RendererOptions
 	// server's timing. Not for a window a user may be resizing, where it could keep recreating.
 	bool drawEveryFrame{false};
 
+	// The meshlet page pool's slots (--meshlet-pool), each a page of kMeshletPageBytes and its table;
+	// 0 for the default. A pool smaller than what the view wants draws coarser where it runs out.
+	std::uint32_t meshletPoolSlots{0};
+
 	// Drawn into images of the renderer's own, with no surface, no swapchain and no display (GLFW's
 	// null platform): a run on a GPU that cannot present where it runs, as no NVIDIA card can under
 	// Xvfb. The screenshot reads the image as it would the swapchain's.
@@ -142,6 +146,11 @@ class IRenderer
 	// shell calls it each frame after a scene loads, and holds the scene behind a full fade until it is
 	// true (App::Shell::SceneReady).
 	virtual bool PrefetchScene(const Scene::Scene &scene) = 0;
+
+	// Whether meshlet pages the view wants are being read, or wait to be asked for (docs/rendering.md,
+	// "Streaming meshlets"): the shell counts them as loading, so a fixed-step run's clocks hold and
+	// its screenshot waits for them.
+	virtual bool Streaming() const = 0;
 
 	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and returns how
 	// many programs were; one that does not build keeps its pipelines, logged once, naming the file

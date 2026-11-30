@@ -99,7 +99,9 @@ void PrintUsage(const char *argv0)
 	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
 	             " [--depth-prepass] [--[no-]ambient-occlusion] [--bloom <strength>]"
 	             " [--user-dir <directory>]"
-	             " [--gpu <name>] [--no-meshlets] [--no-ray-tracing] [--no-mega-geometry] [--no-sound] "
+	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] [--no-ray-tracing] "
+	             "[--no-mega-geometry]"
+	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
 	             " [--frame-step <seconds>] [--run [@<frame> | @<seconds>s] <console command>]..."
 	             " [--offscreen]\n";
@@ -149,6 +151,16 @@ std::optional<AppArguments> ParseAppArguments(
 		}
 		else if (argument == "--no-meshlets")
 			arguments.noMeshlets = true;
+		else if (argument == "--meshlet-pool" && index + 1 < argc)
+		{
+			const auto slots = ParseCount(argv[++index]);
+			if (!slots)
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			arguments.meshletPoolSlots = *slots;
+		}
 		else if (argument == "--no-ray-tracing")
 			arguments.noRayTracing = true;
 		else if (argument == "--no-mega-geometry")

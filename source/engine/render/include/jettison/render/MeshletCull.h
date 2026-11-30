@@ -124,6 +124,16 @@ std::vector<std::uint32_t> CullMeshlets(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
     float slack = 0.0f);
 
+// What the task stage writes to a model's feedback for an instance (meshlets.glsl's MeshletFeedback),
+// on the CPU, from the same source: a word a page, then a word a group. A meshlet whose group refines
+// sets its page's word to the stamp, as that group's pages are in use; one that wants the group it was
+// simplified from (meshlet_cull.glsl's MeshletWants) sets that group's word. meshletPages gives each
+// meshlet of the table its page. Throws std::out_of_range for an instance past the table, or words too
+// few for its pages and groups.
+void WriteMeshletFeedback(
+    const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
+    std::span<const std::uint32_t> meshletPages, std::span<std::uint32_t> words, std::uint32_t stamp);
+
 // The meshlet check's slack (docs/rendering.md, "Drawing meshlets"): what the task stage kept is
 // right when it holds every meshlet the CPU keeps at this slack less and none it leaves out at this
 // slack more. A ten-thousandth of the distances compared is far past a float's rounding and the

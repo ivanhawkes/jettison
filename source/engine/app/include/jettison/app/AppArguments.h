@@ -73,6 +73,10 @@ struct AppArguments
 	bool noRayTracing{false};
 	bool noMegaGeometry{false};
 
+	// The meshlet page pool's slots (--meshlet-pool), 0 for the renderer's default: a small pool
+	// shows the streaming give way (Render::RendererOptions::meshletPoolSlots).
+	std::uint32_t meshletPoolSlots{0};
+
 	// A frame written to a PNG and the run ended (--screenshot): the frame after this many in a row
 	// drawn with nothing loading (--after-frames), so what the scene streams in is in it. Empty for
 	// none. The console's screenshot command writes one without ending the run.

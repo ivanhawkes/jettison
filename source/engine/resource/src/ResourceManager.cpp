@@ -523,6 +523,12 @@ void ResourceManager::ReleaseRaw(std::type_index type, RawHandle handle)
 }
 
 
+Jobs::IoWorker &ResourceManager::Worker() const
+{
+	return m_pState->worker;
+}
+
+
 std::size_t ResourceManager::Loading() const
 {
 	std::size_t loading = 0;

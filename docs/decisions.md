@@ -529,6 +529,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   walk would have replaced the task stage, its index order and the CPU reference. A walk may still
   pay for its speed, which [J41](roadmap.md#j41) or [J72](roadmap.md#j72) measures.
   [Rendering](rendering.md#culling-meshlets)
+- **Streaming reads a wanted group whole or not at all** (2026-11-30, J43b). A group's pages, with
+  those of the coarser groups its residency waits on, are asked for only when the pool has room for
+  all of them. Read page by page as room allowed, a pool too small for the view placed part of a
+  group, which drew nothing finer, so its pages went unused and were evicted for the next read: on
+  the 5060 Ti, in a window the compositor made larger than asked, the reading never ended, and with
+  it the held clocks of a fixed-step run. Whole groups make each read add pages the cut uses, so the
+  reading ends, with the view drawn coarser where the pool runs out. The feedback is a stamp of the
+  frame in the model's own buffer, a word a page and a group, written without atomics and never
+  cleared, and copied out at the frame's end, rather than an append buffer to reset and count.
+  [Rendering](rendering.md#streaming-meshlets)
 - **A model's sets are fetched by address through a table of streams, and a material's roles are
   resolved into its block** (2026-11-29, J64). A model has one buffer of its texture coordinate and
   colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,

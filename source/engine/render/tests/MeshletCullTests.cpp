@@ -1,4 +1,5 @@
 #include <jettison/render/MeshletCull.h>
+#include <jettison/render/MeshletResidency.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -38,10 +39,11 @@ struct Rock
 };
 
 
-Rock LoadRock()
+Rock LoadRock(std::string_view name = "asteroid-small")
 {
 	std::ifstream stream{
-	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/asteroids/asteroid-small.meshlets",
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
+	        ("models/asteroids/" + std::string{name} + ".meshlets"),
 	    std::ios::binary};
 	REQUIRE(stream);
 	const std::vector<char> chars{
@@ -50,7 +52,7 @@ Rock LoadRock()
 	std::memcpy(bytes.data(), chars.data(), chars.size());
 
 	Rock rock;
-	rock.file = Geometry::ReadMeshletFile(bytes, "asteroid-small.meshlets");
+	rock.file = Geometry::ReadMeshletFile(bytes, name);
 	REQUIRE(rock.file.parts.size() == 1);
 	const Geometry::MeshletPart &part = rock.file.parts.front();
 	const auto streams = std::span{rock.file.streams}.subspan(part.firstStream, part.streamCount);
@@ -62,7 +64,7 @@ Rock LoadRock()
 	std::vector<std::vector<std::byte>> pages;
 	pages.reserve(rock.file.pages.size());
 	for (std::size_t page = 0; page < rock.file.pages.size(); ++page)
-		pages.push_back(Geometry::DecodeMeshletPage(rock.file, page, "asteroid-small.meshlets"));
+		pages.push_back(Geometry::DecodeMeshletPage(rock.file, page, name));
 	for (const Geometry::Meshlet &meshlet : rock.file.meshlets)
 	{
 		const std::vector<std::byte> &page = pages[meshlet.page];
@@ -231,8 +233,8 @@ TEST_CASE("Meshlet culling: with some pages out the cut is still whole, drawing 
 	{
 		CAPTURE(trial);
 		std::vector<bool> pages(rock.file.pages.size());
-		for (std::size_t page = 0; page < pages.size(); ++page)
-			pages[page] = random() % 3 != 0;
+		for (auto &&page : pages)
+			page = random() % 3 != 0;
 		std::vector<bool> resident(rock.file.meshlets.size());
 		for (std::size_t meshlet = 0; meshlet < resident.size(); ++meshlet)
 			resident[meshlet] =
@@ -264,6 +266,223 @@ TEST_CASE("Meshlet culling: with some pages out the cut is still whole, drawing 
 	for (const std::uint32_t meshlet : far)
 		CHECK(coarsest[meshlet]);
 	CHECK(far.size() == static_cast<std::size_t>(std::ranges::count(coarsest, true)));
+}
+
+
+namespace
+{
+// The rock streamed as the renderer streams it, but with each page read the frame it is asked for:
+// the task stage's feedback from the CPU's reference, the pages it wants read and placed, its groups
+// marked.
+struct StreamedRock
+{
+	const Rock &rock;
+	MeshletResidency residency;
+	std::vector<std::uint32_t> meshletPages;
+	std::vector<bool> pinned;
+	MeshletResidency::ModelId id{0};
+	std::shared_ptr<const MeshletCullTables> tables;
+	std::uint64_t frame{0};
+
+	StreamedRock(const Rock &streamed, std::uint32_t slots) : rock{streamed}, residency{slots}
+	{
+		pinned.resize(rock.file.pages.size());
+		for (const Geometry::Meshlet &meshlet : rock.file.meshlets)
+		{
+			meshletPages.push_back(meshlet.page);
+			if (rock.tables.groups[meshlet.group].error.x >= 3.4e38f)
+				pinned[meshlet.page] = true;
+		}
+		auto added = residency.Add(
+		    {std::make_shared<const MeshletCullTables>(rock.tables), meshletPages, pinned}, frame);
+		REQUIRE(added);
+		id = added->id;
+		tables = added->tables;
+	}
+
+	// A frame drawn with the view, and what it wanted read; what it draws.
+	std::vector<std::uint32_t> Frame(const GpuMeshletView &view, const MeshletInstance &instance)
+	{
+		++frame;
+		const auto visible = CullMeshlets(view, instance, *tables);
+		std::vector<std::uint32_t> words(pinned.size() + rock.tables.groups.size());
+		const auto stamp = static_cast<std::uint32_t>(frame);
+		WriteMeshletFeedback(view, instance, *tables, meshletPages, words, stamp);
+		residency.Feedback(id, words, stamp, frame);
+		for (const MeshletResidency::Request &request : residency.Requests(16))
+			residency.Place(request.id, request.page, frame);
+		if (auto pTables = residency.TakeTables(id))
+			tables = std::move(pTables);
+		return visible;
+	}
+};
+
+
+// What a frame draws is a whole cut of resident meshlets.
+void CheckWhole(const StreamedRock &streamed, std::span<const std::uint32_t> visible)
+{
+	REQUIRE_FALSE(visible.empty());
+	for (const std::uint32_t meshlet : visible)
+		CHECK(streamed.tables->groups[streamed.tables->meshlets[meshlet].group].error.y != 0.0f);
+	std::size_t pinched = 0;
+	for (const auto &[edge, count] : Edges(streamed.rock, visible))
+	{
+		REQUIRE(count % 2 == 0);
+		pinched += count > 2 ? 1 : 0;
+	}
+	CHECK(pinched <= 2);
+}
+} // namespace
+
+
+TEST_CASE("Meshlet streaming: pages read as the feedback wants them bring the cut to the whole one")
+{
+	const Rock rock = LoadRock();
+	const auto instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -20}));
+	const GpuMeshletView view = OpenView(1.0f, false);
+	const auto all = CullMeshlets(view, instance, rock.tables);
+	StreamedRock streamed{rock, 1024};
+
+	// Its pinned pages alone first: the coarsest cut. Then finer each frame, whole every frame, until
+	// it is the cut with every page in and nothing more is read.
+	const auto pinnedPages = static_cast<std::uint32_t>(std::ranges::count(streamed.pinned, true));
+	CHECK(streamed.residency.UsedSlots() == pinnedPages);
+	CHECK(pinnedPages < rock.file.pages.size());
+	std::vector<std::uint32_t> visible = streamed.Frame(view, instance);
+	CHECK(visible != all);
+	for (int frame = 0; frame < 64 && (visible != all || streamed.residency.Busy()); ++frame)
+	{
+		CAPTURE(frame);
+		CheckWhole(streamed, visible);
+		visible = streamed.Frame(view, instance);
+	}
+	CHECK(visible == all);
+	CHECK_FALSE(streamed.residency.Busy());
+	CHECK(streamed.residency.UsedSlots() <= rock.file.pages.size());
+
+	// A frame more reads nothing.
+	CHECK(streamed.Frame(view, instance) == all);
+	CHECK(streamed.residency.Requests(16).empty());
+
+	// Removed, its slots are handed back.
+	const std::uint32_t used = streamed.residency.UsedSlots();
+	const std::vector<std::uint32_t> slots = streamed.residency.Remove(streamed.id);
+	CHECK(slots.size() == used);
+	streamed.residency.Free(slots);
+	CHECK(streamed.residency.UsedSlots() == 0);
+	CHECK(streamed.residency.TakeTables(streamed.id) == nullptr);
+}
+
+
+TEST_CASE("Meshlet streaming: a pool too small for both halves evicts one for the other, whole")
+{
+	const Rock rock = LoadRock("asteroid-large");
+	const auto instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -150}));
+	GpuMeshletView left = OpenView(1.0f, false);
+	left.planes[0] = {-1.0f, 0.0f, 0.0f, 0.0f};
+	GpuMeshletView right = OpenView(1.0f, false);
+	right.planes[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+	const auto settle = [&](StreamedRock &streamed, const GpuMeshletView &view)
+	{
+		std::vector<std::uint32_t> visible;
+		for (int frame = 0; frame < 64; ++frame)
+		{
+			CAPTURE(frame);
+			// A half view's meshlets end at its plane: the cut whole is the one through the tables in
+			// an open view, and what the half draws is of it.
+			const auto cut = CullMeshlets(OpenView(1.0f, false), instance, *streamed.tables);
+			CheckWhole(streamed, cut);
+			visible = streamed.Frame(view, instance);
+			CHECK(std::ranges::includes(cut, visible));
+			CHECK(streamed.residency.UsedSlots() <= streamed.residency.SlotCount());
+		}
+		return visible;
+	};
+
+	// The slots each half takes alone.
+	StreamedRock leftAlone{rock, 1024};
+	settle(leftAlone, left);
+	StreamedRock rightAlone{rock, 1024};
+	settle(rightAlone, right);
+	const std::uint32_t slots =
+	    std::max(leftAlone.residency.UsedSlots(), rightAlone.residency.UsedSlots());
+	REQUIRE(slots < rock.file.pages.size());
+
+	// In a pool of the larger, each half in turn draws its whole cut: the other's pages evicted, the
+	// least recently used first.
+	StreamedRock streamed{rock, slots};
+	CHECK(settle(streamed, left) == CullMeshlets(left, instance, rock.tables));
+	CHECK(settle(streamed, right) == CullMeshlets(right, instance, rock.tables));
+	CHECK(settle(streamed, left) == CullMeshlets(left, instance, rock.tables));
+	CHECK_FALSE(streamed.residency.Busy());
+	CHECK_FALSE(streamed.residency.Full());
+
+	// In a pool with room for little more than the pinned pages, the cut stays whole and coarser,
+	// what it cannot read is not waited on, and the pool says it is full.
+	const auto pinnedPages = static_cast<std::uint32_t>(std::ranges::count(streamed.pinned, true));
+	StreamedRock cramped{rock, pinnedPages + 2};
+	const auto coarse = settle(cramped, left);
+	CHECK(TriangleCount(rock, coarse) < TriangleCount(rock, CullMeshlets(left, instance, rock.tables)));
+	CHECK_FALSE(cramped.residency.Busy());
+	CHECK(cramped.residency.Full());
+	CHECK(cramped.residency.UsedSlots() == cramped.residency.SlotCount());
+
+	// In a pool between the pinned pages and what the half wants, reading settles: no page goes on
+	// being read and evicted for the next, frame after frame.
+	StreamedRock between{rock, (pinnedPages + slots) / 2};
+	(void)settle(between, left);
+	const std::uint64_t evicted = between.residency.Evicted();
+	(void)settle(between, left);
+	CHECK(between.residency.Evicted() == evicted);
+	CHECK_FALSE(between.residency.Busy());
+
+	// One too small for its pinned pages takes none of it.
+	MeshletResidency tiny{pinnedPages - 1};
+	CHECK_FALSE(tiny.Add(
+	    {std::make_shared<const MeshletCullTables>(rock.tables), streamed.meshletPages,
+	     streamed.pinned},
+	    0));
+	CHECK(tiny.UsedSlots() == 0);
+}
+
+
+TEST_CASE("Meshlet streaming: what residency is told is checked")
+{
+	const Rock rock = LoadRock();
+	StreamedRock streamed{rock, 1024};
+	MeshletResidency &residency = streamed.residency;
+	CHECK_THROWS_AS(
+	    (void)residency.Add({nullptr, streamed.meshletPages, streamed.pinned}, 0),
+	    std::invalid_argument);
+	CHECK_THROWS_AS(
+	    (void)residency.Add(
+	        {std::make_shared<const MeshletCullTables>(rock.tables), streamed.meshletPages, {true}}, 0),
+	    std::invalid_argument);
+	const std::vector<std::uint32_t> words(3);
+	CHECK_THROWS_AS(residency.Feedback(streamed.id, words, 1, 1), std::invalid_argument);
+	CHECK_THROWS_AS((void)residency.Place(streamed.id, 0, 1), std::logic_error);
+
+	// A model removed: its feedback, placements and tables are nobody's.
+	(void)residency.Remove(streamed.id);
+	residency.Feedback(streamed.id, words, 1, 1);
+	CHECK_FALSE(residency.Place(streamed.id, 0, 1));
+	CHECK(residency.TakeTables(streamed.id) == nullptr);
+
+	// A page that fails is not asked for again.
+	StreamedRock failing{rock, 1024};
+	const auto instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -20}));
+	const GpuMeshletView view = OpenView(1.0f, false);
+	std::vector<std::uint32_t> feedback(failing.pinned.size() + rock.tables.groups.size());
+	WriteMeshletFeedback(view, instance, *failing.tables, failing.meshletPages, feedback, 1);
+	failing.residency.Feedback(failing.id, feedback, 1, 1);
+	const auto requests = failing.residency.Requests(1024);
+	REQUIRE_FALSE(requests.empty());
+	failing.residency.Fail(requests.front().id, requests.front().page);
+	for (std::size_t request = 1; request < requests.size(); ++request)
+		(void)failing.residency.Place(requests[request].id, requests[request].page, 1);
+	failing.residency.Feedback(failing.id, feedback, 1, 1);
+	for (const MeshletResidency::Request &request : failing.residency.Requests(1024))
+		CHECK(request.page != requests.front().page);
 }
 
 

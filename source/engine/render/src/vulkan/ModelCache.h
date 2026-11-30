@@ -9,7 +9,7 @@
 #include <jettison/resource/ResourceHandle.h>
 
 #include "vulkan/DeviceContext.h"
-#include "vulkan/MeshletPagePool.h"
+#include "vulkan/MeshletStreamer.h"
 #include "vulkan/Model.h"
 
 namespace Jettison::Resource
@@ -54,16 +54,30 @@ class ModelCache
 
 	// Registers the model loader, so a renderer is made once per resource manager. The model file's
 	// own loader is the animation module's (Animation::RegisterRigLoader), registered before a model
-	// is first resolved. Where the meshlet path is on, it makes the page pool the models' pages are
-	// placed in; where it is off, no page file is read, decoded or uploaded.
-	void Init(bool meshlets);
+	// is first resolved. Where the meshlet path is on, it makes the streamer, whose page pool has
+	// poolSlots slots (0 for the default), which the models' pages stream into; where it is off, no
+	// page file is read, decoded or uploaded.
+	void Init(bool meshlets, std::uint32_t poolSlots = 0);
 
 	// Releases every model and frees everything, queued or not: the device has to be idle.
 	void Destroy();
 
-	// The frame's start, after its slot's fence: what was retired kFramesInFlight frames before is
-	// no longer read by any submission, and is freed.
-	void BeginFrame(std::uint64_t frameNumber);
+	// The frame's start, after its fence, slot the frame's in flight: what was retired kFramesInFlight
+	// frames before is no longer read by any submission, and is freed, and the slot's last feedback is
+	// read (MeshletStreamer::BeginFrame).
+	void BeginFrame(std::uint64_t frameNumber, std::uint32_t slot);
+
+	// The meshlet pages read, placed and marked for the frame, once it is sure to be recorded; then
+	// the frame's copies of them, before anything draws, and of the models' feedback, after
+	// everything has (MeshletStreamer).
+	void Stream();
+
+	void RecordUploads(VkCommandBuffer commandBuffer) const;
+
+	void RecordFeedback(VkCommandBuffer commandBuffer);
+
+	// Whether meshlet pages the view wants are being read, or wait to be asked for.
+	bool Streaming() const;
 
 	// The models the mesh draws this frame, one for each of its file's meshes, or one for a shape:
 	// null while its file loads for the first time, and after it failed, which the resource manager
@@ -117,7 +131,7 @@ class ModelCache
 	std::vector<Retired> m_retired;
 
 	// Null where the meshlet path is off.
-	std::unique_ptr<MeshletPagePool> m_pPagePool;
+	std::unique_ptr<MeshletStreamer> m_pStreamer;
 	std::uint64_t m_frame{0};
 	bool m_loaderRegistered{false};
 };

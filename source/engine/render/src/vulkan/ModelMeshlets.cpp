@@ -109,20 +109,34 @@ bool SetStreamFits(const Geometry::MeshletStream &stream)
 } // namespace
 
 
-void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name)
+bool IsPinnedMeshletPage(const Geometry::MeshletFile &file, std::size_t page)
 {
-	meshlets.pages.clear();
-	meshlets.pageOffsets.assign(1, 0);
+	const Geometry::MeshletPage &entry = file.pages.at(page);
+	for (std::uint32_t meshlet = entry.firstMeshlet; meshlet < entry.firstMeshlet + entry.meshletCount;
+	     ++meshlet)
+		if (file.groups.at(file.meshlets.at(meshlet).group).bounds.error >=
+		    std::numeric_limits<float>::max())
+			return true;
+	return false;
+}
+
+
+void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name, bool all)
+{
+	meshlets.decoded.assign(meshlets.file.pages.size(), {});
+	std::size_t total = 0;
 	for (std::size_t page = 0; page < meshlets.file.pages.size(); ++page)
 	{
-		const std::vector<std::byte> decoded = Geometry::DecodeMeshletPage(meshlets.file, page, name);
-		if (decoded.size() > kMeshletDecodedLimit - meshlets.pages.size())
+		if (!all && !IsPinnedMeshletPage(meshlets.file, page))
+			continue;
+		std::vector<std::byte> decoded = Geometry::DecodeMeshletPage(meshlets.file, page, name);
+		if (decoded.size() > kMeshletDecodedLimit - total)
 			throw std::runtime_error(
 			    std::format(
 			        "{}: its pages decode to more than the {} bytes a model's meshlets may hold", name,
 			        kMeshletDecodedLimit));
-		meshlets.pages.insert(meshlets.pages.end(), decoded.begin(), decoded.end());
-		meshlets.pageOffsets.push_back(meshlets.pages.size());
+		total += decoded.size();
+		meshlets.decoded[page] = std::move(decoded);
 	}
 }
 
@@ -197,9 +211,17 @@ MeshletGeometry PackMeshlets(
 	std::uint32_t pageCount = 0;
 	for (const Geometry::MeshletPart *pPart : parts)
 		pageCount += pPart->pageCount;
+	const std::size_t feedbackOffset =
+	    AlignUp(pageOffset + (pageCount * sizeof(GpuMeshletPage)), kStreamTableAlignment);
 	std::vector<GpuMeshletDraw> draws(culls.size());
 	std::vector<std::byte> &bytes = geometry.bytes;
-	bytes.resize(pageOffset + pageCount * sizeof(GpuMeshletPage));
+	bytes.resize(feedbackOffset + ((pageCount + groups.size()) * sizeof(std::uint32_t)));
+	auto pSource = std::make_shared<MeshletPageSource>();
+	pSource->path = meshlets.path;
+	pSource->mount = meshlets.mount;
+	pSource->dataOffset = meshlets.dataOffset;
+	pSource->file = file;
+	pSource->file.pageData = {};
 
 	const Geometry::MeshSets &sets = glb.Sets(mesh);
 	constexpr std::size_t kTableBytes = kMeshletPageStreams * sizeof(GpuVertexStream);
@@ -229,7 +251,6 @@ MeshletGeometry PackMeshlets(
 		{
 			const Geometry::MeshletPage &page = file.pages[pageIndex];
 			const auto slotIndex = static_cast<std::uint32_t>(geometry.pages.size());
-			std::vector<std::byte> &slot = geometry.pages.emplace_back();
 			const std::size_t data = kTableBytes;
 
 			// Each stream's values in turn after the missing colour, then the triangles.
@@ -247,17 +268,10 @@ MeshletGeometry PackMeshlets(
 				triangleCount += file.meshlets[meshlet].triangleCount;
 			const std::size_t decoded = at - sizeof kMissingColor +
 			                            AlignUp(kTriangleBytes * triangleCount, sizeof(std::uint32_t));
-			if (pageIndex + std::size_t{1} >= meshlets.pageOffsets.size() ||
-			    meshlets.pageOffsets[pageIndex + 1] - meshlets.pageOffsets[pageIndex] < decoded)
-				throw refuse(
-				    std::format("its page {} decodes to less than its meshlets hold", pageIndex));
 			if (data + sizeof kMissingColor + decoded > kMeshletSlotBytes)
 				throw refuse(std::format("its page {} is larger than a pool's slot", pageIndex));
-			slot.resize(data + sizeof kMissingColor + decoded);
-			std::memcpy(slot.data() + data, kMissingColor.data(), sizeof kMissingColor);
-			std::memcpy(
-			    slot.data() + data + sizeof kMissingColor,
-			    meshlets.pages.data() + meshlets.pageOffsets[pageIndex], decoded);
+			std::vector<std::byte> head(data + sizeof kMissingColor);
+			std::memcpy(head.data() + data, kMissingColor.data(), sizeof kMissingColor);
 
 			const auto entry = [&](const Geometry::MeshletStream &stream, glm::vec4 dequant)
 			{
@@ -291,7 +305,29 @@ MeshletGeometry PackMeshlets(
 			}
 			entries.at(kMeshletPositionStream) = entry(*pPosition, identity);
 			entries.at(kMeshletNormalStream) = entry(*pNormal, identity);
-			std::memcpy(slot.data(), entries.data(), sizeof entries);
+			std::memcpy(head.data(), entries.data(), sizeof entries);
+
+			// The page whole where it was decoded with the model; the rest are read as they are
+			// wanted, and the pinned ones never are.
+			const bool pinned = IsPinnedMeshletPage(file, pageIndex);
+			std::vector<std::byte> &slot = geometry.pages.emplace_back();
+			if (pageIndex < meshlets.decoded.size() && !meshlets.decoded[pageIndex].empty())
+			{
+				const std::vector<std::byte> &decodedPage = meshlets.decoded[pageIndex];
+				if (decodedPage.size() < decoded)
+					throw refuse(
+					    std::format("its page {} decodes to less than its meshlets hold", pageIndex));
+				slot = head;
+				slot.insert(
+				    slot.end(), decodedPage.begin(),
+				    decodedPage.begin() + static_cast<std::ptrdiff_t>(decoded));
+			}
+			else if (pinned)
+				throw refuse(std::format("its pinned page {} was not decoded with it", pageIndex));
+			pSource->filePages.push_back(pageIndex);
+			pSource->heads.push_back(std::move(head));
+			pSource->dataBytes.push_back(decoded);
+			geometry.map.pinned.push_back(pinned);
 
 			for (std::uint32_t meshlet = page.firstMeshlet;
 			     meshlet < page.firstMeshlet + page.meshletCount; ++meshlet)
@@ -314,12 +350,17 @@ MeshletGeometry PackMeshlets(
 	header.drawOffset = static_cast<std::uint32_t>(drawOffset);
 	header.pageOffset = static_cast<std::uint32_t>(pageOffset);
 	header.pageCount = pageCount;
+	header.feedbackOffset = static_cast<std::uint32_t>(feedbackOffset);
 	std::memcpy(bytes.data(), &header, sizeof header);
 	std::memcpy(bytes.data() + cullOffset, culls.data(), culls.size() * sizeof(GpuMeshletCull));
 	std::memcpy(bytes.data() + groupOffset, groups.data(), groups.size() * sizeof(GpuMeshletGroup));
 	std::memcpy(bytes.data() + drawOffset, draws.data(), draws.size() * sizeof(GpuMeshletDraw));
-	geometry.tables = std::make_shared<const MeshletCullTables>(
+	geometry.map.meshletPages.reserve(draws.size());
+	for (const GpuMeshletDraw &draw : draws)
+		geometry.map.meshletPages.push_back(draw.page);
+	geometry.map.tables = std::make_shared<const MeshletCullTables>(
 	    MeshletCullTables{std::move(culls), std::move(groups)});
+	geometry.source = std::move(pSource);
 	return geometry;
 }
 
@@ -358,6 +399,11 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 		if (!bytes)
 			return indexed(std::format("its page file {} is not in its mount '{}'", pagePath, mount));
 		pMeshlets->file = Geometry::ReadMeshletFile(*bytes, pagePath);
+		pMeshlets->path = pagePath;
+		pMeshlets->mount = info->mount;
+
+		// The page data is the file's last bytes (Geometry::WriteMeshletFile).
+		pMeshlets->dataOffset = bytes->size() - pMeshlets->file.pageData.size();
 		if (pMeshlets->file.cookKey != glb.CookKey())
 			return indexed(
 			    std::format(

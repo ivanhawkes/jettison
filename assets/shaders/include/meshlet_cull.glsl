@@ -136,6 +136,21 @@ bool MeshletFacesAway(vec4 sphere, vec4 cone, mat4 model, float coneSign, float 
 	return dot(centre, axis) >= cone.w * distance + sphere.w + slack * (distance + sphere.w);
 }
 
+// Whether the view wants the group the meshlet was simplified from, which is not resident: the meshlet
+// is in the cut, inside the view's planes, and too coarse to draw. Streaming reads that group's pages
+// (docs/rendering.md, "Streaming meshlets"). Its cone is not tested: a meshlet facing away may have
+// finer ones that do not. The refined group's entry is read only when the meshlet has one.
+bool MeshletWants(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
+                  mat4 model, float scale, MeshletView view)
+{
+	if (meshlet.refined == kMeshletNoGroup || refined.error.y != 0.0f)
+		return false;
+	if (!MeshletInCut(meshlet, group, refined, model, scale, view, 0.0f) ||
+	    !MeshletGroupTooCoarse(refined, model, scale, view, 0.0f))
+		return false;
+	return MeshletInView(MeshletSphereInView(meshlet.sphere, model, scale), view, 0.0f);
+}
+
 // Whether the view draws the instance's meshlet. The refined group's entry is read only when the
 // meshlet has one.
 bool MeshletVisible(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,

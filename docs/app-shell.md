@@ -225,13 +225,14 @@ and ends the program with failure.
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing` and `render.megaGeometry` (false turns one off for every run) |
+| `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of the 1,024 it has ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
 | `--offscreen` | Draws with no display or window; console lines come only through `--run` |
 | `--window <width>x<height>` | The window's size |
 | `--depth-prepass` | Runs the opaque depth prepass even when nothing else needs it |
 | `--ambient-occlusion`, `--no-ambient-occlusion` | Ambient occlusion on or off, in place of the renderer's choice for the device |
 | `--bloom <strength>` | Bloom's strength, 0.04 by default; 0 for none |
 | `--screenshot <file.png>` | Writes one frame and ends the run (below) |
-| `--after-frames <n>` | The screenshot is taken after this many frames in a row with nothing loading (30) |
+| `--after-frames <n>` | The screenshot is taken after this many frames in a row with nothing loading, meshlet pages being streamed included (30) |
 | `--frame-step <seconds>` | Moves both clocks this far each frame, and not at all while anything loads |
 | `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a simulation time |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |

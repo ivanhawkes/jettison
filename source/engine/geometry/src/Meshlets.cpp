@@ -891,6 +891,21 @@ std::vector<std::byte> DecodeMeshletPage(
     const MeshletFile &file, std::size_t page, std::string_view name)
 {
 	const MeshletPage &read = file.pages.at(page);
+	if (!Within(read.offset, read.size, 0, file.pageData.size()))
+		throw Error(name, std::format("page {} is past the page data held", page));
+	return DecodeMeshletPage(
+	    file, page, std::span{file.pageData}.subspan(read.offset, read.size), name);
+}
+
+
+std::vector<std::byte> DecodeMeshletPage(
+    const MeshletFile &file, std::size_t page, std::span<const std::byte> encoded,
+    std::string_view name)
+{
+	const MeshletPage &read = file.pages.at(page);
+	if (encoded.size() != read.size)
+		throw Error(
+		    name, std::format("page {} read {} bytes, not its {}", page, encoded.size(), read.size));
 	const MeshletPart &part =
 	    *std::prev(std::ranges::upper_bound(file.parts, page, {}, &MeshletPart::firstPage));
 	const std::span streams{file.streams.data() + part.firstStream, part.streamCount};
@@ -902,7 +917,7 @@ std::vector<std::byte> DecodeMeshletPage(
 	const auto refuse = [&](std::string_view what)
 	{ return Error(name, std::format("page {} {}", page, what)); };
 
-	Reader reader{std::span{file.pageData}.subspan(read.offset, read.size), name};
+	Reader reader{encoded, name};
 	const auto block = [&]
 	{
 		const std::uint32_t size = reader.Word();

@@ -1,8 +1,5 @@
 #include "vulkan/MeshletPagePool.h"
 
-#include <algorithm>
-#include <functional>
-#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -21,8 +18,6 @@ MeshletPagePool::MeshletPagePool(std::shared_ptr<DeviceContext> pDeviceContext, 
 	    "meshlet-pages", kStreamTableAlignment);
 	m_address = m_pDeviceContext->GetBufferAddress(m_buffer);
 	JETTISON_VERIFY(IsStreamTableAligned(m_address));
-	m_free.resize(slotCount);
-	std::iota(m_free.rbegin(), m_free.rend(), 0u);
 }
 
 
@@ -33,26 +28,8 @@ void MeshletPagePool::Destroy()
 }
 
 
-std::optional<std::vector<std::uint32_t>> MeshletPagePool::Allocate(std::size_t count)
-{
-	if (count > m_free.size())
-		return std::nullopt;
-	std::vector<std::uint32_t> slots(
-	    m_free.rbegin(), m_free.rbegin() + static_cast<std::ptrdiff_t>(count));
-	m_free.resize(m_free.size() - count);
-	return slots;
-}
-
-
-void MeshletPagePool::Free(std::span<const std::uint32_t> slots)
-{
-	m_free.insert(m_free.end(), slots.begin(), slots.end());
-	std::ranges::sort(m_free, std::greater{});
-}
-
-
 void MeshletPagePool::Write(
-    std::span<const std::uint32_t> slots, std::span<const std::vector<std::byte>> pages)
+    std::span<const std::uint32_t> slots, std::span<const std::span<const std::byte>> pages)
 {
 	JETTISON_VERIFY(slots.size() == pages.size());
 	std::vector<VkBufferCopy> regions;
