@@ -70,7 +70,7 @@ model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history
 streaming, [J43](history.md#j43), done: its ranged reads, page pool ([J43a](history.md#j43a)), pages
 read on demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)), overflow order
 ([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), and its
-cross-review (one round, 18 findings, answered in `c2ba15c`; what it left open is [J73](#j73)).
+cross-review (one round, 18 findings, answered in `c2ba15c`; what it left open is [J73](history.md#j73), done).
 Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`32e1945`) and draws its own
 cooked model by meshlets, done and pushed on 2026-11-30. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
@@ -88,8 +88,12 @@ Codex round: the reviewer's safety filter flagged it three times, the one findin
 limit past light's) is fixed. Each review prompt now says what the work is
 ([cross-review](build-and-gates.md#cross-review)), and a review is one round.
 
-**Next.** Nothing placed is open: the next delivery is the user's to place. The follow-ups at hand
-are J43's, [J73](#j73), and the CPU's share of the frame, [J72](#j72); Manifest's queue starts at
+Placed by the user on 2026-12-01: J43's two loose ends, [J73](history.md#j73), a model unloaded
+within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300) frames, and a page
+file's first read by range, its head and pinned pages alone, each in its own lane, done.
+
+**Next.** Nothing placed is open: the next delivery is the user's to place. The follow-up at hand is
+the CPU's share of the frame, [J72](#j72); Manifest's queue starts at
 [L01](../../manifest/docs/delivery-order.md#l01).
 
 ## Waiting on you
@@ -257,37 +261,6 @@ top. Placed by the user on 2026-11-30 as a reminder, not yet scheduled.
 (`render/src/vulkan/SceneDraws.cpp`), which a profile would start from.
 
 **Feature doc:** [rendering](rendering.md#measuring-the-frame).
-
-<a id="j73"></a>
-### J73. A cooked model's cost within a scene
-
-**What remains.** Two loose ends of [J43](history.md#j43)'s streaming, from its cross-review
-(2026-11-30), added by the user that day and not yet scheduled.
-
-- **Models unloaded within a scene** (its F10). A model no entity of the scene has drawn for a while
-  is unloaded while the scene runs, its coarsest buffers, meshlet buffer and pinned pages freed
-  through the retirement the cache already has, so a new model finds room. Done when a test spawns
-  and removes enough distinct models to fill a small pool, and a model added after them draws by
-  meshlets, not on the indexed path.
-- **A page file's first read by range** (its F12). A model's load reads its page file's head (the
-  hierarchy, groups, meshlets and page table) and its pinned pages by range, not the whole file.
-  Done when the load of a cooked model reads no more of its page file than those, which a counting
-  file system in the render suite checks.
-
-**Why.** A model stays cached until the scene is replaced (`ReleaseUnresolved`), and the budget's
-fixed share (`ModelCache::FixedBytes`) counts every cached model, so a game that spawns and removes
-entities with many different models in one scene fills the pool, and the models after that draw
-indexed for as long as they live. And `ReadModelMeshlets` reads the whole page file to keep its head
-and pinned pages: for a model of hundreds of megabytes, a slow first load and that much memory held
-for a moment on the I/O worker, for each model loading at once.
-
-**What exists.** `Scene::Generation` and `ModelCache::ReleaseUnresolved`, which unload what a
-replaced scene no longer resolves; `ModelCache::Retire` and its wait for the frames in flight;
-`PlanLevels`' least-recently-wanted order for the finer levels, which an unload order could follow.
-`Vfs::FileSystem::ReadRangeInMount`, which the streamer reads pages with, and a pack that stores
-page files as they are, so a range is read in place.
-
-**Feature doc:** [rendering](rendering.md#models-and-textures).
 
 <a id="j61"></a>
 ### J61. Flown in under a low cover from any side
