@@ -114,6 +114,15 @@ TEST_CASE("a frame count or a step that is not a positive number is not understo
 }
 
 
+TEST_CASE("a geometry budget is taken in MiB, fractions too, below its bound")
+{
+	CHECK(Parse({"--geometry-budget", "0.5"})->geometryBudgetMiB == 0.5);
+	CHECK(Parse({"--geometry-budget", "4194303"})->geometryBudgetMiB == 4194303.0);
+	CHECK_FALSE(Parse({"--geometry-budget", "4194304"}));
+	CHECK_FALSE(Parse({"--geometry-budget", "0"}));
+}
+
+
 TEST_CASE("the assets are the staged directory, or its pack where there is none")
 {
 	const std::filesystem::path root = std::filesystem::temp_directory_path() /

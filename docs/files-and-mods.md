@@ -208,9 +208,9 @@ and takes four bytes at the least, so a size past 32,768 times the stored bytes 
 A compressed file's frame checksum and size are checked as it is read; a stored file is not checked.
 `ReadRange` reads a stored file's range in place, from the pack's file, and a loose file's from the
 disk. A compressed file's frame cannot be entered part-way, so its range is cut from the whole
-file, decompressed: no cheaper than `Read`. The packer compresses the cook's meshlet page files like
-any other where that pays, which it does (the test content's crate saves 56%), so a range of one is
-cut from the whole file today; reading pages in place waits on storing them, or on seekable frames.
+file, decompressed: no cheaper than `Read`. So the packer stores a file read in ranges as it is,
+however well it would compress (`PackOptions::storedSuffixes`: the cook's meshlet page files,
+whose pages are read one at a time), and its ranges are read in place.
 
 A file is compressed only where that pays. The packer tries zstd at level 1 and stores the file as
 it is unless that saves at least a thirty-second of it, then compresses the files that pass at the
@@ -548,8 +548,8 @@ manager.Release(handle);
 
 - The menu over `mods.yaml` is the game's to build; until then the player edits the file.
 - A pack is not signed as a whole, and a stored file in it is not checked: [J19](roadmap.md#j19).
-- A range of a compressed file in a pack is cut from the whole file, and audio still reads a sound
-  whole: [J21](roadmap.md#j21).
+- A range of a compressed file in a pack is cut from the whole file, so a file read in ranges is
+  stored, and audio still reads a sound whole: [J21](roadmap.md#j21).
 
 ## Decisions
 

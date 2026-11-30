@@ -62,6 +62,7 @@ std::optional<MeshletResidency::Added> MeshletResidency::Add(MeshletPageMap map,
 	model.stale = true;
 	Mark(model);
 	model.fresh = false;
+	m_settleFrame = std::max(m_settleFrame, frame + 1);
 	added.id = m_nextId++;
 	added.tables = model.tables;
 	m_models.emplace(added.id, std::move(model));
@@ -146,9 +147,13 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 		{
 			// The pages the group waits on that are not in or being read: all of them or none, since
 			// a group read in part draws nothing finer, and its pages would be evicted for the next.
+			// Those it waits on that are in, unused, are held as used while the rest are read, or
+			// they would be the next evicted for them.
 			std::vector<std::uint32_t> missing;
+			std::vector<std::uint32_t> held;
 			std::vector<bool> visited(model.all->groups.size());
 			bool failed = false;
+			bool reading = false;
 			std::vector<std::uint32_t> stack{wanted};
 			while (!stack.empty() && !failed)
 			{
@@ -161,15 +166,29 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 				{
 					const Page &page = model.pages[pageIndex];
 					failed = failed || page.failed;
+					reading = reading || page.reading;
 					if (page.slot == kNoSlot && !page.reading && !page.failed &&
 					    std::ranges::find(missing, pageIndex) == missing.end())
 						missing.push_back(pageIndex);
+					if (CanEvict(page) && std::ranges::find(held, pageIndex) == held.end())
+						held.push_back(pageIndex);
 				}
 				stack.insert(stack.end(), model.coarser[group].begin(), model.coarser[group].end());
 			}
-			if (failed || missing.empty())
+			const auto hold = [&]
+			{
+				for (const std::uint32_t pageIndex : held)
+					model.pages[pageIndex].lastUse = m_lastFeedback;
+				room -= std::min(room, held.size());
+			};
+			if (failed || (missing.empty() && !reading))
 				continue;
-			if (missing.size() > room)
+			if (missing.empty())
+			{
+				hold();
+				continue;
+			}
+			if (missing.size() + held.size() > room)
 			{
 				m_full = true;
 				continue;
@@ -181,6 +200,7 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 				m_unmet = true;
 				continue;
 			}
+			hold();
 			for (const std::uint32_t pageIndex : missing)
 			{
 				model.pages[pageIndex].reading = true;
@@ -211,6 +231,7 @@ std::optional<std::uint32_t> MeshletResidency::Place(
 	placed.slot = *slot;
 	placed.lastUse = frame;
 	found->second.stale = true;
+	m_settleFrame = std::max(m_settleFrame, frame);
 	return slot;
 }
 
@@ -238,6 +259,13 @@ std::shared_ptr<const MeshletCullTables> MeshletResidency::TakeTables(ModelId id
 		return nullptr;
 	found->second.fresh = false;
 	return found->second.tables;
+}
+
+
+void MeshletResidency::Retake(ModelId id)
+{
+	if (const auto found = m_models.find(id); found != m_models.end())
+		found->second.fresh = true;
 }
 
 

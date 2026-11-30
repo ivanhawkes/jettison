@@ -48,7 +48,7 @@ LevelPlan PlanLevels(
 	{
 		std::uint64_t bytes = 0;
 		for (const std::size_t victim : victims)
-			if (victim != except)
+			if (victim != except && plan.loaded[victim] > KeepLevels(models[victim], frame))
 				bytes += bytesAt(victim, plan.loaded[victim]) -
 				         bytesAt(victim, KeepLevels(models[victim], frame));
 		return bytes;
@@ -59,9 +59,10 @@ LevelPlan PlanLevels(
 		{
 			if (used + needed <= budget)
 				return;
-			if (victim == except)
-				continue;
+			// A victim the wanted levels' giving way took below its keep has nothing left to free.
 			const std::uint32_t keep = KeepLevels(models[victim], frame);
+			if (victim == except || plan.loaded[victim] <= keep)
+				continue;
 			used -= bytesAt(victim, plan.loaded[victim]) - bytesAt(victim, keep);
 			plan.loaded[victim] = keep;
 		}

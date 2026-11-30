@@ -95,6 +95,13 @@ TEST_CASE("Geometry budget: over it, levels nobody wanted go first, then wanted 
 	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 2});
 	CHECK_FALSE(plan.busy);
 
+	// A model that gave up its unwanted levels and then a wanted one has nothing more to free: no
+	// other model grows into it, nor is it given its levels back.
+	const std::vector<LevelUse> overflow{Model(3, 2, 7), {{100, 300}, 1, 2, 7}};
+	plan = PlanLevels(overflow, 300, 1'100, 7);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 1});
+	CHECK(Used(overflow, plan) <= 300);
+
 	// Still over with every coarsest alone: they stay.
 	plan = PlanLevels(models, 10, 3'100, 7);
 	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 1, 1});

@@ -730,7 +730,8 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   each stream in turn, the page's vertices at its stride, then each meshlet's triangles, the whole
   padded to 4 bytes. Encoded, a page is a block for each stream (meshoptimizer's vertex codec) and a
   block for each meshlet's triangles (its meshlet codec), each after its size as a word and padded
-  to one. A pack stores the file as it is, since compressing it does not pay.
+  to one. A pack stores the file as it is, its pages being read in ranges
+  (`PackOptions::storedSuffixes`).
 - **Layout.** Little-endian words, every record 4-byte aligned:
 
   | Field | Words |
@@ -895,36 +896,44 @@ frame to the one its distance takes.
 
 - **Feedback.** Each model's meshlet buffer ends in its feedback, a word a page and then a word a
   group. The task stage writes the frame's stamp, a push constant, to the page of each meshlet whose
-  group refines, as that page is in use, and to the group a meshlet in the cut and in the view was
-  simplified from where that group is not resident and the meshlet is too coarse
-  (`meshlet_cull.glsl`'s `MeshletWants`; `WriteMeshletFeedback` is the same on the CPU). Every
-  invocation writes the same stamp, so it needs no atomics, and no clearing between frames. Last in
+  group refines with its sphere in the view, as that page is in use (`MeshletPageUsed`: a group's
+  sphere holds its finer groups', so a coarser group of one in use is in use too, and a group's
+  pages are used together), and to the group a meshlet in the cut and in the view was simplified
+  from where that group is not resident and the meshlet is too coarse (`meshlet_cull.glsl`'s
+  `MeshletWants`; `WriteMeshletFeedback` is the same on the CPU). Every invocation that writes a
+  word writes the same stamp, atomically, as other instances' workgroups write the same words, and
+  nothing is cleared between frames. Last in
   the frame, the models' feedback is copied to a readback buffer of the frame in flight, read once
   its fence is waited on.
 - **Reading.** A wanted group's pages are asked for together with those of every coarser group its
   residency waits on, the coarsest wanted first, and only when the pool has room for all of them:
-  free slots and pages the last feedback did not use, less those being read. A group read in part
+  free slots and pages the last feedback did not use, less those being read and those of its own
+  that are in, which it holds as used until the rest are placed. A group read in part
   would draw nothing finer, and in a pool too small for the view its pages, unused, would be evicted
   for the next read, frame after frame. At most 64 pages are read at once, each on the I/O worker by
-  a ranged read of its page file in the mount its model's was read from, decoded, and put behind
+  a ranged read of its page file in the mount its model's was read from, whatever a mount above it
+  holds, decoded, and put behind
   its stream table; one that fails leaves its groups out, with a warning.
 - **Placing.** At most 32 pages a frame are placed, once the frame is sure to be drawn: in a free
   slot, or in the slot of the least recently used page the last feedback did not use, which is
-  evicted. A page placed counts as used in its frame, so a group read across several pages is not
-  evicted before it is whole. Each model whose pages came or went has its groups marked again
-  (`MarkResidentGroups`): its tables for the meshlet check, and the group table on the device.
+  evicted. A page placed counts as used in its frame, as do a group's pages already in while the
+  rest are read, so a group read across several pages is not evicted before it is whole, nor one a
+  pinned page took a page of evicted, a page for the other, in a pool that cannot hold it whole.
+  Each model whose pages came or went has its groups marked again (`MarkResidentGroups`): its
+  tables for the meshlet check, and the group table on the device.
 - **The copies.** First in the frame's commands, after a barrier on everything queued before, since
   a frame in flight may still read an evicted slot: the pages into their slots through the frame's
   staging buffer, each one's page table entry, and the group tables. One queue orders every frame,
   so a frame draws with the residency it was recorded with, and the meshlet check compares it with
   the same tables.
-- **Settling.** While pages are being read, or wanted past the reads in flight, the renderer is
-  streaming (`IRenderer::Streaming`), which the shell counts as loading: a fixed-step run's clocks
-  hold and its screenshot waits. Pages wanted that the pool has no room for are not waited on: they
-  draw coarser, and the pool's being full is logged once. The run's last line from the streamer
-  says how many pages were read and evicted, and the most slots in use. Two reference views fly
-  through the asteroid field, the second in a pool of 20 slots of the 33 the flight uses, and end
-  on the same frame.
+- **Settling.** While pages are being read, or wanted past the reads in flight, and until the
+  feedback of a frame drawn with the last pages placed, or the last model added, has been read, as
+  that frame's cut may want more, the renderer is streaming (`IRenderer::Streaming`), which the
+  shell counts as loading: a fixed-step run's clocks hold and its screenshot waits. Pages wanted
+  that the pool has no room for are not waited on: they draw coarser, and the pool's being full is
+  logged once. The run's last line from the streamer says how many pages were read and evicted, and
+  the most slots in use. Two reference views fly through the asteroid field, the second in a pool
+  of 20 slots of the 33 the flight uses, and end on the same frame.
 
 ### The geometry budget
 
@@ -949,7 +958,9 @@ came to.
   one level more, the fewest loaded first, while the budget holds (`PlanLevels`), and its buffers
   are made again with them; room is made by giving up the finer levels of models the last frame
   did not want, the least recently wanted first, only where that makes room enough, and over the
-  budget the same go until it holds. The buffers replaced wait out the frames in flight. A frame
+  budget the same go until it holds. The buffers replaced wait out the frames in flight, uncounted,
+  and the deformed vertices are planned for as the last frame had them, so the budget can be passed
+  for a frame by what a level change or a pose adds, and holds again the next. A frame
   that loaded a level, or follows a model's upload, is streaming (`IRenderer::Streaming`), so a
   fixed-step run's screenshot waits for its levels as for its pages.
 - **What does not fit.** The coarsest levels, the pool, the meshlet buffers and the deformed vertices

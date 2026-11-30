@@ -217,7 +217,7 @@ void WriteMeshletFeedback(
 		const Glsl::MeshletGroupEntry group = ToGlsl(tables.groups.at(meshlet.group));
 		const Glsl::MeshletGroupEntry refined =
 		    meshlet.refined == kMeshletNoGroup ? group : ToGlsl(tables.groups.at(meshlet.refined));
-		if (Glsl::MeshletGroupRefines(group, instance.model, instance.scale, glslView, 0.0f))
+		if (Glsl::MeshletPageUsed(group, instance.model, instance.scale, glslView))
 			words[meshletPages[index]] = stamp;
 		if (Glsl::MeshletWants(
 		        ToGlsl(meshlet), group, refined, instance.model, instance.scale, glslView))

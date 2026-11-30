@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <random>
 #include <string>
@@ -154,11 +155,21 @@ GpuDeformedVertex Reference(
 bool Near(const glm::vec3 &got, const glm::vec3 &want)
 {
 	for (glm::length_t axis = 0; axis < 3; ++axis)
-		if (std::abs(static_cast<double>(got[axis]) - static_cast<double>(want[axis])) >
-		    kTolerance * (1.0 + std::abs(static_cast<double>(want[axis]))))
+		if (!std::isfinite(got[axis]) ||
+		    std::abs(static_cast<double>(got[axis]) - static_cast<double>(want[axis])) >
+		        kTolerance * (1.0 + std::abs(static_cast<double>(want[axis]))))
 			return false;
 	return true;
 }
+
+TEST_CASE("Deform: the comparison with the CPU refuses a component that is not a number")
+{
+	const glm::vec3 want{1.0f, 2.0f, 3.0f};
+	CHECK(Near(want, want));
+	CHECK_FALSE(Near({std::numeric_limits<float>::quiet_NaN(), 2.0f, 3.0f}, want));
+	CHECK_FALSE(Near({1.0f, std::numeric_limits<float>::infinity(), 3.0f}, want));
+}
+
 
 // Runs what it is given as it goes out of scope.
 class Cleanup

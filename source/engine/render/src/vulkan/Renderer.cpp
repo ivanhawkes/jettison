@@ -1655,7 +1655,7 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	    frame, frame.deformed,
 	    VkDeviceSize{std::max(vertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex),
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "deformed-vertices", MemoryUse::Device,
-	    VkDeviceSize{maxVertices} * sizeof(GpuDeformedVertex));
+	    VkDeviceSize{std::max(maxVertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex));
 
 	m_frameStats.deformedDraws = static_cast<std::uint32_t>(std::ranges::count_if(
 	    m_deformRanges, [](const DeformRange &range) { return range.vertices != 0; }));

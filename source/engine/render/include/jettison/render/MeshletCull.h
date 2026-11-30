@@ -126,7 +126,8 @@ std::vector<std::uint32_t> CullMeshlets(
 
 // What the task stage writes to a model's feedback for an instance (meshlets.glsl's MeshletFeedback),
 // on the CPU, from the same source: a word a page, then a word a group. A meshlet whose group refines
-// sets its page's word to the stamp, as that group's pages are in use; one that wants the group it was
+// within the view (meshlet_cull.glsl's MeshletPageUsed) sets its page's word to the stamp, as that
+// group's pages are in use; one that wants the group it was
 // simplified from (meshlet_cull.glsl's MeshletWants) sets that group's word. meshletPages gives each
 // meshlet of the table its page. Throws std::out_of_range for an instance past the table, or words too
 // few for its pages and groups.

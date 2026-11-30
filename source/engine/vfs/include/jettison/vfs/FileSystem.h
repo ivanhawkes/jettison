@@ -113,6 +113,11 @@ class FileSystem
 	std::optional<std::vector<std::byte>> ReadInMount(
 	    std::size_t mount, std::string_view virtualPath) const;
 
+	// ReadRange in one mount alone, as ReadInMount reads.
+	std::optional<std::vector<std::byte>> ReadRangeInMount(
+	    std::size_t mount, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const;
+
 	// The file at the path in every mount that has one, the bottom mount's first. Throws as Read
 	// does.
 	std::vector<Layer> ReadLayers(std::string_view virtualPath) const;

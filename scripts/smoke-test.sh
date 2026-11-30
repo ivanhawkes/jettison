@@ -305,6 +305,13 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ] && grep -q 'Path meshlets: on'
 		echo "smoke-test: FAIL (the meshlet path was on and no page was evicted in the small budget)" >&2
 		status=1
 	fi
+	# Every cooked model draws by meshlets: one sent to the indexed path, its page file refused or
+	# its pinned pages not placed, is one the small budget would otherwise hide.
+	if grep -q 'draws on the indexed path' "$app_log"; then
+		echo "smoke-test: FAIL (the meshlet path was on and a model fell back to the indexed path)" >&2
+		grep 'draws on the indexed path' "$app_log" | head -5 >&2
+		status=1
+	fi
 fi
 
 # A packed run proves what it read: the engine's assets a pack and the content a pack over them,

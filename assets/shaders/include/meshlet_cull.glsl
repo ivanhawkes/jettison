@@ -122,6 +122,15 @@ bool MeshletInView(vec4 sphere, MeshletView view, float slack)
 	return true;
 }
 
+// Whether the view uses the pages of the group's meshlets: the group refines, and its sphere is in the
+// view. A group's sphere holds its finer groups', so a coarser group of one in use is in use too, and
+// every meshlet of a group reads the same entry, so a group's pages are used, or not, together.
+bool MeshletPageUsed(MeshletGroupEntry group, mat4 model, float scale, MeshletView view)
+{
+	return MeshletGroupRefines(group, model, scale, view, 0.0f) &&
+	       MeshletInView(MeshletSphereInView(group.sphere, model, scale), view, 0.0f);
+}
+
 // Whether every one of the meshlet's triangles faces away from the camera: its cone's axis through
 // the transform, flipped by the cone sign where the transform mirrors, as the rasteriser's winding
 // is (meshopt's rule with the sphere, docs/rendering.md, "The meshlet page file"). The sign is 0 for

@@ -480,6 +480,82 @@ TEST_CASE("Meshlet streaming: a model's pinned pages take the slots of pages str
 }
 
 
+namespace
+{
+// A model of two groups: the root, on a pinned page, and the group simplified to it, on two pages.
+std::shared_ptr<const MeshletCullTables> TwoGroups()
+{
+	auto pTables = std::make_shared<MeshletCullTables>();
+	pTables->groups.resize(2);
+	pTables->groups[0].error.x = 3.4e38f;
+	pTables->groups[1].error.x = 1.0f;
+	pTables->meshlets.resize(3);
+	pTables->meshlets[0].group = 0;
+	pTables->meshlets[0].refined = 1;
+	pTables->meshlets[1].group = 1;
+	pTables->meshlets[2].group = 1;
+	return pTables;
+}
+} // namespace
+
+
+TEST_CASE("Meshlet streaming: a group a pinned page took a page of is not read again until it fits")
+{
+	MeshletResidency residency{3};
+	const auto first = residency.Add({TwoGroups(), {0, 1, 2}, {true, false, false}}, 0);
+	REQUIRE(first);
+
+	// The root's page used, the finer group wanted: both its pages read and placed.
+	const std::array<std::uint32_t, 5> wantsFine{1, 0, 0, 0, 1};
+	residency.Feedback(first->id, wantsFine, 1, 1);
+	const auto requests = residency.Requests(64);
+	REQUIRE(requests.size() == 2);
+	for (const MeshletResidency::Request &request : requests)
+		REQUIRE(residency.Place(request.id, request.page, 1));
+	CHECK(residency.TakeTables(first->id)->groups[1].error.y != 0.0f);
+
+	// Another model's pinned page takes one of them; the one left is not evicted for the other.
+	auto pOther = std::make_shared<MeshletCullTables>();
+	pOther->groups.resize(1);
+	pOther->meshlets.resize(1);
+	REQUIRE(residency.Add({pOther, {0}, {true}}, 2));
+	CHECK(residency.Evicted() == 1);
+	for (std::uint64_t frame = 2; frame < 10; ++frame)
+	{
+		residency.Feedback(first->id, wantsFine, 1, frame);
+		CHECK(residency.Requests(64).empty());
+		CHECK(residency.Full());
+	}
+	CHECK(residency.Evicted() == 1);
+	CHECK(residency.TakeTables(first->id)->groups[1].error.y == 0.0f);
+}
+
+
+TEST_CASE("Meshlet streaming: busy until a frame drawn with what was placed has been fed back")
+{
+	MeshletResidency residency{3};
+	const auto added = residency.Add({TwoGroups(), {0, 1, 2}, {true, false, false}}, 0);
+	REQUIRE(added);
+	CHECK(residency.Busy());
+
+	// The first frame to draw the model is 1.
+	const std::array<std::uint32_t, 5> wantsFine{1, 0, 0, 0, 1};
+	residency.Feedback(added->id, wantsFine, 1, 1);
+	CHECK_FALSE(residency.Busy());
+	const auto requests = residency.Requests(64);
+	CHECK(residency.Busy());
+
+	// Placed in frame 3, as frame 1's feedback is read: busy until frame 3's is.
+	for (const MeshletResidency::Request &request : requests)
+		REQUIRE(residency.Place(request.id, request.page, 3));
+	CHECK(residency.Busy());
+	residency.Feedback(added->id, wantsFine, 2, 2);
+	CHECK(residency.Busy());
+	residency.Feedback(added->id, wantsFine, 3, 3);
+	CHECK_FALSE(residency.Busy());
+}
+
+
 TEST_CASE("Meshlet streaming: what residency is told is checked")
 {
 	const Rock rock = LoadRock();

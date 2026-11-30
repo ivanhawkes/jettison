@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -154,8 +155,9 @@ class ModelCache
 	MaterialCache &m_materials;
 	const std::uint32_t m_framesInFlight;
 
-	std::unordered_map<std::string, FileModel> m_files;
-	std::unordered_map<std::string, ShapeModel> m_shapes;
+	// Ordered, so the models are planned in the same order however they were loaded.
+	std::map<std::string, FileModel> m_files;
+	std::map<std::string, ShapeModel> m_shapes;
 	std::vector<Retired> m_retired;
 
 	// Null where the meshlet path is off.

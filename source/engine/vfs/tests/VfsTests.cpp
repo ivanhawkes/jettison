@@ -146,6 +146,13 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 	CHECK(fileSystem.ReadRange("pages.bin", 10, 0)->empty());
 	CHECK_FALSE(fileSystem.ReadRange("missing.bin", 0, 0));
 	CHECK_THROWS_AS((void)fileSystem.ReadRange("../pages.bin", 0, 1), std::invalid_argument);
+
+	// In one mount alone, whatever a mount above it holds.
+	CHECK(Text(fileSystem.ReadRangeInMount(0, "pages.bin", 0, 4)) == "base");
+	CHECK_FALSE(fileSystem.ReadRangeInMount(0, "missing.bin", 0, 0));
+	CHECK_THROWS_AS(
+	    (void)fileSystem.ReadRangeInMount(fileSystem.Mounts().size(), "pages.bin", 0, 1),
+	    std::out_of_range);
 	for (const auto &[offset, size] :
 	     {std::pair<std::uint64_t, std::uint64_t>{8, 3},
 	      {11, 0},

@@ -36,6 +36,11 @@ struct PackOptions
 	// The directories and files under the root to pack, as virtual paths, or every file under it
 	// when empty: a build's staged assets share their directory with the build system's own files.
 	std::vector<std::string> paths;
+
+	// The files stored as they are whatever compression would save, by the ends of their names: those
+	// read in ranges, which a compressed one is read whole for (FileSystem::ReadRange), as a model's
+	// meshlet page file is a page at a time (docs/rendering.md, "Streaming meshlets").
+	std::vector<std::string> storedSuffixes{".meshlets"};
 };
 
 struct PackSummary

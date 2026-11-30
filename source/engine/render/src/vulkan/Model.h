@@ -155,6 +155,13 @@ struct GpuMeshletHeader
 	std::uint32_t unused{};
 };
 static_assert(sizeof(GpuMeshletHeader) == 32);
+static_assert(offsetof(GpuMeshletHeader, cullOffset) == 0);
+static_assert(offsetof(GpuMeshletHeader, groupOffset) == 4);
+static_assert(offsetof(GpuMeshletHeader, drawOffset) == 8);
+static_assert(offsetof(GpuMeshletHeader, meshletCount) == 12);
+static_assert(offsetof(GpuMeshletHeader, pageOffset) == 16);
+static_assert(offsetof(GpuMeshletHeader, pageCount) == 20);
+static_assert(offsetof(GpuMeshletHeader, feedbackOffset) == 24);
 
 // A meshlet's draw entry, as MeshletDrawEntry: its page, by its index in the page table; its first
 // vertex in the page; its triangles, from the page's stream table; its vertices (low 16 bits) and
@@ -167,6 +174,10 @@ struct GpuMeshletDraw
 	std::uint32_t counts{};
 };
 static_assert(sizeof(GpuMeshletDraw) == 16);
+static_assert(offsetof(GpuMeshletDraw, page) == 0);
+static_assert(offsetof(GpuMeshletDraw, firstVertex) == 4);
+static_assert(offsetof(GpuMeshletDraw, triangles) == 8);
+static_assert(offsetof(GpuMeshletDraw, counts) == 12);
 
 // A page table's entry: the address of the page's slot in the pool (meshlets.glsl's MeshletPages).
 using GpuMeshletPage = VkDeviceAddress;

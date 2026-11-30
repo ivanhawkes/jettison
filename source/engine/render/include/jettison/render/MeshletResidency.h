@@ -31,8 +31,9 @@ struct MeshletPageMap
 // first, and only when the pool has room for all of them: a group read in part draws nothing finer,
 // and its pages, unused, would be evicted for the next read, again and again, in a pool too small for
 // the view. A page read goes to a free slot, or to the least recently used page's that the last
-// feedback did not use, which is evicted; a page placed counts as used in its frame, so a group read
-// across several pages is not evicted page by page before it is whole. The same feedback, requests
+// feedback did not use, which is evicted; a page placed counts as used in its frame, as do the pages
+// already in of the groups being read, so a group read across several pages is not evicted page by
+// page before it is whole. The same feedback, requests
 // and placements give the same slots.
 //
 // shortcut: eviction scans every page for the least recently used, linear in the pool's slots; an
@@ -97,11 +98,16 @@ class MeshletResidency
 	// last taken (or added); null otherwise, and for a model removed.
 	std::shared_ptr<const MeshletCullTables> TakeTables(ModelId id);
 
-	// Whether pages are being read, or the last Requests left wanted ones for its limit: what a
-	// capture waits on. Wanted pages the pool has no room for are not waited on.
+	// The model's tables taken again by the next TakeTables, as those taken last did not reach the
+	// device.
+	void Retake(ModelId id);
+
+	// Whether pages are being read, the last Requests left wanted ones for its limit, or no feedback
+	// has been read yet from a frame drawn with the last pages placed or the last model added, which
+	// may want more: what a capture waits on. Wanted pages the pool has no room for are not waited on.
 	bool Busy() const
 	{
-		return m_reading > 0 || m_unmet;
+		return m_reading > 0 || m_unmet || (!m_models.empty() && m_lastFeedback < m_settleFrame);
 	}
 
 	// The pages being read: asked for, and not placed or failed yet.
@@ -186,6 +192,9 @@ class MeshletResidency
 
 	// The latest frame whose feedback was read, which a page not used since may be evicted after.
 	std::uint64_t m_lastFeedback{0};
+
+	// The first frame drawn with the last pages placed or the last model added.
+	std::uint64_t m_settleFrame{0};
 	std::size_t m_reading{0};
 	std::uint64_t m_evicted{0};
 	bool m_unmet{false};

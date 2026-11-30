@@ -8,6 +8,9 @@
 
 namespace Jettison::App
 {
+// The geometry budget's bound in MiB, 4 TiB, for --geometry-budget and the setting alike.
+inline constexpr double kMaxGeometryBudgetMiB = 4.0 * 1024.0 * 1024.0;
+
 // A console line given with --run, and when it runs: before the first frame, or, written
 // "@<frame> <line>", at the start of that frame (the first is 1), or, written "@<seconds>s <line>",
 // at the start of the first frame the simulation's clock has reached that time.
@@ -79,7 +82,7 @@ struct AppArguments
 
 	// The geometry budget in MiB (--geometry-budget), a fraction of one too, over the setting
 	// render.geometryBudget; 0 for the setting's or the renderer's default
-	// (Render::RendererOptions::geometryBudget).
+	// (Render::RendererOptions::geometryBudget). Less than kMaxGeometryBudgetMiB.
 	double geometryBudgetMiB{0.0};
 
 	// A frame written to a PNG and the run ended (--screenshot): the frame after this many in a row

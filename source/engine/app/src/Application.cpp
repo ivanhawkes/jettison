@@ -208,7 +208,6 @@ constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 // The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
 constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
 constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20;
-constexpr double kMaxGeometryBudgetMiB = 4.0 * 1024.0 * 1024.0;
 
 
 // A bus's volume in the settings: audio.master, audio.music, ...

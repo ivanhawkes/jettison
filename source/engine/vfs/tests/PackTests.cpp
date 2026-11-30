@@ -233,6 +233,17 @@ TEST_CASE("Pack: a file is compressed where that pays and stored where it does n
 }
 
 
+TEST_CASE("Pack: a file read in ranges is stored as it is, however well it would compress")
+{
+	const Scratch scratch;
+	scratch.Put("assets/models/rock.meshlets", std::string(4096, 'a'));
+	scratch.Put("assets/models/rock.yaml", std::string(4096, 'a'));
+	const PackSummary summary = WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	CHECK(summary.files == 2);
+	CHECK(summary.compressed == 1);
+}
+
+
 TEST_CASE("Pack: a file no virtual path could name is left out and reported")
 {
 	const Scratch scratch;

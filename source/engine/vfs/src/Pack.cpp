@@ -593,8 +593,11 @@ PackSummary WritePack(
 		const std::uint64_t size = bytes.size();
 		Method method = Method::Stored;
 		std::vector<std::byte> stored;
-		if (std::vector<std::byte> trial = Compress(*context, bytes, 1);
-		    !bytes.empty() && trial.size() + bytes.size() / 32 <= bytes.size())
+		const bool storedAlways = std::ranges::any_of(
+		    options.storedSuffixes, [&](const std::string &suffix) { return path.ends_with(suffix); });
+		if (std::vector<std::byte> trial =
+		        storedAlways ? std::vector<std::byte>{} : Compress(*context, bytes, 1);
+		    !storedAlways && !bytes.empty() && trial.size() + bytes.size() / 32 <= bytes.size())
 		{
 			method = Method::Zstd;
 			stored = options.level == 1 ? std::move(trial) : Compress(*context, bytes, options.level);

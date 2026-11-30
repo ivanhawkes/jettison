@@ -165,7 +165,7 @@ std::optional<AppArguments> ParseAppArguments(
 		else if (argument == "--geometry-budget" && index + 1 < argc)
 		{
 			const auto mebibytes = ParsePositive(argv[++index]);
-			if (!mebibytes)
+			if (!mebibytes || *mebibytes >= kMaxGeometryBudgetMiB)
 			{
 				PrintUsage(argv[0]);
 				return std::nullopt;

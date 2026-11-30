@@ -24,23 +24,20 @@ constexpr std::size_t kMaxPagesPlaced = 32;
 
 
 // A page's slot bytes, read from its page file by range and decoded, on the worker. The page file is
-// read from the mount its model's was, or not at all.
+// read from the mount its model's was, whatever a mount above it holds, or not at all.
 // shortcut: a page file rewritten in place since its model was read (a cook during a hot reload) is
 // read as it now is until the model reloads, which the cook's GLB write brings; its cook key checked
 // on each read when a page file changes alone.
 std::vector<std::byte> ReadPageSlot(
     const Vfs::FileSystem &files, const MeshletPageSource &source, std::uint32_t page)
 {
-	const std::optional<Vfs::FileInfo> info = files.Find(source.path);
-	if (!info || info->mount != source.mount)
-		throw std::runtime_error(
-		    std::format("{} is no longer in the mount its model was read from", source.path));
 	const std::uint32_t filePage = source.filePages.at(page);
 	const Geometry::MeshletPage &entry = source.file.pages.at(filePage);
 	const std::optional<std::vector<std::byte>> encoded =
-	    files.ReadRange(source.path, source.dataOffset + entry.offset, entry.size);
+	    files.ReadRangeInMount(source.mount, source.path, source.dataOffset + entry.offset, entry.size);
 	if (!encoded)
-		throw std::runtime_error(std::format("{} is gone", source.path));
+		throw std::runtime_error(
+		    std::format("{} is no longer in the mount its model was read from", source.path));
 	const std::vector<std::byte> decoded =
 	    Geometry::DecodeMeshletPage(source.file, filePage, *encoded, source.path);
 	const std::size_t dataBytes = source.dataBytes.at(page);
@@ -125,6 +122,7 @@ std::optional<MeshletStreamer::Added> MeshletStreamer::Add(
 		return std::nullopt;
 	std::vector<std::uint32_t> slots;
 	std::vector<std::span<const std::byte>> written;
+	std::vector<std::uint64_t> taken;
 	Added result{added->id, std::vector<GpuMeshletPage>(pages.size(), 0), std::move(added->tables)};
 	for (std::size_t page = 0; page < pages.size(); ++page)
 		if (added->slots[page] != MeshletResidency::kNoSlot)
@@ -144,6 +142,7 @@ std::optional<MeshletStreamer::Added> MeshletStreamer::Add(
 		for (auto &[id, streamed] : m_models)
 			if (std::shared_ptr<const MeshletCullTables> pTables = m_residency.TakeTables(id))
 			{
+				taken.push_back(id);
 				const VkDeviceSize size = pTables->groups.size() * sizeof(GpuMeshletGroup);
 				Buffer staging = m_pDeviceContext->CreateBuffer(
 				    size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload,
@@ -158,7 +157,10 @@ std::optional<MeshletStreamer::Added> MeshletStreamer::Add(
 	}
 	catch (...)
 	{
-		// Nothing has drawn from the slots: they are free at once.
+		// Nothing has drawn from the slots: they are free at once. The models whose pages gave way
+		// have their tables copied in again by the next frame, before anything is placed in them.
+		for (const std::uint64_t id : taken)
+			m_residency.Retake(id);
 		m_residency.Free(m_residency.Remove(added->id));
 		throw;
 	}
