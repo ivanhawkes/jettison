@@ -963,9 +963,12 @@ PhysicsWorld::PhysicsWorld(const PhysicsSettings &settings)
 		throw std::invalid_argument{std::format(
 		    "Physics: capacities of {} bodies, {} pairs and {} contacts are not capacities",
 		    settings.maxBodies, settings.maxBodyPairs, settings.maxContactConstraints)};
-	if (!std::isfinite(settings.maxLinearVelocity) || settings.maxLinearVelocity <= 0.0f)
-		throw std::invalid_argument{
-		    std::format("Physics: a speed limit of {} m/s is not a limit", settings.maxLinearVelocity)};
+	if (!std::isfinite(settings.maxLinearVelocity) || settings.maxLinearVelocity <= 0.0f ||
+	    settings.maxLinearVelocity > kSpeedOfLight)
+		throw std::invalid_argument{std::format(
+		    "Physics: a speed limit of {} m/s is not a limit of more than none and at most light's {} "
+		    "m/s",
+		    settings.maxLinearVelocity, kSpeedOfLight)};
 	Detail::EnsureJolt();
 	m_pImpl = std::make_unique<Impl>(settings);
 }

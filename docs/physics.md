@@ -591,7 +591,9 @@ physics.DefineFrame(kRoom, std::make_unique<Room>());
 ```
 
 `Attach` takes optional `PhysicsSettings`, Jolt's capacities per frame: 8,192 bodies by
-default, and a speed limit of 100 km/s rather than Jolt's 500 m/s. Each world costs about 0.7 MB at
+default, and a speed limit of 100 km/s rather than Jolt's 500 m/s; a limit past light's speed
+(`kSpeedOfLight`) is refused, as nothing in physics goes faster and a game crosses greater distances
+by means that step no bodies. Each world costs about 0.7 MB at
 the default capacities (measured 2026-11-11). A dynamic body is made with its velocity clamped to
 that limit and to Jolt's default limit on turning, 47 rad/s, as Jolt clamps it as it steps, since
 Jolt asserts on one past them; a save's velocity that is not finite, or whose square a float cannot

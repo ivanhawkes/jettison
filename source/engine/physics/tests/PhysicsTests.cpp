@@ -768,6 +768,15 @@ TEST_CASE("Physics: a body that cannot be made is refused before the step change
 	CHECK_THROWS_AS(
 	    Physics::PhysicsWorld::Attach(world, Physics::PhysicsSettings{.maxBodies = 0}),
 	    std::invalid_argument);
+
+	// No speed limit past light's: 1e18 m/s carried a character past the broad phase in one step.
+	CHECK_THROWS_WITH_AS(
+	    Physics::PhysicsWorld::Attach(world, Physics::PhysicsSettings{.maxLinearVelocity = 1.0e18f}),
+	    doctest::Contains("at most light's"), std::invalid_argument);
+	CHECK_THROWS_AS(
+	    Physics::PhysicsWorld::Attach(
+	        world, Physics::PhysicsSettings{.maxLinearVelocity = Physics::kSpeedOfLight * 1.01f}),
+	    std::invalid_argument);
 	CHECK_THROWS_AS(Physics::PhysicsWorld::Attach(fixture.world), std::logic_error);
 }
 

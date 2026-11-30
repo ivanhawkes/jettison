@@ -34,10 +34,16 @@ struct PhysicsSettings
 	std::uint32_t maxBodyPairs{32768};
 	std::uint32_t maxContactConstraints{16384};
 
-	// The fastest a body moves in its frame. Jolt's default, 500 m/s, is far below the 7.7 km/s
-	// a game's platform may go at, and a kinematic body following one would be held to it.
+	// The fastest a body moves in its frame, at most kSpeedOfLight. Jolt's default, 500 m/s, is far
+	// below the 7.7 km/s a game's platform may go at, and a kinematic body following one would be
+	// held to it.
 	float maxLinearVelocity{1.0e5f};
 };
+
+// The most a world's speed limit may be: light's speed, in metres a second. Nothing in physics goes
+// faster; a game crosses greater distances by means of its own that do not step bodies, and at it a
+// body takes weeks to pass the 1e15 m Jolt's broad phase holds.
+inline constexpr float kSpeedOfLight = 299'792'458.0f;
 
 // Two bodies beginning or ending to touch (PhysicsWorld::Contacts), or a body and a sensor beginning
 // or ending to overlap.
