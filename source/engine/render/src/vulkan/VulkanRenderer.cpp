@@ -55,6 +55,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer = std::make_unique<Renderer>(
 		    m_pDeviceContext, m_pWindow, m_pSwapchain, m_assets, m_resources);
 		m_pRenderer->SetClusterCheck(m_options.clusterCheck);
+		m_pRenderer->SetMeshletCheck(m_options.meshletCheck);
 		m_pRenderer->SetDepthPrepass(m_options.depthPrepass);
 		m_pRenderer->SetAmbientOcclusion(
 		    m_options.ambientOcclusion.value_or(!m_pDeviceContext->IsCpu()));
@@ -239,6 +240,12 @@ class VulkanRenderer final : public IRenderer
 	const ClusterCheckTotals &GetClusterChecks() const override
 	{
 		return m_pRenderer->GetClusterChecks();
+	}
+
+
+	const MeshletCheckTotals &GetMeshletChecks() const override
+	{
+		return m_pRenderer->GetMeshletChecks();
 	}
 
 

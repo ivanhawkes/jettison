@@ -152,7 +152,8 @@ captures one at a time: each stops the Xvfb it started, under any other still dr
 
 `--run "@<frame> <line>"` or `--run "@<seconds>s <line>"` runs a line later in the run (a
 `sequence`, then a `screenshot`). `render_test --offscreen` draws with no display or window at all, so outside the sandbox it
-draws on the GPU (`--gpu 5060` on lythir, never the 5070 Ti), and `--screenshot` writes its frame;
+draws on the GPU (`--gpu 5060` on lythir; the 5070 Ti only while the local AI leaves it 40% of its
+memory, `scripts/lib/gpus.sh`), and `--screenshot` writes its frame;
 `./scripts/smoke-test.sh --offscreen` is the smoke test so.
 
 For a frame that needs keys or the UI, run `build/clang-headless/source/test/render_test [--scene

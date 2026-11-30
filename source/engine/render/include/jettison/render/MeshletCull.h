@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string>
 #include <vector>
 
 #include <jettison/render/Culling.h>
@@ -111,4 +113,31 @@ struct MeshletInstance
 std::vector<std::uint32_t> CullMeshlets(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
     float slack = 0.0f);
+
+// The meshlet check's slack (docs/rendering.md, "Drawing meshlets"): what the task stage kept is
+// right when it holds every meshlet the CPU keeps at this slack less and none it leaves out at this
+// slack more. A ten-thousandth of the distances compared is far past a float's rounding and the
+// GPU's own, and far short of a meshlet a centimetre clear of a plane 10 m off.
+inline constexpr float kMeshletCheckSlack = 1.0e-4f;
+
+// What the task stage kept of an instance's meshlets against the CPU's: `kept` a bit for each meshlet
+// of the table, meshlet m's at `firstBit` + m, set for one it kept. The first meshlet it kept that the
+// CPU leaves out, or left out that the CPU keeps, beyond the slack, described; empty when they agree.
+std::string CheckKeptMeshlets(
+    const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
+    std::span<const std::uint32_t> kept, std::uint64_t firstBit);
+
+// What the meshlet check has found over a run (RendererOptions::meshletCheck).
+struct MeshletCheckTotals
+{
+	// The frames whose kept meshlets were read back and compared, the instances compared over them
+	// (one an instance in each view that drew it) and the meshlets kept.
+	std::uint64_t frames{0};
+	std::uint64_t instances{0};
+	std::uint64_t kept{0};
+
+	// The frames that disagreed with the CPU, and what the first did.
+	std::uint64_t failures{0};
+	std::string firstFailure;
+};
 } // namespace Jettison::Render

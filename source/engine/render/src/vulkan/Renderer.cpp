@@ -3,6 +3,7 @@
 #include <tracy/TracyVulkan.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -60,8 +61,10 @@ struct MeshletPushConstants
 	uint32_t meshletCount{0};
 	uint32_t firstInstance{0};
 	uint32_t view{0};
+	VkDeviceAddress kept{0};
 };
-static_assert(sizeof(MeshletPushConstants) == 40);
+static_assert(sizeof(MeshletPushConstants) == 48);
+static_assert(offsetof(MeshletPushConstants, kept) == 40);
 static_assert(offsetof(MeshletPushConstants, meshlets) == 16);
 static_assert(offsetof(MeshletPushConstants, view) == 36);
 
@@ -69,6 +72,13 @@ static_assert(offsetof(MeshletPushConstants, view) == 36);
 // along each of a dispatch's axes (maxTaskWorkGroupCount), and in all (maxTaskWorkGroupTotalCount).
 constexpr uint32_t kMinTaskWorkGroups = 65'535;
 constexpr uint32_t kMinTaskWorkGroupTotal = uint32_t{1} << 22;
+
+// The most bits the meshlet check reads back a frame, 32 MiB of them; an instance past them is not
+// compared (meshlets.glsl's kMeshletUnchecked). A frame of 10,000 asteroids of 2,000 meshlets, in the
+// view and a cascade, is 40 million.
+constexpr uint32_t kMeshletCheckMaxBits = uint32_t{1} << 28;
+constexpr uint32_t kMeshletUnchecked = 0xffff'ffffu;
+constexpr uint32_t kWordBits = 32;
 
 // Every post program's push constants, and the output's: three vec4s, which each program reads as its
 // own (ssao.frag's parameters, output.frag's fade, settings and frame, and so on).
@@ -287,6 +297,7 @@ void Renderer::Destroy()
 		m_pDeviceContext->DestroyBuffer(frame.outlines);
 		m_pDeviceContext->DestroyBuffer(frame.gridReadback);
 		m_pDeviceContext->DestroyBuffer(frame.indexReadback);
+		m_pDeviceContext->DestroyBuffer(frame.meshletKept);
 
 		// The device is idle, so the last frames' screenshots are drawn: a run that asks for one and
 		// ends on the next frame still writes it.
@@ -1579,6 +1590,8 @@ void Renderer::WriteFrame(
 			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
 	}
 	constants.meshletViews[0] = MakeMeshletView(m_frameFrustum, m_frameLods);
+	if (m_checkMeshlets)
+		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
 
 	WriteDeforms(frame, draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
@@ -1948,6 +1961,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		    draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
 		    ObjectId(drawIndex, m_drawOutlines[drawIndex]));
 	}
+	PlanMeshletCheck(frame);
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
 	EnsureCapacity(frame, frame.instances, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instances");
 	m_pDeviceContext->WriteBuffer(frame.instances, m_instanceScratch.data(), bytes);
@@ -2069,6 +2083,114 @@ void Renderer::CheckClusters(FrameData &frame)
 }
 
 
+void Renderer::PlanMeshletCheck(FrameData &frame)
+{
+	frame.meshletCheckInstances.clear();
+	m_meshletKeptAddress = 0;
+	if (!m_checkMeshlets)
+		return;
+
+	// Each instance a batch draws by meshlets is in one view's batches alone, and the prepass and the
+	// opaque pass draw the camera's alike, setting the same bits.
+	std::uint32_t bits = 0;
+	const auto plan = [&](const std::vector<DrawBatch> &batches, std::uint32_t view)
+	{
+		for (const DrawBatch &batch : batches)
+		{
+			if (!batch.key.meshlets)
+				continue;
+			const std::shared_ptr<const MeshletCullTables> &tables = batch.key.model->m_meshletTables;
+			const auto count = static_cast<std::uint32_t>(tables->meshlets.size());
+			for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
+			{
+				GpuInstance &instance = m_instanceScratch[batch.firstInstance + index];
+				instance.meshlet.z = std::bit_cast<float>(kMeshletUnchecked);
+				if (count > kMeshletCheckMaxBits - bits)
+					continue;
+				instance.meshlet.z = std::bit_cast<float>(bits);
+				frame.meshletCheckInstances.push_back(
+				    {tables,
+				     {instance.model, instance.meshlet.x, instance.meshlet.y, 0, count},
+				     view,
+				     bits});
+				bits += count;
+			}
+		}
+	};
+	plan(m_viewBatches, 0);
+	for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+		plan(m_shadowBatches[cascade], 1 + cascade);
+	if (frame.meshletCheckInstances.empty())
+		return;
+
+	// Cleared by the host before the frame is submitted, which makes the writes visible to it.
+	frame.meshletCheckWords = (bits + kWordBits - 1) / kWordBits;
+	const VkDeviceSize bytes = VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t);
+	EnsureCapacity(
+	    frame, frame.meshletKept, bytes,
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, "meshlet-kept",
+	    MemoryUse::Readback);
+	m_meshletKeptScratch.assign(frame.meshletCheckWords, 0u);
+	m_pDeviceContext->WriteBuffer(frame.meshletKept, m_meshletKeptScratch.data(), bytes);
+	m_meshletKeptAddress = m_pDeviceContext->GetBufferAddress(frame.meshletKept);
+}
+
+
+void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (frame.meshletCheckInstances.empty())
+		return;
+
+	// The task stages' bits made available to the host, as the cluster check's copies are.
+	VkMemoryBarrier2 toHost{};
+	toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	toHost.srcStageMask = VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
+	toHost.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+	toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &toHost;
+	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	frame.meshletCheckPending = true;
+}
+
+
+void Renderer::CheckMeshlets(FrameData &frame)
+{
+	frame.meshletCheckPending = false;
+	m_meshletKeptScratch.resize(frame.meshletCheckWords);
+	m_pDeviceContext->ReadBuffer(
+	    frame.meshletKept, m_meshletKeptScratch.data(),
+	    VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t));
+	++m_meshletChecks.frames;
+	m_meshletChecks.instances += frame.meshletCheckInstances.size();
+	for (const std::uint32_t word : m_meshletKeptScratch)
+		m_meshletChecks.kept += static_cast<std::uint64_t>(std::popcount(word));
+	for (const FrameData::MeshletCheckInstance &checked : frame.meshletCheckInstances)
+	{
+		const std::string mismatch = CheckKeptMeshlets(
+		    frame.meshletCheckViews.at(checked.view), checked.instance, *checked.tables,
+		    m_meshletKeptScratch, checked.firstBit);
+		if (mismatch.empty())
+			continue;
+
+		// Reported once, and counted after, as the cluster check's are.
+		if (m_meshletChecks.failures++ == 0)
+		{
+			m_meshletChecks.firstFailure = std::format(
+			    "an instance in view {} (0 the camera's, then the cascades'): {}", checked.view,
+			    mismatch);
+			Core::Log(
+			    Core::Severity::Error, kRender, "meshlet check, frame {}: {}", m_frameNumber,
+			    m_meshletChecks.firstFailure);
+		}
+		return;
+	}
+}
+
+
 uint32_t Renderer::WriteLines(FrameData &frame, const DebugDraw &debugDraw, const glm::dvec3 &camera)
 {
 	const uint32_t tested = debugDraw.Build(camera, m_lineScratch);
@@ -2130,6 +2252,8 @@ bool Renderer::Render(
 	m_pProfiler->Collect(m_currentFrame);
 	if (frame.checkPending)
 		CheckClusters(frame);
+	if (frame.meshletCheckPending)
+		CheckMeshlets(frame);
 	if (frame.screenshotPending)
 		SaveScreenshot(frame);
 
@@ -2405,6 +2529,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 	RecordBarriers(commandBuffer, m_plan.final, bound);
+	RecordMeshletReadback(frame, commandBuffer);
 
 	m_pDeviceContext->EndDebugLabel(commandBuffer);
 	if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
@@ -2476,7 +2601,8 @@ void Renderer::RecordMeshlets(
 		    range.firstMeshlet,
 		    range.meshletCount,
 		    batch.firstInstance + first,
-		    view};
+		    view,
+		    m_meshletKeptAddress};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
 		m_pDeviceContext->DrawMeshTasks(

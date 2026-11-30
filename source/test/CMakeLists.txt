@@ -30,9 +30,13 @@ set_property(TARGET jettison_test_meshes PROPERTY FOLDER "Test")
 set(test_meshes
 	models/asteroids/asteroid-large.glb
 	models/asteroids/asteroid-small.glb
+	models/asteroids/asteroid-shard.glb
+	models/asteroids/asteroid-chunk.glb
 	models/station/station-corridor.glb
 	models/station/station-junction.glb
 	models/station/station-panel.glb
+	models/station/station-hab.glb
+	models/station/station-truss.glb
 	models/characters/figure.glb
 	models/props/window.glb
 )

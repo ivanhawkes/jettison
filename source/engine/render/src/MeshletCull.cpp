@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <stdexcept>
 
 namespace Jettison::Render
@@ -165,5 +166,36 @@ std::vector<std::uint32_t> CullMeshlets(
 			visible.push_back(index);
 	}
 	return visible;
+}
+
+
+std::string CheckKeptMeshlets(
+    const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
+    std::span<const std::uint32_t> kept, std::uint64_t firstBit)
+{
+	constexpr unsigned kWordBits = 32;
+	if (firstBit + instance.firstMeshlet + instance.meshletCount > kept.size() * kWordBits)
+		throw std::out_of_range("an instance's kept meshlets are past the bits read back");
+	const auto keptBit = [&](std::uint32_t meshlet)
+	{
+		const std::uint64_t bit = firstBit + meshlet;
+		return (kept[bit / kWordBits] >> (bit % kWordBits) & 1u) != 0;
+	};
+	const std::vector<std::uint32_t> required =
+	    CullMeshlets(view, instance, tables, -kMeshletCheckSlack);
+	const std::vector<std::uint32_t> allowed = CullMeshlets(view, instance, tables, kMeshletCheckSlack);
+	for (const std::uint32_t meshlet : required)
+		if (!keptBit(meshlet))
+			return std::format("meshlet {} was left out, which the CPU keeps", meshlet);
+	auto next = allowed.begin();
+	for (std::uint32_t meshlet = instance.firstMeshlet;
+	     meshlet < instance.firstMeshlet + instance.meshletCount; ++meshlet)
+	{
+		while (next != allowed.end() && *next < meshlet)
+			++next;
+		if (keptBit(meshlet) && (next == allowed.end() || *next != meshlet))
+			return std::format("meshlet {} was kept, which the CPU leaves out", meshlet);
+	}
+	return {};
 }
 } // namespace Jettison::Render

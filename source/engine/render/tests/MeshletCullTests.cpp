@@ -17,6 +17,7 @@
 #include <map>
 #include <random>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -349,4 +350,49 @@ TEST_CASE("Meshlet culling: a slack keeps more when positive and fewer when nega
 		CHECK(std::ranges::includes(exact, strict));
 		CHECK_FALSE(exact.empty());
 	}
+}
+
+
+TEST_CASE("Meshlet culling: the meshlet check finds a meshlet the GPU dropped or added past the slack")
+{
+	const Rock rock = LoadRock();
+	CameraView camera;
+	camera.verticalFov = 0.9f;
+	camera.nearPlane = 0.1f;
+	const GpuMeshletView view =
+	    MakeMeshletView(ViewFrustum(camera, 16.0 / 9.0), MakeLodSelection(camera, 1080.0, 1.0));
+	const MeshletInstance instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {20.0, 0, -90.0}));
+	const auto exact = CullMeshlets(view, instance, rock.tables);
+	const auto lenient = CullMeshlets(view, instance, rock.tables, kMeshletCheckSlack);
+	REQUIRE_FALSE(exact.empty());
+
+	// The instance's bits after another's 7, as a frame's are laid out.
+	constexpr std::uint64_t kFirstBit = 7;
+	std::vector<std::uint32_t> kept((kFirstBit + rock.tables.meshlets.size() + 31) / 32, 0u);
+	const auto set = [&](std::uint32_t meshlet, bool on)
+	{
+		const std::uint64_t bit = kFirstBit + meshlet;
+		const std::uint32_t mask = 1u << (bit % 32);
+		kept[bit / 32] = on ? kept[bit / 32] | mask : kept[bit / 32] & ~mask;
+	};
+	for (const std::uint32_t meshlet : exact)
+		set(meshlet, true);
+	CHECK(CheckKeptMeshlets(view, instance, rock.tables, kept, kFirstBit).empty());
+
+	set(exact.front(), false);
+	CHECK(
+	    CheckKeptMeshlets(view, instance, rock.tables, kept, kFirstBit).find("left out") !=
+	    std::string::npos);
+	set(exact.front(), true);
+
+	std::uint32_t outside = 0;
+	while (std::ranges::binary_search(lenient, outside))
+		++outside;
+	REQUIRE(outside < rock.tables.meshlets.size());
+	set(outside, true);
+	CHECK(
+	    CheckKeptMeshlets(view, instance, rock.tables, kept, kFirstBit).find("was kept") !=
+	    std::string::npos);
+
+	CHECK_THROWS(CheckKeptMeshlets(view, instance, rock.tables, kept, kFirstBit + 64));
 }

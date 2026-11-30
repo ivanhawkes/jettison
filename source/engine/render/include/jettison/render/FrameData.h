@@ -164,7 +164,8 @@ struct GpuInstance
 	glm::vec4 emissiveScale{1.0f};
 
 	// What its meshlets are culled with (MeshletInstance): x the transform's largest scale, y its
-	// cone sign (MeshletConeSign).
+	// cone sign (MeshletConeSign); z, as bits, its first of the meshlet check's bits, which the
+	// renderer sets where the check is on (Renderer::PlanMeshletCheck).
 	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 };
 static_assert(sizeof(GpuInstance) == 112);

@@ -1,0 +1,96 @@
+# The station kit's bench (docs/rendering.md, "Drawing meshlets"): the hab the build generates and
+# cooks (models/station/station-hab.glb, 257,000 triangles) along Z, a corridor from each of its ports
+# and a junction past one, and a truss out of each side carrying three of the panels as its wing, under
+# the sun. Every model is drawn by meshlets where the path is on; the reference views draw it so and
+# with them forced off.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 11
+      stars: 6000
+      starFlux: 3.0e-5
+      band:
+        normal: [0.2, 0.9, 0.4]
+        width: 0.2
+        color: [0.06, 0.07, 0.09]
+  - id: hab
+    transform:
+      translation: [0, 0, 0]
+      rotation: [1.5707963, 0, 0]
+    mesh:
+      model: models/station/station-hab.glb
+  - id: corridor-fore
+    transform:
+      translation: [0, 0, 17.45]
+    mesh:
+      model: models/station/station-corridor.glb
+  - id: junction
+    transform:
+      translation: [0, 0, 23.45]
+    mesh:
+      model: models/station/station-junction.glb
+  - id: corridor-aft
+    transform:
+      translation: [0, 0, -17.45]
+    mesh:
+      model: models/station/station-corridor.glb
+  - id: truss-starboard
+    transform:
+      translation: [3.9, 0, 0]
+      rotation: [0, 0, -1.5707963]
+    mesh:
+      model: models/station/station-truss.glb
+  - id: truss-port
+    transform:
+      translation: [-3.9, 0, 0]
+      rotation: [0, 0, 1.5707963]
+    mesh:
+      model: models/station/station-truss.glb
+  - id: wing-starboard-1
+    transform:
+      translation: [6.1, 0.86, 0]
+    mesh:
+      model: models/station/station-panel.glb
+  - id: wing-port-1
+    transform:
+      translation: [-6.1, 0.86, 0]
+    mesh:
+      model: models/station/station-panel.glb
+  - id: wing-starboard-2
+    transform:
+      translation: [10.1, 0.86, 0]
+    mesh:
+      model: models/station/station-panel.glb
+  - id: wing-port-2
+    transform:
+      translation: [-10.1, 0.86, 0]
+    mesh:
+      model: models/station/station-panel.glb
+  - id: wing-starboard-3
+    transform:
+      translation: [14.1, 0.86, 0]
+    mesh:
+      model: models/station/station-panel.glb
+  - id: wing-port-3
+    transform:
+      translation: [-14.1, 0.86, 0]
+    mesh:
+      model: models/station/station-panel.glb
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: hab
+        distance: 48
+        yaw: 0.75
+        pitch: 0.4
+        minDistance: 6

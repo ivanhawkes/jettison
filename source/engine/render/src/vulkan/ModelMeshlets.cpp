@@ -12,6 +12,7 @@
 #include <exception>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -262,6 +263,8 @@ MeshletGeometry PackMeshlets(
 	std::memcpy(bytes.data() + cullOffset, culls.data(), culls.size() * sizeof(GpuMeshletCull));
 	std::memcpy(bytes.data() + groupOffset, groups.data(), groups.size() * sizeof(GpuMeshletGroup));
 	std::memcpy(bytes.data() + drawOffset, draws.data(), draws.size() * sizeof(GpuMeshletDraw));
+	geometry.tables = std::make_shared<const MeshletCullTables>(
+	    MeshletCullTables{std::move(culls), std::move(groups)});
 	return geometry;
 }
 

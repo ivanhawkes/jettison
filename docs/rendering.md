@@ -811,6 +811,16 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
 - **One push-constant range** serves both paths, the task and mesh stages' included, so pipelines of
   either path take the sets bound with the other (`MeshletPushConstants`).
 
+**The meshlet check** proves the task stage's culling right, as the cluster check proves the light
+assignment. With `RendererOptions::meshletCheck` on, as in the smoke test, each instance of a meshlet
+batch takes a run of bits, one a meshlet of its model, its first in its `GpuInstance`; the task
+stage sets the bit of each meshlet it keeps, a barrier after the last pass makes them the host's,
+and once the frame's fence is waited on each instance is compared, in the view it was drawn in, with
+`CullMeshlets` (`CheckKeptMeshlets`): every meshlet the CPU keeps at `kMeshletCheckSlack` less must
+be kept, and none it leaves out at that slack more. The smoke test's asteroid field
+(`scene/field.yaml`) compares about 200 instances a frame, in the view and each cascade, and a run
+with the path on whose check compared none fails.
+
 ### Cameras
 
 The renderer draws from the scene's active camera (`Render::ActiveCameraView`). Its projection is

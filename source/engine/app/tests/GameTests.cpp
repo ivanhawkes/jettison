@@ -355,6 +355,12 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	const Render::MeshletCheckTotals &GetMeshletChecks() const override
+	{
+		return meshletChecks;
+	}
+
+
 	void RequestScreenshot(const std::filesystem::path & /*path*/) override
 	{
 	}
@@ -387,6 +393,7 @@ class FadeRenderer final : public Render::IRenderer
 	Render::FrameStats stats;
 	std::vector<Render::PassTiming> timings;
 	Render::ClusterCheckTotals checks;
+	Render::MeshletCheckTotals meshletChecks;
 	std::string device;
 };
 

@@ -46,12 +46,23 @@ models --scene $CONTENT/scene/main.yaml
 # the body and head deformed by the deform pass from two skins and the visor carried by the neck's
 # node, each at its own point in its sway, and their shadows on the deck.
 figures --scene $CONTENT/scene/figures.yaml
-# The generated asteroid (scene/asteroid.yaml) from 88 m, 165 m and 400 m off its centre: drawn at
-# its second, fourth and fifth levels of detail (ModelTests.cpp's asteroid case checks each, and that
-# a flight in and out across the switches changes the level once each way).
+# The generated asteroid (scene/asteroid.yaml) from 88 m, 165 m and 400 m off its centre: drawn by
+# meshlets, each view the cut its distance takes (ModelTests.cpp's asteroid case checks the levels the
+# indexed path takes there, and that a flight in and out across the switches changes the level once
+# each way).
 asteroid-near --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|88|asteroid
 asteroid-mid --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|165|asteroid
 asteroid-far --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|400|asteroid
+# The station kit (scene/kit.yaml) as it opens, from 48 m: the hab's plates, seams, hoops, pipes and
+# equipment, the corridors and junction off its ports and the trusses' wings, every model drawn by
+# meshlets; then the same with meshlets forced off, each model at its level of detail instead.
+kit --scene $CONTENT/scene/kit.yaml
+kit-indexed --scene $CONTENT/scene/kit.yaml --no-meshlets
+# The asteroid field (scene/field.yaml) as it opens, from 300 m: 150 rocks round the large asteroid,
+# the beacon's warm light on its face, each rock an instance of its model's meshlets; then the same
+# with meshlets forced off.
+field --scene $CONTENT/scene/field.yaml
+field-indexed --scene $CONTENT/scene/field.yaml --no-meshlets
 # The ground sample as it opens (--ground: its own program, over its own content): the rover on its
 # slab, from the chase camera behind it.
 ground --ground

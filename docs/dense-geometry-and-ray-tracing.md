@@ -98,7 +98,8 @@ Measured or read on 2026-11-25. Claims from the transcript that did not hold are
 | `VK_EXT_cluster_acceleration_structure` | **no** (the transcript said driver 615.71.09 and later have it) | no |
 | 64-bit atomics (`shaderBufferInt64Atomics`, `shaderImageInt64Atomics`), `multiDrawIndirect`, `drawIndirectCount`, `bufferDeviceAddress`, `descriptorIndexing`, `samplerFilterMinmax` | yes | yes |
 
-The RTX 5070 Ti is kept for inference and is never drawn with. `vulkaninfo` does not print the
+The RTX 5070 Ti runs the user's local AI, and is drawn with only while that leaves it at least 40%
+of its memory (`scripts/lib/gpus.sh`). `vulkaninfo` does not print the
 cluster extension's properties, so the engine reads `maxVerticesPerCluster` and
 `maxTrianglesPerCluster` itself ([J36](history.md#j36)).
 
@@ -358,10 +359,14 @@ mounts, the pack is made of, and the smoke test and the reference views name the
 committed, and the content logs no uncooked model.
 
 - **The dense test meshes**, under `models/asteroids` and `models/station`, GLB with positions,
-  texture coordinates and a material, no normals: two asteroids, icospheres subdivided six and five
-  times (81,920 and 20,480 triangles), lumped, cratered and stretched; and a station's kit, a ribbed
-  corridor with its inner wall (18,624), a junction of two crossed (37,248) and a grooved panel
-  (32,768). Each cooks to five levels, halving, their errors growing. Nothing random or timed, and
+  texture coordinates and a material, no normals: four asteroids, icospheres subdivided six times
+  (81,920 triangles) and five (20,480 each, the small rock, a long shard and a squat chunk), lumped,
+  cratered and stretched; and a station's kit, a ribbed corridor with its inner wall (18,624), a
+  junction of two crossed (37,248), a grooved panel (32,768), a hab (257,188: a plated, seamed and
+  hooped hull cut to 8 cm, domed, with ports, pipes on brackets and 183 equipment boxes) and a
+  lattice truss (22,896). Each cooks to five levels, halving, their errors growing, but the truss,
+  whose struts the simplifier stops at four. The station kit's scene (`kit.yaml`) and the asteroid
+  field's (`field.yaml`) set them out for the meshlet path's reference views. Nothing random or timed, and
   built without FMA contraction, so every build type writes the same bytes.
 - **Cost**, measured 2026-11-28 over the whole tree (77 MB, 42 sources, the planet's 75 MB of KTX 2
   copied): a cold cook 3.0 s in Debug and 7.9 s under the sanitisers, the generator 0.1 s; a build

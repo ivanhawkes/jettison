@@ -30,6 +30,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # One gate or build at a time across every worktree (scripts/heavy.sh).
 [ -n "${JETTISON_HEAVY_HELD:-}" ] || exec scripts/heavy.sh scripts/ci.sh "$@"
 
+# shellcheck source=lib/gpus.sh
+source scripts/lib/gpus.sh
+
 # The suites are separate processes, each writing only under a temporary directory named for its
 # process, so they run side by side, at the machine's core count; CTEST_PARALLEL_LEVEL overrides.
 # Nothing bounds them, on CI or here (docs/build-and-gates.md, "The gate", says why).
@@ -215,9 +218,19 @@ if [ "$smoke" -eq 1 ]; then
 	# Offscreen on a GPU where there is one, since no NVIDIA card can present under Xvfb; on lavapipe
 	# under Xvfb, through the swapchain, as CI and the pre-merge hook run it (--llvmpipe), or where
 	# there are no device nodes.
+	# On lythir, on each card free to draw (scripts/lib/gpus.sh): the 5060 Ti always, and the 5070 Ti
+	# too unless the local AI holds it; elsewhere on the one the renderer chooses.
 	if [ ${#software[@]} -eq 0 ]; then
-		stage "smoke test: $headless_preset (offscreen, GPU, packed)"
-		./scripts/smoke-test.sh --preset "$headless_preset" --build --offscreen --packed ${werror[@]+--werror}
+		gpus=()
+		mapfile -t gpus < <(usable_gpus)
+		[ ${#gpus[@]} -gt 0 ] || gpus=("")
+		build_smoke=--build
+		for gpu in "${gpus[@]}"; do
+			stage "smoke test: $headless_preset (offscreen, ${gpu:-GPU}, packed)"
+			./scripts/smoke-test.sh --preset "$headless_preset" "$build_smoke" --offscreen --packed \
+				${gpu:+--gpu "$gpu"} ${werror[@]+--werror}
+			build_smoke=--no-build
+		done
 	else
 		stage "smoke test: $headless_preset (X11 GLFW build, virtual display, packed)"
 		./scripts/smoke-test.sh --preset "$headless_preset" --build --xvfb --packed ${software[@]+"${software[@]}"} ${werror[@]+--werror}

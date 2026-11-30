@@ -563,6 +563,9 @@ class Application final : private Shell
 	// renderer is gone: copied out of it as the frame loop ends.
 	Render::ClusterCheckTotals m_clusterChecks;
 
+	// The meshlet check's, likewise.
+	Render::MeshletCheckTotals m_meshletChecks;
+
 	// The game UI: RmlUi, drawing into the overlay the renderer draws over the scene. Made after the
 	// window, so its size is the frame's, and released before the renderer.
 	std::unique_ptr<Ui::UiSystem> m_pUi;

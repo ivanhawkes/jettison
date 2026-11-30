@@ -32,6 +32,7 @@ void main()
 	uint instanceIndex = draw.firstInstance + gl_WorkGroupID.y;
 	uint meshlet = draw.firstMeshlet + index;
 	bool keep = false;
+	uint checkBit = kMeshletUnchecked;
 	if (index < draw.meshletCount)
 	{
 		MeshletHeader header = MeshletHeader(draw.meshlets);
@@ -44,7 +45,12 @@ void main()
 		keep = MeshletVisible(
 		    entry, group, refined, instance.model, instance.meshlet.x, instance.meshlet.y,
 		    frame.meshletViews[draw.view], 0.0);
+		uint firstBit = floatBitsToUint(instance.meshlet.z);
+		if (keep && any(notEqual(draw.kept, uvec2(0u))) && firstBit != kMeshletUnchecked)
+			checkBit = firstBit + meshlet;
 	}
+	if (checkBit != kMeshletUnchecked)
+		atomicOr(MeshletKept(draw.kept).words[checkBit / 32u], 1u << (checkBit % 32u));
 	kept[local] = keep ? 1u : 0u;
 	barrier();
 

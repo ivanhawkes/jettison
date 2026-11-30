@@ -29,8 +29,9 @@
 #                  desktop, on the device the renderer chooses; a GPU that cannot present where it
 #                  runs, as no NVIDIA card can under Xvfb, then draws the run
 #  --gpu NAME      Part of the name of the device to draw with (render_test --gpu); offscreen on
-#                  lythir, the user's workstation, it is 5060, the card with the monitor, so that
-#                  nothing runs on the 5070 Ti kept for inference beside it
+#                  lythir, the user's workstation, it is 5060 unless named, the card with the
+#                  monitor: the 5070 Ti runs the local AI, and the gate names it only when it is
+#                  free (scripts/lib/gpus.sh)
 #  --packed        Run the render test from the engine's assets and the test content, each packed
 #                  into one file (assets.pack and content.pack, as a shipped build has them)
 set -euo pipefail
@@ -121,6 +122,8 @@ executable="$build_dir/source/test/render_test"
 ground="$build_dir/source/samples/ground/ground"
 # The test content's scenes, from the tree the build cooks.
 scenes="$PWD/$build_dir/source/test/content/scene"
+# The scenes the render test walks, the default first (run_app says why each).
+smoke_scenes=("" "$scenes/orbit.yaml" "$scenes/field.yaml")
 
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" ${werror[@]+"${werror[@]}"} >/dev/null
@@ -212,12 +215,14 @@ run_app() {
 		fi
 		echo "smoke-test: missing shader exits without validation errors"
 	fi
-	# Two scenes, one log: the default, the test content's scene/main.yaml (glTF models, a skinned
-	# clip, the point light), and the large-world scene, named (a station over a planet at real scale,
-	# under an orbit camera and the sun). Each walks the whole sequence; the run fails if either does.
+	# Three scenes, one log: the default, the test content's scene/main.yaml (glTF models, a skinned
+	# clip, the point light), the large-world scene, named (a station over a planet at real scale,
+	# under an orbit camera and the sun), and the asteroid field (150 rocks drawn by meshlets, which
+	# the meshlet check compares in the view and each cascade). Each walks the whole sequence; the run
+	# fails if any does.
 	app_log="$(mktemp "${TMPDIR:-/tmp}/jettison-smoke-app.XXXXXX")"
 	status=0
-	for scene in "" "$scenes/orbit.yaml"; do
+	for scene in "${smoke_scenes[@]}"; do
 		scene_args=()
 		[ -n "$scene" ] && scene_args=(--scene "$scene")
 		echo "smoke-test: scene ${scene:-default}"
@@ -283,12 +288,21 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
 	fi
 fi
 
+# The meshlet check compared what the task stage kept wherever the path was on: a run that drew
+# nothing by meshlets proves nothing of them (Application's "Meshlet check" line, once a scene).
+if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ] && grep -q 'Path meshlets: on' "$app_log"; then
+	if ! grep -Eq 'Meshlet check: [1-9][0-9]* frames compared, [1-9][0-9]* instances' "$app_log"; then
+		echo "smoke-test: FAIL (the meshlet path was on and the meshlet check compared no instance)" >&2
+		status=1
+	fi
+fi
+
 # A packed run proves what it read: the engine's assets a pack and the content a pack over them,
 # described by its mod.yaml, each said by the shell as it starts, once a scene.
 if [ "$packed" -eq 1 ] && [ -n "${app_log:-}" ]; then
 	for said in "engine: the pack " "base: the pack " "The content is Jettison test content 1.0.0"; do
 		count=$(grep -cF "$said" "$app_log" || true)
-		if [ "${count:-0}" -ne 2 ]; then
+		if [ "${count:-0}" -ne "${#smoke_scenes[@]}" ]; then
 			echo "smoke-test: FAIL (the packed run said '$said' $count times, not once a scene)" >&2
 			status=1
 		fi
@@ -310,7 +324,7 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-	echo "smoke-test: PASS (the test content's two scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, validation enabled)"
+	echo "smoke-test: PASS (the test content's three scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, validation enabled)"
 else
 	echo "smoke-test: FAIL (exit $status)" >&2
 fi

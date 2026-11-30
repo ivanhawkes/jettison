@@ -30,6 +30,7 @@
 #include <jettison/render/FrameData.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/IRenderer.h>
+#include <jettison/render/MeshletCull.h>
 #include <jettison/render/Particles.h>
 #include <jettison/render/PassList.h>
 #include <jettison/render/PostProcess.h>
@@ -295,6 +296,18 @@ class Renderer
 		return m_clusterChecks;
 	}
 
+	// What the task stage keeps of each meshlet draw's meshlets, read back and compared with the CPU's
+	// (CheckKeptMeshlets), once the frame's fence says it is done. The smoke test turns it on.
+	void SetMeshletCheck(bool enabled)
+	{
+		m_checkMeshlets = enabled;
+	}
+
+	const MeshletCheckTotals &GetMeshletChecks() const
+	{
+		return m_meshletChecks;
+	}
+
 	// The next frame drawn, as the output pass leaves it, written to a PNG once the GPU has drawn it
 	// (render/Screenshot.h): kFramesInFlight frames later, or as the renderer is destroyed, so the run
 	// may end on the frame after it asks. A second request before the next frame replaces the first.
@@ -344,6 +357,23 @@ class Renderer
 		ClusterView checkView{};
 		glm::mat3 checkViewMatrix{1.0f};
 		std::vector<GpuLight> checkLights;
+
+		// The meshlet check: a bit for each meshlet of each instance drawn by them, which the task
+		// stage sets for one it keeps, and what the CPU needs to cull the same ones, each instance in
+		// the view its batch drew it in. Pending from the frame that drew them until the slot's fence
+		// is next waited on.
+		struct MeshletCheckInstance
+		{
+			std::shared_ptr<const MeshletCullTables> tables;
+			MeshletInstance instance;
+			std::uint32_t view{0};
+			std::uint32_t firstBit{0};
+		};
+		Buffer meshletKept{};
+		bool meshletCheckPending{false};
+		std::array<GpuMeshletView, kMeshletViews> meshletCheckViews{};
+		std::vector<MeshletCheckInstance> meshletCheckInstances;
+		std::uint32_t meshletCheckWords{0};
 
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
 		// to its file once the slot's fence is next waited on (or as the renderer is destroyed).
@@ -487,6 +517,12 @@ class Renderer
 	// The slot's last frame's assignment against the CPU's, now that its fence has been waited on.
 	void CheckClusters(FrameData &frame);
 
+	// The meshlet check's plan for the frame (Renderer::SetMeshletCheck): each instance of a meshlet
+	// batch its first bit, in its GpuInstance and the frame's list, and the bits' buffer cleared; and
+	// its comparison once the slot's fence is waited on.
+	void PlanMeshletCheck(FrameData &frame);
+	void CheckMeshlets(FrameData &frame);
+
 	// The frame's debug lines into the slot's vertex buffer; how many are depth-tested.
 	uint32_t WriteLines(FrameData &frame, const DebugDraw &debugDraw, const glm::dvec3 &camera);
 
@@ -529,6 +565,7 @@ class Renderer
 	void RecordClusterLights(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	void RecordClusterReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
+	void RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	void RecordParticles(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
@@ -776,6 +813,12 @@ class Renderer
 	float m_clusterRange{kDefaultClusterRange};
 	DebugView m_debugView{DebugView::Shaded};
 	bool m_checkClusters{false};
+	bool m_checkMeshlets{false};
+	MeshletCheckTotals m_meshletChecks;
+
+	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.
+	VkDeviceAddress m_meshletKeptAddress{0};
+	std::vector<std::uint32_t> m_meshletKeptScratch;
 	ClusterCheckTotals m_clusterChecks;
 
 	// This frame's line vertices: the depth-tested ones, then the overlay.

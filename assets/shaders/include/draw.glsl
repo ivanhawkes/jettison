@@ -15,11 +15,14 @@ layout(push_constant) uniform Draw
 	// A meshlet draw's (meshlets.glsl), which the task and mesh stages read and the fragment stage
 	// does not declare: the address of the model's meshlets, the draw's primitive's run of them, the
 	// draw's first instance in the frame's instances, a workgroup's row of the dispatch each, and the
-	// view it is culled against (frame.glsl's meshletViews). Render's MeshletPushConstants.
+	// view it is culled against (frame.glsl's meshletViews); and the meshlet check's bits, which the
+	// task stage sets for each meshlet it keeps (meshlets.glsl's MeshletKept), 0 when it is off.
+	// Render's MeshletPushConstants.
 	uvec2 meshlets;
 	uint firstMeshlet;
 	uint meshletCount;
 	uint firstInstance;
 	uint view;
+	uvec2 kept;
 #endif
 } draw;

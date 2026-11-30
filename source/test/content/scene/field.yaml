@@ -1,0 +1,1104 @@
+# The asteroid field's bench (docs/rendering.md, "Drawing meshlets"): the large asteroid the build
+# generates and cooks, ringed by 150 of the three smaller rocks (models/asteroids), each turned and
+# scaled its own way, two stretched and one mirrored, in a disc from 80 m to 420 m out, under the sun
+# and a beacon's lamp.
+# Each rock is an instance of its model's meshlets, culled and cut in the task stage. Placed once by a
+# fixed sequence and baked in, as every static scene is. The smoke test walks it, so the meshlet check
+# compares instances in the view and in each cascade.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 5
+      stars: 6000
+      starFlux: 3.0e-5
+      band:
+        normal: [0.3, 0.9, -0.3]
+        width: 0.25
+        color: [0.08, 0.07, 0.06]
+  - id: asteroid
+    transform:
+      translation: [0, 0, 0]
+    mesh:
+      model: models/asteroids/asteroid-large.glb
+  # A mining beacon over the asteroid's sunlit face, warm, lighting the rocks near it: the cluster
+  # check's light, which the smoke test needs a cluster to list.
+  - id: beacon
+    transform:
+      translation: [35, 48, 40]
+    light:
+      type: point
+      color: [1, 0.62, 0.3]
+      intensity: 6000
+      range: 160
+      active: true
+  - id: rock-001
+    transform:
+      translation: [-159.87, -29.36, 13.92]
+      rotation: [5.6464, 6.0248, 6.1444]
+      scale: [1.016, 1.016, 1.016]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-002
+    transform:
+      translation: [128.31, -23.83, 159.51]
+      rotation: [5.0268, 5.8757, 1.5953]
+      scale: [0.368, 0.368, 0.368]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-003
+    transform:
+      translation: [20.44, -57.79, -379.71]
+      rotation: [3.1645, 0.0369, 5.2955]
+      scale: [0.382, 0.382, 0.382]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-004
+    transform:
+      translation: [-226.45, 40.90, -148.07]
+      rotation: [3.8854, 1.4336, 5.7564]
+      scale: [0.840, 0.840, 0.840]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-005
+    transform:
+      translation: [-67.05, 70.38, 394.74]
+      rotation: [4.1393, 3.8444, 4.3410]
+      scale: [0.648, 0.648, 0.648]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-006
+    transform:
+      translation: [-168.69, 40.09, -320.05]
+      rotation: [5.2799, 1.8016, 5.3782]
+      scale: [0.433, 0.433, 0.433]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-007
+    transform:
+      translation: [38.89, -11.46, 123.79]
+      rotation: [4.9208, 4.1388, 1.1983]
+      scale: [0.729, 0.729, 0.729]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-008
+    transform:
+      translation: [277.38, -50.17, 69.78]
+      rotation: [3.4119, 5.8670, 3.0774]
+      scale: [0.438, 0.438, 0.438]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-009
+    transform:
+      translation: [166.83, 41.55, 123.02]
+      rotation: [4.7721, 4.5614, 4.9602]
+      scale: [0.399, 0.399, 0.399]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-010
+    transform:
+      translation: [-142.91, 70.26, -334.64]
+      rotation: [4.7057, 2.7329, 6.2609]
+      scale: [0.356, 0.356, 0.356]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-011
+    transform:
+      translation: [-142.59, -27.93, -28.68]
+      rotation: [5.5360, 1.5302, 4.1852]
+      scale: [0.397, 0.397, 0.397]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-012
+    transform:
+      translation: [343.85, 29.73, -158.95]
+      rotation: [5.5350, 0.0591, 4.2305]
+      scale: [0.635, 0.635, 0.635]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-013
+    transform:
+      translation: [305.63, 26.21, 17.17]
+      rotation: [3.7714, 3.5631, 1.1419]
+      scale: [1.589, 1.589, 1.589]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-014
+    transform:
+      translation: [-275.25, 2.09, 311.09]
+      rotation: [3.8998, 0.5235, 2.8481]
+      scale: [1.680, 1.680, 1.680]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-015
+    transform:
+      translation: [-252.28, 1.70, -130.01]
+      rotation: [3.7349, 4.2700, 6.0792]
+      scale: [1.691, 1.691, 1.691]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-016
+    transform:
+      translation: [-217.81, -33.36, -132.53]
+      rotation: [5.0969, 3.8641, 5.3334]
+      scale: [0.382, 0.382, 0.382]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-017
+    # Stretched: its scale differs along its axes, so its meshlets are not culled by cone.
+    transform:
+      translation: [-281.26, 4.49, 164.65]
+      rotation: [5.7502, 2.9650, 0.2571]
+      scale: [1.253, 0.626, 0.895]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-018
+    transform:
+      translation: [94.49, 32.79, -244.47]
+      rotation: [1.8457, 0.4351, 5.2667]
+      scale: [1.054, 1.054, 1.054]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-019
+    transform:
+      translation: [38.02, 11.98, 194.44]
+      rotation: [1.4809, 5.0613, 3.7124]
+      scale: [0.390, 0.390, 0.390]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-020
+    transform:
+      translation: [-173.35, 3.94, -266.74]
+      rotation: [5.1520, 5.4627, 2.8890]
+      scale: [0.950, 0.950, 0.950]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-021
+    transform:
+      translation: [-4.31, -56.32, 218.24]
+      rotation: [2.9077, 5.0948, 2.0271]
+      scale: [1.213, 1.213, 1.213]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-022
+    transform:
+      translation: [12.40, -22.39, -392.59]
+      rotation: [2.7014, 2.5446, 0.8167]
+      scale: [0.370, 0.370, 0.370]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-023
+    transform:
+      translation: [-113.65, -37.42, 186.09]
+      rotation: [1.4358, 0.7774, 3.1593]
+      scale: [1.203, 1.203, 1.203]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-024
+    transform:
+      translation: [304.86, 51.36, -258.28]
+      rotation: [5.8847, 5.7990, 5.9717]
+      scale: [0.386, 0.386, 0.386]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-025
+    transform:
+      translation: [172.23, -56.97, 378.09]
+      rotation: [0.1737, 0.0855, 0.5977]
+      scale: [0.350, 0.350, 0.350]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-026
+    transform:
+      translation: [124.30, 56.58, -122.84]
+      rotation: [2.5582, 5.5366, 3.2676]
+      scale: [0.350, 0.350, 0.350]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-027
+    transform:
+      translation: [99.98, 33.37, -402.73]
+      rotation: [0.0997, 3.8123, 3.9432]
+      scale: [0.746, 0.746, 0.746]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-028
+    transform:
+      translation: [-360.76, 14.56, 159.18]
+      rotation: [4.9165, 3.7187, 0.1112]
+      scale: [0.565, 0.565, 0.565]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-029
+    transform:
+      translation: [277.07, 24.16, -304.89]
+      rotation: [4.6185, 4.1266, 4.2845]
+      scale: [1.374, 1.374, 1.374]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-030
+    transform:
+      translation: [-253.59, 32.02, -267.77]
+      rotation: [0.1538, 1.4632, 3.5863]
+      scale: [0.351, 0.351, 0.351]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-031
+    transform:
+      translation: [-287.66, 45.18, 48.76]
+      rotation: [1.7643, 3.5602, 0.9138]
+      scale: [0.479, 0.479, 0.479]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-032
+    transform:
+      translation: [2.79, 15.45, -264.64]
+      rotation: [2.7179, 3.4923, 1.1045]
+      scale: [0.452, 0.452, 0.452]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-033
+    transform:
+      translation: [-164.83, -12.89, 368.31]
+      rotation: [4.2592, 3.8603, 3.8745]
+      scale: [0.553, 0.553, 0.553]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-034
+    transform:
+      translation: [-111.66, -13.45, -220.09]
+      rotation: [0.1245, 5.4540, 4.3112]
+      scale: [0.924, 0.924, 0.924]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-035
+    transform:
+      translation: [-216.17, -3.90, 69.87]
+      rotation: [3.0132, 3.6847, 3.7963]
+      scale: [0.397, 0.397, 0.397]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-036
+    transform:
+      translation: [280.90, -56.99, 79.55]
+      rotation: [0.5593, 0.7388, 3.9775]
+      scale: [0.961, 0.961, 0.961]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-037
+    transform:
+      translation: [-67.62, -38.01, 343.05]
+      rotation: [5.3782, 1.7019, 2.5820]
+      scale: [0.406, 0.406, 0.406]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-038
+    transform:
+      translation: [201.73, 11.84, -261.40]
+      rotation: [2.5126, 0.9961, 5.6231]
+      scale: [0.389, 0.389, 0.389]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-039
+    transform:
+      translation: [218.68, 33.51, 206.22]
+      rotation: [4.3192, 3.2324, 5.2964]
+      scale: [0.356, 0.356, 0.356]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-040
+    transform:
+      translation: [-44.11, -55.18, 370.00]
+      rotation: [3.5659, 3.3005, 3.0245]
+      scale: [0.397, 0.397, 0.397]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-041
+    transform:
+      translation: [-88.59, -23.75, -400.10]
+      rotation: [2.6908, 5.0031, 0.8438]
+      scale: [0.372, 0.372, 0.372]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-042
+    transform:
+      translation: [-13.53, -2.12, -106.37]
+      rotation: [3.6626, 1.8453, 5.9470]
+      scale: [1.344, 1.344, 1.344]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-043
+    transform:
+      translation: [-336.26, 1.61, 64.67]
+      rotation: [4.7550, 3.2724, 4.5770]
+      scale: [1.315, 1.315, 1.315]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-044
+    transform:
+      translation: [-89.16, -30.79, -376.81]
+      rotation: [3.7466, 5.3859, 1.2459]
+      scale: [0.358, 0.358, 0.358]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-045
+    transform:
+      translation: [-112.56, -62.39, 301.09]
+      rotation: [1.7408, 3.0428, 5.0685]
+      scale: [0.540, 0.540, 0.540]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-046
+    transform:
+      translation: [-146.76, -57.07, -363.11]
+      rotation: [2.2217, 4.3749, 4.5165]
+      scale: [1.698, 1.698, 1.698]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-047
+    transform:
+      translation: [-255.01, 34.72, 249.01]
+      rotation: [4.9506, 1.3609, 4.4232]
+      scale: [0.353, 0.353, 0.353]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-048
+    transform:
+      translation: [255.52, -32.03, 257.93]
+      rotation: [5.8255, 2.9468, 2.8984]
+      scale: [0.373, 0.373, 0.373]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-049
+    transform:
+      translation: [290.44, 32.60, 118.52]
+      rotation: [5.5613, 0.9587, 3.7929]
+      scale: [0.466, 0.466, 0.466]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-050
+    transform:
+      translation: [-284.06, 14.11, -237.11]
+      rotation: [3.9628, 0.0068, 5.9025]
+      scale: [0.402, 0.402, 0.402]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-051
+    transform:
+      translation: [382.65, 26.04, -44.94]
+      rotation: [5.7310, 5.2496, 0.9459]
+      scale: [0.469, 0.469, 0.469]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-052
+    transform:
+      translation: [-173.31, -10.23, 100.02]
+      rotation: [1.6312, 0.0222, 1.7270]
+      scale: [0.996, 0.996, 0.996]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-053
+    # Stretched: its scale differs along its axes, so its meshlets are not culled by cone.
+    transform:
+      translation: [393.62, 0.71, -115.33]
+      rotation: [3.2990, 3.8058, 5.4913]
+      scale: [1.517, 0.759, 1.084]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-054
+    transform:
+      translation: [319.46, 8.56, 214.85]
+      rotation: [0.2965, 3.7438, 1.3719]
+      scale: [0.941, 0.941, 0.941]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-055
+    transform:
+      translation: [128.23, 2.21, 114.26]
+      rotation: [2.4350, 3.0034, 3.5238]
+      scale: [1.701, 1.701, 1.701]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-056
+    transform:
+      translation: [350.00, -45.88, -205.56]
+      rotation: [6.1389, 6.0513, 2.5754]
+      scale: [0.979, 0.979, 0.979]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-057
+    transform:
+      translation: [-150.23, 84.14, -189.18]
+      rotation: [4.7831, 1.0083, 6.0920]
+      scale: [1.427, 1.427, 1.427]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-058
+    transform:
+      translation: [2.24, -34.72, 409.90]
+      rotation: [2.1539, 4.5542, 2.4759]
+      scale: [0.614, 0.614, 0.614]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-059
+    transform:
+      translation: [117.18, 3.35, -361.37]
+      rotation: [0.0456, 2.6264, 3.3017]
+      scale: [1.261, 1.261, 1.261]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-060
+    transform:
+      translation: [120.32, 16.05, 327.52]
+      rotation: [4.3699, 5.3039, 0.9779]
+      scale: [1.165, 1.165, 1.165]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-061
+    transform:
+      translation: [19.88, 13.30, 406.19]
+      rotation: [1.6613, 1.4693, 5.5809]
+      scale: [1.150, 1.150, 1.150]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-062
+    transform:
+      translation: [264.40, 37.55, 84.81]
+      rotation: [3.5757, 0.9726, 1.2032]
+      scale: [1.562, 1.562, 1.562]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-063
+    transform:
+      translation: [108.95, -41.21, -358.44]
+      rotation: [5.1521, 2.9651, 3.3422]
+      scale: [1.021, 1.021, 1.021]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-064
+    transform:
+      translation: [-314.48, -18.68, 99.94]
+      rotation: [3.9279, 5.2443, 2.4139]
+      scale: [0.735, 0.735, 0.735]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-065
+    transform:
+      translation: [203.68, 87.75, 330.57]
+      rotation: [5.8960, 6.2414, 4.5781]
+      scale: [0.400, 0.400, 0.400]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-066
+    transform:
+      translation: [1.22, 46.04, 303.56]
+      rotation: [0.6722, 2.5357, 1.2118]
+      scale: [0.469, 0.469, 0.469]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-067
+    transform:
+      translation: [30.48, 48.44, 288.42]
+      rotation: [1.0266, 2.7036, 3.6173]
+      scale: [0.524, 0.524, 0.524]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-068
+    transform:
+      translation: [-122.22, -57.68, 31.52]
+      rotation: [4.6748, 0.4637, 5.8270]
+      scale: [0.978, 0.978, 0.978]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-069
+    transform:
+      translation: [342.72, 12.90, 19.65]
+      rotation: [2.2604, 0.4395, 6.0186]
+      scale: [0.566, 0.566, 0.566]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-070
+    transform:
+      translation: [128.61, 42.43, -151.17]
+      rotation: [3.1224, 3.3365, 0.7592]
+      scale: [1.651, 1.651, 1.651]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-071
+    transform:
+      translation: [-58.20, 9.75, 310.68]
+      rotation: [0.0608, 3.4690, 3.6715]
+      scale: [0.562, 0.562, 0.562]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-072
+    transform:
+      translation: [165.87, -35.42, 87.90]
+      rotation: [4.9282, 2.9799, 1.6737]
+      scale: [0.539, 0.539, 0.539]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-073
+    transform:
+      translation: [-265.68, -27.67, -83.03]
+      rotation: [3.3282, 2.0949, 3.0894]
+      scale: [0.367, 0.367, 0.367]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-074
+    transform:
+      translation: [80.21, -6.20, 251.93]
+      rotation: [0.5118, 3.0951, 2.7278]
+      scale: [0.457, 0.457, 0.457]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-075
+    transform:
+      translation: [326.56, -19.70, -253.29]
+      rotation: [3.9197, 0.7616, 4.1064]
+      scale: [1.625, 1.625, 1.625]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-076
+    transform:
+      translation: [-127.54, 13.88, 281.33]
+      rotation: [0.1974, 0.6723, 3.3515]
+      scale: [0.873, 0.873, 0.873]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-077
+    transform:
+      translation: [-53.29, 15.62, -392.88]
+      rotation: [5.8964, 4.5885, 3.6873]
+      scale: [0.486, 0.486, 0.486]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-078
+    transform:
+      translation: [-357.47, -12.49, 40.52]
+      rotation: [2.8912, 0.3476, 1.4827]
+      scale: [0.361, 0.361, 0.361]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-079
+    transform:
+      translation: [-178.39, 6.03, -201.03]
+      rotation: [3.3576, 0.4122, 0.6046]
+      scale: [1.712, 1.712, 1.712]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-080
+    transform:
+      translation: [346.50, -15.99, -32.82]
+      rotation: [5.8740, 0.9330, 5.1924]
+      scale: [0.942, 0.942, 0.942]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-081
+    transform:
+      translation: [53.19, 71.97, -395.43]
+      rotation: [5.9206, 1.1572, 3.4330]
+      scale: [0.624, 0.624, 0.624]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-082
+    transform:
+      translation: [418.14, -23.18, -22.91]
+      rotation: [4.7590, 1.7360, 3.1070]
+      scale: [0.707, 0.707, 0.707]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-083
+    transform:
+      translation: [-399.56, -34.90, -42.73]
+      rotation: [5.1301, 4.0151, 1.9080]
+      scale: [1.736, 1.736, 1.736]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-084
+    transform:
+      translation: [237.25, 35.17, -245.85]
+      rotation: [3.3463, 2.4536, 5.2519]
+      scale: [0.675, 0.675, 0.675]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-085
+    transform:
+      translation: [-172.90, 29.29, 367.35]
+      rotation: [2.8463, 3.5104, 1.4895]
+      scale: [0.442, 0.442, 0.442]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-086
+    transform:
+      translation: [115.86, 47.04, -280.01]
+      rotation: [4.4133, 3.4166, 3.6200]
+      scale: [0.942, 0.942, 0.942]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-087
+    transform:
+      translation: [174.68, 47.33, -47.74]
+      rotation: [4.3210, 1.0372, 2.6354]
+      scale: [0.594, 0.594, 0.594]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-088
+    # Mirrored: its cones flip with its winding.
+    transform:
+      translation: [-355.65, -17.07, -45.79]
+      rotation: [4.3157, 1.9626, 4.9282]
+      scale: [-0.586, 0.586, 0.586]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-089
+    transform:
+      translation: [-113.75, 19.05, -164.39]
+      rotation: [5.9047, 4.2907, 2.6362]
+      scale: [0.404, 0.404, 0.404]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-090
+    transform:
+      translation: [223.00, 12.37, 204.58]
+      rotation: [3.2775, 1.1349, 0.5737]
+      scale: [0.710, 0.710, 0.710]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-091
+    transform:
+      translation: [15.81, -30.67, -217.90]
+      rotation: [2.6154, 5.3024, 5.1878]
+      scale: [0.747, 0.747, 0.747]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-092
+    transform:
+      translation: [-347.15, -22.10, -91.50]
+      rotation: [0.8386, 4.4971, 4.2626]
+      scale: [0.971, 0.971, 0.971]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-093
+    transform:
+      translation: [376.52, -73.39, -92.07]
+      rotation: [4.6725, 2.7586, 5.5980]
+      scale: [0.515, 0.515, 0.515]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-094
+    transform:
+      translation: [374.69, 23.33, 55.78]
+      rotation: [4.0470, 3.8351, 0.3304]
+      scale: [1.283, 1.283, 1.283]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-095
+    transform:
+      translation: [68.99, 5.22, 149.22]
+      rotation: [3.4028, 3.9040, 2.7766]
+      scale: [1.593, 1.593, 1.593]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-096
+    transform:
+      translation: [-301.26, 25.98, -1.20]
+      rotation: [2.1539, 5.7923, 5.4855]
+      scale: [0.360, 0.360, 0.360]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-097
+    transform:
+      translation: [-165.18, -52.65, -367.28]
+      rotation: [4.4271, 5.7375, 2.7636]
+      scale: [1.544, 1.544, 1.544]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-098
+    transform:
+      translation: [419.91, 14.84, 5.62]
+      rotation: [1.3749, 0.5384, 2.1700]
+      scale: [0.352, 0.352, 0.352]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-099
+    transform:
+      translation: [395.03, -17.05, 86.51]
+      rotation: [2.5614, 0.7570, 5.2557]
+      scale: [0.871, 0.871, 0.871]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-100
+    transform:
+      translation: [-227.97, -40.79, 248.35]
+      rotation: [1.2174, 3.3388, 5.9605]
+      scale: [1.377, 1.377, 1.377]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-101
+    transform:
+      translation: [128.77, 18.25, -89.21]
+      rotation: [0.6334, 3.8185, 3.8576]
+      scale: [0.553, 0.553, 0.553]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-102
+    transform:
+      translation: [131.32, 24.87, -149.88]
+      rotation: [2.7956, 6.1539, 3.2117]
+      scale: [0.561, 0.561, 0.561]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-103
+    transform:
+      translation: [225.60, -43.70, -193.97]
+      rotation: [0.0547, 3.9954, 0.9440]
+      scale: [0.652, 0.652, 0.652]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-104
+    transform:
+      translation: [-364.16, -2.71, -57.25]
+      rotation: [2.8908, 4.6906, 5.6578]
+      scale: [0.498, 0.498, 0.498]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-105
+    transform:
+      translation: [166.34, 15.22, -334.59]
+      rotation: [5.6596, 4.5070, 1.8859]
+      scale: [0.350, 0.350, 0.350]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-106
+    transform:
+      translation: [-108.54, -16.16, 339.89]
+      rotation: [4.4877, 4.0096, 5.2980]
+      scale: [1.492, 1.492, 1.492]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-107
+    transform:
+      translation: [-120.80, 32.48, 400.97]
+      rotation: [0.9255, 1.1953, 5.2336]
+      scale: [0.800, 0.800, 0.800]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-108
+    transform:
+      translation: [-203.84, 9.72, 339.42]
+      rotation: [0.6861, 1.6078, 4.0248]
+      scale: [1.393, 1.393, 1.393]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-109
+    transform:
+      translation: [-32.79, -54.01, 180.29]
+      rotation: [2.0583, 2.9293, 0.7354]
+      scale: [0.393, 0.393, 0.393]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-110
+    transform:
+      translation: [414.06, -45.54, -62.32]
+      rotation: [3.5584, 5.0147, 4.9936]
+      scale: [0.877, 0.877, 0.877]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-111
+    transform:
+      translation: [284.10, -14.70, 263.46]
+      rotation: [5.6872, 4.1054, 1.2072]
+      scale: [1.336, 1.336, 1.336]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-112
+    transform:
+      translation: [-47.08, -1.44, 200.37]
+      rotation: [2.5980, 4.2837, 5.1039]
+      scale: [1.251, 1.251, 1.251]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-113
+    transform:
+      translation: [-151.57, -1.35, 272.89]
+      rotation: [4.6252, 3.1983, 3.8961]
+      scale: [0.351, 0.351, 0.351]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-114
+    transform:
+      translation: [96.25, -17.62, 408.34]
+      rotation: [2.8661, 3.5425, 4.3965]
+      scale: [1.129, 1.129, 1.129]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-115
+    transform:
+      translation: [240.99, -15.88, -232.89]
+      rotation: [2.6785, 5.8064, 4.7396]
+      scale: [0.526, 0.526, 0.526]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-116
+    transform:
+      translation: [-174.84, 51.75, -359.83]
+      rotation: [5.4926, 3.7063, 5.7630]
+      scale: [0.604, 0.604, 0.604]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-117
+    transform:
+      translation: [359.36, -44.18, -207.50]
+      rotation: [5.0410, 2.4722, 2.0053]
+      scale: [1.357, 1.357, 1.357]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-118
+    transform:
+      translation: [43.61, 47.32, 145.31]
+      rotation: [2.0988, 5.9624, 5.0636]
+      scale: [1.747, 1.747, 1.747]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-119
+    transform:
+      translation: [50.01, -11.80, 139.89]
+      rotation: [0.0804, 1.0943, 2.7581]
+      scale: [0.401, 0.401, 0.401]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-120
+    transform:
+      translation: [112.76, 47.20, -96.44]
+      rotation: [6.0171, 0.3868, 4.7405]
+      scale: [0.351, 0.351, 0.351]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-121
+    transform:
+      translation: [-337.39, 4.42, -138.58]
+      rotation: [0.1576, 0.5387, 3.1955]
+      scale: [1.652, 1.652, 1.652]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-122
+    transform:
+      translation: [91.39, -25.05, -238.77]
+      rotation: [0.2408, 6.1577, 3.8995]
+      scale: [1.444, 1.444, 1.444]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-123
+    transform:
+      translation: [-81.89, -23.09, 337.81]
+      rotation: [3.3484, 0.9736, 3.4225]
+      scale: [1.356, 1.356, 1.356]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-124
+    transform:
+      translation: [139.77, 17.36, 358.51]
+      rotation: [4.0479, 5.2068, 1.0867]
+      scale: [0.351, 0.351, 0.351]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-125
+    transform:
+      translation: [216.61, 1.10, 323.59]
+      rotation: [3.3990, 3.5091, 5.7162]
+      scale: [0.380, 0.380, 0.380]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-126
+    transform:
+      translation: [180.50, 9.24, -117.53]
+      rotation: [3.1445, 2.2764, 3.5757]
+      scale: [0.371, 0.371, 0.371]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-127
+    transform:
+      translation: [-308.26, -34.62, -41.17]
+      rotation: [0.8912, 3.5605, 3.4446]
+      scale: [0.419, 0.419, 0.419]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-128
+    transform:
+      translation: [213.21, -15.51, 284.22]
+      rotation: [4.9614, 6.0997, 0.8516]
+      scale: [0.387, 0.387, 0.387]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-129
+    transform:
+      translation: [78.82, -6.75, -307.21]
+      rotation: [1.5765, 2.7719, 0.7934]
+      scale: [0.931, 0.931, 0.931]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-130
+    transform:
+      translation: [-136.93, 15.65, 285.03]
+      rotation: [4.7910, 4.4505, 6.0628]
+      scale: [0.367, 0.367, 0.367]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-131
+    transform:
+      translation: [330.95, -54.15, 63.59]
+      rotation: [1.9786, 3.0787, 4.4960]
+      scale: [0.383, 0.383, 0.383]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-132
+    transform:
+      translation: [-341.97, -33.48, -104.85]
+      rotation: [1.8760, 1.0992, 0.6043]
+      scale: [1.059, 1.059, 1.059]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-133
+    transform:
+      translation: [-174.98, -34.33, -263.65]
+      rotation: [1.6322, 4.6048, 5.7263]
+      scale: [1.149, 1.149, 1.149]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-134
+    transform:
+      translation: [-60.67, 44.69, 312.80]
+      rotation: [5.0726, 2.0667, 1.8439]
+      scale: [0.627, 0.627, 0.627]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-135
+    transform:
+      translation: [-288.70, -35.30, 207.39]
+      rotation: [1.2145, 5.5298, 3.3050]
+      scale: [0.737, 0.737, 0.737]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-136
+    transform:
+      translation: [175.98, 13.62, -96.41]
+      rotation: [0.6995, 3.5053, 4.3309]
+      scale: [1.305, 1.305, 1.305]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-137
+    transform:
+      translation: [385.30, 2.87, 35.45]
+      rotation: [3.9479, 3.6306, 1.5589]
+      scale: [1.637, 1.637, 1.637]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-138
+    transform:
+      translation: [-307.94, -53.66, 49.15]
+      rotation: [1.2631, 3.6868, 5.0735]
+      scale: [0.712, 0.712, 0.712]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-139
+    transform:
+      translation: [-329.33, -15.01, 198.37]
+      rotation: [1.5216, 0.7754, 5.7070]
+      scale: [1.563, 1.563, 1.563]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-140
+    transform:
+      translation: [-244.15, 65.23, -198.99]
+      rotation: [0.0153, 0.3200, 4.5975]
+      scale: [1.437, 1.437, 1.437]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-141
+    transform:
+      translation: [98.92, -43.03, 407.33]
+      rotation: [2.7497, 0.6485, 1.5201]
+      scale: [0.874, 0.874, 0.874]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-142
+    transform:
+      translation: [-189.71, -5.07, -271.31]
+      rotation: [3.4440, 5.1042, 2.7347]
+      scale: [0.371, 0.371, 0.371]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-143
+    transform:
+      translation: [244.45, -45.30, -332.21]
+      rotation: [1.3917, 4.1263, 1.8194]
+      scale: [1.485, 1.485, 1.485]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-144
+    transform:
+      translation: [-277.35, -22.09, 193.37]
+      rotation: [1.2067, 2.1814, 3.3753]
+      scale: [1.526, 1.526, 1.526]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-145
+    transform:
+      translation: [37.80, 21.21, -229.03]
+      rotation: [1.0432, 2.0078, 5.1882]
+      scale: [0.413, 0.413, 0.413]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-146
+    transform:
+      translation: [97.94, 4.74, -391.61]
+      rotation: [4.7697, 4.9169, 0.0089]
+      scale: [0.447, 0.447, 0.447]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-147
+    transform:
+      translation: [-161.28, 10.58, 181.92]
+      rotation: [2.9476, 4.0765, 2.8691]
+      scale: [1.028, 1.028, 1.028]
+    mesh:
+      model: models/asteroids/asteroid-small.glb
+  - id: rock-148
+    transform:
+      translation: [-19.52, 73.64, -249.08]
+      rotation: [4.8367, 2.5838, 3.4137]
+      scale: [0.372, 0.372, 0.372]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: rock-149
+    transform:
+      translation: [-222.44, -30.84, -91.24]
+      rotation: [2.3789, 0.5255, 1.7432]
+      scale: [0.415, 0.415, 0.415]
+    mesh:
+      model: models/asteroids/asteroid-chunk.glb
+  - id: rock-150
+    transform:
+      translation: [90.24, 16.18, -221.23]
+      rotation: [0.8204, 4.7850, 4.7762]
+      scale: [1.307, 1.307, 1.307]
+    mesh:
+      model: models/asteroids/asteroid-shard.glb
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.1
+      active: true
+      orbit:
+        target: asteroid
+        distance: 300
+        yaw: 0.5
+        pitch: 0.3
+        minDistance: 60

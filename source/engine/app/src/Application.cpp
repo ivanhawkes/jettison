@@ -1013,6 +1013,18 @@ void Application::Run()
 			throw std::runtime_error(
 			    "The cluster check compared " + std::to_string(checks.frames) +
 			    " frames, and no cluster in any of them listed a light");
+
+		// No meshlet draw is no failure: a device without mesh shaders, or --no-meshlets, draws
+		// indexed. The smoke test asks for the line's instances where the path is on.
+		const Render::MeshletCheckTotals &meshlets = m_meshletChecks;
+		Core::Log(
+		    Core::Severity::Info, kShell,
+		    "Meshlet check: {} frames compared, {} instances, {} meshlets kept, {} disagreed",
+		    meshlets.frames, meshlets.instances, meshlets.kept, meshlets.failures);
+		if (meshlets.failures != 0)
+			throw std::runtime_error(
+			    "The meshlet check failed in " + std::to_string(meshlets.failures) + " of " +
+			    std::to_string(meshlets.frames) + " frames; the first: " + meshlets.firstFailure);
 	}
 }
 
@@ -1162,6 +1174,7 @@ void Application::InitRenderer()
 	options.requireDebugMessenger = m_arguments.smokeTest;
 #endif
 	options.clusterCheck = m_arguments.smokeTest;
+	options.meshletCheck = m_arguments.smokeTest;
 	options.depthPrepass = m_arguments.depthPrepass;
 	options.ambientOcclusion = m_arguments.ambientOcclusion;
 	options.bloom = m_arguments.bloom;
@@ -1459,6 +1472,7 @@ void Application::RunFrameLoop()
 		Tick();
 
 	m_clusterChecks = m_pRenderer->GetClusterChecks();
+	m_meshletChecks = m_pRenderer->GetMeshletChecks();
 	m_passTimings = m_pRenderer->GetPassTimings();
 	m_benchmarkAmbientOcclusion = m_pRenderer->GetAmbientOcclusion();
 	m_frameStats = m_pRenderer->GetFrameStats();

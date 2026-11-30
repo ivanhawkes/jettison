@@ -94,7 +94,7 @@ struct Instance
 	// A scale on the material's glow, by channel: rgb a tint, a the intensity's scale.
 	vec4 emissiveScale;
 	// What its meshlets are culled with (meshlet_cull.glsl): x the transform's largest scale, y its
-	// cone sign.
+	// cone sign; z, as bits, its first of the meshlet check's (meshlets.glsl's MeshletKept).
 	vec4 meshlet;
 };
 

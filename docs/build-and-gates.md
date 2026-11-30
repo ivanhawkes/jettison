@@ -563,13 +563,17 @@ The [smoke test](glossary.md#smoke-test), `scripts/smoke-test.sh`, runs the shel
 that have broken this engine, with the Vulkan validation layers on and no desktop session. It fails
 on a non-zero exit, any validation error or warning, or a stage that did not happen.
 
-It makes three runs:
+It makes four runs:
 
 1. `render_test --smoke-test` over the test content's `scene/main.yaml` (glTF models, a skinned
    clip, a point light, debug lines; no sun, so the shadow pass clears and draws nothing).
 2. The same over `scene/orbit.yaml` (a station over a planet at real scale under the sun: four
    shadow cascades, a hundred clustered lights, hundreds of instanced draws).
-3. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), from its own
+3. The same over `scene/field.yaml` (150 rocks drawn by meshlets round a large asteroid, under the
+   sun and a lamp), whose meshlets the [meshlet check](rendering.md#drawing-meshlets) compares in
+   the view and each cascade; where the meshlet path is on, a run whose check compared no instance
+   fails.
+4. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), from its own
    content.
 
 In a Debug tree it first checks that a missing validation layer and a missing shader each exit 1
@@ -605,8 +609,10 @@ Environment: `VK_SMOKE_VERBOSE` says so when validation reported nothing; `JETTI
 `--offscreen` unsets `DISPLAY` and `WAYLAND_DISPLAY` and runs `render_test --offscreen`, which draws
 on the GPU with no window anywhere ([why and how](rendering.md#the-vulkan-backend)). The gate's
 plain smoke test runs so. On the user's workstation (`uname -n` is `lythir`) the script adds
-`--gpu 5060`, the card with the monitor, so nothing runs on the 5070 Ti kept for inference;
-elsewhere the renderer chooses, and `--gpu` names one.
+`--gpu 5060`, the card with the monitor, unless `--gpu` names another; elsewhere the renderer
+chooses. The gate runs it there on each card `scripts/lib/gpus.sh` finds free: the 5060 Ti, which
+drives a display, always, and the 5070 Ti when at least 40% of its memory is free. The 5070 Ti runs
+the user's local AI, and is left alone while it does.
 
 Where there is no `/dev/dri` the gate falls back to lavapipe under Xvfb. Claude Code's sandbox is
 such a place: its bubblewrap call mounts a fresh `/dev`, so no setting gives it a GPU's device

@@ -72,8 +72,9 @@ streaming, [J43](#j43), whose ranged reads are done. Manifest's
 in lane C in five steps: (a) the pair, its page file read and decoded with the GLB, done, and each
 meshlet's normal cone cooked into it (`kCookVersion` 10), done; (b) the cut and culling, the cones'
 included, in GLSL shared with a CPU reference, done; (c) the task and mesh shaders, culling in the
-task stage in index order, in the prepass, opaque pass and cascades, done; (d) the meshlet check and
-reference views, the asteroid views and `trim` recorded again; (e) the benchmark and the meshlet
+task stage in index order, in the prepass, opaque pass and cascades, done; (d) the meshlet check, in the smoke
+test over a new asteroid field, and reference views of a new station kit and the field, each also
+with meshlets forced off, done, the asteroid views and `trim` recorded again; (e) the benchmark and the meshlet
 size timed.
 
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2

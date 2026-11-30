@@ -191,6 +191,7 @@ void Model::SetMeshlets(MeshletGeometry geometry)
 {
 	m_meshletBytes = std::move(geometry.bytes);
 	m_meshletRanges = std::move(geometry.primitives);
+	m_meshletTables = std::move(geometry.tables);
 }
 
 

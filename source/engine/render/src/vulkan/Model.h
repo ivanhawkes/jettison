@@ -12,6 +12,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/render/Mesh.h>
+#include <jettison/render/MeshletCull.h>
 #include <jettison/render/Texture.h>
 
 #include "vulkan/DeviceContext.h"
@@ -88,11 +89,13 @@ struct MeshletRange
 };
 
 // A model's meshlets, as PackMeshlets lays them out for the meshlet stages, before Upload makes
-// its buffer, and each primitive of its finest level's run of them.
+// its buffer, and each primitive of its finest level's run of them; and the cull and group tables
+// the buffer holds, for the meshlet check to cull them with on the CPU (CheckKeptMeshlets).
 struct MeshletGeometry
 {
 	std::vector<std::byte> bytes;
 	std::vector<MeshletRange> primitives;
+	std::shared_ptr<const MeshletCullTables> tables;
 };
 
 // The most a meshlet holds that the mesh stage draws (assets/shaders/include/meshlets.glsl): a
@@ -260,6 +263,10 @@ class Model
 	Buffer m_meshletBuffer{};
 	VkDeviceAddress m_meshletAddress{0};
 	std::vector<MeshletRange> m_meshletRanges;
+
+	// The cull and group tables m_meshletBuffer holds, shared with a frame the meshlet check has yet
+	// to compare, which a model retired meanwhile does not outlive.
+	std::shared_ptr<const MeshletCullTables> m_meshletTables;
 
 	// The vertices' address on the device, which the deform pass reads (assets/shaders/deform.comp),
 	// and their count, kept once Upload frees the CPU copy: a deformed draw has as many of its own.

@@ -60,6 +60,16 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
 	MeshletDrawEntry draws[];
 };
 
+// The meshlet check's bits (Render::CheckKeptMeshlets): a bit for each meshlet of each instance the
+// check compares, set for one the task stage keeps, an instance's first bit in its GpuInstance's
+// meshlet.z, as bits; kMeshletUnchecked for one it does not compare.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletKept
+{
+	uint words[];
+};
+
+const uint kMeshletUnchecked = 0xffffffffu;
+
 // What a task workgroup hands its mesh workgroups: the instance, by its index in the frame's, and
 // the meshlets it keeps, by their index in the model's tables, in order.
 struct MeshletPayload

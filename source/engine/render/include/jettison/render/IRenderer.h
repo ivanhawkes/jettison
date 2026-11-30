@@ -12,6 +12,7 @@
 
 #include <jettison/render/Clusters.h>
 #include <jettison/render/FrameStats.h>
+#include <jettison/render/MeshletCull.h>
 
 struct GLFWwindow;
 
@@ -62,6 +63,11 @@ struct RendererOptions
 	// Each frame's light assignment copied out and compared with the CPU's (CheckClusterAssignment),
 	// once the frame's fence says it is done. It costs a copy of the grid and the index list a frame.
 	bool clusterCheck{false};
+
+	// What the task stage kept of each meshlet draw's meshlets, read back each frame and compared with
+	// the CPU's (CheckKeptMeshlets), once the frame's fence says it is done. It costs a bit for each
+	// meshlet of each instance drawn by them, and the CPU's cull of them all twice over.
+	bool meshletCheck{false};
 	bool depthPrepass{false};
 
 	// Ambient occlusion, and bloom's strength (0 for none), until the dev tools change them. Without a
@@ -195,6 +201,9 @@ class IRenderer
 
 	// What the cluster check has found over the run (RendererOptions::clusterCheck).
 	virtual const ClusterCheckTotals &GetClusterChecks() const = 0;
+
+	// What the meshlet check has found over the run (RendererOptions::meshletCheck).
+	virtual const MeshletCheckTotals &GetMeshletChecks() const = 0;
 
 	// The next frame, as the output pass leaves it with the UI over it, written to a PNG once the GPU
 	// has drawn it (render/Screenshot.h); a run that ends on the frame after asking still writes it.

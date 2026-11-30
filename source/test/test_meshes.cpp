@@ -24,9 +24,10 @@
 #include <jettison/core/Log.h>
 
 // jettison_test_meshes <directory>: the dense test meshes, written as GLB files under <directory>, the
-// test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): two
-// asteroids, displaced icospheres, and a station's kit of a corridor, a junction and a panel. Each
-// has positions, texture coordinates and a material, and no normals, which the cook makes; the panel
+// test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): four
+// asteroids, displaced icospheres, and a station's kit of a corridor, a junction, a panel, a hab and a
+// truss, the last two dense and many-parted, to show meshlets at their best. Each has positions,
+// texture coordinates and a material, and no normals, which the cook makes; the panel
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
 // characters' jointed figure: three meshes, two skins and a clip (docs/characters.md), and a window of
 // an opaque frame and a glass pane in one mesh. The same
@@ -104,7 +105,21 @@ constexpr std::array kAsteroids{
         kSmallAsteroidSubdivisions,
         12.0f,
         {1.2f, 0.9f, 0.9f},
-        1.7f}};
+        1.7f},
+
+    // The asteroid field's other rocks (scene/field.yaml): a long shard and a squat chunk.
+    Asteroid{
+        "models/asteroids/asteroid-shard.glb",
+        kSmallAsteroidSubdivisions,
+        9.0f,
+        {1.7f, 0.6f, 0.8f},
+        2.9f},
+    Asteroid{
+        "models/asteroids/asteroid-chunk.glb",
+        kSmallAsteroidSubdivisions,
+        7.0f,
+        {1.0f, 1.1f, 0.85f},
+        4.6f}};
 
 // The station's kit, in metres: a corridor is a ribbed hull round an inner wall, open at both ends,
 // which a junction crosses with a second; a panel is a plate of tiles parted by grooves. Their
@@ -144,6 +159,108 @@ constexpr float kPanelTrimRepeats = 2.0f;
 constexpr float kPanelGrooveWidth = 0.06f;
 
 constexpr float kPanelGrooveDepth = 0.04f;
+
+// The hab, a pressurised module about Y with a docking port at its foot and its top: a cylinder of
+// plates parted by seams and girdled by hoops, domed at each end, with pipes along it on brackets
+// and equipment boxes over it. Cut to about 8 cm everywhere, so the cook's finest level holds every
+// seam and its coarser cuts flatten them as the hab draws smaller: 229,000 triangles of hull of its
+// 257,000, the meshlets' showcase in the station kit's scene (scene/kit.yaml).
+constexpr std::string_view kHabPath = "models/station/station-hab.glb";
+
+constexpr float kHabRadius = 4.0f;
+
+// The cylinder's half length, and each dome's height past it.
+constexpr float kHabHalfLength = 12.0f;
+
+constexpr float kHabDomeHeight = 1.7f;
+
+constexpr float kPortRadius = 1.0f;
+
+constexpr float kPortLength = 0.8f;
+
+// How far a port's flange stands out from it, and its width, where it meets the dome.
+constexpr float kPortFlange = 0.35f;
+
+constexpr float kPortFlangeWidth = 0.25f;
+
+constexpr int kHabSegmentsAround = 256;
+
+constexpr int kHabRings = 448;
+
+// The points of the profile's polyline along each dome.
+constexpr int kHabDomeSteps = 24;
+
+constexpr int kHabPlatesAround = 16;
+
+constexpr float kHabPlateLength = 2.0f;
+
+constexpr float kHabSeamWidth = 0.12f;
+
+constexpr float kHabSeamDepth = 0.04f;
+
+// How far a plate's middle stands proud of its edges.
+constexpr float kHabPlateBulge = 0.03f;
+
+constexpr float kHabHoopSpacing = 6.0f;
+
+constexpr float kHabHoopWidth = 0.4f;
+
+constexpr float kHabHoopHeight = 0.15f;
+
+// The pipes run the cylinder's length, evenly round it between the plates' seams, their centres
+// standing off the hull, held by a bracket every kHabBracketSpacing.
+constexpr int kHabPipes = 4;
+
+constexpr float kHabPipeRadius = 0.14f;
+
+constexpr float kHabPipeStandoff = 0.35f;
+
+constexpr float kHabBracketSpacing = 3.0f;
+
+constexpr glm::vec3 kHabBracketSize{0.12f, 0.36f, 0.3f};
+
+constexpr int kPipeSides = 20;
+
+constexpr int kPipeRings = 160;
+
+// The equipment boxes: how many are tried, the range of each side's length (along the hull's curve,
+// out from it and along it), and how far from the pipes each stays, as a share of a turn (75 cm),
+// where a try too near one is dropped.
+constexpr int kHabBoxes = 240;
+
+constexpr glm::vec3 kHabBoxSmallest{0.3f, 0.15f, 0.3f};
+
+constexpr glm::vec3 kHabBoxLargest{1.1f, 0.55f, 1.4f};
+
+constexpr float kHabBoxPipeClearance = 0.03f;
+
+// The truss, a square lattice girder along Y from its foot: four longerons, a square of struts at
+// each bay's ends and a diagonal across each face of each bay, every joint a node block. Thin parts
+// a meshlet each, which the cone and the planes cull, and which the coarser cuts merge.
+constexpr std::string_view kTrussPath = "models/station/station-truss.glb";
+
+constexpr float kTrussLength = 16.0f;
+
+constexpr float kTrussWidth = 1.6f;
+
+constexpr int kTrussBays = 10;
+
+constexpr float kLongeronRadius = 0.08f;
+
+constexpr float kStrutRadius = 0.045f;
+
+constexpr int kLongeronSides = 16;
+
+constexpr int kLongeronRings = 96;
+
+constexpr int kStrutSides = 10;
+
+constexpr int kStrutRings = 6;
+
+constexpr float kTrussNode = 0.22f;
+
+// The golden ratio's fraction, which spreads a sequence evenly over [0, 1).
+constexpr float kGoldenFraction = 0.618033988f;
 
 // The jointed figure (docs/characters.md, "Test content"), nearly 2 m tall, facing +Z: a body skinned
 // to its hips and chest, a head skinned to its neck by a skin of its own, and a visor that a child node
@@ -669,6 +786,217 @@ void AddBox(Mesh &mesh, const glm::vec3 &size, const glm::vec3 &centre)
 }
 
 
+// A number in [0, 1) from an index and a salt, the same every run: an integer hash's top 24 bits.
+float Hash(std::uint32_t index, std::uint32_t salt)
+{
+	std::uint32_t value = (index * 0x9e37'79b1u) ^ (salt * 0x85eb'ca77u);
+	value ^= value >> 15;
+	value *= 0x2c1b'3c6du;
+	value ^= value >> 12;
+	value *= 0x297a'2d39u;
+	value ^= value >> 15;
+	return static_cast<float>(value >> 8) / static_cast<float>(1u << 24);
+}
+
+
+// A box of the size about the transform's origin, along its axes, its texture coordinates the
+// origin's.
+void AddPlacedBox(Mesh &mesh, const glm::vec3 &size, const glm::mat4 &transform)
+{
+	const std::size_t first = mesh.positions.size();
+	AddBox(mesh, size, glm::vec3{0.0f});
+	for (std::size_t index = first; index < mesh.positions.size(); ++index)
+		mesh.positions[index] = glm::vec3{transform * glm::vec4{mesh.positions[index], 1.0f}};
+	mesh.texCoords.resize(mesh.positions.size(), glm::vec2{0.0f});
+}
+
+
+// A tube of the radius from one point to another, facing out, open at its ends.
+void AddTube(Mesh &mesh, const glm::vec3 &from, const glm::vec3 &to, float radius, int sides, int rings)
+{
+	const glm::vec3 axis = glm::normalize(to - from);
+	const glm::vec3 helper = std::abs(axis.y) < 0.9f ? glm::vec3{0, 1, 0} : glm::vec3{1, 0, 0};
+
+	// across and up make a right-handed frame with the axis, so the sheet's front is outward.
+	const glm::vec3 across = glm::normalize(glm::cross(axis, helper));
+	const glm::vec3 up = glm::cross(axis, across);
+	AddSheet(
+	    mesh, sides, rings,
+	    [&](glm::vec2 at)
+	    {
+		    const float angle = at.x * kTau;
+		    return from + ((to - from) * at.y) +
+		           (radius * ((std::cos(angle) * across) + (std::sin(angle) * up)));
+	    });
+}
+
+
+// The hab's profile, a radius and a height for each point from its foot's pole to its top's: the
+// port, its flange, the dome, then the same mirrored.
+std::vector<glm::vec2> HabProfile()
+{
+	const float domeStart = std::acos(kPortRadius / kHabRadius);
+	const float domeFoot = -(kHabHalfLength + (kHabDomeHeight * std::sin(domeStart)));
+	const float portFoot = domeFoot - kPortLength;
+	std::vector<glm::vec2> points{
+	    {0.0f, portFoot},
+	    {kPortRadius, portFoot},
+	    {kPortRadius, domeFoot - kPortFlangeWidth},
+	    {kPortRadius + kPortFlange, domeFoot - kPortFlangeWidth},
+	    {kPortRadius + kPortFlange, domeFoot},
+	    {kPortRadius, domeFoot}};
+	for (int step = 1; step <= kHabDomeSteps; ++step)
+	{
+		const float angle =
+		    domeStart * (1.0f - (static_cast<float>(step) / static_cast<float>(kHabDomeSteps)));
+		points.emplace_back(
+		    kHabRadius * std::cos(angle), -(kHabHalfLength + (kHabDomeHeight * std::sin(angle))));
+	}
+	for (std::size_t index = points.size(); index-- > 0;)
+		points.emplace_back(points[index].x, -points[index].y);
+	return points;
+}
+
+
+// The hull's relief at a point of the cylinder: a seam's groove, a hoop's band or a plate's bulge,
+// out from the radius.
+float HabRelief(float angle, float height)
+{
+	const float plateAround = std::fmod(angle / kTau * kHabPlatesAround + kHabPlatesAround, 1.0f);
+	const float plateAlong = std::fmod(height + kHabHalfLength, kHabPlateLength) / kHabPlateLength;
+	const float plateArc = kTau * kHabRadius / kHabPlatesAround;
+	const float toSeam = std::min(
+	    std::min(plateAround, 1.0f - plateAround) * plateArc,
+	    std::min(plateAlong, 1.0f - plateAlong) * kHabPlateLength);
+	const float hoop = std::fmod(height + kHabHalfLength, kHabHoopSpacing);
+	if (std::min(hoop, kHabHoopSpacing - hoop) < kHabHoopWidth / 2.0f)
+		return kHabHoopHeight;
+	if (toSeam < kHabSeamWidth / 2.0f)
+		return -kHabSeamDepth;
+	return kHabPlateBulge * std::sin(kPi * plateAround) * std::sin(kPi * plateAlong);
+}
+
+
+// The angle of a pipe round the hab: between two plates' seams.
+float HabPipeAngle(int pipe)
+{
+	return kTau * ((static_cast<float>(pipe) + 0.5f) / static_cast<float>(kHabPipes) +
+	               (0.5f / static_cast<float>(kHabPlatesAround)));
+}
+
+
+Mesh MakeHab()
+{
+	// The profile's points, each at its distance along it, sampled evenly by that distance.
+	const std::vector<glm::vec2> points = HabProfile();
+	std::vector<float> lengths{0.0f};
+	for (std::size_t index = 1; index < points.size(); ++index)
+		lengths.push_back(lengths.back() + glm::distance(points[index - 1], points[index]));
+	const auto profile = [&](float t)
+	{
+		const float distance = t * lengths.back();
+		const auto after = std::ranges::upper_bound(lengths, distance);
+		if (after == lengths.end())
+			return points.back();
+		const auto index = static_cast<std::size_t>(std::distance(lengths.begin(), after));
+		const float along = (distance - lengths[index - 1]) / (lengths[index] - lengths[index - 1]);
+		return glm::mix(points[index - 1], points[index], along);
+	};
+	Mesh mesh = Lathe(kHabSegmentsAround, kHabRings, profile);
+	const float foot = points.front().y;
+	for (glm::vec3 &position : mesh.positions)
+	{
+		const float radius = glm::length(glm::vec2{position.x, position.z});
+		const float angle = std::atan2(position.z, position.x);
+		mesh.texCoords.emplace_back(0.5f + (angle / kTau), (position.y - foot) / (-2.0f * foot));
+		if (radius <= 0.0f || std::abs(position.y) > kHabHalfLength)
+			continue;
+		const float scale = (radius + HabRelief(angle, position.y)) / radius;
+		position.x *= scale;
+		position.z *= scale;
+	}
+
+	// The pipes, a bracket under each every so often, and a cap over each end.
+	const glm::vec3 alongY{0.0f, 1.0f, 0.0f};
+	const auto frame = [&](float angle, float out, float height)
+	{
+		const glm::vec3 outward{std::cos(angle), 0.0f, std::sin(angle)};
+		const glm::vec3 tangent{-std::sin(angle), 0.0f, std::cos(angle)};
+		return glm::mat4{
+		    glm::vec4{tangent, 0.0f}, glm::vec4{outward, 0.0f}, glm::vec4{alongY, 0.0f},
+		    glm::vec4{(outward * out) + (alongY * height), 1.0f}};
+	};
+	const float pipeOut = kHabRadius + kHabPipeStandoff;
+	for (int pipe = 0; pipe < kHabPipes; ++pipe)
+	{
+		const float angle = HabPipeAngle(pipe);
+		const glm::vec3 outward{std::cos(angle), 0.0f, std::sin(angle)};
+		AddTube(
+		    mesh, (outward * pipeOut) - (alongY * kHabHalfLength),
+		    (outward * pipeOut) + (alongY * kHabHalfLength), kHabPipeRadius, kPipeSides, kPipeRings);
+		for (float height = -kHabHalfLength; height <= kHabHalfLength; height += kHabBracketSpacing)
+			AddPlacedBox(
+			    mesh, kHabBracketSize, frame(angle, kHabRadius + (kHabBracketSize.y / 2.0f), height));
+		for (const float end : {-kHabHalfLength, kHabHalfLength})
+			AddPlacedBox(mesh, glm::vec3{3.0f * kHabPipeRadius}, frame(angle, pipeOut, end));
+	}
+
+	// The equipment, spread over the cylinder clear of the hoops' ends and the pipes.
+	for (int box = 0; box < kHabBoxes; ++box)
+	{
+		const auto index = static_cast<std::uint32_t>(box);
+		const float angle = kTau * std::fmod(static_cast<float>(box) * kGoldenFraction, 1.0f);
+		const float nearestPipe =
+		    std::abs(std::remainder(angle - HabPipeAngle(0), kTau / static_cast<float>(kHabPipes)));
+		if (nearestPipe < kHabBoxPipeClearance * kTau)
+			continue;
+		const glm::vec3 size = glm::mix(
+		    kHabBoxSmallest, kHabBoxLargest, glm::vec3{Hash(index, 1), Hash(index, 2), Hash(index, 3)});
+		const float height = (kHabHalfLength - size.z) * ((2.0f * Hash(index, 4)) - 1.0f);
+		AddPlacedBox(mesh, size, frame(angle, kHabRadius + (size.y / 2.0f), height));
+	}
+	return mesh;
+}
+
+
+Mesh MakeTruss()
+{
+	Mesh mesh;
+	const float half = kTrussWidth / 2.0f;
+	const float bay = kTrussLength / static_cast<float>(kTrussBays);
+	const std::array<glm::vec2, 4> corners{
+	    glm::vec2{-half, -half}, glm::vec2{half, -half}, glm::vec2{half, half}, glm::vec2{-half, half}};
+	const auto at = [&](std::size_t corner, int level)
+	{
+		const glm::vec2 &place = corners[corner % corners.size()];
+		return glm::vec3{place.x, bay * static_cast<float>(level), place.y};
+	};
+	for (std::size_t corner = 0; corner < corners.size(); ++corner)
+		AddTube(
+		    mesh, at(corner, 0), at(corner, kTrussBays), kLongeronRadius, kLongeronSides,
+		    kLongeronRings);
+	for (int level = 0; level <= kTrussBays; ++level)
+		for (std::size_t corner = 0; corner < corners.size(); ++corner)
+		{
+			AddPlacedBox(
+			    mesh, glm::vec3{kTrussNode}, glm::translate(glm::mat4{1.0f}, at(corner, level)));
+			AddTube(
+			    mesh, at(corner, level), at(corner + 1, level), kStrutRadius, kStrutSides, kStrutRings);
+
+			// Each face's diagonal leans one way in a bay and the other in the next.
+			if (level < kTrussBays)
+			{
+				const bool forward = level % 2 == 0;
+				AddTube(
+				    mesh, at(forward ? corner : corner + 1, level),
+				    at(forward ? corner + 1 : corner, level + 1), kStrutRadius, kStrutSides,
+				    kStrutRings);
+			}
+		}
+	return mesh;
+}
+
+
 // A box about its node's origin.
 Mesh MakeVisor()
 {
@@ -938,6 +1266,8 @@ int main(int argc, char **argv)
 		Write(root, kCorridorPath, MakeCorridor(), kHull);
 		Write(root, kJunctionPath, MakeJunction(), kHull);
 		Write(root, kPanelPath, MakePanel(), kHull);
+		Write(root, kHabPath, MakeHab(), kHull);
+		Write(root, kTrussPath, MakeTruss(), kHull);
 		Core::WriteFileDurably(root / kFigurePath, WriteFigure());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFigurePath).string());
 		Core::WriteFileDurably(root / kWindowPath, WriteWindow());
