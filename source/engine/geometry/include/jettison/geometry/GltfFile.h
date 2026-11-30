@@ -157,6 +157,14 @@ class GltfFile
 		return m_cookKey;
 	}
 
+	// A hash of the bytes it was parsed from: what is made from the same file (a model's geometry and
+	// the rig that poses it, each from a parse of its own) carries it, so the two are known to be of
+	// one version of the file. A .gltf's buffer files are not in it, only its JSON.
+	std::uint64_t Stamp() const
+	{
+		return m_stamp;
+	}
+
   private:
 	GltfFile(std::unique_ptr<fastgltf::Asset> pAsset, std::string name);
 
@@ -166,6 +174,7 @@ class GltfFile
 	std::vector<MeshSets> m_sets;
 	std::vector<std::string> m_libraryMaterials;
 	std::string m_cookKey;
+	std::uint64_t m_stamp{0};
 };
 
 // Whether two primitives read the same accessors for every attribute, so a reader reads their vertices

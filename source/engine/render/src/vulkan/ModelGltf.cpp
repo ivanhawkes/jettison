@@ -271,7 +271,10 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
 		const fastgltf::Node &node = asset.nodes[nodeIndex];
-		if (!node.meshIndex || !drawn[nodeIndex])
+
+		// A collision- node's mesh is the collision bake's, never drawn, as the cook strips it.
+		if (!node.meshIndex || !drawn[nodeIndex] ||
+		    std::string_view{node.name}.starts_with(Geometry::kCollisionNodePrefix))
 			continue;
 		if (*node.meshIndex >= asset.meshes.size())
 			throw std::runtime_error("glTF mesh index is out of range: " + path);
@@ -290,6 +293,7 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 
 	// A model is named as its file, with its mesh's index when the file has several.
 	auto pSet = std::make_unique<ModelSet>();
+	pSet->source = file.Stamp();
 	pSet->meshes.resize(asset.meshes.size());
 	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
 		if (skinJoints[mesh])

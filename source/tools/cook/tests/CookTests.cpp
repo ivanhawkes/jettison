@@ -677,6 +677,35 @@ TEST_CASE("A material naming an image the cook encodes names its KTX 2, and one 
 	CHECK(
 	    Read(fixture.output / "materials" / "panel.material.yaml") ==
 	    Read(fixture.source / "materials" / "panel.material.yaml"));
+
+	// An image the model references as well is cooked loose too, for the material to read.
+	WriteText(
+	    fixture.source / "materials" / "shared.material.yaml",
+	    "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: "
+	    "models/textures/terrain-color.png\n");
+	CHECK(fixture.Run().refusals.empty());
+	CHECK(fs::exists(fixture.output / "models" / "textures" / "terrain-color.ktx2"));
+}
+
+
+TEST_CASE("A library material a refused model binds keeps its last cooked file, as the model its GLB")
+{
+	const Fixture fixture{"library-held"};
+	REQUIRE(fixture.Run().refusals.empty());
+	const fs::path cooked = fixture.output / "materials" / "panel.material.yaml";
+	const std::string before = ReadText(cooked);
+	WriteText(
+	    fixture.source / "materials" / "panel.material.yaml",
+	    "version: 1\nprogram: mesh\nvertexColor: wear\n");
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.size() == 1);
+	CHECK(Mentions(report.refusals, "the colour set 'wear'"));
+	CHECK(ReadText(cooked) == before);
+
+	// Once the model takes it again, the material is cooked as it is now.
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	CHECK(fixture.Run().refusals.empty());
+	CHECK(ReadText(cooked) == "version: 1\nprogram: mesh\n");
 }
 
 
@@ -1074,6 +1103,17 @@ TEST_CASE(
 	WriteText(
 	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n");
 	CHECK(fixture.Run().refusals.empty());
+
+	// Fields of the wrong type are refused, as the material cache would refuse them, not read as
+	// absent.
+	WriteText(material, "version: 1\nprogram: mesh\ntextures: broken\n");
+	CHECK(refusal().find("its textures are not a list") != std::string::npos);
+	WriteText(material, "version: 1\nprogram: mesh\nvertexColor: [wear]\n");
+	CHECK(refusal().find("its vertexColor is not a role's name") != std::string::npos);
+	WriteText(
+	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n"
+	              "    uv: {set: trim}\n");
+	CHECK(refusal().find("a texture's uv is not a role's name") != std::string::npos);
 
 	// A file that does not read is refused, naming it.
 	WriteText(material, "textures: [");

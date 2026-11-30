@@ -107,7 +107,7 @@ TEST_CASE("Rig: a linear clip is sampled between its keys")
 }
 
 
-TEST_CASE("Rig: each mesh node is posed with its own skin, its joints relative to it")
+TEST_CASE("Rig: each mesh node is posed with its own skin, its joints in the model's space")
 {
 	// The sliding rig with two more mesh nodes: one on the child with no skin, which the child's
 	// transform alone places, and one a metre along X skinned to the child alone.
@@ -126,12 +126,23 @@ TEST_CASE("Rig: each mesh node is posed with its own skin, its joints relative t
 	CHECK(poses[1].transform[3].x == doctest::Approx(0.5f));
 	CHECK(poses[1].transform[3].y == doctest::Approx(1.0f));
 	REQUIRE(poses[2].jointMatrices.size() == 1);
-	CHECK(poses[2].transform[3].x == doctest::Approx(1.0f));
 
-	// The joint is half a metre along X and a metre up in the model, so half a metre back along X
-	// from the node it is relative to.
-	CHECK(poses[2].jointMatrices[0][3].x == doctest::Approx(-0.5f));
+	// A skinned mesh is placed by its joints alone, whatever its node's transform: the joint is half
+	// a metre along X and a metre up in the model.
+	CHECK(poses[2].transform == glm::mat4{1.0f});
+	CHECK(poses[2].jointMatrices[0][3].x == doctest::Approx(0.5f));
 	CHECK(poses[2].jointMatrices[0][3].y == doctest::Approx(1.0f));
+
+	// Its node scaled to nothing, on one axis or all three, leaves its joints as they were.
+	for (const glm::vec3 scale : {glm::vec3{0.0f, 1.0f, 1.0f}, glm::vec3{0.0f}})
+	{
+		Rig flat = rig;
+		flat.nodes[2].scale = scale;
+		std::vector<MeshPose> flatPoses;
+		flat.EvaluatePose("slide", 0.5f, flatPoses);
+		CHECK(flatPoses[2].jointMatrices == poses[2].jointMatrices);
+		CHECK(flatPoses[2].transform == glm::mat4{1.0f});
+	}
 	CHECK(rig.HasSkin());
 	rig.meshes = {{1, 1, {}}};
 	CHECK_FALSE(rig.HasSkin());
@@ -465,6 +476,27 @@ TEST_CASE("Rig loader: only the nodes of the file's scene are posed, as its coll
 	REQUIRE(rig.meshes.size() == 1);
 	CHECK(rig.meshes[0].nodeIndex == 0);
 	CHECK(Jettison::Geometry::SceneNodes(file->Asset()) == std::vector<bool>{true, false, false});
+
+	// The rig is of this version of the file: another parse of the same bytes is the same version,
+	// and of other bytes another.
+	CHECK(rig.source == file->Stamp());
+	CHECK(ModelFile::Parse(bytes, "models/scenes.gltf")->Stamp() == file->Stamp());
+	auto moved = bytes;
+	moved.push_back(std::byte{' '});
+	CHECK(ModelFile::Parse(moved, "models/scenes.gltf")->Stamp() != file->Stamp());
+}
+
+
+TEST_CASE("Rig loader: a collision- node in the scene is not posed, its mesh never drawn")
+{
+	const auto bytes = TriangleFile(R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]},
+			{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"nodes": [{"mesh": 0}, {"mesh": 1, "name": "collision-hull"}],
+		"scenes": [{"nodes": [0, 1]}], "scene": 0)");
+	const auto file = ModelFile::Parse(bytes, "models/collision.gltf");
+	const Rig rig = ReadGltfRig(*file);
+	REQUIRE(rig.meshes.size() == 1);
+	CHECK(rig.meshes[0].nodeIndex == 0);
 }
 
 
@@ -583,4 +615,28 @@ TEST_CASE("Rig loader: a socket- node is found by name, at rest in the model's s
 		CHECK((*transform)[3] == glm::vec4{2.0f, 1.0f, 0.0f, 1.0f});
 		CHECK(!rig.SocketTransform("engine-r").has_value());
 	}
+}
+
+
+TEST_CASE("Rig: a hierarchy as deep as the reader allows is posed without recursion")
+{
+	// A chain of 100,000 nodes stored leaf first, each a centimetre along X from its parent, with a
+	// mesh on the leaf: its world transform is the whole chain's.
+	constexpr std::size_t kDepth = 100'000;
+	Rig rig;
+	rig.nodes.resize(kDepth);
+	for (std::size_t index = 0; index < kDepth; ++index)
+	{
+		rig.nodes[index].translation = {0.01f, 0.0f, 0.0f};
+		rig.nodes[index].parent = index + 1 < kDepth ? static_cast<int>(index + 1) : -1;
+	}
+	rig.meshes.push_back({0, 0, {}});
+	std::vector<MeshPose> poses;
+	rig.EvaluatePose("", 0.0f, poses);
+	REQUIRE(poses.size() == 1);
+	CHECK(poses[0].transform[3].x == doctest::Approx(1000.0f).epsilon(1e-3));
+
+	// A cycle is still refused.
+	rig.nodes[kDepth - 1].parent = 0;
+	CHECK_THROWS_AS(rig.EvaluatePose("", 0.0f, poses), std::runtime_error);
 }

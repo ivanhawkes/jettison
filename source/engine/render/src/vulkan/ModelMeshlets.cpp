@@ -85,7 +85,46 @@ constexpr std::size_t kTriangleBytes = 3;
 
 // The bits of a draw entry's counts the vertex count takes, below the triangle count.
 constexpr unsigned kTriangleCountShift = 16;
+
+// The components glTF gives a texture coordinate set, and a colour set (VEC3 or VEC4), which the
+// stages read into a vec4: a page's stream of another width is not drawn.
+constexpr std::uint32_t kTexCoordComponents = 2;
+constexpr std::uint32_t kColorComponentsLeast = 3;
+constexpr std::uint32_t kColorComponentsMost = 4;
+
+constexpr std::string_view kTexCoordPrefix = "TEXCOORD_";
+constexpr std::string_view kColorPrefix = "COLOR_";
+
+
+// Whether the stages can read a stream of a set as its name says it is: two components for a
+// texture coordinate set, three or four for a colour set. Other streams are not set ones.
+bool SetStreamFits(const Geometry::MeshletStream &stream)
+{
+	if (stream.name.starts_with(kTexCoordPrefix))
+		return stream.components == kTexCoordComponents;
+	if (stream.name.starts_with(kColorPrefix))
+		return stream.components >= kColorComponentsLeast && stream.components <= kColorComponentsMost;
+	return true;
+}
 } // namespace
+
+
+void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name)
+{
+	meshlets.pages.clear();
+	meshlets.pageOffsets.assign(1, 0);
+	for (std::size_t page = 0; page < meshlets.file.pages.size(); ++page)
+	{
+		const std::vector<std::byte> decoded = Geometry::DecodeMeshletPage(meshlets.file, page, name);
+		if (decoded.size() > kMeshletDecodedLimit - meshlets.pages.size())
+			throw std::runtime_error(
+			    std::format(
+			        "{}: its pages decode to more than the {} bytes a model's meshlets may hold", name,
+			        kMeshletDecodedLimit));
+		meshlets.pages.insert(meshlets.pages.end(), decoded.begin(), decoded.end());
+		meshlets.pageOffsets.push_back(meshlets.pages.size());
+	}
+}
 
 
 MeshletGeometry PackMeshlets(
@@ -163,9 +202,11 @@ MeshletGeometry PackMeshlets(
 	{
 		const std::span streams{file.streams.data() + pPart->firstStream, pPart->streamCount};
 		for (const Geometry::MeshletStream &stream : streams)
-			if (!StreamType(stream))
+			if (!StreamType(stream) || !SetStreamFits(stream))
 				throw refuse(
-				    std::format("its stream {} is of a type the stages do not read", stream.name));
+				    std::format(
+				        "its stream {} is of a type or width ({} components) the stages do not read",
+				        stream.name, stream.components));
 		const auto find = [&](std::string_view name) -> const Geometry::MeshletStream *
 		{
 			const auto found = std::ranges::find(streams, name, &Geometry::MeshletStream::name);
@@ -200,11 +241,15 @@ MeshletGeometry PackMeshlets(
 				triangleCount += file.meshlets[meshlet].triangleCount;
 			const std::size_t decoded = at - sizeof kMissingColor +
 			                            AlignUp(kTriangleBytes * triangleCount, sizeof(std::uint32_t));
+			if (pageIndex + std::size_t{1} >= meshlets.pageOffsets.size() ||
+			    meshlets.pageOffsets[pageIndex + 1] - meshlets.pageOffsets[pageIndex] < decoded)
+				throw refuse(
+				    std::format("its page {} decodes to less than its meshlets hold", pageIndex));
 			bytes.resize(data + sizeof kMissingColor + decoded);
 			std::memcpy(bytes.data() + data, kMissingColor.data(), sizeof kMissingColor);
 			std::memcpy(
 			    bytes.data() + data + sizeof kMissingColor,
-			    meshlets.pages.data() + std::size_t{pageIndex} * Geometry::kMeshletPageBytes, decoded);
+			    meshlets.pages.data() + meshlets.pageOffsets[pageIndex], decoded);
 
 			const auto entry = [&](const Geometry::MeshletStream &stream, glm::vec4 dequant)
 			{
@@ -293,13 +338,15 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 	if (!info)
 		return indexed(std::format("its page file {} has no GLB in any mount to be beside", pagePath));
 	const std::string &mount = files.Mounts()[info->mount].name;
-	std::optional<std::vector<std::byte>> bytes = files.ReadInMount(info->mount, pagePath);
-	if (!bytes)
-		return indexed(std::format("its page file {} is not in its mount '{}'", pagePath, mount));
 
+	// The page file is the GLB's to draw with, not to load: whatever reading it throws (a loose file
+	// that will not open, a pack entry that will not decompress) leaves the GLB drawing indexed.
 	auto pMeshlets = std::make_unique<ModelMeshlets>();
 	try
 	{
+		std::optional<std::vector<std::byte>> bytes = files.ReadInMount(info->mount, pagePath);
+		if (!bytes)
+			return indexed(std::format("its page file {} is not in its mount '{}'", pagePath, mount));
 		pMeshlets->file = Geometry::ReadMeshletFile(*bytes, pagePath);
 		if (pMeshlets->file.cookKey != glb.CookKey())
 			return indexed(
@@ -310,15 +357,7 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 			return indexed(
 			    std::format(
 			        "its page file {} in mount '{}' is not its pair: {}", pagePath, mount, mismatch));
-		pMeshlets->pages.resize(pMeshlets->file.pages.size() * Geometry::kMeshletPageBytes);
-		for (std::size_t page = 0; page < pMeshlets->file.pages.size(); ++page)
-		{
-			const std::vector<std::byte> decoded =
-			    Geometry::DecodeMeshletPage(pMeshlets->file, page, pagePath);
-			std::ranges::copy(
-			    decoded, pMeshlets->pages.begin() +
-			                 static_cast<std::ptrdiff_t>(page * Geometry::kMeshletPageBytes));
-		}
+		DecodeMeshletPages(*pMeshlets, pagePath);
 	}
 	catch (const std::exception &error)
 	{

@@ -251,8 +251,17 @@ void Check(const MeshletFile &file, std::string_view name)
 				    (meshlet.refined >= 0 && Within(
 				                                 static_cast<std::uint32_t>(meshlet.refined), 1,
 				                                 part.firstGroup, part.groupCount));
+				// Simplified from a finer group, one of a lower depth whose error is no more than its
+				// own group's: a link to itself, or to a coarser group, makes a cut with nothing in it.
+				const bool refinedFiner =
+				    meshlet.refined == -1 ||
+				    (refinedWithin &&
+				     file.groups[static_cast<std::uint32_t>(meshlet.refined)].depth <
+				         file.groups[meshlet.group].depth &&
+				     file.groups[static_cast<std::uint32_t>(meshlet.refined)].bounds.error <=
+				         file.groups[meshlet.group].bounds.error);
 				if (!ValidBounds(meshlet.bounds) || !ValidCone(meshlet.coneAxis, meshlet.coneCutoff) ||
-				    !refinedWithin || meshlet.page != page || meshlet.firstVertex != vertices ||
+				    !refinedFiner || meshlet.page != page || meshlet.firstVertex != vertices ||
 				    meshlet.firstTriangle != triangles || meshlet.vertexCount == 0 ||
 				    meshlet.vertexCount > file.settings.maxVertices || meshlet.triangleCount == 0 ||
 				    meshlet.triangleCount > file.settings.maxTriangles)

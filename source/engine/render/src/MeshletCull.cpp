@@ -2,6 +2,7 @@
 
 #include <jettison/geometry/Meshlets.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <format>
@@ -198,4 +199,23 @@ std::string CheckKeptMeshlets(
 	}
 	return {};
 }
+std::vector<MeshletDispatch> MeshletDispatches(
+    std::uint32_t meshletCount, std::uint32_t instanceCount, std::uint32_t taskGroup)
+{
+	std::vector<MeshletDispatch> dispatches;
+	const std::uint64_t runMeshlets = std::uint64_t{kMinTaskWorkGroups} * taskGroup;
+	for (std::uint64_t first = 0; first < meshletCount; first += runMeshlets)
+	{
+		const auto count =
+		    static_cast<std::uint32_t>(std::min<std::uint64_t>(runMeshlets, meshletCount - first));
+		const std::uint32_t groups = (count + taskGroup - 1) / taskGroup;
+		const std::uint32_t rows = std::min(kMinTaskWorkGroups, kMinTaskWorkGroupTotal / groups);
+		for (std::uint32_t instance = 0; instance < instanceCount; instance += rows)
+			dispatches.push_back(
+			    {static_cast<std::uint32_t>(first), count, instance, groups,
+			     std::min(rows, instanceCount - instance)});
+	}
+	return dispatches;
+}
+
 } // namespace Jettison::Render

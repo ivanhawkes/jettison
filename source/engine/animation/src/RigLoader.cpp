@@ -123,6 +123,7 @@ Rig ReadGltfRig(const ModelFile &file)
 		throw std::runtime_error("glTF model has no nodes: " + label);
 
 	Rig rig;
+	rig.source = file.Stamp();
 	rig.nodes.resize(asset.nodes.size());
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 		rig.nodes[nodeIndex] = ReadNode(asset.nodes[nodeIndex]);
@@ -144,7 +145,9 @@ Rig ReadGltfRig(const ModelFile &file)
 		if (const std::string_view name{node.name}; name.starts_with(Geometry::kSocketNodePrefix))
 			rig.sockets.push_back(
 			    {std::string{name.substr(Geometry::kSocketNodePrefix.size())}, nodeIndex});
-		if (!node.meshIndex || !drawn[nodeIndex])
+		// A collision- node's mesh is the collision bake's, never drawn, as the cook strips it.
+		if (!node.meshIndex || !drawn[nodeIndex] ||
+		    std::string_view{node.name}.starts_with(Geometry::kCollisionNodePrefix))
 			continue;
 		if (*node.meshIndex >= asset.meshes.size())
 			throw std::runtime_error("glTF mesh index is out of range: " + label);

@@ -761,15 +761,17 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 		REQUIRE(pMeshlets != nullptr);
 		CHECK_FALSE(pMeshlets->file.parts.empty());
 		CHECK(pMeshlets->file.pageData.empty());
-		CHECK(pMeshlets->pages.size() == pMeshlets->file.pages.size() * Geometry::kMeshletPageBytes);
 		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(pages, "crate.meshlets");
+		REQUIRE(pMeshlets->pageOffsets.size() == file.pages.size() + 1);
+		CHECK(pMeshlets->pages.size() == pMeshlets->pageOffsets.back());
 		const std::vector<std::byte> last =
 		    Geometry::DecodeMeshletPage(file, file.pages.size() - 1, "crate");
+		CHECK(pMeshlets->pages.size() - pMeshlets->pageOffsets[file.pages.size() - 1] == last.size());
 		CHECK(
 		    std::equal(
 		        last.begin(), last.end(),
-		        pMeshlets->pages.begin() + static_cast<std::ptrdiff_t>(
-		                                       (file.pages.size() - 1) * Geometry::kMeshletPageBytes)));
+		        pMeshlets->pages.begin() +
+		            static_cast<std::ptrdiff_t>(pMeshlets->pageOffsets[file.pages.size() - 1])));
 	}
 
 	// A mod's uncooked GLB over the cooked base draws indexed, and so does a mod's cooked one whose
@@ -792,6 +794,12 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 	put("mod", "crate.meshlets", std::vector<std::byte>(pages.begin(), pages.begin() + 40));
 	CHECK(meshlets() == nullptr);
 
+	// A page file that cannot be read (a directory in its place) leaves the GLB to draw indexed.
+	std::filesystem::remove(directory / "mod" / "models" / "crate.meshlets");
+	std::filesystem::create_directories(directory / "mod" / "models" / "crate.meshlets");
+	CHECK(meshlets() == nullptr);
+	std::filesystem::remove_all(directory / "mod" / "models" / "crate.meshlets");
+
 	// The mod's own pair.
 	put("mod", "crate.meshlets", pages);
 	CHECK(meshlets() != nullptr);
@@ -808,15 +816,7 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	ModelMeshlets meshlets;
 	meshlets.file = Geometry::ReadMeshletFile(
 	    ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
-	meshlets.pages.resize(meshlets.file.pages.size() * Geometry::kMeshletPageBytes);
-	for (std::size_t page = 0; page < meshlets.file.pages.size(); ++page)
-	{
-		const std::vector<std::byte> decoded =
-		    Geometry::DecodeMeshletPage(meshlets.file, page, "asteroid-small.meshlets");
-		std::ranges::copy(
-		    decoded,
-		    meshlets.pages.begin() + static_cast<std::ptrdiff_t>(page * Geometry::kMeshletPageBytes));
-	}
+	DecodeMeshletPages(meshlets, "asteroid-small.meshlets");
 	const MeshletGeometry geometry = PackMeshlets(meshlets, *pGlb, 0);
 	const fastgltf::Asset &asset = pGlb->Asset();
 	const std::uint32_t finest = pGlb->Levels(0).front().primitiveCount;
@@ -898,4 +898,19 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	CHECK_THROWS_WITH_AS(
 	    PackMeshlets(larger, *pGlb, 0), doctest::Contains("asteroid-small.glb"), std::runtime_error);
 	CHECK(PackMeshlets(meshlets, *pGlb, 1).bytes.empty());
+
+	// A set's stream wider than the stages read it (a float9 texture coordinate set) is not drawn.
+	ModelMeshlets wide = meshlets;
+	for (Geometry::MeshletStream &stream : wide.file.streams)
+		if (stream.name == "TEXCOORD_0")
+			stream.components = 9;
+	CHECK_THROWS_WITH_AS(
+	    PackMeshlets(wide, *pGlb, 0), doctest::Contains("TEXCOORD_0"), std::runtime_error);
+
+	// A page that decodes to less than its meshlets hold is refused, not read past.
+	ModelMeshlets cut = meshlets;
+	cut.pages.resize(cut.pageOffsets[1] - 1);
+	cut.pageOffsets.resize(2);
+	cut.pageOffsets[1] = cut.pages.size();
+	CHECK_THROWS_WITH_AS(PackMeshlets(cut, *pGlb, 0), doctest::Contains("page 0"), std::runtime_error);
 }

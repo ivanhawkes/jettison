@@ -21,7 +21,9 @@ bool KeyLess(const BatchKey &left, const BatchKey &right)
 		return pointerLess(left.material, right.material);
 	if (left.stencil != right.stencil)
 		return left.stencil < right.stencil;
-	return left.primitives < right.primitives;
+	if (left.primitives != right.primitives)
+		return left.primitives < right.primitives;
+	return left.meshlets < right.meshlets;
 }
 
 

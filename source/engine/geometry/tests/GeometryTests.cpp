@@ -1869,6 +1869,19 @@ TEST_CASE("A meshlet file that does not hold what it claims is refused, naming i
 	edited = file;
 	edited.meshlets.back().refined = static_cast<std::int32_t>(file.groups.size());
 	refused(edited, "a refined group past the groups");
+
+	// A meshlet simplified from its own group, or from one no finer, is in no cut at any threshold.
+	const auto linked = std::ranges::find_if(
+	    file.meshlets, [](const Geometry::Meshlet &meshlet) { return meshlet.refined != -1; });
+	REQUIRE(linked != file.meshlets.end());
+	const auto linkedIndex = static_cast<std::size_t>(linked - file.meshlets.begin());
+	edited = file;
+	edited.meshlets[linkedIndex].refined = static_cast<std::int32_t>(linked->group);
+	refused(edited, "a meshlet simplified from its own group");
+	edited = file;
+	edited.groups[static_cast<std::size_t>(linked->refined)].bounds.error =
+	    file.groups[linked->group].bounds.error * 2.0f + 1.0f;
+	refused(edited, "a meshlet simplified from a group of more error than its own");
 	edited = file;
 	edited.pages.back().size += 1;
 	refused(edited, "a page past the page data");

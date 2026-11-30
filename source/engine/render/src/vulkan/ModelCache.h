@@ -53,8 +53,8 @@ class ModelCache
 
 	// Registers the model loader, so a renderer is made once per resource manager. The model file's
 	// own loader is the animation module's (Animation::RegisterRigLoader), registered before a model
-	// is first resolved.
-	void Init();
+	// is first resolved. Where the meshlet path is off, no page file is read, decoded or uploaded.
+	void Init(bool meshlets);
 
 	// Releases every model and frees everything, queued or not: the device has to be idle.
 	void Destroy();

@@ -5,18 +5,22 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include <jettison/core/Assert.h>
+#include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
 
 namespace Jettison::Render
 {
 namespace
 {
+constexpr Core::Category kRender{"render"};
+
 // A stream's values and the table's entries are read a 32-bit word at a time (mesh_vertex.glsl), so
 // every offset and stride is whole words; a stream starts on kStreamTableAlignment, a vec4's.
 constexpr std::size_t kStreamWord = 4;
@@ -171,11 +175,26 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name)
 	JETTISON_VERIFY(IsStreamTableAligned(m_streamAddress));
 	if (!m_meshletBytes.empty())
 	{
-		m_meshletBuffer = deviceContext.CreateDeviceBuffer(
-		    m_meshletBytes.data(), m_meshletBytes.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-		    name + "-meshlets", kStreamTableAlignment);
-		m_meshletAddress = deviceContext.GetBufferAddress(m_meshletBuffer);
-		JETTISON_VERIFY(IsStreamTableAligned(m_meshletAddress));
+		// The meshlets are a second way to draw what the buffers above already draw: one that does
+		// not fit on the device leaves the model drawing indexed.
+		try
+		{
+			m_meshletBuffer = deviceContext.CreateDeviceBuffer(
+			    m_meshletBytes.data(), m_meshletBytes.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+			    name + "-meshlets", kStreamTableAlignment);
+			m_meshletAddress = deviceContext.GetBufferAddress(m_meshletBuffer);
+			JETTISON_VERIFY(IsStreamTableAligned(m_meshletAddress));
+		}
+		catch (const std::exception &error)
+		{
+			deviceContext.DestroyBuffer(m_meshletBuffer);
+			m_meshletAddress = 0;
+			m_meshletRanges.clear();
+			m_meshletTables.reset();
+			Core::Log(
+			    Core::Severity::Warning, kRender, "model {} draws on the indexed path: {}", name,
+			    error.what());
+		}
 	}
 
 	// The device has its copy; the primitives keep their index counts, and the bounds are made.

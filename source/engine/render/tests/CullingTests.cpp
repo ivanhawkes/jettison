@@ -342,6 +342,18 @@ TEST_CASE("Culling: bounds through a transform keep every vertex inside")
 		const glm::dvec3 world{transform * glm::dvec4{local, 1.0}};
 		CHECK(glm::length(world - sphere.center) <= sphere.radius * (1.0 + 1e-9));
 	}
+
+	// A child turned under a parent scaled unevenly is sheared: its longest axis is sqrt(2.5) long,
+	// but it stretches along the parent's x by 2, which the bounds still hold.
+	const glm::dmat4 sheared = glm::scale(glm::dmat4{1.0}, glm::dvec3{2.0, 1.0, 1.0}) *
+	                           glm::rotate(glm::dmat4{1.0}, glm::radians(45.0), glm::dvec3{0, 0, 1});
+	CHECK(MaxScale(sheared) >= 2.0);
+	const BoundingSphere shearedSphere = TransformBounds(bounds, sheared);
+	for (const glm::dvec3 &local : SurfacePoints({glm::dvec3{bounds.center}, double{bounds.radius}}))
+	{
+		const glm::dvec3 world{sheared * glm::dvec4{local, 1.0}};
+		CHECK(glm::length(world - shearedSphere.center) <= shearedSphere.radius * (1.0 + 1e-9));
+	}
 }
 
 

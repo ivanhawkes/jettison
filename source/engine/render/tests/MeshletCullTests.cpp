@@ -396,3 +396,35 @@ TEST_CASE("Meshlet culling: the meshlet check finds a meshlet the GPU dropped or
 
 	CHECK_THROWS(CheckKeptMeshlets(view, instance, rock.tables, kept, kFirstBit + 64));
 }
+
+
+TEST_CASE("Meshlet culling: a draw's dispatches stay within every device's task workgroup limits")
+{
+	const auto check = [](std::uint32_t meshlets, std::uint32_t instances)
+	{
+		CAPTURE(meshlets);
+		CAPTURE(instances);
+		const std::vector<MeshletDispatch> dispatches = MeshletDispatches(meshlets, instances, 32);
+		std::uint64_t covered = 0;
+		for (const MeshletDispatch &dispatch : dispatches)
+		{
+			CHECK(dispatch.groups <= kMinTaskWorkGroups);
+			CHECK(dispatch.rows <= kMinTaskWorkGroups);
+			CHECK(std::uint64_t{dispatch.groups} * dispatch.rows <= kMinTaskWorkGroupTotal);
+			CHECK(std::uint64_t{dispatch.groups} * 32 >= dispatch.meshletCount);
+			CHECK(dispatch.firstMeshlet + dispatch.meshletCount <= meshlets);
+			CHECK(dispatch.firstInstance + dispatch.rows <= instances);
+			covered += std::uint64_t{dispatch.meshletCount} * dispatch.rows;
+		}
+
+		// Each meshlet of each instance is in one dispatch: the runs tile both ranges.
+		CHECK(covered == std::uint64_t{meshlets} * instances);
+		return dispatches.size();
+	};
+	CHECK(check(100, 1) == 1);
+	CHECK(check(kMinTaskWorkGroups * 32, 1) == 1);
+	CHECK(check(kMinTaskWorkGroups * 32 + 1, 1) == 2);
+	CHECK(check(kMinTaskWorkGroups * 32 + 1, 3) == 2);
+	check(64, 200'000);
+	check(kMinTaskWorkGroups * 64, 70);
+}

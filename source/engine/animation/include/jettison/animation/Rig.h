@@ -63,6 +63,10 @@ struct Rig
 	// In node order.
 	std::vector<RigSocket> sockets;
 
+	// The version of the model file it was read from (Geometry::GltfFile::Stamp), which each pose
+	// carries.
+	std::uint64_t source{0};
+
 	// Whether any of its mesh nodes has a skin.
 	bool HasSkin() const;
 
@@ -78,8 +82,9 @@ struct Rig
 
 	// Poses the rig at time seconds into the named clip, or at rest for an empty name, and writes a
 	// pose for each mesh node, in the order of meshes: the node's transform, and for a skinned one a
-	// matrix per joint in the node's space. Throws for a clip the rig does not have and for a hierarchy
-	// with a cycle: both are load-time errors that reached the frame loop.
+	// matrix per joint in the model's space and the identity for the transform. Throws for a clip the
+	// rig does not have and for a hierarchy with a cycle: both are load-time errors that reached the
+	// frame loop.
 	void EvaluatePose(std::string_view animationName, float time, std::vector<MeshPose> &poses) const;
 
 	// The named socket's transform in the model's space, at rest; nothing for a name the rig lacks.

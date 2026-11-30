@@ -1,5 +1,7 @@
 #include <jettison/geometry/GltfFile.h>
 
+#include <jettison/core/Hash.h>
+
 #include "Extras.h"
 
 #include <fastgltf/core.hpp>
@@ -1039,6 +1041,8 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	std::unique_ptr<GltfFile> pFile{
 	    new GltfFile{std::make_unique<fastgltf::Asset>(std::move(asset)), std::move(label)}};
 	pFile->m_cookKey = std::move(extras.cookKey);
+
+	pFile->m_stamp = Core::Fnv1a64({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
 	pFile->m_libraryMaterials.resize(pFile->m_pAsset->materials.size());
 	for (auto &[material, path] : extras.materials)
 	{

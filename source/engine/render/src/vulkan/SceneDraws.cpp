@@ -112,7 +112,11 @@ std::vector<SceneDrawCommand> CollectDraws(
 		}
 		for (std::size_t part = 0; part < skeleton->meshes.size(); ++part)
 		{
+			// A reload publishes the model's geometry and its rig apart: until both are of one version
+			// of the file, a pose could name another version's meshes or joints, so the part waits.
 			const Animation::MeshPose &pose = skeleton->meshes[part];
+			if (pose.source != set->source)
+				continue;
 			if (const Model *model = set->Mesh(pose.mesh))
 				AddDraw(
 				    registry, entity, static_cast<std::uint32_t>(part), mesh, *model, &pose,

@@ -375,6 +375,11 @@ class Renderer
 		};
 		Buffer meshletKept{};
 		bool meshletCheckPending{false};
+
+		// Whether the depth prepass drew the camera's view too, setting bits of its own: a second
+		// run of meshletCheckWords after the first, so a meshlet one pass dropped and the other
+		// kept is not hidden by the other's bit.
+		bool meshletCheckPrepass{false};
 		std::array<GpuMeshletView, kMeshletViews> meshletCheckViews{};
 		std::vector<MeshletCheckInstance> meshletCheckInstances;
 		std::uint32_t meshletCheckWords{0};
@@ -831,6 +836,12 @@ class Renderer
 
 	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.
 	VkDeviceAddress m_meshletKeptAddress{0};
+
+	// The depth prepass's run of them, after the other passes' (FrameData::meshletCheckPrepass).
+	VkDeviceAddress m_meshletPrepassKeptAddress{0};
+
+	// Whether a frame has had more instances than its buffer holds (kMaxFrameInstances), said once.
+	bool m_instancesCapped{false};
 	std::vector<std::uint32_t> m_meshletKeptScratch;
 
 	// The frame's meshlet counts' address, which the opaque and shadow passes' meshlet draws push, and

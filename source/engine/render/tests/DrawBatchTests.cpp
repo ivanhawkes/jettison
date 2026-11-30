@@ -44,6 +44,23 @@ TEST_CASE("Draw batches: keys differing only in their primitives sort apart, eac
 	CHECK(batches[0].instanceCount == 2);
 	CHECK(batches[1].key == opaque);
 	CHECK(batches[1].instanceCount == 2);
+
+	// Or only in being drawn by meshlets: a cascade's casters of one model, some of them through a
+	// material with no meshlet program.
+	const BatchKey meshlets{ModelAt(1), 0, nullptr, 0, BatchPrimitives::All, true};
+	const std::vector<BatchInput> mixed{
+	    {meshlets, 0, 10.0, true},
+	    {all, 1, 20.0, true},
+	    {meshlets, 2, 30.0, true},
+	    {all, 3, 40.0, true}};
+	batches.clear();
+	instances.clear();
+	BuildBatches(mixed, batches, instances);
+	REQUIRE(batches.size() == 2);
+	CHECK(batches[0].key == meshlets);
+	CHECK(batches[0].instanceCount == 2);
+	CHECK(batches[1].key == all);
+	CHECK(batches[1].instanceCount == 2);
 }
 
 

@@ -374,7 +374,9 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
   - `geometry` and `cook`: targets, markers, speeds and lip sync.
   - `animation`: poses, blends, layers, sync, blend spaces and IK.
   - `physics`: the controller.
-  - `render`: the deform pass against a CPU reference built from the same code.
+  - `render`: the deform pass's plan (each draw's range, the palette's joints, the limits it keeps
+    to). Its output is checked by the figure's reference views, not yet against a CPU reference,
+    which needs a suite with a device (the user's decision, 2026-11-30, kept as a follow-up).
 - **Reference views** of the generated figure, face and hair, each feature also forced off where it has a fallback (the deform pass has none: it replaces vertex skinning).
 - **The ground sample's** walker is the independent engine consumer. Manifest adds its portraits, interiors and pilots as it takes each stage up ([game integration](game-integration.md#provisioning-a-capability)).
 

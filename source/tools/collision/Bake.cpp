@@ -99,7 +99,12 @@ Physics::ShapeDefinition CollisionShape(const std::filesystem::path &model)
 
 	const auto authored = [](const fastgltf::Node &node)
 	{ return node.meshIndex && std::string_view{node.name}.starts_with(kCollisionPrefix); };
-	const bool hasAuthored = std::ranges::any_of(asset.nodes, authored);
+	// Authored parts in the scene the bake walks, not in another scene of the file's, decide whether
+	// the drawn nodes' hull is left out.
+	const std::vector<bool> inScene = Geometry::SceneNodes(asset);
+	bool hasAuthored = false;
+	for (std::size_t index = 0; index < asset.nodes.size(); ++index)
+		hasAuthored = hasAuthored || (inScene[index] && authored(asset.nodes[index]));
 	Physics::ShapeDefinition shape;
 	shape.kind = Physics::ShapeKind::Compound;
 

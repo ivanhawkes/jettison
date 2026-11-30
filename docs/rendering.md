@@ -395,9 +395,12 @@ no name, or whose name the library has no file for or more than one; and, naming
 and the role, a file that does not read as YAML, or whose texture's `uv` or whose `vertexColor`
 names a role the primitive it is on lacks, checked per primitive as glTF's own textures are
 ([texture coordinate sets](#texture-coordinate-sets)); a default role a primitive lacks is read as
-nothing. Those two fields are all the cook checks of the file, the rest being the material cache's to
-check as it loads; a texture naming a source image it gives that image's `.ktx2`
-([the cook](dense-geometry-and-ray-tracing.md#the-cook)). The file's virtual path goes into the material's extras ([the cooked
+nothing; and a file whose `textures` are not a list of maps, or whose `uv` or `vertexColor` is not a
+name, as the material cache would refuse it. Those fields are all the cook checks of the file, the
+rest being the material cache's to check as it loads; a texture naming a source image it gives that
+image's `.ktx2` ([the cook](dense-geometry-and-ray-tracing.md#the-cook)), and cooks the image loose
+though a model references it too. A library material a model refused this cook binds keeps its last
+cooked file, logged, so the GLB the model keeps and the material it names stay of one cook. The file's virtual path goes into the material's extras ([the cooked
 model](#the-cooked-model)), and the files each of a model's names finds, and their bytes, into its cook
 key, so a library file edited, added or removed cooks the models that name it again. The model loader
 takes the path for each primitive (`ModelPrimitive::material`), refusing one that is not a virtual
@@ -549,7 +552,11 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   frame's deformed vertices and its joint palette each within a 128 MiB storage binding
   (`kMaxDeformedVertices`, `kMaxPaletteJoints`), so their buffers grow no further while what is asked
   fits (`GrownCapacity`). A skinned draw past them is drawn at rest, logged once; so is one whose pose
-  has fewer joints than its model's vertices name, as the rig before a reload leaves for a frame.
+  has fewer joints than its model's vertices name, as the rig before a reload leaves for a frame. A
+  reload publishes a model's geometry and its rig apart, so a part is drawn only when its pose and
+  its model are of one version of the file (`Geometry::GltfFile::Stamp`, a hash of its bytes), and waits a frame or
+  two otherwise. A skinned mesh's joints are in the model's space, its node's own transform
+  ignored as glTF has it, so a node scaled to nothing still draws what its joints place.
 - **Shaped for what reads it next.** A position is three floats at a 24-byte stride, which an
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
   position and normal sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
@@ -561,7 +568,9 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   `opaque`, so the plan puts the barrier between them. It is bound as a storage buffer, not read by
   address, so the smoke test's synchronisation validation sees it. There is one a frame in flight, in
   the device's memory, grown as the instance buffer is, after the slot's fence, so no growth rewrites
-  a set a frame in flight still reads.
+  a set a frame in flight still reads. The instance buffer itself holds at most what one 128 MiB
+  storage binding does (about 1.2 million instances): a frame of more, skinned parts never being
+  culled, draws the batches that fit, logged once.
 - **Its cost.** `GetFrameStats` reports the draws deformed, their vertices and the bytes the
   deformed vertices hold, every frame in flight's buffer together, which the dev tools' Renderer
   panel and `--benchmark` print. Ten of the generated figure (`scene/figures.yaml`: 20 skinned draws
@@ -669,9 +678,13 @@ and the crate's two primitives into every level.
 The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry::CookMeshlets`, then
 `WriteMeshletFile`; `geometry/Meshlets.h`), read back by `ReadMeshletFile` and a page by
 `DecodeMeshletPage`. The model loader reads it with its GLB, on the I/O worker
-(`ReadModelMeshlets`, `render/vulkan/Model.h`), and decodes every page, each at its index times
-128 KiB as the streaming pool will hold them, and packs each mesh's for the meshlet stages
-([drawing meshlets](#drawing-meshlets)).
+(`ReadModelMeshlets`, `render/vulkan/Model.h`) where the meshlet path is on (it reads no page file
+where it is off), decodes every page, one after another, each only as large as it decodes to and all
+of them at most 4 GiB (`DecodeMeshletPages`), and packs each mesh's for the meshlet stages
+([drawing meshlets](#drawing-meshlets)). Whatever reading the page file throws (a loose file that
+will not open, a pack entry that will not decompress), a page stream the stages cannot read (a set's
+stream of other than two components for texture coordinates, three or four for a colour), or a
+meshlet buffer that does not fit on the device leaves the model drawing indexed, never unloaded.
 
 - **The pair.** A page file is used only when it is `<name>.meshlets` in the GLB's own mount
   (`Vfs::FileSystem::ReadInMount`), its cook key is the GLB's, and each of its parts is a primitive
@@ -679,7 +692,10 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
   with a warning naming both files: a mod's GLB over the base game's never draws the base's
   meshlets, and a hot reload that sees half a cook (the page file is written first) draws indexed
   until the GLB lands. A file that was not cooked has no page file, and the warning that it was
-  not cooked says so.
+  not cooked says so. The two mounts are found apart, so one changed between them could give a page
+  file of another mount; its cook key then being the GLB's, it is the output of the same inputs
+  (the key holds the cook's version, the source's bytes, every file it references and every library
+  material it binds), and so the same bytes.
 
 - **Parts.** One for each primitive of each mesh's finest level that has triangles and no
   `JOINTS_0`: a skinned primitive is deformed each frame, so it has none
@@ -805,12 +821,15 @@ the cascades draw it, each through its program's meshlet variant: the shared tas
 A program with no `.mesh.spv`, such as a game's own, draws indexed.
 
 - **The task stage** takes 32 of an instance's meshlets a workgroup, the dispatch's X the draw's
-  meshlets and its Y the batch's instances, and tests each against the draw's view
+  meshlets and its Y the batch's instances, in as many dispatches as keep each within every device's
+  least limits (65,535 workgroups along an axis, 2^22 in all: `MeshletDispatches`), and tests each against the draw's view
   (`frame.meshletViews`, the camera's and each cascade's) with `meshlet_cull.glsl`. What it keeps
   it hands on in index order, each invocation's place the count kept before it, not appended with
   atomics, so the meshlets draw in one order every frame and the image does not depend on which
   thread finished first where depths tie. An instance's largest scale and cone sign are in its
-  `GpuInstance`.
+  `GpuInstance`: the largest is its longest axis, or for a sheared transform (a turned child of a
+  parent scaled unevenly), which can stretch further between its axes, the root of its nine entries
+  squared (`MaxScale`), so a sphere so scaled still holds what it bounds.
 - **The mesh stage** draws one kept meshlet a workgroup, at most 128 vertices and 128 triangles: its
   position and normal from its page, through the page's stream table, and every output through the
   vertex stage's own code (`mesh_stage.glsl`, which `mesh.vert` includes too), so the two paths
@@ -827,7 +846,9 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
 **The meshlet check** proves the task stage's culling right, as the cluster check proves the light
 assignment. With `RendererOptions::meshletCheck` on, as in the smoke test, each instance of a meshlet
 batch takes a run of bits, one a meshlet of its model, its first in its `GpuInstance`; the task
-stage sets the bit of each meshlet it keeps, a barrier after the last pass makes them the host's,
+stage sets the bit of each meshlet it keeps, the depth prepass in a run of bits of its own so a
+meshlet one of the camera's passes dropped is not hidden by the other's, a barrier after the last
+pass makes them the host's,
 and once the frame's fence is waited on each instance is compared, in the view it was drawn in, with
 `CullMeshlets` (`CheckKeptMeshlets`): every meshlet the CPU keeps at `kMeshletCheckSlack` less must
 be kept, and none it leaves out at that slack more. The smoke test's asteroid field

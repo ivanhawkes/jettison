@@ -1031,6 +1031,21 @@ void DeviceContext::CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceS
 	copyRegion.size = size;
 	vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &copyRegion);
 
+	// The queue's wait finishes the copy but does not make its writes visible to what reads the
+	// buffer later (a vertex fetch, an index read, a shader through its address): this barrier
+	// does, for every command submitted after it.
+	VkMemoryBarrier2 written{};
+	written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	written.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+	written.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	written.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	written.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &written;
+	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+
 	EndSingleTimeCommands(commandBuffer);
 }
 

@@ -296,13 +296,22 @@ class Model
 };
 
 // A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, and
-// every page of it decoded, each at its index times Geometry::kMeshletPageBytes, as the streaming
-// pool of J43 holds them. The file's encoded page data is dropped once decoded.
+// every page of it decoded, one after another, page n's bytes from pageOffsets[n] to
+// pageOffsets[n + 1]. The file's encoded page data is dropped once decoded.
 struct ModelMeshlets
 {
 	Geometry::MeshletFile file;
 	std::vector<std::byte> pages;
+	std::vector<std::size_t> pageOffsets;
 };
+
+// Decodes every page of the file into pages, each only as large as it decodes to, so what is held
+// grows with what was checked, and refuses, naming the file, pages that decode to more than
+// kMeshletDecodedLimit together.
+void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name);
+
+// The most a model's pages decode to together: past it PackMeshlets' 32-bit offsets cannot reach.
+inline constexpr std::size_t kMeshletDecodedLimit = std::size_t{1} << 32;
 
 // The meshlets of a cooked GLB, from the page file beside it in the GLB's own mount (<name>.meshlets
 // for <name>.glb) when the two are a pair: its cook key the GLB's, and each of its parts a primitive
@@ -335,6 +344,10 @@ MeshletGeometry PackMeshlets(
 struct ModelSet
 {
 	std::vector<std::unique_ptr<Model>> meshes;
+
+	// The version of the model file it was made from (Geometry::GltfFile::Stamp); a rig's pose of
+	// another parse is not drawn with it (CollectDraws). 0 for a procedural shape.
+	std::uint64_t source{0};
 
 	// Throws naming the file; logs a warning for a file that was not cooked.
 	static std::unique_ptr<ModelSet> FromGltf(const Geometry::GltfFile &file);

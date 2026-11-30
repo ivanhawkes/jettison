@@ -127,6 +127,29 @@ std::string CheckKeptMeshlets(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
     std::span<const std::uint32_t> kept, std::uint64_t firstBit);
 
+// What every device with mesh shaders takes (VK_EXT_mesh_shader's required limits): task workgroups
+// along each of a dispatch's axes (maxTaskWorkGroupCount), and in all (maxTaskWorkGroupTotalCount).
+inline constexpr std::uint32_t kMinTaskWorkGroups = 65'535;
+inline constexpr std::uint32_t kMinTaskWorkGroupTotal = std::uint32_t{1} << 22;
+
+// One dispatch of a meshlet draw's task stage: a run of the primitive's meshlets, from its first,
+// over a run of the batch's instances, from its first; and its workgroups along X (the run's
+// meshlets, taskGroup a workgroup) and Y (an instance each).
+struct MeshletDispatch
+{
+	std::uint32_t firstMeshlet{0};
+	std::uint32_t meshletCount{0};
+	std::uint32_t firstInstance{0};
+	std::uint32_t groups{0};
+	std::uint32_t rows{0};
+};
+
+// The dispatches that draw a primitive's meshlets for a batch's instances within every device's
+// limits: runs of at most kMinTaskWorkGroups workgroups of meshlets, each over its instances in
+// rows that keep a dispatch within kMinTaskWorkGroups along Y and kMinTaskWorkGroupTotal in all.
+std::vector<MeshletDispatch> MeshletDispatches(
+    std::uint32_t meshletCount, std::uint32_t instanceCount, std::uint32_t taskGroup);
+
 // What the meshlet check has found over a run (RendererOptions::meshletCheck).
 struct MeshletCheckTotals
 {

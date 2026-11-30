@@ -43,15 +43,17 @@ ModelCache::ModelCache(
 }
 
 
-void ModelCache::Init()
+void ModelCache::Init(bool meshlets)
 {
 	if (m_loaderRegistered)
 		return;
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
-	        [&files = m_fileSystem](const Animation::ModelFile &file, std::string_view)
+	        [&files = m_fileSystem, meshlets](const Animation::ModelFile &file, std::string_view)
 	        {
 		        std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(file);
+		        if (!meshlets)
+			        return pSet;
 		        const std::unique_ptr<const ModelMeshlets> pMeshlets = ReadModelMeshlets(files, file);
 		        if (!pMeshlets)
 			        return pSet;
@@ -74,9 +76,27 @@ void ModelCache::Init()
 	        },
 	        [this](ModelSet &models, std::string_view)
 	        {
-		        for (const std::unique_ptr<Model> &pModel : models.meshes)
-			        if (pModel)
-				        pModel->Upload(*m_pDeviceContext, "model-" + pModel->Name());
+		        // A set the resource manager refuses is never retired, so what its models made before
+		        // one failed is freed here; no frame has drawn it.
+		        try
+		        {
+			        for (const std::unique_ptr<Model> &pModel : models.meshes)
+				        if (pModel)
+					        pModel->Upload(*m_pDeviceContext, "model-" + pModel->Name());
+		        }
+		        catch (...)
+		        {
+			        for (const std::unique_ptr<Model> &pModel : models.meshes)
+			        {
+				        if (!pModel)
+					        continue;
+				        Retired made{m_frame};
+				        pModel->TakeBuffers(
+				            made.vertexBuffer, made.indexBuffer, made.streamBuffer, made.meshletBuffer);
+				        Free(made);
+			        }
+			        throw;
+		        }
 	        },
 	        [this](ModelSet &models) { Retire(models); }});
 	m_loaderRegistered = true;

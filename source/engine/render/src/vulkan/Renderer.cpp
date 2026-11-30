@@ -70,10 +70,6 @@ static_assert(offsetof(MeshletPushConstants, kept) == 40);
 static_assert(offsetof(MeshletPushConstants, meshlets) == 16);
 static_assert(offsetof(MeshletPushConstants, view) == 36);
 
-// What every device with mesh shaders takes (VK_EXT_mesh_shader's required limits): task workgroups
-// along each of a dispatch's axes (maxTaskWorkGroupCount), and in all (maxTaskWorkGroupTotalCount).
-constexpr uint32_t kMinTaskWorkGroups = 65'535;
-constexpr uint32_t kMinTaskWorkGroupTotal = uint32_t{1} << 22;
 
 // The most bits the meshlet check reads back a frame, 32 MiB of them; an instance past them is not
 // compared (meshlets.glsl's kMeshletUnchecked). A frame of 10,000 asteroids of 2,000 meshlets, in the
@@ -81,6 +77,9 @@ constexpr uint32_t kMinTaskWorkGroupTotal = uint32_t{1} << 22;
 constexpr uint32_t kMeshletCheckMaxBits = uint32_t{1} << 28;
 constexpr uint32_t kMeshletUnchecked = 0xffff'ffffu;
 constexpr uint32_t kWordBits = 32;
+
+// The most instances a frame's instance buffer holds: what one storage binding holds on every device.
+constexpr std::size_t kMaxFrameInstances = kMinStorageBufferRange / sizeof(GpuInstance);
 
 // Every post program's push constants, and the output's: three vec4s, which each program reads as its
 // own (ssao.frag's parameters, output.frag's fade, settings and frame, and so on).
@@ -1210,7 +1209,7 @@ void Renderer::CreatePipelines()
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws.
 	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, m_meshlets);
-	m_pModels->Init();
+	m_pModels->Init(m_meshlets);
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
 	// covered the depth buffer's clear; it writes no depth, so the lines drawn after it are tested
@@ -1965,6 +1964,28 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	BuildBackToFront(m_sortedScratch, m_transparentBatches, m_instanceDraws);
 	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_transparentBatches.size());
 
+	// Every instance is read through one storage binding, which no device need take past
+	// kMinStorageBufferRange: a frame of more (thousands of skinned parts, each drawn in the view
+	// and every cascade, none culled) draws the batches whose instances fit, and says so once.
+	if (m_instanceDraws.size() > kMaxFrameInstances)
+	{
+		const auto past = [](const DrawBatch &batch)
+		{ return std::size_t{batch.firstInstance} + batch.instanceCount > kMaxFrameInstances; };
+		std::erase_if(m_viewBatches, past);
+		for (std::vector<DrawBatch> &cascade : m_shadowBatches)
+			std::erase_if(cascade, past);
+		std::erase_if(
+		    m_transparentBatches,
+		    [&](const SortedBatch &sorted) { return !sorted.particles && past(sorted.batch); });
+		if (!std::exchange(m_instancesCapped, true))
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "a frame drew {} instances, past the {} one storage binding holds on every device: "
+			    "the batches past them are not drawn",
+			    m_instanceDraws.size(), kMaxFrameInstances);
+		m_instanceDraws.resize(kMaxFrameInstances);
+	}
+
 	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
 	for (std::size_t instance = 0; instance < m_instanceDraws.size(); ++instance)
 	{
@@ -2100,6 +2121,7 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 {
 	frame.meshletCheckInstances.clear();
 	m_meshletKeptAddress = 0;
+	m_meshletPrepassKeptAddress = 0;
 	if (!m_checkMeshlets)
 		return;
 
@@ -2136,16 +2158,18 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 	if (frame.meshletCheckInstances.empty())
 		return;
 
-	// Cleared by the host before the frame is submitted, which makes the writes visible to it.
+	// Cleared by the host before the frame is submitted, which makes the writes visible to it: the
+	// bits twice, the second run the depth prepass's.
 	frame.meshletCheckWords = (bits + kWordBits - 1) / kWordBits;
-	const VkDeviceSize bytes = VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t);
+	const VkDeviceSize run = VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t);
 	EnsureCapacity(
-	    frame, frame.meshletKept, bytes,
+	    frame, frame.meshletKept, 2 * run,
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, "meshlet-kept",
 	    MemoryUse::Readback);
-	m_meshletKeptScratch.assign(frame.meshletCheckWords, 0u);
-	m_pDeviceContext->WriteBuffer(frame.meshletKept, m_meshletKeptScratch.data(), bytes);
+	m_meshletKeptScratch.assign(std::size_t{2} * frame.meshletCheckWords, 0u);
+	m_pDeviceContext->WriteBuffer(frame.meshletKept, m_meshletKeptScratch.data(), 2 * run);
 	m_meshletKeptAddress = m_pDeviceContext->GetBufferAddress(frame.meshletKept);
+	m_meshletPrepassKeptAddress = m_meshletKeptAddress + run;
 }
 
 
@@ -2184,6 +2208,7 @@ void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBu
 	dependency.pMemoryBarriers = &toHost;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
 	frame.meshletCheckPending = !frame.meshletCheckInstances.empty();
+	frame.meshletCheckPrepass = m_framePrepass;
 	frame.meshletCountsPending = m_meshletCountsAddress != 0;
 }
 
@@ -2191,19 +2216,30 @@ void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBu
 void Renderer::CheckMeshlets(FrameData &frame)
 {
 	frame.meshletCheckPending = false;
-	m_meshletKeptScratch.resize(frame.meshletCheckWords);
+	const std::size_t words = frame.meshletCheckWords;
+	m_meshletKeptScratch.resize(2 * words);
 	m_pDeviceContext->ReadBuffer(
 	    frame.meshletKept, m_meshletKeptScratch.data(),
-	    VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t));
+	    VkDeviceSize{2 * words} * sizeof(std::uint32_t));
+	const std::span<const std::uint32_t> passes{m_meshletKeptScratch};
+	const std::span<const std::uint32_t> others = passes.first(words);
+	const std::span<const std::uint32_t> prepass = passes.subspan(words, words);
 	++m_meshletChecks.frames;
 	m_meshletChecks.instances += frame.meshletCheckInstances.size();
-	for (const std::uint32_t word : m_meshletKeptScratch)
+	for (const std::uint32_t word : others)
 		m_meshletChecks.kept += static_cast<std::uint64_t>(std::popcount(word));
 	for (const FrameData::MeshletCheckInstance &checked : frame.meshletCheckInstances)
 	{
-		const std::string mismatch = CheckKeptMeshlets(
-		    frame.meshletCheckViews.at(checked.view), checked.instance, *checked.tables,
-		    m_meshletKeptScratch, checked.firstBit);
+		const GpuMeshletView &view = frame.meshletCheckViews.at(checked.view);
+		std::string pass = "the opaque pass or a cascade";
+		std::string mismatch =
+		    CheckKeptMeshlets(view, checked.instance, *checked.tables, others, checked.firstBit);
+		if (mismatch.empty() && checked.view == 0 && frame.meshletCheckPrepass)
+		{
+			pass = "the depth prepass";
+			mismatch =
+			    CheckKeptMeshlets(view, checked.instance, *checked.tables, prepass, checked.firstBit);
+		}
 		if (mismatch.empty())
 			continue;
 
@@ -2211,8 +2247,8 @@ void Renderer::CheckMeshlets(FrameData &frame)
 		if (m_meshletChecks.failures++ == 0)
 		{
 			m_meshletChecks.firstFailure = std::format(
-			    "an instance in view {} (0 the camera's, then the cascades'): {}", checked.view,
-			    mismatch);
+			    "an instance in view {} (0 the camera's, then the cascades'), in {}: {}", checked.view,
+			    pass, mismatch);
 			Core::Log(
 			    Core::Severity::Error, kRender, "meshlet check, frame {}: {}", m_frameNumber,
 			    m_meshletChecks.firstFailure);
@@ -2629,23 +2665,28 @@ void Renderer::RecordMeshlets(
 {
 	const Model &model = *batch.key.model;
 	const MeshletRange &range = model.m_meshletRanges.at(primitive);
-	const std::uint32_t groups = (range.meshletCount + kMeshletTaskGroup - 1) / kMeshletTaskGroup;
-	const std::uint32_t rows = std::min(kMinTaskWorkGroups, kMinTaskWorkGroupTotal / groups);
-	for (std::uint32_t first = 0; first < batch.instanceCount; first += rows)
+
+	// The camera's view drawn uncounted is the depth prepass's, which sets bits of its own.
+	const VkDeviceAddress kept =
+	    view == 0 && !counted ? m_meshletPrepassKeptAddress : m_meshletKeptAddress;
+
+	// The primitive's meshlets in runs of as many workgroups as every device takes along X, each
+	// run's instances in as many rows as it takes along Y and in all (MeshletDispatches).
+	for (const MeshletDispatch &dispatch :
+	     MeshletDispatches(range.meshletCount, batch.instanceCount, kMeshletTaskGroup))
 	{
 		const MeshletPushConstants pushConstants{
 		    {materialOffset, cascade, model.m_streamAddress},
 		    model.m_meshletAddress,
-		    range.firstMeshlet,
-		    range.meshletCount,
-		    batch.firstInstance + first,
+		    range.firstMeshlet + dispatch.firstMeshlet,
+		    dispatch.meshletCount,
+		    batch.firstInstance + dispatch.firstInstance,
 		    view,
-		    m_meshletKeptAddress,
+		    kept,
 		    counted ? m_meshletCountsAddress : 0};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
-		m_pDeviceContext->DrawMeshTasks(
-		    commandBuffer, groups, std::min(rows, batch.instanceCount - first));
+		m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);
 	}
 }
 

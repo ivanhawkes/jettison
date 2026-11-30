@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <functional>
 #include <stdexcept>
 #include <string>
 
@@ -21,28 +20,43 @@ glm::mat4 LocalTransform(const RigNode &node)
 }
 
 
-// Each node's transform in the model's space, its parents' applied to its own.
+// Each node's transform in the model's space, its parents' applied to its own. Each node's chain of
+// ancestors not yet done is walked up, then done from the top down, with no recursion, so a hierarchy
+// as deep as the reader allows takes no stack.
 std::vector<glm::mat4> WorldTransforms(const std::vector<RigNode> &pose)
 {
 	std::vector<glm::mat4> worldTransforms(pose.size(), glm::mat4{1.0f});
-	std::vector<std::uint8_t> states(pose.size(), 0);
-	std::function<const glm::mat4 &(std::size_t)> computeWorld =
-	    [&](std::size_t index) -> const glm::mat4 &
+	enum class State : std::uint8_t
 	{
-		if (states[index] == 2)
-			return worldTransforms[index];
-		if (states[index] == 1)
-			throw std::runtime_error("glTF node hierarchy contains a cycle");
-		states[index] = 1;
-		const glm::mat4 local = LocalTransform(pose[index]);
-		worldTransforms[index] =
-		    pose[index].parent >= 0 ? computeWorld(static_cast<std::size_t>(pose[index].parent)) * local
-		                            : local;
-		states[index] = 2;
-		return worldTransforms[index];
+		Pending,
+		Walking,
+		Done
 	};
-	for (std::size_t index = 0; index < pose.size(); ++index)
-		computeWorld(index);
+	std::vector<State> states(pose.size(), State::Pending);
+	std::vector<std::size_t> chain;
+	for (std::size_t start = 0; start < pose.size(); ++start)
+	{
+		for (std::size_t index = start; states[index] == State::Pending;)
+		{
+			states[index] = State::Walking;
+			chain.push_back(index);
+			if (pose[index].parent < 0)
+				break;
+			index = static_cast<std::size_t>(pose[index].parent);
+			if (states[index] == State::Walking)
+				throw std::runtime_error("glTF node hierarchy contains a cycle");
+		}
+		for (; !chain.empty(); chain.pop_back())
+		{
+			const std::size_t index = chain.back();
+			const glm::mat4 local = LocalTransform(pose[index]);
+			worldTransforms[index] =
+			    pose[index].parent >= 0
+			        ? worldTransforms[static_cast<std::size_t>(pose[index].parent)] * local
+			        : local;
+			states[index] = State::Done;
+		}
+	}
 	return worldTransforms;
 }
 } // namespace
@@ -100,12 +114,15 @@ void Rig::EvaluatePose(std::string_view animationName, float time, std::vector<M
 		const RigMesh &rigMesh = meshes[mesh];
 		MeshPose &meshPose = poses[mesh];
 		meshPose.mesh = rigMesh.meshIndex;
-		meshPose.transform = worldTransforms[rigMesh.nodeIndex];
-		const glm::mat4 inverseMeshTransform = glm::inverse(meshPose.transform);
+		meshPose.source = source;
+
+		// A skinned mesh is placed by its joints alone, in the model's space: its node's transform is
+		// not inverted out of them, so a node scaled to nothing still draws what its joints place.
+		const bool skinned = !rigMesh.joints.empty();
+		meshPose.transform = skinned ? glm::mat4{1.0f} : worldTransforms[rigMesh.nodeIndex];
 		meshPose.jointMatrices.resize(rigMesh.joints.size());
 		for (std::size_t index = 0; index < rigMesh.joints.size(); ++index)
-			meshPose.jointMatrices[index] = inverseMeshTransform *
-			                                worldTransforms[rigMesh.joints[index].nodeIndex] *
+			meshPose.jointMatrices[index] = worldTransforms[rigMesh.joints[index].nodeIndex] *
 			                                rigMesh.joints[index].inverseBindMatrix;
 	}
 }

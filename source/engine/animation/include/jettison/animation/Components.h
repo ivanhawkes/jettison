@@ -26,11 +26,17 @@ struct MeshPose
 	// The glTF mesh the node draws, by its index in the model file.
 	std::size_t mesh{};
 
-	// The node in the model's space, which places the mesh within its file.
+	// The node in the model's space, which places the mesh within its file; the identity for a skinned
+	// mesh, which its joints place (glTF ignores a skinned mesh node's own transform).
 	glm::mat4 transform{1.0f};
 
-	// A matrix for each of its skin's joints, relative to the node; none for a mesh without a skin.
+	// A matrix for each of its skin's joints, in the model's space, as glTF poses a skinned mesh
+	// whatever its own node's transform; none for a mesh without a skin.
 	std::vector<glm::mat4> jointMatrices;
+
+	// The version of the model file the rig was read from (Geometry::GltfFile::Stamp): a draw
+	// pairs the pose with the model's geometry only when theirs is the same.
+	std::uint64_t source{0};
 };
 
 // The pose a rig's clip player produced this frame, a pose for each of the rig's mesh nodes in the

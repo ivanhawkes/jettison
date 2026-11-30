@@ -411,6 +411,29 @@ Bytes CookedMaterial(const Bytes &bytes)
 }
 
 
+// The paths of the images a material names, as the source tree has them; none for a material that
+// does not read, which the material cache refuses as it loads.
+std::vector<std::string> MaterialImages(const Bytes &bytes)
+{
+	std::vector<std::string> images;
+	try
+	{
+		const YAML::Node node = YAML::Load(AsText(bytes));
+		if (!node.IsMap() || !node[kTexturesField].IsSequence())
+			return images;
+		for (const YAML::Node &texture : node[kTexturesField])
+			if (texture.IsMap() && texture[kPathField].IsScalar() &&
+			    HasExtension(texture[kPathField].Scalar(), kImageExtensions))
+				images.push_back(texture[kPathField].Scalar());
+	}
+	catch (const YAML::Exception &)
+	{
+		images.clear();
+	}
+	return images;
+}
+
+
 std::string CollisionPath(const std::string &modelPath)
 {
 	const fs::path model{modelPath};
@@ -545,12 +568,49 @@ class TreeCook
 				models.push_back(&source);
 		models = WithoutClashes(std::move(models), {});
 		std::set<std::string> referenced;
-		for (Outcome &outcome : ProcessAll(models))
+
+		// A library material a model refused this cook binds keeps its last cooked file, so the GLB
+		// the record keeps for the model and the material it names stay of one cook.
+		std::map<std::string, std::string> held;
+		const std::vector<Outcome> outcomes = ProcessAll(models);
+		for (std::size_t index = 0; index < models.size(); ++index)
+		{
+			const Outcome &outcome = outcomes[index];
 			referenced.insert(outcome.references.begin(), outcome.references.end());
+			if (outcome.result != Result::Refused)
+				continue;
+			for (const std::string &name : outcome.materials)
+				if (const auto found = m_library.find(name);
+				    found != m_library.end() && found->second.size() == 1)
+					held.try_emplace(found->second.front(), models[index]->path);
+		}
+
+		// An image a library material names is cooked loose though a model references it too, since
+		// the material reads the loose texture and the model only its own copy.
+		std::set<std::string> materialImages;
+		for (const Source &source : sources)
+			if (source.kind == Kind::Material)
+				for (std::string &image : MaterialImages(ReadFile(m_source / source.path)))
+					materialImages.insert(std::move(image));
 		std::vector<const Source *> others;
 		for (const Source &source : sources)
-			if (source.kind != Kind::Model && !referenced.contains(source.path))
-				others.push_back(&source);
+		{
+			if (source.kind == Kind::Model ||
+			    (referenced.contains(source.path) && !materialImages.contains(source.path)))
+				continue;
+			if (const auto found = held.find(source.path);
+			    found != held.end() && m_previous.sources.contains(source.path))
+			{
+				Core::Log(
+				    Core::Severity::Warning, kCook,
+				    "{}: kept as last cooked, since {}, which binds it, "
+				    "was refused",
+				    source.path, found->second);
+				m_next.sources.insert(*m_previous.sources.find(source.path));
+				continue;
+			}
+			others.push_back(&source);
+		}
 		ProcessAll(WithoutClashes(std::move(others), models));
 
 		DeleteLostOutputs();
@@ -921,10 +981,28 @@ class TreeCook
 		Geometry::LibraryMaterial material{found->second.front(), {}, {}};
 		try
 		{
+			// Each field the cook checks is of the type the material cache reads it as, or absent: a
+			// list of textures, each a map, and roles that are names.
 			const YAML::Node node = YAML::Load(AsText(ReadFile(m_source / material.path)));
-			for (const YAML::Node &texture : node[kTexturesField])
-				material.texCoordRoles.push_back(texture[kUvField].as<std::string>(std::string{}));
-			material.colorRole = node[kVertexColorField].as<std::string>(std::string{});
+			if (!node.IsMap())
+				throw std::runtime_error("it is not a map of fields");
+			const YAML::Node textures = node[kTexturesField];
+			if (textures && !textures.IsSequence())
+				throw std::runtime_error(std::format("its {} are not a list", kTexturesField));
+			for (const YAML::Node &texture : textures)
+			{
+				if (!texture.IsMap())
+					throw std::runtime_error("a texture of it is not a map of fields");
+				const YAML::Node uv = texture[kUvField];
+				if (uv && !uv.IsScalar())
+					throw std::runtime_error(
+					    std::format("a texture's {} is not a role's name", kUvField));
+				material.texCoordRoles.push_back(uv ? uv.Scalar() : std::string{});
+			}
+			const YAML::Node color = node[kVertexColorField];
+			if (color && !color.IsScalar())
+				throw std::runtime_error(std::format("its {} is not a role's name", kVertexColorField));
+			material.colorRole = color ? color.Scalar() : std::string{};
 		}
 		catch (const std::exception &error)
 		{

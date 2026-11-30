@@ -5,6 +5,14 @@
 
 namespace Jettison::Render
 {
+namespace
+{
+// The cosine past which two of a transform's axes are not at right angles, but sheared: a turn
+// built from a float quaternion leaves its axes within about 1e-7 of them, a real shear far past.
+constexpr double kShearTolerance = 1.0e-5;
+} // namespace
+
+
 BoundingSphere TransformBounds(const ModelBounds &bounds, const glm::dmat4 &renderTransform)
 {
 	const glm::dvec3 center{renderTransform * glm::dvec4{glm::dvec3{bounds.center}, 1.0}};
@@ -14,9 +22,21 @@ BoundingSphere TransformBounds(const ModelBounds &bounds, const glm::dmat4 &rend
 
 double MaxScale(const glm::dmat4 &transform)
 {
-	return std::max(
-	    {glm::length(glm::dvec3{transform[0]}), glm::length(glm::dvec3{transform[1]}),
-	     glm::length(glm::dvec3{transform[2]})});
+	const glm::dvec3 x{transform[0]};
+	const glm::dvec3 y{transform[1]};
+	const glm::dvec3 z{transform[2]};
+	const double longest = std::max({glm::length(x), glm::length(y), glm::length(z)});
+
+	// Axes at right angles stretch no direction more than the longest of them. A sheared transform
+	// (a rotated child of a parent scaled unevenly) can stretch a direction between its axes
+	// further, which the root of all nine entries squared bounds from above, so a sphere scaled by
+	// it still holds what the transform makes of it.
+	const auto square = [](const glm::dvec3 &axis) { return glm::dot(axis, axis); };
+	const auto sheared = [&](const glm::dvec3 &a, const glm::dvec3 &b)
+	{ return std::abs(glm::dot(a, b)) > kShearTolerance * std::sqrt(square(a) * square(b)); };
+	if (sheared(x, y) || sheared(y, z) || sheared(z, x))
+		return std::sqrt(square(x) + square(y) + square(z));
+	return longest;
 }
 
 
