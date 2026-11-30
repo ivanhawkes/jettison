@@ -52,12 +52,12 @@ constexpr std::size_t kVertexReferenceBytes = 4;
 constexpr std::size_t kWord = 4;
 
 // The words of each record, which the reader bounds a count by before it allocates: a part's 14
-// words; a stream's 4 and its name's length; a node's and a group's 8; a meshlet's 12; a page's 6.
+// words; a stream's 4 and its name's length; a node's and a group's 8; a meshlet's 16; a page's 6.
 constexpr std::size_t kPartBytes = 14 * kWord;
 constexpr std::size_t kLeastStreamBytes = 5 * kWord;
 constexpr std::size_t kNodeBytes = 8 * kWord;
 constexpr std::size_t kGroupBytes = 8 * kWord;
-constexpr std::size_t kMeshletBytes = 12 * kWord;
+constexpr std::size_t kMeshletBytes = 16 * kWord;
 constexpr std::size_t kPageBytes = 6 * kWord;
 
 
@@ -114,6 +114,14 @@ bool ValidBounds(const MeshletBounds &bounds)
 	// Written so a NaN fails; an error of FLT_MAX is a group simplified no further.
 	return centred && bounds.radius >= 0.0f && bounds.radius <= FLT_MAX && bounds.error >= 0.0f &&
 	       bounds.error <= FLT_MAX;
+}
+
+
+// A cone as meshopt_computeMeshletBounds makes one: an axis of unit length or none, a cutoff in [0, 1].
+bool ValidCone(const glm::vec3 &axis, float cutoff)
+{
+	const auto unit = [](float value) { return value >= -1.0f && value <= 1.0f; };
+	return unit(axis.x) && unit(axis.y) && unit(axis.z) && cutoff >= 0.0f && cutoff <= 1.0f;
 }
 
 
@@ -243,10 +251,11 @@ void Check(const MeshletFile &file, std::string_view name)
 				    (meshlet.refined >= 0 && Within(
 				                                 static_cast<std::uint32_t>(meshlet.refined), 1,
 				                                 part.firstGroup, part.groupCount));
-				if (!ValidBounds(meshlet.bounds) || !refinedWithin || meshlet.page != page ||
-				    meshlet.firstVertex != vertices || meshlet.firstTriangle != triangles ||
-				    meshlet.vertexCount == 0 || meshlet.vertexCount > file.settings.maxVertices ||
-				    meshlet.triangleCount == 0 || meshlet.triangleCount > file.settings.maxTriangles)
+				if (!ValidBounds(meshlet.bounds) || !ValidCone(meshlet.coneAxis, meshlet.coneCutoff) ||
+				    !refinedWithin || meshlet.page != page || meshlet.firstVertex != vertices ||
+				    meshlet.firstTriangle != triangles || meshlet.vertexCount == 0 ||
+				    meshlet.vertexCount > file.settings.maxVertices || meshlet.triangleCount == 0 ||
+				    meshlet.triangleCount > file.settings.maxTriangles)
 					throw refuse(std::format("has a meshlet, {}, out of range or out of turn", inPage));
 				vertices += meshlet.vertexCount;
 				triangles += meshlet.triangleCount;
@@ -430,6 +439,7 @@ class Reader
 struct CutMeshlet
 {
 	clodBounds bounds;
+	meshopt_Bounds cone{};
 	int refined{};
 	std::uint32_t group{};
 	std::vector<std::uint32_t> vertices;
@@ -532,11 +542,14 @@ void Cut(
 		    groups.push_back(group);
 		    for (const clodCluster &cluster : std::span{pClusters, count})
 		    {
-			    CutMeshlet cut{cluster.bounds, cluster.refined, index, {}, {}};
+			    CutMeshlet cut{cluster.bounds, {}, cluster.refined, index, {}, {}};
 			    cut.vertices.resize(cluster.vertex_count);
 			    cut.triangles.resize(cluster.index_count);
 			    clodLocalIndices(
 			        cut.vertices.data(), cut.triangles.data(), cluster.indices, cluster.index_count);
+			    cut.cone = meshopt_computeMeshletBounds(
+			        cut.vertices.data(), cut.triangles.data(), cluster.index_count / kTriangleBytes,
+			        &primitive.positions.front().x, primitive.positions.size(), sizeof(glm::vec3));
 			    meshlets.push_back(std::move(cut));
 		    }
 		    return static_cast<int>(index);
@@ -659,9 +672,15 @@ void AddPart(
 			finish();
 		file.meshlets.push_back(
 		    {Bounds(meshlet.bounds),
+		     {meshlet.cone.cone_axis[0], meshlet.cone.cone_axis[1], meshlet.cone.cone_axis[2]},
+		     meshlet.cone.cone_cutoff,
 		     meshlet.refined < 0 ? -1 : meshlet.refined + static_cast<std::int32_t>(part.firstGroup),
-		     meshlet.group + part.firstGroup, static_cast<std::uint32_t>(file.pages.size()),
-		     page.vertexCount, vertexCount, pageTriangleCount, triangleCount});
+		     meshlet.group + part.firstGroup,
+		     static_cast<std::uint32_t>(file.pages.size()),
+		     page.vertexCount,
+		     vertexCount,
+		     pageTriangleCount,
+		     triangleCount});
 		for (std::size_t stream = 0; stream < streams.size(); ++stream)
 			for (const std::uint32_t vertex : meshlet.vertices)
 			{
@@ -779,6 +798,10 @@ std::vector<std::byte> WriteMeshletFile(const MeshletFile &file, std::string_vie
 	for (const Meshlet &meshlet : file.meshlets)
 	{
 		writer.Bounds(meshlet.bounds);
+		writer.Float(meshlet.coneAxis.x);
+		writer.Float(meshlet.coneAxis.y);
+		writer.Float(meshlet.coneAxis.z);
+		writer.Float(meshlet.coneCutoff);
 		writer.Signed(meshlet.refined);
 		for (const std::uint32_t word :
 		     {meshlet.group, meshlet.page, meshlet.firstVertex, meshlet.vertexCount,
@@ -836,8 +859,11 @@ MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view n
 		group = {reader.Bounds(), reader.Word(), reader.Word(), reader.Word()};
 	file.meshlets.resize(reader.Count(kMeshletBytes));
 	for (Meshlet &meshlet : file.meshlets)
-		meshlet = {reader.Bounds(), reader.Signed(), reader.Word(), reader.Word(),
-		           reader.Word(),   reader.Word(),   reader.Word(), reader.Word()};
+		meshlet = {reader.Bounds(), {reader.Float(), reader.Float(), reader.Float()},
+		           reader.Float(),  reader.Signed(),
+		           reader.Word(),   reader.Word(),
+		           reader.Word(),   reader.Word(),
+		           reader.Word(),   reader.Word()};
 	file.pages.resize(reader.Count(kPageBytes));
 	for (MeshletPage &page : file.pages)
 		page = {reader.Long(), reader.Word(), reader.Word(), reader.Word(), reader.Word()};

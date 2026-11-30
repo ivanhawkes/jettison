@@ -129,6 +129,14 @@ struct Meshlet
 	// For culling: the sphere round its triangles, the error that of the group it was simplified in.
 	MeshletBounds bounds;
 
+	// The cone its triangles face within, in the mesh's space (meshopt_computeMeshletBounds), for
+	// culling a meshlet turned wholly away: a unit axis, and a cutoff, the sine of the widest angle
+	// between a triangle's normal and the axis, so 0 for a flat meshlet. A viewer at v sees none of its
+	// triangles' fronts when dot(centre - v, axis) >= cutoff * |centre - v| + radius. A cutoff of 1
+	// is a meshlet facing too widely to cull, whose axis may be zero.
+	glm::vec3 coneAxis{};
+	float coneCutoff{1.0f};
+
 	// The group it was simplified from, finer than its own; -1 for one of the finest level's.
 	std::int32_t refined{};
 
@@ -198,9 +206,10 @@ std::vector<std::byte> WriteMeshletFile(const MeshletFile &file, std::string_vie
 // short or with bytes left over; settings out of range; and any range, index or count that does not
 // lie within what the file holds: parts that do not tile the tables in order, a stream whose stride
 // is not a multiple of 4 or is under its attribute's size or past 256, a node, group, meshlet or page
-// that names one outside its part, a page's meshlets that do not fill its vertices and triangles in
-// turn, or decode past kMeshletPageBytes, a meshlet past the settings' vertices or triangles, a
-// page's bytes outside the page data, and an error or radius that is negative or not a number.
+// that names one outside its part, a meshlet's cone whose axis or cutoff is not a number or is
+// outside [-1, 1] or [0, 1], a page's meshlets that do not fill its vertices and triangles in turn,
+// or decode past kMeshletPageBytes, a meshlet past the settings' vertices or triangles, a page's
+// bytes outside the page data, and an error or radius that is negative or not a number.
 MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view name);
 
 // A page decoded: for each of its part's streams in turn, its vertices' values at the stream's stride;

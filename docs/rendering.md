@@ -690,6 +690,12 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
   every cut. Over each depth's groups is a tree of 8 children a node. A group's error is its
   simplified meshlets'; a meshlet is drawn at a threshold when its group's error is over it and
   its refined group's (the finer group it was simplified from) is not, or it has none.
+- **Cones.** Each meshlet has the cone its triangles face within, from
+  `meshopt_computeMeshletBounds`: a unit axis and a cutoff, the sine of the widest angle between a
+  triangle's normal and the axis (0 for a flat meshlet, 1 for one facing too widely to cull). A
+  viewer at `v` sees only the backs of its triangles when `dot(centre - v, axis) >= cutoff *
+  |centre - v| + radius`, with its sphere's centre and radius, so the cull pass of
+  [J40](roadmap.md#j40) leaves it out.
 - **Vertices.** A meshlet's vertices are its own, every attribute of the primitive's as the GLB
   stores it (the same component type, normalisation and count, each vertex's value padded to whole
   words), so one fetch serves a page and the GLB's streams alike ([texture coordinate
@@ -710,7 +716,7 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
   | Streams: a count, then each one's name (as the key), glTF component type, components, normalised and stride | 4 and its name |
   | Nodes: a count, then each one's bounds (centre, radius, error), group (-1 for an inner node), first child and children | 8 each |
   | Groups: a count, then each one's bounds, depth, first meshlet and meshlets | 8 each |
-  | Meshlets: a count, then each one's bounds, refined group (-1 for the finest), group, page, first vertex, vertices, first triangle and triangles | 12 each |
+  | Meshlets: a count, then each one's bounds, cone axis and cutoff, refined group (-1 for the finest), group, page, first vertex, vertices, first triangle and triangles | 16 each |
   | Pages: a count, then each one's offset in the page data (two words), size, vertices, first meshlet and meshlets | 6 each |
   | The page data: its length (two words), then its bytes | |
 

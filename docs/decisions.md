@@ -500,6 +500,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   streams. The meshlet size, 128 vertices and 128 triangles, was chosen by the cooked meshlets'
   fill, 99% against 74 to 82% for the plan's other two, before a GPU draws them; J40 times the
   three. [Rendering](rendering.md#the-meshlet-page-file)
+- **Each meshlet's normal cone is cooked into its page file** (2026-11-30, the user's; J40). The cull
+  pass leaves out a meshlet turned wholly away from the viewer by its cone, an axis and a cutoff
+  from `meshopt_computeMeshletBounds`, four words a meshlet. Computing the cones at load was
+  rejected: it decodes every page's positions on the I/O worker for what the cook can do once;
+  so was culling without them, which draws the back of every closed model.
+  [Rendering](rendering.md#the-meshlet-page-file)
 - **A model's sets are fetched by address through a table of streams, and a material's roles are
   resolved into its block** (2026-11-29, J64). A model has one buffer of its texture coordinate and
   colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,

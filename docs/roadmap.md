@@ -69,8 +69,9 @@ Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Man
 model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](#j40), first, then
 streaming, [J43](#j43), whose ranged reads are done. Manifest's
 [L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 is
-in lane C in five steps: (a) the pair, its page file read and decoded with the GLB, done; (b) the
-cut and culling in GLSL shared with a CPU reference; (c) the cull pass and the task and mesh
+in lane C in five steps: (a) the pair, its page file read and decoded with the GLB, done, and each
+meshlet's normal cone cooked into it (`kCookVersion` 10), done; (b) the cut and culling, the cones'
+included, in GLSL shared with a CPU reference; (c) the cull pass and the task and mesh
 shaders; (d) the meshlet check and reference views; (e) the benchmark and the meshlet size timed.
 
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2

@@ -1545,15 +1545,45 @@ Cut CookCut(
 using Triangle = std::array<glm::vec3, 3>;
 
 
-// The triangles a part draws at an error threshold: each meshlet whose group's error is over it and
-// whose refined group's is not, by the positions its page holds.
-std::vector<Triangle> TrianglesAt(const Cut &cut, const Geometry::MeshletPart &part, float threshold)
+// A meshlet's triangles, by the positions its page holds.
+std::vector<Triangle> MeshletTriangles(
+    const Cut &cut, const Geometry::MeshletPart &part, const Geometry::Meshlet &meshlet)
 {
 	const auto streams = std::span{cut.file.streams}.subspan(part.firstStream, part.streamCount);
 	REQUIRE(streams.front().name == "POSITION");
 	std::size_t streamBytes = 0;
 	for (const auto &stream : streams)
 		streamBytes += stream.stride;
+	const auto &page = cut.pages[meshlet.page];
+	const std::size_t vertices = cut.file.pages[meshlet.page].vertexCount;
+	const auto position = [&](std::uint8_t local)
+	{
+		glm::vec3 value;
+		std::memcpy(
+		    &value, page.data() + (std::size_t{meshlet.firstVertex + local} * sizeof(glm::vec3)),
+		    sizeof value);
+		return value;
+	};
+	const std::byte *pTriangles =
+	    page.data() + (streamBytes * vertices) + (std::size_t{meshlet.firstTriangle} * 3);
+	std::vector<Triangle> triangles;
+	for (std::uint32_t triangle = 0; triangle < meshlet.triangleCount; ++triangle)
+	{
+		const auto corner = [&](std::size_t at)
+		{
+			return position(
+			    std::to_integer<std::uint8_t>(pTriangles[(std::size_t{triangle} * 3) + at]));
+		};
+		triangles.push_back({corner(0), corner(1), corner(2)});
+	}
+	return triangles;
+}
+
+
+// The triangles a part draws at an error threshold: each meshlet whose group's error is over it and
+// whose refined group's is not.
+std::vector<Triangle> TrianglesAt(const Cut &cut, const Geometry::MeshletPart &part, float threshold)
+{
 	std::vector<Triangle> triangles;
 	for (std::uint32_t index = part.firstMeshlet; index < part.firstMeshlet + part.meshletCount;
 	     ++index)
@@ -1564,27 +1594,8 @@ std::vector<Triangle> TrianglesAt(const Cut &cut, const Geometry::MeshletPart &p
 		    cut.file.groups[static_cast<std::size_t>(meshlet.refined)].bounds.error <= threshold;
 		if (cut.file.groups[meshlet.group].bounds.error <= threshold || !coarseEnough)
 			continue;
-		const auto &page = cut.pages[meshlet.page];
-		const std::size_t vertices = cut.file.pages[meshlet.page].vertexCount;
-		const auto position = [&](std::uint8_t local)
-		{
-			glm::vec3 value;
-			std::memcpy(
-			    &value, page.data() + (std::size_t{meshlet.firstVertex + local} * sizeof(glm::vec3)),
-			    sizeof value);
-			return value;
-		};
-		const std::byte *pTriangles =
-		    page.data() + (streamBytes * vertices) + (std::size_t{meshlet.firstTriangle} * 3);
-		for (std::uint32_t triangle = 0; triangle < meshlet.triangleCount; ++triangle)
-		{
-			const auto corner = [&](std::size_t at)
-			{
-				return position(
-				    std::to_integer<std::uint8_t>(pTriangles[(std::size_t{triangle} * 3) + at]));
-			};
-			triangles.push_back({corner(0), corner(1), corner(2)});
-		}
+		const std::vector<Triangle> own = MeshletTriangles(cut, part, meshlet);
+		triangles.insert(triangles.end(), own.begin(), own.end());
 	}
 	return triangles;
 }
@@ -1691,6 +1702,58 @@ TEST_CASE("Primitives that meet stay joined at every cut")
 					REQUIRE((onBorder(edge.first) && onBorder(edge.second)));
 			}
 		}
+}
+
+
+TEST_CASE(
+    "A meshlet's cone holds its triangles' normals, and culls it only where none faces the viewer")
+{
+	const Cut cut = CookCut(MakeRock(), "rock.glb");
+	REQUIRE(cut.file.parts.size() == 1);
+	const auto &part = cut.file.parts.front();
+	std::size_t cullable = 0;
+	for (const Geometry::Meshlet &meshlet : cut.file.meshlets)
+	{
+		CAPTURE(&meshlet - cut.file.meshlets.data());
+		REQUIRE(meshlet.coneCutoff >= 0.0f);
+		REQUIRE(meshlet.coneCutoff <= 1.0f);
+		if (meshlet.coneCutoff == 1.0f)
+			continue;
+		++cullable;
+		CHECK(glm::length(meshlet.coneAxis) == doctest::Approx(1.0f).epsilon(0.01));
+		const float least = std::sqrt(1.0f - (meshlet.coneCutoff * meshlet.coneCutoff));
+		const std::vector<Triangle> triangles = MeshletTriangles(cut, part, meshlet);
+
+		// Viewers round the meshlet: where the rule culls it, every triangle shows its back.
+		const glm::vec3 centre = meshlet.bounds.centre;
+		const float distance = 4.0f * meshlet.bounds.radius + 1.0f;
+		for (const glm::vec3 direction :
+		     {-meshlet.coneAxis, meshlet.coneAxis, glm::vec3{1, 0, 0}, glm::vec3{0, 1, 0},
+		      glm::vec3{0, 0, 1}, glm::normalize(glm::vec3{-1, -1, -1})})
+		{
+			const glm::vec3 viewer = centre + (direction * distance);
+			const glm::vec3 toCentre = centre - viewer;
+			const bool culled = glm::dot(toCentre, meshlet.coneAxis) >=
+			                    (meshlet.coneCutoff * glm::length(toCentre)) + meshlet.bounds.radius;
+			for (const Triangle &triangle : triangles)
+			{
+				const glm::vec3 normal =
+				    glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]);
+				if (glm::length(normal) == 0.0f)
+					continue;
+				CHECK(glm::dot(glm::normalize(normal), meshlet.coneAxis) >= least - 1e-3f);
+				if (culled)
+					CHECK(glm::dot(normal, triangle[0] - viewer) >= 0.0f);
+			}
+		}
+		// Seen from straight behind, a cone narrower than a hemisphere culls it.
+		const glm::vec3 behind = centre - (meshlet.coneAxis * distance);
+		if (meshlet.coneCutoff < 0.5f)
+			CHECK(
+			    glm::dot(centre - behind, meshlet.coneAxis) >=
+			    (meshlet.coneCutoff * glm::length(centre - behind)) + meshlet.bounds.radius);
+	}
+	CHECK(cullable > cut.file.meshlets.size() / 2);
 }
 
 
@@ -1823,6 +1886,12 @@ TEST_CASE("A meshlet file that does not hold what it claims is refused, naming i
 	edited = file;
 	edited.parts.front().pageCount -= 1;
 	refused(edited, "meshlets on no page");
+	edited = file;
+	edited.meshlets.front().coneCutoff = std::nanf("");
+	refused(edited, "a cone's cutoff that is not a number");
+	edited = file;
+	edited.meshlets.front().coneAxis.y = 1.5f;
+	refused(edited, "a cone's axis past a unit's");
 
 	// A page's bytes that decode to a triangle past its meshlet's vertices.
 	edited = file;
