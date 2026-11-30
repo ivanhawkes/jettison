@@ -220,6 +220,31 @@ engine's threads are in [architecture](architecture.md#threading).
 
 **Feature doc:** [simulation](simulation.md).
 
+<a id="j72"></a>
+### J72. The renderer's CPU frame
+
+**What remains.** A profile of the CPU's share of a frame, and its costliest steps made cheaper:
+the meshlet path's first, then the frame in general. The meshlet path's own work on the CPU is
+per draw and per instance: choosing the path, the batches, each instance's culling words
+(`GpuInstance::meshlet`) and the per-frame buffers. In general the frame walks every mesh in the
+scene each frame, for its bounds, frustum test, level of detail, batch and instance, which may want
+caching across frames for what has not moved, work spread over threads, or less copying. It is done
+when the benchmark scene's wall time a frame falls well under its GPU time on the 5060 Ti, with
+the reference frames unchanged.
+
+**Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
+takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time
+([J40](history.md#j40)), so the CPU bounds a scene of that size, and a game's own CPU work comes on
+top. Placed by the user on 2026-11-30 as a reminder, not yet scheduled.
+
+**What exists.** The benchmark prints the GPU's time per pass and the wall time per frame
+([benchmark](build-and-gates.md#benchmark)); Tracy's CPU zones, with `JETTISON_PROFILE`
+([profiling](build-and-gates.md#profiling)); `Renderer::WriteInstances` and `BuildBatches`
+(`render/src/vulkan/Renderer.cpp`, `render/DrawBatches.h`) and the scene's draw list
+(`render/src/vulkan/SceneDraws.cpp`), which a profile would start from.
+
+**Feature doc:** [rendering](rendering.md#measuring-the-frame).
+
 <a id="j61"></a>
 ### J61. Flown in under a low cover from any side
 
