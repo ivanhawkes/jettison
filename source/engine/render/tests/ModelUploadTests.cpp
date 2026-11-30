@@ -98,7 +98,8 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 }
 
 
-TEST_CASE("ModelCache: models nothing asks for are released while the scene runs, freeing the page pool")
+TEST_CASE(
+    "ModelCache: models nothing asks for are released while the scene runs, freeing the page pool")
 {
 	const TestDevice device;
 	if (!device.context)
