@@ -885,7 +885,8 @@ its tests pass; the review looks for what the tests miss, against `AGENTS.md`, t
 the design documents and the change's roadmap row. Git is the medium, not a chat: the reviewer reads
 the tree, builds, runs suites and writes reproductions.
 
-**When.** When a stage of work closes, over its commits, not after each task. When a major stage of
+**When.** When a stage of work closes, over its commits, not after each task. Which model and
+effort, and how a large change is split, is the [model policy](model-policy.md)'s. When a major stage of
 development closes, a review of the whole codebase follows, Jettison's then Manifest's, its brief
 aimed at what cuts across stages (determinism and replay, save compatibility, trust boundaries,
 files and permissions, the documents against the code), which a review of one diff misses.
@@ -900,13 +901,16 @@ files and permissions, the documents against the code), which a review of one di
 3. Answer each finding by number in a reply: fixed, and what proves it; or disputed, with the
    evidence. Write the reply outside `build/reviews/<branch>/`, since the script copies it there.
 4. Run the next round with `--reply`. The reviewer sees what changed since the last round and marks
-   each earlier finding resolved, open or withdrawn.
+   each earlier finding resolved, open or withdrawn, then reviews the fixes and what they reach, or
+   with `--full` the whole change again.
 5. After three rounds, what is still open goes to the user. Record what the review changed in the
    commit body.
 
 ```bash
 ./scripts/cross-review.sh --brief ../brief.md --gate-log build/gate.log   # round 1
 ./scripts/cross-review.sh --reply ../reply.md --gate-log build/gate.log   # round 2, after fixing
+./scripts/cross-review.sh --brief ../physics.md --scope physics \
+    --paths source/engine/physics docs/physics.md                             # one subsystem
 ```
 
 | Flag | Effect |
@@ -914,10 +918,13 @@ files and permissions, the documents against the code), which a review of one di
 | `--brief FILE` | Round 1's brief |
 | `--reply FILE` | A later round: the answer to the last round's findings |
 | `--base REF` | What the change is measured against (default `feature-base`, where work is merged before `main`); kept for later rounds |
+| `--scope NAME` | A review of one subsystem, in `build/reviews/<branch>-<scope>/`, apart from the branch's other reviews |
+| `--paths PATH...` | Round 1 of a scoped review: the paths it covers, up to the next flag; kept for later rounds |
+| `--full` | A later round reviews the whole change again |
 | `--gate-log FILE` | A gate log for the reviewer to read |
 | `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them |
-| `--model NAME` | The reviewer's model (default: the harness's own configuration) |
-| `--effort LEVEL` | Reasoning effort, pi's thinking level (default `high` for Codex, whose own default is `none`; pi's own configuration for pi) |
+| `--model NAME` | The reviewer's model (default `gpt-6.2-sol` for Codex, set by the script so a change to `~/.codex/config.toml` cannot swap it; pi's own configuration for pi) |
+| `--effort LEVEL` | Reasoning effort, pi's thinking level (default `medium` for Codex, `high` for a targeted deep round; pi's own configuration for pi) |
 | `--max-rounds N` | Refuse a round past N (default 3) |
 | `--no-post` | Do not post the round's summary to Discord |
 | `--new` | Discard this branch's earlier rounds and start again |
@@ -933,7 +940,9 @@ Codex runs with `workspace-write`, so it can build and run suites in `build/` bu
 source tree; pi has no sandbox, and the tree check after the round is its only guard. Rounds are kept in `build/reviews/<branch>/`: `brief.md`, `round-N.md` (the review),
 `round-N.log` (the transcript; pi's is its session in `pi-sessions/`), `reply-N.md` and `scratch/` (the reviewer's reproductions). The
 prompt is `scripts/cross-review-prompt.md`. A Discord webhook in `JETTISON_REVIEW_WEBHOOK` or
-`~/.config/jettison/review-webhook` gets each round's verdict and finding titles.
+`~/.config/jettison/review-webhook` gets each round's verdict and finding titles. Each round, a
+discarded one too, adds its model, effort, tokens, verdict and number of findings to one ledger for
+every worktree, `~/.local/share/jettison/review-usage.tsv` (`JETTISON_REVIEW_USAGE` names another) ([measuring it](model-policy.md#measuring-it)).
 
 ## CI
 

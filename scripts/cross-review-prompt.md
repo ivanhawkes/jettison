@@ -15,9 +15,18 @@ one an earlier round should have found. So, in each round:
   the code, and say which held.
 - Where you find a mistake, look for the same mistake wherever the pattern repeats: a rule kept at
   one call site is often missed at another.
-- In a later round, review the whole change again, not only what changed since the last: the
-  fixes, and anything the last round did not reach.
+- In a later round, review what the round's section below asks: the fixes and what they reach,
+  unless it asks for the whole change again.
 - Report everything you find in the round you find it; hold nothing back for a later one.
+
+Spend effort where it changes the outcome:
+
+- What a tool settles, let the tool settle: the compiler, clang-tidy, the sanitisers and the suites
+  have run in the gate (its log, when given below, says what passed). Do not reason out by hand
+  what a build or a suite run answers; run it, and look for what they cannot see.
+- Read the files the review needs, by symbol where you can (`rg`, the callers of what changed),
+  rather than whole trees; widen the reading when an invariant or a dependency asks for it.
+- Keep the review short: findings and their evidence, not narration or long excerpts.
 
 Read before judging:
 
@@ -57,13 +66,18 @@ Write your review in exactly this shape, in Markdown, British spelling:
 ```
 ## Findings
 
-### F1 [blocker|major|minor] <one-line claim>
-- Where: <path:line>
+### F1 [blocker|major|minor] [confirmed|suspected] <one-line claim>
+- Where: <path:line, and the symbol>
+- When: <the inputs or state that trigger it>
+- Expected and actual: <what should happen, and what does>
 - Why: <the reasoning, citing the rule or the code>
-- Verified: <what you ran or read to confirm it, or "unverified" and what would settle it>
+- Verified: <what you ran or read to confirm it; for a suspected finding, what would settle it>
+- Fix and test: <the remedy you suggest, and the regression test that would catch it>
+- Deeper review: <no, or yes and why: a question this effort could not settle>
 
 (one section per finding, numbered F1, F2, ... ; in a later round keep the numbers of earlier
-findings and continue from the last one for new ones)
+findings and continue from the last one for new ones. Confirmed means a reproduction, a run or the
+code read shows it; suspected means it is not shown yet, and stays so marked.)
 
 ## What I tried that held
 

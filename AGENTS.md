@@ -56,9 +56,10 @@ does not restate it.
   Generic host/physics/AI/scene APIs must not require a space game or sample asset pack.
 - Reuse engine YAML, VFS, registry and persistence mechanisms. Do not copy Manifest's
   economy into the engine or make Manifest a build dependency.
-- Follow the user's model policy: OpenAI agents plan/review read-only and may edit
-  explicitly requested documentation; implementation and gate execution belong to the
-  selected implementer. Local runs use the machine's own cores, clang-tidy included:
+- Follow the user's [model policy](docs/model-policy.md): OpenAI agents plan/review read-only
+  and may edit explicitly requested documentation; implementation and gate execution belong to
+  the selected implementer; each task gets the least expensive model and effort that does it
+  correctly. Local runs use the machine's own cores, clang-tidy included:
   nothing is bounded to 2, and `MemAvailable` is read before a full-parallel gate
   (docs/build-and-gates.md, "The gate").
 
