@@ -922,7 +922,7 @@ files and permissions, the documents against the code), which a review of one di
 4. Run the next round with `--reply`. The reviewer sees what changed since the last round and marks
    each earlier finding resolved, open or withdrawn, then reviews the fixes and what they reach, or
    with `--full` the whole change again.
-5. After three rounds, what is still open goes to the user. Record what the review changed in the
+5. A review is one round (the user's, 2026-11-30: rounds cost too many tokens); what the reply leaves open goes to the user. Record what the review changed in the
    commit body.
 
 ```bash
@@ -944,7 +944,7 @@ files and permissions, the documents against the code), which a review of one di
 | `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them; a review by the local model is better run by area ([below](#reviews-by-the-local-model)) |
 | `--model NAME` | The reviewer's model (default `gpt-6.2-sol` for Codex, set by the script so a change to `~/.codex/config.toml` cannot swap it; pi's own configuration for pi) |
 | `--effort LEVEL` | Reasoning effort, pi's thinking level (default `medium` for Codex, `high` for a targeted deep round; pi's own configuration for pi) |
-| `--max-rounds N` | Refuse a round past N (default 3) |
+| `--max-rounds N` | Refuse a round past N (default 1) |
 | `--no-post` | Do not post the round's summary to Discord |
 | `--new` | Discard this branch's earlier rounds and start again |
 

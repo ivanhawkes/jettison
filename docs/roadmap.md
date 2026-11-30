@@ -76,8 +76,7 @@ cross-review, which is queued below. The CPU's share of the frame it measured is
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2
 of J56 and J64 (`review-j56-j64`, `98c45ba`, with its first round's reply); one round of J51, J65,
 J66 and J70 (to `e568a05`, `--base 98c45ba`); one round of J21, J22, J24 and the ranged reads
-(`--base 192f474` to `8a070f1`); then J40, J40a to J40e (`--base e093867` to `6d72159`). Each finding is answered with a fix or evidence, three rounds at
-most ([cross-review](build-and-gates.md#cross-review)).
+(`--base 192f474` to `8a070f1`); then J40, J40a to J40e (`--base e093867` to `6d72159`). Each finding is answered with a fix or evidence, in one round ([cross-review](build-and-gates.md#cross-review)).
 
 ## Waiting on you
 

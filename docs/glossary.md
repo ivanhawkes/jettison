@@ -138,7 +138,7 @@ Planned: see [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 
 An adversarial review by a second model (Codex) of a branch's commits, after the gate, run by
 `scripts/cross-review.sh` when a stage of work closes. Each finding is answered with a fix or with
-evidence, for at most three rounds, then the user settles what is open. See [build and
+evidence, in one round, then the user settles what is open. See [build and
 gates](build-and-gates.md#cross-review).
 
 ### Data model
