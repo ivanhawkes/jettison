@@ -138,6 +138,22 @@ std::optional<MeshletStreamer::Added> MeshletStreamer::Add(
 		if (std::ranges::any_of(
 		        written, [](std::span<const std::byte> bytes) { return bytes.empty(); }))
 			throw std::logic_error("a pinned meshlet page was not decoded with its model");
+
+		// Each model whose streamed pages gave way has its groups marked again on the device before
+		// its slots are written, as the frame recorded next draws with them.
+		for (auto &[id, streamed] : m_models)
+			if (std::shared_ptr<const MeshletCullTables> pTables = m_residency.TakeTables(id))
+			{
+				const VkDeviceSize size = pTables->groups.size() * sizeof(GpuMeshletGroup);
+				Buffer staging = m_pDeviceContext->CreateBuffer(
+				    size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload,
+				    "meshlet-groups-staging");
+				m_pDeviceContext->WriteBuffer(staging, pTables->groups.data(), size);
+				const VkBufferCopy region{0, streamed.header.groupOffset, size};
+				m_pDeviceContext->CopyBuffer(staging.handle, streamed.buffer, std::span{&region, 1});
+				m_pDeviceContext->DestroyBuffer(staging);
+				streamed.pModel->m_meshletTables = std::move(pTables);
+			}
 		m_pool.Write(slots, written);
 	}
 	catch (...)

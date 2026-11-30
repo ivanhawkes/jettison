@@ -7,7 +7,8 @@
 namespace Jettison::Render
 {
 // What geometry holds on the device unless the renderer is given another budget
-// (RendererOptions::geometryBudget): a first guess, until it is measured (J43).
+// (RendererOptions::geometryBudget), as measured on the RTX 5060 Ti (docs/rendering.md, "The geometry
+// budget").
 inline constexpr std::uint64_t kDefaultGeometryBudget = std::uint64_t{1} << 30;
 
 // The meshlet page pool's part of the budget, as a divisor: an eighth, 128 MiB of the default, about

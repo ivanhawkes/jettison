@@ -780,10 +780,11 @@ The benchmark prints them; the gate does not enforce them, as now.
 
 ### Memory
 
-One geometry budget, a setting ([J43](roadmap.md#j43)), bounds what geometry holds on the GPU: the
+One geometry budget, a setting ([J43](history.md#j43)), bounds what geometry holds on the GPU: the
 page pool, the loaded levels (indexed and ray-tracing), compacted bottom-level structures, CLAS,
-the TLAS and build scratch. `GetFrameStats` and the dev tools report each share. Its default is set
-by measurement in J43; lavapipe runs with a small one, so the gate exercises eviction.
+the TLAS and build scratch. `GetFrameStats` and the dev tools report each share. Its default, 1 GiB,
+is [measured](rendering.md#the-geometry-budget); the smoke test runs with a small one, so the gate
+exercises eviction.
 
 Part of it cannot be evicted: each model's coarsest pages (on the indexed path, its coarsest cooked
 level), its ray-tracing level and that level's bottom-level structure, and each animated instance's

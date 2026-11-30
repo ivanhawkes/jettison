@@ -496,7 +496,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   of its meshlets' vertices in every attribute of the primitive's, at the GLB's component types, so
   a streamed page is drawn without the GLB's streams resident and one fetch, by stream, serves both
   ([J64](history.md#j64)). Indices into the GLB's vertices alone were rejected: the streams would
-  have to stay loaded whole, and they are the bulk of a model's memory, which [J43](roadmap.md#j43)
+  have to stay loaded whole, and they are the bulk of a model's memory, which [J43](history.md#j43)
   streams. The meshlet size, 128 vertices and 128 triangles, was chosen by the cooked meshlets'
   fill, 99% against 74 to 82% for the plan's other two, before a GPU drew them; J40 timed the
   three drawn and found none 15% faster, so it stands. [Rendering](rendering.md#the-meshlet-page-file)
@@ -547,6 +547,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the same reason. The farthest go fully to their coarsest before a nearer one goes coarser, then
   to rest in the same order: the simplest order that spends the loss where it shows least.
   [Rendering](rendering.md#the-geometry-budget)
+- **Pinned pages take the slots of streamed ones, in use or not** (2026-11-30, J43e). A model's
+  pinned pages are its coarsest cut, which the overflow order never drops, so streamed pages give
+  way to them, the least recently used first, though the last frame drew them: that model draws
+  coarser until its pages fit again, where the model arriving would otherwise draw indexed for as
+  long as it lives. The evicted models' group tables are copied in at once, before the slots are
+  written, since the frame recorded next draws with them. In the same way an upload first frees
+  what a reload retired just before, once the device is idle, rather than finding the pool full of
+  slots waiting out the frames in flight. Found by the smoke test's small budget: in pools of 7 and
+  11 slots, three and two of the field's four rock models drew indexed after its reload.
+  [Rendering](rendering.md#the-meshlet-page-pool)
 - **Streaming reads a wanted group whole or not at all** (2026-11-30, J43b). A group's pages, with
   those of the coarser groups its residency waits on, are asked for only when the pool has room for
   all of them. Read page by page as room allowed, a pool too small for the view placed part of a

@@ -576,6 +576,11 @@ It makes four runs:
 4. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), from its own
    content.
 
+Each run is in a [geometry budget](rendering.md#the-geometry-budget) of 6 MiB with a page pool of 8
+slots (`--geometry-budget 6 --meshlet-pool 8`): the field's view wants 10, so pages are evicted,
+and the orbit scene gives up finer levels. Where the meshlet path is on, a run that evicted no page
+fails.
+
 In a Debug tree it first checks that a missing validation layer and a missing shader each exit 1
 cleanly, with no validation error.
 

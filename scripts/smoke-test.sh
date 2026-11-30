@@ -124,6 +124,10 @@ ground="$build_dir/source/samples/ground/ground"
 scenes="$PWD/$build_dir/source/test/content/scene"
 # The scenes the render test walks, the default first (run_app says why each).
 smoke_scenes=("" "$scenes/orbit.yaml" "$scenes/field.yaml")
+# A geometry budget small enough that the field evicts meshlet pages and the orbit scene gives up
+# finer levels (docs/rendering.md, "The geometry budget"): 6 MiB, its page pool 8 slots, of the 10
+# the field's view takes; from 6 to 9 the pool fills and evicts, on lavapipe and the 5060 Ti alike.
+budget_args=(--geometry-budget 6 --meshlet-pool 8)
 
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" ${werror[@]+"${werror[@]}"} >/dev/null
@@ -261,13 +265,15 @@ fi
 
 if [ "$offscreen" -eq 1 ]; then
 	echo "smoke-test: offscreen${gpu:+, on the GPU named '$gpu'}"
-	run_app env -u DISPLAY -u WAYLAND_DISPLAY "$executable" --smoke-test --offscreen ${gpu_args[@]+"${gpu_args[@]}"}
+	run_app env -u DISPLAY -u WAYLAND_DISPLAY "$executable" --smoke-test --offscreen "${budget_args[@]}" \
+		${gpu_args[@]+"${gpu_args[@]}"}
 elif [ "$xvfb_mode" = off ] || { [ "$xvfb_mode" = auto ] && [ -n "${DISPLAY:-}" ]; }; then
 	echo "smoke-test: running on DISPLAY=${DISPLAY:-unset} (native session)"
-	run_app "$executable" --smoke-test ${gpu_args[@]+"${gpu_args[@]}"}
+	run_app "$executable" --smoke-test "${budget_args[@]}" ${gpu_args[@]+"${gpu_args[@]}"}
 else
 	headless_start_xvfb "$screen" || exit 1
-	run_app env DISPLAY="$HEADLESS_DISPLAY" "$executable" --smoke-test ${gpu_args[@]+"${gpu_args[@]}"}
+	run_app env DISPLAY="$HEADLESS_DISPLAY" "$executable" --smoke-test "${budget_args[@]}" \
+		${gpu_args[@]+"${gpu_args[@]}"}
 fi
 
 # A run that renders, resizes and exits cleanly is not a run the layer is happy about. Two of the
@@ -293,6 +299,10 @@ fi
 if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ] && grep -q 'Path meshlets: on' "$app_log"; then
 	if ! grep -Eq 'Meshlet check: [1-9][0-9]* frames compared, [1-9][0-9]* instances' "$app_log"; then
 		echo "smoke-test: FAIL (the meshlet path was on and the meshlet check compared no instance)" >&2
+		status=1
+	fi
+	if ! grep -Eq 'Meshlet streaming: [0-9]+ pages read and placed, [1-9][0-9]* evicted' "$app_log"; then
+		echo "smoke-test: FAIL (the meshlet path was on and no page was evicted in the small budget)" >&2
 		status=1
 	fi
 fi
@@ -324,7 +334,7 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-	echo "smoke-test: PASS (the test content's three scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, validation enabled)"
+	echo "smoke-test: PASS (the test content's three scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, validation enabled)"
 else
 	echo "smoke-test: FAIL (exit $status)" >&2
 fi

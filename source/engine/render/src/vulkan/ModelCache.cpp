@@ -95,6 +95,19 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budg
 
 void ModelCache::Upload(ModelSet &models)
 {
+	// A reload retires the models it replaces just before, between frames, and their meshlet slots
+	// would wait out the frames in flight, leaving the new models' pinned pages no room. An upload
+	// waits on the queue for its copies anyway: once the device is idle, all that is retired is free.
+	if (m_pStreamer &&
+	    std::ranges::any_of(
+	        m_retired, [](const Retired &retired) { return !retired.meshletSlots.empty(); }))
+	{
+		check_vk_result(m_pDeviceContext->WaitIdle());
+		for (Retired &retired : m_retired)
+			Free(retired);
+		m_retired.clear();
+	}
+
 	// A set the resource manager refuses is never retired, so what its models made before one failed
 	// is freed here; no frame has drawn it.
 	try

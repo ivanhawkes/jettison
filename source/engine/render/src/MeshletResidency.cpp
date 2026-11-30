@@ -24,7 +24,7 @@ std::optional<MeshletResidency::Added> MeshletResidency::Add(MeshletPageMap map,
 		throw std::invalid_argument(
 		    "a meshlet page map with no tables, or pages not one a meshlet within its flags");
 	const auto pinned = static_cast<std::size_t>(std::ranges::count(map.pinned, true));
-	if (pinned > m_free.size() + Evictable())
+	if (pinned > m_free.size() + Evictable(true))
 		return std::nullopt;
 
 	Model model;
@@ -55,7 +55,7 @@ std::optional<MeshletResidency::Added> MeshletResidency::Add(MeshletPageMap map,
 			continue;
 		Page &placed = model.pages[page];
 		placed.pinned = true;
-		placed.slot = *TakeSlot();
+		placed.slot = *TakeSlot(true);
 		placed.lastUse = frame;
 		added.slots[page] = placed.slot;
 	}
@@ -256,7 +256,7 @@ void MeshletResidency::Mark(Model &model)
 }
 
 
-std::optional<std::uint32_t> MeshletResidency::TakeSlot()
+std::optional<std::uint32_t> MeshletResidency::TakeSlot(bool inUse)
 {
 	if (!m_free.empty())
 	{
@@ -270,7 +270,7 @@ std::optional<std::uint32_t> MeshletResidency::TakeSlot()
 	Model *pOwner = nullptr;
 	for (auto &[id, model] : m_models)
 		for (Page &page : model.pages)
-			if (CanEvict(page) && (pOldest == nullptr || page.lastUse < pOldest->lastUse))
+			if (CanEvict(page, inUse) && (pOldest == nullptr || page.lastUse < pOldest->lastUse))
 			{
 				pOldest = &page;
 				pOwner = &model;
@@ -284,12 +284,12 @@ std::optional<std::uint32_t> MeshletResidency::TakeSlot()
 }
 
 
-std::size_t MeshletResidency::Evictable() const
+std::size_t MeshletResidency::Evictable(bool inUse) const
 {
 	std::size_t count = 0;
 	for (const auto &[id, model] : m_models)
-		count += static_cast<std::size_t>(
-		    std::ranges::count_if(model.pages, [&](const Page &page) { return CanEvict(page); }));
+		count += static_cast<std::size_t>(std::ranges::count_if(
+		    model.pages, [&](const Page &page) { return CanEvict(page, inUse); }));
 	return count;
 }
 } // namespace Jettison::Render

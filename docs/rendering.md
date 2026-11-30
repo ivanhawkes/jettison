@@ -581,8 +581,8 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   panel and `--benchmark` print. Ten of the generated figure (`scene/figures.yaml`: 20 skinned draws
   of 86,440 vertices) take 0.028 ms on the RTX 5060 Ti at 1920 × 1080, and hold 6 MiB, 3 MiB a frame
   in flight (2026-11-29). Deforming a coarser level, and drawing the farthest at rest, are the
-  geometry budget's steps ([memory](dense-geometry-and-ray-tracing.md#memory)), with
-  [J43](roadmap.md#j43).
+  geometry budget's steps ([memory](dense-geometry-and-ray-tracing.md#memory)), from
+  [J43](history.md#j43).
 
 The `figures` reference view draws the ten, each a body and a head deformed by skins of their own
 and a visor its neck's node carries, at its own point in its clip.
@@ -726,7 +726,7 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   words), so one fetch serves a page and the GLB's streams alike ([texture coordinate
   sets](#texture-coordinate-sets)); its triangles are three local indices a byte each.
 - **Pages.** A part's meshlets fill pages in group order, a meshlet never split, each page decoding
-  to at most 128 KiB (`kMeshletPageBytes`), the pool page [J43](roadmap.md#j43) streams into: for
+  to at most 128 KiB (`kMeshletPageBytes`), the pool page [J43](history.md#j43) streams into: for
   each stream in turn, the page's vertices at its stride, then each meshlet's triangles, the whole
   padded to 4 bytes. Encoded, a page is a block for each stream (meshoptimizer's vertex codec) and a
   block for each meshlet's triangles (its meshlet codec), each after its size as a word and padded
@@ -877,9 +877,13 @@ set it lacks reads, and the 128 KiB a page decodes to at most. Which page is in 
 `MeshletResidency`'s to say (`render/MeshletResidency.h`), on the CPU. A model's pinned pages are
 placed as its buffers are made, in the lowest free slots, or in evicted ones, through one staging
 copy that waits for the frames queued before it, and its meshlet buffer is made with its groups
-marked resident as those alone make them; a model whose pinned pages the pool cannot hold draws
-indexed, with a warning saying how many slots were free. A model retired gives its slots back once
-no frame in flight reads them, with its buffers. The pool takes `kMeshletPoolShare`, an eighth, of the
+marked resident as those alone make them. Streamed pages give way to pinned ones, the least recently
+used first, in use or not, their models' group tables copied in before the slots are written, so
+every model draws its coarsest cut (`MeshletResidency::Add`). A model retired gives its slots back
+once no frame in flight reads them, with its buffers; but a reload retires the models it replaces
+just before uploading theirs, so an upload first frees all that is retired once the device is idle,
+which its copies wait for anyway. A model whose pinned pages the pool cannot hold even so draws
+indexed, with a warning saying how many slots were free. The pool takes `kMeshletPoolShare`, an eighth, of the
 [geometry budget](#the-geometry-budget), 1,019 slots (128 MiB) of the default, unless
 `--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`).
 
@@ -926,7 +930,7 @@ frame to the one its distance takes.
 
 What geometry holds on the device is bounded by one budget (`RendererOptions::geometryBudget`,
 `--geometry-budget <MiB>` or the setting `render.geometryBudget`, in MiB, fractions too; 1 GiB,
-`kDefaultGeometryBudget`, until it is measured). Its shares, as each frame begins, are in
+`kDefaultGeometryBudget`, measured below). Its shares, as each frame begins, are in
 `GetFrameStats`, the dev tools' Renderer panel and `--benchmark`'s report: the page pool, whole,
 with its slots in use; the models' meshlet buffers; their indexed levels' vertex, index and stream
 buffers; and the deformed vertices. The run's last line from the model cache gives the most they
@@ -962,6 +966,17 @@ came to.
   share passes the budget without the deformed vertices, every skinned draw is at rest, an error
   names what the share takes, logged as it comes to be, and the Renderer panel says by how much the
   geometry is over. The order's ray-tracing steps come with [J42](roadmap.md#j42).
+
+**The default, measured** on the RTX 5060 Ti in Release (2026-11-30): the benchmark scene, the station
+kit in 10,000 rocks, holds at most 130.8 MiB of the 1 GiB, 128 of it the page pool reserved whole,
+of whose 1,019 slots it uses 43; 4.1 MiB with meshlets forced off; and 10.8 MiB in a 64 MiB budget,
+at the same GPU time a frame. 1 GiB keeps the test content far from giving way, and is a sixteenth of
+the 16 GiB of the smallest card measured, leaving the rest to textures and targets; Manifest's own
+cooked models ([L58](../../manifest/docs/delivery-order.md#l58)) are the next measure of it. The
+pool is a fixed eighth of the budget, so a budget too small for the pool's share starves it while
+the rest goes unused: 16 MiB gives 15 slots, too few for the scene's 43, with 11 MiB spare. The
+smoke test runs in a small budget, so the gate exercises eviction
+([headless render test](build-and-gates.md#headless-render-test)).
 
 The `field-budget` reference view draws the asteroid field with meshlets off in 0.5 MiB of the
 0.9 MiB its levels take: every rock, the large asteroid coarser than in `field-indexed`. The

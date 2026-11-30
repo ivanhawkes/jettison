@@ -67,9 +67,10 @@ started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
 
 Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Manifest can test a
 model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
-streaming, [J43](#j43), whose ranged reads, page pool ([J43a](history.md#j43a)), pages read on
-demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)) and overflow order
-([J43d](history.md#j43d)) are done. Manifest's
+streaming, [J43](history.md#j43), done: its ranged reads, page pool ([J43a](history.md#j43a)), pages
+read on demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)), overflow order
+([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), its cross-review
+next. Manifest's
 [L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
 `feature-base` (`6d72159`), gated and pushed on 2026-11-30, at the user's word before its
@@ -410,12 +411,12 @@ palette](ui.md)). `em` draws in Roboto Italic.
 
 **What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
 fades in over a few frames rather than appearing at once, so pop-in distracts less. Placed by the
-user the same day right after [J43](#j43): streaming is what makes late arrivals common, a
+user the same day right after [J43](history.md#j43): streaming is what makes late arrivals common, a
 texture's finer mips only arrive late once they stream, and after [J40](history.md#j40) the model fade is
 written once, for the mesh-shader path and its fallback.
 
 - **Models.** A model drawn for the first time after the scene is shown (one past the prefetch's
-  wait, one a game adds later, a streamed page's finer level once [J43](#j43) has them) fades from
+  wait, one a game adds later, a streamed page's finer level, which [J43](history.md#j43) streams) fades from
   nothing to whole. An opaque draw fades by a dither in its depth and colour passes, so it needs no
   sorting and its depth stays right; [J49](#j49)'s temporal AA smooths the dither once it exists.
 - **Textures.** A texture that replaces its placeholder, or a finer mip level that arrives, blends
@@ -466,7 +467,6 @@ the rows below say what each stage is, what it waits on, and which backlog items
 | --- | --- | --- | --- |
 | <a id="j41"></a>J41. Occlusion culling | Two passes against a depth pyramid; scope says In. | J40 | — |
 | <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](history.md#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
-| <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. In five steps: the page pool and residency in the cut ([J43a](history.md#j43a), done); pages read on demand, with feedback and eviction ([J43b](history.md#j43b), done); the budget over every share ([J43c](history.md#j43c), done); the overflow order ([J43d](history.md#j43d), done); the default measured. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)); [J71](#j71), the fade of what loads late, follows it |
 | <a id="j44"></a>J44. Ray-traced sun shadows | One ray towards the sun in the lit programs' ray-query variant; the cascades the fallback. | J42 | — |
 | <a id="j45"></a>J45. Ray-traced local shadows | `castsShadows` opts a point or spot light in; a bounded number per pixel, nearest first. | J44 | The ray-traced half of [J27](#j27)'s spot and point shadows |
 | <a id="j46"></a>J46. Ray-traced ambient occlusion | Rays in the existing ambient-occlusion pass, with its inputs and blur. | J42 | — |

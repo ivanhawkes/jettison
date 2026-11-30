@@ -63,8 +63,9 @@ class MeshletStreamer
 
 	// Places the model's pinned pages and writes them (MeshletPagePool::Write), their bytes in pages,
 	// a page each; the rest are read from the source as the view wants them, and the model's tables
-	// set as they arrive. Nullopt when the pool cannot hold its pinned pages. Throws as the write does,
-	// having placed nothing.
+	// set as they arrive. Streamed pages give way to the pinned ones, in use or not
+	// (MeshletResidency::Add), their models' group tables copied in first. Nullopt when the pool cannot
+	// hold its pinned pages. Throws as the write does, having placed nothing.
 	std::optional<Added> Add(
 	    Model &model, MeshletPageMap map, std::span<const std::vector<std::byte>> pages,
 	    std::shared_ptr<const MeshletPageSource> pSource);

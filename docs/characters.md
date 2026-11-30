@@ -254,7 +254,7 @@ Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rende
   - A generated figure of several meshes, skinned, in a new view.
   - Synchronisation validation clean in the smoke test.
   - The pass's time for ten figures recorded on the 5060 Ti.
-  - Once the budget exists ([J43](roadmap.md#j43)), many instances of one figure under a small budget deform coarser levels, then the farthest draw at rest, each step logged, and the total stays within the budget: met in [J43d](history.md#j43d).
+  - Once the budget exists ([J43](history.md#j43)), many instances of one figure under a small budget deform coarser levels, then the farthest draw at rest, each step logged, and the total stays within the budget: met in [J43d](history.md#j43d).
 
 ### J52. Blend shapes
 

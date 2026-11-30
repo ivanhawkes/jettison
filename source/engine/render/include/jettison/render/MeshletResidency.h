@@ -56,9 +56,10 @@ class MeshletResidency
 	};
 
 	// Places the model's pinned pages, in free slots lowest first and then in evicted ones, as of the
-	// frame. Nullopt, with nothing changed, when the pool cannot hold them. Throws
-	// std::invalid_argument for a map with no tables, a meshlet's page past its flags, or flags not
-	// one a meshlet.
+	// frame: streamed pages give way to them, the least recently used first, in use or not, so every
+	// model draws its coarsest cut; those models' tables are then fresh. Nullopt, with nothing changed,
+	// when the pool cannot hold them. Throws std::invalid_argument for a map with no tables, a
+	// meshlet's page past its flags, or flags not one a meshlet.
 	std::optional<Added> Add(MeshletPageMap map, std::uint64_t frame);
 
 	// Forgets the model, and hands back the slots its pages are in, to Free once no frame in flight
@@ -164,15 +165,16 @@ class MeshletResidency
 	// Marks the model's tables again if its pages changed.
 	static void Mark(Model &model);
 
-	// A free slot, or an evicted page's; nullopt when there is neither.
-	std::optional<std::uint32_t> TakeSlot();
+	// A free slot, or an evicted page's; nullopt when there is neither. inUse: a page the last
+	// feedback used may be evicted too, for a pinned page.
+	std::optional<std::uint32_t> TakeSlot(bool inUse = false);
 
-	// The pages that could be evicted.
-	std::size_t Evictable() const;
+	// The pages that could be evicted, inUse as TakeSlot's.
+	std::size_t Evictable(bool inUse = false) const;
 
-	bool CanEvict(const Page &page) const
+	bool CanEvict(const Page &page, bool inUse = false) const
 	{
-		return page.slot != kNoSlot && !page.pinned && page.lastUse < m_lastFeedback;
+		return page.slot != kNoSlot && !page.pinned && (inUse || page.lastUse < m_lastFeedback);
 	}
 
 	std::uint32_t m_slotCount{0};

@@ -446,6 +446,40 @@ TEST_CASE("Meshlet streaming: a pool too small for both halves evicts one for th
 }
 
 
+TEST_CASE("Meshlet streaming: a model's pinned pages take the slots of pages streamed and in use")
+{
+	const Rock rock = LoadRock("asteroid-large");
+	const auto instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -150}));
+	const GpuMeshletView view = OpenView(1.0f, false);
+	const StreamedRock probe{rock, 1024};
+	const auto pinnedPages = static_cast<std::uint32_t>(std::ranges::count(probe.pinned, true));
+
+	// A pool the first model fills, its streamed pages all in the cut it draws.
+	StreamedRock first{rock, (2 * pinnedPages) + 1};
+	std::vector<std::uint32_t> visible;
+	for (int frame = 0; frame < 64; ++frame)
+		visible = first.Frame(view, instance);
+	REQUIRE(first.residency.UsedSlots() == first.residency.SlotCount());
+	REQUIRE(first.residency.Full());
+	const std::uint64_t evicted = first.residency.Evicted();
+
+	// A second model's pinned pages evict them, and the first draws a coarser cut, still whole.
+	const auto second = first.residency.Add(
+	    {std::make_shared<const MeshletCullTables>(rock.tables), first.meshletPages, first.pinned},
+	    first.frame);
+	REQUIRE(second);
+	CHECK(first.residency.Evicted() == evicted + pinnedPages);
+	CHECK(first.residency.UsedSlots() == first.residency.SlotCount());
+	auto pTables = first.residency.TakeTables(first.id);
+	REQUIRE(pTables);
+	first.tables = std::move(pTables);
+	const auto coarser = CullMeshlets(view, instance, *first.tables);
+	CheckWhole(first, coarser);
+	CHECK(TriangleCount(rock, coarser) < TriangleCount(rock, visible));
+	CheckWhole(first, first.Frame(view, instance));
+}
+
+
 TEST_CASE("Meshlet streaming: what residency is told is checked")
 {
 	const Rock rock = LoadRock();
