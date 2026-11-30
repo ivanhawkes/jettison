@@ -69,13 +69,15 @@ Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Man
 model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
 streaming, [J43](#j43), whose ranged reads are done. Manifest's
 [L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 was
-built in lane C in five steps, the last the benchmark and the meshlet size timed, and is not yet
-merged.
+built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
+`feature-base` (`6d72159`) and gated on 2026-11-30, and is not yet pushed; its cross-review is
+queued below. The CPU's share of the frame it measured is [J72](#j72), a reminder in the backlog.
 
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2
 of J56 and J64 (`review-j56-j64`, `98c45ba`, with its first round's reply); one round of J51, J65,
 J66 and J70 (to `e568a05`, `--base 98c45ba`); one round of J21, J22, J24 and the ranged reads
-(`--base 192f474` to `8a070f1`). Each finding is answered with a fix or evidence, three rounds at
+(`--base 192f474` to `8a070f1`); then J40, J40a to J40e (`--base e093867` to `6d72159`), its
+rounds before the push. Each finding is answered with a fix or evidence, three rounds at
 most ([cross-review](build-and-gates.md#cross-review)).
 
 ## Waiting on you
