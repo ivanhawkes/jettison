@@ -254,23 +254,33 @@ top. Placed by the user on 2026-11-30 as a reminder, not yet scheduled.
 **Feature doc:** [rendering](rendering.md#measuring-the-frame).
 
 <a id="j73"></a>
-### J73. Models unloaded within a scene
+### J73. A cooked model's cost within a scene
 
-**What remains.** A model no entity of the scene has drawn for a while is unloaded while the scene
-runs, its coarsest buffers, meshlet buffer and pinned pages freed through the retirement the cache
-already has, so a new model finds room. It is done when a test spawns and removes enough distinct
-models to fill a small pool, and a model added after them draws by meshlets, not on the indexed
-path.
+**What remains.** Two loose ends of [J43](history.md#j43)'s streaming, from its cross-review
+(2026-11-30), added by the user that day and not yet scheduled.
 
-**Why.** The J43 cross-review (2026-11-30, its F10): a model stays cached until the scene is
-replaced (`ReleaseUnresolved`), and the budget's fixed share (`ModelCache::FixedBytes`) counts every
-cached model. A game that spawns and removes entities with many different models in one scene fills
-the pool, and the models after that draw indexed for as long as they live. Added by the user on
-2026-11-30, not yet scheduled.
+- **Models unloaded within a scene** (its F10). A model no entity of the scene has drawn for a while
+  is unloaded while the scene runs, its coarsest buffers, meshlet buffer and pinned pages freed
+  through the retirement the cache already has, so a new model finds room. Done when a test spawns
+  and removes enough distinct models to fill a small pool, and a model added after them draws by
+  meshlets, not on the indexed path.
+- **A page file's first read by range** (its F12). A model's load reads its page file's head (the
+  hierarchy, groups, meshlets and page table) and its pinned pages by range, not the whole file.
+  Done when the load of a cooked model reads no more of its page file than those, which a counting
+  file system in the render suite checks.
+
+**Why.** A model stays cached until the scene is replaced (`ReleaseUnresolved`), and the budget's
+fixed share (`ModelCache::FixedBytes`) counts every cached model, so a game that spawns and removes
+entities with many different models in one scene fills the pool, and the models after that draw
+indexed for as long as they live. And `ReadModelMeshlets` reads the whole page file to keep its head
+and pinned pages: for a model of hundreds of megabytes, a slow first load and that much memory held
+for a moment on the I/O worker, for each model loading at once.
 
 **What exists.** `Scene::Generation` and `ModelCache::ReleaseUnresolved`, which unload what a
 replaced scene no longer resolves; `ModelCache::Retire` and its wait for the frames in flight;
 `PlanLevels`' least-recently-wanted order for the finer levels, which an unload order could follow.
+`Vfs::FileSystem::ReadRangeInMount`, which the streamer reads pages with, and a pack that stores
+page files as they are, so a range is read in place.
 
 **Feature doc:** [rendering](rendering.md#models-and-textures).
 

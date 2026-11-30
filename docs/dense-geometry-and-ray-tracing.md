@@ -415,11 +415,10 @@ cook and holds none back. An editor's save, written to a temporary name and rena
 - **The meshlet page file, `<name>.meshlets`.** A header, the hierarchy's nodes (bounds, errors,
   children), groups and meshlets, then pages, each meshlets with their vertices and local indices,
   decoding to at most a fixed size and compressed by meshoptimizer's codecs (built in J39:
-  [the meshlet page file](rendering.md#the-meshlet-page-file)). Its pages are to be read by their offset and size
-  ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)); nothing reads one by page
-  yet. A pack compresses it today (the test content's crate saves 56% under zstd), so a range of it
-  decompresses the whole file: the streaming stage stores page files in a pack, or reads them by a
-  seekable frame, before it reads by page.
+  [the meshlet page file](rendering.md#the-meshlet-page-file)). Its pages are read by their offset and size
+  ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)) as the view wants them, and a
+  pack stores it as it is, so a range is read in place. A model's first load still reads it whole
+  ([J73](roadmap.md#j73)).
   Its header repeats the GLB's cook key.
 - **The pair.** A page file is used only when it comes from the same mount as its GLB and its cook
   key matches the GLB's; otherwise the model draws on the indexed path, with a warning naming both
