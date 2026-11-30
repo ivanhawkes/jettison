@@ -69,9 +69,9 @@ Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Man
 model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
 streaming, [J43](history.md#j43), done: its ranged reads, page pool ([J43a](history.md#j43a)), pages
 read on demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)), overflow order
-([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), its cross-review
-next. Manifest's
-[L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 was
+([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), and its
+cross-review (one round, 18 findings, answered in `c2ba15c`; what it left open is [J73](#j73)).
+Manifest's [L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
 `feature-base` (`6d72159`), gated and pushed on 2026-11-30, at the user's word before its
 cross-review, which is queued below. The CPU's share of the frame it measured is [J72](#j72), a reminder in the backlog.
