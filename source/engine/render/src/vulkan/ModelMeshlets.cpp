@@ -192,9 +192,14 @@ MeshletGeometry PackMeshlets(
 	    AlignUp(cullOffset + culls.size() * sizeof(GpuMeshletCull), kStreamTableAlignment);
 	const std::size_t drawOffset =
 	    AlignUp(groupOffset + groups.size() * sizeof(GpuMeshletGroup), kStreamTableAlignment);
+	const std::size_t pageOffset =
+	    AlignUp(drawOffset + culls.size() * sizeof(GpuMeshletDraw), kStreamTableAlignment);
+	std::uint32_t pageCount = 0;
+	for (const Geometry::MeshletPart *pPart : parts)
+		pageCount += pPart->pageCount;
 	std::vector<GpuMeshletDraw> draws(culls.size());
 	std::vector<std::byte> &bytes = geometry.bytes;
-	bytes.resize(drawOffset + draws.size() * sizeof(GpuMeshletDraw));
+	bytes.resize(pageOffset + pageCount * sizeof(GpuMeshletPage));
 
 	const Geometry::MeshSets &sets = glb.Sets(mesh);
 	constexpr std::size_t kTableBytes = kMeshletPageStreams * sizeof(GpuVertexStream);
@@ -223,8 +228,9 @@ MeshletGeometry PackMeshlets(
 		     pageIndex < pPart->firstPage + pPart->pageCount; ++pageIndex)
 		{
 			const Geometry::MeshletPage &page = file.pages[pageIndex];
-			const std::size_t table = AlignUp(bytes.size(), kStreamTableAlignment);
-			const std::size_t data = table + kTableBytes;
+			const auto slotIndex = static_cast<std::uint32_t>(geometry.pages.size());
+			std::vector<std::byte> &slot = geometry.pages.emplace_back();
+			const std::size_t data = kTableBytes;
 
 			// Each stream's values in turn after the missing colour, then the triangles.
 			std::vector<std::uint32_t> offsets;
@@ -245,10 +251,12 @@ MeshletGeometry PackMeshlets(
 			    meshlets.pageOffsets[pageIndex + 1] - meshlets.pageOffsets[pageIndex] < decoded)
 				throw refuse(
 				    std::format("its page {} decodes to less than its meshlets hold", pageIndex));
-			bytes.resize(data + sizeof kMissingColor + decoded);
-			std::memcpy(bytes.data() + data, kMissingColor.data(), sizeof kMissingColor);
+			if (data + sizeof kMissingColor + decoded > kMeshletSlotBytes)
+				throw refuse(std::format("its page {} is larger than a pool's slot", pageIndex));
+			slot.resize(data + sizeof kMissingColor + decoded);
+			std::memcpy(slot.data() + data, kMissingColor.data(), sizeof kMissingColor);
 			std::memcpy(
-			    bytes.data() + data + sizeof kMissingColor,
+			    slot.data() + data + sizeof kMissingColor,
 			    meshlets.pages.data() + meshlets.pageOffsets[pageIndex], decoded);
 
 			const auto entry = [&](const Geometry::MeshletStream &stream, glm::vec4 dequant)
@@ -283,7 +291,7 @@ MeshletGeometry PackMeshlets(
 			}
 			entries.at(kMeshletPositionStream) = entry(*pPosition, identity);
 			entries.at(kMeshletNormalStream) = entry(*pNormal, identity);
-			std::memcpy(bytes.data() + table, entries.data(), sizeof entries);
+			std::memcpy(slot.data(), entries.data(), sizeof entries);
 
 			for (std::uint32_t meshlet = page.firstMeshlet;
 			     meshlet < page.firstMeshlet + page.meshletCount; ++meshlet)
@@ -292,7 +300,7 @@ MeshletGeometry PackMeshlets(
 				const std::uint32_t local = geometry.primitives[pPart->primitive].firstMeshlet +
 				                            (meshlet - pPart->firstMeshlet);
 				draws[local] = {
-				    static_cast<std::uint32_t>(table), source.firstVertex,
+				    slotIndex, source.firstVertex,
 				    static_cast<std::uint32_t>(triangles + (kTriangleBytes * source.firstTriangle)),
 				    source.vertexCount | (source.triangleCount << kTriangleCountShift)};
 			}
@@ -304,6 +312,8 @@ MeshletGeometry PackMeshlets(
 	header.cullOffset = static_cast<std::uint32_t>(cullOffset);
 	header.groupOffset = static_cast<std::uint32_t>(groupOffset);
 	header.drawOffset = static_cast<std::uint32_t>(drawOffset);
+	header.pageOffset = static_cast<std::uint32_t>(pageOffset);
+	header.pageCount = pageCount;
 	std::memcpy(bytes.data(), &header, sizeof header);
 	std::memcpy(bytes.data() + cullOffset, culls.data(), culls.size() * sizeof(GpuMeshletCull));
 	std::memcpy(bytes.data() + groupOffset, groups.data(), groups.size() * sizeof(GpuMeshletGroup));

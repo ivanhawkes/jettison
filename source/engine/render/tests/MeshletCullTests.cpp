@@ -211,6 +211,62 @@ TEST_CASE("Meshlet culling: the cut is whole at every distance, and coarser furt
 }
 
 
+TEST_CASE("Meshlet culling: with some pages out the cut is still whole, drawing only what is resident")
+{
+	const Rock rock = LoadRock();
+	const auto instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -20}));
+	const auto all = CullMeshlets(OpenView(1.0f, false), instance, rock.tables);
+
+	// Every page resident is the cut with no residency.
+	MeshletCullTables tables = rock.tables;
+	MarkResidentGroups(tables, std::vector<bool>(tables.meshlets.size(), true));
+	CHECK(CullMeshlets(OpenView(1.0f, false), instance, tables) == all);
+	CHECK_THROWS_AS(MarkResidentGroups(tables, std::vector<bool>(2, true)), std::invalid_argument);
+
+	// Pages out at random, but the coarsest group's: the cut whole, every meshlet in it on a resident
+	// page, and no finer than the cut with every page in.
+	std::mt19937 random{43};
+	std::size_t partial = 0;
+	for (int trial = 0; trial < 40; ++trial)
+	{
+		CAPTURE(trial);
+		std::vector<bool> pages(rock.file.pages.size());
+		for (std::size_t page = 0; page < pages.size(); ++page)
+			pages[page] = random() % 3 != 0;
+		std::vector<bool> resident(rock.file.meshlets.size());
+		for (std::size_t meshlet = 0; meshlet < resident.size(); ++meshlet)
+			resident[meshlet] =
+			    pages[rock.file.meshlets[meshlet].page] ||
+			    rock.tables.groups[rock.tables.meshlets[meshlet].group].error.x >= 3.4e38f;
+		MarkResidentGroups(tables, resident);
+		const auto visible = CullMeshlets(OpenView(1.0f, false), instance, tables);
+		REQUIRE_FALSE(visible.empty());
+		for (const std::uint32_t meshlet : visible)
+			CHECK(resident[meshlet]);
+		std::size_t pinched = 0;
+		for (const auto &[edge, count] : Edges(rock, visible))
+		{
+			REQUIRE(count % 2 == 0);
+			pinched += count > 2 ? 1 : 0;
+		}
+		CHECK(pinched <= 2);
+		CHECK(TriangleCount(rock, visible) <= TriangleCount(rock, all));
+		partial += visible != all ? 1 : 0;
+	}
+	CHECK(partial > 0);
+
+	// Only the coarsest group in: the coarsest cut.
+	std::vector<bool> coarsest(rock.file.meshlets.size());
+	for (std::size_t meshlet = 0; meshlet < coarsest.size(); ++meshlet)
+		coarsest[meshlet] = rock.tables.groups[rock.tables.meshlets[meshlet].group].error.x >= 3.4e38f;
+	MarkResidentGroups(tables, coarsest);
+	const auto far = CullMeshlets(OpenView(1.0f, false), instance, tables);
+	for (const std::uint32_t meshlet : far)
+		CHECK(coarsest[meshlet]);
+	CHECK(far.size() == static_cast<std::size_t>(std::ranges::count(coarsest, true)));
+}
+
+
 TEST_CASE("Meshlet culling: a meshlet outside one of the view's planes is left out, as a draw is")
 {
 	const Rock rock = LoadRock();

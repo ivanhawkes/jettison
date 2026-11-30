@@ -483,8 +483,9 @@ flowchart TD
   for a frame is read back and compared with a CPU reference built on the same GLSL compiled as C++.
 - **Occlusion** is two-pass: draw what was visible last frame, build a depth pyramid with a min
   reduction, test the rest against it and draw what passes. The horizon test stays, for bodies.
-- **Streaming.** Traversal stops at resident nodes, so a cut whose pages are missing draws their
-  resident parents instead. The GPU writes the groups it wanted and lacked to a feedback buffer,
+- **Streaming.** A group refines only where it is resident, so a cut whose pages are missing draws
+  their resident coarser groups instead ([culling meshlets](rendering.md#culling-meshlets); the
+  tree is not walked, [decided](decisions.md#rendering)). The GPU writes the groups it wanted and lacked to a feedback buffer,
   read a frame in flight later, and stamps each page it used with the frame. The I/O worker reads
   the wanted pages, decodes them and uploads through a staging ring into a pool of fixed-size pages;
   the least recently used are evicted. Demand comes from every cut: the raster's, and with
@@ -679,7 +680,7 @@ triangles, stays: timed drawn, neither of the others was 15% faster
 
 ### J43. Streaming
 
-- **Delivers.** The feedback buffer and the pages' use stamps; traversal stopping at resident nodes; the page pool and its eviction; the
+- **Delivers.** The feedback buffer and the pages' use stamps; residency in the cut; the page pool and its eviction; the
   coarsest levels pinned. The [geometry memory](#memory) budget, a
   setting, over everything geometry holds on the GPU; a model on the streamed path uploads from its
   GLB only the level rays use, never the finest; one on the indexed path loads its levels coarsest

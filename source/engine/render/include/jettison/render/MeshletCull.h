@@ -43,7 +43,8 @@ struct GpuMeshletCull
 };
 static_assert(sizeof(GpuMeshletCull) == 48);
 
-// A group's entry, as MeshletGroupEntry: its sphere in the mesh's space, and its error in x.
+// A group's entry, as MeshletGroupEntry: its sphere in the mesh's space, its error in x, and in y 1
+// where it is resident and 0 where it is not (MarkResidentGroups).
 struct GpuMeshletGroup
 {
 	glm::vec4 sphere{0.0f};
@@ -76,7 +77,16 @@ struct MeshletCullTables
 	std::vector<GpuMeshletGroup> groups;
 };
 
+// Every group resident.
 MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file);
+
+// Marks the tables' groups resident or not (GpuMeshletGroup::error's y), given which of their
+// meshlets are, by index: a group is resident when every one of its meshlets is, and every group that
+// a meshlet simplified from it is in is resident too. So a group's meshlets draw in place of the
+// coarser ones simplified from it only where those could draw themselves, and the cut stays whole
+// however few pages are in, as long as each part's coarsest group is resident. Throws
+// std::invalid_argument for flags not one a meshlet.
+void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &residentMeshlets);
 
 // The camera's view: its frustum and level-of-detail selection, culling by cone.
 GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selection);

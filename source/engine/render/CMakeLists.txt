@@ -70,6 +70,8 @@ jettison_add_module(render
 		src/vulkan/MaterialCache.cpp
 		src/vulkan/MaterialCache.h
 		src/vulkan/Memory.cpp
+		src/vulkan/MeshletPagePool.cpp
+		src/vulkan/MeshletPagePool.h
 		src/vulkan/Model.cpp
 		src/vulkan/Model.h
 		src/vulkan/ModelCache.cpp

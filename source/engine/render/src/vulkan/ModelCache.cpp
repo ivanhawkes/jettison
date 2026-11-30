@@ -21,6 +21,10 @@ namespace
 {
 constexpr Core::Category kRender{"render"};
 
+// The page pool's slots, at kMeshletSlotBytes each 129 MiB: the cooked test content's 13 page files
+// together are 14.5 MB encoded. Fixed until the geometry budget (J43) sizes it.
+constexpr std::uint32_t kMeshletPoolSlots = 1024;
+
 // One model per shape and colour, shared by every entity that asks for it, as a model file is.
 std::string ShapeKey(const Scene::MeshComponent &mesh)
 {
@@ -47,6 +51,8 @@ void ModelCache::Init(bool meshlets)
 {
 	if (m_loaderRegistered)
 		return;
+	if (meshlets)
+		m_pPagePool = std::make_unique<MeshletPagePool>(m_pDeviceContext, kMeshletPoolSlots);
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
 	        [&files = m_fileSystem, meshlets](const Animation::ModelFile &file, std::string_view)
@@ -82,7 +88,8 @@ void ModelCache::Init(bool meshlets)
 		        {
 			        for (const std::unique_ptr<Model> &pModel : models.meshes)
 				        if (pModel)
-					        pModel->Upload(*m_pDeviceContext, "model-" + pModel->Name());
+					        pModel->Upload(
+					            *m_pDeviceContext, "model-" + pModel->Name(), m_pPagePool.get());
 		        }
 		        catch (...)
 		        {
@@ -92,7 +99,8 @@ void ModelCache::Init(bool meshlets)
 					        continue;
 				        Retired made{m_frame};
 				        pModel->TakeBuffers(
-				            made.vertexBuffer, made.indexBuffer, made.streamBuffer, made.meshletBuffer);
+				            made.vertexBuffer, made.indexBuffer, made.streamBuffer, made.meshletBuffer,
+				            made.meshletSlots);
 				        Free(made);
 			        }
 			        throw;
@@ -120,6 +128,9 @@ void ModelCache::Destroy()
 	for (Retired &retired : m_retired)
 		Free(retired);
 	m_retired.clear();
+	if (m_pPagePool)
+		m_pPagePool->Destroy();
+	m_pPagePool.reset();
 }
 
 
@@ -228,7 +239,8 @@ void ModelCache::Retire(ModelSet &models)
 		m_materials.Forget(*pModel);
 		Retired retired{m_frame};
 		pModel->TakeBuffers(
-		    retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer, retired.meshletBuffer);
+		    retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer, retired.meshletBuffer,
+		    retired.meshletSlots);
 		m_retired.push_back(retired);
 	}
 }
@@ -237,6 +249,8 @@ void ModelCache::Retire(ModelSet &models)
 void ModelCache::Free(Retired &retired)
 {
 	m_pDeviceContext->DestroyBuffer(retired.meshletBuffer);
+	if (m_pPagePool)
+		m_pPagePool->Free(retired.meshletSlots);
 	m_pDeviceContext->DestroyBuffer(retired.streamBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.indexBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.vertexBuffer);

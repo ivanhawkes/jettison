@@ -9,6 +9,7 @@
 #include <jettison/resource/ResourceHandle.h>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/MeshletPagePool.h"
 #include "vulkan/Model.h"
 
 namespace Jettison::Resource
@@ -53,7 +54,8 @@ class ModelCache
 
 	// Registers the model loader, so a renderer is made once per resource manager. The model file's
 	// own loader is the animation module's (Animation::RegisterRigLoader), registered before a model
-	// is first resolved. Where the meshlet path is off, no page file is read, decoded or uploaded.
+	// is first resolved. Where the meshlet path is on, it makes the page pool the models' pages are
+	// placed in; where it is off, no page file is read, decoded or uploaded.
 	void Init(bool meshlets);
 
 	// Releases every model and frees everything, queued or not: the device has to be idle.
@@ -96,6 +98,7 @@ class ModelCache
 		Buffer indexBuffer{};
 		Buffer streamBuffer{};
 		Buffer meshletBuffer{};
+		std::vector<std::uint32_t> meshletSlots{};
 	};
 
 	// The models' buffers and own materials into the queues, as of this frame.
@@ -112,6 +115,9 @@ class ModelCache
 	std::unordered_map<std::string, FileModel> m_files;
 	std::unordered_map<std::string, ShapeModel> m_shapes;
 	std::vector<Retired> m_retired;
+
+	// Null where the meshlet path is off.
+	std::unique_ptr<MeshletPagePool> m_pPagePool;
 	std::uint64_t m_frame{0};
 	bool m_loaderRegistered{false};
 };

@@ -1025,11 +1025,19 @@ void DeviceContext::TransitionImageLayout(
 
 void DeviceContext::CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size)
 {
-	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-
 	VkBufferCopy copyRegion{};
 	copyRegion.size = size;
-	vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &copyRegion);
+	CopyBuffer(srcBuffer, dstBuffer, std::span{&copyRegion, 1});
+}
+
+
+void DeviceContext::CopyBuffer(
+    VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
+{
+	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
+	vkCmdCopyBuffer(
+	    commandBuffer, srcBuffer, dstBuffer, static_cast<std::uint32_t>(regions.size()),
+	    regions.data());
 
 	// The queue's wait finishes the copy but does not make its writes visible to what reads the
 	// buffer later (a vertex fetch, an index read, a shader through its address): this barrier

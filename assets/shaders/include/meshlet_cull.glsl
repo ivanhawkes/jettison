@@ -36,8 +36,10 @@ struct MeshletCullEntry
 	uint unused1;
 };
 
-// A group's entry: its sphere in the mesh's space and its error (x), the error of the meshlets
-// simplified from it.
+// A group's entry: its sphere in the mesh's space, its error (x), the error of the meshlets
+// simplified from it, and (y) 1 where the group is resident and 0 where it is not
+// (Render::MarkResidentGroups): its meshlets' pages are in the pool, and so is every coarser group
+// that a meshlet simplified from it is in.
 struct MeshletGroupEntry
 {
 	vec4 sphere;
@@ -85,17 +87,28 @@ bool MeshletGroupTooCoarse(MeshletGroupEntry group, mat4 model, float scale, Mes
 	return MeshletProjectedError(sphere, group.error.x * scale, view) > view.threshold * (1.0f - slack);
 }
 
-// Whether the meshlet is in the cut: its own group too coarse, so nothing coarser draws in its place,
-// and the group it was simplified from, whose error is its own, not. Every meshlet of a group reads
-// the same group's entry, so they agree, and a group's sphere holds its finer groups' and its error
-// is no less than theirs, so the cut through the hierarchy is whole, with no crack and no overlap.
+// Whether a group's meshlets draw in place of the ones simplified from it: it is resident, and too
+// coarse is what was simplified from it. A group that is not resident leaves those coarser meshlets
+// to draw, and they are resident, since a resident group's coarser groups are.
+bool MeshletGroupRefines(MeshletGroupEntry group, mat4 model, float scale, MeshletView view,
+                         float slack)
+{
+	return group.error.y != 0.0f && MeshletGroupTooCoarse(group, model, scale, view, slack);
+}
+
+// Whether the meshlet is in the cut: its own group refines, so nothing coarser draws in its place,
+// and the group it was simplified from, whose error is its own, does not. Every meshlet of a group
+// reads the same group's entry, so they agree, and a group's sphere holds its finer groups' and its
+// error is no less than theirs, so the groups that refine are every coarser group of each that does,
+// residency holding the same, and the cut through the hierarchy is whole, with no crack and no
+// overlap, however few groups are resident.
 bool MeshletInCut(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
                   mat4 model, float scale, MeshletView view, float slack)
 {
-	if (!MeshletGroupTooCoarse(group, model, scale, view, slack))
+	if (!MeshletGroupRefines(group, model, scale, view, slack))
 		return false;
 	return meshlet.refined == kMeshletNoGroup ||
-	       !MeshletGroupTooCoarse(refined, model, scale, view, -slack);
+	       !MeshletGroupRefines(refined, model, scale, view, -slack);
 }
 
 // Whether a sphere in render space is inside every one of the view's planes, or crosses one.

@@ -1,10 +1,10 @@
 // A model's meshlets on the device, as Render::PackMeshlets lays them out in its meshlet buffer
 // (render/src/vulkan/Model.h), and what the task stage hands the mesh stage. The buffer starts with
 // its header, which says where in it, in bytes, the cull table (meshlet_cull.glsl's MeshletCullEntry
-// a meshlet), the group table (MeshletGroupEntry a group) and the draw table (MeshletDrawEntry a
-// meshlet) start. Each page follows: its stream table (mesh_vertex.glsl), kMeshletPageStreams
-// entries, then its streams and its triangles, at the offsets its entries and its meshlets' draw
-// entries give from the table. A program that includes this includes draw.glsl with MESHLETS,
+// a meshlet), the group table (MeshletGroupEntry a group), the draw table (MeshletDrawEntry a
+// meshlet) and the page table (the address of each page's slot in the page pool) start. A slot
+// holds its page's stream table (mesh_vertex.glsl), kMeshletPageStreams entries, then its streams
+// and its triangles, at the offsets its entries and its meshlets' draw entries give from the table. A program that includes this includes draw.glsl with MESHLETS,
 // mesh_vertex.glsl and meshlet_cull.glsl first, and enables GL_EXT_buffer_reference and
 // GL_EXT_buffer_reference_uvec2.
 
@@ -26,12 +26,12 @@ const uint kMeshletPageStreams = 2u * kVertexSets + 2u;
 const uint kMeshletPositionStream = 2u * kVertexSets;
 const uint kMeshletNormalStream = 2u * kVertexSets + 1u;
 
-// A meshlet's draw entry: its page's stream table, as an offset from the buffer's start; its first
-// vertex in the page's streams; its triangles' offset from the table, three local vertex indices a
-// byte each; and its vertex count (low 16 bits) and triangle count (high 16 bits).
+// A meshlet's draw entry: its page, by its index in the page table; its first vertex in the page's
+// streams; its triangles' offset from the page's stream table, three local vertex indices a byte
+// each; and its vertex count (low 16 bits) and triangle count (high 16 bits).
 struct MeshletDrawEntry
 {
-	uint table;
+	uint page;
 	uint firstVertex;
 	uint triangles;
 	uint counts;
@@ -43,6 +43,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
 	uint groupOffset;
 	uint drawOffset;
 	uint meshletCount;
+	uint pageOffset;
+	uint pageCount;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer MeshletCulls
@@ -58,6 +60,12 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer MeshletDraws
 {
 	MeshletDrawEntry draws[];
+};
+
+// Each page's slot, by its address, low word first.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer MeshletPages
+{
+	uvec2 pages[];
 };
 
 // The meshlet check's bits (Render::CheckKeptMeshlets): a bit for each meshlet of each instance the

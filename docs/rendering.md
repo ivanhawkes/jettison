@@ -789,7 +789,12 @@ own: a meshlet is drawn when all three hold.
   coarser draws in its place; and the group it was simplified from, whose error is its own, does
   not (a meshlet of the finest level has none). Every meshlet of a group reads that group's entry,
   and a group's sphere holds its finer groups' with an error no less than theirs, so the cut is
-  whole: no crack, no overlap. It is the threshold's rule for levels of detail (`SelectLod`), per
+  whole: no crack, no overlap. A group refines only where it is also resident (`MarkResidentGroups`):
+  its meshlets' pages are in the [pool](#the-meshlet-page-pool), and so is every coarser group a
+  meshlet simplified from it is in. The resident groups are then closed towards the root as the
+  refining ones are, so the cut stays whole with pages out, drawing a missing group's coarser
+  meshlets in its place; a part's coarsest group is always resident. It is the threshold's rule for
+  levels of detail (`SelectLod`), per
   group, without the hysteresis, which a meshlet's swap does not need. The cooked asteroid's coarser
   cuts pinch an edge or two to four triangles, by the errors alone as well: the simplifier's, and
   invisible.
@@ -803,8 +808,8 @@ own: a meshlet is drawn when all three hold.
   culls by none, since a meshlet facing away from the camera may face the sun.
 
 A cascade draws the camera's cut, so a shadow is the geometry the view draws. The meshlets are tested
-one by one, not by walking each depth's tree: the tree is the streaming's ([J43](roadmap.md#j43)),
-which stops at what is resident. Each test takes a slack, a share of the distances it compares,
+one by one, not by walking each depth's tree, residency included
+([decided](decisions.md#rendering)). Each test takes a slack, a share of the distances it compares,
 keeping more when positive and fewer when negative; the GPU's is zero, and the meshlet check uses
 one to tell a disagreement from rounding.
 
@@ -835,8 +840,10 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
   vertex stage's own code (`mesh_stage.glsl`, which `mesh.vert` includes too), so the two paths
   compute `gl_Position`, invariant, the same way. A model cut into larger meshlets draws indexed.
 - **The meshlet buffer**, one a model (`PackMeshlets`, `render/vulkan/Model.h`), made with its
-  other buffers and read by device address: a header, the cull, group and draw tables of its meshlets,
-  then each page, its stream table and its decoded bytes. A page's table places each texture
+  other buffers and read by device address: a header, the cull, group and draw tables of its
+  meshlets, and a page table, the address of each of its pages' slot in the
+  [pool](#the-meshlet-page-pool). A slot holds its page's stream table and its decoded bytes. A
+  page's table places each texture
   coordinate and colour set as the model's stream table does, and its position and normal after
   them, so the sets are fetched through the one decoder; a set the page lacks reads 0, a colour 1,
   as the loader reads them.
@@ -854,6 +861,17 @@ and once the frame's fence is waited on each instance is compared, in the view i
 be kept, and none it leaves out at that slack more. The smoke test's asteroid field
 (`scene/field.yaml`) compares about 200 instances a frame, in the view and each cascade, and a run
 with the path on whose check compared none fails.
+
+### The meshlet page pool
+
+Every model's meshlet pages are in one buffer of slots (`MeshletPagePool`,
+`render/vulkan/MeshletPagePool.h`), each `kMeshletSlotBytes`: a page's stream table, the colour a
+set it lacks reads, and the 128 KiB a page decodes to at most. A slot is handed out lowest first, so
+the same loads place the same pages in the same slots, and a model's pages are placed together or
+not at all, through one staging copy as its buffers are made. A model retired gives its slots back
+once no frame in flight reads them, with its buffers. The pool has 1,024 slots (129 MiB) for now;
+a model whose pages it cannot hold draws indexed, with a warning saying how many were free. The
+geometry budget of [J43](roadmap.md#j43) sizes it, and streaming fills it as the view needs.
 
 ### Cameras
 

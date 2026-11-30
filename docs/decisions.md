@@ -518,8 +518,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   GPU cull instances too; the CPU already walks every draw to collect it and culls it in double
   precision against the horizon, which a float test far from the origin cannot match, so the GPU
   takes the meshlets within the draws that pass, and the CPU's tests stay one source for both paths.
-  Meshlets are tested one by one rather than by each depth's tree, which [J43](roadmap.md#j43)'s
-  streaming walks, and the benchmark measures. [Rendering](rendering.md#culling-meshlets)
+  Meshlets are tested one by one rather than by each depth's tree, and the benchmark measures.
+  [Rendering](rendering.md#culling-meshlets)
+- **Streaming marks groups resident rather than walking the tree** (2026-11-30, J43a). The plan had
+  the GPU walk each depth's tree and stop at resident nodes. Instead each group carries a flag:
+  resident when its meshlets' pages are in the pool and every coarser group its simplified
+  meshlets went into is resident too, so the resident groups are closed towards the root, as the
+  groups a threshold refines are, and the one-by-one test stays whole with the flag in it. It is a
+  word in the group table and a pass over the meshlets on the CPU when residency changes, where a
+  walk would have replaced the task stage, its index order and the CPU reference. A walk may still
+  pay for its speed, which [J41](roadmap.md#j41) or [J72](roadmap.md#j72) measures.
+  [Rendering](rendering.md#culling-meshlets)
 - **A model's sets are fetched by address through a table of streams, and a material's roles are
   resolved into its block** (2026-11-29, J64). A model has one buffer of its texture coordinate and
   colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,

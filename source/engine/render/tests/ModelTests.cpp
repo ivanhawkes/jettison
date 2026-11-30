@@ -824,6 +824,11 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	const std::vector<std::byte> &bytes = geometry.bytes;
 	const auto header = At<GpuMeshletHeader>(bytes, 0);
 	CHECK(header.meshletCount == meshlets.file.meshlets.size());
+	CHECK(header.pageCount == geometry.pages.size());
+	CHECK(header.pageCount == meshlets.file.pages.size());
+	CHECK(bytes.size() == header.pageOffset + (header.pageCount * sizeof(GpuMeshletPage)));
+	for (const std::vector<std::byte> &page : geometry.pages)
+		CHECK(page.size() <= kMeshletSlotBytes);
 	std::uint32_t groups = 0;
 	for (const Geometry::MeshletPart &part : meshlets.file.parts)
 		groups += part.groupCount;
@@ -863,10 +868,12 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 				continue;
 			const auto draw =
 			    At<GpuMeshletDraw>(bytes, header.drawOffset + (meshlet * sizeof(GpuMeshletDraw)));
-			const auto position = At<GpuVertexStream>(
-			    bytes, draw.table + (kMeshletPositionStream * sizeof(GpuVertexStream)));
-			const auto normal = At<GpuVertexStream>(
-			    bytes, draw.table + (kMeshletNormalStream * sizeof(GpuVertexStream)));
+			REQUIRE(draw.page < geometry.pages.size());
+			const std::vector<std::byte> &page = geometry.pages[draw.page];
+			const auto position =
+			    At<GpuVertexStream>(page, kMeshletPositionStream * sizeof(GpuVertexStream));
+			const auto normal =
+			    At<GpuVertexStream>(page, kMeshletNormalStream * sizeof(GpuVertexStream));
 			CHECK(position.type == VertexSetStream::Type::Float);
 			CHECK(normal.type == VertexSetStream::Type::Snorm16);
 			const std::uint32_t vertices = draw.counts & 0xffffu;
@@ -877,11 +884,10 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 				for (std::uint32_t corner = 0; corner < 3; ++corner)
 				{
 					const auto local = std::to_integer<std::uint32_t>(
-					    At<std::byte>(bytes, draw.table + draw.triangles + (triangle * 3) + corner));
+					    At<std::byte>(page, draw.triangles + (triangle * 3) + corner));
 					REQUIRE(local < vertices);
 					corners.at(corner) = At<glm::vec3>(
-					    bytes,
-					    draw.table + position.offset + ((draw.firstVertex + local) * position.stride));
+					    page, position.offset + ((draw.firstVertex + local) * position.stride));
 				}
 				packed.push_back(Canonical(corners));
 			}

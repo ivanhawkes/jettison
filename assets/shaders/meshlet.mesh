@@ -38,7 +38,7 @@ void main()
 	Instance instance = instances[payload.instance];
 	MeshletHeader header = MeshletHeader(draw.meshlets);
 	MeshletDrawEntry entry = MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet];
-	uvec2 table = MeshletAddress(entry.table);
+	uvec2 table = MeshletPages(MeshletAddress(header.pageOffset)).pages[entry.page];
 	uint vertexCount = entry.counts & 0xffffu;
 	uint triangleCount = entry.counts >> 16u;
 	SetMeshOutputsEXT(vertexCount, triangleCount);

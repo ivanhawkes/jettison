@@ -91,8 +91,37 @@ MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file)
 		     0});
 	tables.groups.reserve(file.groups.size());
 	for (const Geometry::MeshletGroup &group : file.groups)
-		tables.groups.push_back({Sphere(group.bounds), {group.bounds.error, 0.0f, 0.0f, 0.0f}});
+		tables.groups.push_back({Sphere(group.bounds), {group.bounds.error, 1.0f, 0.0f, 0.0f}});
 	return tables;
+}
+
+
+void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &residentMeshlets)
+{
+	if (residentMeshlets.size() != tables.meshlets.size())
+		throw std::invalid_argument(
+		    std::format(
+		        "{} residency flags for {} meshlets", residentMeshlets.size(), tables.meshlets.size()));
+	std::vector<bool> resident(tables.groups.size(), true);
+	for (std::size_t meshlet = 0; meshlet < tables.meshlets.size(); ++meshlet)
+		if (!residentMeshlets[meshlet])
+			resident.at(tables.meshlets[meshlet].group) = false;
+
+	// A group whose simplified meshlets are in one that is not resident is not either, which reaches
+	// a finer group a pass: as many passes as the hierarchy is deep.
+	for (bool changed = true; changed;)
+	{
+		changed = false;
+		for (const GpuMeshletCull &meshlet : tables.meshlets)
+			if (meshlet.refined != kMeshletNoGroup && resident.at(meshlet.refined) &&
+			    !resident.at(meshlet.group))
+			{
+				resident[meshlet.refined] = false;
+				changed = true;
+			}
+	}
+	for (std::size_t group = 0; group < tables.groups.size(); ++group)
+		tables.groups[group].error.y = resident[group] ? 1.0f : 0.0f;
 }
 
 
