@@ -1,5 +1,5 @@
 # Sourced by the scripts that run render_test without a GPU or a display: smoke-test.sh and
-# capture.sh. Lavapipe found and pinned, and a virtual X server started on a free display and
+# capture.sh; and by ci.sh, whose sanitised suites make Vulkan instances on lavapipe alone. Lavapipe found and pinned, and a virtual X server started on a free display and
 # stopped as the script exits.
 
 # Pins lavapipe as the only Vulkan driver, or the manifest given: VK_DRIVER_FILES and

@@ -271,7 +271,14 @@ if [ "$asan" -eq 1 ]; then
 		jettison_host_tests jettison_net_tests jettison_geometry_tests jettison_animation_tests \
 		jettison_ui_tests jettison_collision_bake_tests jettison_render_tests jettison_audio_tests \
 		jettison_cook_tests jettison_platform_tests
-	ctest --test-dir build/clang-asan -R '^(vfs|serialise|resource|sim|spatial|physics|transit|ai|dock|script|host|net|geometry|animation|ui|bake_collision|render|audio|cook|platform)$' \
-		--output-on-failure --no-tests=error -j "$jobs"
+	# On lavapipe alone, for the reason above: the render suite's device tests (tests/DeviceFixture.h)
+	# make an instance, which loads every driver the loader finds, and NVIDIA's leaks as it loads.
+	(
+		# shellcheck source=lib/headless.sh
+		source scripts/lib/headless.sh
+		headless_use_lavapipe || exit 1
+		ctest --test-dir build/clang-asan -R '^(vfs|serialise|resource|sim|spatial|physics|transit|ai|dock|script|host|net|geometry|animation|ui|bake_collision|render|audio|cook|platform)$' \
+			--output-on-failure --no-tests=error -j "$jobs"
+	)
 fi
 
