@@ -253,6 +253,27 @@ top. Placed by the user on 2026-11-30 as a reminder, not yet scheduled.
 
 **Feature doc:** [rendering](rendering.md#measuring-the-frame).
 
+<a id="j73"></a>
+### J73. Models unloaded within a scene
+
+**What remains.** A model no entity of the scene has drawn for a while is unloaded while the scene
+runs, its coarsest buffers, meshlet buffer and pinned pages freed through the retirement the cache
+already has, so a new model finds room. It is done when a test spawns and removes enough distinct
+models to fill a small pool, and a model added after them draws by meshlets, not on the indexed
+path.
+
+**Why.** The J43 cross-review (2026-11-30, its F10): a model stays cached until the scene is
+replaced (`ReleaseUnresolved`), and the budget's fixed share (`ModelCache::FixedBytes`) counts every
+cached model. A game that spawns and removes entities with many different models in one scene fills
+the pool, and the models after that draw indexed for as long as they live. Added by the user on
+2026-11-30, not yet scheduled.
+
+**What exists.** `Scene::Generation` and `ModelCache::ReleaseUnresolved`, which unload what a
+replaced scene no longer resolves; `ModelCache::Retire` and its wait for the frames in flight;
+`PlanLevels`' least-recently-wanted order for the finer levels, which an unload order could follow.
+
+**Feature doc:** [rendering](rendering.md#models-and-textures).
+
 <a id="j61"></a>
 ### J61. Flown in under a low cover from any side
 
