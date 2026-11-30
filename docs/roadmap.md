@@ -65,6 +65,11 @@ sequence's events heard and a shot's roll, [J22's rows](history.md#j22-events-an
 started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
 [J43's first delivery](history.md#j43-ranged-reads), all done and pushed (`8a070f1`).
 
+Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Manifest can test a
+model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](#j40), first, then
+streaming, [J43](#j43), whose ranged reads are done. Manifest's
+[L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model.
+
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2
 of J56 and J64 (`review-j56-j64`, `98c45ba`, with its first round's reply); one round of J51, J65,
 J66 and J70 (to `e568a05`, `--base 98c45ba`); one round of J21, J22, J24 and the ranged reads
@@ -417,8 +422,8 @@ Nothing stands on it.
 Meshlets drawn by mesh shaders, an asset cook, streaming, and ray-traced shadows, ambient occlusion
 and reflections, with RTX Mega Geometry on NVIDIA: the plan agreed on 2026-11-25, for Manifest's
 station kits, instance fields and asteroids. It is scheduled apart from the backlog's tiers until
-the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built, and so is J39, placed on 2026-11-29 ([current
-deliveries](#current-deliveries)). Its design, decisions, budgets, risks and each
+the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built, and so is J39, placed on 2026-11-29; J40 and J43 are placed, at high priority, on
+2026-11-30 ([current deliveries](#current-deliveries)). Its design, decisions, budgets, risks and each
 stage's exit criterion are in [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#stages);
 the rows below say what each stage is, what it waits on, and which backlog items it touches.
 
