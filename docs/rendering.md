@@ -983,7 +983,7 @@ kit in 10,000 rocks, holds at most 130.8 MiB of the 1 GiB, 128 of it the page po
 of whose 1,019 slots it uses 43; 4.1 MiB with meshlets forced off; and 10.8 MiB in a 64 MiB budget,
 at the same GPU time a frame. 1 GiB keeps the test content far from giving way, and is a sixteenth of
 the 16 GiB of the smallest card measured, leaving the rest to textures and targets; Manifest's own
-cooked models ([L58](../../manifest/docs/delivery-order.md#l58)) are the next measure of it. The
+cooked models ([L58](../../manifest/docs/history/tasks.md#l58)) are the next measure of it. The
 pool is a fixed eighth of the budget, so a budget too small for the pool's share starves it while
 the rest goes unused: 16 MiB gives 15 slots, too few for the scene's 43, with 11 MiB spare. The
 smoke test runs in a small budget, so the gate exercises eviction
