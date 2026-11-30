@@ -239,6 +239,33 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Sequence: a blend between views that are opposite, one rolled, keeps a camera")
+{
+	const CameraPose game{{0.0, 0.0, 10.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+
+	// Both at the origin, looking at points either side of it, the second rolled upside down: half
+	// way between, the camera looks along -Z, where the up of a slerp between them lies along the view.
+	const Sequence opposite = ReadSequence(
+	    "version: 1\nshots:\n"
+	    "  - duration: 1\n    rail: [[0, 0, 0]]\n    lookAt: [0, 0, -2]\n"
+	    "  - duration: 2\n    blend: 1\n    rail: [[0, 0, 0]]\n    lookAt: [0, 0, 1]\n    roll: "
+	    "[180]\n",
+	    "opposite");
+	for (double time = 1.4; time < 1.6; time += 0.01)
+	{
+		const glm::dquat orientation = SampleSequence(opposite, time, {}, game, 45.0f).pose.orientation;
+		CAPTURE(time);
+		REQUIRE(std::isfinite(orientation.w + orientation.x + orientation.y + orientation.z));
+		CHECK(glm::length(orientation) == doctest::Approx(1.0));
+	}
+
+	// The roll is half turned there, about the view.
+	const CameraPose middle = SampleSequence(opposite, 1.5, {}, game, 45.0f).pose;
+	CheckNear(Forward(middle), {0.0, 0.0, -1.0}, 1e-6);
+	CheckNear(middle.orientation * glm::dvec3{0.0, 1.0, 0.0}, {-1.0, 0.0, 0.0}, 1e-6);
+}
+
+
 TEST_CASE("Sequence: the game's camera blends in and out, shots cut and blend, and the bars follow")
 {
 	const Sequence sequence = ReadSequence(kDock, "cinematics/dock.sequence.yaml");

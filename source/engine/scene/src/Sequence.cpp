@@ -242,7 +242,21 @@ struct ShotPose
 	CameraPose pose;
 	glm::dvec3 target{0.0};
 	float fov{0.0f};
+
+	// What the orientation is made of: the up it is aimed with, and the roll about its view that
+	// follows, in radians. A blend moves each, rather than slerping orientations whose up can then lie
+	// along the blended view.
+	glm::dvec3 up{0.0, 1.0, 0.0};
+	double roll{0.0};
 };
+
+
+// Looking along the forward with that up, then turned by the roll about the view, the reverse of the
+// camera's +Z: a positive turn is anticlockwise as it sees.
+glm::dquat Aimed(const glm::dvec3 &forward, const glm::dvec3 &up, double roll)
+{
+	return LookRotation(forward, up) * glm::angleAxis(roll, glm::dvec3{0.0, 0.0, 1.0});
+}
 
 
 ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat4> roles, float gameFov)
@@ -258,12 +272,9 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 	                      ? shot.fovFrom + (shot.fovTo - shot.fovFrom) * static_cast<float>(share)
 	                      : gameFov;
 
-	// About the camera's +Z, the reverse of its view: a positive turn is anticlockwise as it sees.
 	const double roll = glm::radians(
 	    static_cast<double>(shot.rollFrom + (shot.rollTo - shot.rollFrom) * static_cast<float>(share)));
-	const glm::dquat rolled =
-	    LookRotation(target - position, up) * glm::angleAxis(roll, glm::dvec3{0.0, 0.0, 1.0});
-	return {{position, rolled}, target, fov};
+	return {{position, Aimed(target - position, up, roll)}, target, fov, up, roll};
 }
 
 
@@ -272,7 +283,9 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 ShotPose GamePose(const CameraPose &game, float fov, const ShotPose &shot)
 {
 	const double reach = std::max(glm::length(shot.target - shot.pose.position), 1.0);
-	return {game, game.position + game.orientation * glm::dvec3{0.0, 0.0, -reach}, fov};
+	return {
+	    game, game.position + game.orientation * glm::dvec3{0.0, 0.0, -reach}, fov,
+	    game.orientation * glm::dvec3{0.0, 1.0, 0.0}, 0.0};
 }
 
 
@@ -282,12 +295,14 @@ ShotPose Blend(const ShotPose &from, const ShotPose &to, double share)
 {
 	const glm::dvec3 position = from.pose.position + (to.pose.position - from.pose.position) * share;
 	const glm::dvec3 target = from.target + (to.target - from.target) * share;
-	const glm::dvec3 up =
-	    glm::slerp(from.pose.orientation, to.pose.orientation, share) * glm::dvec3{0.0, 1.0, 0.0};
+	const glm::dvec3 up = from.up + (to.up - from.up) * share;
+	const double roll = from.roll + (to.roll - from.roll) * share;
 	return {
-	    {position, LookRotation(target - position, up)},
+	    {position, Aimed(target - position, up, roll)},
 	    target,
-	    from.fov + (to.fov - from.fov) * static_cast<float>(share)};
+	    from.fov + (to.fov - from.fov) * static_cast<float>(share),
+	    up,
+	    roll};
 }
 
 

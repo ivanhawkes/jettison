@@ -74,15 +74,16 @@ Index 0 is the empty handle, which `Play` returns when a sound cannot be played.
 One piece is the music at a time (`Music` names it). A second `PlayMusic` fades in over
 `fadeSeconds` while the first fades out over the same time, then stops and is released by the next
 `Update`; 0, the default, cuts from one to the other. `StopMusic(fadeSeconds)` fades the music out
-the same way, and `Music` names nothing from the call on. The fades are miniaudio's, applied to
+the same way, and `Music` names nothing from the call on. A cut (a fade of 0, and so a negative or NaN one) silences the pieces still fading out from an earlier call as well. A fade is at most 2^32 − 1 frames, about 25 hours at 48 kHz, whatever longer or infinite duration is given. The fades are miniaudio's, applied to
 each sound as it mixes, so they are seconds of output, the same at any frame rate; with no device,
-seconds of what `Mix` has mixed. `FadeVolume` is the volume a sound's fade is at, 0 to 1: rising as it fades in, falling as it fades out.
+seconds of what `Mix` has mixed. `FadeVolume` is the volume a sound's fade is at, 0 to 1: rising as it fades in, falling as it fades out. It reads the fader the mix thread writes, so it throws `std::logic_error` with a device, as `Mix` does, and is for the tests' `Output::None`.
 
 `PlayPlaylist(pieces, crossfadeSeconds)` plays the pieces one after another, the last followed by
 the first, the first fading in from silence. Each piece plays once through; `Update` starts the next
 when the one playing is within `crossfadeSeconds` of its end, as `PlayMusic` would with that fade,
-so the crossfade begins within a frame of that point. A crossfade longer than half a piece is half
-that piece, so a piece shorter than the crossfade still plays before the next begins. A piece whose length its decoder does not know
+so the crossfade begins within a frame of that point. A crossfade longer than half of either piece,
+or than the playing piece has left (an `Update` that came late), is that much instead, so a short
+piece still plays before the next begins and no more than two pieces sound at once. A piece whose length its decoder does not know
 plays to its end, and the next fades in then. A piece that cannot be played is logged, counted
 (`Problems`) and dropped from the list. `PlayMusic` or `StopMusic` ends the playlist.
 

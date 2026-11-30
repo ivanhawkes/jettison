@@ -4,7 +4,8 @@
 // The particles' step (docs/rendering-effects.md, "Particles"): one dispatch an emitter, one invocation a
 // slot of its share of the pool. A slot this frame's births reach takes one, born at its share of
 // the frame and moved on since (SpawnParticle); any other holding a particle is moved on by the
-// frame's seconds, and emptied at its lifetime (StepParticle). A new emitter's slots are emptied
+// frame's seconds (not the seconds its births are spread through, which a warm emitter's first
+// frame makes a lifetime), and emptied at its lifetime (StepParticle). A new emitter's slots are emptied
 // first, whatever the pool held there. Nothing is read back: the CPU knows each emitter's births,
 // and the GPU alone where its particles are.
 
@@ -44,6 +45,6 @@ void main()
 	if (birth < emitter.slots.w)
 		particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
 	else if (particle.velocityLifetime.w > 0.0)
-		particle = StepParticle(particle, emitter.previous.w, emitter.motion.z);
+		particle = StepParticle(particle, uintBitsToFloat(emitter.spawn.w), emitter.motion.z);
 	particles[slot] = particle;
 }

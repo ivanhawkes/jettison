@@ -231,7 +231,8 @@ struct GpuEmitter
 	// index into its own, w: the births this frame.
 	glm::uvec4 slots{0u};
 
-	// x: the first birth's serial number, y: the seed, z: 1 when the slots are to be emptied first.
+	// x: the first birth's serial number, y: the seed, z: 1 when the slots are to be emptied first, w:
+	// the bits of the float seconds the slots no birth reaches are stepped by.
 	glm::uvec4 spawn{0u};
 };
 static_assert(sizeof(GpuEmitter) == 240);

@@ -97,7 +97,9 @@ An emitter sends sprites along its entity's -Z axis, as a spotlight shines, with
 colour from its birth values to its death values. A `warm` emitter starts as if it had been
 running: its first frame active is born a lifetime of its rate, or as much as its `capacity` holds,
 spread through that time and moved on as each would have been, so a smoke column is whole in the
-first frame shown. Its first burst is spread with them.
+first frame shown. Its first burst is spread with them. That is its first frame active even when a
+pulse drew it before, and the particles such a pulse left are stepped by the frame's seconds, not
+the lifetime; an emitter whose slots all fill is born exactly its `capacity`.
 
 A sprite adds its colour times its intensity (the colour's alpha), in the HDR target's linear units.
 It hides its `opacity` share of what is behind it. With a non-zero `albedo` it is also lit, as a

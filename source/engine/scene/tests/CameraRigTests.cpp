@@ -37,6 +37,14 @@ TEST_CASE("Camera rigs: a look rotation points -Z forward and keeps +Y up")
 	// Straight down still has a roll.
 	const glm::dquat down = LookRotation({0.0, -1.0, 0.0});
 	CHECK(glm::length(down * glm::dvec3{0.0, 0.0, -1.0} - glm::dvec3{0.0, -1.0, 0.0}) < 1e-12);
+
+	// Along an up that is also along +Z, or with no up at all, it still has one.
+	for (const glm::dvec3 up : {glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 0.0, -1.0}, glm::dvec3{0.0}})
+	{
+		const glm::dquat along = LookRotation({0.0, 0.0, -1.0}, up);
+		CHECK(glm::length(along) == doctest::Approx(1.0));
+		CHECK(glm::length(along * glm::dvec3{0.0, 0.0, -1.0} - glm::dvec3{0.0, 0.0, -1.0}) < 1e-12);
+	}
 }
 
 

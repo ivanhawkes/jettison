@@ -201,6 +201,57 @@ TEST_CASE("Particles: a warm emitter's first frame is born a lifetime, spread th
 }
 
 
+TEST_CASE("Particles: a pulse while inactive leaves a warm emitter its first active frame's warm-up")
+{
+	ParticlePool pool{1024};
+	ParticleEmitterComponent emitter;
+	emitter.rate = 30.0f;
+	emitter.lifetime = 2.0f;
+	emitter.capacity = 100;
+	emitter.burst = 1;
+	emitter.warm = true;
+	emitter.active = false;
+
+	// Known to the pool, then pulsed once: a particle in slots that are no longer new.
+	Step(pool, {At(1, emitter, {})}, 0.1);
+	emitter.pulses = 1;
+	auto draws = Step(pool, {At(1, emitter, {})}, 0.1);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.slots.w == 1u);
+	CHECK(draws[0].gpu.spawn.z == 1u);
+
+	// Made active, it is born the two seconds and its burst, and the pulse's particle, which no birth
+	// reaches, is stepped by this frame's seconds and not the two.
+	emitter.active = true;
+	draws = Step(pool, {At(1, emitter, {})}, 0.1);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.slots.w == 61u);
+	CHECK(draws[0].gpu.previous.w == Approx(2.0));
+	CHECK(draws[0].gpu.spawn.z == 0u);
+	CHECK(glm::uintBitsToFloat(draws[0].gpu.spawn.w) == Approx(0.1));
+}
+
+
+TEST_CASE("Particles: a warm emitter whose slots fill is born all of them, whatever the rounding")
+{
+	// The slots' time at the rate, multiplied back by the rate, is a whole number up to rounding:
+	// 1 / 49 * 49 is 0.9999999999999999, which floors to none.
+	for (std::uint32_t capacity = 1; capacity < 49; ++capacity)
+	{
+		ParticlePool pool{1024};
+		ParticleEmitterComponent emitter;
+		emitter.rate = 49.0f;
+		emitter.lifetime = 1.0f;
+		emitter.capacity = capacity;
+		emitter.warm = true;
+		const auto draws = Step(pool, {At(1, emitter, {})}, 1.0 / 60.0);
+		CAPTURE(capacity);
+		REQUIRE(draws.size() == 1);
+		CHECK(draws[0].gpu.slots.w == capacity);
+	}
+}
+
+
 TEST_CASE("Particles: an emitter is placed in its particles' frame, and moves through it")
 {
 	ParticlePool pool{256};

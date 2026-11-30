@@ -206,7 +206,9 @@ flowchart LR
 The game's camera is blended in over the first shot's `blend`, and back in over the sequence's
 `blendOut`. A later shot blends from the one before, held where it ended. A blend of 0 is a cut.
 Blends are eased in and out (cubic). A blend moves the camera along a straight line and the point it
-looks at along another, with only the up slerped, so a shot's subject stays in view
+looks at along another, with only the up and the roll blended (the roll as an angle about the view, so
+two shots looking opposite ways, one upside down, still blend to a valid camera), so a shot's
+subject stays in view
 ([decided](decisions.md#animation-and-cinematics)). For the game's camera, that point is along its
 view, as far out as the shot's subject is from the shot's camera. Because a blend is a straight
 line, a rail should start on the game camera's side of what it circles.

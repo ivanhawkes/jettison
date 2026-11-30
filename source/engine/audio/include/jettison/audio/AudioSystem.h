@@ -134,15 +134,18 @@ class AudioSystem
 
 	// Music, streamed: decoded a little at a time as it plays, never whole, on the music bus with no
 	// position. One piece at a time: a second fades in over fadeSeconds while the first fades out over
-	// the same time and is then released; 0 cuts. Ends a playlist.
+	// the same time and is then released; 0 cuts, and so does a negative or NaN duration. A fade is at
+	// most 2^32 - 1 frames, about 25 hours at 48 kHz. Ends a playlist.
 	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f);
 
 	// The pieces one after another, in turn, the last followed by the first; each fades into the next
-	// over crossfadeSeconds as it nears its end, and the first in from silence. A piece that cannot be
-	// played is dropped from the list. Ended by PlayMusic or StopMusic.
+	// over crossfadeSeconds as it nears its end, and the first in from silence. The crossfade is at
+	// most half of either piece and what the piece playing has left, so no more than two sound at once.
+	// A piece that cannot be played is dropped from the list. Ended by PlayMusic or StopMusic.
 	void PlayPlaylist(std::vector<std::string> pieces, float crossfadeSeconds);
 
-	// Fades the music out over fadeSeconds, then releases it; 0 cuts. Ends a playlist.
+	// Fades the music out over fadeSeconds, then releases it; 0 cuts, pieces still fading out from an
+	// earlier call too. Ends a playlist.
 	void StopMusic(float fadeSeconds = 0.0f);
 
 	// The piece playing now, not one fading out: an empty handle once the music is stopped.
@@ -159,7 +162,8 @@ class AudioSystem
 	bool IsPlaying(SourceHandle source) const;
 
 	// The volume a sound's fade is at, from 0 to 1, rising as it fades in and falling as it fades out:
-	// 1 with none, 0 for a handle that names nothing.
+	// 1 with none, 0 for a handle that names nothing. Throws std::logic_error with a device, whose
+	// mix thread writes the fade as this would read it; with none, it is the volume at the last Mix.
 	float FadeVolume(SourceHandle source) const;
 
 	// Sounds playing now, music included.

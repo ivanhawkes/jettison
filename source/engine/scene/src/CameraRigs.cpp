@@ -7,6 +7,9 @@ namespace Jettison::Scene
 {
 namespace
 {
+// Below this length a cross product has no direction: its two vectors are parallel, or one is zero.
+constexpr double kDegenerateAxis = 1e-9;
+
 // From the target towards the camera, at a yaw about +Y and a pitch above the horizon.
 glm::dvec3 Direction(double yaw, double pitch)
 {
@@ -25,8 +28,14 @@ glm::dquat LookRotation(const glm::dvec3 &forward, const glm::dvec3 &up)
 {
 	const glm::dvec3 back = -glm::normalize(forward);
 	glm::dvec3 right = glm::cross(up, back);
-	if (glm::length(right) < 1e-9)
+	if (glm::length(right) < kDegenerateAxis)
+	{
+		// Straight along the up, or none: the camera's own +Z stands in for it, and where that lies
+		// along the view too, +X does.
 		right = glm::cross(glm::dvec3{0.0, 0.0, 1.0}, back);
+		if (glm::length(right) < kDegenerateAxis)
+			right = glm::cross(glm::dvec3{1.0, 0.0, 0.0}, back);
+	}
 	right = glm::normalize(right);
 	const glm::dvec3 trueUp = glm::cross(back, right);
 	return glm::quat_cast(glm::dmat3{right, trueUp, back});

@@ -168,23 +168,39 @@ void ParticlePool::Update(
 		state.frameKey = input.frameKey;
 		const glm::dvec3 velocity = step > 0.0 ? (at - state.previous) / step : glm::dvec3{0.0};
 
-		// The seconds this frame's births are spread through: a warm emitter's first, a lifetime or
-		// as much of one as its slots hold at its rate, in which its slots were never stepped.
+		// The seconds this frame's births are spread through: a warm emitter's first active frame's, a
+		// lifetime or as much of one as its slots hold at its rate, in which they were never stepped.
+		// Whether its slots are new is another matter: a pulse while inactive may have used them.
 		double spread = step;
 		std::uint64_t births = 0;
 		if (emitter.active)
 		{
-			if (emitter.warm && state.fresh && !state.burst)
+			bool filled = false;
+			if (emitter.warm && !state.burst)
 			{
 				spread = double{emitter.lifetime};
 				if (emitter.rate > 0.0f)
-					spread =
-					    std::min(spread, static_cast<double>(emitter.capacity) / double{emitter.rate});
+				{
+					const double toFill = static_cast<double>(emitter.capacity) / double{emitter.rate};
+					filled = toFill <= spread;
+					spread = std::min(spread, toFill);
+				}
 			}
-			state.carry += double{emitter.rate} * spread;
-			const double whole = std::floor(state.carry);
-			births = static_cast<std::uint64_t>(whole);
-			state.carry -= whole;
+
+			// The slots that fill are all of them: not their time at the rate, whose rounding can
+			// leave one short of a whole number.
+			if (filled)
+			{
+				births = emitter.capacity;
+				state.carry = 0.0;
+			}
+			else
+			{
+				state.carry += double{emitter.rate} * spread;
+				const double whole = std::floor(state.carry);
+				births = static_cast<std::uint64_t>(whole);
+				state.carry -= whole;
+			}
 			if (!state.burst)
 			{
 				births += emitter.burst;
@@ -226,7 +242,9 @@ void ParticlePool::Update(
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;
 		gpu.albedo = glm::vec4{emitter.albedo, lit ? 1.0f : 0.0f};
 		gpu.slots = glm::uvec4{state.range.first, state.capacity, state.cursor, born};
-		gpu.spawn = glm::uvec4{state.serial, emitter.seed, state.fresh ? 1u : 0u, 0u};
+		gpu.spawn = glm::uvec4{
+		    state.serial, emitter.seed, state.fresh ? 1u : 0u,
+		    glm::floatBitsToUint(static_cast<float>(step))};
 
 		// As far as one can get from the emitter: sent at its fastest, with the emitter's own speed
 		// through the frame, which it keeps or is left behind by, for its longest life, from the edge

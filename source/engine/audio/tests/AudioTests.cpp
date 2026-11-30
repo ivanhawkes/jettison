@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -422,7 +423,8 @@ TEST_CASE("Audio: a playlist plays its pieces in turn, each fading into the next
 	MixPeaks(audio, 0.9);
 	CHECK(started() == 1);
 
-	// Updated 1 s in, the effect is within the crossfade of its end, and the chime starts under it.
+	// Updated 1 s in, the effect is within the crossfade of its end, and the chime starts under it,
+	// fading in over the 0.1 s the effect has left rather than the 0.12 s asked for.
 	MixPeaks(audio, 0.1);
 	const Audio::SourceHandle filled = audio.Music();
 	CHECK(started() == 2);
@@ -430,8 +432,8 @@ TEST_CASE("Audio: a playlist plays its pieces in turn, each fading into the next
 	CHECK(filled != docked);
 	CHECK(audio.Playing() == 2);
 	CHECK(MixPeaks(audio, 0.06).Both() > 0.05f);
-	CHECK(audio.FadeVolume(docked) == doctest::Approx(0.5f).epsilon(0.05));
-	CHECK(audio.FadeVolume(filled) == doctest::Approx(0.5f).epsilon(0.05));
+	CHECK(audio.FadeVolume(docked) == doctest::Approx(0.4f).epsilon(0.05));
+	CHECK(audio.FadeVolume(filled) == doctest::Approx(0.6f).epsilon(0.05));
 
 	MixPeaks(audio, 0.14);
 	CHECK_FALSE(audio.IsPlaying(docked));
@@ -465,6 +467,119 @@ TEST_CASE("Audio: a playlist's crossfade longer than its piece fades over half t
 	CHECK(started() >= 4);
 	CHECK(started() <= 5);
 	CHECK(audio.Playing() <= 2);
+}
+
+
+TEST_CASE("Audio: a playlist of unequal pieces never sounds three at once")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+
+	// The effect is 1.1 s long and the chime 0.45 s, and the crossfade a second: each fade is at most
+	// half of either piece, so the chime is out of its fade-in before it fades out.
+	audio.PlayPlaylist({kDocked, kFilled}, 1.0f);
+	std::size_t most = 0;
+	for (int step = 0; step < 300; ++step)
+	{
+		MixPeaks(audio, 0.01);
+		most = std::max(most, audio.Playing());
+	}
+	CHECK(most == 2);
+	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Music)] >= 3);
+}
+
+
+TEST_CASE("Audio: a playlist update that comes late fades over what the piece has left")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayPlaylist({kDocked, kFilled}, 0.5f);
+	const Audio::SourceHandle docked = audio.Music();
+	const auto mixOnly = [&](double seconds)
+	{
+		std::vector<float> buffer(static_cast<std::size_t>(seconds * audio.SampleRate()) * 2);
+		REQUIRE(audio.Mix(buffer) * 2 == buffer.size());
+	};
+
+	// A second in, the 1.1 s effect has 0.1 s left, not the 0.5 s the crossfade asks for.
+	mixOnly(1.0);
+	audio.Update();
+	const Audio::SourceHandle filled = audio.Music();
+	REQUIRE(filled != docked);
+	mixOnly(0.05);
+	CHECK(audio.FadeVolume(filled) == doctest::Approx(0.5f).epsilon(0.1));
+	CHECK(audio.FadeVolume(docked) == doctest::Approx(0.5f).epsilon(0.1));
+}
+
+
+TEST_CASE("Audio: a cut music stop silences the pieces still fading out as well")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+
+	// The mixer finishes the chunk it had pulled from a sound before the cut, so silence is what
+	// follows the next few milliseconds.
+	const auto silentAfterCut = [&]
+	{
+		MixPeaks(audio, 0.01);
+		return MixPeaks(audio, 0.1).Both() == 0.0f;
+	};
+
+	// A crossfade under way, then a cut: the piece fading out goes too.
+	audio.PlayMusic(kMusic);
+	MixPeaks(audio, 0.5);
+	audio.PlayMusic(kMusic, true, 2.0f);
+	MixPeaks(audio, 0.5);
+	REQUIRE(audio.Playing() == 2);
+	audio.StopMusic();
+	CHECK(audio.Playing() == 0);
+	CHECK(silentAfterCut());
+
+	// A stop with a fade, then a cut before it ends.
+	audio.PlayMusic(kMusic);
+	MixPeaks(audio, 0.5);
+	audio.StopMusic(1.0f);
+	MixPeaks(audio, 0.2);
+	audio.StopMusic();
+	CHECK(audio.Playing() == 0);
+	CHECK(silentAfterCut());
+
+	// A piece started with no fade cuts the one fading out as well as the one before it.
+	audio.PlayMusic(kMusic);
+	audio.PlayMusic(kMusic, true, 2.0f);
+	MixPeaks(audio, 0.5);
+	audio.PlayMusic(kMusic, true, 0.0f);
+	CHECK(audio.Playing() == 1);
+}
+
+
+TEST_CASE("Audio: a fade that is not a finite duration is bounded, not converted out of range")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+
+	// NaN is no duration, so it cuts as 0 does.
+	const Audio::SourceHandle first = audio.PlayMusic(kMusic);
+	MixPeaks(audio, 0.1);
+	audio.PlayMusic(kMusic, true, std::nanf(""));
+	CHECK_FALSE(audio.IsPlaying(first));
+
+	// Infinity and a duration past the longest fade are the longest fade: the piece fades out so
+	// slowly that it is at full volume after a second.
+	for (const float seconds : {std::numeric_limits<float>::infinity(), 1.0e12f})
+	{
+		const Audio::SourceHandle old = audio.PlayMusic(kMusic);
+		audio.PlayMusic(kMusic, true, seconds);
+		MixPeaks(audio, 1.0);
+		CHECK(audio.IsPlaying(old));
+		CHECK(audio.FadeVolume(old) > 0.999f);
+	}
+	audio.StopMusic(std::numeric_limits<float>::infinity());
+	MixPeaks(audio, 0.1);
+	CHECK(audio.Playing() > 0);
+	audio.StopMusic();
+	CHECK(audio.Playing() == 0);
+	CHECK(audio.Problems() == 0);
 }
 
 
@@ -580,6 +695,9 @@ TEST_CASE("Audio: Mix is refused with a device, which mixes on its own")
 	CHECK(audio.HasDevice());
 	std::vector<float> buffer(64);
 	CHECK_THROWS_AS(audio.Mix(buffer), std::logic_error);
+
+	// Nor can a fade be read while the mix thread writes it.
+	CHECK_THROWS_AS(audio.FadeVolume({}), std::logic_error);
 }
 
 

@@ -7,8 +7,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -31,6 +33,11 @@ constexpr std::uint32_t kChannels = 2;
 // step to silence does not click, short enough to be heard as at once.
 constexpr std::uint32_t kBusVolumeEaseMilliseconds = 50;
 constexpr std::uint32_t kMillisecondsPerSecond = 1000;
+
+// The longest fade, in frames: miniaudio's fader holds its length as a 32-bit count and clamps
+// what it is given, so a longer one would fade on a schedule its stop time does not share (about
+// 25 hours at 48 kHz).
+constexpr ma_uint64 kMaxFadeFrames = std::numeric_limits<std::uint32_t>::max();
 
 
 // The largest sound file read. The test content's music is 1.2 MB of FLAC, and the largest effect
@@ -444,32 +451,57 @@ class AudioState
 	AudioState &operator=(const AudioState &) = delete;
 
 
+	// The frames of a fade of that many seconds: none for a negative or NaN duration, and at most
+	// kMaxFadeFrames, so no duration converts out of the integer's range.
 	ma_uint64 Frames(float seconds) const
 	{
-		return static_cast<ma_uint64>(std::max(seconds, 0.0f) * static_cast<float>(m_sampleRate));
+		if (std::isnan(seconds) || seconds <= 0.0f)
+			return 0;
+		const double frames = static_cast<double>(seconds) * static_cast<double>(m_sampleRate);
+		return frames >= static_cast<double>(kMaxFadeFrames) ? kMaxFadeFrames
+		                                                     : static_cast<ma_uint64>(frames);
 	}
 
 
-	// The music playing fades out over that many frames, then stops and is released; none cuts.
+	// The music playing, and every piece still fading out, fade out over that many frames, then stop
+	// and are released; none cuts them all, so a cut is silence whatever fades were under way.
 	void StopMusic(ma_uint64 fadeFrames)
 	{
+		std::erase_if(m_fadingOut, [this](SourceHandle handle) { return Find(handle) == nullptr; });
 		if (Source *pSource = Find(m_music))
 		{
 			if (fadeFrames == 0)
 				Release(m_music.index);
 			else
+			{
 				ma_sound_stop_with_fade_in_pcm_frames(pSource->pSound.get(), fadeFrames);
+				m_fadingOut.push_back(m_music);
+			}
 		}
 		m_music = {};
+		if (fadeFrames == 0)
+		{
+			for (const SourceHandle handle : m_fadingOut)
+				Release(handle.index);
+			m_fadingOut.clear();
+		}
 	}
 
 
-	// The music playing fades out over that many frames as the new piece fades in; none cuts.
-	SourceHandle StartMusic(std::string_view virtualPath, bool loop, ma_uint64 fadeFrames)
+	// The music playing fades out over that many frames as the new piece fades in; none cuts. With
+	// fitToPiece the fade is at most half the new piece, so it is out of its fade-in before it is
+	// into its own fade-out.
+	SourceHandle StartMusic(
+	    std::string_view virtualPath, bool loop, ma_uint64 fadeFrames, bool fitToPiece = false)
 	{
-		StopMusic(fadeFrames);
-		m_music = Start(
+		const SourceHandle next = Start(
 		    virtualPath, Bus::Music, MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
+		if (fitToPiece)
+			if (const Source *pNext = Find(next))
+				if (const ma_uint64 length = LengthOf(*pNext); length > 0)
+					fadeFrames = std::min(fadeFrames, length / 2);
+		StopMusic(fadeFrames);
+		m_music = next;
 		if (Source *pSource = Find(m_music))
 		{
 			if (fadeFrames > 0)
@@ -480,27 +512,36 @@ class AudioState
 	}
 
 
+	static ma_uint64 LengthOf(const Source &source)
+	{
+		ma_uint64 length = 0;
+		ma_sound_get_length_in_pcm_frames(source.pSound.get(), &length);
+		return length;
+	}
+
+
 	// Starts the next piece once the one playing is within the crossfade of its end, or has ended. A
 	// piece whose length the decoder does not know is played to its end. The crossfade is at most half
-	// the piece playing, so a piece shorter than it still plays before the next begins, rather than
-	// each frame starting another.
+	// of each of the two pieces and at most what the one playing has left (an update that comes late
+	// leaves less than the crossfade), so a short piece still plays before the next begins, rather
+	// than each frame starting another, and no more than two pieces sound at once.
 	void AdvancePlaylist()
 	{
 		ma_uint64 fade = m_crossfadeFrames;
 		if (const Source *pSource = Find(m_music))
 		{
 			ma_uint64 cursor = 0;
-			ma_uint64 length = 0;
 			ma_sound_get_cursor_in_pcm_frames(pSource->pSound.get(), &cursor);
-			ma_sound_get_length_in_pcm_frames(pSource->pSound.get(), &length);
+			const ma_uint64 length = LengthOf(*pSource);
 			fade = std::min(fade, length / 2);
 			if (length == 0 || cursor + fade < length)
 				return;
+			fade = std::min(fade, length - std::min(cursor, length));
 		}
 		while (!m_playlist.empty())
 		{
 			m_nextPiece %= m_playlist.size();
-			if (StartMusic(m_playlist[m_nextPiece], false, fade) != SourceHandle{})
+			if (StartMusic(m_playlist[m_nextPiece], false, fade, true) != SourceHandle{})
 			{
 				++m_nextPiece;
 				return;
@@ -616,6 +657,9 @@ class AudioState
 	std::vector<Source> m_sources;
 	std::vector<std::uint32_t> m_free;
 	SourceHandle m_music;
+
+	// Pieces fading out under a stop time, no longer the music: a cut must reach them too.
+	std::vector<SourceHandle> m_fadingOut;
 	std::vector<std::string> m_playlist;
 	std::size_t m_nextPiece{0};
 	ma_uint64 m_crossfadeFrames{0};
@@ -765,6 +809,9 @@ bool AudioSystem::IsPlaying(SourceHandle source) const
 
 float AudioSystem::FadeVolume(SourceHandle source) const
 {
+	// miniaudio's getter reads the fader the mix thread writes, unsynchronised.
+	if (m_pState->m_device)
+		throw std::logic_error("Audio: FadeVolume is for a system with no device, whose mix is idle");
 	const Detail::Source *pSource = m_pState->Find(source);
 	return pSource != nullptr ? ma_sound_get_current_fade_volume(pSource->pSound.get()) : 0.0f;
 }

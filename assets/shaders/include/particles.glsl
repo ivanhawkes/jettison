@@ -50,7 +50,8 @@ struct Emitter
 	// index into its own, w: the births this frame.
 	uvec4 slots;
 	// x: the serial number of its first birth this frame, y: its seed, z: 1 when its slots are to be
-	// emptied before anything is born in them, which a new emitter's are.
+	// emptied before anything is born in them, which a new emitter's are, w: the bits of the float
+	// seconds a slot no birth reaches is stepped by, the frame's, where previous.w is the births'.
 	uvec4 spawn;
 };
 
