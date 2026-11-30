@@ -922,7 +922,7 @@ files and permissions, the documents against the code), which a review of one di
 | `--paths PATH...` | Round 1 of a scoped review: the paths it covers, up to the next flag; kept for later rounds |
 | `--full` | A later round reviews the whole change again |
 | `--gate-log FILE` | A gate log for the reviewer to read |
-| `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them |
+| `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them; a review by the local model is better run by area ([below](#reviews-by-the-local-model)) |
 | `--model NAME` | The reviewer's model (default `gpt-6.2-sol` for Codex, set by the script so a change to `~/.codex/config.toml` cannot swap it; pi's own configuration for pi) |
 | `--effort LEVEL` | Reasoning effort, pi's thinking level (default `medium` for Codex, `high` for a targeted deep round; pi's own configuration for pi) |
 | `--max-rounds N` | Refuse a round past N (default 3) |
@@ -943,6 +943,28 @@ prompt is `scripts/cross-review-prompt.md`. A Discord webhook in `JETTISON_REVIE
 `~/.config/jettison/review-webhook` gets each round's verdict and finding titles. Each round, a
 discarded one too, adds its model, effort, tokens, verdict and number of findings to one ledger for
 every worktree, `~/.local/share/jettison/review-usage.tsv` (`JETTISON_REVIEW_USAGE` names another) ([measuring it](model-policy.md#measuring-it)).
+
+### Reviews by the local model
+
+A review by the local model is run area by area with `scripts/pi-review.sh`, by the author, not
+`cross-review.sh --reviewer pi`: one prompt holding the whole change is more than the model keeps
+in view. The change is split into areas, each a file in the review's directory giving its commits,
+paths, claims, earlier findings and what to look at; the rules every area shares are
+`scripts/pi-review-rules.md`. They make every finding quote the lines it is about, checked with
+`rg` before it is written, and say how it was verified: before them the model reported code that
+was not there.
+
+```bash
+./scripts/pi-review.sh build/reviews/pi d5a59ac 01-physics 02-deform   # areas in turn
+```
+
+While the local model is up it holds most of the memory, so nothing heavy runs beside it, by the
+model or the author: no gate, `ci.sh` or `tidy.sh`, no clean or full-width build. Builds and suites
+run at `-j 4`, clang-tidy on one file, and the smoke test on lavapipe, never `--offscreen`, which
+takes the GPU the model is on. The model's server can crash: the script checks it answers before
+each area and every minute, stops pi after three minutes of silence (exit 4), and checks the tree is
+unchanged after each area (exit 3), pi having no sandbox. Each finding is checked against the code
+before it is fixed, and answered in a reply beside the review.
 
 ## CI
 
