@@ -141,7 +141,9 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 	scratch.Put("mod/pages.bin", "0123456789");
 	const FileSystem fileSystem = scratch.Mounted();
 
+	const std::uint64_t before = fileSystem.BytesRead();
 	CHECK(Text(fileSystem.ReadRange("pages.bin", 2, 5)) == "23456");
+	CHECK(fileSystem.BytesRead() - before == 5);
 	CHECK(Text(fileSystem.ReadRange("pages.bin", 0, 10)) == "0123456789");
 	CHECK(fileSystem.ReadRange("pages.bin", 10, 0)->empty());
 	CHECK_FALSE(fileSystem.ReadRange("missing.bin", 0, 0));
@@ -150,6 +152,10 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 	// In one mount alone, whatever a mount above it holds.
 	CHECK(Text(fileSystem.ReadRangeInMount(0, "pages.bin", 0, 4)) == "base");
 	CHECK_FALSE(fileSystem.ReadRangeInMount(0, "missing.bin", 0, 0));
+	REQUIRE(fileSystem.FindInMount(0, "pages.bin"));
+	CHECK(fileSystem.FindInMount(0, "pages.bin")->size == 10);
+	CHECK(fileSystem.FindInMount(0, "pages.bin")->mount == 0);
+	CHECK_FALSE(fileSystem.FindInMount(0, "missing.bin"));
 	CHECK_THROWS_AS(
 	    (void)fileSystem.ReadRangeInMount(fileSystem.Mounts().size(), "pages.bin", 0, 1),
 	    std::out_of_range);

@@ -431,7 +431,8 @@ struct ModelMeshlets
 // always has a cut to draw (MeshletPageMap).
 bool IsPinnedMeshletPage(const Geometry::MeshletFile &file, std::size_t page);
 
-// Decodes the file's pinned pages, or with all every page, each only as large as it decodes to, so
+// Decodes the file's pinned pages, or with all every page, from the page data the file holds (a file
+// read whole, as the tests read one), each only as large as it decodes to, so
 // what is held grows with what was checked, and refuses, naming the file, pages that decode to more
 // than kMeshletDecodedLimit together.
 void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name, bool all = false);
@@ -446,7 +447,9 @@ inline constexpr std::size_t kMeshletDecodedLimit = std::size_t{1} << 32;
 // warning naming both files, for one whose mount has no page file, or whose page file is not its
 // pair, is malformed or does not decode: the model then draws on the indexed path. So a mod's GLB
 // never draws the base game's meshlets, and a hot reload that finds half a cook draws indexed until
-// the cook ends. On the I/O worker, after the GLB is read.
+// the cook ends. The page file is read by range, never whole: its head (Geometry::ReadMeshletHead),
+// then the runs of its pinned pages, dataOffset being the head's length. On the I/O worker, after the
+// GLB is read.
 std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
     const Vfs::FileSystem &files, const Geometry::GltfFile &glb);
 

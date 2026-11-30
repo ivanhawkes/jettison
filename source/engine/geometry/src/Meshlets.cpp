@@ -31,6 +31,8 @@ namespace
 {
 constexpr std::array<char, 4> kMagic{'J', 'M', 'L', 'T'};
 
+static_assert(kMagic.size() + sizeof(std::uint64_t) == kMeshletPrefixBytes);
+
 // The file's words, and the pages' blocks, are 4-byte aligned: the vertex codec takes a stride of
 // whole words, and a GPU reads the tables as words.
 constexpr std::size_t kAlignment = 4;
@@ -132,8 +134,9 @@ bool Within(
 }
 
 
-// Every rule of the format past its bytes, which the writer holds itself to as the reader does.
-void Check(const MeshletFile &file, std::string_view name)
+// Every rule of the format past its bytes, which the writer holds itself to as the reader does, for a
+// file whose page data is pageDataBytes long, held or not.
+void Check(const MeshletFile &file, std::uint64_t pageDataBytes, std::string_view name)
 {
 	if (!IsValid(file.settings))
 		throw Error(name, "its meshlet settings are out of range");
@@ -238,7 +241,7 @@ void Check(const MeshletFile &file, std::string_view name)
 			const MeshletPage &read = file.pages[page];
 			if (read.firstMeshlet != nextMeshlet || read.meshletCount == 0 ||
 			    !Within(read.firstMeshlet, read.meshletCount, part.firstMeshlet, part.meshletCount) ||
-			    !Within(read.offset, read.size, 0, file.pageData.size()))
+			    !Within(read.offset, read.size, 0, pageDataBytes))
 				throw refuse(std::format("has a page, {}, out of range or out of turn", page));
 			std::uint32_t vertices = 0;
 			std::uint32_t triangles = 0;
@@ -758,16 +761,19 @@ MeshletFile CookMeshlets(
 			AddPart(file, read[index], locks, static_cast<std::uint32_t>(mesh), index, cooked.Name());
 		}
 	}
-	Check(file, cooked.Name());
+	Check(file, file.pageData.size(), cooked.Name());
 	return file;
 }
 
 
 std::vector<std::byte> WriteMeshletFile(const MeshletFile &file, std::string_view name)
 {
-	Check(file, name);
+	Check(file, file.pageData.size(), name);
 	Writer writer;
 	writer.Bytes(kMagic.data(), kMagic.size());
+
+	// The head's length, which is known when the head ends.
+	writer.Long(0);
 	writer.Text(file.cookKey);
 	writer.Word(file.settings.maxVertices);
 	writer.Word(file.settings.maxTriangles);
@@ -827,16 +833,34 @@ std::vector<std::byte> WriteMeshletFile(const MeshletFile &file, std::string_vie
 		writer.Word(page.meshletCount);
 	}
 	writer.Long(file.pageData.size());
+	const std::uint64_t headBytes = writer.Data().size();
+	std::memcpy(writer.Data().data() + kMagic.size(), &headBytes, sizeof headBytes);
 	writer.Bytes(file.pageData.data(), file.pageData.size());
 	return std::move(writer.Data());
 }
 
 
-MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view name)
+std::uint64_t ReadMeshletHeadSize(
+    std::span<const std::byte> prefix, std::uint64_t fileSize, std::string_view name)
 {
-	Reader reader{bytes, name};
+	Reader reader{prefix, name};
 	if (std::memcmp(reader.Take(kMagic.size()).data(), kMagic.data(), kMagic.size()) != 0)
 		throw Error(name, "is not a meshlet file");
+	const std::uint64_t headBytes = reader.Long();
+	if (headBytes < kMeshletPrefixBytes || headBytes > fileSize)
+		throw Error(
+		    name, std::format("declares a head of {} bytes in a file of {}", headBytes, fileSize));
+	return headBytes;
+}
+
+
+MeshletFile ReadMeshletHead(
+    std::span<const std::byte> head, std::uint64_t fileSize, std::string_view name)
+{
+	if (ReadMeshletHeadSize(head.first(std::min(head.size(), kMeshletPrefixBytes)), fileSize, name) !=
+	    head.size())
+		throw Error(name, "declares a head of another length than the one read");
+	Reader reader{head.subspan(kMeshletPrefixBytes), name};
 	MeshletFile file;
 	file.cookKey = reader.Text();
 	file.settings.maxVertices = reader.Word();
@@ -877,12 +901,24 @@ MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view n
 	for (MeshletPage &page : file.pages)
 		page = {reader.Long(), reader.Word(), reader.Word(), reader.Word(), reader.Word()};
 	const std::uint64_t pageData = reader.Long();
-	if (pageData != reader.Remaining())
+	if (reader.Remaining() != 0)
+		throw Error(name, "declares a head that ends before its records do");
+	if (pageData != fileSize - head.size())
 		throw Error(
-		    name, std::format("declares {} bytes of pages and holds {}", pageData, reader.Remaining()));
-	const std::span<const std::byte> pages = reader.Take(reader.Remaining());
+		    name,
+		    std::format("declares {} bytes of pages and holds {}", pageData, fileSize - head.size()));
+	Check(file, pageData, name);
+	return file;
+}
+
+
+MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view name)
+{
+	const std::uint64_t headBytes = ReadMeshletHeadSize(
+	    bytes.first(std::min(bytes.size(), kMeshletPrefixBytes)), bytes.size(), name);
+	MeshletFile file = ReadMeshletHead(bytes.first(headBytes), bytes.size(), name);
+	const std::span<const std::byte> pages = bytes.subspan(headBytes);
 	file.pageData.assign(pages.begin(), pages.end());
-	Check(file, name);
 	return file;
 }
 

@@ -202,14 +202,35 @@ MeshletFile CookMeshlets(
 // refuse.
 std::vector<std::byte> WriteMeshletFile(const MeshletFile &file, std::string_view name);
 
-// The file the bytes hold. Throws std::runtime_error naming the file for bytes that are not one, cut
-// short or with bytes left over; settings out of range; and any range, index or count that does not
-// lie within what the file holds: parts that do not tile the tables in order, a stream whose stride
-// is not a multiple of 4 or is under its attribute's size or past 256, a node, group, meshlet or page
-// that names one outside its part, a meshlet's cone whose axis or cutoff is not a number or is
-// outside [-1, 1] or [0, 1], a page's meshlets that do not fill its vertices and triangles in turn,
-// or decode past kMeshletPageBytes, a meshlet past the settings' vertices or triangles, a page's
-// bytes outside the page data, and an error or radius that is negative or not a number.
+// The bytes at a page file's start that give the length of its head: its magic and that length, a
+// 64-bit count of the bytes from the file's start to its page data.
+inline constexpr std::size_t kMeshletPrefixBytes = 12;
+
+// The length of the head of the file whose first bytes are prefix (kMeshletPrefixBytes of them, or
+// the file's if it is shorter), and which is fileSize bytes long: what ReadMeshletHead takes, for a
+// read by range. Throws std::runtime_error naming the file for bytes that are not a meshlet file, cut
+// short, or giving a head longer than the file or shorter than the prefix.
+std::uint64_t ReadMeshletHeadSize(
+    std::span<const std::byte> prefix, std::uint64_t fileSize, std::string_view name);
+
+// The file's head, which is everything before its page data (the file's first bytes, as long as
+// ReadMeshletHeadSize says), with pageData empty, of a file fileSize bytes long: every check
+// ReadMeshletFile makes of it, the page table's ranges against the fileSize - head.size() bytes of
+// page data the file holds. So a loader reads the head and then the pages it wants by range, and
+// never the whole file. Throws as ReadMeshletFile does, and for a head whose length is not the one it
+// declares or whose records end before it does.
+MeshletFile ReadMeshletHead(
+    std::span<const std::byte> head, std::uint64_t fileSize, std::string_view name);
+
+// The file the bytes hold, its head by ReadMeshletHead. Throws std::runtime_error naming the file for
+// bytes that are not one, cut short or with bytes left over; settings out of range; and any range,
+// index or count that does not lie within what the file holds: parts that do not tile the tables in
+// order, a stream whose stride is not a multiple of 4 or is under its attribute's size or past 256, a
+// node, group, meshlet or page that names one outside its part, a meshlet's cone whose axis or cutoff
+// is not a number or is outside [-1, 1] or [0, 1], a page's meshlets that do not fill its vertices and
+// triangles in turn, or decode past kMeshletPageBytes, a meshlet past the settings' vertices or
+// triangles, a page's bytes outside the page data, and an error or radius that is negative or not a
+// number.
 MeshletFile ReadMeshletFile(std::span<const std::byte> bytes, std::string_view name);
 
 // A page decoded: for each of its part's streams in turn, its vertices' values at the stream's stride;

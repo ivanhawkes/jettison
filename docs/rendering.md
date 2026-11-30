@@ -692,17 +692,22 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
 `WriteMeshletFile`; `geometry/Meshlets.h`), read back by `ReadMeshletFile` and a page by
 `DecodeMeshletPage`. The model loader reads it with its GLB, on the I/O worker
 (`ReadModelMeshlets`, `render/vulkan/Model.h`) where the meshlet path is on (it reads no page file
-where it is off), decodes its pinned pages, those holding a meshlet of a group simplified no further,
-each only as large as it decodes to and all of them at most 4 GiB (`DecodeMeshletPages`), notes
-where the page data starts for the rest, which are read by range as the view wants them
-([streaming meshlets](#streaming-meshlets)), and packs each mesh's for the meshlet stages
-([drawing meshlets](#drawing-meshlets)). Whatever reading the page file throws (a loose file that
+where it is off), by range and never whole: the file's size from the VFS, its first 12 bytes (the
+magic and the head's length), the head (`ReadMeshletHeadSize`, `ReadMeshletHead`), and then its
+pinned pages, those holding a meshlet of a group simplified no further, the pages that follow one
+another in the page data in one read, each decoded only as large as it decodes to and all of them at
+most 4 GiB (`DecodePinnedPagesByRange`). A model of hundreds of megabytes is so read in the head and
+the pinned pages, not held whole for a moment on the I/O worker. The head's length is where the page
+data starts (`dataOffset`), whence the rest are read by range as the view wants them
+([streaming meshlets](#streaming-meshlets)), and the loader packs each mesh's for the meshlet stages
+([drawing meshlets](#drawing-meshlets)). The render suite counts the bytes the load reads
+(`Vfs::FileSystem::BytesRead`) and finds them the head and the pinned pages, no more. Whatever reading the page file throws (a loose file that
 will not open, a pack entry that will not decompress), a page stream the stages cannot read (a set's
 stream of other than two components for texture coordinates, three or four for a colour), or a
 meshlet buffer that does not fit on the device leaves the model drawing indexed, never unloaded.
 
 - **The pair.** A page file is used only when it is `<name>.meshlets` in the GLB's own mount
-  (`Vfs::FileSystem::ReadInMount`), its cook key is the GLB's, and each of its parts is a primitive
+  (`Vfs::FileSystem::FindInMount`, `ReadRangeInMount`), its cook key is the GLB's, and each of its parts is a primitive
   of the GLB's with no joints and as many vertices. Otherwise the model draws on the indexed path,
   with a warning naming both files: a mod's GLB over the base game's never draws the base's
   meshlets, and a hot reload that sees half a cook (the page file is written first) draws indexed
@@ -744,7 +749,8 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
 
   | Field | Words |
   | --- | --- |
-  | `JMLT`, then the cook key (its length, its bytes padded to a word) | |
+  | `JMLT`, then the head's length (two words): the bytes from the file's start to its page data | |
+  | The cook key (its length, its bytes padded to a word) | |
   | The settings: `maxVertices`, `maxTriangles` | 2 |
   | Parts: a count, then each part's mesh, primitive, vertices, and its first and count of streams, nodes (with its depths), groups, meshlets and pages | 14 each |
   | Streams: a count, then each one's name (as the key), glTF component type, components, normalised and stride | 4 and its name |
@@ -752,11 +758,17 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   | Groups: a count, then each one's bounds, depth, first meshlet and meshlets | 8 each |
   | Meshlets: a count, then each one's bounds, cone axis and cutoff, refined group (-1 for the finest), group, page, first vertex, vertices, first triangle and triangles | 16 each |
   | Pages: a count, then each one's offset in the page data (two words), size, vertices, first meshlet and meshlets | 6 each |
-  | The page data: its length (two words), then its bytes | |
+  | The page data: its length (two words), then its bytes, which the head ends before | |
 
   Every index is the file's, into its tables, and within its part's range. The reader refuses
   what does not hold what it claims (`ReadMeshletFile` lists each refusal), the writer the same
-  through one check, and a page's decoder a triangle past its meshlet's vertices.
+  through one check, and a page's decoder a triangle past its meshlet's vertices. The head reader
+  (`ReadMeshletHead`) is given the file's size, makes every check of the head the whole reader makes,
+  with the page table's ranges against the page data the size says the file holds, and refuses a head
+  length that is not where the head's records end. The format has no version: a change to it moves
+  `Cook::kCookVersion`, which every cook key holds, so the cook writes the page files again, and a file
+  of the old layout that is met is refused by the head reader, the model drawing indexed with a
+  warning.
 - **The size**, 128 vertices and 128 triangles by default, a setting (`meshlets: {maxVertices,
   maxTriangles}`, at most 256 each) measured over the test content's dense meshes on 2026-11-29 in
   Debug, the three sizes the plan named:

@@ -1917,6 +1917,74 @@ TEST_CASE("A meshlet file that does not hold what it claims is refused, naming i
 }
 
 
+TEST_CASE("A meshlet file's head is read from its first bytes, and refused where the file disagrees")
+{
+	const auto cooked = Cook(MakeRock(), "rock.glb");
+	const Geometry::MeshletFile file = Geometry::CookMeshlets(*cooked, {}, "key-1");
+	const std::vector<std::byte> bytes = Geometry::WriteMeshletFile(file, "rock.meshlets");
+	const std::span<const std::byte> all{bytes};
+	const std::uint64_t fileSize = bytes.size();
+	const std::uint64_t headBytes = Geometry::ReadMeshletHeadSize(
+	    all.first(Geometry::kMeshletPrefixBytes), fileSize, "rock.meshlets");
+	CHECK(headBytes == fileSize - file.pageData.size());
+
+	// The head holds all but the page data, which the file's size says is there.
+	Geometry::MeshletFile headless = file;
+	headless.pageData.clear();
+	CHECK(Geometry::ReadMeshletHead(all.first(headBytes), fileSize, "rock.meshlets") == headless);
+
+	const auto refused = [&](std::span<const std::byte> head, std::uint64_t size, const char *what)
+	{
+		CAPTURE(what);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::ReadMeshletHead(head, size, "rock.meshlets"), doctest::Contains("rock.meshlets"),
+		    std::runtime_error);
+	};
+	const auto withHeadBytes = [&](std::uint64_t declared)
+	{
+		std::vector<std::byte> edited = bytes;
+		std::memcpy(edited.data() + 4, &declared, sizeof declared);
+		return edited;
+	};
+
+	// A head length that is not where the head's records end, shorter, longer, or past the file.
+	for (const std::uint64_t declared : {headBytes - 4, headBytes + 4, fileSize + 1})
+	{
+		CAPTURE(declared);
+		const std::vector<std::byte> edited = withHeadBytes(declared);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::ReadMeshletFile(edited, "rock.meshlets"), doctest::Contains("rock.meshlets"),
+		    std::runtime_error);
+		refused(
+		    std::span{edited}.first(std::min(declared, fileSize)), fileSize, "a head length that lies");
+	}
+	const std::vector<std::byte> tiny = withHeadBytes(Geometry::kMeshletPrefixBytes - 1);
+	CHECK_THROWS_AS(
+	    Geometry::ReadMeshletHeadSize(
+	        std::span{tiny}.first(Geometry::kMeshletPrefixBytes), fileSize, "rock.meshlets"),
+	    std::runtime_error);
+
+	// A page outside the page data the file holds, with an offset that would wrap a sum.
+	std::vector<std::byte> farPage = bytes;
+	const std::uint64_t wrapping = std::numeric_limits<std::uint64_t>::max() - 2;
+	std::memcpy(
+	    farPage.data() + headBytes - sizeof(std::uint64_t) - (6 * sizeof(std::uint32_t)), &wrapping,
+	    sizeof wrapping);
+	refused(std::span{farPage}.first(headBytes), fileSize, "a page past the page data");
+	CHECK_THROWS_AS(Geometry::ReadMeshletFile(farPage, "rock.meshlets"), std::runtime_error);
+
+	// A file cut short: in its head, and in its page data, which the head's page table reaches.
+	CHECK_THROWS_AS(
+	    Geometry::ReadMeshletHeadSize(all.first(headBytes - 1), headBytes - 1, "rock.meshlets"),
+	    std::runtime_error);
+	CHECK_THROWS_AS(
+	    Geometry::ReadMeshletHeadSize(all.first(Geometry::kMeshletPrefixBytes - 1), 8, "rock.meshlets"),
+	    std::runtime_error);
+	refused(all.first(headBytes), fileSize - 1, "a file cut short in its pages");
+	refused(all.first(headBytes), headBytes, "a file with no pages");
+}
+
+
 TEST_CASE(
     "A material whose texture reads a set its own primitive lacks is refused, whatever the mesh's "
     "other "

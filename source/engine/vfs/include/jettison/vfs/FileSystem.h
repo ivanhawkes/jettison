@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -105,6 +106,10 @@ class FileSystem
 	std::optional<std::vector<std::byte>> ReadRange(
 	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const;
 
+	// Find in one mount alone, an index into Mounts(), as ReadInMount reads: nullopt when that mount
+	// has no such file. Throws std::out_of_range for a mount past Mounts().
+	std::optional<FileInfo> FindInMount(std::size_t mount, std::string_view virtualPath) const;
+
 	// The bytes of the file at the path in one mount alone, an index into Mounts(): nullopt when
 	// that mount has none, though another may. For a file that is used only with another from the
 	// same mount, as a model's meshlet page file is with its GLB (docs/rendering.md, "The meshlet
@@ -117,6 +122,11 @@ class FileSystem
 	std::optional<std::vector<std::byte>> ReadRangeInMount(
 	    std::size_t mount, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const;
+
+	// The bytes the reads of every mount have returned so far (Read, ReadRange, the calls that read in
+	// a mount, and the layers and patches), a count a test or a profile takes the difference of to see
+	// what a load read: a file stored compressed in a pack counts what it returned, not its frame.
+	std::uint64_t BytesRead() const;
 
 	// The file at the path in every mount that has one, the bottom mount's first. Throws as Read
 	// does.
@@ -161,5 +171,9 @@ class FileSystem
 
 	// One a mount, in the same order; shared, so a file system copied reads the same open packs.
 	std::vector<std::shared_ptr<const Detail::Source>> m_sources;
+
+	// What the sources have returned, shared by the copies as the sources are.
+	std::shared_ptr<std::atomic<std::uint64_t>> m_pBytesRead{
+	    std::make_shared<std::atomic<std::uint64_t>>(0)};
 };
 } // namespace Jettison::Vfs

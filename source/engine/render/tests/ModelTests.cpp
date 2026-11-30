@@ -970,6 +970,47 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 }
 
 
+TEST_CASE("Model: a cooked model's page file is read as its head and its pinned pages, never whole")
+{
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	Vfs::FileSystem files;
+	files.AddMount({"base", cooked, false});
+	bool anyUnpinned = false;
+	std::size_t models = 0;
+	for (const std::string &path : files.Enumerate("models"))
+	{
+		if (!path.ends_with(".meshlets"))
+			continue;
+		CAPTURE(path);
+		const std::string glbPath = path.substr(0, path.size() - 8) + "glb";
+		const std::optional<std::vector<std::byte>> glb = files.Read(glbPath);
+		REQUIRE(glb);
+		const auto model = Geometry::GltfFile::Parse(*glb, glbPath);
+
+		// What the load may read: the head, and the pinned pages (each once).
+		const std::vector<std::byte> bytes = ReadFile(cooked / path);
+		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(bytes, path);
+		std::uint64_t expected = bytes.size() - file.pageData.size();
+		for (std::size_t page = 0; page < file.pages.size(); ++page)
+			if (IsPinnedMeshletPage(file, page))
+				expected += file.pages[page].size;
+			else
+				anyUnpinned = true;
+
+		const std::uint64_t before = files.BytesRead();
+		const auto pMeshlets = ReadModelMeshlets(files, *model);
+		REQUIRE(pMeshlets != nullptr);
+		CHECK(files.BytesRead() - before == expected);
+		CHECK(pMeshlets->dataOffset == bytes.size() - file.pageData.size());
+		++models;
+	}
+	CHECK(models > 1);
+
+	// The streamed pages are in the files, so some of them read less than the whole file.
+	CHECK(anyUnpinned);
+}
+
+
 TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest level's triangles")
 {
 	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};

@@ -106,6 +106,60 @@ class DirectorySource final : public Detail::Source
   private:
 	std::filesystem::path m_root;
 };
+
+// A mount's source, counting the bytes its reads return.
+class CountingSource final : public Detail::Source
+{
+  public:
+	CountingSource(
+	    std::shared_ptr<const Detail::Source> pSource,
+	    std::shared_ptr<std::atomic<std::uint64_t>> pCount)
+	    : m_pSource{std::move(pSource)}, m_pCount{std::move(pCount)}
+	{
+	}
+
+
+	std::optional<FileInfo> Find(std::string_view virtualPath) const override
+	{
+		return m_pSource->Find(virtualPath);
+	}
+
+
+	std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const override
+	{
+		return Counted(m_pSource->Read(virtualPath));
+	}
+
+
+	std::optional<std::vector<std::byte>> ReadRange(
+	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
+	{
+		return Counted(m_pSource->ReadRange(virtualPath, offset, size));
+	}
+
+
+	void List(std::string_view virtualDirectory, std::vector<std::string> &paths) const override
+	{
+		m_pSource->List(virtualDirectory, paths);
+	}
+
+
+	void Refresh() const override
+	{
+		m_pSource->Refresh();
+	}
+
+  private:
+	std::optional<std::vector<std::byte>> Counted(std::optional<std::vector<std::byte>> bytes) const
+	{
+		if (bytes)
+			m_pCount->fetch_add(bytes->size(), std::memory_order_relaxed);
+		return bytes;
+	}
+
+	std::shared_ptr<const Detail::Source> m_pSource;
+	std::shared_ptr<std::atomic<std::uint64_t>> m_pCount;
+};
 } // namespace
 
 
@@ -194,7 +248,13 @@ void FileSystem::AddMount(Mount mount)
 		    "Vfs: the mount '{}' at {} is not a directory{}", mount.name, mount.source.string(),
 		    mount.writable ? "" : " or a pack")};
 	m_mounts.push_back(std::move(mount));
-	m_sources.push_back(std::move(source));
+	m_sources.push_back(std::make_shared<CountingSource>(std::move(source), m_pBytesRead));
+}
+
+
+std::uint64_t FileSystem::BytesRead() const
+{
+	return m_pBytesRead->load(std::memory_order_relaxed);
 }
 
 
@@ -241,6 +301,20 @@ std::optional<std::vector<std::byte>> FileSystem::ReadRange(
 			return bytes;
 	}
 	return std::nullopt;
+}
+
+
+std::optional<FileInfo> FileSystem::FindInMount(std::size_t mount, std::string_view virtualPath) const
+{
+	Validate(virtualPath);
+	if (mount >= m_sources.size())
+		throw std::out_of_range(
+		    std::format(
+		        "no mount {} to find {} in: {} are mounted", mount, virtualPath, m_sources.size()));
+	std::optional<FileInfo> info = m_sources[mount]->Find(virtualPath);
+	if (info)
+		info->mount = mount;
+	return info;
 }
 
 

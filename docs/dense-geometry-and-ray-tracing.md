@@ -417,8 +417,8 @@ cook and holds none back. An editor's save, written to a temporary name and rena
   decoding to at most a fixed size and compressed by meshoptimizer's codecs (built in J39:
   [the meshlet page file](rendering.md#the-meshlet-page-file)). Its pages are read by their offset and size
   ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)) as the view wants them, and a
-  pack stores it as it is, so a range is read in place. A model's first load still reads it whole
-  ([J73](roadmap.md#j73)).
+  pack stores it as it is, so a range is read in place. A model's first load reads its head and its
+  pinned pages by range too, never the whole file.
   Its header repeats the GLB's cook key.
 - **The pair.** A page file is used only when it comes from the same mount as its GLB and its cook
   key matches the GLB's; otherwise the model draws on the indexed path, with a warning naming both
