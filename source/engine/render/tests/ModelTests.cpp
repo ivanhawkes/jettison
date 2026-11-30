@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -320,6 +321,37 @@ TEST_CASE("Model: a joint of no weight is pointed at the skin's first, since the
 	REQUIRE(model->Vertices().size() == 3);
 	for (const Vertex &vertex : model->Vertices())
 		CHECK(vertex.joints == glm::uvec4{0});
+}
+
+
+TEST_CASE("Model: a skin a primitive's joints do not fit is refused as the model is read")
+{
+	// A triangle whose first corner names joint 9 at full weight; the node and attributes vary.
+	const auto read = [](std::string_view node, std::string_view attributes)
+	{
+		const std::string text = std::string{R"({"asset": {"version": "2.0"}, "nodes": [)"} +
+		                         std::string{node} +
+		                         R"(], "skins": [{"joints": [0]}],
+		"buffers": [{"byteLength": 96, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAACQAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAA"}],
+		"bufferViews": [{"buffer": 0, "byteLength": 96}],
+		"accessors": [
+			{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+			{"bufferView": 0, "byteOffset": 36, "componentType": 5121, "count": 3, "type": "VEC4"},
+			{"bufferView": 0, "byteOffset": 48, "componentType": 5126, "count": 3, "type": "VEC4"}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0)" +
+		                         std::string{attributes} + "}}]}]}";
+		std::vector<std::byte> bytes(text.size());
+		std::memcpy(bytes.data(), text.data(), text.size());
+		return ModelSet::FromGltf(*Geometry::GltfFile::Parse(bytes, "skin.gltf"));
+	};
+	const std::string_view skinned = R"({"mesh": 0, "skin": 0})";
+	const std::string_view joints = R"(, "JOINTS_0": 1, "WEIGHTS_0": 2)";
+	CHECK_THROWS_WITH(read(skinned, joints), doctest::Contains("exceeds the skin joint count"));
+	CHECK_THROWS_WITH(read(R"({"mesh": 0})", joints), doctest::Contains("its node has no skin"));
+	CHECK_THROWS_WITH(read(skinned, ""), doctest::Contains("missing JOINTS_0"));
+	CHECK_THROWS_WITH(
+	    read(R"({"mesh": 0})", R"(, "JOINTS_1": 1, "WEIGHTS_1": 2)"),
+	    doctest::Contains("JOINTS_1 requires JOINTS_0"));
 }
 
 
@@ -645,4 +677,8 @@ TEST_CASE("Model: a frame buffer doubles as it grows, but not past what a storag
 	// device's least range of 2^27, though the bytes asked for fit within it.
 	CHECK(GrownCapacity(24, 120'000'000) == kMinStorageBufferRange);
 	CHECK(GrownCapacity(24, kMinStorageBufferRange + 1) == std::uint64_t{24} << 23);
+
+	// Past what doubling can reach, the size asked for, not a wrapped one or a loop without end.
+	const std::uint64_t most = std::numeric_limits<std::uint64_t>::max();
+	CHECK(GrownCapacity(3, most) == most);
 }

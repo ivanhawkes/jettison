@@ -1566,9 +1566,9 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 		Core::Log(
 		    Core::Severity::Warning, kRender,
 		    "skinned model {} is drawn at rest: its pose is not its rig's, or it is past the {} "
-		    "vertices "
-		    "a draw or {} a frame that the deform pass takes; reported once",
-		    draw.model->Name(), kMaxDeformDrawVertices, kMaxDeformedVertices);
+		    "vertices a draw, {} a frame or {} joints a frame that the deform pass takes; reported "
+		    "once",
+		    draw.model->Name(), kMaxDeformDrawVertices, kMaxDeformedVertices, kMaxPaletteJoints);
 	}
 
 	// At least one of each, so the buffers the frame set names are never empty.

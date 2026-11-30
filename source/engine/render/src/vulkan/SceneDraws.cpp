@@ -1,6 +1,7 @@
 #include "vulkan/SceneDraws.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 #include <jettison/render/Camera.h>
@@ -151,8 +152,9 @@ std::uint32_t PlanDeforms(
 std::uint64_t GrownCapacity(std::uint64_t current, std::uint64_t bytes)
 {
 	std::uint64_t size = std::max<std::uint64_t>(current, 1);
-	while (size < bytes)
+	while (size < bytes && size <= std::numeric_limits<std::uint64_t>::max() / 2)
 		size *= 2;
+	size = std::max(size, bytes);
 	return bytes <= kMinStorageBufferRange ? std::min(size, kMinStorageBufferRange) : size;
 }
 
