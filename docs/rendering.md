@@ -876,9 +876,9 @@ placed as its buffers are made, in the lowest free slots, or in evicted ones, th
 copy that waits for the frames queued before it, and its meshlet buffer is made with its groups
 marked resident as those alone make them; a model whose pinned pages the pool cannot hold draws
 indexed, with a warning saying how many slots were free. A model retired gives its slots back once
-no frame in flight reads them, with its buffers. The pool has 1,024 slots (129 MiB) unless
-`--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`), until the
-geometry budget of [J43](roadmap.md#j43) sizes it.
+no frame in flight reads them, with its buffers. The pool takes `kMeshletPoolShare`, an eighth, of the
+[geometry budget](#the-geometry-budget), 1,019 slots (128 MiB) of the default, unless
+`--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`).
 
 ### Streaming meshlets
 
@@ -918,6 +918,40 @@ frame to the one its distance takes.
   says how many pages were read and evicted, and the most slots in use. Two reference views fly
   through the asteroid field, the second in a pool of 20 slots of the 33 the flight uses, and end
   on the same frame.
+
+### The geometry budget
+
+What geometry holds on the device is bounded by one budget (`RendererOptions::geometryBudget`,
+`--geometry-budget <MiB>` or the setting `render.geometryBudget`, in MiB, fractions too; 1 GiB,
+`kDefaultGeometryBudget`, until it is measured). Its shares, as each frame begins, are in
+`GetFrameStats`, the dev tools' Renderer panel and `--benchmark`'s report: the page pool, whole,
+with its slots in use; the models' meshlet buffers; their indexed levels' vertex, index and stream
+buffers; and the deformed vertices. The run's last line from the model cache gives the most they
+came to.
+
+- **Levels coarsest first.** A model's levels are laid out coarsest first (`Model::Finish`): each
+  level's indices after the coarser ones', and the vertices in the order they are first named, so
+  the coarsest n levels are a run from the start of each buffer, and of the stream table's sets. A
+  model is uploaded with its coarsest level alone, which stays (`Model::LevelBytes` gives each
+  count's bytes), and keeps the CPU copy of the rest.
+- **Wants.** A draw on the indexed path takes the level `SelectLod` chooses, its hysteresis kept on
+  that level, at the finest its model has loaded, and wants its model's levels down to the one
+  chosen (`ModelCache::WantLevels`). A draw by meshlets wants none: its model's finer levels never
+  load.
+- **Loading.** Once the next frame is sure to be recorded, each model wanted finer than it has gets
+  one level more, the fewest loaded first, while the budget holds (`PlanLevels`), and its buffers
+  are made again with them; room is made by giving up the finer levels of models the last frame
+  did not want, the least recently wanted first, only where that makes room enough, and over the
+  budget the same go until it holds. The buffers replaced wait out the frames in flight. A frame
+  that loaded a level, or follows a model's upload, is streaming (`IRenderer::Streaming`), so a
+  fixed-step run's screenshot waits for its levels as for its pages.
+- **What does not fit.** The coarsest levels, the pool, the meshlet buffers and the deformed vertices
+  are the budget's fixed share; past the budget, nothing gives way yet but the finer levels, and the
+  frame draws coarser where they could not load. The overflow order
+  ([memory](dense-geometry-and-ray-tracing.md#memory)) is [J43](roadmap.md#j43)'s next step.
+
+The `field-budget` reference view draws the asteroid field with meshlets off in 0.5 MiB of the
+0.9 MiB its levels take: every rock, the large asteroid coarser than in `field-indexed`.
 
 ### Cameras
 

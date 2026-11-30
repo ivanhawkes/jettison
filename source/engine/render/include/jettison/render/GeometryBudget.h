@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace Jettison::Render
+{
+// What geometry holds on the device unless the renderer is given another budget
+// (RendererOptions::geometryBudget): a first guess, until it is measured (J43).
+inline constexpr std::uint64_t kDefaultGeometryBudget = std::uint64_t{1} << 30;
+
+// The meshlet page pool's part of the budget, as a divisor: an eighth, 128 MiB of the default, about
+// the 1,024 slots the pool had before the budget sized it.
+inline constexpr std::uint64_t kMeshletPoolShare = 8;
+
+// A model's indexed levels as the geometry budget sees them (docs/rendering.md, "The geometry
+// budget"), counted from the coarsest: a model with n of its levels on the device has its coarsest n.
+struct LevelUse
+{
+	// The bytes its buffers take with its coarsest n levels loaded, at n - 1: one entry a level, never
+	// fewer as n grows.
+	std::vector<std::uint64_t> bytes;
+	std::uint32_t loaded{1};
+
+	// How many of its coarsest levels the frame's draws wanted, and the last frame any draw wanted it.
+	std::uint32_t wanted{0};
+	std::uint64_t lastWant{0};
+};
+
+// The levels each model is to have, and whether more were loaded or are still to load.
+struct LevelPlan
+{
+	std::vector<std::uint32_t> loaded;
+	bool busy{false};
+};
+
+// Plans the models' levels for the budget, given what geometry holds now, every level loaded
+// included, and the frame the wants are of. A model wanted at that frame finer than it has loads one
+// level more, those with the fewest loaded first, while the budget holds: so every model is drawn at
+// a level as near its want as its neighbours' before any is finer than it. Room is made by unloading
+// the finer levels a model was not wanted at that frame, down to its coarsest, the least recently
+// wanted first, but only where that makes enough room for the level: none is unloaded for a level
+// that still would not fit. Over the budget, levels nobody wanted that frame are unloaded until it
+// holds. A model's coarsest level is never unloaded. Busy when a level was loaded, as its draws may
+// want the next.
+LevelPlan PlanLevels(
+    std::span<const LevelUse> models, std::uint64_t budget, std::uint64_t used, std::uint64_t frame);
+} // namespace Jettison::Render

@@ -58,5 +58,16 @@ struct FrameStats
 	std::uint32_t deformedDraws{0};
 	std::uint32_t deformedVertices{0};
 	std::uint64_t deformedBytes{0};
+
+	// The geometry budget (docs/rendering.md, "The geometry budget") and its shares as the frame began:
+	// the meshlet page pool, whole, with its slots and those holding a page; the models' meshlet
+	// buffers; and their indexed levels' vertex, index and stream buffers. The deformed vertices are
+	// the last share, deformedBytes.
+	std::uint64_t geometryBudget{0};
+	std::uint64_t poolBytes{0};
+	std::uint32_t poolSlots{0};
+	std::uint32_t poolUsedSlots{0};
+	std::uint64_t meshletBytes{0};
+	std::uint64_t levelBytes{0};
 };
 } // namespace Jettison::Render

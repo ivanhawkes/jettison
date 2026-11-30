@@ -182,10 +182,15 @@ class Renderer
 	// IRenderer::Streaming.
 	bool Streaming() const;
 
-	// RendererOptions::meshletPoolSlots, before Init.
+	// RendererOptions::meshletPoolSlots and geometryBudget, before Init.
 	void SetMeshletPoolSlots(std::uint32_t slots)
 	{
 		m_meshletPoolSlots = slots;
+	}
+
+	void SetGeometryBudget(std::uint64_t bytes)
+	{
+		m_geometryBudget = bytes;
 	}
 
 	// IRenderer::ReloadChangedPrograms.
@@ -768,6 +773,10 @@ class Renderer
 	LodSelection m_frameLods{};
 	std::vector<std::uint32_t> m_drawLods;
 
+	// How many of its model's coarsest levels each draw wants: those down to the level it would take
+	// were every level loaded, which it is drawn at the finest loaded of (Model::FinestLoaded).
+	std::vector<std::uint32_t> m_drawWants;
+
 	// Whether each draw is drawn by meshlets this frame (WriteInstances).
 	std::vector<bool> m_drawMeshlets;
 
@@ -793,6 +802,7 @@ class Renderer
 	bool m_depthPrepass{false};
 	bool m_drawEveryFrame{false};
 	std::uint32_t m_meshletPoolSlots{0};
+	std::uint64_t m_geometryBudget{0};
 	bool m_ambientOcclusion{true};
 	float m_bloom{kDefaultBloom};
 

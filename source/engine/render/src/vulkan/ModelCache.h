@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include <jettison/render/FrameStats.h>
+#include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceHandle.h>
 
 #include "vulkan/DeviceContext.h"
@@ -54,10 +56,11 @@ class ModelCache
 
 	// Registers the model loader, so a renderer is made once per resource manager. The model file's
 	// own loader is the animation module's (Animation::RegisterRigLoader), registered before a model
-	// is first resolved. Where the meshlet path is on, it makes the streamer, whose page pool has
-	// poolSlots slots (0 for the default), which the models' pages stream into; where it is off, no
-	// page file is read, decoded or uploaded.
-	void Init(bool meshlets, std::uint32_t poolSlots = 0);
+	// is first resolved. What the models hold on the device is within budget bytes (0 for
+	// kDefaultGeometryBudget): where the meshlet path is on, it makes the streamer, whose page pool has
+	// poolSlots slots, or kMeshletPoolShare of the budget for 0, which the models' pages stream into;
+	// where it is off, no page file is read, decoded or uploaded.
+	void Init(bool meshlets, std::uint32_t poolSlots = 0, std::uint64_t budget = 0);
 
 	// The model loader's finish: makes the buffers of every model of the set. When one throws, the set
 	// is left with none, those the models before it made freed on the spot (no frame has drawn it, and
@@ -81,8 +84,21 @@ class ModelCache
 
 	void RecordFeedback(VkCommandBuffer commandBuffer);
 
-	// Whether meshlet pages the view wants are being read, or wait to be asked for.
+	// Whether meshlet pages the view wants are being read, or wait to be asked for, or models' indexed
+	// levels are loading.
 	bool Streaming() const;
+
+	// That the frame's draws want the model's coarsest n levels (Model::LevelsLoaded), drawing it on
+	// the indexed path.
+	void WantLevels(const Model &model, std::uint32_t levels);
+
+	// The models' levels loaded and unloaded for what the last frame's draws wanted, within the budget
+	// (PlanLevels), with otherBytes of it the deformed vertices'; once the frame is sure to be
+	// recorded, before its draws are chosen. The buffers replaced wait out the frames in flight.
+	void LoadLevels(std::uint64_t otherBytes);
+
+	// The budget and its shares, into the frame's stats.
+	void ReportShares(FrameStats &stats) const;
 
 	// The models the mesh draws this frame, one for each of its file's meshes, or one for a shape:
 	// null while its file loads for the first time, and after it failed, which the resource manager
@@ -123,6 +139,9 @@ class ModelCache
 	// The models' buffers and own materials into the queues, as of this frame.
 	void Retire(ModelSet &models);
 
+	// Every model drawn now, a file's or a shape's.
+	template <typename Function> void ForEachModel(Function function) const;
+
 	void Free(Retired &retired);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
@@ -138,6 +157,16 @@ class ModelCache
 	// Null where the meshlet path is off.
 	std::unique_ptr<MeshletStreamer> m_pStreamer;
 	std::uint64_t m_frame{0};
+
+	// The geometry budget, the bytes its shares took at most, and each model's levels' wants by the
+	// frame they are of (LevelUse's wanted and lastWant), forgotten as a model is retired.
+	std::uint64_t m_budget{0};
+	std::uint64_t m_peakBytes{0};
+	std::unordered_map<const Model *, LevelUse> m_levelUse;
+	std::uint64_t m_wantFrame{0};
+
+	// Levels were loaded, or a model was added whose draws' wants are not known yet.
+	bool m_levelsBusy{false};
 	bool m_loaderRegistered{false};
 };
 } // namespace Jettison::Render

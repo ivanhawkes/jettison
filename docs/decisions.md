@@ -529,6 +529,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   walk would have replaced the task stage, its index order and the CPU reference. A walk may still
   pay for its speed, which [J41](roadmap.md#j41) or [J72](roadmap.md#j72) measures.
   [Rendering](rendering.md#culling-meshlets)
+- **A model's indexed levels are runs from the start of its buffers, loaded a level a frame**
+  (2026-11-30, J43c). Laid out coarsest first, the levels a model has loaded are its buffers' first
+  bytes, so loading or giving up a level makes the three buffers again at the new length from the
+  CPU copy, and no draw, offset or deform range changes; a buffer a level was the alternative, at
+  the cost of binding and pushing a level's own addresses and of the deform pass's ranges. The
+  model keeps the CPU copy of its levels (a shortcut until a scene's models show in the process's
+  memory; its file's ranges would do). A level a frame, the fewest loaded first, brings every model
+  near its want before any is finer, and a draw is never given a level that is not on the device,
+  so none draws nothing.
+  [Rendering](rendering.md#the-geometry-budget)
 - **Streaming reads a wanted group whole or not at all** (2026-11-30, J43b). A group's pages, with
   those of the coarser groups its residency waits on, are asked for only when the pool has room for
   all of them. Read page by page as room allowed, a pool too small for the view placed part of a

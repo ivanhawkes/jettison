@@ -225,7 +225,8 @@ and ends the program with failure.
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing` and `render.megaGeometry` (false turns one off for every run) |
-| `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of the 1,024 it has ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
+| `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
+| `--geometry-budget <MiB>` | The most geometry holds on the device, in MiB, fractions too, over the setting `render.geometryBudget` ([the geometry budget](rendering.md#the-geometry-budget)): a small one shows the indexed levels give way |
 | `--offscreen` | Draws with no display or window; console lines come only through `--run` |
 | `--window <width>x<height>` | The window's size |
 | `--depth-prepass` | Runs the opaque depth prepass even when nothing else needs it |

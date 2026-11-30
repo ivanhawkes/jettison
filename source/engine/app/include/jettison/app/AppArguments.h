@@ -77,6 +77,11 @@ struct AppArguments
 	// shows the streaming give way (Render::RendererOptions::meshletPoolSlots).
 	std::uint32_t meshletPoolSlots{0};
 
+	// The geometry budget in MiB (--geometry-budget), a fraction of one too, over the setting
+	// render.geometryBudget; 0 for the setting's or the renderer's default
+	// (Render::RendererOptions::geometryBudget).
+	double geometryBudgetMiB{0.0};
+
 	// A frame written to a PNG and the run ended (--screenshot): the frame after this many in a row
 	// drawn with nothing loading (--after-frames), so what the scene streams in is in it. Empty for
 	// none. The console's screenshot command writes one without ending the run.

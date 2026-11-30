@@ -70,6 +70,11 @@ field-indexed --scene $CONTENT/scene/field.yaml --no-meshlets
 # drawn with every page it wants (J43's exit criterion).
 field-flight --scene $CONTENT/scene/field.yaml --run @0.25s|orbit|2.4|0.3|160|asteroid --run @0.5s|orbit|4.2|-0.2|70|asteroid --run @0.75s|orbit|0.9|0.25|110|asteroid --after-frames 60
 field-flight-pool --scene $CONTENT/scene/field.yaml --run @0.25s|orbit|2.4|0.3|160|asteroid --run @0.5s|orbit|4.2|-0.2|70|asteroid --run @0.75s|orbit|0.9|0.25|110|asteroid --after-frames 60 --meshlet-pool 20
+# The field with meshlets forced off in a geometry budget of 0.5 MiB, of the 0.9 MiB its levels take
+# here (docs/rendering.md, "The geometry budget"): the models' coarsest levels are in, the finer ones
+# as the budget allows, the fewest loaded first, so the large asteroid is drawn coarser than in
+# field-indexed and every rock is drawn.
+field-budget --scene $CONTENT/scene/field.yaml --no-meshlets --geometry-budget 0.5
 # The ground sample as it opens (--ground: its own program, over its own content): the rover on its
 # slab, from the chase camera behind it.
 ground --ground

@@ -1,0 +1,91 @@
+#include <jettison/render/GeometryBudget.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <numeric>
+
+namespace Jettison::Render
+{
+namespace
+{
+// The bytes the model's finer levels take that it could give up: down to the coarsest when the frame
+// did not want it, and down to its want when it is finer than that.
+std::uint32_t KeepLevels(const LevelUse &model, std::uint64_t frame)
+{
+	return model.lastWant == frame ? std::max(model.wanted, 1u) : 1u;
+}
+} // namespace
+
+
+LevelPlan PlanLevels(
+    std::span<const LevelUse> models, std::uint64_t budget, std::uint64_t used, std::uint64_t frame)
+{
+	LevelPlan plan;
+	plan.loaded.reserve(models.size());
+	for (const LevelUse &model : models)
+		plan.loaded.push_back(
+		    std::clamp<std::uint32_t>(
+		        model.loaded, 1,
+		        static_cast<std::uint32_t>(std::max<std::size_t>(model.bytes.size(), 1))));
+	const auto bytesAt = [&](std::size_t index, std::uint32_t loaded)
+	{ return models[index].bytes.empty() ? 0 : models[index].bytes[loaded - 1]; };
+
+	// Those that could give levels up, the least recently wanted first, then the largest share first.
+	std::vector<std::size_t> victims(models.size());
+	std::iota(victims.begin(), victims.end(), std::size_t{0});
+	std::erase_if(
+	    victims,
+	    [&](std::size_t index) { return plan.loaded[index] <= KeepLevels(models[index], frame); });
+	std::ranges::sort(
+	    victims,
+	    [&](std::size_t left, std::size_t right)
+	    {
+		    if (models[left].lastWant != models[right].lastWant)
+			    return models[left].lastWant < models[right].lastWant;
+		    return left < right;
+	    });
+	const auto freeable = [&](std::size_t except)
+	{
+		std::uint64_t bytes = 0;
+		for (const std::size_t victim : victims)
+			if (victim != except)
+				bytes += bytesAt(victim, plan.loaded[victim]) -
+				         bytesAt(victim, KeepLevels(models[victim], frame));
+		return bytes;
+	};
+	const auto free = [&](std::uint64_t needed, std::size_t except)
+	{
+		for (const std::size_t victim : victims)
+		{
+			if (used + needed <= budget)
+				return;
+			if (victim == except)
+				continue;
+			const std::uint32_t keep = KeepLevels(models[victim], frame);
+			used -= bytesAt(victim, plan.loaded[victim]) - bytesAt(victim, keep);
+			plan.loaded[victim] = keep;
+		}
+	};
+	free(0, models.size());
+
+	std::vector<std::size_t> growers;
+	for (std::size_t index = 0; index < models.size(); ++index)
+		if (models[index].lastWant == frame && models[index].wanted > plan.loaded[index] &&
+		    plan.loaded[index] < models[index].bytes.size())
+			growers.push_back(index);
+	std::ranges::stable_sort(growers, {}, [&](std::size_t index) { return plan.loaded[index]; });
+	for (const std::size_t index : growers)
+	{
+		const std::uint64_t step =
+		    bytesAt(index, plan.loaded[index] + 1) - bytesAt(index, plan.loaded[index]);
+		const std::uint64_t room = budget > used ? budget - used : 0;
+		if (step > room && step > room + freeable(index))
+			continue;
+		free(step, index);
+		used += step;
+		++plan.loaded[index];
+		plan.busy = true;
+	}
+	return plan;
+}
+} // namespace Jettison::Render

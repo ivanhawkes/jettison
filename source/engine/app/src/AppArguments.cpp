@@ -49,8 +49,8 @@ std::optional<std::uint32_t> ParseCount(std::string_view text)
 }
 
 
-// A positive number of seconds, all of the text, or nothing.
-std::optional<double> ParseSeconds(std::string_view text)
+// A positive number (of seconds, of MiB), all of the text, or nothing.
+std::optional<double> ParsePositive(std::string_view text)
 {
 	double value = 0.0;
 	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -74,7 +74,7 @@ std::optional<RunCommand> ParseRunCommand(std::string_view text)
 	command.line = std::string{text.substr(space + 1)};
 	if (when.ends_with('s'))
 	{
-		command.simulationSeconds = ParseSeconds(when.substr(0, when.size() - 1));
+		command.simulationSeconds = ParsePositive(when.substr(0, when.size() - 1));
 		if (!command.simulationSeconds)
 			return std::nullopt;
 	}
@@ -99,7 +99,8 @@ void PrintUsage(const char *argv0)
 	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
 	             " [--depth-prepass] [--[no-]ambient-occlusion] [--bloom <strength>]"
 	             " [--user-dir <directory>]"
-	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] [--no-ray-tracing] "
+	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
+	             "[--geometry-budget <MiB>] [--no-ray-tracing] "
 	             "[--no-mega-geometry]"
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
@@ -161,6 +162,16 @@ std::optional<AppArguments> ParseAppArguments(
 			}
 			arguments.meshletPoolSlots = *slots;
 		}
+		else if (argument == "--geometry-budget" && index + 1 < argc)
+		{
+			const auto mebibytes = ParsePositive(argv[++index]);
+			if (!mebibytes)
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			arguments.geometryBudgetMiB = *mebibytes;
+		}
 		else if (argument == "--no-ray-tracing")
 			arguments.noRayTracing = true;
 		else if (argument == "--no-mega-geometry")
@@ -197,7 +208,7 @@ std::optional<AppArguments> ParseAppArguments(
 		}
 		else if (argument == "--frame-step" && index + 1 < argc)
 		{
-			const auto seconds = ParseSeconds(argv[++index]);
+			const auto seconds = ParsePositive(argv[++index]);
 			if (!seconds)
 			{
 				PrintUsage(argv[0]);

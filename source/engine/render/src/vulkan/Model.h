@@ -240,12 +240,13 @@ class Model
 	static std::unique_ptr<Model> FromMeshes(
 	    std::vector<MeshLevel> levels, const glm::vec3 &color, std::string_view name);
 
-	// Makes the buffers, named for the validation layer, hands the meshlets' pages to the streamer,
-	// which places the pinned ones in the pool and reads the rest as the view wants them, and frees the
-	// CPU copy of the vertices, sets and meshlets. Throws for sets past what the stream table's offsets
-	// reach. The vertex buffer has a device address, which the deform pass reads a skinned model's
-	// vertices through. A model whose meshlet buffer the device cannot hold, or whose pinned pages the
-	// pool has no room for, or given no streamer, draws on the indexed path.
+	// Makes the buffers, with its coarsest level alone (LoadLevels), named for the validation layer,
+	// hands the meshlets' pages to the streamer, which places the pinned ones in the pool and reads the
+	// rest as the view wants them, and frees the CPU copy of the meshlets, and of the vertices and sets
+	// of a model of one level; one of more keeps them for its finer levels. Throws for sets past what
+	// the stream table's offsets reach. The vertex buffer has a device address, which the deform pass
+	// reads a skinned model's vertices through. A model whose meshlet buffer the device cannot hold, or
+	// whose pinned pages the pool has no room for, or given no streamer, draws on the indexed path.
 	void Upload(
 	    DeviceContext &deviceContext, const std::string &name, MeshletStreamer *pStreamer = nullptr);
 
@@ -258,6 +259,32 @@ class Model
 	{
 		return !m_meshletRanges.empty();
 	}
+
+	// How many of its levels of detail, coarsest first, its buffers hold (docs/rendering.md, "The
+	// geometry budget"): Upload makes them with the coarsest alone, LoadLevels with more or fewer. The
+	// finest of them is the finest a draw is given.
+	std::uint32_t LevelsLoaded() const
+	{
+		return m_levelsLoaded;
+	}
+
+	std::uint32_t FinestLoaded() const
+	{
+		return static_cast<std::uint32_t>(m_lods.size()) - m_levelsLoaded;
+	}
+
+	// The bytes its vertex, index and stream buffers take with its coarsest n levels, at n - 1.
+	const std::vector<std::uint64_t> &LevelBytes() const
+	{
+		return m_levelBytes;
+	}
+
+	// Makes its buffers again with its coarsest n levels, from the CPU copy Upload keeps of a model of
+	// more than one, and hands the ones they replace over, as TakeBuffers does. Throws, with nothing
+	// changed, for a level count it does not have or a copy it no longer holds.
+	void LoadLevels(
+	    DeviceContext &deviceContext, std::uint32_t levels, Buffer &vertexBuffer, Buffer &indexBuffer,
+	    Buffer &streamBuffer);
 
 	// The CPU copy of the vertices, empty once Upload has freed it.
 	const std::vector<Vertex> &Vertices() const
@@ -319,7 +346,7 @@ class Model
 	std::shared_ptr<const MeshletCullTables> m_meshletTables;
 
 	// The vertices' address on the device, which the deform pass reads (assets/shaders/deform.comp),
-	// and their count, kept once Upload frees the CPU copy: a deformed draw has as many of its own.
+	// and the count its buffer holds: a deformed draw has as many of its own.
 	VkDeviceAddress m_vertexAddress{0};
 	std::uint32_t m_vertexCount{0};
 
@@ -334,8 +361,25 @@ class Model
   private:
 	void ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints);
 
-	// The bounds and the vertex count, once the vertices are read or made.
+	// The levels laid out coarsest first, so each count of them is a run of the indices and the
+	// vertices from the start, the bounds and the vertex count, once the vertices are read or made.
 	void Finish();
+
+	// Its vertex, index and stream buffers with its coarsest n levels, into the members.
+	void MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels);
+
+	// The indices and vertices its coarsest n levels take from the start, at n - 1, and their bytes.
+	struct LevelExtent
+	{
+		std::uint32_t indices{0};
+		std::uint32_t vertices{0};
+	};
+	std::vector<LevelExtent> m_levelExtents;
+	std::vector<std::uint64_t> m_levelBytes;
+	std::uint32_t m_levelsLoaded{0};
+
+	// What Upload names its buffers for the validation layer.
+	std::string m_bufferName;
 
 	std::vector<Vertex> m_vertices{};
 	std::vector<uint32_t> m_indices{};

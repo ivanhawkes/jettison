@@ -21,10 +21,7 @@ namespace
 {
 constexpr Core::Category kRender{"render"};
 
-// The page pool's slots unless the renderer is given others, at kMeshletSlotBytes each 129 MiB: the
-// cooked test content's 13 page files together are 14.5 MB encoded. Until the geometry budget (J43)
-// sizes it.
-constexpr std::uint32_t kMeshletPoolSlots = 1024;
+constexpr double kMebibyte = 1024.0 * 1024.0;
 
 // One model per shape and colour, shared by every entity that asks for it, as a model file is.
 std::string ShapeKey(const Scene::MeshComponent &mesh)
@@ -48,14 +45,21 @@ ModelCache::ModelCache(
 }
 
 
-void ModelCache::Init(bool meshlets, std::uint32_t poolSlots)
+void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budget)
 {
 	if (m_loaderRegistered)
 		return;
+	m_budget = budget != 0 ? budget : kDefaultGeometryBudget;
+
+	// The pool is a share of the budget unless given its slots: the cooked test content's 13 page
+	// files together are 14.5 MB encoded.
 	if (meshlets)
 		m_pStreamer = std::make_unique<MeshletStreamer>(
 		    m_pDeviceContext, m_fileSystem, m_resources.Worker(),
-		    poolSlots != 0 ? poolSlots : kMeshletPoolSlots, m_framesInFlight);
+		    poolSlots != 0 ? poolSlots
+		                   : static_cast<std::uint32_t>(std::max<std::uint64_t>(
+		                         m_budget / kMeshletPoolShare / kMeshletSlotBytes, 1)),
+		    m_framesInFlight);
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
 	        [&files = m_fileSystem, meshlets](const Animation::ModelFile &file, std::string_view)
@@ -98,6 +102,7 @@ void ModelCache::Upload(ModelSet &models)
 		for (const std::unique_ptr<Model> &pModel : models.meshes)
 			if (pModel)
 				pModel->Upload(*m_pDeviceContext, "model-" + pModel->Name(), m_pStreamer.get());
+		m_levelsBusy = true;
 	}
 	catch (...)
 	{
@@ -135,6 +140,11 @@ void ModelCache::Destroy()
 	for (Retired &retired : m_retired)
 		Free(retired);
 	m_retired.clear();
+	m_levelUse.clear();
+	if (m_loaderRegistered)
+		Core::Log(
+		    Core::Severity::Info, kRender, "Geometry: at most {:.1f} MiB of the budget's {:.1f} MiB",
+		    static_cast<double>(m_peakBytes) / kMebibyte, static_cast<double>(m_budget) / kMebibyte);
 	if (m_pStreamer)
 		m_pStreamer->Destroy();
 	m_pStreamer.reset();
@@ -175,6 +185,7 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 			pModels->meshes.push_back(Model::FromMeshes(std::move(levels), mesh.color, key));
 			pModels->meshes.front()->Upload(*m_pDeviceContext, key);
 			found = m_shapes.emplace(key, ShapeModel{std::move(pModels), m_frame}).first;
+			m_levelsBusy = true;
 		}
 		found->second.resolvedFrame = m_frame;
 		return found->second.models.get();
@@ -259,7 +270,101 @@ void ModelCache::RecordFeedback(VkCommandBuffer commandBuffer)
 
 bool ModelCache::Streaming() const
 {
-	return m_pStreamer && m_pStreamer->Busy();
+	return m_levelsBusy || (m_pStreamer && m_pStreamer->Busy());
+}
+
+
+template <typename Function> void ModelCache::ForEachModel(Function function) const
+{
+	for (const auto &[path, file] : m_files)
+		if (const ModelSet *pSet = m_resources.TryGet(file.handle))
+			for (const std::unique_ptr<Model> &pModel : pSet->meshes)
+				if (pModel)
+					function(*pModel);
+	for (const auto &[key, shape] : m_shapes)
+		for (const std::unique_ptr<Model> &pModel : shape.models->meshes)
+			if (pModel)
+				function(*pModel);
+}
+
+
+void ModelCache::WantLevels(const Model &model, std::uint32_t levels)
+{
+	LevelUse &use = m_levelUse[&model];
+	use.wanted = use.lastWant == m_frame ? std::max(use.wanted, levels) : levels;
+	use.lastWant = m_frame;
+}
+
+
+void ModelCache::LoadLevels(std::uint64_t otherBytes)
+{
+	std::vector<Model *> models;
+	std::vector<LevelUse> uses;
+	std::uint64_t used = otherBytes;
+	if (m_pStreamer)
+		used += std::uint64_t{m_pStreamer->SlotCount()} * kMeshletSlotBytes;
+	ForEachModel(
+	    [&](Model &model)
+	    {
+		    used += model.m_meshletBuffer.size;
+		    if (model.LevelsLoaded() == 0)
+			    return;
+		    used += model.LevelBytes()[model.LevelsLoaded() - 1];
+		    if (model.LevelBytes().size() <= 1)
+			    return;
+		    LevelUse use = m_levelUse[&model];
+		    use.bytes = model.LevelBytes();
+		    use.loaded = model.LevelsLoaded();
+		    models.push_back(&model);
+		    uses.push_back(std::move(use));
+	    });
+	const LevelPlan plan = PlanLevels(uses, m_budget, used, m_wantFrame);
+	m_wantFrame = m_frame;
+	m_levelsBusy = plan.busy;
+	for (std::size_t index = 0; index < models.size(); ++index)
+	{
+		Model &model = *models[index];
+		if (plan.loaded[index] == model.LevelsLoaded())
+			continue;
+		const std::uint64_t before = model.LevelBytes()[model.LevelsLoaded() - 1];
+		Retired retired{m_frame};
+		try
+		{
+			model.LoadLevels(
+			    *m_pDeviceContext, plan.loaded[index], retired.vertexBuffer, retired.indexBuffer,
+			    retired.streamBuffer);
+		}
+		catch (const std::exception &error)
+		{
+			// It keeps the levels it had, which the next frame may ask for again.
+			Core::Log(
+			    Core::Severity::Warning, kRender, "model {} keeps {} levels: {}", model.Name(),
+			    model.LevelsLoaded(), error.what());
+			continue;
+		}
+		m_retired.push_back(std::move(retired));
+		used = used - before + model.LevelBytes()[model.LevelsLoaded() - 1];
+	}
+	m_peakBytes = std::max(m_peakBytes, used);
+}
+
+
+void ModelCache::ReportShares(FrameStats &stats) const
+{
+	stats.geometryBudget = m_budget;
+	if (m_pStreamer)
+	{
+		stats.poolSlots = m_pStreamer->SlotCount();
+		stats.poolUsedSlots = m_pStreamer->UsedSlots();
+		stats.poolBytes = std::uint64_t{stats.poolSlots} * kMeshletSlotBytes;
+	}
+	ForEachModel(
+	    [&](const Model &model)
+	    {
+		    stats.meshletBytes += model.m_meshletBuffer.size;
+		    if (model.LevelsLoaded() != 0)
+			    stats.levelBytes += model.LevelBytes()[model.LevelsLoaded() - 1];
+	    });
 }
 
 
@@ -273,6 +378,7 @@ void ModelCache::Retire(ModelSet &models)
 		// A model's own materials are keyed on its address, which the next model may be given once
 		// this one is gone, so they go with it, now.
 		m_materials.Forget(*pModel);
+		m_levelUse.erase(pModel.get());
 		Retired retired{m_frame};
 		std::uint64_t stream = 0;
 		pModel->TakeBuffers(

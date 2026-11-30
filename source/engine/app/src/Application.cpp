@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -203,6 +204,11 @@ constexpr std::string_view kLanguageKey = "ui.language";
 constexpr std::string_view kMeshletsKey = "render.meshlets";
 constexpr std::string_view kRayTracingKey = "render.rayTracing";
 constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
+
+// The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
+constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
+constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20;
+constexpr double kMaxGeometryBudgetMiB = 4.0 * 1024.0 * 1024.0;
 
 
 // A bus's volume in the settings: audio.master, audio.music, ...
@@ -1188,6 +1194,14 @@ void Application::InitRenderer()
 	options.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
 	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
+
+	// MiB, more than none and less than 4 TiB; anything else in the settings is the renderer's default.
+	const double budget = m_arguments.geometryBudgetMiB > 0.0
+	                          ? m_arguments.geometryBudgetMiB
+	                          : m_settings->Values().GetNumber(kGeometryBudgetKey).value_or(0.0);
+	if (budget > 0.0 && budget < kMaxGeometryBudgetMiB)
+		options.geometryBudget = std::max<std::uint64_t>(
+		    static_cast<std::uint64_t>(budget * static_cast<double>(kMebibyte)), 1);
 	options.offscreen = m_arguments.offscreen;
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, std::move(options));
 	m_pRenderer->Init();
@@ -1623,6 +1637,15 @@ void Application::DrawRendererPanel()
 	ImGui::Text(
 	    "Deformed: %u draws, %u vertices, %.1f KiB", stats.deformedDraws, stats.deformedVertices,
 	    static_cast<double>(stats.deformedBytes) / 1024.0);
+	const auto mebibytes = [](std::uint64_t bytes)
+	{ return static_cast<double>(bytes) / static_cast<double>(kMebibyte); };
+	ImGui::Text(
+	    "Geometry: %.1f of %.1f MiB; page pool %.1f MiB, %u of %u slots; meshlet buffers %.1f MiB; "
+	    "levels %.1f MiB; deformed %.1f MiB",
+	    mebibytes(stats.poolBytes + stats.meshletBytes + stats.levelBytes + stats.deformedBytes),
+	    mebibytes(stats.geometryBudget), mebibytes(stats.poolBytes), stats.poolUsedSlots,
+	    stats.poolSlots, mebibytes(stats.meshletBytes), mebibytes(stats.levelBytes),
+	    mebibytes(stats.deformedBytes));
 	bool prepass = m_pRenderer->GetDepthPrepass();
 	if (ImGui::Checkbox("Depth prepass", &prepass))
 		m_pRenderer->SetDepthPrepass(prepass);
@@ -1695,7 +1718,9 @@ void Application::ReportBenchmark() const
 	    "Lights {}, {} listed\n"
 	    "Transparent: {} draws; {} emitters in {} particle slots\n"
 	    "Outlines {}\n"
-	    "Deformed: {} draws, {} vertices, {} bytes",
+	    "Deformed: {} draws, {} vertices, {} bytes\n"
+	    "Geometry budget {} bytes: page pool {} bytes, {} of {} slots; meshlet buffers {} bytes; "
+	    "levels {} bytes; deformed {} bytes",
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
@@ -1707,7 +1732,9 @@ void Application::ReportBenchmark() const
 	    stats.shadowBatches[0], stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3],
 	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
 	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
-	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes);
+	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.geometryBudget,
+	    stats.poolBytes, stats.poolUsedSlots, stats.poolSlots, stats.meshletBytes, stats.levelBytes,
+	    stats.deformedBytes);
 }
 
 

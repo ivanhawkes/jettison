@@ -248,7 +248,7 @@ Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rende
 - **Delivers.**
   - The compute pass that skins each animated instance into its own vertex buffer, with every pass reading it; the vertex shaders' skinning removed.
   - Several mesh nodes per model in the rig and the renderer.
-  - Its memory in `GetFrameStats`, as part of the geometry budget's fixed share, with the budget's two steps for animated instances: deform a coarser level, then draw at rest. Before J43 delivers the budget, the pass reports its memory alone.
+  - Its memory in `GetFrameStats`, as part of the geometry budget's fixed share, with the budget's two steps for animated instances: deform a coarser level, then draw at rest. Since J43c it is the budget's deformed share ([rendering](rendering.md#the-geometry-budget)); the two steps come with the overflow order.
 - **Exit criterion.**
   - The skinned reference views unchanged, to the reference fuzz.
   - A generated figure of several meshes, skinned, in a new view.

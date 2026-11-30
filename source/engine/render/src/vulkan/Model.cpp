@@ -9,6 +9,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -80,6 +81,38 @@ std::vector<std::byte> PackStreams(
 		add(colors[set], table.at(Geometry::kMaxVertexSets + set));
 	std::memcpy(bytes.data(), table.data(), sizeof table);
 	return bytes;
+}
+
+
+// The bytes PackStreams makes of the sets for so many vertices.
+std::uint64_t StreamBytes(
+    const std::vector<VertexSetStream> &texCoords, const std::vector<VertexSetStream> &colors,
+    std::size_t vertexCount)
+{
+	std::uint64_t bytes = sizeof(std::array<GpuVertexStream, kStreamTableEntries>);
+	for (const auto *pSets : {&texCoords, &colors})
+		for (const VertexSetStream &set : *pSets)
+		{
+			const bool unorm16 = set.type == VertexSetStream::Type::Unorm16;
+			const std::size_t stride = AlignUp(
+			    (unorm16 ? sizeof(std::uint16_t) : sizeof(float)) * set.components, kStreamWord);
+			bytes = AlignUp(bytes, kStreamTableAlignment) + (stride * vertexCount);
+		}
+	return bytes;
+}
+
+
+// Each of the values' vertices, components a vertex, in the order given: the new vertex's old one.
+void Reorder(
+    std::vector<float> &values, std::uint32_t components, const std::vector<std::uint32_t> &order)
+{
+	std::vector<float> reordered;
+	reordered.reserve(values.size());
+	for (const std::uint32_t vertex : order)
+		reordered.insert(
+		    reordered.end(), values.begin() + (std::ptrdiff_t{vertex} * components),
+		    values.begin() + (std::ptrdiff_t{vertex + 1} * components));
+	values = std::move(reordered);
 }
 } // namespace
 
@@ -161,23 +194,73 @@ std::unique_ptr<Model> Model::FromMeshes(
 }
 
 
-void Model::Upload(DeviceContext &deviceContext, const std::string &name, MeshletStreamer *pStreamer)
+void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 {
+	const LevelExtent &extent = m_levelExtents.at(levels - 1);
 	m_vertexBuffer = deviceContext.CreateDeviceBuffer(
-	    m_vertices.data(), static_cast<VkDeviceSize>(sizeof(m_vertices[0])) * m_vertices.size(),
+	    m_vertices.data(), VkDeviceSize{sizeof(Vertex)} * extent.vertices,
 	    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-	    name + "-vertex");
+	    m_bufferName + "-vertex");
 	m_vertexAddress = deviceContext.GetBufferAddress(m_vertexBuffer);
+	m_vertexCount = extent.vertices;
 	m_indexBuffer = deviceContext.CreateDeviceBuffer(
-	    m_indices.data(), static_cast<VkDeviceSize>(sizeof(m_indices[0])) * m_indices.size(),
-	    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, name + "-index");
+	    m_indices.data(), VkDeviceSize{sizeof(std::uint32_t)} * extent.indices,
+	    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m_bufferName + "-index");
 	const std::vector<std::byte> streams =
-	    PackStreams(m_texCoordSets, m_colorSets, m_vertices.size(), name);
+	    PackStreams(m_texCoordSets, m_colorSets, extent.vertices, m_bufferName);
 	m_streamBuffer = deviceContext.CreateDeviceBuffer(
-	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, name + "-streams",
-	    kStreamTableAlignment);
+	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	    m_bufferName + "-streams", kStreamTableAlignment);
 	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
 	JETTISON_VERIFY(IsStreamTableAligned(m_streamAddress));
+	m_levelsLoaded = levels;
+}
+
+
+void Model::LoadLevels(
+    DeviceContext &deviceContext, std::uint32_t levels, Buffer &vertexBuffer, Buffer &indexBuffer,
+    Buffer &streamBuffer)
+{
+	if (levels == 0 || levels > m_levelExtents.size() ||
+	    m_vertices.size() < m_levelExtents[levels - 1].vertices)
+		throw std::logic_error(
+		    std::format("model {} has no CPU copy of its coarsest {} levels", m_name, levels));
+	const Buffer vertex = std::exchange(m_vertexBuffer, {});
+	const Buffer index = std::exchange(m_indexBuffer, {});
+	const Buffer stream = std::exchange(m_streamBuffer, {});
+	const std::uint32_t loaded = m_levelsLoaded;
+	const auto restore = [&]
+	{
+		deviceContext.DestroyBuffer(m_vertexBuffer);
+		deviceContext.DestroyBuffer(m_indexBuffer);
+		deviceContext.DestroyBuffer(m_streamBuffer);
+		m_vertexBuffer = vertex;
+		m_indexBuffer = index;
+		m_streamBuffer = stream;
+		m_vertexAddress = deviceContext.GetBufferAddress(vertex);
+		m_streamAddress = deviceContext.GetBufferAddress(stream);
+		m_vertexCount = m_levelExtents[loaded - 1].vertices;
+		m_levelsLoaded = loaded;
+	};
+	try
+	{
+		MakeLevelBuffers(deviceContext, levels);
+	}
+	catch (...)
+	{
+		restore();
+		throw;
+	}
+	vertexBuffer = vertex;
+	indexBuffer = index;
+	streamBuffer = stream;
+}
+
+
+void Model::Upload(DeviceContext &deviceContext, const std::string &name, MeshletStreamer *pStreamer)
+{
+	m_bufferName = name;
+	MakeLevelBuffers(deviceContext, 1);
 	if (!m_meshletBytes.empty())
 	{
 		// The meshlets are a second way to draw what the buffers above already draw: one that does
@@ -237,11 +320,17 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 		}
 	}
 
-	// The device has its copy; the primitives keep their index counts, and the bounds are made.
-	std::vector<Vertex>{}.swap(m_vertices);
-	std::vector<uint32_t>{}.swap(m_indices);
-	std::vector<VertexSetStream>{}.swap(m_texCoordSets);
-	std::vector<VertexSetStream>{}.swap(m_colorSets);
+	// The device has its copy; the primitives keep their index counts, and the bounds are made. A
+	// model of finer levels keeps the vertices and sets for them.
+	// shortcut: the CPU holds every level of such a model as long as it is drawn; read the finer ones
+	// again from its file, by range, when a scene's models show in the process's memory.
+	if (m_levelExtents.size() <= 1)
+	{
+		std::vector<Vertex>{}.swap(m_vertices);
+		std::vector<uint32_t>{}.swap(m_indices);
+		std::vector<VertexSetStream>{}.swap(m_texCoordSets);
+		std::vector<VertexSetStream>{}.swap(m_colorSets);
+	}
 	std::vector<std::byte>{}.swap(m_meshletBytes);
 	std::vector<std::vector<std::byte>>{}.swap(m_meshletPages);
 	m_meshletMap = {};
@@ -280,6 +369,68 @@ void Model::Finish()
 	if (m_vertices.size() > std::numeric_limits<std::uint32_t>::max())
 		throw std::runtime_error("A model has more vertices than a 32-bit index reaches: " + m_name);
 	m_vertexCount = static_cast<std::uint32_t>(m_vertices.size());
+
+	// The levels' indices coarsest first, and the vertices in the order they first name them, so the
+	// coarsest n levels are the first of each; a vertex no level names, and a primitive in none, last.
+	// A cooked file's levels share their vertices, which the coarser name fewer of.
+	constexpr std::uint32_t kUnplaced = std::numeric_limits<std::uint32_t>::max();
+	std::vector<std::uint32_t> placed(m_vertices.size(), kUnplaced);
+	std::vector<std::uint32_t> order;
+	order.reserve(m_vertices.size());
+	std::vector<std::uint32_t> indices;
+	indices.reserve(m_indices.size());
+	std::vector<bool> moved(m_primitives.size());
+	const auto move = [&](std::uint32_t primitive)
+	{
+		ModelPrimitive &moving = m_primitives.at(primitive);
+		if (moved[primitive])
+			return;
+		moved[primitive] = true;
+		const auto first = static_cast<std::uint32_t>(indices.size());
+		for (std::uint32_t index = 0; index < moving.indexCount; ++index)
+		{
+			const std::uint32_t vertex = m_indices.at(std::size_t{moving.firstIndex} + index);
+			if (placed.at(vertex) == kUnplaced)
+			{
+				placed[vertex] = static_cast<std::uint32_t>(order.size());
+				order.push_back(vertex);
+			}
+			indices.push_back(placed[vertex]);
+		}
+		moving.firstIndex = first;
+	};
+	m_levelExtents.clear();
+	for (const ModelLod &lod : std::views::reverse(m_lods))
+	{
+		for (std::uint32_t primitive = 0; primitive < lod.primitiveCount; ++primitive)
+			move(lod.firstPrimitive + primitive);
+		m_levelExtents.push_back(
+		    {static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(order.size())});
+	}
+	for (std::uint32_t primitive = 0; primitive < m_primitives.size(); ++primitive)
+		move(primitive);
+	for (std::uint32_t vertex = 0; vertex < m_vertices.size(); ++vertex)
+		if (placed[vertex] == kUnplaced)
+			order.push_back(vertex);
+	if (m_levelExtents.empty())
+		m_levelExtents.emplace_back();
+	m_levelExtents.back() = {
+	    static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(order.size())};
+	m_indices = std::move(indices);
+	std::vector<Vertex> vertices;
+	vertices.reserve(order.size());
+	for (const std::uint32_t vertex : order)
+		vertices.push_back(m_vertices[vertex]);
+	m_vertices = std::move(vertices);
+	for (auto *pSets : {&m_texCoordSets, &m_colorSets})
+		for (VertexSetStream &set : *pSets)
+			Reorder(set.values, set.components, order);
+	m_levelBytes.clear();
+	for (const LevelExtent &extent : m_levelExtents)
+		m_levelBytes.push_back(
+		    (std::uint64_t{sizeof(Vertex)} * extent.vertices) +
+		    (std::uint64_t{sizeof(std::uint32_t)} * extent.indices) +
+		    StreamBytes(m_texCoordSets, m_colorSets, extent.vertices));
 	if (m_vertices.empty())
 	{
 		m_bounds = {};

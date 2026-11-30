@@ -33,6 +33,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -468,6 +469,64 @@ TEST_CASE("Model: the generated asteroid at the reference views' distances, each
 			swaying = choose(held * (frame % 2 == 0 ? 1.02 : 0.98), swaying);
 		CHECK(swaying == start);
 	}
+}
+
+TEST_CASE("Model: its levels laid out coarsest first, each count of them a run from the start")
+{
+	const auto file = Geometry::GltfFile::Parse(
+	    ReadFile(
+	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/asteroids/asteroid-large.glb"),
+	    "asteroid-large.glb");
+	const auto model = OnlyMesh(*file);
+	REQUIRE(model->m_lods.size() == 5);
+	const std::vector<std::uint64_t> &bytes = model->LevelBytes();
+	REQUIRE(bytes.size() == 5);
+
+	// Each level's indices follow the coarser ones', so its first is where theirs end.
+	std::uint32_t next = 0;
+	for (const ModelLod &lod : std::views::reverse(model->m_lods))
+		for (std::uint32_t primitive = 0; primitive < lod.primitiveCount; ++primitive)
+		{
+			const ModelPrimitive &laid = model->m_primitives[lod.firstPrimitive + primitive];
+			CHECK(laid.firstIndex == next);
+			next += laid.indexCount;
+		}
+
+	// The levels share their vertices, which the coarser name few of: the coarsest's buffers are a
+	// small part of the whole, and every count of levels takes more than the one before.
+	CHECK(bytes.front() * 8 < bytes.back());
+	CHECK(std::ranges::is_sorted(bytes));
+	CHECK(std::ranges::adjacent_find(bytes) == bytes.end());
+
+	// The whole is every vertex, index and set: what the buffers held before the levels were split.
+	const std::uint64_t vertices = std::uint64_t{sizeof(Vertex)} * model->Vertices().size();
+	CHECK(bytes.back() > vertices + (std::uint64_t{next} * sizeof(std::uint32_t)));
+	CHECK(model->LevelsLoaded() == 0);
+
+	// A shape's levels are their own vertices, the coarsest's first.
+	const auto at = [](float x, float y, float z)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, z};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(2);
+	levels[0].vertices = {
+	    at(0.0f, 0.0f, 0.0f), at(1.0f, 0.0f, 0.0f), at(0.0f, 1.0f, 0.0f), at(1.0f, 1.0f, 0.0f)};
+	levels[0].texCoords.resize(4);
+	levels[0].indices = {0, 1, 2, 2, 1, 3};
+	levels[1].vertices = {at(2.0f, 0.0f, 0.0f), at(0.0f, 2.0f, 0.0f), at(0.0f, 0.0f, 2.0f)};
+	levels[1].texCoords.resize(3);
+	levels[1].indices = {2, 0, 1};
+	levels[1].error = 0.5f;
+	const auto shape = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "shape");
+	REQUIRE(shape->Vertices().size() == 7);
+	CHECK(shape->Vertices()[0].pos == glm::vec3{0.0f, 0.0f, 2.0f});
+	CHECK(shape->Vertices()[1].pos == glm::vec3{2.0f, 0.0f, 0.0f});
+	CHECK(shape->Vertices()[3].pos == glm::vec3{0.0f, 0.0f, 0.0f});
+	CHECK(shape->m_primitives[1].firstIndex == 0);
+	CHECK(shape->m_primitives[0].firstIndex == 3);
+	CHECK(shape->TexCoordSets().front().values.size() == 14);
 }
 
 

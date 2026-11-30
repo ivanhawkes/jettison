@@ -67,8 +67,8 @@ started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
 
 Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Manifest can test a
 model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
-streaming, [J43](#j43), whose ranged reads, page pool ([J43a](history.md#j43a)) and pages read on
-demand ([J43b](history.md#j43b)) are done. Manifest's
+streaming, [J43](#j43), whose ranged reads, page pool ([J43a](history.md#j43a)), pages read on
+demand ([J43b](history.md#j43b)) and geometry budget ([J43c](history.md#j43c)) are done. Manifest's
 [L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
 `feature-base` (`6d72159`), gated and pushed on 2026-11-30, at the user's word before its
@@ -465,7 +465,7 @@ the rows below say what each stage is, what it waits on, and which backlog items
 | --- | --- | --- | --- |
 | <a id="j41"></a>J41. Occlusion culling | Two passes against a depth pyramid; scope says In. | J40 | — |
 | <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](history.md#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
-| <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. In five steps: the page pool and residency in the cut ([J43a](history.md#j43a), done); pages read on demand, with feedback and eviction ([J43b](history.md#j43b), done); the budget over every share; the overflow order; the default measured. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)); [J71](#j71), the fade of what loads late, follows it |
+| <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. In five steps: the page pool and residency in the cut ([J43a](history.md#j43a), done); pages read on demand, with feedback and eviction ([J43b](history.md#j43b), done); the budget over every share ([J43c](history.md#j43c), done); the overflow order; the default measured. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)); [J71](#j71), the fade of what loads late, follows it |
 | <a id="j44"></a>J44. Ray-traced sun shadows | One ray towards the sun in the lit programs' ray-query variant; the cascades the fallback. | J42 | — |
 | <a id="j45"></a>J45. Ray-traced local shadows | `castsShadows` opts a point or spot light in; a bounded number per pixel, nearest first. | J44 | The ray-traced half of [J27](#j27)'s spot and point shadows |
 | <a id="j46"></a>J46. Ray-traced ambient occlusion | Rays in the existing ambient-occlusion pass, with its inputs and blur. | J42 | — |

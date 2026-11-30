@@ -97,6 +97,11 @@ struct RendererOptions
 	// 0 for the default. A pool smaller than what the view wants draws coarser where it runs out.
 	std::uint32_t meshletPoolSlots{0};
 
+	// The bytes geometry holds on the device at most (--geometry-budget, the setting
+	// render.geometryBudget), 0 for kDefaultGeometryBudget (docs/rendering.md, "The geometry budget"):
+	// the page pool, the models' meshlet buffers and indexed levels, and the deformed vertices.
+	std::uint64_t geometryBudget{0};
+
 	// Drawn into images of the renderer's own, with no surface, no swapchain and no display (GLFW's
 	// null platform): a run on a GPU that cannot present where it runs, as no NVIDIA card can under
 	// Xvfb. The screenshot reads the image as it would the swapchain's.

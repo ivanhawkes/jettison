@@ -1197,7 +1197,7 @@ void Renderer::CreatePipelines()
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws.
 	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, m_meshlets);
-	m_pModels->Init(m_meshlets, m_meshletPoolSlots);
+	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
 	// covered the depth buffer's clear; it writes no depth, so the lines drawn after it are tested
@@ -1542,6 +1542,7 @@ void Renderer::WriteFrame(
 	constants.clusterTile = glm::vec4(ClusterTileSize(viewport), viewport);
 
 	m_frameStats = {};
+	m_pModels->ReportShares(m_frameStats);
 	m_frameFrustum = ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
 	m_frameLods = MakeLodSelection(camera, double{viewport.y}, double{m_lodThreshold});
 	SelectLods(draws);
@@ -1697,6 +1698,7 @@ void Renderer::WriteEmitters(
 void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 {
 	m_drawLods.assign(draws.size(), 0);
+	m_drawWants.assign(draws.size(), 0);
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
 	m_entityLods.clear();
@@ -1714,10 +1716,14 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		const auto found = std::ranges::lower_bound(m_lastEntityLods, key, {}, byKey);
 		if (found != m_lastEntityLods.end() && found->first == key)
 			previous = found->second;
-		const std::uint32_t lod =
+		// The level kept for the hysteresis is the one wanted, so a draw takes the level its model's
+		// levels all loaded would give it once they are.
+		const std::uint32_t wanted =
 		    SelectLod(draw.model->m_lods, draw.scale, draw.bounds, m_frameLods, previous);
+		const std::uint32_t lod = std::max(wanted, draw.model->FinestLoaded());
 		m_drawLods[drawIndex] = lod;
-		m_entityLods.emplace_back(key, lod);
+		m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
+		m_entityLods.emplace_back(key, wanted);
 		if (draw.occluderRadius <= 0.0)
 			continue;
 
@@ -1871,6 +1877,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			++m_frameStats.detailCulled;
 			continue;
 		}
+		if (!m_drawMeshlets[drawIndex])
+			m_pModels->WantLevels(*draw.model, m_drawWants[drawIndex]);
 
 		// What is transparent goes back to front with the other transparent draws, by the draw's
 		// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
@@ -1924,6 +1932,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 					continue;
 				if (!skinned && !CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
 					continue;
+				if (!m_drawMeshlets[drawIndex])
+					m_pModels->WantLevels(*draw.model, m_drawWants[drawIndex]);
 				m_batchScratch.push_back(
 				    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
 				      m_drawMeshlets[drawIndex]},
@@ -2372,8 +2382,10 @@ bool Renderer::Render(
 		vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX);
 	m_imagesInFlight[imageIndex] = frame.inFlight;
 
-	// The frame is recorded from here, so the pages it places are copied in by it.
+	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
+	// loads are what its draws are given; the deformed vertices are as the last frame had them.
 	m_pModels->Stream();
+	m_pModels->LoadLevels(m_frameStats.deformedBytes);
 
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene
 	// whose contents were replaced leaves none of them stale: the ones the new contents still draw

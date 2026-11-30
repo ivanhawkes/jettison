@@ -25,6 +25,7 @@ jettison_add_module(render
 		include/jettison/render/FontFile.h
 		include/jettison/render/FrameData.h
 		include/jettison/render/FrameStats.h
+		include/jettison/render/GeometryBudget.h
 		include/jettison/render/IRenderer.h
 		include/jettison/render/Material.h
 		include/jettison/render/Mesh.h
@@ -48,6 +49,7 @@ jettison_add_module(render
 		src/DebugDraw.cpp
 		src/DrawBatches.cpp
 		src/FontFile.cpp
+		src/GeometryBudget.cpp
 		src/Material.cpp
 		src/MeshletCull.cpp
 		src/MeshletResidency.cpp
@@ -120,6 +122,7 @@ jettison_add_module(render
 		tests/DeviceFixture.cpp
 		tests/DeviceFixture.h
 		tests/FontFacesTests.cpp
+		tests/GeometryBudgetTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
 		tests/LargeWorldTests.cpp

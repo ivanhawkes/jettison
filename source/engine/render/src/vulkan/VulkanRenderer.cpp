@@ -62,6 +62,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
 		m_pRenderer->SetMeshletPoolSlots(m_options.meshletPoolSlots);
+		m_pRenderer->SetGeometryBudget(m_options.geometryBudget);
 		m_pRenderer->Init();
 
 		m_pImGuiRenderer = std::make_unique<ImGuiRenderer>(m_pDeviceContext, m_assets);
