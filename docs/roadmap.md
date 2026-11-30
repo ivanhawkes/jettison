@@ -87,8 +87,8 @@ limit past light's) is fixed. Each review prompt now says what the work is
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
 
-- Whether physics (J56's fixes, `c2168e4` to `be8ed80`) gets a review by the local model, Codex's
-  filter having refused it; and whether Manifest's L57 (`9750ec7`) gets one.
+- Physics (J56's fixes, `c2168e4` to `be8ed80`): the user reviews it with the local model, Codex's
+  filter having refused it. Manifest's L57 had its Codex round, answered in Manifest's `073ee31`.
 - Two review findings wait on a suite with a device: a staged load's upload failing partway, and
   the deform pass's output against a CPU reference (the user's F7 and F8 of J51's round).
 
