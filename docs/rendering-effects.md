@@ -13,7 +13,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 | Term | What it is |
 | --- | --- |
 | Program blend | How a shader program's surfaces meet what is behind them: `Opaque` or `Transparent` (`ProgramBlend`, `render/Material.h`). A program's descriptor (`shaders/<name>.program.yaml`) names it. |
-| Transparent draw | A draw whose material's program is transparent, or a particle emitter's sprites. Drawn after the opaque surfaces, furthest first. |
+| Transparent draw | A draw, or the primitives of a draw, whose material's program is transparent, or a particle emitter's sprites. Drawn after the opaque surfaces, furthest first. |
 | Transmissive blending | The one blend every transparent draw uses: it writes the light it adds and, as a second colour, the share of what is behind that it lets through, by colour (`BlendMode::Transmissive`). |
 | Particle emitter | An entity that sends out sprites (`Scene::ParticleEmitterComponent`, a scene file's `particles`). |
 | Particle pool | The GPU buffer of particle slots that every emitter shares, and its CPU bookkeeping (`Render::ParticlePool`, `render/Particles.h`). |
@@ -47,7 +47,7 @@ flowchart LR
 ### Transparency
 
 A transparent draw must show what is behind it, so it cannot write depth or be drawn before what is
-behind it. The renderer takes a transparent material's draws out of the opaque batches. It sorts
+behind it. The renderer takes a transparent material's draws out of the opaque batches, and a draw of a model's own materials whose level has primitives of both passes is a batch in each ([the material library](rendering.md#the-material-library)). It sorts
 them, with the particle emitters in view, furthest first by the centres of their bounds
 (`BuildBackToFront`, `render/DrawBatches.h`). Ties are broken by kind and index, so a scene sorts
 the same way every frame.

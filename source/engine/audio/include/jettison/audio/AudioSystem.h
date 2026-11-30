@@ -158,7 +158,8 @@ class AudioSystem
 
 	bool IsPlaying(SourceHandle source) const;
 
-	// How far into its fade a sound is, from 0 to 1: 1 with none, 0 for a handle that names nothing.
+	// The volume a sound's fade is at, from 0 to 1, rising as it fades in and falling as it fades out:
+	// 1 with none, 0 for a handle that names nothing.
 	float FadeVolume(SourceHandle source) const;
 
 	// Sounds playing now, music included.

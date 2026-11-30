@@ -329,9 +329,11 @@ at build time below. As built:
   data image's primaries unspecified (`Cook::CheckModelImage`).
 - **The record** is `cook-record.yaml` in the output, each source's key a 64-bit FNV-1a
   (`Core::Fnv1a64`, `HashCombine`) of its bytes, its references' paths and bytes, its settings
-  layers' names and text and `Cook::kCookVersion`. A copied file has no settings layers, so
-  `cook.yaml` cooks again only what it applies to. A model whose bytes are unchanged is checked
-  against the files its record entry lists without being parsed.
+  layers' names and text, a model's material names with each library file a name finds under
+  `materials/` and its bytes ([J65](history.md#j65)), and `Cook::kCookVersion`. A copied file has
+  no settings layers, so `cook.yaml` cooks again only what it applies to. A model whose bytes are
+  unchanged is checked, without being parsed, against the files its record entry lists and the
+  library files its material names, which the entry keeps as a list of its own, find now.
 - **The same bytes.** libktx encodes on one thread with RDO's multithreading off, which its header
   documents as deterministic, and with Basis Universal's RDO pass patched to hash no padding, which
   made one run in six differ by a block (`source/external/CMakeLists.txt`); the suite cooks one
@@ -341,7 +343,9 @@ at build time below. As built:
   refused settings, the record, refused names and glTF, skipping, deletion, cooking again on a
   changed buffer, image or `cook.yaml`, the same bytes twice, copies and collision files, a hidden
   reference and an image's sides refused, data images' primaries, and a model's KTX 2 that is not
-  Basis Universal, or a data image of BT.709, refused.
+  Basis Universal, or a data image of BT.709, refused; and a material with no name, a name with no
+  library file or with two, a library material reading a role its primitive lacks, a loose image
+  with no map word and a glTF naming a material extension, each refused.
 
 **Built (J37d): the engine's content cooked by the build.** `source/test/CMakeLists.txt` stages
 `source/test/content` as the cook's source tree, `build/<preset>/source/test/content-source`;
@@ -405,8 +409,11 @@ cook and holds none back. An editor's save, written to a temporary name and rena
 - **The meshlet page file, `<name>.meshlets`.** A header, the hierarchy's nodes (bounds, errors,
   children), groups and meshlets, then pages, each meshlets with their vertices and local indices,
   decoding to at most a fixed size and compressed by meshoptimizer's codecs (built in J39:
-  [the meshlet page file](rendering.md#the-meshlet-page-file)). A pack stores it as it is, since it is already compressed,
-  so a page is read by its offset and size ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)).
+  [the meshlet page file](rendering.md#the-meshlet-page-file)). Its pages are to be read by their offset and size
+  ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)); nothing reads one by page
+  yet. A pack compresses it today (the test content's crate saves 56% under zstd), so a range of it
+  decompresses the whole file: the streaming stage stores page files in a pack, or reads them by a
+  seekable frame, before it reads by page.
   Its header repeats the GLB's cook key.
 - **The pair.** A page file is used only when it comes from the same mount as its GLB and its cook
   key matches the GLB's; otherwise the model draws on the indexed path, with a warning naming both

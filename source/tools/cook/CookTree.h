@@ -14,8 +14,8 @@ inline constexpr std::uint32_t kCookVersion = 8;
 // The game's settings, at the source root (Settings.h).
 inline constexpr std::string_view kGameSettingsName = "cook.yaml";
 
-// The cook record, at the output root: each source by its path, with its cook key, its outputs and
-// the files it references.
+// The cook record, at the output root: each source by its path, with its cook key, its outputs, the
+// files it references and a model's material names, whose library files are in its key.
 inline constexpr std::string_view kRecordName = "cook-record.yaml";
 
 // What a run did, by paths relative to the trees' roots.

@@ -207,8 +207,9 @@ and takes four bytes at the least, so a size past 32,768 times the stored bytes 
 A compressed file's frame checksum and size are checked as it is read; a stored file is not checked.
 `ReadRange` reads a stored file's range in place, from the pack's file, and a loose file's from the
 disk. A compressed file's frame cannot be entered part-way, so its range is cut from the whole
-file, decompressed: no cheaper than `Read`. The cook's meshlet page files are stored, since they
-are compressed already, so their pages read by offset and size.
+file, decompressed: no cheaper than `Read`. The packer compresses the cook's meshlet page files like
+any other where that pays, which it does (the test content's crate saves 56%), so a range of one is
+cut from the whole file today; reading pages in place waits on storing them, or on seekable frames.
 
 A file is compressed only where that pays. The packer tries zstd at level 1 and stores the file as
 it is unless that saves at least a thirty-second of it, then compresses the files that pass at the

@@ -481,22 +481,26 @@ class AudioState
 
 
 	// Starts the next piece once the one playing is within the crossfade of its end, or has ended. A
-	// piece whose length the decoder does not know is played to its end.
+	// piece whose length the decoder does not know is played to its end. The crossfade is at most half
+	// the piece playing, so a piece shorter than it still plays before the next begins, rather than
+	// each frame starting another.
 	void AdvancePlaylist()
 	{
+		ma_uint64 fade = m_crossfadeFrames;
 		if (const Source *pSource = Find(m_music))
 		{
 			ma_uint64 cursor = 0;
 			ma_uint64 length = 0;
 			ma_sound_get_cursor_in_pcm_frames(pSource->pSound.get(), &cursor);
 			ma_sound_get_length_in_pcm_frames(pSource->pSound.get(), &length);
-			if (length == 0 || cursor + m_crossfadeFrames < length)
+			fade = std::min(fade, length / 2);
+			if (length == 0 || cursor + fade < length)
 				return;
 		}
 		while (!m_playlist.empty())
 		{
 			m_nextPiece %= m_playlist.size();
-			if (StartMusic(m_playlist[m_nextPiece], false, m_crossfadeFrames) != SourceHandle{})
+			if (StartMusic(m_playlist[m_nextPiece], false, fade) != SourceHandle{})
 			{
 				++m_nextPiece;
 				return;

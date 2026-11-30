@@ -65,7 +65,8 @@ plays, never whole ([music](#music)).
 
 A source handle is an index into a table of slots and the slot's generation. When a sound ends or is
 stopped, the generation moves on, so calls on the old handle do nothing. `AudioSystem::Update`
-releases the sounds that have reached their end; a looping sound never does, and plays until `Stop`.
+releases the sounds that have reached their end or faded out; a looping sound otherwise never does,
+and plays until `Stop`.
 Index 0 is the empty handle, which `Play` returns when a sound cannot be played.
 
 ### Music
@@ -75,12 +76,13 @@ One piece is the music at a time (`Music` names it). A second `PlayMusic` fades 
 `Update`; 0, the default, cuts from one to the other. `StopMusic(fadeSeconds)` fades the music out
 the same way, and `Music` names nothing from the call on. The fades are miniaudio's, applied to
 each sound as it mixes, so they are seconds of output, the same at any frame rate; with no device,
-seconds of what `Mix` has mixed. `FadeVolume` says how far into its fade a sound is, 0 to 1.
+seconds of what `Mix` has mixed. `FadeVolume` is the volume a sound's fade is at, 0 to 1: rising as it fades in, falling as it fades out.
 
 `PlayPlaylist(pieces, crossfadeSeconds)` plays the pieces one after another, the last followed by
 the first, the first fading in from silence. Each piece plays once through; `Update` starts the next
 when the one playing is within `crossfadeSeconds` of its end, as `PlayMusic` would with that fade,
-so the crossfade begins within a frame of that point. A piece whose length its decoder does not know
+so the crossfade begins within a frame of that point. A crossfade longer than half a piece is half
+that piece, so a piece shorter than the crossfade still plays before the next begins. A piece whose length its decoder does not know
 plays to its end, and the next fades in then. A piece that cannot be played is logged, counted
 (`Problems`) and dropped from the list. `PlayMusic` or `StopMusic` ends the playlist.
 

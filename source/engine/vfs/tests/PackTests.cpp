@@ -192,6 +192,22 @@ TEST_CASE("Pack: a range of a stored or a compressed file reads as the loose fil
 }
 
 
+TEST_CASE("Pack: a range is the topmost file's, a directory over a pack, though the pack's is longer")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	scratch.Put("mod/textures/noise.ktx2", "short");
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+	files.AddMount({"mod", scratch.Path("mod")});
+	CHECK(Text(files.ReadRange("textures/noise.ktx2", 1, 3)) == "hor");
+	CHECK_THROWS_WITH_AS(
+	    (void)files.ReadRange("textures/noise.ktx2", 100, 10),
+	    doctest::Contains(scratch.Path("mod").string()), std::runtime_error);
+}
+
+
 TEST_CASE("Pack: a file is compressed where that pays and stored where it does not")
 {
 	const Scratch scratch;

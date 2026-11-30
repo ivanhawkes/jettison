@@ -451,6 +451,23 @@ TEST_CASE("Audio: a playlist plays its pieces in turn, each fading into the next
 }
 
 
+TEST_CASE("Audio: a playlist's crossfade longer than its piece fades over half the piece instead")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const auto started = [&] { return audio.Counters().started[static_cast<std::size_t>(Bus::Music)]; };
+
+	// The chime is 0.45 s and the crossfade 1 s: each turn fades over 0.225 s, so a second of output
+	// starts the chime five times at most, not once a frame.
+	audio.PlayPlaylist({kFilled}, 1.0f);
+	for (int frame = 0; frame < 100; ++frame)
+		MixPeaks(audio, 0.01);
+	CHECK(started() >= 4);
+	CHECK(started() <= 5);
+	CHECK(audio.Playing() <= 2);
+}
+
+
 TEST_CASE("Audio: a sound that cannot be played is reported and counted, not thrown")
 {
 	Scratch scratch;
