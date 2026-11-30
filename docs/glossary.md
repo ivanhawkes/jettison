@@ -777,6 +777,6 @@ stalled machine. See [Scripts](scripts.md#limits-fuel-memory-and-time).
 
 State the simulation keeps outside its registry (`Sim::WorldService`): physics' bodies and contacts,
 held by Jolt. A service is saved and hashed beside the components, so a world loaded from a save
-carries on from where the saved one was: physics' to within a tenth of a millimetre, its bodies made
-again from their records ([Physics](physics.md#determinism-and-saves)). See
+carries on from where the saved one was: physics' close to it (a body within a tenth of a
+millimetre, bodies pressed together millimetres), its bodies made again from their records ([Physics](physics.md#determinism-and-saves)). See
 [Simulation](simulation.md).

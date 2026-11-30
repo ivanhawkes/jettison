@@ -246,6 +246,7 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 		if (!name.ends_with(".material.yaml"))
 			continue;
 		CAPTURE(name);
+		CHECK(entry.path().parent_path().parent_path() == content / "materials"); // In a class folder.
 		const MaterialDefinition material = ReadMaterial(ReadFile(entry.path()), name);
 
 		// The engine's programs, or a fixture of the test content's (the sixteen-slot one).

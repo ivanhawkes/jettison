@@ -4,7 +4,8 @@ Physics moves bodies, makes them collide, and answers questions about where they
 [Jolt Physics](https://github.com/jrouwe/JoltPhysics) in double precision, stepped inside the
 simulation's [fixed step](glossary.md#fixed-step). Its state is part of the
 [simulation](glossary.md#simulation): a [save](glossary.md#save) holds it, the world's hash covers
-it, and a world loaded from a save steps on to the same bytes as the world that was saved. A game
+it, and a world loaded from a save steps on from where the saved one was, within the bounds
+[its saves](#determinism-and-saves) keep. A game
 sees bodies as [entities](glossary.md#entity) with components. It never sees a Jolt type.
 
 The module also holds the flight model, which turns a pilot's demands into velocity before each
@@ -492,8 +493,9 @@ A load makes each body again from its record: where it was placed, moving as it 
 was. The world steps on, but not to the same bits as the one saved: Jolt has lost the contacts it
 warm-starts each step from, and each awake body's time at rest begins again. What touches is kept,
 and the contacts Jolt finds again in the first step begin nothing. The same pairs begin and end
-touching each step, and bodies stay within a tenth of a millimetre of the unbroken run
-(`ReplayTests.cpp`: 2 nm after a step, 57 µm by two seconds on). Two loads of one save are the same
+touching each step, and a body stays within a tenth of a millimetre of the unbroken run
+(`ReplayTests.cpp`: 2 nm after a step, 57 µm by two seconds on); awake bodies pressed into one
+another, which lean on the warm start most, can settle millimetres off. Two loads of one save are the same
 world and step on to the same bytes, and a world saved straight after a load saves the bytes it was
 loaded from. A docked vehicle loses nothing, being kinematic on its platform's rails, and a world of
 characters and the static and kinematic bodies they walk on steps on to the same bits as the one
