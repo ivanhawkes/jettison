@@ -2,6 +2,7 @@
 
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
+#include <vulkan/vulkan.h>
 
 #include <cstdint>
 #include <string>
@@ -131,6 +132,28 @@ struct DeformRange
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::vector<DeformRange> &ranges,
     std::vector<glm::mat4> &palette);
+
+// deform.comp's push constants: a deformed draw's model's vertices and its ranges (DeformRange).
+struct DeformPushConstants
+{
+	VkDeviceAddress vertices{0};
+	std::uint32_t vertexCount{0};
+	std::uint32_t firstJoint{0};
+	std::uint32_t firstVertex{0};
+};
+static_assert(sizeof(DeformPushConstants) == 24);
+static_assert(offsetof(DeformPushConstants, vertexCount) == 8);
+static_assert(offsetof(DeformPushConstants, firstVertex) == 16);
+
+// The push constant block's bytes, which end at its last member, before the struct's tail.
+inline constexpr std::uint32_t kDeformPushBytes =
+    offsetof(DeformPushConstants, firstVertex) + sizeof(std::uint32_t);
+
+// A dispatch for each range that deforms, with the deform pipeline and its descriptor set already bound
+// (the frame's, or a test's of the same two buffers). Each draw writes its own share of the deformed
+// vertices alone, so none waits on another.
+void RecordDeformDispatches(
+    VkCommandBuffer commandBuffer, VkPipelineLayout layout, const std::vector<DeformRange> &ranges);
 
 // The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
 // start, its body's place in the frame's list of them (0 for none) and its object ID.

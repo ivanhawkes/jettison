@@ -83,37 +83,38 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots)
 		        }
 		        return pSet;
 	        },
-	        [this](ModelSet &models, std::string_view)
-	        {
-		        // A set the resource manager refuses is never retired, so what its models made before
-		        // one failed is freed here; no frame has drawn it.
-		        try
-		        {
-			        for (const std::unique_ptr<Model> &pModel : models.meshes)
-				        if (pModel)
-					        pModel->Upload(
-					            *m_pDeviceContext, "model-" + pModel->Name(), m_pStreamer.get());
-		        }
-		        catch (...)
-		        {
-			        for (const std::unique_ptr<Model> &pModel : models.meshes)
-			        {
-				        if (!pModel)
-					        continue;
-				        Retired made{m_frame};
-				        std::uint64_t stream = 0;
-				        pModel->TakeBuffers(
-				            made.vertexBuffer, made.indexBuffer, made.streamBuffer, made.meshletBuffer,
-				            stream);
-				        if (stream != 0)
-					        made.meshletSlots = m_pStreamer->Remove(stream);
-				        Free(made);
-			        }
-			        throw;
-		        }
-	        },
+	        [this](ModelSet &models, std::string_view) { Upload(models); },
 	        [this](ModelSet &models) { Retire(models); }});
 	m_loaderRegistered = true;
+}
+
+
+void ModelCache::Upload(ModelSet &models)
+{
+	// A set the resource manager refuses is never retired, so what its models made before one failed
+	// is freed here; no frame has drawn it.
+	try
+	{
+		for (const std::unique_ptr<Model> &pModel : models.meshes)
+			if (pModel)
+				pModel->Upload(*m_pDeviceContext, "model-" + pModel->Name(), m_pStreamer.get());
+	}
+	catch (...)
+	{
+		for (const std::unique_ptr<Model> &pModel : models.meshes)
+		{
+			if (!pModel)
+				continue;
+			Retired made{m_frame};
+			std::uint64_t stream = 0;
+			pModel->TakeBuffers(
+			    made.vertexBuffer, made.indexBuffer, made.streamBuffer, made.meshletBuffer, stream);
+			if (stream != 0)
+				made.meshletSlots = m_pStreamer->Remove(stream);
+			Free(made);
+		}
+		throw;
+	}
 }
 
 

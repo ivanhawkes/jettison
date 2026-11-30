@@ -50,6 +50,14 @@ void DeviceContext::DestroyAllocator()
 }
 
 
+std::uint32_t DeviceContext::LiveAllocations() const
+{
+	VmaTotalStatistics statistics{};
+	vmaCalculateStatistics(m_allocator, &statistics);
+	return statistics.total.statistics.allocationCount;
+}
+
+
 Buffer DeviceContext::CreateBuffer(
     VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse memory, const std::string &name,
     VkDeviceSize minAlignment)

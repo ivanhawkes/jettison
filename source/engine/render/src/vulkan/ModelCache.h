@@ -59,6 +59,11 @@ class ModelCache
 	// page file is read, decoded or uploaded.
 	void Init(bool meshlets, std::uint32_t poolSlots = 0);
 
+	// The model loader's finish: makes the buffers of every model of the set. When one throws, the set
+	// is left with none, those the models before it made freed on the spot (no frame has drawn it, and
+	// the resource manager never retires a set it refused), and the exception goes on.
+	void Upload(ModelSet &models);
+
 	// Releases every model and frees everything, queued or not: the device has to be idle.
 	void Destroy();
 

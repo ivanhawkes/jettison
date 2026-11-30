@@ -571,6 +571,8 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   a set a frame in flight still reads. The instance buffer itself holds at most what one 128 MiB
   storage binding does (about 1.2 million instances): a frame of more, skinned parts never being
   culled, draws the batches that fit, logged once.
+- **Checked.** The render suite runs `deform.comp` on a device and compares every position and normal it
+  writes with a CPU calculation ([characters](characters.md#how-it-is-tested)).
 - **Its cost.** `GetFrameStats` reports the draws deformed, their vertices and the bytes the
   deformed vertices hold, every frame in flight's buffer together, which the dev tools' Renderer
   panel and `--benchmark` print. Ten of the generated figure (`scene/figures.yaml`: 20 skinned draws
@@ -1248,5 +1250,7 @@ built and measured is in [history](history.md).
   `ModelCache`, `Environment`, `GpuProfiler`, `PassBarriers`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL
   (`lighting.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
-- `source/engine/render/tests`: the `render` suite, device-free.
+- `source/engine/render/tests`: the `render` suite, device-free but for the tests that run on a device
+  (`DeviceFixture.h`: no window or surface, lavapipe by preference, skipped where no Vulkan device can be
+  made): the deform pass against a CPU calculation, and a model set whose upload fails freeing what it made.
 - `source/test/content/scene`: the test scenes the reference frames draw.

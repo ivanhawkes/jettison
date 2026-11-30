@@ -106,21 +106,6 @@ struct ParticlePushConstants
 // And its workgroup, as particles.glsl declares it.
 constexpr uint32_t kParticleGroupSize = 64;
 
-// deform.comp's push constants: a deformed draw's model's vertices and its ranges (DeformRange).
-struct DeformPushConstants
-{
-	VkDeviceAddress vertices{0};
-	uint32_t vertexCount{0};
-	uint32_t firstJoint{0};
-	uint32_t firstVertex{0};
-};
-static_assert(sizeof(DeformPushConstants) == 24);
-static_assert(offsetof(DeformPushConstants, vertexCount) == 8);
-static_assert(offsetof(DeformPushConstants, firstVertex) == 16);
-
-// The push constant block's bytes, which end at its last member, before the struct's tail.
-constexpr uint32_t kDeformPushBytes = offsetof(DeformPushConstants, firstVertex) + sizeof(uint32_t);
-
 
 // The draws are keyed across frames on their entity and part together (SceneDrawCommand).
 std::uint64_t DrawKey(const SceneDrawCommand &draw)
@@ -2867,19 +2852,7 @@ void Renderer::RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffe
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_deformLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
-
-	// Each draw writes its own share of the deformed vertices alone, so none waits on another.
-	for (const DeformRange &range : m_deformRanges)
-	{
-		if (range.vertices == 0)
-			continue;
-		const DeformPushConstants pushConstants{
-		    range.model->m_vertexAddress, range.vertices, range.firstJoint, range.firstVertex};
-		vkCmdPushConstants(
-		    commandBuffer, m_deformLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes,
-		    &pushConstants);
-		vkCmdDispatch(commandBuffer, (range.vertices + kDeformGroupSize - 1) / kDeformGroupSize, 1, 1);
-	}
+	RecordDeformDispatches(commandBuffer, m_deformLayout, m_deformRanges);
 }
 
 

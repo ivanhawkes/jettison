@@ -77,9 +77,10 @@ cross-review, which is queued below. The CPU's share of the frame it measured is
 **Cross-review, 2026-11-30.** One Codex round over everything merged since `98c45ba`, in five
 scopes run together (`build/reviews/review-all/`): audio, scenes and the VFS; deform; materials and
 the cook; meshlets; physics. Of 33 findings, 29 distinct, 27 were fixed, one disputed with evidence (a page
-file of another mount, whose equal cook key is the same inputs) and one answered in the documents
-(the deform pass's CPU reference) (`bb4cec7`, `e862ae9`, `7524669`, gated); the replies are beside
-the findings. Physics had no
+file of another mount, whose equal cook key is the same inputs) and one, the deform pass's CPU
+reference, answered in the documents and then built as a device test (`bb4cec7`, `e862ae9`,
+`7524669`, gated; the other device test, a failed upload freeing what it made, is built with it); the
+replies are beside the findings. Physics had no
 Codex round: the reviewer's safety filter flagged it three times, the one finding it saw (a speed
 limit past light's) is fixed. Each review prompt now says what the work is
 ([cross-review](build-and-gates.md#cross-review)), and a review is one round.
@@ -90,8 +91,6 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 
 - Physics (J56's fixes, `c2168e4` to `be8ed80`): the user reviews it with the local model, Codex's
   filter having refused it. Manifest's L57 had its Codex round, answered in Manifest's `073ee31`.
-- Two review findings wait on a suite with a device: a staged load's upload failing partway, and
-  the deform pass's output against a CPU reference (the user's F7 and F8 of J51's round).
 
 ## The backlog
 

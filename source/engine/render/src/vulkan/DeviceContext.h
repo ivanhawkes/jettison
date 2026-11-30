@@ -335,6 +335,10 @@ class DeviceContext
 
 	void DestroyBuffer(Buffer &buffer);
 
+	// How many buffers and images are live, as the allocator counts them: what a test compares before
+	// and after work that has to give back all it made.
+	std::uint32_t LiveAllocations() const;
+
 	// Copies into an upload buffer and flushes the range, which memory that is not host-coherent
 	// needs before the device may read it; on coherent memory the flush does nothing.
 	void WriteBuffer(

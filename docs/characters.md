@@ -375,8 +375,11 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
   - `animation`: poses, blends, layers, sync, blend spaces and IK.
   - `physics`: the controller.
   - `render`: the deform pass's plan (each draw's range, the palette's joints, the limits it keeps
-    to). Its output is checked by the figure's reference views, not yet against a CPU reference,
-    which needs a suite with a device (the user's decision, 2026-11-30, kept as a follow-up).
+    to), and its output: a test on a device (lavapipe, skipped where there is none;
+    `DeviceFixture.h`) runs `deform.comp` through the production dispatch for four draws of two
+    models, one at rest, with all eight influences weighed at every vertex, and compares each
+    position and normal with a CPU calculation in double precision, and the buffer past the draws
+    with what it was filled with. The figure's reference views check the pass as pictured.
 - **Reference views** of the generated figure, face and hair, each feature also forced off where it has a fallback (the deform pass has none: it replaces vertex skinning).
 - **The ground sample's** walker is the independent engine consumer. Manifest adds its portraits, interiors and pilots as it takes each stage up ([game integration](game-integration.md#provisioning-a-capability)).
 

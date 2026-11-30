@@ -113,9 +113,12 @@ jettison_add_module(render
 		tests/ClusterTests.cpp
 		tests/ColourGradeTests.cpp
 		tests/CullingTests.cpp
+		tests/DeformTests.cpp
 		tests/DebugDrawTests.cpp
 		tests/DeviceCapabilitiesTests.cpp
 		tests/DeviceChoiceTests.cpp
+		tests/DeviceFixture.cpp
+		tests/DeviceFixture.h
 		tests/FontFacesTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
@@ -123,6 +126,7 @@ jettison_add_module(render
 		tests/MaterialTests.cpp
 		tests/MeshletCullTests.cpp
 		tests/ModelTests.cpp
+		tests/ModelUploadTests.cpp
 		tests/OverlayTests.cpp
 		tests/ParticleTests.cpp
 		tests/PassListTests.cpp
@@ -154,13 +158,15 @@ target_include_directories(jettison_render PRIVATE "${PROJECT_SOURCE_DIR}/assets
 # The texture and material tests read the files the engine's assets and the test content ship
 # (the program descriptors; the test content's KTX 2 texture and materials), not copies of them, and
 # the model tests the asteroid the test content's build generates and cooks; the BRDF tests compile
-# the shaders' own lighting includes as C++.
+# the shaders' own lighting includes as C++; the tests that run on a device (DeviceFixture.h) read the
+# engine's compiled shaders from where the build wrote them.
 if(TARGET jettison_render_tests)
 	target_compile_definitions(jettison_render_tests PRIVATE
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
-		JETTISON_COOKED_CONTENT_DIR="$<TARGET_PROPERTY:jettison_test_content,JETTISON_ASSET_DIRECTORY>")
-	add_dependencies(jettison_render_tests jettison_test_content)
+		JETTISON_COOKED_CONTENT_DIR="$<TARGET_PROPERTY:jettison_test_content,JETTISON_ASSET_DIRECTORY>"
+		JETTISON_ENGINE_ASSET_DIR="$<TARGET_PROPERTY:jettison_assets,JETTISON_ASSET_DIRECTORY>")
+	add_dependencies(jettison_render_tests jettison_test_content jettison_assets)
 	target_include_directories(jettison_render_tests PRIVATE
 		"${PROJECT_SOURCE_DIR}/assets/shaders/include")
 	# The pass list's barriers are tested through the backend's private header (vulkan/PassBarriers.h),

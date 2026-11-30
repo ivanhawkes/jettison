@@ -154,6 +154,22 @@ std::uint32_t PlanDeforms(
 }
 
 
+void RecordDeformDispatches(
+    VkCommandBuffer commandBuffer, VkPipelineLayout layout, const std::vector<DeformRange> &ranges)
+{
+	for (const DeformRange &range : ranges)
+	{
+		if (range.vertices == 0)
+			continue;
+		const DeformPushConstants pushConstants{
+		    range.model->m_vertexAddress, range.vertices, range.firstJoint, range.firstVertex};
+		vkCmdPushConstants(
+		    commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes, &pushConstants);
+		vkCmdDispatch(commandBuffer, (range.vertices + kDeformGroupSize - 1) / kDeformGroupSize, 1, 1);
+	}
+}
+
+
 std::uint64_t GrownCapacity(std::uint64_t current, std::uint64_t bytes)
 {
 	std::uint64_t size = std::max<std::uint64_t>(current, 1);
