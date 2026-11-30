@@ -71,8 +71,10 @@ streaming, [J43](#j43), whose ranged reads are done. Manifest's
 [L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 is
 in lane C in five steps: (a) the pair, its page file read and decoded with the GLB, done, and each
 meshlet's normal cone cooked into it (`kCookVersion` 10), done; (b) the cut and culling, the cones'
-included, in GLSL shared with a CPU reference, done; (c) the cull pass and the task and mesh
-shaders; (d) the meshlet check and reference views; (e) the benchmark and the meshlet size timed.
+included, in GLSL shared with a CPU reference, done; (c) the task and mesh shaders, culling in the
+task stage in index order, in the prepass, opaque pass and cascades, done; (d) the meshlet check and
+reference views, the asteroid views and `trim` recorded again; (e) the benchmark and the meshlet
+size timed.
 
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2
 of J56 and J64 (`review-j56-j64`, `98c45ba`, with its first round's reply); one round of J51, J65,
@@ -370,6 +372,7 @@ palette](ui.md)). `em` draws in Roboto Italic.
 | Air over a mesh | The haze is the planet's own surface's and the sky's, not that of a mesh within the air, nor of a transparent draw. Two bodies' air and rings are not sorted where they overlap on the screen. |
 | The environment capture's planets | The capture draws a body as a sphere of its mesh's colour, without its maps or clouds. |
 | A gas giant's bands | The test content's Corva is one colour under its air. |
+| Pinched edges in the meshlet hierarchy | The cooked small asteroid's hierarchy ([J39](history.md#j39)) pinches one or two edges into four triangles at 3 of its 25 cuts, judged by its stored errors alone, with no view. No edge is left with one triangle (no crack), the triangle counts fall at every step, no group's sphere leaves its parent's and no error falls below a finer group's, so it comes from the simplifier, not the cut, and no frame shows it yet. Open: whether other models do it, whether it is the sloppy simplifier's fallback, an attribute seam or a locked border, and whether a cook option removes it. Until then the render suite holds a cut to even edge counts with at most two pinched ([culling meshlets](rendering.md#culling-meshlets)). |
 | A swapchain whose format changes when it is recreated | `Renderer::RecreateSwapchain` throws; surviving it rebuilds the output and overlay pipelines and re-initialises ImGui's Vulkan backend, whose fragment stage follows the format. lavapipe cannot change format, so it is tested on a GPU. |
 
 **Feature doc:** [rendering](rendering.md).

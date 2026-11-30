@@ -506,6 +506,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rejected: it decodes every page's positions on the I/O worker for what the cook can do once;
   so was culling without them, which draws the back of every closed model.
   [Rendering](rendering.md#the-meshlet-page-file)
+- **Meshlets culled in the task stage and drawn by direct dispatch** (2026-11-30, J40). The task
+  stage tests a workgroup's meshlets and hands on the kept ones in index order within it, then
+  launches their mesh workgroups, which the API orders after their task workgroup's: the order the
+  plan wanted from a prefix sum, with no compute pass, no visible list in memory and no draw by
+  indirect count. The batch's draws are known on the CPU, so each is one `vkCmdDrawMeshTasksEXT`.
+  Rejected for now: a compute cull writing a compacted list and indirect draws, which the two-pass
+  occlusion of [J41](roadmap.md#j41) needs, for last frame's visible list, and brings then. The
+  meshlet check (J40d) reads back what the task stage kept. [Rendering](rendering.md#drawing-meshlets)
 - **A draw is culled whole on the CPU, its meshlets on the GPU** (2026-11-30, J40). The plan had the
   GPU cull instances too; the CPU already walks every draw to collect it and culls it in double
   precision against the horizon, which a float test far from the origin cannot match, so the GPU

@@ -169,22 +169,41 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name)
 	    kStreamTableAlignment);
 	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
 	JETTISON_VERIFY(IsStreamTableAligned(m_streamAddress));
+	if (!m_meshletBytes.empty())
+	{
+		m_meshletBuffer = deviceContext.CreateDeviceBuffer(
+		    m_meshletBytes.data(), m_meshletBytes.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+		    name + "-meshlets", kStreamTableAlignment);
+		m_meshletAddress = deviceContext.GetBufferAddress(m_meshletBuffer);
+		JETTISON_VERIFY(IsStreamTableAligned(m_meshletAddress));
+	}
 
 	// The device has its copy; the primitives keep their index counts, and the bounds are made.
 	std::vector<Vertex>{}.swap(m_vertices);
 	std::vector<uint32_t>{}.swap(m_indices);
 	std::vector<VertexSetStream>{}.swap(m_texCoordSets);
 	std::vector<VertexSetStream>{}.swap(m_colorSets);
+	std::vector<std::byte>{}.swap(m_meshletBytes);
 }
 
 
-void Model::TakeBuffers(Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer)
+void Model::SetMeshlets(MeshletGeometry geometry)
+{
+	m_meshletBytes = std::move(geometry.bytes);
+	m_meshletRanges = std::move(geometry.primitives);
+}
+
+
+void Model::TakeBuffers(
+    Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer, Buffer &meshletBuffer)
 {
 	vertexBuffer = std::exchange(m_vertexBuffer, {});
 	indexBuffer = std::exchange(m_indexBuffer, {});
 	streamBuffer = std::exchange(m_streamBuffer, {});
+	meshletBuffer = std::exchange(m_meshletBuffer, {});
 	m_streamAddress = 0;
 	m_vertexAddress = 0;
+	m_meshletAddress = 0;
 }
 
 

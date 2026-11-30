@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -60,6 +61,10 @@ struct GpuMeshletView
 	float cones{1.0f};
 };
 static_assert(sizeof(GpuMeshletView) == 96);
+
+// The views a frame culls meshlets against (frame.glsl's meshletViews): the camera's, then each
+// shadow cascade's.
+inline constexpr std::size_t kMeshletViews = 1 + kShadowCascades;
 
 // A page file's cull tables: an entry for each of its meshlets and each of its groups, in the file's
 // order, the indices the file's.

@@ -15,6 +15,10 @@ enum class ShaderStage
 	Vertex,
 	Fragment,
 	Compute,
+
+	// The meshlet programs' (VertexLayout::Meshlets).
+	Task,
+	Mesh,
 };
 
 // shaders/<program>.<stage>.spv, the stage's file of a program in the asset tree.
@@ -32,6 +36,10 @@ class ProgramFiles
 	// stage. Throws naming the file when no mount has it or it is not; either way the file is recorded
 	// as it was, so a broken one is not tried again until it changes.
 	std::vector<std::byte> Read(const std::string &program, ShaderStage stage);
+
+	// Whether some mount has the stage's file: a program has a meshlet variant only where its mesh
+	// stage was built.
+	bool Has(const std::string &program, ShaderStage stage) const;
 
 	// The programs one of whose files has changed since it was read, or that another mount's file
 	// now shadows or no longer does, by name, each with a file that changed. A change is given once

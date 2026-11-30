@@ -669,7 +669,8 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
 `WriteMeshletFile`; `geometry/Meshlets.h`), read back by `ReadMeshletFile` and a page by
 `DecodeMeshletPage`. The model loader reads it with its GLB, on the I/O worker
 (`ReadModelMeshlets`, `render/vulkan/Model.h`), and decodes every page, each at its index times
-128 KiB as the streaming pool will hold them; the mesh shaders of [J40](roadmap.md#j40) draw them.
+128 KiB as the streaming pool will hold them, and packs each mesh's for the meshlet stages
+([drawing meshlets](#drawing-meshlets)).
 
 - **The pair.** A page file is used only when it is `<name>.meshlets` in the GLB's own mount
   (`Vfs::FileSystem::ReadInMount`), its cook key is the GLB's, and each of its parts is a primitive
@@ -777,6 +778,38 @@ one by one, not by walking each depth's tree: the tree is the streaming's ([J43]
 which stops at what is resident. Each test takes a slack, a share of the distances it compares,
 keeping more when positive and fewer when negative; the GPU's is zero, and the meshlet check uses
 one to tell a disagreement from rounding.
+
+### Drawing meshlets
+
+Where the meshlet path is on ([its capabilities](dense-geometry-and-ray-tracing.md#device-capabilities-and-paths),
+`--no-meshlets` turning it off), a draw goes by meshlets when its model has them, it is at rest
+(not skinned), and every primitive of its finest level draws with an opaque material whose program
+has a mesh stage; any other draw is indexed, as before. Its batch is then of the finest level
+(`BatchKey::meshlets`), whose cut stands for the level of detail. The prepass, the opaque pass and
+the cascades draw it, each through its program's meshlet variant: the shared task stage
+(`meshlet.task`) and the program's mesh stage, `meshlet.mesh` built under the program's name
+(`mesh`, `unlit`, `mesh_triplanar`, `depth_prepass`, `shadow_depth`), with its fragment stage.
+A program with no `.mesh.spv`, such as a game's own, draws indexed.
+
+- **The task stage** takes 32 of an instance's meshlets a workgroup, the dispatch's X the draw's
+  meshlets and its Y the batch's instances, and tests each against the draw's view
+  (`frame.meshletViews`, the camera's and each cascade's) with `meshlet_cull.glsl`. What it keeps
+  it hands on in index order, each invocation's place the count kept before it, not appended with
+  atomics, so the meshlets draw in one order every frame and the image does not depend on which
+  thread finished first where depths tie. An instance's largest scale and cone sign are in its
+  `GpuInstance`.
+- **The mesh stage** draws one kept meshlet a workgroup, at most 128 vertices and 128 triangles: its
+  position and normal from its page, through the page's stream table, and every output through the
+  vertex stage's own code (`mesh_stage.glsl`, which `mesh.vert` includes too), so the two paths
+  compute `gl_Position`, invariant, the same way. A model cut into larger meshlets draws indexed.
+- **The meshlet buffer**, one a model (`PackMeshlets`, `render/vulkan/Model.h`), made with its
+  other buffers and read by device address: a header, the cull, group and draw tables of its meshlets,
+  then each page, its stream table and its decoded bytes. A page's table places each texture
+  coordinate and colour set as the model's stream table does, and its position and normal after
+  them, so the sets are fetched through the one decoder; a set the page lacks reads 0, a colour 1,
+  as the loader reads them.
+- **One push-constant range** serves both paths, the task and mesh stages' included, so pipelines of
+  either path take the sets bound with the other (`MeshletPushConstants`).
 
 ### Cameras
 

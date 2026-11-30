@@ -231,6 +231,9 @@ class DeviceContext
 
 	void EndDebugLabel(VkCommandBuffer commandBuffer) const;
 
+	// vkCmdDrawMeshTasksEXT, which the meshlet path's draws record; only with that path enabled.
+	void DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y) const;
+
 	// Wait for the device to return sensible values for the window size after a resize event.
 	void WaitOnWindowResized() const;
 
@@ -269,7 +272,8 @@ class DeviceContext
 	}
 
 	// What the chosen device offers, read once and logged when it was chosen, and which optional
-	// paths that and the player's settings leave on. No path asks them yet.
+	// paths that and the player's settings leave on; the device is made with what an enabled path
+	// needs.
 	const DeviceCapabilities &Capabilities() const
 	{
 		return m_capabilities;
@@ -504,5 +508,6 @@ class DeviceContext
 	PFN_vkCmdBeginDebugUtilsLabelEXT m_pfnCmdBeginDebugLabel{nullptr};
 	PFN_vkCmdEndDebugUtilsLabelEXT m_pfnCmdEndDebugLabel{nullptr};
 	bool m_debugUtilsActive{false};
+	PFN_vkCmdDrawMeshTasksEXT m_pfnCmdDrawMeshTasks{nullptr};
 };
 } // namespace Jettison::Render

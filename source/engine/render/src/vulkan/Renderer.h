@@ -507,10 +507,18 @@ class Renderer
 	void RecordDepthPrepass(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// The batches' vertex stages alone: the shadow cascades and the depth prepass, which bind no
-	// material.
+	// material, an indexed batch with the indexed pipeline and a meshlet batch with the meshlet one;
+	// culled against the view given (frame.glsl's meshletViews).
 	void RecordDepthBatches(
-	    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches,
-	    std::uint32_t cascade) const;
+	    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade,
+	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const;
+
+	// A meshlet batch's primitive: the task stage over its meshlets, a row of the dispatch for each of
+	// the batch's instances, in as many dispatches as every device takes, with the draw's material
+	// block and cascade (draw.glsl).
+	void RecordMeshlets(
+	    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
+	    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view) const;
 
 	// Whether a batch records a primitive of its level (BatchPrimitives): by the pass of the model's
 	// own material for it, which the material cache placed this frame, when the batch is of one pass.
@@ -627,6 +635,12 @@ class Renderer
 	VkDescriptorSetLayout m_postSetLayout{VK_NULL_HANDLE};
 	VkPipelineLayout m_meshLayout{VK_NULL_HANDLE};
 
+	// The stages a scene program's push constants reach, one range for both paths, so a meshlet
+	// pipeline and an indexed one take the sets bound with either: the vertex and fragment stages,
+	// and the task and mesh stages where the meshlet path is on (m_meshlets).
+	VkShaderStageFlags m_drawStages{0};
+	bool m_meshlets{false};
+
 	// The post programs and the output: the frame set, a post set, and two vec4s of push constants.
 	VkPipelineLayout m_postLayout{VK_NULL_HANDLE};
 	VkPipelineLayout m_lineLayout{VK_NULL_HANDLE};
@@ -661,6 +675,10 @@ class Renderer
 	PipelineRef m_clusterLightsPipeline;
 	PipelineRef m_shadowPipeline;
 	PipelineRef m_prepassPipeline;
+
+	// Their meshlet variants, where the path is on.
+	PipelineRef m_meshletShadowPipeline;
+	PipelineRef m_meshletPrepassPipeline;
 	PipelineRef m_particleStepPipeline;
 	PipelineRef m_particlePipeline;
 	PipelineRef m_deformPipeline;
@@ -685,6 +703,9 @@ class Renderer
 	Frustum m_frameFrustum{};
 	LodSelection m_frameLods{};
 	std::vector<std::uint32_t> m_drawLods;
+
+	// Whether each draw is drawn by meshlets this frame (WriteInstances).
+	std::vector<bool> m_drawMeshlets;
 
 	// Each draw's level this frame and last, sorted by its entity and part (DrawKey), so a draw keeps
 	// its level inside the hysteresis band (SelectLod). Cleared with a replaced scene, whose entities

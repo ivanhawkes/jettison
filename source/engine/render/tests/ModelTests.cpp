@@ -12,14 +12,19 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
+#include <jettison/render/MeshletCull.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
+#include <fastgltf/core.hpp>
+#include <fastgltf/glm_element_traits.hpp>
+#include <fastgltf/tools.hpp>
 
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -55,6 +60,42 @@ std::vector<std::byte> ReadFile(const std::filesystem::path &path)
 std::vector<std::byte> ReadContent(const std::filesystem::path &relative)
 {
 	return ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / relative);
+}
+
+
+template <typename T> T At(const std::vector<std::byte> &bytes, std::size_t offset)
+{
+	REQUIRE(offset + sizeof(T) <= bytes.size());
+	T value{};
+	std::memcpy(&value, bytes.data() + offset, sizeof value);
+	return value;
+}
+
+
+// A triangle by its corners' positions, turned to start at its least corner, so the same triangle
+// read from two lists compares equal and keeps its winding.
+using Corners = std::array<glm::vec3, 3>;
+
+Corners Canonical(Corners corners)
+{
+	const auto less = [](const glm::vec3 &a, const glm::vec3 &b)
+	{ return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z); };
+	const auto first = std::ranges::min_element(corners, less);
+	std::ranges::rotate(corners, first);
+	return corners;
+}
+
+
+bool CornersLess(const Corners &a, const Corners &b)
+{
+	for (std::size_t corner = 0; corner < a.size(); ++corner)
+	{
+		const auto left = std::tie(a[corner].x, a[corner].y, a[corner].z);
+		const auto right = std::tie(b[corner].x, b[corner].y, b[corner].z);
+		if (left != right)
+			return left < right;
+	}
+	return false;
 }
 
 
@@ -755,4 +796,106 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 	put("mod", "crate.meshlets", pages);
 	CHECK(meshlets() != nullptr);
 	std::filesystem::remove_all(directory);
+}
+
+
+TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest level's triangles")
+{
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	const std::vector<std::byte> glbBytes = ReadFile(cooked / "models/asteroids/asteroid-small.glb");
+	const auto pGlb = Geometry::GltfFile::Parse(glbBytes, "asteroid-small.glb");
+	REQUIRE(pGlb);
+	ModelMeshlets meshlets;
+	meshlets.file = Geometry::ReadMeshletFile(
+	    ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
+	meshlets.pages.resize(meshlets.file.pages.size() * Geometry::kMeshletPageBytes);
+	for (std::size_t page = 0; page < meshlets.file.pages.size(); ++page)
+	{
+		const std::vector<std::byte> decoded =
+		    Geometry::DecodeMeshletPage(meshlets.file, page, "asteroid-small.meshlets");
+		std::ranges::copy(
+		    decoded,
+		    meshlets.pages.begin() + static_cast<std::ptrdiff_t>(page * Geometry::kMeshletPageBytes));
+	}
+	const MeshletGeometry geometry = PackMeshlets(meshlets, *pGlb, 0);
+	const fastgltf::Asset &asset = pGlb->Asset();
+	const std::uint32_t finest = pGlb->Levels(0).front().primitiveCount;
+	REQUIRE(geometry.primitives.size() == finest);
+	const std::vector<std::byte> &bytes = geometry.bytes;
+	const auto header = At<GpuMeshletHeader>(bytes, 0);
+	CHECK(header.meshletCount == meshlets.file.meshlets.size());
+	std::uint32_t groups = 0;
+	for (const Geometry::MeshletPart &part : meshlets.file.parts)
+		groups += part.groupCount;
+
+	for (std::uint32_t primitive = 0; primitive < finest; ++primitive)
+	{
+		CAPTURE(primitive);
+
+		// The finest level's triangles as the GLB has them, and as the stages read the meshlets of
+		// that level from the buffer: through each one's draw entry, its page's table and its bytes.
+		const fastgltf::Primitive &source = asset.meshes[0].primitives[primitive];
+		const auto &positionAccessor = asset.accessors[source.findAttribute("POSITION")->accessorIndex];
+		std::vector<glm::vec3> positions(positionAccessor.count);
+		fastgltf::iterateAccessorWithIndex<glm::vec3>(
+		    asset, positionAccessor,
+		    [&](glm::vec3 value, std::size_t index) { positions[index] = value; });
+		std::vector<std::uint32_t> indices;
+		fastgltf::iterateAccessor<std::uint32_t>(
+		    asset, asset.accessors[*source.indicesAccessor],
+		    [&](std::uint32_t index) { indices.push_back(index); });
+		std::vector<Corners> expected;
+		for (std::size_t index = 0; index + 2 < indices.size(); index += 3)
+			expected.push_back(Canonical(
+			    {positions[indices[index]], positions[indices[index + 1]],
+			     positions[indices[index + 2]]}));
+
+		std::vector<Corners> packed;
+		const MeshletRange range = geometry.primitives[primitive];
+		for (std::uint32_t meshlet = range.firstMeshlet;
+		     meshlet < range.firstMeshlet + range.meshletCount; ++meshlet)
+		{
+			const auto cull =
+			    At<GpuMeshletCull>(bytes, header.cullOffset + (meshlet * sizeof(GpuMeshletCull)));
+			CHECK(cull.group < groups);
+			CHECK((cull.refined == kMeshletNoGroup || cull.refined < groups));
+			if (cull.refined != kMeshletNoGroup)
+				continue;
+			const auto draw =
+			    At<GpuMeshletDraw>(bytes, header.drawOffset + (meshlet * sizeof(GpuMeshletDraw)));
+			const auto position = At<GpuVertexStream>(
+			    bytes, draw.table + (kMeshletPositionStream * sizeof(GpuVertexStream)));
+			const auto normal = At<GpuVertexStream>(
+			    bytes, draw.table + (kMeshletNormalStream * sizeof(GpuVertexStream)));
+			CHECK(position.type == VertexSetStream::Type::Float);
+			CHECK(normal.type == VertexSetStream::Type::Snorm16);
+			const std::uint32_t vertices = draw.counts & 0xffffu;
+			const std::uint32_t triangles = draw.counts >> 16u;
+			for (std::uint32_t triangle = 0; triangle < triangles; ++triangle)
+			{
+				Corners corners{};
+				for (std::uint32_t corner = 0; corner < 3; ++corner)
+				{
+					const auto local = std::to_integer<std::uint32_t>(
+					    At<std::byte>(bytes, draw.table + draw.triangles + (triangle * 3) + corner));
+					REQUIRE(local < vertices);
+					corners.at(corner) = At<glm::vec3>(
+					    bytes,
+					    draw.table + position.offset + ((draw.firstVertex + local) * position.stride));
+				}
+				packed.push_back(Canonical(corners));
+			}
+		}
+		std::ranges::sort(expected, CornersLess);
+		std::ranges::sort(packed, CornersLess);
+		CHECK(packed.size() == expected.size());
+		CHECK(packed == expected);
+	}
+
+	// Meshlets past what the mesh stage draws, and a mesh with none.
+	ModelMeshlets larger = meshlets;
+	larger.file.settings.maxVertices = kMeshletMaxVertices * 2;
+	CHECK_THROWS_WITH_AS(
+	    PackMeshlets(larger, *pGlb, 0), doctest::Contains("asteroid-small.glb"), std::runtime_error);
+	CHECK(PackMeshlets(meshlets, *pGlb, 1).bytes.empty());
 }

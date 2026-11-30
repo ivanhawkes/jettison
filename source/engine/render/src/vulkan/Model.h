@@ -37,6 +37,9 @@ struct VertexSetStream
 	{
 		Float,
 		Unorm16,
+
+		// Only a meshlet page's normals are (PackMeshlets).
+		Snorm16,
 	};
 
 	std::uint32_t components{};
@@ -75,6 +78,60 @@ constexpr bool IsStreamTableAligned(VkDeviceAddress address)
 {
 	return address % kStreamTableAlignment == 0;
 }
+
+// A primitive of a model's finest level's run of its meshlets, in the model's meshlet tables; none
+// for a model drawn on the indexed path.
+struct MeshletRange
+{
+	std::uint32_t firstMeshlet{};
+	std::uint32_t meshletCount{};
+};
+
+// A model's meshlets, as PackMeshlets lays them out for the meshlet stages, before Upload makes
+// its buffer, and each primitive of its finest level's run of them.
+struct MeshletGeometry
+{
+	std::vector<std::byte> bytes;
+	std::vector<MeshletRange> primitives;
+};
+
+// The most a meshlet holds that the mesh stage draws (assets/shaders/include/meshlets.glsl): a
+// model cut into larger meshlets draws on the indexed path. Within every device's
+// maxMeshOutputVertices and maxMeshOutputPrimitives (256), and with the lit program's outputs within
+// its maxMeshOutputMemorySize (32 KiB), as larger ones are not.
+inline constexpr std::uint32_t kMeshletMaxVertices = 128;
+inline constexpr std::uint32_t kMeshletMaxTriangles = 128;
+
+// The task stage's meshlets a workgroup and the mesh stage's invocations a meshlet (meshlets.glsl).
+inline constexpr std::uint32_t kMeshletTaskGroup = 32;
+inline constexpr std::uint32_t kMeshletMeshGroup = 32;
+
+// A page's stream table: the sets' places, then its position and normal (meshlets.glsl).
+inline constexpr std::size_t kMeshletPositionStream = kStreamTableEntries;
+inline constexpr std::size_t kMeshletNormalStream = kStreamTableEntries + 1;
+inline constexpr std::size_t kMeshletPageStreams = kStreamTableEntries + 2;
+
+// The meshlet buffer's header, as meshlets.glsl's MeshletHeader: where its cull, group and draw
+// tables start, in bytes from its start, and its meshlets.
+struct GpuMeshletHeader
+{
+	std::uint32_t cullOffset{};
+	std::uint32_t groupOffset{};
+	std::uint32_t drawOffset{};
+	std::uint32_t meshletCount{};
+};
+static_assert(sizeof(GpuMeshletHeader) == 16);
+
+// A meshlet's draw entry, as MeshletDrawEntry: its page's stream table, from the buffer's start; its
+// first vertex in the page; its triangles, from the table; its vertices (low 16 bits) and triangles.
+struct GpuMeshletDraw
+{
+	std::uint32_t table{};
+	std::uint32_t firstVertex{};
+	std::uint32_t triangles{};
+	std::uint32_t counts{};
+};
+static_assert(sizeof(GpuMeshletDraw) == 16);
 
 struct ModelPrimitive
 {
@@ -139,10 +196,20 @@ class Model
 	static std::unique_ptr<Model> FromMeshes(
 	    std::vector<MeshLevel> levels, const glm::vec3 &color, std::string_view name);
 
-	// Makes the buffers, named for the validation layer, and frees the CPU copy of the vertices and
-	// sets. Throws for sets past what the stream table's offsets reach. The vertex buffer has a device
-	// address, which the deform pass reads a skinned model's vertices through.
+	// Makes the buffers, named for the validation layer, and frees the CPU copy of the vertices, sets
+	// and meshlets. Throws for sets past what the stream table's offsets reach. The vertex buffer has a
+	// device address, which the deform pass reads a skinned model's vertices through.
 	void Upload(DeviceContext &deviceContext, const std::string &name);
+
+	// Its meshlets, for Upload to make the meshlet buffer of: a model with them draws by meshlets
+	// where the device and the draw can (docs/rendering.md, "Culling meshlets").
+	void SetMeshlets(MeshletGeometry geometry);
+
+	// Whether every primitive of its finest level has meshlets to draw by.
+	bool HasMeshlets() const
+	{
+		return !m_meshletRanges.empty();
+	}
 
 	// The CPU copy of the vertices, empty once Upload has freed it.
 	const std::vector<Vertex> &Vertices() const
@@ -164,7 +231,8 @@ class Model
 
 	// Hands the buffers over, leaving the model with none: to whoever frees them once no frame in
 	// flight reads them.
-	void TakeBuffers(Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer);
+	void TakeBuffers(
+	    Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer, Buffer &meshletBuffer);
 
 	// The primitive whose material a primitive of any level draws with.
 	uint32_t MaterialPrimitive(uint32_t primitive) const
@@ -186,6 +254,12 @@ class Model
 
 	// The stream table's address on the device, which a draw pushes (assets/shaders/include/draw.glsl).
 	VkDeviceAddress m_streamAddress{0};
+
+	// Its meshlets on the device (MeshletGeometry), whose address a meshlet draw pushes, and each
+	// primitive of its finest level's run of them; empty for a model drawn on the indexed path.
+	Buffer m_meshletBuffer{};
+	VkDeviceAddress m_meshletAddress{0};
+	std::vector<MeshletRange> m_meshletRanges;
 
 	// The vertices' address on the device, which the deform pass reads (assets/shaders/deform.comp),
 	// and their count, kept once Upload frees the CPU copy: a deformed draw has as many of its own.
@@ -210,6 +284,7 @@ class Model
 	std::vector<uint32_t> m_indices{};
 	std::vector<VertexSetStream> m_texCoordSets;
 	std::vector<VertexSetStream> m_colorSets;
+	std::vector<std::byte> m_meshletBytes;
 	std::string m_name;
 };
 
@@ -232,6 +307,19 @@ struct ModelMeshlets
 std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
     const Vfs::FileSystem &files, const Geometry::GltfFile &glb);
 
+// One mesh's meshlets of a model file, laid out for the meshlet stages (assets/shaders/include/
+// meshlets.glsl): the header, the cull table of each of the mesh's parts' meshlets in the file's
+// order, their groups, renumbered from 0 as the cull entries name them, and their draw entries; then
+// each page, its stream table and its decoded bytes, 16-byte aligned. A page's table places each
+// texture coordinate and colour set as the model's stream table does (TEXCOORD_n and COLOR_n), with
+// the mesh's range on a texture coordinate set, and its POSITION and NORMAL after them; a set the
+// page's part lacks reads 0, and a colour 1, as the model's loader reads them. Empty for a mesh with
+// no parts. Throws naming the file for a mesh only some of whose finest primitives have parts, for
+// meshlets past kMeshletMaxVertices or kMeshletMaxTriangles, and for a stream of a type the stages
+// do not read: such a model draws on the indexed path.
+MeshletGeometry PackMeshlets(
+    const ModelMeshlets &meshlets, const Geometry::GltfFile &glb, std::size_t mesh);
+
 // A model file's geometry: a Model for each of its meshes that a node draws, by the mesh's index in
 // the file, and null for one no node draws. A rig's mesh nodes (Animation::RigMesh) name their
 // meshes by the same index, and every node drawing one mesh shares its Model. The node hierarchy,
@@ -240,9 +328,6 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 struct ModelSet
 {
 	std::vector<std::unique_ptr<Model>> meshes;
-
-	// The file's meshlets (ReadModelMeshlets), null where the file draws on the indexed path.
-	std::unique_ptr<const ModelMeshlets> meshlets;
 
 	// Throws naming the file; logs a warning for a file that was not cooked.
 	static std::unique_ptr<ModelSet> FromGltf(const Geometry::GltfFile &file);

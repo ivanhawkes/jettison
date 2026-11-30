@@ -17,6 +17,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/depth_prepass.frag
 	shaders/mesh.vert
 	shaders/mesh.frag
+	shaders/meshlet.task
 	shaders/atmosphere.frag
 	shaders/brdf_lut.frag
 	shaders/glass.frag
@@ -59,6 +60,18 @@ jettison_compile_shader_variant(jettison_assets
 # for depth_prepass.frag.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass.vert DEFINES DEPTH_PREPASS)
+# The meshlets' mesh stage, under each meshlet program's name with its vertex stage's variant
+# (meshlet.mesh); the task stage, meshlet.task, is every meshlet program's.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/mesh.mesh)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/mesh_triplanar.mesh DEFINES TRIPLANAR)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/unlit.mesh DEFINES UNLIT)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/shadow_depth.mesh DEFINES SHADOW_DEPTH)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass.mesh DEFINES DEPTH_PREPASS)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/sky.frag OUTPUT shaders/sky_capture.frag DEFINES CAPTURE)
 jettison_compile_shader_variant(jettison_assets

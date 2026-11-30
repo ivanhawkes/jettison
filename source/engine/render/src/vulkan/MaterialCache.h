@@ -60,6 +60,11 @@ struct MaterialBinding
 	// Its program's blend is ProgramBlend::Transparent: drawn in the transparent pass, sorted back to
 	// front, and casting no shadow. A model's own material is when its library material is.
 	bool transparent{false};
+
+	// Its program's meshlet variant (VertexLayout::Meshlets), which a draw by meshlets binds; empty
+	// where the meshlet path is off, the program is transparent or has no mesh stage, and such a
+	// material's draws are indexed.
+	PipelineRef meshletPipeline;
 };
 
 // The materials on the device (docs/rendering.md): what a draw binds for its material, which is a
@@ -97,12 +102,13 @@ class MaterialCache
 	MaterialCache &operator=(const MaterialCache &) = delete;
 
 	// The layouts and the render states are the renderer's: the opaque pass's for an opaque program,
-	// the transparent draws' for a transparent one (ProgramBlend). Makes the texture table in the
-	// layout given. Registers the texture and material loaders, so a renderer is made once per
-	// resource manager. Reads the default program, which a missing asset tree fails here.
+	// the transparent draws' for a transparent one (ProgramBlend), and the opaque pass's meshlet
+	// variant of an opaque one where the meshlet path is on (meshlets). Makes the texture
+	// table in the layout given. Registers the texture and material loaders, so a renderer is made
+	// once per resource manager. Reads the default program, which a missing asset tree fails here.
 	void Init(
 	    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout,
-	    const RenderState &sceneState, const RenderState &transparentState);
+	    const RenderState &sceneState, const RenderState &transparentState, bool meshlets);
 
 	VkDescriptorSet GetTextureSet() const
 	{
@@ -195,6 +201,7 @@ class MaterialCache
 		std::array<Resource::ResourceHandle<TextureResource>, kMaterialTextureSlots> textures{};
 		ResolvedMaterial resolved;
 		PipelineRef pipeline;
+		PipelineRef meshletPipeline;
 		bool transparent{false};
 
 		// Each slot's element of the texture table, as its texture is now: a reload's new one, or the
@@ -228,6 +235,7 @@ class MaterialCache
 		ProgramDefinition definition;
 		ResolvedMaterial defaults;
 		PipelineRef pipeline;
+		PipelineRef meshletPipeline;
 	};
 
 	void RegisterLoaders();
@@ -279,6 +287,7 @@ class MaterialCache
 	std::vector<std::uint32_t> m_freeTextures;
 	std::uint32_t m_nextTexture{0};
 	VkPipelineLayout m_sceneLayout{VK_NULL_HANDLE};
+	bool m_meshlets{false};
 	RenderState m_sceneState;
 	RenderState m_transparentState;
 	VkSampler m_sampler{VK_NULL_HANDLE};

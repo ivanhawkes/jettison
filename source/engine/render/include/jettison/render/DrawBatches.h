@@ -38,6 +38,10 @@ struct BatchKey
 	std::uint8_t stencil{0};
 	BatchPrimitives primitives{BatchPrimitives::All};
 
+	// Drawn by its finest level's meshlets (docs/rendering.md, "Culling meshlets"), whose cut stands
+	// for the level of detail, which is then 0; indexed otherwise.
+	bool meshlets{false};
+
 	friend bool operator==(const BatchKey &, const BatchKey &) = default;
 };
 

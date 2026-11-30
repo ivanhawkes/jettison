@@ -1,10 +1,14 @@
 #include "vulkan/ModelCache.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <memory>
 #include <string>
 #include <utility>
 
 #include <jettison/animation/ModelFile.h>
+#include <jettison/core/Log.h>
 #include <jettison/render/Procedural.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -15,6 +19,8 @@ namespace Jettison::Render
 {
 namespace
 {
+constexpr Core::Category kRender{"render"};
+
 // One model per shape and colour, shared by every entity that asks for it, as a model file is.
 std::string ShapeKey(const Scene::MeshComponent &mesh)
 {
@@ -46,7 +52,24 @@ void ModelCache::Init()
 	        [&files = m_fileSystem](const Animation::ModelFile &file, std::string_view)
 	        {
 		        std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(file);
-		        pSet->meshlets = ReadModelMeshlets(files, file);
+		        const std::unique_ptr<const ModelMeshlets> pMeshlets = ReadModelMeshlets(files, file);
+		        if (!pMeshlets)
+			        return pSet;
+		        for (std::size_t mesh = 0; mesh < pSet->meshes.size(); ++mesh)
+		        {
+			        if (!pSet->meshes[mesh])
+				        continue;
+			        try
+			        {
+				        pSet->meshes[mesh]->SetMeshlets(PackMeshlets(*pMeshlets, file, mesh));
+			        }
+			        catch (const std::exception &error)
+			        {
+				        Core::Log(
+				            Core::Severity::Warning, kRender, "model {} draws on the indexed path: {}",
+				            file.Name(), error.what());
+			        }
+		        }
 		        return pSet;
 	        },
 	        [this](ModelSet &models, std::string_view)
@@ -184,7 +207,8 @@ void ModelCache::Retire(ModelSet &models)
 		// this one is gone, so they go with it, now.
 		m_materials.Forget(*pModel);
 		Retired retired{m_frame};
-		pModel->TakeBuffers(retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer);
+		pModel->TakeBuffers(
+		    retired.vertexBuffer, retired.indexBuffer, retired.streamBuffer, retired.meshletBuffer);
 		m_retired.push_back(retired);
 	}
 }
@@ -192,6 +216,7 @@ void ModelCache::Retire(ModelSet &models)
 
 void ModelCache::Free(Retired &retired)
 {
+	m_pDeviceContext->DestroyBuffer(retired.meshletBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.streamBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.indexBuffer);
 	m_pDeviceContext->DestroyBuffer(retired.vertexBuffer);

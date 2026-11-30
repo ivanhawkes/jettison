@@ -23,7 +23,14 @@ enum class VertexLayout
 	Mesh,    // Render::Vertex
 	Line,    // Render::LineVertex
 	Overlay, // Render::OverlayVertex
+
+	// None: the meshlet stages fetch their own (meshlets.glsl). The program's task stage is every
+	// meshlet program's (kMeshletTaskProgram) and its mesh stage its own, in the vertex stage's place.
+	Meshlets,
 };
+
+// The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
+inline constexpr const char *kMeshletTaskProgram = "meshlet";
 
 enum class BlendMode
 {
@@ -140,6 +147,12 @@ class PipelineCache
 
 	// A compute program is one stage, shaders/<program>.comp.spv, with nothing else to vary.
 	PipelineRef GetCompute(const std::string &program, VkPipelineLayout layout);
+
+	// Whether a program has a meshlet variant: a mesh stage (VertexLayout::Meshlets).
+	bool HasMeshStage(const std::string &program) const
+	{
+		return m_files.Has(program, ShaderStage::Mesh);
+	}
 
 	// Builds again every pipeline of each program whose SPIR-V changed on the disk, and returns how
 	// many programs were. A program's pipelines are replaced together once all of them build, and

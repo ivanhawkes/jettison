@@ -1,15 +1,19 @@
 #include "vulkan/Model.h"
 
 #include <jettison/core/Log.h>
+#include <jettison/render/MeshletCull.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <fastgltf/core.hpp>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <exception>
 #include <format>
+#include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -49,7 +53,217 @@ std::string PartMismatch(const fastgltf::Asset &asset, const Geometry::MeshletFi
 	}
 	return {};
 }
+
+
+std::size_t AlignUp(std::size_t value, std::size_t alignment)
+{
+	return (value + alignment - 1) / alignment * alignment;
+}
+
+
+// How the stages read a stream (mesh_vertex.glsl's FetchStream), or none for a type they do not.
+std::optional<VertexSetStream::Type> StreamType(const Geometry::MeshletStream &stream)
+{
+	const auto type = static_cast<fastgltf::ComponentType>(stream.componentType);
+	if (type == fastgltf::ComponentType::Float && !stream.normalized)
+		return VertexSetStream::Type::Float;
+	if (type == fastgltf::ComponentType::UnsignedShort && stream.normalized)
+		return VertexSetStream::Type::Unorm16;
+	if (type == fastgltf::ComponentType::Short && stream.normalized)
+		return VertexSetStream::Type::Snorm16;
+	return std::nullopt;
+}
+
+
+// What a page's table reads a set its part lacks as: a white colour, a float4 of ones, at the start of
+// each page's data, read at no stride.
+constexpr std::array<float, 4> kMissingColor{1.0f, 1.0f, 1.0f, 1.0f};
+
+// A page's meshlets' triangles are three local indices, a byte each.
+constexpr std::size_t kTriangleBytes = 3;
+
+// The bits of a draw entry's counts the vertex count takes, below the triangle count.
+constexpr unsigned kTriangleCountShift = 16;
 } // namespace
+
+
+MeshletGeometry PackMeshlets(
+    const ModelMeshlets &meshlets, const Geometry::GltfFile &glb, std::size_t mesh)
+{
+	const Geometry::MeshletFile &file = meshlets.file;
+	const auto refuse = [&](std::string_view why)
+	{
+		return std::runtime_error(
+		    std::format("mesh {} of {} cannot draw by meshlets: {}", mesh, glb.Name(), why));
+	};
+	std::vector<const Geometry::MeshletPart *> parts;
+	for (const Geometry::MeshletPart &part : file.parts)
+		if (part.mesh == mesh)
+			parts.push_back(&part);
+	if (parts.empty())
+		return {};
+	if (file.settings.maxVertices > kMeshletMaxVertices ||
+	    file.settings.maxTriangles > kMeshletMaxTriangles)
+		throw refuse(
+		    std::format(
+		        "its meshlets hold up to {} vertices and {} triangles, past the {} and {} the mesh "
+		        "stage draws",
+		        file.settings.maxVertices, file.settings.maxTriangles, kMeshletMaxVertices,
+		        kMeshletMaxTriangles));
+
+	// The cull entries of each part's meshlets in turn, their groups renumbered into this mesh's.
+	const MeshletCullTables tables = MakeMeshletCullTables(file);
+	MeshletGeometry geometry;
+	geometry.primitives.resize(glb.Levels(mesh).front().primitiveCount);
+	std::vector<GpuMeshletCull> culls;
+	std::vector<GpuMeshletGroup> groups;
+	for (const Geometry::MeshletPart *pPart : parts)
+	{
+		if (pPart->primitive >= geometry.primitives.size() ||
+		    geometry.primitives[pPart->primitive].meshletCount != 0)
+			throw refuse(
+			    std::format(
+			        "a part is primitive {}, which is not one of its finest level's once",
+			        pPart->primitive));
+		geometry.primitives[pPart->primitive] = {
+		    static_cast<std::uint32_t>(culls.size()), pPart->meshletCount};
+		const auto groupBase = static_cast<std::uint32_t>(groups.size());
+		const auto renumber = [&](std::uint32_t group)
+		{ return group == kMeshletNoGroup ? group : group - pPart->firstGroup + groupBase; };
+		for (std::uint32_t index = 0; index < pPart->meshletCount; ++index)
+		{
+			GpuMeshletCull entry = tables.meshlets[pPart->firstMeshlet + index];
+			entry.group = renumber(entry.group);
+			entry.refined = renumber(entry.refined);
+			culls.push_back(entry);
+		}
+		groups.insert(
+		    groups.end(), tables.groups.begin() + pPart->firstGroup,
+		    tables.groups.begin() + pPart->firstGroup + pPart->groupCount);
+	}
+	if (std::ranges::any_of(
+	        geometry.primitives, [](const MeshletRange &range) { return range.meshletCount == 0; }))
+		throw refuse("only some of its finest level's primitives have meshlets");
+
+	GpuMeshletHeader header;
+	header.meshletCount = static_cast<std::uint32_t>(culls.size());
+	const std::size_t cullOffset = AlignUp(sizeof header, kStreamTableAlignment);
+	const std::size_t groupOffset =
+	    AlignUp(cullOffset + culls.size() * sizeof(GpuMeshletCull), kStreamTableAlignment);
+	const std::size_t drawOffset =
+	    AlignUp(groupOffset + groups.size() * sizeof(GpuMeshletGroup), kStreamTableAlignment);
+	std::vector<GpuMeshletDraw> draws(culls.size());
+	std::vector<std::byte> &bytes = geometry.bytes;
+	bytes.resize(drawOffset + draws.size() * sizeof(GpuMeshletDraw));
+
+	const Geometry::MeshSets &sets = glb.Sets(mesh);
+	constexpr std::size_t kTableBytes = kMeshletPageStreams * sizeof(GpuVertexStream);
+	for (const Geometry::MeshletPart *pPart : parts)
+	{
+		const std::span streams{file.streams.data() + pPart->firstStream, pPart->streamCount};
+		for (const Geometry::MeshletStream &stream : streams)
+			if (!StreamType(stream))
+				throw refuse(
+				    std::format("its stream {} is of a type the stages do not read", stream.name));
+		const auto find = [&](std::string_view name) -> const Geometry::MeshletStream *
+		{
+			const auto found = std::ranges::find(streams, name, &Geometry::MeshletStream::name);
+			return found != streams.end() ? &*found : nullptr;
+		};
+		const Geometry::MeshletStream *pPosition = find("POSITION");
+		const Geometry::MeshletStream *pNormal = find("NORMAL");
+		if (pPosition == nullptr || pPosition->components != 3 ||
+		    StreamType(*pPosition) != VertexSetStream::Type::Float || pNormal == nullptr ||
+		    pNormal->components != 3)
+			throw refuse("a part has no float position or no normal of three components");
+
+		for (std::uint32_t pageIndex = pPart->firstPage;
+		     pageIndex < pPart->firstPage + pPart->pageCount; ++pageIndex)
+		{
+			const Geometry::MeshletPage &page = file.pages[pageIndex];
+			const std::size_t table = AlignUp(bytes.size(), kStreamTableAlignment);
+			const std::size_t data = table + kTableBytes;
+
+			// Each stream's values in turn after the missing colour, then the triangles.
+			std::vector<std::uint32_t> offsets;
+			std::size_t at = sizeof kMissingColor;
+			for (const Geometry::MeshletStream &stream : streams)
+			{
+				offsets.push_back(static_cast<std::uint32_t>(kTableBytes + at));
+				at += std::size_t{stream.stride} * page.vertexCount;
+			}
+			const std::size_t triangles = kTableBytes + at;
+			std::uint32_t triangleCount = 0;
+			for (std::uint32_t meshlet = page.firstMeshlet;
+			     meshlet < page.firstMeshlet + page.meshletCount; ++meshlet)
+				triangleCount += file.meshlets[meshlet].triangleCount;
+			const std::size_t decoded = at - sizeof kMissingColor +
+			                            AlignUp(kTriangleBytes * triangleCount, sizeof(std::uint32_t));
+			bytes.resize(data + sizeof kMissingColor + decoded);
+			std::memcpy(bytes.data() + data, kMissingColor.data(), sizeof kMissingColor);
+			std::memcpy(
+			    bytes.data() + data + sizeof kMissingColor,
+			    meshlets.pages.data() + std::size_t{pageIndex} * Geometry::kMeshletPageBytes, decoded);
+
+			const auto entry = [&](const Geometry::MeshletStream &stream, glm::vec4 dequant)
+			{
+				const auto index = static_cast<std::size_t>(&stream - streams.data());
+				return GpuVertexStream{
+				    offsets[index], stream.stride, stream.components, *StreamType(stream), dequant};
+			};
+			const glm::vec4 identity = VertexSetStream{}.dequant;
+			std::array<GpuVertexStream, kMeshletPageStreams> entries{};
+			for (std::size_t set = 0; set < sets.texCoords.size() && set < Geometry::kMaxVertexSets;
+			     ++set)
+				if (const auto *pStream = find(std::format("TEXCOORD_{}", set)); pStream != nullptr)
+				{
+					const Geometry::TexCoordSet &range = sets.texCoords[set];
+					entries.at(set) = entry(
+					    *pStream,
+					    StreamType(*pStream) == VertexSetStream::Type::Float
+					        ? identity
+					        : glm::vec4{
+					              range.offset[0], range.offset[1], range.scale[0], range.scale[1]});
+				}
+			for (std::size_t set = 0; set < sets.colors.size() && set < Geometry::kMaxVertexSets; ++set)
+			{
+				GpuVertexStream &color = entries.at(Geometry::kMaxVertexSets + set);
+				if (const auto *pStream = find(std::format("COLOR_{}", set)); pStream != nullptr)
+					color = entry(*pStream, identity);
+				else
+					color = {
+					    static_cast<std::uint32_t>(kTableBytes), 0, kMissingColor.size(),
+					    VertexSetStream::Type::Float, identity};
+			}
+			entries.at(kMeshletPositionStream) = entry(*pPosition, identity);
+			entries.at(kMeshletNormalStream) = entry(*pNormal, identity);
+			std::memcpy(bytes.data() + table, entries.data(), sizeof entries);
+
+			for (std::uint32_t meshlet = page.firstMeshlet;
+			     meshlet < page.firstMeshlet + page.meshletCount; ++meshlet)
+			{
+				const Geometry::Meshlet &source = file.meshlets[meshlet];
+				const std::uint32_t local = geometry.primitives[pPart->primitive].firstMeshlet +
+				                            (meshlet - pPart->firstMeshlet);
+				draws[local] = {
+				    static_cast<std::uint32_t>(table), source.firstVertex,
+				    static_cast<std::uint32_t>(triangles + (kTriangleBytes * source.firstTriangle)),
+				    source.vertexCount | (source.triangleCount << kTriangleCountShift)};
+			}
+		}
+	}
+	if (bytes.size() > std::numeric_limits<std::uint32_t>::max())
+		throw refuse("its meshlets are past the 4 GiB a 32-bit offset reaches");
+
+	header.cullOffset = static_cast<std::uint32_t>(cullOffset);
+	header.groupOffset = static_cast<std::uint32_t>(groupOffset);
+	header.drawOffset = static_cast<std::uint32_t>(drawOffset);
+	std::memcpy(bytes.data(), &header, sizeof header);
+	std::memcpy(bytes.data() + cullOffset, culls.data(), culls.size() * sizeof(GpuMeshletCull));
+	std::memcpy(bytes.data() + groupOffset, groups.data(), groups.size() * sizeof(GpuMeshletGroup));
+	std::memcpy(bytes.data() + drawOffset, draws.data(), draws.size() * sizeof(GpuMeshletDraw));
+	return geometry;
+}
 
 
 std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(

@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 
+#include <jettison/render/MeshletCull.h>
+
 namespace Jettison::Render
 {
 // The C++ side of assets/shaders/include/frame.glsl and sky.glsl. The GLSL is the one source of the
@@ -68,8 +70,11 @@ struct FrameUBO
 	// x: 1 when the opaque surfaces read their ambient access, y: the outlines in the outline list,
 	// z: 1 when there is a glow among them.
 	alignas(16) glm::uvec4 effects{0u};
+
+	// What the meshlets are culled against: the camera's view, then each cascade's.
+	alignas(16) std::array<GpuMeshletView, kMeshletViews> meshletViews{};
 };
-static_assert(sizeof(FrameUBO) == 624);
+static_assert(sizeof(FrameUBO) == 1104);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorIntensity) == 144);
@@ -83,6 +88,7 @@ static_assert(offsetof(FrameUBO, shadowMatrices) == 320);
 static_assert(offsetof(FrameUBO, shadowSplits) == 576);
 static_assert(offsetof(FrameUBO, shadowTexels) == 592);
 static_assert(offsetof(FrameUBO, effects) == 608);
+static_assert(offsetof(FrameUBO, meshletViews) == 624);
 
 // One entry of the light list, std430: frame.glsl's Light. Render::PackLight (render/Clusters.h)
 // fills it from a LightComponent.
@@ -156,10 +162,15 @@ struct GpuInstance
 
 	// A scale on the material's glow, by channel (Scene::MeshComponent::emissiveScale).
 	glm::vec4 emissiveScale{1.0f};
+
+	// What its meshlets are culled with (MeshletInstance): x the transform's largest scale, y its
+	// cone sign (MeshletConeSign).
+	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 };
-static_assert(sizeof(GpuInstance) == 96);
+static_assert(sizeof(GpuInstance) == 112);
 static_assert(offsetof(GpuInstance, skin) == 64);
 static_assert(offsetof(GpuInstance, emissiveScale) == 80);
+static_assert(offsetof(GpuInstance, meshlet) == 96);
 
 // One vertex of the frame's deformed vertices, in its model's space: deform.comp writes it and
 // mesh_vertex.glsl reads it, as floats, kDeformedVertexFloats a vertex (frame.glsl). Tightly packed,

@@ -9,6 +9,7 @@
 #define JETTISON_FRAME_GLSL
 
 #include "body.glsl"
+#include "meshlet_cull.glsl"
 #include "sky.glsl"
 
 layout(set = 0, binding = 0) uniform FrameConstants
@@ -41,6 +42,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// x: 1 when the opaque surfaces read their ambient access this frame (lighting.glsl), y: the
 	// outlines in the outline list, z: 1 when there is a glow among them (the outline passes).
 	uvec4 effects;
+	// What the meshlets are culled against (meshlet.task): the camera's view, then each cascade's.
+	MeshletView meshletViews[5];
 } frame;
 
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to

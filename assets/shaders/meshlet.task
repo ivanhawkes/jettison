@@ -1,0 +1,63 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// The meshlets' task stage, every meshlet program's (docs/rendering.md, "Culling meshlets"): a
+// workgroup tests kMeshletTaskGroup of an instance's meshlets against the draw's view, one an
+// invocation, and launches a mesh workgroup for each it keeps. The dispatch's X is the draw's run of
+// meshlets in workgroups, its Y the draw's instances. What a workgroup keeps it hands on in index
+// order, each invocation's place the count kept before it, not appended with atomics, so the
+// meshlets are drawn in the same order every frame and the image does not depend on which thread
+// finished first where depths tie.
+
+#define MESHLETS
+#include "draw.glsl"
+#include "frame.glsl"
+#include "mesh_vertex.glsl"
+#include "meshlet_cull.glsl"
+#include "meshlets.glsl"
+
+layout(local_size_x = kMeshletTaskGroup) in;
+
+taskPayloadSharedEXT MeshletPayload payload;
+
+shared uint kept[kMeshletTaskGroup];
+
+void main()
+{
+	uint local = gl_LocalInvocationIndex;
+	uint index = gl_WorkGroupID.x * kMeshletTaskGroup + local;
+	uint instanceIndex = draw.firstInstance + gl_WorkGroupID.y;
+	uint meshlet = draw.firstMeshlet + index;
+	bool keep = false;
+	if (index < draw.meshletCount)
+	{
+		MeshletHeader header = MeshletHeader(draw.meshlets);
+		MeshletCullEntry entry = MeshletCulls(MeshletAddress(header.cullOffset)).culls[meshlet];
+		MeshletGroups groups = MeshletGroups(MeshletAddress(header.groupOffset));
+		MeshletGroupEntry group = groups.groups[entry.group];
+		MeshletGroupEntry refined =
+		    entry.refined == kMeshletNoGroup ? group : groups.groups[entry.refined];
+		Instance instance = instances[instanceIndex];
+		keep = MeshletVisible(
+		    entry, group, refined, instance.model, instance.meshlet.x, instance.meshlet.y,
+		    frame.meshletViews[draw.view], 0.0);
+	}
+	kept[local] = keep ? 1u : 0u;
+	barrier();
+
+	uint place = 0u;
+	for (uint before = 0u; before < local; ++before)
+		place += kept[before];
+	if (keep)
+		payload.meshlets[place] = meshlet;
+	if (local == 0u)
+		payload.instance = instanceIndex;
+
+	uint count = 0u;
+	for (uint each = 0u; each < kMeshletTaskGroup; ++each)
+		count += kept[each];
+	EmitMeshTasksEXT(count, 1u, 1u);
+}

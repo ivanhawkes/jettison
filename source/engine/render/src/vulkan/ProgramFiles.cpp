@@ -19,6 +19,8 @@ constexpr unsigned kWordCountShift = 16;
 constexpr std::uint32_t kExecutionModelVertex = 0;
 constexpr std::uint32_t kExecutionModelFragment = 4;
 constexpr std::uint32_t kExecutionModelGlCompute = 5;
+constexpr std::uint32_t kExecutionModelTaskExt = 5364;
+constexpr std::uint32_t kExecutionModelMeshExt = 5365;
 
 // An entry point's operands before its name: the execution model and the function's id.
 constexpr std::size_t kEntryPointNameWord = 3;
@@ -34,6 +36,8 @@ std::uint32_t ExecutionModel(ShaderStage stage)
 		case ShaderStage::Vertex: return kExecutionModelVertex;
 		case ShaderStage::Fragment: return kExecutionModelFragment;
 		case ShaderStage::Compute: return kExecutionModelGlCompute;
+		case ShaderStage::Task: return kExecutionModelTaskExt;
+		case ShaderStage::Mesh: return kExecutionModelMeshExt;
 	}
 	return kExecutionModelVertex;
 }
@@ -84,6 +88,8 @@ std::string ProgramFilePath(const std::string &program, ShaderStage stage)
 		case ShaderStage::Vertex: return "shaders/" + program + ".vert.spv";
 		case ShaderStage::Fragment: return "shaders/" + program + ".frag.spv";
 		case ShaderStage::Compute: return "shaders/" + program + ".comp.spv";
+		case ShaderStage::Task: return "shaders/" + program + ".task.spv";
+		case ShaderStage::Mesh: return "shaders/" + program + ".mesh.spv";
 	}
 	return "shaders/" + program + ".vert.spv";
 }
@@ -112,6 +118,12 @@ std::vector<std::byte> ProgramFiles::Read(const std::string &program, ShaderStag
 		throw std::runtime_error("failed to open file: " + path + " (no asset mount has it)");
 	CheckSpirv(*code, stage, path);
 	return std::move(*code);
+}
+
+
+bool ProgramFiles::Has(const std::string &program, ShaderStage stage) const
+{
+	return m_assets.Find(ProgramFilePath(program, stage)).has_value();
 }
 
 

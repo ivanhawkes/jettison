@@ -17,6 +17,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/render/Atmosphere.h>
 #include <jettison/render/FrameData.h>
+#include <jettison/render/MeshletCull.h>
 #include <jettison/render/Screenshot.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Scene.h>
@@ -47,6 +48,27 @@ struct DrawPushConstants
 static_assert(sizeof(DrawPushConstants) == 16);
 static_assert(offsetof(DrawPushConstants, streams) == 8);
 constexpr VkShaderStageFlags kDrawStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+constexpr VkShaderStageFlags kMeshletStages =
+    VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT;
+
+// draw.glsl with MESHLETS: a meshlet draw's, past the draw's own, which its task and mesh stages read.
+struct MeshletPushConstants
+{
+	DrawPushConstants draw;
+	VkDeviceAddress meshlets{0};
+	uint32_t firstMeshlet{0};
+	uint32_t meshletCount{0};
+	uint32_t firstInstance{0};
+	uint32_t view{0};
+};
+static_assert(sizeof(MeshletPushConstants) == 40);
+static_assert(offsetof(MeshletPushConstants, meshlets) == 16);
+static_assert(offsetof(MeshletPushConstants, view) == 36);
+
+// What every device with mesh shaders takes (VK_EXT_mesh_shader's required limits): task workgroups
+// along each of a dispatch's axes (maxTaskWorkGroupCount), and in all (maxTaskWorkGroupTotalCount).
+constexpr uint32_t kMinTaskWorkGroups = 65'535;
+constexpr uint32_t kMinTaskWorkGroupTotal = uint32_t{1} << 22;
 
 // Every post program's push constants, and the output's: three vec4s, which each program reads as its
 // own (ssao.frag's parameters, output.frag's fade, settings and frame, and so on).
@@ -322,6 +344,8 @@ void Renderer::Destroy()
 	m_clusterLightsPipeline = VK_NULL_HANDLE;
 	m_shadowPipeline = VK_NULL_HANDLE;
 	m_prepassPipeline = VK_NULL_HANDLE;
+	m_meshletShadowPipeline = VK_NULL_HANDLE;
+	m_meshletPrepassPipeline = VK_NULL_HANDLE;
 	m_particleStepPipeline = VK_NULL_HANDLE;
 	m_particlePipeline = VK_NULL_HANDLE;
 	m_deformPipeline = VK_NULL_HANDLE;
@@ -384,13 +408,17 @@ void Renderer::CreateLayouts()
 	    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr VkShaderStageFlags kVertexCompute =
 	    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+
+	// The meshlet stages read the frame, the material blocks and the instances as the vertex stage
+	// does, where the path is on: a layout may not name a stage the device was made without.
+	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
+	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
+	m_drawStages = kDrawStages | meshletStages;
 	const std::array<VkDescriptorSetLayoutBinding, 18> frameBindings{{
-	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
-	     VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT,
-	     nullptr},
+	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
-	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kDrawStages, nullptr},
+	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr},
 	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -398,7 +426,7 @@ void Renderer::CreateLayouts()
 	    {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	    {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr},
+	    {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | meshletStages, nullptr},
 	    {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {14, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -438,7 +466,9 @@ void Renderer::CreateLayouts()
 	m_postSetLayout = createSetLayout(postBindings, "post-set-layout");
 
 	const std::array<VkDescriptorSetLayout, 2> meshSets{m_frameSetLayout, m_textureSetLayout};
-	const VkPushConstantRange drawRange{kDrawStages, 0, sizeof(DrawPushConstants)};
+	const VkPushConstantRange drawRange{
+	    m_drawStages, 0,
+	    static_cast<uint32_t>(m_meshlets ? sizeof(MeshletPushConstants) : sizeof(DrawPushConstants))};
 	VkPipelineLayoutCreateInfo meshInfo{};
 	meshInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	meshInfo.setLayoutCount = static_cast<uint32_t>(meshSets.size());
@@ -1165,7 +1195,7 @@ void Renderer::CreatePipelines()
 
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws.
-	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent);
+	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, m_meshlets);
 	m_pModels->Init();
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
@@ -1208,6 +1238,12 @@ void Renderer::CreatePipelines()
 	shadow.depthBiasSlope = kShadowSlopeBias;
 	shadow.depthFormat = m_shadowFormat;
 	m_shadowPipeline = m_pPipelines->Get({"shadow_depth", shadow, m_meshLayout});
+	if (m_meshlets)
+	{
+		RenderState meshletShadow = shadow;
+		meshletShadow.vertices = VertexLayout::Meshlets;
+		m_meshletShadowPipeline = m_pPipelines->Get({"shadow_depth", meshletShadow, m_meshLayout});
+	}
 
 	// The depth prepass: the opaque pass's depth, the same positions (mesh.vert's invariant
 	// gl_Position), and each surface's normal and object ID; no stencil, which the opaque pass writes.
@@ -1218,6 +1254,12 @@ void Renderer::CreatePipelines()
 	prepass.depthFormat = m_depthFormat;
 	prepass.samples = m_pDeviceContext->GetMsaaSamples();
 	m_prepassPipeline = m_pPipelines->Get({"depth_prepass", prepass, m_meshLayout});
+	if (m_meshlets)
+	{
+		RenderState meshletPrepass = prepass;
+		meshletPrepass.vertices = VertexLayout::Meshlets;
+		m_meshletPrepassPipeline = m_pPipelines->Get({"depth_prepass", meshletPrepass, m_meshLayout});
+	}
 
 	// The particles: their quads generated from the vertex index, on the transparent draws' terms.
 	RenderState particle = transparent;
@@ -1532,7 +1574,11 @@ void Renderer::WriteFrame(
 		constants.shadowTexels = m_frameCascades.TexelSizes();
 		constants.counts.z = 1u;
 		m_frameShadows = true;
+		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+			constants.meshletViews.at(1 + cascade) =
+			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
 	}
+	constants.meshletViews[0] = MakeMeshletView(m_frameFrustum, m_frameLods);
 
 	WriteDeforms(frame, draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
@@ -1745,6 +1791,31 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	const auto split = [](const Passes &passes, BatchPrimitives part)
 	{ return passes.opaque != 0 && passes.transparent != 0 ? part : BatchPrimitives::All; };
 
+	// A draw goes by meshlets where the path is on, its model has them, it is at rest, and each of its
+	// finest primitives' materials is opaque with a meshlet variant; it is then of its finest level,
+	// whose meshlets' cut stands for the level of detail.
+	const auto byMeshlets = [&](std::size_t drawIndex)
+	{
+		const SceneDrawCommand &draw = draws[drawIndex];
+		if (!m_meshlets || draw.Skinned() || !draw.model->HasMeshlets())
+			return false;
+		const auto drawable = [](const MaterialBinding &material)
+		{ return !material.transparent && VkPipeline{material.meshletPipeline} != VK_NULL_HANDLE; };
+		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+			return drawable(*material);
+		const ModelLod &finest = draw.model->m_lods.front();
+		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			if (!drawable(m_pMaterials->Ensure(*draw.model, draw.model->MaterialPrimitive(index))))
+				return false;
+		return true;
+	};
+	m_drawMeshlets.assign(draws.size(), false);
+	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+		if (draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty())
+			m_drawMeshlets[drawIndex] = byMeshlets(drawIndex);
+	const auto lodOf = [&](std::size_t drawIndex)
+	{ return m_drawMeshlets[drawIndex] ? 0u : m_drawLods[drawIndex]; };
+
 	// A kept draw's outline, numbered by the entity that has it in the order the draws first name it,
 	// so every mesh under one outline is one shape to it.
 	const auto keepOutline = [&](std::size_t drawIndex)
@@ -1812,7 +1883,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			continue;
 		keepOutline(drawIndex);
 		m_batchScratch.push_back(
-		    {{draw.model, lod, material, draw.stencil, split(passes, BatchPrimitives::Opaque)},
+		    {{draw.model, lodOf(drawIndex), material, draw.stencil,
+		      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 		     static_cast<std::uint32_t>(drawIndex),
 		     nearest(draw.bounds),
 		     !skinned});
@@ -1841,8 +1913,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				if (!skinned && !CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
 					continue;
 				m_batchScratch.push_back(
-				    {{draw.model, m_drawLods[drawIndex], nullptr, 0,
-				      split(passes, BatchPrimitives::Opaque)},
+				    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
+				      m_drawMeshlets[drawIndex]},
 				     static_cast<std::uint32_t>(drawIndex),
 				     nearest(draw.bounds),
 				     !skinned});
@@ -2341,15 +2413,33 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 
 
 void Renderer::RecordDepthBatches(
-    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade) const
+    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade,
+    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const
 {
 	const DrawPushConstants pushConstants{0u, cascade};
-	vkCmdPushConstants(
-	    commandBuffer, m_meshLayout, kDrawStages, 0, sizeof(DrawPushConstants), &pushConstants);
+	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 	for (const DrawBatch &batch : batches)
 	{
 		const Model &model = *batch.key.model;
+		const ModelLod &lod = model.m_lods[batch.key.lod];
+		if (const VkPipeline pipeline = batch.key.meshlets ? meshlets : indexed;
+		    pipeline != boundPipeline)
+		{
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			boundPipeline = pipeline;
+		}
+		if (batch.key.meshlets)
+		{
+			for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+				if (Records(batch.key, lod.firstPrimitive + index))
+					RecordMeshlets(commandBuffer, batch, lod.firstPrimitive + index, 0, cascade, view);
+			continue;
+		}
+
+		// A meshlet batch's push constants may have replaced the draw's.
+		vkCmdPushConstants(
+		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
 		if (&model != boundModel)
 		{
 			const VkDeviceSize offset = 0;
@@ -2357,7 +2447,6 @@ void Renderer::RecordDepthBatches(
 			vkCmdBindIndexBuffer(commandBuffer, model.m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
 			boundModel = &model;
 		}
-		const ModelLod &lod = model.m_lods[batch.key.lod];
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
 			if (!Records(batch.key, lod.firstPrimitive + index))
@@ -2367,6 +2456,31 @@ void Renderer::RecordDepthBatches(
 			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
 			    batch.firstInstance);
 		}
+	}
+}
+
+
+void Renderer::RecordMeshlets(
+    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
+    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view) const
+{
+	const Model &model = *batch.key.model;
+	const MeshletRange &range = model.m_meshletRanges.at(primitive);
+	const std::uint32_t groups = (range.meshletCount + kMeshletTaskGroup - 1) / kMeshletTaskGroup;
+	const std::uint32_t rows = std::min(kMinTaskWorkGroups, kMinTaskWorkGroupTotal / groups);
+	for (std::uint32_t first = 0; first < batch.instanceCount; first += rows)
+	{
+		const MeshletPushConstants pushConstants{
+		    {materialOffset, cascade, model.m_streamAddress},
+		    model.m_meshletAddress,
+		    range.firstMeshlet,
+		    range.meshletCount,
+		    batch.firstInstance + first,
+		    view};
+		vkCmdPushConstants(
+		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
+		m_pDeviceContext->DrawMeshTasks(
+		    commandBuffer, groups, std::min(rows, batch.instanceCount - first));
 	}
 }
 
@@ -2411,15 +2525,15 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 		{
 			vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 			vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_shadowPipeline);
-
 			// The shadow program reads the frame set alone: the cascades' matrices, the instances and
 			// the skin palette. The texture table is not bound, since it has no fragment stage to read
 			// it.
 			vkCmdBindDescriptorSets(
 			    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0, 1, &frame.frameSet, 0,
 			    nullptr);
-			RecordDepthBatches(commandBuffer, m_shadowBatches[cascade], cascade);
+			RecordDepthBatches(
+			    commandBuffer, m_shadowBatches[cascade], cascade, m_shadowPipeline,
+			    m_meshletShadowPipeline, 1 + cascade);
 		}
 		vkCmdEndRendering(commandBuffer);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
@@ -2467,11 +2581,10 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 
 	vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
-	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_prepassPipeline);
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
-	RecordDepthBatches(commandBuffer, m_viewBatches, 0);
+	RecordDepthBatches(commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0);
 	vkCmdEndRendering(commandBuffer);
 }
 
@@ -2755,7 +2868,7 @@ void Renderer::RecordMeshBatch(
     const Model *&boundModel, bool opaque)
 {
 	const Model &model = *batch.key.model;
-	if (&model != boundModel)
+	if (&model != boundModel && !batch.key.meshlets)
 	{
 		const VkDeviceSize offset = 0;
 		vkCmdBindVertexBuffers(commandBuffer, 0, 1, &model.m_vertexBuffer.handle, &offset);
@@ -2778,16 +2891,22 @@ void Renderer::RecordMeshBatch(
 		if (batch.key.primitives != BatchPrimitives::All &&
 		    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
-		if (material.pipeline != boundPipeline)
+		const VkPipeline pipeline = batch.key.meshlets ? material.meshletPipeline : material.pipeline;
+		if (pipeline != boundPipeline)
 		{
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, material.pipeline);
-			boundPipeline = material.pipeline;
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			boundPipeline = pipeline;
 		}
 
 		// A model's own materials are a block each primitive, its base-colour texture differing.
+		if (batch.key.meshlets)
+		{
+			RecordMeshlets(commandBuffer, batch, primitiveIndex, material.parameterOffset, 0, 0);
+			continue;
+		}
 		const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};
 		vkCmdPushConstants(
-		    commandBuffer, m_meshLayout, kDrawStages, 0, sizeof(DrawPushConstants), &pushConstants);
+		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
 		const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
 		vkCmdDrawIndexed(
 		    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
@@ -2817,7 +2936,7 @@ void Renderer::RecordTransparent(VkCommandBuffer commandBuffer)
 		// from its first.
 		const DrawPushConstants pushConstants{sorted.emitter, 0u};
 		vkCmdPushConstants(
-		    commandBuffer, m_meshLayout, kDrawStages, 0, sizeof(DrawPushConstants), &pushConstants);
+		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
 		const glm::uvec4 &slots = m_emitterDraws[sorted.emitter].gpu.slots;
 		vkCmdDraw(commandBuffer, 6, slots.y, 0, slots.x);
 	}

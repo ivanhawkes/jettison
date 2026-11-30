@@ -64,9 +64,10 @@ MaterialCache::MaterialCache(
 
 void MaterialCache::Init(
     VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, const RenderState &sceneState,
-    const RenderState &transparentState)
+    const RenderState &transparentState, bool meshlets)
 {
 	m_sceneLayout = sceneLayout;
+	m_meshlets = meshlets;
 	m_sceneState = sceneState;
 	m_transparentState = transparentState;
 	m_transcodeTarget =
@@ -293,6 +294,12 @@ const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 	const bool transparent = program.definition.blend == ProgramBlend::Transparent;
 	program.pipeline =
 	    m_pipelines.Get({name, transparent ? m_transparentState : m_sceneState, m_sceneLayout});
+	if (!transparent && m_meshlets && m_pipelines.HasMeshStage(name))
+	{
+		RenderState meshlets = m_sceneState;
+		meshlets.vertices = VertexLayout::Meshlets;
+		program.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout});
+	}
 	return m_programs.emplace(name, std::move(program)).first->second;
 }
 
@@ -391,6 +398,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.resolved = std::move(resolved);
 			material.bound.clear();
 			material.pipeline = program.pipeline;
+			material.meshletPipeline = program.meshletPipeline;
 			material.transparent = program.definition.blend == ProgramBlend::Transparent;
 		}
 		catch (const std::exception &error)
@@ -423,6 +431,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	}
 	material.slots = slots;
 	material.binding.pipeline = material.pipeline;
+	material.binding.meshletPipeline = material.meshletPipeline;
 	material.binding.transparent = material.transparent;
 	return true;
 }
@@ -492,7 +501,8 @@ void MaterialCache::EnsureModel(const Model &model, double time, std::vector<glm
 			}
 		}
 		material.binding = {
-		    m_pDefaultProgram->pipeline, static_cast<std::uint32_t>(parameters.size()), false};
+		    m_pDefaultProgram->pipeline, static_cast<std::uint32_t>(parameters.size()), false,
+		    m_pDefaultProgram->meshletPipeline};
 		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}
 	materials.parameterFrame = m_frame;

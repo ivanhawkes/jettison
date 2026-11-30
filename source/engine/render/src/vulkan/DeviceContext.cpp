@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
 
 #include "vulkan/DeviceChoice.h"
@@ -339,6 +340,13 @@ void DeviceContext::EndDebugLabel(VkCommandBuffer commandBuffer) const
 }
 
 
+void DeviceContext::DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y) const
+{
+	JETTISON_VERIFY(m_pfnCmdDrawMeshTasks != nullptr);
+	m_pfnCmdDrawMeshTasks(commandBuffer, x, y, 1);
+}
+
+
 SwapChainSupportDetails DeviceContext::QuerySwapChainSupport(VkPhysicalDevice device)
 {
 	SwapChainSupportDetails details;
@@ -595,6 +603,10 @@ void DeviceContext::CreateLogicalDevice()
 	features13.dynamicRendering = VK_TRUE;
 	features13.synchronization2 = VK_TRUE;
 
+	// Required of every 1.3 device: a workgroup sized by a named constant, as the meshlet stages'
+	// are, which glslang writes as LocalSizeId.
+	features13.maintenance4 = VK_TRUE;
+
 	// The depth target's stencil is tested by the post passes while its depth is in another layout,
 	// or untouched (docs/rendering-effects.md, "Masks").
 	VkPhysicalDeviceVulkan12Features features12{};
@@ -646,19 +658,39 @@ void DeviceContext::CreateLogicalDevice()
 	m_deviceName = properties.deviceName;
 	deviceFeatures.features.textureCompressionBC = m_blockCompression ? VK_TRUE : VK_FALSE;
 
+	// The meshlet path's task and mesh stages, where the path is on (DeviceCapabilities.h).
+	std::vector<const char *> extensions;
+	if (m_surface != VK_NULL_HANDLE)
+		extensions = deviceExtensions;
+	VkPhysicalDeviceMeshShaderFeaturesEXT meshShaderFeatures{};
+	meshShaderFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
+	if (m_paths.meshlets.enabled)
+	{
+		extensions.push_back(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+		meshShaderFeatures.meshShader = VK_TRUE;
+		meshShaderFeatures.taskShader = VK_TRUE;
+		meshShaderFeatures.pNext = deviceFeatures.pNext;
+		deviceFeatures.pNext = &meshShaderFeatures;
+	}
+
 	VkDeviceCreateInfo createInfo{};
 	createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
 	createInfo.pNext = &deviceFeatures;
 	createInfo.queueCreateInfoCount = static_cast<uint32_t>(queueCreateInfos.size());
 	createInfo.pQueueCreateInfos = queueCreateInfos.data();
-
-	createInfo.enabledExtensionCount =
-	    m_surface != VK_NULL_HANDLE ? static_cast<uint32_t>(deviceExtensions.size()) : 0;
-	createInfo.ppEnabledExtensionNames = deviceExtensions.data();
+	createInfo.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+	createInfo.ppEnabledExtensionNames = extensions.data();
 
 	if (vkCreateDevice(m_physicalDevice, &createInfo, nullptr, &m_logicalDevice) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create logical m_logicalDevice");
+	}
+	if (m_paths.meshlets.enabled)
+	{
+		m_pfnCmdDrawMeshTasks = reinterpret_cast<PFN_vkCmdDrawMeshTasksEXT>(
+		    vkGetDeviceProcAddr(m_logicalDevice, "vkCmdDrawMeshTasksEXT"));
+		if (m_pfnCmdDrawMeshTasks == nullptr)
+			throw std::runtime_error("the device has VK_EXT_mesh_shader but no vkCmdDrawMeshTasksEXT");
 	}
 
 	vkGetDeviceQueue(m_logicalDevice, familyIndicies.graphicsFamily.value(), 0, &m_graphicsQueue);

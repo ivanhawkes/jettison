@@ -1,0 +1,141 @@
+// The mesh programs' vertex outputs, and how a vertex makes them: shared by the vertex stage
+// (mesh.vert) and the meshlets' mesh stage (meshlet.mesh), so the two compute every output the same
+// way, gl_Position above all. With MESHLETS each output is an array over the meshlet's vertices,
+// written at outVertex; without, it is the vertex stage's own, and outVertex is not read. A program
+// that includes this includes draw.glsl, frame.glsl, material_block.glsl and mesh_vertex.glsl first.
+
+#ifndef JETTISON_MESH_STAGE_GLSL
+#define JETTISON_MESH_STAGE_GLSL
+
+#ifdef MESHLETS
+#define PER_VERTEX []
+#define VERTEX_OUT(name) name[outVertex]
+#define VERTEX_POSITION gl_MeshVerticesEXT[outVertex].gl_Position
+#else
+#define PER_VERTEX
+#define VERTEX_OUT(name) name
+#define VERTEX_POSITION gl_Position
+#endif
+
+// Built as shadow_depth with SHADOW_DEPTH, the sun's shadow pass: the same position, deformed the
+// same way, into the cascade the draw names, with no fragment stage. Built as depth_prepass with
+// DEPTH_PREPASS, the opaque depth prepass: the same position into the view, and for its fragment
+// stage (depth_prepass.frag) the view-space normal and the object's ID.
+#if defined(SHADOW_DEPTH) || defined(DEPTH_PREPASS)
+#define DEPTH_ONLY
+#endif
+
+// The prepass's depths are what the opaque pass tests its own against for equality, so every variant
+// has to compute the position the same way, whatever else it computes.
+#ifdef MESHLETS
+out gl_MeshPerVertexEXT
+{
+	invariant vec4 gl_Position;
+} gl_MeshVerticesEXT[];
+#else
+invariant gl_Position;
+#endif
+
+// Built as planet with PLANET, for planet.frag, which works out its texture coordinates and normal
+// from the direction out of the body's centre, and so takes neither these nor the vertex normal. The
+// colour is the material's colour set's, white for none; the texture coordinate sets are the ones the
+// material's slots read, fetched from the model's streams, two to a vec4 and zeros for the rest
+// (mesh_tex_coords.glsl).
+#if !defined(DEPTH_ONLY) && !defined(PLANET)
+#define PULLS_SETS
+layout(location = 0) out vec3 fragColor PER_VERTEX;
+layout(location = 10) out vec4 fragTexCoordSets PER_VERTEX[4];
+#endif
+#if !defined(UNLIT) && !defined(DEPTH_ONLY)
+// Built as unlit with UNLIT, for a program that is not lit and so takes neither.
+#ifndef PLANET
+layout(location = 2) out vec3 fragNormal PER_VERTEX;
+#endif
+layout(location = 3) out vec3 fragRenderPosition PER_VERTEX;
+#endif
+#ifdef TRIPLANAR
+// Triplanar mapping projects along the object's own axes, in the rest pose before deforming, so the
+// texture stays on the surface as the object moves and turns. The position is in metres along
+// those axes - object space times the transform's scale - so a box stretched to a 60-metre hull
+// takes its plating at one size on every face, and the repeat rate is per metre.
+layout(location = 4) out vec3 fragObjectPosition PER_VERTEX;
+layout(location = 5) out vec3 fragObjectNormal PER_VERTEX;
+#endif
+#ifdef DEPTH_PREPASS
+layout(location = 0) out vec3 fragViewNormal PER_VERTEX;
+layout(location = 1) flat out uint fragObject PER_VERTEX;
+#endif
+#ifdef PLANET
+// The direction out of the body's centre in its own axes, +Y its spin axis, and the rotation from
+// those axes to render space for the tangent frame built from it. A body is scaled evenly, so its
+// rotation is the model matrix's columns at unit length.
+layout(location = 4) out vec3 fragBodyDirection PER_VERTEX;
+layout(location = 5) flat out mat3 fragBodyToRender PER_VERTEX;
+// One more than the body's index in the frame's body list (frame.glsl), 0 for a body with neither
+// air nor rings.
+layout(location = 8) flat out uint fragBody PER_VERTEX;
+#endif
+#ifndef DEPTH_ONLY
+// The instance's scale on its material's glow, which every program drawn with this stage takes at
+// this location and multiplies its emissive parameter by.
+layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
+#endif
+
+// The outputs of one vertex of the instance: its position and normal in object space as it is drawn
+// (deformed or not) and at rest, and its sets fetched through the stream table at the address, at
+// the vertex's index in it.
+void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 localNormal,
+                 vec3 restPosition, vec3 restNormal, uvec2 streams, uint vertex)
+{
+	vec4 renderPosition = instance.model * vec4(localPosition, 1.0);
+#ifdef SHADOW_DEPTH
+	VERTEX_POSITION = frame.shadowMatrices[draw.shadowCascade] * renderPosition;
+#else
+	VERTEX_POSITION = frame.projection * frame.view * renderPosition;
+#endif
+#ifdef PULLS_SETS
+	uvec4 sets = MaterialSets();
+	VERTEX_OUT(fragColor) = sets.w == 0u ? vec3(1.0) : FetchColor(streams, sets.w - 1u, vertex).rgb;
+	vec4 texCoordSets[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+	for (uint set = 0u; set < kVertexSets; ++set)
+	{
+		if ((sets.z & (1u << set)) == 0u)
+			continue;
+		vec2 texCoord = FetchTexCoord(streams, set, vertex);
+		if (set % 2u == 0u)
+			texCoordSets[set / 2u].xy = texCoord;
+		else
+			texCoordSets[set / 2u].zw = texCoord;
+	}
+	VERTEX_OUT(fragTexCoordSets) = texCoordSets;
+#endif
+#if !defined(UNLIT) && !defined(DEPTH_ONLY)
+#ifndef PLANET
+	VERTEX_OUT(fragNormal) = normalize(mat3(transpose(inverse(instance.model))) * localNormal);
+#endif
+	VERTEX_OUT(fragRenderPosition) = renderPosition.xyz;
+#endif
+#ifndef DEPTH_ONLY
+	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;
+#endif
+#ifdef DEPTH_PREPASS
+	VERTEX_OUT(fragViewNormal) =
+	    mat3(frame.view) * (mat3(transpose(inverse(instance.model))) * localNormal);
+	VERTEX_OUT(fragObject) = instance.skin.w;
+#endif
+#ifdef TRIPLANAR
+	vec3 scale = vec3(
+	    length(instance.model[0].xyz), length(instance.model[1].xyz), length(instance.model[2].xyz));
+	VERTEX_OUT(fragObjectPosition) = restPosition * scale;
+	VERTEX_OUT(fragObjectNormal) = restNormal;
+#endif
+#ifdef PLANET
+	VERTEX_OUT(fragBodyDirection) = restPosition;
+	VERTEX_OUT(fragBodyToRender) = mat3(
+	    normalize(instance.model[0].xyz), normalize(instance.model[1].xyz),
+	    normalize(instance.model[2].xyz));
+	VERTEX_OUT(fragBody) = instance.skin.z;
+#endif
+}
+
+#endif

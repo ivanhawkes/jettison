@@ -95,6 +95,7 @@ class ModelCache
 		Buffer vertexBuffer{};
 		Buffer indexBuffer{};
 		Buffer streamBuffer{};
+		Buffer meshletBuffer{};
 	};
 
 	// The models' buffers and own materials into the queues, as of this frame.

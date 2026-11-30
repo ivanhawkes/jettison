@@ -1,0 +1,63 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// The meshlets' mesh stage: a workgroup draws one meshlet the task stage kept (meshlet.task), its
+// vertices fetched from its page through the page's stream table and made into the vertex stage's
+// outputs by the same code (mesh_stage.glsl). Built as each meshlet program's mesh stage, with the
+// vertex stage's variants: mesh, unlit (UNLIT), mesh_triplanar (TRIPLANAR), shadow_depth
+// (SHADOW_DEPTH) and depth_prepass (DEPTH_PREPASS).
+
+#define MESHLETS
+#include "draw.glsl"
+#include "frame.glsl"
+#include "material_block.glsl"
+#include "mesh_vertex.glsl"
+#include "meshlet_cull.glsl"
+#include "meshlets.glsl"
+
+// Before the outputs, which it sizes.
+layout(local_size_x = kMeshletMeshGroup) in;
+layout(triangles, max_vertices = kMeshletMaxVertices, max_primitives = kMeshletMaxTriangles) out;
+
+#include "mesh_stage.glsl"
+
+taskPayloadSharedEXT MeshletPayload payload;
+
+// A byte of the page, at its offset from the page's table.
+uint PageByte(uvec2 table, uint offset)
+{
+	return (VertexWords(table).words[offset / 4u] >> ((offset % 4u) * 8u)) & 0xffu;
+}
+
+void main()
+{
+	uint meshlet = payload.meshlets[gl_WorkGroupID.x];
+	Instance instance = instances[payload.instance];
+	MeshletHeader header = MeshletHeader(draw.meshlets);
+	MeshletDrawEntry entry = MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet];
+	uvec2 table = MeshletAddress(entry.table);
+	uint vertexCount = entry.counts & 0xffffu;
+	uint triangleCount = entry.counts >> 16u;
+	SetMeshOutputsEXT(vertexCount, triangleCount);
+	for (uint outVertex = gl_LocalInvocationIndex; outVertex < vertexCount;
+	     outVertex += kMeshletMeshGroup)
+	{
+		uint vertex = entry.firstVertex + outVertex;
+		vec3 position = FetchStream(table, kMeshletPositionStream, vertex).xyz;
+
+		// As the model's loader takes a normal: unit length, and +Z for none.
+		vec3 normal = FetchStream(table, kMeshletNormalStream, vertex).xyz;
+		normal = dot(normal, normal) == 0.0 ? vec3(0.0, 0.0, 1.0) : normalize(normal);
+		WriteVertex(outVertex, instance, position, normal, position, normal, table, vertex);
+	}
+	for (uint triangle = gl_LocalInvocationIndex; triangle < triangleCount;
+	     triangle += kMeshletMeshGroup)
+	{
+		uint at = entry.triangles + triangle * 3u;
+		gl_PrimitiveTriangleIndicesEXT[triangle] =
+		    uvec3(PageByte(table, at), PageByte(table, at + 1u), PageByte(table, at + 2u));
+	}
+}

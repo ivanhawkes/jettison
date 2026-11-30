@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <jettison/render/Camera.h>
+#include <jettison/render/MeshletCull.h>
 #include <jettison/render/PostProcess.h>
 #include <jettison/scene/Components.h>
 
@@ -165,6 +166,9 @@ GpuInstance PackInstance(
 	return {
 	    draw.renderTransform,
 	    glm::uvec4{deform.firstVertex, deform.vertices != 0 ? 1u : 0u, body, objectId},
-	    draw.emissiveScale};
+	    draw.emissiveScale,
+	    glm::vec4{
+	        static_cast<float>(draw.scale), MeshletConeSign(glm::dmat4{draw.renderTransform}), 0.0f,
+	        0.0f}};
 }
 } // namespace Jettison::Render

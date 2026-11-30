@@ -56,8 +56,10 @@ std::size_t PipelineCache::ReloadChanged()
 		std::vector<std::pair<VkPipeline *, VkPipeline>> built;
 		try
 		{
+			// The task stage is every meshlet program's.
 			for (auto &[key, pipeline] : m_pipelines)
-				if (key.program == program)
+				if (key.program == program ||
+				    (program == kMeshletTaskProgram && key.state.vertices == VertexLayout::Meshlets))
 					built.emplace_back(&pipeline, Create(key));
 			for (auto &[key, pipeline] : m_computePipelines)
 				if (key.first == program)
@@ -121,30 +123,41 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	const RenderState &state = key.state;
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 
-	// A depth-only pass writes no colour, and a program for it has no fragment stage to load.
+	// A depth-only pass writes no colour, and a program for it has no fragment stage to load. A
+	// meshlet program's task and mesh stages stand where the vertex stage would.
 	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
-	const VkShaderModule vertexModule = LoadModule(key.program, ShaderStage::Vertex);
-	VkShaderModule fragmentModule = VK_NULL_HANDLE;
+	const bool meshlets = state.vertices == VertexLayout::Meshlets;
+	std::vector<std::pair<VkShaderStageFlagBits, VkShaderModule>> modules;
+	const auto load = [&](const std::string &program, ShaderStage stage, VkShaderStageFlagBits bit)
+	{ modules.emplace_back(bit, LoadModule(program, stage)); };
 	try
 	{
+		if (meshlets)
+		{
+			load(kMeshletTaskProgram, ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
+			load(key.program, ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
+		}
+		else
+			load(key.program, ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
 		if (!depthOnly)
-			fragmentModule = LoadModule(key.program, ShaderStage::Fragment);
+			load(key.program, ShaderStage::Fragment, VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 	catch (...)
 	{
-		vkDestroyShaderModule(device, vertexModule, nullptr);
+		for (const auto &[stage, module] : modules)
+			vkDestroyShaderModule(device, module, nullptr);
 		throw;
 	}
 
-	std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
-	stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-	stages[0].module = vertexModule;
-	stages[0].pName = "main";
-	stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-	stages[1].module = fragmentModule;
-	stages[1].pName = "main";
+	std::vector<VkPipelineShaderStageCreateInfo> stages;
+	for (const auto &[stage, module] : modules)
+	{
+		VkPipelineShaderStageCreateInfo &info = stages.emplace_back();
+		info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+		info.stage = stage;
+		info.module = module;
+		info.pName = "main";
+	}
 
 	VkPipelineVertexInputStateCreateInfo vertexInput{};
 	vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -307,10 +320,12 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	VkGraphicsPipelineCreateInfo pipelineInfo{};
 	pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
 	pipelineInfo.pNext = &rendering;
-	pipelineInfo.stageCount = depthOnly ? 1 : static_cast<uint32_t>(stages.size());
+	pipelineInfo.stageCount = static_cast<uint32_t>(stages.size());
 	pipelineInfo.pStages = stages.data();
-	pipelineInfo.pVertexInputState = &vertexInput;
-	pipelineInfo.pInputAssemblyState = &inputAssembly;
+
+	// A mesh pipeline has neither: its stages make their own vertices and primitives.
+	pipelineInfo.pVertexInputState = meshlets ? nullptr : &vertexInput;
+	pipelineInfo.pInputAssemblyState = meshlets ? nullptr : &inputAssembly;
 	pipelineInfo.pViewportState = &viewportState;
 	pipelineInfo.pRasterizationState = &rasterizer;
 	pipelineInfo.pMultisampleState = &multisampling;
@@ -322,8 +337,8 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	VkPipeline pipeline = VK_NULL_HANDLE;
 	const VkResult result =
 	    vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
-	vkDestroyShaderModule(device, fragmentModule, nullptr);
-	vkDestroyShaderModule(device, vertexModule, nullptr);
+	for (const auto &[stage, module] : modules)
+		vkDestroyShaderModule(device, module, nullptr);
 	if (result != VK_SUCCESS)
 		throw std::runtime_error("failed to create the pipeline for program '" + key.program + "'");
 	m_pDeviceContext->SetDebugName(pipeline, "pipeline-" + key.program);
