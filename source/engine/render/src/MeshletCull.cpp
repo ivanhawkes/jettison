@@ -1,0 +1,169 @@
+#include <jettison/render/MeshletCull.h>
+
+#include <jettison/geometry/Meshlets.h>
+
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+
+namespace Jettison::Render
+{
+// The shaders' own source, as C++: meshlet_cull.glsl is written in the subset of GLSL that GLM
+// accepts.
+namespace Glsl
+{
+using namespace glm;
+#include "meshlet_cull.glsl"
+} // namespace Glsl
+
+static_assert(Glsl::kMeshletNoGroup == kMeshletNoGroup);
+static_assert(sizeof(Glsl::MeshletCullEntry) == sizeof(GpuMeshletCull));
+static_assert(sizeof(Glsl::MeshletGroupEntry) == sizeof(GpuMeshletGroup));
+static_assert(sizeof(Glsl::MeshletView) == sizeof(GpuMeshletView));
+static_assert(Glsl::kMeshletViewPlanes == std::tuple_size_v<decltype(GpuMeshletView::planes)>);
+
+namespace
+{
+glm::vec4 Sphere(const Geometry::MeshletBounds &bounds)
+{
+	return {bounds.centre, bounds.radius};
+}
+
+
+Glsl::MeshletCullEntry ToGlsl(const GpuMeshletCull &meshlet)
+{
+	Glsl::MeshletCullEntry entry;
+	entry.sphere = meshlet.sphere;
+	entry.cone = meshlet.cone;
+	entry.group = meshlet.group;
+	entry.refined = meshlet.refined;
+	entry.unused0 = 0;
+	entry.unused1 = 0;
+	return entry;
+}
+
+
+Glsl::MeshletGroupEntry ToGlsl(const GpuMeshletGroup &group)
+{
+	Glsl::MeshletGroupEntry entry;
+	entry.sphere = group.sphere;
+	entry.error = group.error;
+	return entry;
+}
+
+
+Glsl::MeshletView ToGlsl(const GpuMeshletView &view)
+{
+	Glsl::MeshletView glsl;
+	for (std::size_t plane = 0; plane < view.planes.size(); ++plane)
+		glsl.planes[plane] = view.planes[plane];
+	glsl.pixelsPerRadian = view.pixelsPerRadian;
+	glsl.threshold = view.threshold;
+	glsl.nearPlane = view.nearPlane;
+	glsl.cones = view.cones;
+	return glsl;
+}
+
+
+// A plane facing along the direction, holding points where dot(direction, p) + offset >= 0, with a
+// unit normal.
+glm::vec4 Plane(const glm::dvec3 &direction, double offset)
+{
+	const double length = glm::length(direction);
+	return glm::vec4{glm::dvec4{direction / length, offset / length}};
+}
+} // namespace
+
+
+MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file)
+{
+	MeshletCullTables tables;
+	tables.meshlets.reserve(file.meshlets.size());
+	for (const Geometry::Meshlet &meshlet : file.meshlets)
+		tables.meshlets.push_back(
+		    {Sphere(meshlet.bounds),
+		     {meshlet.coneAxis, meshlet.coneCutoff},
+		     meshlet.group,
+		     meshlet.refined < 0 ? kMeshletNoGroup : static_cast<std::uint32_t>(meshlet.refined),
+		     0,
+		     0});
+	tables.groups.reserve(file.groups.size());
+	for (const Geometry::MeshletGroup &group : file.groups)
+		tables.groups.push_back({Sphere(group.bounds), {group.bounds.error, 0.0f, 0.0f, 0.0f}});
+	return tables;
+}
+
+
+GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selection)
+{
+	GpuMeshletView view;
+	for (std::size_t plane = 0; plane < frustum.planes.size(); ++plane)
+		view.planes[plane] = glm::vec4{frustum.planes[plane]};
+	view.pixelsPerRadian = static_cast<float>(selection.pixelsPerRadian);
+	view.threshold = static_cast<float>(selection.thresholdPixels);
+	view.nearPlane = static_cast<float>(selection.nearPlane);
+	view.cones = 1.0f;
+	return view;
+}
+
+
+GpuMeshletView MakeCascadeMeshletView(const ShadowCascade &cascade, const LodSelection &selection)
+{
+	// The map's x and y run from -1 to 1 and its depth from 1 on the sun's side to 0 on the far side;
+	// each row of the matrix is one of them, as CastsInto reads it.
+	const glm::dmat4 matrix{cascade.matrix};
+	const auto row = [&](int index)
+	{ return glm::dvec3{matrix[0][index], matrix[1][index], matrix[2][index]}; };
+	GpuMeshletView view = MakeMeshletView({}, selection);
+	view.planes[0] = Plane(-row(0), 1.0 - matrix[3][0]);
+	view.planes[1] = Plane(row(0), 1.0 + matrix[3][0]);
+	view.planes[2] = Plane(-row(1), 1.0 - matrix[3][1]);
+	view.planes[3] = Plane(row(1), 1.0 + matrix[3][1]);
+	view.planes[4] = Plane(row(2), matrix[3][2]);
+	view.cones = 0.0f;
+	return view;
+}
+
+
+float MeshletConeSign(const glm::dmat4 &transform)
+{
+	const glm::dmat3 axes{transform};
+	const double squared =
+	    (glm::dot(axes[0], axes[0]) + glm::dot(axes[1], axes[1]) + glm::dot(axes[2], axes[2])) / 3.0;
+	if (squared <= 0.0)
+		return 0.0f;
+	for (int first = 0; first < 3; ++first)
+		for (int second = first; second < 3; ++second)
+		{
+			const double expected = first == second ? squared : 0.0;
+			if (std::abs(glm::dot(axes[first], axes[second]) - expected) >
+			    kUniformScaleTolerance * squared)
+				return 0.0f;
+		}
+	return glm::determinant(axes) < 0.0 ? -1.0f : 1.0f;
+}
+
+
+std::vector<std::uint32_t> CullMeshlets(
+    const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
+    float slack)
+{
+	if (std::size_t{instance.firstMeshlet} + instance.meshletCount > tables.meshlets.size())
+		throw std::out_of_range("an instance's meshlets are past its cull table");
+	const Glsl::MeshletView glslView = ToGlsl(view);
+	std::vector<std::uint32_t> visible;
+	for (std::uint32_t index = instance.firstMeshlet;
+	     index < instance.firstMeshlet + instance.meshletCount; ++index)
+	{
+		const GpuMeshletCull &meshlet = tables.meshlets[index];
+		const GpuMeshletGroup &group = tables.groups.at(meshlet.group);
+		const GpuMeshletGroup &refined =
+		    meshlet.refined == kMeshletNoGroup ? group : tables.groups.at(meshlet.refined);
+		if (Glsl::MeshletVisible(
+		        ToGlsl(meshlet), ToGlsl(group), ToGlsl(refined), instance.model, instance.scale,
+		        instance.coneSign, glslView, slack))
+			visible.push_back(index);
+	}
+	return visible;
+}
+} // namespace Jettison::Render

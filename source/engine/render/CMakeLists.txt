@@ -27,6 +27,7 @@ jettison_add_module(render
 		include/jettison/render/IRenderer.h
 		include/jettison/render/Material.h
 		include/jettison/render/Mesh.h
+		include/jettison/render/MeshletCull.h
 		include/jettison/render/Overlay.h
 		include/jettison/render/Particles.h
 		include/jettison/render/PassList.h
@@ -46,6 +47,7 @@ jettison_add_module(render
 		src/DrawBatches.cpp
 		src/FontFile.cpp
 		src/Material.cpp
+		src/MeshletCull.cpp
 		src/Overlay.cpp
 		src/Particles.cpp
 		src/PassList.cpp
@@ -112,6 +114,7 @@ jettison_add_module(render
 		tests/EnvironmentTests.cpp
 		tests/LargeWorldTests.cpp
 		tests/MaterialTests.cpp
+		tests/MeshletCullTests.cpp
 		tests/ModelTests.cpp
 		tests/OverlayTests.cpp
 		tests/ParticleTests.cpp

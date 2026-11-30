@@ -506,6 +506,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rejected: it decodes every page's positions on the I/O worker for what the cook can do once;
   so was culling without them, which draws the back of every closed model.
   [Rendering](rendering.md#the-meshlet-page-file)
+- **A draw is culled whole on the CPU, its meshlets on the GPU** (2026-11-30, J40). The plan had the
+  GPU cull instances too; the CPU already walks every draw to collect it and culls it in double
+  precision against the horizon, which a float test far from the origin cannot match, so the GPU
+  takes the meshlets within the draws that pass, and the CPU's tests stay one source for both paths.
+  Meshlets are tested one by one rather than by each depth's tree, which [J43](roadmap.md#j43)'s
+  streaming walks, and the benchmark measures. [Rendering](rendering.md#culling-meshlets)
 - **A model's sets are fetched by address through a table of streams, and a material's roles are
   resolved into its block** (2026-11-29, J64). A model has one buffer of its texture coordinate and
   colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,

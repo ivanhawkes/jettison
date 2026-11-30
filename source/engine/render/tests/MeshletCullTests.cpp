@@ -1,0 +1,352 @@
+#include <jettison/render/MeshletCull.h>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <jettison/geometry/Meshlets.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <random>
+#include <span>
+#include <utility>
+#include <vector>
+
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+using Triangle = std::array<glm::vec3, 3>;
+
+// The cooked small asteroid's page file, its pages decoded, and each meshlet's triangles in the mesh's
+// space.
+struct Rock
+{
+	Geometry::MeshletFile file;
+	MeshletCullTables tables;
+	std::vector<std::vector<Triangle>> triangles;
+};
+
+
+Rock LoadRock()
+{
+	std::ifstream stream{
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/asteroids/asteroid-small.meshlets",
+	    std::ios::binary};
+	REQUIRE(stream);
+	const std::vector<char> chars{
+	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::vector<std::byte> bytes(chars.size());
+	std::memcpy(bytes.data(), chars.data(), chars.size());
+
+	Rock rock;
+	rock.file = Geometry::ReadMeshletFile(bytes, "asteroid-small.meshlets");
+	REQUIRE(rock.file.parts.size() == 1);
+	const Geometry::MeshletPart &part = rock.file.parts.front();
+	const auto streams = std::span{rock.file.streams}.subspan(part.firstStream, part.streamCount);
+	REQUIRE(streams.front().name == "POSITION");
+	REQUIRE(streams.front().stride == sizeof(glm::vec3));
+	std::size_t streamBytes = 0;
+	for (const Geometry::MeshletStream &meshletStream : streams)
+		streamBytes += meshletStream.stride;
+	std::vector<std::vector<std::byte>> pages;
+	pages.reserve(rock.file.pages.size());
+	for (std::size_t page = 0; page < rock.file.pages.size(); ++page)
+		pages.push_back(Geometry::DecodeMeshletPage(rock.file, page, "asteroid-small.meshlets"));
+	for (const Geometry::Meshlet &meshlet : rock.file.meshlets)
+	{
+		const std::vector<std::byte> &page = pages[meshlet.page];
+		const std::size_t vertices = rock.file.pages[meshlet.page].vertexCount;
+		const std::byte *pTriangles =
+		    page.data() + (streamBytes * vertices) + (std::size_t{meshlet.firstTriangle} * 3);
+		std::vector<Triangle> &own = rock.triangles.emplace_back();
+		for (std::uint32_t triangle = 0; triangle < meshlet.triangleCount; ++triangle)
+		{
+			Triangle &corners = own.emplace_back();
+			for (std::size_t corner = 0; corner < 3; ++corner)
+			{
+				const auto local =
+				    std::to_integer<std::uint32_t>(pTriangles[(std::size_t{triangle} * 3) + corner]);
+				std::memcpy(
+				    &corners[corner],
+				    page.data() + (std::size_t{meshlet.firstVertex + local} * sizeof(glm::vec3)),
+				    sizeof(glm::vec3));
+			}
+		}
+	}
+	rock.tables = MakeMeshletCullTables(rock.file);
+	return rock;
+}
+
+
+// A view that every sphere is inside, at the threshold, by the cones or not.
+GpuMeshletView OpenView(float threshold, bool cones)
+{
+	GpuMeshletView view;
+	view.planes.fill(glm::vec4{0.0f, 0.0f, 0.0f, 1.0f});
+	view.pixelsPerRadian = 1000.0f;
+	view.threshold = threshold;
+	view.nearPlane = 0.1f;
+	view.cones = cones ? 1.0f : 0.0f;
+	return view;
+}
+
+
+MeshletInstance Instance(const Rock &rock, const glm::dmat4 &transform)
+{
+	return {
+	    glm::mat4{transform}, static_cast<float>(MaxScale(transform)), MeshletConeSign(transform), 0,
+	    static_cast<std::uint32_t>(rock.tables.meshlets.size())};
+}
+
+
+// How many triangles have each edge, its ends welded by position.
+std::map<std::pair<std::array<float, 3>, std::array<float, 3>>, int> Edges(
+    const Rock &rock, std::span<const std::uint32_t> meshlets)
+{
+	const auto key = [](glm::vec3 point) { return std::array{point.x, point.y, point.z}; };
+	std::map<std::pair<std::array<float, 3>, std::array<float, 3>>, int> edges;
+	for (const std::uint32_t meshlet : meshlets)
+		for (const Triangle &triangle : rock.triangles[meshlet])
+			for (std::size_t corner = 0; corner < 3; ++corner)
+			{
+				const std::array<float, 3> from = key(triangle[corner]);
+				const std::array<float, 3> to = key(triangle[(corner + 1) % 3]);
+				++edges[{std::min(from, to), std::max(from, to)}];
+			}
+	return edges;
+}
+
+
+std::size_t TriangleCount(const Rock &rock, std::span<const std::uint32_t> meshlets)
+{
+	std::size_t count = 0;
+	for (const std::uint32_t meshlet : meshlets)
+		count += rock.triangles[meshlet].size();
+	return count;
+}
+} // namespace
+
+
+TEST_CASE("Meshlet culling: the cull tables are the page file's, its groups by the file's index")
+{
+	const Rock rock = LoadRock();
+	REQUIRE(rock.tables.meshlets.size() == rock.file.meshlets.size());
+	REQUIRE(rock.tables.groups.size() == rock.file.groups.size());
+	for (std::size_t index = 0; index < rock.file.meshlets.size(); ++index)
+	{
+		const Geometry::Meshlet &meshlet = rock.file.meshlets[index];
+		const GpuMeshletCull &entry = rock.tables.meshlets[index];
+		CHECK(entry.sphere == glm::vec4{meshlet.bounds.centre, meshlet.bounds.radius});
+		CHECK(entry.cone == glm::vec4{meshlet.coneAxis, meshlet.coneCutoff});
+		CHECK(entry.group == meshlet.group);
+		CHECK(
+		    entry.refined ==
+		    (meshlet.refined < 0 ? kMeshletNoGroup : static_cast<std::uint32_t>(meshlet.refined)));
+	}
+	CHECK(rock.tables.groups.back().error.x == rock.file.groups.back().bounds.error);
+}
+
+
+TEST_CASE("Meshlet culling: the cut is whole at every distance, and coarser further off")
+{
+	const Rock rock = LoadRock();
+
+	// At no threshold to speak of, the finest level whole.
+	const auto finest = CullMeshlets(
+	    OpenView(1.0e-9f, false), Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -50})),
+	    rock.tables);
+	for (const std::uint32_t meshlet : finest)
+		CHECK(rock.tables.meshlets[meshlet].refined == kMeshletNoGroup);
+	CHECK(
+	    finest.size() == static_cast<std::size_t>(std::ranges::count(
+	                         rock.tables.meshlets, kMeshletNoGroup, &GpuMeshletCull::refined)));
+
+	std::size_t last = TriangleCount(rock, finest);
+	std::size_t coarsest = last;
+	for (const double distance : {20.0, 60.0, 200.0, 800.0, 4000.0, 40000.0})
+	{
+		CAPTURE(distance);
+		const auto visible = CullMeshlets(
+		    OpenView(1.0f, false), Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -distance})),
+		    rock.tables);
+		REQUIRE_FALSE(visible.empty());
+
+		// Every edge had by an even number of triangles: no crack opens a border. The simplifier
+		// pinches an edge or two of the cooked asteroid's coarser cuts to four triangles, by its
+		// errors alone too, which a draw shows as nothing.
+		std::size_t pinched = 0;
+		for (const auto &[edge, count] : Edges(rock, visible))
+		{
+			REQUIRE(count % 2 == 0);
+			pinched += count > 2 ? 1 : 0;
+		}
+		CHECK(pinched <= 2);
+		const std::size_t triangles = TriangleCount(rock, visible);
+		CHECK(triangles <= last);
+		last = triangles;
+		coarsest = std::min(coarsest, triangles);
+	}
+	CHECK(coarsest < TriangleCount(rock, finest) / 8);
+
+	// Twice the scale is the same cut twice as far off.
+	const auto scaled = CullMeshlets(
+	    OpenView(1.0f, false),
+	    Instance(rock, glm::scale(glm::translate(glm::dmat4{1.0}, {0, 0, -400}), glm::dvec3{2.0})),
+	    rock.tables);
+	const auto unscaled = CullMeshlets(
+	    OpenView(1.0f, false), Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -200})),
+	    rock.tables);
+	CHECK(scaled == unscaled);
+}
+
+
+TEST_CASE("Meshlet culling: a meshlet outside one of the view's planes is left out, as a draw is")
+{
+	const Rock rock = LoadRock();
+	const glm::dmat4 transform = glm::translate(glm::dmat4{1.0}, {0, 0, -60});
+	const MeshletInstance instance = Instance(rock, transform);
+	const auto cut = CullMeshlets(OpenView(0.05f, false), instance, rock.tables);
+
+	// Only x >= 0 kept, through the rock's middle.
+	GpuMeshletView half = OpenView(0.05f, false);
+	half.planes[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+	Frustum frustum;
+	frustum.planes.fill(glm::dvec4{0.0, 0.0, 0.0, 1.0});
+	frustum.planes[0] = {1.0, 0.0, 0.0, 0.0};
+	const auto visible = CullMeshlets(half, instance, rock.tables);
+	CHECK(visible.size() < cut.size());
+	CHECK_FALSE(visible.empty());
+	for (const std::uint32_t meshlet : cut)
+	{
+		const glm::vec4 sphere = rock.tables.meshlets[meshlet].sphere;
+		const BoundingSphere bounds{
+		    glm::dvec3{transform * glm::dvec4{glm::dvec3{sphere}, 1.0}}, double{sphere.w}};
+		CHECK(std::ranges::binary_search(visible, meshlet) == Intersects(frustum, bounds));
+	}
+}
+
+
+TEST_CASE("Meshlet culling: a meshlet left out by its cone shows the camera only its triangles' backs")
+{
+	const Rock rock = LoadRock();
+	const auto check = [&](const glm::dmat4 &transform)
+	{
+		const MeshletInstance instance = Instance(rock, transform);
+		const auto all = CullMeshlets(OpenView(1.0f, false), instance, rock.tables);
+		const auto fronts = CullMeshlets(OpenView(1.0f, true), instance, rock.tables);
+		CHECK(fronts.size() < all.size());
+		std::size_t culled = 0;
+		for (const std::uint32_t meshlet : all)
+		{
+			if (std::ranges::binary_search(fronts, meshlet))
+				continue;
+			++culled;
+			for (const Triangle &triangle : rock.triangles[meshlet])
+			{
+				std::array<glm::dvec3, 3> corners;
+				for (std::size_t corner = 0; corner < 3; ++corner)
+					corners[corner] =
+					    glm::dvec3{transform * glm::dvec4{glm::dvec3{triangle[corner]}, 1.0}};
+				const glm::dvec3 normal = glm::cross(corners[1] - corners[0], corners[2] - corners[0]);
+				CHECK(glm::dot(normal, corners[0]) >= -1.0e-9);
+			}
+		}
+		return culled;
+	};
+
+	// Turned, scaled the same each way, and mirrored, which turns the winding with it.
+	const glm::dmat4 placed = glm::rotate(
+	    glm::translate(glm::dmat4{1.0}, {3, -2, -40}), 0.7, glm::normalize(glm::dvec3{1, 2, 3}));
+	CHECK(check(placed) > 0);
+	CHECK(check(glm::scale(placed, glm::dvec3{2.5})) > 0);
+	CHECK(check(glm::scale(placed, glm::dvec3{-1.5, 1.5, 1.5})) > 0);
+
+	// Stretched, the cones do not hold, and nothing is left out by one.
+	const MeshletInstance stretched = Instance(rock, glm::scale(placed, glm::dvec3{1.0, 2.0, 1.0}));
+	CHECK(stretched.coneSign == 0.0f);
+	CHECK(
+	    CullMeshlets(OpenView(1.0f, true), stretched, rock.tables) ==
+	    CullMeshlets(OpenView(1.0f, false), stretched, rock.tables));
+}
+
+
+TEST_CASE("Meshlet culling: a transform's cone sign is its mirroring, or 0 where its scale is uneven")
+{
+	const glm::dmat4 turned = glm::rotate(glm::dmat4{1.0}, 1.1, glm::normalize(glm::dvec3{-1, 4, 2}));
+	CHECK(MeshletConeSign(glm::dmat4{1.0}) == 1.0f);
+	CHECK(MeshletConeSign(glm::scale(turned, glm::dvec3{3.0})) == 1.0f);
+	CHECK(MeshletConeSign(glm::scale(turned, glm::dvec3{2.0, -2.0, 2.0})) == -1.0f);
+	CHECK(MeshletConeSign(glm::scale(turned, glm::dvec3{1.0, 1.01, 1.0})) == 0.0f);
+	glm::dmat4 sheared{1.0};
+	sheared[1][0] = 0.1;
+	CHECK(MeshletConeSign(sheared) == 0.0f);
+	CHECK(MeshletConeSign(glm::dmat4{0.0}) == 0.0f);
+}
+
+
+TEST_CASE("Meshlet culling: a cascade's planes keep every sphere that can shadow its map")
+{
+	// A sun's map 40 m across, 200 m deep, looking down a slant, off to one side of the camera.
+	const glm::dmat4 sun = glm::lookAt(
+	    glm::dvec3{10, 100, 20}, glm::dvec3{10, 0, -20}, glm::normalize(glm::dvec3{0, 0.3, -1}));
+	const glm::dmat4 projection = glm::ortho(-20.0, 20.0, -20.0, 20.0, 0.0, 200.0);
+	ShadowCascade cascade;
+	cascade.matrix = glm::mat4{
+	    glm::translate(glm::dmat4{1.0}, {0, 0, 1}) * glm::scale(glm::dmat4{1.0}, {1, 1, -1}) *
+	    projection * sun};
+	const GpuMeshletView view = MakeCascadeMeshletView(cascade, {});
+	CHECK(view.cones == 0.0f);
+
+	std::mt19937 random{7};
+	std::uniform_real_distribution<float> place{-120.0f, 120.0f};
+	std::uniform_real_distribution<float> size{0.0f, 15.0f};
+	std::size_t kept = 0;
+	for (int sample = 0; sample < 20000; ++sample)
+	{
+		const glm::vec3 centre{place(random), place(random), place(random)};
+		const float radius = size(random);
+		const MeshletCullTables one{
+		    {{glm::vec4{centre, radius}, {0, 0, 0, 1}, 0, kMeshletNoGroup, 0, 0}},
+		    {{glm::vec4{centre, radius}, glm::vec4{3.4e38f}}}};
+		const bool inPlanes = !CullMeshlets(view, {glm::mat4{1.0f}, 1.0f, 1.0f, 0, 1}, one).empty();
+		if (CastsInto(cascade, {glm::dvec3{centre}, double{radius}}))
+		{
+			REQUIRE(inPlanes);
+			++kept;
+		}
+	}
+	CHECK(kept > 100);
+}
+
+
+TEST_CASE("Meshlet culling: a slack keeps more when positive and fewer when negative")
+{
+	const Rock rock = LoadRock();
+	CameraView camera;
+	camera.verticalFov = 0.9f;
+	camera.nearPlane = 0.1f;
+	const GpuMeshletView view =
+	    MakeMeshletView(ViewFrustum(camera, 16.0 / 9.0), MakeLodSelection(camera, 1080.0, 1.0));
+	for (const double distance : {15.0, 90.0, 700.0})
+	{
+		CAPTURE(distance);
+		const MeshletInstance instance =
+		    Instance(rock, glm::translate(glm::dmat4{1.0}, {0.4 * distance, 0, -distance}));
+		const auto exact = CullMeshlets(view, instance, rock.tables);
+		const auto lenient = CullMeshlets(view, instance, rock.tables, 1.0e-3f);
+		const auto strict = CullMeshlets(view, instance, rock.tables, -1.0e-3f);
+		CHECK(std::ranges::includes(lenient, exact));
+		CHECK(std::ranges::includes(exact, strict));
+		CHECK_FALSE(exact.empty());
+	}
+}

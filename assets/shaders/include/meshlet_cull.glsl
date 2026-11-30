@@ -1,0 +1,139 @@
+// The meshlets' culling (docs/rendering.md, "Culling meshlets"): which of an instance's meshlets a
+// view draws. A meshlet is drawn when it is in the cut its view's error threshold makes through the
+// hierarchy, its sphere is inside the view's planes, and its cone does not face wholly away from the
+// camera. The cull pass runs it on the GPU, and the renderer's CPU reference (render/MeshletCull.h)
+// compiles it as C++, so the meshlet check compares the GPU with this source and not a copy of it.
+//
+// It is written in the subset of GLSL that GLM also compiles as C++, as clusters.glsl is: no
+// swizzles, no out parameters, no struct constructors, float literals with an f suffix.
+//
+// Everything is in render space, metres from the camera, as a float: the camera is at the origin.
+// Each test takes a slack, a share of the distances it compares, which widens what it keeps when
+// positive and narrows it when negative; only the CPU reference passes one, to tell a disagreement
+// from rounding, and the GPU passes zero.
+
+#ifndef JETTISON_MESHLET_CULL_GLSL
+#define JETTISON_MESHLET_CULL_GLSL
+
+// A meshlet of the finest level, simplified from no group.
+const uint kMeshletNoGroup = 0xffffffffu;
+
+// A group's error for one simplified no further: Geometry::MeshletBounds's FLT_MAX.
+const float kMeshletRootError = 3.4e38f;
+
+const uint kMeshletViewPlanes = 5u;
+
+// A meshlet's entry in its model's cull table: its sphere (centre, radius) and its cone (unit axis,
+// cutoff) in the mesh's space, the group it is in and the group it was simplified from, each an
+// index into the model's group table.
+struct MeshletCullEntry
+{
+	vec4 sphere;
+	vec4 cone;
+	uint group;
+	uint refined;
+	uint unused0;
+	uint unused1;
+};
+
+// A group's entry: its sphere in the mesh's space and its error (x), the error of the meshlets
+// simplified from it.
+struct MeshletGroupEntry
+{
+	vec4 sphere;
+	vec4 error;
+};
+
+// What a view culls against. Its planes face in, a point p inside each when dot(plane.xyz, p) +
+// plane.w >= 0: the camera's frustum, or a shadow cascade's square and far side. Its error threshold
+// in pixels, the pixels an error of a metre covers at a metre (Render::LodSelection), and the near
+// plane, which an error is projected no nearer than. Cones is 1 to cull by cone and 0 not to, as a
+// cascade does not.
+struct MeshletView
+{
+	vec4 planes[kMeshletViewPlanes];
+	float pixelsPerRadian;
+	float threshold;
+	float nearPlane;
+	float cones;
+};
+
+// A sphere of the mesh's in render space: the centre through the instance's transform, the radius
+// times its largest scale.
+vec4 MeshletSphereInView(vec4 sphere, mat4 model, float scale)
+{
+	vec4 centre = model * vec4(sphere.x, sphere.y, sphere.z, 1.0f);
+	return vec4(centre.x, centre.y, centre.z, sphere.w * scale);
+}
+
+// The pixels an error covers at a sphere's nearest point to the camera, or at the near plane, as
+// Render::ProjectedError has it.
+float MeshletProjectedError(vec4 sphere, float error, MeshletView view)
+{
+	float distance = max(length(vec3(sphere)) - sphere.w, view.nearPlane);
+	return error * view.pixelsPerRadian / distance;
+}
+
+// Whether a group's error, scaled, covers more than the threshold where its sphere is: whether the
+// meshlets simplified from it are too coarse to draw.
+bool MeshletGroupTooCoarse(MeshletGroupEntry group, mat4 model, float scale, MeshletView view,
+                           float slack)
+{
+	if (group.error.x >= kMeshletRootError)
+		return true;
+	vec4 sphere = MeshletSphereInView(group.sphere, model, scale);
+	return MeshletProjectedError(sphere, group.error.x * scale, view) > view.threshold * (1.0f - slack);
+}
+
+// Whether the meshlet is in the cut: its own group too coarse, so nothing coarser draws in its place,
+// and the group it was simplified from, whose error is its own, not. Every meshlet of a group reads
+// the same group's entry, so they agree, and a group's sphere holds its finer groups' and its error
+// is no less than theirs, so the cut through the hierarchy is whole, with no crack and no overlap.
+bool MeshletInCut(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
+                  mat4 model, float scale, MeshletView view, float slack)
+{
+	if (!MeshletGroupTooCoarse(group, model, scale, view, slack))
+		return false;
+	return meshlet.refined == kMeshletNoGroup ||
+	       !MeshletGroupTooCoarse(refined, model, scale, view, -slack);
+}
+
+// Whether a sphere in render space is inside every one of the view's planes, or crosses one.
+bool MeshletInView(vec4 sphere, MeshletView view, float slack)
+{
+	vec3 centre = vec3(sphere);
+	float allowance = sphere.w + slack * (length(centre) + sphere.w);
+	for (uint plane = 0u; plane < kMeshletViewPlanes; ++plane)
+		if (dot(vec3(view.planes[plane]), centre) + view.planes[plane].w < -allowance)
+			return false;
+	return true;
+}
+
+// Whether every one of the meshlet's triangles faces away from the camera: its cone's axis through
+// the transform, flipped by the cone sign where the transform mirrors, as the rasteriser's winding
+// is (meshopt's rule with the sphere, docs/rendering.md, "The meshlet page file"). The sign is 0 for
+// a transform whose scale is not the same along every axis, which the cone does not hold under.
+bool MeshletFacesAway(vec4 sphere, vec4 cone, mat4 model, float coneSign, float slack)
+{
+	if (coneSign == 0.0f || cone.w >= 1.0f)
+		return false;
+	vec3 axis = normalize(mat3(model) * vec3(cone)) * coneSign;
+	vec3 centre = vec3(sphere);
+	float distance = length(centre);
+	return dot(centre, axis) >= cone.w * distance + sphere.w + slack * (distance + sphere.w);
+}
+
+// Whether the view draws the instance's meshlet. The refined group's entry is read only when the
+// meshlet has one.
+bool MeshletVisible(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
+                    mat4 model, float scale, float coneSign, MeshletView view, float slack)
+{
+	if (!MeshletInCut(meshlet, group, refined, model, scale, view, slack))
+		return false;
+	vec4 sphere = MeshletSphereInView(meshlet.sphere, model, scale);
+	if (!MeshletInView(sphere, view, slack))
+		return false;
+	return view.cones == 0.0f || !MeshletFacesAway(sphere, meshlet.cone, model, coneSign, slack);
+}
+
+#endif

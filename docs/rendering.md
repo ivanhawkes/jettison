@@ -744,6 +744,40 @@ children's; the file the same bytes twice and read back as written; each of the 
 its bounds; no part for the skinned arm; and a file cut short or long, not one, or with a meshlet,
 refined group, page, node, error, stride or part out of range refused, naming it.
 
+
+### Culling meshlets
+
+Which of a draw's meshlets a view draws, in `assets/shaders/include/meshlet_cull.glsl`, which the
+cull pass runs and the CPU reference (`render/MeshletCull.h`) compiles as C++, as the cluster grid's
+source is. A draw is first culled whole on the CPU, in double precision, as every draw is
+([collecting and culling](#collecting-and-culling)): the frustum, the horizon, too small to see,
+and for a cascade `CastsInto`. Its meshlets are then tested in float, in render space, each on its
+own: a meshlet is drawn when all three hold.
+
+- **The cut.** Its own group's error, scaled by the draw's largest scale and projected at the
+  group's sphere as `ProjectedError` projects a level's, covers more than the threshold, so nothing
+  coarser draws in its place; and the group it was simplified from, whose error is its own, does
+  not (a meshlet of the finest level has none). Every meshlet of a group reads that group's entry,
+  and a group's sphere holds its finer groups' with an error no less than theirs, so the cut is
+  whole: no crack, no overlap. It is the threshold's rule for levels of detail (`SelectLod`), per
+  group, without the hysteresis, which a meshlet's swap does not need. The cooked asteroid's coarser
+  cuts pinch an edge or two to four triangles, by the errors alone as well: the simplifier's, and
+  invisible.
+- **The planes.** Its sphere is inside each of the view's five planes, facing in: the camera's
+  frustum's near plane and sides, or a cascade's map's four sides and its far side, which hold the
+  prism `CastsInto` tests without its rounded corners, so the planes keep every sphere it keeps.
+- **The cone.** The meshlet does not face wholly away from the camera ([its cone](#the-meshlet-page-file)),
+  its axis through the draw's transform and flipped where the transform mirrors, as the
+  rasteriser's winding is. A cone holds only under a scale the same along every axis with no shear
+  (`MeshletConeSign`, within a ten-thousandth), so any other draw is not culled by cone. A cascade
+  culls by none, since a meshlet facing away from the camera may face the sun.
+
+A cascade draws the camera's cut, so a shadow is the geometry the view draws. The meshlets are tested
+one by one, not by walking each depth's tree: the tree is the streaming's ([J43](roadmap.md#j43)),
+which stops at what is resident. Each test takes a slack, a share of the distances it compares,
+keeping more when positive and fewer when negative; the GPU's is zero, and the meshlet check uses
+one to tell a disagreement from rounding.
+
 ### Cameras
 
 The renderer draws from the scene's active camera (`Render::ActiveCameraView`). Its projection is

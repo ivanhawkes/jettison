@@ -1,0 +1,109 @@
+#pragma once
+
+#include <glm/glm.hpp>
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include <jettison/render/Culling.h>
+#include <jettison/render/Shadows.h>
+
+namespace Jettison::Geometry
+{
+struct MeshletFile;
+}
+
+namespace Jettison::Render
+{
+// Which of an instance's meshlets a view draws (docs/rendering.md, "Culling meshlets"), on the CPU.
+// The tests are assets/shaders/include/meshlet_cull.glsl compiled as C++, the source the cull pass
+// runs, so this reference and the render suite's tests check that source rather than a copy of it.
+// An instance is the CPU's to cull whole first, in double precision, as every draw is (Culling.h):
+// these are the tests within it, in float, in render space.
+
+// A meshlet simplified from no group (GpuMeshletCull::refined).
+inline constexpr std::uint32_t kMeshletNoGroup = 0xffff'ffffu;
+
+// A meshlet's entry in its model's cull table, std430, as meshlet_cull.glsl's MeshletCullEntry: its
+// sphere (centre, radius) and cone (unit axis, cutoff) in the mesh's space, and its group and the
+// group it was simplified from (kMeshletNoGroup for one of the finest level's), by their index in the
+// model's group table.
+struct GpuMeshletCull
+{
+	glm::vec4 sphere{0.0f};
+	glm::vec4 cone{0.0f, 0.0f, 0.0f, 1.0f};
+	std::uint32_t group{0};
+	std::uint32_t refined{kMeshletNoGroup};
+	std::uint32_t unused0{0};
+	std::uint32_t unused1{0};
+};
+static_assert(sizeof(GpuMeshletCull) == 48);
+
+// A group's entry, as MeshletGroupEntry: its sphere in the mesh's space, and its error in x.
+struct GpuMeshletGroup
+{
+	glm::vec4 sphere{0.0f};
+	glm::vec4 error{0.0f};
+};
+static_assert(sizeof(GpuMeshletGroup) == 32);
+
+// What a view culls against, std430, as MeshletView: five planes facing in, a point p inside each
+// when dot(plane.xyz, p) + plane.w >= 0; the error threshold and what it is projected by
+// (LodSelection); and cones, 1 to cull by cone and 0 not to.
+struct GpuMeshletView
+{
+	std::array<glm::vec4, 5> planes{};
+	float pixelsPerRadian{1.0f};
+	float threshold{1.0f};
+	float nearPlane{0.1f};
+	float cones{1.0f};
+};
+static_assert(sizeof(GpuMeshletView) == 96);
+
+// A page file's cull tables: an entry for each of its meshlets and each of its groups, in the file's
+// order, the indices the file's.
+struct MeshletCullTables
+{
+	std::vector<GpuMeshletCull> meshlets;
+	std::vector<GpuMeshletGroup> groups;
+};
+
+MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file);
+
+// The camera's view: its frustum and level-of-detail selection, culling by cone.
+GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selection);
+
+// A shadow cascade's view: the four sides of its map's square and its far side, which hold the prism
+// CastsInto tests, without its rounded corners, so a sphere it keeps the planes keep; the camera's
+// selection, so the cascade draws the meshlets the view does; and no cones, since a meshlet facing
+// away from the camera may still face the sun.
+GpuMeshletView MakeCascadeMeshletView(const ShadowCascade &cascade, const LodSelection &selection);
+
+// The cone sign of an instance's transform (meshlet_cull.glsl's MeshletFacesAway): 1, or -1 where
+// it mirrors, for a transform whose scale is the same along its three axes and which shears nothing,
+// within kUniformScaleTolerance; 0 for any other, which the cones do not hold under.
+float MeshletConeSign(const glm::dmat4 &transform);
+
+// How far a transform's axes may stray from one length and from square to each other, as a share
+// of their length squared, and still be uniform: a millionth of the scale and a little more than a
+// float's rounding of a rotation.
+inline constexpr double kUniformScaleTolerance = 1.0e-4;
+
+// An instance of a part's meshlets: its transform to render space, its largest scale and cone sign,
+// and its part's meshlets, a range of its model's cull table.
+struct MeshletInstance
+{
+	glm::mat4 model{1.0f};
+	float scale{1.0f};
+	float coneSign{1.0f};
+	std::uint32_t firstMeshlet{0};
+	std::uint32_t meshletCount{0};
+};
+
+// The meshlets the view draws of the instance, by their index in the table, in order. A positive
+// slack keeps more and a negative one fewer (meshlet_cull.glsl); the GPU's own is zero.
+std::vector<std::uint32_t> CullMeshlets(
+    const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,
+    float slack = 0.0f);
+} // namespace Jettison::Render
