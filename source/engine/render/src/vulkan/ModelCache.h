@@ -39,12 +39,23 @@ class MaterialCache;
 // shape, colour and inner radius. Neither is keyed on an address, so a scene reload that frees one
 // model and makes another where it was cannot be mistaken for the old one.
 //
-// Nothing a frame in flight may read is freed on the spot. A model that a reload replaced, or that no
-// scene draws any more, hands its buffers to a queue that waits out kFramesInFlight frames, and its
+// A model that no frame has resolved for kModelIdleFrames is released while the scene runs, so a scene
+// that spawns and removes entities of many different models does not fill the page pool with ones
+// nothing draws (ReleaseUnresolved); a replaced scene releases the ones its new contents do not
+// resolve at once.
+//
+// Nothing a frame in flight may read is freed on the spot. A model that a reload replaced, or that
+// nothing draws any more, hands its buffers to a queue that waits out kFramesInFlight frames, and its
 // own materials to the material cache's, which waits the same.
 class ModelCache
 {
   public:
+	// How many frames a model goes unresolved before ReleaseUnresolved lets it go: five seconds at 60
+	// frames a second, long enough that a layer hidden for a moment, or a model out of the scene for
+	// one, is found loaded when it returns, and short enough that a pool of many models is not held by
+	// the ones a scene dropped.
+	static constexpr std::uint64_t kModelIdleFrames = 300;
+
 	// The files are the resource manager's, which the loader reads each model's page file from
 	// beside its GLB (ReadModelMeshlets).
 	ModelCache(
@@ -110,9 +121,12 @@ class ModelCache
 	// reports.
 	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
 
-	// Releases every model this frame did not resolve: after a scene reload, the ones the new scene
-	// does not draw.
-	void ReleaseUnresolved();
+	// Releases every model that no Resolve or Prefetch has stamped for more than idleFrames frames:
+	// with 0, every model this frame did not resolve, as after a scene reload, the ones the new scene
+	// does not draw; called each frame with kModelIdleFrames, the ones nothing has asked for in a
+	// while. A file's handle is released (so a load in flight is dropped, and a model another handle
+	// keeps stays), and a shape retired.
+	void ReleaseUnresolved(std::uint64_t idleFrames);
 
 	// Asks for the mesh's model file now, as Resolve does, without drawing it, and once it is loaded
 	// for the library materials its primitives bind (MaterialCache::Prefetch), and says whether it is

@@ -2,13 +2,18 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
+#include <jettison/animation/RigLoader.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
@@ -24,6 +29,16 @@ constexpr std::uint32_t kFramesInFlight = 2;
 
 // The buffers a model makes with no meshlets: its vertices, its indices and its streams.
 constexpr std::uint32_t kBuffersAModel = 3;
+
+// The cooked models' pinned pages are one each, so a pool of as many slots as models fills.
+constexpr std::uint32_t kPoolSlots = 3;
+
+constexpr std::array<const char *, kPoolSlots> kModels{
+    "models/asteroids/asteroid-small.glb", "models/asteroids/asteroid-chunk.glb",
+    "models/asteroids/asteroid-shard.glb"};
+
+// The model after them, which the pool has no room for until they are released.
+constexpr const char *kBeyondPool = "models/station/station-corridor.glb";
 
 std::unique_ptr<Model> Triangle(const std::string &name)
 {
@@ -80,4 +95,92 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 
 	cache.Destroy();
 	CHECK(device.context->LiveAllocations() == before);
+}
+
+
+TEST_CASE("ModelCache: models nothing asks for are released while the scene runs, freeing the page pool")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(true, kPoolSlots);
+
+	std::uint64_t frame = 0;
+	const auto step = [&](std::span<const char *const> drawn)
+	{
+		++frame;
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		manager.Update();
+		for (const char *path : drawn)
+		{
+			Scene::MeshComponent mesh;
+			mesh.model = path;
+			cache.Resolve(mesh);
+		}
+		cache.ReleaseUnresolved(ModelCache::kModelIdleFrames);
+	};
+	const auto usedSlots = [&]
+	{
+		FrameStats stats;
+		cache.ReportShares(stats);
+		return stats.poolUsedSlots;
+	};
+	const auto drawsByMeshlets = [&](const char *path)
+	{
+		Scene::MeshComponent mesh;
+		mesh.model = path;
+		const ModelSet *pSet = cache.Resolve(mesh);
+		REQUIRE(pSet != nullptr);
+		REQUIRE_FALSE(pSet->meshes.empty());
+		return pSet->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE;
+	};
+
+	// Distinct models spawned one after another fill the pool, one page each, and the one past it
+	// draws indexed.
+	std::vector<const char *> drawn;
+	for (const char *path : kModels)
+	{
+		drawn.push_back(path);
+		step(drawn);
+		step(drawn);
+	}
+	CHECK(usedSlots() == kPoolSlots);
+	for (const char *path : kModels)
+		CHECK(drawsByMeshlets(path));
+	drawn.push_back(kBeyondPool);
+	step(drawn);
+	step(drawn);
+	CHECK_FALSE(drawsByMeshlets(kBeyondPool));
+
+	// Removed, they stay while a layer hidden for a moment would come back, and go once none has been
+	// asked for in kModelIdleFrames.
+	drawn.clear();
+	for (std::uint64_t idle = 0; idle < ModelCache::kModelIdleFrames; ++idle)
+		step(drawn);
+	CHECK(usedSlots() == kPoolSlots);
+	step(drawn);
+	for (std::uint32_t wait = 0; wait < kFramesInFlight; ++wait)
+		step(drawn);
+	CHECK(usedSlots() == 0);
+
+	// A model added after them has the pool, and draws by meshlets.
+	drawn.push_back(kBeyondPool);
+	step(drawn);
+	step(drawn);
+	CHECK(drawsByMeshlets(kBeyondPool));
+	CHECK(usedSlots() == 1);
+
+	cache.Destroy();
 }

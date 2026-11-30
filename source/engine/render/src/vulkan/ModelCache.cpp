@@ -237,22 +237,22 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 }
 
 
-void ModelCache::ReleaseUnresolved()
+void ModelCache::ReleaseUnresolved(std::uint64_t idleFrames)
 {
 	std::erase_if(
 	    m_files,
-	    [this](auto &entry)
+	    [this, idleFrames](auto &entry)
 	    {
-		    if (entry.second.resolvedFrame == m_frame)
+		    if (entry.second.resolvedFrame + idleFrames >= m_frame)
 			    return false;
 		    m_resources.Release(entry.second.handle);
 		    return true;
 	    });
 	std::erase_if(
 	    m_shapes,
-	    [this](auto &entry)
+	    [this, idleFrames](auto &entry)
 	    {
-		    if (entry.second.resolvedFrame == m_frame)
+		    if (entry.second.resolvedFrame + idleFrames >= m_frame)
 			    return false;
 		    Retire(*entry.second.models);
 		    return true;

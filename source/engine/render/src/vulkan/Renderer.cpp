@@ -2446,7 +2446,8 @@ bool Renderer::Render(
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene
 	// whose contents were replaced leaves none of them stale: the ones the new contents still draw
 	// are kept, loads in flight and all, and the rest are released once this frame has resolved
-	// the new contents' own, into queues that wait out the frames in flight.
+	// the new contents' own, into queues that wait out the frames in flight. A model nothing has
+	// resolved for ModelCache::kModelIdleFrames goes the same way as the scene runs.
 	const bool sceneReplaced = m_sceneGeneration && *m_sceneGeneration != scene.Generation();
 	m_sceneGeneration = scene.Generation();
 
@@ -2468,11 +2469,9 @@ bool Renderer::Render(
 
 	// The materials first: a draw's batch is keyed on the one it resolved to.
 	WriteMaterials(frame, draws, presentationTime);
+	m_pModels->ReleaseUnresolved(sceneReplaced ? 0 : ModelCache::kModelIdleFrames);
 	if (sceneReplaced)
-	{
-		m_pModels->ReleaseUnresolved();
 		m_pMaterials->ReleaseUnresolved();
-	}
 	WriteFrame(frame, scene.Registry(), camera, draws, seconds);
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && frame.gridReadback.handle == VK_NULL_HANDLE)

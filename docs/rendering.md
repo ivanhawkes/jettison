@@ -451,6 +451,14 @@ with joints that a node draws with no skin is refused too.
 A procedural shape (`render/Procedural.h`: UV, ico and cube spheres, rings, cylinders, boxes) is
 made on first use, each with five levels of detail but the box, which has one.
 
+A model, file or shape, that no draw or prefetch has asked for in `ModelCache::kModelIdleFrames` (300
+frames, five seconds at 60) is released while the scene runs (`ModelCache::ReleaseUnresolved`), so a
+scene that spawns and removes entities of many different models does not fill the page pool with ones
+nothing draws; one asked for again later loads again. A replaced scene releases the models its new
+contents do not name at once, after the frame that resolved theirs. A file's handle is released, so a
+load still in flight is dropped and a model another handle holds stays, and the models' buffers and
+meshlet slots wait out the frames in flight as any retired model's do.
+
 A scene's models are asked for as it loads (`IRenderer::PrefetchScene`), not the first frame that
 draws each, and the shell holds the scene behind a full fade until every model file it names, and
 the library materials those bind with their textures ([the material library](#the-material-library)),
