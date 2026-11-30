@@ -61,6 +61,10 @@ class ModelCache;
 class Overlay;
 class OverlayRenderer;
 
+// The frame's meshlet counts (meshlets.glsl's MeshletCounts): two words a view, its triangles kept
+// and then its meshlets.
+inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews;
+
 // The frame, as the declared pass list docs/rendering.md describes ("The frame"): the sun's
 // shadow cascades, each a depth-only rendering of every draw into one layer of the shadow map; the
 // cluster passes (the index list's allocator zeroed, then the clusters' bounds and the lights
@@ -375,6 +379,11 @@ class Renderer
 		std::vector<MeshletCheckInstance> meshletCheckInstances;
 		std::uint32_t meshletCheckWords{0};
 
+		// The meshlets the task stage kept and their triangles, by view (MeshletCounts), counted on
+		// the device for the frame's stats and read once the slot's fence is next waited on.
+		Buffer meshletCounts{};
+		bool meshletCountsPending{false};
+
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
 		// to its file once the slot's fence is next waited on (or as the renderer is destroyed).
 		Buffer screenshotReadback{};
@@ -521,6 +530,9 @@ class Renderer
 	// batch its first bit, in its GpuInstance and the frame's list, and the bits' buffer cleared; and
 	// its comparison once the slot's fence is waited on.
 	void PlanMeshletCheck(FrameData &frame);
+
+	// The frame's meshlet counts zeroed, and their address set, where the meshlet path is on.
+	void ClearMeshletCounts(FrameData &frame);
 	void CheckMeshlets(FrameData &frame);
 
 	// The frame's debug lines into the slot's vertex buffer; how many are depth-tested.
@@ -551,10 +563,11 @@ class Renderer
 
 	// A meshlet batch's primitive: the task stage over its meshlets, a row of the dispatch for each of
 	// the batch's instances, in as many dispatches as every device takes, with the draw's material
-	// block and cascade (draw.glsl).
+	// block and cascade (draw.glsl). A counted draw adds what it keeps to the frame's meshlet counts:
+	// the camera's view is drawn by the prepass and the opaque pass alike, and counted once.
 	void RecordMeshlets(
 	    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
-	    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view) const;
+	    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view, bool counted) const;
 
 	// Whether a batch records a primitive of its level (BatchPrimitives): by the pass of the model's
 	// own material for it, which the material cache placed this frame, when the batch is of one pass.
@@ -819,6 +832,11 @@ class Renderer
 	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.
 	VkDeviceAddress m_meshletKeptAddress{0};
 	std::vector<std::uint32_t> m_meshletKeptScratch;
+
+	// The frame's meshlet counts' address, which the opaque and shadow passes' meshlet draws push, and
+	// the counts as the last slot waited on left them: each view's triangles, then its meshlets.
+	VkDeviceAddress m_meshletCountsAddress{0};
+	std::array<std::uint32_t, kMeshletCountWords> m_meshletCounts{};
 	ClusterCheckTotals m_clusterChecks;
 
 	// This frame's line vertices: the depth-tested ones, then the overlay.

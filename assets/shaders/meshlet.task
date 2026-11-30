@@ -24,6 +24,7 @@ layout(local_size_x = kMeshletTaskGroup) in;
 taskPayloadSharedEXT MeshletPayload payload;
 
 shared uint kept[kMeshletTaskGroup];
+shared uint keptTriangles[kMeshletTaskGroup];
 
 void main()
 {
@@ -33,6 +34,7 @@ void main()
 	uint meshlet = draw.firstMeshlet + index;
 	bool keep = false;
 	uint checkBit = kMeshletUnchecked;
+	uint triangles = 0u;
 	if (index < draw.meshletCount)
 	{
 		MeshletHeader header = MeshletHeader(draw.meshlets);
@@ -48,10 +50,13 @@ void main()
 		uint firstBit = floatBitsToUint(instance.meshlet.z);
 		if (keep && any(notEqual(draw.kept, uvec2(0u))) && firstBit != kMeshletUnchecked)
 			checkBit = firstBit + meshlet;
+		if (keep && any(notEqual(draw.counts, uvec2(0u))))
+			triangles = MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet].counts >> 16u;
 	}
 	if (checkBit != kMeshletUnchecked)
 		atomicOr(MeshletKept(draw.kept).words[checkBit / 32u], 1u << (checkBit % 32u));
 	kept[local] = keep ? 1u : 0u;
+	keptTriangles[local] = triangles;
 	barrier();
 
 	uint place = 0u;
@@ -65,5 +70,16 @@ void main()
 	uint count = 0u;
 	for (uint each = 0u; each < kMeshletTaskGroup; ++each)
 		count += kept[each];
+
+	// One invocation adds the workgroup's to the frame's counts, which take one atomic a workgroup.
+	if (local == 0u && count > 0u && any(notEqual(draw.counts, uvec2(0u))))
+	{
+		uint keptTotal = 0u;
+		for (uint each = 0u; each < kMeshletTaskGroup; ++each)
+			keptTotal += keptTriangles[each];
+		MeshletCounts counts = MeshletCounts(draw.counts);
+		atomicAdd(counts.words[2u * draw.view], keptTotal);
+		atomicAdd(counts.words[2u * draw.view + 1u], count);
+	}
 	EmitMeshTasksEXT(count, 1u, 1u);
 }

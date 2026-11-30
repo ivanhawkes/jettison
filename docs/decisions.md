@@ -443,7 +443,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   growth would rewrite the descriptor sets of frames still in flight; the deformed vertices
   bound as a vertex buffer, which needs a draw for each instance and serves neither J47 nor a mesh
   shader. Mesh shaders
-  ([J40](roadmap.md#j40)) leave skinned draws on the indexed path, as their plan has it.
+  ([J40](history.md#j40)) leave skinned draws on the indexed path.
   [Rendering](rendering.md#the-deform-pass)
 - **A model file is a model for each mesh, drawn once for each node** (2026-11-29, J51). A file's
   geometry is a `Render::Model` for each glTF mesh a node draws (`Render::ModelSet`), and each
@@ -498,8 +498,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   ([J64](history.md#j64)). Indices into the GLB's vertices alone were rejected: the streams would
   have to stay loaded whole, and they are the bulk of a model's memory, which [J43](roadmap.md#j43)
   streams. The meshlet size, 128 vertices and 128 triangles, was chosen by the cooked meshlets'
-  fill, 99% against 74 to 82% for the plan's other two, before a GPU draws them; J40 times the
-  three. [Rendering](rendering.md#the-meshlet-page-file)
+  fill, 99% against 74 to 82% for the plan's other two, before a GPU drew them; J40 timed the
+  three drawn and found none 15% faster, so it stands. [Rendering](rendering.md#the-meshlet-page-file)
 - **Each meshlet's normal cone is cooked into its page file** (2026-11-30, the user's; J40). The cull
   pass leaves out a meshlet turned wholly away from the viewer by its cone, an axis and a cutoff
   from `meshopt_computeMeshletBounds`, four words a meshlet. Computing the cones at load was
@@ -525,7 +525,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,
   type and, for texture coordinates, its range, then the streams as the cooked GLB stores them. A
   draw pushes the table's device address and the vertex stage fetches the sets its material's block
-  names, so the mesh shaders ([J40](roadmap.md#j40)) read a page's streams through the same entries
+  names, so the mesh shaders ([J40](history.md#j40)) read a page's streams through the same entries
   at the page's address, and hit shading ([J47](roadmap.md#j47)) a geometry's table by its address,
   with one decoder for all three. A material's roles are matched to a model's on the CPU, once for
   each set of roles it is drawn on, and the sets written into its block, which hit shading reads as

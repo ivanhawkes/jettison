@@ -481,8 +481,9 @@ the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
 
 A model's texture coordinate sets (`TEXCOORD_n`) and colour sets (`COLOR_n`), up to eight of each
 (`Geometry::kMaxVertexSets`), are streams of their own rather than part of the fixed vertex
-(`Render::Vertex`), which keeps the position, the normal and the skin until the mesh shaders of
-[J40](roadmap.md#j40) pull those too. A set is named by a role, so a material written for one asset
+(`Render::Vertex`), which keeps the position, the normal and the skin for the indexed path; a
+meshlet page's table carries the position and normal as two streams more ([drawing
+meshlets](#drawing-meshlets)). A set is named by a role, so a material written for one asset
 reads the right set on another whose sets differ in number and order
 ([decided](decisions.md#rendering)); the roles are Manifest's art standards'
 ([texture coordinate sets](../../manifest/docs/art-standards.md#texture-coordinate-sets)).
@@ -553,8 +554,8 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
   position and normal sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
   of the texture coordinate or colour sets is copied, since the indices are the model's
-  ([decided](decisions.md#rendering)). Skinned draws stay on the indexed path when the mesh shaders
-  come ([J40](roadmap.md#j40)).
+  ([decided](decisions.md#rendering)). Skinned draws stay on the indexed path ([drawing
+  meshlets](#drawing-meshlets)).
 - **Synchronisation.** The deformed vertices are a buffer of the pass list (`deformed-vertices`),
   written by `deform` and read by the vertex stages of `sun-shadows`, `depth-prepass` and
   `opaque`, so the plan puts the barrier between them. It is bound as a storage buffer, not read by
@@ -695,8 +696,8 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
   `meshopt_computeMeshletBounds`: a unit axis and a cutoff, the sine of the widest angle between a
   triangle's normal and the axis (0 for a flat meshlet, 1 for one facing too widely to cull). A
   viewer at `v` sees only the backs of its triangles when `dot(centre - v, axis) >= cutoff *
-  |centre - v| + radius`, with its sphere's centre and radius, so the cull pass of
-  [J40](roadmap.md#j40) leaves it out.
+  |centre - v| + radius`, with its sphere's centre and radius, so the task stage leaves it
+  out ([culling meshlets](#culling-meshlets)).
 - **Vertices.** A meshlet's vertices are its own, every attribute of the primitive's as the GLB
   stores it (the same component type, normalisation and count, each vertex's value padded to whole
   words), so one fetch serves a page and the GLB's streams alike ([texture coordinate
@@ -736,7 +737,19 @@ The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry:
 
   The meshlets, file and cook are the 81,920-triangle asteroid's; the fills range over all five
   meshes. 128 and 128 fills its meshlets where the others leave a fifth to a quarter empty, its file
-  4% smaller than 64 and 124's and 7% larger than 128 and 256's. Their time on a GPU waits for [J40](roadmap.md#j40), which draws them.
+  4% smaller than 64 and 124's and 7% larger than 128 and 256's. Drawn, on 2026-11-30 in Release,
+  each size cooked and its mesh stage declared to match, the benchmark scene
+  ([benchmark](build-and-gates.md#benchmark)) took this mean GPU time a frame, the median of runs
+  alternated between the sizes:
+
+  | Size | RTX 5060 Ti, 640 x 360 | RTX 5070 Ti, 1920 x 1080 | Lavapipe, 640 x 480 | Meshlets kept in view |
+  | --- | --- | --- | --- | --- |
+  | 64 and 124 | 0.713 ms | 1.055 ms | 316 ms | 7,292 |
+  | 128 and 128 | 0.651 ms | 1.075 ms | 290 ms | 5,511 |
+  | 128 and 256 | 0.688 ms | 1.079 ms | 343 ms | 3,841 |
+
+  None is the 15% faster the plan asked of a change, and 128 and 128 is the fastest on two of
+  the three, so it stays.
 
 The geometry suite cuts a closed rock and finds every cut closed, each edge two triangles', fewer
 triangles at a higher threshold and the finest cut the rock whole; two primitives of a grid joined
@@ -899,7 +912,10 @@ frame is the one the swapchain would show: the `orbit-offscreen`
 in flight, and reads them back after the frame's fence. With Tracy compiled in (`JETTISON_PROFILE`),
 the same spans are GPU zones named after the passes. `IRenderer::GetPassTimings` gives each pass's
 last and mean time, and `GetFrameStats` the frame's counts (meshes, culled draws by reason, batches,
-casters, lights listed, emitters, outlines). The dev tools' Renderer panel shows both, and the
+casters, lights listed, emitters, outlines). What the meshlet path draws the task stage chooses, so
+it counts the meshlets it keeps and their triangles, by view, into a buffer of the frame's with one
+atomic a workgroup, read once the slot's fence is next waited on: a meshlet draw's share of the
+triangles is a frame or two behind the rest. The dev tools' Renderer panel shows both, and the
 [benchmark](build-and-gates.md#benchmark) prints them.
 
 The frame's budget is 4 ms on hardware, a quarter of a 60 Hz frame, leaving the rest to the game

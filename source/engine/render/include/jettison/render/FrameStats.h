@@ -18,7 +18,9 @@ struct PassTiming
 };
 
 // What the frame drew and what it left out (docs/rendering.md, "The frame"), counted as it was
-// prepared: the meshes, the instanced draws they became, and the triangles those submit.
+// prepared: the meshes, the instanced draws they became, and the triangles those submit. What the
+// meshlet path draws the task stage chooses, so its meshlets and their triangles are as the device
+// counted them in the last frame of this one's slot, a frame or two behind.
 struct FrameStats
 {
 	std::uint32_t meshes{0};
@@ -29,11 +31,13 @@ struct FrameStats
 	std::uint32_t detailCulled{0};
 	std::uint32_t viewBatches{0};
 	std::uint64_t viewTriangles{0};
+	std::uint32_t viewMeshlets{0};
 
 	// Each cascade's casters, and the instanced draws they became.
 	std::array<std::uint32_t, kShadowCascades> shadowCasters{};
 	std::array<std::uint32_t, kShadowCascades> shadowBatches{};
 	std::uint64_t shadowTriangles{0};
+	std::uint32_t shadowMeshlets{0};
 
 	// The active lights, and those the light list kept.
 	std::uint32_t lights{0};

@@ -66,16 +66,11 @@ started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
 [J43's first delivery](history.md#j43-ranged-reads), all done and pushed (`8a070f1`).
 
 Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Manifest can test a
-model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](#j40), first, then
+model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
 streaming, [J43](#j43), whose ranged reads are done. Manifest's
-[L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 is
-in lane C in five steps: (a) the pair, its page file read and decoded with the GLB, done, and each
-meshlet's normal cone cooked into it (`kCookVersion` 10), done; (b) the cut and culling, the cones'
-included, in GLSL shared with a CPU reference, done; (c) the task and mesh shaders, culling in the
-task stage in index order, in the prepass, opaque pass and cascades, done; (d) the meshlet check, in the smoke
-test over a new asteroid field, and reference views of a new station kit and the field, each also
-with meshlets forced off, done, the asteroid views and `trim` recorded again; (e) the benchmark and the meshlet
-size timed.
+[L58](../../manifest/docs/delivery-order.md#l58) pins them and draws its own cooked model. J40 was
+built in lane C in five steps, the last the benchmark and the meshlet size timed, and is not yet
+merged.
 
 **Cross-review, from 2026-11-30.** In this order, in lane B, as its `build/lane.md` says: round 2
 of J56 and J64 (`review-j56-j64`, `98c45ba`, with its first round's reply); one round of J51, J65,
@@ -384,7 +379,7 @@ palette](ui.md)). `em` draws in Roboto Italic.
 **What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
 fades in over a few frames rather than appearing at once, so pop-in distracts less. Placed by the
 user the same day right after [J43](#j43): streaming is what makes late arrivals common, a
-texture's finer mips only arrive late once they stream, and after [J40](#j40) the model fade is
+texture's finer mips only arrive late once they stream, and after [J40](history.md#j40) the model fade is
 written once, for the mesh-shader path and its fallback.
 
 - **Models.** A model drawn for the first time after the scene is shown (one past the prefetch's
@@ -437,7 +432,6 @@ the rows below say what each stage is, what it waits on, and which backlog items
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
-| <a id="j40"></a>J40. GPU culling and mesh-shader drawing | Instances and meshlets culled on the GPU, drawn by task and mesh shaders in the prepass, opaque pass and cascades, in a deterministic order; the indexed path the fallback; the meshlet size timed. | [J39](history.md#j39) | The reference frames, the ground sample's included ([J28](history.md#j28)), recorded again |
 | <a id="j41"></a>J41. Occlusion culling | Two passes against a depth pyramid; scope says In. | J40 | — |
 | <a id="j42"></a>J42. Ray-tracing foundation | Bottom-level structures per model from one cooked level, the TLAS each frame in render space, the build pass, refits from [J51](history.md#j51)'s deform pass, hits' materials read through [J68](history.md#j68)'s texture table. | J37, J51, J68 | — |
 | <a id="j43"></a>J43. Streaming | Meshlet pages read as the view needs them, through ranged VFS reads, into a pool of fixed-size pages; the coarsest levels always loaded; one memory budget over the GPU's geometry, with an order for giving way when it cannot hold. | J40 | Changes the model cache, whose prefetch a scene's load holds for ([J13](history.md#j13)); [J71](#j71), the fade of what loads late, follows it |

@@ -70,6 +70,13 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletKept
 
 const uint kMeshletUnchecked = 0xffffffffu;
 
+// The frame's meshlet counts (Render::FrameStats): for each view, the triangles of the meshlets the
+// task stage keeps, then the meshlets. Render's kMeshletCountWords.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletCounts
+{
+	uint words[];
+};
+
 // What a task workgroup hands its mesh workgroups: the instance, by its index in the frame's, and
 // the meshlets it keeps, by their index in the model's tables, in order.
 struct MeshletPayload

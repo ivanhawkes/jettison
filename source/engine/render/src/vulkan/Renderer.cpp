@@ -62,8 +62,10 @@ struct MeshletPushConstants
 	uint32_t firstInstance{0};
 	uint32_t view{0};
 	VkDeviceAddress kept{0};
+	VkDeviceAddress counts{0};
 };
-static_assert(sizeof(MeshletPushConstants) == 48);
+static_assert(sizeof(MeshletPushConstants) == 56);
+static_assert(offsetof(MeshletPushConstants, counts) == 48);
 static_assert(offsetof(MeshletPushConstants, kept) == 40);
 static_assert(offsetof(MeshletPushConstants, meshlets) == 16);
 static_assert(offsetof(MeshletPushConstants, view) == 36);
@@ -298,6 +300,7 @@ void Renderer::Destroy()
 		m_pDeviceContext->DestroyBuffer(frame.gridReadback);
 		m_pDeviceContext->DestroyBuffer(frame.indexReadback);
 		m_pDeviceContext->DestroyBuffer(frame.meshletKept);
+		m_pDeviceContext->DestroyBuffer(frame.meshletCounts);
 
 		// The device is idle, so the last frames' screenshots are drawn: a run that asks for one and
 		// ends on the next frame still writes it.
@@ -1756,6 +1759,9 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		std::uint64_t total = 0;
 		for (const DrawBatch &batch : batches)
 		{
+			// The task stage chooses a meshlet batch's triangles, and counts them (m_meshletCounts).
+			if (batch.key.meshlets)
+				continue;
 			const ModelLod &lod = batch.key.model->m_lods[batch.key.lod];
 			std::uint64_t indices = 0;
 			for (std::uint32_t primitive = 0; primitive < lod.primitiveCount; ++primitive)
@@ -1904,7 +1910,13 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	}
 	BuildBatches(m_batchScratch, m_viewBatches, m_instanceDraws);
 	m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
-	m_frameStats.viewTriangles = triangles(m_viewBatches);
+	m_frameStats.viewTriangles = triangles(m_viewBatches) + m_meshletCounts[0];
+	m_frameStats.viewMeshlets = m_meshletCounts[1];
+	for (std::uint32_t view = 1; view < kMeshletViews; ++view)
+	{
+		m_frameStats.shadowTriangles += m_meshletCounts.at(std::size_t{2} * view);
+		m_frameStats.shadowMeshlets += m_meshletCounts.at((std::size_t{2} * view) + 1);
+	}
 
 	// Each cascade's casters: what overlaps its map across the sun, from anywhere sunwards of its far
 	// side. They are drawn at the view's level of detail, so a surface shadows itself as it is drawn.
@@ -1962,6 +1974,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		    ObjectId(drawIndex, m_drawOutlines[drawIndex]));
 	}
 	PlanMeshletCheck(frame);
+	ClearMeshletCounts(frame);
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
 	EnsureCapacity(frame, frame.instances, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instances");
 	m_pDeviceContext->WriteBuffer(frame.instances, m_instanceScratch.data(), bytes);
@@ -2136,12 +2149,29 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 }
 
 
-void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::ClearMeshletCounts(FrameData &frame)
 {
-	if (frame.meshletCheckInstances.empty())
+	m_meshletCountsAddress = 0;
+	if (!m_meshlets)
 		return;
 
-	// The task stages' bits made available to the host, as the cluster check's copies are.
+	// Cleared by the host before the frame is submitted, as the check's bits are.
+	constexpr std::array<std::uint32_t, kMeshletCountWords> kZero{};
+	EnsureCapacity(
+	    frame, frame.meshletCounts, sizeof(kZero),
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	    "meshlet-counts", MemoryUse::Readback);
+	m_pDeviceContext->WriteBuffer(frame.meshletCounts, kZero.data(), sizeof(kZero));
+	m_meshletCountsAddress = m_pDeviceContext->GetBufferAddress(frame.meshletCounts);
+}
+
+
+void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (frame.meshletCheckInstances.empty() && m_meshletCountsAddress == 0)
+		return;
+
+	// The task stages' bits and counts made available to the host, as the cluster check's copies are.
 	VkMemoryBarrier2 toHost{};
 	toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
 	toHost.srcStageMask = VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT;
@@ -2153,7 +2183,8 @@ void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBu
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &toHost;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
-	frame.meshletCheckPending = true;
+	frame.meshletCheckPending = !frame.meshletCheckInstances.empty();
+	frame.meshletCountsPending = m_meshletCountsAddress != 0;
 }
 
 
@@ -2254,6 +2285,12 @@ bool Renderer::Render(
 		CheckClusters(frame);
 	if (frame.meshletCheckPending)
 		CheckMeshlets(frame);
+	if (frame.meshletCountsPending)
+	{
+		frame.meshletCountsPending = false;
+		m_pDeviceContext->ReadBuffer(
+		    frame.meshletCounts, m_meshletCounts.data(), sizeof(m_meshletCounts));
+	}
 	if (frame.screenshotPending)
 		SaveScreenshot(frame);
 
@@ -2558,7 +2595,8 @@ void Renderer::RecordDepthBatches(
 		{
 			for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 				if (Records(batch.key, lod.firstPrimitive + index))
-					RecordMeshlets(commandBuffer, batch, lod.firstPrimitive + index, 0, cascade, view);
+					RecordMeshlets(
+					    commandBuffer, batch, lod.firstPrimitive + index, 0, cascade, view, view != 0);
 			continue;
 		}
 
@@ -2587,7 +2625,7 @@ void Renderer::RecordDepthBatches(
 
 void Renderer::RecordMeshlets(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
-    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view) const
+    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view, bool counted) const
 {
 	const Model &model = *batch.key.model;
 	const MeshletRange &range = model.m_meshletRanges.at(primitive);
@@ -2602,7 +2640,8 @@ void Renderer::RecordMeshlets(
 		    range.meshletCount,
 		    batch.firstInstance + first,
 		    view,
-		    m_meshletKeptAddress};
+		    m_meshletKeptAddress,
+		    counted ? m_meshletCountsAddress : 0};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
 		m_pDeviceContext->DrawMeshTasks(
@@ -3027,7 +3066,7 @@ void Renderer::RecordMeshBatch(
 		// A model's own materials are a block each primitive, its base-colour texture differing.
 		if (batch.key.meshlets)
 		{
-			RecordMeshlets(commandBuffer, batch, primitiveIndex, material.parameterOffset, 0, 0);
+			RecordMeshlets(commandBuffer, batch, primitiveIndex, material.parameterOffset, 0, 0, true);
 			continue;
 		}
 		const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};

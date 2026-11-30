@@ -1608,12 +1608,12 @@ void Application::DrawRendererPanel()
 	    "Meshes %u: %u outside the view, %u behind a horizon, %u too small to see", stats.meshes,
 	    stats.frustumCulled, stats.horizonCulled, stats.detailCulled);
 	ImGui::Text(
-	    "View: %u draws, %llu triangles", stats.viewBatches,
-	    static_cast<unsigned long long>(stats.viewTriangles));
+	    "View: %u draws, %llu triangles, %u meshlets kept", stats.viewBatches,
+	    static_cast<unsigned long long>(stats.viewTriangles), stats.viewMeshlets);
 	ImGui::Text(
-	    "Shadow casters %u / %u / %u / %u, %llu triangles", stats.shadowCasters[0],
+	    "Shadow casters %u / %u / %u / %u, %llu triangles, %u meshlets kept", stats.shadowCasters[0],
 	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
-	    static_cast<unsigned long long>(stats.shadowTriangles));
+	    static_cast<unsigned long long>(stats.shadowTriangles), stats.shadowMeshlets);
 	ImGui::Text("Lights %u, %u listed", stats.lights, stats.listedLights);
 	ImGui::Text(
 	    "Transparent: %u draws; %u emitters in %u particle slots", stats.transparentBatches,
@@ -1689,8 +1689,8 @@ void Application::ReportBenchmark() const
 	    "GPU time per pass (mean):\n{}"
 	    "Wall time per frame: {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
-	    "triangles\n"
-	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, {} triangles\n"
+	    "triangles, {} meshlets kept\n"
+	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, {} triangles, {} meshlets kept\n"
 	    "Lights {}, {} listed\n"
 	    "Transparent: {} draws; {} emitters in {} particle slots\n"
 	    "Outlines {}\n"
@@ -1701,11 +1701,12 @@ void Application::ReportBenchmark() const
 	    m_measuredFrames, m_arguments.depthPrepass ? "on" : "off",
 	    m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom, passes,
 	    m_benchmarkSeconds * 1000.0 / frames, stats.meshes, stats.frustumCulled, stats.horizonCulled,
-	    stats.detailCulled, stats.viewBatches, stats.viewTriangles, stats.shadowCasters[0],
-	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0],
-	    stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowTriangles,
-	    stats.lights, stats.listedLights, stats.transparentBatches, stats.emitters, stats.particleSlots,
-	    stats.outlines, stats.deformedDraws, stats.deformedVertices, stats.deformedBytes);
+	    stats.detailCulled, stats.viewBatches, stats.viewTriangles, stats.viewMeshlets,
+	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
+	    stats.shadowBatches[0], stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3],
+	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
+	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
+	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes);
 }
 
 

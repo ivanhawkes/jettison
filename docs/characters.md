@@ -173,7 +173,7 @@ One compute pass, early in the frame, writes each animated instance's posed vert
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
   - alpha to coverage under MSAA until [J49](roadmap.md#j49) replaces MSAA, then a dither that temporal AA resolves;
   - for ray queries, hair's geometry is flagged non-opaque, and the query loop tests each candidate's alpha and confirms or skips it. No any-hit shader is needed with ray queries.
-- **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](roadmap.md#j40) already has it.
+- **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](history.md#j40) has it.
 
 ### The character controller
 
@@ -384,7 +384,7 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
 | --- | --- |
 | [J20](roadmap.md#j20) | Its glTF-clip-events row moves to J54 and its cross-fade row to J53; its clamps and vehicle rigs stay |
 | [J37](history.md#j37) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
-| [J40](roadmap.md#j40) | Skinned, morphed and hair draws stay on the indexed path |
+| [J40](history.md#j40) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](roadmap.md#j42) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
 | [J44](roadmap.md#j44) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](roadmap.md#j49) | Hair's alpha to coverage gives way to a dither temporal AA resolves |

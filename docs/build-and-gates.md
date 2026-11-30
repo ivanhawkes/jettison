@@ -791,7 +791,20 @@ VK_DRIVER_FILES=<lvp_icd.x86_64.json> DISPLAY=:<n> build/clang-headless/source/t
     --scene build/clang-headless/source/test/content/scene/orbit.yaml --benchmark 60 --window 640x480
 # A station with 265 more lights, written beside the orbit scene in a build tree.
 python3 scripts/make-light-budget-scene.py build/clang-release/source/test/content/scene/orbit.yaml
+# The meshlet benchmark: the station kit in a belt of 10,000 rocks, beside kit.yaml, timed offscreen
+# with meshlets on and forced off (--no-meshlets).
+python3 scripts/make-benchmark-scene.py build/clang-release/source/test/content/scene/kit.yaml
+build/clang-release/source/test/render_test --offscreen --gpu 5060 \
+    --scene build/clang-release/source/test/content/scene/benchmark.yaml --benchmark 300
 ```
+
+A frame of the benchmark scene takes the CPU about 10 ms, so the GPU idles most of it, and the
+driver lowers its clocks a few seconds into a run (a performance state of P3, read with
+`nvidia-smi --query-gpu=pstate,clocks.gr --format=csv`): a 600-frame run's mean changes by a
+third with it. Time it in runs of 300 frames, alternating what is compared and taking each one's
+median over several, and check that the state stayed P0. On the 5060 Ti, which draws the desktop
+too, 1920 x 1080 still wanders by a fifth from run to run; 640 x 360 holds to 1%, and so does the
+5070 Ti at full size. What J40 measured is in [history](history.md#j40).
 
 The frame budgets are in [rendering](rendering.md).
 
@@ -1014,5 +1027,6 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/make-light-budget-scene.py` | Writes the light-budget scene ([benchmark](#benchmark)) |
+| `scripts/make-benchmark-scene.py` | Writes the meshlet benchmark's scene, the station kit in 10,000 rocks ([benchmark](#benchmark)) |
 | `scripts/brdf-reference.py` | Computes the reference values the render suite checks the BRDF against (about a minute) |
 | `scripts/record-claude.sh`, `scripts/cast2mp4-4k` | Record a Claude Code session in the repository, and render a recording as video |

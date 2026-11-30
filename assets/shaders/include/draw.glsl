@@ -16,13 +16,15 @@ layout(push_constant) uniform Draw
 	// does not declare: the address of the model's meshlets, the draw's primitive's run of them, the
 	// draw's first instance in the frame's instances, a workgroup's row of the dispatch each, and the
 	// view it is culled against (frame.glsl's meshletViews); and the meshlet check's bits, which the
-	// task stage sets for each meshlet it keeps (meshlets.glsl's MeshletKept), 0 when it is off.
-	// Render's MeshletPushConstants.
+	// task stage sets for each meshlet it keeps (meshlets.glsl's MeshletKept), 0 when it is off; and
+	// the frame's meshlet counts, which it adds what it keeps to (MeshletCounts), 0 for a draw not
+	// counted. Render's MeshletPushConstants.
 	uvec2 meshlets;
 	uint firstMeshlet;
 	uint meshletCount;
 	uint firstInstance;
 	uint view;
 	uvec2 kept;
+	uvec2 counts;
 #endif
 } draw;

@@ -641,6 +641,11 @@ meshlets' fill on the CPU, since nothing draws them before J40, which times them
 
 ### J40. GPU culling and mesh-shader drawing
 
+Done 2026-11-30 ([history](history.md#j40)), [culling meshlets](rendering.md#culling-meshlets) and
+[drawing meshlets](rendering.md#drawing-meshlets) as built. The meshlet size, 128 vertices and 128
+triangles, stays: timed drawn, neither of the others was 15% faster
+([the size](rendering.md#the-meshlet-page-file)).
+
 - **Delivers.** The task and mesh shaders, culling per instance and per meshlet, the variants of the
   prepass, opaque and cascade programs, compaction in index order, the meshlet check, the indexed
   path for devices without mesh shaders; [the pair](#cooked-formats) check, with the VFS's lookup
