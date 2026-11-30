@@ -77,7 +77,7 @@ TEST_CASE(
 }
 
 
-TEST_CASE("Geometry budget: over it, levels nobody wanted go until it holds, a coarsest never")
+TEST_CASE("Geometry budget: over it, levels nobody wanted go first, then wanted ones, a coarsest never")
 {
 	// Something else grew: 2,100 used of 1,500. The least recently wanted gives way first; the one
 	// wanted last frame keeps its levels.
@@ -86,9 +86,18 @@ TEST_CASE("Geometry budget: over it, levels nobody wanted go until it holds, a c
 	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 1, 3});
 	CHECK_FALSE(plan.busy);
 
+	// Still over with nothing unwanted to give up: the wanted give way, the most loaded first, a level
+	// at a time.
+	const std::vector<LevelUse> wanted{Model(3, 3, 7), Model(2, 3, 7)};
+	plan = PlanLevels(wanted, 700, 1'300, 7);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{2, 2});
+	plan = PlanLevels(wanted, 500, 1'300, 7);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 2});
+	CHECK_FALSE(plan.busy);
+
 	// Still over with every coarsest alone: they stay.
 	plan = PlanLevels(models, 10, 3'100, 7);
-	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 1, 3});
+	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 1, 1});
 
 	// A model of one level, and counts out of range, are taken as they can be.
 	const std::vector<LevelUse> odd{{{100}, 1, 3, 7}, {{100, 300}, 0, 0, 0}, {{100, 300}, 5, 2, 7}};

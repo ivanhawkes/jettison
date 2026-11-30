@@ -46,6 +46,10 @@ models --scene $CONTENT/scene/main.yaml
 # the body and head deformed by the deform pass from two skins and the visor carried by the neck's
 # node, each at its own point in its sway, and their shadows on the deck.
 figures --scene $CONTENT/scene/figures.yaml
+# The bench from 3 m in a geometry budget of 0.3 MiB (docs/rendering.md, "The geometry budget"): the
+# deformed vertices pass what the budget leaves them, so the figures' finer levels give way, then the
+# farthest figures are drawn at rest, unposed, while the nearer sway (J43's overflow order).
+figures-budget --scene $CONTENT/scene/figures.yaml --geometry-budget 0.3 --run orbit|0.3|0.25|3|stage
 # The generated asteroid (scene/asteroid.yaml) from 88 m, 165 m and 400 m off its centre: drawn by
 # meshlets, each view the cut its distance takes (ModelTests.cpp's asteroid case checks the levels the
 # indexed path takes there, and that a flight in and out across the switches changes the level once

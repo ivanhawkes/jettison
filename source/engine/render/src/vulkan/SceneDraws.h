@@ -5,6 +5,7 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -112,9 +113,19 @@ inline constexpr auto kMaxPaletteJoints =
 // but no further than a storage binding is sure to reach while the bytes asked for fit within it.
 std::uint64_t GrownCapacity(std::uint64_t current, std::uint64_t bytes);
 
+// How a skinned draw gave way to the geometry budget (docs/rendering.md, "The geometry budget").
+enum class DeformGiveWay : std::uint8_t
+{
+	None,
+	// It deforms, and is drawn at, a coarser level than it was given.
+	Coarser,
+	// It is drawn at rest.
+	Rest,
+};
+
 // A draw's share of the deform pass (docs/characters.md, "The deform pass"): where its joint matrices
 // start in the frame's skin palette, and where its deformed vertices start in the frame's and how many
-// there are, its model's every vertex. No vertices for a draw at rest.
+// there are, those of the level it is drawn at (Model::DrawnVertices). No vertices for a draw at rest.
 struct DeformRange
 {
 	// The model whose vertices it deforms, null for a draw at rest.
@@ -122,16 +133,21 @@ struct DeformRange
 	std::uint32_t firstJoint{0};
 	std::uint32_t firstVertex{0};
 	std::uint32_t vertices{0};
+	DeformGiveWay giveWay{DeformGiveWay::None};
 };
 
 // Each skinned draw's range, in draw order, its joint matrices appended to the palette; every other
-// draw's is empty. Returns the deformed vertices of every draw together. A skinned draw is left at
-// rest, its range empty, whose pose has fewer joints than its model's vertices name (a pose of the rig
-// before a reload, for the frame until the new rig's), or which would take the draw or the frame past
-// what every device takes (kMaxDeformDrawVertices, kMaxDeformedVertices, kMaxPaletteJoints).
+// draw's is empty. Returns the deformed vertices of every draw together, at most maxVertices and
+// kMaxDeformedVertices. Each draw deforms the level lods gives it; past the most, the draws give way
+// farthest first, by the distance of their bounds' centre from the origin, the camera's in render
+// space: each to coarser levels, down to its coarsest, its level in lods made coarser with it, then,
+// farthest first again, to rest. A skinned draw is left at rest, its giveWay None, whose pose has fewer
+// joints than its model's vertices name (a pose of the rig before a reload, for the frame until the
+// new rig's), or which would take the draw or the frame past what every device takes
+// (kMaxDeformDrawVertices, kMaxPaletteJoints).
 std::uint32_t PlanDeforms(
-    const std::vector<SceneDrawCommand> &draws, std::vector<DeformRange> &ranges,
-    std::vector<glm::mat4> &palette);
+    const std::vector<SceneDrawCommand> &draws, std::span<std::uint32_t> lods,
+    std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette);
 
 // deform.comp's push constants: a deformed draw's model's vertices and its ranges (DeformRange).
 struct DeformPushConstants

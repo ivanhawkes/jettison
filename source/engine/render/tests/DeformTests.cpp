@@ -228,7 +228,8 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 	// 0.
 	std::vector<DeformRange> ranges;
 	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
-	const std::uint32_t vertices = PlanDeforms(draws, ranges, palette);
+	std::vector<std::uint32_t> lods(draws.size(), 0);
+	const std::uint32_t vertices = PlanDeforms(draws, lods, kMaxDeformedVertices, ranges, palette);
 	REQUIRE(vertices == skins[0].vertices + skins[1].vertices + skins[0].vertices);
 	REQUIRE(ranges.size() == draws.size());
 	CHECK(ranges[0].firstJoint == 1);

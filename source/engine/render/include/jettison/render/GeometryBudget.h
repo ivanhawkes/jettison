@@ -42,8 +42,9 @@ struct LevelPlan
 // the finer levels a model was not wanted at that frame, down to its coarsest, the least recently
 // wanted first, but only where that makes enough room for the level: none is unloaded for a level
 // that still would not fit. Over the budget, levels nobody wanted that frame are unloaded until it
-// holds. A model's coarsest level is never unloaded. Busy when a level was loaded, as its draws may
-// want the next.
+// holds, and then, where that is not enough, the wanted ones, a level at a time from the model with
+// the most loaded. A model's coarsest level is never unloaded. Busy when a level was loaded, as its
+// draws may want the next.
 LevelPlan PlanLevels(
     std::span<const LevelUse> models, std::uint64_t budget, std::uint64_t used, std::uint64_t frame);
 } // namespace Jettison::Render

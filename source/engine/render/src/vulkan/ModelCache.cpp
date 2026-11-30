@@ -368,6 +368,20 @@ void ModelCache::ReportShares(FrameStats &stats) const
 }
 
 
+std::uint64_t ModelCache::FixedBytes() const
+{
+	std::uint64_t bytes = m_pStreamer ? std::uint64_t{m_pStreamer->SlotCount()} * kMeshletSlotBytes : 0;
+	ForEachModel(
+	    [&](const Model &model)
+	    {
+		    bytes += model.m_meshletBuffer.size;
+		    if (model.LevelsLoaded() != 0)
+			    bytes += model.LevelBytes().front();
+	    });
+	return bytes;
+}
+
+
 void ModelCache::Retire(ModelSet &models)
 {
 	for (const std::unique_ptr<Model> &pModel : models.meshes)

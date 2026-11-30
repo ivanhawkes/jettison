@@ -541,9 +541,10 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   program reads them at. Each vertex's eight joints are weighed and summed in the order the vertex
   stage summed them when it skinned, so every reference frame held to the pixel when the pass came in.
 - **What it writes.** Each skinned draw's share of the frame's deformed vertices
-  (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): every vertex of its model, which a cooked
-  file's levels share, as a position and a normal in the model's space, six floats a vertex, at the
-  model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
+  (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): the vertices of the level it is drawn at,
+  which, its model's levels laid out coarsest first ([the geometry budget](#the-geometry-budget)),
+  are the first of its model's and every coarser level's too (`Model::DrawnVertices`), as a
+  position and a normal in the model's space, six floats a vertex, at the model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
   and `mesh.vert` reads the position and normal there in place of the vertex's, through the model's
   indices and stream table as they are; a triplanar program still projects the rest pose. One
   dispatch a draw, 64 vertices a workgroup.
@@ -551,8 +552,10 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   limits: a draw of at most 65,535 workgroups (`kMaxDeformDrawVertices`, 4,194,240 vertices), the
   frame's deformed vertices and its joint palette each within a 128 MiB storage binding
   (`kMaxDeformedVertices`, `kMaxPaletteJoints`), so their buffers grow no further while what is asked
-  fits (`GrownCapacity`). A skinned draw past them is drawn at rest, logged once; so is one whose pose
-  has fewer joints than its model's vertices name, as the rig before a reload leaves for a frame. A
+  fits (`GrownCapacity`). A skinned draw past a draw's or the palette's is drawn at rest, logged once;
+  so is one whose pose has fewer joints than its model's vertices name, as the rig before a reload
+  leaves for a frame. Past the frame's, the draws give way as to the budget
+  ([what does not fit](#the-geometry-budget)). A
   reload publishes a model's geometry and its rig apart, so a part is drawn only when its pose and
   its model are of one version of the file (`Geometry::GltfFile::Stamp`, a hash of its bytes), and waits a frame or
   two otherwise. A skinned mesh's joints are in the model's space, its node's own transform
@@ -946,12 +949,24 @@ came to.
   that loaded a level, or follows a model's upload, is streaming (`IRenderer::Streaming`), so a
   fixed-step run's screenshot waits for its levels as for its pages.
 - **What does not fit.** The coarsest levels, the pool, the meshlet buffers and the deformed vertices
-  are the budget's fixed share; past the budget, nothing gives way yet but the finer levels, and the
-  frame draws coarser where they could not load. The overflow order
-  ([memory](dense-geometry-and-ray-tracing.md#memory)) is [J43](roadmap.md#j43)'s next step.
+  are the budget's fixed share (`ModelCache::FixedBytes` gives it less the deformed vertices); the
+  finer levels give way to it first: over the budget, `PlanLevels` unloads those no draw wanted,
+  then the wanted ones, a level at a time from the model with the most loaded. The deformed vertices
+  take what the rest of the fixed share leaves, a buffer each frame in flight; once grown, a buffer
+  keeps its room, so the finer levels do not come and go with each pose. Past it, the skinned draws
+  give way in the [overflow order](dense-geometry-and-ray-tracing.md#memory)'s steps for animated
+  instances, farthest first by their bounds' centre (`PlanDeforms`): each deforms, and is drawn at,
+  a coarser level, down to its coarsest; then, farthest first again, they are drawn at rest. The
+  renderer logs each model's draws that gave way as they change, and the Renderer panel and
+  `--benchmark` count them (`FrameStats::deformedCoarser`, `deformedAtRest`). Where the fixed
+  share passes the budget without the deformed vertices, every skinned draw is at rest, an error
+  names what the share takes, logged as it comes to be, and the Renderer panel says by how much the
+  geometry is over. The order's ray-tracing steps come with [J42](roadmap.md#j42).
 
 The `field-budget` reference view draws the asteroid field with meshlets off in 0.5 MiB of the
-0.9 MiB its levels take: every rock, the large asteroid coarser than in `field-indexed`.
+0.9 MiB its levels take: every rock, the large asteroid coarser than in `field-indexed`. The
+`figures-budget` view draws the figures' bench from 3 m in 0.3 MiB: their finer levels gone, the
+farthest figures at rest, unposed.
 
 ### Cameras
 

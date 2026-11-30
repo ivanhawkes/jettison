@@ -68,6 +68,21 @@ LevelPlan PlanLevels(
 	};
 	free(0, models.size());
 
+	// Still over, the fixed share having grown into the budget (the deformed vertices, a model added):
+	// the levels wanted give way too, a level at a time, the model with the most loaded first.
+	while (used > budget)
+	{
+		std::size_t most = models.size();
+		for (std::size_t index = 0; index < models.size(); ++index)
+			if (plan.loaded[index] > 1 &&
+			    (most == models.size() || plan.loaded[index] > plan.loaded[most]))
+				most = index;
+		if (most == models.size())
+			break;
+		used -= bytesAt(most, plan.loaded[most]) - bytesAt(most, plan.loaded[most] - 1);
+		--plan.loaded[most];
+	}
+
 	std::vector<std::size_t> growers;
 	for (std::size_t index = 0; index < models.size(); ++index)
 		if (models[index].lastWant == frame && models[index].wanted > plan.loaded[index] &&

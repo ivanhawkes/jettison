@@ -530,6 +530,88 @@ TEST_CASE("Model: its levels laid out coarsest first, each count of them a run f
 }
 
 
+TEST_CASE("PlanDeforms: past the most, the farthest deform coarser levels, then are drawn at rest")
+{
+	// A shape of two levels, laid out coarsest first: its finest level names all seven vertices, its
+	// coarsest the first three.
+	const auto at = [](float x, float y, float z)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, z};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(2);
+	levels[0].vertices = {
+	    at(0.0f, 0.0f, 0.0f), at(1.0f, 0.0f, 0.0f), at(0.0f, 1.0f, 0.0f), at(1.0f, 1.0f, 0.0f)};
+	levels[0].texCoords.resize(4);
+	levels[0].indices = {0, 1, 2, 2, 1, 3};
+	levels[1].vertices = {at(2.0f, 0.0f, 0.0f), at(0.0f, 2.0f, 0.0f), at(0.0f, 0.0f, 2.0f)};
+	levels[1].texCoords.resize(3);
+	levels[1].indices = {2, 0, 1};
+	levels[1].error = 0.5f;
+	const auto shape = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "shape");
+	shape->m_skinJoints = 1;
+	REQUIRE(shape->DrawnVertices(0) == 7);
+	REQUIRE(shape->DrawnVertices(1) == 3);
+
+	// Three skinned draws of it, 10, 20 and 30 m away, the farthest first in draw order.
+	Animation::MeshPose pose;
+	pose.jointMatrices = {glm::mat4{1.0f}};
+	std::vector<SceneDrawCommand> draws(3);
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		draws[index].model = shape.get();
+		draws[index].pose = &pose;
+		draws[index].bounds.center = {0.0, 0.0, 30.0 - (10.0 * static_cast<double>(index))};
+	}
+	std::vector<DeformRange> ranges;
+	std::vector<glm::mat4> palette;
+	std::vector<std::uint32_t> lods;
+	const auto plan = [&](std::uint32_t most)
+	{
+		lods.assign(draws.size(), 0);
+		palette.clear();
+		return PlanDeforms(draws, lods, most, ranges, palette);
+	};
+
+	// Room for each at its level.
+	CHECK(plan(21) == 21);
+	CHECK(lods == std::vector<std::uint32_t>{0, 0, 0});
+	CHECK(
+	    std::ranges::none_of(
+	        ranges, [](const DeformRange &range) { return range.giveWay != DeformGiveWay::None; }));
+
+	// The farthest goes coarser, its level with it, and keeps its place.
+	CHECK(plan(17) == 17);
+	CHECK(lods == std::vector<std::uint32_t>{1, 0, 0});
+	CHECK(ranges[0].giveWay == DeformGiveWay::Coarser);
+	CHECK(ranges[0].vertices == 3);
+	CHECK(ranges[1].firstVertex == 3);
+	CHECK(ranges[2].firstVertex == 10);
+
+	// Each goes coarser before any is drawn at rest.
+	CHECK(plan(9) == 9);
+	CHECK(lods == std::vector<std::uint32_t>{1, 1, 1});
+
+	// Then the farthest is drawn at rest, holding no vertices or joints.
+	CHECK(plan(6) == 6);
+	CHECK(ranges[0].giveWay == DeformGiveWay::Rest);
+	CHECK(ranges[0].vertices == 0);
+	CHECK(ranges[0].model == nullptr);
+	CHECK(ranges[1].firstVertex == 0);
+	CHECK(ranges[1].firstJoint == 0);
+	CHECK(ranges[2].firstVertex == 3);
+	CHECK(palette.size() == 2);
+
+	// With no room, every one.
+	CHECK(plan(0) == 0);
+	CHECK(
+	    std::ranges::all_of(
+	        ranges, [](const DeformRange &range) { return range.giveWay == DeformGiveWay::Rest; }));
+	CHECK(palette.empty());
+}
+
+
 TEST_CASE("Model: a file's missing normals are its faces' summed, as the cook makes them")
 {
 	// A tetrahedron with no normals, each corner shared by three faces at angles.
@@ -704,7 +786,12 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 	}
 	std::vector<DeformRange> ranges;
 	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
-	const std::uint32_t vertices = PlanDeforms(draws, ranges, palette);
+	const auto plan = [&](const std::vector<SceneDrawCommand> &planned, std::vector<glm::mat4> &joints)
+	{
+		std::vector<std::uint32_t> lods(planned.size(), 0);
+		return PlanDeforms(planned, lods, kMaxDeformedVertices, ranges, joints);
+	};
+	const std::uint32_t vertices = plan(draws, palette);
 	REQUIRE(ranges.size() == 3);
 	std::uint32_t joint = 1;
 	std::uint32_t vertex = 0;
@@ -746,24 +833,26 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 	SceneDrawCommand stale = draws[body];
 	stale.pose = &shortPose;
 	std::vector<glm::mat4> restPalette;
-	CHECK(PlanDeforms({stale}, ranges, restPalette) == 0);
+	CHECK(plan({stale}, restPalette) == 0);
 	CHECK(ranges[0].vertices == 0);
 	CHECK(restPalette.empty());
 
-	// Past what every device dispatches for a draw, or binds for the frame's deformed vertices, a draw
-	// is drawn at rest too; one within takes its share.
+	// Past what every device dispatches for a draw a draw is drawn at rest too, and past what it binds
+	// for the frame's deformed vertices the later of two as far gives way, as to the budget; one within
+	// takes its share.
 	const auto owned = std::ranges::find_if(
 	    set->meshes,
 	    [&](const std::unique_ptr<Model> &pModel) { return pModel.get() == draws[body].model; });
 	REQUIRE(owned != set->meshes.end());
 	Model &model = **owned;
 	model.m_vertexCount = kMaxDeformDrawVertices + 1;
-	CHECK(PlanDeforms({draws[body]}, ranges, restPalette) == 0);
+	CHECK(plan({draws[body]}, restPalette) == 0);
+	CHECK(ranges[0].giveWay == DeformGiveWay::None);
 	model.m_vertexCount = kMaxDeformDrawVertices;
 	restPalette.clear();
-	CHECK(PlanDeforms({draws[body], draws[body]}, ranges, restPalette) == kMaxDeformDrawVertices);
+	CHECK(plan({draws[body], draws[body]}, restPalette) <= kMaxDeformedVertices);
 	CHECK(ranges[0].vertices == kMaxDeformDrawVertices);
-	CHECK(ranges[1].vertices == 0);
+	CHECK(ranges[1].giveWay != DeformGiveWay::None);
 	CHECK(std::uint64_t{kMaxDeformedVertices} * sizeof(GpuDeformedVertex) <= kMinStorageBufferRange);
 }
 

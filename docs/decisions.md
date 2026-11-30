@@ -538,6 +538,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   memory; its file's ranges would do). A level a frame, the fewest loaded first, brings every model
   near its want before any is finer, and a draw is never given a level that is not on the device,
   so none draws nothing.
+- **A skinned draw deforms the level it is drawn at, and gives way to the budget farthest first**
+  (2026-11-30, J43d). Its level's vertices are the first of its model's, so a draw deforms that run
+  alone, and a coarser level is a shorter one: a draw gives way by deforming less, with no buffer
+  of its own to remake. The deformed vertices are fixed share, so the finer levels give way to them,
+  wanted or not; their room is what the rest of the fixed share leaves, not what the finer levels
+  leave, so the two do not trade places frame by frame, and a buffer once grown keeps its room for
+  the same reason. The farthest go fully to their coarsest before a nearer one goes coarser, then
+  to rest in the same order: the simplest order that spends the loss where it shows least.
   [Rendering](rendering.md#the-geometry-budget)
 - **Streaming reads a wanted group whole or not at all** (2026-11-30, J43b). A group's pages, with
   those of the coarser groups its residency waits on, are asked for only when the pool has room for

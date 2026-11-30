@@ -97,6 +97,9 @@ constexpr std::uint32_t kPostBindings = 4;
 
 constexpr Core::Category kRender{"render"};
 
+// Bytes in a MiB, for the geometry budget's messages.
+constexpr double kMebibyte = 1024.0 * 1024.0;
+
 // particles.comp's push constant: which of the frame's emitters a dispatch steps.
 struct ParticlePushConstants
 {
@@ -1498,14 +1501,14 @@ void Renderer::UpdateEnvironment(
 
 void Renderer::EnsureCapacity(
     FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name,
-    MemoryUse use)
+    MemoryUse use, VkDeviceSize most)
 {
-	if (bytes <= buffer.size)
+	if (bytes <= buffer.size && buffer.size <= most)
 		return;
 
 	// The slot's fence has been waited on, so no submission in flight reads this buffer or the
 	// frame set that points at it; the set is rewritten before this frame records against it.
-	const VkDeviceSize size = GrownCapacity(buffer.size, bytes);
+	const VkDeviceSize size = std::min(GrownCapacity(buffer.size, bytes), std::max(most, bytes));
 	m_pDeviceContext->DestroyBuffer(buffer);
 	buffer = m_pDeviceContext->CreateBuffer(
 	    size, usage, use,
@@ -1605,21 +1608,41 @@ void Renderer::WriteFrame(
 
 void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
 {
+	// The deformed vertices take what the geometry budget leaves past its fixed share, a buffer for
+	// each frame in flight; the models' finer levels give way to them (ModelCache::LoadLevels).
+	const std::uint64_t budget = m_frameStats.geometryBudget;
+	const std::uint64_t fixed = m_pModels->FixedBytes();
+	const std::uint64_t slotBytes = (budget > fixed ? budget - fixed : 0) / kFramesInFlight;
+	const auto maxVertices = static_cast<std::uint32_t>(
+	    std::min<std::uint64_t>(slotBytes / sizeof(GpuDeformedVertex), kMaxDeformedVertices));
+	if ((fixed > budget) != m_overBudget)
+	{
+		m_overBudget = fixed > budget;
+		if (m_overBudget)
+			Core::Log(
+			    Core::Severity::Error, kRender,
+			    "the geometry budget of {:.2f} MiB is exceeded: the scene's coarsest levels, meshlet "
+			    "buffers and page pool take {:.2f} MiB, which none give up",
+			    static_cast<double>(budget) / kMebibyte, static_cast<double>(fixed) / kMebibyte);
+	}
+
 	std::vector<glm::mat4> palette;
-	const std::uint32_t vertices = PlanDeforms(draws, m_deformRanges, palette);
+	const std::uint32_t vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
 	for (std::size_t index = 0; index < draws.size() && !m_restDrawReported; ++index)
 	{
 		const SceneDrawCommand &draw = draws[index];
-		if (draw.model == nullptr || !draw.Skinned() || m_deformRanges[index].vertices != 0)
+		const DeformRange &range = m_deformRanges[index];
+		if (draw.model == nullptr || !draw.Skinned() || range.vertices != 0 ||
+		    range.giveWay != DeformGiveWay::None)
 			continue;
 		m_restDrawReported = true;
 		Core::Log(
 		    Core::Severity::Warning, kRender,
 		    "skinned model {} is drawn at rest: its pose is not its rig's, or it is past the {} "
-		    "vertices a draw, {} a frame or {} joints a frame that the deform pass takes; reported "
-		    "once",
-		    draw.model->Name(), kMaxDeformDrawVertices, kMaxDeformedVertices, kMaxPaletteJoints);
+		    "vertices a draw or {} joints a frame that the deform pass takes; reported once",
+		    draw.model->Name(), kMaxDeformDrawVertices, kMaxPaletteJoints);
 	}
+	ReportGivenWay(draws);
 
 	// At least one of each, so the buffers the frame set names are never empty.
 	if (palette.empty())
@@ -1631,13 +1654,46 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	EnsureCapacity(
 	    frame, frame.deformed,
 	    VkDeviceSize{std::max(vertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex),
-	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "deformed-vertices", MemoryUse::Device);
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "deformed-vertices", MemoryUse::Device,
+	    VkDeviceSize{maxVertices} * sizeof(GpuDeformedVertex));
 
 	m_frameStats.deformedDraws = static_cast<std::uint32_t>(std::ranges::count_if(
 	    m_deformRanges, [](const DeformRange &range) { return range.vertices != 0; }));
 	m_frameStats.deformedVertices = vertices;
 	for (const FrameData &slot : m_frames)
 		m_frameStats.deformedBytes += slot.deformed.size;
+}
+
+
+void Renderer::ReportGivenWay(const std::vector<SceneDrawCommand> &draws)
+{
+	std::vector<GivenWay> givenWay;
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		const DeformGiveWay way = m_deformRanges[index].giveWay;
+		if (way == DeformGiveWay::None)
+			continue;
+		const Model *const pModel = draws[index].model;
+		auto found = std::ranges::find(givenWay, pModel, &GivenWay::model);
+		if (found == givenWay.end())
+			found = givenWay.insert(givenWay.end(), GivenWay{pModel, std::string{pModel->Name()}});
+		++(way == DeformGiveWay::Coarser ? found->coarser : found->rest);
+		++(way == DeformGiveWay::Coarser ? m_frameStats.deformedCoarser : m_frameStats.deformedAtRest);
+	}
+	for (const GivenWay &now : givenWay)
+		if (const auto last = std::ranges::find(m_givenWay, now.model, &GivenWay::model);
+		    last == m_givenWay.end() || *last != now)
+			Core::Log(
+			    Core::Severity::Info, kRender,
+			    "model {}: {} draws deform a coarser level and {} are drawn at rest, for the geometry "
+			    "budget",
+			    now.name, now.coarser, now.rest);
+	for (const GivenWay &last : m_givenWay)
+		if (std::ranges::find(givenWay, last.model, &GivenWay::model) == givenWay.end())
+			Core::Log(
+			    Core::Severity::Info, kRender, "model {}: its draws deform the levels they are given",
+			    last.name);
+	m_givenWay = std::move(givenWay);
 }
 
 

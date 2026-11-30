@@ -273,6 +273,17 @@ class Model
 		return static_cast<std::uint32_t>(m_lods.size()) - m_levelsLoaded;
 	}
 
+	// The vertices a draw at the level names, the first of its vertex buffer, as its levels coarsest
+	// first lay them out: what the deform pass poses for it. Every vertex loaded at its finest loaded
+	// level, or for a model of one level.
+	std::uint32_t DrawnVertices(std::uint32_t lod) const
+	{
+		const std::size_t levels = m_lods.size() - std::min<std::size_t>(lod, m_lods.size());
+		if (levels == 0 || levels >= m_levelExtents.size())
+			return m_vertexCount;
+		return std::min(m_levelExtents[levels - 1].vertices, m_vertexCount);
+	}
+
 	// The bytes its vertex, index and stream buffers take with its coarsest n levels, at n - 1.
 	const std::vector<std::uint64_t> &LevelBytes() const
 	{

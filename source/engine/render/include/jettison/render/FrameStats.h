@@ -54,10 +54,14 @@ struct FrameStats
 	std::uint32_t outlines{0};
 
 	// The deform pass (docs/characters.md, "The deform pass"): the draws it posed, their vertices, and
-	// the bytes the deformed vertices hold on the device, every frame in flight's buffer together.
+	// the bytes the deformed vertices hold on the device, every frame in flight's buffer together; and
+	// the skinned draws that gave way to the geometry budget, deforming a coarser level or drawn at
+	// rest.
 	std::uint32_t deformedDraws{0};
 	std::uint32_t deformedVertices{0};
 	std::uint64_t deformedBytes{0};
+	std::uint32_t deformedCoarser{0};
+	std::uint32_t deformedAtRest{0};
 
 	// The geometry budget (docs/rendering.md, "The geometry budget") and its shares as the frame began:
 	// the meshlet page pool, whole, with its slots and those holding a page; the models' meshlet

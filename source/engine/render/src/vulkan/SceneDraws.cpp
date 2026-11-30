@@ -128,27 +128,78 @@ std::vector<SceneDrawCommand> CollectDraws(
 
 
 std::uint32_t PlanDeforms(
-    const std::vector<SceneDrawCommand> &draws, std::vector<DeformRange> &ranges,
-    std::vector<glm::mat4> &palette)
+    const std::vector<SceneDrawCommand> &draws, std::span<std::uint32_t> lods,
+    std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette)
 {
 	ranges.assign(draws.size(), {});
-	std::uint32_t vertices = 0;
+
+	// What each skinned draw would deform at the level it is given, and the joints they take.
+	std::vector<std::size_t> deforming;
+	std::uint64_t total = 0;
+	std::uint64_t joints = palette.size();
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.model == nullptr || !draw.Skinned())
 			continue;
-		const std::vector<glm::mat4> &joints = draw.pose->jointMatrices;
-		const std::uint64_t count = draw.model->m_vertexCount;
-		if (joints.size() < draw.model->m_skinJoints || count > kMaxDeformDrawVertices ||
-		    vertices + count > kMaxDeformedVertices ||
-		    palette.size() + joints.size() > kMaxPaletteJoints)
+		const std::uint32_t count = draw.model->DrawnVertices(lods[drawIndex]);
+		const std::size_t poseJoints = draw.pose->jointMatrices.size();
+		if (poseJoints < draw.model->m_skinJoints || count > kMaxDeformDrawVertices ||
+		    joints + poseJoints > kMaxPaletteJoints)
 			continue;
-		ranges[drawIndex] = {
-		    draw.model, static_cast<std::uint32_t>(palette.size()), vertices,
-		    draw.model->m_vertexCount};
-		palette.insert(palette.end(), joints.begin(), joints.end());
-		vertices += draw.model->m_vertexCount;
+		ranges[drawIndex].vertices = count;
+		total += count;
+		joints += poseJoints;
+		deforming.push_back(drawIndex);
+	}
+
+	// Past the most, the farthest give way first, the later of two as far.
+	const std::uint32_t most = std::min(maxVertices, kMaxDeformedVertices);
+	if (total > most)
+	{
+		const auto distance = [&](std::size_t drawIndex)
+		{ return glm::length(draws[drawIndex].bounds.center); };
+		std::ranges::sort(
+		    deforming, [&](std::size_t left, std::size_t right)
+		    { return std::pair{distance(left), left} > std::pair{distance(right), right}; });
+		for (const std::size_t drawIndex : deforming)
+		{
+			const Model &model = *draws[drawIndex].model;
+			const auto coarsest =
+			    static_cast<std::uint32_t>(std::max<std::size_t>(model.m_lods.size(), 1) - 1);
+			DeformRange &range = ranges[drawIndex];
+			while (total > most && lods[drawIndex] < coarsest)
+			{
+				++lods[drawIndex];
+				const std::uint32_t count = model.DrawnVertices(lods[drawIndex]);
+				total -= range.vertices - count;
+				range.vertices = count;
+				range.giveWay = DeformGiveWay::Coarser;
+			}
+		}
+		for (const std::size_t drawIndex : deforming)
+		{
+			if (total <= most)
+				break;
+			total -= std::exchange(ranges[drawIndex].vertices, 0);
+			ranges[drawIndex].giveWay = DeformGiveWay::Rest;
+		}
+		std::ranges::sort(deforming);
+	}
+
+	// Their shares, in draw order.
+	std::uint32_t vertices = 0;
+	for (const std::size_t drawIndex : deforming)
+	{
+		DeformRange &range = ranges[drawIndex];
+		if (range.vertices == 0)
+			continue;
+		const std::vector<glm::mat4> &poseJoints = draws[drawIndex].pose->jointMatrices;
+		range.model = draws[drawIndex].model;
+		range.firstJoint = static_cast<std::uint32_t>(palette.size());
+		range.firstVertex = vertices;
+		palette.insert(palette.end(), poseJoints.begin(), poseJoints.end());
+		vertices += range.vertices;
 	}
 	return vertices;
 }

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -509,10 +510,12 @@ class Renderer
 	void RecreateSwapchain();
 
 	// Grows a buffer of a frame slot to hold the bytes asked for, after the slot's fence: an upload
-	// buffer, or one in the device's memory.
+	// buffer, or one in the device's memory. It grows by doubling, to no more than most unless the
+	// bytes are more, and is made again, smaller, where it is past most.
 	void EnsureCapacity(
 	    FrameData &frame, Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage,
-	    const char *name, MemoryUse use = MemoryUse::Upload);
+	    const char *name, MemoryUse use = MemoryUse::Upload,
+	    VkDeviceSize most = std::numeric_limits<VkDeviceSize>::max());
 
 	// Each draw's level of detail, and the planets that hide what is behind them, from this frame's
 	// view.
@@ -535,6 +538,10 @@ class Renderer
 	// The skinned draws' joint matrices into the slot's skin palette, each one's share of the deform
 	// pass (m_deformRanges), and room for their deformed vertices.
 	void WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+
+	// Each model's skinned draws that gave way to the geometry budget this frame (PlanDeforms), into
+	// the frame's stats, logged where they differ from the last frame's.
+	void ReportGivenWay(const std::vector<SceneDrawCommand> &draws);
 
 	// The scene's emitters, given their share of the particle pool, into the slot's emitter list, with
 	// the seconds since the last frame.
@@ -835,6 +842,20 @@ class Renderer
 
 	// Whether a skinned draw left at rest by the deform plan has been logged (PlanDeforms).
 	bool m_restDrawReported{false};
+
+	// The skinned draws of each model that gave way to the geometry budget last frame, coarser and at
+	// rest, in the order the draws first named them, logged as they change; and whether the fixed
+	// share alone is past the budget, logged as it comes to be.
+	struct GivenWay
+	{
+		const Model *model{};
+		std::string name;
+		std::uint32_t coarser{0};
+		std::uint32_t rest{0};
+		bool operator==(const GivenWay &) const = default;
+	};
+	std::vector<GivenWay> m_givenWay;
+	bool m_overBudget{false};
 
 	// The cluster grid: each cluster's view-space bounds, its offset and count into the index list,
 	// and the list, its allocator first. Device-local, shared by the frames in flight.

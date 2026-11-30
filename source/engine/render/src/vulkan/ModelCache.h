@@ -100,6 +100,10 @@ class ModelCache
 	// The budget and its shares, into the frame's stats.
 	void ReportShares(FrameStats &stats) const;
 
+	// The budget's fixed share but the deformed vertices: the page pool, the meshlet buffers and each
+	// model's coarsest level, which no model gives up.
+	std::uint64_t FixedBytes() const;
+
 	// The models the mesh draws this frame, one for each of its file's meshes, or one for a shape:
 	// null while its file loads for the first time, and after it failed, which the resource manager
 	// reports.
