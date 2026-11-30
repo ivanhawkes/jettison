@@ -567,6 +567,76 @@ TEST_CASE("Physics: a character's impact is judged before its push, however hard
 }
 
 
+TEST_CASE("Physics: a world characters walk in refuses a dynamic body under a gram")
+{
+	Fixture fixture;
+	const entt::entity mote = fixture.Add(BodyKind::Dynamic, "walker", kRoom, {0.0, 5.0, 0.0});
+	fixture.world.Registry().get<Body>(mote).mass = 1.0e-4f;
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("in a world characters walk in, which needs 0.001 kg"),
+	    std::invalid_argument);
+}
+
+
+TEST_CASE("Physics: a sensor sees a character walk through it, and neither stops nor holds it")
+{
+	Fixture fixture;
+	fixture.Add(BodyKind::Static, "floor", kRoom, {0.0, -0.5, 0.0});
+	const entt::entity zone = fixture.Add(BodyKind::Static, "walker", kRoom, {0.0, 1.0, -2.0});
+	fixture.world.Registry().get<Body>(zone).sensor = true;
+	const entt::entity walker = fixture.Walker(kRoom, {0.0, 1.0, 0.0});
+	fixture.Run(0.25);
+	fixture.Walk(walker, {0.0f, 0.0f, -2.0f});
+	std::optional<Physics::ContactEvent> began;
+	bool ended = false;
+	for (int step = 0; step < 120; ++step)
+	{
+		fixture.world.Step();
+		for (const Physics::ContactEvent &contact : fixture.physics.Contacts())
+		{
+			if (contact.first != std::min(walker, zone) || contact.second != std::max(walker, zone))
+				continue;
+			if (contact.phase == Physics::ContactPhase::Began)
+				began = contact;
+			else
+				ended = true;
+		}
+	}
+	REQUIRE(began);
+	CHECK(began->sensor);
+	CHECK(began->speed == doctest::Approx(2.0f).epsilon(0.01));
+	CHECK(ended);
+	CHECK(fixture.Place(walker).position.z < -3.5);
+	CHECK(fixture.State(walker).groundEntity != zone);
+}
+
+
+TEST_CASE("Physics: a character among more bodies than it keeps contacts for walks the same each run")
+{
+	// 300 static pellets in a grid around its capsule, past the 256 it keeps.
+	const auto run = []
+	{
+		Fixture fixture;
+		Physics::ShapeDefinition pellet;
+		pellet.kind = Physics::ShapeKind::Box;
+		pellet.halfExtents = {0.02f, 0.02f, 0.02f};
+		fixture.physics.DefineShape("pellet", pellet);
+		fixture.Add(BodyKind::Static, "floor", kRoom, {0.0, -0.5, 0.0});
+		for (int x = 0; x < 10; ++x)
+			for (int y = 0; y < 10; ++y)
+				for (int z = 0; z < 3; ++z)
+					fixture.Add(
+					    BodyKind::Static, "pellet", kRoom,
+					    {-0.3 + 0.06 * x, 0.2 + 0.15 * y, -0.06 + 0.06 * z});
+		const entt::entity walker = fixture.Walker(kRoom, {0.0, 0.92, 0.0});
+		fixture.Walk(walker, {0.0f, 0.0f, -1.0f});
+		fixture.Run(0.5);
+		return fixture.world.StateHash();
+	};
+	CHECK(run() == run());
+}
+
+
 TEST_CASE("Physics: the heaviest character stands on the lightest body")
 {
 	Fixture fixture;

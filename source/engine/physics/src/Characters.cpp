@@ -156,6 +156,7 @@ Walker::Walker(
 	JPH::Ref<JPH::CharacterVirtualSettings> settings = new JPH::CharacterVirtualSettings;
 	settings->mShape = &shape;
 	settings->mCharacterPadding = kCharacterPadding;
+	settings->mMaxNumHits = kCharacterMaxHits;
 
 	// Jolt numbers characters from a counter of the process's, which a save does not hold; the entity
 	// is the same in a world loaded from it.
@@ -220,6 +221,7 @@ Strode Walker::Walk(
 	character.SetListener(nullptr);
 
 	Strode strode;
+	strode.crowded = character.GetMaxHitsExceeded();
 	strode.rotation = turn != 0.0f
 	                      ? (JPH::Quat::sRotation(up, turn * step) * stride.rotation).Normalized()
 	                      : stride.rotation;

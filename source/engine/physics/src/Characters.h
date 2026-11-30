@@ -35,6 +35,10 @@ inline constexpr float kCharacterPadding = 0.02f;
 // (CharacterVirtual::Update), which a heavier one could overflow.
 inline constexpr float kMaxCharacterMass = 1.0e5f;
 
+// The most bodies a character keeps contacts for in a walk (CharacterVirtualSettings::mMaxNumHits,
+// Jolt's default). Past it Jolt keeps those its broad phase gave first; the walk says so (Strode).
+inline constexpr unsigned kCharacterMaxHits = 256;
+
 // Why a character cannot walk by these settings, or nothing: a slope that is not from level to a
 // right angle, a step or push that is not finite and of none or more, or a step past what a shape may
 // reach (kMaxCoordinate), which Jolt would sweep its shape along.
@@ -75,6 +79,9 @@ struct Strode
 	// Its velocity as it walked into what it met, before that slowed it: what its impacts are judged
 	// by.
 	JPH::Vec3 approach;
+
+	// Whether it met more bodies than kCharacterMaxHits.
+	bool crowded{false};
 	CharacterState state;
 };
 

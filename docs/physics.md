@@ -513,7 +513,8 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   world's capacity;
 - a body that names an undefined shape or layer, Jolt's group for none, a friction, restitution or
   damping that is not a finite amount of none or more, a dynamic mesh or a dynamic body of no finite
-  mass of a gram or more (a character's weight is pressed on a lighter one past what a float holds), a continuous sensor, or a static body in a local frame;
+  positive mass, or in a world with characters one under a gram (a character's weight is pressed on a
+  lighter one past what a float holds), a continuous sensor, or a static body in a local frame;
 - a place whose bounds are past Jolt's broad phase's range (`JPH::cLargeFloat`, 10^15 m from its
   world's origin), or a turn that is no rotation, on both of which Jolt asserts;
 - a velocity that is not finite or whose square a float cannot hold, on which Jolt asserts as it
@@ -784,9 +785,12 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
   [J07](roadmap.md#j07).
 - A drawn mesh node collides as one convex hull: the baker makes no convex decomposition, so a
   concave part needs `collision-` nodes ([a model's collision shape](#a-models-collision-shape)).
-- A static or kinematic sensor does not see a character, and a character makes no contact with
-  static ground or kinematic bodies, its body being kinematic: what it stands on is its
-  `CharacterState`'s.
+- A sensor sees a character walking through it, the contact's speed the character's walk, and does
+  not hold it up or stop it. A character makes no contact with static ground or kinematic bodies,
+  its body being kinematic: what it stands on is its `CharacterState`'s.
+- A character keeps contacts for at most 256 bodies a walk (Jolt's default). Past them it walks by
+  those Jolt's broad phase gave first, which a world loaded from a save, its broad phase built anew,
+  may give in another order; the first time, physics logs it.
 - A character in the air is not steered by its controls, and characters meet each other only as
   bodies, through what each stands on or walks into.
 

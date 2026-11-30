@@ -180,9 +180,10 @@ std::string Describe(entt::entity entity)
 }
 
 
-// The lightest a dynamic body may be, in kilograms: a gram. A character's weight is pressed on what it
-// stands on as an impulse (Detail::kMaxCharacterMass), which moves a body by itself over the body's
-// mass, and a lighter body could be moved past what a float holds.
+// The lightest a dynamic body may be in a world characters walk in, in kilograms: a gram. A
+// character's weight is pressed on what it stands on as an impulse (Detail::kMaxCharacterMass), which
+// moves a body by itself over the body's mass, and a lighter body could be moved past what a float
+// holds. Nothing else presses a body so, so a world without characters takes any positive mass.
 constexpr float kMinDynamicMass = 1.0e-3f;
 
 
@@ -214,10 +215,13 @@ std::optional<std::string> Unmakeable(
 		if (shape->mesh)
 			return std::format(
 			    "is dynamic, and its shape '{}' is a mesh, which has no inside", body.shape);
-		if (!std::isfinite(body.mass) || body.mass < kMinDynamicMass)
+		if (!std::isfinite(body.mass) || body.mass <= 0.0f)
+			return std::format("is dynamic with a mass of {} kg", body.mass);
+		if (characters && body.mass < kMinDynamicMass)
 			return std::format(
-			    "is dynamic with a mass of {} kg, not a finite {} kg or more", body.mass,
-			    kMinDynamicMass);
+			    "is dynamic with a mass of {} kg, in a world characters walk in, which needs {} kg or "
+			    "more",
+			    body.mass, kMinDynamicMass);
 	}
 	if (body.kind == BodyKind::Character)
 	{
@@ -875,6 +879,9 @@ struct PhysicsWorld::Impl
 	// By frame: definitions, not state, so neither saved nor hashed.
 	std::map<std::uint64_t, std::unique_ptr<const FrameModel>> frames;
 	bool reportedUpdateError{false};
+
+	// Whether a character's walk meeting more bodies than it keeps contacts for has been logged.
+	bool reportedCrowd{false};
 
 	// Whether the world saves characters (AttachCharacters), so a character can be made.
 	bool characters{false};
@@ -1736,6 +1743,15 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		transform = record.placed;
 		velocity = record.velocity;
 		registry.emplace_or_replace<CharacterState>(entity, strode.state);
+		if (strode.crowded && !impl.reportedCrowd)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kPhysics,
+			    "character {} met more than the {} bodies it keeps contacts for, so it walked by "
+			    "those Jolt found first; said once",
+			    Describe(entity), Detail::kCharacterMaxHits);
+			impl.reportedCrowd = true;
+		}
 		walked.emplace(
 		    entity, Velocity{Detail::ToGlmFloat(strode.approach), Detail::ToGlmFloat(strode.angular)});
 	}
