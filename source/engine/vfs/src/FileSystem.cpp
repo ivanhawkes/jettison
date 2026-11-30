@@ -244,6 +244,18 @@ std::optional<std::vector<std::byte>> FileSystem::ReadRange(
 }
 
 
+std::optional<std::vector<std::byte>> FileSystem::ReadInMount(
+    std::size_t mount, std::string_view virtualPath) const
+{
+	Validate(virtualPath);
+	if (mount >= m_sources.size())
+		throw std::out_of_range(
+		    std::format(
+		        "no mount {} to read {} from: {} are mounted", mount, virtualPath, m_sources.size()));
+	return m_sources[mount]->Read(virtualPath);
+}
+
+
 std::vector<Layer> FileSystem::ReadLayers(std::string_view virtualPath) const
 {
 	Validate(virtualPath);

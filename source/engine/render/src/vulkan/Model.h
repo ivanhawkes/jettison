@@ -10,10 +10,16 @@
 #include <vector>
 
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Meshlets.h>
 #include <jettison/render/Mesh.h>
 #include <jettison/render/Texture.h>
 
 #include "vulkan/DeviceContext.h"
+
+namespace Jettison::Vfs
+{
+class FileSystem;
+}
 
 namespace Jettison::Render
 {
@@ -207,6 +213,25 @@ class Model
 	std::string m_name;
 };
 
+// A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, and
+// every page of it decoded, each at its index times Geometry::kMeshletPageBytes, as the streaming
+// pool of J43 holds them. The file's encoded page data is dropped once decoded.
+struct ModelMeshlets
+{
+	Geometry::MeshletFile file;
+	std::vector<std::byte> pages;
+};
+
+// The meshlets of a cooked GLB, from the page file beside it in the GLB's own mount (<name>.meshlets
+// for <name>.glb) when the two are a pair: its cook key the GLB's, and each of its parts a primitive
+// of the GLB's with no joints and as many vertices. Null for a GLB that was not cooked; null, with a
+// warning naming both files, for one whose mount has no page file, or whose page file is not its
+// pair, is malformed or does not decode: the model then draws on the indexed path. So a mod's GLB
+// never draws the base game's meshlets, and a hot reload that finds half a cook draws indexed until
+// the cook ends. On the I/O worker, after the GLB is read.
+std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
+    const Vfs::FileSystem &files, const Geometry::GltfFile &glb);
+
 // A model file's geometry: a Model for each of its meshes that a node draws, by the mesh's index in
 // the file, and null for one no node draws. A rig's mesh nodes (Animation::RigMesh) name their
 // meshes by the same index, and every node drawing one mesh shares its Model. The node hierarchy,
@@ -215,6 +240,9 @@ class Model
 struct ModelSet
 {
 	std::vector<std::unique_ptr<Model>> meshes;
+
+	// The file's meshlets (ReadModelMeshlets), null where the file draws on the indexed path.
+	std::unique_ptr<const ModelMeshlets> meshlets;
 
 	// Throws naming the file; logs a warning for a file that was not cooked.
 	static std::unique_ptr<ModelSet> FromGltf(const Geometry::GltfFile &file);

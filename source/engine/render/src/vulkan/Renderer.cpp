@@ -204,8 +204,8 @@ void Renderer::Init()
 	m_pPipelines = std::make_unique<PipelineCache>(m_pDeviceContext, m_assets);
 	m_pMaterials = std::make_unique<MaterialCache>(
 	    m_pDeviceContext, m_assets, m_resources, *m_pPipelines, kFramesInFlight);
-	m_pModels =
-	    std::make_unique<ModelCache>(m_pDeviceContext, m_resources, *m_pMaterials, kFramesInFlight);
+	m_pModels = std::make_unique<ModelCache>(
+	    m_pDeviceContext, m_assets, m_resources, *m_pMaterials, kFramesInFlight);
 	RegisterColourLutLoader(m_resources);
 
 	CreateLayouts();

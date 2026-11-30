@@ -8,6 +8,7 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Meshlets.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
@@ -681,4 +682,77 @@ TEST_CASE("Model: a frame buffer doubles as it grows, but not past what a storag
 	// Past what doubling can reach, the size asked for, not a wrapped one or a loop without end.
 	const std::uint64_t most = std::numeric_limits<std::uint64_t>::max();
 	CHECK(GrownCapacity(3, most) == most);
+}
+
+
+TEST_CASE("Model: a cooked model draws its meshlets only from the page file of its own mount and cook")
+{
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+	                                        ("jettison-meshlet-pair-tests-" + std::to_string(getpid()));
+	std::filesystem::remove_all(directory);
+	const auto put =
+	    [&](const std::string &mount, const std::string &name, const std::vector<std::byte> &bytes)
+	{
+		std::filesystem::create_directories(directory / mount / "models");
+		std::ofstream stream{directory / mount / "models" / name, std::ios::binary};
+		stream.write(
+		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+	};
+	const std::vector<std::byte> glb = ReadFile(cooked / "models/crate.glb");
+	const std::vector<std::byte> pages = ReadFile(cooked / "models/crate.meshlets");
+	const auto meshlets = [&]
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", directory / "base", false});
+		files.AddMount({"mod", directory / "mod", false});
+		const auto top = files.Read("models/crate.glb");
+		REQUIRE(top);
+		return ReadModelMeshlets(files, *Geometry::GltfFile::Parse(*top, "models/crate.glb"));
+	};
+
+	// The cooked pair in one mount: every page decoded, at its place in the pool.
+	put("base", "crate.glb", glb);
+	put("base", "crate.meshlets", pages);
+	std::filesystem::create_directories(directory / "mod");
+	{
+		const auto pMeshlets = meshlets();
+		REQUIRE(pMeshlets != nullptr);
+		CHECK_FALSE(pMeshlets->file.parts.empty());
+		CHECK(pMeshlets->file.pageData.empty());
+		CHECK(pMeshlets->pages.size() == pMeshlets->file.pages.size() * Geometry::kMeshletPageBytes);
+		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(pages, "crate.meshlets");
+		const std::vector<std::byte> last =
+		    Geometry::DecodeMeshletPage(file, file.pages.size() - 1, "crate");
+		CHECK(
+		    std::equal(
+		        last.begin(), last.end(),
+		        pMeshlets->pages.begin() + static_cast<std::ptrdiff_t>(
+		                                       (file.pages.size() - 1) * Geometry::kMeshletPageBytes)));
+	}
+
+	// A mod's uncooked GLB over the cooked base draws indexed, and so does a mod's cooked one whose
+	// page file is the base's alone.
+	put("mod", "crate.glb", ReadContent("models/crate.glb"));
+	CHECK(meshlets() == nullptr);
+	put("mod", "crate.glb", glb);
+	CHECK(meshlets() == nullptr);
+
+	// A page file beside it of another cook, or of another model under its key, or cut short.
+	Geometry::MeshletFile other = Geometry::ReadMeshletFile(pages, "crate.meshlets");
+	other.cookKey += "-other";
+	put("mod", "crate.meshlets", Geometry::WriteMeshletFile(other, "crate.meshlets"));
+	CHECK(meshlets() == nullptr);
+	Geometry::MeshletFile rock = Geometry::ReadMeshletFile(
+	    ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
+	rock.cookKey = Geometry::GltfFile::Parse(glb, "crate.glb")->CookKey();
+	put("mod", "crate.meshlets", Geometry::WriteMeshletFile(rock, "crate.meshlets"));
+	CHECK(meshlets() == nullptr);
+	put("mod", "crate.meshlets", std::vector<std::byte>(pages.begin(), pages.begin() + 40));
+	CHECK(meshlets() == nullptr);
+
+	// The mod's own pair.
+	put("mod", "crate.meshlets", pages);
+	CHECK(meshlets() != nullptr);
+	std::filesystem::remove_all(directory);
 }

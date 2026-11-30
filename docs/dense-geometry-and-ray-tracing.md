@@ -419,8 +419,8 @@ cook and holds none back. An editor's save, written to a temporary name and rena
 - **The pair.** A page file is used only when it comes from the same mount as its GLB and its cook
   key matches the GLB's; otherwise the model draws on the indexed path, with a warning naming both
   files. So a mod's uncooked GLB never picks up the base game's page file, and a hot reload that
-  sees one half of a re-cook draws indexed until the other lands. The VFS gains a lookup within one
-  mount for it ([J40](roadmap.md#j40), the first stage to read the pair).
+  sees one half of a re-cook draws indexed until the other lands. Read through the VFS's lookup
+  within one mount, built in J40a ([the pair](rendering.md#the-meshlet-page-file)).
 - Both are described field by field in [rendering](rendering.md) when they are built, with a
   round-trip test each.
 

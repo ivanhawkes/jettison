@@ -667,8 +667,17 @@ and the crate's two primitives into every level.
 
 The cook writes `<name>.meshlets` beside each model's GLB, before it (`Geometry::CookMeshlets`, then
 `WriteMeshletFile`; `geometry/Meshlets.h`), read back by `ReadMeshletFile` and a page by
-`DecodeMeshletPage`. Nothing draws from it yet: the mesh shaders of
-[J40](roadmap.md#j40) are its first reader, and check [the pair](dense-geometry-and-ray-tracing.md#cooked-formats).
+`DecodeMeshletPage`. The model loader reads it with its GLB, on the I/O worker
+(`ReadModelMeshlets`, `render/vulkan/Model.h`), and decodes every page, each at its index times
+128 KiB as the streaming pool will hold them; the mesh shaders of [J40](roadmap.md#j40) draw them.
+
+- **The pair.** A page file is used only when it is `<name>.meshlets` in the GLB's own mount
+  (`Vfs::FileSystem::ReadInMount`), its cook key is the GLB's, and each of its parts is a primitive
+  of the GLB's with no joints and as many vertices. Otherwise the model draws on the indexed path,
+  with a warning naming both files: a mod's GLB over the base game's never draws the base's
+  meshlets, and a hot reload that sees half a cook (the page file is written first) draws indexed
+  until the GLB lands. A file that was not cooked has no page file, and the warning that it was
+  not cooked says so.
 
 - **Parts.** One for each primitive of each mesh's finest level that has triangles and no
   `JOINTS_0`: a skinned primitive is deformed each frame, so it has none

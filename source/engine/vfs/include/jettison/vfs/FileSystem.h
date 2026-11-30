@@ -105,6 +105,14 @@ class FileSystem
 	std::optional<std::vector<std::byte>> ReadRange(
 	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const;
 
+	// The bytes of the file at the path in one mount alone, an index into Mounts(): nullopt when
+	// that mount has none, though another may. For a file that is used only with another from the
+	// same mount, as a model's meshlet page file is with its GLB (docs/rendering.md, "The meshlet
+	// page file").
+	// Throws std::out_of_range for a mount past Mounts(), and as Read does.
+	std::optional<std::vector<std::byte>> ReadInMount(
+	    std::size_t mount, std::string_view virtualPath) const;
+
 	// The file at the path in every mount that has one, the bottom mount's first. Throws as Read
 	// does.
 	std::vector<Layer> ReadLayers(std::string_view virtualPath) const;

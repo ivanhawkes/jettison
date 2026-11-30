@@ -167,6 +167,22 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 }
 
 
+TEST_CASE("Vfs: a file is read from one mount alone, though another mount has it")
+{
+	const Scratch scratch;
+	scratch.Put("base/models/rock.meshlets", "base pages");
+	scratch.Put("mod/models/rock.glb", "mod model");
+	const FileSystem fileSystem = scratch.Mounted();
+
+	CHECK(Text(fileSystem.ReadInMount(0, "models/rock.meshlets")) == "base pages");
+	CHECK_FALSE(fileSystem.ReadInMount(1, "models/rock.meshlets"));
+	CHECK(Text(fileSystem.ReadInMount(1, "models/rock.glb")) == "mod model");
+	CHECK_FALSE(fileSystem.ReadInMount(0, "models/rock.glb"));
+	CHECK_THROWS_AS((void)fileSystem.ReadInMount(3, "models/rock.glb"), std::out_of_range);
+	CHECK_THROWS_AS((void)fileSystem.ReadInMount(0, "../rock.glb"), std::invalid_argument);
+}
+
+
 TEST_CASE("Vfs: an invalid path throws rather than reading as absent")
 {
 	const Scratch scratch;

@@ -29,10 +29,10 @@ std::string ShapeKey(const Scene::MeshComponent &mesh)
 
 
 ModelCache::ModelCache(
-    std::shared_ptr<DeviceContext> pDeviceContext, Resource::ResourceManager &resources,
-    MaterialCache &materials, std::uint32_t framesInFlight)
-    : m_pDeviceContext{std::move(pDeviceContext)}, m_resources{resources}, m_materials{materials},
-      m_framesInFlight{framesInFlight}
+    std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &files,
+    Resource::ResourceManager &resources, MaterialCache &materials, std::uint32_t framesInFlight)
+    : m_pDeviceContext{std::move(pDeviceContext)}, m_fileSystem{files}, m_resources{resources},
+      m_materials{materials}, m_framesInFlight{framesInFlight}
 {
 }
 
@@ -43,7 +43,12 @@ void ModelCache::Init()
 		return;
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
-	        [](const Animation::ModelFile &file, std::string_view) { return ModelSet::FromGltf(file); },
+	        [&files = m_fileSystem](const Animation::ModelFile &file, std::string_view)
+	        {
+		        std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(file);
+		        pSet->meshlets = ReadModelMeshlets(files, file);
+		        return pSet;
+	        },
 	        [this](ModelSet &models, std::string_view)
 	        {
 		        for (const std::unique_ptr<Model> &pModel : models.meshes)

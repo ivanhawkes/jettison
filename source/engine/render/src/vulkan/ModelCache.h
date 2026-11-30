@@ -19,6 +19,10 @@ namespace Jettison::Scene
 {
 struct MeshComponent;
 }
+namespace Jettison::Vfs
+{
+class FileSystem;
+}
 
 namespace Jettison::Render
 {
@@ -37,9 +41,11 @@ class MaterialCache;
 class ModelCache
 {
   public:
+	// The files are the resource manager's, which the loader reads each model's page file from
+	// beside its GLB (ReadModelMeshlets).
 	ModelCache(
-	    std::shared_ptr<DeviceContext> pDeviceContext, Resource::ResourceManager &resources,
-	    MaterialCache &materials, std::uint32_t framesInFlight);
+	    std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &files,
+	    Resource::ResourceManager &resources, MaterialCache &materials, std::uint32_t framesInFlight);
 
 	ModelCache(const ModelCache &) = delete;
 
@@ -97,6 +103,7 @@ class ModelCache
 	void Free(Retired &retired);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
+	const Vfs::FileSystem &m_fileSystem;
 	Resource::ResourceManager &m_resources;
 	MaterialCache &m_materials;
 	const std::uint32_t m_framesInFlight;

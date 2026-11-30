@@ -73,6 +73,7 @@ jettison_add_module(render
 		src/vulkan/ModelCache.cpp
 		src/vulkan/ModelCache.h
 		src/vulkan/ModelGltf.cpp
+		src/vulkan/ModelMeshlets.cpp
 		src/vulkan/OverlayRenderer.cpp
 		src/vulkan/OverlayRenderer.h
 		src/vulkan/PassBarriers.cpp
