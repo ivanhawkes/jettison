@@ -71,10 +71,11 @@ streaming, [J43](history.md#j43), done: its ranged reads, page pool ([J43a](hist
 read on demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)), overflow order
 ([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), and its
 cross-review (one round, 18 findings, answered in `c2ba15c`; what it left open is [J73](#j73)).
-Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`32e1945`) and draws its own cooked model, on Manifest's `feature-base`. J40 was
+Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`32e1945`) and draws its own
+cooked model by meshlets, done and pushed on 2026-11-30. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
 `feature-base` (`6d72159`), gated and pushed on 2026-11-30, at the user's word before its
-cross-review, which is queued below. The CPU's share of the frame it measured is [J72](#j72), a reminder in the backlog.
+cross-review, which the round below did. The CPU's share of the frame it measured is [J72](#j72), a reminder in the backlog.
 
 **Cross-review, 2026-11-30.** One Codex round over everything merged since `98c45ba`, in five
 scopes run together (`build/reviews/review-all/`): audio, scenes and the VFS; deform; materials and
@@ -86,6 +87,10 @@ replies are beside the findings. Physics had no
 Codex round: the reviewer's safety filter flagged it three times, the one finding it saw (a speed
 limit past light's) is fixed. Each review prompt now says what the work is
 ([cross-review](build-and-gates.md#cross-review)), and a review is one round.
+
+**Next.** Nothing placed is open: the next delivery is the user's to place. The follow-ups at hand
+are J43's, [J73](#j73), and the CPU's share of the frame, [J72](#j72); Manifest's queue starts at
+[L01](../../manifest/docs/delivery-order.md#l01).
 
 ## Waiting on you
 
