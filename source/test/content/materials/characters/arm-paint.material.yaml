@@ -3,4 +3,4 @@ version: 1
 program: mesh
 textures:
   - slot: baseColor
-    path: textures/characters/arm/arm-paint-color.ktx2
+    path: textures/characters/arm/arm-paint-color.png

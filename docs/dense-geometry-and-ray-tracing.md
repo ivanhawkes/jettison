@@ -305,8 +305,9 @@ at build time below. As built:
   `<name>.material.yaml` under `materials/`, whose virtual path the GLB's material extras carry;
   the cook refuses a model whose material has no name, or a name the library has no file for or more
   than one, and one whose library material reads a set role a primitive lacks
-  ([the material library](rendering.md#the-material-library)). Material files are copied as any file
-  is.
+  ([the material library](rendering.md#the-material-library)). A material file (`.material.yaml`)
+  is copied, but for a texture's `path` naming an image the cook encodes, which names its `.ktx2`, so
+  a material names its textures as the source tree has them.
 - **Settings.** `Cook::Settings` (`Settings.h`): `lod` (`maxLevels`, `reduction`, `maxError`,
   `Geometry::LodSettings`) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
   2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and

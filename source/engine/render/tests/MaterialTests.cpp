@@ -247,7 +247,9 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 			continue;
 		CAPTURE(name);
 		CHECK(entry.path().parent_path().parent_path() == content / "materials"); // In a class folder.
-		const MaterialDefinition material = ReadMaterial(ReadFile(entry.path()), name);
+		// As the game reads it: cooked, a source image it names renamed to its KTX 2.
+		const MaterialDefinition material =
+		    ReadMaterial(ReadFile(cooked / entry.path().lexically_relative(content)), name);
 
 		// The engine's programs, or a fixture of the test content's (the sixteen-slot one).
 		auto programPath = assets / "shaders" / (material.program + ".program.yaml");

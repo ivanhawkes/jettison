@@ -4,4 +4,4 @@ version: 1
 program: mesh
 textures:
   - slot: baseColor
-    path: textures/props/crate/crate-sides-color.ktx2
+    path: textures/props/crate/crate-sides-color.png

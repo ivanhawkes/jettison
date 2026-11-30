@@ -395,8 +395,9 @@ no name, or whose name the library has no file for or more than one; and, naming
 and the role, a file that does not read as YAML, or whose texture's `uv` or whose `vertexColor`
 names a role the primitive it is on lacks, checked per primitive as glTF's own textures are
 ([texture coordinate sets](#texture-coordinate-sets)); a default role a primitive lacks is read as
-nothing. Those two fields are all the cook reads of the file, the rest being the material cache's to
-check as it loads. The file's virtual path goes into the material's extras ([the cooked
+nothing. Those two fields are all the cook checks of the file, the rest being the material cache's to
+check as it loads; a texture naming a source image it gives that image's `.ktx2`
+([the cook](dense-geometry-and-ray-tracing.md#the-cook)). The file's virtual path goes into the material's extras ([the cooked
 model](#the-cooked-model)), and the files each of a model's names finds, and their bytes, into its cook
 key, so a library file edited, added or removed cooks the models that name it again. The model loader
 takes the path for each primitive (`ModelPrimitive::material`), refusing one that is not a virtual

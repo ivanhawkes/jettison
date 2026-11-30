@@ -112,7 +112,8 @@ Content files (textures, materials, models and sounds, under `source/test/conten
 content root) are laid out and named as Manifest's [art standards](../../manifest/docs/art-standards.md#files)
 have them, which the engine's test content follows too: kebab-case names, a texture as
 `textures/<class>/<asset>/<asset>-<map>`, its map word setting its colour space
-(`Geometry::MapWord`), and a material as `materials/<class>/<name>.material.yaml`. The test
+(`Geometry::MapWord`), and a material as `materials/<class>/<name>.material.yaml`, naming its
+textures as the source tree has them (the cook gives a source image's path its `.ktx2`). The test
 content's own textures may be checked in already encoded, as `.ktx2`.
 
 Source packs keep their own names outside the repository, and an import script maps them

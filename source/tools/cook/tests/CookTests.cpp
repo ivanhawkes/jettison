@@ -656,6 +656,30 @@ TEST_CASE("The output root may be a link, and the cook writes and deletes throug
 }
 
 
+TEST_CASE("A material naming an image the cook encodes names its KTX 2, and one naming none is copied")
+{
+	const Fixture fixture{"material-textures"};
+	WriteText(
+	    fixture.source / "materials" / "trims" / "hull.material.yaml",
+	    "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: "
+	    "textures/panel-color.png\n"
+	    "  - slot: emissive\n    path: textures/trims/glow-emissive.ktx2\n");
+	const Cook::CookReport report = fixture.Run();
+	CHECK(report.refusals.empty());
+
+	const std::string hull = ReadText(fixture.output / "materials" / "trims" / "hull.material.yaml");
+	CHECK(hull.find("path: textures/panel-color.ktx2") != std::string::npos);
+	CHECK(hull.find(".png") == std::string::npos);
+	CHECK(fs::exists(fixture.output / "textures" / "panel-color.ktx2"));
+	CHECK(hull.find("path: textures/trims/glow-emissive.ktx2") != std::string::npos);
+	CHECK(hull.find("slot: emissive") != std::string::npos);
+	CHECK(hull.find("program: mesh") != std::string::npos);
+	CHECK(
+	    Read(fixture.output / "materials" / "panel.material.yaml") ==
+	    Read(fixture.source / "materials" / "panel.material.yaml"));
+}
+
+
 TEST_CASE("A font keeps its upstream name and is copied, though its directory follows the rule")
 {
 	const Fixture fixture{"font"};

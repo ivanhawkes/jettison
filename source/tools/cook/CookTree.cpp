@@ -76,6 +76,8 @@ constexpr const char *kTexturesField = "textures";
 
 constexpr const char *kUvField = "uv";
 
+constexpr const char *kPathField = "path";
+
 constexpr const char *kVertexColorField = "vertexColor";
 
 constexpr std::array kModelExtensions{std::string_view{".gltf"}, std::string_view{".glb"}};
@@ -117,6 +119,7 @@ enum class Kind
 {
 	Model,
 	Image,
+	Material,
 	Copy
 };
 
@@ -371,6 +374,43 @@ std::string WithExtension(const std::string &path, std::string_view extension)
 }
 
 
+// A material names its textures as the source tree has them; one naming an image the cook encodes
+// names its .ktx2 in the output. A material with none is copied as it is, and one that does not read
+// as YAML too, for the material cache to refuse as it loads.
+Bytes CookedMaterial(const Bytes &bytes)
+{
+	YAML::Node node;
+	try
+	{
+		node = YAML::Load(AsText(bytes));
+	}
+	catch (const YAML::Exception &)
+	{
+		return bytes;
+	}
+	if (!node.IsMap() || !node[kTexturesField].IsSequence())
+		return bytes;
+	bool renamed = false;
+	for (YAML::Node texture : node[kTexturesField])
+	{
+		if (!texture.IsMap() || !texture[kPathField].IsScalar())
+			continue;
+		const std::string path = texture[kPathField].Scalar();
+		if (!HasExtension(path, kImageExtensions))
+			continue;
+		texture[kPathField] = WithExtension(path, kTextureOutputExtension);
+		renamed = true;
+	}
+	if (!renamed)
+		return bytes;
+	YAML::Emitter emitter;
+	emitter << node;
+	const std::string text = std::string{emitter.c_str()} + "\n";
+	const auto *pBytes = reinterpret_cast<const std::byte *>(text.data());
+	return {pBytes, pBytes + text.size()};
+}
+
+
 std::string CollisionPath(const std::string &modelPath)
 {
 	const fs::path model{modelPath};
@@ -611,6 +651,8 @@ class TreeCook
 				     WithExtension(path, kMeshletsOutputExtension)}};
 			else if (HasExtension(path, kImageExtensions))
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
+			else if (path.ends_with(kMaterialExtension))
+				source = {path, Kind::Material, {path}};
 			sources.push_back(std::move(source));
 		}
 		return sources;
@@ -738,7 +780,8 @@ class TreeCook
 		{
 			const Bytes bytes = ReadFile(m_source / source.path);
 			const std::vector<SettingsLayer> layers =
-			    source.kind == Kind::Copy ? std::vector<SettingsLayer>{} : LayersFor(source.path);
+			    source.kind == Kind::Model || source.kind == Kind::Image ? LayersFor(source.path)
+			                                                             : std::vector<SettingsLayer>{};
 
 			// While its bytes are the same a model references the same files, so the record's list
 			// stands for them, and an unchanged model is not parsed.
@@ -781,6 +824,9 @@ class TreeCook
 					    EncodeTexture(
 					        bytes, source.path, LooseColourSpace(source.path),
 					        ReadSettings(layers).textures));
+					break;
+				case Kind::Material:
+					Core::WriteFileDurably(m_output / source.outputs.front(), CookedMaterial(bytes));
 					break;
 				case Kind::Copy:
 					Core::WriteFileDurably(m_output / source.outputs.front(), bytes);
