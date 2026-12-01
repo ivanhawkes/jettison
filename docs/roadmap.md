@@ -285,7 +285,7 @@ engine's threads are in [architecture](architecture.md#threading).
 **Feature doc:** [simulation](simulation.md).
 
 <a id="j72"></a>
-### J72. The renderer's CPU frame
+### J72. The CPU frame
 
 **What remains.** A profile of the CPU's share of a frame, and its costliest steps made cheaper:
 the meshlet path's first, then the frame in general. The meshlet path's own work on the CPU is
@@ -293,10 +293,11 @@ per draw and per instance: choosing the path, the batches, each instance's culli
 (`GpuInstance::meshlet`) and the per-frame buffers. In general the frame walks every mesh in the
 scene each frame, for its bounds, frustum test, level of detail, batch and instance, which may want
 caching across frames for what has not moved, work spread over threads, or less copying. It is done
-when the benchmark scene's CPU time a frame, measured where the GPU cannot bound it (`--window
-480x270 --no-ambient-occlusion`, the wall time a frame then being the CPU's), falls well under its
-GPU time a frame at full size on the 5060 Ti, with the reference frames unchanged. The wall time at
-full size cannot go under the GPU's, once the GPU bounds it (the user's wording, 2026-12-01).
+when a scene of 10,000 entities, each with a mesh and a physics body, takes under 2 ms of CPU time a
+frame, the physics step included, measured where the GPU cannot bound it (`--window 480x270
+--no-ambient-occlusion`, the wall time a frame then being the CPU's), with the reference frames
+unchanged (the user's, 2026-12-02). The benchmark's rocks have no bodies yet, so the scene gets them
+first.
 
 **Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
 takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time
