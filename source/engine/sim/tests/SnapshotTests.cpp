@@ -130,6 +130,17 @@ TEST_CASE("Sim: a snapshot holds every transform, sorted, at the step it was tak
 	CHECK(snapshot.Find(entt::entity{1}) == nullptr);
 	CHECK(snapshot.Find(hidden) == nullptr);
 	CHECK(snapshot.Find(entt::null) == nullptr);
+
+	// A destroyed entity's index taken again is another entity, whose transform the old one's
+	// identifier does not find.
+	const entt::entity reused = world.Registry().create();
+	REQUIRE(entt::to_entity(reused) == 1);
+	world.Registry().emplace<Sim::Transform>(reused, Sim::Transform{{5.0, 0.0, 0.0}});
+	const Sim::Snapshot again = Sim::Capture(world);
+	REQUIRE(again.Find(reused) != nullptr);
+	CHECK(again.Find(reused)->position.x == 5.0);
+	CHECK(again.Find(entt::entity{1}) == nullptr);
+	CHECK(again.Find(entt::entity{1000}) == nullptr);
 }
 
 
@@ -175,12 +186,17 @@ TEST_CASE("Sim: interpolation runs along the line and the shorter arc, and knows
 	const auto born = entt::entity{4};
 	const auto died = entt::entity{5};
 	Sim::Snapshot previous{
-	    1, kStep, {{entity, {{0.0, 0.0, 0.0}, Turn(0.0)}}, {died, {{9.0, 0.0, 0.0}, Turn(0.0)}}}, {}};
+	    1,
+	    kStep,
+	    {{entity, {{0.0, 0.0, 0.0}, Turn(0.0)}}, {died, {{9.0, 0.0, 0.0}, Turn(0.0)}}},
+	    {},
+	    {}};
 	Sim::Snapshot current{
 	    2,
 	    2 * kStep,
 	    {{entity, {{2.0, 4.0, -8.0}, Turn(std::numbers::pi / 2)}},
 	     {born, {{7.0, 0.0, 0.0}, Turn(1.0)}}},
+	    {},
 	    {}};
 
 	const auto halfway = Sim::Interpolate(previous, current, entity, 0.5);

@@ -736,7 +736,8 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"sim.sync",
 	     TickPhase::Sync,
-	     Access::Of<Scene::SimProxyComponent>().Writing<TransformComponent>(),
+	     Access::Of<Scene::SimProxyComponent, TransformComponent>()
+	         .Writing<Scene::PlacementComponent>(),
 	     {},
 	     [this](entt::registry &registry, double)
 	     {

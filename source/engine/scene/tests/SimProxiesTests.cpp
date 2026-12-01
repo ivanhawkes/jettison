@@ -39,8 +39,8 @@ TEST_CASE(
 	const glm::dquat to = glm::angleAxis(1.4, glm::normalize(glm::dvec3{-3.0, 1.0, 0.5}));
 
 	// A system position a float cannot hold to the metre: the scene keeps it whole.
-	const Sim::Snapshot previous{4, 0.4, {{ship, {{1.0e12, 2.0, -4.0}, from}}}, {}};
-	const Sim::Snapshot current{5, 0.5, {{ship, {{1.0e12 + 10.0, 4.0, -8.0}, to}}}, {}};
+	const Sim::Snapshot previous{4, 0.4, {{ship, {{1.0e12, 2.0, -4.0}, from}}}, {}, {}};
+	const Sim::Snapshot current{5, 0.5, {{ship, {{1.0e12 + 10.0, 4.0, -8.0}, to}}}, {}, {}};
 
 	entt::registry presentation;
 	const entt::entity proxy = presentation.create();
@@ -53,15 +53,17 @@ TEST_CASE(
 	presentation.emplace<Scene::TransformComponent>(orphan, glm::dvec3{1.0, 2.0, 3.0});
 
 	Scene::SyncSimProxies(presentation, previous, current, 0.25);
-	const auto &shown = presentation.get<Scene::TransformComponent>(proxy);
-	CHECK(shown.translation.x == 1.0e12 + 2.5);
-	CHECK(shown.translation.y == doctest::Approx(2.5));
-	CHECK(shown.translation.z == doctest::Approx(-5.0));
+	const auto &shown = presentation.get<Scene::PlacementComponent>(proxy);
+	CHECK(shown.position.x == 1.0e12 + 2.5);
+	CHECK(shown.position.y == doctest::Approx(2.5));
+	CHECK(shown.position.z == doctest::Approx(-5.0));
+	CHECK_FALSE(presentation.all_of<Scene::PlacementComponent>(orphan));
 	CHECK(presentation.get<Scene::TransformComponent>(orphan).translation == glm::dvec3{1.0, 2.0, 3.0});
 
-	// The Euler angles written are the ones the scene composes back into the same rotation.
+	// The authored transform is left as it was, and the placement's turn is the one composed.
+	CHECK(presentation.get<Scene::TransformComponent>(proxy).translation == glm::dvec3{0.0});
 	Scene::SceneUpdateSystem{}.Update(presentation, 0.0f);
-	const glm::dquat expected{glm::quat{glm::slerp(from, to, 0.25)}};
+	const glm::dquat expected = glm::slerp(from, to, 0.25);
 	const glm::dmat4 world =
 	    glm::translate(glm::dmat4{1.0}, glm::dvec3{1.0e12 + 2.5, 2.5, -5.0}) * glm::mat4_cast(expected);
 	CHECK(Near(presentation.get<Scene::WorldTransformComponent>(proxy).matrix, world));

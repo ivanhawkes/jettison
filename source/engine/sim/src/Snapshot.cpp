@@ -76,6 +76,16 @@ std::uint64_t FrameId(std::string_view frameName)
 
 const TransformSample *Snapshot::FindSample(entt::entity entity) const
 {
+	if (!slots.empty())
+	{
+		const auto index = static_cast<std::size_t>(entt::to_entity(entity));
+		if (index >= slots.size() || slots[index] == kNoSlot)
+			return nullptr;
+
+		// The slot is the index's: the version tells a reused index's entity from this one.
+		const TransformSample &sample = transforms[slots[index]];
+		return sample.entity == entity ? &sample : nullptr;
+	}
 	const auto found = std::ranges::lower_bound(transforms, entt::to_integral(entity), {}, Identifier);
 	return found != transforms.end() && found->entity == entity ? &*found : nullptr;
 }
@@ -102,6 +112,16 @@ Snapshot Capture(const SimWorld &world)
 		snapshot.transforms.push_back({entity, transform, frame ? frame->frame : kNoFrame});
 	}
 	std::ranges::sort(snapshot.transforms, {}, Identifier);
+	if (!snapshot.transforms.empty())
+	{
+		snapshot.slots.assign(
+		    static_cast<std::size_t>(entt::to_entity(snapshot.transforms.back().entity)) + 1,
+		    Snapshot::kNoSlot);
+		for (std::size_t slot = 0; slot < snapshot.transforms.size(); ++slot)
+			snapshot
+			    .slots[static_cast<std::size_t>(entt::to_entity(snapshot.transforms[slot].entity))] =
+			    static_cast<std::uint32_t>(slot);
+	}
 	for (const SimWorld::ShownComponent &shown : world.Shown())
 		shown.capture(registry, snapshot.shown[shown.type]);
 	return snapshot;

@@ -1,8 +1,5 @@
 #include <jettison/scene/SimProxies.h>
 
-#include <glm/gtc/quaternion.hpp>
-#include <glm/gtx/euler_angles.hpp>
-
 #include <optional>
 
 #include <jettison/scene/Components.h>
@@ -14,19 +11,18 @@ void SyncSimProxies(
     double alpha)
 {
 	for (auto [entity, proxy, transform] :
-	     presentation.view<const SimProxyComponent, TransformComponent>().each())
+	     presentation.view<const SimProxyComponent, const TransformComponent>().each())
 	{
 		const std::optional<Sim::Transform> shown =
 		    Sim::Interpolate(previous, current, proxy.simEntity, alpha);
 		if (!shown)
 			continue;
-		transform.translation = shown->position;
 
-		// The scene's rotation is Euler angles applied about x, then y, then z, which is the
-		// order extractEulerAngleXYZ reads them back in.
-		const glm::mat4 rotation = glm::mat4_cast(glm::quat{shown->orientation});
-		glm::extractEulerAngleXYZ(
-		    rotation, transform.rotation.x, transform.rotation.y, transform.rotation.z);
+		// A placement, not the transform: its turn stays a quaternion, which the scene composes with
+		// no angles to make and read back, and the transform stays as authored.
+		auto &placement = presentation.get_or_emplace<PlacementComponent>(entity);
+		placement.position = shown->position;
+		placement.orientation = shown->orientation;
 	}
 }
 } // namespace Jettison::Scene

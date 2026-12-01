@@ -102,7 +102,7 @@ flowchart LR
 
 1. After each [step](glossary.md#step) the [snapshot](glossary.md#snapshot) copies every
    entity's `Sim::Transform` and the frame it is in (`Sim::TransformSample`).
-2. `Scene::SyncSimProxies` writes each [proxy](glossary.md#proxy)'s position, interpolated
+2. `Scene::SyncSimProxies` writes each [proxy](glossary.md#proxy)'s placement, interpolated
    between two snapshots, in double precision and in its frame. Which frame a scene shows is the
    game's choice.
 3. The scene composes each entity's `Scene::WorldTransformComponent`, a `glm::dmat4` in the

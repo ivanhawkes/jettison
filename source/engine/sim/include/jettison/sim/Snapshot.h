@@ -87,8 +87,15 @@ struct Snapshot
 	double time{0.0};
 	std::vector<TransformSample> transforms;
 
+
 	// By EnTT's type hash: a std::vector<ComponentSample<T>> for each component shown.
 	std::map<entt::id_type, std::any> shown;
+
+	// Each transform's place in transforms, by its entity's index, kNoSlot for an index with none:
+	// what makes Find one look rather than a search, ten thousand of them a frame. Capture makes it;
+	// a snapshot made otherwise, with none, is searched.
+	static constexpr std::uint32_t kNoSlot = ~std::uint32_t{0};
+	std::vector<std::uint32_t> slots;
 
 	// Null if the entity has no Transform in this snapshot.
 	const Transform *Find(entt::entity entity) const;
