@@ -99,7 +99,7 @@ class FrameWorld
 		return m_system;
 	}
 
-	// Without locks: the simulation has one thread.
+	// Without locks: bodies are changed only between steps, on the thread that steps the world.
 	JPH::BodyInterface &Bodies()
 	{
 		return m_system.GetBodyInterfaceNoLock();

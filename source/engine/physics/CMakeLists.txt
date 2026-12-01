@@ -5,6 +5,7 @@ jettison_add_module(physics
 	DEPENDS
 		core
 		math
+		platform
 		profile
 		reflect
 		serialise

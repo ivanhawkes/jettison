@@ -142,7 +142,6 @@ each is cheaper before a game builds a workaround.
 
 | Feature | Why |
 | --- | --- |
-| Jolt's job system on more than one thread | Once a profile asks for it. The result is deterministic either way. |
 | Capacities tuned against real traffic | The defaults are guesses. |
 
 **What exists.** Shapes are Box, Sphere, Capsule, Cylinder, ConvexHull, Mesh and Compound, each
@@ -154,8 +153,8 @@ a compound it met (`CastHit::part`). A game's collision layers are `Physics::Lay
 loaded as definitions and defined with `PhysicsWorld::DefineLayers`; a body is put in one, and in a
 group whose bodies never meet, by its `Body` (`layer`, `group`), and a cast or overlap is cast as a
 layer (`CastOptions::layer`), a snapshot pick too (`PickOptions::layer`); steering keeps clear only
-of what its vehicle's layer and group would meet. Jolt runs on
-`JPH::JobSystemSingleThreaded` (`physics/src/PhysicsWorld.cpp`). The capacities are `maxBodies`
+of what its vehicle's layer and group would meet. A world's step runs on `JPH::JobSystemSingleThreaded`,
+or on a `JPH::JobSystemThreadPool` of `PhysicsSettings::threads` ([J72](#j72)). The capacities are `maxBodies`
 8192, `maxBodyPairs` 32768 and `maxContactConstraints` 16384 (`PhysicsWorld.h`).
 
 **Feature doc:** [physics](physics.md).
@@ -169,14 +168,13 @@ Cheap to add when wanted, or waiting on a profile, and costing nothing meanwhile
 
 **What remains.**
 
-- A crash stack on Jolt's threads once it has them ([J07](#j07)).
 - A report sent somewhere, which waits on players outside development.
 - A minidump, should a report's frames and log tail not be enough.
 
 **What exists.** `Platform::InstallCrashHandler` writes a report with its backtrace and each
 module's build ID, named by a symboliser when one is found, on a stack of its own on the thread that
 installs it and on each holding a `Platform::ThreadCrashStack` (the I/O worker, the scripts'
-watchdog) (`source/engine/platform/src/Crash.cpp`); `scripts/symbolise-crash.sh` finds a stripped
+watchdog, the worker pool, Jolt's pool) (`source/engine/platform/src/Crash.cpp`); `scripts/symbolise-crash.sh` finds a stripped
 release's debug files by build ID.
 
 **Feature doc:** [runtime](runtime.md).
@@ -307,10 +305,15 @@ unchanged (the user's, 2026-12-02). Three steps, planned on 2026-12-02:
   physics module's own walk of its bodies 2.3 ms, much of it in `std::map`; the snapshot 1.3 ms; the
   scene's update 2.6 ms; and the proxies' placing 1.8 ms, their lookups in the snapshots and their
   turns made Euler angles.
-- **J72b, Jolt on the workers' threads**, [J07](#j07)'s first row: `PhysicsSettings` names the threads,
-  the contacts Jolt reports from them are recorded under a lock and kept in a fixed order, its threads
-  hold crash stacks ([J11](#j11)'s first row), and the physics suite steps a world of thousands of
-  bodies on one thread and on several to the same state hash. The belt benchmark measures the gain.
+- **J72b, Jolt on several threads**, done 2026-12-02, [J07](#j07)'s first row:
+  `PhysicsSettings::threads` gives a world's step a `JPH::JobSystemThreadPool` of that many beside
+  the stepping thread, none by default; the contacts Jolt reports from them are recorded under a lock
+  and, of two for one pair, kept by a total order; its threads hold crash stacks ([J11](#j11)'s first
+  row); and the physics suite steps a heap of 1,000 bodies on none, 1, 3 and 8 threads to the same
+  state hash and contacts after every step ([physics](physics.md#determinism-and-saves)). The belt
+  benchmark, on one thread a core, went from 17.1 ms a frame to 12.8 ms: 13.3 ms on 3 threads,
+  12.8 on 7, 12.9 on 11 and 12.8 on 23. Jolt's update fell from about 8 ms to 4; what is left of it is
+  its serial work, the broad phase's update first.
 - **J72c, the frame tuned** from J72b's profile until the goal is met: the step's threads, the
   snapshots and proxies of 10,000 entities, and the main thread's tail below.
 

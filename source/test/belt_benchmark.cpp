@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <jettison/animation/Rig.h>
@@ -57,6 +59,15 @@ constexpr float kRockMass = 1.0e6f;
 
 // Room for the rocks and the kit, past PhysicsSettings' default of 8,192.
 constexpr std::uint32_t kMaxBodies = 16'384;
+
+// The threads Jolt steps on beside the main thread, unless JETTISON_BELT_THREADS names another
+// number: one a core but the main thread's.
+std::uint32_t PhysicsThreads()
+{
+	if (const char *named = std::getenv("JETTISON_BELT_THREADS"))
+		return static_cast<std::uint32_t>(std::stoul(named));
+	return std::max(std::thread::hardware_concurrency(), 1u) - 1;
+}
 
 // The models' semi-axes, in metres, as source/test/test_meshes.cpp makes them (kAsteroids: the radius
 // times the stretch), whose lumps the hulls leave out.
@@ -124,8 +135,8 @@ class BeltWorld final : public Host::Game
 	{
 		world.RegisterComponent<Sim::Transform>();
 		world.RegisterComponent<Sim::InFrame>();
-		Physics::PhysicsWorld &physics =
-		    Physics::PhysicsWorld::Attach(world, Physics::PhysicsSettings{.maxBodies = kMaxBodies});
+		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(
+		    world, Physics::PhysicsSettings{.maxBodies = kMaxBodies, .threads = PhysicsThreads()});
 
 		// An ellipsoid's hull by an icosahedron's twelve corners on it.
 		const float golden = (1.0f + std::sqrt(5.0f)) / 2.0f;

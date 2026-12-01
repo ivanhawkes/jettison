@@ -417,7 +417,7 @@ flowchart TD
     A["1. Rails: put entities on rails where their bodies are as the step ends"] --> B
     B["2. Make and remove bodies (checked first; a step that cannot throws before changing anything)"] --> C
     C["3. Apply what the game wrote; move kinematic bodies; add gravity less the frame's change of speed; walk the characters"] --> D
-    D["4. Step each Jolt world, in frame order, on one thread"] --> E
+    D["4. Step each Jolt world, in frame order, on Jolt's threads"] --> E
     E["5. Write back Velocity, and dynamic bodies' Transform"] --> F
     F["6. Work out the contacts that began and ended"]
 ```
@@ -465,8 +465,17 @@ a skip can set its place exactly. The full reasoning is in [decided](decisions.m
 
 Jolt is built `CROSS_PLATFORM_DETERMINISTIC`: given the same calls in the same order and the same
 body identifiers, it gives the same results in every build. Physics makes its calls in entity order
-on the simulation's one thread, and Jolt's job system is single-threaded. The module is
-`DETERMINISTIC` ([coding standards](coding-standards.md#simulation-code)).
+on the simulation's one thread. A world's step is shared out over the threads `PhysicsSettings::threads`
+gives Jolt beside that one, none by default, and is the same on any number: Jolt's own documentation
+says so of its step given the same calls (`Docs/Architecture.md`, "Deterministic Simulation", read at
+the pinned version on 2026-12-02), and also that its listeners are called from those threads in no
+fixed order. The contacts it reports are therefore kept under a lock and, of two for one pair in a
+step, by a total order rather than by which came first. The physics suite steps a heap of 1,000
+bodies on none, 1, 3 and 8 threads to the same state hash and contacts after every step. Two cases
+keep that only on one thread: a step that outgrows the world's capacities (`PhysicsSettings`), where
+which pairs or contacts Jolt keeps depends on which job reached them first, and a character meeting
+more bodies than the 256 it keeps contacts for (below). Both are logged once. The module
+is `DETERMINISTIC` ([coding standards](coding-standards.md#simulation-code)).
 
 Body identifiers are the engine's, not Jolt's: Jolt's free list is history a save does not hold.
 Physics takes the lowest free index, with a sequence number per index that a save keeps, so a world
@@ -593,7 +602,8 @@ physics.DefineFrame(kRoom, std::make_unique<Room>());
 `Attach` takes optional `PhysicsSettings`, Jolt's capacities per frame: 8,192 bodies by
 default, and a speed limit of 100 km/s rather than Jolt's 500 m/s; a limit past light's speed
 (`kSpeedOfLight`) is refused, as nothing in physics goes faster and a game crosses greater distances
-by means that step no bodies. Each world costs about 0.7 MB at
+by means that step no bodies. `threads` gives a world's step a pool of Jolt's own threads, none by
+default and at most `kMaxPhysicsThreads` ([determinism and saves](#determinism-and-saves)). Each world costs about 0.7 MB at
 the default capacities (measured 2026-11-11). A dynamic body is made with its velocity clamped to
 that limit and to Jolt's default limit on turning, 47 rad/s, as Jolt clamps it as it steps, since
 Jolt asserts on one past them; a save's velocity that is not finite, or whose square a float cannot
@@ -785,8 +795,7 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 
 ## Limits and open work
 
-- Jolt's job system on more threads, tuned capacities:
-  [J07](roadmap.md#j07).
+- Capacities tuned against real traffic: [J07](roadmap.md#j07).
 - A drawn mesh node collides as one convex hull: the baker makes no convex decomposition, so a
   concave part needs `collision-` nodes ([a model's collision shape](#a-models-collision-shape)).
 - A sensor sees a character walking through it, the contact's speed the character's walk, and does

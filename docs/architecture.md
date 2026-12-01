@@ -342,13 +342,14 @@ writes are for, is in [the scheduler](simulation.md#the-scheduler); the render p
 
 ## Threading
 
-The main thread runs the frame loop above, every system, physics (Jolt runs with its
-single-threaded job system) and all Vulkan submission. The other threads are each owned by one
+The main thread runs the frame loop above, every system, physics (Jolt's step shared out over a pool
+of its own where the game asks for one) and all Vulkan submission. The other threads are each owned by one
 module and touch no engine state:
 
 | Thread | Owner | What it does |
 | --- | --- | --- |
 | The I/O worker | `Jobs::IoWorker` | Reads files and decodes assets for `resource`, one item at a time. Completions run on the main thread, in `Drain()`, once a frame. |
+| Jolt's pool | `physics` (`JPH::JobSystemThreadPool`), as many as `PhysicsSettings::threads`, none by default | Share out a world's step, the main thread taking jobs too and waiting for it; asleep between steps. Jolt's contact callbacks come from them, recorded under a lock and kept by a total order, so the result is the same on any number ([physics](physics.md#determinism-and-saves)). |
 | The script watchdog | `script` (`ScriptHost.cpp`) | Terminates a script call that runs past its time limit. |
 | Audio | miniaudio | Mixes and feeds the playback device; the null backend runs when there is none. |
 | Tracy | Tracy's client | Sends profile data, only when `JETTISON_PROFILE` compiles it in. |

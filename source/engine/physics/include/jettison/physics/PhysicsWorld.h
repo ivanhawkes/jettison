@@ -34,11 +34,20 @@ struct PhysicsSettings
 	std::uint32_t maxBodyPairs{32768};
 	std::uint32_t maxContactConstraints{16384};
 
+	// Threads Jolt steps on beside the one that steps the world, which takes its jobs too; none, the
+	// default, steps on that thread alone. Jolt's step is the same, to the state hash, on any number
+	// (docs/physics.md, "Determinism and saves"). At most kMaxPhysicsThreads.
+	std::uint32_t threads{0};
+
 	// The fastest a body moves in its frame, at most kSpeedOfLight. Jolt's default, 500 m/s, is far
 	// below the 7.7 km/s a game's platform may go at, and a kinematic body following one would be
 	// held to it.
 	float maxLinearVelocity{1.0e5f};
 };
+
+// The most threads a physics world steps on beside its own (PhysicsSettings::threads): more than a
+// machine has cores only adds waiting.
+inline constexpr std::uint32_t kMaxPhysicsThreads = 256;
 
 // The most a world's speed limit may be: light's speed, in metres a second. Nothing in physics goes
 // faster; a game crosses greater distances by means of its own that do not step bodies, and at it a
@@ -200,7 +209,8 @@ class FrameModel
 //      defined frame gains what its frame's gravity gives it over the step, from where the bodies are
 //      as the step begins, and each character is walked over the step (Character.h), its body put
 //      where it walks to and its Transform, Velocity and CharacterState written.
-//   4. Each frame's worlds step, in identifier order, on one thread.
+//   4. Each frame's worlds step, in identifier order, each step shared out over the threads the
+//      settings give Jolt (PhysicsSettings::threads), to the same result on any number.
 //   5. Each moving body's Velocity, and each dynamic body's Transform, are written from it.
 //   6. The contacts the step began and ended are what Contacts() returns until the next.
 // Bodies are visited in entity order throughout, so the same state and commands give the same

@@ -3,6 +3,7 @@
 #include <Jolt/Jolt.h>
 // Jolt.h has to come first.
 #include <Jolt/Core/JobSystemSingleThreaded.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Geometry/AABox.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -29,6 +30,9 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -41,6 +45,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/platform/Crash.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -428,9 +433,20 @@ struct Meeting
 	float speed{0.0f};
 };
 
-// Jolt's contact callbacks, which come during a world's step on the simulation's one thread: each
-// contact added, as a meeting of two entities. Whether they still touch once the step is over is
-// Jolt's contact cache's to say (PhysicsSystem::WereBodiesInContact), and is asked then.
+// The faster meeting, and of two as fast, the one further along each of the others' fields.
+auto Order(const Meeting &meeting)
+{
+	return std::tie(
+	    meeting.speed, meeting.sensor, meeting.point.x, meeting.point.y, meeting.point.z,
+	    meeting.normal.x, meeting.normal.y, meeting.normal.z);
+}
+
+
+// Jolt's contact callbacks, which come during a world's step from any of its threads, in no fixed
+// order: each contact added, as a meeting of two entities, kept under a lock, and of two meetings of
+// one pair the one a total order puts last, so what is kept is the same however the calls fall. Whether
+// they still touch once the step is over is Jolt's contact cache's to say
+// (PhysicsSystem::WereBodiesInContact), and is asked then.
 class ContactRecorder final : public JPH::ContactListener
 {
   public:
@@ -480,8 +496,9 @@ class ContactRecorder final : public JPH::ContactListener
 		const Meeting meeting{
 		    body1.IsSensor() || body2.IsSensor(), m_origin + Detail::ToGlm(point),
 		    Detail::ToGlmFloat(normal), std::max(closing, 0.0f)};
+		const std::scoped_lock lock{m_mutex};
 		auto [found, added] = m_meetings.try_emplace(Ordered(entity1, entity2), meeting);
-		if (!added && meeting.speed > found->second.speed)
+		if (!added && Order(found->second) < Order(meeting))
 			found->second = meeting;
 	}
 
@@ -509,6 +526,7 @@ class ContactRecorder final : public JPH::ContactListener
 	}
 
 	glm::dvec3 m_origin{0.0};
+	std::mutex m_mutex;
 	std::map<Pair, Meeting> m_meetings;
 	std::map<entt::entity, Velocity> m_walking;
 	std::map<entt::entity, Velocity> m_met;
@@ -633,11 +651,27 @@ template <class Collector> class NearestHits final : public Collector
 
 	std::vector<ResultType> mHits;
 };
+// Jolt's pool threads' stacks for the crash handler, made as each starts and given up as it ends, so
+// an overflow on one is reported as on the engine's own threads.
+thread_local std::optional<Platform::ThreadCrashStack> joltCrashStack;
+
+
+std::unique_ptr<JPH::JobSystem> MakeJobs(std::uint32_t threads)
+{
+	if (threads == 0)
+		return std::make_unique<JPH::JobSystemSingleThreaded>(JPH::cMaxPhysicsJobs);
+	auto pool = std::make_unique<JPH::JobSystemThreadPool>();
+	pool->SetThreadInitFunction([](int /*thread*/) { joltCrashStack.emplace(); });
+	pool->SetThreadExitFunction([](int /*thread*/) { joltCrashStack.reset(); });
+	pool->Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(threads));
+	return pool;
+}
 } // namespace
 
 struct PhysicsWorld::Impl
 {
-	explicit Impl(const PhysicsSettings &physicsSettings) : settings{physicsSettings}
+	explicit Impl(const PhysicsSettings &physicsSettings)
+	    : settings{physicsSettings}, jobs{MakeJobs(settings.threads)}
 	{
 	}
 
@@ -848,8 +882,8 @@ struct PhysicsWorld::Impl
 
 	JPH::TempAllocatorImplWithMallocFallback scratch{kTempAllocatorBytes};
 
-	// The simulation's one thread, as the threading rules have it (docs/architecture.md).
-	JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
+	// The thread that steps the world alone, or Jolt's pool beside it (PhysicsSettings::threads).
+	std::unique_ptr<JPH::JobSystem> jobs;
 
 	// Before the worlds, whose bodies hold the shapes, so it goes after them.
 	std::map<std::string, ShapeEntry, std::less<>> shapes;
@@ -969,6 +1003,10 @@ PhysicsWorld::PhysicsWorld(const PhysicsSettings &settings)
 		    "Physics: a speed limit of {} m/s is not a limit of more than none and at most light's {} "
 		    "m/s",
 		    settings.maxLinearVelocity, kSpeedOfLight)};
+	if (settings.threads > kMaxPhysicsThreads)
+		throw std::invalid_argument{std::format(
+		    "Physics: {} threads is more than the {} a world steps on", settings.threads,
+		    kMaxPhysicsThreads)};
 	Detail::EnsureJolt();
 	m_pImpl = std::make_unique<Impl>(settings);
 }
@@ -1765,7 +1803,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	{
 		impl.recorder.Begin(world->frameOrigin);
 		const JPH::EPhysicsUpdateError errors =
-		    world->System().Update(step, 1, &impl.scratch, &impl.jobs);
+		    world->System().Update(step, 1, &impl.scratch, impl.jobs.get());
 		if (errors != JPH::EPhysicsUpdateError::None && !impl.reportedUpdateError)
 		{
 			// Jolt carries on with what fitted, as deterministically as ever; the step's contacts

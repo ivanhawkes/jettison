@@ -67,7 +67,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   service: each body's record (what it was made from, its place, velocity and sleep) and the
   contacts as the engine sees them. Body identifiers are the engine's (the lowest free index, with a
   saved sequence number), because Jolt's free list is history a save does not hold. Jolt's job
-  system is single-threaded, as the simulation is ([J07](roadmap.md#j07)). [Physics](physics.md)
+  system was single-threaded, as the simulation is; since 2026-12-02 ([J72](roadmap.md#j72)) a game
+  may give a world's step threads of Jolt's own (`PhysicsSettings::threads`), as Jolt's step is the
+  same on any number of them. [Physics](physics.md)
 - **Saves hold no Jolt state** (2026-11-29, the user's, revising Jolt's state kept in saves of
   2026-11-11 and the rebuild across Jolt versions of 2026-11-13). Every load makes each body again
   from its record, which was the rebuild of a save of another Jolt version and is now the only path.

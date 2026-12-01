@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -80,21 +81,23 @@ Body Dynamic(std::string shape, float mass = 1000.0f)
 // game's that runs before physics does, as an orbit would.
 struct Fixture
 {
-	explicit Fixture(std::function<void(Sim::SimWorld &)> before = {})
-	    : physics{Setup(world, std::move(before))}
+	explicit Fixture(
+	    std::function<void(Sim::SimWorld &)> before = {}, const Physics::PhysicsSettings &settings = {})
+	    : physics{Setup(world, std::move(before), settings)}
 	{
 	}
 
 
 	static Physics::PhysicsWorld &Setup(
-	    Sim::SimWorld &world, std::function<void(Sim::SimWorld &)> before)
+	    Sim::SimWorld &world, std::function<void(Sim::SimWorld &)> before,
+	    const Physics::PhysicsSettings &settings)
 	{
 		Sim::RegisterTypes();
 		world.RegisterComponent<Sim::Transform>();
 		world.RegisterComponent<Sim::InFrame>();
 		if (before)
 			before(world);
-		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world, settings);
 		physics.DefineShape("ball", Sphere(1.0f));
 		physics.DefineShape("crate", Box({1.0f, 1.0f, 1.0f}));
 		physics.DefineShape("hull", Box({10.0f, 10.0f, 10.0f}));
@@ -1185,4 +1188,56 @@ TEST_CASE("Physics: layered and grouped bodies are saved, and a world without th
 	CHECK_THROWS_WITH_AS(
 	    bare.world.Load(save), doctest::Contains("is in layer 'ghost', which is not defined"),
 	    Serialise::FormatError);
+}
+
+
+TEST_CASE("Physics: a world steps to the same state on one thread as on several")
+{
+	// Thousands of balls and crates thrown together into a heap, so the step has islands, pairs and
+	// contacts to share out: each run's state hash and contacts, step by step, are the one thread's.
+	const auto run = [](std::uint32_t threads)
+	{
+		Fixture fixture{{}, Physics::PhysicsSettings{.threads = threads}};
+		constexpr int kSide = 10;
+		for (int x = 0; x < kSide; ++x)
+			for (int y = 0; y < kSide; ++y)
+				for (int z = 0; z < kSide; ++z)
+				{
+					const glm::dvec3 at{x * 2.5 - 16.0, y * 2.5 - 16.0, z * 2.5 - 16.0};
+					fixture.Add(
+					    Dynamic((x + y + z) % 2 == 0 ? "ball" : "crate"), at,
+					    glm::vec3{-at * 0.4 + glm::dvec3{(x * 7 + y * 3 + z) % 5 - 2.0}});
+				}
+		std::vector<std::uint64_t> hashes;
+		std::vector<Physics::ContactEvent> contacts;
+		for (int step = 0; step < 60; ++step)
+		{
+			fixture.world.Step();
+			hashes.push_back(fixture.world.StateHash());
+			std::ranges::copy(fixture.physics.Contacts(), std::back_inserter(contacts));
+		}
+		return std::pair{hashes, contacts};
+	};
+	const auto alone = run(0);
+	REQUIRE(alone.second.size() > 500);
+	for (const std::uint32_t threads : {1u, 3u, 8u})
+	{
+		CAPTURE(threads);
+		const auto shared = run(threads);
+		CHECK(shared.first == alone.first);
+		CHECK(shared.second == alone.second);
+	}
+}
+
+
+TEST_CASE("Physics: more threads than a world steps on are refused")
+{
+	Sim::SimWorld world{kStep, 1};
+	Sim::RegisterTypes();
+	world.RegisterComponent<Sim::Transform>();
+	world.RegisterComponent<Sim::InFrame>();
+	CHECK_THROWS_AS(
+	    Physics::PhysicsWorld::Attach(
+	        world, Physics::PhysicsSettings{.threads = Physics::kMaxPhysicsThreads + 1}),
+	    std::invalid_argument);
 }

@@ -478,7 +478,6 @@ the steps a frame ran:
 - The shell fills only the user configuration layer. Defaults live in the code that reads each key;
   the console's variables are the devtools' ([console variables](ui.md#console-variables)).
 - `StringId` is used little so far; most of the engine still keys on strings.
-- Jolt runs its single-threaded job system: [J07](roadmap.md#j07).
 - Paths, the CPU check, the crash handler and the directory watcher are Linux and x86-64 only, as
   the engine is.
 

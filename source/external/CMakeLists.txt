@@ -608,6 +608,13 @@ block()
 	  EXCLUDE_FROM_ALL
 	)
 	FetchContent_MakeAvailable(JoltPhysics)
+
+	# A world's step on Jolt's pool (PhysicsSettings::threads) hands its jobs over by atomics in Jolt's
+	# job system, which ThreadSanitizer sees only in instrumented code: uninstrumented, its temporary
+	# allocator, inlined into the engine's instrumented units too, reads as a race between jobs.
+	if ("thread" IN_LIST JETTISON_SANITIZE)
+		target_compile_options(Jolt PRIVATE -fsanitize=thread)
+	endif()
 endblock()
 
 # Scripting (phase 11b), behind script's ScriptHost.h. WAMR was chosen over wasmtime as the phase
