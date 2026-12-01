@@ -29,6 +29,9 @@ namespace
 {
 constexpr Core::Category kScene{"scene"};
 
+// Rigged entities a worker poses at a time: a pose is a walk over its rig's nodes.
+constexpr std::size_t kRigsAChunk = 64;
+
 
 // Where an entity is in a frame's walk of the transforms, by its index: not reached yet, being
 // composed (reached again, a parent cycle), or composed, its world transform written. A vector, not a
@@ -62,16 +65,34 @@ Walk &WalkOf(std::vector<Walk> &walk, entt::entity entity)
 }
 
 
+// An entity's component from its storage, or null: a pass over many entities finds the storage once
+// rather than through the registry an entity at a time.
+template <typename Storage> auto *Find(const Storage &storage, entt::entity entity)
+{
+	return storage.contains(entity) ? &storage.get(entity) : nullptr;
+}
+
+
+// The storage an entity's own transform is read from.
+struct TransformStorage
+{
+	const entt::registry::storage_for_type<TransformComponent> *pTransforms;
+	const entt::registry::storage_for_type<PlacementComponent> *pPlacements;
+	const entt::registry::storage_for_type<NodePoseComponent> *pPoses;
+	const entt::registry::storage_for_type<RotationAnimationComponent> *pAnimations;
+};
+
+
 // An entity's transform within its parent's, or the frame's, from what it has this frame: a game's
-// placement, a clip's pose, a rotation animation's phase, or as authored. It reads the registry and
+// placement, a clip's pose, a rotation animation's phase, or as authored. It reads the storage and
 // writes only its own turn, so entities' are made on several threads at once.
-glm::dmat4 LocalTransform(entt::entity entity, const entt::registry &registry, TurnCache &cache)
+glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, TurnCache &cache)
 {
 	// In double precision throughout, so a child's offset from a parent a hundred million
 	// kilometres out keeps its millimetres.
-	const auto &transform = registry.get<TransformComponent>(entity);
+	const auto &transform = storage.pTransforms->get(entity);
 	glm::dmat4 local{1.0};
-	if (const auto *placement = registry.try_get<PlacementComponent>(entity))
+	if (const auto *placement = Find(*storage.pPlacements, entity))
 	{
 		local = glm::translate(local, placement->position) * glm::mat4_cast(placement->orientation);
 		return glm::scale(local, glm::dvec3{transform.scale});
@@ -81,8 +102,8 @@ glm::dmat4 LocalTransform(entt::entity entity, const entt::registry &registry, T
 	// phase joins the rotation here: neither is accumulated in TransformComponent, so the authored
 	// transform stays authored, and a scene saved from a running engine writes the pose its author
 	// set, not the frame an animation happened to be on.
-	const auto *pose = registry.try_get<NodePoseComponent>(entity);
-	const auto *animation = registry.try_get<RotationAnimationComponent>(entity);
+	const auto *pose = Find(*storage.pPoses, entity);
+	const auto *animation = Find(*storage.pAnimations, entity);
 	local = glm::translate(
 	    local, pose != nullptr && pose->translated ? pose->translation : transform.translation);
 	if (pose != nullptr && pose->rotated)
@@ -277,34 +298,65 @@ void SceneUpdateSystem::Update(
 	const float frameTime = std::clamp(deltaTime, 0.0f, 0.1f);
 	for (const entt::entity entity : registry.view<TransformComponent, RotationAnimationComponent>())
 		Animation::AdvanceRotation(registry.get<RotationAnimationComponent>(entity), frameTime);
+	// Each rig posed on the workers, which only read the resources and write their own entity's
+	// components, through storage found here, as finding a storage can add it. An entity whose rig is
+	// of a new revision, whose clip is checked then and a missing one reported, or whose skeleton is
+	// still to be added, which is not safe beside readers, is posed after, here, in the rigs' order.
 	if (m_pResources != nullptr)
-		for (const auto [entity, mesh, rigComponent] :
-		     registry.view<const MeshComponent, RigComponent>().each())
+	{
+		auto &rigs = registry.storage<RigComponent>();
+		const auto &meshes = registry.storage<MeshComponent>();
+		auto &skeletons = registry.storage<SkeletonComponent>();
+		auto &players = registry.storage<AnimationPlayerComponent>();
+		const auto rigged = registry.view<RigComponent>();
+		m_rigged.assign(rigged.begin(), rigged.end());
+		m_rigsLeft.assign(m_rigged.size(), 0);
+		const auto pose = [&](entt::entity entity, bool alone)
 		{
+			if (!meshes.contains(entity))
+				return true;
+			RigComponent &rigComponent = rigs.get(entity);
 			const Animation::Rig *rig = m_pResources->TryGet(rigComponent.rig);
 			if (rig == nullptr)
-				continue;
+				return true;
 			const std::uint32_t revision = m_pResources->RevisionOf(rigComponent.rig);
+			if (!alone && (revision != rigComponent.revision || !skeletons.contains(entity)))
+				return false;
 			if (revision != rigComponent.revision)
 			{
-				rigComponent.playable = CheckClip(registry, entity, *rig, mesh);
+				rigComponent.playable = CheckClip(registry, entity, *rig, meshes.get(entity));
 				rigComponent.revision = revision;
 			}
-			auto &skeleton = registry.get_or_emplace<SkeletonComponent>(entity);
+			auto &skeleton =
+			    alone ? registry.get_or_emplace<SkeletonComponent>(entity) : skeletons.get(entity);
 			std::string_view clipName;
 			float animationTime = 0.0f;
-			if (auto *player = registry.try_get<AnimationPlayerComponent>(entity);
-			    player != nullptr && rigComponent.playable)
+			if (players.contains(entity) && rigComponent.playable)
 			{
-				Animation::AdvancePlayer(*player, rig->AnimationDuration(player->clipName), frameTime);
-				clipName = player->clipName;
-				animationTime = player->time;
+				AnimationPlayerComponent &player = players.get(entity);
+				Animation::AdvancePlayer(player, rig->AnimationDuration(player.clipName), frameTime);
+				clipName = player.clipName;
+				animationTime = player.time;
 			}
 			if (clipName.empty() && skeleton.restRevision == revision)
-				continue;
+				return true;
 			rig->EvaluatePose(clipName, animationTime, skeleton.meshes);
 			skeleton.restRevision = clipName.empty() ? revision : 0;
-		}
+			return true;
+		};
+		const auto poseRigs = [&](std::size_t begin, std::size_t end)
+		{
+			for (std::size_t index = begin; index < end; ++index)
+				m_rigsLeft[index] = pose(m_rigged[index], false) ? 0 : 1;
+		};
+		if (m_pWorkers != nullptr)
+			m_pWorkers->ParallelFor(m_rigged.size(), kRigsAChunk, poseRigs);
+		else
+			poseRigs(0, m_rigged.size());
+		for (std::size_t index = 0; index < m_rigged.size(); ++index)
+			if (m_rigsLeft[index] != 0)
+				pose(m_rigged[index], true);
+	}
 
 	// Every pose made again from the clips playing this frame, so a node no clip is bound to any
 	// more is back as authored.
@@ -351,32 +403,36 @@ void SceneUpdateSystem::Update(
 
 	// Each entity's own transform on the workers, into its slot by entity index, and a root's world
 	// transform with it: its turn cache and its world transform are made first, here, as adding a
-	// component is not safe beside readers. Then each other entity is put under its parent's, here,
-	// in the view's order.
-	m_entities.assign(
-	    registry.view<TransformComponent>().begin(), registry.view<TransformComponent>().end());
+	// component is not safe beside readers, and the storage they read is found here, as finding one
+	// can add it. Then each other entity is put under its parent's, here, in the view's order.
+	auto &transforms = registry.storage<TransformComponent>();
+	auto &turns = registry.storage<TurnCache>();
+	auto &worlds = registry.storage<WorldTransformComponent>();
+	const auto &parents = registry.storage<ParentComponent>();
+	const TransformStorage storage{
+	    &transforms, &registry.storage<PlacementComponent>(), &registry.storage<NodePoseComponent>(),
+	    &registry.storage<RotationAnimationComponent>()};
+	const auto transformed = registry.view<TransformComponent>();
+	m_entities.assign(transformed.begin(), transformed.end());
 	std::size_t slots = 0;
 	for (const entt::entity entity : m_entities)
 	{
 		slots = std::max(slots, static_cast<std::size_t>(entt::to_entity(entity)) + 1);
-		if (!registry.all_of<TurnCache>(entity))
+		if (!turns.contains(entity))
 			registry.emplace<TurnCache>(entity);
-		if (!registry.all_of<WorldTransformComponent>(entity))
+		if (!worlds.contains(entity))
 			registry.emplace<WorldTransformComponent>(entity);
 	}
 	m_locals.resize(slots);
 	std::vector<Walk> walk(slots, Walk::NotReached);
-	auto &turns = registry.storage<TurnCache>();
-	auto &worlds = registry.storage<WorldTransformComponent>();
-	const entt::registry &reading = registry;
 	const auto compose = [&](std::size_t begin, std::size_t end)
 	{
 		for (std::size_t index = begin; index < end; ++index)
 		{
 			const entt::entity entity = m_entities[index];
 			const auto slot = static_cast<std::size_t>(entt::to_entity(entity));
-			m_locals[slot] = LocalTransform(entity, reading, turns.get(entity));
-			if (reading.all_of<ParentComponent>(entity))
+			m_locals[slot] = LocalTransform(entity, storage, turns.get(entity));
+			if (parents.contains(entity))
 				continue;
 			worlds.get(entity).matrix = m_locals[slot];
 			walk[slot] = Walk::Composed;

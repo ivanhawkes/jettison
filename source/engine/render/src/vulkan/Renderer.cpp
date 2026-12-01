@@ -102,6 +102,9 @@ constexpr Core::Category kRender{"render"};
 // them out costs little beside their work, few enough that ten thousand spread over every core.
 constexpr std::size_t kDrawsAChunk = 512;
 
+// The models whose own materials a frame remembers placing, by address: a frame's draws share a few.
+constexpr std::size_t kPlacedModels = 64;
+
 // Bytes in a MiB, for the geometry budget's messages.
 constexpr double kMebibyte = 1024.0 * 1024.0;
 
@@ -1881,7 +1884,6 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 	// The view: what is inside the frustum and not behind a planet. A skinned draw's pose can leave
 	// its model's bounds, so it is always drawn.
-	m_batchScratch.clear();
 	m_sortedScratch.clear();
 	m_transparentBatches.clear();
 	m_outlineScratch.clear();
@@ -2023,52 +2025,105 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		         glow ? 1.0f : 0.0f, std::clamp(draw.outline->width, 1.0f, Scene::kMaxOutlineWidth),
 		         0.0f, 0.0f}});
 	};
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	// The view's list and each cascade's are made at once, on the workers, each into its own inputs
+	// and instances, which are then joined in that order, the view's first, as one list made them.
+	const auto viewList = [&]
 	{
-		const SceneDrawCommand &draw = draws[drawIndex];
-		if (seen[drawIndex] == Seen::NotDrawn)
-			continue;
-		++m_frameStats.meshes;
-		const bool skinned = draw.Skinned();
-		if (seen[drawIndex] == Seen::OutsideView)
+		std::vector<BatchInput> &inputs = m_listInputs[0];
+		inputs.clear();
+		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		{
-			++m_frameStats.frustumCulled;
-			continue;
-		}
-		if (seen[drawIndex] == Seen::BehindHorizon)
-		{
-			++m_frameStats.horizonCulled;
-			continue;
-		}
-		if (seen[drawIndex] == Seen::TooSmall)
-		{
-			++m_frameStats.detailCulled;
-			continue;
-		}
-		// What is transparent goes back to front with the other transparent draws, by the draw's
-		// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
-		// shape.
-		const MaterialBinding *material = m_drawMaterials[drawIndex];
-		const std::uint32_t lod = m_drawLods[drawIndex];
-		const Passes passes = drawPasses[drawIndex];
-		if (passes.transparent != 0)
-			m_sortedScratch.push_back(
-			    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent)},
+			const SceneDrawCommand &draw = draws[drawIndex];
+			if (seen[drawIndex] == Seen::NotDrawn)
+				continue;
+			++m_frameStats.meshes;
+			const bool skinned = draw.Skinned();
+			if (seen[drawIndex] == Seen::OutsideView)
+			{
+				++m_frameStats.frustumCulled;
+				continue;
+			}
+			if (seen[drawIndex] == Seen::BehindHorizon)
+			{
+				++m_frameStats.horizonCulled;
+				continue;
+			}
+			if (seen[drawIndex] == Seen::TooSmall)
+			{
+				++m_frameStats.detailCulled;
+				continue;
+			}
+			// What is transparent goes back to front with the other transparent draws, by the draw's
+			// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
+			// shape.
+			const MaterialBinding *material = m_drawMaterials[drawIndex];
+			const std::uint32_t lod = m_drawLods[drawIndex];
+			const Passes passes = drawPasses[drawIndex];
+			if (passes.transparent != 0)
+				m_sortedScratch.push_back(
+				    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent)},
+				     static_cast<std::uint32_t>(drawIndex),
+				     glm::length(draw.bounds.center),
+				     false,
+				     !skinned && passes.transparent == 1});
+			if (passes.opaque == 0)
+				continue;
+			keepOutline(drawIndex);
+			inputs.push_back(
+			    {{draw.model, lodOf(drawIndex), material, draw.stencil,
+			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
-			     glm::length(draw.bounds.center),
-			     false,
-			     !skinned && passes.transparent == 1});
-		if (passes.opaque == 0)
-			continue;
-		keepOutline(drawIndex);
-		m_batchScratch.push_back(
-		    {{draw.model, lodOf(drawIndex), material, draw.stencil,
-		      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
-		     static_cast<std::uint32_t>(drawIndex),
-		     nearest(draw.bounds),
-		     !skinned});
-	}
-	BuildBatches(m_batchScratch, m_viewBatches, m_instanceDraws);
+			     nearest(draw.bounds),
+			     !skinned});
+		}
+		BuildBatches(inputs, m_viewBatches, m_listInstances[0]);
+	};
+
+	// Each cascade's casters: what overlaps its map across the sun, from anywhere sunwards of its far
+	// side. They are drawn at the view's level of detail, so a surface shadows itself as it is drawn.
+	const auto cascadeList = [&](std::uint32_t cascade)
+	{
+		std::vector<BatchInput> &inputs = m_listInputs[1 + cascade];
+		inputs.clear();
+		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+		{
+			if ((casts[drawIndex] & (1u << cascade)) == 0)
+				continue;
+			const SceneDrawCommand &draw = draws[drawIndex];
+			const bool skinned = draw.Skinned();
+			const Passes passes = drawPasses[drawIndex];
+			inputs.push_back(
+			    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
+			      m_drawMeshlets[drawIndex]},
+			     static_cast<std::uint32_t>(drawIndex),
+			     nearest(draw.bounds),
+			     !skinned});
+		}
+		BuildBatches(inputs, m_shadowBatches[cascade], m_listInstances[1 + cascade]);
+	};
+	for (std::vector<std::uint32_t> &instances : m_listInstances)
+		instances.clear();
+	m_workers.ParallelFor(
+	    kBatchLists, 1,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t list = begin; list < end; ++list)
+			    if (list == 0)
+				    viewList();
+			    else if (m_frameShadows)
+				    cascadeList(static_cast<std::uint32_t>(list - 1));
+	    });
+	const auto join = [&](std::vector<DrawBatch> &batches, const std::vector<std::uint32_t> &instances)
+	{
+		const auto first = static_cast<std::uint32_t>(m_instanceDraws.size());
+		for (DrawBatch &batch : batches)
+			batch.firstInstance += first;
+		m_instanceDraws.insert(m_instanceDraws.end(), instances.begin(), instances.end());
+	};
+	join(m_viewBatches, m_listInstances[0]);
+	for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+		join(m_shadowBatches[cascade], m_listInstances[1 + cascade]);
+
 	m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
 	m_frameStats.viewTriangles = triangles(m_viewBatches) + m_meshletCounts[0];
 	m_frameStats.viewMeshlets = m_meshletCounts[1];
@@ -2077,29 +2132,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_frameStats.shadowTriangles += m_meshletCounts.at(std::size_t{2} * view);
 		m_frameStats.shadowMeshlets += m_meshletCounts.at((std::size_t{2} * view) + 1);
 	}
-
-	// Each cascade's casters: what overlaps its map across the sun, from anywhere sunwards of its far
-	// side. They are drawn at the view's level of detail, so a surface shadows itself as it is drawn.
 	if (m_frameShadows)
 		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
 		{
-			m_batchScratch.clear();
-			for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-			{
-				if ((casts[drawIndex] & (1u << cascade)) == 0)
-					continue;
-				const SceneDrawCommand &draw = draws[drawIndex];
-				const bool skinned = draw.Skinned();
-				const Passes passes = drawPasses[drawIndex];
-				m_batchScratch.push_back(
-				    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
-				      m_drawMeshlets[drawIndex]},
-				     static_cast<std::uint32_t>(drawIndex),
-				     nearest(draw.bounds),
-				     !skinned});
-			}
-			m_frameStats.shadowCasters[cascade] = static_cast<std::uint32_t>(m_batchScratch.size());
-			BuildBatches(m_batchScratch, m_shadowBatches[cascade], m_instanceDraws);
+			m_frameStats.shadowCasters[cascade] =
+			    static_cast<std::uint32_t>(m_listInputs[1 + cascade].size());
 			m_frameStats.shadowBatches[cascade] =
 			    static_cast<std::uint32_t>(m_shadowBatches[cascade].size());
 			m_frameStats.shadowTriangles += triangles(m_shadowBatches[cascade]);
@@ -2442,10 +2479,22 @@ void Renderer::WriteMaterials(FrameData &frame, const std::vector<SceneDrawComma
 			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
 			    *draws[drawIndex].material, *draws[drawIndex].model, time, m_materialParameters);
 
-	// A draw with no material of its own to draw, or one not drawable yet, draws its model's.
+	// A draw with no material of its own to draw, or one not drawable yet, draws its model's, which
+	// are placed once a frame: a draw whose model a draw before it placed, in the slot its address
+	// picks, skips the lookup.
+	std::array<const Model *, kPlacedModels> placed{};
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-		if (m_drawMaterials[drawIndex] == nullptr && draws[drawIndex].model != nullptr)
-			m_pMaterials->EnsureModel(*draws[drawIndex].model, time, m_materialParameters);
+	{
+		const Model *model = draws[drawIndex].model;
+		if (m_drawMaterials[drawIndex] != nullptr || model == nullptr)
+			continue;
+		const Model *&slot =
+		    placed[(std::bit_cast<std::uintptr_t>(model) / alignof(Model)) % kPlacedModels];
+		if (slot == model)
+			continue;
+		m_pMaterials->EnsureModel(*model, time, m_materialParameters);
+		slot = model;
+	}
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
 	const VkDeviceSize bytes = m_materialParameters.size() * sizeof(glm::vec4);

@@ -678,6 +678,18 @@ entities:
 TEST_CASE("Scene: the shipped scenes load, and each model is posed once its rig is in")
 {
 	namespace Animation = Jettison::Animation;
+
+	// Posed on the caller, or on the workers: a skeleton still to be added is added on the caller
+	// either way, and each frame after poses on the workers.
+	Jettison::Jobs::WorkerPool pool{4};
+	Jettison::Jobs::WorkerPool *pWorkers = nullptr;
+	SUBCASE("on the caller")
+	{
+	}
+	SUBCASE("on the workers")
+	{
+		pWorkers = &pool;
+	}
 	Jettison::Vfs::FileSystem assets;
 	assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
 	Jettison::Jobs::IoWorker worker;
@@ -688,7 +700,7 @@ TEST_CASE("Scene: the shipped scenes load, and each model is posed once its rig 
 	Scene scene{&resources};
 	scene.Load(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "scene" / "main.yaml");
 	const std::string authored = scene.SaveText();
-	const SceneUpdateSystem update{&resources};
+	const SceneUpdateSystem update{&resources, pWorkers};
 	auto &registry = scene.Registry();
 
 	// Until the rigs are in, nothing is posed, so nothing is drawn.
@@ -711,8 +723,14 @@ TEST_CASE("Scene: the shipped scenes load, and each model is posed once its rig 
 		{
 			++skinned;
 
-			// The arm swings: its clip has moved on from the start.
-			CHECK(registry.get<Animation::AnimationPlayerComponent>(entity).time > 0.0f);
+			// The arm swings: its clip has moved on from the start, and on again the next frame.
+			const auto &player = registry.get<Animation::AnimationPlayerComponent>(entity);
+			const float time = player.time;
+			CHECK(time > 0.0f);
+			const std::vector<glm::mat4> joints = skeleton->meshes[0].jointMatrices;
+			update.Update(registry, 0.25f);
+			CHECK(player.time != time);
+			CHECK(skeleton->meshes[0].jointMatrices != joints);
 		}
 	}
 	CHECK(skinned == 1);

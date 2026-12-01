@@ -3,6 +3,7 @@
 #include <entt/entt.hpp>
 #include <glm/glm.hpp>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -42,8 +43,8 @@ class SceneUpdateSystem
   public:
 	// The rigs and the clip files are read from the resource manager, which outlives the system;
 	// without one, no model is posed and no clip played. The entities' own transforms are composed on
-	// the workers, which outlive it too, when it has them, and on the caller otherwise: the same
-	// result either way.
+	// the workers, which outlive it too, when it has them, as its rigs are posed, and on the caller
+	// otherwise: the same result either way.
 	explicit SceneUpdateSystem(
 	    Resource::ResourceManager *pResources = nullptr, Jobs::WorkerPool *pWorkers = nullptr)
 	    : m_pResources{pResources}, m_pWorkers{pWorkers}
@@ -70,6 +71,10 @@ class SceneUpdateSystem
 	// frame so they are not allocated again each one.
 	mutable std::vector<entt::entity> m_entities;
 	mutable std::vector<glm::dmat4> m_locals;
+
+	// The rigged entities, and whether each is left to be posed after the workers, kept likewise.
+	mutable std::vector<entt::entity> m_rigged;
+	mutable std::vector<std::uint8_t> m_rigsLeft;
 
 	// Each clip file a player has named, loaded as it is first named and held while the system
 	// lives: a handful of small files a game, which a rig built again plays without waiting. A cache,

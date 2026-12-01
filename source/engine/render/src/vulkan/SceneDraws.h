@@ -44,8 +44,8 @@ struct SceneDrawCommand
 	// The mesh node's pose, which a skinned one's joint matrices are in; null for a shape.
 	const Animation::MeshPose *pose{};
 
-	// The mesh's material path; empty for the model's own. Points into the scene, which outlives
-	// the frame's draw list.
+	// The mesh's material path; null or empty for the model's own (CollectDraws leaves it null, so
+	// the frame need not read the path). Points into the scene, which outlives the frame's draw list.
 	const std::string *material{};
 
 	// The model's bounds in render space, taken in double precision, and the transform's largest
@@ -93,8 +93,8 @@ struct SceneDrawCommand
 // memory already in use rather than lists made again: the draws, and the lists it works in.
 struct DrawCollection
 {
-	// A mesh to draw, its model resolved, and its first slot in draws: a slot a mesh node of its
-	// rig's pose, one for a shape.
+	// A mesh to draw, its model resolved, and its slots in draws, from its first: a slot a mesh node
+	// of its rig's pose, one for a shape.
 	struct Drawn
 	{
 		entt::entity entity{entt::null};
@@ -103,6 +103,7 @@ struct DrawCollection
 		const Animation::SkeletonComponent *skeleton{nullptr};
 		const glm::dmat4 *world{nullptr};
 		std::size_t first{0};
+		std::size_t slots{0};
 	};
 
 	std::vector<SceneDrawCommand> draws;

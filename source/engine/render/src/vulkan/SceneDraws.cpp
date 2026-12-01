@@ -18,16 +18,39 @@ namespace Jettison::Render
 {
 namespace
 {
+template <typename Component> using StorageOf = entt::registry::storage_for_type<Component>;
+
+// An entity's component from its storage, or null: a pass over the draws finds the storage once
+// rather than through the registry a draw at a time, and a const registry has none for a type
+// nothing has.
+template <typename Storage>
+const typename Storage::value_type *Find(const Storage *pStorage, entt::entity entity)
+{
+	return pStorage != nullptr && pStorage->contains(entity) ? &pStorage->get(entity) : nullptr;
+}
+
+
+// The storage the draws read.
+struct DrawStorage
+{
+	const StorageOf<Scene::ParentComponent> *pParents;
+	const StorageOf<Scene::OutlineComponent> *pOutlines;
+	const StorageOf<Scene::MaskComponent> *pMasks;
+};
+
+
 // The nearest of an entity and its ancestors to have a component, and the component, or null.
-template <typename Component>
-std::pair<entt::entity, const Component *> Nearest(const entt::registry &registry, entt::entity entity)
+template <typename Storage>
+std::pair<entt::entity, const typename Storage::value_type *> Nearest(
+    const entt::registry &registry, const Storage *pComponents,
+    const StorageOf<Scene::ParentComponent> *pParents, entt::entity entity)
 {
 	// A parent chain is a few links; the bound only stops a cycle a broken file could make.
 	for (int depth = 0; depth < 64 && registry.valid(entity); ++depth)
 	{
-		if (const auto *component = registry.try_get<Component>(entity))
+		if (const auto *component = Find(pComponents, entity))
 			return {entity, component};
-		const auto *parent = registry.try_get<Scene::ParentComponent>(entity);
+		const auto *parent = Find(pParents, entity);
 		if (parent == nullptr)
 			break;
 		entity = parent->entity;
@@ -39,7 +62,7 @@ std::pair<entt::entity, const Component *> Nearest(const entt::registry &registr
 // One mesh node's draw, or a shape's, placed at world: none for a mesh scaled to nothing. It only
 // reads the registry, so meshes' draws are made on several threads at once.
 std::optional<SceneDrawCommand> MakeDraw(
-    const entt::registry &registry, entt::entity entity, std::uint32_t part,
+    const entt::registry &registry, const DrawStorage &storage, entt::entity entity, std::uint32_t part,
     const Scene::MeshComponent &mesh, const Model &model, const Animation::MeshPose *pose,
     const glm::dmat4 &world, const glm::dvec3 &camera)
 {
@@ -63,7 +86,7 @@ std::optional<SceneDrawCommand> MakeDraw(
 	    part,
 	    ToRenderSpace(world, camera),
 	    pose,
-	    &mesh.material,
+	    mesh.material.empty() ? nullptr : &mesh.material,
 	    // TransformBounds', with the scale already found.
 	    {glm::dvec3{relative * glm::dvec4{glm::dvec3{model.m_bounds.center}, 1.0}},
 	     double{model.m_bounds.radius} * scale},
@@ -80,12 +103,12 @@ std::optional<SceneDrawCommand> MakeDraw(
 		draw.spinAxis = glm::vec3{glm::normalize(glm::dvec3{world[1]})};
 		draw.color = mesh.color;
 	}
-	const auto [owner, outline] = Nearest<Scene::OutlineComponent>(registry, entity);
+	const auto [owner, outline] = Nearest(registry, storage.pOutlines, storage.pParents, entity);
 	draw.emissiveScale = mesh.emissiveScale;
 	draw.outline = outline;
 	draw.outlineOwner = owner;
-	draw.stencil =
-	    StencilBits(Nearest<Scene::MaskComponent>(registry, entity).second, outline != nullptr);
+	draw.stencil = StencilBits(
+	    Nearest(registry, storage.pMasks, storage.pParents, entity).second, outline != nullptr);
 	return draw;
 }
 } // namespace
@@ -98,36 +121,84 @@ void CollectDraws(
 	using Scene::MeshComponent;
 	std::vector<SceneDrawCommand> &draws = collection.draws;
 	std::vector<DrawCollection::Drawn> &drawn = collection.drawn;
-	collection.entities.clear();
-	collection.meshes.clear();
-	drawn.clear();
+	std::vector<entt::entity> &entities = collection.entities;
+	std::vector<const MeshComponent *> &meshes = collection.meshes;
+	constexpr std::size_t kMeshesAChunk = 256;
 
-	// A hidden layer's meshes are neither drawn nor cast shadows.
+	// A hidden layer's meshes are neither drawn nor cast shadows. The entities of the storage the
+	// view walks are looked up in the others' on the workers, which is the cost, and the view's are
+	// kept, in its order.
 	const auto view = registry.view<const MeshComponent, const Scene::WorldTransformComponent>(
 	    entt::exclude<Scene::HiddenComponent>);
-	for (const entt::entity entity : view)
-	{
-		collection.entities.push_back(entity);
-		collection.meshes.push_back(&view.get<const MeshComponent>(entity));
-	}
+	const entt::sparse_set *pWalked = view ? view.handle() : nullptr;
+	entities.clear();
+	if (pWalked != nullptr)
+		entities.assign(pWalked->begin(), pWalked->end());
+	meshes.assign(entities.size(), nullptr);
+	workers.ParallelFor(
+	    entities.size(), kMeshesAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t index = begin; index < end; ++index)
+			    if (view.contains(entities[index]))
+				    meshes[index] = &view.get<const MeshComponent>(entities[index]);
+	    });
+	std::size_t kept = 0;
+	for (std::size_t index = 0; index < entities.size(); ++index)
+		if (meshes[index] != nullptr)
+		{
+			entities[kept] = entities[index];
+			meshes[kept] = meshes[index];
+			++kept;
+		}
+	entities.resize(kept);
+	meshes.resize(kept);
 
 	// A model's file is asked for while its rig is still on the way.
-	collection.sets.assign(collection.entities.size(), nullptr);
-	models.ResolveAll(collection.meshes, collection.sets, workers);
+	collection.sets.assign(entities.size(), nullptr);
+	models.ResolveAll(meshes, collection.sets, workers);
+
+	// Each mesh's slots, counted on the workers and laid out here, in the meshes' order.
+	const DrawStorage storage{
+	    registry.storage<Scene::ParentComponent>(), registry.storage<Scene::OutlineComponent>(),
+	    registry.storage<Scene::MaskComponent>()};
+	const auto *pSkeletons = registry.storage<Animation::SkeletonComponent>();
+	drawn.resize(entities.size());
+	workers.ParallelFor(
+	    entities.size(), kMeshesAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t index = begin; index < end; ++index)
+		    {
+			    const entt::entity entity = entities[index];
+			    const MeshComponent &mesh = *meshes[index];
+			    const ModelSet *set = collection.sets[index];
+			    const auto *skeleton = Find(pSkeletons, entity);
+			    if (set == nullptr || (!mesh.shape && skeleton == nullptr))
+			    {
+				    drawn[index] = {};
+				    continue;
+			    }
+			    drawn[index] = {
+			        entity,
+			        &mesh,
+			        set,
+			        skeleton,
+			        &view.get<const Scene::WorldTransformComponent>(entity).matrix,
+			        0,
+			        mesh.shape ? 1 : skeleton->meshes.size()};
+		    }
+	    });
 	std::size_t slots = 0;
-	for (std::size_t index = 0; index < collection.entities.size(); ++index)
-	{
-		const entt::entity entity = collection.entities[index];
-		const MeshComponent &mesh = *collection.meshes[index];
-		const ModelSet *set = collection.sets[index];
-		const auto *skeleton = registry.try_get<Animation::SkeletonComponent>(entity);
-		if (set == nullptr || (!mesh.shape && skeleton == nullptr))
-			continue;
-		drawn.push_back(
-		    {entity, &mesh, set, skeleton,
-		     &view.get<const Scene::WorldTransformComponent>(entity).matrix, slots});
-		slots += mesh.shape ? 1 : skeleton->meshes.size();
-	}
+	kept = 0;
+	for (DrawCollection::Drawn &item : drawn)
+		if (item.mesh != nullptr)
+		{
+			item.first = slots;
+			slots += item.slots;
+			drawn[kept++] = item;
+		}
+	drawn.resize(kept);
 
 	// Each mesh's draws into its own slots, so the list is in the order above on any number of
 	// threads; the slots left empty are closed up after.
@@ -140,7 +211,6 @@ void CollectDraws(
 		draws[slot] = *draw;
 		collection.made[slot] = 1;
 	};
-	constexpr std::size_t kMeshesAChunk = 256;
 	workers.ParallelFor(
 	    drawn.size(), kMeshesAChunk,
 	    [&](std::size_t begin, std::size_t end)
@@ -152,8 +222,8 @@ void CollectDraws(
 			    {
 				    place(
 				        item.first, MakeDraw(
-				                        registry, item.entity, 0, *item.mesh, *item.set->Mesh(0),
-				                        nullptr, *item.world, camera));
+				                        registry, storage, item.entity, 0, *item.mesh,
+				                        *item.set->Mesh(0), nullptr, *item.world, camera));
 				    continue;
 			    }
 			    for (std::size_t part = 0; part < item.skeleton->meshes.size(); ++part)
@@ -168,12 +238,13 @@ void CollectDraws(
 					    place(
 					        item.first + part,
 					        MakeDraw(
-					            registry, item.entity, static_cast<std::uint32_t>(part), *item.mesh,
-					            *model, &pose, *item.world * glm::dmat4{pose.transform}, camera));
+					            registry, storage, item.entity, static_cast<std::uint32_t>(part),
+					            *item.mesh, *model, &pose, *item.world * glm::dmat4{pose.transform},
+					            camera));
 			    }
 		    }
 	    });
-	std::size_t kept = 0;
+	kept = 0;
 	for (std::size_t slot = 0; slot < slots; ++slot)
 		if (collection.made[slot] != 0)
 		{

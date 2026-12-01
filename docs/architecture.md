@@ -352,7 +352,7 @@ module and touch no engine state:
 | The script watchdog | `script` (`ScriptHost.cpp`) | Terminates a script call that runs past its time limit. |
 | Audio | miniaudio | Mixes and feeds the playback device; the null backend runs when there is none. |
 | Tracy | Tracy's client | Sends profile data, only when `JETTISON_PROFILE` compiles it in. |
-| The workers | `Jobs::WorkerPool`, the shell's | Share out a frame's loops over items (the scene's own transforms, the renderer's draws: their models, bounds, levels, culling and instances) in chunks, the main thread taking chunks too and waiting for the loop. Each item writes only its own place, so the result is the same on any number of threads. One a core but the caller's. |
+| The workers | `Jobs::WorkerPool`, the shell's | Share out a frame's loops over items (the scene's own transforms and rigs' poses, the renderer's draws: their models, bounds, levels, culling, batch lists and instances) in chunks, the main thread taking chunks too and waiting for the loop. Each item writes only its own place, so the result is the same on any number of threads. One a core but the caller's. |
 
 `net` starts no thread: a game's server and clients call `Poll` from their own loop. The engine
 spreads its work over threads wherever a profile shows work done item by item (the user's, 2026-12-01:

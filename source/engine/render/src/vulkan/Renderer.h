@@ -807,7 +807,10 @@ class Renderer
 	std::vector<HorizonOccluder> m_occluders;
 	std::vector<DrawBatch> m_viewBatches;
 	std::array<std::vector<DrawBatch>, kShadowCascades> m_shadowBatches;
-	std::vector<BatchInput> m_batchScratch;
+	// The view's and each cascade's batch inputs and instances, made at once and joined after.
+	static constexpr std::size_t kBatchLists = 1 + kShadowCascades;
+	std::array<std::vector<BatchInput>, kBatchLists> m_listInputs;
+	std::array<std::vector<std::uint32_t>, kBatchLists> m_listInstances;
 	std::vector<std::uint32_t> m_instanceDraws;
 
 	// The transparent draws and the emitters in view, back to front.
