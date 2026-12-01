@@ -397,7 +397,7 @@ void AddTargetTangents(const GltfFile &source, Primitive &primitive)
 	std::optional<std::vector<glm::vec3>> base;
 	for (std::vector<Stream> &target : primitive.targets)
 	{
-		if (FindStream(target, "TANGENT"))
+		if (target.empty() || FindStream(target, "TANGENT"))
 			continue;
 		if (!base)
 			base = tangents(positions, normals);
@@ -867,10 +867,25 @@ std::size_t AddIndices(
 }
 
 
-// The mesh's levels and its sets, and its target names (Extras.h).
+// A target with no deltas, a wrinkle region's own channel: glTF needs it an attribute, and a POSITION
+// with no view is zeros, which take no bytes. Its bounds are zero, which glTF requires of a POSITION.
+std::size_t AddZeroTarget(fastgltf::Asset &out, std::size_t vertexCount)
+{
+	fastgltf::Accessor zeros{};
+	zeros.count = vertexCount;
+	zeros.type = fastgltf::AccessorType::Vec3;
+	zeros.componentType = fastgltf::ComponentType::Float;
+	SetBounds(zeros, std::vector<float>(kTargetComponents, 0.0f), kTargetComponents);
+	out.accessors.push_back(std::move(zeros));
+	return out.accessors.size() - 1;
+}
+
+
+// The mesh's levels and its sets, and its target names and wrinkle regions (Extras.h).
 std::string MeshExtras(
     const std::vector<Level> &levels, const std::vector<TexCoordSet> &texCoords,
-    const std::vector<std::string> &colors, const std::vector<std::string> &targetNames)
+    const std::vector<std::string> &colors, const std::vector<std::string> &targetNames,
+    const std::vector<WrinkleRegion> &regions)
 {
 	std::string json = std::format("{{\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
@@ -895,6 +910,22 @@ std::string MeshExtras(
 		json += std::format(",\"{}\":[", kTargetNamesName);
 		for (std::size_t index = 0; index < targetNames.size(); ++index)
 			json += std::format("{}{}", index == 0 ? "" : ",", JsonString(targetNames[index]));
+		json += "]";
+	}
+	if (!regions.empty())
+	{
+		json += std::format(",\"{}\":[", kWrinkleRegionsName);
+		for (std::size_t index = 0; index < regions.size(); ++index)
+		{
+			json += std::format(
+			    "{}{{\"{}\":{},\"{}\":{{", index == 0 ? "" : ",", kRegionName,
+			    JsonString(regions[index].name), kDriversName);
+			for (std::size_t driver = 0; driver < regions[index].drivers.size(); ++driver)
+				json += std::format(
+				    "{}{}:{}", driver == 0 ? "" : ",", JsonString(regions[index].drivers[driver].shape),
+				    regions[index].drivers[driver].gain);
+			json += "}}";
+		}
 		json += "]";
 	}
 	return json + "}";
@@ -1070,6 +1101,14 @@ fastgltf::Mesh CookMesh(
 				    source.Name(), mesh.name, primitives.size(), stream.name);
 		primitives.push_back(std::move(read));
 	}
+
+	// A wrinkle region's own channel moves no vertex: its target keeps its place, for the weights the
+	// mesh and its clips give it, and none of its deltas.
+	const std::vector<std::string> &targetNames = source.TargetNames(meshIndex);
+	for (Primitive &read : primitives)
+		for (std::size_t target = 0; target < read.targets.size(); ++target)
+			if (targetNames[target].starts_with(kWrinkleShapePrefix))
+				read.targets[target].clear();
 	AddNormals(primitives, FirstSharing(mesh));
 	for (Primitive &read : primitives)
 	{
@@ -1091,6 +1130,8 @@ fastgltf::Mesh CookMesh(
 			for (const Stream &stream : target)
 				written.push_back(
 				    {stream.name, AddTargetStream(out, writer, stream, primitive.vertexCount)});
+			if (target.empty())
+				written.push_back({"POSITION", AddZeroTarget(out, primitive.vertexCount)});
 		}
 		auto &written = attributes.emplace_back();
 		for (const Stream &stream : primitive.streams)
@@ -1120,7 +1161,7 @@ fastgltf::Mesh CookMesh(
 			    AddIndices(out, writer, level.indices[index], primitives[index].vertexCount);
 			cooked.primitives.push_back(std::move(primitive));
 		}
-	extras = MeshExtras(levels, texCoords, colorRoles, source.TargetNames(meshIndex));
+	extras = MeshExtras(levels, texCoords, colorRoles, targetNames, source.WrinkleRegions(meshIndex));
 	return cooked;
 }
 

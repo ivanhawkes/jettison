@@ -39,4 +39,14 @@ inline constexpr std::string_view kMaterialName = "material";
 // ["jawOpen", ...]}, one a target. The glTF specification names no field; this is the convention its
 // implementation note gives, which Blender's exporter writes, and the cook writes it so.
 inline constexpr std::string_view kTargetNamesName = "targetNames";
+
+// A mesh's wrinkle regions (GltfFile::WrinkleRegions), beside its target names, where Blender writes a
+// mesh's custom properties: {"wrinkleRegions": [{"name": "forehead", "drivers": {"browInnerUp": 1,
+// "browOuterUpLeft": 0.5}}, ...]}, in the order of the masks' channels, each driver a target's name and
+// its gain. The cook writes them back so.
+inline constexpr std::string_view kWrinkleRegionsName = "wrinkleRegions";
+
+inline constexpr std::string_view kRegionName = "name";
+
+inline constexpr std::string_view kDriversName = "drivers";
 } // namespace Jettison::Geometry

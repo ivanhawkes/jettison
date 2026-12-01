@@ -65,7 +65,9 @@ struct LibraryMaterial
 // range across the mesh, and its vertex and index views compressed (EXT_meshopt_compression); its morph
 // targets' positions, normals and tangents remapped with the vertices, read whole where the source's
 // are sparse, on every level, with tangent deltas by MikkTSpace for a target with none where the mesh
-// has tangents, and its weights and target names (GltfFile::TargetNames) kept; its sets by role, each
+// has tangents, and its weights and target names (GltfFile::TargetNames) kept, but that a wrinkle
+// region's own channel (kWrinkleShapePrefix) keeps none of its deltas, its target zeros with no view;
+// its wrinkle regions (GltfFile::WrinkleRegions) kept; its sets by role, each
 // texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips, materials, textures
 // and images kept as they are, but that a collision- node (kCollisionNodePrefix) draws nothing, its
 // mesh baked into the collision file instead, and a mesh only such nodes name is left out. cookKey is

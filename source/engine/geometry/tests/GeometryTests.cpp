@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -2492,6 +2493,86 @@ TEST_CASE("Morph targets that break glTF's rules are refused, naming the file")
 		CAPTURE(message);
 		CHECK_THROWS_WITH_AS(
 		    Geometry::GltfFile::Parse(AsBytes(text), "morph.gltf"),
+		    doctest::Contains(std::string{message}), std::runtime_error);
+	}
+}
+
+
+TEST_CASE(
+    "Wrinkle regions are read from a mesh's extras and cooked, a region's own channel with no deltas")
+{
+	// A triangle of two targets: browInnerUp, its positions as deltas, and wrinkle.forehead, zeros with
+	// no view.
+	const auto model = [](const std::string &regions,
+	                      const std::string &names = R"(["browInnerUp","wrinkle.forehead"])")
+	{
+		return TriangleAccessors(
+		    R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+		    R"({"componentType":5126,"count":3,"type":"VEC3"}])",
+		    R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},)"
+		    R"("targets":[{"POSITION":0},{"POSITION":1}]}],"extras":{"targetNames":)" +
+		        names + R"(,"wrinkleRegions":)" + regions +
+		        R"(}}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0)");
+	};
+	const std::string text =
+	    model(R"([{"name":"forehead","drivers":{"browInnerUp":0.5}},{"name":"crows","drivers":{}}])");
+	const auto source = Geometry::GltfFile::Parse(AsBytes(text), "wrinkles.gltf");
+	const auto cooked =
+	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "wrinkles.glb");
+	for (const auto *pFile : {source.get(), cooked.get()})
+	{
+		const auto &regions = pFile->WrinkleRegions(0);
+		REQUIRE(regions.size() == 2);
+		CHECK(regions[0].name == "forehead");
+		REQUIRE(regions[0].drivers.size() == 1);
+		CHECK(regions[0].drivers[0].shape == "browInnerUp");
+		CHECK(regions[0].drivers[0].gain == 0.5f);
+		CHECK(regions[1].name == "crows");
+		CHECK(regions[1].drivers.empty());
+	}
+	CHECK(cooked->TargetNames(0) == source->TargetNames(0));
+
+	// The region's own channel keeps its place among the targets and none of its deltas.
+	const fastgltf::Asset &asset = cooked->Asset();
+	const fastgltf::Primitive &finest = asset.meshes[0].primitives[0];
+	REQUIRE(finest.targets.size() == 2);
+	CHECK(asset.accessors[finest.targets[0][0].accessorIndex].bufferViewIndex.has_value());
+	REQUIRE(finest.targets[1].size() == 1);
+	CHECK(finest.targets[1][0].name == "POSITION");
+	CHECK(!asset.accessors[finest.targets[1][0].accessorIndex].bufferViewIndex.has_value());
+	CHECK(Vec3s(asset, finest.targets[1][0].accessorIndex) == std::vector<glm::vec3>(3));
+
+	std::string seventeen = "[";
+	for (int region = 0; region < 17; ++region)
+		seventeen +=
+		    std::format(R"({}{{"name":"r{}","drivers":{{}}}})", region == 0 ? "" : ",", region);
+	const std::pair<std::string, const char *> cases[] = {
+	    {model(seventeen + "]"), "extras are malformed"},
+	    {model(R"([{"name":"forehead","drivers":{"browInnerUp":"high"}}])"), "extras are malformed"},
+	    {model(R"([{"name":"forehead"}])"), "extras are malformed"},
+	    {model(R"([{"name":"","drivers":{}},{"name":"forehead","drivers":{}}])"), "with no name"},
+	    {model(R"([{"name":"forehead","drivers":{}},{"name":"forehead","drivers":{}}])"),
+	     "named twice, 'forehead'"},
+	    {model(R"([{"name":"forehead","drivers":{"jawOpen":1}}])"),
+	     "'forehead' driven by 'jawOpen', which is not a shape of its"},
+	    {model(R"([{"name":"forehead","drivers":{"wrinkle.forehead":1}}])"),
+	     "driven by 'wrinkle.forehead', which is not a shape of its"},
+	    {model(R"([{"name":"forehead","drivers":{"browInnerUp":1,"browInnerUp":2}}])"),
+	     "'forehead' driven twice by 'browInnerUp'"},
+	    {model(R"([{"name":"crows","drivers":{}}])"),
+	     "channel 'wrinkle.forehead' for a region it lacks"},
+	    // A view-less accessor that is no target's.
+	    {TriangleAccessors(
+	         R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+	         R"({"componentType":5126,"count":3,"type":"VEC3"}])",
+	         OneMesh(R"({"POSITION":0,"NORMAL":1})")),
+	     "accessor 1 has no buffer view"},
+	};
+	for (const auto &[bad, message] : cases)
+	{
+		CAPTURE(message);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(AsBytes(bad), "wrinkles.gltf"),
 		    doctest::Contains(std::string{message}), std::runtime_error);
 	}
 }

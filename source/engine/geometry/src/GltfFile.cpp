@@ -130,6 +130,7 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, ParsedSets>> sets;
 	std::vector<std::pair<std::size_t, std::string>> materials;
 	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
+	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
 	std::string cookKey;
 	bool malformed{false};
 };
@@ -210,6 +211,35 @@ bool ReadSets(simdjson::dom::object ours, ParsedSets &sets)
 }
 
 
+// A mesh's wrinkle regions as their form has them (Extras.h): at most kMaxWrinkleRegions, each a name
+// and its drivers' gains, floats; what they name is checked once the mesh's targets are known.
+bool ReadWrinkleRegions(simdjson::dom::element element, std::vector<WrinkleRegion> &regions)
+{
+	simdjson::dom::array array;
+	if (element.get(array) != simdjson::SUCCESS || array.size() > kMaxWrinkleRegions)
+		return false;
+	for (const simdjson::dom::element entry : array)
+	{
+		WrinkleRegion &region = regions.emplace_back();
+		std::string_view name;
+		simdjson::dom::object drivers;
+		if (entry[kRegionName].get(name) != simdjson::SUCCESS ||
+		    entry[kDriversName].get(drivers) != simdjson::SUCCESS)
+			return false;
+		region.name = name;
+		for (const auto field : drivers)
+		{
+			double gain{};
+			if (!ReadNumber(field.value, gain) || !std::isfinite(gain) ||
+			    std::abs(gain) > std::numeric_limits<float>::max())
+				return false;
+			region.drivers.push_back({std::string{field.key}, static_cast<float>(gain)});
+		}
+	}
+	return true;
+}
+
+
 void ReadExtras(
     simdjson::dom::object *pExtras, std::size_t index, fastgltf::Category category, void *pUser)
 {
@@ -236,6 +266,18 @@ void ReadExtras(
 			read.emplace_back(text);
 		}
 		parsed.targetNames.emplace_back(index, std::move(read));
+	}
+	simdjson::dom::element regions;
+	if (category == fastgltf::Category::Meshes &&
+	    (*pExtras)[kWrinkleRegionsName].get(regions) == simdjson::SUCCESS)
+	{
+		std::vector<WrinkleRegion> read;
+		if (!ReadWrinkleRegions(regions, read))
+		{
+			parsed.malformed = true;
+			return;
+		}
+		parsed.wrinkleRegions.emplace_back(index, std::move(read));
 	}
 	simdjson::dom::object ours;
 	if ((*pExtras)[kExtrasObject].get(ours) != simdjson::SUCCESS)
@@ -609,9 +651,6 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 			check("buffer view", at, view.meshoptCompression->bufferIndex, buffers, "buffer");
 	}
 
-	// An accessor with no view is all zeros, of use only as a sparse one's base, as Blender writes a
-	// shape key's; one that is not sparse is of no use to a reader, which would still make its
-	// elements.
 	for (std::size_t at = 0; at < accessors; ++at)
 	{
 		const fastgltf::Accessor &accessor = asset.accessors[at];
@@ -622,9 +661,6 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 		}
 		if (accessor.bufferViewIndex)
 			check("accessor", at, *accessor.bufferViewIndex, views, "buffer view");
-		else if (!accessor.sparse)
-			throw std::runtime_error(
-			    std::format("glTF model's accessor {} has no buffer view: {}", at, name));
 	}
 	for (std::size_t at = 0; at < asset.images.size(); ++at)
 		if (const auto *pView = std::get_if<fastgltf::sources::BufferView>(&asset.images[at].data))
@@ -669,6 +705,20 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 			if (primitive.materialIndex)
 				check("mesh", at, *primitive.materialIndex, asset.materials.size(), "material");
 		}
+
+	// An accessor with no view is all zeros: a sparse one's base, as Blender writes a shape key's, or a
+	// morph target's whole, as Blender writes a shape key with no deltas and the cook a wrinkle
+	// region's (CookModel). Any other is of no use to a reader, which would still make its elements.
+	std::vector<bool> morph(accessors, false);
+	for (const fastgltf::Mesh &mesh : asset.meshes)
+		for (const fastgltf::Primitive &primitive : mesh.primitives)
+			for (const auto &target : primitive.targets)
+				for (const fastgltf::Attribute &attribute : target)
+					morph[attribute.accessorIndex] = true;
+	for (std::size_t at = 0; at < accessors; ++at)
+		if (!asset.accessors[at].bufferViewIndex && !asset.accessors[at].sparse && !morph[at])
+			throw std::runtime_error(
+			    std::format("glTF model's accessor {} has no buffer view: {}", at, name));
 	for (std::size_t at = 0; at < nodes; ++at)
 	{
 		const fastgltf::Node &node = asset.nodes[at];
@@ -899,6 +949,48 @@ void CheckBounds(const fastgltf::Asset &asset, const std::string &name)
 			    std::format(
 			        "glTF model's accessor {} lies outside its view or buffer: {}", index, name));
 	}
+}
+
+
+// A mesh's wrinkle regions against its targets' names: each region named once, each driver a target
+// that is not a region's own channel, named once in its region, and each wrinkle.<region> target a
+// region the mesh has.
+void CheckWrinkleRegions(
+    const std::vector<WrinkleRegion> &regions, const std::vector<std::string> &targets,
+    std::size_t mesh, const std::string &name)
+{
+	const auto refuse = [&](const std::string &what)
+	{
+		throw std::runtime_error(
+		    std::format("glTF model's mesh {} has a wrinkle region {}: {}", mesh, what, name));
+	};
+	const auto isRegion = [&](std::string_view region)
+	{ return std::ranges::find(regions, region, &WrinkleRegion::name) != regions.end(); };
+	for (std::size_t index = 0; index < regions.size(); ++index)
+	{
+		const WrinkleRegion &region = regions[index];
+		if (region.name.empty())
+			refuse("with no name");
+		for (std::size_t earlier = 0; earlier < index; ++earlier)
+			if (regions[earlier].name == region.name)
+				refuse(std::format("named twice, '{}'", region.name));
+		for (std::size_t driver = 0; driver < region.drivers.size(); ++driver)
+		{
+			const std::string &shape = region.drivers[driver].shape;
+			if (std::ranges::find(targets, shape) == targets.end() ||
+			    shape.starts_with(kWrinkleShapePrefix))
+				refuse(
+				    std::format(
+				        "'{}' driven by '{}', which is not a shape of its", region.name, shape));
+			for (std::size_t earlier = 0; earlier < driver; ++earlier)
+				if (region.drivers[earlier].shape == shape)
+					refuse(std::format("'{}' driven twice by '{}'", region.name, shape));
+		}
+	}
+	for (const std::string &target : targets)
+		if (target.starts_with(kWrinkleShapePrefix) &&
+		    !isRegion(std::string_view{target}.substr(kWrinkleShapePrefix.size())))
+			refuse(std::format("channel '{}' for a region it lacks", target));
 }
 
 
@@ -1293,6 +1385,13 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 			        "glTF model's extras name {} morph targets for mesh {}, which has {}: {}",
 			        names.size(), mesh, targets, pFile->m_name));
 	}
+	pFile->m_wrinkleRegions.resize(meshes.size());
+	for (auto &[mesh, regions] : extras.wrinkleRegions)
+		if (mesh < meshes.size())
+			pFile->m_wrinkleRegions[mesh] = std::move(regions);
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+		CheckWrinkleRegions(
+		    pFile->m_wrinkleRegions[mesh], pFile->m_targetNames[mesh], mesh, pFile->m_name);
 
 	// The cook names every set a mesh has; a file that was not cooked has its first of each kind by
 	// its default role, the rest by none, and no more than a reader takes.

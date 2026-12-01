@@ -51,6 +51,29 @@ inline constexpr std::string_view kCollisionNodePrefix = "collision-";
 
 inline constexpr std::string_view kSocketNodePrefix = "socket-";
 
+// The most wrinkle regions a mesh has: a channel each of four masks (docs/characters.md, "Wrinkle
+// maps").
+inline constexpr std::size_t kMaxWrinkleRegions = 16;
+
+// The prefix of a morph target that is a wrinkle region's own channel, wrinkle.<region>: a shape key
+// with no deltas the artist keys on Blender's timeline, whose weight track glTF exports.
+inline constexpr std::string_view kWrinkleShapePrefix = "wrinkle.";
+
+// A shape that drives a wrinkle region: its name among its mesh's targets, and its weight's gain.
+struct WrinkleDriver
+{
+	std::string shape;
+	float gain{};
+};
+
+// A region of a face whose creases fade in on their own (docs/characters.md, "Wrinkle maps"): its name,
+// and the shapes that drive it.
+struct WrinkleRegion
+{
+	std::string name;
+	std::vector<WrinkleDriver> drivers;
+};
+
 // A texture coordinate set as a reader takes it: its role, empty for one nothing names, and how a
 // value its accessor gives maps back to the set's own, offset + scale * value, the cook having
 // quantised it to 16 bits over its range.
@@ -95,22 +118,24 @@ class GltfFile
 	// lies outside its buffers, that decodes to more than 256 MiB, whose bytes are fewer than
 	// meshoptimizer 1.3's codec needs for what it claims to decode to, or that does not decode,
 	// fallback buffers that decode to more than 1 GiB together, compressed views that name the same
-	// bytes of a stream, a view outside its buffer, an accessor with no view that is not sparse, that
-	// is sparse but not a morph target's (Blender writes shape keys so; nothing else is), whose sparse
-	// indices or values lie outside their views or whose indices do not rise within its count, that
-	// lies outside its view or buffer, or is a type or component type glTF 2.0 (with
-	// KHR_mesh_quantization) does not allow its use, a morph target's attribute whose count is not its
-	// primitive's, a mesh whose primitives have different numbers of targets, a mesh's or node's
-	// weights that are not one a target, target names (TargetNames) that are not strings, one a
-	// target, primitives that give the readers more than kMaxReadVertices vertices or
-	// kMaxReadIndices indices together, clips whose channels give the rig reader more than 16,777,216
-	// keys together (each channel's sampler's times and values), any index naming what the file
-	// lacks, nodes that are not trees, a primitive whose attributes differ in count, and levels that
-	// are empty, whose finest error is not 0, that have an error past a float's range or less than the
-	// finer level's, or do not cover their mesh's primitives, and a material's extras whose library
-	// material is not a string or is empty. A file
-	// it returns can be read by fastgltf's accessor tools, as the type its use allows and at any index
-	// it holds, without reading outside its buffers.
+	// bytes of a stream, a view outside its buffer, an accessor with no view (all zeros) that is
+	// neither sparse nor a morph target's, that is sparse but not a morph target's (Blender writes
+	// shape keys so; nothing else is), whose sparse indices or values lie outside their views or whose
+	// indices do not rise within its count, that lies outside its view or buffer, or is a type or
+	// component type glTF 2.0 (with KHR_mesh_quantization) does not allow its use, a morph target's
+	// attribute whose count is not its primitive's, a mesh whose primitives have different numbers of
+	// targets, a mesh's or node's weights that are not one a target, target names (TargetNames) that
+	// are not strings, one a target, wrinkle regions (WrinkleRegions) more than kMaxWrinkleRegions,
+	// unnamed or named twice, whose drivers name a shape twice, a shape the mesh lacks or a wrinkle
+	// region's, or whose gains are not floats, a wrinkle.<region> target naming a region the mesh
+	// lacks, primitives that give the readers more than kMaxReadVertices vertices or kMaxReadIndices
+	// indices together, clips whose channels give the rig reader more than 16,777,216 keys together
+	// (each channel's sampler's times and values), any index naming what the file lacks, nodes that are
+	// not trees, a primitive whose attributes differ in count, and levels that are empty, whose finest
+	// error is not 0, that have an error past a float's range or less than the finer level's, or do not
+	// cover their mesh's primitives, and a material's extras whose library material is not a string or
+	// is empty. A file it returns can be read by fastgltf's accessor tools, as the type its use allows
+	// and at any index it holds, without reading outside its buffers.
 	static std::unique_ptr<GltfFile> Parse(
 	    std::span<const std::byte> bytes, std::string_view name,
 	    const std::filesystem::path &directory = {});
@@ -156,6 +181,13 @@ class GltfFile
 		return m_targetNames.at(mesh);
 	}
 
+	// A mesh's wrinkle regions, as its extras give them, in the order of the masks' channels; none for
+	// a mesh whose extras give none.
+	const std::vector<WrinkleRegion> &WrinkleRegions(std::size_t mesh) const
+	{
+		return m_wrinkleRegions.at(mesh);
+	}
+
 	// The virtual path of the library material a material binds, as its cook extras name it
 	// (CookModel's library); empty for a material that binds none, as every one of a file that was not
 	// cooked.
@@ -186,6 +218,7 @@ class GltfFile
 	std::vector<std::vector<MeshLevel>> m_levels;
 	std::vector<MeshSets> m_sets;
 	std::vector<std::vector<std::string>> m_targetNames;
+	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
 	std::vector<std::string> m_libraryMaterials;
 	std::string m_cookKey;
 	std::uint64_t m_stamp{0};
