@@ -190,6 +190,21 @@ constexpr std::array<std::pair<std::string_view, bool>, 4> kUiFonts{{
 constexpr std::string_view kGameFontDirectory = "fonts";
 constexpr std::size_t kFirstGameMount = 1;
 
+// The names the console's view command takes, divided by the separator the usage shows.
+constexpr char kViewNameSeparator = '|';
+
+std::string DebugViewNames()
+{
+	std::string names;
+	for (const auto &[name, view] : Render::kDebugViews)
+	{
+		if (!names.empty())
+			names += kViewNameSeparator;
+		names += name;
+	}
+	return names;
+}
+
 // The shell's music, played from the content where it has it.
 constexpr std::string_view kMusic = "audio/music/drift.flac";
 
@@ -319,9 +334,7 @@ Application::Application(
 	m_toggleConsole = m_input.DefineAction("toggle_console", Input::ActionType::Button);
 	m_back = m_input.DefineAction("back", Input::ActionType::Button);
 	m_toggleDebugDraw = m_input.DefineAction("toggle_debug_draw", Input::ActionType::Button);
-	m_toggleClusterHeat = m_input.DefineAction("toggle_cluster_heat", Input::ActionType::Button);
-	m_toggleShadowCascades = m_input.DefineAction("toggle_shadow_cascades", Input::ActionType::Button);
-	m_toggleAmbientAccess = m_input.DefineAction("toggle_ambient_access", Input::ActionType::Button);
+	m_cycleDebugView = m_input.DefineAction("cycle_debug_view", Input::ActionType::Button);
 	m_cameraOrbit = m_input.DefineAction("camera_orbit", Input::ActionType::Vector);
 	m_cameraZoom = m_input.DefineAction("camera_zoom", Input::ActionType::Axis);
 	m_cameraDrag = m_input.DefineAction("camera_drag", Input::ActionType::Button);
@@ -341,9 +354,7 @@ Application::Application(
 		m_input.Bind(context, m_back, {Input::Keys::Escape});
 	}
 	m_input.Bind("shell", m_toggleDebugDraw, {Input::Keys::F2});
-	m_input.Bind("shell", m_toggleClusterHeat, {Input::Keys::F3});
-	m_input.Bind("shell", m_toggleShadowCascades, {Input::Keys::F4});
-	m_input.Bind("shell", m_toggleAmbientAccess, {Input::Keys::F6});
+	m_input.Bind("shell", m_cycleDebugView, {Input::Keys::F3});
 	using Input::Keys::Character;
 	m_input.Bind("shell", m_cameraOrbit, {Character('d'), Character('a'), 1.0f, 0.0f, 0});
 	m_input.Bind("shell", m_cameraOrbit, {Character('w'), Character('s'), 1.0f, 0.0f, 1});
@@ -537,20 +548,15 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "view",
-	    "Shows the shaded scene or a debug view of it, as F3, F4 and F6 do: view "
-	    "shaded|clusters|cascades|occlusion",
+	    "Shows the shaded scene or a debug view of it, the one F3 steps to next: view " +
+	        DebugViewNames(),
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
 	    {
-		    constexpr std::array<std::pair<std::string_view, Render::DebugView>, 4> kViews{
-		        {{"shaded", Render::DebugView::Shaded},
-		         {"clusters", Render::DebugView::ClusterHeat},
-		         {"cascades", Render::DebugView::ShadowCascades},
-		         {"occlusion", Render::DebugView::AmbientAccess}}};
 		    const auto found = std::ranges::find_if(
-		        kViews,
+		        Render::kDebugViews,
 		        [&](const auto &view) { return !arguments.empty() && view.first == arguments[0]; });
-		    if (found == kViews.end())
-			    throw std::invalid_argument{"takes shaded, clusters, cascades or occlusion"};
+		    if (found == Render::kDebugViews.end())
+			    throw std::invalid_argument{"takes one of " + DebugViewNames()};
 		    m_pRenderer->SetDebugView(found->second);
 	    });
 	m_console.RegisterCommand(
@@ -1765,18 +1771,9 @@ void Application::PollInput()
 	if (m_input.WasPressedThisFrame(m_toggleDebugDraw))
 		m_showSceneDebug = !m_showSceneDebug;
 
-	// Each debug view's key shows it, or the shaded scene again when it is already showing.
-	const auto toggleView = [this](Render::DebugView view)
-	{
-		m_pRenderer->SetDebugView(
-		    m_pRenderer->GetDebugView() == view ? Render::DebugView::Shaded : view);
-	};
-	if (m_input.WasPressedThisFrame(m_toggleClusterHeat))
-		toggleView(Render::DebugView::ClusterHeat);
-	if (m_input.WasPressedThisFrame(m_toggleShadowCascades))
-		toggleView(Render::DebugView::ShadowCascades);
-	if (m_input.WasPressedThisFrame(m_toggleAmbientAccess))
-		toggleView(Render::DebugView::AmbientAccess);
+	// The debug key steps through the views and, past the last, back to the shaded scene.
+	if (m_input.WasPressedThisFrame(m_cycleDebugView))
+		m_pRenderer->SetDebugView(Render::NextDebugView(m_pRenderer->GetDebugView()));
 	if (m_input.WasPressedThisFrame(m_cameraNext))
 		NextCameraTarget(m_pScene->Registry());
 	if (m_input.WasPressedThisFrame(m_quickSave))

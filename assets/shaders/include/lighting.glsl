@@ -14,11 +14,12 @@
 #include "shadows.glsl"
 
 // What ShadeSurface shows, by frame.counts.y: the lit surface, the lights-per-cluster heat map, the
-// shadow cascade each surface selects, or the ambient access it is shaded with.
+// shadow cascade each surface selects, the ambient access it is shaded with, or its normal.
 const uint kDebugViewShaded = 0u;
 const uint kDebugViewClusterHeat = 1u;
 const uint kDebugViewShadowCascades = 2u;
 const uint kDebugViewAmbientAccess = 3u;
+const uint kDebugViewNormals = 4u;
 
 // Each cluster's lights, as cluster_lights.comp wrote them: x the offset of its first entry in the
 // index list, y how many it has.
@@ -221,6 +222,10 @@ vec3 ShadeSurfaceSunlit(Surface surface, vec3 normal, vec3 renderPosition, vec3 
 	}
 	if (frame.counts.y == kDebugViewAmbientAccess)
 		return vec3(access);
+	// The normal the surface is shaded with, its normal map applied, in render space (the world's axes),
+	// each axis from [-1, 1] to [0, 1].
+	if (frame.counts.y == kDebugViewNormals)
+		return normal * 0.5 + 0.5;
 
 	vec3 radiance = vec3(0.0);
 	// The sun is one direction for the whole frame: a star 150 million kilometres off subtends half

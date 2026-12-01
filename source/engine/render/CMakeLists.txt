@@ -117,6 +117,7 @@ jettison_add_module(render
 		tests/CullingTests.cpp
 		tests/DeformTests.cpp
 		tests/DebugDrawTests.cpp
+		tests/DebugViewTests.cpp
 		tests/DeviceCapabilitiesTests.cpp
 		tests/DeviceChoiceTests.cpp
 		tests/DeviceFixture.cpp

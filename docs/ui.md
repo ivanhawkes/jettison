@@ -74,7 +74,7 @@ from the top: a context claims the inputs it binds, so a lower context does not 
 throttle, while flight's Space still fires. An opaque context, the console, hides everything below
 it, so the keys typed into the console drive nothing else.
 
-The shell's stack, bottom first, is `shell` (the camera, F1 to F6, F9, L, Escape), the game's own
+The shell's stack, bottom first, is `shell` (the camera, F1 to F3, F5, F9, L, Escape), the game's own
 context if it set one (`Shell::SetGameContext`), then `console` while the console is open. F1, the
 backtick and Escape are bound in both `shell` and `console`, so they work while the console hides
 the rest.

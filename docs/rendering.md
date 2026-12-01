@@ -32,7 +32,7 @@ outlines, masks and colour grading have their own document,
 | Cascade | One of the sun's four shadow maps, each covering a slice of the view's depth. |
 | Environment | The sky captured into cube maps and filtered, which lights every surface with image-based lighting. |
 | Body | Here, a scene entity marked `Scene::BodyComponent`, not a physics [body](glossary.md#body): a round mesh drawn as a sphere, which hides what is behind it and may have air and rings. |
-| Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades or the ambient access (`Render::DebugView`). |
+| Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades, the ambient access or the normals (`Render::DebugView`). |
 
 ## How it works
 
@@ -1124,14 +1124,20 @@ and the UI; on lavapipe at 640 x 480 it is 50 ms, which keeps a smoke run in the
 The gate does not enforce them, since its runners' timings vary too much: a change that may matter
 is measured with the benchmark and recorded in [history](history.md).
 
-The debug views make a lighting problem visible rather than inferred:
+### The debug views
 
-| View | Key | Console | Shows |
-| --- | --- | --- | --- |
-| `DebugView::ClusterHeat` | F3 | `view clusters` | Lights per cluster as a heat map, in place of the shaded surfaces. |
-| `DebugView::ShadowCascades` | F4 | `view cascades` | Each surface in its cascade's colour, lit by the sun alone and shadowed. |
-| `DebugView::AmbientAccess` | F6 | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
-| `DebugView::Shaded` | | `view shaded` | The normal frame. |
+The debug views make a lighting problem visible rather than inferred.
+
+F3 steps through the views in this order, from the shaded scene to the last and back to the shaded
+scene; `view <name>` selects one at once. The order and the names are `Render::kDebugViews`.
+
+| View | Console | Shows |
+| --- | --- | --- |
+| `DebugView::Shaded` | `view shaded` | The normal frame. |
+| `DebugView::ClusterHeat` | `view clusters` | Lights per cluster as a heat map, in place of the shaded surfaces. |
+| `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, lit by the sun alone and shadowed. |
+| `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
+| `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR

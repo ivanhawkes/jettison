@@ -262,7 +262,7 @@ The shell's keys are in an input context of its own, `shell`, at the bottom of t
 | ` (grave accent) | Opens or closes the console |
 | Escape | Closes the first that is open: the console, the dev tools, the saves screen, the game's (`Game::Back`), a cinematic; otherwise ends the run |
 | F2 | Shows or hides the scene's debug lines |
-| F3, F4, F6 | The cluster heat map, the shadow cascades, ambient occlusion; pressed again, the shaded scene |
+| F3 | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
 | W, A, S, D | Turn the orbit camera |
 | Q, E, mouse wheel | Zoom the orbit camera |
 | Right mouse button | Drag the orbit camera |
@@ -286,7 +286,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
 | `screenshot <file.png>` | Writes the next frame, UI and all, without ending the run |
-| `view shaded, clusters, cascades or occlusion` | Shows the shaded scene or a debug view, as F3, F4 and F6 do |
+| `view <name>` | Shows the shaded scene or a debug view by name, the names F3 steps through ([the views](rendering.md#the-debug-views)) |
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
 | `orbit <yaw> <pitch> <distance> [target]` | Places the orbit camera at once, in radians and metres, about a target or a scene entity's id |
 | `sequence <name> [seconds]`, `sequence stop` | Plays a cinematic from `cinematics/` on the active camera, or stops it |

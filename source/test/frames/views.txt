@@ -91,3 +91,6 @@ saves-de --scene $CONTENT/scene/orbit.yaml --run language|de --run saves|on
 # which is not the meshlets' (as kit and kit-indexed differ).
 relief --scene $CONTENT/scene/relief.yaml
 relief-indexed --scene $CONTENT/scene/relief.yaml --no-meshlets
+# The same bench in the normals debug view (`view normals`): the shaded normal, the map applied, as
+# colour, so the seams, bevels and rivets show as shifts of hue where the flat plates are one.
+relief-normals --scene $CONTENT/scene/relief.yaml --run view|normals

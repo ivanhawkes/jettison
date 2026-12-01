@@ -512,10 +512,8 @@ class Application final : private Shell
 	Input::ActionId m_back;
 	Input::ActionId m_toggleDebugDraw;
 
-	// F3: the lights-per-cluster heat map in place of the shaded scene; F4: the sun's shadow cascades.
-	Input::ActionId m_toggleClusterHeat;
-	Input::ActionId m_toggleShadowCascades;
-	Input::ActionId m_toggleAmbientAccess;
+	// F3: the next debug view (Render::NextDebugView).
+	Input::ActionId m_cycleDebugView;
 
 	// The orbit camera: W, A, S and D turn it, Q and E zoom, the right mouse button drags it, and C
 	// moves it to the next target.
