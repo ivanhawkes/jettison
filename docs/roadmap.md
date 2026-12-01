@@ -98,10 +98,11 @@ taken up the same day (the benchmark's frame is the GPU's at 1.97 ms, and the CP
 spread over threads; what is left is the main thread's tail of passes over every draw), and why the
 workers run slower than it, [J75](history.md#j75), done: a worker keeps its block of each loop and its
 core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
-[J74](#j74), whose first step, normal mapping, the faces' wrinkle maps and skin stand on, done the
-same day ([J74a](history.md#j74a)), its second, the parameters, the same day
-([J74b](history.md#j74b)), its third, the opaque lobes ([J74c](history.md#j74c)), and its fourth,
-transmission and volume ([J74d](history.md#j74d)); and the
+[J74](history.md#j74), done the same day in seven steps, from normal mapping, which the faces'
+wrinkle maps and skin stand on ([J74a](history.md#j74a)), to Blender-made material balls drawn within
+the tolerance of Cycles' render ([J74g](history.md#j74g)); J74a and J75 wait for the cross-review at
+J74's close (the user's, 2026-12-01), whose brief asks it to measure the frame too and look for
+speed; and the
 characters track's blend shapes, [J52](#j52), four steps around animation authored in Blender and
 replayed under tag-based control, J52a, J52b and J52d done ([J52a](history.md#j52a),
 [J52b](history.md#j52b), [J52d](history.md#j52d)). J75 and
@@ -117,9 +118,11 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
 - **A MetaHuman exported to glTF**, for J76, at a path outside the repository.
-- **J74's four balls past Blender's render**: anisotropy, transmission's volume, sheen and subsurface
-  differ from Cycles' by more than the tolerance, each because Blender and glTF mean different things;
-  convert, follow Blender, or accept ([J74](#j74-the-four-balls)).
+- **The glTF's core factors in the library material** (asked at J74's close): the cook change is on
+  the branch `j74-core-factors`, not merged. It moves 18 reference views, each a test model whose
+  glTF's base colour, metallic or roughness factors differ from a library file that sets none (the
+  figures, the face, the eye, the station hull, the asteroid rock, the crate and the arm), which then
+  draw their glTF's colours rather than white. Re-record them, or make the files say the old look.
 
 ## The backlog
 
@@ -487,63 +490,6 @@ fade has a whole model to show.
 
 **Feature doc:** [rendering](rendering.md#models-and-textures).
 
-<a id="j74"></a>
-### J74. The principled BSDF
-
-**What remains.** Materials authored in Blender's Principled BSDF drawn as authored, added and
-placed by the user on 2026-12-01 ([current deliveries](#current-deliveries)). Blender's glTF exporter writes the Principled BSDF as glTF's metallic-roughness
-core and its `KHR_materials_*` extensions, so the workflow is Blender to glTF to the cook's library
-materials to the shaders, and that is the interchange the engine reads. In steps:
-
-| Step | What it is |
-| --- | --- |
-| J74a. Normal mapping in `mesh` | Done on 2026-12-01 ([history](history.md#j74a), [normal maps](rendering.md#normal-maps)): the tangent in the vertex, the meshlet pages and the deform pass, and `mesh`'s `normal` map; criterion met. Wrinkle maps ([J52b](#j52)) and skin ([J58](#j58)) stand on it. |
-| J74b. The parameters | Done on 2026-12-01 ([history](history.md#j74b), [the principled parameters](rendering.md#the-principled-parameters)): the cook reads the core's `normalTexture` and its scale and the nine `KHR_materials_*` extensions into the library material, with their textures, where its file leaves them unset, and a material file sets the same names; `mesh`'s block holds them (fourteen parameters, sixteen slots); criterion met. The normal map and `emissiveStrength` draw; the lobes that read the rest are J74c and J74d. |
-| J74c. The opaque lobes | Done on 2026-12-01 ([history](history.md#j74c), [the principled lobes](rendering.md#the-principled-lobes)): `brdf.glsl`'s specular tint and IOR, clear coat, sheen (Charlie), anisotropic GGX and multiple-scattering compensation, with the coat's and the sheen's environment samples and the anisotropic bent normal; each lobe a variant of `mesh` by specialisation constant ([program variants](rendering.md#program-variants)); criterion met. |
-| J74d. Transmission and volume | Done on 2026-12-01 ([history](history.md#j74d), [refraction](rendering-effects.md#refraction)): `mesh`'s `transmission` variant, refractive, reads what it lets through from a mip-chained copy of the opaque pass's colour where the refracted view leaves a thin or thick volume, at a level by its roughness, attenuated by Beer's law, with the BTDF for the lights behind it; a frame with a refractive draw runs a second plan, the copy and the transparent draws as passes of their own, and one without runs the plan as it was (the copy 0.070 ms at 1920 × 1080 on the 5060 Ti); J24's refraction is this; criterion met. |
-| J74e. Subsurface | Done on 2026-12-01 ([history](history.md#j74e), [the principled parameters](rendering.md#the-principled-parameters)): Blender's exporter writes none of the subsurface, so a material's custom properties carry its weight, radius and scale into the glTF's extras, which the cook maps to [J58](#j58)a's skin, radius times scale by colour and the weight, for faces; general subsurface (wax, marble) stays out until a scene asks; criterion met. |
-| J74f. Subsurface from the shader node | Done on 2026-12-01 ([history](history.md#j74f), [authoring in Blender](characters.md#authoring-in-blender)): an add-on, `source/tools/blender/addons/jettison_gltf_export.py` (renamed at J74's close), whose `gather_material_hook` adds the Principled BSDF's subsurface weight, radius and scale to the material's extras under J74e's names, so an artist no longer types them or turns on the exporter's "Custom Properties"; criterion met: the cook suite cooks a material set only on the node and one set by hand, both Blender's own (`scripts/make-export-fixtures.py`), to the same skin to the bit. |
-| J74g. The comparison with Blender | Built on 2026-12-01, criterion not met ([the comparison with Blender](rendering.md#the-comparison-with-blender), [decided](decisions.md#rendering)): nine Blender-made balls, one a lobe, exported to glTF, drawn by the `principled` reference view and compared with Cycles' render by `scripts/compare-principled.py`. Five are within the tolerance of 6 levels of 255 (base, metal, specular tint and IOR, clear coat, emission, each within 2); four are not, and wait on the user ([below](#j74-the-four-balls)). The bench's frame costs 1.036 ms at 1920 × 1080 on the 5060 Ti (opaque 0.807, opaque copy 0.069, transparent 0.095, sun shadows 0.030 ms), 1.779 ms with ambient occlusion on (0.745 ms of it), `render_test --offscreen --gpu 5060 --benchmark 300 --bloom 0`, three runs each. `BrdfTests` already checks every lobe's source against `brdf-reference.py` (the base, the split sum, specular and IOR, anisotropy and its bent normal, sheen and its albedo, the coat, the compensation, transmission and volume, skin, the eye); no gap was found. |
-
-Iridescence, thin film and Blender's procedural nodes stay out: a node graph is baked to textures in
-Blender before export. It is done when a Blender-made fixture of material balls, one a lobe, exported
-to glTF, draws within the reference fuzz of the same balls drawn by a reference renderer at the same
-view (Cycles, chosen in J74g), and `BrdfTests` checks
-each new lobe's source against `brdf-reference.py`. J74a and J75 wait for the cross-review at J74's close (the user's, 2026-12-01), whose brief asks it to measure the frame too and look for speed.
-
-<a id="j74-the-four-balls"></a>**The four balls past the tolerance** (J74g, 2026-12-01), the mean colour's
-largest difference from Cycles' in levels of 255. Each is Blender and glTF meaning different things,
-not the engine drawing the glTF wrongly; which side should give is the user's to decide:
-
-- **Anisotropy, 20.8.** Blender's Anisotropic `a` makes the roughness α/√(1 − 0.9a) along the tangent
-  and α√(1 − 0.9a) across it (Cycles' `closure.h`), glTF's strength `s` makes it mix(α, 1, s²) along
-  and α across, and Blender's exporter copies `a` into `s`. With Blender's roughness and Anisotropic
-  set to what the exported glTF means (0.578 and 0.857 for 0.4 and 0.8), 5.2. A conversion in the
-  add-on would change the core roughness too, which the library file holds.
-- **Transmission's volume, 48.3.** Blender's Volume Absorption of colour c and density ρ lets through
-  exp(−(1 − c)ρd), glTF's `attenuationColor` c and `attenuationDistance` D let through c^(d/D), and
-  the exporter writes c and 1/ρ. With Blender's absorption set to what the glTF means, 5.0. The add-on
-  could write exp(−(1 − c)) in c's place.
-- **Sheen, 11.4.** Blender's sheen is a microfiber model (Zeltner, Burley and Chiang, 2022), glTF's
-  and the engine's Charlie (Estevez and Kulla); the engine would have to draw Blender's to match.
-- **Subsurface, 7.5.** Cycles' random walk, at Blender's default radius on a ball of 0.5 m, comes out
-  darker and redder than a Lambertian of the base colour, which pre-integrated skin is at that
-  curvature (the engine's ball is within 0.4 of Cycles' without subsurface). Skin is for faces, so the
-  ball may not belong in the bench.
-
-**Why.** The user's art is authored in Blender's Principled BSDF. Today only the metallic-roughness
-core is drawn, so a coat, a sheen, a tinted specular or glass authored there is lost or flattened, and
-skin and wrinkles need normal mapping, which `mesh` has since J74a.
-
-**What exists.** `brdf.glsl`, glTF's metallic-roughness model and the lobes (J74c, J74d), tested as
-C++ against reference values (`BrdfTests.cpp`, `scripts/brdf-reference.py`); image-based lighting
-from the sky's capture with a split-sum lookup table; the material library and the cook's reading of glTF materials
-([J65](history.md#j65), [J70](history.md#j70)); tangents made by MikkTSpace in the cook and stored in
-the cooked vertex ([J37](history.md#j37)); the texture table ([J68](history.md#j68)); the `glass`
-program for transparency.
-
-**Feature doc:** [rendering](rendering.md#materials-and-programs).
-
 ## Tier 5: the engine's own samples
 
 Loose ends of the [samples](sample-game.md), for when a sample is next extended; none is an engine
@@ -591,7 +537,7 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
 2026-11-29 ([current deliveries](#current-deliveries)), and both are done ([J51](history.md#j51),
-[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](#j74), its first step done the same day ([J52a](history.md#j52a)), as were J53 and J52d ([J53](history.md#j53), [J52d](history.md#j52d)), and J54 and J55 after them ([J54](history.md#j54), [J55](history.md#j55)); the rest is scheduled apart from the
+[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](history.md#j74), its first step done the same day ([J52a](history.md#j52a)), as were J53 and J52d ([J53](history.md#j53), [J52d](history.md#j52d)), and J54 and J55 after them ([J54](history.md#j54), [J55](history.md#j55)); the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
@@ -606,7 +552,7 @@ MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbe
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Done 2026-12-01 ([history](history.md#j54)): a glTF clip's events authored in Blender as its action's custom property `events`, read from its extras, kept by the cook and fired as a model's players and layers play, through fades, loops, speed changes and long frames, heard as clip-file events are; a `hold:<tag>` or `release:<tag>` event holds or lets go a tag on its entity, so a clip drives its control file; the cook finds each clip's foot contacts (`foot.left`, `foot.right`) and ground velocity from the feet its settings name (`foot.L`, `foot.R` by default). Exit criterion as met: a Blender-made fixture clip (`models/walker.glb`) with authored events cooks to a clip whose events fire at their times through a loop's wrap, a fade and a speed change, each exactly once, in the animation suite; an event holds and releases a tag that a control file acts on, in the scene suite; the cook finds the fixture walk's foot contacts within a frame (1/24 s) of the known values, found 8 ms early, and its speed within 5%, found at 1.2 m/s straight ahead, in the cook suite; every reference view unchanged. | J37, J53 | Took [J20](#j20)'s glTF-clip-events row; [J55](#j55) takes event delivery from blends |
 | <a id="j55"></a>J55. Blend spaces | Done 2026-12-01 ([history](history.md#j55)): 1D and 2D blend spaces in files (`animations/<name>.blendspace.yaml`), axes of the locomotion velocity, hot-reloaded; two axes by Delaunay triangles and barycentric weights, a point past the hull taken to it; clips kept in step on the cook's foot contacts, the phase counted in their segments, at the rate that matches the blend's travel to the velocity asked; events from the heaviest clip alone, in the phase; played by a model's player, a layer or a control file's rule (`blend`), at the entity's `LocomotionComponent`, set from code and the console's `locomotion`; the ground sample's walker strolling, its content cooked. Exit criterion as met: a 1D blend space of the Blender walk and run keeps every foot contact of each in the same frame at 60 frames a second, 11 contacts each across a sweep from 1.2 to 3.5 m/s, in the animation suite; a 2D space's weights are 1 at each sample, a half each half-way along an edge, a third each at a centroid, the nearest hull point's past it, and across a 3 by 3 grid of shared circles sum to one, number three at most and give back the point to 1e-4; at 1.2, 1.8, 2.35, 3.0 and 3.5 m/s a planted foot slides at most 1e-5 m/s (2% of the speed allowed); the walk's events fire once each a lap through the wrap, the run's never at no weight, and a lead passed mid-step gives the next contact once; the ground sample's walker is led by its idle, walk and run at 0.5, 3 and 6 s and sits at 8 s by `body.seated`, in the sample's suite; the 41 reference views unchanged to the pixel. **Left:** a diagonal blend's slide and a view of the walker strafing, which wait on strafe clips; reference views of the walker, and its idle on a turning platform, which the sample has neither of. | J54 | Took J52d's walker sitting by `body.seated` |
 | <a id="j57"></a>J57. Lip sync at cook time | Folded into J52c on 2026-12-01: lip sync is authored in Blender and replayed; the cook runs no lip-sync tool. | — | — |
-| <a id="j58"></a>J58. Skin and eyes, in two steps split on 2026-12-01 | Done 2026-12-01. **J58a** ([history](history.md#j58a)): pre-integrated skin, `mesh`'s `skin` variant, its lookup table made once and its curvature from screen-space derivatives ([skin](rendering.md#skin)); reference views of the generated face in key light and backlight, `BrdfTests` against `brdf-reference.py`, every other reference view unchanged, its cost on the 5060 Ti recorded; exit criterion met. **J58b** ([history](history.md#j58b)): the eye material built to MetaHuman's eyeball, `mesh`'s `eye` variant, the iris read through the cornea by parallax, the limbal ring, the sclera's skin and the wet specular ([eyes](rendering.md#eyes)); glTF's `BLEND` drawn blended by `mesh`'s `alphaBlend` variant, for the eye occlusion and the tear line; reference views of the generated eye square on and at an angle, `BrdfTests` against `brdf-reference.py`, every other reference view unchanged, its cost on the 5060 Ti recorded; exit criterion met. The MetaHuman check waits on [J76](#j76). | J37, J74a | [J74](#j74)e maps Blender's subsurface to it; J58b took [J24](#j24)'s `BLEND` row |
+| <a id="j58"></a>J58. Skin and eyes, in two steps split on 2026-12-01 | Done 2026-12-01. **J58a** ([history](history.md#j58a)): pre-integrated skin, `mesh`'s `skin` variant, its lookup table made once and its curvature from screen-space derivatives ([skin](rendering.md#skin)); reference views of the generated face in key light and backlight, `BrdfTests` against `brdf-reference.py`, every other reference view unchanged, its cost on the 5060 Ti recorded; exit criterion met. **J58b** ([history](history.md#j58b)): the eye material built to MetaHuman's eyeball, `mesh`'s `eye` variant, the iris read through the cornea by parallax, the limbal ring, the sclera's skin and the wet specular ([eyes](rendering.md#eyes)); glTF's `BLEND` drawn blended by `mesh`'s `alphaBlend` variant, for the eye occlusion and the tear line; reference views of the generated eye square on and at an angle, `BrdfTests` against `brdf-reference.py`, every other reference view unchanged, its cost on the 5060 Ti recorded; exit criterion met. The MetaHuman check waits on [J76](#j76). | J37, J74a | [J74e](history.md#j74e) maps Blender's subsurface to it; J58b took [J24](#j24)'s `BLEND` row |
 | <a id="j59"></a>J59. Hair cards and alpha-tested materials | The first alpha-tested materials, in the raster passes and as non-opaque geometry for ray queries. | J51 | [J44](#j44)'s shadow rays; [J49](#j49)'s dither |
 | <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, [J56](history.md#j56) | — |
 | <a id="j76"></a>J76. A MetaHuman through the pipeline | One MetaHuman from Unreal through Blender to glTF, cooked and drawn by a check outside the gate; its joints, influences, shapes, sizes and deform cost measured. | J52a | Sizes J77 to J80 |

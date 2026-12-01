@@ -3,11 +3,13 @@
 #
 #   blender -b --factory-startup --python scripts/make-principled-balls.py
 #
-# Nine balls in a three by three grid before a grey wall, each with one of the Principled BSDF's
+# Eight balls in a three by three grid before a grey wall, each with one of the Principled BSDF's
 # lobes, as an artist sets them on the node: from the top left, transmission with an absorbing volume,
-# clear coat, sheen; a plain dielectric, a metal, specular tint and IOR; anisotropy, emission, and
-# subsurface (exported by the add-on, source/tools/blender/addons/jettison_gltf_export.py). One
-# sun, a black world, and a camera placed as scene/principled.yaml's orbit camera places the engine's.
+# clear coat, sheen; a plain dielectric, a metal, specular tint and IOR; anisotropy and emission.
+# They are exported with the add-on (source/tools/blender/addons/jettison_gltf_export.py), which
+# converts the anisotropy and the absorption to what glTF means. Subsurface has no ball: skin is for
+# faces, and the face views draw it (docs/decisions.md, "Rendering"). One sun, a black world, and a
+# camera placed as scene/principled.yaml's orbit camera places the engine's.
 #
 # It writes:
 #   source/test/content/models/props/principled-balls.glb   the balls and the wall, the exporter's glTF
@@ -85,7 +87,6 @@ BALLS = [
     ('emission', 1, 2, {
         'Base Color': (0.05, 0.05, 0.05, 1.0), 'Roughness': 0.5,
         'Emission Color': (1.0, 0.45, 0.1, 1.0), 'Emission Strength': 1.5}),
-    ('subsurface', 2, 2, {'Base Color': (0.8, 0.5, 0.4, 1.0), 'Roughness': 0.5, 'Subsurface Weight': 1.0}),
 ]
 
 # The transmission ball's volume: a metre through it, its diameter, absorbing towards amber.

@@ -10,7 +10,7 @@ scripts/make-principled-balls.py, which also writes each ball's disc in the fram
 (principled-balls.json). Within each disc, shrunk to keep off the silhouette, it measures in the
 frame's sRGB levels (0 to 255): the mean colour's difference, the largest of its three channels, and
 the mean of each pixel's difference, the three channels averaged. A ball passes when its mean colour
-is within TOLERANCE; a mean pixel difference is reported, not judged, since Cycles' noise is in it.
+is within TOLERANCE, or a ball's own allowance in EXCEPTIONS; a mean pixel difference is reported, not judged, since Cycles' noise is in it.
 Exit 1 when any ball fails. Why this metric and tolerance: docs/rendering.md, "The principled lobes".
 """
 import json
@@ -27,6 +27,12 @@ INNER = 0.85
 
 # The largest difference of a ball's mean colour allowed, in sRGB levels of 255, in any channel.
 TOLERANCE = 6.0
+
+# Balls allowed more, each by the user's decision, with what was measured (docs/decisions.md,
+# "Rendering"). Sheen: Blender's sheen is a microfiber model (Zeltner, Burley and Chiang, 2022), glTF's
+# and the engine's Charlie (Estevez and Kulla); 11.4 levels on 2026-12-01, accepted as the two models'
+# difference.
+EXCEPTIONS = {'sheen': 12.0}
 
 
 def load(path):
@@ -51,11 +57,13 @@ def main():
 		theirs = reference[inside].mean(axis=0)
 		mean = numpy.abs(ours - theirs).max()
 		pixels = numpy.abs(frame[inside] - reference[inside]).mean()
-		verdict = 'ok' if mean <= TOLERANCE else 'FAIL'
-		failed += verdict != 'ok'
+		allowed = EXCEPTIONS.get(ball['name'], TOLERANCE)
+		verdict = ('ok' if mean <= allowed else 'FAIL') + (f' (excepted, {allowed:g})' if allowed != TOLERANCE else '')
+		failed += mean > allowed
 		print(f'{ball["name"]:<14}{str(ours.round().astype(int).tolist()):>18}'
 		      f'{str(theirs.round().astype(int).tolist()):>18}{mean:>8.1f}{pixels:>8.1f}  {verdict}')
-	print(f'compare-principled: {len(balls) - failed} of {len(balls)} balls within {TOLERANCE:g} levels')
+	print(f'compare-principled: {len(balls) - failed} of {len(balls)} balls within {TOLERANCE:g} levels, '
+	      'or their exception\'s')
 	return 1 if failed else 0
 
 

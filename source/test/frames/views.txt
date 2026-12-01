@@ -144,7 +144,7 @@ skin-backlight --scene $CONTENT/scene/skin-backlight.yaml
 # painted, and the lids hide the eyeball's sides.
 eye --scene $CONTENT/scene/eye.yaml
 eye-angle --scene $CONTENT/scene/eye.yaml --run orbit|0.6|0.1|0.07|eye
-# The principled BSDF's comparison bench (scene/principled.yaml): nine balls made in Blender, one a
+# The principled BSDF's comparison bench (scene/principled.yaml): eight balls made in Blender, one a
 # lobe of its Principled BSDF, exported to glTF, under one sun and no sky, without bloom, which
 # Blender's render has none of. scripts/compare-principled.py compares this frame, ball by ball, with
 # Cycles' render of the same balls at the same view (principled-blender.png).

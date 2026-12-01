@@ -636,9 +636,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   background at strength 0 (Blender 5's world draws through its nodes, whose grey of 0.05 otherwise
   lights everything), the glowing ball lighting nothing else, the glass casting no shadow, and the
   engine's tonemap, Khronos PBR Neutral, as the view transform. The tolerance, 6 levels of 255 on a
-  ball's mean colour in every channel, is measured: where the two mean the same lobe they agree within
-  2, and transmission and anisotropy within 5.2 once Blender's values are set to what the glTF means.
-  [The comparison with Blender](rendering.md#the-comparison-with-blender)
+  ball's mean colour in every channel, is measured: the lobes agree within 2.3 once the add-on
+  converts Blender's anisotropy and absorption. [The comparison with
+  Blender](rendering.md#the-comparison-with-blender)
+- **Sheen is Charlie, and the bench excepts it; subsurface has no ball** (2026-12-01, J74's close, the
+  user's). Blender's sheen is a microfiber model (Zeltner, Burley and Chiang, 2022) and glTF's is
+  Charlie (Estevez and Kulla); the engine keeps glTF's, and the sheen ball is allowed 12 levels by name
+  in `compare-principled.py` at the 11.4 measured, rather than the shared tolerance being widened.
+  The subsurface ball was taken off: on a ball of 0.5 m, Cycles' random walk came 7.5 levels darker
+  than a Lambertian of its colour, which pre-integrated skin is at that curvature, and skin is for
+  faces, which the `skin` and face views draw. [The comparison with
+  Blender](rendering.md#the-comparison-with-blender)
 - **Wrinkles are a variant of `mesh`, weighed by instance** (2026-12-01, J52b). The skin program
   the plan named is J58's, so the wrinkles are a specialisation-constant variant of `mesh`, which
   J58 can take over. Their weights ride in the frame's skin palette by instance, never in the
@@ -1037,7 +1045,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   data), so the engine can ship with no editing tools if Blender covers what is needed. The engine
   reads, cooks, replays and controls what Blender exports; a need Blender cannot meet is raised before
   an engine tool is planned. [Characters](characters.md#authoring-in-blender),
-  [J74](roadmap.md#j74)
+  [J74](history.md#j74)
 - **The engine is genre-neutral, and its examples are separate** (2026-11-15). Jettison provides
   capabilities for several kinds of game; a game's rules, content and policy are its own, and the
   engine's samples live in sample and test targets the engine cannot depend on. It supersedes older

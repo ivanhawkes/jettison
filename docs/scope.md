@@ -192,7 +192,7 @@ How: [rendering](rendering.md), and
 | --- | --- | --- |
 | Clustered forward on Vulkan | In | Material variety, lit transparency and MSAA without a G-buffer, on dynamic rendering and a declared pass list |
 | Deferred shading | Out | Clustered forward serves the same lights without a G-buffer |
-| Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, subsurface) as Blender exports them to glTF are open ([J74](roadmap.md#j74)) |
+| Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, and subsurface as skin) as Blender exports them to glTF ([J74](history.md#j74)) |
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
 | Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds |
 | Directional sun and its shadows | In | Cascaded shadow maps, stable under a moving camera |

@@ -63,7 +63,7 @@ builds no tool that makes animation. What plays is chosen by tags through a cont
 ([tag-based control](#tag-based-control)). Faces gain wrinkle maps ([wrinkle maps](#wrinkle-maps)). The
 planning for both is under J52, which is now four steps, and J57 is folded into it
 ([stages](#stages)). The engine also shades the principled BSDF Blender authors
-([J74](roadmap.md#j74)), which skin and wrinkles stand on.
+([J74](history.md#j74)), which skin and wrinkles stand on.
 
 **Added later on 2026-12-01, the user's.** The engine aims for a MetaHuman-compatible path: people made
 with Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
@@ -81,7 +81,7 @@ had been going to replay only what Blender baked.
 | Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint and shape mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)); clips, layers and shapes chosen by tags through a control file ([J52d](history.md#j52d)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](history.md#j54)) | `animation/Clip.h`, `animation/Rig.h` |
-| Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](roadmap.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
+| Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](history.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
 | Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
 
 ## Facts checked
@@ -324,7 +324,7 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   skeleton ([J51](history.md#j51)); its vertices take up to eight joints, which the cooked vertex holds;
   its corrective shapes are morph targets ([J52a](history.md#j52a)); its wrinkle maps and masks are what
   [wrinkle maps](#wrinkle-maps) were modelled on; its skin, cavity and roughness maps are principled
-  BSDF inputs ([J74](roadmap.md#j74)); its hair, brows and lashes come as cards at its lower levels,
+  BSDF inputs ([J74](history.md#j74)); its hair, brows and lashes come as cards at its lower levels,
   which [J59](#j59-hair-cards-and-alpha-tested-materials) draws.
 - **RigLogic in the engine** ([J81](#j81-riglogic-and-dna-in-the-engine)). MetaHuman's rig, described
   by a head and a body DNA file, turns about 250 controls into joints, corrective shapes and wrinkle
@@ -628,7 +628,7 @@ Two steps, split on 2026-12-01, both done that day. A MetaHuman's face and eyes 
 
 #### J58a. Skin
 
-Done on 2026-12-01 ([history](history.md#j58a)), with [J74](roadmap.md#j74)e, Blender's subsurface mapped to it.
+Done on 2026-12-01 ([history](history.md#j58a)), with [J74e](history.md#j74e), Blender's subsurface mapped to it.
 
 - **Delivers.** The skin and its lookup table, made once; its curvature (from screen-space derivatives, [decided](decisions.md#rendering)); as `mesh`'s `skin` variant with its parameter, per [materials as data](rendering.md#materials-and-programs) ([skin](rendering.md#skin)).
 - **Exit criterion.** Reference views of the generated face under a key light and in backlight; `BrdfTests` checks the skin's GLSL against `scripts/brdf-reference.py`; a material without skin draws as before; the variant's frame cost on the 5060 Ti recorded.
@@ -736,7 +736,7 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 | [J44](roadmap.md#j44) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](roadmap.md#j49) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
 | [J21](roadmap.md#j21) | Lip sync needs a voice's play position from audio |
-| [J74](roadmap.md#j74) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
+| [J74](history.md#j74) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](roadmap.md#j22) | A sequence's tag tracks and keyed weights drive faces (J52d) |
 | [J24](roadmap.md#j24) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](history.md#j58b)) |
 | [J43](history.md#j43) | J79 streams textures through its ranged reads, as J43 streams pages |
