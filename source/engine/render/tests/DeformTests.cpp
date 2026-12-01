@@ -2,6 +2,9 @@
 
 #include <doctest/doctest.h>
 
+#include <fastgltf/core.hpp>
+#include <fastgltf/glm_element_traits.hpp>
+#include <fastgltf/tools.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
@@ -9,13 +12,19 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <random>
+#include <span>
 #include <string>
 #include <vector>
 
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
@@ -196,63 +205,15 @@ class Cleanup
   private:
 	std::function<void()> m_work;
 };
-} // namespace
-
-
-TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calculation does")
+// Runs deform.comp through the production dispatch for the ranges, its palette and deformed vertices
+// bound as the frame's descriptor set binds them, into a buffer filled with kUnwritten, and returns
+// the buffer: the draws' vertices and kPaddingVertices past them.
+std::vector<GpuDeformedVertex> RunDeform(
+    const TestDevice &device, const std::vector<DeformRange> &ranges,
+    const std::vector<glm::mat4> &palette, std::uint32_t vertices)
 {
-	const TestDevice device;
-	if (!device.context)
-	{
-		MESSAGE("no Vulkan device, not run: " << device.why);
-		return;
-	}
 	DeviceContext &context = *device.context;
 	const VkDevice vkDevice = context.GetLogicalDevice();
-
-	// Two models, neither a whole number of workgroups of 64, drawn by four draws: the first model
-	// twice under poses of their own, a shape at rest between, and the second model.
-	const std::array<Skin, 2> skins{{{150, 9}, {70, 12}}};
-	Values values{1};
-	std::array<std::vector<Vertex>, 2> sources;
-	std::array<std::unique_ptr<Model>, 2> models;
-	for (std::size_t index = 0; index < skins.size(); ++index)
-	{
-		sources[index] = SkinnedVertices(skins[index], values);
-		std::vector<Model::MeshLevel> levels(1);
-		levels[0].vertices = sources[index];
-		levels[0].texCoords.resize(sources[index].size());
-		levels[0].indices = {0, 1, 2};
-		models[index] = Model::FromMeshes(std::move(levels), {1.0f, 1.0f, 1.0f}, "skinned");
-		models[index]->m_skinJoints = skins[index].joints;
-		models[index]->Upload(context, "deform-test-" + std::to_string(index));
-	}
-	std::array<Animation::MeshPose, 3> poses;
-	poses[0].jointMatrices = Pose(skins[0].joints, values);
-	poses[1].jointMatrices = Pose(skins[1].joints, values);
-	poses[2].jointMatrices = Pose(skins[0].joints, values);
-	std::vector<SceneDrawCommand> draws(4);
-	draws[0].model = models[0].get();
-	draws[0].pose = &poses[0];
-	draws[1].model = models[0].get();
-	draws[2].model = models[1].get();
-	draws[2].pose = &poses[1];
-	draws[3].model = models[0].get();
-	draws[3].pose = &poses[2];
-
-	// The palette starts with a matrix no draw is posed by, as the frame's does, so no range starts at
-	// 0.
-	std::vector<DeformRange> ranges;
-	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
-	std::vector<std::uint32_t> lods(draws.size(), 0);
-	const std::uint32_t vertices = PlanDeforms(draws, lods, kMaxDeformedVertices, ranges, palette);
-	REQUIRE(vertices == skins[0].vertices + skins[1].vertices + skins[0].vertices);
-	REQUIRE(ranges.size() == draws.size());
-	CHECK(ranges[0].firstJoint == 1);
-	CHECK(ranges[1].vertices == 0);
-	CHECK(ranges[2].firstVertex == skins[0].vertices);
-	CHECK(ranges[3].firstJoint == 1 + skins[0].joints + skins[1].joints);
-
 	// What the test makes, freed however it ends: a failed REQUIRE leaves the device with nothing live,
 	// which its teardown would report.
 	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
@@ -273,8 +234,6 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 		                      context.DestroyBuffer(readbackBuffer);
 		                      context.DestroyBuffer(deformedBuffer);
 		                      context.DestroyBuffer(paletteBuffer);
-		                      for (const std::unique_ptr<Model> &pModel : models)
-			                      ReleaseModel(context, *pModel);
 	                      }};
 
 	// The program as the frame's descriptor set binds it: the palette and the deformed vertices, the
@@ -372,6 +331,110 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 	context.EndSingleTimeCommands(commands);
 	std::vector<GpuDeformedVertex> written(vertices + kPaddingVertices);
 	context.ReadBuffer(readbackBuffer, written.data(), deformedBytes);
+	return written;
+}
+// The vertex morphed by its deltas at the weights, summed in double precision: what the pass makes of
+// it before it skins it.
+Vertex Morphed(const Vertex &vertex, std::span<const MorphDelta> deltas, std::span<const float> weights)
+{
+	glm::dvec3 position{vertex.pos};
+	glm::dvec3 normal{vertex.normal};
+	glm::dvec3 tangent{glm::vec3{vertex.tangent}};
+	for (const MorphDelta &delta : deltas)
+	{
+		const double weight = weights[delta.target];
+		position += weight * glm::dvec3{delta.position};
+		normal += weight * glm::dvec3{delta.normal};
+		tangent += weight * glm::dvec3{delta.tangent};
+	}
+	Vertex morphed = vertex;
+	morphed.pos = glm::vec3{position};
+	morphed.normal = glm::vec3{normal};
+	morphed.tangent = {glm::vec3{tangent}, vertex.tangent.w};
+	return morphed;
+}
+
+
+std::vector<std::byte> ReadFile(const std::filesystem::path &path)
+{
+	std::ifstream stream{path, std::ios::binary};
+	REQUIRE(stream);
+	const std::vector<char> chars{
+	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::vector<std::byte> bytes(chars.size());
+	std::memcpy(bytes.data(), chars.data(), chars.size());
+	return bytes;
+}
+
+
+// An attribute of the file as three floats a vertex.
+std::vector<glm::vec3> Vec3s(const fastgltf::Asset &asset, std::size_t accessor)
+{
+	std::vector<glm::vec3> read(asset.accessors[accessor].count);
+	fastgltf::iterateAccessorWithIndex<glm::vec3>(
+	    asset, asset.accessors[accessor], [&](glm::vec3 value, std::size_t at) { read[at] = value; });
+	return read;
+}
+} // namespace
+
+
+TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calculation does")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	// Two models, neither a whole number of workgroups of 64, drawn by four draws: the first model
+	// twice under poses of their own, a shape at rest between, and the second model.
+	const std::array<Skin, 2> skins{{{150, 9}, {70, 12}}};
+	Values values{1};
+	std::array<std::vector<Vertex>, 2> sources;
+	std::array<std::unique_ptr<Model>, 2> models;
+	for (std::size_t index = 0; index < skins.size(); ++index)
+	{
+		sources[index] = SkinnedVertices(skins[index], values);
+		std::vector<Model::MeshLevel> levels(1);
+		levels[0].vertices = sources[index];
+		levels[0].texCoords.resize(sources[index].size());
+		levels[0].indices = {0, 1, 2};
+		models[index] = Model::FromMeshes(std::move(levels), {1.0f, 1.0f, 1.0f}, "skinned");
+		models[index]->m_skinJoints = skins[index].joints;
+		models[index]->Upload(*device.context, "deform-test-" + std::to_string(index));
+	}
+	const Cleanup cleanup{[&]
+	                      {
+		                      for (const std::unique_ptr<Model> &pModel : models)
+			                      ReleaseModel(*device.context, *pModel);
+	                      }};
+	std::array<Animation::MeshPose, 3> poses;
+	poses[0].jointMatrices = Pose(skins[0].joints, values);
+	poses[1].jointMatrices = Pose(skins[1].joints, values);
+	poses[2].jointMatrices = Pose(skins[0].joints, values);
+	std::vector<SceneDrawCommand> draws(4);
+	draws[0].model = models[0].get();
+	draws[0].pose = &poses[0];
+	draws[1].model = models[0].get();
+	draws[2].model = models[1].get();
+	draws[2].pose = &poses[1];
+	draws[3].model = models[0].get();
+	draws[3].pose = &poses[2];
+
+	// The palette starts with a matrix no draw is posed by, as the frame's does, so no range starts at
+	// 0.
+	std::vector<DeformRange> ranges;
+	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
+	std::vector<std::uint32_t> lods(draws.size(), 0);
+	const std::uint32_t vertices = PlanDeforms(draws, lods, kMaxDeformedVertices, ranges, palette);
+	REQUIRE(vertices == skins[0].vertices + skins[1].vertices + skins[0].vertices);
+	REQUIRE(ranges.size() == draws.size());
+	CHECK(ranges[0].firstJoint == 1);
+	CHECK(ranges[1].vertices == 0);
+	CHECK(ranges[2].firstVertex == skins[0].vertices);
+	CHECK(ranges[3].firstJoint == 1 + skins[0].joints + skins[1].joints);
+
+	const std::vector<GpuDeformedVertex> written = RunDeform(device, ranges, palette, vertices);
 
 	// Every deformed draw's vertices as the CPU calculation has them, and the rest of the buffer as
 	// it was: a draw at rest has no range, and none writes past its own.
@@ -412,5 +475,220 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 		std::array<std::uint32_t, sizeof(GpuDeformedVertex) / sizeof(std::uint32_t)> words{};
 		std::memcpy(words.data(), &written[vertices + pad], sizeof(GpuDeformedVertex));
 		CHECK(std::ranges::all_of(words, [](std::uint32_t word) { return word == kUnwritten; }));
+	}
+}
+
+
+TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calculation does")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+
+	// The generated face as the build cooks it: 52 shapes, some sparse in its source and some dense,
+	// their tangent deltas the cook's. Its file's own deltas are found for each of the model's vertices
+	// by its rest position and tangent, which the cook's vertices are unique by.
+	const auto bytes =
+	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb");
+	const auto file = Geometry::GltfFile::Parse(bytes, "face.glb");
+	std::array<std::unique_ptr<Model>, 2> models;
+	models[0] = Model::FromGltf(*file, 0, 0, "face.glb");
+	REQUIRE(models[0]->m_targetCount == 52);
+	const std::vector<Vertex> faceVertices = models[0]->Vertices();
+	const fastgltf::Asset &asset = file->Asset();
+	const fastgltf::Primitive &primitive = asset.meshes[0].primitives[0];
+	const auto positions = Vec3s(asset, primitive.findAttribute("POSITION")->accessorIndex);
+	std::vector<glm::vec4> tangents(positions.size());
+	fastgltf::iterateAccessorWithIndex<glm::vec4>(
+	    asset, asset.accessors[primitive.findAttribute("TANGENT")->accessorIndex],
+	    [&](glm::vec4 value, std::size_t at) { tangents[at] = value; });
+	std::map<std::array<float, 7>, std::size_t> byRest;
+	for (std::size_t at = 0; at < positions.size(); ++at)
+		byRest[{
+		    positions[at].x, positions[at].y, positions[at].z, tangents[at].x, tangents[at].y,
+		    tangents[at].z, tangents[at].w}] = at;
+	REQUIRE(byRest.size() == positions.size());
+	std::vector<std::vector<MorphDelta>> faceDeltas(faceVertices.size());
+	std::vector<std::array<std::vector<glm::vec3>, 3>> fileDeltas;
+	for (const auto &target : primitive.targets)
+	{
+		auto &read = fileDeltas.emplace_back();
+		for (std::size_t kind = 0; kind < 3; ++kind)
+		{
+			const auto attribute = std::ranges::find(
+			    target, std::array{"POSITION", "NORMAL", "TANGENT"}[kind], &fastgltf::Attribute::name);
+			read[kind] = attribute == target.end()
+			                 ? std::vector<glm::vec3>(positions.size(), glm::vec3{0.0f})
+			                 : Vec3s(asset, attribute->accessorIndex);
+		}
+	}
+	for (std::size_t vertex = 0; vertex < faceVertices.size(); ++vertex)
+	{
+		const Vertex &rest = faceVertices[vertex];
+		const auto found = byRest.find(
+		    {rest.pos.x, rest.pos.y, rest.pos.z, rest.tangent.x, rest.tangent.y, rest.tangent.z,
+		     rest.tangent.w});
+		REQUIRE(found != byRest.end());
+		for (std::size_t target = 0; target < fileDeltas.size(); ++target)
+			faceDeltas[vertex].push_back(
+			    {static_cast<std::uint32_t>(target), fileDeltas[target][0][found->second],
+			     fileDeltas[target][1][found->second], fileDeltas[target][2][found->second]});
+	}
+
+	// A model of 150 vertices skinned by nine joints, with three shapes made here: each vertex moved
+	// by none of them, some or all.
+	const Skin skin{150, 9};
+	Values values{2};
+	const std::vector<Vertex> skinVertices = SkinnedVertices(skin, values);
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = skinVertices;
+	levels[0].texCoords.resize(skinVertices.size());
+	levels[0].indices = {0, 1, 2};
+	models[1] = Model::FromMeshes(std::move(levels), {1.0f, 1.0f, 1.0f}, "skinned");
+	models[1]->m_skinJoints = skin.joints;
+	MorphTargets shapes{3, {0}, {}};
+	std::vector<std::vector<MorphDelta>> skinDeltas(skinVertices.size());
+	for (std::size_t vertex = 0; vertex < skinVertices.size(); ++vertex)
+	{
+		for (std::uint32_t target = 0; target < shapes.targets; ++target)
+			if (values.Below(2) == 0)
+			{
+				const auto next = [&]
+				{
+					return glm::vec3{
+					    values.Next(-0.5f, 0.5f), values.Next(-0.5f, 0.5f), values.Next(-0.5f, 0.5f)};
+				};
+				skinDeltas[vertex].push_back({target, next(), next(), next()});
+				shapes.deltas.push_back(skinDeltas[vertex].back());
+			}
+		shapes.first.push_back(static_cast<std::uint32_t>(shapes.deltas.size()));
+	}
+	models[1]->SetMorphTargets(std::move(shapes));
+	for (std::size_t index = 0; index < models.size(); ++index)
+		models[index]->Upload(*device.context, "deform-morph-test-" + std::to_string(index));
+	const Cleanup cleanup{[&]
+	                      {
+		                      for (const std::unique_ptr<Model> &pModel : models)
+			                      ReleaseModel(*device.context, *pModel);
+	                      }};
+
+	// Uploaded, the face holds its coarsest level alone; every level loaded, a draw deforms them all.
+	Buffer coarsest[3];
+	models[0]->LoadLevels(
+	    *device.context, static_cast<std::uint32_t>(models[0]->LevelBytes().size()), coarsest[0],
+	    coarsest[1], coarsest[2]);
+	for (Buffer &buffer : coarsest)
+		device.context->DestroyBuffer(buffer);
+	REQUIRE(models[0]->DrawnVertices(0) == faceVertices.size());
+
+	// The face morphed alone, its weights below 0 and past 1; the skinned model morphed then posed;
+	// and the face again, its pose of no weight, at rest.
+	std::array<Animation::MeshPose, 3> poses;
+	for (std::size_t target = 0; target < 52; ++target)
+		poses[0].weights.push_back(values.Next(-0.5f, 1.5f));
+	poses[1].jointMatrices = Pose(skin.joints, values);
+	poses[1].weights = {values.Next(-1.0f, 2.0f), values.Next(-1.0f, 2.0f), values.Next(-1.0f, 2.0f)};
+	poses[2].weights.assign(52, 0.0f);
+	std::vector<SceneDrawCommand> draws(3);
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		draws[index].model = models[index == 1 ? 1 : 0].get();
+		draws[index].pose = &poses[index];
+		draws[index].morphed = index != 2;
+	}
+	std::vector<DeformRange> ranges;
+	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
+	std::vector<std::uint32_t> lods(draws.size(), 0);
+	const std::uint32_t vertices = PlanDeforms(draws, lods, kMaxDeformedVertices, ranges, palette);
+	REQUIRE(vertices == faceVertices.size() + skin.vertices);
+	CHECK_FALSE(ranges[0].skinned);
+	CHECK(ranges[0].morphed);
+	CHECK(ranges[0].firstWeight == kWeightsPerPaletteMatrix);
+	CHECK(ranges[1].skinned);
+	CHECK(ranges[1].firstJoint == 1 + 4);
+	CHECK(ranges[1].firstWeight == (1 + 4 + skin.joints) * kWeightsPerPaletteMatrix);
+	CHECK(ranges[2].vertices == 0);
+	CHECK(palette.size() == 1 + 4 + skin.joints + 1);
+
+	const std::vector<GpuDeformedVertex> written = RunDeform(device, ranges, palette, vertices);
+	std::uint32_t wrong = 0;
+	std::uint32_t moved = 0;
+	std::string first;
+	const auto check = [&](std::size_t drawIndex, std::uint32_t vertex, const GpuDeformedVertex &want,
+	                       const Vertex &rest)
+	{
+		const GpuDeformedVertex &got = written[ranges[drawIndex].firstVertex + vertex];
+		if (!Near(got.position, want.position) || !Near(got.normal, want.normal) ||
+		    !Near(glm::vec3{got.tangent}, glm::vec3{want.tangent}) || got.tangent.w != want.tangent.w)
+		{
+			if (wrong++ == 0)
+				first = "draw " + std::to_string(drawIndex) + " vertex " + std::to_string(vertex);
+		}
+		if (drawIndex == 0 && !Near(got.position, rest.pos))
+			++moved;
+	};
+	for (std::uint32_t vertex = 0; vertex < ranges[0].vertices; ++vertex)
+	{
+		const Vertex want = Morphed(faceVertices[vertex], faceDeltas[vertex], poses[0].weights);
+		check(0, vertex, {want.pos, want.normal, want.tangent}, faceVertices[vertex]);
+	}
+	for (std::uint32_t vertex = 0; vertex < ranges[1].vertices; ++vertex)
+		check(
+		    1, vertex,
+		    Reference(
+		        Morphed(skinVertices[vertex], skinDeltas[vertex], poses[1].weights), palette,
+		        ranges[1].firstJoint),
+		    Morphed(skinVertices[vertex], {}, {}));
+	INFO("the first mismatch: " << first);
+	CHECK(wrong == 0);
+
+	// The shapes moved the face, which was not posed.
+	CHECK(moved > 0);
+	for (std::uint32_t pad = 0; pad < kPaddingVertices; ++pad)
+	{
+		std::array<std::uint32_t, sizeof(GpuDeformedVertex) / sizeof(std::uint32_t)> words{};
+		std::memcpy(words.data(), &written[vertices + pad], sizeof(GpuDeformedVertex));
+		CHECK(std::ranges::all_of(words, [](std::uint32_t word) { return word == kUnwritten; }));
+	}
+}
+
+
+TEST_CASE("Deform: a morphed draw's bounds hold its vertices at any weight, below 0 and past 1")
+{
+	const auto file = Geometry::GltfFile::Parse(
+	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb"),
+	    "face.glb");
+	const auto model = Model::FromGltf(*file, 0, 0, "face.glb");
+	const std::vector<Vertex> &rest = model->Vertices();
+	const fastgltf::Asset &asset = file->Asset();
+	const fastgltf::Primitive &primitive = asset.meshes[0].primitives[0];
+	const auto positions = Vec3s(asset, primitive.findAttribute("POSITION")->accessorIndex);
+	std::vector<std::vector<glm::vec3>> deltas;
+	for (const auto &target : primitive.targets)
+		deltas.push_back(Vec3s(
+		    asset, std::ranges::find(target, "POSITION", &fastgltf::Attribute::name)->accessorIndex));
+	CHECK(MorphedRadius(*model, {}) == model->m_bounds.radius);
+	Values values{3};
+	for (const auto &[low, high] :
+	     {std::pair{-2.0f, -0.5f}, std::pair{1.0f, 3.0f}, std::pair{-3.0f, 3.0f}})
+	{
+		std::vector<float> weights;
+		for (std::size_t target = 0; target < deltas.size(); ++target)
+			weights.push_back(values.Next(low, high));
+		const float radius = MorphedRadius(*model, weights);
+		CHECK(radius > model->m_bounds.radius);
+		float furthest = 0.0f;
+		for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+		{
+			glm::vec3 morphed = positions[vertex];
+			for (std::size_t target = 0; target < deltas.size(); ++target)
+				morphed += weights[target] * deltas[target][vertex];
+			furthest = std::max(furthest, glm::length(morphed - model->m_bounds.center));
+		}
+		CHECK(furthest <= radius);
+		CHECK(rest.size() >= positions.size());
 	}
 }

@@ -190,6 +190,32 @@ inline constexpr std::size_t kMeshletSlotBytes =
     (kMeshletPageStreams * sizeof(GpuVertexStream)) + (4 * sizeof(float)) + Geometry::kMeshletPageBytes;
 static_assert(kMeshletSlotBytes % kStreamTableAlignment == 0);
 
+// One morph target's deltas at one vertex, as the deform pass reads them (assets/shaders/deform.comp's
+// kDelta* offsets, which the asserts below hold to this): the target, by its place in the mesh's, and
+// what it adds at a weight of 1 to the vertex's position, normal and tangent.
+struct MorphDelta
+{
+	std::uint32_t target{};
+	glm::vec3 position{0.0f};
+	glm::vec3 normal{0.0f};
+	glm::vec3 tangent{0.0f};
+};
+static_assert(sizeof(MorphDelta) == 40);
+static_assert(offsetof(MorphDelta, position) == 4);
+static_assert(offsetof(MorphDelta, normal) == 16);
+static_assert(offsetof(MorphDelta, tangent) == 28);
+
+// A model's morph targets by vertex (docs/characters.md, "Blend shapes"): the deltas of vertex v are
+// deltas[first[v]] up to deltas[first[v + 1]], in target order, a vertex no target moves having none,
+// so the deform pass does no work for it and needs no atomics. Its stream buffer holds them after its
+// sets: a word saying where the deltas start, in words from there, then first, then the deltas.
+struct MorphTargets
+{
+	std::uint32_t targets{0};
+	std::vector<std::uint32_t> first;
+	std::vector<MorphDelta> deltas;
+};
+
 struct ModelPrimitive
 {
 	uint32_t firstIndex{};
@@ -378,6 +404,18 @@ class Model
 	// (FromGltf), so a pose of fewer is not its rig's.
 	std::size_t m_skinJoints{0};
 
+	// Its mesh's morph targets, and each one's longest position delta, which a morphed draw's bounds
+	// are widened by at its weight (MorphedRadius); where the deltas are on the device, in its stream
+	// buffer, 0 for a model with none.
+	std::uint32_t m_targetCount{0};
+	std::vector<float> m_targetReach;
+	VkDeviceAddress m_morphAddress{0};
+
+	// Its morph targets as they were read (MorphTargets), for a model made in code: before Upload, by
+	// the vertices as Vertices() has them. Throws for a first not one a vertex and one more, deltas not
+	// within first's runs or rising through them, or a target past targets.
+	void SetMorphTargets(MorphTargets targets);
+
 	// The roles of its sets, in set order (Geometry::MeshSets), which a material's are found among.
 	std::vector<std::string> m_texCoordRoles;
 	std::vector<std::string> m_colorRoles;
@@ -394,6 +432,9 @@ class Model
 	// The levels laid out coarsest first, so each count of them is a run of the indices and the
 	// vertices from the start, the bounds and the vertex count, once the vertices are read or made.
 	void Finish();
+
+	// The bytes its coarsest levels take, and its targets' count and reach, from what it holds.
+	void MeasureLevels();
 
 	// Its vertex, index and stream buffers with its coarsest n levels, into the members.
 	void MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels);
@@ -415,6 +456,7 @@ class Model
 	std::vector<uint32_t> m_indices{};
 	std::vector<VertexSetStream> m_texCoordSets;
 	std::vector<VertexSetStream> m_colorSets;
+	MorphTargets m_morph;
 	std::vector<std::byte> m_meshletBytes;
 	std::vector<std::vector<std::byte>> m_meshletPages;
 	MeshletPageMap m_meshletMap;

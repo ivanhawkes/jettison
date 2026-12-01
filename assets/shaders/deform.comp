@@ -4,8 +4,8 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 
 // The deform pass (docs/characters.md, "The deform pass"): one dispatch a deformed draw, one
-// invocation a vertex of its model, posed by its skin's joints, up to eight, into the draw's share of
-// the frame's deformed vertices, which every pass that draws it reads in place of the model's own
+// invocation a vertex of its model, morphed by its shapes' deltas at their weights, then posed by its
+// skin's joints, up to eight, into the draw's share of the frame's deformed vertices, which every pass that draws it reads in place of the model's own
 // (mesh_vertex.glsl). The position, normal and tangent are in the model's space, as the vertex stage made
 // them when it skinned, so the passes after it place them by the instance's transform as before.
 
@@ -15,13 +15,18 @@ layout(local_size_x = 64) in;
 
 layout(push_constant) uniform DeformDispatch
 {
-	// The device address of the model's vertices (Render::Vertex), low word first.
+	// The device addresses of the model's vertices (Render::Vertex) and of its morph targets by vertex
+	// (Render::MorphTargets, zero for a draw not morphed), low word first.
 	uvec2 vertices;
+	uvec2 morph;
 	uint vertexCount;
-	// Where the draw's joint matrices start in the skin palette, and its vertices in the frame's
-	// deformed vertices (Render::DeformRange).
+	// Where the draw's joint matrices start in the skin palette, its vertices in the frame's deformed
+	// vertices, and its shape weights in the palette as floats (Render::DeformRange); and whether it has
+	// a skin.
 	uint firstJoint;
 	uint firstVertex;
+	uint firstWeight;
+	uint skinned;
 } deform;
 
 layout(std430, set = 0, binding = 1) readonly buffer JointPalette
@@ -38,6 +43,18 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Mod
 {
 	uint words[];
 };
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer MorphWords
+{
+	uint words[];
+};
+
+// Render::MorphDelta in words, which render/vulkan/Model.h asserts the offsets of.
+const uint kDeltaWords = 10u;
+const uint kDeltaPosition = 1u;
+const uint kDeltaNormal = 4u;
+const uint kDeltaTangent = 7u;
+const uint kWeightsPerMatrix = 16u;
 
 // Render::Vertex in words, which render/Mesh.h asserts the offsets of.
 const uint kVertexWords = 26u;
@@ -59,6 +76,19 @@ uvec4 Words(ModelVertices model, uint at)
 	return uvec4(model.words[at], model.words[at + 1u], model.words[at + 2u], model.words[at + 3u]);
 }
 
+vec3 Delta(MorphWords morph, uint at)
+{
+	return uintBitsToFloat(uvec3(morph.words[at], morph.words[at + 1u], morph.words[at + 2u]));
+}
+
+// A shape's weight, sixteen to a palette matrix's place after the draw's joints.
+float ShapeWeight(uint index)
+{
+	mat4 weights = jointMatrices[index / kWeightsPerMatrix];
+	uint inMatrix = index % kWeightsPerMatrix;
+	return weights[inMatrix / 4u][inMatrix % 4u];
+}
+
 void main()
 {
 	uint vertex = gl_GlobalInvocationID.x;
@@ -71,6 +101,39 @@ void main()
 	    model.words[at + kVertexNormal], model.words[at + kVertexNormal + 1u],
 	    model.words[at + kVertexNormal + 2u]));
 	vec4 tangent = Floats(model, at + kVertexTangent);
+
+	// The vertex's own run of deltas, in target order, each at its shape's weight; glTF morphs before it
+	// skins. A unit normal or tangent is not made again here: the vertex stages normalise them.
+	if (any(notEqual(deform.morph, uvec2(0u))))
+	{
+		MorphWords morph = MorphWords(deform.morph);
+		uint deltas = morph.words[0];
+		uint last = morph.words[2u + vertex];
+		for (uint delta = morph.words[1u + vertex]; delta < last; ++delta)
+		{
+			uint word = deltas + (delta * kDeltaWords);
+			float weight = ShapeWeight(deform.firstWeight + morph.words[word]);
+			position += weight * Delta(morph, word + kDeltaPosition);
+			normal += weight * Delta(morph, word + kDeltaNormal);
+			tangent.xyz += weight * Delta(morph, word + kDeltaTangent);
+		}
+	}
+
+	uint written = (deform.firstVertex + vertex) * kDeformedVertexFloats;
+	if (deform.skinned == 0u)
+	{
+		deformedVertices[written] = position.x;
+		deformedVertices[written + 1u] = position.y;
+		deformedVertices[written + 2u] = position.z;
+		deformedVertices[written + 3u] = normal.x;
+		deformedVertices[written + 4u] = normal.y;
+		deformedVertices[written + 5u] = normal.z;
+		deformedVertices[written + 6u] = tangent.x;
+		deformedVertices[written + 7u] = tangent.y;
+		deformedVertices[written + 8u] = tangent.z;
+		deformedVertices[written + 9u] = tangent.w;
+		return;
+	}
 	uvec4 joints = Words(model, at + kVertexJoints) + deform.firstJoint;
 	vec4 weights = Floats(model, at + kVertexWeights);
 	uvec4 joints1 = Words(model, at + kVertexJoints1) + deform.firstJoint;
@@ -84,8 +147,6 @@ void main()
 	vec3 posed = (skin * vec4(position, 1.0)).xyz;
 	vec3 posedNormal = mat3(skin) * normal;
 	vec3 posedTangent = mat3(skin) * tangent.xyz;
-
-	uint written = (deform.firstVertex + vertex) * kDeformedVertexFloats;
 	deformedVertices[written] = posed.x;
 	deformedVertices[written + 1u] = posed.y;
 	deformedVertices[written + 2u] = posed.z;

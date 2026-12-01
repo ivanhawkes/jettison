@@ -102,6 +102,40 @@ std::uint64_t StreamBytes(
 }
 
 
+// The morph targets' words for the first vertexCount vertices, as MorphTargets lays them out after the
+// sets: where the deltas start, in words from the first, the runs' starts, then the deltas.
+std::vector<std::byte> PackMorph(const MorphTargets &morph, std::size_t vertexCount)
+{
+	const auto start = static_cast<std::uint32_t>(1 + vertexCount + 1);
+	const std::size_t deltas = morph.first.at(vertexCount);
+	std::vector<std::byte> bytes((std::size_t{start} * sizeof start) + (deltas * sizeof(MorphDelta)));
+	std::memcpy(bytes.data(), &start, sizeof start);
+	std::memcpy(bytes.data() + sizeof start, morph.first.data(), (vertexCount + 1) * sizeof start);
+	std::memcpy(
+	    bytes.data() + (std::size_t{start} * sizeof start), morph.deltas.data(),
+	    deltas * sizeof(MorphDelta));
+	return bytes;
+}
+
+
+// Where PackMorph's words start in the stream buffer, after the sets, and the bytes they add to it.
+std::uint64_t MorphOffset(
+    const std::vector<VertexSetStream> &texCoords, const std::vector<VertexSetStream> &colors,
+    std::size_t vertexCount)
+{
+	return AlignUp(StreamBytes(texCoords, colors, vertexCount), kStreamTableAlignment);
+}
+
+
+std::uint64_t MorphBytes(const MorphTargets &morph, std::size_t vertexCount)
+{
+	if (morph.targets == 0)
+		return 0;
+	return ((vertexCount + 2) * sizeof(std::uint32_t)) +
+	       (std::uint64_t{morph.first.at(vertexCount)} * sizeof(MorphDelta));
+}
+
+
 // Each of the values' vertices, components a vertex, in the order given: the new vertex's old one.
 void Reorder(
     std::vector<float> &values, std::uint32_t components, const std::vector<std::uint32_t> &order)
@@ -207,13 +241,21 @@ void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 	m_indexBuffer = deviceContext.CreateDeviceBuffer(
 	    m_indices.data(), VkDeviceSize{sizeof(std::uint32_t)} * extent.indices,
 	    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m_bufferName + "-index");
-	const std::vector<std::byte> streams =
+	std::vector<std::byte> streams =
 	    PackStreams(m_texCoordSets, m_colorSets, extent.vertices, m_bufferName);
+	const std::uint64_t morphOffset = MorphOffset(m_texCoordSets, m_colorSets, extent.vertices);
+	if (m_morph.targets != 0)
+	{
+		const std::vector<std::byte> morph = PackMorph(m_morph, extent.vertices);
+		streams.resize(morphOffset);
+		streams.insert(streams.end(), morph.begin(), morph.end());
+	}
 	m_streamBuffer = deviceContext.CreateDeviceBuffer(
 	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 	    m_bufferName + "-streams", kStreamTableAlignment);
 	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
 	JETTISON_VERIFY(IsStreamTableAligned(m_streamAddress));
+	m_morphAddress = m_morph.targets != 0 ? m_streamAddress + morphOffset : 0;
 	m_levelsLoaded = levels;
 }
 
@@ -241,6 +283,9 @@ void Model::LoadLevels(
 		m_vertexAddress = deviceContext.GetBufferAddress(vertex);
 		m_streamAddress = deviceContext.GetBufferAddress(stream);
 		m_vertexCount = m_levelExtents[loaded - 1].vertices;
+		m_morphAddress = m_morph.targets != 0
+		                     ? m_streamAddress + MorphOffset(m_texCoordSets, m_colorSets, m_vertexCount)
+		                     : 0;
 		m_levelsLoaded = loaded;
 	};
 	try
@@ -331,6 +376,8 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 		std::vector<uint32_t>{}.swap(m_indices);
 		std::vector<VertexSetStream>{}.swap(m_texCoordSets);
 		std::vector<VertexSetStream>{}.swap(m_colorSets);
+		m_morph.first = {};
+		m_morph.deltas = {};
 	}
 	std::vector<std::byte>{}.swap(m_meshletBytes);
 	std::vector<std::vector<std::byte>>{}.swap(m_meshletPages);
@@ -361,7 +408,48 @@ void Model::TakeBuffers(
 	meshletBuffer = std::exchange(m_meshletBuffer, {});
 	m_streamAddress = 0;
 	m_vertexAddress = 0;
+	m_morphAddress = 0;
 	m_meshletAddress = 0;
+}
+
+
+void Model::MeasureLevels()
+{
+	m_levelBytes.clear();
+	for (const LevelExtent &extent : m_levelExtents)
+		m_levelBytes.push_back(
+		    (std::uint64_t{sizeof(Vertex)} * extent.vertices) +
+		    (std::uint64_t{sizeof(std::uint32_t)} * extent.indices) +
+		    (m_morph.targets != 0 ? MorphOffset(m_texCoordSets, m_colorSets, extent.vertices)
+		                          : StreamBytes(m_texCoordSets, m_colorSets, extent.vertices)) +
+		    MorphBytes(m_morph, extent.vertices));
+	m_targetCount = m_morph.targets;
+	m_targetReach.assign(m_morph.targets, 0.0f);
+	for (const MorphDelta &delta : m_morph.deltas)
+		m_targetReach[delta.target] =
+		    std::max(m_targetReach[delta.target], glm::length(delta.position));
+}
+
+
+void Model::SetMorphTargets(MorphTargets targets)
+{
+	const auto rising = [&](std::size_t vertex)
+	{
+		for (std::uint32_t at = targets.first[vertex]; at < targets.first[vertex + 1]; ++at)
+			if (targets.deltas[at].target >= targets.targets ||
+			    (at > targets.first[vertex] &&
+			     targets.deltas[at].target <= targets.deltas[at - 1].target))
+				return false;
+		return true;
+	};
+	bool valid = targets.first.size() == std::size_t{m_vertexCount} + 1 && targets.first.front() == 0 &&
+	             targets.first.back() == targets.deltas.size() && std::ranges::is_sorted(targets.first);
+	for (std::size_t vertex = 0; valid && vertex < m_vertexCount; ++vertex)
+		valid = rising(vertex);
+	if (!valid)
+		throw std::invalid_argument("A model's morph targets do not fit its vertices: " + m_name);
+	m_morph = std::move(targets);
+	MeasureLevels();
 }
 
 
@@ -426,12 +514,20 @@ void Model::Finish()
 	for (auto *pSets : {&m_texCoordSets, &m_colorSets})
 		for (VertexSetStream &set : *pSets)
 			Reorder(set.values, set.components, order);
-	m_levelBytes.clear();
-	for (const LevelExtent &extent : m_levelExtents)
-		m_levelBytes.push_back(
-		    (std::uint64_t{sizeof(Vertex)} * extent.vertices) +
-		    (std::uint64_t{sizeof(std::uint32_t)} * extent.indices) +
-		    StreamBytes(m_texCoordSets, m_colorSets, extent.vertices));
+	if (m_morph.targets != 0)
+	{
+		MorphTargets reordered{m_morph.targets, {0}, {}};
+		reordered.deltas.reserve(m_morph.deltas.size());
+		for (const std::uint32_t vertex : order)
+		{
+			reordered.deltas.insert(
+			    reordered.deltas.end(), m_morph.deltas.begin() + m_morph.first.at(vertex),
+			    m_morph.deltas.begin() + m_morph.first.at(vertex + 1));
+			reordered.first.push_back(static_cast<std::uint32_t>(reordered.deltas.size()));
+		}
+		m_morph = std::move(reordered);
+	}
+	MeasureLevels();
 	if (m_vertices.empty())
 	{
 		m_bounds = {};

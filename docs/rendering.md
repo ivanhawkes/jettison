@@ -169,7 +169,8 @@ A mesh is left out of the view when:
 - **Its transform's scale is zero**, as a rig's stowed part is.
 
 A model file is a draw for each of its mesh nodes, each placed by its node and culled by its own
-mesh's bounds. A skinned draw's pose can leave those bounds, so it is never culled. A model file's
+mesh's bounds, a morphed one's widened to hold its shapes ([the deform pass](#the-deform-pass)). A
+skinned draw's pose can leave those bounds, so it is never culled. A model file's
 meshes are not drawn until its rig has placed them within its file.
 
 Each kept draw takes the coarsest level of detail whose geometric error, scaled and projected,
@@ -584,7 +585,7 @@ whose sets differ in number and order.
 ### The deform pass
 
 The frame's first pass ([the frame](#the-frame)), in compute (`assets/shaders/deform.comp`), poses
-each skinned draw's vertices once for every pass after it, so the vertex stages do not skin: the
+each skinned or morphed draw's vertices once for every pass after it, so the vertex stages do not skin: the
 cascades, the depth prepass and the opaque pass read one pose, and ray tracing's refits
 ([J42](roadmap.md#j42)) will read it too. It is the characters track's
 ([characters](characters.md#the-deform-pass)), where blend shapes join it ([J52](roadmap.md#j52)).
@@ -593,7 +594,18 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   vertices (`Render::Vertex`) by their device address, `render/Mesh.h` asserting the offsets the
   program reads them at. Each vertex's eight joints are weighed and summed in the order the vertex
   stage summed them when it skinned, so every reference frame held to the pixel when the pass came in.
-- **What it writes.** Each skinned draw's share of the frame's deformed vertices
+- **Shapes** ([J52a](characters.md#j52a-blend-shapes)). A draw whose pose weighs any of its model's
+  morph targets (`SceneDrawCommand::morphed`) is morphed before it is skinned, as glTF has it, and
+  one with no skin is deformed for its shapes alone, placed by its node as before. Its model's targets
+  are held by vertex (`Render::MorphTargets`): for each vertex, the deltas of the targets that move it,
+  in target order, so a vertex no shape moves costs nothing and no atomics are needed. They follow its
+  sets in its stream buffer, a word saying where the deltas start, each vertex's run's start, then the
+  deltas (`Render::MorphDelta`, a target and its position, normal and tangent deltas, ten words); a
+  level's buffer holds its own vertices' runs. The draw's weights ride in the frame's skin palette after
+  its joints, sixteen to a matrix's place (`DeformRange::firstWeight`), so the pass binds nothing new.
+  Each delta is added at its weight to the position, the normal and the tangent's xyz, which the vertex
+  stages normalise. Weights below 0 or past 1 are taken as they are.
+- **What it writes.** Each deformed draw's share of the frame's deformed vertices
   (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): the vertices of the level it is drawn at,
   which, its model's levels laid out coarsest first ([the geometry budget](#the-geometry-budget)),
   are the first of its model's and every coarser level's too (`Model::DrawnVertices`), as a
@@ -605,8 +617,9 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   limits: a draw of at most 65,535 workgroups (`kMaxDeformDrawVertices`, 4,194,240 vertices), the
   frame's deformed vertices and its joint palette each within a 128 MiB storage binding
   (`kMaxDeformedVertices`, `kMaxPaletteJoints`), so their buffers grow no further while what is asked
-  fits (`GrownCapacity`). A skinned draw past a draw's or the palette's is drawn at rest, logged once;
-  so is one whose pose has fewer joints than its model's vertices name, as the rig before a reload
+  fits (`GrownCapacity`), a morphed draw's weights counted in the palette. A deformed draw past a
+  draw's or the palette's is drawn at rest, logged once; so is one whose pose has fewer joints than its
+  model's vertices name, or not a weight for each of its targets (then it is not morphed), as the rig before a reload
   leaves for a frame. Past the frame's, the draws give way as to the budget
   ([what does not fit](#the-geometry-budget)). A
   reload publishes a model's geometry and its rig apart, so a part is drawn only when its pose and
@@ -617,7 +630,7 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
   position, normal and tangent sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
   of the texture coordinate or colour sets is copied, since the indices are the model's
-  ([decided](decisions.md#rendering)). Skinned draws stay on the indexed path ([drawing
+  ([decided](decisions.md#rendering)). Skinned and morphed draws stay on the indexed path ([drawing
   meshlets](#drawing-meshlets)).
 - **Synchronisation.** The deformed vertices are a buffer of the pass list (`deformed-vertices`),
   written by `deform` and read by the vertex stages of `sun-shadows`, `depth-prepass` and
@@ -627,8 +640,12 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   a set a frame in flight still reads. The instance buffer itself holds at most what one 128 MiB
   storage binding does (about 1.2 million instances): a frame of more, skinned parts never being
   culled, draws the batches that fit, logged once.
-- **Checked.** The render suite runs `deform.comp` on a device and compares every position and normal it
-  writes with a CPU calculation ([characters](characters.md#how-it-is-tested)).
+- **Checked.** The render suite runs `deform.comp` on a device and compares every position, normal and
+  tangent it writes with a CPU calculation, skinned, morphed and both
+  ([characters](characters.md#how-it-is-tested)).
+- **Bounds.** A morphed draw with no skin is culled by its model's bounds widened by each target's
+  longest position delta times the absolute value of its weight (`MorphedRadius`), which holds at any
+  weight.
 - **Its cost.** `GetFrameStats` reports the draws deformed, their vertices and the bytes the
   deformed vertices hold, every frame in flight's buffer together, which the dev tools' Renderer
   panel and `--benchmark` print. Ten of the generated figure (`scene/figures.yaml`: 20 skinned draws

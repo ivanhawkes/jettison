@@ -152,6 +152,46 @@ void ReadSet(
 }
 
 
+// A primitive's morph targets' deltas by vertex, appended to morph's (MorphTargets): a target's
+// POSITION, NORMAL and TANGENT, zero where it has none, and a vertex's deltas only of the targets that
+// move it. Sparse or not, as fastgltf's accessor tools read either.
+void ReadTargets(
+    const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, std::size_t vertexCount,
+    MorphTargets &morph)
+{
+	constexpr std::array<std::string_view, 3> kMorphed{"POSITION", "NORMAL", "TANGENT"};
+	std::vector<std::array<std::vector<glm::vec3>, kMorphed.size()>> read(primitive.targets.size());
+	for (std::size_t target = 0; target < read.size(); ++target)
+		for (std::size_t kind = 0; kind < kMorphed.size(); ++kind)
+		{
+			std::vector<glm::vec3> &deltas = read[target][kind];
+			deltas.assign(vertexCount, glm::vec3{0.0f});
+			const auto &attributes = primitive.targets[target];
+			const auto attribute =
+			    std::ranges::find(attributes, kMorphed[kind], &fastgltf::Attribute::name);
+			if (attribute != attributes.end())
+				fastgltf::iterateAccessorWithIndex<glm::vec3>(
+				    asset, asset.accessors[attribute->accessorIndex],
+				    [&](glm::vec3 value, std::size_t index) { deltas[index] = value; });
+		}
+	if (morph.first.empty())
+		morph.first.push_back(0);
+	for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
+	{
+		for (std::size_t target = 0; target < read.size(); ++target)
+		{
+			const MorphDelta delta{
+			    static_cast<std::uint32_t>(target), read[target][0][vertex], read[target][1][vertex],
+			    read[target][2][vertex]};
+			const glm::vec3 zero{0.0f};
+			if (delta.position != zero || delta.normal != zero || delta.tangent != zero)
+				morph.deltas.push_back(delta);
+		}
+		morph.first.push_back(static_cast<std::uint32_t>(morph.deltas.size()));
+	}
+}
+
+
 // A primitive's vertices, its normals and tangents left zero where the file has none.
 std::vector<Vertex> ReadVertices(
     const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, std::size_t skinJoints)
@@ -363,6 +403,8 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 			m_texCoordSets[set].dequant = dequant;
 	}
 	m_colorRoles = sets.colors;
+	m_morph.targets =
+	    mesh.primitives.empty() ? 0 : static_cast<std::uint32_t>(mesh.primitives[0].targets.size());
 
 	// Every level has the finest's materials, which the material cache makes from its primitives.
 	const auto levels = file.Levels(meshIndex);
@@ -404,6 +446,8 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 				ReadSet(
 				    asset, primitive, std::format("COLOR_{}", set), vertices.size(), 1.0f, identity,
 				    m_colorSets[set]);
+			if (m_morph.targets != 0)
+				ReadTargets(asset, primitive, vertices.size(), m_morph);
 			read.push_back({&primitive, m_vertices.size(), vertices.size()});
 			m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
 			madeNormals.resize(

@@ -12,6 +12,7 @@
 #include <format>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -29,7 +30,8 @@
 // truss, the last two dense and many-parted, to show meshlets at their best. Each has positions,
 // texture coordinates and a material, and no normals, which the cook makes; the panel
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
-// characters' jointed figure: three meshes, two skins and a clip (docs/characters.md), and a window of
+// characters' jointed figure: three meshes, two skins and a clip, and a face of ARKit's 52 shapes and a
+// clip of their weights (docs/characters.md), and a window of
 // an opaque frame and a glass pane in one mesh. The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
@@ -1042,11 +1044,12 @@ struct GlbBuilder
 	fastgltf::Asset asset;
 	std::vector<std::byte> bytes;
 
+	// Every mesh's extras, as JSON, or none for empty.
+	std::string meshExtras;
 
-	template <typename T>
-	std::size_t Add(
-	    const std::vector<T> &values, fastgltf::AccessorType type,
-	    fastgltf::ComponentType componentType)
+
+	// A view of the values, with no accessor: a sparse accessor's indices or values.
+	template <typename T> std::size_t AddView(const std::vector<T> &values)
 	{
 		// Every view starts on a word, the alignment of every component type used here.
 		bytes.resize((bytes.size() + kWordBytes - 1) / kWordBytes * kWordBytes);
@@ -1056,8 +1059,17 @@ struct GlbBuilder
 		view.byteLength = values.size() * sizeof(T);
 		Append(bytes, values);
 		asset.bufferViews.push_back(std::move(view));
+		return asset.bufferViews.size() - 1;
+	}
+
+
+	template <typename T>
+	std::size_t Add(
+	    const std::vector<T> &values, fastgltf::AccessorType type,
+	    fastgltf::ComponentType componentType)
+	{
 		fastgltf::Accessor accessor{};
-		accessor.bufferViewIndex = asset.bufferViews.size() - 1;
+		accessor.bufferViewIndex = AddView(values);
 		accessor.count = values.size();
 		accessor.type = type;
 		accessor.componentType = componentType;
@@ -1176,6 +1188,17 @@ struct GlbBuilder
 		asset.defaultScene = 0;
 
 		fastgltf::Exporter exporter;
+		if (!meshExtras.empty())
+		{
+			exporter.setUserPointer(&meshExtras);
+			exporter.setExtrasWriteCallback(
+			    [](std::size_t, fastgltf::Category category, void *pUser) -> std::optional<std::string>
+			    {
+				    if (category != fastgltf::Category::Meshes)
+					    return std::nullopt;
+				    return *static_cast<const std::string *>(pUser);
+			    });
+		}
 		auto written = exporter.writeGltfBinary(asset);
 		if (written.error() != fastgltf::Error::None)
 			throw std::runtime_error(
@@ -1248,6 +1271,287 @@ std::vector<std::byte> WriteWindow()
 	glb.asset.nodes[root].meshIndex = 0;
 	return glb.Export(root, "window");
 }
+// The characters' face (docs/characters.md, "Test content"), a head of ARKit's 52 shapes about its
+// centre, facing +Z: an ellipsoid with normals and texture coordinates, so the cook makes its tangents
+// and its targets' tangent deltas. The shapes Blender would export sparse are written sparse: each a
+// bump of the surface within a radius of a point, eased to nothing at its edge; jawOpen, which moves
+// most of the lower face, dense. Its clip, Talk, opens and closes the jaw and blinks.
+constexpr std::string_view kFacePath = "models/characters/face.glb";
+
+constexpr glm::vec3 kFaceRadii{0.09f, 0.12f, 0.1f};
+
+constexpr int kFaceSegmentsAround = 48;
+
+constexpr int kFaceSegmentsAlong = 32;
+
+// A shape is written sparse when it moves fewer than this share of the vertices, as Blender's exporter
+// writes a shape key sparse when that is smaller.
+constexpr float kSparseShare = 0.25f;
+
+constexpr std::array<std::string_view, 52> kArkitShapes{
+    "eyeBlinkLeft",      "eyeLookDownLeft",    "eyeLookInLeft",
+    "eyeLookOutLeft",    "eyeLookUpLeft",      "eyeSquintLeft",
+    "eyeWideLeft",       "eyeBlinkRight",      "eyeLookDownRight",
+    "eyeLookInRight",    "eyeLookOutRight",    "eyeLookUpRight",
+    "eyeSquintRight",    "eyeWideRight",       "jawForward",
+    "jawLeft",           "jawRight",           "jawOpen",
+    "mouthClose",        "mouthFunnel",        "mouthPucker",
+    "mouthLeft",         "mouthRight",         "mouthSmileLeft",
+    "mouthSmileRight",   "mouthFrownLeft",     "mouthFrownRight",
+    "mouthDimpleLeft",   "mouthDimpleRight",   "mouthStretchLeft",
+    "mouthStretchRight", "mouthRollLower",     "mouthRollUpper",
+    "mouthShrugLower",   "mouthShrugUpper",    "mouthPressLeft",
+    "mouthPressRight",   "mouthLowerDownLeft", "mouthLowerDownRight",
+    "mouthUpperUpLeft",  "mouthUpperUpRight",  "browDownLeft",
+    "browDownRight",     "browInnerUp",        "browOuterUpLeft",
+    "browOuterUpRight",  "cheekPuff",          "cheekSquintLeft",
+    "cheekSquintRight",  "noseSneerLeft",      "noseSneerRight",
+    "tongueOut"};
+
+// A shape as a bump: the point on the face it centres on, how far it reaches, and how far it moves the
+// point, along the vector.
+struct Bump
+{
+	glm::vec3 centre;
+	float radius;
+	glm::vec3 move;
+};
+
+// The shapes the reference views show, by name; the rest are smaller bumps at points spread over the
+// face's front (Hash), so a face of many shapes is drawn.
+constexpr float kEyeHeight = 0.03f;
+
+constexpr float kEyeSpacing = 0.035f;
+
+constexpr float kMouthHeight = -0.045f;
+
+constexpr float kJawReach = 0.12f;
+
+constexpr glm::vec3 kJawOpen{0.0f, -0.03f, -0.012f};
+
+constexpr Bump kBlinkLeft{{kEyeSpacing, kEyeHeight, 0.0f}, 0.028f, {0.0f, -0.006f, -0.012f}};
+
+constexpr Bump kBlinkRight{{-kEyeSpacing, kEyeHeight, 0.0f}, 0.028f, {0.0f, -0.006f, -0.012f}};
+
+constexpr Bump kSmileLeft{{0.03f, kMouthHeight, 0.0f}, 0.03f, {0.008f, 0.012f, -0.004f}};
+
+constexpr Bump kSmileRight{{-0.03f, kMouthHeight, 0.0f}, 0.03f, {-0.008f, 0.012f, -0.004f}};
+
+constexpr Bump kBrowInnerUp{{0.0f, 0.06f, 0.0f}, 0.035f, {0.0f, 0.012f, 0.0f}};
+
+constexpr float kOtherShapeRadius = 0.025f;
+
+constexpr float kOtherShapeMove = 0.006f;
+
+constexpr std::uint32_t kShapeSaltX = 11;
+
+constexpr std::uint32_t kShapeSaltY = 12;
+
+// The clip's keys: the jaw opening and closing twice and the eyes blinking once, over two seconds.
+constexpr std::string_view kFaceClip = "Talk";
+
+constexpr std::array kTalkTimes{0.0f, 0.5f, 1.0f, 1.5f, 2.0f};
+
+constexpr std::array kTalkJaw{0.0f, 1.0f, 0.2f, 0.8f, 0.0f};
+
+constexpr std::array kTalkBlink{0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+
+
+// The point on the face's front, its z from the ellipsoid, at x and y.
+glm::vec3 OnFace(glm::vec2 at)
+{
+	const glm::vec2 within = at / glm::vec2{kFaceRadii};
+	return {at, kFaceRadii.z * std::sqrt(std::max(0.0f, 1.0f - glm::dot(within, within)))};
+}
+
+
+// Each vertex's normal, its triangles' face normals summed, as the cook makes them.
+std::vector<glm::vec3> SmoothNormals(
+    const std::vector<glm::vec3> &positions, const std::vector<std::uint32_t> &indices)
+{
+	std::vector<glm::vec3> normals(positions.size(), glm::vec3{0.0f});
+	for (std::size_t corner = 0; corner + 2 < indices.size(); corner += 3)
+	{
+		const std::uint32_t a = indices[corner];
+		const std::uint32_t b = indices[corner + 1];
+		const std::uint32_t c = indices[corner + 2];
+		const glm::vec3 face = glm::cross(positions[b] - positions[a], positions[c] - positions[a]);
+		normals[a] += face;
+		normals[b] += face;
+		normals[c] += face;
+	}
+	for (glm::vec3 &normal : normals)
+		normal = glm::normalize(normal);
+	return normals;
+}
+
+
+// One shape's position deltas over the face's vertices.
+std::vector<glm::vec3> ShapeDeltas(std::size_t shape, const std::vector<glm::vec3> &positions)
+{
+	std::vector<glm::vec3> deltas(positions.size(), glm::vec3{0.0f});
+	const std::string_view name = kArkitShapes.at(shape);
+	if (name == "jawOpen")
+	{
+		// Below the mouth and in front, more the lower and further forward.
+		for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+		{
+			const glm::vec3 &at = positions[vertex];
+			const float below = std::clamp((kMouthHeight - at.y) / kJawReach + 0.25f, 0.0f, 1.0f);
+			const float front = std::clamp(at.z / kFaceRadii.z, 0.0f, 1.0f);
+			deltas[vertex] = kJawOpen * below * front;
+		}
+		return deltas;
+	}
+	const auto index = static_cast<std::uint32_t>(shape);
+	Bump bump{
+	    OnFace(
+	        glm::vec2{Hash(index, kShapeSaltX) - 0.5f, Hash(index, kShapeSaltY) - 0.5f} *
+	        glm::vec2{kFaceRadii}),
+	    kOtherShapeRadius, glm::vec3{0.0f}};
+	bump.move = glm::normalize(bump.centre) * kOtherShapeMove;
+	for (const auto &[named, known] :
+	     {std::pair{"eyeBlinkLeft", kBlinkLeft}, std::pair{"eyeBlinkRight", kBlinkRight},
+	      std::pair{"mouthSmileLeft", kSmileLeft}, std::pair{"mouthSmileRight", kSmileRight},
+	      std::pair{"browInnerUp", kBrowInnerUp}})
+		if (name == named)
+			bump = {OnFace(glm::vec2{known.centre}), known.radius, known.move};
+	for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+	{
+		const float distance = glm::length(positions[vertex] - bump.centre);
+		if (distance < bump.radius)
+		{
+			const float ease = 1.0f - (distance / bump.radius);
+			deltas[vertex] = bump.move * ease * ease * (3.0f - (2.0f * ease));
+		}
+	}
+	return deltas;
+}
+
+
+std::vector<std::byte> WriteFace()
+{
+	Mesh mesh = Lathe(
+	    kFaceSegmentsAround, kFaceSegmentsAlong,
+	    [](float t)
+	    {
+		    const float angle = kPi * t;
+		    return glm::vec2{kFaceRadii.x * std::sin(angle), -kFaceRadii.y * std::cos(angle)};
+	    });
+
+	// The lathe turns about Y with its radius in X and Z: the face is deeper than it is wide.
+	for (glm::vec3 &position : mesh.positions)
+	{
+		position.z *= kFaceRadii.z / kFaceRadii.x;
+		mesh.texCoords.emplace_back(
+		    0.5f + (std::atan2(position.x, position.z) / kTau),
+		    0.5f - (position.y / (2.0f * kFaceRadii.y)));
+	}
+	const std::vector<glm::vec3> normals = SmoothNormals(mesh.positions, mesh.indices);
+
+	GlbBuilder glb;
+	glb.AddMesh(mesh, "face", kSkin);
+	const std::size_t normalAccessor =
+	    glb.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	const std::size_t texCoordAccessor =
+	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	std::vector<std::vector<fastgltf::Attribute>> targets;
+	std::size_t sparseTargets = 0;
+	for (std::size_t shape = 0; shape < kArkitShapes.size(); ++shape)
+	{
+		const std::vector<glm::vec3> positions = ShapeDeltas(shape, mesh.positions);
+		std::vector<glm::vec3> shaped = mesh.positions;
+		for (std::size_t vertex = 0; vertex < shaped.size(); ++vertex)
+			shaped[vertex] += positions[vertex];
+		std::vector<glm::vec3> normalDeltas = SmoothNormals(shaped, mesh.indices);
+		for (std::size_t vertex = 0; vertex < shaped.size(); ++vertex)
+			normalDeltas[vertex] -= normals[vertex];
+
+		// The vertices the shape moves, whose normals are the ones that turn.
+		std::vector<std::uint32_t> moved;
+		for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+			if (positions[vertex] != glm::vec3{0.0f} || normalDeltas[vertex] != glm::vec3{0.0f})
+				moved.push_back(static_cast<std::uint32_t>(vertex));
+		const auto add = [&](const std::vector<glm::vec3> &deltas, bool bounded)
+		{
+			std::size_t accessor = 0;
+			if (!moved.empty() &&
+			    static_cast<float>(moved.size()) < kSparseShare * static_cast<float>(deltas.size()))
+			{
+				std::vector<glm::vec3> values;
+				for (const std::uint32_t vertex : moved)
+					values.push_back(deltas[vertex]);
+				const std::size_t indices = glb.AddView(moved);
+				const std::size_t valuesView = glb.AddView(values);
+
+				// No view of its own: the zeros the sparse values replace.
+				accessor = glb.asset.accessors.size();
+				fastgltf::Accessor sparse{};
+				sparse.count = deltas.size();
+				sparse.type = fastgltf::AccessorType::Vec3;
+				sparse.componentType = fastgltf::ComponentType::Float;
+				sparse.sparse = fastgltf::SparseAccessor{
+				    moved.size(), indices, 0, valuesView, 0, fastgltf::ComponentType::UnsignedInt};
+				glb.asset.accessors.push_back(std::move(sparse));
+			}
+			else
+				accessor =
+				    glb.Add(deltas, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+			if (bounded)
+			{
+				glm::vec3 low{0.0f};
+				glm::vec3 high{0.0f};
+				for (const glm::vec3 &delta : deltas)
+				{
+					low = glm::min(low, delta);
+					high = glm::max(high, delta);
+				}
+				glb.Bound(accessor, {&low.x, 3}, {&high.x, 3});
+			}
+			return accessor;
+		};
+		const std::size_t position = add(positions, true);
+		targets.push_back({{"POSITION", position}, {"NORMAL", add(normalDeltas, false)}});
+		if (glb.asset.accessors[position].sparse)
+			++sparseTargets;
+	}
+	if (sparseTargets == 0 || sparseTargets == kArkitShapes.size())
+		throw std::runtime_error("the face's shapes are not some sparse and some dense");
+	fastgltf::Primitive &primitive = glb.asset.meshes.back().primitives.back();
+	primitive.attributes.push_back({"NORMAL", normalAccessor});
+	primitive.attributes.push_back({"TEXCOORD_0", texCoordAccessor});
+	primitive.targets = std::move(targets);
+	glb.asset.meshes.back().weights.assign(kArkitShapes.size(), 0.0f);
+
+	const std::size_t root = glb.AddNode("face", glm::vec3{0.0f}, {});
+	glb.asset.nodes[root].meshIndex = 0;
+
+	// Talk: a weight for every shape at each key, glTF's layout, the jaw's and the blinks' moving.
+	const std::vector<float> times{kTalkTimes.begin(), kTalkTimes.end()};
+	const std::size_t input =
+	    glb.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
+	std::vector<float> weights;
+	for (std::size_t key = 0; key < times.size(); ++key)
+		for (const std::string_view name : kArkitShapes)
+			weights.push_back(
+			    name == "jawOpen"                                   ? kTalkJaw.at(key)
+			    : name == "eyeBlinkLeft" || name == "eyeBlinkRight" ? kTalkBlink.at(key)
+			                                                        : 0.0f);
+	const std::size_t output =
+	    glb.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	fastgltf::Animation talk{};
+	talk.name = kFaceClip;
+	talk.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
+	talk.channels.push_back({0, root, fastgltf::AnimationPath::Weights});
+	glb.asset.animations.push_back(std::move(talk));
+
+	glb.meshExtras = R"({"targetNames":[)";
+	for (std::size_t shape = 0; shape < kArkitShapes.size(); ++shape)
+		glb.meshExtras += std::format("{}\"{}\"", shape == 0 ? "" : ",", kArkitShapes[shape]);
+	glb.meshExtras += "]}";
+	return glb.Export(root, "face");
+}
 } // namespace
 
 
@@ -1272,6 +1576,8 @@ int main(int argc, char **argv)
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFigurePath).string());
 		Core::WriteFileDurably(root / kWindowPath, WriteWindow());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kWindowPath).string());
+		Core::WriteFileDurably(root / kFacePath, WriteFace());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFacePath).string());
 	}
 	catch (const std::exception &error)
 	{

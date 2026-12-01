@@ -1,7 +1,11 @@
 #include "vulkan/SceneDraws.h"
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -18,6 +22,13 @@ namespace Jettison::Render
 {
 namespace
 {
+// The palette matrices a draw's weights take, sixteen to each.
+std::size_t WeightMatrices(std::uint32_t targets)
+{
+	return (std::size_t{targets} + kWeightsPerPaletteMatrix - 1) / kWeightsPerPaletteMatrix;
+}
+
+
 template <typename Component> using StorageOf = entt::registry::storage_for_type<Component>;
 
 // An entity's component from its storage, or null: a pass over the draws finds the storage once
@@ -79,6 +90,13 @@ std::optional<SceneDrawCommand> MakeDraw(
 	if (!(scale > 0.0))
 		return std::nullopt;
 
+	// A morphed draw's vertices leave its model's bounds by as much as its weights take them.
+	const bool morphed =
+	    pose != nullptr && pose->weights.size() == model.m_targetCount &&
+	    std::ranges::any_of(pose->weights, [](float weight) { return weight != 0.0f; });
+	const double radius =
+	    morphed ? double{MorphedRadius(model, pose->weights)} : double{model.m_bounds.radius};
+
 	// The draw's own transform is ToRenderSpace's, which the large-world test measures.
 	SceneDrawCommand draw{
 	    &model,
@@ -88,11 +106,11 @@ std::optional<SceneDrawCommand> MakeDraw(
 	    pose,
 	    mesh.material.empty() ? nullptr : &mesh.material,
 	    // TransformBounds', with the scale already found.
-	    {glm::dvec3{relative * glm::dvec4{glm::dvec3{model.m_bounds.center}, 1.0}},
-	     double{model.m_bounds.radius} * scale},
+	    {glm::dvec3{relative * glm::dvec4{glm::dvec3{model.m_bounds.center}, 1.0}}, radius * scale},
 	    scale,
-	    double{model.m_bounds.radius} * MiddleScale(relative),
+	    radius * MiddleScale(relative),
 	    0.0};
+	draw.morphed = morphed;
 	const bool round = mesh.shape == Shape::Sphere || mesh.shape == Shape::IcoSphere ||
 	                   mesh.shape == Shape::CubeSphere;
 	if (round && registry.all_of<Scene::BodyComponent>(entity))
@@ -260,6 +278,16 @@ void CollectDraws(
 }
 
 
+float MorphedRadius(const Model &model, std::span<const float> weights)
+{
+	float radius = model.m_bounds.radius;
+	for (std::size_t target = 0; target < weights.size() && target < model.m_targetReach.size();
+	     ++target)
+		radius += std::abs(weights[target]) * model.m_targetReach[target];
+	return radius;
+}
+
+
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::span<std::uint32_t> lods,
     std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette)
@@ -273,16 +301,23 @@ std::uint32_t PlanDeforms(
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (draw.model == nullptr || !draw.Skinned())
+		if (draw.model == nullptr || !draw.Deformed())
 			continue;
 		const std::uint32_t count = draw.model->DrawnVertices(lods[drawIndex]);
-		const std::size_t poseJoints = draw.pose->jointMatrices.size();
-		if (poseJoints < draw.model->m_skinJoints || count > kMaxDeformDrawVertices ||
-		    joints + poseJoints > kMaxPaletteJoints)
+		const bool skinned = draw.Skinned();
+		const bool morphed = draw.morphed && draw.pose->weights.size() == draw.model->m_targetCount &&
+		                     draw.model->m_morphAddress != 0;
+		const std::size_t poseJoints = skinned ? draw.pose->jointMatrices.size() : 0;
+		const std::size_t taken =
+		    poseJoints + (morphed ? WeightMatrices(draw.model->m_targetCount) : 0);
+		if ((!skinned && !morphed) || (skinned && poseJoints < draw.model->m_skinJoints) ||
+		    count > kMaxDeformDrawVertices || joints + taken > kMaxPaletteJoints)
 			continue;
 		ranges[drawIndex].vertices = count;
+		ranges[drawIndex].skinned = skinned;
+		ranges[drawIndex].morphed = morphed;
 		total += count;
-		joints += poseJoints;
+		joints += taken;
 		deforming.push_back(drawIndex);
 	}
 
@@ -327,11 +362,21 @@ std::uint32_t PlanDeforms(
 		DeformRange &range = ranges[drawIndex];
 		if (range.vertices == 0)
 			continue;
-		const std::vector<glm::mat4> &poseJoints = draws[drawIndex].pose->jointMatrices;
+		const Animation::MeshPose &pose = *draws[drawIndex].pose;
 		range.model = draws[drawIndex].model;
 		range.firstJoint = static_cast<std::uint32_t>(palette.size());
 		range.firstVertex = vertices;
-		palette.insert(palette.end(), poseJoints.begin(), poseJoints.end());
+		if (range.skinned)
+			palette.insert(palette.end(), pose.jointMatrices.begin(), pose.jointMatrices.end());
+		if (range.morphed)
+		{
+			range.firstWeight = static_cast<std::uint32_t>(palette.size()) * kWeightsPerPaletteMatrix;
+			const std::size_t first = palette.size();
+			palette.resize(first + WeightMatrices(range.model->m_targetCount), glm::mat4{0.0f});
+			std::memcpy(
+			    glm::value_ptr(palette[first]), pose.weights.data(),
+			    pose.weights.size() * sizeof(float));
+		}
 		vertices += range.vertices;
 	}
 	return vertices;
@@ -346,7 +391,13 @@ void RecordDeformDispatches(
 		if (range.vertices == 0)
 			continue;
 		const DeformPushConstants pushConstants{
-		    range.model->m_vertexAddress, range.vertices, range.firstJoint, range.firstVertex};
+		    range.model->m_vertexAddress,
+		    range.morphed ? range.model->m_morphAddress : 0,
+		    range.vertices,
+		    range.firstJoint,
+		    range.firstVertex,
+		    range.firstWeight,
+		    range.skinned ? 1u : 0u};
 		vkCmdPushConstants(
 		    commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes, &pushConstants);
 		vkCmdDispatch(commandBuffer, (range.vertices + kDeformGroupSize - 1) / kDeformGroupSize, 1, 1);

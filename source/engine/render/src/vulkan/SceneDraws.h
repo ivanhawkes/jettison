@@ -83,11 +83,26 @@ struct SceneDrawCommand
 	entt::entity outlineOwner{entt::null};
 	std::uint8_t stencil{0};
 
+	// Whether its pose weighs any of its model's morph targets, as MakeDraw finds it: the deform pass
+	// then morphs it, and its bounds are widened to hold it (MorphedRadius).
+	bool morphed{false};
+
 	bool Skinned() const
 	{
 		return pose != nullptr && !pose->jointMatrices.empty();
 	}
+
+	// Whether the deform pass poses it, so it draws its own vertices.
+	bool Deformed() const
+	{
+		return Skinned() || morphed;
+	}
 };
+
+// A morphed draw's radius in its model's space: its model's bounds widened by each target's longest
+// position delta times the absolute value of its weight, which holds whatever the weights, negative or
+// past 1. The model's own radius for no weights.
+float MorphedRadius(const Model &model, std::span<const float> weights);
 
 // What CollectDraws fills, kept from frame to frame, so ten thousand draws a frame are written into
 // memory already in use rather than lists made again: the draws, and the lists it works in.
@@ -158,46 +173,63 @@ enum class DeformGiveWay : std::uint8_t
 };
 
 // A draw's share of the deform pass (docs/characters.md, "The deform pass"): where its joint matrices
-// start in the frame's skin palette, and where its deformed vertices start in the frame's and how many
-// there are, those of the level it is drawn at (Model::DrawnVertices). No vertices for a draw at rest.
+// start in the frame's skin palette, none for a draw without a skin; where its shape weights start in
+// the palette, in floats, sixteen to a matrix's place after its joints, for a morphed draw; and where
+// its deformed vertices start in the frame's and how many there are, those of the level it is drawn at
+// (Model::DrawnVertices). No vertices for a draw at rest.
 struct DeformRange
 {
 	// The model whose vertices it deforms, null for a draw at rest.
 	const Model *model{};
+	bool skinned{false};
+	bool morphed{false};
 	std::uint32_t firstJoint{0};
+	std::uint32_t firstWeight{0};
 	std::uint32_t firstVertex{0};
 	std::uint32_t vertices{0};
 	DeformGiveWay giveWay{DeformGiveWay::None};
 };
 
-// Each skinned draw's range, in draw order, its joint matrices appended to the palette; every other
-// draw's is empty. Returns the deformed vertices of every draw together, at most maxVertices and
-// kMaxDeformedVertices. Each draw deforms the level lods gives it; past the most, the draws give way
-// farthest first, by the distance of their bounds' centre from the origin, the camera's in render
-// space: each to coarser levels, down to its coarsest, its level in lods made coarser with it, then,
-// farthest first again, to rest. A skinned draw is left at rest, its giveWay None, whose pose has fewer
-// joints than its model's vertices name (a pose of the rig before a reload, for the frame until the
-// new rig's), or which would take the draw or the frame past what every device takes
-// (kMaxDeformDrawVertices, kMaxPaletteJoints).
+// Each deformed draw's range (SceneDrawCommand::Deformed), in draw order, its joint matrices appended
+// to the palette and then its weights, as many matrices as hold one a target, sixteen a matrix; every
+// other draw's is empty. A morphed draw whose pose has not a weight for each of its model's targets (a
+// pose of the rig before a reload) is not morphed, and drawn at rest if it is not skinned. Returns the
+// deformed vertices of every draw together, at most maxVertices and kMaxDeformedVertices. Each draw
+// deforms the level lods gives it; past the most, the draws give way farthest first, by the distance of
+// their bounds' centre from the origin, the camera's in render space: each to coarser levels, down to
+// its coarsest, its level in lods made coarser with it, then, farthest first again, to rest. A skinned
+// draw is left at rest, its giveWay None, whose pose has fewer joints than its model's vertices name (a
+// pose of the rig before a reload, for the frame until the new rig's), or which would take the draw or
+// the frame past what every device takes (kMaxDeformDrawVertices, kMaxPaletteJoints).
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::span<std::uint32_t> lods,
     std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette);
 
-// deform.comp's push constants: a deformed draw's model's vertices and its ranges (DeformRange).
+// deform.comp's push constants: a deformed draw's model's vertices, its morph targets (0 for a draw
+// not morphed: Model::m_morphAddress) and its ranges (DeformRange), and whether it is skinned.
 struct DeformPushConstants
 {
 	VkDeviceAddress vertices{0};
+	VkDeviceAddress morph{0};
 	std::uint32_t vertexCount{0};
 	std::uint32_t firstJoint{0};
 	std::uint32_t firstVertex{0};
+	std::uint32_t firstWeight{0};
+	std::uint32_t skinned{0};
 };
-static_assert(sizeof(DeformPushConstants) == 24);
-static_assert(offsetof(DeformPushConstants, vertexCount) == 8);
-static_assert(offsetof(DeformPushConstants, firstVertex) == 16);
+static_assert(sizeof(DeformPushConstants) == 40);
+static_assert(offsetof(DeformPushConstants, morph) == 8);
+static_assert(offsetof(DeformPushConstants, vertexCount) == 16);
+static_assert(offsetof(DeformPushConstants, firstVertex) == 24);
+static_assert(offsetof(DeformPushConstants, firstWeight) == 28);
+static_assert(offsetof(DeformPushConstants, skinned) == 32);
 
 // The push constant block's bytes, which end at its last member, before the struct's tail.
 inline constexpr std::uint32_t kDeformPushBytes =
-    offsetof(DeformPushConstants, firstVertex) + sizeof(std::uint32_t);
+    offsetof(DeformPushConstants, skinned) + sizeof(std::uint32_t);
+
+// The shape weights a palette matrix's place holds (DeformRange::firstWeight).
+inline constexpr std::uint32_t kWeightsPerPaletteMatrix = sizeof(glm::mat4) / sizeof(float);
 
 // A dispatch for each range that deforms, with the deform pipeline and its descriptor set already bound
 // (the frame's, or a test's of the same two buffers). Each draw writes its own share of the deformed

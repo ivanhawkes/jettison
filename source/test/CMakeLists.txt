@@ -38,6 +38,7 @@ set(test_meshes
 	models/station/station-hab.glb
 	models/station/station-truss.glb
 	models/characters/figure.glb
+	models/characters/face.glb
 	models/props/window.glb
 )
 list(TRANSFORM test_meshes PREPEND "${content_source}/")

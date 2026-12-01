@@ -626,7 +626,7 @@ void Renderer::CreatePassList()
 	m_particlesResource = m_passes.AddBuffer("particles");
 	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
 
-	// Each skinned draw's vertices posed into its share of the frame's deformed vertices, before any
+	// Each deformed draw's vertices posed into its share of the frame's deformed vertices, before any
 	// pass draws it, so every pass reads one pose.
 	m_deformPass = m_passes.AddPass(
 	    "deform", PassKind::Compute, {{m_deformedResource, Usage::StorageWriteCompute}});
@@ -1646,13 +1646,13 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	{
 		const SceneDrawCommand &draw = draws[index];
 		const DeformRange &range = m_deformRanges[index];
-		if (draw.model == nullptr || !draw.Skinned() || range.vertices != 0 ||
+		if (draw.model == nullptr || !draw.Deformed() || range.vertices != 0 ||
 		    range.giveWay != DeformGiveWay::None)
 			continue;
 		m_restDrawReported = true;
 		Core::Log(
 		    Core::Severity::Warning, kRender,
-		    "skinned model {} is drawn at rest: its pose is not its rig's, or it is past the {} "
+		    "deformed model {} is drawn at rest: its pose is not its rig's, or it is past the {} "
 		    "vertices a draw or {} joints a frame that the deform pass takes; reported once",
 		    draw.model->Name(), kMaxDeformDrawVertices, kMaxPaletteJoints);
 	}
@@ -1938,7 +1938,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	const auto byMeshlets = [&](std::size_t drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (!m_meshlets || draw.Skinned() || !draw.model->HasMeshlets())
+		if (!m_meshlets || draw.Deformed() || !draw.model->HasMeshlets())
 			return false;
 		const auto drawable = [](const MaterialBinding &material)
 		{ return !material.transparent && VkPipeline{material.meshletPipeline} != VK_NULL_HANDLE; };
@@ -2050,7 +2050,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			if (seen[drawIndex] == Seen::NotDrawn)
 				continue;
 			++m_frameStats.meshes;
-			const bool skinned = draw.Skinned();
+			const bool deformed = draw.Deformed();
 			if (seen[drawIndex] == Seen::OutsideView)
 			{
 				++m_frameStats.frustumCulled;
@@ -2078,7 +2078,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				     static_cast<std::uint32_t>(drawIndex),
 				     glm::length(draw.bounds.center),
 				     false,
-				     !skinned && passes.transparent == 1});
+				     !deformed && passes.transparent == 1});
 			if (passes.opaque == 0)
 				continue;
 			keepOutline(drawIndex);
@@ -2087,7 +2087,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds),
-			     !skinned});
+			     !deformed});
 		}
 		BuildBatches(inputs, m_viewBatches, m_listInstances[0]);
 	};
@@ -2103,14 +2103,14 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			if ((casts[drawIndex] & (1u << cascade)) == 0)
 				continue;
 			const SceneDrawCommand &draw = draws[drawIndex];
-			const bool skinned = draw.Skinned();
+			const bool deformed = draw.Deformed();
 			const Passes passes = drawPasses[drawIndex];
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
 			      m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds),
-			     !skinned});
+			     !deformed});
 		}
 		BuildBatches(inputs, m_shadowBatches[cascade], m_listInstances[1 + cascade]);
 	};

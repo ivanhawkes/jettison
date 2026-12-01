@@ -35,6 +35,10 @@ struct MeshPose
 	// whatever its own node's transform; none for a mesh without a skin.
 	std::vector<glm::mat4> jointMatrices;
 
+	// Its mesh's morph targets' weights, in the targets' order; none for a mesh without targets. Any
+	// value, negative or past 1, as glTF allows and a cubic track overshoots to.
+	std::vector<float> weights;
+
 	// The version of the model file the rig was read from (Geometry::GltfFile::Stamp): a draw
 	// pairs the pose with the model's geometry only when theirs is the same.
 	std::uint64_t source{0};
