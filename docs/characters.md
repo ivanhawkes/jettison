@@ -4,7 +4,8 @@ The plan, agreed on 2026-11-25, for animated people:
 
 - faces that talk and emote through blend shapes;
 - walking driven by blend spaces over a character controller;
-- skin, eyes and hair cards to shade them.
+- skin, eyes and hair cards to shade them;
+- characters made with Epic's MetaHuman, animated in Blender, drawn as authored (added 2026-12-01, J76 to J80).
 
 It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, and blend shapes' first step, J52a, are done ([J51](history.md#j51), [J56](history.md#j56), [J52a](history.md#j52a)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
@@ -63,6 +64,10 @@ builds no tool that makes animation. What plays is chosen by tags through a cont
 planning for both is under J52, which is now four steps, and J57 is folded into it
 ([stages](#stages)). The engine also shades the principled BSDF Blender authors
 ([J74](roadmap.md#j74)), which skin and wrinkles stand on.
+
+**Added later on 2026-12-01, the user's.** The engine aims for a MetaHuman-compatible path: people made
+with Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
+MetaHuman](#characters-from-metahuman)), in five more stages, J76 to J80.
 
 ## What exists today
 
@@ -234,6 +239,42 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
 - **Export.** Shape keys keep ARKit's names; the glTF exporter writes them as morph targets with their
   names and their weight tracks as animations.
 
+### Characters from MetaHuman
+
+The user's aim, 2026-12-01: a person made with Epic's MetaHuman (Unreal Engine 5.8 or later), animated
+in Blender and exported to glTF, draws in the engine as it was authored. Epic's tools make the head,
+body, skeleton, weights, face rig and its shapes; Blender is where it is animated ([authoring in
+Blender](#authoring-in-blender)); the engine reads the result and replays it, as it does any character.
+
+- **What already fits.** A MetaHuman is several meshes (body, face, teeth, eyes, lashes) on one
+  skeleton ([J51](history.md#j51)); its vertices take up to eight joints, which the cooked vertex holds;
+  its corrective shapes are morph targets ([J52a](history.md#j52a)); its wrinkle maps and masks are what
+  [wrinkle maps](#wrinkle-maps) were modelled on; its skin, cavity and roughness maps are principled
+  BSDF inputs ([J74](roadmap.md#j74)); its hair, brows and lashes come as cards at its lower levels,
+  which [J59](#j59-hair-cards-and-alpha-tested-materials) draws.
+- **RigLogic stays out of the engine.** MetaHuman's face rig turns about 250 controls into joints,
+  corrective shapes and wrinkle weights. Its output is baked in Blender: joints as joint tracks,
+  correctives as shape weights, wrinkle weights as `wrinkle.<region>` tracks. The engine runs no rig
+  solver.
+- **What it adds**, each a stage: one MetaHuman taken through the pipeline and measured first
+  ([J76](#j76-a-metahuman-through-the-pipeline)), whose numbers size the rest; a model's own levels of
+  detail, since MetaHuman's are authored, each with fewer joints and shapes
+  ([J77](#j77-authored-levels-of-detail)); correctives weighted by the pose at run time, for poses the
+  engine makes itself ([J78](#j78-correctives-driven-by-the-pose)); a texture's finer mips streamed,
+  for heads of 4K to 8K maps ([J79](#j79-texture-streaming)); and screen-space subsurface scattering,
+  should pre-integrated skin fall short of MetaHuman's look close up
+  ([J80](#j80-screen-space-subsurface-if-skin-asks)). The eye material built to its eye meshes, and
+  their blended overlays (the eye occlusion and the tear line), are [J58](#j58-skin-and-eyes)'s.
+- **What stays out.** Strand hair (MetaHuman's grooms): its cards are used. Unreal's materials as
+  such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
+  the repository: its licence keeps it out, so the test content stays generated and a MetaHuman is
+  checked outside the gate, as Mega Geometry is.
+- **Open, the user's** ([waiting on you](roadmap.md#waiting-on-you)): Epic's current terms for a
+  MetaHuman drawn outside Unreal, and how a face is animated in Blender without RigLogic there: a
+  community add-on that evaluates the rig in Blender, or a performance captured with MetaHuman Animator
+  in Unreal, baked, and edited in Blender. The second decides where
+  [J52c](#j52c-lip-sync-replayed-with-the-voice)'s lip sync is made.
+
 ### The deform pass
 
 One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](roadmap.md#j52)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. Both parts are built ([J51](history.md#j51), [J52a](history.md#j52a)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
@@ -305,7 +346,7 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 - walk, run and strafe clips with foot contacts the cook finds;
 - hair-card strips.
 
-The art team's assets serve Manifest's acceptance scenes.
+The art team's assets serve Manifest's acceptance scenes. A MetaHuman is never committed: J76's check draws one from outside the repository.
 
 ## Stages
 
@@ -325,8 +366,13 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J58 | Skin and eyes | J37, J74's normal mapping | 2 to 3 weeks |
 | J59 | Hair cards and alpha-tested materials | J51 | 2 to 3 weeks |
 | J60 | Two-bone IK and look-at, later | J53, J56 | 2 weeks |
+| J76 | A MetaHuman through the pipeline | J52a | 1 week |
+| J77 | Authored levels of detail | J76 | 1 to 2 weeks |
+| J78 | Correctives driven by the pose | J53, J76 | 1 to 2 weeks |
+| J79 | Texture streaming | J43 | 2 to 4 weeks |
+| J80 | Screen-space subsurface, if skin asks | J58 | 2 to 3 weeks |
 
-About 4 to 6 months in all. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](roadmap.md#j42) now needs J51.
+About 4 to 6 months in all, and 2 to 3 more for J76 to J80, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](roadmap.md#j42) now needs J51.
 
 ```mermaid
 flowchart LR
@@ -345,6 +391,12 @@ flowchart LR
     J53 --> J60
     J56 --> J60
     J51 --> J42["J42 (dense track)"]
+    J52a --> J76
+    J76 --> J77
+    J53 --> J78
+    J76 --> J78
+    J43["J43 (dense track)"] --> J79
+    J58 --> J80
 ```
 
 ### J51. The deform pass and rigs with several meshes
@@ -476,7 +528,8 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
   - Cooked curvature.
   - The eye material.
   - Both as material definitions with their parameters, per [materials as data](rendering.md).
-- **Exit criterion.** Reference views of the generated face under a key light and in backlight, with the eye material at two angles.
+  - The eye material built to MetaHuman's eye meshes, and their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives ([J24](roadmap.md#j24)'s row, taken here).
+- **Exit criterion.** Reference views of the generated face under a key light and in backlight, with the eye material at two angles; a MetaHuman's face and eyes drawn by J76's check, outside the gate.
 
 ### J59. Hair cards and alpha-tested materials
 
@@ -488,6 +541,7 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 - **Exit criterion.**
   - Reference views of the generated hair cards, lit and shadowed by the cascades.
   - With ray tracing on, their ray-traced shadow matching the cards' cut-outs.
+  - A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
 
 ### J60. Two-bone IK and look-at, later
 
@@ -496,6 +550,42 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
   - The animation suite proves the solver reaches reachable targets and stops at limits.
   - In a test, a walker's stride across a tread's edge puts the foot on the tread, never below its surface, and above it by no more than the rise within one cell; a strip narrower than a cell under the foot lifts it onto the strip.
   - Reference views of the walker on a step and of a seated figure looking at a target.
+
+### J76. A MetaHuman through the pipeline
+
+- **Delivers.**
+  - One MetaHuman exported from Unreal, posed and animated in Blender, exported to glTF, cooked and drawn; any reader limit it meets raised, or reported by name.
+  - `scripts/metahuman-check.sh`, outside the gate, cooking and drawing it from a path outside the repository.
+  - Its numbers recorded here: joints, influences a vertex, shapes and their size a level, file and texture sizes, wrinkle maps and mask channels, and the deform pass's time and memory for one and for four heads on the 5060 Ti.
+- **Exit criterion.** Its head and body draw skinned and morphed through a clip, a frame captured; the numbers recorded; J77 to J80 revised from them.
+
+### J77. Authored levels of detail
+
+- **Delivers.**
+  - A model's own levels read from its file (by a name Blender exports, or `MSFT_lod`, chosen in the stage), each with its own vertices, joints and shapes, in place of simplified levels; a model with none is simplified as today.
+  - The deform pass and the geometry budget over levels that differ in joints and shapes.
+- **Exit criterion.**
+  - A generated figure with three authored levels, each with fewer joints and shapes, draws each at its distance, skinned and morphed.
+  - The simplified models' reference frames unchanged.
+
+### J78. Correctives driven by the pose
+
+- **Delivers.** Shape weights computed each frame from joint rotations by radial basis functions, as Unreal's pose drivers do, from drivers and their poses in the mesh's extras, written on the Blender side. They run after the layers, so a pose the engine makes (a cross-fade, a blend space, IK) carries its correctives; a clip that keys a corrective's weight overrides its driver.
+- **Exit criterion.**
+  - The animation suite matches the driven weights to reference values at the drivers' poses and between them.
+  - A reference view of a generated elbow bent by a cross-fade, its corrective on and off.
+
+### J79. Texture streaming
+
+- **Delivers.** A texture's coarse mips loaded with its material and its finer ones read on demand, by the size it is drawn at, within a texture budget, through the VFS's ranged reads ([J43](history.md#j43-ranged-reads)); the finer mips fading in under [J71](roadmap.md#j71); the budget in `GetFrameStats`. It serves every scene, not characters alone.
+- **Exit criterion.**
+  - Four heads' textures held within a budget smaller than their whole, the nearest head's finest mips resident.
+  - The reference frames unchanged with the budget unbounded.
+
+### J80. Screen-space subsurface, if skin asks
+
+- **Delivers.** A separable screen-space subsurface pass (Jimenez et al., 2015) over skin's pixels for faces close up, pre-integrated skin kept at a distance and as the fallback. Built only if J58's skin, set beside MetaHuman's in Unreal at the same view, falls short; decided then.
+- **Exit criterion.** Reference views of a face close up in key light and backlight, the pass on and off, and its cost on the 5060 Ti recorded.
 
 ## How it is tested
 
@@ -527,6 +617,9 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 | [J21](roadmap.md#j21) | Lip sync needs a voice's play position from audio |
 | [J74](roadmap.md#j74) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](roadmap.md#j22) | A sequence's tag tracks and keyed weights drive faces (J52d) |
+| [J24](roadmap.md#j24) | Its glTF `BLEND` row moves to J58, for MetaHuman's eye overlays |
+| [J43](history.md#j43) | J79 streams textures through its ranged reads, as J43 streams pages |
+| [J71](roadmap.md#j71) | J79's finer mips arrive under its texture fade |
 | [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |
 | [Dense geometry](dense-geometry-and-ray-tracing.md) | Its "no alpha-tested geometry" holds until J59; its deforming meshes come from J51 |
 
@@ -542,6 +635,9 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |
 | Quaternion signs in blends | A limb flips through a blend | Every rotation aligned to the first's hemisphere before summing |
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |
+| Animating a MetaHuman's face in Blender | Without RigLogic there, hundreds of face joints keyed by hand | A community add-on or MetaHuman Animator, the user's choice ([characters from MetaHuman](#characters-from-metahuman)) |
+| A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
+| Epic's licence | A MetaHuman outside Unreal may carry terms | The user checks them before J76; none is committed |
 | Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
 
 ## Sources

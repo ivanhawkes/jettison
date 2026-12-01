@@ -19,7 +19,7 @@ history records the commit that did it.
 
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
-[characters](#a-separate-track-characters), J51 to J60, and [the art standards'
+[characters](#a-separate-track-characters), J51 to J60 and J76 to J80, and [the art standards'
 support](#a-separate-track-the-art-standards-support), whose items are done.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
@@ -111,7 +111,12 @@ up first, each in its own lane. Manifest's queue starts at
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
 
-Nothing waits: the local model's review of physics was dropped by the user on 2026-12-01.
+- **MetaHuman's licence.** Epic's current terms for a MetaHuman drawn outside Unreal, checked
+  before [J76](#j76).
+- **A MetaHuman's face animated in Blender.** A community add-on that evaluates its rig in Blender, or
+  MetaHuman Animator in Unreal, baked and edited in Blender ([characters from
+  MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
+- **A MetaHuman exported to glTF**, for J76, at a path outside the repository.
 
 ## The backlog
 
@@ -395,7 +400,7 @@ Until then RmlUi's defaults draw nothing for them, and no screen uses them.
   so a render-graph node of their own after it. The transparent draws are recorded inside `opaque`.
 - Refraction through glass, from a copy of the frame behind it, which the opaque pass's resolved
   target would give were the transparent draws a node of their own.
-- A glTF primitive's `BLEND` alpha mode, which today draws opaque.
+- A glTF primitive's `BLEND` alpha mode, which today draws opaque; [J58](#j58) takes it, for MetaHuman's eye overlays.
 - A transparent surface's tinted shadow, which the sun's depth-only cascades cannot hold.
 
 **Feature doc:** [transparency, particles and post-processing](rendering-effects.md).
@@ -566,6 +571,10 @@ agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J5
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
+J76 to J80, added by the user on 2026-12-01, aim for a MetaHuman-compatible path: a person made with
+Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
+MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbers size the rest.
+
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
 | <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52a**, done 2026-12-01 ([history](history.md#j52a)): glTF morph targets read, sparse included, cooked to every level with tangent deltas, and morphed in the deform pass before the skin; weight tracks; weights set by name, from code and the console; morph-only draws culled by bounds widened by their weights; exit criterion met. **J52b:** wrinkle maps, regions weighted from the shapes, from keyed tracks and from tags, under the shader requirements in [characters](characters.md#wrinkle-maps). **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). **J52d:** tag-based control: tags on a character choose its clips, layers, shape and wrinkle weights through a control file. | J51; J52b also J74a; J52c and J52d J53 | J52b reads [J74](#j74)'s normal mapping; J52d's tags are set by [J22](#j22)'s sequences |
@@ -573,9 +582,14 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Events in cooked glTF clips; foot contacts and each clip's speed found by the cook. | J37, J53 | Takes [J20](#j20)'s glTF-clip-events row |
 | <a id="j55"></a>J55. Blend spaces | 1D and 2D blend spaces in files, kept in step on sync markers, at a rate matched to speed; the ground sample's walker. | J54 | — |
 | <a id="j57"></a>J57. Lip sync at cook time | Folded into J52c on 2026-12-01: lip sync is authored in Blender and replayed; the cook runs no lip-sync tool. | — | — |
-| <a id="j58"></a>J58. Skin and eyes | Pre-integrated skin and an eye material; skin is the principled BSDF's subsurface on faces. | J37, J74a | [J74](#j74)e maps Blender's subsurface to it |
+| <a id="j58"></a>J58. Skin and eyes | Pre-integrated skin and an eye material; skin is the principled BSDF's subsurface on faces; the eye material built to MetaHuman's eye meshes, and their blended overlays. | J37, J74a | [J74](#j74)e maps Blender's subsurface to it; takes [J24](#j24)'s `BLEND` row |
 | <a id="j59"></a>J59. Hair cards and alpha-tested materials | The first alpha-tested materials, in the raster passes and as non-opaque geometry for ray queries. | J51 | [J44](#j44)'s shadow rays; [J49](#j49)'s dither |
 | <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, [J56](history.md#j56) | — |
+| <a id="j76"></a>J76. A MetaHuman through the pipeline | One MetaHuman from Unreal through Blender to glTF, cooked and drawn by a check outside the gate; its joints, influences, shapes, sizes and deform cost measured. | J52a | Sizes J77 to J80 |
+| <a id="j77"></a>J77. Authored levels of detail | A model's own levels, each with its own vertices, joints and shapes, in place of simplified ones. | J76 | The cook's levels ([J37](history.md#j37)) |
+| <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives. | J53, J76 | — |
+| <a id="j79"></a>J79. Texture streaming | A texture's finer mips read on demand within a budget; serves every scene. | [J43](history.md#j43) | [J71](#j71)'s texture fade |
+| <a id="j80"></a>J80. Screen-space subsurface, if skin asks | A separable subsurface pass for faces close up, built only if J58's skin falls short beside MetaHuman's. | J58 | — |
 
 **Feature doc:** [characters](characters.md).
 
