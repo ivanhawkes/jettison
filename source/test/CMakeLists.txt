@@ -93,6 +93,14 @@ jettison_use_content(render_test jettison_test_content)
 set_property(TARGET render_test PROPERTY FOLDER "Test")
 target_link_libraries(render_test PRIVATE Jettison::App jettison_warnings)
 
+# The belt benchmark (J72): the station kit with 10,000 rocks, each a body in the simulation and a
+# proxy in the scene, over the same content.
+add_executable(belt_benchmark belt_benchmark.cpp)
+jettison_use_shared_assets(belt_benchmark)
+jettison_use_content(belt_benchmark jettison_test_content)
+set_property(TARGET belt_benchmark PROPERTY FOLDER "Test")
+target_link_libraries(belt_benchmark PRIVATE Jettison::App Jettison::Physics jettison_warnings)
+
 # Devtools alone, as Manifest's terminal tool links it: no Vulkan loader or GLFW among its NEEDED,
 # and it runs with neither mapped (Manifest's runtime distribution contract, R06).
 add_executable(devtools_alone devtools_alone.cpp)

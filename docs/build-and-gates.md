@@ -821,6 +821,10 @@ python3 scripts/make-light-budget-scene.py build/clang-release/source/test/conte
 python3 scripts/make-benchmark-scene.py build/clang-release/source/test/content/scene/kit.yaml
 build/clang-release/source/test/render_test --offscreen --gpu 5060 \
     --scene build/clang-release/source/test/content/scene/benchmark.yaml --benchmark 300
+# The belt benchmark (J72): the kit with 10,000 rocks that are bodies in the simulation, each drawn by
+# a proxy, a step a frame; at a small size with no ambient occlusion, its wall time is the CPU's.
+build/clang-release/source/test/belt_benchmark --offscreen --gpu 5060 --window 480x270 \
+    --no-ambient-occlusion --frame-step 0.016666666666666666 --benchmark 300
 ```
 
 A frame of the benchmark scene takes the CPU about 10 ms, so the GPU idles most of it, and the

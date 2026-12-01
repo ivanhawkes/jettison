@@ -298,11 +298,15 @@ frame, the physics step included, measured where the GPU cannot bound it (`--win
 --no-ambient-occlusion`, the wall time a frame then being the CPU's), with the reference frames
 unchanged (the user's, 2026-12-02). Three steps, planned on 2026-12-02:
 
-- **J72a, the belt benchmark.** A game in the test tree that starts the station kit's scene with
-  10,000 dynamic rocks drifting and tumbling in the belt, each a convex hull of its model and drawn by
-  a proxy the shell places from the snapshots, timed with `--frame-step` so each frame takes one step;
-  its baseline on Jolt's one thread, split by Tracy into the step, the snapshots, the proxies and the
-  renderer.
+- **J72a, the belt benchmark**, done 2026-12-02: `belt_benchmark` (`source/test/belt_benchmark.cpp`,
+  [benchmark](build-and-gates.md#benchmark)) starts the station kit's scene with 10,000 dynamic rocks
+  drifting and tumbling in the belt, each a convex hull of its model's ellipsoid at one of four sizes
+  and drawn by a proxy the shell places from the snapshots, a step a frame. Its baseline on Jolt's one
+  thread is 17.0 ms a frame (the median of three runs of 300 frames). `perf`'s samples split the main
+  thread's frame about so: Jolt's update 8 ms, the pairs its broad phase finds the most of it; the
+  physics module's own walk of its bodies 2.3 ms, much of it in `std::map`; the snapshot 1.3 ms; the
+  scene's update 2.6 ms; and the proxies' placing 1.8 ms, their lookups in the snapshots and their
+  turns made Euler angles.
 - **J72b, Jolt on the workers' threads**, [J07](#j07)'s first row: `PhysicsSettings` names the threads,
   the contacts Jolt reports from them are recorded under a lock and kept in a fixed order, its threads
   hold crash stacks ([J11](#j11)'s first row), and the physics suite steps a world of thousands of
