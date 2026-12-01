@@ -1367,7 +1367,7 @@ TEST_CASE(
 
 TEST_CASE(
     "A material's subsurface set only on Blender's Principled BSDF node, exported with the add-on, "
-    "cooks to the same skin as one set by hand as custom properties")
+    "cooks to the same skin as one set by hand as custom properties, which stand over the node's")
 {
 	// Both files are Blender's own (scripts/make-export-fixtures.py), a quad whose material is
 	// panel.
@@ -1387,6 +1387,11 @@ TEST_CASE(
 	// The radius times the scale by colour, and the weight: exact in single precision.
 	CHECK(byNode == std::vector<float>{0.0625f, 0.015625f, 0.0078125f, 0.75f});
 	CHECK(byNode == byHand);
+
+	// Typed by hand over other values on the node, exported with the add-on, the typed values win
+	// with the exporter's Custom Properties off as well as on.
+	CHECK(skin("subsurface-override-off") == byHand);
+	CHECK(skin("subsurface-override-on") == byHand);
 }
 
 

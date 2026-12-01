@@ -305,7 +305,7 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
   (`scripts/make-export-fixtures.py`). Then set the subsurface on the Principled BSDF and
   export glTF as usual: the exporter's Custom Properties option need not be on, and a weight of 0 or
   a weight driven by a texture writes nothing. A custom property typed by hand on the material,
-  of the same name, wins over the node.
+  of the same name, wins over the node, with Custom Properties on or off.
 - **Anisotropy and absorption.** Blender and glTF mean different things by the Principled BSDF's
   Anisotropic and by a Volume Absorption's colour, and Blender's exporter copies the values across,
   so the same add-on writes the glTF that draws what Blender draws: the roughness across the tangent

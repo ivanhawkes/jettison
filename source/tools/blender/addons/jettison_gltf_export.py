@@ -2,8 +2,9 @@
 # "The principled parameters"). On each material the exporter gathers it:
 #
 # - adds the Principled BSDF's Subsurface Weight, Radius and Scale to the material's extras under the
-#   names the cook reads (Geometry::GltfFile::Subsurface), which the exporter writes none of, where the
-#   material has no custom property of that name, so one set by hand still wins;
+#   names the cook reads (Geometry::GltfFile::Subsurface), which the exporter writes none of, and over
+#   them a custom property of that name set by hand on the material, read from the material itself so
+#   it wins whether the exporter's Custom Properties option is on or off;
 # - converts the anisotropy: Blender's Anisotropic stretches the roughness along the tangent and narrows
 #   it across, glTF's anisotropyStrength only stretches it along, and the exporter copies the one into
 #   the other, so the roughness and the strength are written as the glTF pair that draws Blender's lobe;
@@ -38,6 +39,17 @@ def principled_of(material):
         return None
     node = output.inputs['Surface'].links[0].from_node
     return node if node.type == 'BSDF_PRINCIPLED' else None
+
+
+def hand_set_extras(material):
+    # {name: value} of the subsurface's custom properties set by hand on the material, an array as a
+    # list; the cook refuses one malformed.
+    found = {}
+    for name in (WEIGHT, RADIUS, SCALE):
+        if name in material:
+            value = material[name]
+            found[name] = value.to_list() if hasattr(value, 'to_list') else value
+    return found
 
 
 def subsurface_extras(material):
@@ -101,10 +113,12 @@ class glTF2ExportUserExtension:
         pass
 
     def gather_material_hook(self, gltf2_material, blender_material, export_settings):
-        found = subsurface_extras(blender_material)
-        if found:
+        by_hand = hand_set_extras(blender_material)
+        by_node = subsurface_extras(blender_material)
+        if by_hand or by_node:
             extras = dict(gltf2_material.extras) if isinstance(gltf2_material.extras, dict) else {}
-            for name, value in found.items():
+            extras.update(by_hand)
+            for name, value in by_node.items():
                 extras.setdefault(name, value)
             gltf2_material.extras = extras
         extensions = gltf2_material.extensions or {}

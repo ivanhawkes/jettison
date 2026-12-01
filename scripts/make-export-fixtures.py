@@ -9,6 +9,10 @@
 # Properties on and the add-on off. The cook suite checks that both cook to the same skin. The values
 # are exact in single precision, so the two files carry the same numbers.
 #
+# subsurface-override-off.glb and subsurface-override-on.glb are the quad with other values on the
+# node and the subsurface typed as custom properties over them, exported with the add-on, Custom
+# Properties off and on; the cook suite checks that the typed values win in both.
+#
 # export-conversion.glb is the quad with an anisotropic, transmitting panel over a Volume Absorption,
 # exported with the add-on, which converts Blender's anisotropy and absorption to what glTF means; the
 # cook suite checks the converted values against the formulas. Nothing is random.
@@ -25,6 +29,11 @@ WEIGHT = 0.75
 RADIUS = (1.0, 0.25, 0.125)
 SCALE = 0.0625
 
+# The node's values the override fixtures' custom properties stand over.
+NODE_WEIGHT = 0.25
+NODE_RADIUS = (0.5, 0.5, 0.5)
+NODE_SCALE = 0.5
+
 # The conversion's panel: Blender's roughness and Anisotropic, the volume's thickness, and its
 # absorption's colour and density.
 ROUGHNESS = 0.5
@@ -34,16 +43,18 @@ ABSORPTION_COLOR = (0.8, 0.5, 0.2, 1.0)
 ABSORPTION_DENSITY = 2.0
 
 
-def quad(node_subsurface):
+def quad(node=None, typed=False):
+	# node: the node's (weight, radius, scale), or None to leave its defaults; typed: the fixtures'
+	# values typed as custom properties.
 	bpy.ops.wm.read_factory_settings(use_empty=True)
 	bpy.ops.mesh.primitive_plane_add(size=1.0)
 	mat = bpy.data.materials.new('panel')
 	bsdf = mat.node_tree.nodes['Principled BSDF']
-	if node_subsurface:
-		bsdf.inputs['Subsurface Weight'].default_value = WEIGHT
-		bsdf.inputs['Subsurface Radius'].default_value = RADIUS
-		bsdf.inputs['Subsurface Scale'].default_value = SCALE
-	else:
+	if node:
+		bsdf.inputs['Subsurface Weight'].default_value = node[0]
+		bsdf.inputs['Subsurface Radius'].default_value = node[1]
+		bsdf.inputs['Subsurface Scale'].default_value = node[2]
+	if typed:
 		mat['subsurfaceWeight'] = WEIGHT
 		mat['subsurfaceRadius'] = list(RADIUS)
 		mat['subsurfaceScale'] = SCALE
@@ -79,11 +90,15 @@ def export(name, **options):
 os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, ADDONS)
 import addon_utils
-quad(False)
+quad(typed=True)
 export('subsurface-props.glb', export_extras=True)
-quad(True)
+quad(node=(WEIGHT, RADIUS, SCALE))
 addon_utils.enable(ADDON, default_set=True)
 export('subsurface-node.glb', export_extras=False)
+for extras in (False, True):
+	quad(node=(NODE_WEIGHT, NODE_RADIUS, NODE_SCALE), typed=True)
+	addon_utils.enable(ADDON, default_set=True)
+	export(f'subsurface-override-{"on" if extras else "off"}.glb', export_extras=extras)
 conversion_quad()
 addon_utils.enable(ADDON, default_set=True)
 export('export-conversion.glb', export_extras=False)
