@@ -405,7 +405,7 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	for (int frame = 0; frame < 60; ++frame)
 		Frame(game, shell);
 	CHECK(controls().linear.z == -1.0f);
-	CHECK(scene.get<Scene::PlacementComponent>(proxy).position.z < -1.0);
+	CHECK(scene.get<Scene::SimProxyComponent>(proxy).position.z < -1.0);
 	CHECK(shell.scene.SaveText() == authored);
 
 	// Saved with W held, then let go, then loaded: the keys, still let go, stop the rover again.

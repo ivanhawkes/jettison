@@ -140,9 +140,10 @@ A proxy holds the simulation entity's identifier (`SimProxyComponent::simEntity`
 the snapshots, since presentation never holds a reference into the simulation's world. Every frame,
 in the sync phase, the shell places each proxy from the two newest snapshots, interpolated as [the
 stepper](simulation.md#snapshots-and-the-stepper) describes (`Scene::SyncSimProxies`): it writes the
-proxy's `PlacementComponent`, whose position and quaternion take the place of its transform's
-translation and rotation and keep its scale, so the authored transform is left alone and the turn is
-composed with no Euler angles made and read back. The position stays a double, in the entity's frame.
+proxy's own runtime fields (`SimProxyComponent::shown`, `position`, `orientation`), which take the
+place of its transform's translation and rotation and keep its scale, under a game's
+`PlacementComponent` and a clip's pose as the transform's would be, so the authored transform is left
+alone and the turn is composed with no Euler angles made and read back. The position stays a double, in the entity's frame.
 A snapshot finds an entity by its index, through a table `Sim::Capture` makes, rather than by a
 search. A proxy whose entity
 is not in the snapshots stays where it was; the events that say why are presentation's to act on.

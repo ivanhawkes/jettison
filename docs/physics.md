@@ -470,7 +470,9 @@ gives Jolt beside that one, none by default, and is the same on any number: Jolt
 says so of its step given the same calls (`Docs/Architecture.md`, "Deterministic Simulation", read at
 the pinned version on 2026-12-02), and also that its listeners are called from those threads in no
 fixed order. The contacts it reports are therefore kept under a lock and, of two for one pair in a
-step, by a total order rather than by which came first. The physics suite steps a heap of 1,000
+step, by a total order rather than by which came first: the faster, then by their fields' bits, so -0
+and 0 differ. Before J72b the first reported was kept of two as fast, so a replay recorded before it
+that met a pair twice in one step at one speed can differ from it. The physics suite steps a heap of 1,000
 bodies on none, 1, 3 and 8 threads to the same state hash and contacts after every step. Two cases
 keep that only on one thread: a step that outgrows the world's capacities (`PhysicsSettings`), where
 which pairs or contacts Jolt keeps depends on which job reached them first, and a character meeting

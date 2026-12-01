@@ -79,7 +79,7 @@ const TransformSample *Snapshot::FindSample(entt::entity entity) const
 	if (!slots.empty())
 	{
 		const auto index = static_cast<std::size_t>(entt::to_entity(entity));
-		if (index >= slots.size() || slots[index] == kNoSlot)
+		if (index >= slots.size() || slots[index] >= transforms.size())
 			return nullptr;
 
 		// The slot is the index's: the version tells a reused index's entity from this one.
@@ -133,6 +133,8 @@ void Capture(const SimWorld &world, Snapshot &snapshot)
 			    .slots[static_cast<std::size_t>(entt::to_entity(snapshot.transforms[slot].entity))] =
 			    static_cast<std::uint32_t>(slot);
 	}
+	// Only what this world shows: a snapshot captured into may hold another world's.
+	std::erase_if(snapshot.shown, [&world](const auto &entry) { return !world.Shows(entry.first); });
 	for (const SimWorld::ShownComponent &shown : world.Shown())
 		shown.capture(registry, snapshot.shown[shown.type]);
 }

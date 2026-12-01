@@ -53,11 +53,12 @@ TEST_CASE(
 	presentation.emplace<Scene::TransformComponent>(orphan, glm::dvec3{1.0, 2.0, 3.0});
 
 	Scene::SyncSimProxies(presentation, previous, current, 0.25);
-	const auto &shown = presentation.get<Scene::PlacementComponent>(proxy);
+	const auto &shown = presentation.get<Scene::SimProxyComponent>(proxy);
+	REQUIRE(shown.shown);
 	CHECK(shown.position.x == 1.0e12 + 2.5);
 	CHECK(shown.position.y == doctest::Approx(2.5));
 	CHECK(shown.position.z == doctest::Approx(-5.0));
-	CHECK_FALSE(presentation.all_of<Scene::PlacementComponent>(orphan));
+	CHECK_FALSE(presentation.get<Scene::SimProxyComponent>(orphan).shown);
 	CHECK(presentation.get<Scene::TransformComponent>(orphan).translation == glm::dvec3{1.0, 2.0, 3.0});
 
 	// The authored transform is left as it was, and the placement's turn is the one composed.
@@ -67,4 +68,36 @@ TEST_CASE(
 	const glm::dmat4 world =
 	    glm::translate(glm::dmat4{1.0}, glm::dvec3{1.0e12 + 2.5, 2.5, -5.0}) * glm::mat4_cast(expected);
 	CHECK(Near(presentation.get<Scene::WorldTransformComponent>(proxy).matrix, world));
+}
+
+
+TEST_CASE("Sim proxies: a game's placement still comes before the proxy's, which goes with it")
+{
+	const auto ship = entt::entity{7};
+	const Sim::Snapshot snapshot{
+	    1, 0.1, {{ship, {{10.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0}}}}, {}, {}};
+	entt::registry presentation;
+	const entt::entity placed = presentation.create();
+	presentation.emplace<Scene::SimProxyComponent>(placed, ship);
+	presentation.emplace<Scene::TransformComponent>(placed);
+	presentation.emplace<Scene::PlacementComponent>(placed, glm::dvec3{0.0, 5.0, 0.0});
+	const entt::entity proxy = presentation.create();
+	presentation.emplace<Scene::SimProxyComponent>(proxy, ship);
+	presentation.emplace<Scene::TransformComponent>(proxy);
+
+	Scene::SyncSimProxies(presentation, snapshot, snapshot, 0.0);
+	Scene::SceneUpdateSystem{}.Update(presentation, 0.0f);
+	CHECK(
+	    glm::dvec3{presentation.get<Scene::WorldTransformComponent>(placed).matrix[3]} ==
+	    glm::dvec3{0.0, 5.0, 0.0});
+	CHECK(
+	    glm::dvec3{presentation.get<Scene::WorldTransformComponent>(proxy).matrix[3]} ==
+	    glm::dvec3{10.0, 0.0, 0.0});
+
+	// Without the component the proxy's place goes with it, and the transform is as authored.
+	presentation.remove<Scene::SimProxyComponent>(proxy);
+	Scene::SceneUpdateSystem{}.Update(presentation, 0.0f);
+	CHECK(
+	    glm::dvec3{presentation.get<Scene::WorldTransformComponent>(proxy).matrix[3]} ==
+	    glm::dvec3{0.0});
 }

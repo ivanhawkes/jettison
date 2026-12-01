@@ -82,6 +82,7 @@ struct TransformStorage
 	const entt::registry::storage_for_type<PlacementComponent> *pPlacements;
 	const entt::registry::storage_for_type<NodePoseComponent> *pPoses;
 	const entt::registry::storage_for_type<RotationAnimationComponent> *pAnimations;
+	const entt::registry::storage_for_type<SimProxyComponent> *pProxies;
 };
 
 
@@ -104,13 +105,25 @@ glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, 
 	// phase joins the rotation here: neither is accumulated in TransformComponent, so the authored
 	// transform stays authored, and a scene saved from a running engine writes the pose its author
 	// set, not the frame an animation happened to be on.
+	// A simulation entity's proxy stands where the sync phase last showed its entity, in place of
+	// the authored translation and rotation.
 	const auto *pose = Find(*storage.pPoses, entity);
 	const auto *animation = Find(*storage.pAnimations, entity);
+	const auto *proxy = Find(*storage.pProxies, entity);
+	const bool shown = proxy != nullptr && proxy->shown;
 	local = glm::translate(
-	    local, pose != nullptr && pose->translated ? pose->translation : transform.translation);
+	    local, pose != nullptr && pose->translated ? pose->translation
+	           : shown                             ? proxy->position
+	                                               : transform.translation);
 	if (pose != nullptr && pose->rotated)
 	{
 		local *= glm::dmat4{glm::mat4_cast(pose->rotation)};
+		if (animation != nullptr)
+			local = glm::rotate(local, double{animation->angle}, glm::dvec3{animation->rotationAxis});
+	}
+	else if (shown)
+	{
+		local *= glm::mat4_cast(proxy->orientation);
 		if (animation != nullptr)
 			local = glm::rotate(local, double{animation->angle}, glm::dvec3{animation->rotationAxis});
 	}
@@ -492,7 +505,7 @@ void SceneUpdateSystem::Update(
 	const auto &parents = registry.storage<ParentComponent>();
 	const TransformStorage storage{
 	    &transforms, &registry.storage<PlacementComponent>(), &registry.storage<NodePoseComponent>(),
-	    &registry.storage<RotationAnimationComponent>()};
+	    &registry.storage<RotationAnimationComponent>(), &registry.storage<SimProxyComponent>()};
 	const auto transformed = registry.view<TransformComponent>();
 	m_entities.assign(transformed.begin(), transformed.end());
 	std::size_t slots = 0;

@@ -36,7 +36,9 @@ struct PhysicsSettings
 
 	// Threads Jolt steps on beside the one that steps the world, which takes its jobs too; none, the
 	// default, steps on that thread alone. Jolt's step is the same, to the state hash, on any number
-	// (docs/physics.md, "Determinism and saves"). At most kMaxPhysicsThreads.
+	// (docs/physics.md, "Determinism and saves"), but for a step that outgrows the capacities above,
+	// which pairs Jolt keeps then depending on which thread reached them first. At most
+	// kMaxPhysicsThreads.
 	std::uint32_t threads{0};
 
 	// The fastest a body moves in its frame, at most kSpeedOfLight. Jolt's default, 500 m/s, is far

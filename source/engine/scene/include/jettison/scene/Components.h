@@ -87,6 +87,14 @@ struct BuiltComponent
 struct SimProxyComponent
 {
 	entt::entity simEntity{entt::null};
+
+	// Runtime, written by the sync phase (SyncSimProxies) and not to the scene file: where it last
+	// showed the simulation entity, alpha of the way between the snapshots, in double precision in its
+	// frame, once it has. It takes the place of the transform's translation and rotation, keeping its
+	// scale, under a game's placement and a clip's pose, as the transform's would be.
+	bool shown{false};
+	glm::dvec3 position{0.0};
+	glm::dquat orientation{1.0, 0.0, 0.0, 0.0};
 };
 
 // Relative to the parent, or to the frame's origin for an entity without one. The

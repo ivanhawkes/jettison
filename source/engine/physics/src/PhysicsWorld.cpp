@@ -25,6 +25,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <compare>
 #include <format>
@@ -433,12 +434,20 @@ struct Meeting
 	float speed{0.0f};
 };
 
-// The faster meeting, and of two as fast, the one further along each of the others' fields.
+// The faster meeting, and of two as fast, the one whose fields' bits come later: a total order, which
+// floats compared as numbers are not, -0 and 0 being equal, so no tie is left to which came first.
 auto Order(const Meeting &meeting)
 {
-	return std::tie(
-	    meeting.speed, meeting.sensor, meeting.point.x, meeting.point.y, meeting.point.z,
-	    meeting.normal.x, meeting.normal.y, meeting.normal.z);
+	return std::tuple{
+	    meeting.speed,
+	    std::bit_cast<std::uint32_t>(meeting.speed),
+	    meeting.sensor,
+	    std::bit_cast<std::uint64_t>(meeting.point.x),
+	    std::bit_cast<std::uint64_t>(meeting.point.y),
+	    std::bit_cast<std::uint64_t>(meeting.point.z),
+	    std::bit_cast<std::uint32_t>(meeting.normal.x),
+	    std::bit_cast<std::uint32_t>(meeting.normal.y),
+	    std::bit_cast<std::uint32_t>(meeting.normal.z)};
 }
 
 

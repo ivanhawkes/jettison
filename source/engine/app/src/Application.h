@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -272,9 +273,14 @@ class Application final : private Shell
 	// The sync phase: the steps' events, to the scripts, the sounds, the pick and the game.
 	void TakeEvents();
 
-	// The steps under way beside the frame waited for, and their snapshots and events taken in
-	// (Game::StepsBesideFrame): before anything reaches the world. Nothing when none are.
+	// The steps under way beside the frame waited for (Game::StepsBesideFrame): before anything
+	// reaches the world. Nothing when none are; what a step threw, again each time once one has.
 	void FinishStep();
+
+	// The same, then what the steps made shown, their snapshots published and their events taken: in
+	// the simulation phase, so a frame shows one pair of snapshots throughout, and before what
+	// replaces the world or the scene or ends the run.
+	void PublishStep();
 
 	void DrawPicked();
 
@@ -480,6 +486,8 @@ class Application final : private Shell
 	// are released, Shutdown waits for it.
 	std::optional<StepThread> m_stepThread;
 	bool m_stepping{false};
+	bool m_publishPending{false};
+	std::exception_ptr m_stepError;
 
 	// The event sounds' definitions (Audio::EventSound), presentation's alone, read through the
 	// asset tree in InitAudio.

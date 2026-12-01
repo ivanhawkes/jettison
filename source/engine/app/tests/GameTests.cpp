@@ -265,6 +265,31 @@ class BallsWorld final : public Host::Game
 };
 
 
+// The balls' world, whose step fails on its third step.
+class FailingWorld final : public Host::Game
+{
+  public:
+	void RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry &definitions) override
+	{
+		m_balls.RegisterWorld(world, definitions);
+		world.RegisterSystem(
+		    {"test.fail",
+		     Ecs::TickPhase::Simulation,
+		     {},
+		     {},
+		     [this](entt::registry &, double)
+		     {
+			     if (++m_steps == 3)
+				     throw std::runtime_error{"the third step fails"};
+		     }});
+	}
+
+  private:
+	BallsWorld m_balls;
+	int m_steps{0};
+};
+
+
 // A game that asks, or not, for its world to step beside the frame.
 class BesideGame final : public App::Game
 {
@@ -914,5 +939,31 @@ TEST_CASE(
 	// Each frame shows what the frame before showed stepping in the frame.
 	CHECK(besideShown.front() == 0.0);
 	CHECK(std::equal(inShown.begin(), inShown.end() - 1, besideShown.begin() + 1));
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a step that fails beside the frame fails every later reach for the world")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-failed-step-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		BesideGame game{true};
+		App::Application shell{
+		    WindowlessArguments(user), "Beside", &game, std::make_unique<FailingWorld>()};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+
+		// A save is the first to reach the world: it fails, and so does everything after it.
+		CHECK_FALSE(App::ApplicationProbe::Save(shell, "after"));
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::FinishedWorld(shell), "the third step fails", std::runtime_error);
+		CHECK_THROWS_AS(App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0), std::runtime_error);
+		App::ApplicationProbe::Shutdown(shell);
+	}
 	std::filesystem::remove_all(user, error);
 }

@@ -175,6 +175,14 @@ TEST_CASE("Sim: a snapshot carries a copy of each component the world shows, and
 	CHECK(snapshot.Get<Drift>(unplaced)->speed == 3.0);
 	CHECK(snapshot.Get<Drift>(entt::null) == nullptr);
 
+	// Captured into again from a world that shows nothing, it shows nothing of the first.
+	Sim::Snapshot reused = snapshot;
+	Sim::SimWorld other{kStep, 2};
+	Populate(other);
+	Sim::Capture(other, reused);
+	CHECK(reused.Components<Drift>().empty());
+	CHECK(reused.Get<Drift>(entt::entity{0}) == nullptr);
+
 	// A copy: the world moving on does not move the snapshot.
 	world.Registry().get<Drift>(entt::entity{0}).speed = 5.0;
 	CHECK(snapshot.Get<Drift>(entt::entity{0})->speed == 2.0);

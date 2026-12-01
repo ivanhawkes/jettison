@@ -711,6 +711,22 @@ void Application::RegisterFrameSystems()
 	     [this](entt::registry &, double deltaTime)
 	     {
 		     JETTISON_PROFILE_ZONE("sim.step");
+
+		     // Beside the frame, what the last frame's steps made is shown from here on, the same
+		     // snapshots the whole frame through.
+		     PublishStep();
+
+		     // A script loaded since the world started runs on the thread it was made on, so the world
+		     // steps in the frame from then on (Game::StepsBesideFrame).
+		     if (m_stepThread && m_pSession->Scripts().LoadedModules() != 0)
+		     {
+			     Core::Log(
+			         Core::Severity::Warning, kShell,
+			         "A script is loaded, so the world steps in the frame from now on rather than "
+			         "beside "
+			         "it");
+			     m_stepThread.reset();
+		     }
 		     if (!m_stepThread)
 		     {
 			     const int steps = m_simStepper->Advance(deltaTime);
@@ -718,15 +734,14 @@ void Application::RegisterFrameSystems()
 			     return;
 		     }
 
-		     // Beside the frame: the steps run on their own thread until the next frame begins, or
-		     // something reaches the world first (FinishStep).
+		     // The steps run on their own thread until the next frame begins, or something reaches the
+		     // world first (FinishStep); they are shown, even none, from the next frame's simulation
+		     // phase, so every frame shows the world one frame on.
 		     const int steps = m_simStepper->Accumulate(deltaTime);
 		     JETTISON_PROFILE_PLOT("sim.steps", steps);
+		     m_publishPending = true;
 		     if (steps == 0)
-		     {
-			     m_simStepper->Publish();
 			     return;
-		     }
 		     m_stepping = true;
 		     m_stepThread->Start([this, steps] { m_simStepper->RunSteps(steps); });
 	     }});
@@ -736,8 +751,7 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"sim.sync",
 	     TickPhase::Sync,
-	     Access::Of<Scene::SimProxyComponent, TransformComponent>()
-	         .Writing<Scene::PlacementComponent>(),
+	     Access::Of<>().Writing<Scene::SimProxyComponent>(),
 	     {},
 	     [this](entt::registry &registry, double)
 	     {
@@ -761,8 +775,8 @@ void Application::RegisterFrameSystems()
 	     {"sim.sync"},
 	     [this](entt::registry &, double)
 	     {
-		     // Steps under way beside the frame give theirs as they are taken in (FinishStep).
-		     if (!m_stepping)
+		     // Steps beside the frame give theirs as they are shown (PublishStep).
+		     if (!m_stepThread)
 			     TakeEvents();
 	     }});
 
@@ -1215,7 +1229,7 @@ void Application::InitResources()
 	Scripts().ReadFrom(m_simStepper->Current());
 	if (m_pGame->StepsBesideFrame())
 	{
-		const std::size_t scripts = Scripts().Scripts().size();
+		const std::size_t scripts = Scripts().LoadedModules();
 		if (scripts == 0)
 			m_stepThread.emplace();
 		else
@@ -1897,7 +1911,7 @@ void Application::LoadScene()
 			m_pScene->Clear();
 		}
 	}
-	FinishStep();
+	PublishStep();
 	m_simStepper->Resync();
 
 	// Its models asked for now, and the scene held behind a full fade until they are in (J13).
@@ -2304,6 +2318,8 @@ bool Application::LoadFrom(std::string_view name)
 		const Sim::SaveSection *keys = save.FindSection(Script::kStoreSection);
 		Script::ScriptStore store = keys ? Script::ReadStore(keys->data) : Script::ScriptStore{};
 		m_pGame->ReadSave(save, *this);
+		// What the last steps beside the frame made is heard before the world it belongs to goes.
+		PublishStep();
 		World().Load(save.world);
 		m_pGame->Loaded(*this);
 		Scripts().SetStore(std::move(store));
@@ -2387,6 +2403,23 @@ void Application::Shutdown() noexcept
 	if (m_state == State::Stopped)
 		return;
 	m_state = State::Stopping;
+
+	// Steps under way beside the frame finished, and their events heard, before anything of the game
+	// or the world goes; one that failed is reported here, as nothing may leave this function.
+	try
+	{
+		PublishStep();
+	}
+	catch (const std::exception &e)
+	{
+		Core::Log(Core::Severity::Error, kShell, "The world's last steps failed: {}", e.what());
+	}
+	catch (...)
+	{
+		Core::Log(Core::Severity::Error, kShell, "The world's last steps failed");
+	}
+	m_stepError = nullptr;
+	m_stepping = false;
 
 	// Teardown in the reverse order of Init(), which is not decoration: the order is the only
 	// thing between a submitted command buffer and the VUID that reports destroying the buffer it
@@ -2658,17 +2691,38 @@ Sim::SimWorld &Application::World()
 
 void Application::Resync()
 {
-	FinishStep();
+	PublishStep();
 	m_simStepper->Resync();
 }
 
 
 void Application::FinishStep()
 {
+	// A step that failed leaves the world part-way through it, so every later reach for the world
+	// fails as the first did, and the frame loop ends on it as it would stepping in the frame.
+	if (m_stepError)
+		std::rethrow_exception(m_stepError);
 	if (!m_stepping)
 		return;
 	m_stepping = false;
-	m_stepThread->Wait();
+	try
+	{
+		m_stepThread->Wait();
+	}
+	catch (...)
+	{
+		m_stepError = std::current_exception();
+		throw;
+	}
+}
+
+
+void Application::PublishStep()
+{
+	FinishStep();
+	if (!m_publishPending)
+		return;
+	m_publishPending = false;
 	m_simStepper->Publish();
 	TakeEvents();
 }

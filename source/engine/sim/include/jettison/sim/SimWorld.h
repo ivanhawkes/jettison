@@ -250,19 +250,28 @@ class SimWorld
 		     [](const entt::registry &registry, std::any &samples)
 		     {
 			     // Into the copies the snapshot already holds, so a capture into a snapshot used before
-			     // reuses its memory, strings' included.
+			     // reuses its memory, strings' included; a type that cannot be assigned is copied anew.
 			     auto *copied = std::any_cast<std::vector<ComponentSample<T>>>(&samples);
 			     if (copied == nullptr)
 				     copied = &samples.emplace<std::vector<ComponentSample<T>>>();
-			     const auto view = registry.view<const T>();
-			     copied->resize(view.size());
 			     std::size_t at = 0;
-			     for (const auto [entity, value] : view.each())
+			     for (const auto [entity, value] : registry.view<const T>().each())
 			     {
-				     (*copied)[at].entity = entity;
-				     (*copied)[at].value = value;
+				     if constexpr (std::is_copy_assignable_v<T>)
+					     if (at < copied->size())
+					     {
+						     (*copied)[at].entity = entity;
+						     (*copied)[at].value = value;
+						     ++at;
+						     continue;
+					     }
+				     if (at < copied->size())
+					     copied->erase(
+					         copied->begin() + static_cast<std::ptrdiff_t>(at), copied->end());
+				     copied->push_back({entity, value});
 				     ++at;
 			     }
+			     copied->erase(copied->begin() + static_cast<std::ptrdiff_t>(at), copied->end());
 			     std::ranges::sort(
 			         *copied, {},
 			         [](const ComponentSample<T> &sample) { return entt::to_integral(sample.entity); });
