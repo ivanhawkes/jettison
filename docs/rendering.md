@@ -273,7 +273,8 @@ nothing.
 When a scene loads or its sky changes, the renderer **bakes** the sky into image-based lighting: a
 128-texel cube capture, a specular cube filtered with one roughness per mip level, and a
 cosine-weighted irradiance cube. The split sum's lookup table depends only on the BRDF and is made
-once, with the sheen's albedo in its third channel ([the principled lobes](#the-principled-lobes)). The bake runs on the graphics queue outside the pass list, as a texture upload does, and
+once, with the sheen's albedo in its third channel ([the principled lobes](#the-principled-lobes)), as
+is pre-integrated skin's ([skin](#skin)). The bake runs on the graphics queue outside the pass list, as a texture upload does, and
 waits for the queue. The sun is not in the capture: it lights the scene as the directional light,
 and a disc in the capture would light it twice.
 
@@ -403,7 +404,8 @@ in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it
 `mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)), then its wrinkles
 (`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
 parameter `wrinkleMasks` and seven slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
-`wrinkleMask3`) a face's material fills.
+`wrinkleMask3`) a face's material fills, then its skin (`skin`, `brdf.glsl`'s `kLobeSkin`,
+[skin](#skin)), a lobe again, so a face's material takes wrinkles and skin together.
 
 <a id="programs-reloaded"></a>**Programs reloaded.** A developer who edits a shader rebuilds
 (`cmake --build` compiles the changed programs' SPIR-V into the build tree's `assets/shaders`, the
@@ -474,7 +476,7 @@ A material file sets them by those names: `normalScale` and the `normal` slot (t
 `specular` and the slots `specular` and `specularColor`, `clearcoat` and its three slots,
 `sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`),
 `diffuseTransmission`: fourteen parameters, and sixteen slots, each through the texture table like
-any other. The cook reads a model's
+any other; and `skin` ([skin](#skin)), the block's sixteenth parameter. The cook reads a model's
 glTF material for them (`Geometry::MaterialValues`, `MaterialTextures`) and gives what the library
 file leaves unset: for each parameter the file does not name and each slot it does not fill, the
 glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
@@ -543,6 +545,42 @@ refractive ones ([refraction](rendering-effects.md#refraction)). Left as the Sam
 the sheen's albedo scaling reads the view's albedo alone, not the light's too; the sheen's
 environment is the GGX-prefiltered cube's, not a Charlie-prefiltered one; and the coat is not
 compensated for multiple scattering.
+
+<a id="skin"></a>**Skin.** Pre-integrated skin (Penner and Borshukov, *GPU Pro 2*, 2011) is `mesh`'s
+seventh variant, `skin` (`brdf.glsl`'s `kLobeSkin`), for faces: light that enters skin comes out
+further on, more for red than for blue, so its terminator is soft and warm. Its parameter `skin` holds
+the scattering radius by colour in metres and the share of the diffuse lobe that scatters. Three parts,
+all in the lit pass:
+
+- **The diffusion.** For a light, the diffuse lobe's cosine, n.l, is replaced by what a ring of skin of
+  the surface's curvature scatters out at n.l (`IntegrateSkinDiffusion`): the clamped cosine round the
+  ring, weighed by d'Eon and Luebke's six-Gaussian profile of skin (*GPU Gems 3*, chapter 14), each
+  Gaussian its marginal along the ring. It reaches past the terminator, where `EvaluatePrincipled`
+  gives the diffuse lobe that alone. Each colour's distances are in its own radius, the profile's
+  root-mean-square distance by colour (1.663, 0.369 and 0.223 mm, near Blender's default radius's
+  proportions), so the material's radius by colour scales its colour of the profile: at a radius of
+  those millimetres it is d'Eon and Luebke's skin.
+- **The lookup table.** `skin_lut.frag` integrates it once, as the environment's split sum is, into a
+  64-square half-float table (frame set binding 19): n.l across, from -1 to 1, and down the square root
+  of the curvature in scattering radii, to 1, so faces' curvatures, a few hundredths, get the most
+  rows. Each light reads it three times (`lighting.glsl`'s `SkinDiffusion`), at each colour's n.l
+  and curvature, mixed with plain n.l by the share.
+- **The curvature and the softened normal.** The curvature is how fast the vertex's normal turns across
+  the pixel over how far the surface moves across it, `length(fwidth(N)) / length(fwidth(P))`, times
+  each colour's radius ([decided](decisions.md#rendering)): the deformed surface's, so a face's
+  curvature follows its shapes. Each colour's normal is softened from the mapped normal towards the
+  vertex's by its radius over the widest, red's the vertex's own, so a normal map's and the wrinkles'
+  detail shows least in the colour that scatters furthest.
+
+The specular lobe, the environment and the shadows are as they were: a light past the terminator is
+not looked up in the cascades, so the light the skin carries round is not shadowed there; thin parts in
+backlight, ears, show no light through ([characters](characters.md#expected-issues)). The curvature is
+constant across a triangle, so it steps from one to the next on a coarse mesh; on the generated face,
+48 segments round, the steps do not show. The `skin` and `skin-backlight` reference views draw three
+of the generated face, without skin and at 2 mm and 8 mm in red (`scene/skin.yaml`,
+`scene/skin-backlight.yaml`, `materials/debug/skin-*.material.yaml`); the variant costs 0.060 ms of
+the opaque pass with a face filling a 1920 × 1080 frame on the 5060 Ti (0.632 to 0.692 ms, the sun
+alone). `BrdfTests` checks the diffusion and the BSDF with it against `scripts/brdf-reference.py`.
 
 ### Models and textures
 

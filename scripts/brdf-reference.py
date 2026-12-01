@@ -2,10 +2,12 @@
 """The reference values source/engine/render/tests/BrdfTests.cpp checks the shaders' BRDF against.
 
 The glTF 2.0 specification's appendix B formulas, and the KHR_materials_ior, _specular, _clearcoat,
-_sheen, _anisotropy, _transmission and _volume extensions' for the principled lobes, evaluated independently of
+_sheen, _anisotropy, _transmission and _volume extensions' for the principled lobes, and pre-integrated
+skin's diffusion (Penner and Borshukov, GPU Pro 2, 2011), evaluated independently of
 assets/shaders/include/brdf.glsl in double precision; and the split sum's scale and bias and the
 sheen's albedo by plain midpoint quadrature over the light's hemisphere (800 by 800 in theta and phi)
-rather than by the importance sampling the shader uses. It takes about a minute.
+rather than by the importance sampling the shader uses, and the skin's by uniform midpoints along the
+ring rather than the shader's cubic spacing. It takes about a minute.
 """
 import math
 def norm(v):
@@ -181,3 +183,44 @@ tr=[0.9,0.7,0.5]
 print("transmitting-front", transmitting(base,metal,rough,n,v,l,0.6,1.5,tr))
 print("transmitting-behind", transmitting(base,metal,rough,n,v,[-x for x in l],0.6,1.5,tr))
 print("transmitting-behind-ior", transmitting(base,metal,rough,n,v,[-x for x in l],0.6,1.2,tr))
+
+# --- J58a: pre-integrated skin. d'Eon and Luebke's six Gaussians (GPU Gems 3, chapter 14), variances in
+# square millimetres with their red, green and blue weights; each colour's radius is its profile's
+# root-mean-square distance in the plane, sqrt(sum of 2 w v). Penner's diffusion is the profile's mean of
+# the clamped cosine around a ring of the given curvature (radius over the ring's, by colour), by
+# uniform midpoints over an arc reaching further than the shader's.
+SKIN=[(0.0064,(0.233,0.455,0.649)),(0.0484,(0.100,0.336,0.344)),(0.187,(0.118,0.198,0.0)),
+      (0.567,(0.113,0.007,0.007)),(1.99,(0.358,0.004,0.0)),(7.41,(0.078,0.0,0.0))]
+SKIN_RADIUS=[math.sqrt(sum(2*w[c]*var for var,w in SKIN)) for c in range(3)]
+print("skin_radius", SKIN_RADIUS)
+# A ring is lit the same along the axis it curves about, so each Gaussian enters as its marginal
+# along the ring, normalised over a line.
+def skin_profile(c, d):
+    return sum(w[c]*math.exp(-d*d/(2*var))/math.sqrt(2*math.pi*var) for var,w in SKIN)
+def skin_diffusion(nl, k, N=200000):
+    if k<=0: return [max(nl,0.0)]*3
+    th=math.acos(nl); reach=min(math.pi,30*k); out=[]
+    for c in range(3):
+        lit=tot=0.0
+        for i in range(N):
+            x=(-1+(i+0.5)*2/N)*reach
+            w=skin_profile(c, 2*abs(math.sin(x/2))/k*SKIN_RADIUS[c])
+            lit+=w*max(math.cos(th+x),0.0); tot+=w
+        out.append(lit/tot)
+    return out
+for p in [(0.5,0.05),(0.0,0.1),(-0.2,0.3),(0.8,1.0),(-0.6,0.6)]:
+    print("skin_diffusion",p,skin_diffusion(*p))
+# The base with the skin's diffusion in place of the diffuse lobe's n.l, in front of the surface and
+# behind it, where only the diffuse lobe's share is left.
+def skinned(base, metal, rough, n, v, l, diffusion):
+    nl=dot(n,l); h=norm([x+y for x,y in zip(l,v)]); vh=max(dot(v,h),0)
+    f0=[mix(0.04,bc,metal) for bc in base]
+    F=[f+(1-f)*schlick_w(vh) for f in f0]
+    cd=[bc*(1-metal) for bc in base]
+    spec=0.0
+    if nl>0:
+        r=max(rough,0.08); a=r*r
+        spec=D(max(dot(n,h),0),a)*V(nl,max(dot(n,v),1e-4),a)*nl
+    return [(1-Fi)*c/math.pi*d + Fi*spec for Fi,c,d in zip(F,cd,diffusion)]
+print("skinned-front", skinned(base,metal,rough,n,v,l,[0.9,0.7,0.6]))
+print("skinned-behind", skinned(base,metal,rough,n,v,[-x for x in l],[0.2,0.05,0.01]))

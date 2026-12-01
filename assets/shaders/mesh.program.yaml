@@ -57,6 +57,11 @@ parameters:
   # (0 to 2, wrinkle0 to wrinkle2) whose creases each mask's four regions fade in, wrinkleMask0's in x.
   - name: wrinkleMasks
     default: [0, 0, 0, 0]
+  # Pre-integrated skin (docs/rendering.md, "Skin"), the SKIN variant's, Blender's Principled BSDF's
+  # subsurface as the cook reads it: rgb the scattering radius by colour in metres (its Subsurface Radius
+  # times its Subsurface Scale), a its Subsurface Weight, the share of the diffuse lobe that scatters.
+  - name: skin
+    default: [0, 0, 0, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -151,3 +156,6 @@ variants:
   - name: wrinkles
     parameters: [wrinkleMasks]
     textures: [wrinkle0, wrinkle1, wrinkle2, wrinkleMask0, wrinkleMask1, wrinkleMask2, wrinkleMask3]
+# Pre-integrated skin, brdf.glsl's kLobeSkin.
+  - name: skin
+    parameters: [skin]

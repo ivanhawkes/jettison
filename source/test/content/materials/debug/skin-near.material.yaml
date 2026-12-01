@@ -1,0 +1,11 @@
+# Pre-integrated skin's bench: skin-plain with mesh's skin variant (docs/rendering.md, "Skin"), as
+# Blender's Principled BSDF would give it with a Subsurface Weight of 1, its default Subsurface Radius
+# (1, 0.2, 0.1) and a Subsurface Scale of 2 mm, about the depth real skin scatters red light to.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.8, 0.55, 0.45, 1]
+  # rgb: the scattering radius by colour in metres, a: the share of the diffuse lobe that scatters.
+  - name: skin
+    value: [0.002, 0.0004, 0.0002, 1]

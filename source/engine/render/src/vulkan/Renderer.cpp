@@ -429,7 +429,7 @@ void Renderer::CreateLayouts()
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
-	const std::array<VkDescriptorSetLayoutBinding, 19> frameBindings{{
+	const std::array<VkDescriptorSetLayoutBinding, 20> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -450,6 +450,7 @@ void Renderer::CreateLayouts()
 	    {16, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {18, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	}};
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -553,7 +554,7 @@ void Renderer::CreateLayouts()
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     6 * kFramesInFlight + kPostBindings * kPostSetCount},
+	     7 * kFramesInFlight + kPostBindings * kPostSetCount},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1111,6 +1112,8 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	    {sampler, m_pEnvironment->GetIrradianceView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
 	    {sampler, m_pEnvironment->GetBrdfLutView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
 	}};
+	const VkDescriptorImageInfo skinLut{
+	    sampler, m_pEnvironment->GetSkinLutView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo shadows{
 	    m_shadowSampler, m_shadowArrayView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorBufferInfo outlines{frame.outlines.handle, 0, frame.outlines.size};
@@ -1118,7 +1121,7 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	    m_outputSampler, m_targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo opaqueCopy{
 	    m_opaqueCopySampler, m_targets.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 19> writes{};
+	std::array<VkWriteDescriptorSet, 20> writes{};
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1176,6 +1179,9 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	writes[18].dstBinding = 18;
 	writes[18].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[18].pImageInfo = &opaqueCopy;
+	writes[19].dstBinding = 19;
+	writes[19].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	writes[19].pImageInfo = &skinLut;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);

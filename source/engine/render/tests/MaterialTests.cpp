@@ -317,7 +317,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 15);
+	REQUIRE(defaults.parameters.size() == 16);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)
@@ -331,6 +331,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 	CHECK(defaults.parameters[index("specular")] == glm::vec4{1});
 	CHECK(defaults.parameters[index("clearcoat")] == glm::vec4{0, 0, 1, 0});
 	CHECK(defaults.parameters[index("volume")].a == std::numeric_limits<float>::infinity());
+	CHECK(defaults.parameters[index("skin")] == glm::vec4{0});
 
 	const MaterialDefinition material = ReadMaterial(
 	    R"(version: 1
@@ -358,6 +359,8 @@ parameters:
     value: [0.5, 0.25, 1, 4]
   - name: diffuseTransmission
     value: [0.875, 0.75, 0.5, 0.375]
+  - name: skin
+    value: [0.004, 0.0008, 0.0004, 1]
 textures:
   - slot: normal
     path: textures/trim-normal.ktx2
@@ -400,6 +403,7 @@ textures:
 	CHECK(resolved.parameters[index("thickness")] == glm::vec4{2, 0, 0, 0});
 	CHECK(resolved.parameters[index("volume")] == glm::vec4{0.5f, 0.25f, 1, 4});
 	CHECK(resolved.parameters[index("diffuseTransmission")] == glm::vec4{0.875f, 0.75f, 0.5f, 0.375f});
+	CHECK(resolved.parameters[index("skin")] == glm::vec4{0.004f, 0.0008f, 0.0004f, 1});
 
 	// The extensions' slots, each at its place in the program, the wrinkles' after them.
 	REQUIRE(program.textures.size() <= kMaterialTextureSlots);

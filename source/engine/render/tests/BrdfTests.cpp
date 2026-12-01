@@ -410,7 +410,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	contents << file.rdbuf();
 	const Jettison::Render::ProgramDefinition program =
 	    Jettison::Render::ReadProgram(contents.str(), "mesh");
-	REQUIRE(program.variants.size() == 6);
+	REQUIRE(program.variants.size() == 7);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -437,6 +437,12 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.textures.at(19).name == "wrinkleMask0");
 	CHECK(program.textures.size() == 23);
 	CHECK(program.parameters.at(14).name == "wrinkleMasks");
+
+	// Then pre-integrated skin, a lobe again, by mesh.frag's kSkin parameter.
+	CHECK(program.variants[6].name == "skin");
+	CHECK(bit(6) == Glsl::kLobeSkin);
+	CHECK(program.parameters.at(15).name == "skin");
+	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeSkin) == ProgramBlend::Opaque);
 }
 
 
@@ -523,4 +529,52 @@ TEST_CASE("BRDF: transmission lets through the light behind, by the IOR and the 
 	lobes.transmission = 0.0f;
 	CheckColour(EvaluateReference(lobes), {0.3279330, 0.2587272, 0.1853177});
 	CHECK(EvaluateReference(lobes, true) == glm::vec3{0.0f});
+}
+
+TEST_CASE("BRDF: pre-integrated skin's diffusion is the profile's mean of the cosine round a ring")
+{
+	// Each colour's radius is its profile's root-mean-square distance in the plane.
+	CHECK(Glsl::kSkinProfileRadius.x == Approx(1.6630503).epsilon(1e-4));
+	CHECK(Glsl::kSkinProfileRadius.y == Approx(0.3691325).epsilon(1e-3));
+	CHECK(Glsl::kSkinProfileRadius.z == Approx(0.2225857).epsilon(1e-3));
+
+	// With no curvature it is n.l, clamped.
+	constexpr unsigned kSamples = 256;
+	CHECK(Glsl::IntegrateSkinDiffusion(0.6f, 0.0f, kSamples) == glm::vec3{0.6f});
+	CHECK(Glsl::IntegrateSkinDiffusion(-0.3f, 0.0f, kSamples) == glm::vec3{0.0f});
+
+	// At the lookup table's sample count, by its cubic spacing, against midpoints along the ring.
+	struct Reference
+	{
+		float nDotL;
+		float curvature;
+		glm::dvec3 diffusion;
+	};
+	for (const Reference reference : {
+	         Reference{0.5f, 0.05f, {0.4996871, 0.4996876, 0.4996872}},
+	         Reference{0.0f, 0.1f, {0.0214348, 0.0223419, 0.0237995}},
+	         Reference{-0.2f, 0.3f, {0.0210524, 0.0191307, 0.0184798}},
+	         Reference{0.8f, 1.0f, {0.6609739, 0.6669248, 0.6550934}},
+	         Reference{-0.6f, 0.6f, {0.0271472, 0.0240187, 0.0215572}},
+	     })
+	{
+		CAPTURE(reference.nDotL);
+		CAPTURE(reference.curvature);
+		const glm::vec3 diffusion =
+		    Glsl::IntegrateSkinDiffusion(reference.nDotL, reference.curvature, kSamples);
+		CHECK(diffusion.x == Approx(reference.diffusion.x).epsilon(0.002).scale(1.0));
+		CHECK(diffusion.y == Approx(reference.diffusion.y).epsilon(0.002).scale(1.0));
+		CHECK(diffusion.z == Approx(reference.diffusion.z).epsilon(0.002).scale(1.0));
+	}
+
+	// In the BSDF, the diffuse lobe takes the diffusion in place of n.l, in front of the surface and
+	// past the terminator, where nothing else is left; at n.l itself, it is the base.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeSkin;
+	lobes.skinDiffusion = glm::vec3{0.9f, 0.7f, 0.6f};
+	CheckColour(EvaluateReference(lobes), {0.3308078, 0.2375322, 0.1620182});
+	lobes.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
+	CheckColour(EvaluateReference(lobes, true), {0.0266356, 0.0053185, 0.0007524});
+	lobes.skinDiffusion = glm::vec3{glm::normalize(glm::vec3{-0.5f, 0.2f, 1.0f}).z};
+	CheckColour(EvaluateReference(lobes), EvaluateReference(Glsl::NoLobes()));
 }

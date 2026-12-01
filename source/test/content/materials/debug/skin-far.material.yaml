@@ -1,0 +1,10 @@
+# Pre-integrated skin's bench: skin-near at four times its Subsurface Scale, 8 mm, so the light wraps
+# further round the terminator, red furthest.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.8, 0.55, 0.45, 1]
+  # rgb: the scattering radius by colour in metres, a: the share of the diffuse lobe that scatters.
+  - name: skin
+    value: [0.008, 0.0016, 0.0008, 1]

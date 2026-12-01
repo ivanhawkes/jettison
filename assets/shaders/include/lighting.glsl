@@ -45,6 +45,10 @@ layout(set = 0, binding = 4) uniform samplerCube environmentSpecular;
 layout(set = 0, binding = 5) uniform samplerCube environmentIrradiance;
 layout(set = 0, binding = 6) uniform sampler2D brdfLut;
 
+// Pre-integrated skin's lookup table (skin_lut.frag): IntegrateSkinDiffusion by n.l across and by the
+// square root of the curvature over kSkinMaxCurvature down.
+layout(set = 0, binding = 19) uniform sampler2D skinLut;
+
 // The share of the ambient light that reaches the opaque surface in this pixel, as the ambient
 // occlusion passes left it (docs/rendering-effects.md, "Ambient occlusion"), or 1 in a frame without them.
 // The image is of the opaque surfaces, so only their programs read it.
@@ -200,6 +204,24 @@ vec3 CascadeColor(float depth)
 	    ShadowCascadeBlend(depth, frame.shadowSplits[cascade]));
 }
 
+// What a light along l gives pre-integrated skin's diffuse lobe in place of n.l, by colour (Lobes::
+// skinDiffusion): the lookup table at each colour's own n.l, its normal softened towards the vertex's,
+// and at its own curvature, weighed by the skin's share against n.l at the shaded normal. At the first
+// level, since it is read in control flow that differs between fragments.
+vec3 SkinDiffusion(Lobes lobes, vec3 normal, vec3 l)
+{
+	vec3 diffusion = vec3(0.0);
+	for (int channel = 0; channel < 3; ++channel)
+	{
+		vec3 softened = normalize(mix(normal, lobes.skinNormal, lobes.skinSoftening[channel]));
+		vec2 at = vec2(
+		    dot(softened, l) * 0.5 + 0.5,
+		    sqrt(clamp(lobes.skinCurvature[channel] / kSkinMaxCurvature, 0.0, 1.0)));
+		diffusion[channel] = textureLod(skinLut, at, 0.0)[channel];
+	}
+	return mix(vec3(max(dot(normal, l), 0.0)), diffusion, lobes.skinWeight);
+}
+
 // One local light's share: inverse square inside its range, windowed to zero at it, and for a spot
 // shaped by its cone.
 vec3 LocalLighting(
@@ -211,6 +233,8 @@ vec3 LocalLighting(
 	float attenuation = RangeAttenuation(distanceSquared, light.positionRange.w) *
 	                    SpotAttenuation(light.directionType.xyz, -lightDirection, light.cone.x,
 	                                    light.cone.y);
+	if ((lobes.mask & kLobeSkin) != 0u)
+		lobes.skinDiffusion = SkinDiffusion(lobes, normal, lightDirection);
 	return EvaluatePrincipled(surface, lobes, normal, toViewer, lightDirection) *
 	       light.colorIntensity.rgb *
 	       (light.colorIntensity.a * attenuation);
@@ -297,14 +321,20 @@ vec3 ShadeSurfaceSunlit(
 	}
 	if ((lobes.mask & kLobeClearcoat) != 0u)
 		lobes.clearcoatNormal = FacingNormal(lobes.clearcoatNormal, toViewer);
+	if ((lobes.mask & kLobeSkin) != 0u)
+		lobes.skinNormal = FacingNormal(lobes.skinNormal, toViewer);
 
 	vec3 radiance = vec3(0.0);
 	// The sun is one direction for the whole frame: a star 150 million kilometres off subtends half
 	// a degree, and its light does not fall off across a station.
 	if (frame.sunDirection.w != 0.0)
+	{
+		if ((lobes.mask & kLobeSkin) != 0u)
+			lobes.skinDiffusion = SkinDiffusion(lobes, normal, frame.sunDirection.xyz);
 		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
 		            frame.sunColorIntensity.rgb * sunlight *
 		            (frame.sunColorIntensity.a * SunShadow(renderPosition, normal, depth));
+	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
 	// there are none, and the surface has the sun, the sky and its own emission.
 	if (cluster < kClusterCount)

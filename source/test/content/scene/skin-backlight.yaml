@@ -1,0 +1,46 @@
+# Pre-integrated skin's bench in backlight: scene/skin.yaml's three faces with the sun behind them and
+# to the left, so the faces are lit only at their rims, where the skin carries the light past the
+# terminator onto the side the camera sees.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-5.0e10, 3.0e10, -9.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  # What the camera looks at: the middle face.
+  - id: stage
+    transform:
+      translation: [0, 1.6, 0]
+  - id: plain
+    transform:
+      translation: [-0.22, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/skin-plain.material.yaml
+  - id: near
+    transform:
+      translation: [0, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/skin-near.material.yaml
+  - id: far
+    transform:
+      translation: [0.22, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/skin-far.material.yaml
+  - id: camera
+    camera:
+      # Narrow and far off, so the three are seen from nearly one direction and their terminators
+      # compare.
+      fov: 20
+      near: 0.05
+      active: true
+      orbit:
+        target: stage
+        distance: 1.9
+        yaw: 0
+        pitch: 0.1
+        minDistance: 0.2

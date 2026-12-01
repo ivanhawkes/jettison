@@ -67,7 +67,7 @@ bool CaptureMoved(const CaptureLight &baked, const CaptureLight &now);
 
 // The image-based lighting of a scene (docs/rendering.md, "The frame"): the sky captured
 // into a cube map and prefiltered for the metallic-roughness BRDF, and the split sum's lookup
-// table, which depends on the BRDF alone and is made once.
+// table, which depends on the BRDF alone and is made once, as is pre-integrated skin's.
 //
 // A bake renders the sky's six faces with sky_capture, with the bodies about the camera
 // over it as lit spheres with their air and rings (so a vehicle reflects the planet it is over, and
@@ -93,6 +93,10 @@ class Environment
 	static constexpr std::uint32_t kSpecularLevels = 6;
 	static constexpr std::uint32_t kIrradianceSize = 32;
 	static constexpr std::uint32_t kBrdfLutSize = 128;
+
+	// Pre-integrated skin's diffusion by n.l and curvature, by colour (skin_lut.frag), in the split
+	// sum's format: smooth in both, so a small table holds it.
+	static constexpr std::uint32_t kSkinLutSize = 64;
 
 	Environment(std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines);
 
@@ -130,6 +134,11 @@ class Environment
 		return m_brdfLutView;
 	}
 
+	VkImageView GetSkinLutView() const
+	{
+		return m_skinLutView;
+	}
+
 	// The specular cube's last level, which roughness 1 samples.
 	float GetMaxSpecularLevel() const
 	{
@@ -145,7 +154,10 @@ class Environment
 
 	void CreateLayouts();
 
-	void BakeBrdfLut();
+	// Renders a lookup table's program once into a square image of its own, which it makes.
+	void BakeLut(
+	    PipelineRef pipeline, std::uint32_t size, std::uint32_t sampleCount, const char *name,
+	    Image &image, VkImageView &view);
 
 	Cube CreateCube(
 	    std::uint32_t size, std::uint32_t levels, VkImageUsageFlags usage, const char *name);
@@ -171,9 +183,12 @@ class Environment
 	PipelineRef m_specularPipeline;
 	PipelineRef m_irradiancePipeline;
 	PipelineRef m_brdfLutPipeline;
+	PipelineRef m_skinLutPipeline;
 
 	Image m_brdfLut{};
 	VkImageView m_brdfLutView{VK_NULL_HANDLE};
+	Image m_skinLut{};
+	VkImageView m_skinLutView{VK_NULL_HANDLE};
 	Cube m_specular;
 	Cube m_irradiance;
 };

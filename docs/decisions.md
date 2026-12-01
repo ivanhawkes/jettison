@@ -624,6 +624,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   (`kMaterialTextureSlots`) for the variant's seven, `mesh` having filled all sixteen; a mask's
   four regions crease one map, as MetaHuman's masks are a map's. [Wrinkle
   maps](characters.md#wrinkle-maps)
+- **Skin is a variant of `mesh`, its curvature from screen-space derivatives** (2026-12-01, J58a).
+  Pre-integrated skin is `mesh`'s `skin` variant, a lobe as the principled BSDF's are, rather than a
+  program of its own, so a face's material takes the wrinkles, the normal map and the lobes with it
+  and nothing is copied. The curvature is the vertex normal's change over the surface's across the
+  pixel, not cooked per vertex as the plan had it: cooked curvature is the rest pose's, which a face's
+  shapes and joints bend away from, and storing it would have grown the cooked vertex, its meshlet
+  stream, the deformed vertex and the cook's format for one program's input. The derivative steps
+  from triangle to triangle on a coarse mesh, which faces are not. The lookup table is integrated on
+  the device when the renderer starts, as the split sum's is, rather than written at build time: one
+  GLSL source makes the table and runs in `BrdfTests`. [Skin](rendering.md#skin)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to

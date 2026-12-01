@@ -121,3 +121,11 @@ transmission --scene $CONTENT/scene/transmission.yaml
 # wrinkle map's weight as red and green where mesh's WRINKLES variant draws, the faces without it shaded.
 wrinkles --scene $CONTENT/scene/wrinkles.yaml
 wrinkles-weights --scene $CONTENT/scene/wrinkles.yaml --run view|wrinkles
+# Pre-integrated skin's bench (scene/skin.yaml, J58a): three of the generated face in a skin tone under
+# a key light from the left, seen from nearly one direction. From the left: no skin, then mesh's skin
+# variant at a scattering radius of 2 mm and of 8 mm in red (a fifth and a tenth of it in green and
+# blue), each terminator softer and warmer than the last as the light carries round it. Then the same
+# faces in backlight (scene/skin-backlight.yaml), the sun behind them, each lit at its rim, the skin's
+# rims wider.
+skin --scene $CONTENT/scene/skin.yaml
+skin-backlight --scene $CONTENT/scene/skin-backlight.yaml

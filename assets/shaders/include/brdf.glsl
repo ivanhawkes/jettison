@@ -37,6 +37,26 @@ const uint kLobeSheen = 4u;
 const uint kLobeAnisotropy = 8u;
 const uint kLobeTransmission = 16u;
 
+// Pre-integrated skin (docs/rendering.md, "Skin"), mesh.program.yaml's seventh variant: the bit after
+// the wrinkles' (mesh.frag's kVariantWrinkles), which are no lobe.
+const uint kLobeSkin = 64u;
+
+// The skin's diffusion profile is d'Eon and Luebke's sum of six Gaussians (GPU Gems 3, chapter 14),
+// fitted to measured skin, its variances in square millimetres. Each colour's distances are measured in
+// units of that colour's own radius, the profile's root-mean-square distance by colour,
+// sqrt(sum of 2 w v): red scatters furthest, blue least, in nearly Blender's default subsurface radius's
+// proportions (1, 0.2, 0.1).
+const vec3 kSkinProfileRadius = vec3(1.663f, 0.369f, 0.223f);
+
+// The most curvature the skin's lookup table holds, in units of the scattering radius: a surface as
+// tight as the radius it scatters over, past which the light wraps as far as it will. The table's rows
+// are its square root's, finer where faces' curvatures lie, a few hundredths of the radius.
+const float kSkinMaxCurvature = 1.0f;
+
+// How far along a ring of skin the diffusion is integrated, in scattering radii: three standard
+// deviations of the profile's widest Gaussian in any colour's units (green's, of variance 1.99 mm²).
+const float kSkinReach = 12.0f;
+
 // What a surface is, in the material's terms: the glTF metallic-roughness parameters after the
 // textures, with roughness perceptual (alpha is its square).
 struct Surface
@@ -113,6 +133,16 @@ struct Lobes
 	vec3 transmittance;
 	vec3 transmitted;
 
+	// Pre-integrated skin: the share of the diffuse lobe that scatters, 0 to 1; the surface's curvature
+	// times the scattering radius, by colour, at which the lookup table is read; the vertex's normal,
+	// unmapped, and how far towards it each colour's normal is softened, red's furthest; and, set for
+	// each light (lighting.glsl's SkinDiffusion), what the diffuse lobe takes in place of n.l, by colour.
+	float skinWeight;
+	vec3 skinCurvature;
+	vec3 skinNormal;
+	vec3 skinSoftening;
+	vec3 skinDiffusion;
+
 	// What the lighting looks up once a fragment (lighting.glsl): the specular lobe's
 	// multiple-scattering compensation (EnergyCompensation), and the share of the light the sheen
 	// leaves to what is under it, one less its colour's peak times its albedo (IntegrateSheenBrdf).
@@ -137,6 +167,11 @@ Lobes NoLobes()
 	lobes.transmissionIor = 1.5f;
 	lobes.transmittance = vec3(1.0f);
 	lobes.transmitted = vec3(0.0f);
+	lobes.skinWeight = 0.0f;
+	lobes.skinCurvature = vec3(0.0f);
+	lobes.skinNormal = vec3(0.0f, 0.0f, 1.0f);
+	lobes.skinSoftening = vec3(0.0f);
+	lobes.skinDiffusion = vec3(0.0f);
 	lobes.energyCompensation = vec3(1.0f);
 	lobes.sheenScaling = 1.0f;
 	return lobes;
@@ -306,8 +341,10 @@ vec3 EnergyCompensation(vec3 f0, float albedo)
 // share sheenScaling gives, under the coat, which takes a share of the light by its Fresnel term at
 // its own normal and reflects it by its own GGX lobe. Where transmission is on, the base's diffuse
 // lobe gives that share to the light it lets through from behind (TransmissionBtdf), by what the
-// Fresnel term and the volume leave of it. n, v and l are unit vectors, v and l pointing away from the
-// surface; zero for a light behind it but what the surface lets through.
+// Fresnel term and the volume leave of it; where skin is on, the diffuse lobe's cosine is the skin's
+// (Lobes::skinDiffusion), which reaches past the terminator. n, v and l are unit vectors, v and l
+// pointing away from the surface; zero for a light behind it but what the surface lets through and
+// what the skin carries round.
 vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 {
 	vec3 h = normalize(l + v);
@@ -341,10 +378,19 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 			diffuse = diffuse * (1.0f - lobes.transmission);
 		vec3 specular = fresnel * lobes.energyCompensation * specularTerm;
 		base = (diffuse + specular) * nDotL;
+		if ((lobes.mask & kLobeSkin) != 0u)
+			base = diffuse * lobes.skinDiffusion + specular * nDotL;
 		if ((lobes.mask & kLobeSheen) != 0u)
 			base = base * lobes.sheenScaling +
 			       lobes.sheenColor * (DistributionCharlie(nDotH, lobes.sheenRoughness) *
 			                           VisibilitySheen(nDotL, nDotV, lobes.sheenRoughness) * nDotL);
+	}
+	else if ((lobes.mask & kLobeSkin) != 0u)
+	{
+		// Past the terminator, the light the skin carries round from the lit side still shows.
+		vec3 fresnel = FresnelSchlick(
+		    SpecularF0(surface, lobes), SpecularF90(surface, lobes), max(dot(v, h), 0.0f));
+		base = (vec3(1.0f) - fresnel) * DiffuseColor(surface) / kPi * lobes.skinDiffusion;
 	}
 	if ((lobes.mask & kLobeTransmission) != 0u && nDotL < 0.0f)
 	{
@@ -397,6 +443,54 @@ vec3 AnisotropicBentNormal(vec3 n, vec3 v, vec3 bitangent, float anisotropy, flo
 	float bend2 = bend * bend;
 	vec3 bent = mix(anisotropicNormal, n, bend2 * bend2);
 	return dot(bent, bent) > 0.0f ? normalize(bent) : n;
+}
+
+// The skin's diffusion profile at a distance in millimetres, by colour: d'Eon and Luebke's six
+// Gaussians by their weights in red, green and blue, each its marginal along one line through the
+// plane, normalised over that line, since a ring is lit the same along the axis it curves about.
+vec3 SkinGaussian(float variance, vec3 distance2)
+{
+	return exp(-distance2 / (2.0f * variance)) / sqrt(2.0f * kPi * variance);
+}
+
+vec3 SkinProfile(vec3 distance)
+{
+	vec3 d2 = distance * distance;
+	return vec3(0.233f, 0.455f, 0.649f) * SkinGaussian(0.0064f, d2) +
+	       vec3(0.100f, 0.336f, 0.344f) * SkinGaussian(0.0484f, d2) +
+	       vec3(0.118f, 0.198f, 0.0f) * SkinGaussian(0.187f, d2) +
+	       vec3(0.113f, 0.007f, 0.007f) * SkinGaussian(0.567f, d2) +
+	       vec3(0.358f, 0.004f, 0.0f) * SkinGaussian(1.99f, d2) +
+	       vec3(0.078f, 0.0f, 0.0f) * SkinGaussian(7.41f, d2);
+}
+
+// Pre-integrated skin's diffusion (Penner and Borshukov, "Pre-Integrated Skin Shading", GPU Pro 2,
+// 2011): the light a ring of skin scatters out at a point whose normal makes n.l with the light, by
+// colour, the profile's mean of the clamped cosine along the ring, which the lookup table holds
+// (skin_lut.frag). The ring's curvature is in units of the scattering radius (each colour's radius over
+// the ring's); at none it is n.l, clamped. Midpoints of a cubic in the angle along the ring, dense at
+// the point, where the profile's narrowest Gaussians are, and sparse where its widest tail off.
+vec3 IntegrateSkinDiffusion(float nDotL, float curvature, uint sampleCount)
+{
+	if (!(curvature > 0.0f))
+		return vec3(max(nDotL, 0.0f));
+	float theta = acos(clamp(nDotL, -1.0f, 1.0f));
+	float reach = min(kPi, kSkinReach * curvature);
+	vec3 lit = vec3(0.0f);
+	vec3 total = vec3(0.0f);
+	for (uint index = 0u; index < sampleCount; ++index)
+	{
+		float t = (float(index) + 0.5f) / float(sampleCount) * 2.0f - 1.0f;
+		float x = reach * t * t * t;
+
+		// The chord from the point to the ring's point x along it, in scattering radii, and the cubic's
+		// stretch at it, 3 t², which weighs the midpoint by the angle it stands for.
+		float chord = 2.0f * abs(sin(x * 0.5f)) / curvature;
+		vec3 weight = SkinProfile(kSkinProfileRadius * chord) * (t * t);
+		lit = lit + weight * max(cos(theta + x), 0.0f);
+		total = total + weight;
+	}
+	return lit / total;
 }
 
 // A small Lambertian sphere of albedo one, as a lit particle is taken to be: the mean radiance of its

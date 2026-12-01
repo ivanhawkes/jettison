@@ -1,0 +1,48 @@
+# Pre-integrated skin (J58a, docs/rendering.md, "Skin"): three of the generated face
+# (models/characters/face.glb) under a key light from the front left, the terminator down the right of each, each face's shadow falling
+# behind the next. From the
+# left: no skin (materials/debug/skin-plain), skin at a scattering radius of 2 mm (skin-near), and at
+# 8 mm (skin-far), where the light carries further round the terminator, red furthest.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 2.5e10, 6.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  # What the camera looks at: the middle face.
+  - id: stage
+    transform:
+      translation: [0, 1.6, 0]
+  - id: plain
+    transform:
+      translation: [-0.22, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/skin-plain.material.yaml
+  - id: near
+    transform:
+      translation: [0, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/skin-near.material.yaml
+  - id: far
+    transform:
+      translation: [0.22, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/skin-far.material.yaml
+  - id: camera
+    camera:
+      # Narrow and far off, so the three are seen from nearly one direction and their terminators
+      # compare.
+      fov: 20
+      near: 0.05
+      active: true
+      orbit:
+        target: stage
+        distance: 1.9
+        yaw: 0
+        pitch: 0.1
+        minDistance: 0.2

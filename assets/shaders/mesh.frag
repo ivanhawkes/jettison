@@ -61,13 +61,21 @@ const uint kVolume = 12u;
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 // The wrinkle map each wrinkle mask's regions crease, by mask: the wrinkleMasks parameter.
 const uint kWrinkleMaskMaps = 14u;
+// Pre-integrated skin's: rgb the scattering radius by colour in metres, a the share that scatters.
+const uint kSkin = 15u;
+
+// The least the surface can move across a pixel that the skin's curvature is measured over, in
+// metres: a floor that keeps the quotient finite, far below a pixel's footprint at any distance a
+// face is drawn from.
+const float kMinSkinFootprint = 1.0e-9;
 
 // The lobes this variant of the program is built with (brdf.glsl's kLobe*): the mask the material's
 // variants make (Render::ProgramVariant), set when the pipeline is built, so the lobes it is built
 // without are left out of the shader altogether.
 layout(constant_id = 0) const uint kVariants = 0u;
 
-// The variant after the lobes (mesh.program.yaml's sixth): the wrinkles, which are no lobe.
+// The variant after the opaque and transmissive lobes (mesh.program.yaml's sixth): the wrinkles, which
+// are no lobe; the skin after it is brdf.glsl's kLobeSkin.
 const uint kVariantWrinkles = 1u << 5u;
 #endif
 #ifdef TRIPLANAR
@@ -168,6 +176,24 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		lobes.transmitted =
 		    OpaqueBehind(fragRenderPosition + ray, roughness, lobes.transmissionIor) *
 		    lobes.transmittance;
+	}
+
+	// The curvature is how fast the vertex's normal turns across the pixel over how far the surface
+	// moves across it, so it follows the mesh as the deform pass bends it; times each colour's radius,
+	// it is in the units the lookup table is read in. Each colour's normal is softened by its radius
+	// over the widest, red's the vertex's own where it scatters furthest.
+	if ((kVariants & kLobeSkin) != 0u)
+	{
+		vec4 skin = MaterialParameter(kSkin);
+		vec3 radius = max(skin.rgb, vec3(0.0));
+		vec3 vertexNormal = normalize(fragNormal);
+		float curvature = length(fwidth(vertexNormal)) /
+		                  max(length(fwidth(fragRenderPosition)), kMinSkinFootprint);
+		float widest = max(max(radius.r, radius.g), radius.b);
+		lobes.skinWeight = clamp(skin.a, 0.0, 1.0);
+		lobes.skinCurvature = curvature * radius;
+		lobes.skinNormal = vertexNormal;
+		lobes.skinSoftening = widest > 0.0 ? radius / widest * lobes.skinWeight : vec3(0.0);
 	}
 
 	// The direction is the tangent's, turned by the rotation, or the map's in the tangent space;

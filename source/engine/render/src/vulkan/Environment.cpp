@@ -32,7 +32,7 @@ struct PrefilterPushConstants
 	float sourceMaxLevel{0.0f};
 };
 
-// brdf_lut.frag.
+// brdf_lut.frag and skin_lut.frag.
 struct BrdfLutPushConstants
 {
 	std::uint32_t sampleCount{0};
@@ -44,6 +44,10 @@ struct BrdfLutPushConstants
 constexpr std::uint32_t kSpecularSamples = 128;
 constexpr std::uint32_t kIrradianceSamples = 128;
 constexpr std::uint32_t kBrdfLutSamples = 512;
+
+// The skin's diffusion along a ring, by IntegrateSkinDiffusion's cubic spacing: within 0.002 of the
+// reference quadrature's at this count (BrdfTests.cpp).
+constexpr std::uint32_t kSkinLutSamples = 256;
 
 
 std::uint32_t MipLevels(std::uint32_t size)
@@ -190,8 +194,10 @@ void Environment::Init()
 	m_irradiancePipeline =
 	    m_pipelines.Get({"prefilter_irradiance", BakeState(kCubeFormat), m_prefilterLayout});
 	m_brdfLutPipeline = m_pipelines.Get({"brdf_lut", BakeState(kBrdfLutFormat), m_brdfLutLayout});
+	m_skinLutPipeline = m_pipelines.Get({"skin_lut", BakeState(kBrdfLutFormat), m_brdfLutLayout});
 
-	BakeBrdfLut();
+	BakeLut(m_brdfLutPipeline, kBrdfLutSize, kBrdfLutSamples, "brdf-lut", m_brdfLut, m_brdfLutView);
+	BakeLut(m_skinLutPipeline, kSkinLutSize, kSkinLutSamples, "skin-lut", m_skinLut, m_skinLutView);
 	Bake(nullptr);
 }
 
@@ -204,12 +210,16 @@ void Environment::Destroy()
 	vkDestroyImageView(device, m_brdfLutView, nullptr);
 	m_brdfLutView = VK_NULL_HANDLE;
 	m_pDeviceContext->DestroyImage(m_brdfLut);
+	vkDestroyImageView(device, m_skinLutView, nullptr);
+	m_skinLutView = VK_NULL_HANDLE;
+	m_pDeviceContext->DestroyImage(m_skinLut);
 
 	// The pipelines are the pipeline cache's, which destroys them.
 	m_capturePipeline = VK_NULL_HANDLE;
 	m_specularPipeline = VK_NULL_HANDLE;
 	m_irradiancePipeline = VK_NULL_HANDLE;
 	m_brdfLutPipeline = VK_NULL_HANDLE;
+	m_skinLutPipeline = VK_NULL_HANDLE;
 	vkDestroyPipelineLayout(device, m_brdfLutLayout, nullptr);
 	vkDestroyPipelineLayout(device, m_prefilterLayout, nullptr);
 	vkDestroyPipelineLayout(device, m_captureLayout, nullptr);
@@ -336,23 +346,24 @@ void Environment::RenderFace(
 }
 
 
-void Environment::BakeBrdfLut()
+void Environment::BakeLut(
+    PipelineRef pipeline, std::uint32_t size, std::uint32_t sampleCount, const char *name, Image &image,
+    VkImageView &view)
 {
-	m_brdfLut = m_pDeviceContext->CreateImage(
-	    kBrdfLutSize, kBrdfLutSize, 1, VK_SAMPLE_COUNT_1_BIT, kBrdfLutFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "brdf-lut");
-	m_brdfLutView = m_pDeviceContext->CreateImageView(
-	    m_brdfLut.handle, kBrdfLutFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_brdfLutView, "brdf-lut-view");
+	image = m_pDeviceContext->CreateImage(
+	    size, size, 1, VK_SAMPLE_COUNT_1_BIT, kBrdfLutFormat, VK_IMAGE_TILING_OPTIMAL,
+	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, name);
+	view =
+	    m_pDeviceContext->CreateImageView(image.handle, kBrdfLutFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+	m_pDeviceContext->SetDebugName(view, std::string{name} + "-view");
 
 	const VkCommandBuffer commandBuffer = m_pDeviceContext->BeginSingleTimeCommands();
-	m_pDeviceContext->BeginDebugLabel(commandBuffer, "brdf-lut");
-	ToAttachment(commandBuffer, m_brdfLut.handle, 1, 1);
-	const BrdfLutPushConstants push{kBrdfLutSamples};
+	m_pDeviceContext->BeginDebugLabel(commandBuffer, name);
+	ToAttachment(commandBuffer, image.handle, 1, 1);
+	const BrdfLutPushConstants push{sampleCount};
 	RenderFace(
-	    commandBuffer, m_brdfLutView, kBrdfLutSize, m_brdfLutPipeline, m_brdfLutLayout, VK_NULL_HANDLE,
-	    &push, sizeof(push));
-	AttachmentToSampled(commandBuffer, m_brdfLut.handle, 1, 1);
+	    commandBuffer, view, size, pipeline, m_brdfLutLayout, VK_NULL_HANDLE, &push, sizeof(push));
+	AttachmentToSampled(commandBuffer, image.handle, 1, 1);
 	m_pDeviceContext->EndDebugLabel(commandBuffer);
 	m_pDeviceContext->EndSingleTimeCommands(commandBuffer);
 }

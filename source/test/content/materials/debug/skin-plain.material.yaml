@@ -1,0 +1,7 @@
+# Pre-integrated skin's bench (scene/skin.yaml, scene/skin-backlight.yaml): the generated face in a skin
+# tone with no skin, the default program's diffuse lobe as it was, beside skin-near and skin-far.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.8, 0.55, 0.45, 1]

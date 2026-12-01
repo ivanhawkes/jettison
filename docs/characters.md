@@ -81,7 +81,7 @@ had been going to replay only what Blender baked.
 | Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
-| Materials | glTF metallic-roughness and materials as data; no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
+| Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](roadmap.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
 | Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
 
 ## Facts checked
@@ -296,7 +296,7 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   should pre-integrated skin fall short of MetaHuman's look close up
   ([J80](#j80-screen-space-subsurface-if-skin-asks)); and RigLogic itself
   ([J81](#j81-riglogic-and-dna-in-the-engine)). The eye material built to its eye meshes, and
-  their blended overlays (the eye occlusion and the tear line), are [J58](#j58-skin-and-eyes)'s.
+  their blended overlays (the eye occlusion and the tear line), are [J58b](#j58b-the-eye-material-and-its-overlays)'s.
 - **What stays out.** Strand hair (MetaHuman's grooms): its cards are used. Unreal's materials as
   such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
   the repository: Epic's terms allow a MetaHuman in another engine since UE 5.6, but the test content
@@ -341,7 +341,7 @@ Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`
 
 ### Skin, eyes and hair
 
-- **Skin** is pre-integrated (Penner and Borshukov, *GPU Pro 2*, 2011). A lookup texture of scattering by light angle and curvature is generated at build time, and the forward shader reads it. Curvature is cooked per vertex, so no pass or buffer is added. Thin ears in backlight are its known weakness.
+- **Skin** is pre-integrated (Penner and Borshukov, *GPU Pro 2*, 2011). A lookup texture of scattering by light angle and curvature is made once, and the forward shader reads it, so no pass or buffer is added. Thin ears in backlight are its known weakness. As built (J58a): `mesh`'s `skin` variant, its curvature from screen-space derivatives of the deformed surface rather than cooked per vertex ([decided](decisions.md#rendering)), so a face's material takes it with the wrinkles ([skin](rendering.md#skin)).
 - **Eyes** have a material of their own: refraction of the iris under the cornea by parallax, and a wet highlight.
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
@@ -396,7 +396,8 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J54 | Clip events from the cook, sync markers and clip velocity | J37, J53 | 1 to 2 weeks |
 | J55 | Blend spaces | J54 | 2 to 3 weeks |
 | J56 | The character controller | | 2 to 3 weeks |
-| J58 | Skin and eyes | J37, J74's normal mapping | 2 to 3 weeks |
+| J58a | Skin | J37, J74's normal mapping | 1 week |
+| J58b | The eye material and its blended overlays | J58a | 1 to 2 weeks |
 | J59 | Hair cards and alpha-tested materials | J51 | 2 to 3 weeks |
 | J60 | Two-bone IK and look-at, later | J53, J56 | 2 weeks |
 | J76 | A MetaHuman through the pipeline | J52a | 1 week |
@@ -413,7 +414,7 @@ flowchart LR
     J37 --> J51
     J51 --> J52a --> J52b
     J74a["J74a (normal mapping)"] --> J52b
-    J74a --> J58
+    J74a --> J58a --> J58b
     J52a --> J52c
     J53 --> J52c
     J53 --> J52d
@@ -563,13 +564,19 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 
 ### J58. Skin and eyes
 
-- **Delivers.**
-  - The skin material and its lookup texture, generated at build.
-  - Cooked curvature.
-  - The eye material.
-  - Both as material definitions with their parameters, per [materials as data](rendering.md).
-  - The eye material built to MetaHuman's eye meshes, and their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives ([J24](roadmap.md#j24)'s row, taken here).
-- **Exit criterion.** Reference views of the generated face under a key light and in backlight, with the eye material at two angles; a MetaHuman's face and eyes drawn by J76's check, outside the gate.
+Two steps, split on 2026-12-01. A MetaHuman's face and eyes drawn by J76's check, outside the gate, waits on [J76](#j76-a-metahuman-through-the-pipeline).
+
+#### J58a. Skin
+
+Done on 2026-12-01 ([history](history.md#j58a)), with [J74](roadmap.md#j74)e, Blender's subsurface mapped to it.
+
+- **Delivers.** The skin and its lookup table, made once; its curvature (from screen-space derivatives, [decided](decisions.md#rendering)); as `mesh`'s `skin` variant with its parameter, per [materials as data](rendering.md#materials-and-programs) ([skin](rendering.md#skin)).
+- **Exit criterion.** Reference views of the generated face under a key light and in backlight; `BrdfTests` checks the skin's GLSL against `scripts/brdf-reference.py`; a material without skin draws as before; the variant's frame cost on the 5060 Ti recorded.
+
+#### J58b. The eye material and its overlays
+
+- **Delivers.** The eye material, built to MetaHuman's eye meshes, as a material definition with its parameters; their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives ([J24](roadmap.md#j24)'s row, taken here).
+- **Exit criterion.** Reference views of the generated face with the eye material at two angles.
 
 ### J59. Hair cards and alpha-tested materials
 
