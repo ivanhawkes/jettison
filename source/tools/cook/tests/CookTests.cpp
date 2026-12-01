@@ -1547,18 +1547,20 @@ TEST_CASE("A library material file's own values and textures stand over the glTF
 	WriteText(
 	    fixture.source / "materials" / "panel.material.yaml",
 	    "version: 1\nprogram: mesh\nparameters:\n  - name: ior\n    value: [2, 0, 0, 0]\n"
-	    "textures:\n  - slot: normal\n    path: textures/panel-normal.png\n");
+	    "textures:\n  - slot: normal\n    path: textures/panel-normal.png\n"
+	    "  - slot: clearcoatNormal\n    path: textures/panel-normal.png\n");
 	WritePng(fixture.source / "textures" / "panel-normal.png", 0);
 	UseEveryExtension(fixture);
 	REQUIRE(fixture.Run().refusals.empty());
 	const CookedLibrary library{fixture.output / "models" / "terrain.panel.material.yaml"};
 	CHECK(library.parameters.at("ior") == std::vector<float>{2, 0, 0, 0});
 
-	// The file's normal map is its own, and the glTF's scale is for the glTF's map.
+	// The file's normal maps are its own, and the glTF's scales are for the glTF's maps: the coat's
+	// weight and roughness are still the glTF's, its normal scale the default.
 	CHECK(library.paths.at("normal") == "textures/panel-normal.ktx2");
 	CHECK(!library.parameters.contains("normalScale"));
-	CHECK(library.paths.at("clearcoatNormal") == "models/textures/trim-normal.ktx2");
-	CHECK(library.parameters.contains("clearcoat"));
+	CHECK(library.paths.at("clearcoatNormal") == "textures/panel-normal.ktx2");
+	CHECK(library.parameters.at("clearcoat") == std::vector<float>{0.75f, 0.25f, 1, 0});
 
 	// A library material of another program takes none of it, nor does the cook make one.
 	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: glass\n");

@@ -487,7 +487,8 @@ each where it is not the program's default), (`Geometry::MaterialValues`, `Mater
 gives what the library file leaves unset: for each parameter the file does not name and each slot it does not fill, the
 glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
 beside the model, not inside it; its `texCoord` is the `uv` role `uvSets` names for that set), the
-normal scale going only with the glTF's own normal map. The file and what it was given are one
+normal scale going only with the glTF's own normal map, and the clear coat's normal scale only with
+its own coat normal map (1 beside the file's, the coat's weight and roughness given either way). The file and what it was given are one
 library material the cook writes beside the model's GLB, `<model>.<name>.material.yaml`, which the
 GLB's extras name in place of the library file, so a shared file is never changed by one model's
 glTF and a material the glTF gives nothing binds its file as it was. A file naming another program

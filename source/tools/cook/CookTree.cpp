@@ -502,7 +502,8 @@ struct FilledMaterial
 
 // A library material file with what its glTF material gives it where the file sets none: each value
 // by its name and each texture by its slot, added to the file's own lists, the normal scale only with
-// the normal map it goes with. resolve makes a texture's FillTexture, and is asked only for a slot the
+// the normal map it goes with, and the clear coat's normal scale at kUnscaled where the file's own
+// coat normal map stands. resolve makes a texture's FillTexture, and is asked only for a slot the
 // file leaves empty. Nothing comes back for a file that names another program than mesh, whose names
 // these are, or that has nothing to fill.
 template <typename Resolve>
@@ -544,14 +545,17 @@ std::optional<FilledMaterial> FillMaterial(
 	{
 		const std::string name{value.name};
 		const auto taken = [&](const FillTexture &texture) { return texture.slot == value.slot; };
-		if (parameters.contains(name) ||
-		    (!value.slot.empty() && std::ranges::none_of(filled.textures, taken)))
+		const bool notTheGltfsMap = !value.slot.empty() && std::ranges::none_of(filled.textures, taken);
+		if (parameters.contains(name) || (notTheGltfsMap && !value.slotComponent))
 			continue;
+		std::array<float, 4> given = value.value;
+		if (notTheGltfsMap)
+			given[*value.slotComponent] = Geometry::kUnscaled;
 		YAML::Node entry;
 		entry[kNameField] = name;
 		YAML::Node components;
 		components.SetStyle(YAML::EmitterStyle::Flow);
-		for (const float component : value.value)
+		for (const float component : given)
 			components.push_back(component);
 		entry[kValueField] = components;
 		node[kParametersField].push_back(entry);

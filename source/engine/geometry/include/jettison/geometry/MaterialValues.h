@@ -27,13 +27,22 @@ namespace Jettison::Geometry
 // the material does not use.
 //
 // A parameter to set, and the slot whose texture it belongs with (empty for none): the normal map's
-// scale is set only when its map is.
+// scale is set only when its map is. Where one component alone belongs with the slot's texture, its
+// index: the clear coat's normal scale, which takes kUnscaled when the map is not the glTF's, the
+// coat's weight and roughness standing.
 struct MaterialValue
 {
 	std::string_view name;
 	std::array<float, 4> value{};
 	std::string_view slot;
+	std::optional<std::size_t> slotComponent;
 };
+
+// A normal map's scale where none is given, glTF's default.
+inline constexpr float kUnscaled = 1.0f;
+
+// The component of clearcoat that is its normal map's scale (assets/shaders/mesh.program.yaml).
+inline constexpr std::size_t kClearcoatNormalScale = 2;
 
 // A texture a material reads through a slot: its glTF texture, the texture coordinate set it reads,
 // and whether it holds colour (sRGB) rather than data.

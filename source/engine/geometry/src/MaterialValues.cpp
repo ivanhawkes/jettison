@@ -8,6 +8,7 @@ namespace
 {
 // The mesh program's names (assets/shaders/mesh.program.yaml).
 constexpr std::string_view kNormalSlot = "normal";
+constexpr std::string_view kClearcoatNormalSlot = "clearcoatNormal";
 constexpr std::string_view kNormalScale = "normalScale";
 constexpr std::string_view kEmissiveStrength = "emissiveStrength";
 constexpr std::string_view kIor = "ior";
@@ -54,58 +55,71 @@ std::vector<MaterialValue> MaterialValues(
 	const std::array baseColor{
 	    pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]};
 	if (baseColor != kDefaultBaseColor)
-		values.push_back({kBaseColor, baseColor, {}});
+		values.push_back({kBaseColor, baseColor, {}, {}});
 	if (pbr.metallicFactor != kDefaultMetallic || pbr.roughnessFactor != kDefaultRoughness)
 		values.push_back(
-		    {kMetallicRoughness, {pbr.metallicFactor, pbr.roughnessFactor, kUnused, kUnused}, {}});
+		    {kMetallicRoughness, {pbr.metallicFactor, pbr.roughnessFactor, kUnused, kUnused}, {}, {}});
 	const auto &emissive = material.emissiveFactor;
 	if (emissive[0] != 0.0f || emissive[1] != 0.0f || emissive[2] != 0.0f)
-		values.push_back({kEmissive, {emissive[0], emissive[1], emissive[2], kEmissiveIntensity}, {}});
+		values.push_back(
+		    {kEmissive, {emissive[0], emissive[1], emissive[2], kEmissiveIntensity}, {}, {}});
 	if (material.normalTexture)
 		values.push_back(
 		    {kNormalScale,
 		     {static_cast<float>(material.normalTexture->scale), kUnused, kUnused, kUnused},
-		     kNormalSlot});
+		     kNormalSlot,
+		     {}});
 	if (material.emissiveStrength != kDefaultEmissiveStrength)
 		values.push_back(
-		    {kEmissiveStrength, {material.emissiveStrength, kUnused, kUnused, kUnused}, {}});
+		    {kEmissiveStrength, {material.emissiveStrength, kUnused, kUnused, kUnused}, {}, {}});
 	if (material.ior != kDefaultIor)
-		values.push_back({kIor, {material.ior, kUnused, kUnused, kUnused}, {}});
+		values.push_back({kIor, {material.ior, kUnused, kUnused, kUnused}, {}, {}});
 	if (const auto &specular = material.specular)
 		values.push_back(
 		    {kSpecular,
 		     {specular->specularColorFactor[0], specular->specularColorFactor[1],
 		      specular->specularColorFactor[2], specular->specularFactor},
+		     {},
 		     {}});
 	if (const auto &coat = material.clearcoat)
+	{
 		values.push_back(
 		    {kClearcoat,
-		     {coat->clearcoatFactor, coat->clearcoatRoughnessFactor,
-		      coat->clearcoatNormalTexture ? static_cast<float>(coat->clearcoatNormalTexture->scale)
-		                                   : 1.0f,
-		      kUnused},
+		     {coat->clearcoatFactor, coat->clearcoatRoughnessFactor, kUnscaled, kUnused},
+		     {},
 		     {}});
+		MaterialValue &value = values.back();
+		if (const auto &map = coat->clearcoatNormalTexture)
+		{
+			value.value[kClearcoatNormalScale] = static_cast<float>(map->scale);
+			value.slot = kClearcoatNormalSlot;
+			value.slotComponent = kClearcoatNormalScale;
+		}
+	}
 	if (const auto &sheen = material.sheen)
 		values.push_back(
 		    {kSheen,
 		     {sheen->sheenColorFactor[0], sheen->sheenColorFactor[1], sheen->sheenColorFactor[2],
 		      sheen->sheenRoughnessFactor},
+		     {},
 		     {}});
 	if (const auto &anisotropy = material.anisotropy)
 		values.push_back(
 		    {kAnisotropy,
 		     {anisotropy->anisotropyStrength, anisotropy->anisotropyRotation, kUnused, kUnused},
+		     {},
 		     {}});
 	if (const auto &transmission = material.transmission)
 		values.push_back(
-		    {kTransmission, {transmission->transmissionFactor, kUnused, kUnused, kUnused}, {}});
+		    {kTransmission, {transmission->transmissionFactor, kUnused, kUnused, kUnused}, {}, {}});
 	if (const auto &volume = material.volume)
 	{
-		values.push_back({kThickness, {volume->thicknessFactor, kUnused, kUnused, kUnused}, {}});
+		values.push_back({kThickness, {volume->thicknessFactor, kUnused, kUnused, kUnused}, {}, {}});
 		values.push_back(
 		    {kVolume,
 		     {volume->attenuationColor[0], volume->attenuationColor[1], volume->attenuationColor[2],
 		      volume->attenuationDistance},
+		     {},
 		     {}});
 	}
 	if (const auto &diffuse = material.diffuseTransmission)
@@ -113,15 +127,17 @@ std::vector<MaterialValue> MaterialValues(
 		    {kDiffuseTransmission,
 		     {diffuse->diffuseTransmissionColorFactor[0], diffuse->diffuseTransmissionColorFactor[1],
 		      diffuse->diffuseTransmissionColorFactor[2], diffuse->diffuseTransmissionFactor},
+		     {},
 		     {}});
 	if (subsurface && subsurface->weight > 0.0f)
 		values.push_back(
 		    {kSkin,
 		     {subsurface->radius[0] * subsurface->scale, subsurface->radius[1] * subsurface->scale,
 		      subsurface->radius[2] * subsurface->scale, subsurface->weight},
+		     {},
 		     {}});
 	if (material.alphaMode == fastgltf::AlphaMode::Blend)
-		values.push_back({kAlphaBlend, {kBlends, kUnused, kUnused, kUnused}, {}});
+		values.push_back({kAlphaBlend, {kBlends, kUnused, kUnused, kUnused}, {}, {}});
 	return values;
 }
 
@@ -146,7 +162,7 @@ std::vector<MaterialTextureUse> MaterialTextures(const fastgltf::Material &mater
 	{
 		add("clearcoat", coat->clearcoatTexture, kData);
 		add("clearcoatRoughness", coat->clearcoatRoughnessTexture, kData);
-		add("clearcoatNormal", coat->clearcoatNormalTexture, kData);
+		add(kClearcoatNormalSlot, coat->clearcoatNormalTexture, kData);
 	}
 	if (const auto &sheen = material.sheen)
 	{
