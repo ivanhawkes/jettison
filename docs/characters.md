@@ -267,12 +267,12 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   their blended overlays (the eye occlusion and the tear line), are [J58](#j58-skin-and-eyes)'s.
 - **What stays out.** Strand hair (MetaHuman's grooms): its cards are used. Unreal's materials as
   such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
-  the repository: its licence keeps it out, so the test content stays generated and a MetaHuman is
-  checked outside the gate, as Mega Geometry is.
-- **Open, the user's** ([waiting on you](roadmap.md#waiting-on-you)): Epic's current terms for a
-  MetaHuman drawn outside Unreal, and how a face is animated in Blender without RigLogic there: a
+  the repository: Epic's terms allow a MetaHuman in another engine since UE 5.6, but the test content
+  stays generated, so a MetaHuman is checked outside the gate, as Mega Geometry is.
+- **Open, the user's** ([waiting on you](roadmap.md#waiting-on-you)): how a face is animated in
+  Blender without RigLogic there: a
   community add-on that evaluates the rig in Blender, or a performance captured with MetaHuman Animator
-  in Unreal, baked, and edited in Blender. The second decides where
+  in Unreal, baked, and edited in Blender. It decides where
   [J52c](#j52c-lip-sync-replayed-with-the-voice)'s lip sync is made.
 
 ### The deform pass
@@ -637,7 +637,6 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |
 | Animating a MetaHuman's face in Blender | Without RigLogic there, hundreds of face joints keyed by hand | A community add-on or MetaHuman Animator, the user's choice ([characters from MetaHuman](#characters-from-metahuman)) |
 | A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
-| Epic's licence | A MetaHuman outside Unreal may carry terms | The user checks them before J76; none is committed |
 | Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
 
 ## Sources

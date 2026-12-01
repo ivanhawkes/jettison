@@ -111,8 +111,6 @@ up first, each in its own lane. Manifest's queue starts at
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
 
-- **MetaHuman's licence.** Epic's current terms for a MetaHuman drawn outside Unreal, checked
-  before [J76](#j76).
 - **A MetaHuman's face animated in Blender.** A community add-on that evaluates its rig in Blender, or
   MetaHuman Animator in Unreal, baked and edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
