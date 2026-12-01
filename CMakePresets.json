@@ -60,6 +60,21 @@
 			}
 		},
 		{
+			"name": "clang-tsan",
+			"displayName": "Clang -O1 + X11 + thread sanitizer",
+			"inherits": "clang-headless",
+			"binaryDir": "${sourceDir}/build/clang-tsan",
+			"cacheVariables": {
+				"JETTISON_SANITIZE": "thread",
+				"CMAKE_C_FLAGS": "",
+				"CMAKE_CXX_FLAGS": "",
+				"CMAKE_C_FLAGS_DEBUG": "-g -O1",
+				"CMAKE_CXX_FLAGS_DEBUG": "-g -O1",
+				"CMAKE_EXE_LINKER_FLAGS": "",
+				"CMAKE_SHARED_LINKER_FLAGS": ""
+			}
+		},
+		{
 			"name": "clang-cpu",
 			"displayName": "Clang Debug, CPU only: no presentation, and no Vulkan to find",
 			"inherits": "clang-debug",
@@ -106,6 +121,10 @@
 			"configurePreset": "clang-asan"
 		},
 		{
+			"name": "clang-tsan",
+			"configurePreset": "clang-tsan"
+		},
+		{
 			"name": "clang-cpu",
 			"configurePreset": "clang-cpu"
 		},
@@ -118,6 +137,16 @@
 		{
 			"name": "clang-debug",
 			"configurePreset": "clang-debug",
+			"output": {
+				"outputOnFailure": true
+			}
+		},
+		{
+			"name": "clang-tsan",
+			"configurePreset": "clang-tsan",
+			"environment": {
+				"TSAN_OPTIONS": "halt_on_error=1 second_deadlock_stack=1"
+			},
 			"output": {
 				"outputOnFailure": true
 			}

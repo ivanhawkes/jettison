@@ -144,11 +144,11 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang")
 	endif()
 endif()
 
-# The sanitisers of a sanitised tree (the clang-asan and clang-fuzz presets) ride on the same target,
+# The sanitisers of a sanitised tree (the clang-asan, clang-tsan and clang-fuzz presets) ride on the same target,
 # so they instrument the project's own code and no dependency's (docs/build-and-gates.md,
 # "Sanitisers"). Every executable links their runtime. The presets set the C and C++ flags empty, so
 # a tree configured when they carried the sanitisers loses them.
-set(JETTISON_SANITIZE "" CACHE STRING "Sanitisers for the project's own code (address;undefined)")
+set(JETTISON_SANITIZE "" CACHE STRING "Sanitisers for the project's own code (address;undefined, or thread)")
 if (JETTISON_SANITIZE)
 	list(JOIN JETTISON_SANITIZE "," sanitizers)
 	target_compile_options(jettison_warnings INTERFACE

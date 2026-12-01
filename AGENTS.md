@@ -127,7 +127,7 @@ fix or evidence, in one round only (the user's, 2026-11-30, for its token cost),
 ([build and gates](docs/build-and-gates.md#cross-review)).
 
 Presets: `clang-debug` (Wayland), `clang-release`, `clang-headless` (X11 GLFW, for Xvfb),
-`clang-asan` (headless plus sanitisers) and `clang-cpu` (no presentation: the CPU-only SDK). The sanitised and Xvfb runs use lavapipe.
+`clang-asan` (headless plus sanitisers), `clang-tsan` (headless plus ThreadSanitizer) and `clang-cpu` (no presentation: the CPU-only SDK). The sanitised and Xvfb runs use lavapipe.
 
 ## Finding things
 

@@ -101,7 +101,7 @@ makes at least one real call into each (it runs a WebAssembly function, creates 
 KTX texture, generates tangents) and asserts the GLM geometry ABI. The gate runs it with the Debug
 suites. A new dependency is added to it ([coding standards](coding-standards.md#dependencies)).
 
-The `clang-headless`, `clang-asan`, `clang-cpu` and `clang-fuzz` presets turn the option off, needing no probe.
+The `clang-headless`, `clang-asan`, `clang-tsan`, `clang-cpu` and `clang-fuzz` presets turn the option off, needing no probe.
 Every library the engine links is built in every tree regardless.
 
 ### Integration rules the set follows
@@ -134,6 +134,7 @@ Wayland development libraries. `devenv.nix` supplies all of them.
 | `clang-release` | Release | Holding Release to Debug's results; benchmarks | as `clang-debug`, with `-gline-tables-only`: file and line for a crash report, the machine code unchanged |
 | `clang-headless` | Debug | The smoke test and reference frames under Xvfb | `JETTISON_GLFW_X11=ON`, planned set OFF |
 | `clang-asan` | Debug | `clang-headless` with AddressSanitizer and UndefinedBehaviorSanitizer | `JETTISON_SANITIZE=address;undefined`: the project's own code instrumented ([sanitisers](#sanitisers)) |
+| `clang-tsan` | Debug, at `-O1` | `clang-headless` with ThreadSanitizer, run by hand | `JETTISON_SANITIZE=thread` ([sanitisers](#sanitisers)) |
 | `clang-fuzz` | Debug, at `-O1` | The fuzz targets ([fuzzing](#fuzzing)) | `clang-headless` with `JETTISON_FUZZ=ON`, tests off, and `JETTISON_SANITIZE=fuzzer-no-link;address;undefined` |
 | `clang-cpu` | Debug | The CPU engine a game's server builds | `JETTISON_PRESENTATION=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_Vulkan=ON`, planned set OFF |
 
@@ -148,7 +149,7 @@ has a test preset; for another tree, use `ctest --test-dir build/<preset>`.
 | `JETTISON_PRESENTATION` | ON | Builds the renderer, UI, audio and the shell (`render`, `audio`, `ui`, `devtools`, `app`), the assets and shaders, Flotsam, the ground sample and the render harness, and fetches what only they use (Vulkan and `glslc`, GLFW, FreeType, RmlUi, miniaudio, ImGui, VMA). OFF leaves the CPU modules, the host, their suites, the packer, the collision baker and the cook. |
 | `JETTISON_PLANNED_DEPENDENCIES` | ON | Fetches libraries planned for later work and builds `dependency_probe` ([above](#planned-dependencies-and-the-probe)). |
 | `JETTISON_FUZZ` | OFF | Builds the fuzz targets (`source/test/fuzz`) and registers their corpus replays with CTest ([fuzzing](#fuzzing)); the `clang-fuzz` preset sets it |
-| `JETTISON_SANITIZE` | empty | The sanitisers for the project's own code, a list (`address;undefined`), and their runtime linked into every executable; the dependencies build without them ([sanitisers](#sanitisers)). `clang-asan` and `clang-fuzz` set it |
+| `JETTISON_SANITIZE` | empty | The sanitisers for the project's own code, a list (`address;undefined`), and their runtime linked into every executable; the dependencies build without them ([sanitisers](#sanitisers)). `clang-asan`, `clang-tsan` and `clang-fuzz` set it |
 | `JETTISON_WERROR` | OFF | Adds `-Werror` to the project's warnings ([warnings](#warnings)). `ci.sh --werror` sets it. |
 | `JETTISON_CCACHE` | ON | Compiles through ccache when it is on the `PATH` ([compiler cache](#compiler-cache)). A `CMAKE_CXX_COMPILER_LAUNCHER` you set wins. |
 | `JETTISON_GLFW_X11` | OFF | Builds GLFW with its X11 backend instead of Wayland, for Xvfb ([sanitisers](#sanitisers)). |
@@ -541,6 +542,25 @@ find the cause.
 - **X11 is loaded at run time.** GLFW `dlopen`s the X11 libraries, so they must be on
   `LD_LIBRARY_PATH`, which `devenv.nix` builds in `enterShell`. An older shell fails with
   `X11: Failed to load Xlib`, and `smoke-test.sh` says which library and variable.
+
+`clang-tsan` builds ThreadSanitizer into a headless tree of its own, at `-O1` (ThreadSanitizer cannot
+share a build with ASan). It is not in the gate: run it after a change to the worker pool or anything
+else that shares memory between threads. The runtime comes with devenv's LLVM; the first configure,
+like any new tree's, fetches the dependencies, so it needs the network once.
+
+```bash
+cmake --preset clang-tsan && cmake --build --preset clang-tsan
+ctest --preset clang-tsan -j 12                     # every suite; the preset sets TSAN_OPTIONS
+```
+
+- **The libraries stay uninstrumented, but for miniaudio.** Its mixing thread synchronises through
+  its own atomics, invisible to ThreadSanitizer in uninstrumented code, so the tree instruments it
+  alone; uninstrumented, every sound it started read as a race.
+- **No crash handler is installed,** as under ASan ([crash reports](runtime.md#crash-reports)):
+  ThreadSanitizer reports fatal signals itself, runs the handler's `vfork` as an allocating `fork`,
+  and hung one run in three on a thread's stack overflow under the handler.
+- **A death test resets SIGABRT in its child.** doctest's handler allocates inside the signal, which
+  ThreadSanitizer reports before the abort ends the child.
 
 ## Declaration spacing
 

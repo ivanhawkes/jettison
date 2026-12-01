@@ -20,7 +20,7 @@ void StubbedFunction()
 
 // Runs check in a child process with its stderr captured, and reports whether the child was killed
 // by SIGABRT and what it wrote. doctest has no death tests, and an abort is the behaviour under
-// test. The child's stdout is discarded: doctest's crash handler reports the abort there.
+// test. The child's stdout is discarded.
 struct ChildResult
 {
 	bool aborted;
@@ -40,6 +40,8 @@ template <typename Check> ChildResult RunInChild(Check check)
 		const int devNull = open("/dev/null", O_WRONLY);
 		if (devNull < 0 || dup2(devNull, STDOUT_FILENO) < 0 || dup2(pipeEnds[1], STDERR_FILENO) < 0)
 			_exit(2);
+		// The abort's own action, not doctest's handler, which allocates inside the signal.
+		std::signal(SIGABRT, SIG_DFL);
 		check();
 		_exit(0);
 	}

@@ -194,6 +194,11 @@ if(JETTISON_PRESENTATION)
 		  EXCLUDE_FROM_ALL
 		)
 		FetchContent_MakeAvailable(miniaudio)
+		# Its mixing thread synchronises with the caller through its own atomics, which ThreadSanitizer
+		# sees only in instrumented code: uninstrumented, every sound it starts reads as a race.
+		if ("thread" IN_LIST JETTISON_SANITIZE)
+			target_compile_options(miniaudio PRIVATE -fsanitize=thread)
+		endif()
 	endblock()
 
 	FetchContent_Declare(

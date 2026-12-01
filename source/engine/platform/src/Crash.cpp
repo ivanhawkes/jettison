@@ -46,12 +46,12 @@ constexpr std::size_t kStackBytes = std::size_t{128} * 1024;
 constexpr unsigned kTimeLimitSeconds = 30;
 
 #if defined(__has_feature)
-#if __has_feature(address_sanitizer)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 constexpr bool kSanitised = true;
 #else
 constexpr bool kSanitised = false;
 #endif
-#elif defined(__SANITIZE_ADDRESS__)
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 constexpr bool kSanitised = true;
 #else
 constexpr bool kSanitised = false;
@@ -893,7 +893,7 @@ bool InstallCrashHandler(const CrashOptions &options)
 	{
 		Core::Log(
 		    Core::Severity::Info, kCrash,
-		    "No crash handler: the address sanitiser reports fatal signals in this build");
+		    "No crash handler: the sanitiser reports fatal signals in this build");
 		return false;
 	}
 	std::string symboliser;
