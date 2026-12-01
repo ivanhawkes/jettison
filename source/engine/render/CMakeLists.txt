@@ -127,6 +127,7 @@ jettison_add_module(render
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
 		tests/LargeWorldTests.cpp
+		tests/MaterialCacheTests.cpp
 		tests/MaterialTests.cpp
 		tests/MeshletCullTests.cpp
 		tests/ModelTests.cpp

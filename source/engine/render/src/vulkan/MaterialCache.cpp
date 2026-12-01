@@ -395,8 +395,11 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			const Program &program = GetProgram(definition.program);
 			ResolvedMaterial resolved = ResolveMaterial(program.definition, definition, virtualPath);
 
-			// Every path is checked before any is loaded, so a bad one cannot strand the handles
-			// taken before it.
+			// Every path is checked, and the pipelines built (a variant's for the first time can fail,
+			// its SPIR-V mid-edit), before any texture is loaded or released, so a failure cannot
+			// strand the handles taken before it or leave the material holding ones it gave back.
+			const Binding pipelines =
+			    Pipelines(definition.program, program.definition, resolved.variants);
 			for (const std::string &path : resolved.textures)
 				if (!path.empty() && !Vfs::FileSystem::IsValidPath(path))
 					throw std::runtime_error("texture '" + path + "' is not a virtual path");
@@ -410,8 +413,6 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			for (const auto &texture : material.textures)
 				if (!texture.IsNull())
 					m_resources.Release(texture);
-			const Binding pipelines =
-			    Pipelines(definition.program, program.definition, resolved.variants);
 			material.textures = textures;
 			material.resolved = std::move(resolved);
 			material.bound.clear();

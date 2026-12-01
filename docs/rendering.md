@@ -429,7 +429,9 @@ and the dev tools' own shader (`imgui.frag`) are not read again.
 
 `MaterialCache` loads materials and their textures through the resource manager, and takes a
 texture's new element into the material's block when it reloads. A material that cannot be drawn (its program missing,
-or a parameter its program lacks) is logged once, and the draw falls back to the model's own. A
+a parameter its program lacks, or a variant whose pipeline does not build) is logged once, and the draw
+falls back to the model's own; a reload that fails so keeps the textures the material held, taking
+none, until a reload draws. A
 draw with no material of its own draws its model's, each primitive's in a block of its own: a cooked
 model's library materials (below), and a model that was not cooked, or a procedural shape, the
 default program with its own base-colour texture.
