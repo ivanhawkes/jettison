@@ -20,6 +20,7 @@ constexpr std::string_view kThickness = "thickness";
 constexpr std::string_view kVolume = "volume";
 constexpr std::string_view kDiffuseTransmission = "diffuseTransmission";
 constexpr std::string_view kSkin = "skin";
+constexpr std::string_view kAlphaBlend = "alphaBlend";
 
 // The glTF specification's defaults for what has no extension of its own to say it is used.
 constexpr float kDefaultEmissiveStrength = 1.0f;
@@ -27,6 +28,9 @@ constexpr float kDefaultIor = 1.5f;
 
 // A vec4's unused channels.
 constexpr float kUnused = 0.0f;
+
+// alphaBlend's x for a material that blends.
+constexpr float kBlends = 1.0f;
 } // namespace
 
 
@@ -93,6 +97,8 @@ std::vector<MaterialValue> MaterialValues(
 		     {subsurface->radius[0] * subsurface->scale, subsurface->radius[1] * subsurface->scale,
 		      subsurface->radius[2] * subsurface->scale, subsurface->weight},
 		     {}});
+	if (material.alphaMode == fastgltf::AlphaMode::Blend)
+		values.push_back({kAlphaBlend, {kBlends, kUnused, kUnused, kUnused}, {}});
 	return values;
 }
 

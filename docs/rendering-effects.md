@@ -89,6 +89,18 @@ less through and reflects more towards its edges. Nothing bends on its way throu
 is `mesh` with transmission ([refraction](#refraction)). The program's parameters are `tint` (with a texture of the same
 name), `surface` (x is the roughness) and `emissive`.
 
+**Blended surfaces.** A glTF material whose `alphaMode` is `BLEND` is drawn by `mesh`'s
+`alphaBlend` variant ([program variants](rendering.md#program-variants)), which the cook gives it
+([the principled parameters](rendering.md#the-principled-parameters)) and which makes it
+transparent. It is shaded as any `mesh` material and covers its base colour's alpha of what is
+behind it, as glTF has it: its light times the alpha is *A*, and one less the alpha, in every colour,
+*T*. One that reflects nothing, a black dielectric with no specular, only darkens what is behind it,
+and gathers no light, which would come to none: MetaHuman's eye occlusion shell is such, darkening the
+eye towards the lids. The generated eye's occlusion and tear line are blended so
+([eyes](rendering.md#eyes)), the shell's centre deeper than the tear line's, so it is drawn first;
+lit, the two cost 0.626 ms of the opaque pass with the eye filling a 1920 × 1080 frame's width on the
+5060 Ti, and 0.177 ms with the shell gathering none.
+
 A planet's air is not drawn over a transparent draw, as it is not over an opaque mesh
 ([J27](roadmap.md#j27)).
 
@@ -480,8 +492,9 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
 
 ## Limits and open work
 
-- No soft particles, sorting within an emitter, tinted transparent shadows, or glTF `BLEND`
-  primitives (they draw opaque): [J24](roadmap.md#j24).
+- No soft particles, sorting within an emitter, or tinted transparent shadows:
+  [J24](roadmap.md#j24). Blended draws are sorted by their centres, not their surfaces, so two that
+  interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency).
 - Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface

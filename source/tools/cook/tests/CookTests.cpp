@@ -1356,6 +1356,26 @@ TEST_CASE(
 }
 
 
+TEST_CASE("A glTF material's BLEND alpha mode is read into its library material as alphaBlend")
+{
+	const Fixture fixture{"alpha-blend"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	const std::string material = R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})";
+	EditModel(fixture, material, R"("alphaMode":"BLEND",)" + material);
+	REQUIRE(fixture.Run().refusals.empty());
+	const std::string derived = "models/terrain.panel.material.yaml";
+	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
+	CHECK(
+	    CookedLibrary{fixture.output / derived}.parameters.at("alphaBlend") ==
+	    std::vector<float>{1, 0, 0, 0});
+
+	// MASK is J59's, and gives nothing, as OPAQUE does: the material is the file's.
+	EditModel(fixture, R"("alphaMode":"BLEND",)", R"("alphaMode":"MASK",)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+}
+
+
 TEST_CASE("A library material file's own values and textures stand over the glTF material's")
 {
 	const Fixture fixture{"principled-file"};

@@ -41,6 +41,7 @@ set(test_meshes
 	models/characters/face.glb
 	models/props/window.glb
 	models/props/material-ball.glb
+	models/characters/eye.glb
 )
 list(TRANSFORM test_meshes PREPEND "${content_source}/")
 add_custom_command(

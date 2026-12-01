@@ -193,3 +193,68 @@ png('face-wrinkles-mask.png', mask([
 png('face-wrinkles-mask-b.png', mask([
     lambda u, v: box(u, v, 0.48, 0.52, 0.25, 0.34),
     lambda u, v: 0.0, lambda u, v: 0.0, lambda u, v: 0.0]))
+
+# The generated eye's maps (source/test/test_meshes.cpp's eye; docs/rendering.md, "Eyes"), over the
+# texture coordinates of its front, u = 0.5 + x / 24 mm and v = 0.5 - y / 24 mm, as MetaHuman paints an
+# eye about the map's centre, into source/test/content/textures/characters/eye:
+#   cp eye-color.png eye-occlusion-color.png eye-tear-line-color.png \
+#       source/test/content/textures/characters/eye/
+# eye-color: the iris, 6 mm in radius (0.25 of the map), its fibres round a pupil of 1.8 mm, and the
+# sclera, paler to the centre, painted flat: the limbal ring is the shader's. eye-occlusion-color: the
+# occlusion shell's alpha, over the same coordinates, darkest at the opening's edge and towards the
+# upper lid. eye-tear-line-color: the tear line's alpha, u along the lower lid and v across it.
+import math
+EYE = 512
+def smooth(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+random.seed(11)
+fibres = [(random.randint(20, 90), random.uniform(0, 2 * math.pi), random.uniform(0.3, 1.0))
+          for _ in range(9)]
+def eye_colour(u, v):
+    x, y = u - 0.5, v - 0.5
+    r = math.hypot(x, y)
+    if r < 0.075:
+        return (0.02, 0.02, 0.025)
+    if r < 0.25:
+        angle = math.atan2(y, x)
+        fibre = sum(w * math.sin(n * angle + p + 9 * r) for n, p, w in fibres) / 9
+        within = (r - 0.075) / 0.175
+        inner, outer = (0.55, 0.38, 0.18), (0.24, 0.42, 0.52)
+        mix = smooth(0.15, 0.45, within)
+        c = [a + (b - a) * mix for a, b in zip(inner, outer)]
+        return tuple(min(max(x * (0.85 + 0.35 * fibre), 0.0), 1.0) for x in c)
+    pink = smooth(0.3, 0.5, r)
+    return (0.93, 0.89 - 0.08 * pink, 0.86 - 0.1 * pink)
+# Two by two samples a texel, averaged in linear light, then written as sRGB.
+def srgb(c):
+    c = c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+    return int(round(min(max(c, 0.0), 1.0) * 255))
+def painted(size_x, size_y, paint):
+    rows = []
+    for j in range(size_y):
+        row = []
+        for i in range(size_x):
+            acc = [0.0] * 4
+            for dj in (0.25, 0.75):
+                for di in (0.25, 0.75):
+                    s = paint((i + di) / size_x, (j + dj) / size_y)
+                    for k in range(len(s)):
+                        acc[k] += s[k] / 4
+            row.append(tuple(srgb(c) for c in acc[:3]) + ((int(round(acc[3] * 255)),) if len(paint(0.5, 0.5)) == 4 else ()))
+        rows.append(row)
+    return rows
+png('eye-color.png', painted(EYE, EYE, eye_colour))
+# The occlusion: the opening's almond (half-width 11.5 mm, 6 mm above the axis, 5 mm below) in
+# millimetres over the map's 24.
+def occlusion(u, v):
+    x, y = (u - 0.5) * 24, (0.5 - v) * 24
+    q = math.hypot(x / 11.5, y / (6.0 if y >= 0 else 5.0))
+    edge = 0.85 * smooth(0.55, 1.0, q)
+    top = 0.35 * smooth(-2.0, 6.0, y)
+    return (1.0, 1.0, 1.0, min(edge + top * (1 - edge), 1.0))
+png('eye-occlusion-color.png', painted(256, 256, occlusion))
+def tear(u, v):
+    taper = smooth(0.0, 0.15, u) * smooth(0.0, 0.15, 1 - u)
+    return (1.0, 1.0, 1.0, 0.6 * taper * math.exp(-((v - 0.4) / 0.25) ** 2))
+png('eye-tear-line-color.png', painted(128, 32, tear))

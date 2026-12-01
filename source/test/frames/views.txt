@@ -135,3 +135,11 @@ tags --scene $CONTENT/scene/tags.yaml --run tag|face-console|face.mood.surprised
 # rims wider.
 skin --scene $CONTENT/scene/skin.yaml
 skin-backlight --scene $CONTENT/scene/skin-backlight.yaml
+# The eye's bench (scene/eye.yaml, J58b): the generated eye in its lids under a key light from the
+# front left, seen square on: the iris under the cornea with its limbal ring and the sun's highlight
+# on the cornea, the sclera, the occlusion's shade along the lids, darkest in the corners and under the
+# upper lid, and the tear line's wet band along the lower lid. Then with the camera swung 34 degrees
+# to the right, where the cornea's refraction moves the pupil towards the viewer, off where it is
+# painted.
+eye --scene $CONTENT/scene/eye.yaml
+eye-angle --scene $CONTENT/scene/eye.yaml --run orbit|0.6|0.1|0.07|eye

@@ -326,7 +326,8 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   should pre-integrated skin fall short of MetaHuman's look close up
   ([J80](#j80-screen-space-subsurface-if-skin-asks)); and RigLogic itself
   ([J81](#j81-riglogic-and-dna-in-the-engine)). The eye material built to its eye meshes, and
-  their blended overlays (the eye occlusion and the tear line), are [J58b](#j58b-the-eye-material-and-its-overlays)'s.
+  their blended overlays (the eye occlusion and the tear line), are built
+  ([J58b](#j58b-the-eye-material-and-its-overlays)); J76 checks them on a MetaHuman's.
 - **What stays out.** Strand hair (MetaHuman's grooms): its cards are used. Unreal's materials as
   such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
   the repository: Epic's terms allow a MetaHuman in another engine since UE 5.6, but the test content
@@ -372,7 +373,7 @@ Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`
 ### Skin, eyes and hair
 
 - **Skin** is pre-integrated (Penner and Borshukov, *GPU Pro 2*, 2011). A lookup texture of scattering by light angle and curvature is made once, and the forward shader reads it, so no pass or buffer is added. Thin ears in backlight are its known weakness. As built (J58a): `mesh`'s `skin` variant, its curvature from screen-space derivatives of the deformed surface rather than cooked per vertex ([decided](decisions.md#rendering)), so a face's material takes it with the wrinkles ([skin](rendering.md#skin)).
-- **Eyes** have a material of their own: refraction of the iris under the cornea by parallax, and a wet highlight.
+- **Eyes** are `mesh`'s `eye` variant, built to MetaHuman's eyeball (J58b): the iris read through the cornea by parallax, its limbal ring, the sclera's skin and the wet specular; the eye occlusion and the tear line over it are glTF `BLEND` materials, drawn blended ([eyes](rendering.md#eyes)).
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
   - alpha to coverage under MSAA until [J49](roadmap.md#j49) replaces MSAA, then a dither that temporal AA resolves;
@@ -406,6 +407,7 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 
 - a jointed figure with several mesh nodes;
 - a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`);
+- an eye built as MetaHuman's is, an eyeball with a cornea, lids and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
 - walk, run and strafe clips with foot contacts the cook finds;
 - hair-card strips.
 
@@ -597,7 +599,7 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 
 ### J58. Skin and eyes
 
-Two steps, split on 2026-12-01. A MetaHuman's face and eyes drawn by J76's check, outside the gate, waits on [J76](#j76-a-metahuman-through-the-pipeline).
+Two steps, split on 2026-12-01, both done that day. A MetaHuman's face and eyes drawn by J76's check, outside the gate, waits on [J76](#j76-a-metahuman-through-the-pipeline).
 
 #### J58a. Skin
 
@@ -608,8 +610,10 @@ Done on 2026-12-01 ([history](history.md#j58a)), with [J74](roadmap.md#j74)e, Bl
 
 #### J58b. The eye material and its overlays
 
-- **Delivers.** The eye material, built to MetaHuman's eye meshes, as a material definition with its parameters; their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives ([J24](roadmap.md#j24)'s row, taken here).
-- **Exit criterion.** Reference views of the generated face with the eye material at two angles.
+Done on 2026-12-01 ([history](history.md#j58b)).
+
+- **Delivers.** The eye material, built to MetaHuman's eye meshes, as `mesh`'s `eye` variant with its parameters ([eyes](rendering.md#eyes)); their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives by `mesh`'s `alphaBlend` variant ([J24](roadmap.md#j24)'s row, taken here; [transparency](rendering-effects.md#transparency)).
+- **Exit criterion.** Reference views of the generated eye, with its occlusion and tear line, square on and at an angle, where the iris's refraction shows; `BrdfTests` checks the eye's GLSL against `scripts/brdf-reference.py`; every other reference view unchanged; the cost on the 5060 Ti recorded.
 
 ### J59. Hair cards and alpha-tested materials
 
@@ -709,7 +713,7 @@ Done on 2026-12-01 ([history](history.md#j58a)), with [J74](roadmap.md#j74)e, Bl
 | [J21](roadmap.md#j21) | Lip sync needs a voice's play position from audio |
 | [J74](roadmap.md#j74) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](roadmap.md#j22) | A sequence's tag tracks and keyed weights drive faces (J52d) |
-| [J24](roadmap.md#j24) | Its glTF `BLEND` row moves to J58, for MetaHuman's eye overlays |
+| [J24](roadmap.md#j24) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](history.md#j58b)) |
 | [J43](history.md#j43) | J79 streams textures through its ranged reads, as J43 streams pages |
 | [J71](roadmap.md#j71) | J79's finer mips arrive under its texture fade |
 | [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |

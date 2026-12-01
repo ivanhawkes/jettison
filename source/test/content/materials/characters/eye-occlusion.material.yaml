@@ -1,0 +1,14 @@
+# The generated eye's occlusion shell (source/test/test_meshes.cpp names its material so, its alphaMode
+# BLEND, which the cook gives as alphaBlend): black, reflecting nothing, so it only takes its alpha of
+# the eye behind it, the map's (scripts/make-sample-textures.py), darkest at the lids and under the
+# upper one, as MetaHuman's eye occlusion darkens the eye.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0, 0, 0, 1]
+  - name: specular
+    value: [1, 1, 1, 0]
+textures:
+  - slot: baseColor
+    path: textures/characters/eye/eye-occlusion-color.png

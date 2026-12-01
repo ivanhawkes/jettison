@@ -62,6 +62,20 @@ parameters:
   # times its Subsurface Scale), a its Subsurface Weight, the share of the diffuse lobe that scatters.
   - name: skin
     default: [0, 0, 0, 0]
+  # The eye (docs/rendering.md, "Eyes"), the EYE variant's, for an eyeball whose base colour map holds
+  # the iris about the map's centre, as MetaHuman's does: x the iris's radius in texture coordinates, y
+  # its radius in metres, which turn the one into the other, z the cornea's height above the iris at
+  # its centre in metres. The iris is read refracted by the cornea at the ior parameter's index.
+  - name: iris
+    default: [0, 0, 0, 0]
+  # The EYE variant's limbal ring: x its half-width in texture coordinates, y how much of the colour it
+  # takes at the iris's rim, 0 to 1.
+  - name: limbus
+    default: [0, 0, 0, 0]
+  # x: 1 for glTF's alphaMode BLEND, the ALPHA_BLEND variant's: the material is transparent, covering
+  # the base colour's alpha of what is behind it. The cook gives it from a glTF material's alphaMode.
+  - name: alphaBlend
+    default: [0, 0, 0, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -159,3 +173,12 @@ variants:
 # Pre-integrated skin, brdf.glsl's kLobeSkin.
   - name: skin
     parameters: [skin]
+# The eye, mesh.frag's kVariantEye: the iris refracted by the cornea, its limbal ring, and the skin,
+# where a material has it, on the sclera alone.
+  - name: eye
+    parameters: [iris, limbus]
+# glTF's BLEND, mesh.frag's kVariantAlphaBlend: drawn among the transparent draws, blended by its alpha
+# (docs/rendering-effects.md, "Transparency").
+  - name: alphaBlend
+    parameters: [alphaBlend]
+    blend: Transparent

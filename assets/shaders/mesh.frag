@@ -3,6 +3,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #include "draw.glsl"
+#include "eye.glsl"
 #include "frame.glsl"
 #include "lighting.glsl"
 #include "material.glsl"
@@ -63,6 +64,14 @@ layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 const uint kWrinkleMaskMaps = 14u;
 // Pre-integrated skin's: rgb the scattering radius by colour in metres, a the share that scatters.
 const uint kSkin = 15u;
+// The eye's (eye.glsl): x the iris's radius in texture coordinates, y in metres, z the cornea's
+// height above it at its centre in metres; and its limbal ring's half-width in texture coordinates and
+// strength.
+const uint kIris = 16u;
+const uint kLimbus = 17u;
+
+// Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
+const vec2 kIrisCentre = vec2(0.5);
 
 // The least the surface can move across a pixel that the skin's curvature is measured over, in
 // metres: a floor that keeps the quotient finite, far below a pixel's footprint at any distance a
@@ -75,8 +84,12 @@ const float kMinSkinFootprint = 1.0e-9;
 layout(constant_id = 0) const uint kVariants = 0u;
 
 // The variant after the opaque and transmissive lobes (mesh.program.yaml's sixth): the wrinkles, which
-// are no lobe; the skin after it is brdf.glsl's kLobeSkin.
+// are no lobe; the skin after it is brdf.glsl's kLobeSkin. Then the eye and glTF's BLEND, no lobes
+// either.
 const uint kVariantWrinkles = 1u << 5u;
+const uint kVariantEye = 1u << 7u;
+const uint kVariantAlphaBlend = 1u << 8u;
+const uint kVariantsNotLobes = kVariantWrinkles | kVariantEye | kVariantAlphaBlend;
 #endif
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
@@ -97,6 +110,11 @@ layout(location = 5) in vec3 fragObjectNormal;
 layout(location = 9) flat in vec4 fragEmissiveScale;
 
 layout(location = 0) out vec4 outColor;
+#ifndef TRIPLANAR
+// What a blended surface lets through of what is behind it (ALPHA_BLEND), which the transparent pass's
+// blend multiplies it by (BlendMode::Transmissive); no other pipeline blends with it.
+layout(location = 0, index = 1) out vec4 outThrough;
+#endif
 
 #ifdef TRIPLANAR
 // The texture projected along each object axis, weighted by how squarely the surface faces it.
@@ -132,7 +150,7 @@ vec3 OpaqueBehind(vec3 renderPosition, float roughness, float ior)
 Lobes PrincipledLobes(vec3 normal, float roughness)
 {
 	Lobes lobes = NoLobes();
-	lobes.mask = kVariants & ~kVariantWrinkles;
+	lobes.mask = kVariants & ~kVariantsNotLobes;
 	if ((kVariants & kLobeSpecular) != 0u)
 	{
 		vec4 specular = MaterialParameter(kSpecular) *
@@ -231,6 +249,45 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 	}
 	return lobes;
 }
+
+// What the eye variant makes of the surface: where its base colour map is read, the iris's refracted by
+// the cornea; the share of the colour the limbal ring leaves; and how much of it is sclera, which
+// alone takes the skin.
+struct EyeSurface
+{
+	vec2 coord;
+	float darkening;
+	float sclera;
+};
+
+EyeSurface ReadEye(vec2 coord)
+{
+	EyeSurface eye = EyeSurface(coord, 1.0, 1.0);
+	vec4 iris = MaterialParameter(kIris);
+	vec4 limbus = MaterialParameter(kLimbus);
+	if (iris.x <= 0.0)
+		return eye;
+	float distance = length(coord - kIrisCentre);
+
+	// The way to the iris, in metres along the surface, is read in texture coordinates along the
+	// tangent and the bitangent, which runs up the map as v runs down it (normal_map.glsl); a vertex
+	// with no tangent sees the iris where it is painted.
+	if (iris.y > 0.0 && dot(fragTangent.xyz, fragTangent.xyz) != 0.0)
+	{
+		vec3 normal = normalize(fragNormal);
+		vec3 tangent = normalize(fragTangent.xyz);
+		vec3 bitangent = fragTangent.w * cross(normal, tangent);
+		vec3 way = IrisParallax(
+		    normal, normalize(-fragRenderPosition), CorneaHeight(distance, iris.x, iris.z),
+		    max(MaterialParameter(kIor).x, 1.0));
+		eye.coord += vec2(dot(way, tangent), -dot(way, bitangent)) * (iris.x / iris.y);
+		distance = length(eye.coord - kIrisCentre);
+	}
+	eye.darkening = LimbalDarkening(distance, iris.x, limbus.x, limbus.y);
+	eye.sclera =
+	    limbus.x > 0.0 ? smoothstep(iris.x, iris.x + limbus.x, distance) : step(iris.x, distance);
+	return eye;
+}
 #endif
 
 void main()
@@ -249,7 +306,11 @@ void main()
 	vec3 emissiveTexel = SampleTriplanar(kEmissiveTexture, projected, weights).rgb;
 	vec4 surfaceTexel = SampleTriplanar(kOrmTexture, projected, weights);
 #else
-	vec4 baseTexel = MaterialTexture(kBaseColorTexture, MaterialTexCoord(kBaseColorTexture));
+	EyeSurface eye = EyeSurface(MaterialTexCoord(kBaseColorTexture), 1.0, 1.0);
+	if ((kVariants & kVariantEye) != 0u)
+		eye = ReadEye(eye.coord);
+	vec4 baseTexel = MaterialTexture(kBaseColorTexture, eye.coord);
+	baseTexel.rgb *= eye.darkening;
 	vec3 emissiveTexel = MaterialTexture(kEmissiveTexture, MaterialTexCoord(kEmissiveTexture)).rgb;
 	vec4 surfaceTexel = MaterialTexture(kOrmTexture, MaterialTexCoord(kOrmTexture));
 #endif
@@ -298,16 +359,39 @@ void main()
 	Lobes lobes = NoLobes();
 #ifndef TRIPLANAR
 	lobes = PrincipledLobes(normal, surface.roughness);
+	lobes.skinWeight *= eye.sclera;
+	lobes.skinSoftening *= eye.sclera;
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
-	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials"). A refractive
-	// surface is drawn over the opaque one the passes saw, so it takes none of theirs.
+	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials"). A refractive or
+	// blended surface is drawn over the opaque one the passes saw, so it takes none of theirs.
 	float access = SurfaceAmbientAccess();
 #ifndef TRIPLANAR
-	if ((kVariants & kLobeTransmission) != 0u)
+	if ((kVariants & (kLobeTransmission | kVariantAlphaBlend)) != 0u)
 		access = 1.0;
 #endif
-	vec3 lit = ShadeSurfaceSunlit(
-	    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
-	outColor = vec4(lit + emissiveTexel * emissive.rgb * emissive.a, albedo.a);
+	// A blended surface that reflects nothing, a black dielectric with no specular and no other lobe, as
+	// an eye occlusion is, only darkens what is behind it: it gathers no light, which would come to none.
+	bool darkensOnly = false;
+#ifndef TRIPLANAR
+	darkensOnly = (kVariants & kVariantAlphaBlend) != 0u && albedo.rgb == vec3(0.0) &&
+	              surface.metallic == 0.0 && lobes.dielectricF90 == 0.0 &&
+	              (lobes.mask & ~kLobeSpecular) == 0u;
+#endif
+	vec3 lit = vec3(0.0);
+	if (!darkensOnly)
+		lit = ShadeSurfaceSunlit(
+		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
+	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
+#ifndef TRIPLANAR
+	// glTF's BLEND: the surface covers its alpha of what is behind it, all its light taken by that share.
+	if ((kVariants & kVariantAlphaBlend) != 0u)
+	{
+		float coverage = clamp(albedo.a, 0.0, 1.0);
+		outColor = vec4(colour * coverage, 0.0);
+		outThrough = vec4(vec3(1.0 - coverage), 1.0);
+		return;
+	}
+#endif
+	outColor = vec4(colour, albedo.a);
 }

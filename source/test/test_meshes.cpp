@@ -33,7 +33,7 @@
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
 // characters' jointed figure: three meshes, two skins and a clip, and a face of ARKit's 52 shapes and a
 // clip of their weights (docs/characters.md), a window of an opaque frame and a glass pane in one
-// mesh, and the material balls' sphere. The same
+// mesh, the material balls' sphere, and an eye with its lids and its blended overlays. The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -329,6 +329,9 @@ struct Surface
 	glm::vec4 colour;
 	float metallic;
 	float roughness;
+
+	// Its alphaMode, which the cook carries into the library material (BLEND as alphaBlend).
+	fastgltf::AlphaMode alphaMode{fastgltf::AlphaMode::Opaque};
 };
 
 constexpr Surface kRock{"asteroid-rock", {0.42f, 0.38f, 0.34f, 1.0f}, 0.0f, 0.9f};
@@ -374,6 +377,68 @@ constexpr int kBallSegments = 64;
 constexpr int kBallRings = 32;
 
 constexpr Surface kBall{"lobe-plain", {0.6f, 0.1f, 0.08f, 1.0f}, 0.0f, 0.5f};
+
+// The eye (docs/characters.md, "Test content"), built as MetaHuman's is: an eyeball whose cornea bulges
+// over its front, its texture coordinates its x and y across the front, so the iris painted about the
+// map's centre is under the cornea; an eye occlusion shell over it and a tear line along the lower lid,
+// each blended (glTF's BLEND); and lids round it, skin out into a patch of face, through whose opening
+// the eye shows. Metres, the eye looking along +Z from its centre.
+constexpr std::string_view kEyePath = "models/characters/eye.glb";
+
+constexpr float kEyeRadius = 0.012f;
+
+// How far from the eye's axis the cornea reaches, and how far its bulge stands over the sphere at its
+// centre.
+constexpr float kCorneaRim = 0.006f;
+
+constexpr float kCorneaBulge = 0.0018f;
+
+constexpr int kEyeRings = 48;
+
+constexpr int kEyeSegments = 64;
+
+// The occlusion shell: the eyeball's front half, this far over it.
+constexpr float kOcclusionLift = 0.00005f;
+
+// The lids: a height field over the eye's front, kLidHeight high at the axis falling as a Gaussian of
+// kLidSpread, over the eyeball outside the opening, by 0.2 mm at the least; out to a patch of
+// kLidPatchRadius. The opening is an almond of two half ellipses, its half-width and its heights above
+// and below the axis.
+constexpr float kLidHeight = 0.013f;
+
+constexpr float kLidSpread = 0.00965f;
+
+constexpr float kLidPatchRadius = 0.1f;
+
+constexpr float kOpeningHalfWidth = 0.0115f;
+
+constexpr float kOpeningTop = 0.006f;
+
+constexpr float kOpeningBottom = 0.005f;
+
+constexpr int kLidRings = 24;
+
+constexpr int kLidSegments = 96;
+
+// The tear line: a strip along the lower lid's edge, from this far out on the lid to this far in on
+// the eye, lifted this far over what it lies on.
+constexpr float kTearOutside = 0.0004f;
+
+constexpr float kTearInside = 0.0008f;
+
+constexpr float kTearLift = 0.00005f;
+
+constexpr int kTearSegments = 48;
+
+constexpr Surface kEyeball{"eye", {0.9f, 0.88f, 0.86f, 1.0f}, 0.0f, 0.1f};
+
+constexpr Surface kLids{"eye-lid", {0.8f, 0.55f, 0.45f, 1.0f}, 0.0f, 0.5f};
+
+constexpr Surface kEyeOcclusion{
+    "eye-occlusion", {0.0f, 0.0f, 0.0f, 1.0f}, 0.0f, 1.0f, fastgltf::AlphaMode::Blend};
+
+constexpr Surface kTearLine{
+    "eye-tear-line", {0.6f, 0.4f, 0.38f, 1.0f}, 0.0f, 0.05f, fastgltf::AlphaMode::Blend};
 
 struct Mesh
 {
@@ -1175,6 +1240,7 @@ struct GlbBuilder
 		    surface.colour.r, surface.colour.g, surface.colour.b, surface.colour.a};
 		material.pbrData.metallicFactor = surface.metallic;
 		material.pbrData.roughnessFactor = surface.roughness;
+		material.alphaMode = surface.alphaMode;
 		asset.materials.push_back(std::move(material));
 
 		fastgltf::Primitive primitive{};
@@ -1695,6 +1761,192 @@ std::vector<std::byte> WriteFace()
 	glb.meshExtras += std::format(R"(,"{}"],"wrinkleRegions":{}}})", kForeheadChannel, kFaceRegions);
 	return glb.Export(root, "face");
 }
+
+
+// The eyeball's radius along a direction at an angle from its front: the sphere's, with the cornea's
+// bulge over it, a dome eased to nothing at the cornea's rim.
+float EyeballRadius(float polar)
+{
+	const float fromAxis = kEyeRadius * std::sin(polar);
+	if (polar >= kPi / 2.0f || fromAxis >= kCorneaRim)
+		return kEyeRadius;
+	const float within = fromAxis / kCorneaRim;
+	const float eased = 1.0f - (within * within);
+	return kEyeRadius + (kCorneaBulge * eased * eased);
+}
+
+
+// The eyeball's surface's height over its centre's plane at a point across its front, the radius
+// found again at the angle it gives.
+float EyeballHeight(glm::vec2 at)
+{
+	const float across = glm::length(at);
+	float radius = EyeballRadius(std::asin(std::min(across / kEyeRadius, 1.0f)));
+	constexpr int kRefinements = 8;
+	for (int refinement = 0; refinement < kRefinements; ++refinement)
+		radius = EyeballRadius(std::asin(std::min(across / radius, 1.0f)));
+	return std::sqrt(std::max(0.0f, (radius * radius) - (across * across)));
+}
+
+
+// Texture coordinates over a square of the half-width about the eye's axis, v down the image.
+glm::vec2 AcrossFront(glm::vec2 at, float halfWidth)
+{
+	return {0.5f + (at.x / (2.0f * halfWidth)), 0.5f - (at.y / (2.0f * halfWidth))};
+}
+
+
+// Rings of a fixed count of vertices about the eye's axis, after a first vertex on the axis when the
+// first ring is one: each ring's triangles to the next, its front the side the rings run out to,
+// counter-clockwise about +Z. A last ring of one closes it.
+void JoinRings(Mesh &mesh, int rings, int segments, bool openFirst, bool closeLast)
+{
+	const auto count = static_cast<std::uint32_t>(segments);
+	const std::uint32_t first = openFirst ? 0 : 1;
+	const auto vertex = [&](int ring, std::uint32_t segment)
+	{ return first + (static_cast<std::uint32_t>(ring) * count) + (segment % count); };
+	for (std::uint32_t segment = 0; segment < count; ++segment)
+	{
+		if (!openFirst)
+			mesh.indices.insert(mesh.indices.end(), {0, vertex(0, segment), vertex(0, segment + 1)});
+		for (int ring = 0; ring + 1 < rings; ++ring)
+		{
+			const std::uint32_t a = vertex(ring, segment);
+			const std::uint32_t b = vertex(ring, segment + 1);
+			const std::uint32_t c = vertex(ring + 1, segment + 1);
+			const std::uint32_t d = vertex(ring + 1, segment);
+			mesh.indices.insert(mesh.indices.end(), {a, d, c, a, c, b});
+		}
+		if (closeLast)
+		{
+			const auto last = static_cast<std::uint32_t>(mesh.positions.size() - 1);
+			mesh.indices.insert(
+			    mesh.indices.end(), {vertex(rings - 1, segment), last, vertex(rings - 1, segment + 1)});
+		}
+	}
+}
+
+
+// The eyeball, or a shell over it from its front to an angle, lifted over it.
+Mesh MakeEyeShell(float lastPolar, float lift, bool closed)
+{
+	Mesh mesh;
+	const auto place = [&](float polar, float around)
+	{
+		const float radius = EyeballRadius(polar) + lift;
+		const glm::vec3 position{
+		    radius * std::sin(polar) * std::cos(around), radius * std::sin(polar) * std::sin(around),
+		    radius * std::cos(polar)};
+		mesh.positions.push_back(position);
+		mesh.texCoords.push_back(AcrossFront({position.x, position.y}, kEyeRadius));
+	};
+	place(0.0f, 0.0f);
+	const int rings = closed ? kEyeRings - 1 : kEyeRings;
+	for (int ring = 1; ring <= rings; ++ring)
+		for (int segment = 0; segment < kEyeSegments; ++segment)
+			place(
+			    lastPolar * static_cast<float>(ring) / static_cast<float>(kEyeRings),
+			    kTau * static_cast<float>(segment) / static_cast<float>(kEyeSegments));
+	if (closed)
+		place(lastPolar, 0.0f);
+	JoinRings(mesh, rings, kEyeSegments, false, closed);
+	return mesh;
+}
+
+
+float LidHeight(glm::vec2 at)
+{
+	return kLidHeight * std::exp(-glm::dot(at, at) / (2.0f * kLidSpread * kLidSpread));
+}
+
+
+// The opening's edge at an angle about the eye's axis, the upper half above it.
+glm::vec2 OpeningEdge(float angle)
+{
+	const float height = std::sin(angle) >= 0.0f ? kOpeningTop : kOpeningBottom;
+	return {kOpeningHalfWidth * std::cos(angle), height * std::sin(angle)};
+}
+
+
+// The lids, rings from the opening's edge out to the patch's, closer together towards the opening.
+Mesh MakeLids()
+{
+	Mesh mesh;
+	for (int ring = 0; ring <= kLidRings; ++ring)
+	{
+		const float out = static_cast<float>(ring) / static_cast<float>(kLidRings);
+		for (int segment = 0; segment < kLidSegments; ++segment)
+		{
+			const float angle = kTau * static_cast<float>(segment) / static_cast<float>(kLidSegments);
+			const glm::vec2 at = glm::mix(
+			    OpeningEdge(angle), kLidPatchRadius * glm::vec2{std::cos(angle), std::sin(angle)},
+			    out * out);
+			mesh.positions.emplace_back(at, LidHeight(at));
+			mesh.texCoords.push_back(AcrossFront(at, kLidPatchRadius));
+		}
+	}
+	JoinRings(mesh, kLidRings + 1, kLidSegments, true, false);
+	return mesh;
+}
+
+
+// The tear line, three rows along the lower lid's edge, from the eye out onto the lid: u along the
+// lid, v across it, 1 on the eye.
+Mesh MakeTearLine()
+{
+	Mesh mesh;
+	constexpr std::array kRows{
+	    std::pair{-kTearInside, 1.0f}, std::pair{0.0f, 0.4f}, std::pair{kTearOutside, 0.0f}};
+	for (int segment = 0; segment <= kTearSegments; ++segment)
+	{
+		const float along = static_cast<float>(segment) / static_cast<float>(kTearSegments);
+		const glm::vec2 edge = OpeningEdge(kPi + (kPi * along));
+		const glm::vec2 outwards = glm::normalize(edge);
+		for (const auto &[offset, across] : kRows)
+		{
+			const glm::vec2 at = edge + (outwards * offset);
+			mesh.positions.emplace_back(at, std::max(LidHeight(at), EyeballHeight(at)) + kTearLift);
+			mesh.texCoords.emplace_back(along, across);
+		}
+	}
+
+	// Each row's quads to the next, the rows running outwards, the segments counter-clockwise about +Z.
+	const auto rows = static_cast<std::uint32_t>(kRows.size());
+	for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(kTearSegments); ++segment)
+		for (std::uint32_t row = 0; row + 1 < rows; ++row)
+		{
+			const std::uint32_t a = (segment * rows) + row;
+			const std::uint32_t b = a + rows;
+			const std::uint32_t c = b + 1;
+			const std::uint32_t d = a + 1;
+			mesh.indices.insert(mesh.indices.end(), {a, d, c, a, c, b});
+		}
+	return mesh;
+}
+
+
+// The eye's four meshes, each with its texture coordinates, under one node each: the opaque eyeball
+// and lids, then the occlusion and the tear line.
+std::vector<std::byte> WriteEye()
+{
+	GlbBuilder glb;
+	const std::array parts{
+	    std::tuple{MakeEyeShell(kPi, 0.0f, true), "eyeball", kEyeball},
+	    std::tuple{MakeLids(), "eye-lids", kLids},
+	    std::tuple{MakeEyeShell(kPi / 2.0f, kOcclusionLift, false), "eye-occlusion", kEyeOcclusion},
+	    std::tuple{MakeTearLine(), "eye-tear-line", kTearLine}};
+	std::vector<std::size_t> nodes;
+	for (const auto &[mesh, name, surface] : parts)
+	{
+		const std::size_t texCoords =
+		    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+		glb.AddMesh(mesh, name, surface).attributes.push_back({"TEXCOORD_0", texCoords});
+		nodes.push_back(glb.AddNode(name, glm::vec3{0.0f}, {}));
+		glb.asset.nodes.back().meshIndex = glb.asset.meshes.size() - 1;
+	}
+	const std::size_t root = glb.AddNode("eye", glm::vec3{0.0f}, std::move(nodes));
+	return glb.Export(root, "eye");
+}
 } // namespace
 
 
@@ -1723,6 +1975,8 @@ int main(int argc, char **argv)
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFacePath).string());
 		Core::WriteFileDurably(root / kBallPath, WriteBall());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kBallPath).string());
+		Core::WriteFileDurably(root / kEyePath, WriteEye());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kEyePath).string());
 	}
 	catch (const std::exception &error)
 	{

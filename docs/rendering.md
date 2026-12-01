@@ -329,7 +329,7 @@ A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its param
 defaults), its texture slots (each with a fallback: white, black or a flat normal) and its blend,
 opaque or transparent. A material is checked against its program when it loads, not when it draws.
 Every scene program shares one layout. Its texture slots, up to 32 (`kMaterialTextureSlots`,
-the program format's limit), and up to sixteen parameters (`kMaxMaterialParameters`) are a block in the frame's material
+the program format's limit), and up to 32 parameters (`kMaxMaterialParameters`) are a block in the frame's material
 buffer: an index into the texture table for each slot, then the mesh's sets it reads, two vec4s
 ([texture coordinate sets](#texture-coordinate-sets)), then the parameters, which
 `material_block.glsl` and `material.glsl` read from the draw's offset (`MaterialTexture`,
@@ -405,7 +405,9 @@ in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it
 (`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
 parameter `wrinkleMasks` and seven slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
 `wrinkleMask3`) a face's material fills, then its skin (`skin`, `brdf.glsl`'s `kLobeSkin`,
-[skin](#skin)), a lobe again, so a face's material takes wrinkles and skin together.
+[skin](#skin)), a lobe again, so a face's material takes wrinkles and skin together, then the eye
+(`eye`, `kVariantEye`, [eyes](#eyes)) and glTF's `BLEND` (`alphaBlend`, `kVariantAlphaBlend`,
+whose blend is transparent, [transparency](rendering-effects.md#transparency)).
 
 <a id="programs-reloaded"></a>**Programs reloaded.** A developer who edits a shader rebuilds
 (`cmake --build` compiles the changed programs' SPIR-V into the build tree's `assets/shaders`, the
@@ -476,7 +478,7 @@ A material file sets them by those names: `normalScale` and the `normal` slot (t
 `specular` and the slots `specular` and `specularColor`, `clearcoat` and its three slots,
 `sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`),
 `diffuseTransmission`: fourteen parameters, and sixteen slots, each through the texture table like
-any other; and `skin` ([skin](#skin)), the block's sixteenth parameter. The cook reads a model's
+any other; and `skin` ([skin](#skin)). The cook reads a model's
 glTF material for them (`Geometry::MaterialValues`, `MaterialTextures`) and gives what the library
 file leaves unset: for each parameter the file does not name and each slot it does not fill, the
 glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
@@ -491,7 +493,10 @@ refused. Blender's subsurface comes another way, since its exporter writes none 
 Custom Properties on, `subsurfaceWeight`, `subsurfaceRadius` (three numbers) and `subsurfaceScale`
 by the Principled BSDF's sockets, each left out Blender's default (`GltfFile::Subsurface`; a weight
 outside 0 to 1, or a radius or scale negative or not numbers, refused naming the file). A weight above
-0 gives `skin`: the radius times the scale by colour, and the weight ([skin](#skin)). It is skin's
+0 gives `skin`: the radius times the scale by colour, and the weight ([skin](#skin)). A material whose
+`alphaMode` is `BLEND` gives `alphaBlend`, so it is drawn blended
+([transparency](rendering-effects.md#transparency)); `MASK` gives nothing until alpha-tested
+materials ([J59](characters.md#j59-hair-cards-and-alpha-tested-materials)). It is skin's
 profile whatever the material, so it suits faces; general subsurface (wax, marble) is not drawn. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
 `emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
 and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and
@@ -588,6 +593,36 @@ of the generated face, without skin and at 2 mm and 8 mm in red (`scene/skin.yam
 `scene/skin-backlight.yaml`, `materials/debug/skin-*.material.yaml`); the variant costs 0.060 ms of
 the opaque pass with a face filling a 1920 × 1080 frame on the 5060 Ti (0.632 to 0.692 ms, the sun
 alone). `BrdfTests` checks the diffusion and the BSDF with it against `scripts/brdf-reference.py`.
+
+<a id="eyes"></a>**Eyes.** An eyeball's material is `mesh`'s eighth variant, `eye` (`eye.glsl`), built
+to MetaHuman's eye: one surface, the cornea's, bulging over the eye's front, its base colour map the
+iris and the sclera painted flat about the map's centre, with the eye occlusion and the tear line over
+it as blended materials of their own. Its parameters are `iris` (the iris's radius in texture
+coordinates and in metres, and the cornea's height above it at its centre) and `limbus` (the ring's
+half-width and strength), with `ior`, the cornea's (1.376), which the specular lobe reflects at too:
+
+- **The iris under the cornea**, by parallax ([decided](decisions.md#rendering)): the view, refracted
+  into the cornea at its IOR, is followed down to the iris's plane, taken parallel to the surface at
+  the cornea's height above the iris (`CorneaHeight`, a dome from the height at the centre to
+  nothing at the iris's rim), and the iris is read that far along the surface (`IrisParallax`), in
+  texture coordinates by the tangent frame and the iris's radius in each unit. Seen from the side, the
+  pupil moves towards the viewer, off where it is painted. A vertex with no tangent sees the iris
+  where it is painted.
+- **The limbal ring** (`LimbalDarkening`): the colour darkened about the iris's rim, where it is
+  read.
+- **The sclera's soft diffuse**: the material's `skin` ([skin](#skin)) on the sclera alone, faded
+  out across the ring's width over the iris.
+- **The wet specular**: the base's own, at the cornea's IOR and the material's roughness, over the
+  iris and the sclera alike.
+
+The iris is lit by the cornea's normal: Unreal's eye lights it as a concave surface of its own beneath
+the cornea, which is not drawn. The `eye` and `eye-angle` reference views draw the generated eye
+(`models/characters/eye.glb`: the eyeball, lids, occlusion and tear line; `scene/eye.yaml`) square
+on and from 34 degrees to the side, where the pupil has moved. With the eye filling a 1920 × 1080
+frame's width on the 5060 Ti (the sun alone), the variant costs 0.014 ms of the opaque pass (1.012 to
+1.026 ms) and the two overlays 0.177 ms (0.849 ms without them)
+([transparency](rendering-effects.md#transparency)). `BrdfTests` checks `eye.glsl` against
+`scripts/brdf-reference.py`.
 
 ### Models and textures
 

@@ -224,3 +224,22 @@ def skinned(base, metal, rough, n, v, l, diffusion):
     return [(1-Fi)*c/math.pi*d + Fi*spec for Fi,c,d in zip(F,cd,diffusion)]
 print("skinned-front", skinned(base,metal,rough,n,v,l,[0.9,0.7,0.6]))
 print("skinned-behind", skinned(base,metal,rough,n,v,[-x for x in l],[0.2,0.05,0.01]))
+
+# --- J58b: the eye. The iris seen through the cornea by parallax: the view refracted into the cornea by
+# Snell's law from first principles, then followed down a height along the normal to a plane parallel to
+# the surface, the way there in the surface's plane; the cornea's height a dome over the iris; and the
+# limbal ring's darkening, a smoothstep either side of the iris's rim.
+def iris_parallax(n, v, height, ior):
+    i=[-x for x in v]; c=-dot(n,i); t=[x+c*y for x,y in zip(i,n)]
+    tt=[x/ior for x in t]; s=math.sqrt(1-dot(tt,tt))
+    r=[x-s*y for x,y in zip(tt,n)]
+    down=max(-dot(r,n),0.1)
+    return [(x-y*dot(r,n))*height/down for x,y in zip(r,n)]
+def cornea_height(d, radius, centre):
+    return centre*max(1-(d/radius)**2,0.0)
+def limbal_darkening(d, radius, width, strength):
+    a=min(abs(d-radius)/width,1.0)
+    return 1-strength*(1-a*a*(3-2*a))
+print("iris_parallax", iris_parallax(n,v,0.003,1.376), iris_parallax(norm([0.2,-0.1,1]),norm([-0.6,0.3,1]),0.002,1.376))
+print("cornea_height", cornea_height(0.1,0.25,0.003), cornea_height(0.3,0.25,0.003))
+print("limbal_darkening", limbal_darkening(0.24,0.25,0.03,0.6), limbal_darkening(0.3,0.25,0.03,0.6))

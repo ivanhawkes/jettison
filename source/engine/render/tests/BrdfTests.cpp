@@ -28,6 +28,7 @@ namespace Glsl
 {
 using namespace glm;
 #include "brdf.glsl"
+#include "eye.glsl"
 #include "tonemap.glsl"
 } // namespace Glsl
 
@@ -410,7 +411,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	contents << file.rdbuf();
 	const Jettison::Render::ProgramDefinition program =
 	    Jettison::Render::ReadProgram(contents.str(), "mesh");
-	REQUIRE(program.variants.size() == 7);
+	REQUIRE(program.variants.size() == 9);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -443,6 +444,15 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(bit(6) == Glsl::kLobeSkin);
 	CHECK(program.parameters.at(15).name == "skin");
 	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeSkin) == ProgramBlend::Opaque);
+
+	// Then the eye, mesh.frag's kVariantEye, by its kIris and kLimbus parameters, and glTF's BLEND, its
+	// kVariantAlphaBlend, which alone makes a material transparent.
+	CHECK(program.variants[7].name == "eye");
+	CHECK(program.parameters.at(16).name == "iris");
+	CHECK(program.parameters.at(17).name == "limbus");
+	CHECK(program.variants[8].name == "alphaBlend");
+	CHECK(Jettison::Render::BlendOf(program, bit(7)) == ProgramBlend::Opaque);
+	CHECK(Jettison::Render::BlendOf(program, bit(8) | Glsl::kLobeSkin) == ProgramBlend::Transparent);
 }
 
 
@@ -577,4 +587,39 @@ TEST_CASE("BRDF: pre-integrated skin's diffusion is the profile's mean of the co
 	CheckColour(EvaluateReference(lobes, true), {0.0266356, 0.0053185, 0.0007524});
 	lobes.skinDiffusion = glm::vec3{glm::normalize(glm::vec3{-0.5f, 0.2f, 1.0f}).z};
 	CheckColour(EvaluateReference(lobes), EvaluateReference(Glsl::NoLobes()));
+}
+
+
+TEST_CASE("BRDF: the eye's iris is read through the cornea by parallax, and darkened at its rim")
+{
+	// The view from the side, refracted at the cornea's IOR of 1.376, meets the iris 3 mm down on the
+	// far side of the point; from a slant over a tilted surface, the way lies in the surface's plane.
+	const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+	const glm::vec3 way =
+	    Glsl::IrisParallax(normal, glm::normalize(glm::vec3{0.3f, 0.0f, 1.0f}), 0.003f, 1.376f);
+	constexpr float kMillimetres = 1000.0f;
+	CheckColour(way * kMillimetres, {-0.6406092, 0.0, 0.0});
+	const glm::vec3 tilted = glm::normalize(glm::vec3{0.2f, -0.1f, 1.0f});
+	const glm::vec3 slanted =
+	    Glsl::IrisParallax(tilted, glm::normalize(glm::vec3{-0.6f, 0.3f, 1.0f}), 0.002f, 1.376f);
+	CheckColour(slanted * kMillimetres, {1.0819710, -0.5409855, -0.2704928});
+	CHECK(glm::dot(slanted, tilted) == Approx(0.0).scale(1.0));
+
+	// Seen square on, or with no height, the iris is where it is painted.
+	CHECK(glm::length(Glsl::IrisParallax(normal, normal, 0.003f, 1.376f)) == 0.0f);
+	CHECK(
+	    glm::length(
+	        Glsl::IrisParallax(normal, glm::normalize(glm::vec3{0.3f, 0.0f, 1.0f}), 0.0f, 1.376f)) ==
+	    0.0f);
+
+	// The cornea's height is a dome over the iris, none past its rim or with no iris.
+	CHECK(Glsl::CorneaHeight(0.1f, 0.25f, 0.003f) == Approx(0.00252));
+	CHECK(Glsl::CorneaHeight(0.3f, 0.25f, 0.003f) == 0.0f);
+	CHECK(Glsl::CorneaHeight(0.1f, 0.0f, 0.003f) == 0.0f);
+
+	// The limbal ring is darkest at the rim, eased to nothing a width away, and absent with no width.
+	CHECK(Glsl::LimbalDarkening(0.25f, 0.25f, 0.03f, 0.6f) == Approx(0.4));
+	CHECK(Glsl::LimbalDarkening(0.24f, 0.25f, 0.03f, 0.6f) == Approx(0.5555556));
+	CHECK(Glsl::LimbalDarkening(0.3f, 0.25f, 0.03f, 0.6f) == 1.0f);
+	CHECK(Glsl::LimbalDarkening(0.25f, 0.25f, 0.0f, 0.6f) == 1.0f);
 }

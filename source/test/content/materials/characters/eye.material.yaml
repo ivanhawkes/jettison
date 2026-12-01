@@ -1,0 +1,23 @@
+# The generated eye's eyeball (source/test/test_meshes.cpp names its material so), bound by name in the
+# cook: mesh's EYE variant (docs/rendering.md, "Eyes") over a map of the iris and the sclera painted
+# flat (scripts/make-sample-textures.py), wet, its specular the cornea's IOR, and its sclera softened by
+# the skin's scattering at a millimetre in red.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.1, 0, 0]
+  # The cornea's index of refraction, which sets its reflectance and bends the view to the iris.
+  - name: ior
+    value: [1.376, 0, 0, 0]
+  # The iris: 0.25 of the map and 6 mm in radius, under a cornea 2.5 mm above it at its centre.
+  - name: iris
+    value: [0.25, 0.006, 0.0025, 0]
+  # The limbal ring: 0.02 of the map either side of the iris's rim, taking 70% of the colour there.
+  - name: limbus
+    value: [0.02, 0.7, 0, 0]
+  - name: skin
+    value: [0.001, 0.0002, 0.0001, 1]
+textures:
+  - slot: baseColor
+    path: textures/characters/eye/eye-color.png

@@ -1,0 +1,9 @@
+# The generated eye's lids and the patch of face round them (source/test/test_meshes.cpp names its
+# material so), bound by name in the cook: skin-near's skin tone and scattering.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.8, 0.55, 0.45, 1]
+  - name: skin
+    value: [0.002, 0.0004, 0.0002, 1]

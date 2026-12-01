@@ -1,0 +1,28 @@
+# The eye (J58b, docs/rendering.md, "Eyes"): the generated eye (models/characters/eye.glb) in its
+# lids, under a key light from the front left and above: the iris under the cornea, read refracted, its
+# limbal ring, the sclera, the occlusion's shade along the lids and under the upper one, and the tear
+# line's sheen along the lower lid.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-4.0e10, 3.0e10, 6.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: eye
+    transform:
+      translation: [0, 1.6, 0]
+    mesh:
+      model: models/characters/eye.glb
+  - id: camera
+    camera:
+      fov: 30
+      near: 0.005
+      active: true
+      orbit:
+        target: eye
+        distance: 0.07
+        yaw: 0
+        pitch: 0.05
+        minDistance: 0.02

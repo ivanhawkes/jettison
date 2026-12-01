@@ -18,11 +18,12 @@ namespace Jettison::Geometry
 // What a glTF material gives the library material it is bound to (docs/rendering.md, "The material
 // library"): its normalTexture and scale, and KHR_materials_emissive_strength, _ior, _specular,
 // _clearcoat, _sheen, _anisotropy, _transmission, _volume and _diffuse_transmission, and the
-// subsurface Blender's custom properties carry (GltfFile::Subsurface) as pre-integrated skin, as the
-// parameters and texture slots of the mesh program (assets/shaders/mesh.program.yaml) and a material
-// file (Render::MaterialDefinition) name them. Each parameter is a vec4, its meaning listed with the
-// program's descriptor; a value a material lacks is the glTF specification's default, which is the
-// program's too, so nothing is given for an extension the material does not use.
+// subsurface Blender's custom properties carry (GltfFile::Subsurface) as pre-integrated skin, and its
+// alphaMode BLEND as alphaBlend, as the parameters and texture slots of the mesh program
+// (assets/shaders/mesh.program.yaml) and a material file (Render::MaterialDefinition) name them. Each
+// parameter is a vec4, its meaning listed with the program's descriptor; a value a material lacks is
+// the glTF specification's default, which is the program's too, so nothing is given for an extension
+// the material does not use.
 //
 // A parameter to set, and the slot whose texture it belongs with (empty for none): the normal map's
 // scale is set only when its map is.
@@ -43,9 +44,9 @@ struct MaterialTextureUse
 	bool colour{false};
 };
 
-// The parameters the material's extensions set, and its normal scale, in a fixed order; and the
-// skin its subsurface sets, a radius by colour of Blender's radius times its scale and a share of its
-// weight, where its weight is above 0.
+// The parameters the material's extensions set, and its normal scale, in a fixed order; the skin its
+// subsurface sets, a radius by colour of Blender's radius times its scale and a share of its weight,
+// where its weight is above 0; and alphaBlend where its alphaMode is BLEND.
 std::vector<MaterialValue> MaterialValues(
     const fastgltf::Material &material, const std::optional<MaterialSubsurface> &subsurface);
 

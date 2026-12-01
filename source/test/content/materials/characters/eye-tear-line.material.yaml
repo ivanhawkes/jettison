@@ -1,0 +1,16 @@
+# The generated eye's tear line along the lower lid (source/test/test_meshes.cpp names its material
+# so, its alphaMode BLEND, which the cook gives as alphaBlend): water, smooth, over the lid's edge,
+# its alpha the map's (scripts/make-sample-textures.py), so its sharp highlight and the lid's colour
+# fade out at its ends and edges.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.6, 0.4, 0.38, 1]
+  - name: metallicRoughness
+    value: [0, 0.05, 0, 0]
+  - name: ior
+    value: [1.333, 0, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/characters/eye/eye-tear-line-color.png

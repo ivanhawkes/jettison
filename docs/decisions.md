@@ -640,6 +640,22 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   `KHR_materials_diffuse_transmission` with `_volume_scatter` was not built, since nothing the user
   authors writes them; an exporter hook that copied the sockets was left until typing them twice
   proves a burden. [The principled parameters](rendering.md#the-principled-parameters)
+- **The eye is a variant of `mesh`, and a program takes up to 32 parameters** (2026-12-01, J58b). As
+  the wrinkles and the skin are, so an eyeball's material takes the specular lobe at the cornea's IOR,
+  the skin on its sclera and the normal map with it, and nothing is copied. `mesh` had filled its
+  sixteen parameters, and `kMaxMaterialParameters` limits a descriptor, not a layout (a block holds
+  its program's own parameters alone), so it went to 32 and no material moved. A program of its own
+  was rejected: a second `mesh.frag` with its lobes, variants and meshlet stage, for two parameters.
+  [Eyes](rendering.md#eyes)
+- **The iris is read through the cornea by parallax** (2026-12-01, J58b). The view, refracted at the
+  cornea's IOR, is followed down the cornea's height above the iris to a plane parallel to the
+  surface, and the iris read that far along it, the height a dome from the material's value at the
+  iris's centre to nothing at its rim. An iris placed as a plane across the eye's axis, the ray met
+  there, was rejected: the fragment stage has neither the object's axis nor its space, and MetaHuman's
+  eyeball paints the iris flat over its texture coordinates, as this reads it. The plane is the
+  surface's, not the axis's, so the error is greatest where the cornea tilts most, at the rim, where
+  the height comes to nothing. MetaHuman's map of the iris's depth can take the dome's place as a slot
+  if J76 shows the dome falls short. [Eyes](rendering.md#eyes)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to
@@ -730,6 +746,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   covers what is behind it, unblended and with its back faces culled, since what it lets through is
   already in what it draws; the copy is of the opaque surfaces alone, as the Sample Viewer's is.
   [Refraction](rendering-effects.md#refraction)
+- **glTF's `BLEND` is `mesh`'s `alphaBlend` variant, its alpha coverage** (2026-12-01, J58b). A
+  `BLEND` material is shaded as any `mesh` material and drawn among the transparent draws through
+  their transmissive blend, its light times its alpha added and what is behind multiplied by one less
+  it, so no blend state is added. MetaHuman's overlays' own Unreal materials (the occlusion's
+  modulation, the tear line's translucency) are taken as library materials over it, not reproduced. A
+  blended surface that reflects nothing, a black dielectric with no specular, gathers no light, which
+  would come to none: the eye's two overlays over a frame-wide eye cost 0.626 ms lit and 0.177 ms so
+  on the 5060 Ti. [Transparency](rendering-effects.md#transparency)
 
 - **Ambient occlusion is off on a CPU device by default** (2026-11-13). It runs the depth prepass,
   which on lavapipe took a test frame from 44.2 ms to 53 ms against a 50 ms budget; hardware has it
