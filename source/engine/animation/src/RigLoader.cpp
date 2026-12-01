@@ -187,8 +187,12 @@ Rig ReadGltfRig(const ModelFile &file)
 	Rig rig;
 	rig.source = file.Stamp();
 	rig.nodes.resize(asset.nodes.size());
+	rig.nodeNames.resize(asset.nodes.size());
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
+	{
 		rig.nodes[nodeIndex] = ReadNode(asset.nodes[nodeIndex]);
+		rig.nodeNames[nodeIndex] = std::string_view{asset.nodes[nodeIndex].name};
+	}
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{
 		for (const std::size_t child : asset.nodes[nodeIndex].children)

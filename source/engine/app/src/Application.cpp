@@ -732,7 +732,8 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     Access::Of<TransformComponent, ParentComponent, MeshComponent>()
 	         .Writing<
-	             RotationAnimationComponent, AnimationPlayerComponent, RigComponent, SkeletonComponent,
+	             RotationAnimationComponent, AnimationPlayerComponent,
+	             Animation::AnimationLayersComponent, RigComponent, SkeletonComponent,
 	             Scene::ClipPlayerComponent, Scene::NodePoseComponent, WorldTransformComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)

@@ -14,12 +14,14 @@ jettison_add_module(animation
 		include/jettison/animation/Components.h
 		include/jettison/animation/ModelFile.h
 		include/jettison/animation/Playback.h
+		include/jettison/animation/Pose.h
 		include/jettison/animation/Rig.h
 		include/jettison/animation/RigLoader.h
 	SOURCES
 		src/Clip.cpp
 		src/ClipFile.cpp
 		src/Playback.cpp
+		src/Pose.cpp
 		src/Rig.cpp
 		src/RigLoader.cpp
 	TESTS

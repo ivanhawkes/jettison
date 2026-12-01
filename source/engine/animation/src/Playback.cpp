@@ -1,7 +1,9 @@
 #include <jettison/animation/Playback.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 
 #include <glm/gtc/constants.hpp>
 
@@ -36,6 +38,29 @@ void Cross(
 		for (std::size_t index = count; index-- > 0;)
 			if (within(clip.events[index].time))
 				crossed.push_back(index);
+}
+
+
+// Whether the pose is of the rig's shape, so it can blend with the rig's: a player's first pose is
+// empty, and a rig read again may have other nodes or shapes.
+bool Fits(const Rig &rig, const Pose &pose)
+{
+	if (pose.nodes.size() != rig.nodes.size() || pose.weights.size() != rig.meshes.size())
+		return false;
+	for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
+		if (pose.weights[mesh].size() != rig.meshes[mesh].weights.size())
+			return false;
+	return true;
+}
+
+
+// The clip's pose at the time, or the rest with nothing covered for no clip.
+void SampleOrRest(const Rig &rig, const Clip *pClip, float time, Pose &pose)
+{
+	if (pClip != nullptr)
+		rig.SampleClip(*pClip, time, pose);
+	else
+		rig.RestPose(pose);
 }
 } // namespace
 
@@ -114,5 +139,61 @@ float AdvanceClip(
 	Cross(clip, time, 0.0f, true, true, crossed);
 	Cross(clip, duration, to + duration, true, false, crossed);
 	return to + duration;
+}
+
+
+void PosePlayer(const Rig &rig, AnimationPlayerComponent &player, float frameTime)
+{
+	const Clip *pClip = player.clipName.empty() ? nullptr : FindClip(rig.clips, player.clipName);
+	if (player.clipName != player.posedClip)
+	{
+		std::swap(player.fadeFrom, player.pose);
+		player.fadeLength = std::max(player.fadeTime, 0.0f);
+		player.fadeLeft = player.fadeLength;
+		player.posedClip = player.clipName;
+	}
+	AdvancePlayer(player, pClip == nullptr ? 0.0f : pClip->duration, frameTime);
+	player.fadeLeft = std::max(player.fadeLeft - frameTime, 0.0f);
+	if (!(player.fadeLeft > 0.0f) || !Fits(rig, player.fadeFrom))
+	{
+		player.fadeLeft = 0.0f;
+		SampleOrRest(rig, pClip, player.time, player.pose);
+		return;
+	}
+	Pose sampled;
+	SampleOrRest(rig, pClip, player.time, sampled);
+	const float from = player.fadeLeft / player.fadeLength;
+	const std::array<WeightedPose, 2> poses{{{&player.fadeFrom, from, 0}, {&sampled, 1.0f - from, 1}}};
+	BlendPoses(poses, player.pose);
+}
+
+
+bool AtRest(const AnimationPlayerComponent &player)
+{
+	return player.clipName.empty() && player.posedClip.empty() && !(player.fadeLeft > 0.0f);
+}
+
+
+void PoseRig(
+    const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationLayersComponent *pLayers,
+    const ShapeWeightsComponent *pShapeWeights, float frameTime, SkeletonComponent &skeleton)
+{
+	rig.RestPose(skeleton.pose);
+	if (pPlayer != nullptr)
+	{
+		PosePlayer(rig, *pPlayer, frameTime);
+		ApplyLayer(pPlayer->pose, 1.0f, {}, skeleton.pose);
+	}
+	if (pLayers != nullptr)
+	{
+		std::vector<std::uint8_t> mask;
+		for (AnimationLayer &layer : pLayers->layers)
+		{
+			PosePlayer(rig, layer.player, frameTime);
+			rig.JointMask(layer.joints, mask);
+			ApplyLayer(layer.player.pose, layer.weight, mask, skeleton.pose);
+		}
+	}
+	rig.MeshPoses(skeleton.pose, skeleton.meshes, pShapeWeights);
 }
 } // namespace Jettison::Animation

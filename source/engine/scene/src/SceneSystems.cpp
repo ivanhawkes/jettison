@@ -311,6 +311,7 @@ void SceneUpdateSystem::Update(
 		const auto &meshes = registry.storage<MeshComponent>();
 		auto &skeletons = registry.storage<SkeletonComponent>();
 		auto &players = registry.storage<AnimationPlayerComponent>();
+		auto &layers = registry.storage<Animation::AnimationLayersComponent>();
 		const auto &shapeWeights = registry.storage<Animation::ShapeWeightsComponent>();
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
@@ -333,21 +334,18 @@ void SceneUpdateSystem::Update(
 			}
 			auto &skeleton =
 			    alone ? registry.get_or_emplace<SkeletonComponent>(entity) : skeletons.get(entity);
-			std::string_view clipName;
-			float animationTime = 0.0f;
-			if (players.contains(entity) && rigComponent.playable)
-			{
-				AnimationPlayerComponent &player = players.get(entity);
-				Animation::AdvancePlayer(player, rig->AnimationDuration(player.clipName), frameTime);
-				clipName = player.clipName;
-				animationTime = player.time;
-			}
+			AnimationPlayerComponent *pPlayer =
+			    players.contains(entity) && rigComponent.playable ? &players.get(entity) : nullptr;
+			Animation::AnimationLayersComponent *pLayers =
+			    layers.contains(entity) ? &layers.get(entity) : nullptr;
 			const Animation::ShapeWeightsComponent *pShapes =
 			    shapeWeights.contains(entity) ? &shapeWeights.get(entity) : nullptr;
-			if (clipName.empty() && pShapes == nullptr && skeleton.restRevision == revision)
+			const bool still = (pPlayer == nullptr || Animation::AtRest(*pPlayer)) &&
+			                   pLayers == nullptr && pShapes == nullptr;
+			if (still && skeleton.restRevision == revision)
 				return true;
-			rig->EvaluatePose(clipName, animationTime, skeleton.meshes, pShapes);
-			skeleton.restRevision = clipName.empty() && pShapes == nullptr ? revision : 0;
+			Animation::PoseRig(*rig, pPlayer, pLayers, pShapes, frameTime, skeleton);
+			skeleton.restRevision = still ? revision : 0;
 			return true;
 		};
 		const auto poseRigs = [&](std::size_t begin, std::size_t end)

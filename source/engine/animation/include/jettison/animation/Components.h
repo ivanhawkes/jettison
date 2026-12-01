@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include <jettison/animation/Pose.h>
+
 namespace Jettison::Animation
 {
 struct RotationAnimationComponent
@@ -23,7 +25,7 @@ struct RotationAnimationComponent
 	float angle{0.0f};
 };
 
-// One mesh node of a rig, as its clip posed it this frame (Animation::Rig::EvaluatePose).
+// One mesh node of a rig, as its players and layers posed it this frame (Animation::Rig::MeshPoses).
 struct MeshPose
 {
 	// The glTF mesh the node draws, by its index in the model file.
@@ -42,7 +44,7 @@ struct MeshPose
 	std::vector<float> weights;
 
 	// Its mesh's wrinkle regions' weights, in the regions' order (Geometry::GltfFile::WrinkleRegions),
-	// each 0 to 1 (Rig::EvaluatePose); none for a mesh without regions.
+	// each 0 to 1 (Rig::MeshPoses); none for a mesh without regions.
 	std::vector<float> regions;
 
 	// The version of the model file the rig was read from (Geometry::GltfFile::Stamp): a draw
@@ -59,6 +61,9 @@ struct SkeletonComponent
 	// The rig revision whose rest pose meshes holds, so a rig no clip moves is posed once, not every
 	// frame; 0 while it holds a clip's pose, or none.
 	std::uint32_t restRevision{0};
+
+	// The rig's local pose that meshes was made from (Animation::PoseRig).
+	Pose pose;
 };
 
 // Shape weights the game's code sets by name (a morph target's, Geometry::GltfFile::TargetNames), over
@@ -71,6 +76,10 @@ struct ShapeWeightsComponent
 	std::map<std::string, float, std::less<>> weights;
 };
 
+// How long a changed clip fades in from the pose its player was in, when the change gives no time of
+// its own: a fifth of a second hides the cut without lagging a turn or a stop.
+inline constexpr float kDefaultFadeTime = 0.2f;
+
 struct AnimationPlayerComponent
 {
 	std::string clipName;
@@ -80,5 +89,34 @@ struct AnimationPlayerComponent
 	float playbackSpeed{1.0f};
 	bool looping{true};
 	bool playing{true};
+
+	// Seconds a change of clipName takes to fade in from the pose the player was in, 0 for a cut: the
+	// game's code sets it with the change, and the scene file, whose clip is the first, holds none.
+	float fadeTime{kDefaultFadeTime};
+
+	// The frame loop's, not written to the scene file (Animation::PosePlayer): the clip last posed,
+	// the player's pose, and the pose a fade started from, its length and the seconds left of it.
+	std::string posedClip;
+	Pose pose;
+	Pose fadeFrom;
+	float fadeLength{0.0f};
+	float fadeLeft{0.0f};
+};
+
+// An animation layer (docs/characters.md, "Poses, cross-fades and layers"; not a scene's layer): a
+// player laid over the layers below it at weight, 0 to 1, on the joints named and their children,
+// every joint for none, and on the shapes its clip moves.
+struct AnimationLayer
+{
+	AnimationPlayerComponent player;
+	float weight{1.0f};
+	std::vector<std::string> joints;
+};
+
+// The layers over an entity's AnimationPlayerComponent, laid in order. Presentation's, set by the
+// game's code each run: no scene file holds it.
+struct AnimationLayersComponent
+{
+	std::vector<AnimationLayer> layers;
 };
 } // namespace Jettison::Animation

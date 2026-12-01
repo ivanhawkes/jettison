@@ -5,6 +5,7 @@
 
 #include <jettison/animation/Clip.h>
 #include <jettison/animation/Components.h>
+#include <jettison/animation/Rig.h>
 
 namespace Jettison::Animation
 {
@@ -33,4 +34,22 @@ void AdvancePlayer(AnimationPlayerComponent &player, float duration, float frame
 // that would have brought it there.
 float AdvanceClip(
     const Clip &clip, float time, float delta, bool looping, std::vector<std::size_t> &crossed);
+
+// Advances the player by frameTime and writes its pose (player.pose): its clip's on the rig, or the
+// rest with nothing covered for no clip or one the rig lacks. A change of clipName starts a fade of
+// player.fadeTime from the pose the player was in, a fade's part-way included, held as it was then;
+// the pose is the two blended, the new clip's weight rising evenly from 0 to 1 over the fade. The
+// player's first pose, or one for a rig of another shape, does not fade.
+void PosePlayer(const Rig &rig, AnimationPlayerComponent &player, float frameTime);
+
+// Whether the player poses its rig at rest and will until its clip changes: no clip, and no fade.
+bool AtRest(const AnimationPlayerComponent &player);
+
+// The rig's pose this frame (docs/characters.md, "Poses, cross-fades and layers"): the player's,
+// when there is one, laid over the rest, then each layer's over that in order (ApplyLayer), each
+// player advanced by frameTime (PosePlayer), into skeleton.pose; and from it the mesh poses
+// (Rig::MeshPoses), shapeWeights' over the layers'. Throws as MeshPoses does.
+void PoseRig(
+    const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationLayersComponent *pLayers,
+    const ShapeWeightsComponent *pShapeWeights, float frameTime, SkeletonComponent &skeleton);
 } // namespace Jettison::Animation

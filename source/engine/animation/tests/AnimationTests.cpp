@@ -1,11 +1,14 @@
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Playback.h>
+#include <jettison/animation/Pose.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 
 #include <doctest/doctest.h>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -80,6 +83,44 @@ std::pair<std::vector<std::string>, float> Play(
 }
 
 using Names = std::vector<std::string>;
+
+
+// A pose of one node and one shape, both covered.
+Pose MakePose(glm::vec3 translation, glm::quat rotation, glm::vec3 scale, float shape)
+{
+	Pose pose;
+	pose.nodes = {{-1, translation, rotation, scale}};
+	pose.nodeCover = {1.0f};
+	pose.weights = {{shape}};
+	pose.weightCover = {{1.0f}};
+	return pose;
+}
+
+
+// A track holding one value from the start.
+Track Hold(std::size_t node, TrackPath path, glm::vec4 value, std::size_t shape = 0)
+{
+	Track track;
+	track.nodeIndex = node;
+	track.path = path;
+	track.shape = shape;
+	track.times = {0.0f};
+	track.values = {value};
+	return track;
+}
+
+
+glm::vec4 Rotation(float angle, glm::vec3 axis)
+{
+	const glm::quat rotation = glm::angleAxis(angle, axis);
+	return {rotation.x, rotation.y, rotation.z, rotation.w};
+}
+
+
+bool Same(const RigNode &a, const RigNode &b)
+{
+	return a.translation == b.translation && a.rotation == b.rotation && a.scale == b.scale;
+}
 } // namespace
 
 
@@ -804,4 +845,182 @@ TEST_CASE(
 		else
 			CHECK(results == first);
 	}
+}
+
+
+TEST_CASE(
+    "Pose: a blend is the same to the bit in every order of its poses, ties included, and normalised")
+{
+	// Two poses tied at the heaviest weight whose rotations are in opposite hemispheres, so which is
+	// the reference decides the sum's sign, and a lighter third.
+	const glm::quat turn = glm::angleAxis(0.3f, glm::vec3{0.0f, 1.0f, 0.0f});
+	const glm::quat back = -glm::angleAxis(2.0f, glm::vec3{0.0f, 1.0f, 0.0f});
+	const glm::quat tilt = glm::angleAxis(0.4f, glm::vec3{1.0f, 0.0f, 0.0f});
+	REQUIRE(glm::dot(turn, back) < 0.0f);
+	const std::array<Pose, 3> poses{
+	    MakePose({1.0f, 0.0f, 0.0f}, turn, glm::vec3{1.0f}, 0.1f),
+	    MakePose({0.0f, 2.0f, 0.0f}, back, glm::vec3{2.0f}, 0.7f),
+	    MakePose({0.0f, 0.0f, 3.0f}, tilt, glm::vec3{0.5f}, -0.3f)};
+	const std::array<float, 3> weights{0.4f, 0.4f, 0.2f};
+
+	std::array<std::size_t, 3> order{0, 1, 2};
+	std::optional<Pose> first;
+	do
+	{
+		std::array<WeightedPose, 3> list{};
+		for (std::size_t index = 0; index < 3; ++index)
+			list[index] = {&poses[order[index]], weights[order[index]], order[index]};
+		Pose blended;
+		BlendPoses(list, blended);
+		if (!first)
+		{
+			first = blended;
+			continue;
+		}
+		CHECK(Same(blended.nodes[0], first->nodes[0]));
+		CHECK(blended.weights == first->weights);
+		CHECK(blended.nodeCover == first->nodeCover);
+	} while (std::ranges::next_permutation(order).found);
+
+	// Normalised: a unit rotation, covers of 1, and the same at three times the weights.
+	CHECK(glm::length(first->nodes[0].rotation) == doctest::Approx(1.0f));
+	CHECK(first->nodeCover[0] == doctest::Approx(1.0f));
+	CHECK(first->nodes[0].translation.x == doctest::Approx(0.4f));
+	CHECK(first->nodes[0].translation.y == doctest::Approx(0.8f));
+	CHECK(first->weights[0][0] == doctest::Approx(0.04f + 0.28f - 0.06f));
+	const std::array<WeightedPose, 3> heavier{
+	    {{&poses[0], 1.2f, 0}, {&poses[1], 1.2f, 1}, {&poses[2], 0.6f, 2}}};
+	Pose scaled;
+	BlendPoses(heavier, scaled);
+	for (int axis = 0; axis < 4; ++axis)
+		CHECK(scaled.nodes[0].rotation[axis] == doctest::Approx(first->nodes[0].rotation[axis]));
+	CHECK(scaled.nodes[0].scale.x == doctest::Approx(first->nodes[0].scale.x));
+
+	// The tie goes to the first place: given the other the reference, the sum's sign turns over.
+	const std::array<WeightedPose, 3> swapped{
+	    {{&poses[0], 0.4f, 1}, {&poses[1], 0.4f, 0}, {&poses[2], 0.2f, 2}}};
+	Pose other;
+	BlendPoses(swapped, other);
+	CHECK(glm::dot(other.nodes[0].rotation, first->nodes[0].rotation) < 0.0f);
+
+	// A pose that does not cover a value leaves it to the others, and the cover follows the weights.
+	Pose uncovered = poses[2];
+	uncovered.nodeCover = {0.0f};
+	const std::array<WeightedPose, 2> partial{{{&poses[0], 0.5f, 0}, {&uncovered, 0.5f, 1}}};
+	Pose half;
+	BlendPoses(partial, half);
+	CHECK(half.nodes[0].translation == poses[0].nodes[0].translation);
+	CHECK(glm::dot(half.nodes[0].rotation, turn) == doctest::Approx(1.0f));
+	CHECK(half.nodeCover[0] == 0.5f);
+}
+
+
+TEST_CASE("Playback: a changed clip fades from the pose the player is in, a fade part-way included")
+{
+	Rig rig = MakeSlidingRig();
+	rig.clips.push_back(
+	    {"hold", 0.0f, {Hold(1, TrackPath::Translation, {4.0f, 1.0f, 0.0f, 0.0f})}, {}});
+	rig.clips.push_back(
+	    {"lift", 0.0f, {Hold(1, TrackPath::Translation, {0.0f, 3.0f, 0.0f, 0.0f})}, {}});
+
+	// The first clip does not fade: nothing was posed before it.
+	AnimationPlayerComponent player;
+	player.clipName = "slide";
+	PosePlayer(rig, player, 0.5f);
+	CHECK(player.pose.nodes[1].translation.x == doctest::Approx(0.5f));
+	CHECK(player.fadeLeft == 0.0f);
+	const Pose before = player.pose;
+
+	// The change starts where the rig is, to the bit, and fades evenly to the new clip.
+	player.clipName = "hold";
+	player.fadeTime = 1.0f;
+	PosePlayer(rig, player, 0.0f);
+	CHECK(Same(player.pose.nodes[1], before.nodes[1]));
+	PosePlayer(rig, player, 0.25f);
+	CHECK(player.pose.nodes[1].translation.x == doctest::Approx(0.75f * 0.5f + 0.25f * 4.0f));
+	const Pose partWay = player.pose;
+
+	// Changed again part-way, it fades from the part-way pose, not from either clip's.
+	player.clipName = "lift";
+	PosePlayer(rig, player, 0.0f);
+	CHECK(Same(player.pose.nodes[1], partWay.nodes[1]));
+	PosePlayer(rig, player, 0.5f);
+	CHECK(player.pose.nodes[1].translation.x == doctest::Approx(0.5f * 1.375f));
+	CHECK(player.pose.nodes[1].translation.y == doctest::Approx(0.5f * 1.0f + 0.5f * 3.0f));
+	PosePlayer(rig, player, 0.5f);
+	CHECK(player.fadeLeft == 0.0f);
+	CHECK(player.pose.nodes[1].translation == glm::vec3{0.0f, 3.0f, 0.0f});
+
+	// No clip fades to the rest, which the clip's cover gives back to as the rig is posed; a fade
+	// time of 0 cuts.
+	SkeletonComponent skeleton;
+	player.clipName.clear();
+	PoseRig(rig, &player, nullptr, nullptr, 0.5f, skeleton);
+	CHECK_FALSE(AtRest(player));
+	CHECK(skeleton.pose.nodes[1].translation.y == doctest::Approx(2.0f));
+	player.clipName = "hold";
+	player.fadeTime = 0.0f;
+	PoseRig(rig, &player, nullptr, nullptr, 0.0f, skeleton);
+	CHECK(skeleton.pose.nodes[1].translation == glm::vec3{4.0f, 1.0f, 0.0f});
+	player.clipName.clear();
+	PoseRig(rig, &player, nullptr, nullptr, 0.0f, skeleton);
+	CHECK(AtRest(player));
+	CHECK(Same(skeleton.pose.nodes[1], rig.nodes[1]));
+}
+
+
+TEST_CASE("Playback: a masked layer moves its joints and their children, the others as below has them")
+{
+	// A root with a spine, an arm on the spine and a hand on the arm, and a leg; one mesh node with
+	// a shape.
+	Rig rig;
+	rig.nodes = {{}, {0}, {1}, {2}, {0}};
+	rig.nodeNames = {"root", "spine", "arm", "hand", "leg"};
+	rig.meshes.push_back({0, 0, {{3, glm::mat4{1.0f}}}, {"blink"}, {0.0f}, {}});
+	const glm::vec3 y{0.0f, 1.0f, 0.0f};
+	Clip walk{"walk", 0.0f, {}, {}};
+	Clip wave{"wave", 0.0f, {}, {}};
+	for (std::size_t node = 1; node < 5; ++node)
+	{
+		walk.tracks.push_back(
+		    Hold(node, TrackPath::Rotation, Rotation(0.1f * static_cast<float>(node), y)));
+		wave.tracks.push_back(
+		    Hold(node, TrackPath::Rotation, Rotation(-0.5f * static_cast<float>(node), y)));
+	}
+	walk.tracks.push_back(Hold(0, TrackPath::Translation, {0.0f, 0.0f, 1.0f, 0.0f}));
+	rig.clips = {
+	    walk, wave, {"blink", 0.0f, {Hold(0, TrackPath::Weight, {0.8f, 0.0f, 0.0f, 0.0f})}, {}}};
+	Pose walked;
+	Pose waved;
+	rig.SampleClip(rig.clips[0], 0.0f, walked);
+	rig.SampleClip(rig.clips[1], 0.0f, waved);
+
+	std::vector<std::uint8_t> mask;
+	rig.JointMask(std::vector<std::string>{"arm"}, mask);
+	CHECK(mask == std::vector<std::uint8_t>{0, 0, 1, 1, 0});
+
+	AnimationPlayerComponent player;
+	player.clipName = "walk";
+	AnimationLayersComponent layers;
+	layers.layers.resize(2);
+	layers.layers[0].player.clipName = "wave";
+	layers.layers[0].joints = {"arm"};
+	layers.layers[1].player.clipName = "blink";
+	SkeletonComponent skeleton;
+	PoseRig(rig, &player, &layers, nullptr, 0.0f, skeleton);
+	for (const std::size_t node : std::array<std::size_t, 3>{0, 1, 4})
+		CHECK(Same(skeleton.pose.nodes[node], walked.nodes[node]));
+	for (const std::size_t node : std::array<std::size_t, 2>{2, 3})
+		CHECK(Same(skeleton.pose.nodes[node], waved.nodes[node]));
+
+	// The unmasked face layer moves its shape alone, and the mesh pose carries it.
+	CHECK(skeleton.pose.weights[0][0] == 0.8f);
+	CHECK(skeleton.meshes[0].weights[0] == 0.8f);
+
+	// At half weight the arm is between the two, the rest still the walk's.
+	layers.layers[0].weight = 0.5f;
+	PoseRig(rig, &player, &layers, nullptr, 0.0f, skeleton);
+	CHECK(Same(skeleton.pose.nodes[1], walked.nodes[1]));
+	const glm::quat between = glm::angleAxis(0.5f * (0.2f - 1.0f), y);
+	CHECK(std::abs(glm::dot(skeleton.pose.nodes[2].rotation, between)) == doctest::Approx(1.0f));
 }

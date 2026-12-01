@@ -4,7 +4,9 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,19 +14,10 @@
 
 #include <jettison/animation/Clip.h>
 #include <jettison/animation/Components.h>
+#include <jettison/animation/Pose.h>
 
 namespace Jettison::Animation
 {
-// One node of a rig's hierarchy in its rest pose. parent is an index into Rig::nodes, or -1 for a
-// root.
-struct RigNode
-{
-	int parent{-1};
-	glm::vec3 translation{0.0f};
-	glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
-	glm::vec3 scale{1.0f};
-};
-
 struct SkinJoint
 {
 	std::size_t nodeIndex{};
@@ -72,6 +65,9 @@ struct Rig
 {
 	std::vector<RigNode> nodes;
 
+	// The nodes' names, in node order, empty for a node the file does not name.
+	std::vector<std::string> nodeNames;
+
 	// In node order. Every mesh node shares the hierarchy and its clips.
 	std::vector<RigMesh> meshes;
 	std::vector<Clip> clips;
@@ -96,16 +92,30 @@ struct Rig
 	// The clip's duration in seconds, or zero for a clip the rig does not have.
 	float AnimationDuration(std::string_view name) const;
 
-	// Poses the rig at time seconds into the named clip, or at rest for an empty name, and writes a
-	// pose for each mesh node, in the order of meshes: the node's transform, and for a skinned one a
-	// matrix per joint in the model's space and the identity for the transform; and its shapes'
-	// weights, its rest weights with the clip's weight tracks of its node over them, and over those
-	// shapeWeights' by name, on every mesh node with a shape of that name; and its wrinkle regions'
-	// weights, each its drivers' weights times their gains, plus its own channel's weight, plus
-	// shapeWeights' under wrinkle.<region>, clamped to 0 to 1, its channel's own weight then 0, since
-	// it moves no vertex. Throws for a clip the rig
-	// does not have and for a hierarchy with a cycle: both are load-time errors that reached the frame
-	// loop.
+	// The rig at rest: its nodes, its mesh nodes' rest weights, and nothing covered.
+	void RestPose(Pose &pose) const;
+
+	// The rest pose with the clip's tracks at time seconds over it, what they move covered: a weight
+	// track moves its own node's shapes, on whichever of the mesh nodes it is.
+	void SampleClip(const Clip &clip, float time, Pose &pose) const;
+
+	// For each node, 1 if it or one of its ancestors is named among joints, else 0; empty, every
+	// joint, for no names. A name the rig lacks names nothing.
+	void JointMask(std::span<const std::string> joints, std::vector<std::uint8_t> &mask) const;
+
+	// Writes a pose for each mesh node from the rig's local pose, in the order of meshes: the node's
+	// transform, and for a skinned one a matrix per joint in the model's space and the identity for
+	// the transform; and its shapes' weights, the pose's, and over those shapeWeights' by name, on
+	// every mesh node with a shape of that name; and its wrinkle regions' weights, each its drivers'
+	// weights times their gains, plus its own channel's weight, plus shapeWeights' under
+	// wrinkle.<region>, clamped to 0 to 1, its channel's own weight then 0, since it moves no vertex.
+	// Throws for a hierarchy with a cycle: a load-time error that reached the frame loop.
+	void MeshPoses(
+	    const Pose &pose, std::vector<MeshPose> &poses,
+	    const ShapeWeightsComponent *pShapeWeights = nullptr) const;
+
+	// MeshPoses of the named clip sampled at time seconds, or of the rest for an empty name. Throws
+	// for a clip the rig does not have, as MeshPoses does.
 	void EvaluatePose(
 	    std::string_view animationName, float time, std::vector<MeshPose> &poses,
 	    const ShapeWeightsComponent *pShapeWeights = nullptr) const;

@@ -113,37 +113,81 @@ float Rig::AnimationDuration(std::string_view name) const
 }
 
 
-void Rig::EvaluatePose(
-    std::string_view animationName, float time, std::vector<MeshPose> &poses,
-    const ShapeWeightsComponent *pShapeWeights) const
+void Rig::RestPose(Pose &pose) const
+{
+	pose.nodes = nodes;
+	pose.nodeCover.assign(nodes.size(), 0.0f);
+	pose.weights.resize(meshes.size());
+	pose.weightCover.resize(meshes.size());
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		pose.weights[mesh] = meshes[mesh].weights;
+		pose.weightCover[mesh].assign(meshes[mesh].weights.size(), 0.0f);
+	}
+}
+
+
+void Rig::SampleClip(const Clip &clip, float time, Pose &pose) const
+{
+	RestPose(pose);
+	for (const Track &track : clip.tracks)
+	{
+		const glm::vec4 value = Sample(track, time);
+		if (track.path == TrackPath::Weight)
+		{
+			for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+				if (meshes[mesh].nodeIndex == track.nodeIndex &&
+				    track.shape < pose.weights[mesh].size())
+				{
+					pose.weights[mesh][track.shape] = value.x;
+					pose.weightCover[mesh][track.shape] = 1.0f;
+				}
+			continue;
+		}
+		RigNode &node = pose.nodes[track.nodeIndex];
+		pose.nodeCover[track.nodeIndex] = 1.0f;
+		if (track.path == TrackPath::Translation)
+			node.translation = glm::vec3(value);
+		else if (track.path == TrackPath::Scale)
+			node.scale = glm::vec3(value);
+		else
+			node.rotation = glm::normalize(glm::quat(value.w, value.x, value.y, value.z));
+	}
+}
+
+
+void Rig::JointMask(std::span<const std::string> joints, std::vector<std::uint8_t> &mask) const
+{
+	mask.clear();
+	if (joints.empty())
+		return;
+	mask.resize(nodes.size(), 0);
+	for (std::size_t node = 0; node < nodes.size(); ++node)
+	{
+		// Bounded by the nodes' count, so a hierarchy with a cycle, refused when posed, ends here.
+		std::size_t steps = 0;
+		for (int at = static_cast<int>(node); at >= 0 && steps <= nodes.size();
+		     at = nodes[static_cast<std::size_t>(at)].parent, ++steps)
+		{
+			const auto index = static_cast<std::size_t>(at);
+			if (index < nodeNames.size() && std::ranges::find(joints, nodeNames[index]) != joints.end())
+			{
+				mask[node] = 1;
+				break;
+			}
+		}
+	}
+}
+
+
+void Rig::MeshPoses(
+    const Pose &pose, std::vector<MeshPose> &poses, const ShapeWeightsComponent *pShapeWeights) const
 {
 	if (nodes.empty() ||
 	    std::ranges::any_of(
 	        meshes, [&](const RigMesh &mesh) { return mesh.nodeIndex >= nodes.size(); }))
 		throw std::runtime_error("Cannot evaluate a skin without glTF node data");
-	std::vector<RigNode> pose = nodes;
-	const Clip *clip = nullptr;
-	if (!animationName.empty())
-	{
-		clip = FindClip(clips, animationName);
-		if (clip == nullptr)
-			throw std::runtime_error("Unknown glTF animation clip: " + std::string(animationName));
-		for (const Track &track : clip->tracks)
-		{
-			if (track.path == TrackPath::Weight)
-				continue;
-			const glm::vec4 value = Sample(track, time);
-			RigNode &node = pose[track.nodeIndex];
-			if (track.path == TrackPath::Translation)
-				node.translation = glm::vec3(value);
-			else if (track.path == TrackPath::Scale)
-				node.scale = glm::vec3(value);
-			else
-				node.rotation = glm::normalize(glm::quat(value.w, value.x, value.y, value.z));
-		}
-	}
-
-	const std::vector<glm::mat4> worldTransforms = WorldTransforms(pose);
+	const std::vector<glm::mat4> worldTransforms = WorldTransforms(pose.nodes);
 
 	poses.resize(meshes.size());
 	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
@@ -161,17 +205,8 @@ void Rig::EvaluatePose(
 		for (std::size_t index = 0; index < rigMesh.joints.size(); ++index)
 			meshPose.jointMatrices[index] = worldTransforms[rigMesh.joints[index].nodeIndex] *
 			                                rigMesh.joints[index].inverseBindMatrix;
-		meshPose.weights = rigMesh.weights;
+		meshPose.weights = pose.weights[mesh];
 	}
-
-	// A weights channel moves its own node's shapes, on whichever of the mesh nodes it is.
-	if (clip != nullptr)
-		for (const Track &track : clip->tracks)
-			if (track.path == TrackPath::Weight)
-				for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
-					if (meshes[mesh].nodeIndex == track.nodeIndex &&
-					    track.shape < poses[mesh].weights.size())
-						poses[mesh].weights[track.shape] = Sample(track, time).x;
 	if (pShapeWeights != nullptr)
 		for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
 			for (const auto &[name, weight] : pShapeWeights->weights)
@@ -182,6 +217,24 @@ void Rig::EvaluatePose(
 					    weight;
 	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
 		RegionWeights(meshes[mesh], pShapeWeights, poses[mesh]);
+}
+
+
+void Rig::EvaluatePose(
+    std::string_view animationName, float time, std::vector<MeshPose> &poses,
+    const ShapeWeightsComponent *pShapeWeights) const
+{
+	Pose pose;
+	if (animationName.empty())
+		RestPose(pose);
+	else
+	{
+		const Clip *clip = FindClip(clips, animationName);
+		if (clip == nullptr)
+			throw std::runtime_error("Unknown glTF animation clip: " + std::string(animationName));
+		SampleClip(*clip, time, pose);
+	}
+	MeshPoses(pose, poses, pShapeWeights);
 }
 
 
