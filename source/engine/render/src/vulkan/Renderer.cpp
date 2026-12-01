@@ -1878,9 +1878,16 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		return true;
 	};
 	m_drawMeshlets.assign(draws.size(), false);
+
+	// Each draw's passes once, for the view and every cascade: a model's own materials are looked up
+	// a primitive at a time.
+	std::vector<Passes> drawPasses(draws.size());
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		if (draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty())
+		{
 			m_drawMeshlets[drawIndex] = byMeshlets(drawIndex);
+			drawPasses[drawIndex] = passesOf(drawIndex);
+		}
 	const auto lodOf = [&](std::size_t drawIndex)
 	{ return m_drawMeshlets[drawIndex] ? 0u : m_drawLods[drawIndex]; };
 
@@ -1941,7 +1948,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		// shape.
 		const MaterialBinding *material = m_drawMaterials[drawIndex];
 		const std::uint32_t lod = m_drawLods[drawIndex];
-		const Passes passes = passesOf(drawIndex);
+		const Passes passes = drawPasses[drawIndex];
 		if (passes.transparent != 0)
 			m_sortedScratch.push_back(
 			    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent)},
@@ -1983,7 +1990,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				const bool skinned = draw.Skinned();
 
 				// What lets light through casts no shadow.
-				const Passes passes = passesOf(drawIndex);
+				const Passes passes = drawPasses[drawIndex];
 				if (passes.opaque == 0)
 					continue;
 				if (!skinned && !CastsInto(m_frameCascades.cascades[cascade], draw.bounds))

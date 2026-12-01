@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,10 @@ struct MeshPose
 struct SkeletonComponent
 {
 	std::vector<MeshPose> meshes;
+
+	// The rig revision whose rest pose meshes holds, so a rig no clip moves is posed once, not every
+	// frame; 0 while it holds a clip's pose, or none.
+	std::uint32_t restRevision{0};
 };
 
 struct AnimationPlayerComponent

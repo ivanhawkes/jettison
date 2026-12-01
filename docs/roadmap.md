@@ -253,7 +253,17 @@ the reference frames unchanged.
 **Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
 takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time
 ([J40](history.md#j40)), so the CPU bounds a scene of that size, and a game's own CPU work comes on
-top. Placed by the user on 2026-11-30 as a reminder, not yet scheduled.
+top. Placed by the user on 2026-11-30 as a reminder, taken up on 2026-12-01.
+
+**Done so far.** The first round, profiled with `perf` on the benchmark (2026-12-01), took the
+5060 Ti's wall time a frame from 9.3 ms to 4.8 ms, the GPU's still about 2 ms: the resource
+manager finds a type's pool by its name's address before hashing the name, the scene's world
+transforms are walked with a vector rather than a map and a set, and an entity's turn is composed
+again only when its angles change; a rig no clip moves is posed once a revision; and a draw's passes
+are found once a frame rather than once for the view and each cascade. What is left is spread thin
+(each step under 7% of the run): the cascades' tests, the bounds, the levels, the material lookups
+and the batches, for each of the 10,000 meshes, every frame. Going further wants the draws kept
+across frames for what has not moved, or built on several threads.
 
 **What exists.** The benchmark prints the GPU's time per pass and the wall time per frame
 ([benchmark](build-and-gates.md#benchmark)); Tracy's CPU zones, with `JETTISON_PROFILE`

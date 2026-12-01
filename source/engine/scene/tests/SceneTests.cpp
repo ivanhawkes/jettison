@@ -171,6 +171,40 @@ entities:
 }
 
 
+TEST_CASE("Scene: an entity turned again is drawn turned again, as a scene loaded turned so is")
+{
+	constexpr const char *kTurned = R"(version: 3
+entities:
+  - id: rock
+    transform:
+      translation: [10, 20, 30]
+      rotation: [0.5, 1, 1.5]
+      scale: [2, 2, 2]
+)";
+	const auto worldOf = [](Scene &scene)
+	{
+		SceneUpdateSystem{}.Update(scene.Registry(), 0.0f);
+		return scene.Registry().get<WorldTransformComponent>(FindById(scene.Registry(), "rock")).matrix;
+	};
+	Scene scene;
+	scene.LoadText(kTurned);
+	const glm::dmat4 first = worldOf(scene);
+	CHECK(worldOf(scene) == first);
+
+	// The turn is composed again from the new angles, to the bit what a scene loaded so composes.
+	auto &transform = scene.Registry().get<TransformComponent>(FindById(scene.Registry(), "rock"));
+	transform.rotation = {0.25f, -1.0f, 2.0f};
+	const glm::dmat4 turned = worldOf(scene);
+	CHECK(turned != first);
+	Scene fresh;
+	fresh.LoadText(kTurned);
+	fresh.Registry().get<TransformComponent>(FindById(fresh.Registry(), "rock")).rotation = {
+	    0.25f, -1.0f, 2.0f};
+	CHECK(worldOf(fresh) == turned);
+	CHECK(turned[3] == glm::dvec4{10.0, 20.0, 30.0, 1.0});
+}
+
+
 TEST_CASE("Scene: a mod's patch beside a scene changes it, and a mod's whole scene replaces it")
 {
 	const auto directory =

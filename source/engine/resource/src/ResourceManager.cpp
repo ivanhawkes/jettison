@@ -4,6 +4,8 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <array>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -113,6 +115,29 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 	ResourceOptions options;
 	std::unordered_map<std::type_index, Pool> pools;
 	std::uint64_t nextTicket{1};
+
+	// The pools found last, by their type's name's address: a type's name is one string, so the same
+	// address is the same type, and the lookups a frame makes for every model and rig skip hashing the
+	// name (std::hash<std::type_index> hashes its bytes). A pool is never removed, and its node never
+	// moves.
+	static constexpr std::size_t kRecentPools = 4;
+	mutable std::array<std::pair<const char *, const Pool *>, kRecentPools> recent{};
+	mutable std::size_t nextRecent{0};
+
+
+	const Pool *FindPool(std::type_index type) const
+	{
+		for (const auto &[name, pPool] : recent)
+			if (name == type.name())
+				return pPool;
+		const auto found = pools.find(type);
+		if (found == pools.end())
+			return nullptr;
+		const Pool *pPool = &found->second;
+		recent[nextRecent] = {type.name(), pPool};
+		nextRecent = (nextRecent + 1) % kRecentPools;
+		return pPool;
+	}
 	std::chrono::steady_clock::time_point lastPoll{std::chrono::steady_clock::now()};
 
 
@@ -128,10 +153,12 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 
 	const Slot *Find(std::type_index type, RawHandle handle) const
 	{
-		const auto pool = pools.find(type);
-		if (handle.IsNull() || pool == pools.end() || handle.index >= pool->second.slots.size())
+		if (handle.IsNull())
 			return nullptr;
-		const Slot &slot = pool->second.slots[handle.index];
+		const Pool *pPool = FindPool(type);
+		if (pPool == nullptr || handle.index >= pPool->slots.size())
+			return nullptr;
+		const Slot &slot = pPool->slots[handle.index];
 		return (slot.generation == handle.generation && slot.references > 0) ? &slot : nullptr;
 	}
 

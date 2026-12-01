@@ -49,7 +49,8 @@ void AddDraw(
 
 	// A mesh scaled to nothing, a rig's part put away (a berth's stowed clamps), is neither drawn
 	// nor casts a shadow, which no culling by size would keep it from.
-	if (!(MaxScale(relative) > 0.0))
+	const double scale = MaxScale(relative);
+	if (!(scale > 0.0))
 		return;
 
 	// The draw's own transform is ToRenderSpace's, which the large-world test measures.
@@ -61,7 +62,7 @@ void AddDraw(
 	    pose,
 	    &mesh.material,
 	    TransformBounds(model.m_bounds, relative),
-	    MaxScale(relative),
+	    scale,
 	    double{model.m_bounds.radius} * MiddleScale(relative),
 	    0.0};
 	const bool round = mesh.shape == Shape::Sphere || mesh.shape == Shape::IcoSphere ||

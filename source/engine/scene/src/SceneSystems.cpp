@@ -3,11 +3,13 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <format>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
+#include <vector>
 
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Components.h>
@@ -27,19 +29,50 @@ namespace
 constexpr Core::Category kScene{"scene"};
 
 
-glm::dmat4 Finish(
-    entt::entity entity, entt::registry &registry, glm::dmat4 local,
-    std::unordered_map<entt::entity, glm::dmat4> &computed, std::unordered_set<entt::entity> &active);
-
-
-glm::dmat4 ComputeWorldTransform(
-    entt::entity entity, entt::registry &registry,
-    std::unordered_map<entt::entity, glm::dmat4> &computed, std::unordered_set<entt::entity> &active)
+// Where an entity is in a frame's walk of the transforms, by its index: not reached yet, being
+// composed (reached again, a parent cycle), or composed, its world transform written. A vector, not a
+// map, as every entity with a transform is walked each frame.
+enum class Walk : std::uint8_t
 {
-	if (const auto found = computed.find(entity); found != computed.end())
-		return found->second;
-	if (!active.insert(entity).second)
+	NotReached,
+	Composing,
+	Composed,
+};
+
+
+// An entity's turn as last composed from its angles. Most entities' angles do not change from frame
+// to frame, and composing a turn takes three sines and three cosines. Its translation column is the
+// identity's, so with the translation put in it is the matrix the turns applied to the translation
+// make, to the bit.
+struct TurnCache
+{
+	glm::vec3 rotation{0.0f};
+	glm::dmat4 turn{1.0};
+	bool made{false};
+};
+
+
+Walk &WalkOf(std::vector<Walk> &walk, entt::entity entity)
+{
+	const auto index = static_cast<std::size_t>(entt::to_entity(entity));
+	if (index >= walk.size())
+		walk.resize(index + 1, Walk::NotReached);
+	return walk[index];
+}
+
+
+glm::dmat4 Finish(
+    entt::entity entity, entt::registry &registry, glm::dmat4 local, std::vector<Walk> &walk);
+
+
+glm::dmat4 ComputeWorldTransform(entt::entity entity, entt::registry &registry, std::vector<Walk> &walk)
+{
+	Walk &state = WalkOf(walk, entity);
+	if (state == Walk::Composed)
+		return registry.get<WorldTransformComponent>(entity).matrix;
+	if (state == Walk::Composing)
 		throw std::runtime_error("Scene hierarchy contains a parent cycle");
+	state = Walk::Composing;
 
 	// In double precision throughout, so a child's offset from a parent a hundred million
 	// kilometres out keeps its millimetres.
@@ -49,7 +82,7 @@ glm::dmat4 ComputeWorldTransform(
 	{
 		local = glm::translate(local, placement->position) * glm::mat4_cast(placement->orientation);
 		local = glm::scale(local, glm::dvec3{transform.scale});
-		return Finish(entity, registry, local, computed, active);
+		return Finish(entity, registry, local, walk);
 	}
 
 	// A clip's pose replaces the authored transform path by path, and the rotation animation's
@@ -71,29 +104,37 @@ glm::dmat4 ComputeWorldTransform(
 		glm::vec3 rotation = transform.rotation;
 		if (animation != nullptr)
 			rotation += animation->rotationAxis * animation->angle;
-		local = glm::rotate(local, double{rotation.x}, {1.0, 0.0, 0.0});
-		local = glm::rotate(local, double{rotation.y}, {0.0, 1.0, 0.0});
-		local = glm::rotate(local, double{rotation.z}, {0.0, 0.0, 1.0});
+		auto &cache = registry.get_or_emplace<TurnCache>(entity);
+		if (!cache.made || cache.rotation != rotation)
+		{
+			glm::dmat4 turn{1.0};
+			turn = glm::rotate(turn, double{rotation.x}, {1.0, 0.0, 0.0});
+			turn = glm::rotate(turn, double{rotation.y}, {0.0, 1.0, 0.0});
+			turn = glm::rotate(turn, double{rotation.z}, {0.0, 0.0, 1.0});
+			cache = {rotation, turn, true};
+		}
+		const glm::dvec4 translation = local[3];
+		local = cache.turn;
+		local[3] = translation;
 	}
 	local =
 	    glm::scale(local, glm::dvec3{pose != nullptr && pose->scaled ? pose->scale : transform.scale});
-	return Finish(entity, registry, local, computed, active);
+	return Finish(entity, registry, local, walk);
 }
 
 
 glm::dmat4 Finish(
-    entt::entity entity, entt::registry &registry, glm::dmat4 local,
-    std::unordered_map<entt::entity, glm::dmat4> &computed, std::unordered_set<entt::entity> &active)
+    entt::entity entity, entt::registry &registry, glm::dmat4 local, std::vector<Walk> &walk)
 {
 	if (const auto *parent = registry.try_get<ParentComponent>(entity))
 	{
 		if (!registry.valid(parent->entity))
 			throw std::runtime_error("Scene hierarchy contains an invalid parent");
-		local = ComputeWorldTransform(parent->entity, registry, computed, active) * local;
+		local = ComputeWorldTransform(parent->entity, registry, walk) * local;
 	}
 
-	active.erase(entity);
-	computed.emplace(entity, local);
+	// Found again: composing the parent may have grown the vector.
+	WalkOf(walk, entity) = Walk::Composed;
 	registry.emplace_or_replace<WorldTransformComponent>(entity, local);
 	return local;
 }
@@ -243,8 +284,8 @@ void SceneUpdateSystem::Update(
 			const Animation::Rig *rig = m_pResources->TryGet(rigComponent.rig);
 			if (rig == nullptr)
 				continue;
-			if (const std::uint32_t revision = m_pResources->RevisionOf(rigComponent.rig);
-			    revision != rigComponent.revision)
+			const std::uint32_t revision = m_pResources->RevisionOf(rigComponent.rig);
+			if (revision != rigComponent.revision)
 			{
 				rigComponent.playable = CheckClip(registry, entity, *rig, mesh);
 				rigComponent.revision = revision;
@@ -259,7 +300,10 @@ void SceneUpdateSystem::Update(
 				clipName = player->clipName;
 				animationTime = player->time;
 			}
+			if (clipName.empty() && skeleton.restRevision == revision)
+				continue;
 			rig->EvaluatePose(clipName, animationTime, skeleton.meshes);
+			skeleton.restRevision = clipName.empty() ? revision : 0;
 		}
 
 	// Every pose made again from the clips playing this frame, so a node no clip is bound to any
@@ -305,10 +349,9 @@ void SceneUpdateSystem::Update(
 		}
 	}
 
-	std::unordered_map<entt::entity, glm::dmat4> computed;
-	std::unordered_set<entt::entity> active;
+	std::vector<Walk> walk;
 	for (const entt::entity entity : registry.view<TransformComponent>())
-		ComputeWorldTransform(entity, registry, computed, active);
+		ComputeWorldTransform(entity, registry, walk);
 	ApplyLayerVisibility(registry);
 }
 
