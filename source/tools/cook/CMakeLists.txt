@@ -19,6 +19,8 @@ target_link_libraries(jettison_cook PRIVATE jettison_cook_tree Jettison::Core je
 # The suite writes its fixture tree, the project's own, into a temporary directory and cooks it.
 if(JETTISON_BUILD_TESTS)
 	add_executable(jettison_cook_tests tests/CookTests.cpp)
+	target_compile_definitions(jettison_cook_tests PRIVATE
+		JETTISON_COOK_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 	target_link_libraries(jettison_cook_tests PRIVATE
 		jettison_cook_tree Jettison::Physics Jettison::Core fastgltf ktx stb yaml-cpp::yaml-cpp
 		doctest::doctest_with_main jettison_warnings)

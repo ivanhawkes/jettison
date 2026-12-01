@@ -489,8 +489,9 @@ GLB's extras name in place of the library file, so a shared file is never change
 glTF and a material the glTF gives nothing binds its file as it was. A file naming another program
 than `mesh` takes nothing. Other material extensions (iridescence, unlit, and the like) are still
 refused. Blender's subsurface comes another way, since its exporter writes none of it (5.4.23, read
-2026-12-01): as the material's custom properties, which it writes into the material's extras with
-Custom Properties on, `subsurfaceWeight`, `subsurfaceRadius` (three numbers) and `subsurfaceScale`
+2026-12-01): as the material's extras, which the Blender add-on writes from the node
+([authoring in Blender](characters.md#authoring-in-blender)) or a material's custom properties give
+with Custom Properties on, `subsurfaceWeight`, `subsurfaceRadius` (three numbers) and `subsurfaceScale`
 by the Principled BSDF's sockets, each left out Blender's default (`GltfFile::Subsurface`; a weight
 outside 0 to 1, or a radius or scale negative or not numbers, refused naming the file). A weight above
 0 gives `skin`: the radius times the scale by colour, and the weight ([skin](#skin)). A material whose

@@ -294,10 +294,18 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
   Studio's procedural wrinkles and Raman et al. (2023) do, then written as the mesh's extras.
 - **Export.** Shape keys keep ARKit's names; the glTF exporter writes them as morph targets with their
   names and their weight tracks as animations.
-- **Skin.** The exporter writes none of the Principled BSDF's subsurface, so a face's material carries
-  its Subsurface Weight, Radius and Scale again as custom properties, `subsurfaceWeight`,
-  `subsurfaceRadius` and `subsurfaceScale`, exported with Custom Properties on; the cook makes them
-  the skin's parameter ([the principled parameters](rendering.md#the-principled-parameters)).
+- **Skin.** The exporter writes none of the Principled BSDF's subsurface, so the add-on
+  `source/tools/blender/addons/jettison_gltf_subsurface.py` carries the node's Subsurface Weight,
+  Radius and Scale into the material's extras as `subsurfaceWeight`, `subsurfaceRadius` and
+  `subsurfaceScale`, and the cook makes them the skin's parameter ([the principled
+  parameters](rendering.md#the-principled-parameters)). To install it, copy or symlink the file into
+  Blender's user add-ons folder (`~/.config/blender/<version>/scripts/addons/`, or any folder added
+  under Preferences, File Paths, Scripts), or install it from disk in Preferences, Add-ons, and
+  enable "Jettison glTF subsurface"; a headless run enables it with `addon_utils.enable`
+  (`scripts/make-subsurface-fixtures.py`). Then set the subsurface on the Principled BSDF and
+  export glTF as usual: the exporter's Custom Properties option need not be on, and a weight of 0 or
+  a weight driven by a texture writes nothing. A custom property typed by hand on the material,
+  of the same name, wins over the node.
 
 ### Characters from MetaHuman
 

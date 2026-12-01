@@ -1356,6 +1356,31 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "A material's subsurface set only on Blender's Principled BSDF node, exported with the add-on, "
+    "cooks to the same skin as one set by hand as custom properties")
+{
+	// Both files are Blender's own (scripts/make-subsurface-fixtures.py), a quad whose material is
+	// panel.
+	const auto skin = [](const char *name)
+	{
+		const Fixture fixture{name};
+		WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+		const std::string model = std::string{name} + ".glb";
+		fs::copy_file(fs::path{JETTISON_COOK_TEST_DATA} / model, fixture.source / "models" / model);
+		REQUIRE(fixture.Run().refusals.empty());
+		return CookedLibrary{fixture.output / "models" / (std::string{name} + ".panel.material.yaml")}
+		    .parameters.at("skin");
+	};
+	const std::vector<float> byNode = skin("subsurface-node");
+	const std::vector<float> byHand = skin("subsurface-props");
+
+	// The radius times the scale by colour, and the weight: exact in single precision.
+	CHECK(byNode == std::vector<float>{0.0625f, 0.015625f, 0.0078125f, 0.75f});
+	CHECK(byNode == byHand);
+}
+
+
 TEST_CASE("A glTF material's BLEND alpha mode is read into its library material as alphaBlend")
 {
 	const Fixture fixture{"alpha-blend"};

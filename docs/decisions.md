@@ -638,8 +638,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   exporter writes none of the Principled BSDF's subsurface, so the material's custom properties carry
   its weight, radius and scale into the glTF's extras, and the cook makes them skin's parameter. Reading
   `KHR_materials_diffuse_transmission` with `_volume_scatter` was not built, since nothing the user
-  authors writes them; an exporter hook that copied the sockets was left until typing them twice
-  proves a burden. [The principled parameters](rendering.md#the-principled-parameters)
+  authors writes them; an exporter hook that copied the sockets followed as J74f, the same day, so
+  they are not typed. [The principled parameters](rendering.md#the-principled-parameters)
 - **The eye is a variant of `mesh`, and a program takes up to 32 parameters** (2026-12-01, J58b). As
   the wrinkles and the skin are, so an eyeball's material takes the specular lobe at the cornea's IOR,
   the skin on its sclera and the normal map with it, and nothing is copied. `mesh` had filled its
