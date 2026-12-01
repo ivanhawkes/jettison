@@ -342,18 +342,21 @@ vec3 EnergyCompensation(vec3 f0, float albedo)
 // its own normal and reflects it by its own GGX lobe. Where transmission is on, the base's diffuse
 // lobe gives that share to the light it lets through from behind (TransmissionBtdf), by what the
 // Fresnel term and the volume leave of it; where skin is on, the diffuse lobe's cosine is the skin's
-// (Lobes::skinDiffusion), which reaches past the terminator. n, v and l are unit vectors, v and l
-// pointing away from the surface; zero for a light behind it but what the surface lets through and
-// what the skin carries round.
+// (Lobes::skinDiffusion), which reaches past the terminator. The layers weigh the base alike on either
+// side of the terminator. n, v and l are unit vectors, v and l pointing away from the surface; zero for
+// a light behind it but what the surface lets through and what the skin carries round.
 vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 {
 	vec3 h = normalize(l + v);
-	vec3 base = vec3(0.0f);
 	float nDotL = dot(n, l);
+	float nDotV = max(dot(n, v), 0.0001f);
+	float nDotH = max(dot(n, h), 0.0f);
+	vec3 diffuseColor = DiffuseColor(surface);
+	if ((lobes.mask & kLobeTransmission) != 0u)
+		diffuseColor = diffuseColor * (1.0f - lobes.transmission);
+	vec3 base = vec3(0.0f);
 	if (nDotL > 0.0f)
 	{
-		float nDotV = max(dot(n, v), 0.0001f);
-		float nDotH = max(dot(n, h), 0.0f);
 		float vDotH = max(dot(v, h), 0.0f);
 		float roughness = max(surface.roughness, kMinDirectRoughness);
 		float alpha = roughness * roughness;
@@ -373,24 +376,19 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 
 		vec3 fresnel =
 		    FresnelSchlick(SpecularF0(surface, lobes), SpecularF90(surface, lobes), vDotH);
-		vec3 diffuse = (vec3(1.0f) - fresnel) * DiffuseColor(surface) / kPi;
-		if ((lobes.mask & kLobeTransmission) != 0u)
-			diffuse = diffuse * (1.0f - lobes.transmission);
+		vec3 diffuse = (vec3(1.0f) - fresnel) * diffuseColor / kPi;
 		vec3 specular = fresnel * lobes.energyCompensation * specularTerm;
-		base = (diffuse + specular) * nDotL;
+		vec3 diffuseCosine = vec3(nDotL);
 		if ((lobes.mask & kLobeSkin) != 0u)
-			base = diffuse * lobes.skinDiffusion + specular * nDotL;
-		if ((lobes.mask & kLobeSheen) != 0u)
-			base = base * lobes.sheenScaling +
-			       lobes.sheenColor * (DistributionCharlie(nDotH, lobes.sheenRoughness) *
-			                           VisibilitySheen(nDotL, nDotV, lobes.sheenRoughness) * nDotL);
+			diffuseCosine = lobes.skinDiffusion;
+		base = diffuse * diffuseCosine + specular * nDotL;
 	}
 	else if ((lobes.mask & kLobeSkin) != 0u)
 	{
 		// Past the terminator, the light the skin carries round from the lit side still shows.
 		vec3 fresnel = FresnelSchlick(
 		    SpecularF0(surface, lobes), SpecularF90(surface, lobes), max(dot(v, h), 0.0f));
-		base = (vec3(1.0f) - fresnel) * DiffuseColor(surface) / kPi * lobes.skinDiffusion;
+		base = (vec3(1.0f) - fresnel) * diffuseColor / kPi * lobes.skinDiffusion;
 	}
 	if ((lobes.mask & kLobeTransmission) != 0u && nDotL < 0.0f)
 	{
@@ -404,6 +402,14 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 		    max(dot(v, normalize(mirrored + v)), 0.0f));
 		base = base + (vec3(1.0f) - fresnel) * DiffuseColor(surface) * lobes.transmittance *
 		                  (lobes.transmission * TransmissionBtdf(n, v, l, alpha));
+	}
+	if ((lobes.mask & kLobeSheen) != 0u)
+	{
+		float sheen = 0.0f;
+		if (nDotL > 0.0f)
+			sheen = DistributionCharlie(nDotH, lobes.sheenRoughness) *
+			        VisibilitySheen(nDotL, nDotV, lobes.sheenRoughness) * nDotL;
+		base = base * lobes.sheenScaling + lobes.sheenColor * sheen;
 	}
 	if ((lobes.mask & kLobeClearcoat) == 0u)
 		return base;
@@ -429,6 +435,37 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 vec3 EvaluateBrdf(Surface surface, vec3 n, vec3 v, vec3 l)
 {
 	return EvaluatePrincipled(surface, NoLobes(), n, v, l);
+}
+
+// The environment's light on the base, by the split sum, from what the lighting looks up for it
+// (lighting.glsl's EnvironmentLighting): the irradiance over pi along the normal, the specular lobe's
+// prefiltered radiance along its reflection, the lookup table's scale and bias at n.v and the
+// roughness, and the ambient access of the diffuse lobe and of the specular one. The specular lobe
+// reflects its reflectance, compensated for multiple scattering; the diffuse lobe takes what a
+// dielectric's specular lobe, compensated alike, leaves of the light, as the direct light's Fresnel
+// term leaves it its share (the glTF Sample Viewer's dielectric mix), so a white dielectric under white
+// light gives back that light and no more, however much of it the specular lobe takes. Where
+// transmission is on, the light let through from behind (Lobes::transmitted) takes its share of the
+// diffuse lobe's place, by what the dielectric leaves of it too, undimmed: the access is of what is
+// behind. The dielectric's compensation is the surface's, which a partial metal's overstates a little:
+// its own, a reciprocal more a fragment, cost 0.03 ms of a 1920 x 1080 opaque pass on the 5060 Ti.
+vec3 EnvironmentBase(
+    Surface surface, Lobes lobes, vec3 irradiance, vec3 prefiltered, vec2 scaleBias,
+    float diffuseAccess, float specularAccess)
+{
+	vec3 reflectance =
+	    SpecularF0(surface, lobes) * scaleBias.x + vec3(SpecularF90(surface, lobes) * scaleBias.y);
+	vec3 dielectric = (lobes.dielectricF0 * scaleBias.x + vec3(lobes.dielectricF90 * scaleBias.y)) *
+	                  lobes.energyCompensation;
+	vec3 left = max(vec3(1.0f) - dielectric, vec3(0.0f));
+	vec3 diffuse = irradiance * DiffuseColor(surface) * left;
+	vec3 radiance =
+	    diffuse * diffuseAccess + prefiltered * reflectance * lobes.energyCompensation * specularAccess;
+	if ((lobes.mask & kLobeTransmission) != 0u)
+		radiance = radiance +
+		           (lobes.transmitted * DiffuseColor(surface) * left - diffuse * diffuseAccess) *
+		               lobes.transmission;
+	return radiance;
 }
 
 // The normal the image-based lighting reflects the view about for an anisotropic surface (the glTF

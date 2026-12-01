@@ -590,6 +590,97 @@ TEST_CASE("BRDF: pre-integrated skin's diffusion is the profile's mean of the co
 }
 
 
+TEST_CASE("BRDF: the layers weigh the base alike on either side of the terminator")
+{
+	// Skin with transmission 0.6, past the terminator: transmission takes its share of what the skin
+	// carries round, as it does of the diffuse lobe in front, and at one leaves only what it lets
+	// through.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeSkin | Glsl::kLobeTransmission;
+	lobes.transmission = 0.6f;
+	lobes.transmissionIor = 1.5f;
+	lobes.transmittance = glm::vec3{0.9f, 0.7f, 0.5f};
+	lobes.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
+	CheckColour(EvaluateReference(lobes, true), {0.0442290, 0.0229845, 0.0108385});
+	lobes.skinDiffusion = glm::vec3{0.9f, 0.7f, 0.6f};
+	CheckColour(EvaluateReference(lobes), {0.2513961, 0.1882006, 0.1321098});
+	lobes.transmission = 1.0f;
+	lobes.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
+	Glsl::Lobes through = lobes;
+	through.mask = Glsl::kLobeTransmission;
+	CheckColour(EvaluateReference(lobes, true), EvaluateReference(through, true));
+
+	// The sheen leaves what is let through, and what the skin carries round, the share it leaves the
+	// base in front.
+	Glsl::Lobes velvet = Glsl::NoLobes();
+	velvet.mask = Glsl::kLobeSheen | Glsl::kLobeTransmission;
+	velvet.transmission = 0.6f;
+	velvet.transmissionIor = 1.5f;
+	velvet.transmittance = glm::vec3{0.9f, 0.7f, 0.5f};
+	velvet.sheenColor = glm::vec3{0.9f, 0.3f, 0.5f};
+	velvet.sheenRoughness = 0.4f;
+	velvet.sheenScaling = 0.8f;
+	CheckColour(EvaluateReference(velvet, true), {0.0268598, 0.0166857, 0.0084300});
+	velvet.mask = Glsl::kLobeSheen | Glsl::kLobeSkin;
+	velvet.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
+	CheckColour(EvaluateReference(velvet, true), {0.0213085, 0.0042548, 0.0006019});
+}
+
+
+TEST_CASE("BRDF: the environment's base gives back white light whatever its specular lobe takes")
+{
+	// A white dielectric under a white environment, at no reflectance (specular level 0), at IOR 1.5's
+	// and at the most a tint reaches: the specular lobe takes its compensated reflectance and the
+	// diffuse lobe, or the light let through, the rest, so it sends back all the light and no more.
+	constexpr unsigned kSamples = 1024;
+	Glsl::Surface white{};
+	white.baseColor = glm::vec3{1.0f};
+	white.metallic = 0.0f;
+	white.roughness = 0.5f;
+	const glm::vec2 split = Glsl::IntegrateSpecularBrdf(0.5f, white.roughness, kSamples);
+	for (const auto [f0, f90] :
+	     {std::pair{glm::vec3{0.0f}, 0.0f}, std::pair{glm::vec3{0.04f}, 1.0f},
+	      std::pair{Glsl::DielectricF0(1.5f, glm::vec3{30.0f}, 1.0f), 1.0f}})
+	{
+		CAPTURE(f0.x);
+		Glsl::Lobes lobes = Glsl::NoLobes();
+		lobes.mask = Glsl::kLobeSpecular;
+		lobes.dielectricF0 = f0;
+		lobes.dielectricF90 = f90;
+		lobes.energyCompensation =
+		    Glsl::EnergyCompensation(Glsl::SpecularF0(white, lobes), split.x + split.y);
+		const glm::vec3 light{1.0f};
+		CheckColour(Glsl::EnvironmentBase(white, lobes, light, light, split, 1.0f, 1.0f), light);
+		lobes.mask |= Glsl::kLobeTransmission;
+		lobes.transmission = 1.0f;
+		lobes.transmitted = light;
+		CheckColour(Glsl::EnvironmentBase(white, lobes, light, light, split, 1.0f, 1.0f), light);
+	}
+
+	// The reference configuration's surface at n.v 0.5 (the split sum's reference values), under
+	// coloured light and ambient access, and with transmission 0.6.
+	Glsl::Surface surface{};
+	surface.baseColor = glm::vec3{0.8f, 0.6f, 0.4f};
+	surface.metallic = 0.25f;
+	surface.roughness = 0.5f;
+	const glm::vec2 scaleBias{0.8349166f, 0.0223474f};
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.energyCompensation =
+	    Glsl::EnergyCompensation(Glsl::SpecularF0(surface, lobes), scaleBias.x + scaleBias.y);
+	const glm::vec3 irradiance{0.3f, 0.4f, 0.5f};
+	const glm::vec3 prefiltered{0.9f, 0.7f, 0.6f};
+	CheckColour(
+	    Glsl::EnvironmentBase(surface, lobes, irradiance, prefiltered, scaleBias, 0.7f, 0.9f),
+	    {0.2990035, 0.2307837, 0.1712288});
+	lobes.mask = Glsl::kLobeTransmission;
+	lobes.transmission = 0.6f;
+	lobes.transmitted = glm::vec3{0.2f, 0.5f, 0.3f};
+	CheckColour(
+	    Glsl::EnvironmentBase(surface, lobes, irradiance, prefiltered, scaleBias, 0.7f, 0.9f),
+	    {0.2956118, 0.2867732, 0.1627413});
+}
+
+
 TEST_CASE("BRDF: the eye's iris is read through the cornea by parallax, and darkened at its rim")
 {
 	// The view from the side, refracted at the cornea's IOR of 1.376, meets the iris 3 mm down on the

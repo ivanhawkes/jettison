@@ -67,15 +67,12 @@ vec3 PrefilteredRadiance(vec3 direction, float roughness)
 	return textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb;
 }
 
-// The environment's light on a surface, by the split sum: the specular lobe's share is the
-// prefiltered radiance along the reflection, scaled by the lobe's reflectance under white light and
-// compensated for multiple scattering; an anisotropic one reflects about its bent normal. The sheen
-// is the radiance prefiltered at its roughness, by its colour and albedo, over what it leaves the
+// The environment's light on a surface: the base's by the split sum (EnvironmentBase), the specular
+// lobe's prefiltered radiance along the reflection, about its bent normal where it is anisotropic. The
+// sheen is the radiance prefiltered at its roughness, by its colour and albedo, over what it leaves the
 // base; the coat is a second specular sample, along its own reflection at its own roughness, over
 // what its Fresnel term leaves of both. The ambient access dims them all, each specular by as much
-// of it as its lobe is wide. Where transmission is on, the light let through from behind the surface
-// (Lobes::transmitted) takes its share of the diffuse light's place, by what the split sum's Fresnel
-// term leaves of it, undimmed: the access is of what is behind.
+// of it as its lobe is wide, but the light let through from behind.
 vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, float access)
 {
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
@@ -86,20 +83,10 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
 	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
-	vec3 specular = PrefilteredRadiance(reflected, surface.roughness) *
-	                (SpecularF0(surface, lobes) * scaleBias.x +
-	                 SpecularF90(surface, lobes) * scaleBias.y) *
-	                lobes.energyCompensation;
-	vec3 diffuse = texture(environmentIrradiance, normal).rgb * DiffuseColor(surface);
-	vec3 radiance = diffuse * access + specular * SpecularAccess(nDotV, access, surface.roughness);
-	if ((lobes.mask & kLobeTransmission) != 0u)
-	{
-		vec3 reflectance =
-		    SpecularF0(surface, lobes) * scaleBias.x + SpecularF90(surface, lobes) * scaleBias.y;
-		radiance += (lobes.transmitted * DiffuseColor(surface) * (vec3(1.0) - reflectance) -
-		             diffuse * access) *
-		            lobes.transmission;
-	}
+	vec3 radiance = EnvironmentBase(
+	    surface, lobes, texture(environmentIrradiance, normal).rgb,
+	    PrefilteredRadiance(reflected, surface.roughness), scaleBias, access,
+	    SpecularAccess(nDotV, access, surface.roughness));
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
 		float albedo = texture(brdfLut, vec2(nDotV, lobes.sheenRoughness)).b;

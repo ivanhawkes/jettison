@@ -243,3 +243,66 @@ def limbal_darkening(d, radius, width, strength):
 print("iris_parallax", iris_parallax(n,v,0.003,1.376), iris_parallax(norm([0.2,-0.1,1]),norm([-0.6,0.3,1]),0.002,1.376))
 print("cornea_height", cornea_height(0.1,0.25,0.003), cornea_height(0.3,0.25,0.003))
 print("limbal_darkening", limbal_darkening(0.24,0.25,0.03,0.6), limbal_darkening(0.3,0.25,0.03,0.6))
+
+# --- J74's review: the layers weigh the base alike on either side of the terminator, transmission taking
+# its share of the skin's diffuse lobe and the sheen scaling what the skin carries round and what is let
+# through; and the environment's base, the diffuse lobe and the light let through taking what a
+# dielectric's compensated specular lobe leaves of the light.
+def layered(base, metal, rough, n, v, l, t=0.0, ior=1.5, transmittance=(1,1,1), diffusion=None,
+            sheen=None):
+    nl=dot(n,l); nv=max(dot(n,v),1e-4); h=norm([x+y for x,y in zip(l,v)])
+    f0=[mix(0.04,bc,metal) for bc in base]
+    cd=[bc*(1-metal) for bc in base]
+    share=[c*(1-t) for c in cd]
+    res=[0.0,0.0,0.0]
+    if nl>0:
+        r=max(rough,0.08); a=r*r
+        F=[f+(1-f)*schlick_w(max(dot(v,h),0)) for f in f0]
+        spec=D(max(dot(n,h),0),a)*V(nl,nv,a)
+        cos=diffusion if diffusion else [nl]*3
+        res=[(1-Fi)*s/math.pi*c + Fi*spec*nl for Fi,s,c in zip(F,share,cos)]
+    elif diffusion:
+        F=[f+(1-f)*schlick_w(max(dot(v,h),0)) for f in f0]
+        res=[(1-Fi)*s/math.pi*d for Fi,s,d in zip(F,share,diffusion)]
+    if t>0 and nl<0:
+        r=max(rough,0.08); a=max(transmission_roughness(r*r,ior),0.08**2)
+        m=[x-2*nl*y for x,y in zip(l,n)]; hm=norm([x+y for x,y in zip(m,v)])
+        F=[f+(1-f)*schlick_w(max(dot(v,hm),0)) for f in f0]
+        res=[x+(1-Fi)*c*tr*t*btdf(n,v,l,a) for x,Fi,c,tr in zip(res,F,cd,transmittance)]
+    if sheen:
+        col,sr,scale=sheen
+        sh=D_charlie(max(dot(n,h),0),sr)*V_sheen(nl,nv,sr)*nl if nl>0 else 0.0
+        res=[x*scale+c*sh for x,c in zip(res,col)]
+    return res
+behind=[-x for x in l]
+skin_back=[0.2,0.05,0.01]; velvet=([0.9,0.3,0.5],0.4,0.8)
+print("layered-skin-transmission-behind",
+      layered(base,metal,rough,n,v,behind,t=0.6,transmittance=tr,diffusion=skin_back))
+print("layered-sheen-transmission-behind",
+      layered(base,metal,rough,n,v,behind,t=0.6,transmittance=tr,sheen=velvet))
+print("layered-skin-sheen-behind",
+      layered(base,metal,rough,n,v,behind,diffusion=skin_back,sheen=velvet))
+print("layered-skin-transmission-front",
+      layered(base,metal,rough,n,v,l,t=0.6,transmittance=tr,diffusion=[0.9,0.7,0.6]))
+def env_base(base, metal, dF0, dF90, scale, bias, irradiance, prefiltered, dacc, sacc, t=0.0,
+             transmitted=(0,0,0)):
+    albedo=scale+bias
+    f0=[mix(d,bc,metal) for d,bc in zip(dF0,base)]; f90=mix(dF90,1,metal)
+    comp=[1+f*(1/albedo-1) for f in f0]
+    refl=[f*scale+f90*bias for f in f0]
+    diel=[(d*scale+dF90*bias)*c for d,c in zip(dF0,comp)]
+    left=[max(1-x,0) for x in diel]
+    cd=[bc*(1-metal) for bc in base]
+    diffuse=[i*c*lf for i,c,lf in zip(irradiance,cd,left)]
+    res=[df*dacc+p*r*c*sacc for df,p,r,c in zip(diffuse,prefiltered,refl,comp)]
+    if t>0:
+        res=[x+(tm*c*lf-df*dacc)*t for x,tm,c,lf,df in zip(res,transmitted,cd,left,diffuse)]
+    return res
+s05,b05=lut(0.5,0.5)
+for name,dF0,dF90 in [("none",(0,0,0),0.0),("ior-1.5",(0.04,0.04,0.04),1.0),("full",(1,1,1),1.0)]:
+    print("env-white", name, env_base([1,1,1],0.0,dF0,dF90,s05,b05,[1,1,1],[1,1,1],1.0,1.0))
+dielectric=(0.04,0.04,0.04); irradiance=[0.3,0.4,0.5]; prefiltered=[0.9,0.7,0.6]
+print("env-base", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradiance,prefiltered,
+                          0.7,0.9))
+print("env-base-transmission", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradiance,
+                                        prefiltered,0.7,0.9,t=0.6,transmitted=[0.2,0.5,0.3]))

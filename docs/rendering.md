@@ -515,7 +515,10 @@ channels:
 - **Specular and IOR** (`KHR_materials_ior`, `_specular`): a dielectric's reflectance at normal
   incidence is the IOR's, ((n - 1) / (n + 1))², tinted by the specular colour, capped at one and
   scaled by the specular level, which is its reflectance at grazing too; a metal's is its base
-  colour, at one. The base's diffuse takes what the Fresnel term leaves, as before.
+  colour, at one. The base's diffuse takes what the Fresnel term leaves, as before; under the
+  environment, what a dielectric's split-sum reflectance, compensated as the specular lobe's is, leaves
+  (`EnvironmentBase`), so a white dielectric under a white sky sends back the sky's light and no more
+  at any reflectance, where it had sent back that light and its reflection too.
 - **Clear coat** (`KHR_materials_clearcoat`): a dielectric of IOR 1.5 with a GGX lobe of its own
   roughness, over its own normal (its map's, or the vertex's, not the base's map); it takes, of the
   light the base would send, the share `clearcoat` times its Fresnel term at the view and that normal.
@@ -543,6 +546,11 @@ channels:
   Blender's multiscatter GGX, the Principled BSDF's default, does; it moved the reference frames by
   at most two levels of 255 (five on a few pixels of `models`), since their materials are rough
   dielectrics and smooth metals.
+
+The layers weigh the base alike on either side of the terminator: what skin carries round past it
+keeps the share transmission leaves the diffuse lobe, and the sheen scales it and the light let through
+as it scales the base in front. `BrdfTests` checks the environment's base under a white environment at
+no, IOR 1.5's and full reflectance, and the lobes combined across the terminator.
 
 The environment adds the coat's second specular sample (along its own reflection, at its own
 roughness, with its own split sum), the sheen's (the specular cube at the sheen's roughness, by its
