@@ -999,7 +999,7 @@ paths, claims, earlier findings and what to look at; the rules every area shares
 was not there.
 
 ```bash
-./scripts/pi-review.sh build/reviews/pi d5a59ac 01-physics 02-deform   # areas in turn
+./scripts/pi-review.sh build/reviews/pi 8cb44cc 01-physics 02-deform   # areas in turn
 ```
 
 While the local model is up it holds most of the memory, so nothing heavy runs beside it, by the

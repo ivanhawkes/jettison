@@ -575,9 +575,9 @@ the backlog J01 to J29). The history writer places it; each item gives its date 
 The status narrative of "Neutral SDK and Manifest integration", approved 2026-11-15. Every row it
 names is already in history.md, "Neutral SDK and Manifest integration"; this is the roadmap's own
 log of it from Manifest's Stages 1 to 5, kept verbatim. It ends at R09 (2026-11-25), Manifest's
-Stage 5 closed on `13c1bec`. Two later engine commits are not in it: `6c4e9ca` (three gaps
+Stage 5 closed on `dfb44d0`. Two later engine commits are not in it: `1d3dcb7` (three gaps
 Manifest's Stage 5 cross-review found: `SimWorld::ComponentNames`/`ServiceNames` returning
-copies, `Net::Server::Closing`, `Platform::ResolvePath`) and `459af99` (a directory made with
+copies, `Net::Server::Closing`, `Platform::ResolvePath`) and `cefda11` (a directory made with
 the permissions asked for, from the start, `CreateDirectoriesDurably`), which Manifest pinned
 (Manifest's history.md, Stage 5 cross-review round 5). The sentence "Retain the small space example
 as a separate automated-test consumer" was stale (the space sample was retired 2026-11-22) and is
@@ -630,12 +630,12 @@ The station traffic lanes booked after it were measured and are parked ([carried
 forward](../roadmap.md#the-backlog), 2026-11-22). The space extraction they waited
 for is done (2026-11-23, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration),
 [its plan](space-extraction.md)): the space setting is Manifest's, the space sample retired, and
-Manifest pinned to `14fc23a` with every pin held. Formats change in place until player testing
+Manifest pinned to `3cdf679` with every pin held. Formats change in place until player testing
 ([decided](../decisions.md)). Manifest's W12, W13 and W14 are done with no engine edit (2026-11-23,
 [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)): its Stage 4 is closed and cross-reviewed.
 Its R01, the save and compatibility contract, is done (2026-11-24), a planning task with no engine
 edit ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)); its R02, durable I/O and the world
-lock, is done in Manifest (2026-11-24) on the pin `ea66afe`, with two provisions here, directories
+lock, is done in Manifest (2026-11-24) on the pin `02c61a0`, with two provisions here, directories
 made durably and a file lock ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and with
 them the message several datagrams long its Stage 4 review booked, which needed a limit set and no
 splitting of the engine's own. Its R03 and R04, the journal flushed every 30 s and its hourly snapshots, are done in Manifest with
@@ -801,7 +801,7 @@ None open.
 
 The space-trading sample (`Sample::SpaceGame`, `source/samples/space`, run by Jetsam) played the
 first slices of Manifest's plan from phase 8b. It was retired on 2026-11-22 in the space extraction
-(commit `d924475`; its code and content are in the tree at `3a533dc`, the commit before):
+(commit `52c1102`; its code and content are in the tree at `c588f36`, the commit before):
 Manifest tests all space code, the engine cases only it held are in the engine's suites, and its
 scenes, baked static, are the render test's content (`source/test/content`). An untracked
 `source/samples/space` directory remains on disk holding only tool leftovers (`.claude/.cc-writes`).
@@ -816,7 +816,7 @@ left. The space-trading sample (`Sample::SpaceGame`, `source/samples/space`, run
 which played the first slices of Manifest's plan from phase 8b, was retired on 2026-11-22 in the
 [space extraction](space-extraction.md): Manifest tests all space code, the engine cases only
 it held are in the engine's suites, and its scenes, baked static, are the render test's content
-(`source/test/content`). Its code, content and what it played are in the history at `3a533dc`.
+(`source/test/content`). Its code, content and what it played are in the history at `c588f36`.
 
 #### The ground sample's origin (docs/sample-game.md)
 
@@ -852,7 +852,7 @@ catalogue entry 21 when docs/scene.md was written. Each item is history, not cur
   client's to build.
 - **2026-11-23, from architecture.md 1817 (audit arch4).** The scene's migration from version 2
   (a `celestial` record read as `body`) was deleted when formats began changing in place (commit
-  14fc23a). Version 3 is the only version read.
+  3cdf679). Version 3 is the only version read.
 
 ## From scope
 

@@ -12,7 +12,7 @@ space code. The space sample has served its purpose and is retired: what of it s
 nothing else can (the reference frames, the smoke run, large-world precision, a few engine paths)
 is folded into neutral fixtures, and the rest goes, with whatever engine code only it used. The
 station traffic lanes wait for this ([roadmap](../roadmap.md#the-backlog)).
-Done 2026-11-23, all eight slices; the inventory behind the plan was taken on Jettison `ccc0ae7` and
+Done 2026-11-23, all eight slices; the inventory behind the plan was taken on Jettison `1a4ce2b` and
 Manifest `92c62a1`.
 
 ## Where things stand
@@ -229,7 +229,7 @@ The ground sample stays, the engine's consumer of no space, and `dependency_prob
    Manifest's. Each was shown to be the names alone: with the old names, versions and dropped storages
    put back, every one returned, and Manifest's own tree passed all 54 suites on the engine so
    reverted. A save the build before wrote (`dock/tests/fixtures/saves`) loads to the state this
-   build reaches from the same start. Manifest's gate passed on the pin, `1297b9f` fetched, its
+   build reaches from the same start. Manifest's gate passed on the pin, `623cb2a` fetched, its
    environment matching.
 8. **Close-out.** The allow-list empty; architecture, scope, game integration and the sample docs
    rewritten for the boundary as it is; Manifest's boundary assessment's status; the consumer matrix
@@ -256,12 +256,12 @@ The ground sample stays, the engine's consumer of no space, and `dependency_prob
    - **8c, the close.** **Done** 2026-11-23: Manifest's boundary assessment's status and its
      architecture's Space section (Manifest `6df4647`); the consumer matrix, the ground sample in
      the gate and Manifest's 54 suites on the local engine, every pin held; and a cross-review of
-     slices 1 to 8, three rounds over `b4bdb41^` to `c178f1c`. Its first two rounds found slice 7's
+     slices 1 to 8, three rounds over `e6edb85^` to `8956717`. Its first two rounds found slice 7's
      migrations short (a destination inside a queued command, the retired deck's definition
-     fields, scenes of version 2 and their system path), fixed in `db22a74` and `c178f1c`; its third
+     fields, scenes of version 2 and their system path), fixed in `dda085c` and `8956717`; its third
      found the shapes' rename reaching a game's own and a passage's body, which the user settled
      with the policy that formats change in place until player testing ([decided](../decisions.md)):
-     every step and old fixture deleted (`14fc23a`), no pin moved. Manifest pinned to `14fc23a`
+     every step and old fixture deleted (`3cdf679`), no pin moved. Manifest pinned to `3cdf679`
      (`7302d83`), its gate passed on the fetched pin.
 
 ## Settled with the user

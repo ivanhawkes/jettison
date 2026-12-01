@@ -28,9 +28,9 @@ it, and an item done or dropped leaves its number unused.
 
 ## Current deliveries
 
-Manifest's Stage 5 closed on the engine's commit `13c1bec` (2026-11-25). Manifest now builds against
-`70cd4de`, the docs review's head; the four gaps its Stage 5 cross-review found were provisioned
-by `459af99` and the commit before it ([history](history.md)). The user plays its first loop in its
+Manifest's Stage 5 closed on the engine's commit `dfb44d0` (2026-11-25). Manifest now builds against
+`8a45bd2`, the docs review's head; the four gaps its Stage 5 cross-review found were provisioned
+by `cefda11` and the commit before it ([history](history.md)). The user plays its first loop in its
 graphical client ([its L15](../../manifest/docs/delivery-order.md#l15)), not in the terminal UI,
 which is mainly for administration (decided 2026-11-27); the engine work L15 stands on, the shell
 started through a session, J30, is done. Encryption, J01, a script's sender,
@@ -63,26 +63,26 @@ J37, also named, was already done. The test content in the standard's layout,
 with the work under review: music crossfades and playlists, [J21's row](history.md#j21-music), a
 sequence's events heard and a shot's roll, [J22's rows](history.md#j22-events-and-roll), an emitter
 started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
-[J43's first delivery](history.md#j43-ranged-reads), all done and pushed (`8a070f1`).
+[J43's first delivery](history.md#j43-ranged-reads), all done and pushed (`a0ab2d3`).
 
 Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Manifest can test a
 model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
 streaming, [J43](history.md#j43), done: its ranged reads, page pool ([J43a](history.md#j43a)), pages
 read on demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)), overflow order
 ([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), and its
-cross-review (one round, 18 findings, answered in `c2ba15c`; what it left open is [J73](history.md#j73), done).
-Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`32e1945`) and draws its own
+cross-review (one round, 18 findings, answered in `bf027e1`; what it left open is [J73](history.md#j73), done).
+Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`57d2359`) and draws its own
 cooked model by meshlets, done and pushed on 2026-11-30. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
-`feature-base` (`6d72159`), gated and pushed on 2026-11-30, at the user's word before its
+`feature-base` (`81c81e2`), gated and pushed on 2026-11-30, at the user's word before its
 cross-review, which the round below did. The CPU's share of the frame it measured is [J72](#j72), a reminder in the backlog.
 
-**Cross-review, 2026-11-30.** One Codex round over everything merged since `98c45ba`, in five
+**Cross-review, 2026-11-30.** One Codex round over everything merged since `1e999c8`, in five
 scopes run together (`build/reviews/review-all/`): audio, scenes and the VFS; deform; materials and
 the cook; meshlets; physics. Of 33 findings, 29 distinct, 27 were fixed, one disputed with evidence (a page
 file of another mount, whose equal cook key is the same inputs) and one, the deform pass's CPU
-reference, answered in the documents and then built as a device test (`bb4cec7`, `e862ae9`,
-`7524669`, gated; the other device test, a failed upload freeing what it made, is built with it); the
+reference, answered in the documents and then built as a device test (`c783cc9`, `9ad8672`,
+`c58665a`, gated; the other device test, a failed upload freeing what it made, is built with it); the
 replies are beside the findings. Physics had no
 Codex round: the reviewer's safety filter flagged it three times, the one finding it saw (a speed
 limit past light's) is fixed. Each review prompt now says what the work is
