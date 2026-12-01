@@ -75,7 +75,7 @@ MetaHuman](#characters-from-metahuman)), in five more stages, J76 to J80.
 | --- | --- | --- |
 | Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](history.md#j51)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
-| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
+| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](history.md#j52b)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
 | Playback | One clip per entity (`AnimationPlayerComponent`), no blending; a changed clip starts from its first pose ([J20](roadmap.md#j20)) | `animation/Components.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
@@ -167,7 +167,9 @@ on its own.
   gains, plus the region's own track, plus what a tag sets ([tag-based control](#tag-based-control)) or
   a sequence keys, clamped to 0 to 1. They go into a per-frame buffer by instance, so faces sharing a
   material stay one batch.
-- **Shader requirements**, for the skin program's `WRINKLES` variant, real time:
+- **Shader requirements**, for the `WRINKLES` variant, real time (built in J52b as a variant of `mesh`
+  by specialisation constant, as each lobe is, since the skin program is J58's, which is to take it
+  over: [program variants](rendering.md#program-variants)):
   1. **Tangent-space normal mapping** in the lit programs, with the vertex's tangent and its sign
      (built, [J74a](history.md#j74a), [normal maps](rendering.md#normal-maps)); the deform pass writes
      skinned tangents as it does normals and morphed ones too ([J52a](#j52-blend-shapes)'s tangent
@@ -192,6 +194,31 @@ on its own.
   9. **Cost on faces alone**: two to three normal fetches and one to four mask fetches more a pixel,
      paid only by the `WRINKLES` variant.
   10. **Debug views**: the region weights and the blended wrinkle weight as colours.
+- **As built (J52b).**
+  - *Read and cooked.* The mesh's extras' `wrinkleRegions`, `[{"name": "forehead", "drivers":
+    {"browInnerUp": 1, ...}}, ...]`, in the masks' channels' order, at most sixteen, each driver a
+    target of the mesh's (`Geometry::GltfFile::WrinkleRegions`, refused naming the file otherwise);
+    a `wrinkle.<region>` target must name a region. The cook writes them back, and keeps a channel's
+    target in its place, for the weights the mesh and its clips give it, as a `POSITION` with no view,
+    which glTF reads as zeros and which takes no bytes: the target is not dropped outright, since the
+    weights channel Blender exports has a value for every target. The reader takes a view-less
+    accessor as a morph target's, as Blender's "omit sparse accessor if empty" writes one.
+  - *Weighed.* `Rig::EvaluatePose` writes each mesh node's region weights (`MeshPose::regions`):
+    the drivers' weights times their gains, summed in shape order whatever the file's (`RigRegion`),
+    plus the channel's weight, plus what `ShapeWeightsComponent` sets under `wrinkle.<region>`
+    (added, not in the channel's place), clamped to 0 to 1; the channel's own weight is then 0, so it
+    morphs nothing. The console's `shape <entity> wrinkle.<region> <weight>` sets one; tags and
+    sequences are J52d's and J22's.
+  - *Drawn.* The weights of a draw that weighs any go in the frame's skin palette, a matrix's place
+    ([the deform pass](rendering.md#the-deform-pass)), and a deformed draw is instanced as any other.
+    Each mask is assigned a map whole (`wrinkleMasks`, a map for each mask, as MetaHuman has masks
+    for each map), so a mask's four regions crease one map. The maps are read as the base map is
+    stored (UASTC, transcoded to BC7), two channels with z rebuilt; a BC5 path is not built. The
+    specular anti-aliasing is Tokuyoshi and Kaplanyan's (2019): the screen-space variance of the
+    wrinkles' added slope widens alpha squared, so only creases widen it. The prepass writes the
+    vertex's normal for ambient occlusion, as it does with a base normal map, so only the opaque pass
+    reads the wrinkles. A draw whose regions weigh nothing skips them, and draws as without the
+    variant. The optional wrinkle colour and cavity (6) are not built.
 
 ### Tag-based control
 
@@ -342,7 +369,7 @@ Both run after the layers, as presentation. ozz-animation's solvers are read as 
 Generated at build time, as the dense test meshes are, so nothing large is committed and nothing carries another's licence:
 
 - a jointed figure with several mesh nodes;
-- a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a);
+- a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`);
 - walk, run and strafe clips with foot contacts the cook finds;
 - hair-card strips.
 
@@ -437,7 +464,9 @@ Done on 2026-12-01 ([history](history.md#j52a)).
 
 #### J52b. Wrinkle maps
 
-- **Delivers.** The design in [wrinkle maps](#wrinkle-maps): the regions and their drivers read from the mesh's extras, `wrinkle.<region>` tracks kept as region tracks, the region weights by instance each frame, and the skin program's `WRINKLES` variant meeting the shader requirements listed there.
+Done on 2026-12-01 ([history](history.md#j52b)).
+
+- **Delivers.** The design in [wrinkle maps](#wrinkle-maps): the regions and their drivers read from the mesh's extras, `wrinkle.<region>` tracks kept as region tracks, the region weights by instance each frame, and the `WRINKLES` variant, of `mesh` until J58's skin program takes it, meeting the shader requirements listed there.
 - **Exit criterion.**
   - The animation suite computes region weights from shape weights, a region's track and a set value, clamped, the same in any order.
   - Reference views of the generated face with a brow raised and a squint, wrinkles on and off, and the debug view of the weights.

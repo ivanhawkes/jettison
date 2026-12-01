@@ -107,12 +107,20 @@ component is on the entity its rig is posed every frame. It is presentation's an
 holds it. The console's `shape <entity> <name> <weight> | off` sets one on the scene's entity of that
 id, or gives it back to the clip.
 
+**Wrinkle regions** ([wrinkle maps](characters.md#wrinkle-maps), J52b). Each mesh node holds its
+mesh's regions (`RigMesh::regions`, `Geometry::GltfFile::WrinkleRegions`): each one's drivers by
+their shapes' places, with their gains, in shape order, and its own channel, the shape
+`wrinkle.<region>`, if the mesh has one. A name under `wrinkle.` given to
+`ShapeWeightsComponent` is added to its region's weight rather than set over the channel's.
+
 Each frame, the update advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and
 holding one that does not loop at its end. It then calls `Rig::EvaluatePose`, which writes a pose for
 each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file;
 for a node with a skin, a matrix for each joint, relative to the node; and its shapes' weights, the
 clip's weight tracks of its node over its rest weights and the component's over both, for the
-renderer's [deform pass](rendering.md#the-deform-pass). So a clip also moves a mesh with no skin: its node is
+renderer's [deform pass](rendering.md#the-deform-pass); and its regions' weights (`MeshPose::regions`),
+each its drivers' weights times their gains, plus its channel's and the component's, clamped to 0
+to 1, its channel's own weight then 0. So a clip also moves a mesh with no skin: its node is
 posed, as a visor on a figure's neck is. Until the rig
 has loaded, the entity has no `SkeletonComponent` and the renderer does not draw the model. A clip
 the rig does not have is reported once, and the model is posed at rest.

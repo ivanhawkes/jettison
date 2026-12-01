@@ -339,6 +339,9 @@ constexpr Surface kCloth{"figure-cloth", {0.22f, 0.32f, 0.5f, 1.0f}, 0.0f, 0.7f}
 
 constexpr Surface kSkin{"figure-skin", {0.78f, 0.58f, 0.46f, 1.0f}, 0.0f, 0.6f};
 
+// The face's: the figure's skin with wrinkles (materials/characters/face-skin.material.yaml).
+constexpr Surface kFaceSkin{"face-skin", {0.78f, 0.58f, 0.46f, 1.0f}, 0.0f, 0.6f};
+
 constexpr Surface kVisor{"figure-visor", {0.9f, 0.62f, 0.12f, 1.0f}, 0.8f, 0.25f};
 
 // A window (docs/rendering.md, "The material library"), one mesh of two primitives: a frame of four
@@ -1352,7 +1355,10 @@ std::vector<std::byte> WriteWindow()
 // centre, facing +Z: an ellipsoid with normals and texture coordinates, so the cook makes its tangents
 // and its targets' tangent deltas. The shapes Blender would export sparse are written sparse: each a
 // bump of the surface within a radius of a point, eased to nothing at its edge; jawOpen, which moves
-// most of the lower face, dense. Its clip, Talk, opens and closes the jaw and blinks.
+// most of the lower face, dense. Its clip, Talk, opens and closes the jaw and blinks. Its wrinkle
+// regions (docs/characters.md, "Wrinkle maps") are in its extras, the forehead's own channel a shape
+// key with no deltas after the 52, as Blender writes one with its empty sparse accessors omitted, which
+// Talk keys; its clips Raise and Squint hold a brow raised and a squint.
 constexpr std::string_view kFacePath = "models/characters/face.glb";
 
 constexpr glm::vec3 kFaceRadii{0.09f, 0.12f, 0.1f};
@@ -1432,6 +1438,31 @@ constexpr std::array kTalkTimes{0.0f, 0.5f, 1.0f, 1.5f, 2.0f};
 constexpr std::array kTalkJaw{0.0f, 1.0f, 0.2f, 0.8f, 0.0f};
 
 constexpr std::array kTalkBlink{0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+
+// The forehead's own wrinkle channel, keyed after the faces reference view's 0.75 s.
+constexpr std::string_view kForeheadChannel = "wrinkle.forehead";
+
+constexpr std::array kTalkForehead{0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+
+// The regions, in the masks' channels' order (scripts/make-sample-textures.py), the shapes that drive
+// each and their gains.
+constexpr std::string_view kFaceRegions =
+    R"([{"name":"forehead","drivers":{"browInnerUp":1,"browOuterUpLeft":0.5,"browOuterUpRight":0.5}},)"
+    R"({"name":"squintLeft","drivers":{"eyeSquintLeft":1,"cheekSquintLeft":0.5}},)"
+    R"({"name":"squintRight","drivers":{"eyeSquintRight":1,"cheekSquintRight":0.5}},)"
+    R"({"name":"nose","drivers":{"noseSneerLeft":0.5,"noseSneerRight":0.5}},)"
+    R"({"name":"frown","drivers":{"browDownLeft":0.5,"browDownRight":0.5}}])";
+
+// The expressions the wrinkles reference view holds, each a clip of one key: the shapes it weighs 1.
+struct Expression
+{
+	std::string_view clip;
+	std::array<std::string_view, 4> shapes;
+};
+
+constexpr std::array kExpressions{
+    Expression{"Raise", {"browInnerUp", "browOuterUpLeft", "browOuterUpRight", ""}},
+    Expression{"Squint", {"eyeSquintLeft", "eyeSquintRight", "browDownLeft", "browDownRight"}}};
 
 
 // The point on the face's front, its z from the ellipsoid, at x and y.
@@ -1527,7 +1558,7 @@ std::vector<std::byte> WriteFace()
 	const std::vector<glm::vec3> normals = SmoothNormals(mesh.positions, mesh.indices);
 
 	GlbBuilder glb;
-	glb.AddMesh(mesh, "face", kSkin);
+	glb.AddMesh(mesh, "face", kFaceSkin);
 	const std::size_t normalAccessor =
 	    glb.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
 	const std::size_t texCoordAccessor =
@@ -1595,11 +1626,22 @@ std::vector<std::byte> WriteFace()
 	}
 	if (sparseTargets == 0 || sparseTargets == kArkitShapes.size())
 		throw std::runtime_error("the face's shapes are not some sparse and some dense");
+
+	// The forehead's channel: zeros, with no view.
+	fastgltf::Accessor zeros{};
+	zeros.count = mesh.positions.size();
+	zeros.type = fastgltf::AccessorType::Vec3;
+	zeros.componentType = fastgltf::ComponentType::Float;
+	targets.push_back({{"POSITION", glb.asset.accessors.size()}});
+	glb.asset.accessors.push_back(std::move(zeros));
+	const glm::vec3 none{0.0f};
+	glb.Bound(targets.back()[0].accessorIndex, {&none.x, 3}, {&none.x, 3});
+	const std::size_t targetCount = targets.size();
 	fastgltf::Primitive &primitive = glb.asset.meshes.back().primitives.back();
 	primitive.attributes.push_back({"NORMAL", normalAccessor});
 	primitive.attributes.push_back({"TEXCOORD_0", texCoordAccessor});
 	primitive.targets = std::move(targets);
-	glb.asset.meshes.back().weights.assign(kArkitShapes.size(), 0.0f);
+	glb.asset.meshes.back().weights.assign(targetCount, 0.0f);
 
 	const std::size_t root = glb.AddNode("face", glm::vec3{0.0f}, {});
 	glb.asset.nodes[root].meshIndex = 0;
@@ -1611,11 +1653,14 @@ std::vector<std::byte> WriteFace()
 	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
 	std::vector<float> weights;
 	for (std::size_t key = 0; key < times.size(); ++key)
+	{
 		for (const std::string_view name : kArkitShapes)
 			weights.push_back(
 			    name == "jawOpen"                                   ? kTalkJaw.at(key)
 			    : name == "eyeBlinkLeft" || name == "eyeBlinkRight" ? kTalkBlink.at(key)
 			                                                        : 0.0f);
+		weights.push_back(kTalkForehead.at(key));
+	}
 	const std::size_t output =
 	    glb.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
 	fastgltf::Animation talk{};
@@ -1624,10 +1669,30 @@ std::vector<std::byte> WriteFace()
 	talk.channels.push_back({0, root, fastgltf::AnimationPath::Weights});
 	glb.asset.animations.push_back(std::move(talk));
 
+	// Each expression's one key, at the start.
+	const std::vector<float> start{0.0f};
+	for (const Expression &expression : kExpressions)
+	{
+		const std::size_t at =
+		    glb.Add(start, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+		glb.Bound(at, {&start.front(), 1}, {&start.front(), 1});
+		std::vector<float> held(targetCount, 0.0f);
+		for (std::size_t shape = 0; shape < kArkitShapes.size(); ++shape)
+			if (std::ranges::find(expression.shapes, kArkitShapes[shape]) != expression.shapes.end())
+				held[shape] = 1.0f;
+		fastgltf::Animation clip{};
+		clip.name = expression.clip;
+		clip.samplers.push_back(
+		    {at, glb.Add(held, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float),
+		     fastgltf::AnimationInterpolation::Step});
+		clip.channels.push_back({0, root, fastgltf::AnimationPath::Weights});
+		glb.asset.animations.push_back(std::move(clip));
+	}
+
 	glb.meshExtras = R"({"targetNames":[)";
 	for (std::size_t shape = 0; shape < kArkitShapes.size(); ++shape)
 		glb.meshExtras += std::format("{}\"{}\"", shape == 0 ? "" : ",", kArkitShapes[shape]);
-	glb.meshExtras += "]}";
+	glb.meshExtras += std::format(R"(,"{}"],"wrinkleRegions":{}}})", kForeheadChannel, kFaceRegions);
 	return glb.Export(root, "face");
 }
 } // namespace

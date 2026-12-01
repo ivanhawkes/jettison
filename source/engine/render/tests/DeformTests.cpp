@@ -489,14 +489,15 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 	}
 
 	// The generated face as the build cooks it: 52 shapes, some sparse in its source and some dense,
-	// their tangent deltas the cook's. Its file's own deltas are found for each of the model's vertices
-	// by its rest position and tangent, which the cook's vertices are unique by.
+	// their tangent deltas the cook's, and the forehead's wrinkle channel, a target with no deltas. Its
+	// file's own deltas are found for each of the model's vertices by its rest position and tangent,
+	// which the cook's vertices are unique by.
 	const auto bytes =
 	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb");
 	const auto file = Geometry::GltfFile::Parse(bytes, "face.glb");
 	std::array<std::unique_ptr<Model>, 2> models;
 	models[0] = Model::FromGltf(*file, 0, 0, "face.glb");
-	REQUIRE(models[0]->m_targetCount == 52);
+	REQUIRE(models[0]->m_targetCount == 53);
 	const std::vector<Vertex> faceVertices = models[0]->Vertices();
 	const fastgltf::Asset &asset = file->Asset();
 	const fastgltf::Primitive &primitive = asset.meshes[0].primitives[0];
@@ -587,11 +588,11 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 	// The face morphed alone, its weights below 0 and past 1; the skinned model morphed then posed;
 	// and the face again, its pose of no weight, at rest.
 	std::array<Animation::MeshPose, 3> poses;
-	for (std::size_t target = 0; target < 52; ++target)
+	for (std::size_t target = 0; target < models[0]->m_targetCount; ++target)
 		poses[0].weights.push_back(values.Next(-0.5f, 1.5f));
 	poses[1].jointMatrices = Pose(skin.joints, values);
 	poses[1].weights = {values.Next(-1.0f, 2.0f), values.Next(-1.0f, 2.0f), values.Next(-1.0f, 2.0f)};
-	poses[2].weights.assign(52, 0.0f);
+	poses[2].weights.assign(models[0]->m_targetCount, 0.0f);
 	std::vector<SceneDrawCommand> draws(3);
 	for (std::size_t index = 0; index < draws.size(); ++index)
 	{

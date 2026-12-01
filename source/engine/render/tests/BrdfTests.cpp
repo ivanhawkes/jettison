@@ -400,7 +400,7 @@ TEST_CASE("BRDF: multiple scattering is compensated, a white mirror keeping all 
 }
 
 
-TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bits")
+TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bits, then the wrinkles")
 {
 	std::ifstream file{
 	    std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "mesh.program.yaml",
@@ -410,7 +410,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	contents << file.rdbuf();
 	const Jettison::Render::ProgramDefinition program =
 	    Jettison::Render::ReadProgram(contents.str(), "mesh");
-	REQUIRE(program.variants.size() == 5);
+	REQUIRE(program.variants.size() == 6);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -430,6 +430,13 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(
 	    Jettison::Render::BlendOf(program, Glsl::kLobeTransmission | Glsl::kLobeClearcoat) ==
 	    ProgramBlend::Refractive);
+
+	// Then the wrinkles, mesh.frag's kVariantWrinkles, at the slots and parameter it reads them by.
+	CHECK(program.variants[5].name == "wrinkles");
+	CHECK(program.textures.at(16).name == "wrinkle0");
+	CHECK(program.textures.at(19).name == "wrinkleMask0");
+	CHECK(program.textures.size() == 23);
+	CHECK(program.parameters.at(14).name == "wrinkleMasks");
 }
 
 

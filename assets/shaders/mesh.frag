@@ -8,6 +8,7 @@
 #include "material.glsl"
 #include "mesh_tex_coords.glsl"
 #include "normal_map.glsl"
+#include "wrinkles.glsl"
 
 // The texture slots (mesh.program.yaml, and mesh_triplanar.program.yaml, which is this file built
 // with TRIPLANAR defined).
@@ -29,6 +30,9 @@ const uint kSheenRoughnessTexture = 10u;
 const uint kAnisotropyTexture = 11u;
 const uint kTransmissionTexture = 12u;
 const uint kThicknessTexture = 13u;
+// The WRINKLES variant's maps and masks, each the first of its run (wrinkles.glsl).
+const uint kWrinkleMapTexture = 16u;
+const uint kWrinkleMaskTexture = 19u;
 #endif
 
 // The parameters, in the descriptor's order.
@@ -55,11 +59,16 @@ const uint kVolume = 12u;
 // The opaque surfaces as the opaque pass resolved them, with their mips (Renderer::RecordOpaqueCopy),
 // which the transmission variant, drawn refractive, reads what it lets through from.
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
+// The wrinkle map each wrinkle mask's regions crease, by mask: the wrinkleMasks parameter.
+const uint kWrinkleMaskMaps = 14u;
 
 // The lobes this variant of the program is built with (brdf.glsl's kLobe*): the mask the material's
 // variants make (Render::ProgramVariant), set when the pipeline is built, so the lobes it is built
 // without are left out of the shader altogether.
 layout(constant_id = 0) const uint kVariants = 0u;
+
+// The variant after the lobes (mesh.program.yaml's sixth): the wrinkles, which are no lobe.
+const uint kVariantWrinkles = 1u << 5u;
 #endif
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
@@ -71,6 +80,7 @@ layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 #ifndef TRIPLANAR
 layout(location = 6) in vec4 fragTangent;
+layout(location = 7) flat in uint fragWrinkles;
 #endif
 #ifdef TRIPLANAR
 layout(location = 4) in vec3 fragObjectPosition;
@@ -114,7 +124,7 @@ vec3 OpaqueBehind(vec3 renderPosition, float roughness, float ior)
 Lobes PrincipledLobes(vec3 normal, float roughness)
 {
 	Lobes lobes = NoLobes();
-	lobes.mask = kVariants;
+	lobes.mask = kVariants & ~kVariantWrinkles;
 	if ((kVariants & kLobeSpecular) != 0u)
 	{
 		vec4 specular = MaterialParameter(kSpecular) *
@@ -225,11 +235,40 @@ void main()
 		    fragNormal, fragTangent,
 		    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
 		    MaterialParameter(kNormalScale).x);
+
+	// The wrinkles of an instance that weighs any of its regions, their slopes over the base map's.
+	Wrinkles wrinkles = Wrinkles(vec3(0.0), normal, 0.0);
+	if ((kVariants & kVariantWrinkles) != 0u && fragWrinkles != 0u &&
+	    dot(fragTangent.xyz, fragTangent.xyz) != 0.0)
+	{
+		vec2 baseSlope = vec2(0.0);
+		if (MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture)
+			baseSlope = NormalSlope(
+			    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
+			    MaterialParameter(kNormalScale).x);
+		wrinkles = ReadWrinkles(
+		    fragWrinkles, kWrinkleMapTexture, kWrinkleMaskTexture, MaterialParameter(kWrinkleMaskMaps),
+		    fragNormal, fragTangent, baseSlope);
+		normal = wrinkles.normal;
+	}
+	if ((kVariants & kVariantWrinkles) != 0u && frame.counts.y == kDebugViewWrinkles)
+	{
+		outColor = vec4(wrinkles.weights, 1.0);
+		return;
+	}
 #endif
 	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * vec4(fragColor, 1.0);
 	Surface surface = Surface(
 	    albedo.rgb, clamp(metallicRoughness.x * surfaceTexel.b, 0.0, 1.0),
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));
+#ifndef TRIPLANAR
+	// The creases' variance widens alpha squared, so a sharp highlight does not shimmer over them.
+	if (wrinkles.kernel > 0.0)
+	{
+		float alpha = surface.roughness * surface.roughness;
+		surface.roughness = sqrt(sqrt(min(alpha * alpha + wrinkles.kernel, 1.0)));
+	}
+#endif
 	Lobes lobes = NoLobes();
 #ifndef TRIPLANAR
 	lobes = PrincipledLobes(normal, surface.roughness);

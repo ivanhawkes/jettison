@@ -1,0 +1,70 @@
+# The faces' wrinkles (J52b): four of the generated face (models/characters/face.glb), each holding an
+# expression from its clips, Raise (the brows up) and Squint (the eyes narrowed, the brows down). From
+# the left: Raise with its wrinkles, Raise drawn with the figure's skin, which has none, Squint with its
+# wrinkles, and Squint without. The forehead's lines, the crow's feet and the frown's are normal detail
+# the region weights fade in (docs/characters.md, "Wrinkle maps").
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  # What the camera circles: between the second and third faces.
+  - id: stage
+    transform:
+      translation: [0, 1.6, 0]
+  - id: raise
+    transform:
+      translation: [-0.33, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+    animation:
+      clip: Raise
+      speed: 1
+      loop: true
+      playing: true
+  - id: raise-plain
+    transform:
+      translation: [-0.11, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/characters/figure-skin.material.yaml
+    animation:
+      clip: Raise
+      speed: 1
+      loop: true
+      playing: true
+  - id: squint
+    transform:
+      translation: [0.11, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+    animation:
+      clip: Squint
+      speed: 1
+      loop: true
+      playing: true
+  - id: squint-plain
+    transform:
+      translation: [0.33, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/characters/figure-skin.material.yaml
+    animation:
+      clip: Squint
+      speed: 1
+      loop: true
+      playing: true
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.05
+      active: true
+      orbit:
+        target: stage
+        distance: 0.75
+        yaw: 0
+        pitch: 0.1
+        minDistance: 0.2

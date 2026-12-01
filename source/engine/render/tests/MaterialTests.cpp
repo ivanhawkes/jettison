@@ -317,7 +317,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 14);
+	REQUIRE(defaults.parameters.size() == 15);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)
@@ -401,10 +401,10 @@ textures:
 	CHECK(resolved.parameters[index("volume")] == glm::vec4{0.5f, 0.25f, 1, 4});
 	CHECK(resolved.parameters[index("diffuseTransmission")] == glm::vec4{0.875f, 0.75f, 0.5f, 0.375f});
 
-	// The slots fill the sixteen the block has, each at its place in the program.
-	REQUIRE(program.textures.size() == kMaterialTextureSlots);
+	// The extensions' slots, each at its place in the program, the wrinkles' after them.
+	REQUIRE(program.textures.size() <= kMaterialTextureSlots);
 	std::size_t filled = 0;
-	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	for (std::size_t slot = 0; slot < program.textures.size(); ++slot)
 		if (!resolved.textures[slot].empty())
 		{
 			CAPTURE(program.textures[slot].name);

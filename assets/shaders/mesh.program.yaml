@@ -53,6 +53,10 @@ parameters:
   # diffuseTransmissionFactor.
   - name: diffuseTransmission
     default: [1, 1, 1, 0]
+  # The wrinkles (docs/characters.md, "Wrinkle maps"), the WRINKLES variant's: x to w, the wrinkle map
+  # (0 to 2, wrinkle0 to wrinkle2) whose creases each mask's four regions fade in, wrinkleMask0's in x.
+  - name: wrinkleMasks
+    default: [0, 0, 0, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -102,9 +106,27 @@ textures:
     fallback: White
   - name: diffuseTransmissionColor
     fallback: White
+  # The wrinkle maps: tangent-space normal maps of the creases, in the normal map's convention, read
+  # as two channels with z rebuilt and blended as slopes over its (wrinkles.glsl); with none, no crease.
+  - name: wrinkle0
+    fallback: FlatNormal
+  - name: wrinkle1
+    fallback: FlatNormal
+  - name: wrinkle2
+    fallback: FlatNormal
+  # The region masks, linear, a region a channel in the mesh's regions' order (its extras'
+  # wrinkleRegions): wrinkleMask0's red is region 0, its alpha region 3, wrinkleMask1's red region 4.
+  - name: wrinkleMask0
+    fallback: Black
+  - name: wrinkleMask1
+    fallback: Black
+  - name: wrinkleMask2
+    fallback: Black
+  - name: wrinkleMask3
+    fallback: Black
 # The principled lobes (docs/rendering.md, "The principled lobes"), each a variant a material uses when
 # it moves one of these parameters from its default or fills one of these slots, and pays for only
-# then. Their order is brdf.glsl's kLobe* bits.
+# then. Their order is brdf.glsl's kLobe* bits; the wrinkles follow them.
 variants:
   - name: specular
     parameters: [ior, specular]
@@ -125,3 +147,7 @@ variants:
     parameters: [transmission]
     textures: [transmission]
     blend: Refractive
+# The wrinkles, which a face's material uses, mesh.frag's kVariantWrinkles.
+  - name: wrinkles
+    parameters: [wrinkleMasks]
+    textures: [wrinkle0, wrinkle1, wrinkle2, wrinkleMask0, wrinkleMask1, wrinkleMask2, wrinkleMask3]

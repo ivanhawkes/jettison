@@ -10,8 +10,9 @@ class Model;
 
 // Instancing (docs/rendering.md, "The frame"): the draws that share a model, a level of detail and
 // a material become one instanced draw, each instance's transform read from the frame's instance
-// buffer by gl_InstanceIndex. A skinned draw is a batch of its own, since its vertices are its own
-// pose. Nothing here touches the device, so the render suite checks the grouping and the order.
+// buffer by gl_InstanceIndex: a deformed draw's too, whose instance says where its own pose's vertices
+// are (GpuInstance::skin), and its wrinkles' weights. Nothing here touches the device, so the render
+// suite checks the grouping and the order.
 
 // Which of a draw's primitives its batch records: every one, or, for a draw of its model's own
 // materials whose level has primitives of both passes, those of one pass (docs/rendering.md, "The
@@ -58,7 +59,6 @@ struct BatchInput
 
 	// How far its bounds' nearest point is from the camera, in metres; what the batches are ordered by.
 	double distance{0.0};
-	bool instanced{true};
 };
 
 struct DrawBatch

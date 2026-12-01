@@ -51,25 +51,28 @@ inline constexpr std::uint32_t kRendererLightIndexCapacity =
 
 // What the lit programs show: the shaded scene, the lights-per-cluster heat map, the sun's shadow
 // cascades, each in its own colour, the share of the ambient light ambient occlusion leaves each
-// opaque surface, as grey, or the normal each surface is shaded with, its normal map applied, as
-// colour (lighting.glsl's kDebugView*, in step with these values).
+// opaque surface, as grey, the normal each surface is shaded with, its normal map applied, as
+// colour, or the weight of each wrinkle map where mesh's WRINKLES variant draws, as red, green and blue
+// (lighting.glsl's kDebugView*, in step with these values).
 enum class DebugView : std::uint32_t
 {
 	Shaded = 0,
 	ClusterHeat = 1,
 	ShadowCascades = 2,
 	AmbientAccess = 3,
-	Normals = 4
+	Normals = 4,
+	Wrinkles = 5
 };
 
 // The views in the order the shell's debug key steps through them, with the name the console's
 // "view" command takes: the one list both read.
-inline constexpr std::array<std::pair<std::string_view, DebugView>, 5> kDebugViews{
+inline constexpr std::array<std::pair<std::string_view, DebugView>, 6> kDebugViews{
     {{"shaded", DebugView::Shaded},
      {"clusters", DebugView::ClusterHeat},
      {"cascades", DebugView::ShadowCascades},
      {"occlusion", DebugView::AmbientAccess},
-     {"normals", DebugView::Normals}}};
+     {"normals", DebugView::Normals},
+     {"wrinkles", DebugView::Wrinkles}}};
 
 // The view after the one given in kDebugViews, and the shaded scene after the last.
 constexpr DebugView NextDebugView(DebugView view)

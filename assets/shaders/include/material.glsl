@@ -21,6 +21,10 @@ const uint kFlatNormalTexture = 2u;
 // compares with it.
 const uint kWhiteTexture = 0u;
 
+// The element of the black an empty slot whose fallback is Black holds, the second: an empty wrinkle
+// mask (wrinkles.glsl).
+const uint kBlackTexture = 1u;
+
 vec4 MaterialTexture(uint slot, vec2 uv)
 {
 	return texture(sampler2D(materialTextures[MaterialTextureIndex(slot)], materialSampler), uv);

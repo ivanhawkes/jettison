@@ -1,5 +1,5 @@
 // Instancing's grouping (render/DrawBatches.h): draws that share a model, a level and a material
-// become one batch, a skinned draw stays a batch of its own, and the batches go front to back.
+// become one batch, deformed or not, and the batches go front to back.
 
 #include <doctest/doctest.h>
 
@@ -35,7 +35,7 @@ TEST_CASE("Draw batches: keys differing only in their primitives sort apart, eac
 	const BatchKey all{ModelAt(1), 0, nullptr, 0, BatchPrimitives::All};
 	const BatchKey opaque{ModelAt(1), 0, nullptr, 0, BatchPrimitives::Opaque};
 	const std::vector<BatchInput> inputs{
-	    {all, 0, 10.0, true}, {opaque, 1, 20.0, true}, {all, 2, 30.0, true}, {opaque, 3, 40.0, true}};
+	    {all, 0, 10.0}, {opaque, 1, 20.0}, {all, 2, 30.0}, {opaque, 3, 40.0}};
 	std::vector<DrawBatch> batches;
 	std::vector<std::uint32_t> instances;
 	BuildBatches(inputs, batches, instances);
@@ -49,10 +49,7 @@ TEST_CASE("Draw batches: keys differing only in their primitives sort apart, eac
 	// material with no meshlet program.
 	const BatchKey meshlets{ModelAt(1), 0, nullptr, 0, BatchPrimitives::All, true};
 	const std::vector<BatchInput> mixed{
-	    {meshlets, 0, 10.0, true},
-	    {all, 1, 20.0, true},
-	    {meshlets, 2, 30.0, true},
-	    {all, 3, 40.0, true}};
+	    {meshlets, 0, 10.0}, {all, 1, 20.0}, {meshlets, 2, 30.0}, {all, 3, 40.0}};
 	batches.clear();
 	instances.clear();
 	BuildBatches(mixed, batches, instances);
@@ -71,32 +68,31 @@ TEST_CASE("Draw batches: draws sharing a model, a level and a material are one i
 	const BatchKey crateNamed{ModelAt(1), 0, &kMaterial};
 	const BatchKey hull{ModelAt(2), 0, &kMaterial};
 	const std::vector<BatchInput> inputs{
-	    {crate, 0, 30.0, true},      {crate, 1, 10.0, true}, {crateFar, 2, 900.0, true},
-	    {crateNamed, 3, 40.0, true}, {crate, 4, 20.0, true}, {hull, 5, 5.0, true},
-	    {hull, 6, 5.0, false},       {hull, 7, 1.0, false},
+	    {crate, 0, 30.0}, {crate, 1, 10.0}, {crateFar, 2, 900.0}, {crateNamed, 3, 40.0},
+	    {crate, 4, 20.0}, {hull, 5, 5.0},   {hull, 6, 5.0},       {hull, 7, 1.0},
 	};
 	std::vector<DrawBatch> batches;
 	std::vector<std::uint32_t> instances{99};
 	BuildBatches(inputs, batches, instances);
 
-	// The skinned draws (7 and 6) each alone, and the rest by key, ordered by each batch's nearest.
-	REQUIRE(batches.size() == 6);
+	// By key, ordered by each batch's nearest.
+	REQUIRE(batches.size() == 4);
 	CHECK(batches[0].key == hull);
-	CHECK(batches[0].instanceCount == 1);
+	CHECK(batches[0].instanceCount == 3);
 	CHECK(instances[batches[0].firstInstance] == 7);
 
 	// A tie on distance goes to the lower draw index.
-	CHECK(instances[batches[1].firstInstance] == 5);
-	CHECK(instances[batches[2].firstInstance] == 6);
-	CHECK(batches[3].key == crate);
-	CHECK(batches[3].instanceCount == 3);
-	CHECK(batches[4].key == crateNamed);
-	CHECK(batches[5].key == crateFar);
+	CHECK(instances[batches[0].firstInstance + 1] == 5);
+	CHECK(instances[batches[0].firstInstance + 2] == 6);
+	CHECK(batches[1].key == crate);
+	CHECK(batches[1].instanceCount == 3);
+	CHECK(batches[2].key == crateNamed);
+	CHECK(batches[3].key == crateFar);
 
 	// The instances are appended after what was there, nearest first within their batch.
 	CHECK(instances.front() == 99);
 	CHECK(batches[0].firstInstance == 1);
-	const std::uint32_t first = batches[3].firstInstance;
+	const std::uint32_t first = batches[1].firstInstance;
 	CHECK(instances[first] == 1);
 	CHECK(instances[first + 1] == 4);
 	CHECK(instances[first + 2] == 0);
@@ -112,8 +108,7 @@ TEST_CASE("Draw batches: the order is the same whatever order the draws come in"
 {
 	const BatchKey a{ModelAt(1), 0, nullptr};
 	const BatchKey b{ModelAt(2), 0, nullptr};
-	std::vector<BatchInput> inputs{
-	    {a, 0, 5.0, true}, {b, 1, 5.0, true}, {a, 2, 7.0, true}, {b, 3, 1.0, true}};
+	std::vector<BatchInput> inputs{{a, 0, 5.0}, {b, 1, 5.0}, {a, 2, 7.0}, {b, 3, 1.0}};
 	std::vector<DrawBatch> forwards;
 	std::vector<std::uint32_t> forwardInstances;
 	BuildBatches(inputs, forwards, forwardInstances);
@@ -175,7 +170,7 @@ TEST_CASE("Draw batches: the transparent draws go back to front, neighbours of o
 TEST_CASE("Draw batches: draws of one model at different glows are one draw, each instance its own")
 {
 	const BatchKey nozzle{ModelAt(1), 0, &kMaterial};
-	const std::vector<BatchInput> inputs{{nozzle, 0, 10.0, true}, {nozzle, 1, 20.0, true}};
+	const std::vector<BatchInput> inputs{{nozzle, 0, 10.0}, {nozzle, 1, 20.0}};
 	std::vector<DrawBatch> batches;
 	std::vector<std::uint32_t> instances;
 	BuildBatches(inputs, batches, instances);
@@ -189,4 +184,50 @@ TEST_CASE("Draw batches: draws of one model at different glows are one draw, eac
 	CHECK(near.emissiveScale == glm::vec4{1.0f});
 	CHECK(far.emissiveScale == glm::vec4{1.0f, 0.5f, 0.25f, 0.1f});
 	CHECK(far.skin.w == 8u);
+}
+
+
+TEST_CASE(
+    "Draw batches: two faces of one material posed differently are one draw, each its own weights")
+{
+	// Two morphed draws of one model, their shapes and their wrinkle regions weighed apart: the weights
+	// go in the frame's palette, not the material, so the key, and the batch, is one.
+	const BatchKey face{ModelAt(1), 0, &kMaterial};
+	const std::vector<BatchInput> inputs{{face, 0, 10.0}, {face, 1, 20.0}};
+	std::vector<DrawBatch> batches;
+	std::vector<std::uint32_t> instances;
+	BuildBatches(inputs, batches, instances);
+	REQUIRE(batches.size() == 1);
+	CHECK(batches[0].instanceCount == 2);
+
+	std::array<Jettison::Animation::MeshPose, 2> poses{};
+	poses[0].weights = {1.0f, 0.0f};
+	poses[0].regions = {1.0f, 0.0f};
+	poses[1].weights = {0.0f, 0.5f};
+	poses[1].regions = {0.25f, 0.75f};
+	std::array<SceneDrawCommand, 2> draws{};
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		draws[index].model = ModelAt(1);
+		draws[index].pose = &poses[index];
+	}
+	std::vector<std::uint32_t> lods(draws.size(), 0);
+	std::vector<DeformRange> ranges;
+	std::vector<glm::mat4> palette;
+	PlanDeforms({draws.begin(), draws.end()}, lods, 0, ranges, palette);
+	REQUIRE(ranges.size() == 2);
+	REQUIRE(palette.size() == 2);
+	const GpuInstance near = PackInstance(draws[instances[0]], ranges[instances[0]], 0, 7);
+	const GpuInstance far = PackInstance(draws[instances[1]], ranges[instances[1]], 0, 8);
+	CHECK(near.wrinkles.x == 1u);
+	CHECK(far.wrinkles.x == 2u);
+	CHECK(palette[0][0] == glm::vec4{1.0f, 0.0f, 0.0f, 0.0f});
+	CHECK(palette[1][0] == glm::vec4{0.25f, 0.75f, 0.0f, 0.0f});
+
+	// A pose whose regions are all at rest takes no place, and draws without its wrinkles.
+	poses[0].regions = {0.0f, 0.0f};
+	palette.clear();
+	PlanDeforms({draws.begin(), draws.end()}, lods, 0, ranges, palette);
+	CHECK(ranges[0].wrinkles == 0u);
+	CHECK(ranges[1].wrinkles == 1u);
 }

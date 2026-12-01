@@ -98,6 +98,9 @@ struct Instance
 	// What its meshlets are culled with (meshlet_cull.glsl): x the transform's largest scale, y its
 	// cone sign; z, as bits, its first of the meshlet check's (meshlets.glsl's MeshletKept).
 	vec4 meshlet;
+	// x: one more than the skin palette's matrix that holds its wrinkle regions' weights, 0 for none
+	// (wrinkles.glsl).
+	uvec4 wrinkles;
 };
 
 layout(std430, set = 0, binding = 11) readonly buffer Instances

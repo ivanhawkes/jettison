@@ -10,6 +10,7 @@
 #include <optional>
 #include <utility>
 
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PostProcess.h>
@@ -379,6 +380,21 @@ std::uint32_t PlanDeforms(
 		}
 		vertices += range.vertices;
 	}
+
+	static_assert(Geometry::kMaxWrinkleRegions <= kWeightsPerPaletteMatrix);
+	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	{
+		const Animation::MeshPose *pPose = draws[drawIndex].pose;
+		if (draws[drawIndex].model == nullptr || pPose == nullptr ||
+		    palette.size() >= kMaxPaletteJoints ||
+		    std::ranges::none_of(pPose->regions, [](float weight) { return weight != 0.0f; }))
+			continue;
+		ranges[drawIndex].wrinkles = static_cast<std::uint32_t>(palette.size()) + 1;
+		glm::mat4 &weights = palette.emplace_back(0.0f);
+		std::memcpy(
+		    glm::value_ptr(weights), pPose->regions.data(),
+		    std::min<std::size_t>(pPose->regions.size(), kWeightsPerPaletteMatrix) * sizeof(float));
+	}
 	return vertices;
 }
 
@@ -424,6 +440,7 @@ GpuInstance PackInstance(
 	    draw.emissiveScale,
 	    glm::vec4{
 	        static_cast<float>(draw.scale), MeshletConeSign(glm::dmat4{draw.renderTransform}), 0.0f,
-	        0.0f}};
+	        0.0f},
+	    glm::uvec4{deform.wrinkles, 0u, 0u, 0u}};
 }
 } // namespace Jettison::Render

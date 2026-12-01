@@ -616,6 +616,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   loses up to about 60% of a white metal's light at roughness 1; Turquin's scale gives it back, as
   Blender's default multiscatter GGX does, so a material drawn here matches the one authored there.
   [The principled lobes](rendering.md#the-principled-lobes)
+- **Wrinkles are a variant of `mesh`, weighed by instance** (2026-12-01, J52b). The skin program
+  the plan named is J58's, so the wrinkles are a specialisation-constant variant of `mesh`, which
+  J58 can take over. Their weights ride in the frame's skin palette by instance, never in the
+  material, and deformed draws are instanced like any other, each instance reading its own pose, so
+  faces of one material posed apart are one draw. The block's slots went from 16 to 32
+  (`kMaterialTextureSlots`) for the variant's seven, `mesh` having filled all sixteen; a mask's
+  four regions crease one map, as MetaHuman's masks are a map's. [Wrinkle
+  maps](characters.md#wrinkle-maps)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to

@@ -114,3 +114,10 @@ lobes-indexed --scene $CONTENT/scene/lobes.yaml --no-meshlets
 # (bent and blurred), thick and amber (the magnified stripe tinted by Beer's law), and thick, rough and
 # sea green.
 transmission --scene $CONTENT/scene/transmission.yaml
+# The wrinkles' bench (scene/wrinkles.yaml): the generated face holding a brow raised (its clip Raise)
+# and a squint (Squint), each with its wrinkles and then drawn with the figure's skin, which has none:
+# the forehead's lines, and the crow's feet and the frown's two lines between the brows, faded in by the
+# regions their shapes weigh (J52b). Then the same in the wrinkles debug view (`view wrinkles`): each
+# wrinkle map's weight as red and green where mesh's WRINKLES variant draws, the faces without it shaded.
+wrinkles --scene $CONTENT/scene/wrinkles.yaml
+wrinkles-weights --scene $CONTENT/scene/wrinkles.yaml --run view|wrinkles

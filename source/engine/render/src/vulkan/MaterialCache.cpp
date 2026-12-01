@@ -29,11 +29,11 @@ constexpr const char *kDefaultProgram = "mesh";
 constexpr std::size_t kSlotsPerVector = 4;
 static_assert(kMaterialTextureSlots % kSlotsPerVector == 0);
 
-// Each slot's texture coordinate set takes a nibble of the block's sets vector, eight to a word.
+// Each slot's texture coordinate set takes a nibble of the block's slot sets vector, eight to a word.
 constexpr std::uint32_t kSetBitsPerSlot = 4;
 
 constexpr std::size_t kSlotSetsPerWord = 8;
-static_assert(kMaterialTextureSlots == 2 * kSlotSetsPerWord);
+static_assert(kMaterialTextureSlots == kSlotsPerVector * kSlotSetsPerWord);
 static_assert(MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 
 
@@ -591,17 +591,19 @@ void MaterialCache::AppendBlock(
 		    std::bit_cast<float>(slots[slot]), std::bit_cast<float>(slots[slot + 1]),
 		    std::bit_cast<float>(slots[slot + 2]), std::bit_cast<float>(slots[slot + 3]));
 
-	// The sets: each slot's in x and y, the ones the vertex stage fetches in z, and one more than the
-	// colour set in w, 0 for none.
-	std::array<std::uint32_t, 2> slotSets{};
+	// The sets: each slot's, eight to a word, then the ones the vertex stage fetches and one more than
+	// the colour set, 0 for none.
+	std::array<std::uint32_t, kSlotsPerVector> slotSets{};
 	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
 		slotSets.at(slot / kSlotSetsPerWord) |=
 		    std::uint32_t{sets.slotSets[slot]}
 		    << (kSetBitsPerSlot * static_cast<std::uint32_t>(slot % kSlotSetsPerWord));
 	parameters.emplace_back(
 	    std::bit_cast<float>(slotSets[0]), std::bit_cast<float>(slotSets[1]),
+	    std::bit_cast<float>(slotSets[2]), std::bit_cast<float>(slotSets[3]));
+	parameters.emplace_back(
 	    std::bit_cast<float>(sets.texCoordMask),
-	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u));
+	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u), 0.0f, 0.0f);
 	EvaluateParameters(material, time, parameters);
 }
 

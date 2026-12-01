@@ -176,7 +176,8 @@ enum class DeformGiveWay : std::uint8_t
 // start in the frame's skin palette, none for a draw without a skin; where its shape weights start in
 // the palette, in floats, sixteen to a matrix's place after its joints, for a morphed draw; and where
 // its deformed vertices start in the frame's and how many there are, those of the level it is drawn at
-// (Model::DrawnVertices). No vertices for a draw at rest.
+// (Model::DrawnVertices). No vertices for a draw at rest. And, for any draw whose pose weighs any of
+// its wrinkle regions, deformed or not, one more than the palette's matrix that holds those weights.
 struct DeformRange
 {
 	// The model whose vertices it deforms, null for a draw at rest.
@@ -188,6 +189,7 @@ struct DeformRange
 	std::uint32_t firstVertex{0};
 	std::uint32_t vertices{0};
 	DeformGiveWay giveWay{DeformGiveWay::None};
+	std::uint32_t wrinkles{0};
 };
 
 // Each deformed draw's range (SceneDrawCommand::Deformed), in draw order, its joint matrices appended
@@ -200,7 +202,9 @@ struct DeformRange
 // its coarsest, its level in lods made coarser with it, then, farthest first again, to rest. A skinned
 // draw is left at rest, its giveWay None, whose pose has fewer joints than its model's vertices name (a
 // pose of the rig before a reload, for the frame until the new rig's), or which would take the draw or
-// the frame past what every device takes (kMaxDeformDrawVertices, kMaxPaletteJoints).
+// the frame past what every device takes (kMaxDeformDrawVertices, kMaxPaletteJoints). Then each draw's
+// wrinkle regions' weights (Animation::MeshPose::regions), a matrix's place each, for every draw that
+// weighs any, while the palette has room; a draw past it is drawn without its wrinkles.
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::span<std::uint32_t> lods,
     std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette);
@@ -238,7 +242,8 @@ void RecordDeformDispatches(
     VkCommandBuffer commandBuffer, VkPipelineLayout layout, const std::vector<DeformRange> &ranges);
 
 // The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
-// start, its body's place in the frame's list of them (0 for none) and its object ID.
+// start, its body's place in the frame's list of them (0 for none), its object ID and where its wrinkle
+// regions' weights are.
 GpuInstance PackInstance(
     const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body,
     std::uint32_t objectId);

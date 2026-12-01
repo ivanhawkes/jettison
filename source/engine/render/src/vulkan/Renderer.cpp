@@ -431,7 +431,7 @@ void Renderer::CreateLayouts()
 	m_drawStages = kDrawStages | meshletStages;
 	const std::array<VkDescriptorSetLayoutBinding, 19> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr},
 	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -2158,8 +2158,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    {{draw.model, lodOf(drawIndex), material, draw.stencil,
 			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
-			     nearest(draw.bounds),
-			     !deformed});
+			     nearest(draw.bounds)});
 		}
 		BuildBatches(inputs, m_viewBatches, m_listInstances[0]);
 	};
@@ -2175,14 +2174,12 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			if ((casts[drawIndex] & (1u << cascade)) == 0)
 				continue;
 			const SceneDrawCommand &draw = draws[drawIndex];
-			const bool deformed = draw.Deformed();
 			const Passes passes = drawPasses[drawIndex];
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
 			      m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
-			     nearest(draw.bounds),
-			     !deformed});
+			     nearest(draw.bounds)});
 		}
 		BuildBatches(inputs, m_shadowBatches[cascade], m_listInstances[1 + cascade]);
 	};

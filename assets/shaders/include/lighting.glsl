@@ -20,6 +20,8 @@ const uint kDebugViewClusterHeat = 1u;
 const uint kDebugViewShadowCascades = 2u;
 const uint kDebugViewAmbientAccess = 3u;
 const uint kDebugViewNormals = 4u;
+// Each wrinkle map's weight as red, green and blue, which mesh's WRINKLES variant shows itself.
+const uint kDebugViewWrinkles = 5u;
 
 // Each cluster's lights, as cluster_lights.comp wrote them: x the offset of its first entry in the
 // index list, y how many it has.

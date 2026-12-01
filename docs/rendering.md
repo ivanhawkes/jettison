@@ -188,7 +188,8 @@ over it, so a draw near a switch's distance changes level once as it passes rath
 forth; a level so kept depends on the frames before, such as a first frame drawn at another size.
 A procedural shape has five levels, but the box has one; a model file has its file's
 ([the cooked model](#the-cooked-model)). Draws sharing a model, a level, a material and stencil bits become one
-instanced draw. The batches are ordered front to back by their nearest instance, so the depth test
+instanced draw, deformed ones too, each instance reading its own pose's vertices and its own wrinkles'
+weights ([the deform pass](#the-deform-pass)), so faces of one material posed apart are one draw. The batches are ordered front to back by their nearest instance, so the depth test
 rejects hidden surfaces before they are shaded; ties break by draw index, so the order is the same
 every frame.
 
@@ -326,9 +327,9 @@ session hours long animates as smoothly as its first minute.
 A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its parameters (vec4s, with
 defaults), its texture slots (each with a fallback: white, black or a flat normal) and its blend,
 opaque or transparent. A material is checked against its program when it loads, not when it draws.
-Every scene program shares one layout. Its texture slots, up to sixteen (`kMaterialTextureSlots`,
+Every scene program shares one layout. Its texture slots, up to 32 (`kMaterialTextureSlots`,
 the program format's limit), and up to sixteen parameters (`kMaxMaterialParameters`) are a block in the frame's material
-buffer: an index into the texture table for each slot, then the mesh's sets it reads
+buffer: an index into the texture table for each slot, then the mesh's sets it reads, two vec4s
 ([texture coordinate sets](#texture-coordinate-sets)), then the parameters, which
 `material_block.glsl` and `material.glsl` read from the draw's offset (`MaterialTexture`,
 `MaterialParameter`). A new
@@ -399,7 +400,10 @@ must therefore leave it nothing to do, as glTF's extensions' do. Unlike a define
 SPIR-V and one name, so it needs no build rule and no descriptor of its own, and a program's
 reload rebuilds every mask's pipelines. A variant may name a `blend`, which a material using it takes
 in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it refractive.
-`mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)).
+`mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)), then its wrinkles
+(`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
+parameter `wrinkleMasks` and seven slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
+`wrinkleMask3`) a face's material fills.
 
 <a id="programs-reloaded"></a>**Programs reloaded.** A developer who edits a shader rebuilds
 (`cmake --build` compiles the changed programs' SPIR-V into the build tree's `assets/shaders`, the
@@ -469,8 +473,8 @@ A material file sets them by those names: `normalScale` and the `normal` slot (t
 `normalTexture` and its scale), `emissiveStrength` (`KHR_materials_emissive_strength`), `ior`,
 `specular` and the slots `specular` and `specularColor`, `clearcoat` and its three slots,
 `sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`),
-`diffuseTransmission`: fourteen parameters, and sixteen slots, which is every slot a block has
-(`kMaterialTextureSlots`), each through the texture table like any other. The cook reads a model's
+`diffuseTransmission`: fourteen parameters, and sixteen slots, each through the texture table like
+any other. The cook reads a model's
 glTF material for them (`Geometry::MaterialValues`, `MaterialTextures`) and gives what the library
 file leaves unset: for each parameter the file does not name and each slot it does not fill, the
 glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
@@ -683,7 +687,14 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   level's buffer holds its own vertices' runs. The draw's weights ride in the frame's skin palette after
   its joints, sixteen to a matrix's place (`DeformRange::firstWeight`), so the pass binds nothing new.
   Each delta is added at its weight to the position, the normal and the tangent's xyz, which the vertex
-  stages normalise. Weights below 0 or past 1 are taken as they are.
+  stages normalise. Weights below 0 or past 1 are taken as they are. A wrinkle region's own channel
+  (`wrinkle.<region>`) has no deltas and its pose's weight is 0, so it deforms nothing.
+- **Wrinkles' weights** ([J52b](characters.md#wrinkle-maps)). After the deformed draws', the palette
+  holds, a matrix's place each, the wrinkle region weights (`Animation::MeshPose::regions`) of every
+  draw, deformed or not, that weighs any (`DeformRange::wrinkles`, one more than the matrix, 0 for
+  none, in `GpuInstance::wrinkles`); the palette is bound to the fragment stage too, which reads them
+  by the instance (`wrinkles.glsl`), never by the material, so faces of one material stay one draw.
+  A draw past the palette's limit draws without its wrinkles.
 - **What it writes.** Each deformed draw's share of the frame's deformed vertices
   (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): the vertices of the level it is drawn at,
   which, its model's levels laid out coarsest first ([the geometry budget](#the-geometry-budget)),
@@ -717,8 +728,8 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   address, so the smoke test's synchronisation validation sees it. There is one a frame in flight, in
   the device's memory, grown as the instance buffer is, after the slot's fence, so no growth rewrites
   a set a frame in flight still reads. The instance buffer itself holds at most what one 128 MiB
-  storage binding does (about 1.2 million instances): a frame of more, skinned parts never being
-  culled, draws the batches that fit, logged once.
+  storage binding does (about a million instances, 128 bytes each): a frame of more, skinned parts
+  never being culled, draws the batches that fit, logged once.
 - **Checked.** The render suite runs `deform.comp` on a device and compares every position, normal and
   tangent it writes with a CPU calculation, skinned, morphed and both
   ([characters](characters.md#how-it-is-tested)).
@@ -1277,6 +1288,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, lit by the sun alone and shadowed. |
 | `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
+| `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR

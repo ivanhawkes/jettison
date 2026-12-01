@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Rebuilds the test content's panel textures in source/test/content/textures/trims/panels:
 # painted plating (its colour), a mask of lit windows (its emissive) and the plating's relief (its
-# normal map, glTF's convention, +Y up the image), all 256x256 and tileable. Writes the PNGs to the
-# current directory; the KTX 2 files are encoded from them with KTX-Software's ktx tool (nixpkgs
+# normal map, glTF's convention, +Y up the image), all 256x256 and tileable; and the generated face's
+# wrinkle maps and region masks (below), in source/test/content/textures/characters/face. Writes the
+# PNGs to the current directory; the KTX 2 files are encoded from them with KTX-Software's ktx tool (nixpkgs
 # ktx-tools, the version the engine reads, in devenv):
 #
 #   python3 scripts/make-sample-textures.py
@@ -22,14 +23,16 @@ import random, struct, zlib
 SIZE = 256
 random.seed(7)
 
+# RGB, or RGBA where the pixels have four channels, at the pixels' own size.
 def png(path, pixels):
     raw = b''.join(b'\0' + bytes(c for px in row for c in px) for row in pixels)
     def chunk(kind, data):
         body = kind + data
         return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body) & 0xffffffff)
+    colour = 6 if len(pixels[0][0]) == 4 else 2
     with open(path, 'wb') as f:
         f.write(b'\x89PNG\r\n\x1a\n')
-        f.write(chunk(b'IHDR', struct.pack('>IIBBBBB', SIZE, SIZE, 8, 2, 0, 0, 0)))
+        f.write(chunk(b'IHDR', struct.pack('>IIBBBBB', len(pixels[0]), len(pixels), 8, colour, 0, 0, 0)))
         f.write(chunk(b'IDAT', zlib.compress(raw, 9)))
         f.write(chunk(b'IEND', b''))
 
@@ -109,3 +112,84 @@ for y in range(SIZE):
         row.append(tuple(int(round((c / length * 0.5 + 0.5) * 255)) for c in (nx, ny, nz)))
     relief.append(row)
 png('panels-normal.png', relief)
+
+# The generated face's wrinkles (docs/characters.md, "Wrinkle maps"; source/test/test_meshes.cpp's
+# face), over its texture coordinates: u = 0.5 + atan2(x, z) / 2 pi round it, v = 0.5 - y / 0.24 down
+# it, its front at u = 0.5. Two wrinkle maps, 512x512, normal maps of crease depths as the panels' is:
+# a, the forehead's lines, the crow's feet at the eyes' outer corners and the nose's bunching; b, the
+# frown's two lines between the brows. And two region masks at a quarter of their size, linear, a
+# region a channel in the face's wrinkleRegions' order: mask, forehead, squintLeft, squintRight and
+# nose; mask-b, frown. They are kept as PNGs, the cook encoding them:
+#   cp face-wrinkles-*.png source/test/content/textures/characters/face/
+WRINKLE_SIZE, MASK_SIZE = 512, 128
+CREASE_DEPTH, CREASE_WIDTH, CREASE_SLOPE = 3.0, 0.004, 1.5
+EYE_U, EYE_V, CORNER_U = 0.06, 0.375, 0.105
+
+def segment_distance(u, v, a, b):
+    ax, ay, bx, by = a[0], a[1], b[0], b[1]
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(u - (ax + t * dx), v - (ay + t * dy)), t
+
+# Each crease a groove along a segment, deepest at its middle and fading to nothing at its ends.
+def crease_height(u, v, creases):
+    h = 0.0
+    for a, b in creases:
+        d, t = segment_distance(u, v, a, b)
+        h -= CREASE_DEPTH * math.exp(-(d / CREASE_WIDTH) ** 2) * math.sin(math.pi * t)
+    return h
+
+forehead = [((0.43, v + 0.01 * i), (0.57, v + 0.01 * i)) for i, v in enumerate((0.15, 0.19, 0.23))]
+crows = []
+for side in (-1, 1):
+    corner = (0.5 + side * CORNER_U, EYE_V)
+    for angle in (-0.45, 0.0, 0.45):
+        crows.append(((corner[0] + side * 0.004, corner[1] + 0.004 * math.sin(angle)),
+                      (corner[0] + side * 0.04 * math.cos(angle), corner[1] + 0.04 * math.sin(angle))))
+nose = [((0.485, v), (0.515, v)) for v in (0.46, 0.48, 0.50)]
+frown = [((0.5 + du, 0.26), (0.5 + du * 1.4, 0.33)) for du in (-0.012, 0.012)]
+
+def wrinkle_map(creases):
+    scale = WRINKLE_SIZE
+    heights = [[crease_height((x + 0.5) / scale, (y + 0.5) / scale, creases) for x in range(scale)]
+               for y in range(scale)]
+    rows = []
+    for y in range(scale):
+        row = []
+        for x in range(scale):
+            dx = (heights[y][min(x + 1, scale - 1)] - heights[y][max(x - 1, 0)]) / 2
+            dy = (heights[min(y + 1, scale - 1)][x] - heights[max(y - 1, 0)][x]) / 2
+            nx, ny, nz = -dx * CREASE_SLOPE, dy * CREASE_SLOPE, 1.0
+            length = math.sqrt(nx * nx + ny * ny + nz * nz)
+            row.append(tuple(int(round((c / length * 0.5 + 0.5) * 255)) for c in (nx, ny, nz)))
+        rows.append(row)
+    return rows
+
+png('face-wrinkles-a-normal.png', wrinkle_map(forehead + crows + nose))
+png('face-wrinkles-b-normal.png', wrinkle_map(frown))
+
+# A region's mask: 1 within a box, easing to 0 over a margin round it.
+def box(u, v, u0, u1, v0, v1, margin=0.02):
+    du = max(u0 - u, 0.0, u - u1) / margin
+    dv = max(v0 - v, 0.0, v - v1) / margin
+    return max(0.0, 1.0 - math.hypot(du, dv))
+
+def mask(regions):
+    rows = []
+    for y in range(MASK_SIZE):
+        v = (y + 0.5) / MASK_SIZE
+        row = []
+        for x in range(MASK_SIZE):
+            u = (x + 0.5) / MASK_SIZE
+            row.append(tuple(int(round(region(u, v) * 255)) for region in regions))
+        rows.append(row)
+    return rows
+
+png('face-wrinkles-mask.png', mask([
+    lambda u, v: box(u, v, 0.42, 0.58, 0.13, 0.26),
+    lambda u, v: box(u, v, 0.5 + CORNER_U, 0.5 + CORNER_U + 0.04, EYE_V - 0.03, EYE_V + 0.03),
+    lambda u, v: box(u, v, 0.5 - CORNER_U - 0.04, 0.5 - CORNER_U, EYE_V - 0.03, EYE_V + 0.03),
+    lambda u, v: box(u, v, 0.48, 0.52, 0.45, 0.51)]))
+png('face-wrinkles-mask-b.png', mask([
+    lambda u, v: box(u, v, 0.48, 0.52, 0.25, 0.34),
+    lambda u, v: 0.0, lambda u, v: 0.0, lambda u, v: 0.0]))

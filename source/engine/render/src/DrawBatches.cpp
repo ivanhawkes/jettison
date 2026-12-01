@@ -40,14 +40,12 @@ void BuildBatches(
 {
 	std::vector<BatchInput> sorted{inputs.begin(), inputs.end()};
 
-	// The instanced draws by key and then nearest first; the others after, each its own batch.
+	// By key and then nearest first.
 	std::sort(
 	    sorted.begin(), sorted.end(),
 	    [](const BatchInput &left, const BatchInput &right)
 	    {
-		    if (left.instanced != right.instanced)
-			    return left.instanced;
-		    if (left.instanced && !(left.key == right.key))
+		    if (!(left.key == right.key))
 			    return KeyLess(left.key, right.key);
 		    return NearerFirst(left, right);
 	    });
@@ -60,9 +58,7 @@ void BuildBatches(
 	std::vector<Group> groups;
 	for (std::size_t index = 0; index < sorted.size(); ++index)
 	{
-		const bool joins = !groups.empty() && sorted[index].instanced &&
-		                   sorted[groups.back().begin].instanced &&
-		                   sorted[groups.back().begin].key == sorted[index].key;
+		const bool joins = !groups.empty() && sorted[groups.back().begin].key == sorted[index].key;
 		if (joins)
 			groups.back().end = index + 1;
 		else

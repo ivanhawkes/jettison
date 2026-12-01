@@ -58,6 +58,9 @@ layout(location = 3) out vec3 fragRenderPosition PER_VERTEX;
 #if !defined(UNLIT) && !defined(DEPTH_ONLY) && !defined(PLANET) && !defined(TRIPLANAR) && !defined(GLASS)
 #define TANGENT_FRAME
 layout(location = 6) out vec4 fragTangent PER_VERTEX;
+// Where the instance's wrinkle regions' weights are (Instance's wrinkles.x), for mesh's WRINKLES
+// variant (wrinkles.glsl).
+layout(location = 7) flat out uint fragWrinkles PER_VERTEX;
 #endif
 #ifdef TRIPLANAR
 // Triplanar mapping projects along the object's own axes, in the rest pose before deforming, so the
@@ -101,11 +104,11 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #endif
 #ifdef PULLS_SETS
 	uvec4 sets = MaterialSets();
-	VERTEX_OUT(fragColor) = sets.w == 0u ? vec3(1.0) : FetchColor(streams, sets.w - 1u, vertex).rgb;
+	VERTEX_OUT(fragColor) = sets.y == 0u ? vec3(1.0) : FetchColor(streams, sets.y - 1u, vertex).rgb;
 	vec4 texCoordSets[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
 	for (uint set = 0u; set < kVertexSets; ++set)
 	{
-		if ((sets.z & (1u << set)) == 0u)
+		if ((sets.x & (1u << set)) == 0u)
 			continue;
 		vec2 texCoord = FetchTexCoord(streams, set, vertex);
 		if (set % 2u == 0u)
@@ -128,6 +131,7 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	float mirrored = determinant(mat3(instance.model)) < 0.0 ? -1.0 : 1.0;
 	VERTEX_OUT(fragTangent) =
 	    vec4(dot(tangent, tangent) == 0.0 ? vec3(0.0) : normalize(tangent), localTangent.w * mirrored);
+	VERTEX_OUT(fragWrinkles) = instance.wrinkles.x;
 #endif
 #ifndef DEPTH_ONLY
 	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;
