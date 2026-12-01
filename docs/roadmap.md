@@ -100,9 +100,10 @@ workers run slower than it, [J75](history.md#j75), done: a worker keeps its bloc
 core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
 [J74](history.md#j74), done the same day in seven steps, from normal mapping, which the faces'
 wrinkle maps and skin stand on ([J74a](history.md#j74a)), to Blender-made material balls drawn within
-the tolerance of Cycles' render ([J74g](history.md#j74g)); J74a and J75 wait for the cross-review at
-J74's close (the user's, 2026-12-01), whose brief asks it to measure the frame too and look for
-speed; and the
+the tolerance of Cycles' render ([J74g](history.md#j74g)); J74's cross-review ran at its close and
+its findings are answered, but J75's did not run: Codex's safety filter refused its brief, which
+asks it to measure the frame and look for speed, so it waits for a reworded brief or a pi review
+with the local AI up; and the
 characters track's blend shapes, [J52](#j52), four steps around animation authored in Blender and
 replayed under tag-based control, J52a, J52b and J52d done ([J52a](history.md#j52a),
 [J52b](history.md#j52b), [J52d](history.md#j52d)). J75 and
@@ -204,6 +205,36 @@ its failure after `kMaxRecreates` (8) tries (`source/engine/render/src/vulkan/Re
 
 **Why.** That branch is not covered: it needs fault injection under the Vulkan layer, which the
 engine lacks. Taken up when the branch is needed, if ever.
+
+**Feature doc:** [rendering](rendering.md).
+
+<a id="j82"></a>
+### J82. Ranges for a hand-written material's parameters
+
+**What remains.** A program's parameters declare their ranges, and `Render::ReadMaterial` refuses a
+material file's parameter, or an animated parameter's `from` and `to`, outside its range or not
+finite, naming the file (`source/engine/render/src/Material.cpp`).
+
+**Why.** Left by [J74](history.md#j74)'s cross-review: the cook refuses a glTF material's factors out
+of range (`Geometry::GltfFile`), but a material written by hand reaches the shader with any value, a
+negative roughness or a metallic of 3 drawn as it comes.
+
+**What exists.** `ReadMaterial` refuses repeats, a material with no program, an animated parameter's
+period at or below zero and a texture slot with no file; a program's parameter has a name and a
+default only.
+
+**Feature doc:** [rendering](rendering.md).
+
+<a id="j83"></a>
+### J83. A test of the opaque copy made at the first refractive frame
+
+**What remains.** A test that a scene with no refractive draw holds no opaque copy, and that the
+first frame with one makes it (`Renderer::EnsureOpaqueCopy`,
+`source/engine/render/src/vulkan/Renderer.cpp`).
+
+**Why.** Left by [J74](history.md#j74)'s cross-review: the copy is made late to save its 21.1 MiB at
+1080p, and the `transmission` and `backlit` reference views draw it, but nothing fails if it is made
+at the start again.
 
 **Feature doc:** [rendering](rendering.md).
 
