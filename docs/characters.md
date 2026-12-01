@@ -7,7 +7,7 @@ The plan, agreed on 2026-11-25, for animated people:
 - skin, eyes and hair cards to shade them;
 - characters made with Epic's MetaHuman, animated in Blender, drawn as authored (added 2026-12-01, J76 to J81).
 
-It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, and blend shapes' first step, J52a, are done ([J51](history.md#j51), [J56](history.md#j56), [J52a](history.md#j52a)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
+It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, blend shapes' first, second and fourth steps, J52a, J52b and J52d, poses and layers, J53, and skin, J58a, are done ([J51](history.md#j51), [J56](history.md#j56), [J52a](history.md#j52a), [J52b](history.md#j52b), [J52d](history.md#j52d), [J53](history.md#j53), [J58a](history.md#j58a)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
 It began from a Gemini transcript. Every claim in it was checked against this repository, the glTF specification, the Blender exporter's source and the libraries' own repositories; [what was checked](#facts-checked) says which held.
 
@@ -78,7 +78,7 @@ had been going to replay only what Blender baked.
 | Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](history.md#j51)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
 | Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](history.md#j52b)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
-| Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
+| Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint and shape mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)); clips, layers and shapes chosen by tags through a control file ([J52d](history.md#j52d)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
 | Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](roadmap.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
@@ -210,8 +210,8 @@ on its own.
     the drivers' weights times their gains, summed in shape order whatever the file's (`RigRegion`),
     plus the channel's weight, plus what `ShapeWeightsComponent` sets under `wrinkle.<region>`
     (added, not in the channel's place), clamped to 0 to 1; the channel's own weight is then 0, so it
-    morphs nothing. The console's `shape <entity> wrinkle.<region> <weight>` sets one; tags and
-    sequences are J52d's and J22's.
+    morphs nothing. The console's `shape <entity> wrinkle.<region> <weight>` sets one, and a control
+    file's rule by tag ([tag-based control](#tag-based-control)).
   - *Drawn.* The weights of a draw that weighs any go in the frame's skin palette, a matrix's place
     ([the deform pass](rendering.md#the-deform-pass)), and a deformed draw is instanced as any other.
     Each mask is assigned a map whole (`wrinkleMasks`, a map for each mask, as MetaHuman has masks
@@ -247,6 +247,31 @@ game's code can still drive a layer directly.
 - **Presentation only.** Tags and the control are evaluated in the frame, never saved, and no rule
   changes the simulation; a tag that matters to gameplay is the game's own state, mirrored into the
   component.
+- **As built (J52d).**
+  - *Tags* are held, counted: `Animation::HoldTag` and `ReleaseTag`, so the game and a sequence may
+    hold one tag apart. The component keeps each tag by its text and each tag and each of its parents
+    by its `Core::StringId`'s hash with the holds under it, so `HasTag(face.mood)` is one lookup and
+    the same whatever order the tags were held in.
+  - *The file*, `animations/<name>.control.yaml` (`Animation::ControlFile`, its format in
+    `animation/ControlFile.h`), names every layer, with its joints and shapes, none built in; a rule
+    has `all`, `any` and `none`, a `layer` and its `clip`, one `fade` for in and out, a
+    `weight`, `speed` and `loop`, and `shapes`, shape or `wrinkle.<region>` names to weights. A
+    rule with no condition always holds; one with a layer and no clip holds that layer at rest.
+  - *Chosen* by `RunControl` in the scene update, on the worker pool, each entity its own: on each
+    layer, and for each shape, the first rule that holds. A changed winner gives the layer its clip
+    and fade, so its player cross-fades as J53's do, and its weight moves to the new rule's over the
+    fade, or is set at once when no rule held the layer, as its clip fades in by its cover; a layer no
+    rule holds fades its clip out over the last rule's fade. A shape's value moves likewise and how
+    much the control holds it rises to 1 or falls to 0 over the fade.
+  - *Laid* by `PoseRig`: the control's layers over the entity's player and under the game's
+    `AnimationLayersComponent`, its shapes mixed over them by how much it holds each, its wrinkle
+    regions added to what `ShapeWeightsComponent` sets, whose shapes override all.
+  - *Named* by a scene entity's `control`; reloaded with its file, the control built again and its
+    first choice cut. A rule's clip the rig lacks plays as the rest.
+  - *Set* from code, from the console (`tag <entity> <tag> [off]`) and by a sequence's tag track
+    (`tags: [{role, tag, start, end}]`), held while the sequence's time is in the span and held again
+    each frame, so a player removed by anything lets its tags go on the next update. Scripts, clip
+    events and voices do not set tags yet ([roadmap](roadmap.md#j52)).
 
 ### Authoring in Blender
 
@@ -322,7 +347,7 @@ Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`
 - **A pose** (`Animation::Pose`) is each node's local translation, rotation and scale, with the model's shape weights, and for each value a cover: 1 where the pose's clips move it, 0 where the rest holds. Sampling a clip writes a pose (`Rig::SampleClip`); joint matrices, shape weights and wrinkle region weights are made from the final pose once (`Rig::MeshPoses`), so the region weights follow the blended shapes and their channels.
 - **Blending** (`BlendPoses`) is a weighted sum, normalised. Each value is summed at its pose's weight times its cover, so a pose that does not move a value leaves it to the others. Rotations are summed after each is turned into the hemisphere of the rotation weighed heaviest there, then normalised. The poses are summed from the heaviest, an exact tie in weight going to the pose with the lower place in its list (a fade's: what it fades from first; a blend space's: its file's order), which is fixed. So the result is the same to the bit whatever order the poses are given in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, and a blend space whose samples differ that much at a joint is reported when it is loaded.
 - **Cross-fades** take J20's row: a player's clip changed part-way fades from the pose the player is in, held as it was at the change, a fade part-way included, the new clip's weight rising evenly over `fadeTime` (0.2 s unless the change gives its own; 0 cuts). A player's first clip does not fade, so a scene opens on its clips' poses. A change to no clip fades its cover out, handing the values back to what is below.
-- **Animation layers** (not a scene's [layer](glossary.md#layer); `AnimationLayersComponent`) are listed on the entity, each a player, a weight and the joints it moves, applied in order over the entity's `AnimationPlayerComponent` (`ApplyLayer`). A mask names joints and their children (`Rig::JointMask`); no names is every joint. A layer moves only what its clip covers, so a face layer of weight tracks needs no mask: weight tracks and joint tracks do not meet. The masks of shapes are J52d's. `ShapeWeightsComponent`'s names override the layers' result.
+- **Animation layers** (not a scene's [layer](glossary.md#layer); `AnimationLayersComponent`) are listed on the entity, each a player, a weight and the joints it moves, applied in order over the entity's `AnimationPlayerComponent` (`ApplyLayer`). A mask names joints and their children (`Rig::JointMask`); no names is every joint. A layer moves only what its clip covers, so a face layer of weight tracks needs no mask: weight tracks and joint tracks do not meet. A layer's shapes, by name, mask its shapes likewise (`AnimationLayer::shapes`, `Rig::ShapeMask`, J52d). `ShapeWeightsComponent`'s names override the layers' result.
 - **The game's code** picks what each layer plays. No state machine or graph is built.
 
 ### Sync markers and clip speed
@@ -498,6 +523,9 @@ J57 folded in (2026-12-01): nothing is cooked from audio.
   - A line with no clip plays its voice with the face at rest, with no error.
 
 #### J52d. Tag-based control
+
+Done on 2026-12-01 ([history](history.md#j52d)), but for the tags scripts, clip events and voices set
+and the ground sample's walker, which are open ([roadmap](roadmap.md#j52)).
 
 - **Delivers.** The design in [tag-based control](#tag-based-control): `AnimationTagsComponent` with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
 - **Exit criterion.**

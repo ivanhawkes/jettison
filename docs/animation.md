@@ -21,6 +21,8 @@ entities, and the sequencer (`scene/Sequence.h`).
 | Clip file | `animations/<name>.clip.yaml`: clips of tracks on named nodes, which a player binds to scene entities (`Animation::ClipFile`) |
 | Binding | One of a clip file's node names tied to one scene entity (`Scene::ClipBinding`). A node may be bound to several entities, which then move alike |
 | Clip event | A named moment in a clip, heard as playback crosses it (`Animation::ClipEvent`). The game gives the name its meaning. Not a simulation [event](glossary.md#event) |
+| Tag | A dotted name an entity holds that says what it is doing or feeling (`face.mood.angry`, `speech`), a query for a parent matching it (`Animation::AnimationTagsComponent`) |
+| Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set (`Animation::ControlFile`) |
 | Rotation animation | A steady turn about an axis (`Animation::RotationAnimationComponent`) |
 | Sequence | `cinematics/<name>.sequence.yaml`: shots of a camera on rails, a fade, letterbox bars and events on one timeline (`Scene::Sequence`) |
 | Shot | A stretch of a sequence: a rail the camera flies along, a point it looks at, a field of view, and a blend from what came before (`Scene::SequenceShot`) |
@@ -128,6 +130,25 @@ to 1, its channel's own weight then 0. So a clip also moves a mesh with no skin:
 posed, as a visor on a figure's neck is. Until the rig
 has loaded, the entity has no `SkeletonComponent` and the renderer does not draw the model. A clip
 the rig does not have is reported once, and the model is posed at rest.
+
+### Tags and the control file
+
+A model's clips, layers and shape weights may be chosen by the entity's tags through a control file
+named by the scene file's `control` ([tag-based control](characters.md#tag-based-control), J52d,
+where the rules are). The file is read through the resource manager as a clip file is
+(`Animation::RegisterControlFileLoader`), its format in `animation/ControlFile.h`, and
+`ReadControlFile` throws `Serialise::FormatError` naming the file and the rule for a layer named
+twice or not at all, a rule on a layer the file does not name, a clip on no layer, a rule that plays
+and sets nothing, a tag that is not dotted names, a negative fade or speed, a weight outside 0 to 1,
+or a shape of no name or a weight that is not finite.
+
+Each frame, before the rig is posed, `Animation::RunControl` takes the entity's
+`AnimationTagsComponent` and its `AnimationControlComponent`, which holds the control's layers and
+shapes as they play, and `PoseRig` lays the control's layers over the player and under the game's,
+on the worker pool as before. A new revision of the file builds the control again, so an edit is
+seen at once. The game holds a tag with `Animation::HoldTag` and lets it go with `ReleaseTag`; the
+console's `tag <entity> <tag> [off]` does either on the scene's entity of that id, and a sequence's
+tag track holds one over a span ([sequences](#sequences)).
 
 ### Clip files
 
@@ -249,6 +270,12 @@ sequence's `fadeColor`.
 crossed exactly as a clip's are. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
 the camera that played them. The shell plays the sounds an event sound under `defs/sounds/` names
 for one with `sequence:`, flat ([event sounds](audio.md#event-sounds)).
+
+**Tags.** A sequence's `tags` are tracks, each a tag a role's entity holds while the sequence's time
+is from its `start` until its `end` ([tags and the control file](#tags-and-the-control-file)), so a
+cinematic can turn a face angry and back. The system holds them again each update from what its
+players have then, so a player removed by anything, `sequence stop` included, lets its tags go on the
+next.
 
 ### Playing a sequence
 
@@ -417,10 +444,10 @@ shots:
     fov: [40]
 ```
 
-The format's other fields (`fadeColor`, `fade` keys, `events`) are shown in the example in
+The format's other fields (`fadeColor`, `fade` keys, `events`, `tags`) are shown in the example in
 `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
-180 degrees, a roll outside -180 to 180 degrees, bars of half the frame or more, and fade keys out of order or outside 0 to 1.
+180 degrees, a roll outside -180 to 180 degrees, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):
@@ -455,8 +482,8 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 - A glTF clip has no events: [J54](roadmap.md#j54).
 - A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
-- No blend spaces or IK, and clips, layers and shapes chosen by the game's code alone, not yet by
-  tags or lip sync: planned in [characters](characters.md), J52 to J60.
+- No blend spaces or IK, and no lip sync; tags are not set by scripts, clip events or voices yet:
+  planned in [characters](characters.md), J52 to J60.
 
 ## Decisions
 
@@ -467,11 +494,11 @@ were built is in [history](history.md).
 
 | Module | Key headers |
 | --- | --- |
-| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h`, `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader) |
+| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h`, `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader) |
 | `engine/scene` | `scene/Sequence.h` (the sequence's format, rails, sampling and loader), `scene/SceneSystems.h` (`SceneUpdateSystem`, `SequenceSystem`, `ClipEventFired`, `SequenceEventFired`), `scene/Components.h` (`ClipPlayerComponent`, `NodePoseComponent`, `SequencePlayerComponent`, `CameraPoseComponent`) |
 | `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
 `source/engine/animation/tests/AnimationTests.cpp` (sampling, playback, events, clip files, the rig
-loader), `source/engine/scene/tests/SequenceTests.cpp`, and the clip-player cases of
+loader, tags and control files), `source/engine/scene/tests/SequenceTests.cpp`, and the clip-player cases of
 `source/engine/scene/tests/SceneTests.cpp`.

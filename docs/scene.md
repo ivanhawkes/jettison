@@ -60,7 +60,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
 | `particles`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |
-| `transformAnimation`, `animation`, `clip` | a rotation, a model's clip player, a clip file's player (`ClipPlayerComponent`) | [animation](animation.md) |
+| `transformAnimation`, `animation`, `clip`, `control` | a rotation, a model's clip player, a clip file's player (`ClipPlayerComponent`), a model's control file (`AnimationControlComponent`) | [animation](animation.md) |
 
 Every entity gets a `TransformComponent`, the identity if the file gives none.
 

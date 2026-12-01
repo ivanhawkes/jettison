@@ -827,6 +827,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and a tag-based control chooses what plays: tags on an entity select clips, layers and weights
   through a control file, as a selector over the same players and layers, not a graph.
   [Characters](characters.md#tag-based-control)
+- **Tag-based control as built: a file names its layers, the first rule wins, tags are counted
+  holds** (2026-12-01, J52d). The control file names every layer it plays, with its masks, rather
+  than the design's built-in `face`, `upper` and `base`, whose joints and shapes differ by rig; its
+  layers lie over the entity's player and under the game's, so the game still drives a layer
+  directly. A rule has one fade, in and out. On each layer, and for each shape, the first rule that
+  holds wins, so the outcome is the file's order, not the tags'. A layer's weight moves between two
+  rules' over the fade but is set at once from none, as its clip already fades in by its cover, which
+  a weight fading too would square. Tags are counted holds by string id, each with its parents, so a
+  parent's query is one lookup and the game and a sequence may hold one tag apart; a sequence holds
+  its tags again each frame rather than on entering and leaving a span, so a player removed by any
+  path lets them go. [Tag-based control](characters.md#tag-based-control)
 - **The engine's sampler is extended, ozz-animation not adopted** (2026-11-25, the user's). Blends,
   masks and sync markers are small beside the clips, events, cook and reference frames they keep as
   one system. [Characters](characters.md)

@@ -256,6 +256,7 @@ library's own refusals after them. The engine's own loaders are fuzzed on demand
 | Network message | `Net::Wire` | A message's kind and a snapshot's step within the opened bytes, a hello's fields within its body |
 | Collision file | `Physics::ReadCollisionFile` | Its shape a compound of convex hulls and meshes; every size, point and offset finite and within 10^7 m, a mesh's indices within its vertices |
 | Clip file | `Animation::ReadClipFile` | Its version, names, nodes, times and values ([clips](animation.md)) |
+| Control file | `Animation::ReadControlFile` | Its version, layers' names, each rule's tags, layer, clip, fade, weight, speed and shapes ([tags and the control file](animation.md#tags-and-the-control-file)) |
 | String table | `Ui::StringTable::Load` | A table's shape and version, and a translation's arguments and expressions its base text's ([string tables](ui.md#string-tables)) |
 | Script module | `Script::ScriptHost::Load` | At most 4 MiB; WebAssembly's magic and version 1; each section one of the format's, within the module, and a section of entries holding no more of them than it has bytes; then WAMR's validation, and its imports and exports ([scripts](scripts.md)) |
 | Sound | `Audio::AudioSystem` (the VFS bridge) | At most 64 MiB; a WAV's RIFF size, chunks, format and data within the file; a FLAC's metadata blocks, the first its stream information; an MP3's tag and first frame header |
