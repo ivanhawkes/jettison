@@ -880,6 +880,39 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   default, and an artist's own markers or velocity standing over what is found. It runs in the cook
   tool, which links `animation` to pose the rig, and `Geometry::CookModel` is given the results, so
   geometry needs no rig. [Sync markers and clip speed](characters.md#sync-markers-and-clip-speed)
+- **A blend space's axes are the locomotion velocity's, and its clips are a player's** (2026-12-01,
+  J55). A file names one or two of `speed`, `x`, `y` and `z` and clips at points, no model and
+  no ranges: the clips are found by name on whatever rig plays it, as a control file's are, and the
+  samples' own extent bounds the space. The game sets one velocity on the entity
+  (`LocomotionComponent`), which picks the point and sets the rate both, so the two cannot disagree;
+  a space over other parameters (an aim's) waits for a consumer. A player plays a blend space in
+  place of its clip, so the entity's player, a game's layer and a control file's rule (`blend`) all
+  reach one, and a change of it cross-fades as a clip's does. [Blend spaces](characters.md#blend-spaces)
+- **Two axes blend by Delaunay triangles and barycentric weights, not gradient bands** (2026-12-01,
+  J55). Barycentric weights give back the point: a blend of clips placed at their own velocities
+  moves at the velocity asked, so the rate stays near one and a diagonal of forward and strafe walks
+  diagonally. Gradient-band weights do not (the blend's direction drifts from the one asked, a sideways
+  slide no rate removes) and weigh every sample, where a triangle weighs three. The triangulation is
+  every triangle whose circle holds no other sample, taken in the order of its corners and kept
+  unless it overlaps one kept before, which settles samples sharing a circle (a grid's squares) the
+  same way every run; a point past the hull goes to its nearest point on it, and samples on one line
+  are refused, as two axes cannot blend across them. [Blend spaces](characters.md#blend-spaces)
+- **A blend's phase is counted in its markers' segments; its rate matches its travel to the
+  velocity, after sync** (2026-12-01, J55). The first sample with markers sets the group's, and a
+  clip with the same markers in another rotation is mapped onto them; one with none, or others,
+  follows in normalised time, so an idle needs no steps. The phase moves by the velocity over the
+  blend's travel a segment (each weighed clip's velocity times its own segment's length, the retiming
+  sync gives it), by speed for a speed axis and by projection for the velocity's parts, and below
+  5 cm/s of travel the heaviest clip plays as authored. Measured on the Blender walk and run, a planted
+  foot then slides no more than 1e-5 m/s from 1.2 to 3.5 m/s. [Sync markers and clip
+  speed](characters.md#sync-markers-and-clip-speed)
+- **A blend's events are its heaviest clip's, in the group's phase** (2026-12-01, J55). Delivering
+  each weighed clip's would give one step a clip a contact, and a threshold would drop or double them
+  as weights cross it; the heaviest's alone, crossed by `AdvanceClip`'s looping rules from where the
+  phase was to where it is, give one a contact, and a lead passed on mid-step delivers from the phase
+  already delivered to. A follower's own events are not heard: an event every gait must give (a
+  footstep) is a marker or authored on each clip, and a tag's hold and release on the same one.
+  [Sync markers and clip speed](characters.md#sync-markers-and-clip-speed)
 - **The engine's sampler is extended, ozz-animation not adopted** (2026-11-25, the user's). Blends,
   masks and sync markers are small beside the clips, events, cook and reference frames they keep as
   one system. [Characters](characters.md)

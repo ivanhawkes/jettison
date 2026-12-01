@@ -196,6 +196,7 @@ constexpr std::size_t kFirstGameMount = 1;
 // The names the console's view command takes, divided by the separator the usage shows.
 constexpr char kViewNameSeparator = '|';
 
+
 std::string DebugViewNames()
 {
 	std::string names;

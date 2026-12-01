@@ -272,12 +272,21 @@ add_library(jettison_sample_ground STATIC
 )
 target_link_libraries(jettison_sample_ground PUBLIC Jettison::App PRIVATE jettison_warnings)
 
-jettison_add_assets(jettison_sample_ground_assets
+set(ground_source "${CMAKE_CURRENT_BINARY_DIR}/assets-source")
+set(ground_cooked "${CMAKE_CURRENT_BINARY_DIR}/assets")
+jettison_add_assets(jettison_sample_ground_assets_source
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/assets"
-	DIRECTORIES scene
+	OUTPUT "${ground_source}"
+	DIRECTORIES animations scene
+	CONFIGURED models
 	FILES mod.yaml
 )
+add_custom_target(jettison_sample_ground_assets
+	COMMAND jettison_cook "${ground_source}" "${ground_cooked}"
+	VERBATIM
+)
+add_dependencies(jettison_sample_ground_assets jettison_sample_ground_assets_source jettison_cook)
+set_property(TARGET jettison_sample_ground_assets PROPERTY JETTISON_ASSET_DIRECTORY "${ground_cooked}")
 
 add_executable(ground main.cpp)
 jettison_use_shared_assets(ground)
@@ -292,9 +301,12 @@ target_link_libraries(ground PRIVATE jettison_sample_ground jettison_warnings)
 | `jettison_use_content(<executable> <assets target>)` | Makes a staged tree the executable's default content, mounted under its `mod.yaml`'s `identifier`, `base` when it has none (`JETTISON_CONTENT_SUBDIRECTORY`); `--content` names another |
 | `jettison_add_pack(<target> SOURCE OUTPUT [DIRECTORIES] [SERVER] [LEVEL] [DEPENDS])` | Packs a staged tree for shipping; `SERVER`, its world alone, for a dedicated server |
 
-The content tree is small. `assets/mod.yaml` describes it as a package, and `assets/scene/main.yaml`
-is the scene the shell loads by default: a camera, a lamp and the ground's mesh. The rover is not in
-the file; the game builds it.
+The content tree is small, staged and then cooked, as a game's is, so its model's clips carry the
+foot contacts and speeds the cook finds; the cooked tree is the one the executable mounts.
+`assets/mod.yaml` describes it as a package, and `assets/scene/main.yaml` is the scene the shell
+loads by default: a camera, a lamp and the ground's mesh. The rover and the walker are not in the
+file; the game builds them, the walker drawn from `assets/models/walker.glb` and played by
+`assets/animations`.
 
 #### Its entry point
 

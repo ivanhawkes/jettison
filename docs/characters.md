@@ -355,25 +355,29 @@ One compute pass, early in the frame, writes each animated instance's posed vert
 Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`.
 
 - **A pose** (`Animation::Pose`) is each node's local translation, rotation and scale, with the model's shape weights, and for each value a cover: 1 where the pose's clips move it, 0 where the rest holds. Sampling a clip writes a pose (`Rig::SampleClip`); joint matrices, shape weights and wrinkle region weights are made from the final pose once (`Rig::MeshPoses`), so the region weights follow the blended shapes and their channels.
-- **Blending** (`BlendPoses`) is a weighted sum, normalised. Each value is summed at its pose's weight times its cover, so a pose that does not move a value leaves it to the others. Rotations are summed after each is turned into the hemisphere of the rotation weighed heaviest there, then normalised. The poses are summed from the heaviest, an exact tie in weight going to the pose with the lower place in its list (a fade's: what it fades from first; a blend space's: its file's order), which is fixed. So the result is the same to the bit whatever order the poses are given in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, and a blend space whose samples differ that much at a joint is reported when it is loaded.
+- **Blending** (`BlendPoses`) is a weighted sum, normalised. Each value is summed at its pose's weight times its cover, so a pose that does not move a value leaves it to the others. Rotations are summed after each is turned into the hemisphere of the rotation weighed heaviest there, then normalised. The poses are summed from the heaviest, an exact tie in weight going to the pose with the lower place in its list (a fade's: what it fades from first; a blend space's: its file's order), which is fixed. So the result is the same to the bit whatever order the poses are given in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, which nothing checks a blend space's samples for: its author keeps its clips' joints within it.
 - **Cross-fades** take J20's row: a player's clip changed part-way fades from the pose the player is in, held as it was at the change, a fade part-way included, the new clip's weight rising evenly over `fadeTime` (0.2 s unless the change gives its own; 0 cuts). A player's first clip does not fade, so a scene opens on its clips' poses. A change to no clip fades its cover out, handing the values back to what is below.
 - **Animation layers** (not a scene's [layer](glossary.md#layer); `AnimationLayersComponent`) are listed on the entity, each a player, a weight and the joints it moves, applied in order over the entity's `AnimationPlayerComponent` (`ApplyLayer`). A mask names joints and their children (`Rig::JointMask`); no names is every joint. A layer moves only what its clip covers, so a face layer of weight tracks needs no mask: weight tracks and joint tracks do not meet. A layer's shapes, by name, mask its shapes likewise (`AnimationLayer::shapes`, `Rig::ShapeMask`, J52d). `ShapeWeightsComponent`'s names override the layers' result.
 - **The game's code** picks what each layer plays. No state machine or graph is built.
 
 ### Sync markers and clip speed
 
-As built in [J54](history.md#j54), the markers and the velocity; the rest is [J55](#j55-blend-spaces)'s.
+The markers and the velocity as built in [J54](history.md#j54); a blend's sync, rate and events as built in [J55](history.md#j55), in `Animation::PosePlayer` (`animation/Playback.h`).
 
 - **Markers** are clip events of a kind the engine knows: `foot.left` and `foot.right` (`Animation::kLeftFootEvent`). Blender's exporter writes no marker, so the cook finds them (`Animation::FindStride`): it samples each clip 120 times a second as a cycle, its end its start, and follows the foot joints its settings name (`feet: {left, right}`, Blender's `foot.L` and `foot.R` by default). A foot is planted while it is within a tenth of its rise above its lowest, and lands as it is first planted; a foot that rises less than 2 cm does not step. The cook writes the landings as the clip's events in the cooked GLB's extras, beside those authored in Blender ([clip events](animation.md#clip-events)); a clip whose own events name a foot's marker keeps them, and is given none found for that foot.
 - **Velocity.** The cook measures each such clip's ground velocity on the model's axes: the planted feet's travel back over the middle half of each contact, where neither landing nor lifting moves it, plus how far each foot ends from where it began, over the clip's length, so a clip played in place and one that moves its root give the same; walking forward and strafing are different vectors at one speed. It writes it beside the markers, read as `Animation::Clip::velocity`; an action's own `velocity` custom property stands over it.
-- **In step.** Clips in a blend space share a sync group. The heaviest clip leads, and the others follow its phase between markers, each mapped onto its own segment between the same markers. A clip with no markers in a group falls back to normalised time, with a warning naming it.
-- **Events from blends.** A sync group delivers events in its own phase, measured in marker segments, so blended clips give one footstep per contact, not one per clip. The leader's events are delivered as the group's phase crosses them. The group remembers the phase it has delivered up to, so when the lead passes to another clip mid-segment, the new leader delivers only the events after that phase: none is repeated and none is lost. A loop's wrap follows `AdvanceClip`'s rule. A source at zero weight delivers nothing. A cross-fade's outgoing clip stops delivering when the fade begins, and a layer outside any group delivers its own clip's events as today.
+- **In step.** A blend space's clips are a sync group (`Animation::SyncGroup`). Its phase, the player's `phase`, is counted in segments, from one marker to the next round the lap, the first sample with markers giving their names and order; each clip plays its own segment between the same markers (`SyncTime`), so their contacts meet whatever their lengths, a walk of a second and a run of two thirds. A clip with the same markers in another rotation (its lap starting on the other foot) is turned to match; one with none (an idle), or with others, follows in normalised time.
+- **Rate.** The phase moves at the rate that matches the blend's travel to the velocity asked: each weighed clip's cooked velocity times its current segment's length, the retiming sync gives it, summed by weight, is the blend's travel a segment, and the phase moves by the velocity's speed over that length for a space with a speed axis, or by the velocity's projection on it (their dot product over its squared length) for one of the velocity's parts, so a diagonal blend of forward and strafe moving diagonally plays at rate one. Below 5 cm/s of travel (an idle alone, or with a sliver of walk) the heaviest clip plays as authored. Animation never moves the body.
+- **Events from blends.** A blend's events are its heaviest clip's alone (the first of a tie), delivered as the group's phase crosses them, by `AdvanceClip`'s rules for a looping clip from where the phase was to where it is, so blended clips give one footstep a contact, not one a clip. The phase is what has been delivered up to, so when the lead passes to another clip mid-segment, the new leader delivers only the events after it: none is repeated and none is lost. A clip that does not lead, at any weight, delivers nothing; a cross-fade's outgoing pose, held, delivers nothing; a layer playing a clip delivers its own clip's events as before.
 
 ### Blend spaces
 
-- **A file**, `animations/<name>.blendspace.yaml`, read through the resource manager and reloaded like a clip file. It names the model, one or two axes (names and ranges) and samples, each a clip at a point. A layer plays it with its parameters set by the game's code, usually the controller's locomotion velocity: its velocity relative to what supports it, in the character's frame (see [the character controller](#the-character-controller)).
-- **1D** blends the two samples either side of the parameter. **2D** triangulates the samples by Delaunay at load. A handful of points takes microseconds, with a fixed order so the result never changes. It blends the triangle's three by barycentric weights. A parameter outside the samples' hull is moved to the nearest point on it. Samples all on one line are refused, naming the file.
-- **Playback rate** comes after synchronisation and keeps direction. Syncing on markers retimes each follower to the leader's segments, so a sample's effective velocity is its cooked velocity times its retimed rate. The blend's velocity is the weighted sum of those vectors. The playback rate is the scale that best matches it to the locomotion velocity: their dot product over the blend's squared length. A diagonal blend of forward and strafe, moving diagonally, then plays at rate one, as it should. Where the blend's velocity is near zero (idle alone, or idle with a little walk), the rate is one and the idle plays as authored. Animation never moves the body.
+As built in [J55](history.md#j55), in `animation/BlendSpace.h` and `animation/Playback.h`; how one is played is in [sync markers and clip speed](#sync-markers-and-clip-speed), and why it takes this shape in [decisions](decisions.md#animation-and-cinematics).
+
+- **A file**, `animations/<name>.blendspace.yaml` (`Animation::BlendSpace`, its format in `animation/BlendSpace.h`), read through the resource manager and reloaded as a control file is. It names one or two axes, each the locomotion velocity's `speed` or one of its parts, `x`, `y` and `z`, on the model's axes (forward +Z, as glTF faces), and samples, each a clip, by name on whatever rig plays it, at a point. Clips are placed at their own velocities, as the cook finds them, so the blend moves at the velocity asked.
+- **Played** by a player in place of its clip (`AnimationPlayerComponent::blendSpace`): the entity's own, a game's layer, or a control file's rule's (`blend`), each a change of it cross-fading as a clip's does. Its velocity is the entity's `Animation::LocomotionComponent`, presentation's, which the game sets each frame from the controller's locomotion velocity ([the character controller](#the-character-controller)) turned into the model's axes; the console's `locomotion <entity> <x> <y> <z> | off` sets it. The scene update loads each blend space named before the rigs are posed on the worker pool.
+- **1D** blends the two samples either side of the point, linearly, and the nearer end's alone past them. **2D** triangulates the samples by Delaunay at load (every triangle whose circle holds no other sample; where samples share a circle, as a grid's squares do, the candidates are taken in the order of their corners and each kept unless it overlaps one kept before), so the result never changes, and blends the triangle's three by barycentric weights. A point outside the samples' hull is moved to the nearest point on it.
+- **Refused**, naming the file: no axes or more than two, an axis that is none of the four or named twice, fewer samples than the axes and one or more than 32, a sample of no clip or not at a finite number for each axis, two samples at one point, and two axes' samples on one line.
 
 ### Lip sync
 
@@ -419,10 +423,9 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 - a jointed figure with several mesh nodes;
 - a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`);
 - an eye built as MetaHuman's is, an eyeball with a cornea, set back behind lids that have an inner wall, and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
-- run and strafe clips with foot contacts the cook finds (J55);
 - hair-card strips.
 
-One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet walking in place (`models/walker.glb`, `scripts/make-test-models.py`, J54), a one-second Walk whose foot contacts and speed are known and whose events are its action's custom property.
+One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The ground sample's content holds a copy, which the script writes too. Strafe clips are not made yet.
 
 The art team's assets serve Manifest's acceptance scenes. A MetaHuman is never committed: J76's check draws one from outside the repository.
 
@@ -539,14 +542,14 @@ J57 folded in (2026-12-01): nothing is cooked from audio.
 
 #### J52d. Tag-based control
 
-Done on 2026-12-01 ([history](history.md#j52d)), but for the tags scripts and voices set
-and the ground sample's walker, which are open ([roadmap](roadmap.md#j52)).
+Done on 2026-12-01 ([history](history.md#j52d)), but for the tags scripts and voices set, which
+are open ([roadmap](roadmap.md#j52)); the ground sample's walker sits by its tag since J55.
 
 - **Delivers.** The design in [tag-based control](#tag-based-control): `AnimationTagsComponent` with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
 - **Exit criterion.**
   - The animation suite picks the same rule for a tag set every run, ties by order, matches a parent tag, and cross-fades when the winner changes.
   - A sequence's tag track turns a face from neutral to angry and back in a reference sequence.
-  - The ground sample's walker sits when tagged `body.seated`, its face blinking on its own layer.
+  - The ground sample's walker sits when tagged `body.seated`, its face blinking on its own layer: it sits since [J55](history.md#j55); it has no face to blink.
 
 ### J53. Poses, cross-fades and layers
 
@@ -579,19 +582,21 @@ Done on 2026-12-01 ([history](history.md#j54)); event delivery from blends moved
 
 ### J55. Blend spaces
 
+Done on 2026-12-01 ([history](history.md#j55)), but for what needs strafe clips or a view of the walker, which is open ([roadmap](roadmap.md#j55)).
+
 - **Delivers.**
-  - The blend-space file and its reader.
+  - The blend-space file and its reader ([blend spaces](#blend-spaces)).
   - 1D and 2D blending, with Delaunay triangulation, clamping to the hull, and refusing collinear 2D samples.
   - Sync groups on markers, and event delivery from blends, by [the rule above](#sync-markers-and-clip-speed).
   - The playback rate from speed.
-  - The ground sample's walker, a controller (J56) with a blend space.
+  - The ground sample's walker, a controller (J56) with a blend space, sitting by J52d's tag.
 - **Exit criterion.**
   - The animation suite proves the barycentric weights sum to one, and the same parameter gives the same pose every run.
   - Feet stay in step across a walk-to-run sweep (contacts' phase within a tolerance).
-  - A walk and run blended give one `foot.left` per contact; a lead changing mid-segment repeats and loses none; a loop's wrap fires once; a zero-weight source fires none. A planted foot's slide stays within a tolerance at a blend of walk and run, and at a diagonal blend of forward and strafe, the rate taken after sync.
-  - The ground sample's walker standing on a turning platform plays its idle.
-  - Reference views of the walker at three speeds and while strafing.
-  - The ground sample's smoke-test stage walks it.
+  - A walk and run blended give one `foot.left` per contact; a lead changing mid-segment repeats and loses none; a loop's wrap fires once; a zero-weight source fires none. A planted foot's slide stays within a tolerance at a blend of walk and run, and at a diagonal blend of forward and strafe, the rate taken after sync: met but for the diagonal, which waits on strafe clips.
+  - The ground sample's walker standing on a turning platform plays its idle: open (the sample has no platform).
+  - Reference views of the walker at three speeds and while strafing: open; the sample's test shows it walk, run and sit instead.
+  - The ground sample's smoke-test stage walks it: the walker strolls in every run of the sample, the smoke test's included, but no stage waits on it.
 
 ### J56. The character controller
 

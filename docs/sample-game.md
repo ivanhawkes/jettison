@@ -35,9 +35,20 @@ What it plays:
   follows behind the rover's proxy. The game
   builds that proxy as each scene loads, and the scene writer leaves it out, so a scene saved while
   it drives is the file as authored.
+- A walker, a character a metre tall (`Physics::BodyKind::Character`), stands 14 m behind the
+  rover facing away, out of the chase camera's view. Its stroll is the game's rule
+  (`Sample::StrollAt`, by the simulation's clock), sent as its controls by no one in particular: it
+  stands for a second, walks at 1.2 m/s to the fourth, runs at 3.5 m/s to the seventh, stops, and
+  sits from half a second after. The game builds its proxy too, with a child drawing the walker
+  Blender made (`models/walker.glb`, `scripts/make-test-models.py`) turned to face its way, played
+  by a control file: its idle, walk and run blended by its speed, and its Sit while it holds
+  `body.seated` ([a walker's gaits and its seat](animation.md#a-walkers-gaits-and-its-seat)). Its
+  frame system gives the model its locomotion from the snapshot and holds the tag while the stroll
+  sits it.
 
-Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`). The ground there is
-drawn as its physics shape has it:
+Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
+cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook
+finds. The ground there is drawn as its physics shape has it:
 
 ```yaml
   - id: ground
@@ -56,8 +67,8 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | Hook | What `GroundWorld` does |
 | --- | --- |
 | `RegisterTypes` | The simulation's types |
-| `RegisterWorld` | The components the shell draws, physics, the helm, and the ground's and the rover's shapes and gravity, in the order the shell registered its own before |
-| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm |
+| `RegisterWorld` | The components the shell draws, physics with characters, the helm, and the ground's, the rover's and the walker's shapes and gravity, in the order the shell registered its own before |
+| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, and the walker behind it |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
 exercise. Every hook does nothing by default. These are the ones the ground sample overrides:
@@ -65,11 +76,11 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions | The drive keys |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs |
-| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Binds the rover's proxy, takes the drive context |
-| `Loaded` | A save loaded into the world | Finds the rover again and takes the saved controls as the last sent |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, and the walker's animation, before the scene's update |
+| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's and the walker's proxies, takes the drive context |
+| `Loaded` | A save loaded into the world | Finds the rover and the walker again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
-| `PollInput` | The input phase | Sends the rover's controls when the keys change |
+| `PollInput` | The input phase | Sends the rover's controls when the keys change, and the walker's when its stroll does |
 | `Hears` | Each event: whether the player hears it | The physics events that name the rover; the sample maps no sounds to them yet (it has no `defs/sounds`) |
 | `Describe` | An entity named in the log | Names the rover and the ground |
 | `PickIn` | Where a click picks | In the ground's frame |
@@ -88,10 +99,14 @@ a session over the sample's content, as the shell does, and checks that:
 - W and S drive the rover, and A and D turn it, in the game's context;
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are
   read again;
-- the game loads its own saves, and refuses another game's.
+- the game loads its own saves, and refuses another game's;
+- the walker stands, walks, runs and sits, its blend led by the idle, the walk and the run at their
+  speeds and then its Sit played, through the game's frame system and the scene's update over the
+  cooked content.
 
 Its look is held by the `ground` [reference frame](build-and-gates.md#reference-frames): the sample
-as it opens, the rover on its slab from the chase camera behind it, captured by
+as it opens, the rover on its slab from the chase camera behind it, the walker out of view behind the
+camera, captured by
 `scripts/capture.sh --ground` as a view of `source/test/frames/views.txt`.
 
 The [smoke test](glossary.md#smoke-test) runs `ground` after the render test's scenes

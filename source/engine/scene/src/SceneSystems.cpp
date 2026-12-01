@@ -307,6 +307,7 @@ void SceneUpdateSystem::Update(
 	const float frameTime = std::clamp(deltaTime, 0.0f, 0.1f);
 	for (const entt::entity entity : registry.view<TransformComponent, RotationAnimationComponent>())
 		Animation::AdvanceRotation(registry.get<RotationAnimationComponent>(entity), frameTime);
+
 	// Each rig posed on the workers, which only read the resources and write their own entity's
 	// components, through storage found here, as finding a storage can add it. An entity whose rig is
 	// of a new revision, whose clip is checked then and a missing one reported, or whose skeleton is

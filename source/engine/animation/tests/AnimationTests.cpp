@@ -1234,16 +1234,19 @@ struct Character
 	AnimationTagsComponent tags;
 	SkeletonComponent skeleton;
 
+
 	Character()
 	{
 		player.clipName = "walk";
 	}
+
 
 	void Frame(float frameTime, std::uint32_t revision = 1)
 	{
 		RunControl(file, revision, &tags, control, frameTime);
 		PoseRig(rig, &player, &control, nullptr, nullptr, frameTime, skeleton);
 	}
+
 
 	float Shape(std::size_t shape) const
 	{

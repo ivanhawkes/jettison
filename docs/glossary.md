@@ -55,8 +55,9 @@ weight, named (`jawOpen`) in the mesh's `targetNames`. Planned: see [characters]
 
 ### Blend space
 
-Clips placed at points on one or two axes (speed, or a velocity on the ground plane), blended by
-where a parameter falls among them and kept in step on [sync markers](#sync-marker). Planned: see [characters](characters.md).
+Clips placed at points of a character's locomotion velocity, its speed or its parts on one or two
+axes, blended by where the velocity falls among them, kept in step on [sync markers](#sync-marker)
+and played at the rate that matches its speed. See [characters](characters.md#blend-spaces).
 
 ### Body
 
@@ -714,8 +715,8 @@ stays English. See [UI, input and localisation](ui.md).
 ### Sync marker
 
 A clip event the engine itself reads (`foot.left`, `foot.right`), which the cook finds from a
-clip's foot contacts, so clips blended together can keep their steps in phase (blending on them is
-[J55](roadmap.md#j55)'s). See [characters](characters.md#sync-markers-and-clip-speed).
+clip's foot contacts, so clips blended together keep their steps in phase, as a
+[blend space](#blend-space)'s do. See [characters](characters.md#sync-markers-and-clip-speed).
 
 ### System
 

@@ -23,6 +23,7 @@ entities, and the sequencer (`scene/Sequence.h`).
 | Clip event | A named moment in a clip, heard as playback crosses it (`Animation::ClipEvent`). The game gives the name its meaning. Not a simulation [event](glossary.md#event) |
 | Tag | A dotted name an entity holds that says what it is doing or feeling (`face.mood.angry`, `speech`), a query for a parent matching it (`Animation::AnimationTagsComponent`) |
 | Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set (`Animation::ControlFile`) |
+| Blend space | `animations/<name>.blendspace.yaml`: clips at points of a character's locomotion velocity, which a player plays blended by where the velocity falls, kept in step on their sync markers (`Animation::BlendSpace`) |
 | Rotation animation | A steady turn about an axis (`Animation::RotationAnimationComponent`) |
 | Sequence | `cinematics/<name>.sequence.yaml`: shots of a camera on rails, a fade, letterbox bars and events on one timeline (`Scene::Sequence`) |
 | Shot | A stretch of a sequence: a rail the camera flies along, a point it looks at, a field of view, and a blend from what came before (`Scene::SequenceShot`) |
@@ -139,8 +140,8 @@ named by the scene file's `control` ([tag-based control](characters.md#tag-based
 where the rules are). The file is read through the resource manager as a clip file is
 (`Animation::RegisterControlFileLoader`), its format in `animation/ControlFile.h`, and
 `ReadControlFile` throws `Serialise::FormatError` naming the file and the rule for a layer named
-twice or not at all, a rule on a layer the file does not name, a clip on no layer, a rule that plays
-and sets nothing, a tag that is not dotted names, a negative fade or speed, a weight outside 0 to 1,
+twice or not at all, a rule on a layer the file does not name, a clip or a blend space on no layer,
+both on one rule, a blend space that is not a virtual path, a rule that plays and sets nothing, a tag that is not dotted names, a negative fade or speed, a weight outside 0 to 1,
 or a shape of no name or a weight that is not finite.
 
 Each frame, before the rig is posed, `Animation::RunControl` takes the entity's
@@ -150,6 +151,19 @@ on the worker pool as before. A new revision of the file builds the control agai
 seen at once. The game holds a tag with `Animation::HoldTag` and lets it go with `ReleaseTag`; the
 console's `tag <entity> <tag> [off]` does either on the scene's entity of that id, and a sequence's
 tag track holds one over a span ([sequences](#sequences)).
+
+### Blend spaces
+
+A model's player, a layer of the game's or a control file's rule plays a blend space in place of a clip
+([blend spaces](characters.md#blend-spaces), J55, where the format and the blending are, and [sync
+markers and clip speed](characters.md#sync-markers-and-clip-speed), where its sync, rate and events
+are). The file is read through the resource manager as a control file is
+(`Animation::RegisterBlendSpaceLoader`), and `ReadBlendSpace` throws `Serialise::FormatError` naming
+the file for what cannot blend. The scene update loads each blend space a model's player, layer or
+loaded control file names before it poses the rigs, and `PoseRig` plays it, on the worker pool, at
+the velocity of the entity's `Animation::LocomotionComponent`, which the game sets each frame; a
+blend space not loaded yet plays the rest. The console's `locomotion <entity> <x> <y> <z> | off`
+sets the velocity on the scene's entity of that id, on its model's axes, or takes it away.
 
 ### Clip files
 
@@ -439,6 +453,46 @@ The test content's main scene (`source/test/content/scene/main.yaml`, shortened)
 
 The scene's loader refuses a zero axis, and an `animation` on a mesh of a shape rather than a model.
 
+### A walker's gaits and its seat
+
+The ground sample's walker (`source/samples/ground/assets/animations`) is played by a control file
+whose first rule sits it while it holds `body.seated`, and whose second plays a blend space of its
+idle, walk and run, each Blender's clip at the speed it was made at:
+
+```yaml
+version: 1
+layers:
+  - name: body
+rules:
+  - all: [body.seated]
+    layer: body
+    clip: Sit
+    fade: 0.4
+  - layer: body
+    blend: animations/walker.blendspace.yaml
+    fade: 0.4
+```
+
+```yaml
+version: 1
+axes: [speed]
+samples:
+  - {clip: Idle, at: [0]}
+  - {clip: Walk, at: [1.2]}
+  - {clip: Run, at: [3.5]}
+```
+
+Each frame the game gives the model its controller's locomotion velocity, turned from the
+character's axes (forward -Z) into the model's (forward +Z), and holds the tag while the walker sits
+(`source/samples/ground/src/GroundGame.cpp`, shortened):
+
+```cpp
+const auto *state = snapshot.Get<Physics::CharacterState>(m_walker);
+const glm::vec3 locomotion = state != nullptr ? state->locomotion : glm::vec3{0.0f};
+scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
+    glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
+```
+
 ### A sequence
 
 The test content's docking sequence (`source/test/content/cinematics/dock.sequence.yaml`, the first
@@ -501,8 +555,8 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 - A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
-- No blend spaces or IK, and no lip sync; tags are not set by scripts or voices yet:
-  planned in [characters](characters.md), J52 to J60.
+- No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
+  diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 
 ## Decisions
 
@@ -513,11 +567,11 @@ were built is in [history](history.md).
 
 | Module | Key headers |
 | --- | --- |
-| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h` (with `FindStride`, a clip's foot contacts and speed), `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader) |
+| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h` (with `FindStride`, a clip's foot contacts and speed), `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader), `animation/BlendSpace.h` (the blend space's format, weights and loader) |
 | `engine/scene` | `scene/Sequence.h` (the sequence's format, rails, sampling and loader), `scene/SceneSystems.h` (`SceneUpdateSystem`, `SequenceSystem`, `ClipEventFired`, `SequenceEventFired`), `scene/Components.h` (`ClipPlayerComponent`, `NodePoseComponent`, `SequencePlayerComponent`, `CameraPoseComponent`) |
 | `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
 `source/engine/animation/tests/AnimationTests.cpp` (sampling, playback, events, clip files, the rig
-loader, tags and control files), `source/engine/scene/tests/SequenceTests.cpp`, and the clip-player cases of
+loader, tags, control files and blend spaces), `source/engine/scene/tests/SequenceTests.cpp`, and the clip-player cases of
 `source/engine/scene/tests/SceneTests.cpp`.
