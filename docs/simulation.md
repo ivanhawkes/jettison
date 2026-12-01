@@ -152,6 +152,14 @@ frame of many steps captures twice, not once a step. Presentation draws `Alpha()
 `Previous()` to `Current()`. What it shows is therefore exactly one step behind real time, and on
 average half a step behind the newest state: the price of moving smoothly at any display rate.
 
+`Advance` is `Accumulate`, `RunSteps` and `Publish` in turn, and a game whose world steps beside the
+frame (`App::Game::StepsBesideFrame`) has the shell call them apart: `Accumulate` counts the steps on
+the main thread, `RunSteps` runs them on a thread of their own while the frame draws the snapshots
+published before them, writing only the world and snapshots not yet published, and `Publish` makes
+those `Previous`, `Current` and `Alpha` once the shell has waited for them, at the next frame's start
+or when anything reaches the world first. The world steps to the same states either way, and the
+frame shows them one frame later ([the frame](app-shell.md#the-frame)).
+
 `Sim::Interpolate` moves the position along the line and the orientation along the shorter arc. An
 entity only the current snapshot has stands where it is; one only the previous has has no transform.
 One whose frame changed in the last step stands where it is now, since its two positions have

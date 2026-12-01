@@ -55,6 +55,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `DefaultScene` | Each scene load with no `--scene` | Names the scene to load; `scene/main.yaml` by default |
 | `SceneLoaded`, `SceneUnloading` | After each scene loads, and before one is replaced | Builds onto the scene; releases what it built |
 | `SyncProxies` | Each frame, in the sync phase | Places the scene's proxies itself, returning true; false leaves it to the shell |
+| `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
 | `PollInput`, `Back` | Each frame's input phase; on Escape | Reads its actions and sends commands; closes what it has open |
 | `UpdateUi`, `DrawPanels` | Each frame's presentation phase | Refreshes its screens; draws its ImGui panels |

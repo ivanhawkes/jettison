@@ -234,6 +234,16 @@ class Game
 	// the shell (Scene::SyncSimProxies).
 	virtual bool SyncProxies(Shell &shell);
 
+	// Whether the world steps beside the frame rather than in it: each frame's steps run on a thread
+	// of their own from the simulation phase on, while the frame draws the snapshots of the steps
+	// before them, so the frame costs the longer of the two rather than their sum, and shows the
+	// world a frame later. The world steps to the same states either way. Anything that reaches the
+	// world through Shell::World meanwhile waits for the steps, so it is never read part-way; a game
+	// that keeps a reference to the world's registry or a service across frames must not read it in
+	// the frame's later phases. Refused, and logged, while any script is loaded, as a script reads
+	// the input and runs on the thread it was made on. False, the default.
+	virtual bool StepsBesideFrame() const;
+
 	// As the shell shuts down, before it releases the scene and the resources: what the game holds of
 	// either released. Must not throw.
 	virtual void ShuttingDown(Shell &shell) noexcept;

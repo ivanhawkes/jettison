@@ -330,7 +330,7 @@ sequenceDiagram
 | --- | --- |
 | Input | Devices polled and mapped to actions in the active contexts |
 | Commands | Actions and UI turned into simulation commands |
-| Simulation | Zero or more fixed steps, as the accumulator allows (at most eight a frame by default) |
+| Simulation | Zero or more fixed steps, as the accumulator allows (at most eight a frame by default); beside the frame, on a thread of their own until the next frame's start, where the game asks (`Game::StepsBesideFrame`) |
 | Sync | Snapshots copied into the scene's proxies and interpolated; then the steps' events handled |
 | Presentation | Animation, cameras, cinematics, audio, debug draw, finished loads, the UI |
 | Render | The frame drawn and presented; then the smoke sequence and the benchmark judge it |
@@ -349,6 +349,7 @@ module and touch no engine state:
 | Thread | Owner | What it does |
 | --- | --- | --- |
 | The I/O worker | `Jobs::IoWorker` | Reads files and decodes assets for `resource`, one item at a time. Completions run on the main thread, in `Drain()`, once a frame. |
+| The stepping thread | The shell (`StepThread`), where the game asks for it (`Game::StepsBesideFrame`) and no script is loaded | Runs a frame's steps while the main thread draws the snapshots before them; the main thread waits for it at the next frame's start, or as anything reaches the world (`Shell::World`), before it reads the world, so the world is never read part-way through a step. |
 | Jolt's pool | `physics` (`JPH::JobSystemThreadPool`), as many as `PhysicsSettings::threads`, none by default | Share out a world's step, the main thread taking jobs too and waiting for it; asleep between steps. Jolt's contact callbacks come from them, recorded under a lock and kept by a total order, so the result is the same on any number ([physics](physics.md#determinism-and-saves)). |
 | The script watchdog | `script` (`ScriptHost.cpp`) | Terminates a script call that runs past its time limit. |
 | Audio | miniaudio | Mixes and feeds the playback device; the null backend runs when there is none. |

@@ -291,10 +291,12 @@ per draw and per instance: choosing the path, the batches, each instance's culli
 (`GpuInstance::meshlet`) and the per-frame buffers. In general the frame walks every mesh in the
 scene each frame, for its bounds, frustum test, level of detail, batch and instance, which may want
 caching across frames for what has not moved, work spread over threads, or less copying. It is done
-when a scene of 10,000 entities, each with a mesh and a physics body, takes under 2 ms of CPU time a
-frame, the physics step included, measured where the GPU cannot bound it (`--window 480x270
---no-ambient-occlusion`, the wall time a frame then being the CPU's), with the reference frames
-unchanged (the user's, 2026-12-02). Three steps, planned on 2026-12-02:
+when a scene of 2,000 entities, each with a mesh and a physics body, 1,000 of them put to sleep at
+the start, takes under 2 ms of CPU time a frame, the physics step included, measured where the GPU
+cannot bound it (`--window 480x270 --no-ambient-occlusion`, the wall time a frame then being the
+CPU's), with the reference frames unchanged (the user's, 2026-12-02, in place of 10,000 all awake,
+which J72a and J72b measured and Codex's analysis put out of reach: Jolt's update alone took about
+2.8 ms for them on eight cores or more). Three steps, planned on 2026-12-02:
 
 - **J72a, the belt benchmark**, done 2026-12-02: `belt_benchmark` (`source/test/belt_benchmark.cpp`,
   [benchmark](build-and-gates.md#benchmark)) starts the station kit's scene with 10,000 dynamic rocks
@@ -314,8 +316,14 @@ unchanged (the user's, 2026-12-02). Three steps, planned on 2026-12-02:
   benchmark, on one thread a core, went from 17.1 ms a frame to 12.8 ms: 13.3 ms on 3 threads,
   12.8 on 7, 12.9 on 11 and 12.8 on 23. Jolt's update fell from about 8 ms to 4; what is left of it is
   its serial work, the broad phase's update first.
-- **J72c, the frame tuned** from J72b's profile until the goal is met: the step's threads, the
-  snapshots and proxies of 10,000 entities, and the main thread's tail below.
+- **J72c, the frame tuned**, chosen by the user on 2026-12-02 from Codex's analysis
+  (`build/reviews/j72-perf/round-1.md`): the world stepped beside the frame, on a thread of its own
+  while the frame draws the snapshots before it, so the frame costs the longer of the two rather than
+  their sum; the proxies placed from indexed snapshot slots by their turns rather than Euler angles;
+  the snapshots' buffers reused; and the physics module's walk of its bodies kept in flat records
+  rather than maps. With the belt cut to 2,000 rocks, every other one still and asleep half a second
+  in (963 of the 1,000 when the timed frames start, the rest woken by the drifting rocks they touch),
+  the frame took 2.51 ms on one Jolt thread or seven.
 
 **Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
 takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time

@@ -396,7 +396,7 @@ Application::Application(
 	    "how it trapped",
 	    [this](DevTools::Console &console, std::span<const std::string>)
 	    {
-		    const std::vector<Script::ScriptStatus> scripts = m_pSession->Scripts().Scripts();
+		    const std::vector<Script::ScriptStatus> scripts = Scripts().Scripts();
 		    if (scripts.empty())
 			    console.Print("No scripts are loaded");
 		    for (const Script::ScriptStatus &script : scripts)
@@ -419,8 +419,8 @@ Application::Application(
 		    const std::filesystem::path directory{arguments[0]};
 		    std::filesystem::create_directories(directory);
 		    for (const auto &[name, text] :
-		         {std::pair{"jettison_script.h", m_pSession->Scripts().WriteHeader()},
-		          std::pair{"jettison_script.rs", m_pSession->Scripts().WriteRustModule()}})
+		         {std::pair{"jettison_script.h", Scripts().WriteHeader()},
+		          std::pair{"jettison_script.rs", Scripts().WriteRustModule()}})
 		    {
 			    std::ofstream file{directory / name, std::ios::binary};
 			    file << text;
@@ -711,8 +711,24 @@ void Application::RegisterFrameSystems()
 	     [this](entt::registry &, double deltaTime)
 	     {
 		     JETTISON_PROFILE_ZONE("sim.step");
-		     const int steps = m_simStepper->Advance(deltaTime);
+		     if (!m_stepThread)
+		     {
+			     const int steps = m_simStepper->Advance(deltaTime);
+			     JETTISON_PROFILE_PLOT("sim.steps", steps);
+			     return;
+		     }
+
+		     // Beside the frame: the steps run on their own thread until the next frame begins, or
+		     // something reaches the world first (FinishStep).
+		     const int steps = m_simStepper->Accumulate(deltaTime);
 		     JETTISON_PROFILE_PLOT("sim.steps", steps);
+		     if (steps == 0)
+		     {
+			     m_simStepper->Publish();
+			     return;
+		     }
+		     m_stepping = true;
+		     m_stepThread->Start([this, steps] { m_simStepper->RunSteps(steps); });
 	     }});
 
 	// The shell's systems in each phase name the one before them, so a game's system put between two
@@ -742,7 +758,12 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Sync,
 	     {},
 	     {"sim.sync"},
-	     [this](entt::registry &, double) { TakeEvents(); }});
+	     [this](entt::registry &, double)
+	     {
+		     // Steps under way beside the frame give theirs as they are taken in (FinishStep).
+		     if (!m_stepping)
+			     TakeEvents();
+	     }});
 
 	m_frame.Register(
 	    {"scene.update",
@@ -868,7 +889,7 @@ void Application::RegisterFrameSystems()
 		     if (now - m_lastScriptPoll < m_hotReloadPoll)
 			     return;
 		     m_lastScriptPoll = now;
-		     m_pSession->Scripts().ReloadChanged();
+		     Scripts().ReloadChanged();
 	     }});
 
 	// A program's SPIR-V rebuilt while the game runs is built again likewise, before the frame that
@@ -1190,7 +1211,19 @@ void Application::InitResources()
 		m_pPicker = std::make_unique<Physics::SnapshotPicker>(*physics);
 
 	// The stepper's current snapshot is the one after the step whose events the scripts are given.
-	m_pSession->Scripts().ReadFrom(m_simStepper->Current());
+	Scripts().ReadFrom(m_simStepper->Current());
+	if (m_pGame->StepsBesideFrame())
+	{
+		const std::size_t scripts = Scripts().Scripts().size();
+		if (scripts == 0)
+			m_stepThread.emplace();
+		else
+			Core::Log(
+			    Core::Severity::Warning, kShell,
+			    "The game asks for its world to step beside the frame, which its {} scripts rule out, "
+			    "so it steps in the frame",
+			    scripts);
+	}
 	m_sceneUpdateSystem.emplace(m_pResources.get(), m_pWorkers.get());
 	Scene::RegisterSequenceLoader(*m_pResources);
 	m_sequences.emplace(*m_pResources);
@@ -1549,7 +1582,7 @@ void Application::Tick()
 	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
 	++m_frameIndex;
 	for (const std::string &line :
-	     TakeDueCommands(m_pendingCommands, m_frameIndex, m_pSession->World().Clock().Now()))
+	     TakeDueCommands(m_pendingCommands, m_frameIndex, World().Clock().Now()))
 		RunCommandLine(line);
 	double deltaTime = 0.0;
 	if (m_arguments.frameStep > 0.0)
@@ -1863,6 +1896,7 @@ void Application::LoadScene()
 			m_pScene->Clear();
 		}
 	}
+	FinishStep();
 	m_simStepper->Resync();
 
 	// Its models asked for now, and the scene held behind a full fade until they are in (J13).
@@ -2230,13 +2264,12 @@ bool Application::SaveTo(std::string_view name)
 	try
 	{
 		const std::string path = SavePath(name);
-		Sim::SaveGame save = Sim::SaveGame::Of(m_pSession->World(), std::string{name});
+		Sim::SaveGame save = Sim::SaveGame::Of(World(), std::string{name});
 		save.info.writtenAt = std::chrono::duration_cast<std::chrono::seconds>(
 		                          std::chrono::system_clock::now().time_since_epoch())
 		                          .count();
 		save.info.mods = m_mods;
-		save.AddSection(
-		    std::string{Script::kStoreSection}, Script::WriteStore(m_pSession->Scripts().Store()));
+		save.AddSection(std::string{Script::kStoreSection}, Script::WriteStore(Scripts().Store()));
 		m_pGame->WriteSave(save, *this);
 		const std::vector<std::byte> bytes = save.Write();
 		m_assets.Write(path, bytes);
@@ -2270,9 +2303,9 @@ bool Application::LoadFrom(std::string_view name)
 		const Sim::SaveSection *keys = save.FindSection(Script::kStoreSection);
 		Script::ScriptStore store = keys ? Script::ReadStore(keys->data) : Script::ScriptStore{};
 		m_pGame->ReadSave(save, *this);
-		m_pSession->World().Load(save.world);
+		World().Load(save.world);
 		m_pGame->Loaded(*this);
-		m_pSession->Scripts().SetStore(std::move(store));
+		Scripts().SetStore(std::move(store));
 
 		// Other mods may make another game of the save, which is the player's to judge: it loads.
 		for (const std::string &difference : Sim::ModDifferences(save.info.mods, m_mods))
@@ -2327,10 +2360,10 @@ SmokeActions Application::MakeSmokeActions()
 	actions.picking = [] { return false; };
 	actions.saveAndLoad = [this]
 	{
-		const std::uint64_t saved = m_pSession->World().StateHash();
+		const std::uint64_t saved = World().StateHash();
 		if (!SaveTo("smoke") || !LoadFrom("smoke"))
 			return false;
-		const std::uint64_t loaded = m_pSession->World().StateHash();
+		const std::uint64_t loaded = World().StateHash();
 		if (loaded != saved)
 			Core::Log(
 			    Core::Severity::Error, kShell, "The save loaded as {:#018x}, and was {:#018x} saved",
@@ -2402,6 +2435,10 @@ void Application::Shutdown() noexcept
 	// What holds into the world goes before the session that owns it. The scripts are the session's:
 	// they read the stepper's snapshot only when called, and nothing calls them past here.
 	m_pPicker.reset();
+
+	// Waits for steps under way, which hold the stepper and the world.
+	m_stepThread.reset();
+	m_stepping = false;
 	m_simStepper.reset();
 	if (m_pSession)
 		m_pSession->Shutdown();
@@ -2467,9 +2504,9 @@ void Application::Hover()
 
 void Application::TakeEvents()
 {
-	for (const Sim::SimEvent &event : m_pSession->World().Events().Take())
+	for (const Sim::SimEvent &event : World().Events().Take())
 	{
-		m_pSession->Scripts().Dispatch(event);
+		Scripts().Dispatch(event);
 		PlayEventSound(event);
 		m_pGame->TakeEvent(event, *this);
 	}
@@ -2613,13 +2650,26 @@ const AppArguments &Application::Arguments() const
 
 Sim::SimWorld &Application::World()
 {
+	FinishStep();
 	return m_pSession->World();
 }
 
 
 void Application::Resync()
 {
+	FinishStep();
 	m_simStepper->Resync();
+}
+
+
+void Application::FinishStep()
+{
+	if (!m_stepping)
+		return;
+	m_stepping = false;
+	m_stepThread->Wait();
+	m_simStepper->Publish();
+	TakeEvents();
 }
 
 
@@ -2751,6 +2801,7 @@ const Sim::DefinitionRegistry &Application::Definitions() const
 
 Script::ScriptHost &Application::Scripts()
 {
+	FinishStep();
 	return m_pSession->Scripts();
 }
 

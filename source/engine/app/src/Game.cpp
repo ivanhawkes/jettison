@@ -47,6 +47,12 @@ bool Game::SyncProxies(Shell & /*shell*/)
 }
 
 
+bool Game::StepsBesideFrame() const
+{
+	return false;
+}
+
+
 void Game::ShuttingDown(Shell & /*shell*/) noexcept
 {
 }

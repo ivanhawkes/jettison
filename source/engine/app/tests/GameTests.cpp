@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <jettison/core/Log.h>
@@ -82,6 +83,29 @@ struct ApplicationProbe
 	static Sim::SimWorld &World(Application &shell)
 	{
 		return shell.m_pSession->World();
+	}
+
+
+	// The world once any steps under way beside the frame are taken in, as a game reaches it.
+	static Sim::SimWorld &FinishedWorld(Application &shell)
+	{
+		return shell.World();
+	}
+
+
+	// A frame's simulation and sync phases, after the steps of the frame before are taken in, as a
+	// frame's start takes them.
+	static void SimulationFrame(Application &shell, double seconds)
+	{
+		shell.FinishStep();
+		shell.m_frame.Run(Ecs::TickPhase::Simulation, shell.m_pScene->Registry(), seconds);
+		shell.m_frame.Run(Ecs::TickPhase::Sync, shell.m_pScene->Registry(), seconds);
+	}
+
+
+	static const Sim::Stepper &Stepper(const Application &shell)
+	{
+		return *shell.m_simStepper;
 	}
 
 
@@ -202,6 +226,61 @@ class SeamWorld final : public Host::Game
 	}
 
 	bool failContent{false};
+};
+
+
+// Two rows of balls thrown at each other, so the steps have contacts to make.
+class BallsWorld final : public Host::Game
+{
+  public:
+	void RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry & /*definitions*/) override
+	{
+		world.RegisterComponent<Sim::Transform>();
+		world.RegisterComponent<Sim::InFrame>();
+		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+		Physics::ShapeDefinition ball;
+		ball.kind = Physics::ShapeKind::Sphere;
+		ball.radius = 1.0f;
+		physics.DefineShape("ball", ball);
+	}
+
+
+	void CreateInitialState(Sim::SimWorld &world) override
+	{
+		entt::registry &registry = world.Registry();
+		for (int index = 0; index < 20; ++index)
+			for (const double side : {-1.0, 1.0})
+			{
+				const entt::entity entity = registry.create();
+				registry.emplace<Sim::Transform>(
+				    entity,
+				    Sim::Transform{{side * 6.0, 0.0, index * 1.5}, glm::dquat{1.0, 0.0, 0.0, 0.0}});
+				registry.emplace<Sim::InFrame>(entity, Sim::FrameId("balls"));
+				registry.emplace<Physics::Body>(
+				    entity, Physics::Body{Physics::BodyKind::Dynamic, "ball", 100.0f});
+				registry.emplace<Physics::Velocity>(
+				    entity, Physics::Velocity{{static_cast<float>(-side * 8.0), 0.0f, 0.0f}, {}});
+			}
+	}
+};
+
+
+// A game that asks, or not, for its world to step beside the frame.
+class BesideGame final : public App::Game
+{
+  public:
+	explicit BesideGame(bool beside) : m_beside{beside}
+	{
+	}
+
+
+	bool StepsBesideFrame() const override
+	{
+		return m_beside;
+	}
+
+  private:
+	bool m_beside;
 };
 
 
@@ -792,4 +871,48 @@ TEST_CASE("Game: an event's entity is read by its field's reflected name")
 	CHECK(App::EventEntity(event, "ship") == entt::null);
 	CHECK(App::EventEntity(event, "count") == entt::null);
 	CHECK(App::EventEntity({0, entt::meta_any{}}, "vehicle") == entt::null);
+}
+
+
+TEST_CASE(
+    "Game: a world stepped beside the frame steps as one stepped in it, and is shown a frame later")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-beside-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	constexpr int kFrames = 40;
+	const auto run = [&user](bool beside)
+	{
+		BesideGame game{beside};
+		App::Application shell{
+		    WindowlessArguments(user / (beside ? "beside" : "in")), "Beside", &game,
+		    std::make_unique<BallsWorld>()};
+		App::ApplicationProbe::Start(shell);
+		std::vector<std::uint64_t> hashes;
+		std::vector<double> shown;
+		for (int frame = 0; frame < kFrames; ++frame)
+		{
+			App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+			shown.push_back(App::ApplicationProbe::Stepper(shell).Current().time);
+			hashes.push_back(App::ApplicationProbe::FinishedWorld(shell).StateHash());
+		}
+		const auto *physics = dynamic_cast<Physics::PhysicsWorld *>(
+		    App::ApplicationProbe::FinishedWorld(shell).FindService(
+		        Physics::PhysicsWorld::kServiceName));
+		REQUIRE(physics != nullptr);
+		const std::size_t bodies = physics->BodyCount();
+		App::ApplicationProbe::Shutdown(shell);
+		return std::tuple{hashes, shown, bodies};
+	};
+	const auto [inHashes, inShown, inBodies] = run(false);
+	const auto [besideHashes, besideShown, besideBodies] = run(true);
+	CHECK(inBodies == 40);
+	CHECK(besideBodies == 40);
+	CHECK(besideHashes == inHashes);
+
+	// Each frame shows what the frame before showed stepping in the frame.
+	CHECK(besideShown.front() == 0.0);
+	CHECK(std::equal(inShown.begin(), inShown.end() - 1, besideShown.begin() + 1));
+	std::filesystem::remove_all(user, error);
 }

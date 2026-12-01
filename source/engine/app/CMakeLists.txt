@@ -46,6 +46,8 @@ jettison_add_module(app
 		src/Settings.cpp
 		src/Settings.h
 		src/SmokeSequence.cpp
+		src/StepThread.cpp
+		src/StepThread.h
 	TESTS
 		tests/AppArgumentsTests.cpp
 		tests/GameTests.cpp

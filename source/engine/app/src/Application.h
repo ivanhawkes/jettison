@@ -41,6 +41,7 @@
 #include "GlfwInput.h"
 #include "Saves.h"
 #include "Settings.h"
+#include "StepThread.h"
 
 namespace Jettison::Jobs
 {
@@ -271,6 +272,10 @@ class Application final : private Shell
 	// The sync phase: the steps' events, to the scripts, the sounds, the pick and the game.
 	void TakeEvents();
 
+	// The steps under way beside the frame waited for, and their snapshots and events taken in
+	// (Game::StepsBesideFrame): before anything reaches the world. Nothing when none are.
+	void FinishStep();
+
 	void DrawPicked();
 
 	// The bodies of the frame the game picks in, as Jolt draws their shapes, where the snapshots draw
@@ -469,6 +474,12 @@ class Application final : private Shell
 	static constexpr std::uint64_t kSimSeed = 0;
 	std::unique_ptr<Host::Session> m_pSession;
 	std::optional<Sim::Stepper> m_simStepper;
+
+	// The thread the world steps on beside the frame, where the game asks for it and no script is
+	// loaded, and whether steps started there are not yet taken in. Before the stepper and the session
+	// are released, Shutdown waits for it.
+	std::optional<StepThread> m_stepThread;
+	bool m_stepping{false};
 
 	// The event sounds' definitions (Audio::EventSound), presentation's alone, read through the
 	// asset tree in InitAudio.
