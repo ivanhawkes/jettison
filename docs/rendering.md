@@ -489,9 +489,12 @@ glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's 
 beside the model, not inside it; its `texCoord` is the `uv` role `uvSets` names for that set), the
 normal scale going only with the glTF's own normal map, and the clear coat's normal scale only with
 its own coat normal map (1 beside the file's, the coat's weight and roughness given either way). The file and what it was given are one
-library material the cook writes beside the model's GLB, `<model>.<name>.material.yaml`, which the
+library material the cook writes beside the model's GLB, `<model>--<name>.material.yaml`, which the
 GLB's extras name in place of the library file, so a shared file is never changed by one model's
-glTF and a material the glTF gives nothing binds its file as it was. A file naming another program
+glTF and a material the glTF gives nothing binds its file as it was. No source's name holds a double
+hyphen, which the [naming rule](coding-standards.md#content-files) forbids, and neither name does, so
+no source and no other model's material writes that path; two materials of one name in one
+model share it, and are refused if they give it different values. A file naming another program
 than `mesh` takes nothing. Other material extensions (iridescence, unlit, and the like) are still
 refused. Blender's subsurface comes another way, since its exporter writes none of it (5.4.23, read
 2026-12-01): as the material's extras, which the Blender add-on writes from the node

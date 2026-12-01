@@ -308,9 +308,9 @@ TEST_CASE(
 	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*figure);
 	REQUIRE(set->meshes.size() == 3);
 	const char *bound[] = {
-	    "models/characters/figure.figure-cloth.material.yaml",
-	    "models/characters/figure.figure-skin.material.yaml",
-	    "models/characters/figure.figure-visor.material.yaml"};
+	    "models/characters/figure--figure-cloth.material.yaml",
+	    "models/characters/figure--figure-skin.material.yaml",
+	    "models/characters/figure--figure-visor.material.yaml"};
 	for (std::size_t mesh = 0; mesh < set->meshes.size(); ++mesh)
 	{
 		REQUIRE(set->meshes[mesh] != nullptr);

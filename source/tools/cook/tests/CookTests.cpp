@@ -1260,7 +1260,7 @@ TEST_CASE(
 	REQUIRE(fixture.Run().refusals.empty());
 
 	// The GLB binds the library material the cook made beside it, and every value is the glTF's.
-	const std::string derived = "models/terrain.panel.material.yaml";
+	const std::string derived = "models/terrain--panel.material.yaml";
 	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
 	const CookedLibrary library{fixture.output / derived};
 	using Values = std::vector<float>;
@@ -1350,7 +1350,7 @@ TEST_CASE("A glTF material's factor outside what glTF allows is refused, naming 
 	EditModel(fixture, R"("attenuationDistance":4,)", "");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(
-	    CookedLibrary{fixture.output / "models" / "terrain.panel.material.yaml"}.parameters.at(
+	    CookedLibrary{fixture.output / "models" / "terrain--panel.material.yaml"}.parameters.at(
 	        "volume")[3] == std::numeric_limits<float>::infinity());
 }
 
@@ -1371,7 +1371,7 @@ TEST_CASE(
 	REQUIRE(fixture.Run().refusals.empty());
 
 	// The radius by colour is Blender's times its scale, and the share its weight.
-	const std::string derived = "models/terrain.panel.material.yaml";
+	const std::string derived = "models/terrain--panel.material.yaml";
 	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
 	const std::vector<float> skin = CookedLibrary{fixture.output / derived}.parameters.at("skin");
 	REQUIRE(skin.size() == 4);
@@ -1426,7 +1426,7 @@ TEST_CASE(
 		const std::string model = std::string{name} + ".glb";
 		fs::copy_file(fs::path{JETTISON_COOK_TEST_DATA} / model, fixture.source / "models" / model);
 		REQUIRE(fixture.Run().refusals.empty());
-		return CookedLibrary{fixture.output / "models" / (std::string{name} + ".panel.material.yaml")}
+		return CookedLibrary{fixture.output / "models" / (std::string{name} + "--panel.material.yaml")}
 		    .parameters.at("skin");
 	};
 	const std::vector<float> byNode = skin("subsurface-node");
@@ -1454,7 +1454,7 @@ TEST_CASE(
 	const fs::path source = fs::path{JETTISON_COOK_TEST_DATA} / "export-conversion.glb";
 	fs::copy_file(source, fixture.source / "models" / "export-conversion.glb");
 	REQUIRE(fixture.Run().refusals.empty());
-	const CookedLibrary library{fixture.output / "models" / "export-conversion.panel.material.yaml"};
+	const CookedLibrary library{fixture.output / "models" / "export-conversion--panel.material.yaml"};
 
 	// Cycles stretches alpha to alpha / aspect along the tangent and narrows it to alpha * aspect
 	// across, aspect = sqrt(1 - 0.9 * 0.8); glTF's roughness is across, and its strength stretches it
@@ -1485,7 +1485,7 @@ TEST_CASE("A glTF material's BLEND alpha mode is read into its library material 
 	const std::string material = kPanelPbr;
 	EditModel(fixture, material, R"("alphaMode":"BLEND",)" + material);
 	REQUIRE(fixture.Run().refusals.empty());
-	const std::string derived = "models/terrain.panel.material.yaml";
+	const std::string derived = "models/terrain--panel.material.yaml";
 	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
 	CHECK(
 	    CookedLibrary{fixture.output / derived}.parameters.at("alphaBlend") ==
@@ -1510,7 +1510,7 @@ TEST_CASE(
 	    R"("baseColorFactor":[0.5,0.25,0.125,0.75],"metallicFactor":1,"roughnessFactor":0.25},)"
 	    R"("emissiveFactor":[1,0.5,0])");
 	REQUIRE(fixture.Run().refusals.empty());
-	const std::string derived = "models/terrain.panel.material.yaml";
+	const std::string derived = "models/terrain--panel.material.yaml";
 	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
 	using Values = std::vector<float>;
 	const CookedLibrary library{fixture.output / derived};
@@ -1541,6 +1541,75 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "A library material the cook fills for a model is at a path no source and no other model's has, "
+    "and two materials of one name share it only when alike")
+{
+	// terrain.gltf binds panel.trim and terrain.panel.gltf binds trim, which a dot once joined into one
+	// path, models/terrain.panel.trim.material.yaml, where a source of its own lies too; each gives
+	// its library material a roughness of its own.
+	const Fixture fixture{"filled-paths"};
+	for (const char *name : {"panel.trim", "trim"})
+		WriteText(
+		    fixture.source / "materials" / (std::string{name} + ".material.yaml"),
+		    "version: 1\nprogram: mesh\n");
+	EditModel(fixture, R"("name":"panel")", R"("name":"trim")");
+	EditModel(fixture, R"("roughnessFactor":0.6)", R"("roughnessFactor":0.5)");
+	WriteText(
+	    fixture.source / "models" / "terrain.panel.gltf",
+	    ReadText(fixture.source / "models" / "terrain.gltf"));
+	EditModel(fixture, R"("name":"trim")", R"("name":"panel.trim")");
+	EditModel(fixture, R"("roughnessFactor":0.5)", R"("roughnessFactor":0.25)");
+	const std::string loose = "version: 1\nprogram: unlit\n";
+	WriteText(fixture.source / "models" / "terrain.panel.trim.material.yaml", loose);
+	const auto check = [&]
+	{
+		CHECK(fixture.Model()->LibraryMaterial(0) == "models/terrain--panel.trim.material.yaml");
+		const auto other = Geometry::GltfFile::Parse(
+		    Read(fixture.output / "models" / "terrain.panel.glb"), "terrain.panel.glb");
+		CHECK(other->LibraryMaterial(0) == "models/terrain.panel--trim.material.yaml");
+		using Values = std::vector<float>;
+		CHECK(
+		    CookedLibrary{fixture.output / "models" / "terrain--panel.trim.material.yaml"}
+		        .parameters.at("metallicRoughness") == Values{0, 0.25f, 0, 0});
+		CHECK(
+		    CookedLibrary{fixture.output / "models" / "terrain.panel--trim.material.yaml"}
+		        .parameters.at("metallicRoughness") == Values{0, 0.5f, 0, 0});
+		CHECK(ReadText(fixture.output / "models" / "terrain.panel.trim.material.yaml") == loose);
+	};
+	REQUIRE(fixture.Run().refusals.empty());
+	check();
+
+	// Cooked again, nothing changes; with one model edited, the other's material stands.
+	CHECK(fixture.Run().cooked.empty());
+	check();
+	EditModel(fixture, R"("roughnessFactor":0.25)", R"("roughnessFactor":0.75)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(
+	    CookedLibrary{fixture.output / "models" / "terrain--panel.trim.material.yaml"}.parameters.at(
+	        "metallicRoughness") == std::vector<float>{0, 0.75f, 0, 0});
+	CHECK(ReadText(fixture.output / "models" / "terrain.panel.trim.material.yaml") == loose);
+
+	// A source cannot take that path: its name breaks the rule.
+	WriteText(fixture.source / "models" / "terrain--panel.trim.material.yaml", loose);
+	CHECK(
+	    Mentions(fixture.Run().refusals, "models/terrain--panel.trim.material.yaml: its name breaks"));
+	fs::remove(fixture.source / "models" / "terrain--panel.trim.material.yaml");
+
+	// A second material of the same name shares the path when it gives the same values, and the model
+	// is refused when it gives others.
+	const std::string second =
+	    R"(,{"name":"panel.trim","pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.75}}])";
+	EditModel(fixture, R"("roughnessFactor":0.75}}],)", R"("roughnessFactor":0.75}})" + second + ",");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(1) == "models/terrain--panel.trim.material.yaml");
+	EditModel(
+	    fixture, second,
+	    R"(,{"name":"panel.trim","pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.5}}])");
+	CHECK(Mentions(fixture.Run().refusals, "two materials named 'panel.trim'"));
+}
+
+
 TEST_CASE("A library material file's own values and textures stand over the glTF material's")
 {
 	const Fixture fixture{"principled-file"};
@@ -1552,7 +1621,7 @@ TEST_CASE("A library material file's own values and textures stand over the glTF
 	WritePng(fixture.source / "textures" / "panel-normal.png", 0);
 	UseEveryExtension(fixture);
 	REQUIRE(fixture.Run().refusals.empty());
-	const CookedLibrary library{fixture.output / "models" / "terrain.panel.material.yaml"};
+	const CookedLibrary library{fixture.output / "models" / "terrain--panel.material.yaml"};
 	CHECK(library.parameters.at("ior") == std::vector<float>{2, 0, 0, 0});
 
 	// The file's normal maps are its own, and the glTF's scales are for the glTF's maps: the coat's
@@ -1566,7 +1635,7 @@ TEST_CASE("A library material file's own values and textures stand over the glTF
 	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: glass\n");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
-	CHECK(!fs::exists(fixture.output / "models" / "terrain.panel.material.yaml"));
+	CHECK(!fs::exists(fixture.output / "models" / "terrain--panel.material.yaml"));
 }
 
 
@@ -1585,7 +1654,7 @@ TEST_CASE(
 	EditModel(fixture, R"("TEXCOORD_0":1)", R"("TEXCOORD_0":1,"TEXCOORD_1":1)");
 	WriteText(fixture.source / "models" / "terrain.gltf.yaml", "version: 1\nuvSets: [unique, trim]\n");
 	REQUIRE(fixture.Run().refusals.empty());
-	const CookedLibrary library{fixture.output / "models" / "terrain.panel.material.yaml"};
+	const CookedLibrary library{fixture.output / "models" / "terrain--panel.material.yaml"};
 	CHECK(library.roles.at("sheenColor") == "trim");
 	CHECK(library.roles.at("normal") == "unique");
 

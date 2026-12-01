@@ -73,6 +73,11 @@ constexpr std::string_view kMaterialsDirectory = "materials";
 
 constexpr std::string_view kMaterialExtension = ".material.yaml";
 
+// What joins a model's name and its material's in the library material the cook writes for the two,
+// <model>--<name>.material.yaml: a double hyphen, which the naming rule allows in no source's name
+// and neither name holds, so no source and no other model's material has that path.
+constexpr std::string_view kFilledMaterialJoin = "--";
+
 // The fields of a material file the cook reads: its textures, each texture's uv role, and its
 // vertexColor role.
 constexpr const char *kTexturesField = "textures";
@@ -1133,6 +1138,21 @@ class TreeCook
 					if (HasExtension(texture.path, kImageExtensions))
 						outputs.images.push_back(texture.path);
 				}
+
+				// Two materials of one name bind one library file and fill one path: alike, they share
+				// it.
+				const auto same = std::ranges::find(
+				    filledMaterials, filled->path, &std::pair<std::string, Bytes>::first);
+				if (same != filledMaterials.end())
+				{
+					if (same->second != filled->bytes)
+						throw std::runtime_error(
+						    std::format(
+						        "{}: two materials named '{}' give their library material different "
+						        "values; name them apart",
+						        source.path, asset.materials[index].name));
+					continue;
+				}
 				outputs.materials.push_back(filled->path);
 				filledMaterials.emplace_back(filled->path, std::move(filled->bytes));
 			}
@@ -1213,7 +1233,8 @@ class TreeCook
 		if (!filled)
 			return std::nullopt;
 		const std::string path = std::format(
-		    "{}.{}{}", WithExtension(source.outputs.front(), ""), material.name, kMaterialExtension);
+		    "{}{}{}{}", WithExtension(source.outputs.front(), ""), kFilledMaterialJoin, material.name,
+		    kMaterialExtension);
 		return Filled{path, std::move(filled->bytes), std::move(filled->textures)};
 	}
 
