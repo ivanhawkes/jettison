@@ -98,6 +98,7 @@ Checked on 2026-11-25.
 | Set Animation Mode to "NLA Tracks" for one clip per action | Unneeded: the default, "Actions", exports every action, active or on an NLA track, as its own animation | The same |
 | (Not in the transcript) Blender exports shape keys as sparse accessors when smaller, and tangent deltas only if asked | Both by default (`export_try_sparse_sk` on, `export_morph_tangent` off), so the loader reads sparse accessors and the cook makes tangent deltas | The same |
 | (Not in the transcript) Blender exports no timeline markers to glTF | No marker export in the exporter's source | glTF-Blender-IO, searched |
+| (Checked 2026-12-01, for J74e) Blender exports the Principled BSDF's subsurface | Does not hold: no subsurface, `KHR_materials_diffuse_transmission` or `_volume_scatter` anywhere in the exporter; its material extensions are anisotropy, clearcoat, dispersion, emissive strength, IOR, iridescence, sheen, specular, transmission, volume, variants and unlit. A material's custom properties go to its extras with Custom Properties on (`export_extras`, off by default) | glTF-Blender-IO 5.4.23 (`main` at 620515e, 2026-11-26), searched |
 | Store deltas in a storage buffer, not vertex attributes | Holds, but deltas sparse by vertex, not dense per shape; see [blend shapes](#blend-shapes) | Design |
 | Morph in the vertex shader | Rejected: it repeats in every pass (prepass, opaque, each cascade) and J42 needs posed vertices anyway | [Dense geometry](dense-geometry-and-ray-tracing.md#ray-tracing) |
 | Blend three poses by `slerp` | Rejected: chained slerps depend on their order; a weighted, sign-aligned normalised lerp is used | Design |
@@ -267,6 +268,10 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
   Studio's procedural wrinkles and Raman et al. (2023) do, then written as the mesh's extras.
 - **Export.** Shape keys keep ARKit's names; the glTF exporter writes them as morph targets with their
   names and their weight tracks as animations.
+- **Skin.** The exporter writes none of the Principled BSDF's subsurface, so a face's material carries
+  its Subsurface Weight, Radius and Scale again as custom properties, `subsurfaceWeight`,
+  `subsurfaceRadius` and `subsurfaceScale`, exported with Custom Properties on; the cook makes them
+  the skin's parameter ([the principled parameters](rendering.md#the-principled-parameters)).
 
 ### Characters from MetaHuman
 

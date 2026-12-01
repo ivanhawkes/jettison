@@ -19,6 +19,7 @@ constexpr std::string_view kTransmission = "transmission";
 constexpr std::string_view kThickness = "thickness";
 constexpr std::string_view kVolume = "volume";
 constexpr std::string_view kDiffuseTransmission = "diffuseTransmission";
+constexpr std::string_view kSkin = "skin";
 
 // The glTF specification's defaults for what has no extension of its own to say it is used.
 constexpr float kDefaultEmissiveStrength = 1.0f;
@@ -29,7 +30,8 @@ constexpr float kUnused = 0.0f;
 } // namespace
 
 
-std::vector<MaterialValue> MaterialValues(const fastgltf::Material &material)
+std::vector<MaterialValue> MaterialValues(
+    const fastgltf::Material &material, const std::optional<MaterialSubsurface> &subsurface)
 {
 	std::vector<MaterialValue> values;
 	if (material.normalTexture)
@@ -84,6 +86,12 @@ std::vector<MaterialValue> MaterialValues(const fastgltf::Material &material)
 		    {kDiffuseTransmission,
 		     {diffuse->diffuseTransmissionColorFactor[0], diffuse->diffuseTransmissionColorFactor[1],
 		      diffuse->diffuseTransmissionColorFactor[2], diffuse->diffuseTransmissionFactor},
+		     {}});
+	if (subsurface && subsurface->weight > 0.0f)
+		values.push_back(
+		    {kSkin,
+		     {subsurface->radius[0] * subsurface->scale, subsurface->radius[1] * subsurface->scale,
+		      subsurface->radius[2] * subsurface->scale, subsurface->weight},
 		     {}});
 	return values;
 }

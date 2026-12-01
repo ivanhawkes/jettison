@@ -1302,6 +1302,60 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "A glTF material's subsurface, as Blender's custom properties carry it, is read into its library "
+    "material as skin")
+{
+	const Fixture fixture{"subsurface"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	const std::string material = R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})";
+	const auto subsurface = [&](const std::string &extras)
+	{ return R"("extras":{)" + extras + "}," + material; };
+	EditModel(
+	    fixture, material,
+	    subsurface(
+	        R"("subsurfaceWeight":0.75,"subsurfaceRadius":[1,0.2,0.1],"subsurfaceScale":0.004)"));
+	REQUIRE(fixture.Run().refusals.empty());
+
+	// The radius by colour is Blender's times its scale, and the share its weight.
+	const std::string derived = "models/terrain.panel.material.yaml";
+	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
+	const std::vector<float> skin = CookedLibrary{fixture.output / derived}.parameters.at("skin");
+	REQUIRE(skin.size() == 4);
+	CHECK(skin[0] == doctest::Approx(0.004));
+	CHECK(skin[1] == doctest::Approx(0.0008));
+	CHECK(skin[2] == doctest::Approx(0.0004));
+	CHECK(skin[3] == 0.75f);
+
+	// What the extras leave out is Blender's default: the radius (1, 0.2, 0.1) and the scale 0.05.
+	EditModel(
+	    fixture, R"("subsurfaceWeight":0.75,"subsurfaceRadius":[1,0.2,0.1],"subsurfaceScale":0.004)",
+	    R"("subsurfaceWeight":1)");
+	REQUIRE(fixture.Run().refusals.empty());
+	const std::vector<float> defaults = CookedLibrary{fixture.output / derived}.parameters.at("skin");
+	CHECK(defaults[0] == doctest::Approx(0.05));
+	CHECK(defaults[1] == doctest::Approx(0.01));
+	CHECK(defaults[2] == doctest::Approx(0.005));
+	CHECK(defaults[3] == 1.0f);
+
+	// No weight is no skin: the material is the file's.
+	EditModel(fixture, R"("subsurfaceWeight":1)", R"("subsurfaceWeight":0)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+
+	// A weight past one, a radius of two numbers, and a negative scale are refused, naming the file.
+	for (const char *broken :
+	     {R"("subsurfaceWeight":1.5)", R"("subsurfaceRadius":[1,0.2])", R"("subsurfaceScale":-1)"})
+	{
+		CAPTURE(broken);
+		const Fixture refused{"subsurface-broken"};
+		WriteText(refused.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+		EditModel(refused, material, subsurface(broken));
+		CHECK(Mentions(refused.Run().refusals, "models/terrain.gltf"));
+	}
+}
+
+
 TEST_CASE("A library material file's own values and textures stand over the glTF material's")
 {
 	const Fixture fixture{"principled-file"};

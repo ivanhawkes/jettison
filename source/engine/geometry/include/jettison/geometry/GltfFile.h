@@ -74,6 +74,16 @@ struct WrinkleRegion
 	std::vector<WrinkleDriver> drivers;
 };
 
+// A material's subsurface, as Blender's Principled BSDF sets it and its custom properties carry it
+// (docs/rendering.md, "Skin"): the share of the diffuse lobe that scatters, the distance each colour
+// scatters to, and the scale on it, in the model's units. Blender's defaults where they are left out.
+struct MaterialSubsurface
+{
+	float weight{0.0f};
+	std::array<float, 3> radius{1.0f, 0.2f, 0.1f};
+	float scale{0.05f};
+};
+
 // A texture coordinate set as a reader takes it: its role, empty for one nothing names, and how a
 // value its accessor gives maps back to the set's own, offset + scale * value, the cook having
 // quantised it to 16 bits over its range.
@@ -134,8 +144,10 @@ class GltfFile
 	// not trees, a primitive whose attributes differ in count, and levels that are empty, whose finest
 	// error is not 0, that have an error past a float's range or less than the finer level's, or do not
 	// cover their mesh's primitives, and a material's extras whose library material is not a string or
-	// is empty. A file it returns can be read by fastgltf's accessor tools, as the type its use allows
-	// and at any index it holds, without reading outside its buffers.
+	// is empty, or whose subsurface (Subsurface) has a weight outside 0 to 1, or a radius that is not
+	// three numbers, or a radius or scale that is negative or past a float's range. A file it returns
+	// can be read by fastgltf's accessor tools, as the type its use allows and at any index it holds,
+	// without reading outside its buffers.
 	static std::unique_ptr<GltfFile> Parse(
 	    std::span<const std::byte> bytes, std::string_view name,
 	    const std::filesystem::path &directory = {});
@@ -188,6 +200,12 @@ class GltfFile
 		return m_wrinkleRegions.at(mesh);
 	}
 
+	// A material's subsurface, as its extras give it; none for a material whose extras give none.
+	const std::optional<MaterialSubsurface> &Subsurface(std::size_t material) const
+	{
+		return m_subsurfaces.at(material);
+	}
+
 	// The virtual path of the library material a material binds, as its cook extras name it
 	// (CookModel's library); empty for a material that binds none, as every one of a file that was not
 	// cooked.
@@ -220,6 +238,7 @@ class GltfFile
 	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
 	std::vector<std::string> m_libraryMaterials;
+	std::vector<std::optional<MaterialSubsurface>> m_subsurfaces;
 	std::string m_cookKey;
 	std::uint64_t m_stamp{0};
 };

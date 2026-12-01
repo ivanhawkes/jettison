@@ -131,6 +131,7 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, std::string>> materials;
 	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
 	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
+	std::vector<std::pair<std::size_t, MaterialSubsurface>> subsurfaces;
 	std::string cookKey;
 	bool malformed{false};
 };
@@ -240,6 +241,48 @@ bool ReadWrinkleRegions(simdjson::dom::element element, std::vector<WrinkleRegio
 }
 
 
+// A number a float holds, not negative.
+bool ReadMagnitude(simdjson::dom::element element, float &value)
+{
+	double read{};
+	if (!ReadNumber(element, read) || !std::isfinite(read) || read < 0.0 ||
+	    read > std::numeric_limits<float>::max())
+		return false;
+	value = static_cast<float>(read);
+	return true;
+}
+
+
+// A material's subsurface (Extras.h), each field Blender's default where it is left out; false for
+// one malformed, and none read where the extras name no field of it.
+bool ReadSubsurface(simdjson::dom::object extras, std::optional<MaterialSubsurface> &subsurface)
+{
+	simdjson::dom::element weight;
+	simdjson::dom::element radius;
+	simdjson::dom::element scale;
+	const bool hasWeight = extras[kSubsurfaceWeightName].get(weight) == simdjson::SUCCESS;
+	const bool hasRadius = extras[kSubsurfaceRadiusName].get(radius) == simdjson::SUCCESS;
+	const bool hasScale = extras[kSubsurfaceScaleName].get(scale) == simdjson::SUCCESS;
+	if (!hasWeight && !hasRadius && !hasScale)
+		return true;
+	MaterialSubsurface &read = subsurface.emplace();
+	if (hasWeight && (!ReadMagnitude(weight, read.weight) || read.weight > 1.0f))
+		return false;
+	if (hasScale && !ReadMagnitude(scale, read.scale))
+		return false;
+	if (!hasRadius)
+		return true;
+	simdjson::dom::array array;
+	if (radius.get(array) != simdjson::SUCCESS || array.size() != read.radius.size())
+		return false;
+	std::size_t channel = 0;
+	for (const simdjson::dom::element value : array)
+		if (!ReadMagnitude(value, read.radius[channel++]))
+			return false;
+	return true;
+}
+
+
 void ReadExtras(
     simdjson::dom::object *pExtras, std::size_t index, fastgltf::Category category, void *pUser)
 {
@@ -278,6 +321,17 @@ void ReadExtras(
 			return;
 		}
 		parsed.wrinkleRegions.emplace_back(index, std::move(read));
+	}
+	if (category == fastgltf::Category::Materials)
+	{
+		std::optional<MaterialSubsurface> subsurface;
+		if (!ReadSubsurface(*pExtras, subsurface))
+		{
+			parsed.malformed = true;
+			return;
+		}
+		if (subsurface)
+			parsed.subsurfaces.emplace_back(index, *subsurface);
 	}
 	simdjson::dom::object ours;
 	if ((*pExtras)[kExtrasObject].get(ours) != simdjson::SUCCESS)
@@ -1338,6 +1392,14 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 			    "glTF model's extras name a library material for a material it lacks: " +
 			    pFile->m_name);
 		pFile->m_libraryMaterials[material] = std::move(path);
+	}
+	pFile->m_subsurfaces.resize(pFile->m_pAsset->materials.size());
+	for (const auto &[material, subsurface] : extras.subsurfaces)
+	{
+		if (material >= pFile->m_subsurfaces.size())
+			throw std::runtime_error(
+			    "glTF model's extras give a subsurface for a material it lacks: " + pFile->m_name);
+		pFile->m_subsurfaces[material] = subsurface;
 	}
 	const auto &meshes = pFile->m_pAsset->meshes;
 	pFile->m_levels.resize(meshes.size());

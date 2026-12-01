@@ -1092,7 +1092,7 @@ class TreeCook
 		for (std::size_t index = 0; index < asset.materials.size(); ++index)
 		{
 			library.push_back(Bind(source.path, index, asset.materials[index].name));
-			if (std::optional<Filled> filled = Fill(source, asset, index, library.back(), settings))
+			if (std::optional<Filled> filled = Fill(source, *pFile, index, library.back(), settings))
 			{
 				library.back().path = filled->path;
 				for (const FillTexture &texture : filled->textures)
@@ -1141,11 +1141,13 @@ class TreeCook
 	// none (FillMaterial); none when it gives nothing, so a material without them is the file as it
 	// was.
 	std::optional<Filled> Fill(
-	    const Source &source, const fastgltf::Asset &asset, std::size_t index,
+	    const Source &source, const Geometry::GltfFile &file, std::size_t index,
 	    const Geometry::LibraryMaterial &bound, const Settings &settings) const
 	{
+		const fastgltf::Asset &asset = file.Asset();
 		const fastgltf::Material &material = asset.materials[index];
-		const std::vector<Geometry::MaterialValue> values = Geometry::MaterialValues(material);
+		const std::vector<Geometry::MaterialValue> values =
+		    Geometry::MaterialValues(material, file.Subsurface(index));
 		const std::vector<Geometry::MaterialTextureUse> textures = Geometry::MaterialTextures(material);
 		if (values.empty() && textures.empty())
 			return std::nullopt;

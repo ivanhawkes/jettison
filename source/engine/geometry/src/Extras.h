@@ -49,4 +49,15 @@ inline constexpr std::string_view kWrinkleRegionsName = "wrinkleRegions";
 inline constexpr std::string_view kRegionName = "name";
 
 inline constexpr std::string_view kDriversName = "drivers";
+
+// A material's subsurface as Blender's Principled BSDF has it, at its extras' top level, where Blender
+// writes a material's custom properties when Custom Properties is on: its glTF exporter (5.4.23, read
+// 2026-12-01) writes none of the subsurface itself, in no extension. {"subsurfaceWeight": 1,
+// "subsurfaceRadius": [1, 0.2, 0.1], "subsurfaceScale": 0.002}, by the sockets' names; one left out is
+// Blender's default (GltfFile::Subsurface).
+inline constexpr std::string_view kSubsurfaceWeightName = "subsurfaceWeight";
+
+inline constexpr std::string_view kSubsurfaceRadiusName = "subsurfaceRadius";
+
+inline constexpr std::string_view kSubsurfaceScaleName = "subsurfaceScale";
 } // namespace Jettison::Geometry

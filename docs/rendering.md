@@ -486,7 +486,13 @@ library material the cook writes beside the model's GLB, `<model>.<name>.materia
 GLB's extras name in place of the library file, so a shared file is never changed by one model's
 glTF and a material the glTF gives nothing binds its file as it was. A file naming another program
 than `mesh` takes nothing. Other material extensions (iridescence, unlit, and the like) are still
-refused. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
+refused. Blender's subsurface comes another way, since its exporter writes none of it (5.4.23, read
+2026-12-01): as the material's custom properties, which it writes into the material's extras with
+Custom Properties on, `subsurfaceWeight`, `subsurfaceRadius` (three numbers) and `subsurfaceScale`
+by the Principled BSDF's sockets, each left out Blender's default (`GltfFile::Subsurface`; a weight
+outside 0 to 1, or a radius or scale negative or not numbers, refused naming the file). A weight above
+0 gives `skin`: the radius times the scale by colour, and the weight ([skin](#skin)). It is skin's
+profile whatever the material, so it suits faces; general subsurface (wax, marble) is not drawn. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
 `emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
 and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and
 `volume` transmission (below); `diffuseTransmission` is held for a lobe that reads it. `mesh_triplanar` has none
@@ -549,8 +555,9 @@ compensated for multiple scattering.
 <a id="skin"></a>**Skin.** Pre-integrated skin (Penner and Borshukov, *GPU Pro 2*, 2011) is `mesh`'s
 seventh variant, `skin` (`brdf.glsl`'s `kLobeSkin`), for faces: light that enters skin comes out
 further on, more for red than for blue, so its terminator is soft and warm. Its parameter `skin` holds
-the scattering radius by colour in metres and the share of the diffuse lobe that scatters. Three parts,
-all in the lit pass:
+the scattering radius by colour in metres and the share of the diffuse lobe that scatters, which the
+cook gives from Blender's subsurface ([the principled parameters](#the-principled-parameters)). Three
+parts, all in the lit pass:
 
 - **The diffusion.** For a light, the diffuse lobe's cosine, n.l, is replaced by what a ring of skin of
   the surface's curvature scatters out at n.l (`IntegrateSkinDiffusion`): the clamped cosine round the

@@ -634,6 +634,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   from triangle to triangle on a coarse mesh, which faces are not. The lookup table is integrated on
   the device when the renderer starts, as the split sum's is, rather than written at build time: one
   GLSL source makes the table and runs in `BrdfTests`. [Skin](rendering.md#skin)
+- **Blender's subsurface reaches the cook as custom properties** (2026-12-01, J74e). Blender's glTF
+  exporter writes none of the Principled BSDF's subsurface, so the material's custom properties carry
+  its weight, radius and scale into the glTF's extras, and the cook makes them skin's parameter. Reading
+  `KHR_materials_diffuse_transmission` with `_volume_scatter` was not built, since nothing the user
+  authors writes them; an exporter hook that copied the sockets was left until typing them twice
+  proves a burden. [The principled parameters](rendering.md#the-principled-parameters)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to
