@@ -65,6 +65,10 @@ struct SkeletonComponent
 
 	// The rig's local pose that meshes was made from (Animation::PoseRig).
 	Pose pose;
+
+	// The names of the clip events its players crossed this frame (Animation::PoseRig), until the
+	// scene's update hands them on.
+	std::vector<std::string> events;
 };
 
 // Shape weights the game's code sets by name (a morph target's, Geometry::GltfFile::TargetNames), over

@@ -539,6 +539,7 @@ struct WrittenExtras
 {
 	std::vector<std::string> meshes;
 	std::vector<std::string> materials;
+	std::vector<std::string> animations;
 	std::size_t scene{};
 	std::string sceneExtras;
 };
@@ -551,6 +552,9 @@ std::optional<std::string> WriteExtras(std::size_t index, fastgltf::Category cat
 		return extras.meshes[index];
 	if (category == fastgltf::Category::Materials && index < extras.materials.size())
 		return extras.materials[index];
+	if (category == fastgltf::Category::Animations && index < extras.animations.size() &&
+	    !extras.animations[index].empty())
+		return extras.animations[index];
 	if (category == fastgltf::Category::Scenes && index == extras.scene)
 		return extras.sceneExtras;
 	return std::nullopt;
@@ -932,6 +936,34 @@ std::string MeshExtras(
 }
 
 
+// A clip's events and velocity (Extras.h), each event's times in a list under its name; empty for
+// none.
+std::string ClipExtras(const ClipMarks &marks)
+{
+	std::map<std::string_view, std::vector<float>> events;
+	for (const ClipMark &mark : marks.events)
+		events[mark.name].push_back(mark.time);
+	std::string json;
+	if (!events.empty())
+	{
+		json = std::format("\"{}\":{{", kEventsName);
+		for (const auto &[name, times] : events)
+		{
+			json += std::format("{}{}:[", json.back() == '{' ? "" : ",", JsonString(name));
+			for (std::size_t index = 0; index < times.size(); ++index)
+				json += std::format("{}{}", index == 0 ? "" : ",", times[index]);
+			json += "]";
+		}
+		json += "}";
+	}
+	if (marks.velocity)
+		json += std::format(
+		    "{}\"{}\":[{},{},{}]", json.empty() ? "" : ",", kVelocityName, (*marks.velocity)[0],
+		    (*marks.velocity)[1], (*marks.velocity)[2]);
+	return json.empty() ? json : "{" + json + "}";
+}
+
+
 // The roles a mesh's sets of a kind play, as many as it has: its settings' first ones, or the default
 // role for its only set when they name none.
 std::vector<std::string> MeshRoles(
@@ -1210,7 +1242,7 @@ bool IsValid(const LodSettings &settings)
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
     std::span<const std::vector<std::byte>> ktxImages, const SetRoles &roles,
-    std::span<const LibraryMaterial> library)
+    std::span<const LibraryMaterial> library, std::span<const ClipMarks> clips)
 {
 	if (!IsValid(settings))
 		throw Error(source, "its level-of-detail settings are out of range");
@@ -1227,6 +1259,11 @@ std::vector<std::byte> CookModel(
 		    source, std::format(
 		                "it has {} materials and was given {} library materials for them",
 		                asset.materials.size(), library.size()));
+	if (!clips.empty() && clips.size() != asset.animations.size())
+		throw Error(
+		    source,
+		    std::format(
+		        "it has {} clips and was given events for {}", asset.animations.size(), clips.size()));
 
 	// Primitives that share their vertices are read apart here, each cooked on its own, so the source
 	// is held to the reader's limit counted so before any is read.
@@ -1334,6 +1371,8 @@ std::vector<std::byte> CookModel(
 		if (skin.inverseBindMatrices)
 			skin.inverseBindMatrices = copy(*skin.inverseBindMatrices);
 	out.animations = asset.animations;
+	for (std::size_t index = 0; index < asset.animations.size(); ++index)
+		extras.animations.push_back(ClipExtras(clips.empty() ? source.Marks(index) : clips[index]));
 	for (auto &animation : out.animations)
 		for (auto &sampler : animation.samplers)
 		{

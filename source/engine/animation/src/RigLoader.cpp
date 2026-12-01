@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include <jettison/animation/ControlFile.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/resource/ResourceManager.h>
 
@@ -123,10 +124,11 @@ void ReadWeights(
 }
 
 
-Clip ReadClip(
-    const fastgltf::Asset &asset, const fastgltf::Animation &animation, std::size_t index,
-    const std::string &label)
+Clip ReadClip(const ModelFile &file, std::size_t index)
 {
+	const fastgltf::Asset &asset = file.Asset();
+	const fastgltf::Animation &animation = asset.animations[index];
+	const std::string &label = file.Name();
 	Clip clip;
 	clip.name = animation.name.empty() ? "Animation " + std::to_string(index) : animation.name;
 	for (const auto &channel : animation.channels)
@@ -172,6 +174,23 @@ Clip ReadClip(
 			clip.duration = std::max(clip.duration, track.times.back());
 		clip.tracks.push_back(std::move(track));
 	}
+
+	// The extras hold the events in time order.
+	const Geometry::ClipMarks &marks = file.Marks(index);
+	for (const Geometry::ClipMark &mark : marks.events)
+	{
+		for (const std::string_view prefix : {kHoldTagEvent, kReleaseTagEvent})
+			if (mark.name.starts_with(prefix) &&
+			    !IsTag(std::string_view{mark.name}.substr(prefix.size())))
+				throw std::runtime_error(
+				    std::format(
+				        "glTF clip '{}' has the event '{}', whose tag is not dotted names: {}",
+				        clip.name, mark.name, label));
+		clip.events.push_back({mark.time, mark.name});
+		clip.duration = std::max(clip.duration, mark.time);
+	}
+	if (marks.velocity)
+		clip.velocity = {(*marks.velocity)[0], (*marks.velocity)[1], (*marks.velocity)[2]};
 	return clip;
 }
 } // namespace
@@ -279,7 +298,7 @@ Rig ReadGltfRig(const ModelFile &file)
 		throw std::runtime_error("glTF model has no mesh node: " + label);
 
 	for (std::size_t index = 0; index < asset.animations.size(); ++index)
-		rig.clips.push_back(ReadClip(asset, asset.animations[index], index, label));
+		rig.clips.push_back(ReadClip(file, index));
 	return rig;
 }
 

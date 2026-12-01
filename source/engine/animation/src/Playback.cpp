@@ -107,18 +107,6 @@ void AdvanceRotation(RotationAnimationComponent &animation, float frameTime)
 }
 
 
-void AdvancePlayer(AnimationPlayerComponent &player, float duration, float frameTime)
-{
-	if (!player.playing || duration <= 0.0f)
-		return;
-	player.time += frameTime * player.playbackSpeed;
-	if (player.looping)
-		player.time = std::fmod(std::max(player.time, 0.0f), duration);
-	else
-		player.time = std::clamp(player.time, 0.0f, duration);
-}
-
-
 float AdvanceClip(
     const Clip &clip, float time, float delta, bool looping, std::vector<std::size_t> &crossed)
 {
@@ -177,7 +165,9 @@ float AdvanceClip(
 }
 
 
-void PosePlayer(const Rig &rig, AnimationPlayerComponent &player, float frameTime)
+void PosePlayer(
+    const Rig &rig, AnimationPlayerComponent &player, float frameTime,
+    std::vector<std::string> *pEvents)
 {
 	const Clip *pClip = player.clipName.empty() ? nullptr : FindClip(rig.clips, player.clipName);
 	if (player.clipName != player.posedClip)
@@ -187,7 +177,15 @@ void PosePlayer(const Rig &rig, AnimationPlayerComponent &player, float frameTim
 		player.fadeLeft = player.fadeLength;
 		player.posedClip = player.clipName;
 	}
-	AdvancePlayer(player, pClip == nullptr ? 0.0f : pClip->duration, frameTime);
+	if (pClip != nullptr && player.playing)
+	{
+		std::vector<std::size_t> crossed;
+		player.time =
+		    AdvanceClip(*pClip, player.time, frameTime * player.playbackSpeed, player.looping, crossed);
+		if (pEvents != nullptr)
+			for (const std::size_t event : crossed)
+				pEvents->push_back(pClip->events[event].name);
+	}
 	player.fadeLeft = std::max(player.fadeLeft - frameTime, 0.0f);
 	if (!(player.fadeLeft > 0.0f) || !Fits(rig, player.fadeFrom))
 	{
@@ -349,16 +347,17 @@ void PoseRig(
     SkeletonComponent &skeleton)
 {
 	rig.RestPose(skeleton.pose);
+	skeleton.events.clear();
 	if (pPlayer != nullptr)
 	{
-		PosePlayer(rig, *pPlayer, frameTime);
+		PosePlayer(rig, *pPlayer, frameTime, &skeleton.events);
 		ApplyLayer(pPlayer->pose, 1.0f, {}, {}, skeleton.pose);
 	}
 	std::vector<std::uint8_t> mask;
 	std::vector<std::vector<std::uint8_t>> shapeMask;
 	const auto lay = [&](AnimationLayer &layer)
 	{
-		PosePlayer(rig, layer.player, frameTime);
+		PosePlayer(rig, layer.player, frameTime, layer.weight > 0.0f ? &skeleton.events : nullptr);
 		rig.JointMask(layer.joints, mask);
 		rig.ShapeMask(layer.shapes, shapeMask);
 		ApplyLayer(layer.player.pose, layer.weight, mask, shapeMask, skeleton.pose);

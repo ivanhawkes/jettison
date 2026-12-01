@@ -84,6 +84,22 @@ struct MaterialSubsurface
 	float scale{0.05f};
 };
 
+// A moment in a clip, by its name, at time seconds into it.
+struct ClipMark
+{
+	std::string name;
+	float time{};
+};
+
+// A clip's events, in time order, a tie by name, and its ground velocity, in metres a second on the
+// model's axes, when given (docs/animation.md, "Clip events"; docs/characters.md, "Sync markers and
+// clip speed").
+struct ClipMarks
+{
+	std::vector<ClipMark> events;
+	std::optional<std::array<float, 3>> velocity;
+};
+
 // A texture coordinate set as a reader takes it: its role, empty for one nothing names, and how a
 // value its accessor gives maps back to the set's own, offset + scale * value, the cook having
 // quantised it to 16 bits over its range.
@@ -145,9 +161,11 @@ class GltfFile
 	// error is not 0, that have an error past a float's range or less than the finer level's, or do not
 	// cover their mesh's primitives, and a material's extras whose library material is not a string or
 	// is empty, or whose subsurface (Subsurface) has a weight outside 0 to 1, or a radius that is not
-	// three numbers, or a radius or scale that is negative or past a float's range. A file it returns
-	// can be read by fastgltf's accessor tools, as the type its use allows and at any index it holds,
-	// without reading outside its buffers.
+	// three numbers, or a radius or scale that is negative or past a float's range, and a clip's extras
+	// whose events (Marks) are not each a name, not empty, to a time or a list of times, each finite,
+	// not negative and within a float's range, or whose velocity is not three finite numbers within a
+	// float's range. A file it returns can be read by fastgltf's accessor tools, as the type its use
+	// allows and at any index it holds, without reading outside its buffers.
 	static std::unique_ptr<GltfFile> Parse(
 	    std::span<const std::byte> bytes, std::string_view name,
 	    const std::filesystem::path &directory = {});
@@ -214,6 +232,13 @@ class GltfFile
 		return m_libraryMaterials.at(material);
 	}
 
+	// A clip's events and velocity, as its extras give them (Extras.h); none for a clip whose extras
+	// give none.
+	const ClipMarks &Marks(std::size_t clip) const
+	{
+		return m_clipMarks.at(clip);
+	}
+
 	// What the cook wrote it from (CookModel's cookKey); empty for a file that was not cooked.
 	const std::string &CookKey() const
 	{
@@ -239,6 +264,7 @@ class GltfFile
 	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
 	std::vector<std::string> m_libraryMaterials;
 	std::vector<std::optional<MaterialSubsurface>> m_subsurfaces;
+	std::vector<ClipMarks> m_clipMarks;
 	std::string m_cookKey;
 	std::uint64_t m_stamp{0};
 };

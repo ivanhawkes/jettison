@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -17,10 +18,6 @@ namespace Jettison::Animation
 // is periodic, so the wrap is not visible, and an hour of running costs the precision of the
 // first minute.
 void AdvanceRotation(RotationAnimationComponent &animation, float frameTime);
-
-// Advances a playing clip by frameTime seconds at its playback speed, wrapping a looping clip and
-// clamping one that is not. A clip of no duration, or a paused player, does not move.
-void AdvancePlayer(AnimationPlayerComponent &player, float duration, float frameTime);
 
 // A clip's time moved by delta seconds (its speed by the frame's time, so negative plays it
 // backwards), wrapped if it loops and held at an end if not, and the index of each event crossed
@@ -39,12 +36,16 @@ void AdvancePlayer(AnimationPlayerComponent &player, float duration, float frame
 float AdvanceClip(
     const Clip &clip, float time, float delta, bool looping, std::vector<std::size_t> &crossed);
 
-// Advances the player by frameTime and writes its pose (player.pose): its clip's on the rig, or the
-// rest with nothing covered for no clip or one the rig lacks. A change of clipName starts a fade of
+// Advances the player by frameTime at its playback speed, as AdvanceClip does, a paused player not at
+// all, appending the names of the events crossed to events, if given, and writes its pose
+// (player.pose): its clip's on the rig, or the rest with nothing covered for no clip or one the rig
+// lacks. A change of clipName starts a fade of
 // player.fadeTime from the pose the player was in, a fade's part-way included, held as it was then;
 // the pose is the two blended, the new clip's weight rising evenly from 0 to 1 over the fade. The
 // player's first pose, or one for a rig of another shape, does not fade.
-void PosePlayer(const Rig &rig, AnimationPlayerComponent &player, float frameTime);
+void PosePlayer(
+    const Rig &rig, AnimationPlayerComponent &player, float frameTime,
+    std::vector<std::string> *pEvents = nullptr);
 
 // Whether the player poses its rig at rest and will until its clip changes: no clip, and no fade.
 bool AtRest(const AnimationPlayerComponent &player);
@@ -77,8 +78,9 @@ void RunControl(
 // when there is one, laid over the rest, then the control's layers' over that in order, then the
 // game's layers' (ApplyLayer), each player advanced by frameTime (PosePlayer), and the control's
 // shapes mixed over them by how much it holds each, into skeleton.pose; and from it the mesh poses
-// (Rig::MeshPoses), shapeWeights' over the layers', the control's wrinkle regions added to them.
-// Throws as MeshPoses does.
+// (Rig::MeshPoses), shapeWeights' over the layers', the control's wrinkle regions added to them. The
+// events its players crossed are skeleton.events, in the order played: the player's, then each
+// layer's, a layer of no weight's none. Throws as MeshPoses does.
 void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,

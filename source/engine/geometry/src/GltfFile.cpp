@@ -132,8 +132,10 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
 	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
 	std::vector<std::pair<std::size_t, MaterialSubsurface>> subsurfaces;
+	std::vector<std::pair<std::size_t, ClipMarks>> clipMarks;
 	std::string cookKey;
 	bool malformed{false};
+	std::optional<std::size_t> malformedClip;
 };
 
 
@@ -283,10 +285,79 @@ bool ReadSubsurface(simdjson::dom::object extras, std::optional<MaterialSubsurfa
 }
 
 
+// A number a float holds.
+bool ReadFloat(simdjson::dom::element element, float &value)
+{
+	double read{};
+	if (!ReadNumber(element, read) || !std::isfinite(read) ||
+	    std::abs(read) > std::numeric_limits<float>::max())
+		return false;
+	value = static_cast<float>(read);
+	return true;
+}
+
+
+// A clip's events and velocity (Extras.h); false for either malformed.
+bool ReadClipMarks(simdjson::dom::object extras, ClipMarks &marks)
+{
+	simdjson::dom::element element;
+	if (extras[kEventsName].get(element) == simdjson::SUCCESS)
+	{
+		simdjson::dom::object events;
+		if (element.get(events) != simdjson::SUCCESS)
+			return false;
+		for (const auto field : events)
+		{
+			if (field.key.empty())
+				return false;
+			const auto add = [&](simdjson::dom::element time)
+			{
+				ClipMark &mark = marks.events.emplace_back();
+				mark.name = field.key;
+				return ReadMagnitude(time, mark.time);
+			};
+			simdjson::dom::array times;
+			if (field.value.get(times) != simdjson::SUCCESS)
+			{
+				if (!add(field.value))
+					return false;
+				continue;
+			}
+			for (const simdjson::dom::element time : times)
+				if (!add(time))
+					return false;
+		}
+		std::ranges::sort(
+		    marks.events, [](const ClipMark &a, const ClipMark &b)
+		    { return std::tie(a.time, a.name) < std::tie(b.time, b.name); });
+	}
+	if (extras[kVelocityName].get(element) != simdjson::SUCCESS)
+		return true;
+	simdjson::dom::array velocity;
+	auto &read = marks.velocity.emplace();
+	if (element.get(velocity) != simdjson::SUCCESS || velocity.size() != read.size())
+		return false;
+	std::size_t axis = 0;
+	for (const simdjson::dom::element value : velocity)
+		if (!ReadFloat(value, read[axis++]))
+			return false;
+	return true;
+}
+
+
 void ReadExtras(
     simdjson::dom::object *pExtras, std::size_t index, fastgltf::Category category, void *pUser)
 {
 	auto &parsed = *static_cast<ParsedExtras *>(pUser);
+	if (category == fastgltf::Category::Animations)
+	{
+		ClipMarks marks;
+		if (!ReadClipMarks(*pExtras, marks))
+			parsed.malformedClip = index;
+		else if (!marks.events.empty() || marks.velocity)
+			parsed.clipMarks.emplace_back(index, std::move(marks));
+		return;
+	}
 	simdjson::dom::element names;
 	if (category == fastgltf::Category::Meshes &&
 	    (*pExtras)[kTargetNamesName].get(names) == simdjson::SUCCESS)
@@ -1367,6 +1438,12 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 
 	if (extras.malformed)
 		throw std::runtime_error("glTF model's cook extras are malformed: " + label);
+	if (extras.malformedClip)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF clip {}'s extras give events that are not each a name to a time or a list of "
+		        "times, in seconds, or a velocity that is not three numbers: {}",
+		        *extras.malformedClip, label));
 
 	// Each check before the bytes it allows a reader to take: no buffer file is read, nor any view
 	// decoded, for a file whose JSON is refused.
@@ -1393,6 +1470,9 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 			    pFile->m_name);
 		pFile->m_libraryMaterials[material] = std::move(path);
 	}
+	pFile->m_clipMarks.resize(pFile->m_pAsset->animations.size());
+	for (auto &[clip, marks] : extras.clipMarks)
+		pFile->m_clipMarks.at(clip) = std::move(marks);
 	pFile->m_subsurfaces.resize(pFile->m_pAsset->materials.size());
 	for (const auto &[material, subsurface] : extras.subsurfaces)
 	{

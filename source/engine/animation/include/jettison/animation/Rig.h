@@ -59,8 +59,8 @@ struct RigSocket
 // A mechanical rig: a node hierarchy, its mesh nodes with the joints of each one's skin bound to it,
 // and the clips that move it, apart from the renderer so that sampling a clip needs no device. The
 // model loader fills it in from glTF; nothing in it knows the file format. Its clips are sampled as a
-// clip file's are (Clip.h), which move scene nodes rather than a rig's (ClipFile.h); glTF has no place
-// for events, so a rig's clips have none.
+// clip file's are (Clip.h), which move scene nodes rather than a rig's (ClipFile.h); their events and
+// velocity are the file's extras' (Geometry::GltfFile::Marks).
 struct Rig
 {
 	std::vector<RigNode> nodes;

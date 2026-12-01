@@ -1019,3 +1019,83 @@ entities:
 	REQUIRE(posed.size() == 2);
 	CHECK(posed[0] == posed[1]);
 }
+
+
+TEST_CASE("Scene: a model's clip events are heard, and hold and release a tag its control file reads")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-clip-tag-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "animations");
+	std::ofstream{root / "animations/walker.control.yaml"} << R"(version: 1
+layers:
+  - name: stride
+rules:
+  - all: [body.stride]
+    layer: stride
+)";
+	{
+		Jettison::Vfs::FileSystem assets;
+		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+		assets.AddMount({"test", root});
+		Jettison::Jobs::IoWorker worker;
+		Jettison::Resource::ResourceManager resources{
+		    assets, worker, {.hotReload = false, .pollInterval = {}}};
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterControlFileLoader(resources);
+		Jettison::Jobs::WorkerPool pool{4};
+		Scene scene{&resources};
+
+		// The walker's Walk holds body.stride from 0.25 s to 0.75 s of each one-second lap.
+		scene.LoadText(R"(version: 3
+entities:
+  - id: walker
+    mesh:
+      model: models/walker.glb
+    animation:
+      clip: Walk
+    control: animations/walker.control.yaml
+)");
+		const SceneUpdateSystem update{&resources, &pool};
+		auto &registry = scene.Registry();
+		const entt::entity walker = Find(registry, "walker");
+		update.Update(registry, 0.0f);
+		worker.WaitIdle();
+		resources.Update();
+
+		std::vector<ClipEventFired> events;
+		const auto play = [&](int frames)
+		{
+			for (int frame = 0; frame < frames; ++frame)
+				update.Update(registry, 0.05f, &events);
+		};
+		const auto held = [&]
+		{
+			const auto *pTags = registry.try_get<Animation::AnimationTagsComponent>(walker);
+			return pTags != nullptr &&
+			       Animation::HasTag(*pTags, Jettison::Core::StringId{"body.stride"});
+		};
+		const auto rule = [&]
+		{ return registry.get<Animation::AnimationControlComponent>(walker).layers[0].rule; };
+
+		// Half a second in: the lap's start heard, the tag held and its rule won.
+		play(10);
+		REQUIRE(events.size() == 2);
+		CHECK(events[0].player == walker);
+		CHECK(events[0].name == "cycle");
+		CHECK(events[1].name == "hold:body.stride");
+		CHECK(held());
+		CHECK(rule() == 0);
+
+		// A second in, the tag let go and the rule with it; then the next lap holds it again, once.
+		play(8);
+		CHECK(events.back().name == "release:body.stride");
+		CHECK(!held());
+		CHECK(rule() == Animation::kNoRule);
+		play(10);
+		CHECK(held());
+		CHECK(registry.get<Animation::AnimationTagsComponent>(walker).tags.at("body.stride") == 1);
+		CHECK(rule() == 0);
+	}
+	std::filesystem::remove_all(root);
+}

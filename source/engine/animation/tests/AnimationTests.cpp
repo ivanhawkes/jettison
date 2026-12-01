@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -202,28 +203,6 @@ TEST_CASE("Playback: a rotation's phase stays inside one turn")
 }
 
 
-TEST_CASE("Playback: a looping clip wraps, a one-shot clip clamps, a paused clip holds")
-{
-	AnimationPlayerComponent looping;
-	AdvancePlayer(looping, 2.0f, 2.5f);
-	CHECK(looping.time == doctest::Approx(0.5f));
-
-	AnimationPlayerComponent once;
-	once.looping = false;
-	AdvancePlayer(once, 2.0f, 2.5f);
-	CHECK(once.time == doctest::Approx(2.0f));
-
-	AnimationPlayerComponent paused;
-	paused.playing = false;
-	AdvancePlayer(paused, 2.0f, 1.0f);
-	CHECK(paused.time == 0.0f);
-
-	AnimationPlayerComponent empty;
-	AdvancePlayer(empty, 0.0f, 1.0f);
-	CHECK(empty.time == 0.0f);
-}
-
-
 TEST_CASE("Playback: a clip's events fire once each as it is played forwards and held at its end")
 {
 	const Clip clip = MakeEventClip();
@@ -285,6 +264,82 @@ TEST_CASE("Playback: a time past a clip's end shows the end without its events")
 	std::tie(names, time) = Play(empty, 0.5f, {0.1f}, false);
 	CHECK(names.empty());
 	CHECK(time == 0.0f);
+}
+
+
+TEST_CASE(
+    "Playback: a Blender clip's events, cooked, fire at their times, once each, through a loop's wrap, "
+    "a speed change, a fade and a long frame")
+{
+	// models/walker.glb's Walk, one second long, its events written in Blender as its action's
+	// custom property (scripts/make-test-models.py).
+	std::ifstream stream{
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb", std::ios::binary};
+	REQUIRE(stream);
+	const std::vector<char> chars{
+	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::vector<std::byte> bytes(chars.size());
+	std::memcpy(bytes.data(), chars.data(), chars.size());
+	const auto source = ModelFile::Parse(bytes, "models/walker.glb");
+	const Rig rig =
+	    ReadGltfRig(*ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "walker.glb"));
+	const Clip *pWalk = FindClip(rig.clips, "Walk");
+	REQUIRE(pWalk != nullptr);
+	REQUIRE(pWalk->duration == 1.0f);
+	REQUIRE(pWalk->events.size() == 3);
+
+	// Each frame's events, each checked to lie within the stretch of the clip the frame played.
+	AnimationPlayerComponent player;
+	player.clipName = "Walk";
+	Names fired;
+	const auto frame = [&](float frameTime)
+	{
+		const float from = player.time;
+		const bool lapped = frameTime * player.playbackSpeed >= pWalk->duration;
+		std::vector<std::string> events;
+		PosePlayer(rig, player, frameTime, &events);
+		const float to = player.time;
+		for (const std::string &name : events)
+		{
+			const float time = std::ranges::find(pWalk->events, name, &ClipEvent::name)->time;
+			CAPTURE(name);
+			CAPTURE(from);
+			CAPTURE(to);
+			CHECK((lapped || (to >= from ? time >= from && time <= to : time >= from || time <= to)));
+			fired.push_back(name);
+		}
+	};
+
+	// From its start through its wrap at one second: the start's event, then again as it wraps.
+	for (int index = 0; index < 72; ++index)
+		frame(1.0f / 60.0f);
+	CHECK(fired == Names{"cycle", "hold:body.stride", "release:body.stride", "cycle"});
+
+	// At twice the speed, from 0.2 to 0.7.
+	fired.clear();
+	player.playbackSpeed = 2.0f;
+	for (int index = 0; index < 15; ++index)
+		frame(1.0f / 60.0f);
+	CHECK(fired == Names{"hold:body.stride"});
+
+	// Out to no clip, which plays nothing, then back, fading in from the rest: the release at 0.75
+	// fires within the fade.
+	fired.clear();
+	player.clipName.clear();
+	frame(1.0f / 60.0f);
+	CHECK(fired.empty());
+	player.clipName = "Walk";
+	for (int index = 0; index < 6; ++index)
+		frame(1.0f / 60.0f);
+	CHECK(player.fadeLeft > 0.0f);
+	CHECK(fired == Names{"release:body.stride"});
+
+	// A frame two and a half laps long, from 0.9: each event once, in the order met.
+	fired.clear();
+	player.playbackSpeed = 25.0f;
+	frame(0.1f);
+	CHECK(fired == Names{"cycle", "hold:body.stride", "release:body.stride"});
+	CHECK(player.time == doctest::Approx(0.4f));
 }
 
 
@@ -483,6 +538,83 @@ TEST_CASE("Rig loader: a clip whose values do not match its keys is refused, nam
 	CHECK_THROWS_WITH_AS(
 	    ReadGltfRig(*file),
 	    doctest::Contains("has 1 values for 2 keys, where it needs 2: models/slide.gltf"),
+	    std::runtime_error);
+}
+
+
+namespace
+{
+// A file of a triangle a node draws and a clip, Slide, that moves the node from x = 0 to 1 in a
+// second, its extras as given.
+std::vector<std::byte> SlideFile(std::string_view extras)
+{
+	const std::string text = std::format(
+	    R"({{"asset": {{"version": "2.0"}}, "nodes": [{{"mesh": 0}}],
+		"buffers": [{{"byteLength": 68, "uri": "data:application/octet-stream;base64,{}"}}],
+		"bufferViews": [{{"buffer": 0, "byteLength": 68}}],
+		"accessors": [
+			{{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}},
+			{{"bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 2, "type": "SCALAR",
+				"min": [0], "max": [1]}},
+			{{"bufferView": 0, "byteOffset": 44, "componentType": 5126, "count": 2, "type": "VEC3"}}],
+		"meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0}}}}]}}],
+		"animations": [{{"name": "Slide", "samplers": [{{"input": 1, "output": 2}}],
+			"channels": [{{"sampler": 0, "target": {{"node": 0, "path": "translation"}}}}],
+			"extras": {}}}],
+		"scenes": [{{"nodes": [0]}}], "scene": 0}})",
+	    "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAA=",
+	    extras);
+	std::vector<std::byte> bytes(text.size());
+	std::memcpy(bytes.data(), text.data(), text.size());
+	return bytes;
+}
+} // namespace
+
+
+TEST_CASE(
+    "Rig loader: a clip's events and velocity are its extras', cooked or not, and bad ones refused")
+{
+	// As Blender writes an action's custom properties: a name to a time or to a list of them.
+	const auto source = ModelFile::Parse(
+	    SlideFile(
+	        R"({"events": {"step": [0.5, 0.25], "hold:body.stride": 0, "late": 2}, "velocity": [0, 0, 1.5],
+			"other": "kept by no one"})"),
+	    "models/slide.gltf");
+	const auto cooked =
+	    ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "slide.glb");
+	for (const Rig &rig : {ReadGltfRig(*source), ReadGltfRig(*cooked)})
+	{
+		const Clip &clip = rig.clips.at(0);
+		REQUIRE(clip.events.size() == 4);
+		CHECK(clip.events[0].name == "hold:body.stride");
+		CHECK(clip.events[0].time == 0.0f);
+		CHECK(clip.events[1].name == "step");
+		CHECK(clip.events[1].time == 0.25f);
+		CHECK(clip.events[2].name == "step");
+		CHECK(clip.events[2].time == 0.5f);
+		CHECK(clip.events[3].name == "late");
+
+		// An event past the last key lengthens the clip, as a clip file's does.
+		CHECK(clip.duration == 2.0f);
+		CHECK(clip.velocity == glm::vec3{0.0f, 0.0f, 1.5f});
+	}
+	CHECK(ReadGltfRig(*ModelFile::Parse(SlideFile("{}"), "models/slide.gltf")).clips[0].events.empty());
+
+	for (const char *extras :
+	     {R"({"events": [0.5]})", R"({"events": {"step": -1}})", R"({"events": {"": 1}})",
+	      R"({"events": {"step": ["soon"]}})", R"({"velocity": [0, 1]})", R"({"velocity": "fast"})"})
+	{
+		CAPTURE(extras);
+		CHECK_THROWS_WITH_AS(
+		    ModelFile::Parse(SlideFile(extras), "models/slide.gltf"),
+		    doctest::Contains("glTF clip 0's extras give events that are not each a name to a time"),
+		    std::runtime_error);
+	}
+	CHECK_THROWS_WITH_AS(
+	    ReadGltfRig(*ModelFile::Parse(
+	        SlideFile(R"({"events": {"release:face..mood": 1}})"), "models/slide.gltf")),
+	    doctest::Contains(
+	        "has the event 'release:face..mood', whose tag is not dotted names: models/slide.gltf"),
 	    std::runtime_error);
 }
 

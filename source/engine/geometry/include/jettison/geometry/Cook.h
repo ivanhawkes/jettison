@@ -7,10 +7,10 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/geometry/GltfFile.h>
+
 namespace Jettison::Geometry
 {
-class GltfFile;
-
 // How a model's meshes are given levels of detail.
 struct LodSettings
 {
@@ -67,11 +67,15 @@ struct LibraryMaterial
 // are sparse, on every level, with tangent deltas by MikkTSpace for a target with none where the mesh
 // has tangents, and its weights and target names (GltfFile::TargetNames) kept, but that a wrinkle
 // region's own channel (kWrinkleShapePrefix) keeps none of its deltas, its target zeros with no view;
-// its wrinkle regions (GltfFile::WrinkleRegions) kept; its sets by role, each
+// its wrinkle regions (GltfFile::WrinkleRegions) kept; each clip's events and velocity
+// (GltfFile::Marks) kept, or clips' in their place; its sets by role, each
 // texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips, materials, textures
 // and images kept as they are, but that a collision- node (kCollisionNodePrefix) draws nothing, its
 // mesh baked into the collision file instead, and a mesh only such nodes name is left out. cookKey is
 // written into the default scene's extras, read back by GltfFile::CookKey.
+//
+// clips, when given, has one ClipMarks for each of the source's clips, in its order, written as that
+// clip's in place of the source's own.
 //
 // library, when given, has one LibraryMaterial for each of the source's materials, in its order,
 // whose path is written into that material's extras.
@@ -83,15 +87,16 @@ struct LibraryMaterial
 // The same source, settings, key and images give the same bytes. Throws std::runtime_error naming the
 // source for what it cannot cook: a primitive that is not triangles, a model
 // with no scene, an image that is not embedded and not replaced, ktxImages not one for each image,
-// settings out of range, primitives whose vertices, read apart where they share them, pass
-// kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to. And, naming the
-// settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one and fewer roles
-// than sets; a material whose texture reads a set its primitive lacks; a texture coordinate that is not
-// finite, or a set whose range a float cannot hold. And, naming the library material: library not one
-// for each material, or a library material on a primitive that reads a role its mesh does not name or
-// whose set the primitive lacks (a default role either lacks is read as nothing, as the renderer does).
+// settings out of range, clips not one for each clip, primitives whose vertices, read apart where they
+// share them, pass kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to.
+// And, naming the settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one
+// and fewer roles than sets; a material whose texture reads a set its primitive lacks; a texture
+// coordinate that is not finite, or a set whose range a float cannot hold. And, naming the library
+// material: library not one for each material, or a library material on a primitive that reads a role
+// its mesh does not name or whose set the primitive lacks (a default role either lacks is read as
+// nothing, as the renderer does).
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
     std::span<const std::vector<std::byte>> ktxImages = {}, const SetRoles &roles = {},
-    std::span<const LibraryMaterial> library = {});
+    std::span<const LibraryMaterial> library = {}, std::span<const ClipMarks> clips = {});
 } // namespace Jettison::Geometry

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <format>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -385,6 +386,29 @@ void SceneUpdateSystem::Update(
 		for (std::size_t index = 0; index < m_rigged.size(); ++index)
 			if (m_rigsLeft[index] != 0)
 				pose(m_rigged[index], true);
+
+		// Each rig's events handed on and its tag events' holds taken here, after the workers, as
+		// adding a component is not safe beside them; the control reads the tags next frame.
+		for (const entt::entity entity : m_rigged)
+		{
+			if (!skeletons.contains(entity))
+				continue;
+			std::vector<std::string> &events = skeletons.get(entity).events;
+			for (const std::string &name : events)
+			{
+				if (pEvents != nullptr)
+					pEvents->push_back({entity, name});
+				const std::string_view event = name;
+				if (event.starts_with(Animation::kHoldTagEvent))
+					Animation::HoldTag(
+					    registry.get_or_emplace<Animation::AnimationTagsComponent>(entity),
+					    event.substr(Animation::kHoldTagEvent.size()));
+				else if (auto *pTags = registry.try_get<Animation::AnimationTagsComponent>(entity);
+				         pTags != nullptr && event.starts_with(Animation::kReleaseTagEvent))
+					Animation::ReleaseTag(*pTags, event.substr(Animation::kReleaseTagEvent.size()));
+			}
+			events.clear();
+		}
 	}
 
 	// Every pose made again from the clips playing this frame, so a node no clip is bound to any

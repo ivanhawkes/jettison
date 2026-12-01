@@ -6,13 +6,17 @@
 # two materials, the sides' painted with a base-colour texture made here, the frame's a plain
 # colour. arm.glb is a cargo arm 1.2 m tall: a lathed column skinned to three bones, with a two-second
 # clip, Swing, that turns the base and bends the two upper joints and back. Both sit on the ground at
-# the origin, metres, +Y up once exported. Nothing is random: the same script makes the same files.
+# the origin, metres, +Y up once exported. walker.glb is a figure's hips and two feet walking in place,
+# a one-second clip, Walk, whose foot contacts and speed are known (WALK_*), with events written as
+# its action's custom property (docs/animation.md, "Clip events"); its feet are named foot.L and
+# foot.R, the cook's default. Nothing is random: the same script makes the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
 import math
 import os
 import bpy
+from mathutils import Matrix, Vector
 
 OUT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), '..', 'source', 'test', 'content', 'models')
@@ -188,5 +192,88 @@ def make_arm():
 	export('arm.glb', export_animations=True, export_animation_mode='ACTIONS', export_skins=True)
 
 
+# The walk's cycle in frames: each foot is planted for WALK_STANCE frames, sliding back at WALK_SPEED
+# metres a second, then swings forward for the rest, rising to WALK_LIFT; the left foot lands at
+# WALK_LEFT_LANDS and the right half a cycle later. The cook's tests hold it to these numbers.
+WALK_FRAMES = FPS
+WALK_STANCE = 14
+WALK_SPEED = 1.2
+WALK_LIFT = 0.15
+WALK_LEFT_LANDS = 3
+ANKLE = 0.05
+
+
+def foot_at(frame, lands):
+	# The foot's (forward, height) at a frame, its ankle's height above the ground.
+	phase = (frame - lands) % WALK_FRAMES
+	reach = WALK_SPEED * WALK_STANCE / FPS / 2
+	if phase < WALK_STANCE:
+		return reach - 2 * reach * phase / WALK_STANCE, 0.0
+	swing = (phase - WALK_STANCE) / (WALK_FRAMES - WALK_STANCE)
+	return -reach + 2 * reach * swing, WALK_LIFT * math.sin(math.pi * swing)
+
+
+def make_walker():
+	clear()
+	armature = bpy.data.armatures.new('Rig')
+	rig = bpy.data.objects.new('Rig', armature)
+	bpy.context.scene.collection.objects.link(rig)
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='EDIT')
+	hips = armature.edit_bones.new('hips')
+	hips.head, hips.tail = (0, 0, 0.9), (0, 0, 1.0)
+	# The figure faces -Y, so its left is +X; each foot bone points forward from the ankle.
+	for name, side in (('foot.L', 1), ('foot.R', -1)):
+		foot = armature.edit_bones.new(name)
+		foot.head, foot.tail = (side * 0.1, 0, ANKLE), (side * 0.1, -0.15, ANKLE)
+		foot.parent = hips
+	bpy.ops.object.mode_set(mode='OBJECT')
+
+	# A box for the body on the hips and one for each foot, each skinned whole to its bone.
+	vertices, faces, groups = [], [], []
+	for bone, centre, size in (
+	    ('hips', (0, 0, 0.8), (0.3, 0.2, 0.4)), ('foot.L', (0.1, -0.05, 0.05), (0.1, 0.25, 0.1)),
+	    ('foot.R', (-0.1, -0.05, 0.05), (0.1, 0.25, 0.1))):
+		first = len(vertices)
+		for corner in range(8):
+			vertices.append(tuple(
+			    centre[axis] + (size[axis] / 2 if corner >> axis & 1 else -size[axis] / 2)
+			    for axis in range(3)))
+		for quad in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+			faces.append(tuple(first + corner for corner in quad))
+		groups.append((bone, range(first, first + 8)))
+	mesh = bpy.data.meshes.new('Walker')
+	mesh.from_pydata(vertices, [], faces)
+	body = bpy.data.objects.new('Walker', mesh)
+	bpy.context.scene.collection.objects.link(body)
+	for bone, indices in groups:
+		body.vertex_groups.new(name=bone).add(list(indices), 1.0, 'REPLACE')
+	body.parent = rig
+	body.modifiers.new('Rig', 'ARMATURE').object = rig
+
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='POSE')
+	rig.animation_data_create()
+	walk = bpy.data.actions.new('Walk')
+	rig.animation_data.action = walk
+	for frame in range(WALK_FRAMES + 1):
+		for name, side, lands in (
+		    ('foot.L', 1, WALK_LEFT_LANDS), ('foot.R', -1, WALK_LEFT_LANDS + WALK_FRAMES // 2)):
+			forward, height = foot_at(frame, lands)
+			bone = rig.pose.bones[name]
+			rest = bone.bone.matrix_local
+			bone.matrix = Matrix.Translation(Vector((side * 0.1, -forward, ANKLE + height))) @ rest.to_3x3().to_4x4()
+			bone.keyframe_insert('location', frame=frame)
+	# Events in seconds of the exported clip, frame / FPS: the cycle's start, and a tag held over
+	# the middle half of the stride, which a control file reads.
+	walk['events'] = {'cycle': [0.0], 'hold:body.stride': [0.25], 'release:body.stride': [0.75]}
+	bpy.ops.object.mode_set(mode='OBJECT')
+	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, WALK_FRAMES
+	export(
+	    'walker.glb', export_animations=True, export_animation_mode='ACTIONS', export_skins=True,
+	    export_extras=True)
+
+
 make_crate()
 make_arm()
+make_walker()

@@ -60,4 +60,13 @@ inline constexpr std::string_view kSubsurfaceWeightName = "subsurfaceWeight";
 inline constexpr std::string_view kSubsurfaceRadiusName = "subsurfaceRadius";
 
 inline constexpr std::string_view kSubsurfaceScaleName = "subsurfaceScale";
+
+// A clip's events and its ground velocity (GltfFile::Marks), at its extras' top level, where Blender
+// writes an action's custom properties when Custom Properties is on (5.2.3's exporter, read
+// 2026-12-01; it writes no marker of any kind): {"events": {"cycle": 0, "foot.left": [0.12, 1.12]},
+// "velocity": [0, 0, 1.2]}, each event's name to its time in seconds, or a list of its times, and the
+// velocity in metres a second on the model's axes. The cook writes them back so, each time a list.
+inline constexpr std::string_view kEventsName = "events";
+
+inline constexpr std::string_view kVelocityName = "velocity";
 } // namespace Jettison::Geometry

@@ -45,20 +45,31 @@ struct Track
 };
 
 // A moment in a clip that presentation hears of as playback crosses it (AdvanceClip): a clamp
-// closing, for a sound. The name is the game's to give meaning to.
+// closing, for a sound. The name is the game's to give meaning to, but for a glTF clip's that starts
+// with kHoldTagEvent or kReleaseTagEvent.
 struct ClipEvent
 {
 	float time{};
 	std::string name;
 };
 
-// Tracks, and the events in time order. The duration is the last key's or event's time.
+// A glTF clip's event named hold:<tag> holds the tag on the entity whose model plays it, and one named
+// release:<tag> lets one hold on it go (docs/animation.md, "Clip events").
+inline constexpr std::string_view kHoldTagEvent = "hold:";
+
+inline constexpr std::string_view kReleaseTagEvent = "release:";
+
+// Tracks, and the events in time order. The duration is the last key's or event's time. A glTF
+// clip's velocity is how fast and which way its character travels over the ground, in metres a second
+// on the model's axes, as the cook found it or the clip's extras set it (docs/characters.md, "Sync
+// markers and clip speed"); zero for none.
 struct Clip
 {
 	std::string name;
 	float duration{};
 	std::vector<Track> tracks;
 	std::vector<ClipEvent> events;
+	glm::vec3 velocity{0.0f};
 };
 
 // The track's value at time seconds: held before its first key and after its last, rotations

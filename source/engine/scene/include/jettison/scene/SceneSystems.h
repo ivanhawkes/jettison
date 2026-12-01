@@ -26,7 +26,8 @@ class ResourceManager;
 namespace Jettison::Scene
 {
 // An event of a clip crossed in a frame (Animation::ClipEvent): the entity whose ClipPlayerComponent
-// played it, and the event's name, for the game to hear: a clamp closing, for a sound.
+// played it, or whose model's player or layers did, and the event's name, for the game to hear: a
+// clamp closing, for a sound.
 struct ClipEventFired
 {
 	entt::entity player{entt::null};
@@ -38,8 +39,10 @@ struct ClipEventFired
 // (NodePoseComponent), then every world transform composed in double precision. A model's rig loads
 // through the resource manager (RigComponent); until it is ready the entity has no
 // SkeletonComponent, and the renderer does not draw it, since the rig is what places the mesh within
-// its file. A clip the rig does not have is reported once, and the model is posed at rest. Last, each
-// entity of a layer the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
+// its file. A clip the rig does not have is reported once, and the model is posed at rest. A model's
+// clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
+// (Animation::kHoldTagEvent), which its control reads the next frame. Last, each entity of a layer
+// the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
 class SceneUpdateSystem
 {
   public:
@@ -59,8 +62,8 @@ class SceneUpdateSystem
 
 	SceneUpdateSystem &operator=(const SceneUpdateSystem &) = delete;
 
-	// Appends the clip events crossed this frame to events, if given, in the order of the players
-	// and, for each, the order played.
+	// Appends the clip events crossed this frame to events, if given: the models' first, in the order
+	// of the rigs, then the clip files' players', and for each the order played.
 	void Update(
 	    entt::registry &registry, float deltaTime,
 	    std::vector<ClipEventFired> *pEvents = nullptr) const;
