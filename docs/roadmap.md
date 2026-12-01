@@ -320,10 +320,16 @@ which J72a and J72b measured and Codex's analysis put out of reach: Jolt's updat
   (`build/reviews/j72-perf/round-1.md`): the world stepped beside the frame, on a thread of its own
   while the frame draws the snapshots before it, so the frame costs the longer of the two rather than
   their sum; the proxies placed from indexed snapshot slots by their turns rather than Euler angles;
-  the snapshots' buffers reused; and the physics module's walk of its bodies kept in flat records
-  rather than maps. With the belt cut to 2,000 rocks, every other one still and asleep half a second
+  the snapshots' buffers reused; and the physics module's walk of its bodies made cheaper, each
+  storage found once and each body read back once (its records stay a map, in entity order). With the belt cut to 2,000 rocks, every other one still and asleep half a second
   in (963 of the 1,000 when the timed frames start, the rest woken by the drifting rocks they touch),
-  the frame took 2.51 ms on one Jolt thread or seven.
+  the frame took 2.51 ms on one Jolt thread or seven. Done 2026-12-02, in four commits, each run three
+  times over 300 frames on the 5060 Ti with 7 Jolt threads: stepped beside the frame, 1.54 to 1.61 ms;
+  the proxies placed by quaternions from snapshot slots, 1.48 to 1.56 ms; the snapshots captured into
+  the memory they hold, 1.35 to 1.40 ms; the physics module's step finding each storage once, each
+  body once in its readback and skipping the bodies it has before working out their worlds, 1.11 to
+  1.19 ms, every pinned state hash unchanged. The step, at 1.36 ms before the last, was then the
+  frame's longest part, the main thread waiting 0.56 ms a frame for it.
 
 **Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
 takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time

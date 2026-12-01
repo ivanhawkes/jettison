@@ -1454,15 +1454,37 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		placements.push_back({entity, impl.FindFrame(frame), &rails});
 	}
 
+	// The storages a step reads and writes for every body, found once rather than through the
+	// registry a body at a time: with thousands of bodies, finding them was much of the step.
+	auto &transforms = registry.storage<Sim::Transform>();
+	auto &velocities = registry.storage<Velocity>();
+	const auto &bodyStorage = registry.storage<Body>();
+	const auto *inFrames = std::as_const(registry).storage<Sim::InFrame>();
+	const auto *localFrames = std::as_const(registry).storage<LocalFrame>();
+	const auto frameOf = [&](entt::entity entity)
+	{ return inFrames && inFrames->contains(entity) ? inFrames->get(entity).frame : Sim::kNoFrame; };
+	const auto localFrameOf = [&](entt::entity entity) -> const LocalFrame *
+	{ return localFrames && localFrames->contains(entity) ? &localFrames->get(entity) : nullptr; };
+	const auto velocityOf = [&](entt::entity entity) -> Velocity &
+	{ return velocities.contains(entity) ? velocities.get(entity) : velocities.emplace(entity); };
+
 	// 2. What changes: the bodies whose entity no longer makes them what they were, then the
 	// entities that should have a body and will not, every one checked before anything changes.
+	// Those that stay are kept in entity order, so a candidate that has its body is passed over at
+	// once.
 	std::vector<entt::entity> removals;
+	std::vector<entt::entity> kept;
+	kept.reserve(impl.records.size());
 	for (const auto &[entity, record] : impl.records)
 	{
-		const Body *body = registry.valid(entity) ? registry.try_get<Body>(entity) : nullptr;
-		if (!body || !registry.all_of<Sim::Transform>(entity) ||
-		    KeyOf(registry, entity) != record.key || *body != record.body)
+		const Body *body = bodyStorage.contains(entity) ? &bodyStorage.get(entity) : nullptr;
+		const LocalFrame *local = localFrameOf(entity);
+		if (!body || !transforms.contains(entity) || frameOf(entity) != record.key.frame ||
+		    (local ? std::string_view{local->body} : std::string_view{}) != record.key.localFrame ||
+		    *body != record.body)
 			removals.push_back(entity);
+		else
+			kept.push_back(entity);
 	}
 	struct Creation
 	{
@@ -1474,10 +1496,11 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	const auto candidates = registry.view<const Body, const Sim::Transform>();
 	for (const entt::entity entity : candidates)
 	{
+		if (std::ranges::binary_search(kept, entity))
+			continue;
 		const Body &body = candidates.get<const Body>(entity);
 		WorldKey key = KeyOf(registry, entity);
-		if (key.frame == Sim::kNoFrame ||
-		    (impl.records.contains(entity) && !std::ranges::binary_search(removals, entity)))
+		if (key.frame == Sim::kNoFrame)
 			continue;
 		const ShapeEntry *shape = impl.FindShape(body.shape);
 		std::optional<std::string> problem =
@@ -1546,8 +1569,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	{
 		std::optional<std::string> problem;
 		if (placed)
-			problem = Unplaceable(registry.get<Sim::Transform>(entity), origin, shape);
-		const Velocity *velocity = registry.try_get<Velocity>(entity);
+			problem = Unplaceable(transforms.get(entity), origin, shape);
+		const Velocity *velocity = velocities.contains(entity) ? &velocities.get(entity) : nullptr;
 		if (!problem && moved && (body.kind == BodyKind::Dynamic || body.kind == BodyKind::Character) &&
 		    velocity && !VelocityHolds(*velocity))
 			problem = kBadVelocity;
@@ -1557,17 +1580,24 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 			throw std::invalid_argument{
 			    std::format("Physics: {} cannot be a body: it {}", Describe(entity), *problem)};
 	};
+	// Bodies of one shape come in runs, as a game makes them, so the last one found is asked first.
+	const ShapeEntry *lastShape = nullptr;
+	std::string_view lastShapeName;
 	for (const auto &[entity, record] : impl.records)
 	{
 		if (std::ranges::binary_search(removals, entity))
 			continue;
 		const FrameMotion &motion = motionOf(record.key);
 		const bool kinematic = record.body.kind == BodyKind::Kinematic;
-		const Velocity *velocity = registry.try_get<Velocity>(entity);
+		const Velocity *velocity = velocities.contains(entity) ? &velocities.get(entity) : nullptr;
+		if (lastShape == nullptr || record.body.shape != lastShapeName)
+		{
+			lastShape = impl.FindShape(record.body.shape);
+			lastShapeName = record.body.shape;
+		}
 		refuseUnusable(
-		    entity, record.body, *impl.FindShape(record.body.shape),
-		    kinematic ? motion.end : motion.start,
-		    kinematic || !Detail::SameTransform(registry.get<Sim::Transform>(entity), record.placed),
+		    entity, record.body, *lastShape, kinematic ? motion.end : motion.start,
+		    kinematic || !Detail::SameTransform(transforms.get(entity), record.placed),
 		    velocity && *velocity != record.velocity);
 	}
 	for (const Creation &creation : creations)
@@ -1650,7 +1680,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	{
 		JPH::BodyInterface &bodies = record.world->Bodies();
 		const FrameMotion &motion = motions.at(record.key);
-		const Sim::Transform &transform = registry.get<Sim::Transform>(entity);
+		const Sim::Transform &transform = transforms.get(entity);
 		switch (record.body.kind)
 		{
 			case BodyKind::Static:
@@ -1718,7 +1748,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		// A velocity the game wrote is relative to the frame as the last step moved it, as the one
 		// physics wrote back is: the flight model changes what it read.
 		glm::dvec3 change = record.world->frameVelocity - motion.velocity;
-		const Velocity &velocity = registry.get_or_emplace<Velocity>(entity);
+		const Velocity &velocity = velocityOf(entity);
 		if (velocity != record.velocity)
 		{
 			bodies.SetLinearAndAngularVelocity(
@@ -1824,19 +1854,22 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		// A character's are written as it is walked.
 		if (record.body.kind == BodyKind::Static || record.body.kind == BodyKind::Character)
 			continue;
-		const JPH::BodyInterface &bodies = record.world->Bodies();
+		// The body found once for its velocities and its place, as BodyInterface's getters each find
+		// it: a moving body is never static, so they read it as they would.
+		const JPH::BodyLockRead lock{record.world->System().GetBodyLockInterfaceNoLock(), record.id};
+		JETTISON_VERIFY(lock.Succeeded());
+		const JPH::Body &body = lock.GetBody();
 		if (record.body.kind == BodyKind::Dynamic || moving.contains(record.world))
 			record.velocity = {
-			    Detail::ToGlmFloat(bodies.GetLinearVelocity(record.id)),
-			    Detail::ToGlmFloat(bodies.GetAngularVelocity(record.id))};
-		registry.get<Velocity>(entity) = record.velocity;
+			    Detail::ToGlmFloat(body.GetLinearVelocity()),
+			    Detail::ToGlmFloat(body.GetAngularVelocity())};
+		velocities.get(entity) = record.velocity;
 		if (record.body.kind != BodyKind::Dynamic)
 			continue;
-		JPH::RVec3 position;
-		JPH::Quat rotation;
-		bodies.GetPositionAndRotation(record.id, position, rotation);
-		record.placed = {record.world->frameOrigin + Detail::ToGlm(position), Detail::ToGlm(rotation)};
-		registry.get<Sim::Transform>(entity) = record.placed;
+		record.placed = {
+		    record.world->frameOrigin + Detail::ToGlm(body.GetPosition()),
+		    Detail::ToGlm(body.GetRotation())};
+		transforms.get(entity) = record.placed;
 	}
 
 	// 6. What began and ended touching. A pair still touches while Jolt's cache holds a contact
