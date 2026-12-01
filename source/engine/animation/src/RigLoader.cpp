@@ -224,6 +224,24 @@ Rig ReadGltfRig(const ModelFile &file)
 		    node.weights.empty() ? asset.meshes[*node.meshIndex].weights : node.weights;
 		mesh.weights.assign(weights.begin(), weights.end());
 		mesh.weights.resize(mesh.shapes.size(), 0.0f);
+
+		// Its wrinkle regions, each driver by its shape's place; the reader has held what they name to
+		// the mesh's targets.
+		const auto shapeAt = [&](std::string_view name)
+		{
+			return static_cast<std::size_t>(std::ranges::find(mesh.shapes, name) - mesh.shapes.begin());
+		};
+		for (const Geometry::WrinkleRegion &source : file.WrinkleRegions(*node.meshIndex))
+		{
+			RigRegion &region = mesh.regions.emplace_back();
+			region.name = source.name;
+			for (const Geometry::WrinkleDriver &driver : source.drivers)
+				region.drivers.emplace_back(shapeAt(driver.shape), driver.gain);
+			std::ranges::sort(region.drivers);
+			const std::string channel = std::string{Geometry::kWrinkleShapePrefix} + source.name;
+			if (const std::size_t at = shapeAt(channel); at < mesh.shapes.size())
+				region.channel = at;
+		}
 		if (!node.skinIndex)
 			continue;
 		if (*node.skinIndex >= asset.skins.size())

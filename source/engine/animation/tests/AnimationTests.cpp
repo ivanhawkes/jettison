@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/geometry/Cook.h>
@@ -39,7 +40,7 @@ Rig MakeSlidingRig()
 	child.parent = 0;
 	child.translation = {0.0f, 1.0f, 0.0f};
 	rig.nodes.push_back(child);
-	rig.meshes.push_back({0, 0, {{1, glm::mat4{1.0f}}}, {}, {}});
+	rig.meshes.push_back({0, 0, {{1, glm::mat4{1.0f}}}, {}, {}, {}});
 
 	Track slide;
 	slide.nodeIndex = 1;
@@ -115,8 +116,8 @@ TEST_CASE("Rig: each mesh node is posed with its own skin, its joints in the mod
 	RigNode side;
 	side.translation = {1.0f, 0.0f, 0.0f};
 	rig.nodes.push_back(side);
-	rig.meshes.push_back({1, 1, {}, {}, {}});
-	rig.meshes.push_back({2, 2, {{1, glm::mat4{1.0f}}}, {}, {}});
+	rig.meshes.push_back({1, 1, {}, {}, {}, {}});
+	rig.meshes.push_back({2, 2, {{1, glm::mat4{1.0f}}}, {}, {}, {}});
 
 	std::vector<MeshPose> poses;
 	rig.EvaluatePose("slide", 0.5f, poses);
@@ -144,7 +145,7 @@ TEST_CASE("Rig: each mesh node is posed with its own skin, its joints in the mod
 		CHECK(flatPoses[2].transform == glm::mat4{1.0f});
 	}
 	CHECK(rig.HasSkin());
-	rig.meshes = {{1, 1, {}, {}, {}}};
+	rig.meshes = {{1, 1, {}, {}, {}, {}}};
 	CHECK_FALSE(rig.HasSkin());
 }
 
@@ -630,7 +631,7 @@ TEST_CASE("Rig: a hierarchy as deep as the reader allows is posed without recurs
 		rig.nodes[index].translation = {0.01f, 0.0f, 0.0f};
 		rig.nodes[index].parent = index + 1 < kDepth ? static_cast<int>(index + 1) : -1;
 	}
-	rig.meshes.push_back({0, 0, {}, {}, {}});
+	rig.meshes.push_back({0, 0, {}, {}, {}, {}});
 	std::vector<MeshPose> poses;
 	rig.EvaluatePose("", 0.0f, poses);
 	REQUIRE(poses.size() == 1);
@@ -715,4 +716,92 @@ TEST_CASE("Rig: a weights channel is a track a shape, over the node's weights or
 	CHECK_THROWS_WITH_AS(
 	    ReadGltfRig(*MakeShapes("2")), doctest::Contains("whose mesh has no morph targets"),
 	    std::runtime_error);
+}
+
+
+namespace
+{
+// A mesh of three targets, browInnerUp, eyeSquintLeft and wrinkle.forehead, the last zeros with no
+// view, and two wrinkle regions: forehead, driven by both shapes at gains 0.5 and 0.25, its drivers
+// listed in either order, and crows, by eyeSquintLeft alone. Its clip, furrow, keys forehead's own
+// channel from 0 to 1 over a second.
+std::unique_ptr<Jettison::Geometry::GltfFile> MakeWrinkles(bool reversed)
+{
+	const std::string drivers = reversed ? R"({"eyeSquintLeft":0.25,"browInnerUp":0.5})"
+	                                     : R"({"browInnerUp":0.5,"eyeSquintLeft":0.25})";
+	const std::string text =
+	    R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":68,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8="}],)"
+	    R"("bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":8},)"
+	    R"({"buffer":0,"byteOffset":44,"byteLength":24}],)"
+	    R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+	    R"({"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR"},)"
+	    R"({"bufferView":2,"componentType":5126,"count":6,"type":"SCALAR"},)"
+	    R"({"componentType":5126,"count":3,"type":"VEC3"}],)"
+	    R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},)"
+	    R"("targets":[{"POSITION":0},{"POSITION":0},{"POSITION":3}]}],)"
+	    R"("extras":{"targetNames":["browInnerUp","eyeSquintLeft","wrinkle.forehead"],)"
+	    R"("wrinkleRegions":[{"name":"forehead","drivers":)" +
+	    drivers +
+	    R"(},{"name":"crows","drivers":{"eyeSquintLeft":1}}]}}],)"
+	    R"("nodes":[{"mesh":0,"name":"face"}],"scenes":[{"nodes":[0]}],"scene":0,"animations":[)"
+	    R"({"name":"furrow","samplers":[{"input":1,"output":2}],)"
+	    R"("channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}]}]})";
+	return Jettison::Geometry::GltfFile::Parse(std::as_bytes(std::span{text}), "wrinkles.gltf");
+}
+} // namespace
+
+
+TEST_CASE(
+    "Rig: a wrinkle region's weight is its drivers' by their gains, its channel's and a set value, "
+    "clamped, the same in any order")
+{
+	std::vector<std::vector<float>> first;
+	for (const bool reversed : {false, true})
+	{
+		CAPTURE(reversed);
+		const Rig rig = ReadGltfRig(*MakeWrinkles(reversed));
+		REQUIRE(rig.meshes.size() == 1);
+		const RigMesh &mesh = rig.meshes[0];
+		REQUIRE(mesh.regions.size() == 2);
+		CHECK(mesh.regions[0].name == "forehead");
+		CHECK(
+		    mesh.regions[0].drivers ==
+		    std::vector<std::pair<std::size_t, float>>{{0, 0.5f}, {1, 0.25f}});
+		CHECK(mesh.regions[0].channel == std::optional<std::size_t>{2});
+		CHECK(!mesh.regions[1].channel.has_value());
+
+		std::vector<std::vector<float>> results;
+		std::vector<MeshPose> poses;
+		rig.EvaluatePose("", 0.0f, poses);
+		CHECK(poses[0].regions == std::vector<float>{0.0f, 0.0f});
+
+		// Halfway through furrow, its channel at 0.5: 0.4 x 0.5 + 0.8 x 0.25 + 0.5, and 0.8 x 1. The
+		// channel's own weight is 0 in the pose, since it moves no vertex.
+		ShapeWeightsComponent shapes;
+		shapes.weights = {{"browInnerUp", 0.4f}, {"eyeSquintLeft", 0.8f}};
+		rig.EvaluatePose("furrow", 0.5f, poses, &shapes);
+		CHECK(poses[0].regions[0] == doctest::Approx(0.9f));
+		CHECK(poses[0].regions[1] == doctest::Approx(0.8f));
+		CHECK(poses[0].weights == std::vector<float>{0.4f, 0.8f, 0.0f});
+		results.push_back(poses[0].regions);
+
+		// A set value is added over the channel, not in its place, and the sum clamped: past 1, and
+		// below 0.
+		shapes.weights["wrinkle.forehead"] = 0.3f;
+		shapes.weights["wrinkle.crows"] = 0.1f;
+		rig.EvaluatePose("furrow", 0.5f, poses, &shapes);
+		CHECK(poses[0].regions[0] == 1.0f);
+		CHECK(poses[0].regions[1] == doctest::Approx(0.9f));
+		results.push_back(poses[0].regions);
+		shapes.weights["wrinkle.forehead"] = -2.0f;
+		rig.EvaluatePose("furrow", 0.5f, poses, &shapes);
+		CHECK(poses[0].regions[0] == 0.0f);
+		results.push_back(poses[0].regions);
+
+		// The drivers listed in another order give the same weights, to the bit.
+		if (first.empty())
+			first = results;
+		else
+			CHECK(results == first);
+	}
 }

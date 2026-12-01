@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 
+#include <jettison/geometry/GltfFile.h>
+
 namespace Jettison::Animation
 {
 namespace
@@ -58,6 +60,36 @@ std::vector<glm::mat4> WorldTransforms(const std::vector<RigNode> &pose)
 		}
 	}
 	return worldTransforms;
+}
+
+
+// The pose's wrinkle regions' weights from its shapes' (RigMesh::regions), then its regions' own
+// channels' weights 0.
+void RegionWeights(const RigMesh &mesh, const ShapeWeightsComponent *pShapeWeights, MeshPose &pose)
+{
+	pose.regions.resize(mesh.regions.size());
+	std::string setName;
+	for (std::size_t index = 0; index < mesh.regions.size(); ++index)
+	{
+		const RigRegion &region = mesh.regions[index];
+		float weight = 0.0f;
+		for (const auto &[shape, gain] : region.drivers)
+			weight += pose.weights[shape] * gain;
+		if (region.channel)
+			weight += pose.weights[*region.channel];
+		if (pShapeWeights != nullptr)
+		{
+			setName.assign(Geometry::kWrinkleShapePrefix);
+			setName += region.name;
+			if (const auto set = pShapeWeights->weights.find(setName);
+			    set != pShapeWeights->weights.end())
+				weight += set->second;
+		}
+		pose.regions[index] = std::clamp(weight, 0.0f, 1.0f);
+	}
+	for (const RigRegion &region : mesh.regions)
+		if (region.channel)
+			pose.weights[*region.channel] = 0.0f;
 }
 } // namespace
 
@@ -140,14 +172,16 @@ void Rig::EvaluatePose(
 					if (meshes[mesh].nodeIndex == track.nodeIndex &&
 					    track.shape < poses[mesh].weights.size())
 						poses[mesh].weights[track.shape] = Sample(track, time).x;
-	if (pShapeWeights == nullptr)
-		return;
+	if (pShapeWeights != nullptr)
+		for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+			for (const auto &[name, weight] : pShapeWeights->weights)
+				if (const auto shape = std::ranges::find(meshes[mesh].shapes, name);
+				    shape != meshes[mesh].shapes.end() &&
+				    !name.starts_with(Geometry::kWrinkleShapePrefix))
+					poses[mesh].weights[static_cast<std::size_t>(shape - meshes[mesh].shapes.begin())] =
+					    weight;
 	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
-		for (const auto &[name, weight] : pShapeWeights->weights)
-			if (const auto shape = std::ranges::find(meshes[mesh].shapes, name);
-			    shape != meshes[mesh].shapes.end())
-				poses[mesh].weights[static_cast<std::size_t>(shape - meshes[mesh].shapes.begin())] =
-				    weight;
+		RegionWeights(meshes[mesh], pShapeWeights, poses[mesh]);
 }
 
 

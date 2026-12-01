@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/animation/Clip.h>
@@ -30,6 +31,17 @@ struct SkinJoint
 	glm::mat4 inverseBindMatrix{1.0f};
 };
 
+// A wrinkle region of a mesh node's (Geometry::GltfFile::WrinkleRegions, docs/characters.md, "Wrinkle
+// maps"): the shapes that drive it, by their place in RigMesh::shapes, with their gains, in that order
+// whatever order the file gives them, so its weight is summed alike; and its own channel, the shape
+// wrinkle.<name>, when the mesh has one.
+struct RigRegion
+{
+	std::string name;
+	std::vector<std::pair<std::size_t, float>> drivers;
+	std::optional<std::size_t> channel;
+};
+
 // A node that draws a mesh: the glTF mesh, by its index in the file, and the joints of its skin, none
 // when the node's transform alone places the mesh; its mesh's morph targets' names
 // (Geometry::GltfFile::TargetNames) and their weights at rest, the node's own or else its mesh's.
@@ -40,6 +52,7 @@ struct RigMesh
 	std::vector<SkinJoint> joints;
 	std::vector<std::string> shapes;
 	std::vector<float> weights;
+	std::vector<RigRegion> regions;
 };
 
 // A node named socket-<name> (Geometry::kSocketNodePrefix), an empty that marks where something
@@ -87,7 +100,10 @@ struct Rig
 	// pose for each mesh node, in the order of meshes: the node's transform, and for a skinned one a
 	// matrix per joint in the model's space and the identity for the transform; and its shapes'
 	// weights, its rest weights with the clip's weight tracks of its node over them, and over those
-	// shapeWeights' by name, on every mesh node with a shape of that name. Throws for a clip the rig
+	// shapeWeights' by name, on every mesh node with a shape of that name; and its wrinkle regions'
+	// weights, each its drivers' weights times their gains, plus its own channel's weight, plus
+	// shapeWeights' under wrinkle.<region>, clamped to 0 to 1, its channel's own weight then 0, since
+	// it moves no vertex. Throws for a clip the rig
 	// does not have and for a hierarchy with a cycle: both are load-time errors that reached the frame
 	// loop.
 	void EvaluatePose(

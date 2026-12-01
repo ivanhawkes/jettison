@@ -41,6 +41,10 @@ struct MeshPose
 	// value, negative or past 1, as glTF allows and a cubic track overshoots to.
 	std::vector<float> weights;
 
+	// Its mesh's wrinkle regions' weights, in the regions' order (Geometry::GltfFile::WrinkleRegions),
+	// each 0 to 1 (Rig::EvaluatePose); none for a mesh without regions.
+	std::vector<float> regions;
+
 	// The version of the model file the rig was read from (Geometry::GltfFile::Stamp): a draw
 	// pairs the pose with the model's geometry only when theirs is the same.
 	std::uint64_t source{0};
@@ -59,8 +63,9 @@ struct SkeletonComponent
 
 // Shape weights the game's code sets by name (a morph target's, Geometry::GltfFile::TargetNames), over
 // what the rig's clip or its rest gives, on every mesh node of the rig with a shape of that name; a
-// mesh without the name ignores it. While it is set, the rig is posed every frame. Presentation's, set
-// by the game each run: no scene file holds it.
+// mesh without the name ignores it. A wrinkle region's name with Geometry::kWrinkleShapePrefix before
+// it (wrinkle.forehead) is added to that region's weight instead, over its own channel's. While it is
+// set, the rig is posed every frame. Presentation's, set by the game each run: no scene file holds it.
 struct ShapeWeightsComponent
 {
 	std::map<std::string, float, std::less<>> weights;
