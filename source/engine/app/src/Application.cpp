@@ -1954,7 +1954,8 @@ void Application::SetShapeWeight(std::span<const std::string> arguments)
 
 void Application::SetTag(std::span<const std::string> arguments)
 {
-	if (arguments.size() != 2 && !(arguments.size() == 3 && arguments[2] == "off"))
+	const bool off = arguments.size() == 3 && arguments[2] == "off";
+	if (arguments.size() != 2 && !off)
 		throw std::invalid_argument{"takes an entity and a tag, and off to let it go"};
 	entt::registry &registry = m_pScene->Registry();
 	const entt::entity entity = Scene::FindById(registry, arguments[0]);

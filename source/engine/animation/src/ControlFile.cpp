@@ -157,7 +157,7 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 			Refuse(name, where + " fades for a time that is negative or not finite");
 		if (!std::isfinite(ruleRecord.speed) || ruleRecord.speed < 0.0f)
 			Refuse(name, where + " plays at a speed that is negative or not finite");
-		if (!(ruleRecord.weight >= 0.0f && ruleRecord.weight <= 1.0f))
+		if (!std::isfinite(ruleRecord.weight) || ruleRecord.weight < 0.0f || ruleRecord.weight > 1.0f)
 			Refuse(name, where + " weighs its layer other than from 0 to 1");
 		rule.clip = ruleRecord.clip;
 		rule.fade = ruleRecord.fade;
