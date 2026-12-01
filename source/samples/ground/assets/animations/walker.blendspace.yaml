@@ -1,0 +1,8 @@
+# The walker's gaits by its speed, each clip at the speed it was made at (scripts/make-test-models.py),
+# which the cook finds again from its feet.
+version: 1
+axes: [speed]
+samples:
+  - {clip: Idle, at: [0]}
+  - {clip: Walk, at: [1.2]}
+  - {clip: Run, at: [3.5]}

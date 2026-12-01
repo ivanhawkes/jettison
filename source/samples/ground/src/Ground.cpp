@@ -1,9 +1,13 @@
 #include "Ground.h"
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include <memory>
 #include <string>
 #include <string_view>
 
+#include <jettison/physics/Character.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -19,6 +23,23 @@ constexpr glm::vec3 kGroundHalfExtents{200.0f, 0.5f, 200.0f};
 
 // The ground's shape, by the name its body gives it.
 constexpr std::string_view kGroundShape = "ground";
+
+constexpr std::string_view kWalkerShape = "walker";
+
+// Where the walker starts: beside the rover's line and behind the chase camera, which looks ahead
+// from 9 m behind the rover, so the sample opens on the rover alone, as its reference frame holds.
+constexpr glm::dvec3 kWalkerStart{3.0, kWalkerHalfHeight + kWalkerRadius, 14.0};
+
+// A person's mass, in kilograms, which is what it pushes with.
+constexpr float kWalkerMass = 70.0f;
+
+// The stroll's moments, in seconds, and its speeds in metres a second: the walk's and the run's.
+constexpr double kStrollWalks = 1.0;
+constexpr double kStrollRuns = 4.0;
+constexpr double kStrollStops = 7.0;
+constexpr double kStrollSits = 7.5;
+constexpr float kWalkSpeed = 1.2f;
+constexpr float kRunSpeed = 3.5f;
 
 class GroundModel final : public Physics::FrameModel
 {
@@ -56,6 +77,11 @@ void DefineGround(Physics::PhysicsWorld &physics)
 	physics.DefineShape(std::string{kGroundShape}, box);
 	box.halfExtents = kRoverHalfExtents;
 	physics.DefineShape("rover", box);
+	Physics::ShapeDefinition capsule;
+	capsule.kind = Physics::ShapeKind::Capsule;
+	capsule.radius = kWalkerRadius;
+	capsule.halfHeight = kWalkerHalfHeight;
+	physics.DefineShape(std::string{kWalkerShape}, capsule);
 	physics.DefineFrame(GroundFrame(), std::make_unique<GroundModel>());
 }
 
@@ -90,7 +116,28 @@ entt::entity MakeGround(Sim::SimWorld &world, Sim::Controller player)
 	               .maxAngularRate = {0.0f, 1.0f, 0.0f}});
 	registry.emplace<Physics::FlightControls>(rover);
 	registry.emplace<Sim::Helm>(rover, player);
+
+	// Turned about, so its forward, its -Z, is the world's +Z, away from the rover.
+	const entt::entity walker = registry.create();
+	registry.emplace<Sim::Transform>(
+	    walker,
+	    Sim::Transform{kWalkerStart, glm::angleAxis(glm::pi<double>(), glm::dvec3{0.0, 1.0, 0.0})});
+	registry.emplace<Sim::InFrame>(walker, GroundFrame());
+	registry.emplace<Physics::Body>(
+	    walker, Physics::Body{Physics::BodyKind::Character, std::string{kWalkerShape}, kWalkerMass});
 	return rover;
+}
+
+
+Stroll StrollAt(double seconds)
+{
+	if (seconds < kStrollWalks)
+		return {};
+	if (seconds < kStrollRuns)
+		return {{0.0f, 0.0f, -kWalkSpeed}, false};
+	if (seconds < kStrollStops)
+		return {{0.0f, 0.0f, -kRunSpeed}, false};
+	return {{}, seconds >= kStrollSits};
 }
 
 
@@ -98,6 +145,15 @@ entt::entity FindRover(const entt::registry &world)
 {
 	const auto rovers = world.view<const Physics::Handling>();
 	return rovers.empty() ? entt::entity{entt::null} : rovers.front();
+}
+
+
+entt::entity FindWalker(const entt::registry &world)
+{
+	for (const auto [entity, body] : world.view<const Physics::Body>().each())
+		if (body.kind == Physics::BodyKind::Character)
+			return entity;
+	return entt::null;
 }
 
 

@@ -2,29 +2,42 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include <jettison/animation/BlendSpace.h>
+#include <jettison/animation/Components.h>
+#include <jettison/animation/ControlFile.h>
+#include <jettison/animation/Playback.h>
+#include <jettison/animation/RigLoader.h>
 #include <jettison/app/AppArguments.h>
 #include <jettison/app/Game.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
+#include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/sample/GroundGame.h>
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
 #include <jettison/scene/SimProxies.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/vfs/FileSystem.h>
 
 using namespace Jettison;
 
@@ -148,14 +161,17 @@ TEST_CASE("Ground: W and S drive the rover, and A and D turn it, in the game's c
 namespace
 {
 // The shell as the ground game reads it, without a window: the sample's world started through a
-// session, its scene,
-// the input with the game's context pushed, and the snapshots taken again on a resync. What the game
-// does not read throws.
+// session, its scene, with its cooked content's resources, the input with the game's context pushed,
+// and the snapshots taken again on a resync. What the game does not read throws.
 class TestShell final : public App::Shell
 {
   public:
 	TestShell()
 	{
+		assets.AddMount({"base", JETTISON_GROUND_COOKED});
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterControlFileLoader(resources);
+		Animation::RegisterBlendSpaceLoader(resources);
 		scene.Load(JETTISON_GROUND_SCENE);
 	}
 
@@ -239,7 +255,7 @@ class TestShell final : public App::Shell
 
 	Resource::ResourceManager &Resources() override
 	{
-		throw std::logic_error{"not read"};
+		return resources;
 	}
 
 
@@ -331,7 +347,10 @@ class TestShell final : public App::Shell
 	App::AppArguments arguments;
 	std::unique_ptr<Host::Session> session{StartGround()};
 	Sim::SimWorld &world{session->World()};
-	Scene::Scene scene;
+	Vfs::FileSystem assets;
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Scene::Scene scene{&resources};
 	Input::InputSystem input;
 	Sim::Snapshot snapshot;
 };
@@ -364,13 +383,21 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	CHECK(game.Describe(Sample::FindGround(shell.world.Registry())) == "the ground");
 	const auto controls = [&] { return shell.world.Registry().get<Physics::FlightControls>(rover); };
 
-	// The rover's proxy is the game's, built rather than authored, so the scene written while the rover
-	// drives is the scene loaded.
+	// The rover's proxy and the walker's are the game's, built rather than authored, so the scene
+	// written while the rover drives is the scene loaded.
 	entt::registry &scene = shell.scene.Registry();
 	const auto proxies = scene.view<const Scene::SimProxyComponent>();
-	REQUIRE(proxies.size() == 1);
-	const entt::entity proxy = proxies.front();
-	CHECK(proxies.get<const Scene::SimProxyComponent>(proxy).simEntity == rover);
+	REQUIRE(proxies.size() == 2);
+	const auto proxyOf = [&](entt::entity simEntity)
+	{
+		for (const auto [proxy, component] : proxies.each())
+			if (component.simEntity == simEntity)
+				return proxy;
+		return entt::entity{entt::null};
+	};
+	const entt::entity proxy = proxyOf(rover);
+	REQUIRE(proxy != entt::null);
+	CHECK(proxyOf(Sample::FindWalker(shell.world.Registry())) != entt::null);
 	CHECK(scene.all_of<Scene::BuiltComponent>(proxy));
 	const std::string authored = shell.scene.SaveText();
 
@@ -391,7 +418,8 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	REQUIRE(controls().linear.z == -1.0f);
 	Frame(game, shell);
 	CHECK(controls().linear.z == 0.0f);
-	CHECK(proxies.size() == 1);
+	CHECK(proxies.size() == 2);
+	CHECK(proxyOf(rover) == proxy);
 
 	// The rover's events are the player's to hear, and another's are not.
 	const entt::entity other = shell.world.Registry().create();
@@ -411,4 +439,78 @@ TEST_CASE("Ground: the game loads its own saves, and refuses another game's")
 	another.info.details.push_back({"galaxy", "galaxy"});
 	CHECK_THROWS_WITH_AS(
 	    game.ReadSave(another, shell), "the save is not the ground sample's", std::runtime_error);
+}
+
+
+TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and its tag")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	Jobs::WorkerPool pool{4};
+	const Scene::SceneUpdateSystem update{&shell.resources, &pool};
+	entt::registry &scene = shell.scene.Registry();
+	const auto models = scene.view<const Animation::AnimationControlComponent>();
+	REQUIRE(models.size() == 1);
+	const entt::entity model = models.front();
+	CHECK(scene.all_of<Scene::BuiltComponent>(model));
+	for (int load = 0; load < 3; ++load)
+	{
+		update.Update(scene, 0.0f);
+		shell.worker.WaitIdle();
+		shell.resources.Update();
+	}
+
+	// The blend space as the game plays it, to say which clip leads at the walker's speed.
+	std::ifstream stream{std::string{JETTISON_GROUND_COOKED} + "/animations/walker.blendspace.yaml"};
+	REQUIRE(stream);
+	const std::string text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	const Animation::BlendSpace space = Animation::ReadBlendSpace(text, "walker.blendspace.yaml");
+	const auto velocity = [&] { return scene.get<Animation::LocomotionComponent>(model).velocity; };
+	const auto leading = [&]
+	{
+		std::vector<float> weights;
+		Animation::BlendWeights(space, Animation::BlendPoint(space, velocity()), weights);
+		return space
+		    .samples[static_cast<std::size_t>(std::ranges::max_element(weights) - weights.begin())]
+		    .clip;
+	};
+	const auto &player = [&]() -> const Animation::AnimationPlayerComponent &
+	{ return scene.get<Animation::AnimationControlComponent>(model).layers[0].layer.player; };
+	const auto until = [&](double seconds)
+	{
+		while (shell.snapshot.time < seconds)
+		{
+			Frame(game, shell);
+			game.AnimateWalker(scene, shell.snapshot);
+			update.Update(scene, static_cast<float>(kStep));
+		}
+	};
+
+	// Standing, its idle leads the blend; walking and running, forward on the model's +Z at the
+	// walk's and the run's speeds, theirs; stopped and sat, the Sit clip in the blend's place.
+	until(0.5);
+	CHECK(player().blendSpace == "animations/walker.blendspace.yaml");
+	CHECK(leading() == "Idle");
+	until(3.0);
+	CHECK(leading() == "Walk");
+	CHECK(velocity().z == doctest::Approx(1.2).epsilon(0.02));
+	const float walking = player().phase;
+	until(3.2);
+	CHECK(player().phase != walking);
+	until(6.0);
+	CHECK(leading() == "Run");
+	CHECK(velocity().z == doctest::Approx(3.5).epsilon(0.02));
+	until(8.0);
+	CHECK(player().clipName == "Sit");
+	CHECK(player().blendSpace.empty());
+	CHECK(
+	    Animation::HasTag(
+	        scene.get<Animation::AnimationTagsComponent>(model), Core::StringId{"body.seated"}));
+	CHECK(glm::length(velocity()) < 0.01f);
+
+	// It went away from the rover, along the world's +Z, the stroll's 14 m.
+	const entt::entity walker = Sample::FindWalker(shell.world.Registry());
+	CHECK(shell.world.Registry().get<Sim::Transform>(walker).position.z > 25.0);
 }

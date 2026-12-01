@@ -1,5 +1,5 @@
-# The ground sample (docs/sample-game.md): a rover driven on the ground under gravity, a game of no
-# space composed into the shell (App::Game). It links the shell alone, and the smoke test runs it.
+# The ground sample (docs/sample-game.md): a rover driven on the ground under gravity and a walker on
+# a stroll, a game of no space composed into the shell (App::Game). It links the shell alone, and the smoke test runs it.
 add_library(jettison_sample_ground STATIC
 	include/jettison/sample/GroundGame.h
 	include/jettison/sample/RoverInput.h
@@ -14,13 +14,27 @@ target_include_directories(jettison_sample_ground
 target_link_libraries(jettison_sample_ground PUBLIC Jettison::App PRIVATE jettison_warnings)
 set_property(TARGET jettison_sample_ground PROPERTY FOLDER "Samples")
 
-# Its content, mounted as "base" over the engine's assets: its scene and its package description.
-jettison_add_assets(jettison_sample_ground_assets
+# Its content, mounted as "base" over the engine's assets: its scene, its package description, and the
+# walker's model, made in Blender, and its control file and blend space. Staged, then cooked, as the
+# test content is (source/test/CMakeLists.txt), since the walker's blend keeps its clips in step on the
+# foot contacts and plays them at the speeds the cook finds.
+set(ground_source "${CMAKE_CURRENT_BINARY_DIR}/assets-source")
+set(ground_cooked "${CMAKE_CURRENT_BINARY_DIR}/assets")
+jettison_add_assets(jettison_sample_ground_assets_source
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/assets"
-	DIRECTORIES scene
+	OUTPUT "${ground_source}"
+	DIRECTORIES animations scene
+	CONFIGURED models
 	FILES mod.yaml
 )
+set_property(TARGET jettison_sample_ground_assets_source PROPERTY FOLDER "Samples")
+add_custom_target(jettison_sample_ground_assets
+	COMMAND jettison_cook "${ground_source}" "${ground_cooked}"
+	COMMENT "Cooking the ground sample's content"
+	VERBATIM
+)
+add_dependencies(jettison_sample_ground_assets jettison_sample_ground_assets_source jettison_cook)
+set_property(TARGET jettison_sample_ground_assets PROPERTY JETTISON_ASSET_DIRECTORY "${ground_cooked}")
 set_property(TARGET jettison_sample_ground_assets PROPERTY FOLDER "Samples")
 
 add_executable(ground main.cpp)
@@ -34,9 +48,12 @@ if(JETTISON_BUILD_TESTS)
 	target_include_directories(jettison_sample_ground_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 	target_link_libraries(jettison_sample_ground_tests PRIVATE
 		jettison_sample_ground doctest::doctest_with_main jettison_warnings)
+	# The walker's case reads the cooked tree, its clips' foot contacts and speeds the cook's.
 	target_compile_definitions(jettison_sample_ground_tests PRIVATE
 		JETTISON_GROUND_CONTENT="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+		JETTISON_GROUND_COOKED="${ground_cooked}"
 		JETTISON_GROUND_SCENE="${CMAKE_CURRENT_SOURCE_DIR}/assets/scene/main.yaml")
+	add_dependencies(jettison_sample_ground_tests jettison_sample_ground_assets)
 	set_property(TARGET jettison_sample_ground_tests PROPERTY FOLDER "Test")
 	add_test(NAME sample-ground COMMAND jettison_sample_ground_tests)
 endif()

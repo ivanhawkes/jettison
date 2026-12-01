@@ -6,9 +6,15 @@
 
 #include <jettison/app/Game.h>
 #include <jettison/host/Session.h>
+#include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/CameraRigs.h>
+
+namespace Jettison::Sim
+{
+struct Snapshot;
+}
 
 namespace Jettison::Sample
 {
@@ -27,22 +33,24 @@ class GroundWorld final : public Host::Game
 
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
 // which links no space module, over its world (GroundWorld). The rover driven by the player's keys
-// through the flight model, and a camera of the game's behind it. Its scene is scene/main.yaml in its
-// content.
+// through the flight model, and a camera of the game's behind it; the walker on its stroll, drawn by
+// a control file from its speed and whether it sits. Its scene is scene/main.yaml in its content.
 class GroundGame final : public App::Game
 {
   public:
 	// The drive keys (RoverInput).
 	void Register(App::Shell &shell) override;
 
-	// The camera behind the rover, after the shell's rigs.
+	// The camera behind the rover, after the shell's rigs, and the walker's animation, before the
+	// scene's update (AnimateWalker).
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
 
-	// The rover's proxy made in the scene (BindProxy), and the drive context taken.
+	// The rover's and the walker's proxies made in the scene (BindProxy), and the drive context taken.
 	void SceneLoaded(App::Shell &shell) override;
 
-	// The rover found again, and its controls as the save has them taken as the ones last sent, so
-	// the keys' next change is sent whatever was held as the game saved.
+	// The rover and the walker found again, and their controls as the save has them taken as the ones
+	// last sent, so the keys' and the stroll's next changes are sent whatever was held as the game
+	// saved.
 	void Loaded(App::Shell &shell) override;
 
 	// The game's detail in its saves, and a save without it, another game's, refused.
@@ -50,8 +58,15 @@ class GroundGame final : public App::Game
 
 	void ReadSave(const Sim::SaveGame &save, App::Shell &shell) override;
 
-	// The keys, as the rover's controls when they change.
+	// The keys, as the rover's controls when they change, and the walker's stroll (StrollAt) at the
+	// snapshot's time, as its controls when they change: the game's own rule, sent by no one in
+	// particular.
 	void PollInput(const Input::InputSystem &input, App::Shell &shell) override;
+
+	// The walker's model given its locomotion, the snapshot's turned into the model's axes, which its
+	// control file's blend space plays by, and body.seated held while the stroll sits it, which its
+	// control file sits it by (scene's animations/walker.control.yaml). The frame system ground.walker.
+	void AnimateWalker(entt::registry &scene, const Sim::Snapshot &snapshot);
 
 	// The events about the rover: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;
@@ -73,6 +88,14 @@ class GroundGame final : public App::Game
 	entt::entity m_rover{entt::null};
 	entt::entity m_ground{entt::null};
 	Physics::FlightControls m_sent;
+
+	// The walker, its proxy and the proxy's child that draws its model, its controls last sent, and
+	// whether the game holds body.seated on the model.
+	entt::entity m_walker{entt::null};
+	entt::entity m_walkerProxy{entt::null};
+	entt::entity m_walkerModel{entt::null};
+	Physics::CharacterControls m_walkerSent;
+	bool m_seated{false};
 	Scene::ChaseCamera m_camera{{.offset = {0.0, 3.0, 9.0}, .lookAhead = 6.0, .smoothing = 4.0}};
 
 	// What the render test drives with, over the keys: none until its piloting stage.

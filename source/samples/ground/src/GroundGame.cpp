@@ -5,11 +5,15 @@
 #include <cmath>
 #include <stdexcept>
 
+#include <jettison/animation/Components.h>
+#include <jettison/animation/Playback.h>
+#include <jettison/animation/Rig.h>
 #include <jettison/app/SmokeSequence.h>
 #include <jettison/core/Log.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
@@ -32,6 +36,17 @@ constexpr double kSmokeTurnDegrees = 10.0;
 
 // The detail that marks a save as the ground sample's.
 constexpr std::string_view kSaveDetail = "ground";
+
+// The walker's model, made in Blender, and the control file that plays it.
+constexpr std::string_view kWalkerModel = "models/walker.glb";
+constexpr std::string_view kWalkerControl = "animations/walker.control.yaml";
+
+// The tag that sits the walker.
+constexpr std::string_view kSeatedTag = "body.seated";
+
+// The model faces +Z, as glTF has it, and the walker forward along its -Z: the model's child is turned
+// half about, which also turns the walker's locomotion into the model's axes.
+constexpr glm::vec3 kWalkerModelTurn{0.0f, glm::pi<float>(), 0.0f};
 } // namespace
 
 
@@ -49,6 +64,7 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
 	world.RegisterComponent<Sim::ControlledBy>();
 	world.RegisterComponent<Sim::Helm>();
+	physics.AttachCharacters(world);
 	DefineGround(physics);
 }
 
@@ -76,6 +92,16 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    { PlaceCamera(scene, shell, deltaTime); }};
 	camera.before = {"camera.sequence"};
 	frame.Register(std::move(camera));
+	Ecs::SystemDescription walker{
+	    "ground.walker",
+	    Ecs::TickPhase::Presentation,
+	    Ecs::Access::Of<>()
+	        .Writing<Animation::LocomotionComponent, Animation::AnimationTagsComponent>(),
+	    {},
+	    [this, &shell](entt::registry &scene, double /*deltaTime*/)
+	    { AnimateWalker(scene, shell.Snapshot()); }};
+	walker.before = {"scene.update"};
+	frame.Register(std::move(walker));
 }
 
 
@@ -93,6 +119,9 @@ void GroundGame::Loaded(App::Shell &shell)
 	const auto *controls =
 	    m_rover != entt::null ? world.try_get<Physics::FlightControls>(m_rover) : nullptr;
 	m_sent = controls != nullptr ? *controls : Physics::FlightControls{};
+	const auto *walking =
+	    m_walker != entt::null ? world.try_get<Physics::CharacterControls>(m_walker) : nullptr;
+	m_walkerSent = walking != nullptr ? *walking : Physics::CharacterControls{};
 }
 
 
@@ -113,11 +142,13 @@ void GroundGame::BindProxy(App::Shell &shell)
 {
 	m_rover = FindRover(shell.World().Registry());
 	m_ground = FindGround(shell.World().Registry());
+	m_walker = FindWalker(shell.World().Registry());
 	entt::registry &scene = shell.Scene().Registry();
 	const auto proxies = scene.view<Scene::SimProxyComponent>();
 	if (!proxies.empty())
 	{
-		proxies.get<Scene::SimProxyComponent>(proxies.front()).simEntity = m_rover;
+		for (auto [proxy, component] : proxies.each())
+			component.simEntity = proxy == m_walkerProxy ? m_walker : m_rover;
 		return;
 	}
 
@@ -132,11 +163,58 @@ void GroundGame::BindProxy(App::Shell &shell)
 	mesh.color = {0.8f, 0.45f, 0.15f};
 	scene.emplace<Scene::MeshComponent>(proxy, std::move(mesh));
 	scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
+
+	// The walker's likewise, its model on a child, from its feet, turned to face its way.
+	m_walkerProxy = scene.create();
+	scene.emplace<Scene::BuiltComponent>(m_walkerProxy);
+	scene.emplace<Scene::TransformComponent>(m_walkerProxy);
+	scene.emplace<Scene::SimProxyComponent>(m_walkerProxy, m_walker);
+	m_walkerModel = scene.create();
+	scene.emplace<Scene::BuiltComponent>(m_walkerModel);
+	scene.emplace<Scene::TransformComponent>(
+	    m_walkerModel, glm::dvec3{0.0, -(kWalkerHalfHeight + kWalkerRadius), 0.0}, kWalkerModelTurn);
+	scene.emplace<Scene::ParentComponent>(m_walkerModel, m_walkerProxy);
+	Scene::MeshComponent model;
+	model.model = kWalkerModel;
+	scene.emplace<Scene::RigComponent>(
+	    m_walkerModel, shell.Resources().Load<Animation::Rig>(model.model));
+	scene.emplace<Scene::MeshComponent>(m_walkerModel, std::move(model));
+	scene.emplace<Animation::AnimationControlComponent>(m_walkerModel).file = kWalkerControl;
+	m_seated = false;
+}
+
+
+void GroundGame::AnimateWalker(entt::registry &scene, const Sim::Snapshot &snapshot)
+{
+	if (!scene.valid(m_walkerModel))
+		return;
+	const auto *state = snapshot.Get<Physics::CharacterState>(m_walker);
+	const glm::vec3 locomotion = state != nullptr ? state->locomotion : glm::vec3{0.0f};
+	scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
+	    glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
+	const bool seated = StrollAt(snapshot.time).seated;
+	if (seated == m_seated)
+		return;
+	auto &tags = scene.get_or_emplace<Animation::AnimationTagsComponent>(m_walkerModel);
+	if (seated)
+		Animation::HoldTag(tags, kSeatedTag);
+	else
+		Animation::ReleaseTag(tags, kSeatedTag);
+	m_seated = seated;
 }
 
 
 void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 {
+	if (m_walker != entt::null)
+	{
+		const Physics::CharacterControls walking{StrollAt(shell.Snapshot().time).velocity};
+		if (walking != m_walkerSent)
+		{
+			m_walkerSent = walking;
+			shell.World().Commands().Push(Physics::SetCharacterControls{{}, m_walker, walking});
+		}
+	}
 	if (m_rover == entt::null)
 		return;
 	Physics::FlightControls controls;

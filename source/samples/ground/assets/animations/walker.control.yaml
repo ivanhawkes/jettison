@@ -1,0 +1,13 @@
+# The walker's animation (src/GroundGame.cpp): seated while the game holds body.seated, and otherwise
+# its idle, walk and run blended by its speed.
+version: 1
+layers:
+  - name: body
+rules:
+  - all: [body.seated]
+    layer: body
+    clip: Sit
+    fade: 0.4
+  - layer: body
+    blend: animations/walker.blendspace.yaml
+    fade: 0.4
