@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/geometry/Cook.h>
@@ -39,6 +40,18 @@ struct TextureSettings
 	bool mipmaps{true};
 };
 
+// The joints whose paths through a model's clips give their foot contacts and speed
+// (Animation::FindStride), by name: Blender's own names for them unless the settings give others.
+struct FeetSettings
+{
+	static constexpr std::string_view kDefaultLeft = "foot.L";
+
+	static constexpr std::string_view kDefaultRight = "foot.R";
+
+	std::string left{kDefaultLeft};
+	std::string right{kDefaultRight};
+};
+
 // What a source is cooked with: the engine's defaults, then the game's cook.yaml at the source root,
 // then the source's own settings file beside it (big-ship.gltf.yaml), each a patch over those before
 // it (Serialise::YamlArchive::ReadLayered), so one reader and its errors serve all three:
@@ -49,6 +62,7 @@ struct TextureSettings
 //   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true}
 //   uvSets: [unique, trim]
 //   colorSets: [base]
+//   feet: {left: foot.L, right: foot.R}
 struct Settings
 {
 	Geometry::LodSettings lod;
@@ -61,6 +75,7 @@ struct Settings
 	// default role.
 	std::vector<std::string> uvSets;
 	std::vector<std::string> colorSets;
+	FeetSettings feet;
 };
 
 // A layer's name, which its errors and the cook key carry, and its text.

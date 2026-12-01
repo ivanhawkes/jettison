@@ -23,6 +23,8 @@
 #include "Bake.h"
 #include "Settings.h"
 #include "Texture.h"
+#include <jettison/animation/Rig.h>
+#include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Hash.h>
 #include <jettison/core/Log.h>
@@ -362,6 +364,32 @@ ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &pa
 std::uint64_t HashBytes(std::span<const std::byte> bytes)
 {
 	return Core::Fnv1a64({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+}
+
+
+// Each of the model's clips' events and velocity: its extras', with the foot contacts and the velocity
+// its stride gives where they give none (docs/characters.md, "Sync markers and clip speed"), so an
+// artist's own contacts stand over what is found.
+std::vector<Geometry::ClipMarks> ClipMarks(const Geometry::GltfFile &file, const FeetSettings &feet)
+{
+	const Animation::Rig rig = Animation::ReadGltfRig(file);
+	std::vector<Geometry::ClipMarks> clips;
+	clips.reserve(rig.clips.size());
+	for (std::size_t index = 0; index < rig.clips.size(); ++index)
+	{
+		Geometry::ClipMarks &marks = clips.emplace_back(file.Marks(index));
+		const std::optional<Animation::Stride> stride =
+		    Animation::FindStride(rig, rig.clips[index], feet.left, feet.right);
+		if (!stride)
+			continue;
+		const std::vector<Geometry::ClipMark> authored = marks.events;
+		for (const Animation::ClipEvent &contact : stride->contacts)
+			if (std::ranges::find(authored, contact.name, &Geometry::ClipMark::name) == authored.end())
+				marks.events.push_back({contact.name, contact.time});
+		if (!marks.velocity)
+			marks.velocity = {stride->velocity.x, stride->velocity.y, stride->velocity.z};
+	}
+	return clips;
 }
 
 
@@ -1108,7 +1136,9 @@ class TreeCook
 		const Bytes model = Geometry::CookModel(
 		    *pFile, settings.lod, key, images,
 		    {settings.uvSets, settings.colorSets, source.path + std::string{kSettingsExtension}},
-		    library);
+		    library,
+		    asset.animations.empty() ? std::vector<Geometry::ClipMarks>{}
+		                             : ClipMarks(*pFile, settings.feet));
 		const std::string &meshlets = source.outputs[2];
 		const Bytes meshletFile = Geometry::WriteMeshletFile(
 		    Geometry::CookMeshlets(

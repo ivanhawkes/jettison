@@ -1441,3 +1441,59 @@ TEST_CASE(
 	    R"({"uri":"data:image/png;base64,)" + encoded + R"("})");
 	CHECK(Mentions(fixture.Run().refusals, "which its library material cannot name"));
 }
+
+
+TEST_CASE(
+    "A walk's foot contacts and velocity are found from its feet, beside its own events, and the "
+    "settings name the feet")
+{
+	// models/walker.glb's Walk (scripts/make-test-models.py): a one-second lap at 24 frames a second,
+	// the left foot landing at frame 3, the right at frame 15, each planted foot sliding back at
+	// 1.2 m/s; it faces -Y in Blender, +Z once exported.
+	const Fixture fixture{"walker"};
+	fs::copy_file(
+	    fs::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb",
+	    fixture.source / "models" / "walker.glb");
+	const auto walk = [&]
+	{
+		REQUIRE(fixture.Run().refusals.empty());
+		return Geometry::GltfFile::Parse(Read(fixture.output / "models" / "walker.glb"), "walker.glb")
+		    ->Marks(0);
+	};
+	const auto timeOf = [](const Geometry::ClipMarks &marks, std::string_view name)
+	{
+		const auto found = std::ranges::find(marks.events, name, &Geometry::ClipMark::name);
+		REQUIRE(found != marks.events.end());
+		CHECK(std::ranges::count(marks.events, name, &Geometry::ClipMark::name) == 1);
+		return found->time;
+	};
+
+	// Within a frame of where the foot comes down, and within 5% of the speed, straight ahead.
+	constexpr float kFrame = 1.0f / 24.0f;
+	const Geometry::ClipMarks marks = walk();
+	CHECK(std::abs(timeOf(marks, "foot.left") - (3 * kFrame)) < kFrame);
+	CHECK(std::abs(timeOf(marks, "foot.right") - (15 * kFrame)) < kFrame);
+	REQUIRE(marks.velocity.has_value());
+	const glm::vec3 velocity{(*marks.velocity)[0], (*marks.velocity)[1], (*marks.velocity)[2]};
+	CHECK(std::abs(glm::length(velocity) - 1.2f) < 0.06f);
+	CHECK(glm::dot(glm::normalize(velocity), glm::vec3{0.0f, 0.0f, 1.0f}) > 0.999f);
+
+	// The events written in Blender are kept.
+	CHECK(timeOf(marks, "cycle") == 0.0f);
+	CHECK(timeOf(marks, "hold:body.stride") == 0.25f);
+	CHECK(timeOf(marks, "release:body.stride") == 0.75f);
+
+	// Feet named the other way about swap the contacts; feet the rig lacks find none.
+	WriteText(
+	    fixture.source / "models" / "walker.glb.yaml",
+	    "version: 1\nfeet: {left: foot.R, right: foot.L}\n");
+	const Geometry::ClipMarks swapped = walk();
+	CHECK(std::abs(timeOf(swapped, "foot.left") - (15 * kFrame)) < kFrame);
+	CHECK(std::abs(timeOf(swapped, "foot.right") - (3 * kFrame)) < kFrame);
+	WriteText(
+	    fixture.source / "models" / "walker.glb.yaml",
+	    "version: 1\nfeet: {left: toe.L, right: toe.R}\n");
+	const Geometry::ClipMarks none = walk();
+	CHECK(none.events.size() == 3);
+	CHECK(!none.velocity.has_value());
+}

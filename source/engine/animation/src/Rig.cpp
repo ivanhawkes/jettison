@@ -4,9 +4,12 @@
 #include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 
 #include <jettison/geometry/GltfFile.h>
 
@@ -14,6 +17,25 @@ namespace Jettison::Animation
 {
 namespace
 {
+// How often a clip is sampled for its stride: five times a frame of a clip keyed at 24 a second, so a
+// landing is found within a fifth of such a frame of where the foot comes down.
+constexpr float kStrideRate = 120.0f;
+
+// The share of a foot's rise above its lowest within which it is planted: enough to take a heel's
+// roll, not so much that a foot still swinging down counts.
+constexpr float kPlantedShare = 0.1f;
+
+// The most samples a clip is searched over, ten minutes of it: an event's time, which lengthens a
+// clip, may be anything a float holds.
+constexpr float kMaxStrideSamples = 72'000.0f;
+
+// The least a foot rises, in metres, to be stepping.
+constexpr float kLeastStep = 0.02f;
+
+// A contact's slide is measured over its middle half: a quarter of it, where the foot is landing or
+// lifting, is left off each end.
+constexpr std::size_t kContactTrim = 4;
+
 glm::mat4 LocalTransform(const RigNode &node)
 {
 	glm::mat4 matrix = glm::translate(glm::mat4{1.0f}, node.translation);
@@ -262,5 +284,87 @@ std::optional<glm::mat4> Rig::SocketTransform(std::string_view name) const
 	if (socket == sockets.end())
 		return std::nullopt;
 	return WorldTransforms(nodes).at(socket->nodeIndex);
+}
+
+
+std::optional<Stride> FindStride(
+    const Rig &rig, const Clip &clip, std::string_view leftFoot, std::string_view rightFoot)
+{
+	if (!(clip.duration * kStrideRate <= kMaxStrideSamples))
+		return std::nullopt;
+	const auto samples = static_cast<std::size_t>(std::lround(clip.duration * kStrideRate));
+	if (samples < 2)
+		return std::nullopt;
+	const float step = clip.duration / static_cast<float>(samples);
+
+	// Each foot's position at each sample, the clip's end included.
+	struct Foot
+	{
+		std::size_t node{};
+		std::string_view event;
+		std::vector<glm::vec3> path;
+	};
+	std::vector<Foot> feet;
+	for (const auto &[name, event] :
+	     {std::pair{leftFoot, kLeftFootEvent}, std::pair{rightFoot, kRightFootEvent}})
+		if (const auto found = std::ranges::find(rig.nodeNames, name); found != rig.nodeNames.end())
+			feet.push_back({static_cast<std::size_t>(found - rig.nodeNames.begin()), event, {}});
+	Pose pose;
+	for (std::size_t sample = 0; sample <= samples && !feet.empty(); ++sample)
+	{
+		rig.SampleClip(
+		    clip, sample == samples ? clip.duration : static_cast<float>(sample) * step, pose);
+		const std::vector<glm::mat4> transforms = WorldTransforms(pose.nodes);
+		for (Foot &foot : feet)
+			foot.path.emplace_back(transforms[foot.node][3]);
+	}
+
+	Stride stride;
+	std::size_t stepping = 0;
+	for (const Foot &foot : feet)
+	{
+		const auto [low, high] = std::ranges::minmax(foot.path, {}, [](glm::vec3 at) { return at.y; });
+		if (high.y - low.y < kLeastStep)
+			continue;
+		const float planted = low.y + (kPlantedShare * (high.y - low.y));
+
+		// A sample past the end is a later lap's, carried on by how far the foot ends from its start.
+		const glm::vec3 lap = foot.path[samples] - foot.path[0];
+		const auto at = [&](std::size_t sample)
+		{
+			const std::size_t laps = sample / samples;
+			return foot.path[sample % samples] + (static_cast<float>(laps) * lap);
+		};
+		const auto isPlanted = [&](std::size_t sample)
+		{ return foot.path[sample % samples].y <= planted; };
+		glm::vec3 slide{0.0f};
+		float slideTime = 0.0f;
+		for (std::size_t start = 0; start < samples; ++start)
+		{
+			if (!isPlanted(start) || isPlanted(start + samples - 1))
+				continue;
+			std::size_t length = 1;
+			while (length < samples && isPlanted(start + length))
+				++length;
+			stride.contacts.push_back({static_cast<float>(start) * step, std::string{foot.event}});
+			const std::size_t trim = length / kContactTrim;
+			if (const std::size_t last = start + length - 1 - trim; last > start + trim)
+			{
+				slide += at(last) - at(start + trim);
+				slideTime += static_cast<float>(last - start - trim) * step;
+			}
+		}
+		stride.velocity +=
+		    (lap / clip.duration) - (slideTime > 0.0f ? slide / slideTime : glm::vec3{0.0f});
+		++stepping;
+	}
+	if (stepping == 0)
+		return std::nullopt;
+	stride.velocity /= static_cast<float>(stepping);
+	stride.velocity.y = 0.0f;
+	std::ranges::sort(
+	    stride.contacts, [](const ClipEvent &a, const ClipEvent &b)
+	    { return std::tie(a.time, a.name) < std::tie(b.time, b.name); });
+	return stride;
 }
 } // namespace Jettison::Animation

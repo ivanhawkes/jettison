@@ -18,6 +18,12 @@
 
 namespace Jettison::Animation
 {
+// The sync markers a clip's foot contacts are, by the event names the engine knows
+// (docs/characters.md, "Sync markers and clip speed").
+inline constexpr std::string_view kLeftFootEvent = "foot.left";
+
+inline constexpr std::string_view kRightFootEvent = "foot.right";
+
 struct SkinJoint
 {
 	std::size_t nodeIndex{};
@@ -131,4 +137,25 @@ struct Rig
 	// to a moving node.
 	std::optional<glm::mat4> SocketTransform(std::string_view name) const;
 };
+
+// A clip's foot contacts and its ground velocity (FindStride).
+struct Stride
+{
+	// Each foot's landings, as kLeftFootEvent and kRightFootEvent, in time order.
+	std::vector<ClipEvent> contacts;
+
+	// How fast and which way the character travels over the ground, in metres a second on the model's
+	// axes, with no vertical part.
+	glm::vec3 velocity{0.0f};
+};
+
+// The clip's stride, from the paths of the joints named leftFoot and rightFoot through it, sampled as
+// a cycle, its end its start. A foot is planted while its height (the model's +Y) is within a tenth of
+// its rise above its lowest, and lands as it is first planted. The velocity is the planted feet's
+// travel back, from the middle half of each contact, plus how far each foot ends from where it began,
+// over the clip's length, so a clip played in place and one that moves its root give the same.
+// Nothing for a clip shorter than two samples or longer than ten minutes, or where neither foot is in
+// the rig or rises at least 2 cm, as an idle's do not.
+std::optional<Stride> FindStride(
+    const Rig &rig, const Clip &clip, std::string_view leftFoot, std::string_view rightFoot);
 } // namespace Jettison::Animation

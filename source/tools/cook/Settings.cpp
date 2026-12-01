@@ -35,12 +35,16 @@ void RegisterTypes()
 		    .Field<&TextureSettings::rdo>("rdo", Attribute::Saved)
 		    .Field<&TextureSettings::zstdLevel>("zstdLevel", Attribute::Saved)
 		    .Field<&TextureSettings::mipmaps>("mipmaps", Attribute::Saved);
+		RegisterType<FeetSettings>("Cook.FeetSettings")
+		    .Field<&FeetSettings::left>("left", Attribute::Saved)
+		    .Field<&FeetSettings::right>("right", Attribute::Saved);
 		RegisterType<Settings>("Cook.Settings")
 		    .Field<&Settings::lod>("lod", Attribute::Saved)
 		    .Field<&Settings::meshlets>("meshlets", Attribute::Saved)
 		    .Field<&Settings::textures>("textures", Attribute::Saved)
 		    .Field<&Settings::uvSets>("uvSets", Attribute::Saved)
-		    .Field<&Settings::colorSets>("colorSets", Attribute::Saved);
+		    .Field<&Settings::colorSets>("colorSets", Attribute::Saved)
+		    .Field<&Settings::feet>("feet", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
