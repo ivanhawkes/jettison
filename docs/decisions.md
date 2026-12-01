@@ -616,6 +616,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   loses up to about 60% of a white metal's light at roughness 1; Turquin's scale gives it back, as
   Blender's default multiscatter GGX does, so a material drawn here matches the one authored there.
   [The principled lobes](rendering.md#the-principled-lobes)
+- **The Blender add-on converts anisotropy and absorption to glTF's meaning** (2026-12-01, J74's
+  close, the user's). Blender's Anisotropic stretches the roughness along the tangent and narrows it
+  across (Cycles' aspect, sqrt(1 - 0.9a)), glTF's strength only stretches it along, and a Volume
+  Absorption lets through exp(-(1 - c)ρd) where glTF's attenuation lets through c^(d/D); Blender's
+  exporter copies both across, so a ball authored in Blender drew 20.8 and 48.3 levels of 255 off
+  Cycles'. The add-on, renamed `jettison_gltf_export` for its wider work, writes the roughness and
+  strength of the equal glTF lobe and the colour exp(-(1 - c)) at the exporter's distance 1/ρ, so the
+  engine keeps glTF's lobes and the glTF means what Blender draws; following Blender's meanings in
+  the engine instead was rejected, as other glTF content would then draw wrong. [Authoring in
+  Blender](characters.md#authoring-in-blender)
 - **The principled BSDF is compared with Cycles** (2026-12-01, J74g). The reference for the
   Blender-made material balls is Blender's own render of them, Cycles on the CPU at a fixed seed and
   1024 samples: the Principled BSDF as Blender defines it, the same on any machine, with no GPU. EEVEE

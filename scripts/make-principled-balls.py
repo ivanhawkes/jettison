@@ -6,7 +6,7 @@
 # Nine balls in a three by three grid before a grey wall, each with one of the Principled BSDF's
 # lobes, as an artist sets them on the node: from the top left, transmission with an absorbing volume,
 # clear coat, sheen; a plain dielectric, a metal, specular tint and IOR; anisotropy, emission, and
-# subsurface (exported by the add-on, source/tools/blender/addons/jettison_gltf_subsurface.py). One
+# subsurface (exported by the add-on, source/tools/blender/addons/jettison_gltf_export.py). One
 # sun, a black world, and a camera placed as scene/principled.yaml's orbit camera places the engine's.
 #
 # It writes:
@@ -38,7 +38,7 @@ MODEL = os.path.join(CONTENT, 'models', 'props', 'principled-balls.glb')
 MATERIALS = os.path.join(CONTENT, 'materials', 'debug')
 FRAMES = os.path.join(ROOT, 'source', 'test', 'frames')
 ADDONS = os.path.join(ROOT, 'source', 'tools', 'blender', 'addons')
-ADDON = 'jettison_gltf_subsurface'
+ADDON = 'jettison_gltf_export'
 
 # scripts/capture.sh's frame and scene/principled.yaml's camera: 45 degrees vertically, this far in
 # front of the grid's centre, square on (Blender's -Y is glTF's +Z).

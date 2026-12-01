@@ -295,17 +295,23 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
 - **Export.** Shape keys keep ARKit's names; the glTF exporter writes them as morph targets with their
   names and their weight tracks as animations.
 - **Skin.** The exporter writes none of the Principled BSDF's subsurface, so the add-on
-  `source/tools/blender/addons/jettison_gltf_subsurface.py` carries the node's Subsurface Weight,
+  `source/tools/blender/addons/jettison_gltf_export.py` carries the node's Subsurface Weight,
   Radius and Scale into the material's extras as `subsurfaceWeight`, `subsurfaceRadius` and
   `subsurfaceScale`, and the cook makes them the skin's parameter ([the principled
   parameters](rendering.md#the-principled-parameters)). To install it, copy or symlink the file into
   Blender's user add-ons folder (`~/.config/blender/<version>/scripts/addons/`, or any folder added
   under Preferences, File Paths, Scripts), or install it from disk in Preferences, Add-ons, and
-  enable "Jettison glTF subsurface"; a headless run enables it with `addon_utils.enable`
-  (`scripts/make-subsurface-fixtures.py`). Then set the subsurface on the Principled BSDF and
+  enable "Jettison glTF export"; a headless run enables it with `addon_utils.enable`
+  (`scripts/make-export-fixtures.py`). Then set the subsurface on the Principled BSDF and
   export glTF as usual: the exporter's Custom Properties option need not be on, and a weight of 0 or
   a weight driven by a texture writes nothing. A custom property typed by hand on the material,
   of the same name, wins over the node.
+- **Anisotropy and absorption.** Blender and glTF mean different things by the Principled BSDF's
+  Anisotropic and by a Volume Absorption's colour, and Blender's exporter copies the values across,
+  so the same add-on writes the glTF that draws what Blender draws: the roughness across the tangent
+  and the strength that stretches it along, as Cycles shapes the lobe, and the attenuation colour
+  exp(-(1 - colour)) at the exporter's distance, 1 / density ([decided](decisions.md#rendering)).
+  A texture driving either is exported as it is; the anisotropy's rotation is the exporter's.
 
 ### Characters from MetaHuman
 

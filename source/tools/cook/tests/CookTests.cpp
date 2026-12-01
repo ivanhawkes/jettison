@@ -1360,7 +1360,7 @@ TEST_CASE(
     "A material's subsurface set only on Blender's Principled BSDF node, exported with the add-on, "
     "cooks to the same skin as one set by hand as custom properties")
 {
-	// Both files are Blender's own (scripts/make-subsurface-fixtures.py), a quad whose material is
+	// Both files are Blender's own (scripts/make-export-fixtures.py), a quad whose material is
 	// panel.
 	const auto skin = [](const char *name)
 	{
@@ -1378,6 +1378,41 @@ TEST_CASE(
 	// The radius times the scale by colour, and the weight: exact in single precision.
 	CHECK(byNode == std::vector<float>{0.0625f, 0.015625f, 0.0078125f, 0.75f});
 	CHECK(byNode == byHand);
+}
+
+
+TEST_CASE(
+    "Blender's anisotropy and volume absorption, converted by the add-on on export, cook to the glTF "
+    "values that draw what Blender draws")
+{
+	// Blender's own export (scripts/make-export-fixtures.py) of a panel of Roughness 0.5 and
+	// Anisotropic 0.8, transmitting, over a Volume Absorption of colour (0.8, 0.5, 0.2) and density 2.
+	const Fixture fixture{"export-conversion"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	const fs::path source = fs::path{JETTISON_COOK_TEST_DATA} / "export-conversion.glb";
+	fs::copy_file(source, fixture.source / "models" / "export-conversion.glb");
+	REQUIRE(fixture.Run().refusals.empty());
+	const CookedLibrary library{fixture.output / "models" / "export-conversion.panel.material.yaml"};
+
+	// Cycles stretches alpha to alpha / aspect along the tangent and narrows it to alpha * aspect
+	// across, aspect = sqrt(1 - 0.9 * 0.8); glTF's roughness is across, and its strength stretches it
+	// along.
+	const double alpha = 0.25;
+	const double aspect = std::sqrt(1.0 - (0.9 * 0.8));
+	const double across = alpha * aspect;
+	const auto file = Geometry::GltfFile::Parse(Read(source), "export-conversion.glb");
+	CHECK(file->Asset().materials[0].pbrData.roughnessFactor == doctest::Approx(std::sqrt(across)));
+	CHECK(
+	    library.parameters.at("anisotropy")[0] ==
+	    doctest::Approx(std::sqrt(((alpha / aspect) - across) / (1.0 - across))));
+
+	// Cycles lets through exp(-(1 - colour) * density * distance), glTF colour^(distance / 0.5).
+	const std::vector<float> volume = library.parameters.at("volume");
+	CHECK(volume[0] == doctest::Approx(std::exp(-0.2)));
+	CHECK(volume[1] == doctest::Approx(std::exp(-0.5)));
+	CHECK(volume[2] == doctest::Approx(std::exp(-0.8)));
+	CHECK(volume[3] == 0.5f);
+	CHECK(library.parameters.at("thickness")[0] == 0.5f);
 }
 
 
