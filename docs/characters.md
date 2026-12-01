@@ -13,14 +13,15 @@ It began from a Gemini transcript. Every claim in it was checked against this re
 ## Summary
 
 - **What it gives a game:**
-  - Blend shapes (glTF morph targets), driven by clips, by the game's code by name, and by lip-sync clips the cook makes from dialogue.
+  - Blend shapes (glTF morph targets), driven by clips, by the game's code by name, by tags, and by lip-sync clips authored in Blender, with wrinkle maps over them.
+  - Tag-based control: tags on a character choose its clips, layers and weights through a control file.
   - 1D and 2D blend spaces kept in step on sync markers.
   - Cross-fades and layers masked by joint.
   - A character controller in the simulation that walking reads.
   - Skin, eye and hair-card materials.
   - Two-bone IK and a look-at later.
 - **What it costs the core:**
-  - No new runtime dependency. The cook runs Rhubarb Lip Sync (MIT) as an outside program.
+  - No new runtime dependency, and no authoring tool: shapes, rigs, clips, lip sync and wrinkle data are made in Blender and replayed (decided 2026-12-01).
   - One new compute pass, which [J42](roadmap.md#j42) was going to build anyway.
   - The animation module's sampler grows from one clip to a blend of poses.
   - Physics gains a controller over Jolt's `CharacterVirtual`, which the pinned Jolt already ships.
@@ -54,6 +55,14 @@ The user's answers in the planning interview, 2026-11-25:
 | Character controller | The engine's, in physics, in this track |
 | ozz-animation | Not adopted; the engine's sampler is extended |
 | When | After the cook ([J37](history.md#j37)), before or beside J42 |
+
+**Revised on 2026-12-01, the user's.** Animation is authored in Blender and the engine replays it:
+lip sync is a Blender-authored clip played with the voice, not something the cook makes, and the engine
+builds no tool that makes animation. What plays is chosen by tags through a control file
+([tag-based control](#tag-based-control)). Faces gain wrinkle maps ([wrinkle maps](#wrinkle-maps)). The
+planning for both is under J52, which is now four steps, and J57 is folded into it
+([stages](#stages)). The engine also shades the principled BSDF Blender authors
+([J74](roadmap.md#j74)), which skin and wrinkles stand on.
 
 ## What exists today
 
@@ -134,6 +143,95 @@ A model may have several mesh nodes, each with its own skin or none, sharing one
 - **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override a layer's value for that name while set.
 - **Bounds.** A skinned draw is never culled, as today. A morphed draw that is not skinned has its bounds made each frame from its current weights: the rest bounds widened by each shape's largest delta (from the min and max glTF requires on every `POSITION` target) times the absolute value of its weight. That holds for any weight, negative or above one, which glTF does not forbid and cubic tracks overshoot to.
 
+### Wrinkle maps
+
+Creases a shape alone cannot carry (a brow's furrows, crow's feet, a nose's bunching) are normal
+detail faded in as the face moves into them, as Oat (2007) and Jimenez et al. (2011) do it and
+MetaHuman ships it: a few wrinkle normal maps over the face's own, each region of the face weighted
+on its own.
+
+- **Authored in Blender.** The wrinkle normal maps (one for compression and one for stretch is the
+  usual pair; MetaHuman uses three) and the region masks are textures the artist bakes. Which shapes
+  move which regions is data, since Blender's drivers do not export to glTF: the mesh's glTF
+  `extras` carry, for each region, the shapes that drive it and a gain. A wrinkle channel the artist
+  keys directly on Blender's timeline is a shape key with no deltas named `wrinkle.<region>`, whose
+  weight track glTF does export; the cook drops its empty target from the geometry and keeps its track
+  as the region's.
+- **Replayed.** Each frame a face's region weights are the sum of its shapes' weights times their
+  gains, plus the region's own track, plus what a tag sets ([tag-based control](#tag-based-control)) or
+  a sequence keys, clamped to 0 to 1. They go into a per-frame buffer by instance, so faces sharing a
+  material stay one batch.
+- **Shader requirements**, for the skin program's `WRINKLES` variant, real time:
+  1. **Tangent-space normal mapping** in the lit programs, with the vertex's tangent and its sign
+     ([J74](roadmap.md#j74)'s first step); the deform pass writes skinned and morphed tangents as it
+     does normals ([J52a](#j52-blend-shapes)'s tangent deltas).
+  2. **The wrinkle maps** as two-channel normal textures (BC5, the third component rebuilt), each
+     stored as a partial-derivative (slope) map, so blending is a weighted sum before one normalise,
+     the same in any order. Bound through the texture table, a slot each.
+  3. **The region masks**: one to four RGBA masks, a region a channel (up to sixteen), linear, at a
+     lower resolution than the normal maps.
+  4. **The weights by instance**: up to sixteen floats a face, read by instance index from the frame's
+     buffer, never a material parameter, which would split the batch.
+  5. **The blend**: for each wrinkle map, its weight at the pixel is the masks' regions times their
+     weights, summed and clamped; the wrinkle slopes, so weighted, are added to the base map's
+     slopes and the sum normalised, then the detail normal applied in the tangent frame.
+  6. **Optional colour and cavity**: a wrinkle albedo or cavity term darkening the creases and a
+     small roughness change with the same weights, as MetaHuman's wrinkle albedo does.
+  7. **Specular anti-aliasing**: animated creases shimmer under a sharp highlight, so the roughness
+     is widened by the blended normal's variance (Toksvig, or the slope maps' own mip variance).
+  8. **Every pass that shades normals reads them**: the opaque pass, and the prepass where it writes
+     normals; the cascades do not. Faces are skinned and stay on the indexed path
+     ([J40](history.md#j40)), so no meshlet variant is needed.
+  9. **Cost on faces alone**: two to three normal fetches and one to four mask fetches more a pixel,
+     paid only by the `WRINKLES` variant.
+  10. **Debug views**: the region weights and the blended wrinkle weight as colours.
+
+### Tag-based control
+
+What plays on a character is chosen by tags, as the user decided on 2026-12-01: a game, a script or
+a sequence says what the character is doing or feeling, and the character's control file says what
+that looks like. It selects among the players and layers below (J53); it is not a graph, and the
+game's code can still drive a layer directly.
+
+- **Tags.** An `AnimationTagsComponent` holds an entity's tags, dotted names held as string ids
+  (`face.mood.angry`, `speech`, `body.seated`); a query for `face.mood` matches every tag under
+  it. Game code sets them through the component, scripts through the script API, a sequence by a
+  track that holds a tag over a span ([J22](roadmap.md#j22)), a clip event for a time it names, and a
+  dialogue line while its voice plays (`speech` and the line's own tag).
+- **The control file** (`.control.yaml`, a resource, hot-reloaded) is a list of rules in order.
+  Each has a condition (`all`, `any` and `none` of tags) and what it does while it holds: play a
+  clip on a layer (`face`, `upper`, `base`, or one the file names with its joint or shape mask) with
+  a fade in and out, a weight, a speed and whether it loops; set shapes or wrinkle regions to weights;
+  or play a clip in step with the voice (lip sync). On each layer the first rule that holds wins, so
+  the outcome is the same every run; when the winner changes, the layer cross-fades (J53).
+- **Faces in layers.** A blink and idle layer, an expression layer chosen by mood tags and a speech
+  layer masked to the mouth's shapes combine as layers do: an upper layer's masked shapes override
+  the ones below, the others pass through.
+- **Presentation only.** Tags and the control are evaluated in the frame, never saved, and no rule
+  changes the simulation; a tag that matters to gameplay is the game's own state, mirrored into the
+  component.
+
+### Authoring in Blender
+
+Shapes, rigs, clips, lip sync and wrinkle data are made in Blender (decided 2026-12-01) and the engine
+builds no tool that makes them. What follows is guidance for the art pipeline, from the research of
+2026-12-01, not engine work:
+
+- **Shapes from a neutral head.** The usual route transfers a template's ARKit or FACS shapes to a new
+  head: register the template to the head by landmarks and a non-rigid fit, then deformation transfer
+  (Sumner and Popović, 2004); with a shared topology the template's deltas apply directly, as NVIDIA's
+  Audio2Face-3D pipeline does. Learned auto-riggers (RigAnyFace, NeurIPS 2025; OmniFaceRig, 2026, with
+  teeth, gums and tongue) make a FACS rig from a neutral mesh; their code and licences need checking.
+- **Lip sync.** Rhubarb Lip Sync (MIT) gives mouth shapes from audio and text, and has Blender
+  add-ons; NVIDIA's Audio2Face-3D, open since 2025, gives ARKit weights from audio with emotion, under
+  NVIDIA's licence. Either result is baked to shape-key keyframes and exported as a clip. Visemes need
+  coarticulation (overlapping shapes eased in and out) for speech to read as speech.
+- **Wrinkles.** Wrinkle normal maps are baked from sculpted expressions; which shapes drive which region
+  can be found from the mesh's tension (edges compressed or stretched against the neutral), as Blender
+  Studio's procedural wrinkles and Raman et al. (2023) do, then written as the mesh's extras.
+- **Export.** Shape keys keep ARKit's names; the glTF exporter writes them as morph targets with their
+  names and their weight tracks as animations.
+
 ### The deform pass
 
 One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](roadmap.md#j52)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. The joints' part is built ([J51](history.md#j51)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
@@ -161,9 +259,9 @@ One compute pass, early in the frame, writes each animated instance's posed vert
 
 ### Lip sync
 
-- **Authored.** A dialogue line's audio in the source tree may have a settings file. It gives the line's text, its language, and the model's mouth mapping if not the default.
-- **Cooked.** The cook runs Rhubarb on the audio, given the text, with PocketSphinx for English and the phonetic recogniser otherwise. It maps Rhubarb's mouth shapes to ARKit-named weights through a table in the engine's defaults, which a game may override. It writes a clip file of weight tracks named after the audio. Rhubarb's version, from `rhubarb --version`, is part of a line's cook key. A machine without Rhubarb records the line as cooked without lip sync and deletes any lip-sync clip an earlier cook left, with a warning, so the rest of the cook still runs. A later cook with Rhubarb present sees a key change and cooks the line again. The clip file format gains weight tracks, addressed by shape name rather than node.
-- **Played** on the face layer. The clip's time follows the voice's play position, which audio reports, or J57 adds.
+- **Authored in Blender** (decided 2026-12-01): a line's lip sync is a clip of ARKit-named shape weights, keyed by hand or baked from a tool the artist runs ([authoring in Blender](#authoring-in-blender)), exported with the face or as a clip file beside the line's audio. The engine makes none.
+- **Found.** A dialogue line names its audio and its lip-sync clip; a line with none plays its voice with the face at rest.
+- **Played** on the speech layer, masked to the mouth's shapes, through the control file's voice rule ([tag-based control](#tag-based-control)). The clip's time follows the voice's play position, which audio reports ([J21](roadmap.md#j21)), so a voice that starts late or stalls keeps the mouth with it.
 
 ### Skin, eyes and hair
 
@@ -214,13 +312,15 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | ID | Stage | Needs | Effort |
 | --- | --- | --- | --- |
 | J51 | The deform pass and rigs with several meshes | J37 | 2 to 3 weeks |
-| J52 | Blend shapes | J51 | 2 to 3 weeks |
+| J52a | Blend shapes | J51 | 2 to 3 weeks |
+| J52b | Wrinkle maps | J52a, J74's normal mapping | 1 to 2 weeks |
+| J52c | Lip sync replayed with the voice (J57 folded in) | J52a, J53 | 1 week |
+| J52d | Tag-based control | J53 | 2 weeks |
 | J53 | Poses, cross-fades and layers | J51 | 1 to 2 weeks |
 | J54 | Clip events from the cook, sync markers and clip velocity | J37, J53 | 1 to 2 weeks |
 | J55 | Blend spaces | J54 | 2 to 3 weeks |
 | J56 | The character controller | | 2 to 3 weeks |
-| J57 | Lip sync at cook time | J52, J53 | 1 to 2 weeks |
-| J58 | Skin and eyes | J37 | 2 to 3 weeks |
+| J58 | Skin and eyes | J37, J74's normal mapping | 2 to 3 weeks |
 | J59 | Hair cards and alpha-tested materials | J51 | 2 to 3 weeks |
 | J60 | Two-bone IK and look-at, later | J53, J56 | 2 weeks |
 
@@ -229,11 +329,15 @@ About 4 to 6 months in all. J56 stands apart, so it can be built at any time; J5
 ```mermaid
 flowchart LR
     J37 --> J51
-    J51 --> J52 --> J57
-    J53 --> J57
+    J51 --> J52a --> J52b
+    J74a["J74a (normal mapping)"] --> J52b
+    J74a --> J58
+    J52a --> J52c
+    J53 --> J52c
+    J53 --> J52d
+    J52d -. "voice rule" .-> J52c
     J51 --> J53 --> J54 --> J55
     J37 --> J54
-    J37 --> J58
     J51 --> J59
     J56 -. "walking acceptance" .-> J55
     J53 --> J60
@@ -258,10 +362,14 @@ Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rende
 
 ### J52. Blend shapes
 
+Four steps, planned on 2026-12-01 around what Blender authors and the engine replays.
+
+#### J52a. Blend shapes
+
 - **Delivers.**
   - Targets read, sparse included, with their names.
   - The cook's remapping, levels of detail, quantisation and tangent deltas.
-  - The by-vertex delta buffer and the morph in the deform pass.
+  - The by-vertex delta buffer and the morph in the deform pass, with tangents.
   - Weight tracks.
   - `ShapeWeightsComponent` by name, with a console line to set one.
   - Morph-only bounds.
@@ -270,6 +378,32 @@ Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rende
   - The animation suite samples a weights clip.
   - Reference views of the generated face at rest, with `jawOpen` at 1, and mid-clip.
   - A generated stress model, with many shapes over one mesh, read and drawn.
+
+#### J52b. Wrinkle maps
+
+- **Delivers.** The design in [wrinkle maps](#wrinkle-maps): the regions and their drivers read from the mesh's extras, `wrinkle.<region>` tracks kept as region tracks, the region weights by instance each frame, and the skin program's `WRINKLES` variant meeting the shader requirements listed there.
+- **Exit criterion.**
+  - The animation suite computes region weights from shape weights, a region's track and a set value, clamped, the same in any order.
+  - Reference views of the generated face with a brow raised and a squint, wrinkles on and off, and the debug view of the weights.
+  - Two faces with one material, posed differently, are one batch.
+
+#### J52c. Lip sync replayed with the voice
+
+J57 folded in (2026-12-01): nothing is cooked from audio.
+
+- **Delivers.** A dialogue line's lip-sync clip, authored in Blender, found beside its audio; played on the speech layer, masked to the mouth's shapes, its time following the voice's play position.
+- **Exit criterion.**
+  - A test line's clip stays within a frame of its voice through a late start and a stall.
+  - A reference view of the face mid-line.
+  - A line with no clip plays its voice with the face at rest, with no error.
+
+#### J52d. Tag-based control
+
+- **Delivers.** The design in [tag-based control](#tag-based-control): `AnimationTagsComponent` with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
+- **Exit criterion.**
+  - The animation suite picks the same rule for a tag set every run, ties by order, matches a parent tag, and cross-fades when the winner changes.
+  - A sequence's tag track turns a face from neutral to angry and back in a reference sequence.
+  - The ground sample's walker sits when tagged `body.seated`, its face blinking on its own layer.
 
 ### J53. Poses, cross-fades and layers
 
@@ -329,16 +463,7 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
 
 ### J57. Lip sync at cook time
 
-- **Delivers.**
-  - Rhubarb run by the cook, with text and language from the line's settings.
-  - The default mouth mapping to ARKit names.
-  - Weight tracks in clip files.
-  - Playback following the voice's position.
-  - Rhubarb added to the devenv shell, or the skip with its warning.
-- **Exit criterion.**
-  - The cook suite turns a short fixture line into a clip whose mouth shapes match Rhubarb's output for it.
-  - A reference view of the face mid-line.
-  - The cook with Rhubarb missing warns, finishes and deletes a stale clip; a cook after Rhubarb is installed cooks the line again.
+Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sync is authored in Blender and replayed, and the cook runs no lip-sync tool.
 
 ### J58. Skin and eyes
 
@@ -394,6 +519,8 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
 | [J44](roadmap.md#j44) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](roadmap.md#j49) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
 | [J21](roadmap.md#j21) | Lip sync needs a voice's play position from audio |
+| [J74](roadmap.md#j74) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
+| [J22](roadmap.md#j22) | A sequence's tag tracks and keyed weights drive faces (J52d) |
 | [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |
 | [Dense geometry](dense-geometry-and-ray-tracing.md) | Its "no alpha-tested geometry" holds until J59; its deforming meshes come from J51 |
 
@@ -416,7 +543,16 @@ Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](phy
 - glTF 2.0 specification, Morph Targets: https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#morph-targets
 - KHR_mesh_quantization: https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_mesh_quantization
 - glTF-Blender-IO, export options: https://github.com/KhronosGroup/glTF-Blender-IO/blob/main/addons/io_scene_gltf2/__init__.py
-- Rhubarb Lip Sync: https://github.com/DanielSWolf/rhubarb-lip-sync
+- Rhubarb Lip Sync (a Blender-side tool, not the engine's): https://github.com/DanielSWolf/rhubarb-lip-sync
+- Oat, "Animated Wrinkle Maps", SIGGRAPH 2007 course notes: https://www.advances.realtimerendering.com/s2007/Oat%20-%20Wrinkles%20-%20Course%20notes%20(SIGGRAPH%202007).pdf
+- Jimenez et al., "Practical and Realistic Facial Wrinkles Animation", *GPU Pro 2*, 2011: https://www.iryoku.com/wrinkles
+- Unity, "Wrinkle Maps in The Blacksmith": https://unity.com/blog/technology/wrinkle-maps-in-the-blacksmith
+- Blender Studio, procedural wrinkles: https://studio.blender.org/blog/procedural-wrinkles/
+- Raman et al., "Mesh-Tension Driven Expression-Based Wrinkles for Synthetic Faces", WACV 2023: https://openaccess.thecvf.com/content/WACV2023/papers/Raman_Mesh-Tension_Driven_Expression-Based_Wrinkles_for_Synthetic_Faces_WACV_2023_paper.pdf
+- Sumner and Popović, "Deformation Transfer for Triangle Meshes", SIGGRAPH 2004
+- NVIDIA, "Audio2Face-3D: Audio-driven Realistic Facial Animation For Digital Avatars", 2025: https://arxiv.org/abs/2508.16401
+- RigAnyFace, NeurIPS 2025: https://arxiv.org/abs/2511.18601
+- OmniFaceRig, 2026: https://arxiv.org/abs/2606.08043
 - ozz-animation: https://github.com/guillaumeblanc/ozz-animation
 - Apple, ARFaceAnchor.BlendShapeLocation (the 52 names): https://developer.apple.com/documentation/arkit/arfaceanchor/blendshapelocation
 - Penner and Borshukov, "Pre-Integrated Skin Shading", *GPU Pro 2*, 2011

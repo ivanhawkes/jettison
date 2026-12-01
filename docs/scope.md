@@ -192,7 +192,7 @@ How: [rendering](rendering.md), and
 | --- | --- | --- |
 | Clustered forward on Vulkan | In | Material variety, lit transparency and MSAA without a G-buffer, on dynamic rendering and a declared pass list |
 | Deferred shading | Out | Clustered forward serves the same lights without a G-buffer |
-| Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture |
+| Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, subsurface) as Blender exports them to glTF are open ([J74](roadmap.md#j74)) |
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
 | Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds |
 | Directional sun and its shadows | In | Cascaded shadow maps, stable under a moving camera |
@@ -267,12 +267,14 @@ How: [animation and cinematics](animation.md).
 | Transform animation | In | Keyframed position, rotation and scale tracks on any scene entity |
 | Poses, forward kinematics | In | The hierarchy evaluation the sampler already does; not a public system |
 | Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](roadmap.md#j22)) |
-| ozz-animation, tag-based selection | Out | The engine's own sampler, extended to blends and layers, serves its characters; ozz's IK solvers are a reference for [J60](roadmap.md#j60) |
-| Blend shapes | Open | glTF morph targets, driven by clips, by the game's code by name and by lip sync ([J52](roadmap.md#j52), [characters](characters.md)) |
+| ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; ozz's IK solvers are a reference for [J60](roadmap.md#j60) |
+| Tag-based animation control | Open | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](roadmap.md#j52)) |
+| Animation authoring tools | Out | Shapes, rigs, clips, lip sync and wrinkle weights are made in Blender; the engine replays them (decided 2026-12-01) |
+| Blend shapes | Open | glTF morph targets, driven by clips, by the game's code by name, by tags and by lip sync, with wrinkle maps ([J52](roadmap.md#j52), [characters](characters.md)) |
 | Blend spaces, cross-fades, layers | Open | 1D and 2D blend spaces kept in step on sync markers, cross-fades and layers by joint mask ([J53](roadmap.md#j53) to [J55](roadmap.md#j55)) |
 | Root motion | Out | Animation never moves the simulation; locomotion plays in place, its rate matched to the controller's speed |
 | Animation state machines and graphs | Out | The game's code chooses what each layer plays |
-| Lip sync | Open | Made by the cook from dialogue audio with Rhubarb Lip Sync ([J57](roadmap.md#j57)) |
+| Lip sync | Open | Authored in Blender as a clip of shape weights, replayed in step with the voice ([J52c](roadmap.md#j52)) |
 | Two-bone IK, look-at | Open | Later, after blend spaces ([J60](roadmap.md#j60)) |
 | Crowds of animated characters | Out | Each animated instance has its own vertices: dozens, not hundreds |
 

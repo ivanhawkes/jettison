@@ -93,9 +93,11 @@ within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300
 needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
-**Next.** Nothing placed is open: the next delivery is the user's to place. The follow-up at hand is
-the CPU's share of the frame, [J72](#j72); Manifest's queue starts at
-[L01](../../manifest/docs/delivery-order.md#l01).
+**Next.** The CPU's share of the frame, [J72](#j72), taken up on 2026-12-01, has its first round done.
+Planned the same day, not yet placed: the principled BSDF Blender authors, [J74](#j74), whose first
+step, normal mapping, the faces' wrinkle maps and skin stand on; and the characters track's blend
+shapes, [J52](#j52), now four steps around animation authored in Blender and replayed under tag-based
+control. Manifest's queue starts at [L01](../../manifest/docs/delivery-order.md#l01).
 
 ## Waiting on you
 
@@ -417,7 +419,6 @@ palette](ui.md)). `em` draws in Roboto Italic.
 | Planets' own shadows | Past the shadow distance (an object in eclipse), by an analytic test against the bodies. |
 | A program's descriptor read again | A program's SPIR-V is read again as it changes ([programs reloaded](rendering.md#programs-reloaded)); its `.program.yaml`, which names its stages and the parameters its materials set, is not. |
 | Cube maps and texture arrays in files | |
-| Normal mapping in `mesh` | Waits for tangent-space vertex data, which `math/Tangents.h` makes. A planet builds its frame from the sphere and does not need it. |
 | Air over a mesh | The haze is the planet's own surface's and the sky's, not that of a mesh within the air, nor of a transparent draw. Two bodies' air and rings are not sorted where they overlap on the screen. |
 | The environment capture's planets | The capture draws a body as a sphere of its mesh's colour, without its maps or clouds. |
 | A gas giant's bands | The test content's Corva is one colour under its air. |
@@ -455,6 +456,41 @@ single model or texture in. [J70](history.md#j70) loads a model's library materi
 fade has a whole model to show.
 
 **Feature doc:** [rendering](rendering.md#models-and-textures).
+
+<a id="j74"></a>
+### J74. The principled BSDF
+
+**What remains.** Materials authored in Blender's Principled BSDF drawn as authored, added by the
+user on 2026-12-01. Blender's glTF exporter writes the Principled BSDF as glTF's metallic-roughness
+core and its `KHR_materials_*` extensions, so the workflow is Blender to glTF to the cook's library
+materials to the shaders, and that is the interchange the engine reads. In steps:
+
+| Step | What it is |
+| --- | --- |
+| J74a. Normal mapping in `mesh` | The cooked tangent and its sign carried in the vertex and through the deform pass, and tangent-space normal maps in the lit programs and their meshlet variants (moved here from [J27](#j27)). Wrinkle maps ([J52b](#j52)) and skin ([J58](#j58)) stand on it. |
+| J74b. The parameters | The cook reads `KHR_materials_emissive_strength`, `_ior`, `_specular`, `_clearcoat`, `_sheen`, `_anisotropy`, `_transmission`, `_volume` and `_diffuse_transmission` (fastgltf parses them) into the library material, with their textures; a material file sets the same names. A material's parameter block grows to hold them; textures go through the texture table. |
+| J74c. The opaque lobes | `brdf.glsl` gains specular level and tint from the IOR, a clear coat over the base, sheen (Charlie), anisotropic GGX and multiple-scattering energy compensation; the image-based lighting gains the coat's second specular sample, a sheen lookup table and the anisotropic bent normal. Each lobe is a program variant, so a material pays only for the lobes it uses, and the meshlet variants follow. |
+| J74d. Transmission and volume | Rough refraction through a thin or thick surface from a copy of the opaque pass's colour, with Beer's law attenuation, on the transparent pass ([transparency](rendering-effects.md#transparency)). |
+| J74e. Subsurface | Blender's subsurface weight and radius mapped to the pre-integrated skin of [J58](#j58), for faces; general subsurface (wax, marble) stays out until a scene asks. |
+
+Iridescence, thin film and Blender's procedural nodes stay out: a node graph is baked to textures in
+Blender before export. It is done when a Blender-made fixture of material balls, one a lobe, exported
+to glTF, draws within the reference fuzz of the same balls drawn by a reference renderer at the same
+view (Khronos' glTF Sample Viewer, or Blender's EEVEE, chosen in the step), and `BrdfTests` checks
+each new lobe's source against `brdf-reference.py`.
+
+**Why.** The user's art is authored in Blender's Principled BSDF. Today only the metallic-roughness
+core is drawn, so a coat, a sheen, a tinted specular or glass authored there is lost or flattened, and
+skin and wrinkles need normal mapping, which `mesh` does not do yet.
+
+**What exists.** `brdf.glsl`, glTF's metallic-roughness model, tested as C++ against reference values
+(`BrdfTests.cpp`, `scripts/brdf-reference.py`); image-based lighting from the sky's capture with a
+split-sum lookup table; the material library and the cook's reading of glTF materials
+([J65](history.md#j65), [J70](history.md#j70)); tangents made by MikkTSpace in the cook and stored in
+the cooked vertex ([J37](history.md#j37)); the texture table ([J68](history.md#j68)); the `glass`
+program for transparency.
+
+**Feature doc:** [rendering](rendering.md#materials-and-programs).
 
 ## Tier 5: the engine's own samples
 
@@ -509,12 +545,12 @@ backlog's tiers until the user places it, after [J37](history.md#j37) and before
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
-| <a id="j52"></a>J52. Blend shapes | glTF morph targets read, cooked and applied in the deform pass; weight tracks; weights set by name. | J51 | — |
+| <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52a:** glTF morph targets read, cooked and applied in the deform pass with their tangents; weight tracks; weights set by name. **J52b:** wrinkle maps, regions weighted from the shapes, from keyed tracks and from tags, under the shader requirements in [characters](characters.md#wrinkle-maps). **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). **J52d:** tag-based control: tags on a character choose its clips, layers, shape and wrinkle weights through a control file. | J51; J52b also J74a; J52c and J52d J53 | J52b reads [J74](#j74)'s normal mapping; J52d's tags are set by [J22](#j22)'s sequences |
 | <a id="j53"></a>J53. Poses, cross-fades and layers | Clips sampled to poses and blended; a changed clip fades from the current pose; layers by joint mask. | J51 | Takes [J20](#j20)'s cross-fade row |
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Events in cooked glTF clips; foot contacts and each clip's speed found by the cook. | J37, J53 | Takes [J20](#j20)'s glTF-clip-events row |
 | <a id="j55"></a>J55. Blend spaces | 1D and 2D blend spaces in files, kept in step on sync markers, at a rate matched to speed; the ground sample's walker. | J54 | — |
-| <a id="j57"></a>J57. Lip sync at cook time | Rhubarb Lip Sync run by the cook on dialogue audio, mapped to ARKit-named shapes, played with the voice. | J52, J53 | A voice's play position from [J21](#j21)'s audio |
-| <a id="j58"></a>J58. Skin and eyes | Pre-integrated skin and an eye material. | J37 | — |
+| <a id="j57"></a>J57. Lip sync at cook time | Folded into J52c on 2026-12-01: lip sync is authored in Blender and replayed; the cook runs no lip-sync tool. | — | — |
+| <a id="j58"></a>J58. Skin and eyes | Pre-integrated skin and an eye material; skin is the principled BSDF's subsurface on faces. | J37, J74a | [J74](#j74)e maps Blender's subsurface to it |
 | <a id="j59"></a>J59. Hair cards and alpha-tested materials | The first alpha-tested materials, in the raster passes and as non-opaque geometry for ray queries. | J51 | [J44](#j44)'s shadow rays; [J49](#j49)'s dither |
 | <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, [J56](history.md#j56) | — |
 

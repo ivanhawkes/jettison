@@ -764,6 +764,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   clip moves the simulation, so animation stays presentation. [Characters](characters.md)
 - **Players, cross-fades and layers, chosen by the game's code** (2026-11-25, the user's). No
   animation state machine or graph is built. [Characters](characters.md)
+- **Animation is authored in Blender; the engine replays it** (2026-12-01, the user's). Shapes,
+  rigs, clips, lip sync and wrinkle weights are made in Blender and exported; the engine builds no
+  tool that makes animation (no shape generation, no lip-sync solving). It replays what was authored,
+  and a tag-based control chooses what plays: tags on an entity select clips, layers and weights
+  through a control file, as a selector over the same players and layers, not a graph.
+  [Characters](characters.md#tag-based-control)
 - **The engine's sampler is extended, ozz-animation not adopted** (2026-11-25, the user's). Blends,
   masks and sync markers are small beside the clips, events, cook and reference frames they keep as
   one system. [Characters](characters.md)
@@ -775,8 +781,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and shape weights addressed by name. [Characters](characters.md)
 - **Faces use ARKit's 52 shape names** (2026-11-25, the user's), so lip sync, expressions and capture
   data serve every face. [Characters](characters.md)
-- **Lip sync is made by the cook** (2026-11-25, the user's) with Rhubarb Lip Sync, an outside program
-  under MIT, from each line's audio and text, as a clip. [Characters](characters.md)
+- **Lip sync is authored in Blender, and replayed with the voice** (2026-12-01, the user's),
+  replacing the cook's Rhubarb run (2026-11-25): a line's lip sync is a clip of shape weights made in
+  Blender, by hand or with whatever add-on the artist prefers, and the engine plays it in step with
+  the line's audio. [Characters](characters.md#lip-sync)
 - **Skin is pre-integrated; hair is alpha-tested cards** (2026-11-25, the user's). Neither adds a
   pass or a buffer to the forward renderer; hair brings the first alpha-tested materials and
   non-opaque ray-query geometry. [Characters](characters.md)
@@ -845,6 +853,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Process
 
+- **Blender is the content tool** (2026-12-01, the user's). Asset content is made in Blender wherever
+  Blender can make it (models, Principled BSDF materials, rigs, shape keys, clips, lip sync, wrinkle
+  data), so the engine can ship with no editing tools if Blender covers what is needed. The engine
+  reads, cooks, replays and controls what Blender exports; a need Blender cannot meet is raised before
+  an engine tool is planned. [Characters](characters.md#authoring-in-blender),
+  [J74](roadmap.md#j74)
 - **The engine is genre-neutral, and its examples are separate** (2026-11-15). Jettison provides
   capabilities for several kinds of game; a game's rules, content and policy are its own, and the
   engine's samples live in sample and test targets the engine cannot depend on. It supersedes older
