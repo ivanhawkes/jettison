@@ -37,11 +37,11 @@ void Stepper::RunSteps(int steps)
 		// The state before the last step is what the frame interpolates from. With one step it is
 		// the state the last frame ended on, which Current already holds.
 		if (step == steps - 1 && steps > 1)
-			m_nextPrevious = Capture(m_world);
+			Capture(m_world, m_nextPrevious);
 		m_world.Step();
 	}
 	if (steps > 0)
-		m_nextCurrent = Capture(m_world);
+		Capture(m_world, m_nextCurrent);
 }
 
 
@@ -50,15 +50,20 @@ void Stepper::Publish()
 	m_alpha = m_nextAlpha;
 	if (m_steps == 0)
 		return;
-	m_previous = m_steps == 1 ? std::move(m_current) : std::move(m_nextPrevious);
-	m_current = std::move(m_nextCurrent);
+	// Swapped round rather than moved, so the snapshots let go of are captured into next with the
+	// memory they hold.
+	if (m_steps == 1)
+		std::swap(m_previous, m_current);
+	else
+		std::swap(m_previous, m_nextPrevious);
+	std::swap(m_current, m_nextCurrent);
 	m_steps = 0;
 }
 
 
 void Stepper::Resync()
 {
-	m_current = Capture(m_world);
+	Capture(m_world, m_current);
 	m_previous = m_current;
 }
 } // namespace Jettison::Sim

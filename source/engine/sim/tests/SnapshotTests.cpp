@@ -141,6 +141,11 @@ TEST_CASE("Sim: a snapshot holds every transform, sorted, at the step it was tak
 	CHECK(again.Find(reused)->position.x == 5.0);
 	CHECK(again.Find(entt::entity{1}) == nullptr);
 	CHECK(again.Find(entt::entity{1000}) == nullptr);
+
+	// Sorted by identifier, the reused index's later version comes last, behind a higher index.
+	REQUIRE(again.transforms.back().entity == reused);
+	REQUIRE(again.Find(entt::entity{2}) != nullptr);
+	CHECK(again.Find(entt::entity{2})->position.x == 20.0 + kStep);
 }
 
 

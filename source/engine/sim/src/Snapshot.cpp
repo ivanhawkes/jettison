@@ -101,9 +101,18 @@ const Transform *Snapshot::Find(entt::entity entity) const
 Snapshot Capture(const SimWorld &world)
 {
 	Snapshot snapshot;
+	Capture(world, snapshot);
+	return snapshot;
+}
+
+
+void Capture(const SimWorld &world, Snapshot &snapshot)
+{
 	snapshot.step = world.Clock().Step();
 	snapshot.time = world.Clock().Now();
 	const auto view = world.Registry().view<const Transform>();
+	snapshot.transforms.clear();
+	snapshot.slots.clear();
 	snapshot.transforms.reserve(view.size());
 	const auto &registry = world.Registry();
 	for (const auto [entity, transform] : view.each())
@@ -114,9 +123,11 @@ Snapshot Capture(const SimWorld &world)
 	std::ranges::sort(snapshot.transforms, {}, Identifier);
 	if (!snapshot.transforms.empty())
 	{
-		snapshot.slots.assign(
-		    static_cast<std::size_t>(entt::to_entity(snapshot.transforms.back().entity)) + 1,
-		    Snapshot::kNoSlot);
+		// By the highest index, which a version sorts ahead of: not always the last.
+		std::size_t indices = 0;
+		for (const TransformSample &sample : snapshot.transforms)
+			indices = std::max(indices, static_cast<std::size_t>(entt::to_entity(sample.entity)) + 1);
+		snapshot.slots.assign(indices, Snapshot::kNoSlot);
 		for (std::size_t slot = 0; slot < snapshot.transforms.size(); ++slot)
 			snapshot
 			    .slots[static_cast<std::size_t>(entt::to_entity(snapshot.transforms[slot].entity))] =
@@ -124,7 +135,6 @@ Snapshot Capture(const SimWorld &world)
 	}
 	for (const SimWorld::ShownComponent &shown : world.Shown())
 		shown.capture(registry, snapshot.shown[shown.type]);
-	return snapshot;
 }
 
 

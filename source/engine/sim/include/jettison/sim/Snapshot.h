@@ -125,6 +125,9 @@ struct Snapshot
 
 Snapshot Capture(const SimWorld &world);
 
+// The same into a snapshot, reusing what it holds: what a stepper capturing every step does.
+void Capture(const SimWorld &world, Snapshot &into);
+
 // The entity's transform alpha of the way from previous to current: the position along the line,
 // the orientation along the shorter arc. An entity only current has (made by the last step) is
 // where current has it, with nothing to come from; one only previous has (destroyed by the last

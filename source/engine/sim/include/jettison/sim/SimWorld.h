@@ -249,13 +249,23 @@ class SimWorld
 		    {entt::type_hash<T>::value(),
 		     [](const entt::registry &registry, std::any &samples)
 		     {
-			     std::vector<ComponentSample<T>> copied;
-			     for (const auto [entity, value] : registry.view<const T>().each())
-				     copied.push_back({entity, value});
+			     // Into the copies the snapshot already holds, so a capture into a snapshot used before
+			     // reuses its memory, strings' included.
+			     auto *copied = std::any_cast<std::vector<ComponentSample<T>>>(&samples);
+			     if (copied == nullptr)
+				     copied = &samples.emplace<std::vector<ComponentSample<T>>>();
+			     const auto view = registry.view<const T>();
+			     copied->resize(view.size());
+			     std::size_t at = 0;
+			     for (const auto [entity, value] : view.each())
+			     {
+				     (*copied)[at].entity = entity;
+				     (*copied)[at].value = value;
+				     ++at;
+			     }
 			     std::ranges::sort(
-			         copied, {},
+			         *copied, {},
 			         [](const ComponentSample<T> &sample) { return entt::to_integral(sample.entity); });
-			     samples = std::move(copied);
 		     },
 		     [](const Snapshot &snapshot, entt::entity entity) -> const void *
 		     { return snapshot.Get<T>(entity); }});

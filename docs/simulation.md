@@ -157,7 +157,9 @@ frame (`App::Game::StepsBesideFrame`) has the shell call them apart: `Accumulate
 the main thread, `RunSteps` runs them on a thread of their own while the frame draws the snapshots
 published before them, writing only the world and snapshots not yet published, and `Publish` makes
 those `Previous`, `Current` and `Alpha` once the shell has waited for them, at the next frame's start
-or when anything reaches the world first. The world steps to the same states either way, and the
+or when anything reaches the world first. The stepper's snapshots are swapped round rather than made
+anew, and `Capture(world, into)` fills one with the memory it already holds, so a step's capture
+allocates nothing once the world's size is steady. The world steps to the same states either way, and the
 frame shows them one frame later ([the frame](app-shell.md#the-frame)).
 
 `Sim::Interpolate` moves the position along the line and the orientation along the shorter arc. An
