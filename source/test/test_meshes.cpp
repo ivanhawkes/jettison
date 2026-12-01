@@ -1479,6 +1479,7 @@ std::vector<std::byte> WriteFace()
 			    static_cast<float>(moved.size()) < kSparseShare * static_cast<float>(deltas.size()))
 			{
 				std::vector<glm::vec3> values;
+				values.reserve(moved.size());
 				for (const std::uint32_t vertex : moved)
 					values.push_back(deltas[vertex]);
 				const std::size_t indices = glb.AddView(moved);

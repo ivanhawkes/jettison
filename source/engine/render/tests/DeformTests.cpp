@@ -667,6 +667,7 @@ TEST_CASE("Deform: a morphed draw's bounds hold its vertices at any weight, belo
 	const fastgltf::Primitive &primitive = asset.meshes[0].primitives[0];
 	const auto positions = Vec3s(asset, primitive.findAttribute("POSITION")->accessorIndex);
 	std::vector<std::vector<glm::vec3>> deltas;
+	deltas.reserve(primitive.targets.size());
 	for (const auto &target : primitive.targets)
 		deltas.push_back(Vec3s(
 		    asset, std::ranges::find(target, "POSITION", &fastgltf::Attribute::name)->accessorIndex));
@@ -676,6 +677,7 @@ TEST_CASE("Deform: a morphed draw's bounds hold its vertices at any weight, belo
 	     {std::pair{-2.0f, -0.5f}, std::pair{1.0f, 3.0f}, std::pair{-3.0f, 3.0f}})
 	{
 		std::vector<float> weights;
+		weights.reserve(deltas.size());
 		for (std::size_t target = 0; target < deltas.size(); ++target)
 			weights.push_back(values.Next(low, high));
 		const float radius = MorphedRadius(*model, weights);
