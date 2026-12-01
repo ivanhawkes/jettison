@@ -558,6 +558,20 @@ the sheen's albedo scaling reads the view's albedo alone, not the light's too; t
 environment is the GGX-prefiltered cube's, not a Charlie-prefiltered one; and the coat is not
 compensated for multiple scattering.
 
+<a id="the-comparison-with-blender"></a>**The comparison with Blender.** `scripts/make-principled-balls.py`
+builds nine balls in Blender, each with one lobe set on the Principled BSDF as an artist sets it
+(transmission with an absorbing volume, clear coat, sheen; a plain dielectric, a metal, specular tint
+and IOR; anisotropy, emission, and subsurface through the add-on), exports them and the wall behind
+them to glTF (`models/props/principled-balls.glb`), writes their library materials from the core
+values the exporter wrote (`materials/debug/principled-*`, since the cook takes only the extensions
+from a glTF), and renders them with Cycles from where `scene/principled.yaml` puts the engine's camera
+(`source/test/frames/principled-blender.png`, [decided](decisions.md#rendering)). The `principled`
+reference view draws them, and `scripts/compare-principled.py` compares that frame with Cycles' ball
+by ball: each ball's mean colour within 85% of its radius, in sRGB levels of 255, within 6 in every
+channel. The base, the metal, specular tint and IOR, the clear coat and emission are within 2;
+anisotropy, transmission's volume, sheen and subsurface are not, each because Blender and glTF mean
+different things ([J74](roadmap.md#j74-the-four-balls)).
+
 <a id="skin"></a>**Skin.** Pre-integrated skin (Penner and Borshukov, *GPU Pro 2*, 2011) is `mesh`'s
 seventh variant, `skin` (`brdf.glsl`'s `kLobeSkin`), for faces: light that enters skin comes out
 further on, more for red than for blue, so its terminator is soft and warm. Its parameter `skin` holds

@@ -1,0 +1,10 @@
+# Written by scripts/make-principled-balls.py from the glTF it exports, models/props/
+# principled-balls.glb: the core values Blender's exporter wrote there, which the cook does not
+# take from a glTF (docs/rendering.md, "The material library"); the extensions it takes there.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.6, 0.1, 0.08, 1]
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]

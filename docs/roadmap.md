@@ -117,6 +117,9 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
 - **A MetaHuman exported to glTF**, for J76, at a path outside the repository.
+- **J74's four balls past Blender's render**: anisotropy, transmission's volume, sheen and subsurface
+  differ from Cycles' by more than the tolerance, each because Blender and glTF mean different things;
+  convert, follow Blender, or accept ([J74](#j74-the-four-balls)).
 
 ## The backlog
 
@@ -500,12 +503,33 @@ materials to the shaders, and that is the interchange the engine reads. In steps
 | J74d. Transmission and volume | Done on 2026-12-01 ([history](history.md#j74d), [refraction](rendering-effects.md#refraction)): `mesh`'s `transmission` variant, refractive, reads what it lets through from a mip-chained copy of the opaque pass's colour where the refracted view leaves a thin or thick volume, at a level by its roughness, attenuated by Beer's law, with the BTDF for the lights behind it; a frame with a refractive draw runs a second plan, the copy and the transparent draws as passes of their own, and one without runs the plan as it was (the copy 0.070 ms at 1920 × 1080 on the 5060 Ti); J24's refraction is this; criterion met. |
 | J74e. Subsurface | Done on 2026-12-01 ([history](history.md#j74e), [the principled parameters](rendering.md#the-principled-parameters)): Blender's exporter writes none of the subsurface, so a material's custom properties carry its weight, radius and scale into the glTF's extras, which the cook maps to [J58](#j58)a's skin, radius times scale by colour and the weight, for faces; general subsurface (wax, marble) stays out until a scene asks; criterion met. |
 | J74f. Subsurface from the shader node | Done on 2026-12-01 ([history](history.md#j74f), [authoring in Blender](characters.md#authoring-in-blender)): an add-on, `source/tools/blender/addons/jettison_gltf_subsurface.py`, whose `gather_material_hook` adds the Principled BSDF's subsurface weight, radius and scale to the material's extras under J74e's names, so an artist no longer types them or turns on the exporter's "Custom Properties"; criterion met: the cook suite cooks a material set only on the node and one set by hand, both Blender's own (`scripts/make-subsurface-fixtures.py`), to the same skin to the bit. |
+| J74g. The comparison with Blender | Built on 2026-12-01, criterion not met ([the comparison with Blender](rendering.md#the-comparison-with-blender), [decided](decisions.md#rendering)): nine Blender-made balls, one a lobe, exported to glTF, drawn by the `principled` reference view and compared with Cycles' render by `scripts/compare-principled.py`. Five are within the tolerance of 6 levels of 255 (base, metal, specular tint and IOR, clear coat, emission, each within 2); four are not, and wait on the user ([below](#j74-the-four-balls)). The bench's frame costs 1.036 ms at 1920 × 1080 on the 5060 Ti (opaque 0.807, opaque copy 0.069, transparent 0.095, sun shadows 0.030 ms), 1.779 ms with ambient occlusion on (0.745 ms of it), `render_test --offscreen --gpu 5060 --benchmark 300 --bloom 0`, three runs each. `BrdfTests` already checks every lobe's source against `brdf-reference.py` (the base, the split sum, specular and IOR, anisotropy and its bent normal, sheen and its albedo, the coat, the compensation, transmission and volume, skin, the eye); no gap was found. |
 
 Iridescence, thin film and Blender's procedural nodes stay out: a node graph is baked to textures in
 Blender before export. It is done when a Blender-made fixture of material balls, one a lobe, exported
 to glTF, draws within the reference fuzz of the same balls drawn by a reference renderer at the same
-view (Khronos' glTF Sample Viewer, or Blender's EEVEE, chosen in the step), and `BrdfTests` checks
+view (Cycles, chosen in J74g), and `BrdfTests` checks
 each new lobe's source against `brdf-reference.py`. J74a and J75 wait for the cross-review at J74's close (the user's, 2026-12-01), whose brief asks it to measure the frame too and look for speed.
+
+<a id="j74-the-four-balls"></a>**The four balls past the tolerance** (J74g, 2026-12-01), the mean colour's
+largest difference from Cycles' in levels of 255. Each is Blender and glTF meaning different things,
+not the engine drawing the glTF wrongly; which side should give is the user's to decide:
+
+- **Anisotropy, 20.8.** Blender's Anisotropic `a` makes the roughness α/√(1 − 0.9a) along the tangent
+  and α√(1 − 0.9a) across it (Cycles' `closure.h`), glTF's strength `s` makes it mix(α, 1, s²) along
+  and α across, and Blender's exporter copies `a` into `s`. With Blender's roughness and Anisotropic
+  set to what the exported glTF means (0.578 and 0.857 for 0.4 and 0.8), 5.2. A conversion in the
+  add-on would change the core roughness too, which the library file holds.
+- **Transmission's volume, 48.3.** Blender's Volume Absorption of colour c and density ρ lets through
+  exp(−(1 − c)ρd), glTF's `attenuationColor` c and `attenuationDistance` D let through c^(d/D), and
+  the exporter writes c and 1/ρ. With Blender's absorption set to what the glTF means, 5.0. The add-on
+  could write exp(−(1 − c)) in c's place.
+- **Sheen, 11.4.** Blender's sheen is a microfiber model (Zeltner, Burley and Chiang, 2022), glTF's
+  and the engine's Charlie (Estevez and Kulla); the engine would have to draw Blender's to match.
+- **Subsurface, 7.5.** Cycles' random walk, at Blender's default radius on a ball of 0.5 m, comes out
+  darker and redder than a Lambertian of the base colour, which pre-integrated skin is at that
+  curvature (the engine's ball is within 0.4 of Cycles' without subsurface). Skin is for faces, so the
+  ball may not belong in the bench.
 
 **Why.** The user's art is authored in Blender's Principled BSDF. Today only the metallic-roughness
 core is drawn, so a coat, a sheen, a tinted specular or glass authored there is lost or flattened, and

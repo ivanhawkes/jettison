@@ -1,0 +1,56 @@
+[
+ {
+  "name": "transmission",
+  "x": 293.76,
+  "y": 107.04,
+  "radius": 58.2
+ },
+ {
+  "name": "coat",
+  "x": 480.0,
+  "y": 107.04,
+  "radius": 58.2
+ },
+ {
+  "name": "sheen",
+  "x": 666.24,
+  "y": 107.04,
+  "radius": 58.2
+ },
+ {
+  "name": "base",
+  "x": 293.76,
+  "y": 270.0,
+  "radius": 58.2
+ },
+ {
+  "name": "metal",
+  "x": 480.0,
+  "y": 270.0,
+  "radius": 58.2
+ },
+ {
+  "name": "specular",
+  "x": 666.24,
+  "y": 270.0,
+  "radius": 58.2
+ },
+ {
+  "name": "anisotropy",
+  "x": 293.76,
+  "y": 432.96,
+  "radius": 58.2
+ },
+ {
+  "name": "emission",
+  "x": 480.0,
+  "y": 432.96,
+  "radius": 58.2
+ },
+ {
+  "name": "subsurface",
+  "x": 666.24,
+  "y": 432.96,
+  "radius": 58.2
+ }
+]

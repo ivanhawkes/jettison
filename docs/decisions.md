@@ -616,6 +616,19 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   loses up to about 60% of a white metal's light at roughness 1; Turquin's scale gives it back, as
   Blender's default multiscatter GGX does, so a material drawn here matches the one authored there.
   [The principled lobes](rendering.md#the-principled-lobes)
+- **The principled BSDF is compared with Cycles** (2026-12-01, J74g). The reference for the
+  Blender-made material balls is Blender's own render of them, Cycles on the CPU at a fixed seed and
+  1024 samples: the Principled BSDF as Blender defines it, the same on any machine, with no GPU. EEVEE
+  renders headless here too, but needs a GPU and is itself a real-time approximation of the node (its
+  sheen, subsurface and refraction); Khronos' glTF Sample Viewer would be a new dependency, a browser,
+  and draws glTF's lobes rather than what the user authored. Cycles is held to what the engine draws:
+  the direct light alone (no diffuse or glossy bounce, the glass's own bounces kept), the world's
+  background at strength 0 (Blender 5's world draws through its nodes, whose grey of 0.05 otherwise
+  lights everything), the glowing ball lighting nothing else, the glass casting no shadow, and the
+  engine's tonemap, Khronos PBR Neutral, as the view transform. The tolerance, 6 levels of 255 on a
+  ball's mean colour in every channel, is measured: where the two mean the same lobe they agree within
+  2, and transmission and anisotropy within 5.2 once Blender's values are set to what the glTF means.
+  [The comparison with Blender](rendering.md#the-comparison-with-blender)
 - **Wrinkles are a variant of `mesh`, weighed by instance** (2026-12-01, J52b). The skin program
   the plan named is J58's, so the wrinkles are a specialisation-constant variant of `mesh`, which
   J58 can take over. Their weights ride in the frame's skin palette by instance, never in the

@@ -1,0 +1,28 @@
+# The principled BSDF's comparison bench (docs/rendering.md, "The principled lobes"): the material
+# balls Blender built, one a lobe of its Principled BSDF, before a grey wall
+# (models/props/principled-balls.glb, made with their library materials and Blender's own render of
+# them by scripts/make-principled-balls.py). One white sun from the upper left and no sky, so the sun
+# and their own emission alone light them, as in Blender's render; the camera where Blender's is.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-5.0e10, 6.0e10, 8.0e10]
+    sun:
+      color: [1, 1, 1]
+      intensity: 3
+  - id: grid
+  - id: balls
+    mesh:
+      model: models/props/principled-balls.glb
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: grid
+        distance: 5.6
+        yaw: 0
+        pitch: 0
+        minDistance: 2
