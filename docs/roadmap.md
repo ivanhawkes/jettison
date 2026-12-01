@@ -19,7 +19,7 @@ history records the commit that did it.
 
 Three tracks are planned apart from the backlog and scheduled on their own:
 [dense geometry and ray tracing](#a-separate-track-dense-geometry-and-ray-tracing), J36 to J50 and J68,
-[characters](#a-separate-track-characters), J51 to J60 and J76 to J80, and [the art standards'
+[characters](#a-separate-track-characters), J51 to J60 and J76 to J81, and [the art standards'
 support](#a-separate-track-the-art-standards-support), whose items are done.
 
 The backlog's order is the order of its list, not of its IDs. An ID is given once, when an item is
@@ -112,8 +112,8 @@ up first, each in its own lane. Manifest's queue starts at
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
 
-- **A MetaHuman's face animated in Blender.** A community add-on that evaluates its rig in Blender, or
-  MetaHuman Animator in Unreal, baked and edited in Blender ([characters from
+- **A MetaHuman's controls keyed in Blender.** An add-on that evaluates its rig there (Poly Hammer's
+  DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
 - **A MetaHuman exported to glTF**, for J76, at a path outside the repository.
 
@@ -570,9 +570,9 @@ agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J5
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
-J76 to J80, added by the user on 2026-12-01, aim for a MetaHuman-compatible path: a person made with
+J76 to J81, added by the user on 2026-12-01, aim for a MetaHuman-compatible path: a person made with
 Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
-MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbers size the rest.
+MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbers size the rest. J81, added the same day, evaluates a MetaHuman's rig in the engine with Epic's OpenRigLogic.
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
@@ -586,9 +586,10 @@ MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbe
 | <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, [J56](history.md#j56) | — |
 | <a id="j76"></a>J76. A MetaHuman through the pipeline | One MetaHuman from Unreal through Blender to glTF, cooked and drawn by a check outside the gate; its joints, influences, shapes, sizes and deform cost measured. | J52a | Sizes J77 to J80 |
 | <a id="j77"></a>J77. Authored levels of detail | A model's own levels, each with its own vertices, joints and shapes, in place of simplified ones. | J76 | The cook's levels ([J37](history.md#j37)) |
-| <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives. | J53, J76 | — |
+| <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives; for characters that are not MetaHumans, whose correctives J81 evaluates. | J53, J76 | — |
 | <a id="j79"></a>J79. Texture streaming | A texture's finer mips read on demand within a budget; serves every scene. | [J43](history.md#j43) | [J71](#j71)'s texture fade |
 | <a id="j80"></a>J80. Screen-space subsurface, if skin asks | A separable subsurface pass for faces close up, built only if J58's skin falls short beside MetaHuman's. | J58 | — |
+| <a id="j81"></a>J81. RigLogic and DNA in the engine | Epic's OpenRigLogic (MIT): a MetaHuman's head and body DNA cooked beside its glTF, its controls in clips, evaluated a frame per character into joints, shapes and wrinkle weights. | J76, [J52b](history.md#j52b) | Feeds [J52](#j52)'s shapes and wrinkles; takes J78's MetaHuman share |
 
 **Feature doc:** [characters](characters.md).
 

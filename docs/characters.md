@@ -5,7 +5,7 @@ The plan, agreed on 2026-11-25, for animated people:
 - faces that talk and emote through blend shapes;
 - walking driven by blend spaces over a character controller;
 - skin, eyes and hair cards to shade them;
-- characters made with Epic's MetaHuman, animated in Blender, drawn as authored (added 2026-12-01, J76 to J80).
+- characters made with Epic's MetaHuman, animated in Blender, drawn as authored (added 2026-12-01, J76 to J81).
 
 It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, and blend shapes' first step, J52a, are done ([J51](history.md#j51), [J56](history.md#j56), [J52a](history.md#j52a)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
@@ -67,7 +67,9 @@ planning for both is under J52, which is now four steps, and J57 is folded into 
 
 **Added later on 2026-12-01, the user's.** The engine aims for a MetaHuman-compatible path: people made
 with Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
-MetaHuman](#characters-from-metahuman)), in five more stages, J76 to J80.
+MetaHuman](#characters-from-metahuman)), in five more stages, J76 to J80. Later the same day the
+user took in Epic's OpenRigLogic: the engine evaluates a MetaHuman's rig from its DNA, J81, where it
+had been going to replay only what Blender baked.
 
 ## What exists today
 
@@ -279,27 +281,29 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   [wrinkle maps](#wrinkle-maps) were modelled on; its skin, cavity and roughness maps are principled
   BSDF inputs ([J74](roadmap.md#j74)); its hair, brows and lashes come as cards at its lower levels,
   which [J59](#j59-hair-cards-and-alpha-tested-materials) draws.
-- **RigLogic stays out of the engine.** MetaHuman's face rig turns about 250 controls into joints,
-  corrective shapes and wrinkle weights. Its output is baked in Blender: joints as joint tracks,
-  correctives as shape weights, wrinkle weights as `wrinkle.<region>` tracks. The engine runs no rig
-  solver.
+- **RigLogic in the engine** ([J81](#j81-riglogic-and-dna-in-the-engine)). MetaHuman's rig, described
+  by a head and a body DNA file, turns about 250 controls into joints, corrective shapes and wrinkle
+  weights. The engine evaluates it with Epic's OpenRigLogic (MIT), so a clip carries the controls, not
+  hundreds of joint and shape tracks, and a pose the engine makes keeps its correctives. It is
+  evaluation, not authoring: the controls are still keyed in Blender. A character that is not a
+  MetaHuman replays what Blender baked, as before.
 - **What it adds**, each a stage: one MetaHuman taken through the pipeline and measured first
   ([J76](#j76-a-metahuman-through-the-pipeline)), whose numbers size the rest; a model's own levels of
   detail, since MetaHuman's are authored, each with fewer joints and shapes
   ([J77](#j77-authored-levels-of-detail)); correctives weighted by the pose at run time, for poses the
-  engine makes itself ([J78](#j78-correctives-driven-by-the-pose)); a texture's finer mips streamed,
+  engine makes itself, for characters that are not MetaHumans ([J78](#j78-correctives-driven-by-the-pose)); a texture's finer mips streamed,
   for heads of 4K to 8K maps ([J79](#j79-texture-streaming)); and screen-space subsurface scattering,
   should pre-integrated skin fall short of MetaHuman's look close up
-  ([J80](#j80-screen-space-subsurface-if-skin-asks)). The eye material built to its eye meshes, and
+  ([J80](#j80-screen-space-subsurface-if-skin-asks)); and RigLogic itself
+  ([J81](#j81-riglogic-and-dna-in-the-engine)). The eye material built to its eye meshes, and
   their blended overlays (the eye occlusion and the tear line), are [J58](#j58-skin-and-eyes)'s.
 - **What stays out.** Strand hair (MetaHuman's grooms): its cards are used. Unreal's materials as
   such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
   the repository: Epic's terms allow a MetaHuman in another engine since UE 5.6, but the test content
   stays generated, so a MetaHuman is checked outside the gate, as Mega Geometry is.
-- **Open, the user's** ([waiting on you](roadmap.md#waiting-on-you)): how a face is animated in
-  Blender without RigLogic there: a
-  community add-on that evaluates the rig in Blender, or a performance captured with MetaHuman Animator
-  in Unreal, baked, and edited in Blender. It decides where
+- **Open, the user's** ([waiting on you](roadmap.md#waiting-on-you)): how a MetaHuman's controls are
+  keyed in Blender: an add-on that evaluates the rig there (Poly Hammer's DNA add-on is built on
+  OpenRigLogic), or a performance captured with MetaHuman Animator in Unreal and edited in Blender. It decides where
   [J52c](#j52c-lip-sync-replayed-with-the-voice)'s lip sync is made.
 
 ### The deform pass
@@ -398,8 +402,9 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J78 | Correctives driven by the pose | J53, J76 | 1 to 2 weeks |
 | J79 | Texture streaming | J43 | 2 to 4 weeks |
 | J80 | Screen-space subsurface, if skin asks | J58 | 2 to 3 weeks |
+| J81 | RigLogic and DNA in the engine | J76, J52b | 3 to 4 weeks |
 
-About 4 to 6 months in all, and 2 to 3 more for J76 to J80, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](roadmap.md#j42) now needs J51.
+About 4 to 6 months in all, and 3 to 4 more for J76 to J81, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](roadmap.md#j42) now needs J51.
 
 ```mermaid
 flowchart LR
@@ -424,6 +429,8 @@ flowchart LR
     J76 --> J78
     J43["J43 (dense track)"] --> J79
     J58 --> J80
+    J76 --> J81
+    J52b --> J81
 ```
 
 ### J51. The deform pass and rigs with several meshes
@@ -599,7 +606,7 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 
 ### J78. Correctives driven by the pose
 
-- **Delivers.** Shape weights computed each frame from joint rotations by radial basis functions, as Unreal's pose drivers do, from drivers and their poses in the mesh's extras, written on the Blender side. They run after the layers, so a pose the engine makes (a cross-fade, a blend space, IK) carries its correctives; a clip that keys a corrective's weight overrides its driver.
+- **Delivers.** For characters that are not MetaHumans (a MetaHuman's correctives are its DNA's, which [J81](#j81-riglogic-and-dna-in-the-engine) evaluates): shape weights computed each frame from joint rotations by radial basis functions, as Unreal's pose drivers do, from drivers and their poses in the mesh's extras, written on the Blender side. They run after the layers, so a pose the engine makes (a cross-fade, a blend space, IK) carries its correctives; a clip that keys a corrective's weight overrides its driver.
 - **Exit criterion.**
   - The animation suite matches the driven weights to reference values at the drivers' poses and between them.
   - A reference view of a generated elbow bent by a cross-fade, its corrective on and off.
@@ -615,6 +622,18 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 
 - **Delivers.** A separable screen-space subsurface pass (Jimenez et al., 2015) over skin's pixels for faces close up, pre-integrated skin kept at a distance and as the fallback. Built only if J58's skin, set beside MetaHuman's in Unreal at the same view, falls short; decided then.
 - **Exit criterion.** Reference views of a face close up in key light and backlight, the pass on and off, and its cost on the 5060 Ti recorded.
+
+### J81. RigLogic and DNA in the engine
+
+- **Delivers.**
+  - Epic's OpenRigLogic (the DNA and RigLogic libraries, MIT, its `5.8` branch, no third-party dependency) through `source/external`, its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
+  - The cook reading a MetaHuman's head and body DNA beside its glTF: the behaviour layers (with their RBF and twist-swing correctives) kept with the cooked model, and its joint, shape and wrinkle-map names checked against the glTF's joints, morph targets and `wrinkle.<region>` channels, a mismatch refused by name.
+  - The rig's controls in clips as `ctrl.<name>` channels with no deltas, as [wrinkle maps](#wrinkle-maps) keep a region's, and set by name from code, the console, tags and lip sync.
+  - Each frame, per character on the worker pool: controls into RigLogic at the drawn level, its joint deltas onto the pose, its shape weights into the shapes', its wrinkle-map weights into the regions'. Unreal's frame and units converted to glTF's once, at the cook.
+- **Exit criterion.**
+  - J76's MetaHuman, driven by a clip of controls, matches the joints and shape weights Unreal evaluates at the same controls, within a stated tolerance, by a check outside the gate.
+  - The animation suite runs a DNA written by the suite through the adapter and checks its outputs, the same in any order of characters.
+  - The CPU time a head a frame recorded on the 3900X, for one head and for many on the workers.
 
 ## How it is tested
 
@@ -664,7 +683,9 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |
 | Quaternion signs in blends | A limb flips through a blend | Every rotation aligned to the first's hemisphere before summing |
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |
-| Animating a MetaHuman's face in Blender | Without RigLogic there, hundreds of face joints keyed by hand | A community add-on or MetaHuman Animator, the user's choice ([characters from MetaHuman](#characters-from-metahuman)) |
+| Animating a MetaHuman's face in Blender | Without the rig evaluated there, its controls cannot be seen while keyed | A rig add-on in Blender or MetaHuman Animator, the user's choice ([characters from MetaHuman](#characters-from-metahuman)) |
+| RigLogic's frame against glTF's | Unreal's centimetres and Z up against glTF's metres and Y up, about the DNA's neutral pose: a face's joints off | Converted once at the cook; J81's check against a frame Unreal evaluates |
+| Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name (J81) |
 | A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
 | Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
 
