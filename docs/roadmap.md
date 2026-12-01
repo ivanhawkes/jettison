@@ -118,11 +118,6 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
 - **A MetaHuman exported to glTF**, for J76, at a path outside the repository.
-- **The glTF's core factors in the library material** (asked at J74's close): the cook change is on
-  the branch `j74-core-factors`, not merged. It moves 18 reference views, each a test model whose
-  glTF's base colour, metallic or roughness factors differ from a library file that sets none (the
-  figures, the face, the eye, the station hull, the asteroid rock, the crate and the arm), which then
-  draw their glTF's colours rather than white. Re-record them, or make the files say the old look.
 
 ## The backlog
 

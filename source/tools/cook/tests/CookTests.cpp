@@ -128,6 +128,9 @@ void WriteTerrain(const fs::path &directory, float bump)
 	    bin.data() + positionBytes + texCoordBytes, indices.data(),
 	    indices.size() * sizeof(std::uint32_t));
 	Write(directory / "terrain.bin", bin.data(), bin.size());
+
+	// Its material's factors are the mesh program's defaults, so it gives its library material none of
+	// the core's values (Geometry::MaterialValues).
 	WriteText(
 	    directory / "terrain.gltf",
 	    std::format(
@@ -138,7 +141,9 @@ void WriteTerrain(const fs::path &directory, float bump)
 	        R"({{"bufferView":1,"componentType":5126,"count":{},"type":"VEC2"}},)"
 	        R"({{"bufferView":2,"componentType":5125,"count":{},"type":"SCALAR"}}],)"
 	        R"("images":[{{"uri":"textures/terrain-color.png"}}],"textures":[{{"source":0}}],)"
-	        R"("materials":[{{"name":"panel","pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}}}],)"
+	        R"("materials":[{{"name":"panel","pbrMetallicRoughness":{{)"
+	        R"("baseColorTexture":{{"index":0}},)"
+	        R"("metallicFactor":0,"roughnessFactor":0.6}}}}],)"
 	        R"("meshes":[{{"primitives":[{{"attributes":{{"POSITION":0,"TEXCOORD_0":1}},"indices":2,"material":0}}]}}],)"
 	        R"("nodes":[{{"mesh":0}}],"scenes":[{{"nodes":[0]}}],"scene":0}})",
 	        bin.size(), positionBytes, positionBytes, texCoordBytes, positionBytes + texCoordBytes,
@@ -833,6 +838,12 @@ TEST_CASE("A model's image whose sides are not multiples of 4 is refused, naming
 }
 
 
+// The terrain's material as the fixture writes it (WriteTerrain), for a test to edit.
+constexpr const char kPanelPbr[] =
+    R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0,)"
+    R"("roughnessFactor":0.6})";
+
+
 TEST_CASE("A data image's colour primaries are unspecified, in a model and loose, and colour's BT.709")
 {
 	const Fixture fixture{"primaries"};
@@ -842,9 +853,7 @@ TEST_CASE("A data image's colour primaries are unspecified, in a model and loose
 	CHECK(Primaries(Read(fixture.output / "textures" / "panel-normal.ktx2")) == 0);
 	CHECK(Primaries(ModelImage(fixture)) == 1);
 
-	EditModel(
-	    fixture, R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})",
-	    R"("normalTexture":{"index":0})");
+	EditModel(fixture, kPanelPbr, R"("normalTexture":{"index":0})");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(Primaries(ModelImage(fixture)) == 0);
 }
@@ -865,7 +874,7 @@ TEST_CASE("A model's KTX 2 image is kept only as KHR_texture_basisu allows, and 
 	CHECK(ModelImage(fixture) == uastc);
 
 	// As a normal map, data, whose primaries the extension needs unspecified.
-	const std::string baseColour = R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})";
+	const std::string baseColour = kPanelPbr;
 	const std::string normal = R"("normalTexture":{"index":0})";
 	EditModel(fixture, baseColour, normal);
 	CHECK(Mentions(
@@ -1191,8 +1200,8 @@ void UseEveryExtension(const Fixture &fixture)
 	    R"("KHR_materials_sheen","KHR_materials_anisotropy","KHR_materials_transmission",)"
 	    R"("KHR_materials_volume","KHR_materials_diffuse_transmission"],)");
 	EditModel(
-	    fixture, R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})",
-	    R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}},)"
+	    fixture, R"("roughnessFactor":0.6})",
+	    R"("roughnessFactor":0.6},)"
 	    R"("normalTexture":{"index":1,"scale":0.5},"extensions":{)"
 	    R"("KHR_materials_emissive_strength":{"emissiveStrength":3},)"
 	    R"("KHR_materials_ior":{"ior":1.25},)"
@@ -1308,7 +1317,7 @@ TEST_CASE(
 {
 	const Fixture fixture{"subsurface"};
 	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
-	const std::string material = R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})";
+	const std::string material = kPanelPbr;
 	const auto subsurface = [&](const std::string &extras)
 	{ return R"("extras":{)" + extras + "}," + material; };
 	EditModel(
@@ -1420,7 +1429,7 @@ TEST_CASE("A glTF material's BLEND alpha mode is read into its library material 
 {
 	const Fixture fixture{"alpha-blend"};
 	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
-	const std::string material = R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})";
+	const std::string material = kPanelPbr;
 	EditModel(fixture, material, R"("alphaMode":"BLEND",)" + material);
 	REQUIRE(fixture.Run().refusals.empty());
 	const std::string derived = "models/terrain.panel.material.yaml";
@@ -1433,6 +1442,49 @@ TEST_CASE("A glTF material's BLEND alpha mode is read into its library material 
 	EditModel(fixture, R"("alphaMode":"BLEND",)", R"("alphaMode":"MASK",)");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+}
+
+
+TEST_CASE(
+    "A glTF material's base colour, metallic-roughness and emissive factors are read into its library "
+    "material, the file's own standing over them")
+{
+	const Fixture fixture{"core-factors"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	const std::string defaults = R"("metallicFactor":0,"roughnessFactor":0.6})";
+	EditModel(
+	    fixture, defaults,
+	    R"("baseColorFactor":[0.5,0.25,0.125,0.75],"metallicFactor":1,"roughnessFactor":0.25},)"
+	    R"("emissiveFactor":[1,0.5,0])");
+	REQUIRE(fixture.Run().refusals.empty());
+	const std::string derived = "models/terrain.panel.material.yaml";
+	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
+	using Values = std::vector<float>;
+	const CookedLibrary library{fixture.output / derived};
+	CHECK(library.parameters.size() == 3);
+	CHECK(library.parameters.at("baseColor") == Values{0.5f, 0.25f, 0.125f, 0.75f});
+	CHECK(library.parameters.at("metallicRoughness") == Values{1, 0.25f, 0, 0});
+	CHECK(library.parameters.at("emissive") == Values{1, 0.5f, 0, 1});
+
+	// The file's base colour stands; the rest is still the glTF's.
+	WriteText(
+	    fixture.source / "materials" / "panel.material.yaml",
+	    "version: 1\nprogram: mesh\nparameters:\n  - name: baseColor\n    value: [0, 1, 0, 1]\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	const CookedLibrary over{fixture.output / derived};
+	CHECK(over.parameters.at("baseColor") == Values{0, 1, 0, 1});
+	CHECK(over.parameters.at("metallicRoughness") == Values{1, 0.25f, 0, 0});
+
+	// glTF's own defaults, a white metal of roughness 1, are not the program's, so they are given too.
+	EditModel(
+	    fixture,
+	    R"("baseColorFactor":[0.5,0.25,0.125,0.75],"metallicFactor":1,"roughnessFactor":0.25},)"
+	    R"("emissiveFactor":[1,0.5,0])",
+	    R"("baseColorFactor":[1,1,1,1]})");
+	REQUIRE(fixture.Run().refusals.empty());
+	const CookedLibrary absent{fixture.output / derived};
+	CHECK(absent.parameters.at("metallicRoughness") == Values{1, 1, 0, 0});
+	CHECK(!absent.parameters.contains("emissive"));
 }
 
 

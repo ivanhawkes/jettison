@@ -300,16 +300,17 @@ TEST_CASE(
 	    doctest::Contains("library material '../crate-sides.material.yaml' is not a virtual path"),
 	    std::runtime_error);
 
-	// Every mesh of a file binds its own: the cooked figure's three.
+	// Every mesh of a file binds its own: the cooked figure's three, each the copy its glTF's colours
+	// filled beside it.
 	const auto figure = Geometry::GltfFile::Parse(
 	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb"),
 	    "figure.glb");
 	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*figure);
 	REQUIRE(set->meshes.size() == 3);
 	const char *bound[] = {
-	    "materials/characters/figure-cloth.material.yaml",
-	    "materials/characters/figure-skin.material.yaml",
-	    "materials/characters/figure-visor.material.yaml"};
+	    "models/characters/figure.figure-cloth.material.yaml",
+	    "models/characters/figure.figure-skin.material.yaml",
+	    "models/characters/figure.figure-visor.material.yaml"};
 	for (std::size_t mesh = 0; mesh < set->meshes.size(); ++mesh)
 	{
 		REQUIRE(set->meshes[mesh] != nullptr);

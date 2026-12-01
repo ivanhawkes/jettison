@@ -594,8 +594,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   library material of that name, and the glTF's own material values are not read, so a shared
   material changes in one file. [The material library](rendering.md#the-material-library) Since J74b
   (2026-12-01) the normal map and the principled extensions are the exception, filled in where the
-  file leaves them unset, into a per-model copy so the shared file stays one; the glTF's base colour,
-  metallic-roughness, occlusion and emissive stay unread.
+  file leaves them unset, into a per-model copy so the shared file stays one; and since J74's close
+  (the user's, 2026-12-01) the core's base colour, metallic, roughness and emissive factors too, so a
+  Blender-made material draws as authored with a file that only binds it. The core's textures
+  (base colour, metallic-roughness, occlusion, emissive) stay the file's.
   [The principled parameters](rendering.md#the-principled-parameters)
 - **The library is found by the cook, and its path carried in the material's extras** (2026-11-29,
   J65). The cook knows the source tree, so a name found twice or not at all is refused there, naming

@@ -16,8 +16,9 @@ struct Material;
 namespace Jettison::Geometry
 {
 // What a glTF material gives the library material it is bound to (docs/rendering.md, "The material
-// library"): its normalTexture and scale, and KHR_materials_emissive_strength, _ior, _specular,
-// _clearcoat, _sheen, _anisotropy, _transmission, _volume and _diffuse_transmission, and the
+// library"): its core's base colour, metallic and roughness and emissive factors, where they are not
+// the mesh program's defaults; its normalTexture and scale, and KHR_materials_emissive_strength, _ior,
+// _specular, _clearcoat, _sheen, _anisotropy, _transmission, _volume and _diffuse_transmission, and the
 // subsurface Blender's custom properties carry (GltfFile::Subsurface) as pre-integrated skin, and its
 // alphaMode BLEND as alphaBlend, as the parameters and texture slots of the mesh program
 // (assets/shaders/mesh.program.yaml) and a material file (Render::MaterialDefinition) name them. Each
@@ -44,7 +45,8 @@ struct MaterialTextureUse
 	bool colour{false};
 };
 
-// The parameters the material's extensions set, and its normal scale, in a fixed order; the skin its
+// The parameters the material's core factors set where they are not the program's defaults, those its
+// extensions set, and its normal scale, in a fixed order; the skin its
 // subsurface sets, a radius by colour of Blender's radius times its scale and a share of its weight,
 // where its weight is above 0; and alphaBlend where its alphaMode is BLEND.
 std::vector<MaterialValue> MaterialValues(

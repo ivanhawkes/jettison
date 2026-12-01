@@ -437,10 +437,11 @@ default program with its own base-colour texture.
 <a id="the-material-library"></a>**The material library.** A cooked model's look is the library's.
 Each glTF material's name binds the material file of that name, `<name>.material.yaml` anywhere
 under `materials/` (`materials/props/crate-sides.material.yaml` for `crate-sides`, as the [art
-standards](../../manifest/docs/art-standards.md#names) lay the library out), and the glTF's own
-material values are not read, so a shared material, a trim sheet's, changes in one file
-([decided](decisions.md#rendering)), but for the normal map and the extensions the file leaves
-unset ([the principled parameters](#the-principled-parameters)). The cook refuses, naming the model and the name, a material with
+standards](../../manifest/docs/art-standards.md#names) lay the library out), and the file's values
+stand over the glTF's, so a shared material, a trim sheet's, changes in one file
+([decided](decisions.md#rendering)); what the file leaves unset the glTF gives: its base colour,
+metallic, roughness and emissive factors, its normal map and its extensions ([the principled
+parameters](#the-principled-parameters)), but not its core's textures. The cook refuses, naming the model and the name, a material with
 no name, or whose name the library has no file for or more than one; and, naming the model, the file
 and the role, a file that does not read as YAML, or whose texture's `uv` or whose `vertexColor`
 names a role the primitive it is on lacks, checked per primitive as glTF's own textures are
@@ -479,8 +480,9 @@ A material file sets them by those names: `normalScale` and the `normal` slot (t
 `sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`),
 `diffuseTransmission`: fourteen parameters, and sixteen slots, each through the texture table like
 any other; and `skin` ([skin](#skin)). The cook reads a model's
-glTF material for them (`Geometry::MaterialValues`, `MaterialTextures`) and gives what the library
-file leaves unset: for each parameter the file does not name and each slot it does not fill, the
+glTF material for them, and for its core's factors (`baseColor`, `metallicRoughness` and `emissive`,
+each where it is not the program's default), (`Geometry::MaterialValues`, `MaterialTextures`) and
+gives what the library file leaves unset: for each parameter the file does not name and each slot it does not fill, the
 glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
 beside the model, not inside it; its `texCoord` is the `uv` role `uvSets` names for that set), the
 normal scale going only with the glTF's own normal map. The file and what it was given are one
@@ -563,8 +565,8 @@ builds eight balls in Blender, each with one lobe set on the Principled BSDF as 
 (transmission with an absorbing volume, clear coat, sheen; a plain dielectric, a metal, specular tint
 and IOR; anisotropy and emission), exports them and the wall behind them to glTF with the add-on
 ([authoring in Blender](characters.md#authoring-in-blender); `models/props/principled-balls.glb`),
-writes their library materials from the core values the exporter wrote
-(`materials/debug/principled-*`, since the cook takes only the extensions from a glTF), and renders
+binds each to a library material that sets nothing (`materials/debug/principled-*`: the cook takes
+every value from the glTF), and renders
 them with Cycles from where `scene/principled.yaml` puts the engine's camera
 (`source/test/frames/principled-blender.png`, [decided](decisions.md#rendering)). The `principled`
 reference view draws them, and `scripts/compare-principled.py` compares that frame with Cycles' ball

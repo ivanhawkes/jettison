@@ -21,6 +21,18 @@ constexpr std::string_view kVolume = "volume";
 constexpr std::string_view kDiffuseTransmission = "diffuseTransmission";
 constexpr std::string_view kSkin = "skin";
 constexpr std::string_view kAlphaBlend = "alphaBlend";
+constexpr std::string_view kBaseColor = "baseColor";
+constexpr std::string_view kMetallicRoughness = "metallicRoughness";
+constexpr std::string_view kEmissive = "emissive";
+
+// The mesh program's defaults for the core's values, which a glTF material equal to them leaves as
+// they are: its base colour white, a dielectric of roughness 0.6, and no glow.
+constexpr std::array kDefaultBaseColor{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr float kDefaultMetallic = 0.0f;
+constexpr float kDefaultRoughness = 0.6f;
+
+// emissive's intensity, by which its colour, the glTF's emissiveFactor, is lit.
+constexpr float kEmissiveIntensity = 1.0f;
 
 // The glTF specification's defaults for what has no extension of its own to say it is used.
 constexpr float kDefaultEmissiveStrength = 1.0f;
@@ -38,6 +50,17 @@ std::vector<MaterialValue> MaterialValues(
     const fastgltf::Material &material, const std::optional<MaterialSubsurface> &subsurface)
 {
 	std::vector<MaterialValue> values;
+	const auto &pbr = material.pbrData;
+	const std::array baseColor{
+	    pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2], pbr.baseColorFactor[3]};
+	if (baseColor != kDefaultBaseColor)
+		values.push_back({kBaseColor, baseColor, {}});
+	if (pbr.metallicFactor != kDefaultMetallic || pbr.roughnessFactor != kDefaultRoughness)
+		values.push_back(
+		    {kMetallicRoughness, {pbr.metallicFactor, pbr.roughnessFactor, kUnused, kUnused}, {}});
+	const auto &emissive = material.emissiveFactor;
+	if (emissive[0] != 0.0f || emissive[1] != 0.0f || emissive[2] != 0.0f)
+		values.push_back({kEmissive, {emissive[0], emissive[1], emissive[2], kEmissiveIntensity}, {}});
 	if (material.normalTexture)
 		values.push_back(
 		    {kNormalScale,

@@ -11,11 +11,9 @@
 # faces, and the face views draw it (docs/decisions.md, "Rendering"). One sun, a black world, and a
 # camera placed as scene/principled.yaml's orbit camera places the engine's.
 #
-# It writes:
+# Its materials bind the library's materials/debug/principled-*.material.yaml, which set nothing: the
+# cook takes every value from the glTF (docs/rendering.md, "The material library"). It writes:
 #   source/test/content/models/props/principled-balls.glb   the balls and the wall, the exporter's glTF
-#   source/test/content/materials/debug/principled-*.material.yaml   their library materials: the core
-#       values the exporter wrote, which the cook does not take from the glTF (docs/rendering.md, "The
-#       material library"); the extensions it does take, so they are not in the files
 #   source/test/frames/principled-blender.png   Cycles' render on the CPU, the reference
 #   source/test/frames/principled-balls.json   each ball's disc in the frame, for the comparison
 #
@@ -28,7 +26,6 @@
 import json
 import math
 import os
-import struct
 import sys
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
@@ -37,7 +34,6 @@ from mathutils import Vector
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 CONTENT = os.path.join(ROOT, 'source', 'test', 'content')
 MODEL = os.path.join(CONTENT, 'models', 'props', 'principled-balls.glb')
-MATERIALS = os.path.join(CONTENT, 'materials', 'debug')
 FRAMES = os.path.join(ROOT, 'source', 'test', 'frames')
 ADDONS = os.path.join(ROOT, 'source', 'tools', 'blender', 'addons')
 ADDON = 'jettison_gltf_export'
@@ -213,40 +209,6 @@ def export():
 	    export_animations=False, export_extras=False)
 
 
-def glb_json(path):
-	with open(path, 'rb') as glb:
-		data = glb.read()
-	length, kind = struct.unpack_from('<II', data, 12)
-	assert kind == 0x4E4F534A, 'the first chunk of a GLB is its JSON'
-	return json.loads(data[20:20 + length])
-
-
-def number(value):
-	return format(value, '.6g')
-
-
-def vector(values):
-	return '[' + ', '.join(number(v) for v in values) + ']'
-
-
-def library_materials(gltf):
-	# The core values the exporter wrote, with glTF's defaults where it left them out.
-	for material in gltf['materials']:
-		pbr = material.get('pbrMetallicRoughness', {})
-		lines = [
-		    '# Written by scripts/make-principled-balls.py from the glTF it exports, models/props/',
-		    '# principled-balls.glb: the core values Blender\'s exporter wrote there, which the cook does not',
-		    '# take from a glTF (docs/rendering.md, "The material library"); the extensions it takes there.',
-		    'version: 1', 'program: mesh', 'parameters:',
-		    '  - name: baseColor', '    value: ' + vector(pbr.get('baseColorFactor', [1, 1, 1, 1])),
-		    '  - name: metallicRoughness', '    value: ' + vector(
-		        [pbr.get('metallicFactor', 1), pbr.get('roughnessFactor', 1), 0, 0])]
-		if 'emissiveFactor' in material:
-			lines += ['  - name: emissive', '    value: ' + vector(material['emissiveFactor'] + [1])]
-		with open(os.path.join(MATERIALS, material['name'] + '.material.yaml'), 'w') as out:
-			out.write('\n'.join(lines) + '\n')
-
-
 def discs(camera, balls):
 	# Each ball's centre and radius in the frame's pixels, from the top left.
 	scene = bpy.context.scene
@@ -267,7 +229,6 @@ balls = [ball(*b) for b in BALLS]
 wall()
 camera = stage()
 export()
-library_materials(glb_json(MODEL))
 with open(os.path.join(FRAMES, 'principled-balls.json'), 'w') as out:
 	json.dump(discs(camera, balls), out, indent=1)
 	out.write('\n')
