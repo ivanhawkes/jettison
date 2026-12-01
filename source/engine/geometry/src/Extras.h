@@ -34,4 +34,9 @@ inline constexpr std::string_view kOffsetName = "offset";
 inline constexpr std::string_view kScaleName = "scale";
 
 inline constexpr std::string_view kMaterialName = "material";
+
+// A mesh's morph targets' names, at its extras' top level beside the object above: {"targetNames":
+// ["jawOpen", ...]}, one a target. The glTF specification names no field; this is the convention its
+// implementation note gives, which Blender's exporter writes, and the cook writes it so.
+inline constexpr std::string_view kTargetNamesName = "targetNames";
 } // namespace Jettison::Geometry

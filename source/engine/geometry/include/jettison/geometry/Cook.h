@@ -62,12 +62,14 @@ struct LibraryMaterial
 // normals, its tangents by MikkTSpace where it has normals and texture coordinates and no tangents,
 // its vertices in vertex-cache and fetch order, its levels of detail as runs of primitives, its
 // attributes quantised (KHR_mesh_quantization), each texture coordinate set to 16 bits over its own
-// range across the mesh, and its vertex and index views compressed (EXT_meshopt_compression); its sets
-// by role, each texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips,
-// materials, textures and images kept as they are, but that a collision- node (kCollisionNodePrefix)
-// draws nothing, its mesh baked into the collision file instead, and a mesh only such nodes name is
-// left out. cookKey is written into the default scene's extras,
-// read back by GltfFile::CookKey.
+// range across the mesh, and its vertex and index views compressed (EXT_meshopt_compression); its morph
+// targets' positions, normals and tangents remapped with the vertices, read whole where the source's
+// are sparse, on every level, with tangent deltas by MikkTSpace for a target with none where the mesh
+// has tangents, and its weights and target names (GltfFile::TargetNames) kept; its sets by role, each
+// texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips, materials, textures
+// and images kept as they are, but that a collision- node (kCollisionNodePrefix) draws nothing, its
+// mesh baked into the collision file instead, and a mesh only such nodes name is left out. cookKey is
+// written into the default scene's extras, read back by GltfFile::CookKey.
 //
 // library, when given, has one LibraryMaterial for each of the source's materials, in its order,
 // whose path is written into that material's extras.
@@ -77,7 +79,7 @@ struct LibraryMaterial
 // and required) with no fallback; without them the images are copied as they are.
 //
 // The same source, settings, key and images give the same bytes. Throws std::runtime_error naming the
-// source for what it cannot cook: a primitive that is not triangles or has morph targets, a model
+// source for what it cannot cook: a primitive that is not triangles, a model
 // with no scene, an image that is not embedded and not replaced, ktxImages not one for each image,
 // settings out of range, primitives whose vertices, read apart where they share them, pass
 // kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to. And, naming the

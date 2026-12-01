@@ -62,6 +62,9 @@ constexpr float kUnorm16 = 65535.0f;
 
 constexpr float kMaxByteJoint = 255.0f;
 
+// A morph target's POSITION, NORMAL and TANGENT are each three: a tangent's sign does not morph.
+constexpr std::uint32_t kTargetComponents = 3;
+
 constexpr Core::Category kGeometry{"geometry"};
 
 constexpr std::string_view kGenerator = "Jettison's cook (jettison_cook)";
@@ -101,6 +104,10 @@ struct Primitive
 
 	// POSITION first, which the simplifier reads, then the source's others in its order.
 	std::vector<Stream> streams;
+
+	// Each morph target's deltas, of the attributes the readers take (POSITION, NORMAL, TANGENT), a
+	// delta a vertex, remapped with the vertices wherever they are.
+	std::vector<std::vector<Stream>> targets;
 	std::vector<std::uint32_t> indices;
 	std::size_t vertexCount{};
 };
@@ -117,6 +124,18 @@ Stream *FindStream(std::vector<Stream> &streams, std::string_view name)
 {
 	const auto found = std::ranges::find(streams, name, &Stream::name);
 	return found == streams.end() ? nullptr : &*found;
+}
+
+
+// Every stream of the primitive, its targets' with its own, which a reorder of its vertices moves
+// alike.
+template <typename Function> void ForEachStream(Primitive &primitive, Function function)
+{
+	for (Stream &stream : primitive.streams)
+		function(stream);
+	for (std::vector<Stream> &target : primitive.targets)
+		for (Stream &stream : target)
+			function(stream);
 }
 
 
@@ -166,8 +185,6 @@ Primitive ReadPrimitive(const GltfFile &source, const fastgltf::Primitive &primi
 	const auto &asset = source.Asset();
 	if (primitive.type != fastgltf::PrimitiveType::Triangles)
 		throw Error(source, "a primitive is not triangles");
-	if (!primitive.targets.empty())
-		throw Error(source, "a primitive has morph targets, which the cook does not keep yet");
 	const auto position = primitive.findAttribute("POSITION");
 	if (position == primitive.attributes.end())
 		throw Error(source, "a primitive has no POSITION");
@@ -191,6 +208,19 @@ Primitive ReadPrimitive(const GltfFile &source, const fastgltf::Primitive &primi
 		if (components > 4)
 			throw Error(source, std::format("attribute {} is a matrix", pAttribute->name));
 		read.streams.push_back({pAttribute->name, components, ReadFloats(source, accessor)});
+	}
+
+	// A target's sparse accessors are read whole, a delta a vertex; the reader has held their counts
+	// to the vertices'.
+	for (const auto &target : primitive.targets)
+	{
+		auto &streams = read.targets.emplace_back();
+		for (const std::string_view name : {"POSITION", "NORMAL", "TANGENT"})
+			if (const auto attribute = std::ranges::find(target, name, &fastgltf::Attribute::name);
+			    attribute != target.end())
+				streams.push_back(
+				    {std::string{name}, kTargetComponents,
+				     ReadFloats(source, asset.accessors.at(attribute->accessorIndex))});
 	}
 
 	if (primitive.indicesAccessor)
@@ -221,6 +251,8 @@ glm::vec3 Vec3At(const Stream &stream, std::size_t vertex)
 }
 
 
+// shortcut: a target of a primitive given normals here has no normal deltas; make them from its shape
+// as these are once an asset morphs without its own (Blender exports them).
 // The renderer's normals for primitives with none (render's ModelGltf.cpp): each vertex's triangles'
 // face normals summed, over the mesh's primitives that share its vertices (sharing, FirstSharing's) in
 // their order, so a cooked and an uncooked file shade alike. Summed once for each set of sharing
@@ -291,17 +323,19 @@ void AddTangents(const GltfFile &source, Primitive &primitive)
 		throw Error(source, error.what());
 	}
 
-	for (Stream &stream : primitive.streams)
-	{
-		std::vector<float> values(tangents.sourceVertices.size() * stream.components);
-		for (std::size_t vertex = 0; vertex < tangents.sourceVertices.size(); ++vertex)
-			std::memcpy(
-			    values.data() + (vertex * stream.components),
-			    stream.values.data() +
-			        (std::size_t{tangents.sourceVertices[vertex]} * stream.components),
-			    stream.components * sizeof(float));
-		stream.values = std::move(values);
-	}
+	ForEachStream(
+	    primitive,
+	    [&](Stream &stream)
+	    {
+		    std::vector<float> values(tangents.sourceVertices.size() * stream.components);
+		    for (std::size_t vertex = 0; vertex < tangents.sourceVertices.size(); ++vertex)
+			    std::memcpy(
+			        values.data() + (vertex * stream.components),
+			        stream.values.data() +
+			            (std::size_t{tangents.sourceVertices[vertex]} * stream.components),
+			        stream.components * sizeof(float));
+		    stream.values = std::move(values);
+	    });
 
 	// glTF's V runs down the image and its normal maps' green up it, so its bitangent follows
 	// decreasing V, as Blender's exporter's does, where MikkTSpace's follows increasing V: the sign
@@ -316,6 +350,81 @@ void AddTangents(const GltfFile &source, Primitive &primitive)
 }
 
 
+// The tangent deltas of the targets that have none, as Blender exports by default
+// (export_morph_tangent off): MikkTSpace's tangents of the target's shape less the base's, both made
+// over the primitive's vertices as they are, so a target's tangent moves only as its shape does,
+// whatever tangents the base was given. A vertex MikkTSpace would split on a shape takes the first of
+// its tangents: the targets' vertices are the base's. None for a primitive without tangents, normals or
+// TEXCOORD_0.
+void AddTargetTangents(const GltfFile &source, Primitive &primitive)
+{
+	const Stream *pNormals = FindStream(primitive.streams, "NORMAL");
+	const Stream *pTexCoords = FindStream(primitive.streams, "TEXCOORD_0");
+	if (!FindStream(primitive.streams, "TANGENT") || !pNormals || !pTexCoords ||
+	    pTexCoords->components != 2)
+		return;
+	const auto vectors = []<typename Vector>(const Stream &stream, std::type_identity<Vector>)
+	{
+		std::vector<Vector> read(stream.values.size() / stream.components);
+		std::memcpy(read.data(), stream.values.data(), stream.values.size() * sizeof(float));
+		return read;
+	};
+	const auto positions = vectors(primitive.streams.front(), std::type_identity<glm::vec3>{});
+	const auto normals = vectors(*pNormals, std::type_identity<glm::vec3>{});
+	const auto texCoords = vectors(*pTexCoords, std::type_identity<glm::vec2>{});
+	const auto tangents = [&](std::span<const glm::vec3> shape, std::span<const glm::vec3> shading)
+	{
+		Math::TangentMesh made;
+		try
+		{
+			made = Math::GenerateTangents(shape, shading, texCoords, primitive.indices);
+		}
+		catch (const std::invalid_argument &error)
+		{
+			throw Error(source, error.what());
+		}
+		std::vector<glm::vec3> byVertex(primitive.vertexCount, glm::vec3{0.0f});
+		std::vector<bool> taken(primitive.vertexCount, false);
+		for (std::size_t vertex = 0; vertex < made.sourceVertices.size(); ++vertex)
+			if (const std::uint32_t at = made.sourceVertices[vertex]; !taken[at])
+			{
+				byVertex[at] = glm::vec3{made.tangents[vertex]};
+				taken[at] = true;
+			}
+		return byVertex;
+	};
+
+	std::optional<std::vector<glm::vec3>> base;
+	for (std::vector<Stream> &target : primitive.targets)
+	{
+		if (FindStream(target, "TANGENT"))
+			continue;
+		if (!base)
+			base = tangents(positions, normals);
+		std::vector<glm::vec3> shape = positions;
+		std::vector<glm::vec3> shading = normals;
+		if (const Stream *pDeltas = FindStream(target, "POSITION"))
+			for (std::size_t vertex = 0; vertex < shape.size(); ++vertex)
+				shape[vertex] += Vec3At(*pDeltas, vertex);
+		if (const Stream *pDeltas = FindStream(target, "NORMAL"))
+			for (std::size_t vertex = 0; vertex < shading.size(); ++vertex)
+			{
+				const glm::vec3 moved = shading[vertex] + Vec3At(*pDeltas, vertex);
+				if (glm::dot(moved, moved) > 0.0f)
+					shading[vertex] = glm::normalize(moved);
+			}
+		const std::vector<glm::vec3> shaped = tangents(shape, shading);
+		Stream stream{"TANGENT", kTargetComponents, std::vector<float>(shaped.size() * 3)};
+		for (std::size_t vertex = 0; vertex < shaped.size(); ++vertex)
+		{
+			const glm::vec3 delta = shaped[vertex] - (*base)[vertex];
+			std::memcpy(stream.values.data() + (vertex * 3), &delta, sizeof delta);
+		}
+		target.push_back(std::move(stream));
+	}
+}
+
+
 // Triangles in vertex-cache order and vertices in the order they are first fetched, unused ones
 // dropped.
 void Optimise(Primitive &primitive)
@@ -327,17 +436,19 @@ void Optimise(Primitive &primitive)
 	const std::size_t used = meshopt_optimizeVertexFetchRemap(
 	    remap.data(), ordered.data(), ordered.size(), primitive.vertexCount);
 	meshopt_remapIndexBuffer(primitive.indices.data(), ordered.data(), ordered.size(), remap.data());
-	for (Stream &stream : primitive.streams)
-	{
-		std::vector<float> values(used * stream.components);
-		for (std::size_t vertex = 0; vertex < primitive.vertexCount; ++vertex)
-			if (remap[vertex] != ~0u)
-				std::memcpy(
-				    values.data() + (std::size_t{remap[vertex]} * stream.components),
-				    stream.values.data() + (vertex * stream.components),
-				    stream.components * sizeof(float));
-		stream.values = std::move(values);
-	}
+	ForEachStream(
+	    primitive,
+	    [&](Stream &stream)
+	    {
+		    std::vector<float> values(used * stream.components);
+		    for (std::size_t vertex = 0; vertex < primitive.vertexCount; ++vertex)
+			    if (remap[vertex] != ~0u)
+				    std::memcpy(
+				        values.data() + (std::size_t{remap[vertex]} * stream.components),
+				        stream.values.data() + (vertex * stream.components),
+				        stream.components * sizeof(float));
+		    stream.values = std::move(values);
+	    });
 	primitive.vertexCount = used;
 }
 
@@ -655,20 +766,24 @@ StoredStream StoreTexCoords(const Stream &stream, std::size_t vertexCount, const
 // over their set's range (StoreTexCoords); colours in 16 bits normalised where every value lies within
 // [0, 1], float otherwise, so an HDR colour is kept exactly; joints in 8 bits where they fit;
 // positions, and any attribute the cook does not know, stay float.
+std::int16_t Snorm16(float value)
+{
+	return static_cast<std::int16_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * kSnorm16));
+}
+
+
 StoredStream Store(const Stream &stream, std::size_t vertexCount, const TexCoordSet *pSet)
 {
 	if (pSet != nullptr)
 		return StoreTexCoords(stream, vertexCount, *pSet);
 	const auto within = [&](float low, float high) { return Within(stream, low, high); };
-	const auto snorm16 = [](float value)
-	{ return static_cast<std::int16_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * kSnorm16)); };
 	const auto unorm16 = [](float value)
 	{ return static_cast<std::uint16_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * kUnorm16)); };
 	const std::string_view name = stream.name;
 
 	if (name == "NORMAL" || name == "TANGENT")
 		return Quantise<std::int16_t>(
-		    stream, vertexCount, fastgltf::ComponentType::Short, true, snorm16);
+		    stream, vertexCount, fastgltf::ComponentType::Short, true, Snorm16);
 	if (name.starts_with("WEIGHTS_") || (name.starts_with("COLOR_") && within(0.0f, 1.0f)))
 		return Quantise<std::uint16_t>(
 		    stream, vertexCount, fastgltf::ComponentType::UnsignedShort, true, unorm16);
@@ -687,11 +802,12 @@ StoredStream Store(const Stream &stream, std::size_t vertexCount, const TexCoord
 }
 
 
-std::size_t AddVertexStream(
-    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount,
-    const TexCoordSet *pSet)
+// A stream's quantised bytes as a compressed view and its accessor, a POSITION's with the bounds glTF
+// requires of it, a target's included.
+std::size_t AddStored(
+    fastgltf::Asset &out, Writer &writer, const Stream &stream, const StoredStream &stored,
+    std::size_t vertexCount)
 {
-	const StoredStream stored = Store(stream, vertexCount, pSet);
 	std::vector<unsigned char> encoded(meshopt_encodeVertexBufferBound(vertexCount, stored.stride));
 	encoded.resize(meshopt_encodeVertexBufferLevel(
 	    encoded.data(), encoded.size(), stored.bytes.data(), vertexCount, stored.stride,
@@ -704,6 +820,32 @@ std::size_t AddVertexStream(
 	if (stream.name == "POSITION")
 		SetBounds(out.accessors[accessor], stream.values, stream.components);
 	return accessor;
+}
+
+
+std::size_t AddVertexStream(
+    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount,
+    const TexCoordSet *pSet)
+{
+	return AddStored(out, writer, stream, Store(stream, vertexCount, pSet), vertexCount);
+}
+
+
+// A morph target's deltas as KHR_mesh_quantization allows them: a normal's or a tangent's in 16 bits
+// normalised where every value lies within [-1, 1] (a difference of unit vectors reaches 2), float
+// otherwise, kept exactly; a position's float, since 16 bits would need a scale that only a node's
+// transform can carry, which a skinned mesh's glTF ignores.
+std::size_t AddTargetStream(
+    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount)
+{
+	const bool unit = stream.name != "POSITION" && Within(stream, -1.0f, 1.0f);
+	const StoredStream stored =
+	    unit
+	        ? Quantise<std::int16_t>(stream, vertexCount, fastgltf::ComponentType::Short, true, Snorm16)
+	        : Quantise<float>(
+	              stream, vertexCount, fastgltf::ComponentType::Float, false,
+	              [](float value) { return value; });
+	return AddStored(out, writer, stream, stored, vertexCount);
 }
 
 
@@ -725,10 +867,10 @@ std::size_t AddIndices(
 }
 
 
-// The mesh's levels and its sets (Extras.h).
+// The mesh's levels and its sets, and its target names (Extras.h).
 std::string MeshExtras(
     const std::vector<Level> &levels, const std::vector<TexCoordSet> &texCoords,
-    const std::vector<std::string> &colors)
+    const std::vector<std::string> &colors, const std::vector<std::string> &targetNames)
 {
 	std::string json = std::format("{{\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
@@ -747,7 +889,15 @@ std::string MeshExtras(
 	json += std::format("],\"{}\":[", kColorSetsName);
 	for (std::size_t index = 0; index < colors.size(); ++index)
 		json += std::format("{}{}", index == 0 ? "" : ",", JsonString(colors[index]));
-	return json + "]}}";
+	json += "]}";
+	if (!targetNames.empty())
+	{
+		json += std::format(",\"{}\":[", kTargetNamesName);
+		for (std::size_t index = 0; index < targetNames.size(); ++index)
+			json += std::format("{}{}", index == 0 ? "" : ",", JsonString(targetNames[index]));
+		json += "]";
+	}
+	return json + "}";
 }
 
 
@@ -895,10 +1045,10 @@ std::vector<TexCoordSet> TexCoordRanges(
 
 
 fastgltf::Mesh CookMesh(
-    const GltfFile &source, const fastgltf::Mesh &mesh, const LodSettings &settings,
-    const SetRoles &roles, std::span<const LibraryMaterial> library, fastgltf::Asset &out,
-    Writer &writer, std::string &extras)
+    const GltfFile &source, std::size_t meshIndex, const LodSettings &settings, const SetRoles &roles,
+    std::span<const LibraryMaterial> library, fastgltf::Asset &out, Writer &writer, std::string &extras)
 {
+	const fastgltf::Mesh &mesh = source.Asset().meshes[meshIndex];
 	const std::string settingsName =
 	    roles.settingsName.empty() ? std::string{"its cook settings"} : roles.settingsName;
 	const std::vector<std::string> texCoordRoles = MeshRoles(
@@ -924,14 +1074,24 @@ fastgltf::Mesh CookMesh(
 	for (Primitive &read : primitives)
 	{
 		AddTangents(source, read);
+		AddTargetTangents(source, read);
 		Optimise(read);
 	}
 	const std::vector<Level> levels = BuildLevels(primitives, settings);
 	const std::vector<TexCoordSet> texCoords = TexCoordRanges(source, mesh, primitives, texCoordRoles);
 
 	std::vector<std::vector<fastgltf::Attribute>> attributes;
+	std::vector<std::vector<std::vector<fastgltf::Attribute>>> targets;
 	for (const Primitive &primitive : primitives)
 	{
+		auto &writtenTargets = targets.emplace_back();
+		for (const std::vector<Stream> &target : primitive.targets)
+		{
+			auto &written = writtenTargets.emplace_back();
+			for (const Stream &stream : target)
+				written.push_back(
+				    {stream.name, AddTargetStream(out, writer, stream, primitive.vertexCount)});
+		}
 		auto &written = attributes.emplace_back();
 		for (const Stream &stream : primitive.streams)
 		{
@@ -946,19 +1106,21 @@ fastgltf::Mesh CookMesh(
 
 	fastgltf::Mesh cooked{};
 	cooked.name = mesh.name;
+	cooked.weights = mesh.weights;
 	for (const Level &level : levels)
 		for (std::size_t index = 0; index < primitives.size(); ++index)
 		{
 			fastgltf::Primitive primitive{};
 			primitive.type = fastgltf::PrimitiveType::Triangles;
 			primitive.attributes = attributes[index];
+			primitive.targets = targets[index];
 			primitive.materialIndex = primitives[index].pSource->materialIndex;
 			primitive.mappings = primitives[index].pSource->mappings;
 			primitive.indicesAccessor =
 			    AddIndices(out, writer, level.indices[index], primitives[index].vertexCount);
 			cooked.primitives.push_back(std::move(primitive));
 		}
-	extras = MeshExtras(levels, texCoords, colorRoles);
+	extras = MeshExtras(levels, texCoords, colorRoles, source.TargetNames(meshIndex));
 	return cooked;
 }
 
@@ -1114,7 +1276,7 @@ std::vector<std::byte> CookModel(
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
 		if (cookedMesh[index])
 			out.meshes.push_back(CookMesh(
-			    source, asset.meshes[index], settings, roles, library, out, writer,
+			    source, index, settings, roles, library, out, writer,
 			    extras.meshes[*cookedMesh[index]]));
 
 	// A clip's times are often shared by its samplers, so each accessor is copied once.

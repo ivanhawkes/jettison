@@ -182,6 +182,194 @@ std::unique_ptr<Geometry::GltfFile> Cook(
 }
 
 
+// A face to morph: a 5 x 5 grid in the XY plane facing +Z, with normals and texture coordinates, and
+// two morph targets, jawOpen and eyeBlinkLeft, named in its extras and weighed 0.5 and 0 by its mesh.
+// jawOpen moves every vertex 0.1 along Z, dense; eyeBlinkLeft moves three vertices and their normals,
+// sparse (as Blender writes shape keys by default, with no view under the sparse values), or dense.
+std::vector<std::byte> MakeFace(bool sparse)
+{
+	constexpr int kSide = 5;
+	std::vector<glm::vec3> positions;
+	std::vector<glm::vec3> normals;
+	std::vector<glm::vec2> texCoords;
+	for (int y = 0; y < kSide; ++y)
+		for (int x = 0; x < kSide; ++x)
+		{
+			positions.emplace_back(0.25f * static_cast<float>(x), 0.25f * static_cast<float>(y), 0.0f);
+			normals.emplace_back(0.0f, 0.0f, 1.0f);
+			texCoords.emplace_back(
+			    0.25f * static_cast<float>(x), 1.0f - (0.25f * static_cast<float>(y)));
+		}
+	std::vector<std::uint32_t> indices;
+	for (std::uint32_t y = 0; y + 1 < kSide; ++y)
+		for (std::uint32_t x = 0; x + 1 < kSide; ++x)
+		{
+			const std::uint32_t at = (y * kSide) + x;
+			indices.insert(indices.end(), {at, at + 1, at + kSide + 1, at, at + kSide + 1, at + kSide});
+		}
+	const std::vector<glm::vec3> jaw(positions.size(), glm::vec3{0.0f, 0.0f, 0.1f});
+	const std::vector<std::uint16_t> blinkIndices{6, 7, 12, 0};
+	const std::vector<glm::vec3> blinkPositions{{0, 0, 0.25f}, {0, 0, 0.2f}, {0.05f, 0, 0.15f}};
+	const std::vector<glm::vec3> blinkNormals{{0.2f, 0, 0}, {0.1f, 0.1f, 0}, {0, -0.2f, 0}};
+	std::vector<glm::vec3> denseBlinkPositions(positions.size(), glm::vec3{0.0f});
+	std::vector<glm::vec3> denseBlinkNormals(positions.size(), glm::vec3{0.0f});
+	for (std::size_t index = 0; index < blinkPositions.size(); ++index)
+	{
+		denseBlinkPositions[blinkIndices[index]] = blinkPositions[index];
+		denseBlinkNormals[blinkIndices[index]] = blinkNormals[index];
+	}
+
+	fastgltf::Asset asset;
+	std::vector<std::byte> bytes;
+	const auto view = [&](const auto &values)
+	{
+		bytes.resize((bytes.size() + 3) / 4 * 4);
+		fastgltf::BufferView made{};
+		made.bufferIndex = 0;
+		made.byteOffset = bytes.size();
+		made.byteLength = values.size() * sizeof(values[0]);
+		Append(bytes, values);
+		asset.bufferViews.push_back(std::move(made));
+		return asset.bufferViews.size() - 1;
+	};
+	const auto accessor = [&](std::optional<std::size_t> bufferView, std::size_t count,
+	                          fastgltf::AccessorType type, fastgltf::ComponentType componentType)
+	{
+		fastgltf::Accessor made{};
+		if (bufferView)
+			made.bufferViewIndex = *bufferView;
+		made.count = count;
+		made.type = type;
+		made.componentType = componentType;
+		asset.accessors.push_back(std::move(made));
+		return asset.accessors.size() - 1;
+	};
+	const auto vec3 = [&](std::optional<std::size_t> bufferView)
+	{
+		return accessor(
+		    bufferView, positions.size(), fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	};
+	const auto bounded = [&](std::size_t index, const std::vector<glm::vec3> &values)
+	{
+		auto min = fastgltf::AccessorBoundsArray::ForType<double>(3);
+		auto max = fastgltf::AccessorBoundsArray::ForType<double>(3);
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			min.data<double>()[axis] = 0.0;
+			max.data<double>()[axis] = 0.0;
+			for (const glm::vec3 &value : values)
+			{
+				min.data<double>()[axis] = std::min(min.data<double>()[axis], double{value[axis]});
+				max.data<double>()[axis] = std::max(max.data<double>()[axis], double{value[axis]});
+			}
+		}
+		asset.accessors[index].min = std::move(min);
+		asset.accessors[index].max = std::move(max);
+	};
+	const std::size_t position = vec3(view(positions));
+	bounded(position, positions);
+	const std::size_t normal = vec3(view(normals));
+	const std::size_t texCoord = accessor(
+	    view(texCoords), texCoords.size(), fastgltf::AccessorType::Vec2,
+	    fastgltf::ComponentType::Float);
+	const std::size_t index = accessor(
+	    view(indices), indices.size(), fastgltf::AccessorType::Scalar,
+	    fastgltf::ComponentType::UnsignedInt);
+	const std::size_t jawPosition = vec3(view(jaw));
+	bounded(jawPosition, jaw);
+	std::size_t blinkPosition = 0;
+	std::size_t blinkNormal = 0;
+	if (sparse)
+	{
+		// The indices' fourth, a pad to whole words, is past the sparse count.
+		const std::size_t indexView = view(blinkIndices);
+		const auto sparseOf = [&](const std::vector<glm::vec3> &values)
+		{
+			const std::size_t made = vec3(std::nullopt);
+			asset.accessors[made].sparse = fastgltf::SparseAccessor{
+			    blinkPositions.size(), indexView, 0,
+			    view(values),          0,         fastgltf::ComponentType::UnsignedShort};
+			return made;
+		};
+		blinkPosition = sparseOf(blinkPositions);
+		blinkNormal = sparseOf(blinkNormals);
+	}
+	else
+	{
+		blinkPosition = vec3(view(denseBlinkPositions));
+		blinkNormal = vec3(view(denseBlinkNormals));
+	}
+	bounded(blinkPosition, denseBlinkPositions);
+	fastgltf::Buffer buffer{};
+	buffer.byteLength = bytes.size();
+	buffer.data = fastgltf::sources::Vector{std::move(bytes)};
+	asset.buffers.push_back(std::move(buffer));
+
+	fastgltf::Primitive primitive{};
+	primitive.attributes = {{"POSITION", position}, {"NORMAL", normal}, {"TEXCOORD_0", texCoord}};
+	primitive.indicesAccessor = index;
+	primitive.targets = {
+	    {{"POSITION", jawPosition}}, {{"POSITION", blinkPosition}, {"NORMAL", blinkNormal}}};
+	fastgltf::Mesh mesh{};
+	mesh.name = "face";
+	mesh.weights = {0.5f, 0.0f};
+	mesh.primitives.push_back(std::move(primitive));
+	asset.meshes.push_back(std::move(mesh));
+	fastgltf::Node node{};
+	node.name = "face";
+	node.meshIndex = 0;
+	asset.nodes.push_back(std::move(node));
+	asset.scenes.push_back({{0}, "scene"});
+	asset.defaultScene = 0;
+
+	fastgltf::Exporter exporter;
+	exporter.setExtrasWriteCallback(
+	    [](std::size_t, fastgltf::Category category, void *) -> std::optional<std::string>
+	    {
+		    if (category != fastgltf::Category::Meshes)
+			    return std::nullopt;
+		    return R"({"targetNames":["jawOpen","eyeBlinkLeft"]})";
+	    });
+	auto written = exporter.writeGltfBinary(asset);
+	REQUIRE(written.error() == fastgltf::Error::None);
+	return std::move(written.get().output);
+}
+
+
+// An attribute's values as three floats each, whatever it is stored as.
+std::vector<glm::vec3> Vec3s(const fastgltf::Asset &asset, std::size_t accessor)
+{
+	std::vector<glm::vec3> values(asset.accessors[accessor].count);
+	fastgltf::iterateAccessorWithIndex<glm::vec3>(
+	    asset, asset.accessors[accessor], [&](glm::vec3 value, std::size_t at) { values[at] = value; });
+	return values;
+}
+
+
+// A primitive's positions and normals with its targets' deltas added at these weights, the normals
+// made unit again, as the deform pass applies them.
+std::pair<std::vector<glm::vec3>, std::vector<glm::vec3>> Morphed(
+    const fastgltf::Asset &asset, const fastgltf::Primitive &primitive,
+    const std::vector<float> &weights)
+{
+	auto positions = Vec3s(asset, primitive.findAttribute("POSITION")->accessorIndex);
+	auto normals = Vec3s(asset, primitive.findAttribute("NORMAL")->accessorIndex);
+	for (std::size_t target = 0; target < primitive.targets.size(); ++target)
+		for (const auto &attribute : primitive.targets[target])
+		{
+			if (attribute.name != "POSITION" && attribute.name != "NORMAL")
+				continue;
+			const auto deltas = Vec3s(asset, attribute.accessorIndex);
+			auto &values = attribute.name == "POSITION" ? positions : normals;
+			for (std::size_t vertex = 0; vertex < values.size(); ++vertex)
+				values[vertex] += weights[target] * deltas[vertex];
+		}
+	for (glm::vec3 &normal : normals)
+		normal = glm::normalize(normal);
+	return {positions, normals};
+}
+
+
 std::size_t Triangles(
     const fastgltf::Asset &asset, const fastgltf::Mesh &mesh, const Geometry::MeshLevel &level)
 {
@@ -2177,4 +2365,133 @@ TEST_CASE("A collision- node draws nothing once cooked, and a mesh only such nod
 	REQUIRE(asset.nodes[3].meshIndex.has_value());
 	CHECK(*asset.nodes[3].meshIndex == 1);
 	CHECK(cooked->Levels(1).size() == 1);
+}
+
+
+TEST_CASE("Morph targets, sparse or dense, cook to every level and morph as the source's do")
+{
+	for (const bool sparse : {true, false})
+	{
+		CAPTURE(sparse);
+		const auto bytes = MakeFace(sparse);
+		const auto source = Geometry::GltfFile::Parse(bytes, "face.glb");
+		CHECK(source->TargetNames(0) == std::vector<std::string>{"jawOpen", "eyeBlinkLeft"});
+		const auto file = Cook(bytes, "face.glb");
+		const fastgltf::Asset &cooked = file->Asset();
+		CHECK(file->TargetNames(0) == source->TargetNames(0));
+		const fastgltf::Mesh &mesh = cooked.meshes[0];
+		CHECK(mesh.weights == decltype(mesh.weights){0.5f, 0.0f});
+		CHECK(
+		    std::ranges::none_of(
+		        cooked.accessors, [](const auto &accessor) { return accessor.sparse.has_value(); }));
+
+		// Every level reads the finest's targets, as it reads its vertices.
+		REQUIRE(file->Levels(0).size() >= 1);
+		for (const fastgltf::Primitive &primitive : mesh.primitives)
+			CHECK(Geometry::SameVertices(primitive, mesh.primitives[0]));
+		const fastgltf::Primitive &finest = mesh.primitives[0];
+		REQUIRE(finest.targets.size() == 2);
+
+		// The cook made each target's tangents, stored as glTF allows a target's.
+		for (const auto &target : finest.targets)
+		{
+			const auto tangent = std::ranges::find(target, "TANGENT", &fastgltf::Attribute::name);
+			REQUIRE(tangent != target.end());
+			CHECK(cooked.accessors[tangent->accessorIndex].type == fastgltf::AccessorType::Vec3);
+		}
+		const auto tangentDeltas = [&](std::size_t target)
+		{
+			return Vec3s(
+			    cooked, std::ranges::find(finest.targets[target], "TANGENT", &fastgltf::Attribute::name)
+			                ->accessorIndex);
+		};
+
+		// jawOpen moves the face along its normal, which turns no tangent; eyeBlinkLeft turns some.
+		for (const glm::vec3 &delta : tangentDeltas(0))
+			CHECK(glm::length(delta) < 1e-4f);
+		const auto blink = tangentDeltas(1);
+		CHECK(
+		    std::ranges::any_of(
+		        blink, [](const glm::vec3 &delta) { return glm::length(delta) > 1e-3f; }));
+
+		// Weighed, a negative weight and one past 1 among them, the cooked face's vertices morph as
+		// the source's do: positions exactly, normals within their 16 bits. The cook reorders the
+		// vertices, so each is found by its rest position.
+		for (const std::vector<float> &weights :
+		     {std::vector<float>{0.7f, -0.4f}, std::vector<float>{1.5f, 1.0f}})
+		{
+			const auto [sourcePositions, sourceNormals] =
+			    Morphed(source->Asset(), source->Asset().meshes[0].primitives[0], weights);
+			const auto [positions, normals] = Morphed(cooked, finest, weights);
+			const auto rest = Positions(cooked, finest);
+			const auto sourceRest = Positions(source->Asset(), source->Asset().meshes[0].primitives[0]);
+			REQUIRE(rest.size() == sourceRest.size());
+			for (std::size_t vertex = 0; vertex < rest.size(); ++vertex)
+			{
+				const auto found = std::ranges::find(sourceRest, rest[vertex]);
+				REQUIRE(found != sourceRest.end());
+				const auto at = static_cast<std::size_t>(found - sourceRest.begin());
+				CHECK(positions[vertex] == sourcePositions[at]);
+				CHECK(glm::length(normals[vertex] - sourceNormals[at]) < 1e-3f);
+			}
+		}
+	}
+}
+
+
+TEST_CASE("Morph targets that break glTF's rules are refused, naming the file")
+{
+	constexpr const char *kPositions =
+	    R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"})";
+	const auto sparse = [](const char *count, const char *indexType, const char *indexView = "0")
+	{
+		return std::string{R"({"componentType":5126,"count":3,"type":"VEC3","sparse":{"count":)"} +
+		       count + R"(,"indices":{"bufferView":)" + indexView + R"(,"componentType":)" + indexType +
+		       R"(},"values":{"bufferView":0}}})";
+	};
+	const auto file =
+	    [&](const std::string &target, const std::string &meshExtras = "{}", const char *weights = "")
+	{
+		return WithTriangleData(
+		    std::string{
+		        R"(],"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteLength":4}],)"} +
+		    R"("accessors":[)" + kPositions + "," + target +
+		    R"(],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}],)" +
+		    weights + R"("extras":)" + meshExtras +
+		    R"(}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0)");
+	};
+
+	// A sparse target of one delta, its index a byte of zero, with no view under it: read, its target
+	// named by number.
+	const std::string valid = file(sparse("1", "5121"));
+	const auto parsed = Geometry::GltfFile::Parse(AsBytes(valid), "morph.gltf");
+	CHECK(parsed->TargetNames(0) == std::vector<std::string>{"0"});
+
+	const std::pair<std::string, const char *> cases[] = {
+	    // Sparse, but not a target's.
+	    {WithTriangleData(
+	         std::string{R"(],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[)"} +
+	         sparse("1", "5121") + "]," + OneMesh(R"({"POSITION":0})")),
+	     "sparse and not a morph target's"},
+	    // Indices of zero and zero, which do not rise.
+	    {file(sparse("2", "5121")), "indices that do not rise within its count"},
+	    // Three 32-bit indices from a view of 4 bytes.
+	    {file(sparse("3", "5125", "1")), "indices or values outside their views"},
+	    {file(sparse("1", "5126")), "indices of a type glTF does not allow"},
+	    {file(sparse("4", "5121")), "no indices, or more than its count"},
+	    // A target of two deltas for three vertices.
+	    {file(R"({"bufferView":0,"componentType":5126,"count":2,"type":"VEC3"})"),
+	     "of a count not its vertices'"},
+	    {file(sparse("1", "5121"), "{}", R"("weights":[0.5,0.5],)"), "weights for mesh 0 number 2"},
+	    {file(sparse("1", "5121"), R"({"targetNames":["jawOpen","jawLeft"]})"),
+	     "name 2 morph targets for mesh 0"},
+	    {file(sparse("1", "5121"), R"({"targetNames":[1]})"), "extras are malformed"},
+	};
+	for (const auto &[text, message] : cases)
+	{
+		CAPTURE(message);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(AsBytes(text), "morph.gltf"),
+		    doctest::Contains(std::string{message}), std::runtime_error);
+	}
 }

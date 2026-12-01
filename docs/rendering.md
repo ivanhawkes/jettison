@@ -646,12 +646,17 @@ The cook's model file (`Geometry::CookModel`, `geometry/Cook.h`), a binary glTF 
 glTF reader with these extensions opens, which `Geometry::GltfFile` reads, and the model and rig
 loaders with it ([models](#models-and-textures)). The reader refuses any glTF, cooked or not, that
 fastgltf's accessor tools would read outside its buffers from, or that would make its readers
-allocate for what its bytes merely claim: an accessor outside its view or buffer, sparse, or with
-no view (all zeros, of no use to a reader); an accessor of a type or component type its use does
+allocate for what its bytes merely claim: an accessor outside its view or buffer, or with no view
+and not sparse (all zeros, of no use to a reader); a sparse accessor that is not a morph target's
+(Blender writes shape keys sparse; nothing else is read so), or whose indices or values lie outside
+their views, or whose indices do not rise within its count; a morph target's attribute of a count not
+its primitive's, primitives of one mesh with different numbers of targets, weights not one a target,
+and target names (`targetNames` in the mesh's extras) not one a target; an accessor of a type or component type its use does
 not allow (glTF 2.0's tables, with `KHR_mesh_quantization`'s); an index naming what the file lacks,
 or nodes that are not trees; a primitive's attributes of different counts; primitives that give the
 readers more than 22,369,621 vertices or 67,108,864 indices together (a 256 MiB view's worth, each
-primitive counted for every node naming its mesh, and primitives that share their vertices,
+primitive counted for every node naming its mesh, each of its targets' attributes as many again, and
+primitives that share their vertices,
 `Geometry::FirstSharing`, as a cooked file's levels do, counted once for them, as the renderer and
 the bake read them); clips whose channels give the rig reader more than 16,777,216 keys together,
 each channel's sampler's times and values counted; a compressed view outside its buffers, against
@@ -683,6 +688,20 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   | `WEIGHTS_n` | 16-bit unsigned, normalised, clamped to [0, 1] as glTF requires, with a warning naming the file, mesh, primitive and attribute |
   | `JOINTS_n` | 8-bit unsigned, or 16-bit past joint 255 |
   | any other | float |
+
+- **Morph targets.** Each primitive's targets are kept on every level, as its vertices are, their
+  `POSITION`, `NORMAL` and `TANGENT` deltas remapped with the vertices wherever the cook moves them,
+  a sparse source's read whole, so the cooked file has no sparse accessor. A target without tangent
+  deltas, as Blender exports by default, is given them where the primitive has tangents: MikkTSpace's
+  tangents of the target's shape less the base's, both made over the primitive's vertices as they are,
+  a vertex MikkTSpace would split on the shape alone taking the first. A target's `POSITION` is float,
+  with its bounds, since 16 bits would need a scale only a node's transform carries, which a skinned
+  mesh's glTF ignores; its `NORMAL` and `TANGENT` 16-bit signed, normalised, where every delta is
+  within [-1, 1], float otherwise, a difference of unit vectors reaching 2. Where the cook made the
+  base's normals, a target has no normal deltas (Blender exports both). The mesh's `weights` are
+  kept, and its target names written to its extras as `"targetNames": ["jawOpen", ...]`, the
+  convention Blender's exporter follows, beside the `jettison` object (`GltfFile::TargetNames`; a
+  file whose targets have none is read with `"0"`, `"1"` and so on, and a warning).
 
 - **Levels.** A mesh's primitives are its levels in turn, finest first, each holding every source
   primitive in its order with its material: level `k`'s primitive `p` is primitive `k × P + p`.
@@ -719,8 +738,7 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   record names the source by (`GltfFile::CookKey`, empty for a file that was not cooked).
 - **The rest, as it was.** Nodes, materials, textures, samplers, cameras and lights are copied. A
   skin's matrices and a clip's times and values are float accessors with their bounds, stored
-  uncompressed, a shared one once. A primitive that is not triangles or has morph targets is
-  refused, naming the file.
+  uncompressed, a shared one once. A primitive that is not triangles is refused, naming the file.
 - **Images.** Given KTX 2 files for them, as the cook gives every model's, each image is stored in
   the binary chunk as `image/ktx2` and every texture names it through `KHR_texture_basisu`, used and
   required, with no fallback image. Given none, images are copied into the binary chunk with their
@@ -729,7 +747,8 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
 The same source, settings and key give the same bytes. The geometry suite cooks a rock of 5,120
 triangles into five levels of 5,120, 2,560, 1,280, 640 and 320 with errors 0, 0.0037, 0.0078,
 0.0145 and 0.0279 on its 2 m, 113 KB into 84 KB; the arm with its skin, clip and image as they were;
-and the crate's two primitives into every level.
+the crate's two primitives into every level; and a face of two targets, one sparse, whose cooked
+vertices morph as the source's at weights below 0 and above 1.
 
 ### The meshlet page file
 

@@ -2,6 +2,7 @@
 #include <jettison/geometry/MaterialValues.h>
 
 #include <jettison/core/Hash.h>
+#include <jettison/core/Log.h>
 
 #include "Extras.h"
 
@@ -13,6 +14,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <initializer_list>
@@ -98,6 +100,8 @@ constexpr std::size_t kTriangleStreamFixedBytes = 1 + 16;
 
 constexpr std::size_t kSequenceStreamFixedBytes = 1 + 4;
 
+constexpr Core::Category kGeometry{"geometry"};
+
 
 bool IsGltf(std::string_view path)
 {
@@ -125,6 +129,7 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, std::vector<MeshLevel>>> levels;
 	std::vector<std::pair<std::size_t, ParsedSets>> sets;
 	std::vector<std::pair<std::size_t, std::string>> materials;
+	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
 	std::string cookKey;
 	bool malformed{false};
 };
@@ -209,6 +214,29 @@ void ReadExtras(
     simdjson::dom::object *pExtras, std::size_t index, fastgltf::Category category, void *pUser)
 {
 	auto &parsed = *static_cast<ParsedExtras *>(pUser);
+	simdjson::dom::element names;
+	if (category == fastgltf::Category::Meshes &&
+	    (*pExtras)[kTargetNamesName].get(names) == simdjson::SUCCESS)
+	{
+		simdjson::dom::array array;
+		if (names.get(array) != simdjson::SUCCESS)
+		{
+			parsed.malformed = true;
+			return;
+		}
+		std::vector<std::string> read;
+		for (const simdjson::dom::element name : array)
+		{
+			std::string_view text;
+			if (name.get(text) != simdjson::SUCCESS)
+			{
+				parsed.malformed = true;
+				return;
+			}
+			read.emplace_back(text);
+		}
+		parsed.targetNames.emplace_back(index, std::move(read));
+	}
 	simdjson::dom::object ours;
 	if ((*pExtras)[kExtrasObject].get(ours) != simdjson::SUCCESS)
 		return;
@@ -581,14 +609,22 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 			check("buffer view", at, view.meshoptCompression->bufferIndex, buffers, "buffer");
 	}
 
-	// An accessor with no view is all zeros, or a sparse one's base, and sparse accessors are refused,
-	// so none is of use to a reader, which would still make its elements.
+	// An accessor with no view is all zeros, of use only as a sparse one's base, as Blender writes a
+	// shape key's; one that is not sparse is of no use to a reader, which would still make its
+	// elements.
 	for (std::size_t at = 0; at < accessors; ++at)
 	{
-		if (!asset.accessors[at].bufferViewIndex)
+		const fastgltf::Accessor &accessor = asset.accessors[at];
+		if (accessor.sparse)
+		{
+			check("accessor", at, accessor.sparse->indicesBufferView, views, "buffer view");
+			check("accessor", at, accessor.sparse->valuesBufferView, views, "buffer view");
+		}
+		if (accessor.bufferViewIndex)
+			check("accessor", at, *accessor.bufferViewIndex, views, "buffer view");
+		else if (!accessor.sparse)
 			throw std::runtime_error(
 			    std::format("glTF model's accessor {} has no buffer view: {}", at, name));
-		check("accessor", at, *asset.accessors[at].bufferViewIndex, views, "buffer view");
 	}
 	for (std::size_t at = 0; at < asset.images.size(); ++at)
 		if (const auto *pView = std::get_if<fastgltf::sources::BufferView>(&asset.images[at].data))
@@ -625,6 +661,9 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 		{
 			for (const fastgltf::Attribute &attribute : primitive.attributes)
 				check("mesh", at, attribute.accessorIndex, accessors, "accessor");
+			for (const auto &target : primitive.targets)
+				for (const fastgltf::Attribute &attribute : target)
+					check("mesh", at, attribute.accessorIndex, accessors, "accessor");
 			if (primitive.indicesAccessor)
 				check("mesh", at, *primitive.indicesAccessor, accessors, "accessor");
 			if (primitive.materialIndex)
@@ -749,7 +788,15 @@ void CheckReads(const fastgltf::Asset &asset, const std::string &name)
 			                              ? 0
 			                              : asset.accessors[position->accessorIndex].count;
 			if (sharing[at] == at)
+			{
 				add(meshVertices, count, 1, kMaxReadVertices, "primitives", "vertices");
+
+				// A morph target's attributes are read as its vertices are, so each counts as many.
+				for (const auto &target : primitive.targets)
+					for (const fastgltf::Attribute &attribute : target)
+						add(meshVertices, asset.accessors[attribute.accessorIndex].count, 1,
+						    kMaxReadVertices, "primitives", "vertices");
+			}
 			add(meshIndices,
 			    primitive.indicesAccessor ? asset.accessors[*primitive.indicesAccessor].count : count,
 			    1, kMaxReadIndices, "primitives", "indices");
@@ -770,6 +817,52 @@ void CheckReads(const fastgltf::Asset &asset, const std::string &name)
 }
 
 
+// A sparse accessor's indices and values within their views, and its indices rising within its count,
+// as glTF requires: fastgltf's accessor tools read as many of each as it claims, and match each index
+// in turn against the element they are at, so one out of order would be skipped.
+void CheckSparse(
+    const fastgltf::Asset &asset, const fastgltf::Accessor &accessor, std::size_t index,
+    const std::string &name)
+{
+	const fastgltf::SparseAccessor &sparse = *accessor.sparse;
+	const auto refuse = [&](std::string_view what)
+	{
+		return std::runtime_error(
+		    std::format("glTF model's sparse accessor {} {}: {}", index, what, name));
+	};
+	using enum fastgltf::ComponentType;
+	const fastgltf::ComponentType indexType = sparse.indexComponentType;
+	if (indexType != UnsignedByte && indexType != UnsignedShort && indexType != UnsignedInt)
+		throw refuse("has indices of a type glTF does not allow");
+	if (sparse.count == 0 || sparse.count > accessor.count)
+		throw refuse("has no indices, or more than its count");
+	const std::size_t indexSize = fastgltf::getComponentByteSize(indexType);
+	const std::size_t valueSize = fastgltf::getElementByteSize(accessor.type, accessor.componentType);
+	const auto within = [&](std::size_t view, std::size_t offset, std::size_t size)
+	{
+		const std::size_t length = asset.bufferViews[view].byteLength;
+		return offset <= length && sparse.count <= (length - offset) / size;
+	};
+	if (valueSize == 0)
+		throw refuse("is of a type glTF does not define");
+	if (!within(sparse.indicesBufferView, sparse.indicesByteOffset, indexSize) ||
+	    !within(sparse.valuesBufferView, sparse.valuesByteOffset, valueSize))
+		throw refuse("has indices or values outside their views");
+	const std::span<const std::byte> view =
+	    BufferBytes(asset, asset.bufferViews[sparse.indicesBufferView].bufferIndex)
+	        .subspan(asset.bufferViews[sparse.indicesBufferView].byteOffset + sparse.indicesByteOffset);
+	std::optional<std::uint32_t> previous;
+	for (std::size_t at = 0; at < sparse.count; ++at)
+	{
+		std::uint32_t read = 0;
+		std::memcpy(&read, view.data() + (at * indexSize), indexSize);
+		if (read >= accessor.count || (previous && read <= *previous))
+			throw refuse("has indices that do not rise within its count");
+		previous = read;
+	}
+}
+
+
 // fastgltf's accessor tools and buffer adapter read wherever a view or accessor points, so every view
 // is held within its buffer and every accessor within its view, before a reader iterates them.
 void CheckBounds(const fastgltf::Asset &asset, const std::string &name)
@@ -782,12 +875,25 @@ void CheckBounds(const fastgltf::Asset &asset, const std::string &name)
 			    std::format("glTF model's buffer view {} lies outside its buffer: {}", index, name));
 	}
 
+	std::vector<bool> morph(asset.accessors.size(), false);
+	for (const fastgltf::Mesh &mesh : asset.meshes)
+		for (const fastgltf::Primitive &primitive : mesh.primitives)
+			for (const auto &target : primitive.targets)
+				for (const fastgltf::Attribute &attribute : target)
+					morph[attribute.accessorIndex] = true;
 	for (std::size_t index = 0; index < asset.accessors.size(); ++index)
 	{
 		const fastgltf::Accessor &accessor = asset.accessors[index];
 		if (accessor.sparse)
-			throw std::runtime_error(
-			    std::format("glTF model's accessor {} is sparse, which is not read: {}", index, name));
+		{
+			if (!morph[index])
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's accessor {} is sparse and not a morph target's, which is not "
+				        "read: {}",
+				        index, name));
+			CheckSparse(asset, accessor, index, name);
+		}
 		if (fastgltf::validateAccessorBounds(asset, accessor) != fastgltf::Error::None)
 			throw std::runtime_error(
 			    std::format(
@@ -834,6 +940,9 @@ constexpr std::array kJoints{kUnsignedByte, kUnsignedShort};
 constexpr std::array kIndices{kUnsignedByte, kUnsignedShort, kUnsignedInt};
 constexpr std::array kAnimated{
     kFloat, kByteNormalised, kUnsignedByteNormalised, kShortNormalised, kUnsignedShortNormalised};
+
+// A morph target's POSITION, KHR_mesh_quantization's: its deltas are signed.
+constexpr std::array kSignedQuantised{kFloat, kByte, kByteNormalised, kShort, kShortNormalised};
 
 
 void CheckUse(
@@ -884,6 +993,58 @@ void CheckAttribute(
 }
 
 
+// A primitive's morph targets: as many as the mesh's first primitive has, as glTF requires of every
+// primitive of a mesh, since one set of weights serves them all; each POSITION, NORMAL and TANGENT, the
+// attributes the readers take, of a type its use allows and a delta for each vertex. Any other a target
+// has is read by nothing.
+void CheckTargets(
+    const fastgltf::Asset &asset, std::size_t mesh, std::size_t primitive, const std::string &name)
+{
+	using enum fastgltf::AccessorType;
+	const auto &primitives = asset.meshes[mesh].primitives;
+	const fastgltf::Primitive &read = primitives[primitive];
+	if (read.targets.size() != primitives[0].targets.size())
+		throw std::runtime_error(
+		    std::format(
+		        "glTF mesh {}'s primitives have different numbers of morph targets: {}", mesh, name));
+	const std::size_t vertices =
+	    read.attributes.empty() ? 0 : asset.accessors[read.attributes[0].accessorIndex].count;
+	for (const auto &target : read.targets)
+		for (const fastgltf::Attribute &attribute : target)
+		{
+			const std::string_view semantic = attribute.name;
+			const std::string use = std::format("a morph target's {}", semantic);
+			if (semantic == "POSITION")
+				CheckUse(asset, attribute.accessorIndex, use, {Vec3}, kSignedQuantised, name);
+			else if (semantic == "NORMAL" || semantic == "TANGENT")
+				CheckUse(asset, attribute.accessorIndex, use, {Vec3}, kDirections, name);
+			else
+				continue;
+			if (asset.accessors[attribute.accessorIndex].count != vertices)
+				throw std::runtime_error(
+				    std::format(
+				        "glTF mesh {}'s primitive {} has a morph target's {} of a count not its "
+				        "vertices': {}",
+				        mesh, primitive, semantic, name));
+		}
+}
+
+
+// A mesh's or a node's weights, one for each of its mesh's targets.
+void CheckWeights(
+    const fastgltf::Asset &asset, std::size_t count, std::size_t mesh, std::string_view holder,
+    const std::string &name)
+{
+	const auto &primitives = asset.meshes[mesh].primitives;
+	const std::size_t targets = primitives.empty() ? 0 : primitives[0].targets.size();
+	if (count != 0 && count != targets)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF model's {} weights for mesh {} number {}, and it has {} morph targets: {}",
+		        holder, mesh, count, targets, name));
+}
+
+
 // fastgltf's accessor tools read an element of the type a reader asks for, whatever an accessor holds,
 // so each accessor is held to what its use allows. glTF gives a primitive's attributes one count,
 // which a reader sizes its vertices by.
@@ -911,6 +1072,17 @@ void CheckUses(const fastgltf::Asset &asset, const std::string &name)
 				    std::format(
 				        "glTF mesh {}'s primitive {} has attributes of different counts: {}", mesh,
 				        primitive, name));
+			CheckTargets(asset, mesh, primitive, name);
+		}
+	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
+		CheckWeights(asset, asset.meshes[mesh].weights.size(), mesh, "mesh", name);
+	for (std::size_t node = 0; node < asset.nodes.size(); ++node)
+		if (const auto &weights = asset.nodes[node].weights; !weights.empty())
+		{
+			if (!asset.nodes[node].meshIndex)
+				throw std::runtime_error(
+				    std::format("glTF node {} has weights and no mesh: {}", node, name));
+			CheckWeights(asset, weights.size(), *asset.nodes[node].meshIndex, "node", name);
 		}
 
 	for (const fastgltf::Skin &skin : asset.skins)
@@ -944,10 +1116,16 @@ void CheckUses(const fastgltf::Asset &asset, const std::string &name)
 
 bool SameVertices(const fastgltf::Primitive &a, const fastgltf::Primitive &b)
 {
-	return std::ranges::equal(
-	    a.attributes, b.attributes,
-	    [](const fastgltf::Attribute &left, const fastgltf::Attribute &right)
-	    { return left.name == right.name && left.accessorIndex == right.accessorIndex; });
+	const auto same = [](const auto &left, const auto &right)
+	{
+		return std::ranges::equal(
+		    left, right, [](const fastgltf::Attribute &one, const fastgltf::Attribute &other)
+		    { return one.name == other.name && one.accessorIndex == other.accessorIndex; });
+	};
+	return same(a.attributes, b.attributes) &&
+	       std::ranges::equal(
+	           a.targets, b.targets,
+	           [&](const auto &one, const auto &other) { return same(one, other); });
 }
 
 
@@ -982,9 +1160,17 @@ std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh)
 	sharing.reserve(mesh.primitives.size());
 	for (std::size_t index = 0; index < mesh.primitives.size(); ++index)
 	{
+		// The targets' attributes after the vertices', each target's after a mark, so two primitives
+		// key alike only if SameVertices would have them so.
 		Vertices vertices;
 		for (const fastgltf::Attribute &attribute : mesh.primitives[index].attributes)
 			vertices.emplace_back(attribute.name, attribute.accessorIndex);
+		for (const auto &target : mesh.primitives[index].targets)
+		{
+			vertices.emplace_back(std::string_view{}, 0);
+			for (const fastgltf::Attribute &attribute : target)
+				vertices.emplace_back(attribute.name, attribute.accessorIndex);
+		}
 		sharing.push_back(first.try_emplace(std::move(vertices), index).first->second);
 	}
 	return sharing;
@@ -1080,6 +1266,33 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		if (pFile->m_levels[mesh].empty())
 			pFile->m_levels[mesh] = {
 			    {0, static_cast<std::uint32_t>(meshes[mesh].primitives.size()), 0.0f}};
+
+	// Each mesh's target names, as its extras give them or by number.
+	pFile->m_targetNames.resize(meshes.size());
+	for (auto &[mesh, names] : extras.targetNames)
+		if (mesh < meshes.size())
+			pFile->m_targetNames[mesh] = std::move(names);
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		const std::size_t targets =
+		    meshes[mesh].primitives.empty() ? 0 : meshes[mesh].primitives[0].targets.size();
+		std::vector<std::string> &names = pFile->m_targetNames[mesh];
+		if (names.empty() && targets != 0)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kGeometry,
+			    "{}: mesh {}'s {} morph targets have no names in its extras, so they are named by "
+			    "number",
+			    pFile->m_name, mesh, targets);
+			for (std::size_t target = 0; target < targets; ++target)
+				names.push_back(std::to_string(target));
+		}
+		if (names.size() != targets)
+			throw std::runtime_error(
+			    std::format(
+			        "glTF model's extras name {} morph targets for mesh {}, which has {}: {}",
+			        names.size(), mesh, targets, pFile->m_name));
+	}
 
 	// The cook names every set a mesh has; a file that was not cooked has its first of each kind by
 	// its default role, the rest by none, and no more than a reader takes.

@@ -95,9 +95,14 @@ class GltfFile
 	// lies outside its buffers, that decodes to more than 256 MiB, whose bytes are fewer than
 	// meshoptimizer 1.3's codec needs for what it claims to decode to, or that does not decode,
 	// fallback buffers that decode to more than 1 GiB together, compressed views that name the same
-	// bytes of a stream, a view outside its buffer, an accessor with no view, that is sparse, lies
-	// outside its view or buffer, or is a type or component type glTF 2.0 (with KHR_mesh_quantization)
-	// does not allow its use, primitives that give the readers more than kMaxReadVertices vertices or
+	// bytes of a stream, a view outside its buffer, an accessor with no view that is not sparse, that
+	// is sparse but not a morph target's (Blender writes shape keys so; nothing else is), whose sparse
+	// indices or values lie outside their views or whose indices do not rise within its count, that
+	// lies outside its view or buffer, or is a type or component type glTF 2.0 (with
+	// KHR_mesh_quantization) does not allow its use, a morph target's attribute whose count is not its
+	// primitive's, a mesh whose primitives have different numbers of targets, a mesh's or node's
+	// weights that are not one a target, target names (TargetNames) that are not strings, one a
+	// target, primitives that give the readers more than kMaxReadVertices vertices or
 	// kMaxReadIndices indices together, clips whose channels give the rig reader more than 16,777,216
 	// keys together (each channel's sampler's times and values), any index naming what the file
 	// lacks, nodes that are not trees, a primitive whose attributes differ in count, and levels that
@@ -143,6 +148,14 @@ class GltfFile
 		return m_sets.at(mesh);
 	}
 
+	// The names of a mesh's morph targets, one a target, every primitive of a mesh having the same
+	// targets: its extras' targetNames, or for a mesh with targets that has none, "0", "1" and so on,
+	// with a warning naming the file. Empty for a mesh with no targets.
+	const std::vector<std::string> &TargetNames(std::size_t mesh) const
+	{
+		return m_targetNames.at(mesh);
+	}
+
 	// The virtual path of the library material a material binds, as its cook extras name it
 	// (CookModel's library); empty for a material that binds none, as every one of a file that was not
 	// cooked.
@@ -172,15 +185,16 @@ class GltfFile
 	std::string m_name;
 	std::vector<std::vector<MeshLevel>> m_levels;
 	std::vector<MeshSets> m_sets;
+	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::string> m_libraryMaterials;
 	std::string m_cookKey;
 	std::uint64_t m_stamp{0};
 };
 
-// Whether two primitives read the same accessors for every attribute, so a reader reads their vertices
-// once: a cooked file's levels of one source primitive, or a mesh split by material over one set of
-// vertices. A normal the renderer or the cook makes is summed over all such primitives' triangles, so
-// a cooked and an uncooked file shade alike across the split.
+// Whether two primitives read the same accessors for every attribute and morph target, so a reader
+// reads their vertices once: a cooked file's levels of one source primitive, or a mesh split by
+// material over one set of vertices. A normal the renderer or the cook makes is summed over all such
+// primitives' triangles, so a cooked and an uncooked file shade alike across the split.
 bool SameVertices(const fastgltf::Primitive &a, const fastgltf::Primitive &b);
 
 // How many sets of a kind a mesh has, its prefix TEXCOORD_ or COLOR_: the first n from 0 that none of
