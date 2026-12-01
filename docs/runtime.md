@@ -3,7 +3,7 @@
 The rest of the engine stands on four small modules. `core` is the common vocabulary: logging,
 assertions, layered configuration, hashes, string IDs, typed handles and the engine's version.
 `platform` is the contact with the operating system: where user files live, the start-up CPU check,
-the crash handler and the directory watcher. `jobs` holds the one worker thread that reads and decodes files. `profile`
+the crash handler, the directory watcher and the cores' order for pinning threads. `jobs` holds the one worker thread that reads and decodes files, and the worker pool ([threading](architecture.md#threading)). `profile`
 puts Tracy behind macros that cost nothing when profiling is compiled out. They are the bottom of
 the [module graph](architecture.md#module-dependencies) and know nothing of the simulation, the
 renderer or a game.

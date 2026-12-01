@@ -802,6 +802,11 @@ class Renderer
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_lastEntityLods;
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_sortedLastLods;
 
+	// Each draw's level last frame, kNoLevel where it was not drawn or is found by key, and whether it
+	// is found by key: SelectLods' own, kept so the workers rather than the caller first write them.
+	std::vector<std::uint32_t> m_previousLods;
+	std::vector<std::uint8_t> m_lodsMoved;
+
 	// Each draw's share of the deform pass this frame, in draw order.
 	std::vector<DeformRange> m_deformRanges;
 	std::vector<HorizonOccluder> m_occluders;

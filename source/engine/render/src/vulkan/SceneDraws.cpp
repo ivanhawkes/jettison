@@ -134,14 +134,17 @@ void CollectDraws(
 	entities.clear();
 	if (pWalked != nullptr)
 		entities.assign(pWalked->begin(), pWalked->end());
-	meshes.assign(entities.size(), nullptr);
+	// The per-mesh vectors are sized here and written whole on the workers, so each item stays in the
+	// cache of the core whose block holds it, frame after frame (Jobs::WorkerPool).
+	meshes.resize(entities.size());
 	workers.ParallelFor(
 	    entities.size(), kMeshesAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
 		    for (std::size_t index = begin; index < end; ++index)
-			    if (view.contains(entities[index]))
-				    meshes[index] = &view.get<const MeshComponent>(entities[index]);
+			    meshes[index] = view.contains(entities[index])
+			                        ? &view.get<const MeshComponent>(entities[index])
+			                        : nullptr;
 	    });
 	std::size_t kept = 0;
 	for (std::size_t index = 0; index < entities.size(); ++index)
@@ -155,7 +158,7 @@ void CollectDraws(
 	meshes.resize(kept);
 
 	// A model's file is asked for while its rig is still on the way.
-	collection.sets.assign(entities.size(), nullptr);
+	collection.sets.resize(entities.size());
 	models.ResolveAll(meshes, collection.sets, workers);
 
 	// Each mesh's slots, counted on the workers and laid out here, in the meshes' order.
@@ -203,13 +206,12 @@ void CollectDraws(
 	// Each mesh's draws into its own slots, so the list is in the order above on any number of
 	// threads; the slots left empty are closed up after.
 	draws.resize(slots);
-	collection.made.assign(slots, 0);
+	collection.made.resize(slots);
 	const auto place = [&](std::size_t slot, std::optional<SceneDrawCommand> draw)
 	{
-		if (!draw)
-			return;
-		draws[slot] = *draw;
-		collection.made[slot] = 1;
+		collection.made[slot] = draw ? 1 : 0;
+		if (draw)
+			draws[slot] = *draw;
 	};
 	workers.ParallelFor(
 	    drawn.size(), kMeshesAChunk,
@@ -232,9 +234,11 @@ void CollectDraws(
 				    // version of the file, a pose could name another version's meshes or joints, so the
 				    // part waits.
 				    const Animation::MeshPose &pose = item.skeleton->meshes[part];
-				    if (pose.source != item.set->source)
-					    continue;
-				    if (const Model *model = item.set->Mesh(pose.mesh))
+				    const Model *model =
+				        pose.source == item.set->source ? item.set->Mesh(pose.mesh) : nullptr;
+				    if (model == nullptr)
+					    place(item.first + part, std::nullopt);
+				    else
 					    place(
 					        item.first + part,
 					        MakeDraw(

@@ -232,19 +232,24 @@ void ModelCache::ResolveAll(
 {
 	// The map and the resource manager are only read on the workers: a path's string compares are
 	// the cost, ten thousand a frame. A model met for the first time is resolved after, here.
-	std::vector<FileModel *> found(meshes.size(), nullptr);
+	std::vector<FileModel *> &found = m_found;
+	found.resize(meshes.size());
 	constexpr std::size_t kMeshesAChunk = 512;
 	workers.ParallelFor(
 	    meshes.size(), kMeshesAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
 		    for (std::size_t index = begin; index < end; ++index)
+		    {
+			    found[index] = nullptr;
+			    sets[index] = nullptr;
 			    if (!meshes[index]->shape)
 				    if (const auto entry = m_files.find(meshes[index]->model); entry != m_files.end())
 				    {
 					    found[index] = &entry->second;
 					    sets[index] = m_resources.TryGet(entry->second.handle);
 				    }
+		    }
 	    });
 	for (std::size_t index = 0; index < meshes.size(); ++index)
 	{

@@ -310,7 +310,7 @@ void SceneUpdateSystem::Update(
 		auto &players = registry.storage<AnimationPlayerComponent>();
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
-		m_rigsLeft.assign(m_rigged.size(), 0);
+		m_rigsLeft.resize(m_rigged.size());
 		const auto pose = [&](entt::entity entity, bool alone)
 		{
 			if (!meshes.contains(entity))

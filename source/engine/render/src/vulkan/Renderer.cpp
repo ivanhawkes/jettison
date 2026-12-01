@@ -1767,11 +1767,13 @@ void Renderer::WriteEmitters(
 
 void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 {
-	m_drawLods.assign(draws.size(), 0);
-	m_drawWants.assign(draws.size(), 0);
+	// The per-draw vectors are sized here, not filled: the workers write every draw's entry, so each
+	// stays in the cache of the core whose block holds it, frame after frame (Jobs::WorkerPool).
+	m_drawLods.resize(draws.size());
+	m_drawWants.resize(draws.size());
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
-	m_entityLods.assign(draws.size(), {0, kNoLevel});
+	m_entityLods.resize(draws.size());
 	const auto drawn = [&](std::size_t drawIndex)
 	{ return draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty(); };
 
@@ -1779,16 +1781,23 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	// SelectLod keeps it only where it is within the band for this one. A scene that has not changed
 	// draws its meshes in the same order, so the level is at the draw's own place; one that has
 	// finds the rest by key, in last frame's levels sorted, only then.
-	std::vector<std::uint32_t> previous(draws.size(), kNoLevel);
-	std::vector<std::uint8_t> moved(draws.size(), 0);
+	std::vector<std::uint32_t> &previous = m_previousLods;
+	std::vector<std::uint8_t> &moved = m_lodsMoved;
+	previous.resize(draws.size());
+	moved.resize(draws.size());
 	m_workers.ParallelFor(
 	    draws.size(), kDrawsAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
 		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
 		    {
+			    previous[drawIndex] = kNoLevel;
+			    moved[drawIndex] = 0;
 			    if (!drawn(drawIndex))
+			    {
+				    m_entityLods[drawIndex] = {0, kNoLevel};
 				    continue;
+			    }
 			    const std::uint64_t key = DrawKey(draws[drawIndex]);
 			    m_entityLods[drawIndex].first = key;
 			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].first == key)
@@ -1825,7 +1834,11 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
 		    {
 			    if (!drawn(drawIndex))
+			    {
+				    m_drawLods[drawIndex] = 0;
+				    m_drawWants[drawIndex] = 0;
 				    continue;
+			    }
 			    const SceneDrawCommand &draw = draws[drawIndex];
 
 			    // The level kept for the hysteresis is the one wanted, so a draw takes the level its

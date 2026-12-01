@@ -187,6 +187,9 @@ class ModelCache
 
 	// Ordered, so the models are planned in the same order however they were loaded.
 	std::map<std::string, FileModel> m_files;
+
+	// ResolveAll's file for each mesh, kept so the workers rather than the caller first write it.
+	std::vector<FileModel *> m_found;
 	std::map<std::string, ShapeModel> m_shapes;
 	std::vector<Retired> m_retired;
 

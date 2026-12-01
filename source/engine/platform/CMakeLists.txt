@@ -2,16 +2,19 @@ jettison_add_module(platform
 	DEPENDS
 		core
 	HEADERS
+		include/jettison/platform/Cores.h
 		include/jettison/platform/Cpu.h
 		include/jettison/platform/Crash.h
 		include/jettison/platform/DirectoryWatcher.h
 		include/jettison/platform/Paths.h
 	SOURCES
+		src/Cores.cpp
 		src/Cpu.cpp
 		src/Crash.cpp
 		src/DirectoryWatcher.cpp
 		src/Paths.cpp
 	TESTS
+		tests/CoresTests.cpp
 		tests/CpuTests.cpp
 		tests/CrashTests.cpp
 		tests/DirectoryWatcherTests.cpp

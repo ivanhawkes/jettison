@@ -799,6 +799,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   place so the result is the same on any number of threads. One worker a core but the caller's: the
   benchmark scene took 2.35 ms a frame with a worker a hardware thread and 2.25 ms with one a core.
   [Architecture](architecture.md#threading)
+- **A worker keeps its items and its core** (2026-12-01, J75). On a CPU of several last-level
+  caches, a chunk handed to whichever thread comes first finds its data in another cache each frame;
+  so each thread has a home block of a loop's chunks, the same every frame, and each worker is pinned
+  to a core, the caller's cache's first, stealing from the end of another's block once its own is
+  done. The benchmark's CPU frame went from 1.84 ms to 1.56 ms. Pinning on its own terms: a worker
+  cannot move off a core another program keeps busy, which a game shares with little else.
+  [Architecture](architecture.md#threading)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
   not spdlog's bundled fmt as well. Engine code logs through `Core::Log`, never spdlog directly, so

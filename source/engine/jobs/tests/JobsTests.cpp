@@ -193,6 +193,40 @@ TEST_CASE("Jobs: a worker pool rethrows a chunk's exception, and runs the next l
 }
 
 
+TEST_CASE("Jobs: a worker pool's threads take the chunks of a thread held up in its own")
+{
+	// Seat 1's first chunk waits for every other chunk, its own seat's included: the loop ends only if
+	// the other threads take the rest of seat 1's block from its end.
+	WorkerPool pool{4};
+	constexpr std::size_t kChunks = 50;
+	constexpr std::size_t kHeld = kChunks * 1 / 5;
+	std::atomic<std::size_t> others{0};
+	std::atomic<bool> timedOut{false};
+	pool.ParallelFor(
+	    kChunks, 1,
+	    [&](std::size_t begin, std::size_t)
+	    {
+		    if (begin != kHeld)
+		    {
+			    ++others;
+			    return;
+		    }
+		    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+		    while (others.load() != kChunks - 1)
+		    {
+			    if (std::chrono::steady_clock::now() > deadline)
+			    {
+				    timedOut = true;
+				    return;
+			    }
+			    std::this_thread::yield();
+		    }
+	    });
+	CHECK_FALSE(timedOut);
+	CHECK(others == kChunks - 1);
+}
+
+
 TEST_CASE("Jobs: a worker pool of no threads runs a loop on the caller")
 {
 	WorkerPool pool{0};
