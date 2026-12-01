@@ -216,7 +216,7 @@ void PassList::Export(PassResource resource, Usage final)
 }
 
 
-PassPlan PassList::Compile() const
+PassPlan PassList::Compile(std::span<const std::uint32_t> without) const
 {
 	// Twice through: the first walk finds each resource's state at the end of a frame, which is
 	// what the second walk's first uses wait on, because every frame runs this plan.
@@ -229,6 +229,11 @@ PassPlan PassList::Compile() const
 		for (std::uint32_t pass = 0; pass < m_passes.size(); ++pass)
 		{
 			PlannedPass planned{pass, {}};
+			if (std::ranges::find(without, pass) != without.end())
+			{
+				plan.passes.push_back(std::move(planned));
+				continue;
+			}
 			for (const PassUse &use : m_passes[pass].uses)
 			{
 				State &state = states[use.resource.index];

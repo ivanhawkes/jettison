@@ -696,6 +696,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Transparency, particles and post-processing
 
+- **Refraction runs a second plan, in the frames that refract** (2026-12-01, J74d). A frame with a
+  refractive draw takes the transparent draws out of the opaque pass into a pass of their own, after
+  a copy of the resolved colour with its mips; a frame without one runs the plan as it was, the two
+  passes left out with their barriers. Taking them out in every frame was rejected: it stores and
+  loads the multisampled targets and moves the resolved colour's layout twice, for a frame that reads
+  no copy. The copy is the frame's size, its mips blitted (0.070 ms at 1920 × 1080 on the 5060 Ti),
+  where the Sample Viewer renders the opaque surfaces again into a 1024² target. A refractive surface
+  covers what is behind it, unblended and with its back faces culled, since what it lets through is
+  already in what it draws; the copy is of the opaque surfaces alone, as the Sample Viewer's is.
+  [Refraction](rendering-effects.md#refraction)
+
 - **Ambient occlusion is off on a CPU device by default** (2026-11-13). It runs the depth prepass,
   which on lavapipe took a test frame from 44.2 ms to 53 ms against a 50 ms budget; hardware has it
   on. The smoke test and the reference views therefore draw without it, except the post chain's

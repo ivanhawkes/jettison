@@ -79,7 +79,8 @@ therefore adds its uses, never its synchronisation, and compute passes sit besid
 the same terms. The backend records the plan with dynamic rendering and synchronization2.
 
 Every pass is in every frame's plan, except `screenshot`, which is there only when the swapchain can
-be read back. A pass a frame does not need records nothing, but its barriers are still recorded, so
+be read back, and `opaque-copy` and `transparent`, which only a frame with a refractive draw runs,
+a second plan the list compiles ([refraction](rendering-effects.md#refraction)). A pass a frame does not need records nothing, but its barriers are still recorded, so
 the plan the gate's synchronisation validation checks is the plan every run has. The diagram shows
 the passes in order and the main resources between them.
 
@@ -95,12 +96,14 @@ flowchart TD
     particles["particles"]
     ao["ambient-occlusion, -blur"]
     opaque["opaque: surfaces, sky, air,<br/>transparent draws; resolve"]
+    copy["opaque-copy, transparent<br/>(a refracting frame)"]
     bloom["bloom-down, bloom-up"]
     outlines["outline-seeds, -flood, outlines"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
     cpu --> deform --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> bloom --> outlines --> output --> readback
+    opaque -.-> copy -.-> bloom
 ```
 
 The passes, by the names `Renderer::CreatePassList` gives them:
@@ -124,7 +127,10 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 10. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
     front to back, then the sky, then the bodies' air and rings, then the transparent draws back to
     front. As it ends, the colour resolves into a single-sampled HDR target, and the depth and
-    stencil resolve to sample zero.
+    stencil resolve to sample zero. In a frame with a refractive draw, **`opaque-copy`** (transfer)
+    then copies the resolved colour with its mips and **`transparent`** (graphics) draws the
+    transparent draws over the stored targets, resolving again
+    ([refraction](rendering-effects.md#refraction)).
 11. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 12. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
     has read the frame, so outlines do not bloom.
@@ -215,7 +221,7 @@ The rules the grid sets:
 - **Light data lives in storage buffers**, one per frame in flight. The frame's uniform buffer holds
   only the light count and the grid's parameters.
 - **One lighting implementation.** Every lit program shades through `lighting.glsl` over
-  `brdf.glsl`, glTF's metallic-roughness model with the principled BSDF's opaque lobes over it
+  `brdf.glsl`, glTF's metallic-roughness model with the principled BSDF's lobes over it
   ([the principled lobes](#the-principled-lobes)). No material lights itself its own way. `brdf.glsl`
   and `tonemap.glsl` are in the subset of GLSL that GLM compiles, so the render suite runs the
   shaders' own source as C++ against reference values (`BrdfTests.cpp`,
@@ -352,7 +358,7 @@ program `slots` reads all sixteen slots, one a cell of a grid, its index non-uni
 
 | Program | For |
 | --- | --- |
-| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes', its `normal` map tilts the surface ([normal maps](#normal-maps)), and the principled BSDF's opaque lobes go over it, each a variant ([the principled lobes](#the-principled-lobes)). |
+| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes', its `normal` map tilts the surface ([normal maps](#normal-maps)), and the principled BSDF's lobes go over it, each a variant ([the principled lobes](#the-principled-lobes)). |
 | `mesh_triplanar` | `mesh` built with `TRIPLANAR`: projects textures along the object's axes in metres, for shapes without texture coordinates. |
 | `unlit` | What is a light rather than lit by one: lamps, beacons. |
 | `planet` | A body's surface, its maps read by longitude and latitude, with air, rings, clouds and city lights over it. |
@@ -391,8 +397,9 @@ pipeline's mask leaves off, and a material using none draws the program as it wa
 made for each mask some material uses, the first time one does. A variant's parameters' defaults
 must therefore leave it nothing to do, as glTF's extensions' do. Unlike a define variant, it is one
 SPIR-V and one name, so it needs no build rule and no descriptor of its own, and a program's
-reload rebuilds every mask's pipelines. `mesh`'s variants are its lobes
-([the principled lobes](#the-principled-lobes)).
+reload rebuilds every mask's pipelines. A variant may name a `blend`, which a material using it takes
+in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it refractive.
+`mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)).
 
 <a id="programs-reloaded"></a>**Programs reloaded.** A developer who edits a shader rebuilds
 (`cmake --build` compiles the changed programs' SPIR-V into the build tree's `assets/shaders`, the
@@ -475,12 +482,12 @@ glTF and a material the glTF gives nothing binds its file as it was. A file nami
 than `mesh` takes nothing. Other material extensions (iridescence, unlit, and the like) are still
 refused. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
 `emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
-and `anisotropy`, with their slots, are the opaque lobes (below); `transmission`, `thickness`,
-`volume` and `diffuseTransmission` are held for [J74](roadmap.md#j74)d. `mesh_triplanar` has none
+and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and
+`volume` transmission (below); `diffuseTransmission` is held for a lobe that reads it. `mesh_triplanar` has none
 of them.
 
 <a id="the-principled-lobes"></a>**The principled lobes.** `brdf.glsl` layers the extensions'
-opaque lobes over the metallic-roughness base as their specifications' informative mixing does
+lobes over the metallic-roughness base as their specifications' informative mixing does
 (`EvaluatePrincipled`, the direct light; `lighting.glsl`'s `EnvironmentLighting`, the
 environment), each in a `Lobes` field that `mesh.frag` fills from its parameter times its map's
 channels:
@@ -498,6 +505,17 @@ channels:
 - **Anisotropy** (`KHR_materials_anisotropy`): GGX rougher along a direction in the surface, the
   tangent's ([normal maps](#normal-maps)) turned by `anisotropy`'s rotation, or its map's in the
   tangent space; a vertex with no tangent draws isotropic.
+- **Transmission and volume** (`KHR_materials_transmission`, `_volume`): the base's diffuse lobe
+  gives the share `transmission` to the light let through from behind, by what the Fresnel term
+  leaves of it. For a light behind the surface that is GGX about the light mirrored through it, as
+  the Sample Viewer evaluates it (`TransmissionBtdf`), times the cosine of its angle, which the
+  Sample Viewer leaves out, and nothing for a light in front, which its `abs` lets a little of (read
+  in its `punctual.glsl` and `pbr.frag`, 2026-12-01), at the roughness the IOR leaves (`TransmissionRoughness`: none at 1,
+  the surface's from 1.5); for the environment it is the opaque copy where the refracted view leaves
+  the volume (`VolumeTransmissionRay`). Both are attenuated by Beer's law over the thickness
+  (`VolumeAttenuation`), and neither by the ambient occlusion, which is of the surface behind. The
+  variant makes the material refractive, drawn over the copy
+  ([refraction](rendering-effects.md#refraction)).
 - **Multiple scattering** (Turquin, 2019): the base's specular lobe is scaled by
   1 + F0 (1 / E - 1), E its albedo under a white Fresnel term, the split sum's scale and bias added,
   so a rough lobe gives back the light single-scattering GGX loses between microfacets, all of it
@@ -512,10 +530,12 @@ albedo, the lookup table's third channel, `IntegrateSheenBrdf`), and for an anis
 the reflection about the bent normal the glTF Sample Viewer uses. Each lobe is one of `mesh`'s
 [variants](#program-variants), in `brdf.glsl`'s `kLobe*` order, so a material pays only for the
 lobes it uses, by meshlets as by the indexed path. The render suite checks each lobe's source
-against `scripts/brdf-reference.py`, and the `lobes` reference view draws a row of material balls,
+against `scripts/brdf-reference.py` (the BTDF's, too, against the split sum's albedo, which it lets
+through of light from every direction behind), and the `lobes` reference view draws a row of material balls,
 plain, coat, sheen, anisotropy, specular tint and IOR 2.4 (`scene/lobes.yaml`, the generated
 `models/props/material-ball.glb`, `materials/debug/lobe-*.material.yaml`), and `lobes-indexed` the
-same with meshlets off, which differs only at the silhouettes. Left as the Sample Viewer has them:
+same with meshlets off, which differs only at the silhouettes; `transmission` draws a row of
+refractive ones ([refraction](rendering-effects.md#refraction)). Left as the Sample Viewer has them:
 the sheen's albedo scaling reads the view's albedo alone, not the light's too; the sheen's
 environment is the GGX-prefiltered cube's, not a Charlie-prefiltered one; and the coat is not
 compensated for multiple scattering.

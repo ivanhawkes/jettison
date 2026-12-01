@@ -16,6 +16,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -409,7 +410,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	contents << file.rdbuf();
 	const Jettison::Render::ProgramDefinition program =
 	    Jettison::Render::ReadProgram(contents.str(), "mesh");
-	REQUIRE(program.variants.size() == 4);
+	REQUIRE(program.variants.size() == 5);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -419,4 +420,100 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(bit(2) == Glsl::kLobeSheen);
 	CHECK(program.variants[3].name == "anisotropy");
 	CHECK(bit(3) == Glsl::kLobeAnisotropy);
+	CHECK(program.variants[4].name == "transmission");
+	CHECK(bit(4) == Glsl::kLobeTransmission);
+
+	// Transmission alone makes a material refractive, drawn over the opaque copy.
+	using Jettison::Render::ProgramBlend;
+	CHECK(Jettison::Render::BlendOf(program, 0) == ProgramBlend::Opaque);
+	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeSheen) == ProgramBlend::Opaque);
+	CHECK(
+	    Jettison::Render::BlendOf(program, Glsl::kLobeTransmission | Glsl::kLobeClearcoat) ==
+	    ProgramBlend::Refractive);
+}
+
+
+TEST_CASE("BRDF: transmission lets through the light behind, by the IOR and the volume")
+{
+	// The roughness let through: none at an IOR of one, the surface's from 1.5.
+	CHECK(Glsl::TransmissionRoughness(0.5f, 1.5f) == Approx(0.5));
+	CHECK(Glsl::TransmissionRoughness(0.5f, 1.25f) == Approx(0.25));
+	CHECK(Glsl::TransmissionRoughness(0.5f, 1.0f) == 0.0f);
+	CHECK(Glsl::TransmissionRoughness(0.4f, 2.0f) == Approx(0.4));
+
+	// Beer's law: (0.8, 0.5, 0.2) left after half a metre, over a quarter of one; all of it over no
+	// way at all, and at the default infinite attenuation distance.
+	CheckColour(
+	    Glsl::VolumeAttenuation(glm::vec3{0.8f, 0.5f, 0.2f}, 0.5f, 0.25f),
+	    {0.8944272, 0.7071068, 0.4472136});
+	CHECK(Glsl::VolumeAttenuation(glm::vec3{0.8f, 0.5f, 0.2f}, 0.5f, 0.0f) == glm::vec3{1.0f});
+	CHECK(
+	    Glsl::VolumeAttenuation(glm::vec3{0.0f}, std::numeric_limits<float>::infinity(), 2.0f) ==
+	    glm::vec3{1.0f});
+
+	// The way through two metres of a volume of IOR 1.5, by Snell's law; none through a thin one.
+	const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+	const glm::vec3 view = glm::normalize(glm::vec3{0.3f, 0.0f, 1.0f});
+	const glm::vec3 ray = Glsl::VolumeTransmissionRay(normal, view, 2.0f, 1.5f);
+	CHECK(ray.x == Approx(-0.3831305).epsilon(1e-5));
+	CHECK(ray.y == Approx(0.0).scale(1.0));
+	CHECK(ray.z == Approx(-1.9629598).epsilon(1e-5));
+	CHECK(glm::length(Glsl::VolumeTransmissionRay(normal, view, 0.0f, 1.5f)) == 0.0f);
+
+	// The BTDF, for light from behind; none for light in front.
+	CHECK(
+	    Glsl::TransmissionBtdf(normal, view, glm::normalize(glm::vec3{0.5f, -0.2f, -1.0f}), 0.25f) ==
+	    Approx(0.1345792).epsilon(1e-4));
+	CHECK(
+	    Glsl::TransmissionBtdf(normal, view, glm::normalize(glm::vec3{0.2f, 0.1f, -1.0f}), 0.04f) ==
+	    Approx(0.0341691).epsilon(1e-4));
+	CHECK(
+	    Glsl::TransmissionBtdf(normal, view, glm::normalize(glm::vec3{-0.5f, 0.2f, 1.0f}), 0.25f) ==
+	    0.0f);
+
+	// GGX mirrored through the surface, it lets through of light from everywhere behind what GGX
+	// reflects of light from everywhere in front under a Fresnel term of one: the split sum's albedo.
+	constexpr unsigned kSamples = 1024;
+	for (const auto [nDotV, roughness] : {std::pair{0.75f, 0.5f}, std::pair{0.4f, 0.8f}})
+	{
+		CAPTURE(nDotV);
+		CAPTURE(roughness);
+		const glm::vec3 v{std::sqrt(1.0f - nDotV * nDotV), 0.0f, nDotV};
+		constexpr int kSteps = 400;
+		const double dTheta = glm::half_pi<double>() / kSteps;
+		const double dPhi = glm::two_pi<double>() / (2 * kSteps);
+		double through = 0.0;
+		for (int i = 0; i < kSteps; ++i)
+			for (int j = 0; j < 2 * kSteps; ++j)
+			{
+				const double theta = (i + 0.5) * dTheta;
+				const double phi = (j + 0.5) * dPhi;
+				const glm::vec3 l{
+				    static_cast<float>(std::sin(theta) * std::cos(phi)),
+				    static_cast<float>(std::sin(theta) * std::sin(phi)),
+				    static_cast<float>(-std::cos(theta))};
+				through += Glsl::TransmissionBtdf(normal, v, l, roughness * roughness) *
+				           std::sin(theta) * dTheta * dPhi;
+			}
+		const glm::vec2 split = Glsl::IntegrateSpecularBrdf(nDotV, roughness, kSamples);
+		CHECK(through == Approx(split.x + split.y).epsilon(0.01));
+	}
+
+	// In the BSDF, transmission 0.6 at IOR 1.5 through a volume that leaves (0.9, 0.7, 0.5): the
+	// base's diffuse lobe gives its share to what is let through; then the same at IOR 1.2, which
+	// lets it through sharper and away from this view.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeTransmission;
+	lobes.transmission = 0.6f;
+	lobes.transmissionIor = 1.5f;
+	lobes.transmittance = glm::vec3{0.9f, 0.7f, 0.5f};
+	CheckColour(EvaluateReference(lobes), {0.2502461, 0.1966786, 0.1414296});
+	CheckColour(EvaluateReference(lobes, true), {0.0335748, 0.0208571, 0.0105375});
+	lobes.transmissionIor = 1.2f;
+	CheckColour(EvaluateReference(lobes, true), {0.0091039, 0.0056554, 0.0028573});
+
+	// None is the base, which lets nothing through.
+	lobes.transmission = 0.0f;
+	CheckColour(EvaluateReference(lobes), {0.3279330, 0.2587272, 0.1853177});
+	CHECK(EvaluateReference(lobes, true) == glm::vec3{0.0f});
 }

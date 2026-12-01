@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -115,7 +116,12 @@ class PassList
 
 	// Throws std::logic_error for a resource read before any pass writes it, which would read the
 	// discarded contents, and for a pass that names one resource twice.
-	PassPlan Compile() const;
+	//
+	// A pass in `without` is left out: it stays in the plan, in its place, with no barriers, and none
+	// of its uses count, so it must record nothing. A frame may run any of the plans one list compiles
+	// only while each resource's first and last uses in a frame are the same in every plan that uses
+	// it, since the barriers at a frame's start are compiled against its own plan's end.
+	PassPlan Compile(std::span<const std::uint32_t> without = {}) const;
 
 	std::string_view PassName(std::uint32_t pass) const;
 

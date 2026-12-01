@@ -1,0 +1,11 @@
+# The material balls' rough thin transmission (scene/transmission.yaml): the thin ball frosted, so
+# what is behind is blurred as it is let through, unbent.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [1, 1, 1, 1]
+  - name: metallicRoughness
+    value: [0, 0.35, 0, 0]
+  - name: transmission
+    value: [1, 0, 0, 0]

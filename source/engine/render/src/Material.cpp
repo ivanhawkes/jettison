@@ -23,7 +23,8 @@ void RegisterTypes()
 		    .Value<TextureFallback::FlatNormal>("FlatNormal");
 		RegisterEnum<ProgramBlend>("Render.ProgramBlend")
 		    .Value<ProgramBlend::Opaque>("Opaque")
-		    .Value<ProgramBlend::Transparent>("Transparent");
+		    .Value<ProgramBlend::Transparent>("Transparent")
+		    .Value<ProgramBlend::Refractive>("Refractive");
 		Scene::RegisterWave();
 		RegisterType<ProgramParameter>("Render.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
@@ -34,7 +35,8 @@ void RegisterTypes()
 		RegisterType<ProgramVariant>("Render.ProgramVariant")
 		    .Field<&ProgramVariant::name>("name", Attribute::Saved)
 		    .Field<&ProgramVariant::parameters>("parameters", Attribute::Saved)
-		    .Field<&ProgramVariant::textures>("textures", Attribute::Saved);
+		    .Field<&ProgramVariant::textures>("textures", Attribute::Saved)
+		    .Field<&ProgramVariant::blend>("blend", Attribute::Saved);
 		RegisterType<ProgramDefinition>("Render.ProgramDefinition")
 		    .Field<&ProgramDefinition::blend>("blend", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
@@ -244,6 +246,16 @@ ResolvedMaterial ResolveMaterial(
 		    std::ranges::any_of(program.variants[bit].textures, filled))
 			resolved.variants |= 1u << bit;
 	return resolved;
+}
+
+
+ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants)
+{
+	ProgramBlend blend = program.blend;
+	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
+		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend != ProgramBlend::Opaque)
+			blend = program.variants[bit].blend;
+	return blend;
 }
 
 

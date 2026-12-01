@@ -38,10 +38,13 @@ flowchart LR
     particles["particles<br/>(compute: step the pool)"]
     ao["ambient-occlusion<br/>and -blur"]
     opaque["opaque<br/>surfaces, sky, air,<br/>then transparent draws"]
+    copy["opaque-copy<br/>(a refracting frame)"]
+    transparent["transparent<br/>(a refracting frame)"]
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
     output["output<br/>bloom mix, tonemap,<br/>grade, fade, bars, UI"]
     prepass --> particles --> ao --> opaque --> bloom --> outlines --> output
+    opaque -.-> copy -.-> transparent -.-> bloom
 ```
 
 ### Transparency
@@ -60,7 +63,8 @@ draw per instance.
 
 The transparent draws are recorded last in the opaque pass's own rendering, after the sky and the
 air, for the reason the sky is ([the frame](rendering.md#the-frame)), so they are multisampled as
-the opaque surfaces are. They test the opaque depth and write none. They draw both
+the opaque surfaces are; in a frame with a refractive draw they are a pass of their own after it
+([refraction](#refraction)). They test the opaque depth and write none. They draw both
 faces, so a canopy is seen from inside. They cast no shadow and are not in the depth prepass.
 
 **Transmissive blending.** Each transparent fragment writes two colours: the light it adds, *A*, and
@@ -81,12 +85,46 @@ order.
 through the shared lighting include with a black base colour, so only the specular lobe is left: the
 sun's highlight, the clustered lights and the environment's reflection. It lets through its tint
 times what the split-sum approximation says it does not reflect (`SpecularReflectance`), so it lets
-less through and reflects more towards its edges. Nothing bends on its way through: see
-[Limits](#limits-and-open-work). The program's parameters are `tint` (with a texture of the same
+less through and reflects more towards its edges. Nothing bends on its way through; glass that bends
+is `mesh` with transmission ([refraction](#refraction)). The program's parameters are `tint` (with a texture of the same
 name), `surface` (x is the roughness) and `emissive`.
 
 A planet's air is not drawn over a transparent draw, as it is not over an opaque mesh
 ([J27](roadmap.md#j27)).
+
+### Refraction
+
+A surface that lets light through bends it, and a rough one blurs it. `mesh` does both for a
+material with `KHR_materials_transmission` (its `transmission` variant, [the principled
+lobes](rendering.md#the-principled-lobes)), as the glTF Sample Viewer does: what the surface lets
+through is read from a copy of the opaque surfaces, where the view, refracted into the surface at its
+IOR, leaves the volume, `thickness` metres in (`KHR_materials_volume`; zero is a thin surface, read
+where it is entered), at the copy's mip level its roughness picks, and attenuated by Beer's law over
+that way (`volume`'s colour left after its distance).
+
+Such a material is **refractive** (`ProgramBlend::Refractive`, a variant's `blend`): it is drawn
+among the transparent draws, sorted with them, testing the depth and writing none and casting no
+shadow, but with its back faces culled, so a closed shape is seen through its front alone, and with
+no blending, since what is behind it is already in what it draws. A frame with one runs a second
+plan of the pass list (`Renderer::CreatePassList`), with two passes the first leaves out:
+
+1. **`opaque`** draws the surfaces, the sky and the air, resolves as ever, and stores its
+   multisampled colour, depth and stencil.
+2. **`opaque-copy`** (transfer) copies the resolved colour into an image of the frame's size with a
+   mip chain down to one texel, each level filtered from the one above.
+3. **`transparent`** loads what `opaque` stored and draws the transparent draws, refractive or
+   not, then the debug lines, and resolves the colour again.
+
+A frame without a refractive draw runs the plan without the two, recording the opaque pass as
+before, so it costs nothing, and a pass left out of a plan keeps its place in it with no barriers
+(`PassList::Compile`). On the 5060 Ti (`render_test --offscreen --gpu 5060 --benchmark 300`, the
+`transmission` scene, 2026-12-01), the copy and its mips take 0.070 ms at 1920 × 1080 and
+0.028 ms at 640 × 360; the transparent pass's six refractive balls 0.226 ms and 0.047 ms. In the
+`lobes` scene, which has none, the two passes read 0.000 ms.
+
+The copy holds the opaque surfaces alone: a glass pane, a particle or another refractive surface
+behind a refractive one is not seen through it. The `transmission` reference view draws a row of
+balls over a striped wall: thin and thick, smooth and rough, clear and tinted.
 
 ### Particles
 
@@ -442,8 +480,12 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
 
 ## Limits and open work
 
-- No refraction through glass, soft particles, sorting within an emitter, tinted transparent
-  shadows, or glTF `BLEND` primitives (they draw opaque): [J24](roadmap.md#j24).
+- No soft particles, sorting within an emitter, tinted transparent shadows, or glTF `BLEND`
+  primitives (they draw opaque): [J24](roadmap.md#j24).
+- Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
+  volume is not bent again on its way out, and its thickness is the material's in metres, which a
+  transform that scales the model does not scale; a local light lets through from where the surface
+  is, not from where the light leaves the volume: [refraction](#refraction).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
   not under a mask; ambient occlusion has no cheaper half-size mode: [J25](roadmap.md#j25).
 - A grade blended between two tables, for a sequence's own look: [J22](roadmap.md#j22).

@@ -67,7 +67,9 @@ vec3 PrefilteredRadiance(vec3 direction, float roughness)
 // is the radiance prefiltered at its roughness, by its colour and albedo, over what it leaves the
 // base; the coat is a second specular sample, along its own reflection at its own roughness, over
 // what its Fresnel term leaves of both. The ambient access dims them all, each specular by as much
-// of it as its lobe is wide.
+// of it as its lobe is wide. Where transmission is on, the light let through from behind the surface
+// (Lobes::transmitted) takes its share of the diffuse light's place, by what the split sum's Fresnel
+// term leaves of it, undimmed: the access is of what is behind.
 vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, float access)
 {
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
@@ -84,6 +86,14 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 	                lobes.energyCompensation;
 	vec3 diffuse = texture(environmentIrradiance, normal).rgb * DiffuseColor(surface);
 	vec3 radiance = diffuse * access + specular * SpecularAccess(nDotV, access, surface.roughness);
+	if ((lobes.mask & kLobeTransmission) != 0u)
+	{
+		vec3 reflectance =
+		    SpecularF0(surface, lobes) * scaleBias.x + SpecularF90(surface, lobes) * scaleBias.y;
+		radiance += (lobes.transmitted * DiffuseColor(surface) * (vec3(1.0) - reflectance) -
+		             diffuse * access) *
+		            lobes.transmission;
+	}
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
 		float albedo = texture(brdfLut, vec2(nDotV, lobes.sheenRoughness)).b;

@@ -65,6 +65,10 @@ struct MaterialBinding
 	// where the meshlet path is off, the program is transparent or has no mesh stage, and such a
 	// material's draws are indexed.
 	PipelineRef meshletPipeline;
+
+	// Its blend, the program's or a variant's it uses, is ProgramBlend::Refractive: transparent, and
+	// reading the copy of the opaque surfaces a frame with one takes before the transparent draws.
+	bool refractive{false};
 };
 
 // The materials on the device (docs/rendering.md): what a draw binds for its material, which is a
@@ -102,13 +106,15 @@ class MaterialCache
 	MaterialCache &operator=(const MaterialCache &) = delete;
 
 	// The layouts and the render states are the renderer's: the opaque pass's for an opaque program,
-	// the transparent draws' for a transparent one (ProgramBlend), and the opaque pass's meshlet
+	// the transparent draws' for a transparent one and the refractive draws' for a refractive one
+	// (ProgramBlend), and the opaque pass's meshlet
 	// variant of an opaque one where the meshlet path is on (meshlets). Makes the texture
 	// table in the layout given. Registers the texture and material loaders, so a renderer is made
 	// once per resource manager. Reads the default program, which a missing asset tree fails here.
 	void Init(
 	    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout,
-	    const RenderState &sceneState, const RenderState &transparentState, bool meshlets);
+	    const RenderState &sceneState, const RenderState &transparentState,
+	    const RenderState &refractiveState, bool meshlets);
 
 	VkDescriptorSet GetTextureSet() const
 	{
@@ -203,6 +209,7 @@ class MaterialCache
 		PipelineRef pipeline;
 		PipelineRef meshletPipeline;
 		bool transparent{false};
+		bool refractive{false};
 
 		// Each slot's element of the texture table, as its texture is now: a reload's new one, or the
 		// fallback for a slot that is empty or whose texture failed.
@@ -295,6 +302,7 @@ class MaterialCache
 	bool m_meshlets{false};
 	RenderState m_sceneState;
 	RenderState m_transparentState;
+	RenderState m_refractiveState;
 	VkSampler m_sampler{VK_NULL_HANDLE};
 
 	// The empty-slot textures, by TextureFallback, which is also their element of the table.

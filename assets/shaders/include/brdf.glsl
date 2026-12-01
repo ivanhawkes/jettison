@@ -1,7 +1,7 @@
 // The metallic-roughness BRDF of glTF 2.0 (the specification's appendix B): a GGX distribution,
 // the height-correlated Smith visibility term, Schlick's Fresnel approximation, and a Lambertian
-// diffuse lobe weighted by what the Fresnel term leaves; and the principled BSDF's opaque lobes over
-// it, as glTF's KHR_materials_* extensions give them (docs/rendering.md, "The principled lobes").
+// diffuse lobe weighted by what the Fresnel term leaves; and the principled BSDF's lobes over it, as
+// glTF's KHR_materials_* extensions give them (docs/rendering.md, "The principled lobes").
 // Every lit program shades through this file, through lighting.glsl, and the image-based lighting is
 // baked through it (brdf_lut.frag, prefilter.frag), so the split sum and the direct light agree on
 // one model.
@@ -35,6 +35,7 @@ const uint kLobeSpecular = 1u;
 const uint kLobeClearcoat = 2u;
 const uint kLobeSheen = 4u;
 const uint kLobeAnisotropy = 8u;
+const uint kLobeTransmission = 16u;
 
 // What a surface is, in the material's terms: the glTF metallic-roughness parameters after the
 // textures, with roughness perceptual (alpha is its square).
@@ -103,6 +104,15 @@ struct Lobes
 	float anisotropy;
 	vec3 anisotropyDirection;
 
+	// KHR_materials_transmission and _volume: the share of the base's diffuse light the surface lets
+	// through in its place; the IOR it is refracted by; what the volume leaves of light crossing it,
+	// by colour (VolumeAttenuation); and the light from behind the surface along the refracted way
+	// through, so attenuated (the opaque copy's, which the environment's share stands for).
+	float transmission;
+	float transmissionIor;
+	vec3 transmittance;
+	vec3 transmitted;
+
 	// What the lighting looks up once a fragment (lighting.glsl): the specular lobe's
 	// multiple-scattering compensation (EnergyCompensation), and the share of the light the sheen
 	// leaves to what is under it, one less its colour's peak times its albedo (IntegrateSheenBrdf).
@@ -123,6 +133,10 @@ Lobes NoLobes()
 	lobes.sheenRoughness = 0.0f;
 	lobes.anisotropy = 0.0f;
 	lobes.anisotropyDirection = vec3(1.0f, 0.0f, 0.0f);
+	lobes.transmission = 0.0f;
+	lobes.transmissionIor = 1.5f;
+	lobes.transmittance = vec3(1.0f);
+	lobes.transmitted = vec3(0.0f);
 	lobes.energyCompensation = vec3(1.0f);
 	lobes.sheenScaling = 1.0f;
 	return lobes;
@@ -231,6 +245,50 @@ float VisibilitySheen(float nDotL, float nDotV, float roughness)
 	return denominator > 0.0f ? min(1.0f / denominator, 1.0f) : 1.0f;
 }
 
+// KHR_materials_transmission's roughness for the light let through, a perceptual roughness or an
+// alpha, as the glTF Sample Viewer scales it: none at an IOR of one, where nothing bends, rising to
+// the surface's own at 1.5 and above.
+float TransmissionRoughness(float roughness, float ior)
+{
+	return roughness * clamp(ior * 2.0f - 2.0f, 0.0f, 1.0f);
+}
+
+// KHR_materials_volume's attenuation by Beer's law: the share of light, by colour, left after a
+// distance through the volume, the attenuation colour being what is left after the attenuation
+// distance; all of it with no distance, and at an infinite attenuation distance, the default.
+vec3 VolumeAttenuation(vec3 attenuationColor, float attenuationDistance, float distance)
+{
+	float depths = distance / attenuationDistance;
+	if (!(depths > 0.0f))
+		return vec3(1.0f);
+	return pow(attenuationColor, vec3(depths));
+}
+
+// KHR_materials_volume's way through the volume from where the view enters it, as the glTF Sample
+// Viewer takes it: the view refracted into the surface at the IOR, as long as the volume is thick,
+// and not bent again on its way out. A thin surface, of thickness zero, is left where it is entered.
+vec3 VolumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
+{
+	return normalize(refract(-v, n, 1.0f / ior)) * thickness;
+}
+
+// KHR_materials_transmission's specular BTDF times the cosine of the light's angle: the light from
+// behind the surface let through towards v, per unit of irradiance along l. GGX about the light
+// mirrored through the surface, as the glTF Sample Viewer evaluates it, at the alpha given, so a smooth
+// surface lets through what is straight behind it. n, v and l are unit vectors, v and l pointing away
+// from the surface; zero for a light in front of it.
+float TransmissionBtdf(vec3 n, vec3 v, vec3 l, float alpha)
+{
+	float nDotL = -dot(n, l);
+	if (nDotL <= 0.0f)
+		return 0.0f;
+	vec3 mirrored = l + n * (2.0f * nDotL);
+	vec3 h = normalize(mirrored + v);
+	float nDotV = max(dot(n, v), 0.0001f);
+	return DistributionGgx(max(dot(n, h), 0.0f), alpha) * VisibilitySmithGgx(nDotL, nDotV, alpha) *
+	       nDotL;
+}
+
 // Multiple-scattering compensation (Turquin, "Practical multiple scattering compensation for
 // microfacet models", 2019): the GGX lobe is single scattering, and loses the light that bounces
 // between microfacets on its way out, more the rougher; scaled by this, it gives that light back,
@@ -246,8 +304,10 @@ vec3 EnergyCompensation(vec3 f0, float albedo)
 // specular lobe's reflectance the specular extension's and its distribution anisotropic GGX where
 // anisotropy is on, compensated for multiple scattering), under the sheen, which leaves the base the
 // share sheenScaling gives, under the coat, which takes a share of the light by its Fresnel term at
-// its own normal and reflects it by its own GGX lobe. n, v and l are unit vectors, v and l pointing
-// away from the surface; zero for a light behind it.
+// its own normal and reflects it by its own GGX lobe. Where transmission is on, the base's diffuse
+// lobe gives that share to the light it lets through from behind (TransmissionBtdf), by what the
+// Fresnel term and the volume leave of it. n, v and l are unit vectors, v and l pointing away from the
+// surface; zero for a light behind it but what the surface lets through.
 vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 {
 	vec3 h = normalize(l + v);
@@ -277,12 +337,27 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 		vec3 fresnel =
 		    FresnelSchlick(SpecularF0(surface, lobes), SpecularF90(surface, lobes), vDotH);
 		vec3 diffuse = (vec3(1.0f) - fresnel) * DiffuseColor(surface) / kPi;
+		if ((lobes.mask & kLobeTransmission) != 0u)
+			diffuse = diffuse * (1.0f - lobes.transmission);
 		vec3 specular = fresnel * lobes.energyCompensation * specularTerm;
 		base = (diffuse + specular) * nDotL;
 		if ((lobes.mask & kLobeSheen) != 0u)
 			base = base * lobes.sheenScaling +
 			       lobes.sheenColor * (DistributionCharlie(nDotH, lobes.sheenRoughness) *
 			                           VisibilitySheen(nDotL, nDotV, lobes.sheenRoughness) * nDotL);
+	}
+	if ((lobes.mask & kLobeTransmission) != 0u && nDotL < 0.0f)
+	{
+		float roughness = max(surface.roughness, kMinDirectRoughness);
+		float alpha = max(
+		    TransmissionRoughness(roughness * roughness, lobes.transmissionIor),
+		    kMinDirectRoughness * kMinDirectRoughness);
+		vec3 mirrored = l - n * (2.0f * nDotL);
+		vec3 fresnel = FresnelSchlick(
+		    SpecularF0(surface, lobes), SpecularF90(surface, lobes),
+		    max(dot(v, normalize(mirrored + v)), 0.0f));
+		base = base + (vec3(1.0f) - fresnel) * DiffuseColor(surface) * lobes.transmittance *
+		                  (lobes.transmission * TransmissionBtdf(n, v, l, alpha));
 	}
 	if ((lobes.mask & kLobeClearcoat) == 0u)
 		return base;

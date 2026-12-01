@@ -1,0 +1,12 @@
+# The material balls' thin transmission (scene/transmission.yaml): a smooth, colourless surface that lets
+# all it does not reflect through, as a soap bubble or a thin glass shell does: thickness zero, so what is
+# behind is seen where it is, unbent.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [1, 1, 1, 1]
+  - name: metallicRoughness
+    value: [0, 0, 0, 0]
+  - name: transmission
+    value: [1, 0, 0, 0]

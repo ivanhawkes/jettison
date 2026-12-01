@@ -2,7 +2,7 @@
 """The reference values source/engine/render/tests/BrdfTests.cpp checks the shaders' BRDF against.
 
 The glTF 2.0 specification's appendix B formulas, and the KHR_materials_ior, _specular, _clearcoat,
-_sheen and _anisotropy extensions' for the principled lobes, evaluated independently of
+_sheen, _anisotropy, _transmission and _volume extensions' for the principled lobes, evaluated independently of
 assets/shaders/include/brdf.glsl in double precision; and the split sum's scale and bias and the
 sheen's albedo by plain midpoint quadrature over the light's hemisphere (800 by 800 in theta and phi)
 rather than by the importance sampling the shader uses. It takes about a minute.
@@ -140,3 +140,44 @@ def sheen_albedo(nv, r, N=800):
     return s
 for p in [(0.5,0.5),(0.9,0.3),(0.2,1.0),(0.7,0.8)]:
     print("sheen_albedo",p,sheen_albedo(*p))
+
+# --- J74d: KHR_materials_transmission and _volume, the extensions' formulas and the glTF Sample
+# Viewer's: the IOR's scaling of the roughness let through, Beer's law, the way through the volume by
+# Snell's law, and the specular BTDF about the light mirrored through the surface, times |n.l|.
+def transmission_roughness(r, ior): return r*min(max(ior*2-2,0),1)
+def attenuation(c, d, dist):
+    if d==math.inf or dist<=0: return [1.0,1.0,1.0]
+    return [x**(dist/d) for x in c]
+def transmission_ray(n, v, thickness, ior):
+    # Snell's law from first principles: the tangential part scaled by 1/ior, the normal part to unit length.
+    i=[-x for x in v]; c=-dot(n,i); t=[x+c*y for x,y in zip(i,n)]
+    tt=[x/ior for x in t]; s=math.sqrt(1-dot(tt,tt))
+    return [(x-s*y)*thickness for x,y in zip(tt,n)]
+def btdf(n, v, l, a):
+    nl=-dot(n,l)
+    if nl<=0: return 0.0
+    m=[x+2*nl*y for x,y in zip(l,n)]; h=norm([x+y for x,y in zip(m,v)])
+    return D(max(dot(n,h),0),a)*V(nl,max(dot(n,v),1e-4),a)*nl
+def transmitting(base, metal, rough, n, v, l, t, ior, transmittance):
+    res=[0.0,0.0,0.0]; nl=dot(n,l)
+    cd=[bc*(1-metal) for bc in base]
+    f0=[mix(0.04,bc,metal) for bc in base]
+    if nl>0:
+        nv=max(dot(n,v),1e-4); h=norm([x+y for x,y in zip(l,v)])
+        r=max(rough,0.08); a=r*r
+        F=[f+(1-f)*schlick_w(max(dot(v,h),0)) for f in f0]
+        res=[((1-Fi)*c*(1-t)/math.pi + Fi*D(max(dot(n,h),0),a)*V(nl,nv,a))*nl for Fi,c in zip(F,cd)]
+    else:
+        r=max(rough,0.08); a=max(transmission_roughness(r*r,ior),0.08**2)
+        m=[x-2*nl*y for x,y in zip(l,n)]; h=norm([x+y for x,y in zip(m,v)])
+        F=[f+(1-f)*schlick_w(max(dot(v,h),0)) for f in f0]
+        res=[(1-Fi)*c*tr*t*btdf(n,v,l,a) for Fi,c,tr in zip(F,cd,transmittance)]
+    return res
+print("transmission_roughness", transmission_roughness(0.5,1.25), transmission_roughness(0.4,2.0))
+print("attenuation", attenuation([0.8,0.5,0.2],0.5,0.25))
+print("transmission_ray", transmission_ray(n,v,2.0,1.5))
+print("btdf", btdf(n,v,norm([0.5,-0.2,-1]),0.25), btdf(n,v,norm([0.2,0.1,-1]),0.04))
+tr=[0.9,0.7,0.5]
+print("transmitting-front", transmitting(base,metal,rough,n,v,l,0.6,1.5,tr))
+print("transmitting-behind", transmitting(base,metal,rough,n,v,[-x for x in l],0.6,1.5,tr))
+print("transmitting-behind-ior", transmitting(base,metal,rough,n,v,[-x for x in l],0.6,1.2,tr))

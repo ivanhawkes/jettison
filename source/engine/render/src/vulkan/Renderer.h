@@ -72,7 +72,9 @@ inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews;
 // cluster passes (the index list's allocator zeroed, then the clusters' bounds and the lights
 // assigned to them, both in compute); the particles stepped, in compute; an opaque pass into a
 // multisampled HDR target, which draws the sky over what no surface covered, then the transparent
-// draws back to front, and is resolved into a single-sampled target as it ends; the post chain over
+// draws back to front, and is resolved into a single-sampled target as it ends (in a frame with a
+// refractive draw, the transparent draws are a pass of their own after a copy of what it resolved);
+// the post chain over
 // that (docs/rendering-effects.md, "Post-processing": ambient occlusion before the opaque pass, from
 // the depth prepass, and bloom and the outlines after it); an output pass that tonemaps into the
 // swapchain, with the UI drawn over the result; and the cluster check's copy.
@@ -449,6 +451,11 @@ class Renderer
 		Image hdr{};
 		VkImageView hdrView{VK_NULL_HANDLE};
 
+		// The resolved opaque surfaces with their mips, which the refractive draws read.
+		Image opaqueCopy{};
+		VkImageView opaqueCopyView{VK_NULL_HANDLE};
+		std::uint32_t opaqueCopyLevels{0};
+
 		// The depth prepass's normals and object IDs, multisampled.
 		Target normals;
 		Target objectIds;
@@ -617,8 +624,18 @@ class Renderer
 	    VkCommandBuffer commandBuffer, const DrawBatch &batch, VkPipeline &boundPipeline,
 	    const Model *&boundModel, bool opaque);
 
-	// The transparent draws and the emitters, back to front, in the opaque pass's rendering.
+	// The transparent draws and the emitters, back to front, in the opaque pass's rendering or the
+	// transparent pass's.
 	void RecordTransparent(VkCommandBuffer commandBuffer);
+
+	// What is drawn over the opaque surfaces and the sky: the transparent draws, then the lines.
+	void RecordOverOpaque(const FrameData &frame, VkCommandBuffer commandBuffer);
+
+	// The resolved colour copied into the opaque copy, and its mips made, in a frame that refracts.
+	void RecordOpaqueCopy(VkCommandBuffer commandBuffer) const;
+
+	// The transparent draws and the lines as a rendering of their own, in a frame that refracts.
+	void RecordTransparentPass(const FrameData &frame, VkCommandBuffer commandBuffer);
 
 	void RecordScreenshot(FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex) const;
 
@@ -739,6 +756,9 @@ class Renderer
 	// Texel for texel, and filtered (the bloom chain).
 	VkSampler m_outputSampler{VK_NULL_HANDLE};
 	VkSampler m_linearSampler{VK_NULL_HANDLE};
+
+	// Filtered between levels too, and with every level: the opaque copy.
+	VkSampler m_opaqueCopySampler{VK_NULL_HANDLE};
 	PipelineRef m_outputPipeline;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
@@ -918,7 +938,13 @@ class Renderer
 	std::vector<const MaterialBinding *> m_drawMaterials;
 
 	PassList m_passes;
+
+	// The frame without the opaque copy and the transparent pass, and the frame with them, which a
+	// frame with a refractive draw runs (m_frameRefraction).
 	PassPlan m_plan;
+	PassPlan m_refractionPlan;
+	bool m_frameRefraction{false};
+	PassResource m_opaqueCopyResource;
 	PassResource m_shadowMapResource;
 	PassResource m_hdrMsaaResource;
 	PassResource m_depthResource;
@@ -946,6 +972,8 @@ class Renderer
 	uint32_t m_clusterLightsPass{0};
 	uint32_t m_particlePass{0};
 	uint32_t m_opaquePass{0};
+	uint32_t m_opaqueCopyPass{0};
+	uint32_t m_transparentPass{0};
 	uint32_t m_ssaoPass{0};
 	uint32_t m_ssaoBlurPass{0};
 	std::array<uint32_t, kBloomLevelCount> m_bloomDownPasses{};

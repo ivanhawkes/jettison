@@ -58,22 +58,29 @@ struct ProgramTexture
 // transparent one is drawn after the sky, sorted back to front with the frame's other transparent
 // draws, tested against the depth and not writing it, and casts no shadow: its fragment stage writes
 // the light it adds and, as a second output, what it lets through of what is behind it, by colour.
+// A refractive one is drawn among the transparent draws, in their order and on their terms but for its
+// back faces, which it culls: it reads what it lets through from a copy of the opaque surfaces taken
+// before them, refracted, and covers what is behind it with its one output.
 enum class ProgramBlend : std::uint8_t
 {
 	Opaque,
 	Transparent,
+	Refractive,
 };
 
 // A part of a program a material pays for only when it uses it, as mesh's principled lobes are
 // (docs/rendering.md, "Program variants"). Each is a bit of the mask the program's stages read as
 // specialisation constant 0, in the order the program lists them, and a material uses one when it
 // gives any of its parameters a value other than the default, animates one, or fills any of its
-// texture slots. The parameters' defaults must therefore leave the part with nothing to do.
+// texture slots. The parameters' defaults must therefore leave the part with nothing to do. A variant
+// whose blend is not Opaque gives a material that uses it its blend in place of the program's, as
+// mesh's transmission makes it refractive.
 struct ProgramVariant
 {
 	std::string name;
 	std::vector<std::string> parameters;
 	std::vector<std::string> textures;
+	ProgramBlend blend{ProgramBlend::Opaque};
 };
 
 // shaders/<program>.program.yaml.
@@ -147,6 +154,9 @@ std::string WriteProgram(const ProgramDefinition &program);
 MaterialDefinition ReadMaterial(std::string_view text, std::string_view name);
 
 std::string WriteMaterial(const MaterialDefinition &material);
+
+// A material's blend: its program's, or that of the last variant it uses whose blend is not Opaque.
+ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants);
 
 // A material bound to its program: everything a draw needs, by binding and by parameter index.
 struct ResolvedMaterial

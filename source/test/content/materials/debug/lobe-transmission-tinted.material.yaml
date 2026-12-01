@@ -1,0 +1,16 @@
+# The material balls' tinted transmission (scene/transmission.yaml): the thick ball's volume
+# attenuating as amber glass does, by Beer's law, leaving (0.95, 0.6, 0.2) of the light after a metre,
+# the ball's thickness.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [1, 1, 1, 1]
+  - name: metallicRoughness
+    value: [0, 0, 0, 0]
+  - name: transmission
+    value: [1, 0, 0, 0]
+  - name: thickness
+    value: [1, 0, 0, 0]
+  - name: volume
+    value: [0.95, 0.6, 0.2, 1]

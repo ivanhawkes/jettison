@@ -1,7 +1,7 @@
 # The default scene program: Render::ProgramDefinition (render/Material.h). Every procedural shape
 # without a material of its own, and every primitive of a model that was not cooked, draws with it, at
 # these defaults and with the model's own base-colour texture. Its parameters are vec4s; a material file sets them by name. It
-# is glTF's metallic-roughness model with the principled BSDF's opaque lobes, lit through
+# is glTF's metallic-roughness model with the principled BSDF's lobes, lit through
 # shaders/include/lighting.glsl.
 version: 1
 parameters:
@@ -42,7 +42,8 @@ parameters:
   # x: KHR_materials_transmission's transmissionFactor.
   - name: transmission
     default: [0, 0, 0, 0]
-  # x: KHR_materials_volume's thicknessFactor, in metres of the model's own units.
+  # x: KHR_materials_volume's thicknessFactor, in metres: the model's own units, which a
+  # transform that scales the model does not scale here.
   - name: thickness
     default: [0, 0, 0, 0]
   # rgb: KHR_materials_volume's attenuationColor, a: its attenuationDistance, infinite by default.
@@ -67,8 +68,8 @@ textures:
   - name: normal
     fallback: FlatNormal
   # The extensions' textures (KHR_materials_*), each as glTF packs it, multiplying the factor of the
-  # parameter of the same name; the fallback is no change. Transmission's, volume's and diffuse
-  # transmission's are held in the block for the lobes that will read them (J74d).
+  # parameter of the same name; the fallback is no change. Diffuse transmission's are held in the block
+  # for a lobe that will read them.
   # KHR_materials_specular: alpha is specularFactor's, rgb specularColorFactor's.
   - name: specular
     fallback: White
@@ -117,3 +118,10 @@ variants:
   - name: anisotropy
     parameters: [anisotropy]
     textures: [anisotropy]
+  # Transmission reads thickness and volume too, which do nothing without it; the material is then
+  # refractive, drawn among the transparent draws over the opaque copy (docs/rendering-effects.md,
+  # "Refraction").
+  - name: transmission
+    parameters: [transmission]
+    textures: [transmission]
+    blend: Refractive

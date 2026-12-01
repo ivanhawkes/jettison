@@ -364,6 +364,7 @@ void Renderer::Destroy()
 
 	vkDestroySampler(device, m_outputSampler, nullptr);
 	vkDestroySampler(device, m_linearSampler, nullptr);
+	vkDestroySampler(device, m_opaqueCopySampler, nullptr);
 	vkDestroyDescriptorPool(device, m_descriptorPool, nullptr);
 	vkDestroyPipelineLayout(device, m_deformLayout, nullptr);
 	vkDestroyPipelineLayout(device, m_particleLayout, nullptr);
@@ -376,6 +377,7 @@ void Renderer::Destroy()
 	vkDestroyDescriptorSetLayout(device, m_frameSetLayout, nullptr);
 	m_outputSampler = VK_NULL_HANDLE;
 	m_linearSampler = VK_NULL_HANDLE;
+	m_opaqueCopySampler = VK_NULL_HANDLE;
 	m_descriptorPool = VK_NULL_HANDLE;
 	m_postSets = {};
 	m_postLayout = VK_NULL_HANDLE;
@@ -415,7 +417,8 @@ void Renderer::CreateLayouts()
 	// grid's, which the cluster programs write and lighting.glsl reads, the sun's shadow map, the
 	// instances mesh_vertex.glsl reads, and the particle pool and the frame's emitters, which
 	// particles.comp steps and the particle program draws; the frame's outlines, which the outline
-	// passes read, and the ambient access, which lighting.glsl reads.
+	// passes read, and the ambient access, which lighting.glsl reads; and the copy of the opaque
+	// surfaces the refractive draws read (mesh.frag).
 	constexpr VkShaderStageFlags kFragmentCompute =
 	    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr VkShaderStageFlags kVertexCompute =
@@ -426,7 +429,7 @@ void Renderer::CreateLayouts()
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
-	const std::array<VkDescriptorSetLayoutBinding, 18> frameBindings{{
+	const std::array<VkDescriptorSetLayoutBinding, 19> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -446,6 +449,7 @@ void Renderer::CreateLayouts()
 	    {15, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {16, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
+	    {18, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	}};
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -549,7 +553,7 @@ void Renderer::CreateLayouts()
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     5 * kFramesInFlight + kPostBindings * kPostSetCount},
+	     6 * kFramesInFlight + kPostBindings * kPostSetCount},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -579,6 +583,14 @@ void Renderer::CreateLayouts()
 	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_linearSampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the post sampler");
 	m_pDeviceContext->SetDebugName(m_linearSampler, "post-linear-sampler");
+
+	// The refractive draws read the copy of the opaque surfaces at a level by their roughness, between
+	// levels as between texels.
+	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_opaqueCopySampler) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the opaque copy's sampler");
+	m_pDeviceContext->SetDebugName(m_opaqueCopySampler, "opaque-copy-sampler");
 
 	const std::array<VkDescriptorSetLayout, kPostSetCount> postLayouts = [&]
 	{
@@ -615,6 +627,7 @@ void Renderer::CreatePassList()
 	m_accessResource = m_passes.AddImage("ambient-access");
 	m_accessBlurredResource = m_passes.AddImage("ambient-access-blurred");
 	m_hdrResource = m_passes.AddImage("hdr");
+	m_opaqueCopyResource = m_passes.AddImage("opaque-copy");
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		m_bloomResources[level] = m_passes.AddImage("bloom-" + std::to_string(level + 1));
 	m_floodResources[0] = m_passes.AddImage("flood-a");
@@ -700,6 +713,28 @@ void Renderer::CreatePassList()
 	     {m_particlesResource, Usage::StorageReadVertex},
 	     {m_deformedResource, Usage::StorageReadVertex}});
 
+	// A frame with a refractive draw (ProgramBlend::Refractive) takes the transparent draws out of the
+	// opaque pass, which then stores its multisampled targets: the resolved colour is copied with a
+	// chain of mips for the refractive draws to read, and the transparent draws are a rendering of
+	// their own over the targets the opaque pass left, resolved again as it ends. A frame without one
+	// runs the plan these two are left out of (m_plan), so it pays nothing for them.
+	m_opaqueCopyPass = m_passes.AddPass(
+	    "opaque-copy", PassKind::Transfer,
+	    {{m_hdrResource, Usage::TransferRead}, {m_opaqueCopyResource, Usage::TransferWrite}});
+	m_transparentPass = m_passes.AddPass(
+	    "transparent", PassKind::Graphics,
+	    {{m_hdrMsaaResource, Usage::ColorAttachment},
+	     {m_depthResource, Usage::DepthAttachment},
+	     {m_stencilResource, Usage::StencilAttachment},
+	     {m_hdrResource, Usage::ColorAttachment},
+	     {m_opaqueCopyResource, Usage::SampledFragment},
+	     {m_accessBlurredResource, Usage::SampledFragment},
+	     {m_shadowMapResource, Usage::SampledFragment},
+	     {m_clusterGridResource, Usage::StorageReadFragment},
+	     {m_lightIndicesResource, Usage::StorageReadFragment},
+	     {m_particlesResource, Usage::StorageReadVertex},
+	     {m_deformedResource, Usage::StorageReadVertex}});
+
 	// Bloom: down the chain from the frame, then back up it, each level adding the one below. Each
 	// step is a pass of its own, so the plan orders a level's reads after its writes; recorded in a
 	// frame with bloom on.
@@ -755,7 +790,9 @@ void Renderer::CreatePassList()
 	// Offscreen the image is read back, if at all, and never presented.
 	m_passes.Export(
 	    m_swapchainResource, m_pSwapchain->IsOffscreen() ? Usage::TransferRead : Usage::Present);
-	m_plan = m_passes.Compile();
+	const std::array refraction{m_opaqueCopyPass, m_transparentPass};
+	m_plan = m_passes.Compile(refraction);
+	m_refractionPlan = m_passes.Compile();
 }
 
 
@@ -778,11 +815,11 @@ void Renderer::CreateTargets()
 	constexpr VkImageUsageFlags kRenderedAndRead =
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 
-	// The multisampled images live only inside the opaque pass: they are cleared on load and not
-	// stored, so a tiler can keep them on chip.
+	// The multisampled colour is cleared on load, and stored only in a frame whose transparent draws
+	// are a pass of their own (CreatePassList), so it is not transient.
 	m_targets.hdrMsaa = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, samples, kHdrFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT, "hdr-msaa");
+	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "hdr-msaa");
 	m_targets.hdrMsaaView = m_pDeviceContext->CreateImageView(
 	    m_targets.hdrMsaa.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(m_targets.hdrMsaaView, "hdr-msaa-view");
@@ -805,10 +842,32 @@ void Renderer::CreateTargets()
 
 	m_targets.hdr = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, kHdrFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "hdr");
+	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+	        VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+	    "hdr");
 	m_targets.hdrView = m_pDeviceContext->CreateImageView(
 	    m_targets.hdr.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(m_targets.hdrView, "hdr-view");
+
+	// The copy of the opaque surfaces, a level for each halving down to a texel. A frame without a
+	// refractive draw leaves it alone, and the frame set names it all the same, so it starts in the
+	// layout the transparent pass leaves it in.
+	m_targets.opaqueCopyLevels =
+	    static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
+	m_targets.opaqueCopy = m_pDeviceContext->CreateImage(
+	    extent.width, extent.height, m_targets.opaqueCopyLevels, VK_SAMPLE_COUNT_1_BIT, kHdrFormat,
+	    VK_IMAGE_TILING_OPTIMAL,
+	    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+	    "opaque-copy");
+	m_targets.opaqueCopyView = m_pDeviceContext->CreateImageView(
+	    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, m_targets.opaqueCopyLevels);
+	m_pDeviceContext->SetDebugName(m_targets.opaqueCopyView, "opaque-copy-view");
+	m_pDeviceContext->TransitionImageLayout(
+	    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_UNDEFINED,
+	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, m_targets.opaqueCopyLevels);
+	m_pDeviceContext->TransitionImageLayout(
+	    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_targets.opaqueCopyLevels);
 
 	m_targets.resolved = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, m_depthFormat, VK_IMAGE_TILING_OPTIMAL,
@@ -851,11 +910,13 @@ void Renderer::DestroyTargets()
 	vkDestroyImageView(device, m_targets.depthView, nullptr);
 	vkDestroyImageView(device, m_targets.depthSampleView, nullptr);
 	vkDestroyImageView(device, m_targets.hdrMsaaView, nullptr);
+	vkDestroyImageView(device, m_targets.opaqueCopyView, nullptr);
 	vkDestroyImageView(device, m_targets.resolvedView, nullptr);
 	vkDestroyImageView(device, m_targets.resolvedStencilView, nullptr);
 	m_pDeviceContext->DestroyImage(m_targets.hdr);
 	m_pDeviceContext->DestroyImage(m_targets.depth);
 	m_pDeviceContext->DestroyImage(m_targets.hdrMsaa);
+	m_pDeviceContext->DestroyImage(m_targets.opaqueCopy);
 	m_pDeviceContext->DestroyImage(m_targets.resolved);
 	destroy(m_targets.normals);
 	destroy(m_targets.objectIds);
@@ -1055,7 +1116,9 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	const VkDescriptorBufferInfo outlines{frame.outlines.handle, 0, frame.outlines.size};
 	const VkDescriptorImageInfo access{
 	    m_outputSampler, m_targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 18> writes{};
+	const VkDescriptorImageInfo opaqueCopy{
+	    m_opaqueCopySampler, m_targets.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	std::array<VkWriteDescriptorSet, 19> writes{};
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1110,6 +1173,9 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	writes[17].dstBinding = 17;
 	writes[17].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	writes[17].pBufferInfo = &deformed;
+	writes[18].dstBinding = 18;
+	writes[18].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	writes[18].pImageInfo = &opaqueCopy;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);
@@ -1205,9 +1271,15 @@ void Renderer::CreatePipelines()
 	transparent.depthWrite = false;
 	transparent.blend = BlendMode::Transmissive;
 
+	// What a refractive program draws with (ProgramBlend::Refractive): among the transparent draws,
+	// but covering what is behind it, which it reads from the opaque copy, and with its back faces
+	// culled, so a closed shape is seen through its front alone.
+	RenderState refractive = base;
+	refractive.depthWrite = false;
+
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws.
-	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, m_meshlets);
+	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, refractive, m_meshlets);
 	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
@@ -1359,7 +1431,7 @@ void Renderer::RecreateSwapchain()
 	CreateTargets();
 	WritePostSets();
 
-	// The frame sets name the ambient access, which is one of the targets.
+	// The frame sets name the ambient access and the opaque copy, which are targets.
 	for (const FrameData &frame : m_frames)
 		WriteFrameSet(frame);
 	DestroyRenderFinishedSemaphores();
@@ -2191,6 +2263,24 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_instanceDraws.resize(kMaxFrameInstances);
 	}
 
+	// A refractive draw among them puts the frame on the plan with the opaque copy.
+	const auto refracts = [&](const SortedBatch &sorted)
+	{
+		if (sorted.particles)
+			return false;
+		const BatchKey &key = sorted.batch.key;
+		if (key.material != nullptr)
+			return static_cast<const MaterialBinding *>(key.material)->refractive;
+		const ModelLod &lod = key.model->m_lods[key.lod];
+		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+			if (m_pMaterials
+			        ->Ensure(*key.model, key.model->MaterialPrimitive(lod.firstPrimitive + index))
+			        .refractive)
+				return true;
+		return false;
+	};
+	m_frameRefraction = std::ranges::any_of(m_transparentBatches, refracts);
+
 	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
 	m_workers.ParallelFor(
 	    m_instanceDraws.size(), kDrawsAChunk,
@@ -2788,6 +2878,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		bound[m_floodResources[index].index] = {
 		    m_targets.flood[index].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_hdrResource.index] = {m_targets.hdr.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_clusterBoundsResource.index] = {VK_NULL_HANDLE, 0, m_clusterBounds.handle};
 	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
@@ -2795,7 +2886,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
 
-	for (const PlannedPass &planned : m_plan.passes)
+	const PassPlan &plan = m_frameRefraction ? m_refractionPlan : m_plan;
+	for (const PlannedPass &planned : plan.passes)
 	{
 		RecordBarriers(commandBuffer, planned.barriers, bound);
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, std::string{m_passes.PassName(planned.pass)});
@@ -2827,6 +2919,10 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 			RecordAmbientOcclusion(frame, commandBuffer, true);
 		else if (planned.pass == m_opaquePass)
 			RecordOpaque(frame, commandBuffer);
+		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
+			RecordOpaqueCopy(commandBuffer);
+		else if (planned.pass == m_transparentPass && m_frameRefraction)
+			RecordTransparentPass(frame, commandBuffer);
 		else if (const auto down = std::ranges::find(m_bloomDownPasses, planned.pass);
 		         down != m_bloomDownPasses.end())
 			RecordBloom(
@@ -2855,7 +2951,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		m_pProfiler->EndPass(commandBuffer, m_currentFrame, planned.pass);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
-	RecordBarriers(commandBuffer, m_plan.final, bound);
+	RecordBarriers(commandBuffer, plan.final, bound);
 	m_pModels->RecordFeedback(commandBuffer);
 	RecordMeshletReadback(frame, commandBuffer);
 
@@ -3236,6 +3332,14 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	depth.loadOp = m_framePrepass ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 
+	// A frame with a refractive draw draws its transparent draws in a pass of their own, which loads
+	// what this one stores (CreatePassList).
+	if (m_frameRefraction)
+	{
+		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	}
+
 	// Reversed-Z: the far end of the infinite frustum is depth 0.
 	depth.clearValue.depthStencil = {0.0f, 0};
 	VkRenderingAttachmentInfo stencil = depth;
@@ -3283,7 +3387,16 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	}
 
 	// In this rendering, as the sky is, so the multisampled target stays where it is rather than
-	// being stored and loaded again for a node of their own.
+	// being stored and loaded again for a node of their own, but in a frame that reads the opaque
+	// surfaces' copy.
+	if (!m_frameRefraction)
+		RecordOverOpaque(frame, commandBuffer);
+	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::RecordOverOpaque(const FrameData &frame, VkCommandBuffer commandBuffer)
+{
 	if (!m_transparentBatches.empty())
 	{
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "transparent");
@@ -3309,6 +3422,106 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 			vkCmdDraw(commandBuffer, m_lineVertices - m_testedLineVertices, 1, m_testedLineVertices, 0);
 		}
 	}
+}
+
+
+void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
+{
+	const VkImage copy = m_targets.opaqueCopy.handle;
+	VkImageCopy whole{};
+	whole.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	whole.dstSubresource = whole.srcSubresource;
+	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
+	vkCmdCopyImage(
+	    commandBuffer, m_targets.hdr.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
+	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+
+	// Each level is filtered from the one above, which is read once it is written; then the levels
+	// read go back to the layout the pass list has the image in after a transfer write.
+	const auto levels = [&](std::uint32_t first, std::uint32_t count, VkImageLayout from,
+	                        VkImageLayout to, VkAccessFlags2 written)
+	{
+		VkImageMemoryBarrier2 barrier{};
+		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+		barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+		barrier.srcAccessMask = written;
+		barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+		barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+		barrier.oldLayout = from;
+		barrier.newLayout = to;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.image = copy;
+		barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, first, count, 0, 1};
+		VkDependencyInfo dependency{};
+		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+		dependency.imageMemoryBarrierCount = 1;
+		dependency.pImageMemoryBarriers = &barrier;
+		vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	};
+	auto width = static_cast<std::int32_t>(m_targets.extent.width);
+	auto height = static_cast<std::int32_t>(m_targets.extent.height);
+	for (std::uint32_t level = 1; level < m_targets.opaqueCopyLevels; ++level)
+	{
+		levels(
+		    level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		    VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		VkImageBlit half{};
+		half.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
+		half.srcOffsets[1] = {width, height, 1};
+		width = std::max(width / 2, 1);
+		height = std::max(height / 2, 1);
+		half.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
+		half.dstOffsets[1] = {width, height, 1};
+		vkCmdBlitImage(
+		    commandBuffer, copy, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
+		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &half, VK_FILTER_LINEAR);
+	}
+	if (m_targets.opaqueCopyLevels > 1)
+		levels(
+		    0, m_targets.opaqueCopyLevels - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_ACCESS_2_NONE);
+}
+
+
+void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer commandBuffer)
+{
+	// Over the multisampled colour, depth and stencil the opaque pass stored, the colour resolved
+	// again as it ends; the depth and stencil the opaque pass resolved stand.
+	VkRenderingAttachmentInfo color{};
+	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	color.imageView = m_targets.hdrMsaaView;
+	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+	color.resolveImageView = m_targets.hdrView;
+	color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	VkRenderingAttachmentInfo depth{};
+	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	depth.imageView = m_targets.depthView;
+	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	VkRenderingAttachmentInfo stencil = depth;
+	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
+
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &color;
+	rendering.pDepthAttachment = &depth;
+	rendering.pStencilAttachment = &stencil;
+
+	vkCmdBeginRendering(commandBuffer, &rendering);
+	SetViewport(commandBuffer);
+	const std::array<VkDescriptorSet, 2> sceneSets{frame.frameSet, m_pMaterials->GetTextureSet()};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
+	RecordOverOpaque(frame, commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }
 

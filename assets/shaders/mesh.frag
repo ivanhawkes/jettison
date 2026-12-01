@@ -27,6 +27,8 @@ const uint kClearcoatNormalTexture = 8u;
 const uint kSheenColorTexture = 9u;
 const uint kSheenRoughnessTexture = 10u;
 const uint kAnisotropyTexture = 11u;
+const uint kTransmissionTexture = 12u;
+const uint kThicknessTexture = 13u;
 #endif
 
 // The parameters, in the descriptor's order.
@@ -40,13 +42,19 @@ const uint kMetallicRoughness = 2u;
 const uint kNormalScale = 3u;
 // x: KHR_materials_emissive_strength, which multiplies the emissive's intensity.
 const uint kEmissiveStrength = 4u;
-// The extensions' parameters the opaque lobes read, with their channels as mesh.program.yaml has
-// them; transmission and volume, after them, are not read by this program.
+// The extensions' parameters the lobes read, with their channels as mesh.program.yaml has them.
 const uint kIor = 5u;
 const uint kSpecular = 6u;
 const uint kClearcoat = 7u;
 const uint kSheen = 8u;
 const uint kAnisotropy = 9u;
+const uint kTransmission = 10u;
+const uint kThickness = 11u;
+const uint kVolume = 12u;
+
+// The opaque surfaces as the opaque pass resolved them, with their mips (Renderer::RecordOpaqueCopy),
+// which the transmission variant, drawn refractive, reads what it lets through from.
+layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 
 // The lobes this variant of the program is built with (brdf.glsl's kLobe*): the mask the material's
 // variants make (Render::ProgramVariant), set when the pipeline is built, so the lobes it is built
@@ -88,9 +96,22 @@ vec4 LobeTexture(uint slot)
 	return MaterialTexture(slot, MaterialTexCoord(slot));
 }
 
+// The opaque copy where a render-space point falls on the screen, at the level the glTF Sample Viewer
+// reads for a roughness: the copy's width in levels times the roughness the IOR leaves the light let
+// through (TransmissionRoughness).
+vec3 OpaqueBehind(vec3 renderPosition, float roughness, float ior)
+{
+	vec4 clip = frame.projection * frame.view * vec4(renderPosition, 1.0);
+	vec2 coordinate = clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+	float level =
+	    log2(float(textureSize(opaqueCopy, 0).x)) * TransmissionRoughness(roughness, ior);
+	return textureLod(opaqueCopy, coordinate, level).rgb;
+}
+
 // The principled lobes this variant is built with, from the material's parameters and maps, over
-// the shaded normal; each parameter multiplied by its map's channels as the extension packs them.
-Lobes PrincipledLobes(vec3 normal)
+// the shaded normal and the base's perceptual roughness; each parameter multiplied by its map's
+// channels as the extension packs them.
+Lobes PrincipledLobes(vec3 normal, float roughness)
 {
 	Lobes lobes = NoLobes();
 	lobes.mask = kVariants;
@@ -119,6 +140,24 @@ Lobes PrincipledLobes(vec3 normal)
 		vec4 sheen = MaterialParameter(kSheen);
 		lobes.sheenColor = sheen.rgb * LobeTexture(kSheenColorTexture).rgb;
 		lobes.sheenRoughness = clamp(sheen.a * LobeTexture(kSheenRoughnessTexture).a, 0.0, 1.0);
+	}
+
+	// The light let through is what the opaque copy shows where the view, refracted, leaves the volume
+	// (thickness zero for a thin surface, which is left where it is entered), attenuated over the way.
+	if ((kVariants & kLobeTransmission) != 0u)
+	{
+		lobes.transmission =
+		    clamp(MaterialParameter(kTransmission).x * LobeTexture(kTransmissionTexture).r, 0.0, 1.0);
+		lobes.transmissionIor = max(MaterialParameter(kIor).x, 1.0);
+		float thickness =
+		    max(MaterialParameter(kThickness).x * LobeTexture(kThicknessTexture).g, 0.0);
+		vec4 volume = MaterialParameter(kVolume);
+		vec3 ray = VolumeTransmissionRay(
+		    normal, normalize(-fragRenderPosition), thickness, lobes.transmissionIor);
+		lobes.transmittance = VolumeAttenuation(volume.rgb, volume.a, thickness);
+		lobes.transmitted =
+		    OpaqueBehind(fragRenderPosition + ray, roughness, lobes.transmissionIor) *
+		    lobes.transmittance;
 	}
 
 	// The direction is the tangent's, turned by the rotation, or the map's in the tangent space;
@@ -193,12 +232,17 @@ void main()
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));
 	Lobes lobes = NoLobes();
 #ifndef TRIPLANAR
-	lobes = PrincipledLobes(normal);
+	lobes = PrincipledLobes(normal, surface.roughness);
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
-	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials").
+	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials"). A refractive
+	// surface is drawn over the opaque one the passes saw, so it takes none of theirs.
+	float access = SurfaceAmbientAccess();
+#ifndef TRIPLANAR
+	if ((kVariants & kLobeTransmission) != 0u)
+		access = 1.0;
+#endif
 	vec3 lit = ShadeSurfaceSunlit(
-	    surface, lobes, normal, fragRenderPosition, vec3(1.0),
-	    SurfaceAmbientAccess() * surfaceTexel.r);
+	    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
 	outColor = vec4(lit + emissiveTexel * emissive.rgb * emissive.a, albedo.a);
 }

@@ -107,3 +107,10 @@ relief-normals --scene $CONTENT/scene/relief.yaml --run view|normals
 # not the meshlets' cut (as relief and relief-indexed differ).
 lobes --scene $CONTENT/scene/lobes.yaml
 lobes-indexed --scene $CONTENT/scene/lobes.yaml --no-meshlets
+# The transmission bench (scene/transmission.yaml): a row of the material ball over a striped wall,
+# each drawn refractive from the copy of the opaque surfaces (J74d). From the left: thin and smooth (the
+# stripes and bars as they are behind it, a rim of reflection), thick and smooth (a yellow stripe and the
+# bars magnified through a metre of glass), thin and rough (the stripes blurred, unbent), thick and rough
+# (bent and blurred), thick and amber (the magnified stripe tinted by Beer's law), and thick, rough and
+# sea green.
+transmission --scene $CONTENT/scene/transmission.yaml

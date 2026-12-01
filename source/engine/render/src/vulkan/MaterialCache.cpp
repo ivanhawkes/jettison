@@ -64,12 +64,13 @@ MaterialCache::MaterialCache(
 
 void MaterialCache::Init(
     VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, const RenderState &sceneState,
-    const RenderState &transparentState, bool meshlets)
+    const RenderState &transparentState, const RenderState &refractiveState, bool meshlets)
 {
 	m_sceneLayout = sceneLayout;
 	m_meshlets = meshlets;
 	m_sceneState = sceneState;
 	m_transparentState = transparentState;
+	m_refractiveState = refractiveState;
 	m_transcodeTarget =
 	    m_pDeviceContext->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8;
 	Core::Log(
@@ -301,10 +302,14 @@ const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 MaterialCache::Binding MaterialCache::Pipelines(
     const std::string &name, const ProgramDefinition &definition, std::uint32_t variants)
 {
+	const ProgramBlend blend = BlendOf(definition, variants);
 	Binding binding;
-	binding.transparent = definition.blend == ProgramBlend::Transparent;
-	binding.pipeline = m_pipelines.Get(
-	    {name, binding.transparent ? m_transparentState : m_sceneState, m_sceneLayout, variants});
+	binding.transparent = blend != ProgramBlend::Opaque;
+	binding.refractive = blend == ProgramBlend::Refractive;
+	const RenderState &state = binding.refractive    ? m_refractiveState
+	                           : binding.transparent ? m_transparentState
+	                                                 : m_sceneState;
+	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
 	if (!binding.transparent && m_meshlets && m_pipelines.HasMeshStage(name))
 	{
 		RenderState meshlets = m_sceneState;
@@ -413,6 +418,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.pipeline = pipelines.pipeline;
 			material.meshletPipeline = pipelines.meshletPipeline;
 			material.transparent = pipelines.transparent;
+			material.refractive = pipelines.refractive;
 		}
 		catch (const std::exception &error)
 		{
@@ -446,6 +452,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	material.binding.pipeline = material.pipeline;
 	material.binding.meshletPipeline = material.meshletPipeline;
 	material.binding.transparent = material.transparent;
+	material.binding.refractive = material.refractive;
 	return true;
 }
 

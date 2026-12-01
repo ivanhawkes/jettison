@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <vector>
 
@@ -83,6 +84,37 @@ TEST_CASE("Pass list: the frame's first uses discard, and wait on the last frame
 	const Barrier *depth = Find(opaque, frame.depth);
 	REQUIRE(depth != nullptr);
 	CHECK(depth->before == std::vector<Usage>{Usage::DepthAttachment});
+}
+
+
+TEST_CASE("Pass list: a pass left out keeps its place with no barriers, and its uses do not count")
+{
+	PassList list;
+	const PassResource color = list.AddImage("color");
+	const PassResource copy = list.AddImage("copy");
+	list.AddPass("draw", PassKind::Graphics, {{color, Usage::ColorAttachment}});
+	const std::uint32_t copying = list.AddPass(
+	    "copy", PassKind::Transfer, {{color, Usage::TransferRead}, {copy, Usage::TransferWrite}});
+	list.AddPass("read", PassKind::Graphics, {{color, Usage::SampledFragment}});
+
+	const std::vector<std::uint32_t> without{copying};
+	const PassPlan plan = list.Compile(without);
+	REQUIRE(plan.passes.size() == 3);
+	CHECK(plan.passes[1].pass == copying);
+	CHECK(plan.passes[1].barriers.empty());
+
+	// The read waits on the draw alone, as though the copy were not in the list.
+	const Barrier *read = Find(plan.passes[2].barriers, color);
+	REQUIRE(read != nullptr);
+	CHECK(read->before == std::vector<Usage>{Usage::ColorAttachment});
+	CHECK(read->after == Usage::SampledFragment);
+
+	// With the copy in, the read waits on it instead.
+	const PassPlan whole = list.Compile();
+	CHECK(Find(whole.passes[1].barriers, copy) != nullptr);
+	read = Find(whole.passes[2].barriers, color);
+	REQUIRE(read != nullptr);
+	CHECK(std::ranges::find(read->before, Usage::TransferRead) != read->before.end());
 }
 
 

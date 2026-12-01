@@ -100,7 +100,8 @@ workers run slower than it, [J75](history.md#j75), done: a worker keeps its bloc
 core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
 [J74](#j74), whose first step, normal mapping, the faces' wrinkle maps and skin stand on, done the
 same day ([J74a](history.md#j74a)), its second, the parameters, the same day
-([J74b](history.md#j74b)), and its third, the opaque lobes ([J74c](history.md#j74c)); and the
+([J74b](history.md#j74b)), its third, the opaque lobes ([J74c](history.md#j74c)), and its fourth,
+transmission and volume ([J74d](history.md#j74d)); and the
 characters track's blend shapes, [J52](#j52), four steps around animation authored in Blender and
 replayed under tag-based control, the first of them, J52a, done ([J52a](history.md#j52a)). J75 and
 J74a were taken
@@ -395,9 +396,9 @@ Until then RmlUi's defaults draw nothing for them, and no screen uses them.
 
 - Particles sorted within an emitter, on the GPU, for a smoky emitter seen through itself.
 - Soft particles where they meet a surface, which want the depth the opaque pass is still writing,
-  so a render-graph node of their own after it. The transparent draws are recorded inside `opaque`.
-- Refraction through glass, from a copy of the frame behind it, which the opaque pass's resolved
-  target would give were the transparent draws a node of their own.
+  so a render-graph node of their own after it. The transparent draws are recorded inside `opaque`
+  but in a frame that refracts, where they are such a node already
+  ([refraction](rendering-effects.md#refraction), J74d's).
 - A glTF primitive's `BLEND` alpha mode, which today draws opaque; [J58](#j58) takes it, for MetaHuman's eye overlays.
 - A transparent surface's tinted shadow, which the sun's depth-only cascades cannot hold.
 
@@ -496,7 +497,7 @@ materials to the shaders, and that is the interchange the engine reads. In steps
 | J74a. Normal mapping in `mesh` | Done on 2026-12-01 ([history](history.md#j74a), [normal maps](rendering.md#normal-maps)): the tangent in the vertex, the meshlet pages and the deform pass, and `mesh`'s `normal` map; criterion met. Wrinkle maps ([J52b](#j52)) and skin ([J58](#j58)) stand on it. |
 | J74b. The parameters | Done on 2026-12-01 ([history](history.md#j74b), [the principled parameters](rendering.md#the-principled-parameters)): the cook reads the core's `normalTexture` and its scale and the nine `KHR_materials_*` extensions into the library material, with their textures, where its file leaves them unset, and a material file sets the same names; `mesh`'s block holds them (fourteen parameters, sixteen slots); criterion met. The normal map and `emissiveStrength` draw; the lobes that read the rest are J74c and J74d. |
 | J74c. The opaque lobes | Done on 2026-12-01 ([history](history.md#j74c), [the principled lobes](rendering.md#the-principled-lobes)): `brdf.glsl`'s specular tint and IOR, clear coat, sheen (Charlie), anisotropic GGX and multiple-scattering compensation, with the coat's and the sheen's environment samples and the anisotropic bent normal; each lobe a variant of `mesh` by specialisation constant ([program variants](rendering.md#program-variants)); criterion met. |
-| J74d. Transmission and volume | Rough refraction through a thin or thick surface from a copy of the opaque pass's colour, with Beer's law attenuation, on the transparent pass ([transparency](rendering-effects.md#transparency)). |
+| J74d. Transmission and volume | Done on 2026-12-01 ([history](history.md#j74d), [refraction](rendering-effects.md#refraction)): `mesh`'s `transmission` variant, refractive, reads what it lets through from a mip-chained copy of the opaque pass's colour where the refracted view leaves a thin or thick volume, at a level by its roughness, attenuated by Beer's law, with the BTDF for the lights behind it; a frame with a refractive draw runs a second plan, the copy and the transparent draws as passes of their own, and one without runs the plan as it was (the copy 0.070 ms at 1920 × 1080 on the 5060 Ti); J24's refraction is this; criterion met. |
 | J74e. Subsurface | Blender's subsurface weight and radius mapped to the pre-integrated skin of [J58](#j58), for faces; general subsurface (wax, marble) stays out until a scene asks. |
 
 Iridescence, thin film and Blender's procedural nodes stay out: a node graph is baked to textures in
@@ -509,7 +510,7 @@ each new lobe's source against `brdf-reference.py`. J74a and J75 wait for the cr
 core is drawn, so a coat, a sheen, a tinted specular or glass authored there is lost or flattened, and
 skin and wrinkles need normal mapping, which `mesh` has since J74a.
 
-**What exists.** `brdf.glsl`, glTF's metallic-roughness model and the opaque lobes (J74c), tested as
+**What exists.** `brdf.glsl`, glTF's metallic-roughness model and the lobes (J74c, J74d), tested as
 C++ against reference values (`BrdfTests.cpp`, `scripts/brdf-reference.py`); image-based lighting
 from the sky's capture with a split-sum lookup table; the material library and the cook's reading of glTF materials
 ([J65](history.md#j65), [J70](history.md#j70)); tangents made by MikkTSpace in the cook and stored in

@@ -1,0 +1,15 @@
+# The material balls' rough tinted transmission (scene/transmission.yaml): frosted, its volume
+# attenuating to sea green, leaving (0.3, 0.8, 0.65) of the light after a metre, the ball's thickness.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [1, 1, 1, 1]
+  - name: metallicRoughness
+    value: [0, 0.25, 0, 0]
+  - name: transmission
+    value: [1, 0, 0, 0]
+  - name: thickness
+    value: [1, 0, 0, 0]
+  - name: volume
+    value: [0.3, 0.8, 0.65, 1]
