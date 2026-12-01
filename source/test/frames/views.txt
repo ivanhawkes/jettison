@@ -46,10 +46,10 @@ models --scene $CONTENT/scene/main.yaml
 # the body and head deformed by the deform pass from two skins and the visor carried by the neck's
 # node, each at its own point in its sway, and their shadows on the deck.
 figures --scene $CONTENT/scene/figures.yaml
-# The bench from 3 m in a geometry budget of 0.3 MiB (docs/rendering.md, "The geometry budget"): the
+# The bench from 3 m in a geometry budget of 0.38 MiB (docs/rendering.md, "The geometry budget"): the
 # deformed vertices pass what the budget leaves them, so the figures' finer levels give way, then the
 # farthest figures are drawn at rest, unposed, while the nearer sway (J43's overflow order).
-figures-budget --scene $CONTENT/scene/figures.yaml --geometry-budget 0.3 --run orbit|0.3|0.25|3|stage
+figures-budget --scene $CONTENT/scene/figures.yaml --geometry-budget 0.38 --run orbit|0.3|0.25|3|stage
 # The generated asteroid (scene/asteroid.yaml) from 88 m, 165 m and 400 m off its centre: drawn by
 # meshlets, each view the cut its distance takes (ModelTests.cpp's asteroid case checks the levels the
 # indexed path takes there, and that a flight in and out across the switches changes the level once
@@ -85,3 +85,9 @@ ground --ground
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer.
 saves-de --scene $CONTENT/scene/orbit.yaml --run language|de --run saves|on
+# The normal map's bench (scene/relief.yaml): the station panel's plating drawn with a tangent-space
+# normal map through its trim set, under a low sun, so the sunk seams, bevelled plates and domed rivets
+# catch the light; then the same with meshlets forced off, the panel at the level its indexed cut takes,
+# which is not the meshlets' (as kit and kit-indexed differ).
+relief --scene $CONTENT/scene/relief.yaml
+relief-indexed --scene $CONTENT/scene/relief.yaml --no-meshlets

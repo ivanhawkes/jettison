@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Rebuilds the test content's panel textures in source/test/content/textures/trims/panels:
-# painted plating (its colour) and a mask of lit windows (its emissive), both 256x256 and tileable. Writes the PNGs to the
+# painted plating (its colour), a mask of lit windows (its emissive) and the plating's relief (its
+# normal map, glTF's convention, +Y up the image), all 256x256 and tileable. Writes the PNGs to the
 # current directory; the KTX 2 files are encoded from them with KTX-Software's ktx tool (nixpkgs
 # ktx-tools, the version the engine reads, in devenv):
 #
@@ -13,7 +14,9 @@
 #       source/test/content/textures/trims/panels/panels-emissive.ktx2
 #
 # The two encodings are Basis Universal's two modes, UASTC and ETC1S, so the test content takes
-# both through the transcoder. The seed is fixed: the same script makes the same images.
+# both through the transcoder. The normal map is the one PNG kept as it is, the cook encoding it
+# (cp panels-normal.png source/test/content/textures/trims/panels/). The seed is fixed: the same
+# script makes the same images.
 import random, struct, zlib
 
 SIZE = 256
@@ -75,3 +78,34 @@ for y in range(SIZE):
 
 png('panels-color.png', hull)
 png('panels-emissive.png', lights)
+
+# The plating's relief, a height in texels: the seams sunk, the plates' leading edges bevelled and a
+# dome on each rivet. The normal map is its gradient, +Y up the image, so a texel's green grows where
+# the height falls towards the bottom of the image.
+import math
+SEAM_DEPTH, BEVEL, RIVET_RADIUS, RIVET_HEIGHT, SLOPE = 2.0, 1.0, 3.0, 1.5, 1.0
+
+def height(x, y):
+    _, _, px, py = panel_of(x % SIZE, y % SIZE)
+    if px < 2 or py < 2:
+        return -SEAM_DEPTH
+    h = 0.0
+    if 2 <= px < 4 or 2 <= py < 4:
+        h -= BEVEL
+    for cx in (5, WIDE - 6):
+        for cy in (5, ROW - 6):
+            d2 = (px - cx) ** 2 + (py - cy) ** 2
+            h += RIVET_HEIGHT * math.sqrt(max(0.0, 1 - d2 / RIVET_RADIUS ** 2))
+    return h
+
+relief = []
+for y in range(SIZE):
+    row = []
+    for x in range(SIZE):
+        dx = (height(x + 1, y) - height(x - 1, y)) / 2
+        dy = (height(x, y + 1) - height(x, y - 1)) / 2
+        nx, ny, nz = -dx * SLOPE, dy * SLOPE, 1.0
+        length = math.sqrt(nx * nx + ny * ny + nz * nz)
+        row.append(tuple(int(round((c / length * 0.5 + 0.5) * 255)) for c in (nx, ny, nz)))
+    relief.append(row)
+png('panels-normal.png', relief)

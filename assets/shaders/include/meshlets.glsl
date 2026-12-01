@@ -21,10 +21,11 @@ const uint kMeshletMaxTriangles = 128u;
 const uint kMeshletTaskGroup = 32u;
 const uint kMeshletMeshGroup = 32u;
 
-// A page's stream table: the sets' places, then the position and the normal.
-const uint kMeshletPageStreams = 2u * kVertexSets + 2u;
+// A page's stream table: the sets' places, then the position, the normal and the tangent.
+const uint kMeshletPageStreams = 2u * kVertexSets + 3u;
 const uint kMeshletPositionStream = 2u * kVertexSets;
 const uint kMeshletNormalStream = 2u * kVertexSets + 1u;
+const uint kMeshletTangentStream = 2u * kVertexSets + 2u;
 
 // A meshlet's draw entry: its page, by its index in the page table; its first vertex in the page's
 // streams; its triangles' offset from the page's stream table, three local vertex indices a byte

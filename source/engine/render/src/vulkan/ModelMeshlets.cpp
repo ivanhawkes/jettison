@@ -293,6 +293,7 @@ MeshletGeometry PackMeshlets(
 		};
 		const Geometry::MeshletStream *pPosition = find("POSITION");
 		const Geometry::MeshletStream *pNormal = find("NORMAL");
+		const Geometry::MeshletStream *pTangent = find("TANGENT");
 		if (pPosition == nullptr || pPosition->components != 3 ||
 		    StreamType(*pPosition) != VertexSetStream::Type::Float || pNormal == nullptr ||
 		    pNormal->components != 3)
@@ -357,6 +358,10 @@ MeshletGeometry PackMeshlets(
 			}
 			entries.at(kMeshletPositionStream) = entry(*pPosition, identity);
 			entries.at(kMeshletNormalStream) = entry(*pNormal, identity);
+
+			// A part with no tangents leaves the entry empty, which reads as a zero tangent.
+			if (pTangent != nullptr && pTangent->components == 4)
+				entries.at(kMeshletTangentStream) = entry(*pTangent, identity);
 			std::memcpy(head.data(), entries.data(), sizeof entries);
 
 			// The page whole where it was decoded with the model; the rest are read as they are

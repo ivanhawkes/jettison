@@ -50,9 +50,10 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/unlit.vert DEFINES UNLIT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/planet.vert DEFINES PLANET)
-# Glass reads what the default program does: mesh.vert as it is, under the glass program's name.
+# Glass reads what the default program does but the tangent frame, which it has no normal map for:
+# mesh.vert under the glass program's name, with GLASS.
 jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/mesh.vert OUTPUT shaders/glass.vert)
+	SOURCE shaders/mesh.vert OUTPUT shaders/glass.vert DEFINES GLASS)
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)

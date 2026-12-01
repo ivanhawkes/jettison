@@ -163,8 +163,9 @@ on its own.
   material stay one batch.
 - **Shader requirements**, for the skin program's `WRINKLES` variant, real time:
   1. **Tangent-space normal mapping** in the lit programs, with the vertex's tangent and its sign
-     ([J74](roadmap.md#j74)'s first step); the deform pass writes skinned and morphed tangents as it
-     does normals ([J52a](#j52-blend-shapes)'s tangent deltas).
+     (built, [J74a](history.md#j74a), [normal maps](rendering.md#normal-maps)); the deform pass writes
+     skinned tangents as it does normals and morphed ones too ([J52a](#j52-blend-shapes)'s tangent
+     deltas).
   2. **The wrinkle maps** as two-channel normal textures (BC5, the third component rebuilt), each
      stored as a partial-derivative (slope) map, so blending is a weighted sum before one normalise,
      the same in any order. Bound through the texture table, a slot each.

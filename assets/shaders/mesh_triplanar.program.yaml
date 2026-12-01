@@ -1,6 +1,7 @@
 # mesh.frag and mesh.vert built with TRIPLANAR: the textures are projected along the object's three
 # axes rather than read through its texture coordinates, for shapes that have no seam-free layout
-# (an ico sphere, a hull made of boxes). The first three parameters are mesh's.
+# (an ico sphere, a hull made of boxes). The first three parameters and textures are mesh's; it reads
+# no normal map.
 version: 1
 parameters:
   - name: baseColor

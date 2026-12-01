@@ -301,6 +301,12 @@ void AddTangents(const GltfFile &source, Primitive &primitive)
 			    stream.components * sizeof(float));
 		stream.values = std::move(values);
 	}
+
+	// glTF's V runs down the image and its normal maps' green up it, so its bitangent follows
+	// decreasing V, as Blender's exporter's does, where MikkTSpace's follows increasing V: the sign
+	// turns over, which is what flipping V before the tangents are made does and leaves the rest.
+	for (glm::vec4 &tangent : tangents.tangents)
+		tangent.w = -tangent.w;
 	Stream stream{"TANGENT", 4, std::vector<float>(tangents.tangents.size() * 4)};
 	std::memcpy(stream.values.data(), tangents.tangents.data(), stream.values.size() * sizeof(float));
 	primitive.streams.push_back(std::move(stream));

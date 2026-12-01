@@ -343,6 +343,38 @@ TEST_CASE("Model: a base colour through KHR_texture_basisu decodes as KTX 2, a P
 }
 
 
+TEST_CASE("Model: a primitive's tangents are read into its vertices, zero where it has none")
+{
+	// A triangle of three positions and, in the second case, a tangent each (xyz and the sign).
+	const auto read = [](std::string_view attributes)
+	{
+		const std::string text = std::string{R"({"asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],
+			"buffers": [{"byteLength": 84, "uri": "data:application/octet-stream;base64,)"} +
+		                         "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAAAAAAAAAAACAP"
+		                         "wAAAAAAAIA/AAAAAAAAgL8AAAAAAAAAAAAAgD8AAIA/" +
+		                         R"("}],
+			"bufferViews": [{"buffer": 0, "byteLength": 84}],
+			"accessors": [
+				{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+				{"bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3, "type": "VEC4"}],
+			"meshes": [{"primitives": [{"attributes": {)" +
+		                         std::string{attributes} + "}}]}]}";
+		std::vector<std::byte> bytes(text.size());
+		std::memcpy(bytes.data(), text.data(), text.size());
+		return OnlyMesh(*Geometry::GltfFile::Parse(bytes, "tangents.gltf"));
+	};
+	const auto tangented = read(R"("POSITION": 0, "TANGENT": 1)");
+	REQUIRE(tangented->Vertices().size() == 3);
+	CHECK(tangented->Vertices()[0].tangent == glm::vec4{1.0f, 0.0f, 0.0f, 1.0f});
+	CHECK(tangented->Vertices()[1].tangent == glm::vec4{0.0f, 1.0f, 0.0f, -1.0f});
+	CHECK(tangented->Vertices()[2].tangent == glm::vec4{0.0f, 0.0f, 1.0f, 1.0f});
+	const auto plain = read(R"("POSITION": 0)");
+	REQUIRE(plain->Vertices().size() == 3);
+	for (const Vertex &vertex : plain->Vertices())
+		CHECK(vertex.tangent == glm::vec4{0.0f});
+}
+
+
 TEST_CASE("Model: a joint of no weight is pointed at the skin's first, since the shader reads it")
 {
 	// A triangle skinned to one joint, its first corner naming joint 9 at no weight.
@@ -848,10 +880,15 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 	model.m_vertexCount = kMaxDeformDrawVertices + 1;
 	CHECK(plan({draws[body]}, restPalette) == 0);
 	CHECK(ranges[0].giveWay == DeformGiveWay::None);
+	// A draw the dispatch reaches but the buffer does not hold gives way as well.
 	model.m_vertexCount = kMaxDeformDrawVertices;
 	restPalette.clear();
+	CHECK(plan({draws[body]}, restPalette) <= kMaxDeformedVertices);
+	CHECK(ranges[0].giveWay != DeformGiveWay::None);
+	model.m_vertexCount = kMaxDeformedVertices / 5 * 3;
+	restPalette.clear();
 	CHECK(plan({draws[body], draws[body]}, restPalette) <= kMaxDeformedVertices);
-	CHECK(ranges[0].vertices == kMaxDeformDrawVertices);
+	CHECK(ranges[0].vertices == kMaxDeformedVertices / 5 * 3);
 	CHECK(ranges[1].giveWay != DeformGiveWay::None);
 	CHECK(std::uint64_t{kMaxDeformedVertices} * sizeof(GpuDeformedVertex) <= kMinStorageBufferRange);
 }
@@ -1117,8 +1154,14 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 			    At<GpuVertexStream>(page, kMeshletPositionStream * sizeof(GpuVertexStream));
 			const auto normal =
 			    At<GpuVertexStream>(page, kMeshletNormalStream * sizeof(GpuVertexStream));
+			const auto tangent =
+			    At<GpuVertexStream>(page, kMeshletTangentStream * sizeof(GpuVertexStream));
 			CHECK(position.type == VertexSetStream::Type::Float);
 			CHECK(normal.type == VertexSetStream::Type::Snorm16);
+
+			// The cook made the asteroid's tangents, four components in the page.
+			CHECK(tangent.type == VertexSetStream::Type::Snorm16);
+			CHECK(tangent.components == 4);
 			const std::uint32_t vertices = draw.counts & 0xffffu;
 			const std::uint32_t triangles = draw.counts >> 16u;
 			for (std::uint32_t triangle = 0; triangle < triangles; ++triangle)

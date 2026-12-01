@@ -152,7 +152,7 @@ void ReadSet(
 }
 
 
-// A primitive's vertices, its normals left zero where the file has none.
+// A primitive's vertices, its normals and tangents left zero where the file has none.
 std::vector<Vertex> ReadVertices(
     const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, std::size_t skinJoints)
 {
@@ -171,6 +171,14 @@ std::vector<Vertex> ReadVertices(
 		fastgltf::iterateAccessorWithIndex<glm::vec3>(
 		    asset, asset.accessors[attribute->accessorIndex],
 		    [&](glm::vec3 value, std::size_t index) { normals[index] = value; });
+	}
+	std::vector<glm::vec4> tangents(positionAccessor.count, glm::vec4{0.0f});
+	if (const auto attribute = primitive.findAttribute("TANGENT");
+	    attribute != primitive.attributes.end())
+	{
+		fastgltf::iterateAccessorWithIndex<glm::vec4>(
+		    asset, asset.accessors[attribute->accessorIndex],
+		    [&](glm::vec4 value, std::size_t index) { tangents[index] = value; });
 	}
 	std::vector<glm::u16vec4> joints(positionAccessor.count, glm::u16vec4{0});
 	std::vector<glm::vec4> weights(positionAccessor.count, glm::vec4{0.0f});
@@ -218,6 +226,7 @@ std::vector<Vertex> ReadVertices(
 		Vertex vertex{};
 		vertex.pos = positions[index];
 		vertex.normal = normals[index];
+		vertex.tangent = tangents[index];
 		vertex.joints = glm::uvec4{joints[index]};
 		vertex.weights = weights[index];
 		vertex.joints1 = glm::uvec4{joints1[index]};

@@ -350,11 +350,28 @@ program `slots` reads all sixteen slots, one a cell of a grid, its index non-uni
 
 | Program | For |
 | --- | --- |
-| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes'. |
+| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes', and its `normal` map tilts the surface ([normal maps](#normal-maps)). |
 | `mesh_triplanar` | `mesh` built with `TRIPLANAR`: projects textures along the object's axes in metres, for shapes without texture coordinates. |
 | `unlit` | What is a light rather than lit by one: lamps, beacons. |
 | `planet` | A body's surface, its maps read by longitude and latitude, with air, rings, clouds and city lights over it. |
 | `glass` | A transparent surface ([transparency](rendering-effects.md#transparency)). |
+
+<a id="normal-maps"></a>**Normal maps.** `mesh`'s `normal` slot is a tangent-space map in glTF's convention (+Y up
+the image, linear), read through the set its slot names like the others, with `normalScale`
+(glTF's `normalTexture.scale`, 1 by default) on its x and y. The tangent is the vertex's, the
+cook's (MikkTSpace, from `TEXCOORD_0`, its sign turned for glTF's V down the image, so a Blender
+export's own tangents agree): a vec4 in `Render::Vertex`, in a meshlet page as a `TANGENT` stream,
+and through the deform pass posed as the normal is ([the deform pass](#the-deform-pass)); a mesh
+with none has zeros. The vertex stage passes the tangent's direction at unit length, its sign turned
+over by a transform that mirrors, and the fragment stage makes the bitangent per pixel,
+`sign * cross(N, T)`, from the interpolated normal and tangent as they come, as MikkTSpace has it
+(`normal_map.glsl`'s `MappedNormal`). A slot holding the flat fallback, which is no map, and a vertex with no tangent leave the
+vertex normal as it was, so a model with no normal map draws as before to the byte. The map shapes
+the lit pass alone: the depth prepass's normal, which the ambient occlusion reads, is the vertex's;
+`mesh_triplanar`, which projects its textures, and `glass` read none. The tangents come from the
+first texture coordinate set, so a map read through another set suits a mesh whose sets run the same
+way, as the test content's panel's trim set follows its unique one. The `relief` reference view
+draws the panel with a normal map, by meshlets and, as `relief-indexed`, by the indexed path.
 
 A variant is a compile-time define on one source, built under its own name by
 `jettison_compile_shader_variant`. `PipelineCache` makes a graphics pipeline per program and
@@ -496,8 +513,8 @@ the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
 
 A model's texture coordinate sets (`TEXCOORD_n`) and colour sets (`COLOR_n`), up to eight of each
 (`Geometry::kMaxVertexSets`), are streams of their own rather than part of the fixed vertex
-(`Render::Vertex`), which keeps the position, the normal and the skin for the indexed path; a
-meshlet page's table carries the position and normal as two streams more ([drawing
+(`Render::Vertex`), which keeps the position, the normal, the tangent and the skin for the indexed path; a
+meshlet page's table carries the position, normal and tangent as three streams more ([drawing
 meshlets](#drawing-meshlets)). A set is named by a role, so a material written for one asset
 reads the right set on another whose sets differ in number and order
 ([decided](decisions.md#rendering)); the roles are Manifest's art standards'
@@ -556,8 +573,8 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): the vertices of the level it is drawn at,
   which, its model's levels laid out coarsest first ([the geometry budget](#the-geometry-budget)),
   are the first of its model's and every coarser level's too (`Model::DrawnVertices`), as a
-  position and a normal in the model's space, six floats a vertex, at the model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
-  and `mesh.vert` reads the position and normal there in place of the vertex's, through the model's
+  position, a normal and a tangent in the model's space (the tangent's xyz posed as the normal is, its w the vertex's), ten floats a vertex, at the model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
+  and `mesh.vert` reads the position, normal and tangent there in place of the vertex's, through the model's
   indices and stream table as they are; a triplanar program still projects the rest pose. One
   dispatch a draw, 64 vertices a workgroup.
 - **Its limits.** The plan keeps within what every Vulkan device takes, the specification's least
@@ -572,9 +589,9 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   its model are of one version of the file (`Geometry::GltfFile::Stamp`, a hash of its bytes), and waits a frame or
   two otherwise. A skinned mesh's joints are in the model's space, its node's own transform
   ignored as glTF has it, so a node scaled to nothing still draws what its joints place.
-- **Shaped for what reads it next.** A position is three floats at a 24-byte stride, which an
+- **Shaped for what reads it next.** A position is three floats at a 40-byte stride, which an
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
-  position and normal sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
+  position, normal and tangent sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
   of the texture coordinate or colour sets is copied, since the indices are the model's
   ([decided](decisions.md#rendering)). Skinned draws stay on the indexed path ([drawing
   meshlets](#drawing-meshlets)).
@@ -1015,7 +1032,7 @@ smoke test runs in a small budget, so the gate exercises eviction
 
 The `field-budget` reference view draws the asteroid field with meshlets off in 0.5 MiB of the
 0.9 MiB its levels take: every rock, the large asteroid coarser than in `field-indexed`. The
-`figures-budget` view draws the figures' bench from 3 m in 0.3 MiB: their finer levels gone, the
+`figures-budget` view draws the figures' bench from 3 m in 0.38 MiB (0.3 before the vertex held a tangent): their finer levels gone, the
 farthest figures at rest, unposed.
 
 ### Cameras
@@ -1315,8 +1332,7 @@ committed images.
 
 - Not yet placed, all in [J27](roadmap.md#j27): shadow tuning, and bodies' shadows past the shadow
   distance; a program's descriptor read again as it changes (its SPIR-V is,
-  [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; normal mapping on meshes (the BRDF
-  has it, the vertex has no tangents); air over a mesh; the capture's planets and a gas giant's bands.
+  [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
 - No spot or point light shadows; ray-traced ones are [J45](roadmap.md#j45), on devices with ray
   queries.
 - Meshlets, occlusion culling, streaming and ray tracing are planned in [dense geometry and ray

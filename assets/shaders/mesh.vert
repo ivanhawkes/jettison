@@ -17,12 +17,14 @@ void main()
 	Instance instance = instances[gl_InstanceIndex];
 	vec3 localPosition = inPosition;
 	vec3 localNormal = inNormal;
+	vec4 localTangent = inTangent;
 	if (instance.skin.y != 0u)
 	{
 		localPosition = DeformedPosition(instance, uint(gl_VertexIndex));
 		localNormal = DeformedNormal(instance, uint(gl_VertexIndex));
+		localTangent = DeformedTangent(instance, uint(gl_VertexIndex));
 	}
 	WriteVertex(
-	    0u, instance, localPosition, localNormal, inPosition, inNormal, draw.streams,
+	    0u, instance, localPosition, localNormal, localTangent, inPosition, inNormal, draw.streams,
 	    uint(gl_VertexIndex));
 }

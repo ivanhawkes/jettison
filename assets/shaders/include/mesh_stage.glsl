@@ -53,6 +53,12 @@ layout(location = 2) out vec3 fragNormal PER_VERTEX;
 #endif
 layout(location = 3) out vec3 fragRenderPosition PER_VERTEX;
 #endif
+// The tangent frame a normal map reads (normal_map.glsl): the tangent and its sign, for the programs that
+// take a map. Glass (GLASS) and the triplanar program, which project or read none, do not.
+#if !defined(UNLIT) && !defined(DEPTH_ONLY) && !defined(PLANET) && !defined(TRIPLANAR) && !defined(GLASS)
+#define TANGENT_FRAME
+layout(location = 6) out vec4 fragTangent PER_VERTEX;
+#endif
 #ifdef TRIPLANAR
 // Triplanar mapping projects along the object's own axes, in the rest pose before deforming, so the
 // texture stays on the surface as the object moves and turns. The position is in metres along
@@ -81,11 +87,11 @@ layout(location = 8) flat out uint fragBody PER_VERTEX;
 layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
 #endif
 
-// The outputs of one vertex of the instance: its position and normal in object space as it is drawn
-// (deformed or not) and at rest, and its sets fetched through the stream table at the address, at
-// the vertex's index in it.
+// The outputs of one vertex of the instance: its position, normal and tangent in object space as it is
+// drawn (deformed or not), its position and normal at rest, and its sets fetched through the stream
+// table at the address, at the vertex's index in it.
 void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 localNormal,
-                 vec3 restPosition, vec3 restNormal, uvec2 streams, uint vertex)
+                 vec4 localTangent, vec3 restPosition, vec3 restNormal, uvec2 streams, uint vertex)
 {
 	vec4 renderPosition = instance.model * vec4(localPosition, 1.0);
 #ifdef SHADOW_DEPTH
@@ -114,6 +120,14 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	VERTEX_OUT(fragNormal) = normalize(mat3(transpose(inverse(instance.model))) * localNormal);
 #endif
 	VERTEX_OUT(fragRenderPosition) = renderPosition.xyz;
+#endif
+#ifdef TANGENT_FRAME
+	// Unit length, as the normal is, and zero for a vertex with no tangent, which the fragment stage
+	// leaves its normal alone for. A transform that mirrors turns the bitangent over.
+	vec3 tangent = mat3(instance.model) * localTangent.xyz;
+	float mirrored = determinant(mat3(instance.model)) < 0.0 ? -1.0 : 1.0;
+	VERTEX_OUT(fragTangent) =
+	    vec4(dot(tangent, tangent) == 0.0 ? vec3(0.0) : normalize(tangent), localTangent.w * mirrored);
 #endif
 #ifndef DEPTH_ONLY
 	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;

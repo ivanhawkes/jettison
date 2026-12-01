@@ -83,6 +83,9 @@ std::vector<Vertex> SkinnedVertices(const Skin &skin, Values &values)
 		vertex.pos = {values.Next(-2.0f, 2.0f), values.Next(-2.0f, 2.0f), values.Next(-2.0f, 2.0f)};
 		vertex.normal = glm::normalize(
 		    glm::vec3{values.Next(-1.0f, 1.0f), values.Next(-1.0f, 1.0f), values.Next(0.1f, 1.0f)});
+		const glm::vec3 tangent = glm::normalize(
+		    glm::vec3{values.Next(-1.0f, 1.0f), values.Next(-1.0f, 1.0f), values.Next(-1.0f, 1.0f)});
+		vertex.tangent = {tangent, values.Below(2) == 0 ? 1.0f : -1.0f};
 		const std::uint32_t first = values.Below(skin.joints);
 		std::array<float, kInfluences> weights{};
 		float sum = 0.0f;
@@ -148,6 +151,8 @@ GpuDeformedVertex Reference(
 	GpuDeformedVertex expected;
 	expected.position = glm::vec3{skin * glm::dvec4{glm::dvec3{vertex.pos}, 1.0}};
 	expected.normal = glm::vec3{glm::dmat3{skin} * glm::dvec3{vertex.normal}};
+	expected.tangent = {
+	    glm::vec3{glm::dmat3{skin} * glm::dvec3{glm::vec3{vertex.tangent}}}, vertex.tangent.w};
 	return expected;
 }
 
@@ -383,7 +388,9 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 		{
 			const GpuDeformedVertex &got = written[range.firstVertex + vertex];
 			const GpuDeformedVertex want = Reference(source[vertex], palette, range.firstJoint);
-			if (!Near(got.position, want.position) || !Near(got.normal, want.normal))
+			if (!Near(got.position, want.position) || !Near(got.normal, want.normal) ||
+			    !Near(glm::vec3{got.tangent}, glm::vec3{want.tangent}) ||
+			    got.tangent.w != want.tangent.w)
 			{
 				if (wrong++ == 0)
 					first = "draw " + std::to_string(drawIndex) + " vertex " + std::to_string(vertex);
@@ -392,7 +399,8 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 			// The first four influences alone are not what it wrote, so the other four were read.
 			const GpuDeformedVertex primary =
 			    Reference(source[vertex], palette, range.firstJoint, false);
-			if (!Near(got.position, primary.position) && !Near(got.normal, primary.normal))
+			if (!Near(got.position, primary.position) && !Near(got.normal, primary.normal) &&
+			    !Near(glm::vec3{got.tangent}, glm::vec3{primary.tangent}))
 				++missingSecondary;
 		}
 	}

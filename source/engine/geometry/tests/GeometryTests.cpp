@@ -507,6 +507,42 @@ TEST_CASE("The cook gives the same bytes twice")
 }
 
 
+TEST_CASE("A cooked mesh's tangents follow glTF's convention: V down the image, the bitangent up it")
+{
+	// A triangle in the XY plane facing +Z, U along +X and V (down the image) towards -Y, so the
+	// image's up is +Y: the tangent is +X and the bitangent, cross(normal, tangent) * w, +Y for w = 1.
+	const std::string text = std::string{R"({"asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],
+		"buffers": [{"byteLength": 96, "uri": "data:application/octet-stream;base64,)"} +
+	                         "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/"
+	                         "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAAAA" +
+	                         R"("}],
+		"bufferViews": [{"buffer": 0, "byteLength": 96}],
+		"accessors": [
+			{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+			{"bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3, "type": "VEC3"},
+			{"bufferView": 0, "byteOffset": 72, "componentType": 5126, "count": 3, "type": "VEC2"}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}}]}],
+		"scenes": [{"nodes": [0]}], "scene": 0})";
+	std::vector<std::byte> bytes(text.size());
+	std::memcpy(bytes.data(), text.data(), text.size());
+	const auto file = Cook(bytes, "tangent.gltf");
+	const auto &cooked = file->Asset().meshes[0].primitives[0];
+	const auto attribute = cooked.findAttribute("TANGENT");
+	REQUIRE(attribute != cooked.attributes.end());
+	std::size_t count = 0;
+	fastgltf::iterateAccessor<glm::vec4>(
+	    file->Asset(), file->Asset().accessors[attribute->accessorIndex],
+	    [&](glm::vec4 tangent)
+	    {
+		    CHECK(tangent.x == doctest::Approx(1.0f).epsilon(0.001));
+		    CHECK(tangent.y == doctest::Approx(0.0f).epsilon(0.001));
+		    CHECK(tangent.w == 1.0f);
+		    ++count;
+	    });
+	CHECK(count == 3);
+}
+
+
 TEST_CASE("A cooked mesh keeps its finest surface, and gains normals and tangents")
 {
 	const auto bytes = MakeRock();

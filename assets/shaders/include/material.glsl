@@ -11,6 +11,11 @@
 layout(set = 1, binding = 0) uniform texture2D materialTextures[];
 layout(set = 1, binding = 1) uniform sampler materialSampler;
 
+// The texture table's element of the flat normal an empty normal-map slot holds (Render::TextureFallback::
+// FlatNormal, the third of the fallbacks that fill the table's first elements): a program skips a
+// normal map whose slot holds it, exactly as a surface with none.
+const uint kFlatNormalTexture = 2u;
+
 vec4 MaterialTexture(uint slot, vec2 uv)
 {
 	return texture(sampler2D(materialTextures[MaterialTextureIndex(slot)], materialSampler), uv);

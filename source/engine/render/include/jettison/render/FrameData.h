@@ -175,15 +175,18 @@ static_assert(offsetof(GpuInstance, meshlet) == 96);
 
 // One vertex of the frame's deformed vertices, in its model's space: deform.comp writes it and
 // mesh_vertex.glsl reads it, as floats, kDeformedVertexFloats a vertex (frame.glsl). Tightly packed,
-// with no vec4's alignment, so a deformed draw's positions are vertices of three floats at a 24-byte
+// with no vec4's alignment, so a deformed draw's positions are vertices of three floats at a 40-byte
 // stride, as an acceleration structure's build reads them (docs/characters.md, "The deform pass").
+// The tangent's xyz is posed as the normal is, and its w, the bitangent's sign, is the vertex's.
 struct GpuDeformedVertex
 {
 	glm::vec3 position{0.0f};
 	glm::vec3 normal{0.0f};
+	glm::vec4 tangent{0.0f};
 };
-static_assert(sizeof(GpuDeformedVertex) == 24);
+static_assert(sizeof(GpuDeformedVertex) == 40);
 static_assert(offsetof(GpuDeformedVertex, normal) == 12);
+static_assert(offsetof(GpuDeformedVertex, tangent) == 24);
 
 // A slot of the particle pool, std430: particles.glsl's Particle. Device-local, shared by the frames
 // in flight, and stepped in place once a frame (docs/rendering-effects.md, "Particles").

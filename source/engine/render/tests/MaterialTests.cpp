@@ -266,3 +266,22 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 	}
 	CHECK(materials >= 3);
 }
+
+
+TEST_CASE("Material: the default program's normal map is empty and flat, at a scale of one")
+{
+	// mesh.frag's kNormalTexture and kNormalScale: the fourth slot and the fourth parameter.
+	constexpr std::size_t kNormalSlot = 3;
+	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
+	const ProgramDefinition program =
+	    ReadProgram(ReadFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
+	REQUIRE(program.textures.size() == kNormalSlot + 1);
+	CHECK(program.textures[kNormalSlot].name == "normal");
+	REQUIRE(program.parameters.size() == kNormalSlot + 1);
+	CHECK(program.parameters[kNormalSlot].name == "normalScale");
+	CHECK(program.parameters[kNormalSlot].defaultValue.x == 1.0f);
+
+	const ResolvedMaterial resolved = ResolveDefaults(program);
+	CHECK(resolved.textures[kNormalSlot].empty());
+	CHECK(resolved.fallbacks[kNormalSlot] == TextureFallback::FlatNormal);
+}

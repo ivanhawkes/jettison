@@ -13,6 +13,9 @@ parameters:
   # blue and green channels, as glTF packs them.
   - name: metallicRoughness
     default: [0, 0.6, 0, 0]
+  # x: the normal map's scale, glTF's normalTexture.scale: how far it tilts the surface, 1 as authored.
+  - name: normalScale
+    default: [1, 0, 0, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -22,3 +25,8 @@ textures:
   # the ambient occlusion passes'.
   - name: orm
     fallback: White
+  # A tangent-space normal map in glTF's convention (+Y up the texture's green); with none, the surface
+  # keeps its vertex normal. The mesh's tangents are the cook's (MikkTSpace) from its first texture
+  # coordinate set.
+  - name: normal
+    fallback: FlatNormal

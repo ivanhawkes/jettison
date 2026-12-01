@@ -137,10 +137,11 @@ inline constexpr std::uint32_t kMeshletMaxTriangles = 128;
 inline constexpr std::uint32_t kMeshletTaskGroup = 32;
 inline constexpr std::uint32_t kMeshletMeshGroup = 32;
 
-// A page's stream table: the sets' places, then its position and normal (meshlets.glsl).
+// A page's stream table: the sets' places, then its position, normal and tangent (meshlets.glsl).
 inline constexpr std::size_t kMeshletPositionStream = kStreamTableEntries;
 inline constexpr std::size_t kMeshletNormalStream = kStreamTableEntries + 1;
-inline constexpr std::size_t kMeshletPageStreams = kStreamTableEntries + 2;
+inline constexpr std::size_t kMeshletTangentStream = kStreamTableEntries + 2;
+inline constexpr std::size_t kMeshletPageStreams = kStreamTableEntries + 3;
 
 // The meshlet buffer's header, as meshlets.glsl's MeshletHeader: where its cull, group, draw and
 // page tables and its feedback start, in bytes from its start, its meshlets and its pages.

@@ -1,0 +1,16 @@
+# The station panel's plating with the relief of its normal map (models/station/station-panel.glb,
+# scene/relief.yaml): the seams sunk, the plates bevelled and the rivets domed, lit by the sun. Both maps
+# are read through the panel's trim set, twice across it; the panel's tangents are made from its
+# first set, which the trim set follows.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.55, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/trims/panels/panels-color.ktx2
+    uv: trim
+  - slot: normal
+    path: textures/trims/panels/panels-normal.png
+    uv: trim

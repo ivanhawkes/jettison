@@ -1,0 +1,22 @@
+// A tangent-space normal map read at a surface, MikkTSpace's way (docs/rendering.md, "Normal maps"):
+// the bitangent is made per pixel, from the interpolated normal and tangent as they come, neither
+// normalised, which is the convention the cook's tangents (Math::GenerateTangents) were made under.
+// The sampled texel is the map's value, 0 to 1, and the scale glTF's normalTexture.scale.
+
+#ifndef JETTISON_NORMAL_MAP_GLSL
+#define JETTISON_NORMAL_MAP_GLSL
+
+// The unit normal a texel makes of the surface's: normal and tangent.xyz interpolated from the vertex
+// stage, tangent.w the bitangent's sign. A vertex with no tangent (zero) leaves the normal as it is.
+vec3 MappedNormal(vec3 normal, vec4 tangent, vec3 texel, float scale)
+{
+	if (dot(tangent.xyz, tangent.xyz) == 0.0)
+		return normalize(normal);
+	vec3 bitangent = tangent.w * cross(normal, tangent.xyz);
+	vec3 tangentSpace = texel * 2.0 - 1.0;
+	tangentSpace.xy *= scale;
+	return normalize(tangentSpace.x * tangent.xyz + tangentSpace.y * bitangent +
+	                 tangentSpace.z * normal);
+}
+
+#endif

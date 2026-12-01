@@ -1,0 +1,29 @@
+# The normal map's bench: the station panel the build generates and cooks (models/station/station-panel.glb)
+# drawn with a material that gives its plating relief through a normal map
+# (materials/trims/panel-relief.material.yaml), under a low sun so the seams, bevels and rivets
+# show, from above.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-9.0e10, 2.5e10, 5.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 5
+  - id: panel
+    transform:
+      translation: [0, 0, 0]
+    mesh:
+      model: models/station/station-panel.glb
+      material: materials/trims/panel-relief.material.yaml
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: panel
+        distance: 3.0
+        yaw: 0.3
+        pitch: 0.8
+        minDistance: 1
