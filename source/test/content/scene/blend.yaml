@@ -1,0 +1,314 @@
+# The blended surfaces' bench (docs/rendering-effects.md, "Transparency"): over transmission.yaml's
+# striped wall, three of glTF's BLEND, each covering part of what is behind it. From the left: a ball of
+# thick amber glass at half its alpha, which refracts what the opaque copy holds; the generated fade
+# sheet (models/props/fade-sheet.glb), white, its colour set's alpha falling from one at its left edge to
+# none at its right; and the generated face holding a raised brow, with its wrinkles at half its alpha.
+# Under the sun from the upper left, a lamp in front and the sky.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 7.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 11
+      stars: 6000
+      starFlux: 3.0e-5
+      band:
+        normal: [0.3, 0.9, -0.3]
+        width: 0.25
+        color: [0.08, 0.07, 0.06]
+      nebula:
+        color: [0.03, 0.015, 0.04]
+        scale: 2
+  - id: bench
+  - id: wall
+    parent: bench
+    transform:
+      translation: [0, 0, -2.2]
+      scale: [9, 3, 0.25]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+      material: materials/trims/hull.material.yaml
+  - id: stripe-1
+    parent: bench
+    transform:
+      translation: [-3.9, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-2
+    parent: bench
+    transform:
+      translation: [-3.6, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-3
+    parent: bench
+    transform:
+      translation: [-3.3, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: stripe-4
+    parent: bench
+    transform:
+      translation: [-3.0, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.2, 0.85]
+  - id: stripe-5
+    parent: bench
+    transform:
+      translation: [-2.7, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-6
+    parent: bench
+    transform:
+      translation: [-2.4, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-7
+    parent: bench
+    transform:
+      translation: [-2.1, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: stripe-8
+    parent: bench
+    transform:
+      translation: [-1.8, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.2, 0.85]
+  - id: stripe-9
+    parent: bench
+    transform:
+      translation: [-1.5, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-10
+    parent: bench
+    transform:
+      translation: [-1.2, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-11
+    parent: bench
+    transform:
+      translation: [-0.9, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: stripe-12
+    parent: bench
+    transform:
+      translation: [-0.6, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.2, 0.85]
+  - id: stripe-13
+    parent: bench
+    transform:
+      translation: [-0.3, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-14
+    parent: bench
+    transform:
+      translation: [0.0, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-15
+    parent: bench
+    transform:
+      translation: [0.3, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: stripe-16
+    parent: bench
+    transform:
+      translation: [0.6, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.2, 0.85]
+  - id: stripe-17
+    parent: bench
+    transform:
+      translation: [0.9, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-18
+    parent: bench
+    transform:
+      translation: [1.2, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-19
+    parent: bench
+    transform:
+      translation: [1.5, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: stripe-20
+    parent: bench
+    transform:
+      translation: [1.8, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.2, 0.85]
+  - id: stripe-21
+    parent: bench
+    transform:
+      translation: [2.1, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-22
+    parent: bench
+    transform:
+      translation: [2.4, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-23
+    parent: bench
+    transform:
+      translation: [2.7, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: stripe-24
+    parent: bench
+    transform:
+      translation: [3.0, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.2, 0.85]
+  - id: stripe-25
+    parent: bench
+    transform:
+      translation: [3.3, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.8, 0.1, 0.08]
+  - id: stripe-26
+    parent: bench
+    transform:
+      translation: [3.6, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.95, 0.85, 0.2]
+  - id: stripe-27
+    parent: bench
+    transform:
+      translation: [3.9, 0, -1.9]
+      scale: [0.1, 2.4, 0.05]
+    mesh:
+      shape: box
+      color: [0.1, 0.7, 0.15]
+  - id: bar-high
+    parent: bench
+    transform:
+      translation: [0, 0.15, -1.8]
+      scale: [8.4, 0.06, 0.05]
+    mesh:
+      shape: box
+      color: [0.9, 0.9, 0.88]
+  - id: bar-low
+    parent: bench
+    transform:
+      translation: [0, -0.25, -1.8]
+      scale: [8.4, 0.06, 0.05]
+    mesh:
+      shape: box
+      color: [0.9, 0.9, 0.88]
+  - id: ball
+    parent: bench
+    transform:
+      translation: [-2.2, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+      material: materials/debug/blend-transmission.material.yaml
+  - id: fade
+    parent: bench
+    transform:
+      translation: [-0.4, 0, 0]
+    mesh:
+      model: models/props/fade-sheet.glb
+  - id: face
+    parent: bench
+    transform:
+      translation: [2.0, 0, 0]
+      scale: [8, 8, 8]
+    mesh:
+      model: models/characters/face.glb
+      material: materials/debug/blend-face.material.yaml
+    animation:
+      clip: Raise
+      speed: 1
+      loop: true
+      playing: true
+  - id: lamp
+    parent: bench
+    transform:
+      translation: [0.5, 1.6, 2.2]
+    light:
+      type: point
+      color: [1, 0.85, 0.7]
+      intensity: 4
+      range: 9
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: bench
+        distance: 5.5
+        yaw: 0
+        pitch: 0.1
+        minDistance: 2

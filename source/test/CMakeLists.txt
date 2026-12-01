@@ -42,6 +42,7 @@ set(test_meshes
 	models/props/window.glb
 	models/props/material-ball.glb
 	models/characters/eye.glb
+	models/props/fade-sheet.glb
 )
 list(TRANSFORM test_meshes PREPEND "${content_source}/")
 add_custom_command(

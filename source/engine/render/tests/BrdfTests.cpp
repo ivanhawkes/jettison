@@ -453,6 +453,16 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.variants[8].name == "alphaBlend");
 	CHECK(Jettison::Render::BlendOf(program, bit(7)) == ProgramBlend::Opaque);
 	CHECK(Jettison::Render::BlendOf(program, bit(8) | Glsl::kLobeSkin) == ProgramBlend::Transparent);
+
+	// Blended and letting light through, it blends, and still reads the opaque copy.
+	using Jettison::Render::ReadsOpaqueCopy;
+	CHECK(
+	    Jettison::Render::BlendOf(program, bit(8) | Glsl::kLobeTransmission) ==
+	    ProgramBlend::Transparent);
+	CHECK(ReadsOpaqueCopy(program, bit(8) | Glsl::kLobeTransmission));
+	CHECK(ReadsOpaqueCopy(program, Glsl::kLobeTransmission));
+	CHECK_FALSE(ReadsOpaqueCopy(program, bit(8)));
+	CHECK_FALSE(ReadsOpaqueCopy(program, 0));
 }
 
 

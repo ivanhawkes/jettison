@@ -1,0 +1,5 @@
+# The blended surfaces' fade sheet (source/test/test_meshes.cpp names its material so, its alphaMode
+# BLEND, which the cook gives as alphaBlend): white, covering by its colour set's alpha, which falls
+# across it from one to none (scene/blend.yaml).
+version: 1
+program: mesh

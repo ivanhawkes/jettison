@@ -26,7 +26,7 @@ const uint kSurface = 1u;
 // rgb: colour, a: intensity: light from within it, a lit display or a frame's glow.
 const uint kEmissive = 2u;
 
-layout(location = 0) in vec3 fragColor;
+layout(location = 0) in vec4 fragColor;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 layout(location = 9) flat in vec4 fragEmissiveScale;

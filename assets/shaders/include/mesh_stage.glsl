@@ -38,12 +38,12 @@ invariant gl_Position;
 
 // Built as planet with PLANET, for planet.frag, which works out its texture coordinates and normal
 // from the direction out of the body's centre, and so takes neither these nor the vertex normal. The
-// colour is the material's colour set's, white for none; the texture coordinate sets are the ones the
+// colour is the material's colour set's with its alpha, white for none; the texture coordinate sets are the ones the
 // material's slots read, fetched from the model's streams, two to a vec4 and zeros for the rest
 // (mesh_tex_coords.glsl).
 #if !defined(DEPTH_ONLY) && !defined(PLANET)
 #define PULLS_SETS
-layout(location = 0) out vec3 fragColor PER_VERTEX;
+layout(location = 0) out vec4 fragColor PER_VERTEX;
 layout(location = 10) out vec4 fragTexCoordSets PER_VERTEX[4];
 #endif
 #if !defined(UNLIT) && !defined(DEPTH_ONLY)
@@ -104,7 +104,7 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #endif
 #ifdef PULLS_SETS
 	uvec4 sets = MaterialSets();
-	VERTEX_OUT(fragColor) = sets.y == 0u ? vec3(1.0) : FetchColor(streams, sets.y - 1u, vertex).rgb;
+	VERTEX_OUT(fragColor) = sets.y == 0u ? vec4(1.0) : FetchColor(streams, sets.y - 1u, vertex);
 	vec4 texCoordSets[4] = vec4[4](vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
 	for (uint set = 0u; set < kVertexSets; ++set)
 	{

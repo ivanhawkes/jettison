@@ -33,7 +33,8 @@
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
 // characters' jointed figure: three meshes, two skins and a clip, and a face of ARKit's 52 shapes and a
 // clip of their weights (docs/characters.md), a window of an opaque frame and a glass pane in one
-// mesh, the material balls' sphere, and an eye with its lids and its blended overlays. The same
+// mesh, the material balls' sphere, an eye with its lids and its blended overlays, and a blended sheet
+// whose colour set's alpha fades across it. The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -444,6 +445,15 @@ constexpr Surface kEyeOcclusion{
 
 constexpr Surface kTearLine{
     "eye-tear-line", {0.9f, 0.82f, 0.78f, 0.6f}, 0.0f, 0.05f, fastgltf::AlphaMode::Blend};
+
+// The blended surfaces' fade (scene/blend.yaml; docs/rendering-effects.md, "Transparency"): a square
+// facing +Z, white, its colour set's alpha falling from one at its left edge to none at its right, its
+// material glTF's BLEND, so how much of what is behind it shows is the vertices' alpha alone.
+constexpr std::string_view kFadePath = "models/props/fade-sheet.glb";
+
+constexpr float kFadeSize = 1.2f;
+
+constexpr Surface kFade{"blend-fade", {1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, fastgltf::AlphaMode::Blend};
 
 struct Mesh
 {
@@ -1413,6 +1423,30 @@ std::vector<std::byte> WriteBall()
 }
 
 
+std::vector<std::byte> WriteFadeSheet()
+{
+	GlbBuilder glb;
+	Mesh mesh;
+	AddSheet(
+	    mesh, 1, 1, [](glm::vec2 at)
+	    { return glm::vec3{(at.x - 0.5f) * kFadeSize, (at.y - 0.5f) * kFadeSize, 0.0f}; });
+	std::vector<glm::vec4> colours;
+	colours.reserve(mesh.texCoords.size());
+	for (const glm::vec2 &at : mesh.texCoords)
+		colours.emplace_back(1.0f, 1.0f, 1.0f, 1.0f - at.x);
+	const std::size_t texCoords =
+	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	const std::size_t colourAccessor =
+	    glb.Add(colours, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+	fastgltf::Primitive &primitive = glb.AddMesh(mesh, "fade-sheet", kFade);
+	primitive.attributes.push_back({"TEXCOORD_0", texCoords});
+	primitive.attributes.push_back({"COLOR_0", colourAccessor});
+	const std::size_t root = glb.AddNode("fade-sheet", glm::vec3{0.0f}, {});
+	glb.asset.nodes[root].meshIndex = 0;
+	return glb.Export(root, "fade-sheet");
+}
+
+
 std::vector<std::byte> WriteWindow()
 {
 	GlbBuilder glb;
@@ -1997,6 +2031,8 @@ int main(int argc, char **argv)
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kBallPath).string());
 		Core::WriteFileDurably(root / kEyePath, WriteEye());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kEyePath).string());
+		Core::WriteFileDurably(root / kFadePath, WriteFadeSheet());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFadePath).string());
 	}
 	catch (const std::exception &error)
 	{

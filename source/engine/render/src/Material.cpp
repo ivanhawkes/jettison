@@ -253,9 +253,21 @@ ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants)
 {
 	ProgramBlend blend = program.blend;
 	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
-		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend != ProgramBlend::Opaque)
+		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend != ProgramBlend::Opaque &&
+		    blend != ProgramBlend::Transparent)
 			blend = program.variants[bit].blend;
 	return blend;
+}
+
+
+bool ReadsOpaqueCopy(const ProgramDefinition &program, std::uint32_t variants)
+{
+	if (program.blend == ProgramBlend::Refractive)
+		return true;
+	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
+		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend == ProgramBlend::Refractive)
+			return true;
+	return false;
 }
 
 

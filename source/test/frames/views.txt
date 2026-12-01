@@ -149,3 +149,10 @@ eye-angle --scene $CONTENT/scene/eye.yaml --run orbit|0.6|0.1|0.07|eye
 # Blender's render has none of. scripts/compare-principled.py compares this frame, ball by ball, with
 # Cycles' render of the same balls at the same view (principled-blender.png).
 principled --scene $CONTENT/scene/principled.yaml --bloom 0
+# The blended surfaces' bench (scene/blend.yaml): over a striped wall, from the left, a ball of thick amber
+# glass at half its alpha, refracting what the opaque copy holds and covering half of what is behind it;
+# the generated fade sheet, white, its colour set's alpha falling from one at its left edge to none at its
+# right; and the generated face holding a raised brow, with its wrinkles, at half its alpha. Then the
+# same in the wrinkles debug view, the face's weights covering half of the stripes behind it.
+blend --scene $CONTENT/scene/blend.yaml
+blend-wrinkles --scene $CONTENT/scene/blend.yaml --run view|wrinkles

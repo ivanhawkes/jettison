@@ -66,8 +66,8 @@ struct MaterialBinding
 	// material's draws are indexed.
 	PipelineRef meshletPipeline;
 
-	// Its blend, the program's or a variant's it uses, is ProgramBlend::Refractive: transparent, and
-	// reading the copy of the opaque surfaces a frame with one takes before the transparent draws.
+	// It reads the copy of the opaque surfaces a frame with one takes before the transparent draws
+	// (Render::ReadsOpaqueCopy): transparent, drawn refractive or, where a variant blends it, blended.
 	bool refractive{false};
 };
 

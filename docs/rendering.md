@@ -1402,7 +1402,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, lit by the sun alone and shadowed. |
 | `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
-| `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
+| `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR

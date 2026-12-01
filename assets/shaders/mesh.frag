@@ -96,7 +96,7 @@ const uint kVariantsNotLobes = kVariantWrinkles | kVariantEye | kVariantAlphaBle
 const uint kTriplanar = 3u;
 #endif
 
-layout(location = 0) in vec3 fragColor;
+layout(location = 0) in vec4 fragColor;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 #ifndef TRIPLANAR
@@ -315,6 +315,7 @@ void main()
 	vec4 surfaceTexel = MaterialTexture(kOrmTexture, MaterialTexCoord(kOrmTexture));
 #endif
 	vec3 normal = normalize(fragNormal);
+	bool showWrinkles = false;
 #ifndef TRIPLANAR
 	// A slot that holds the flat fallback has no map, and its surface keeps the vertex normal as it was.
 	if (MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture)
@@ -325,6 +326,7 @@ void main()
 
 	// The wrinkles of an instance that weighs any of its regions, their slopes over the base map's.
 	Wrinkles wrinkles = Wrinkles(vec3(0.0), normal, 0.0);
+	showWrinkles = (kVariants & kVariantWrinkles) != 0u && frame.counts.y == kDebugViewWrinkles;
 	if ((kVariants & kVariantWrinkles) != 0u && fragWrinkles != 0u &&
 	    dot(fragTangent.xyz, fragTangent.xyz) != 0.0)
 	{
@@ -338,13 +340,8 @@ void main()
 		    fragNormal, fragTangent, baseSlope);
 		normal = wrinkles.normal;
 	}
-	if ((kVariants & kVariantWrinkles) != 0u && frame.counts.y == kDebugViewWrinkles)
-	{
-		outColor = vec4(wrinkles.weights, 1.0);
-		return;
-	}
 #endif
-	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * vec4(fragColor, 1.0);
+	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * fragColor;
 	Surface surface = Surface(
 	    albedo.rgb, clamp(metallicRoughness.x * surfaceTexel.b, 0.0, 1.0),
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));
@@ -379,11 +376,16 @@ void main()
 	              (lobes.mask & ~kLobeSpecular) == 0u;
 #endif
 	vec3 lit = vec3(0.0);
-	if (!darkensOnly)
+	if (!darkensOnly && !showWrinkles)
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
 #ifndef TRIPLANAR
+	// The wrinkles' debug view shows their weights in place of the light, through the outputs a blended
+	// surface writes too, so it covers what is behind it as its shading would.
+	if (showWrinkles)
+		colour = wrinkles.weights;
+
 	// glTF's BLEND: the surface covers its alpha of what is behind it, all its light taken by that share.
 	if ((kVariants & kVariantAlphaBlend) != 0u)
 	{

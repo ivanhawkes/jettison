@@ -155,8 +155,15 @@ MaterialDefinition ReadMaterial(std::string_view text, std::string_view name);
 
 std::string WriteMaterial(const MaterialDefinition &material);
 
-// A material's blend: its program's, or that of the last variant it uses whose blend is not Opaque.
+// A material's blend: its program's, or that of a variant it uses whose blend is not Opaque,
+// Transparent over Refractive, since a blended surface covers what is behind it with whatever light it
+// sends, refracted or not.
 ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants);
+
+// Whether a material reads the copy of the opaque surfaces: its program's blend, or a variant's it
+// uses, is Refractive, whatever blend BlendOf gives it, so a blended surface that lets light through is
+// drawn in a frame that takes the copy.
+bool ReadsOpaqueCopy(const ProgramDefinition &program, std::uint32_t variants);
 
 // A material bound to its program: everything a draw needs, by binding and by parameter index.
 struct ResolvedMaterial

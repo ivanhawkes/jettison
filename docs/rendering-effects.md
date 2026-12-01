@@ -92,14 +92,21 @@ name), `surface` (x is the roughness) and `emissive`.
 **Blended surfaces.** A glTF material whose `alphaMode` is `BLEND` is drawn by `mesh`'s
 `alphaBlend` variant ([program variants](rendering.md#program-variants)), which the cook gives it
 ([the principled parameters](rendering.md#the-principled-parameters)) and which makes it
-transparent. It is shaded as any `mesh` material and covers its base colour's alpha of what is
-behind it, as glTF has it: its light times the alpha is *A*, and one less the alpha, in every colour,
-*T*. One that reflects nothing, a black dielectric with no specular, only darkens what is behind it,
+transparent. It is shaded as any `mesh` material and covers its base colour's alpha, times its
+colour set's where it has one, of what is behind it, as glTF has it: its light times the alpha is *A*,
+and one less the alpha, in every colour, *T*. One that lets light through as well
+(`KHR_materials_transmission`) is blended, not refractive (`Render::BlendOf`: a blend over a
+refraction), and still reads the opaque copy (`Render::ReadsOpaqueCopy`), so its frame takes the copy
+([refraction](#refraction)) and it covers its alpha of what is behind it with what it refracts. One that reflects nothing, a black dielectric with no specular, only darkens what is behind it,
 and gathers no light, which would come to none: MetaHuman's eye occlusion shell is such, darkening the
 eye towards the lids. The generated eye's occlusion and tear line are blended so
 ([eyes](rendering.md#eyes)), the shell's centre deeper than the tear line's, so it is drawn first;
 lit, the two cost 0.626 ms of the opaque pass with the eye filling a 1920 × 1080 frame's width on the
-5060 Ti, and 0.177 ms with the shell gathering none.
+5060 Ti, and 0.177 ms with the shell gathering none. The `blend` reference view draws three over a
+striped wall (`scene/blend.yaml`): a ball of amber glass at half its alpha, refracting; the generated
+fade sheet (`models/props/fade-sheet.glb`), its colour set's alpha falling from one to none across it;
+and the generated face with its wrinkles at half its alpha. `blend-wrinkles` is the same in the
+wrinkles debug view, whose weights a blended surface covers its alpha with as it does its light.
 
 A planet's air is not drawn over a transparent draw, as it is not over an opaque mesh
 ([J27](roadmap.md#j27)).

@@ -305,10 +305,10 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	const ProgramBlend blend = BlendOf(definition, variants);
 	Binding binding;
 	binding.transparent = blend != ProgramBlend::Opaque;
-	binding.refractive = blend == ProgramBlend::Refractive;
-	const RenderState &state = binding.refractive    ? m_refractiveState
-	                           : binding.transparent ? m_transparentState
-	                                                 : m_sceneState;
+	binding.refractive = ReadsOpaqueCopy(definition, variants);
+	const RenderState &state = blend == ProgramBlend::Refractive ? m_refractiveState
+	                           : binding.transparent             ? m_transparentState
+	                                                             : m_sceneState;
 	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
 	if (!binding.transparent && m_meshlets && m_pipelines.HasMeshStage(name))
 	{

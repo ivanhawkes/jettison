@@ -1,0 +1,18 @@
+# The blended surfaces' refracting ball (scene/blend.yaml): lobe-transmission-tinted's thick amber
+# glass, blended at half its alpha (glTF's BLEND with KHR_materials_transmission), so it covers half of
+# what is behind it with what it refracts from the opaque copy.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [1, 1, 1, 0.5]
+  - name: metallicRoughness
+    value: [0, 0, 0, 0]
+  - name: transmission
+    value: [1, 0, 0, 0]
+  - name: thickness
+    value: [1, 0, 0, 0]
+  - name: volume
+    value: [0.95, 0.6, 0.2, 1]
+  - name: alphaBlend
+    value: [1, 0, 0, 0]
