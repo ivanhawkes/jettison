@@ -27,6 +27,9 @@ const uint kMetallicRoughness = 2u;
 #ifndef TRIPLANAR
 // x: the normal map's scale, glTF's normalTexture.scale.
 const uint kNormalScale = 3u;
+// x: KHR_materials_emissive_strength, which multiplies the emissive's intensity. The extensions' other
+// parameters follow it (mesh.program.yaml); no lobe reads them yet.
+const uint kEmissiveStrength = 4u;
 #endif
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
@@ -60,6 +63,9 @@ vec4 SampleTriplanar(uint slot, vec3 position, vec3 weights)
 void main()
 {
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
+#ifndef TRIPLANAR
+	emissive.a *= MaterialParameter(kEmissiveStrength).x;
+#endif
 	vec4 metallicRoughness = MaterialParameter(kMetallicRoughness);
 #ifdef TRIPLANAR
 	vec4 triplanar = MaterialParameter(kTriplanar);

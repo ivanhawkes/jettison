@@ -1,0 +1,132 @@
+#include <jettison/geometry/MaterialValues.h>
+
+#include <fastgltf/types.hpp>
+
+namespace Jettison::Geometry
+{
+namespace
+{
+// The mesh program's names (assets/shaders/mesh.program.yaml).
+constexpr std::string_view kNormalSlot = "normal";
+constexpr std::string_view kNormalScale = "normalScale";
+constexpr std::string_view kEmissiveStrength = "emissiveStrength";
+constexpr std::string_view kIor = "ior";
+constexpr std::string_view kSpecular = "specular";
+constexpr std::string_view kClearcoat = "clearcoat";
+constexpr std::string_view kSheen = "sheen";
+constexpr std::string_view kAnisotropy = "anisotropy";
+constexpr std::string_view kTransmission = "transmission";
+constexpr std::string_view kThickness = "thickness";
+constexpr std::string_view kVolume = "volume";
+constexpr std::string_view kDiffuseTransmission = "diffuseTransmission";
+
+// The glTF specification's defaults for what has no extension of its own to say it is used.
+constexpr float kDefaultEmissiveStrength = 1.0f;
+constexpr float kDefaultIor = 1.5f;
+
+// A vec4's unused channels.
+constexpr float kUnused = 0.0f;
+} // namespace
+
+
+std::vector<MaterialValue> MaterialValues(const fastgltf::Material &material)
+{
+	std::vector<MaterialValue> values;
+	if (material.normalTexture)
+		values.push_back(
+		    {kNormalScale,
+		     {static_cast<float>(material.normalTexture->scale), kUnused, kUnused, kUnused},
+		     kNormalSlot});
+	if (material.emissiveStrength != kDefaultEmissiveStrength)
+		values.push_back(
+		    {kEmissiveStrength, {material.emissiveStrength, kUnused, kUnused, kUnused}, {}});
+	if (material.ior != kDefaultIor)
+		values.push_back({kIor, {material.ior, kUnused, kUnused, kUnused}, {}});
+	if (const auto &specular = material.specular)
+		values.push_back(
+		    {kSpecular,
+		     {specular->specularColorFactor[0], specular->specularColorFactor[1],
+		      specular->specularColorFactor[2], specular->specularFactor},
+		     {}});
+	if (const auto &coat = material.clearcoat)
+		values.push_back(
+		    {kClearcoat,
+		     {coat->clearcoatFactor, coat->clearcoatRoughnessFactor,
+		      coat->clearcoatNormalTexture ? static_cast<float>(coat->clearcoatNormalTexture->scale)
+		                                   : 1.0f,
+		      kUnused},
+		     {}});
+	if (const auto &sheen = material.sheen)
+		values.push_back(
+		    {kSheen,
+		     {sheen->sheenColorFactor[0], sheen->sheenColorFactor[1], sheen->sheenColorFactor[2],
+		      sheen->sheenRoughnessFactor},
+		     {}});
+	if (const auto &anisotropy = material.anisotropy)
+		values.push_back(
+		    {kAnisotropy,
+		     {anisotropy->anisotropyStrength, anisotropy->anisotropyRotation, kUnused, kUnused},
+		     {}});
+	if (const auto &transmission = material.transmission)
+		values.push_back(
+		    {kTransmission, {transmission->transmissionFactor, kUnused, kUnused, kUnused}, {}});
+	if (const auto &volume = material.volume)
+	{
+		values.push_back({kThickness, {volume->thicknessFactor, kUnused, kUnused, kUnused}, {}});
+		values.push_back(
+		    {kVolume,
+		     {volume->attenuationColor[0], volume->attenuationColor[1], volume->attenuationColor[2],
+		      volume->attenuationDistance},
+		     {}});
+	}
+	if (const auto &diffuse = material.diffuseTransmission)
+		values.push_back(
+		    {kDiffuseTransmission,
+		     {diffuse->diffuseTransmissionColorFactor[0], diffuse->diffuseTransmissionColorFactor[1],
+		      diffuse->diffuseTransmissionColorFactor[2], diffuse->diffuseTransmissionFactor},
+		     {}});
+	return values;
+}
+
+
+std::vector<MaterialTextureUse> MaterialTextures(const fastgltf::Material &material)
+{
+	std::vector<MaterialTextureUse> uses;
+	const auto add = [&](std::string_view slot, const auto &texture, bool colour)
+	{
+		if (texture)
+			uses.push_back({slot, texture->textureIndex, texture->texCoordIndex, colour});
+	};
+	constexpr bool kColour = true;
+	constexpr bool kData = false;
+	add(kNormalSlot, material.normalTexture, kData);
+	if (const auto &specular = material.specular)
+	{
+		add("specular", specular->specularTexture, kData);
+		add("specularColor", specular->specularColorTexture, kColour);
+	}
+	if (const auto &coat = material.clearcoat)
+	{
+		add("clearcoat", coat->clearcoatTexture, kData);
+		add("clearcoatRoughness", coat->clearcoatRoughnessTexture, kData);
+		add("clearcoatNormal", coat->clearcoatNormalTexture, kData);
+	}
+	if (const auto &sheen = material.sheen)
+	{
+		add("sheenColor", sheen->sheenColorTexture, kColour);
+		add("sheenRoughness", sheen->sheenRoughnessTexture, kData);
+	}
+	if (const auto &anisotropy = material.anisotropy)
+		add("anisotropy", anisotropy->anisotropyTexture, kData);
+	if (const auto &transmission = material.transmission)
+		add("transmission", transmission->transmissionTexture, kData);
+	if (const auto &volume = material.volume)
+		add("thickness", volume->thicknessTexture, kData);
+	if (const auto &diffuse = material.diffuseTransmission)
+	{
+		add("diffuseTransmission", diffuse->diffuseTransmissionTexture, kData);
+		add("diffuseTransmissionColor", diffuse->diffuseTransmissionColorTexture, kColour);
+	}
+	return uses;
+}
+} // namespace Jettison::Geometry

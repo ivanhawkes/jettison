@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -268,6 +269,130 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 }
 
 
+TEST_CASE("Material: a material file sets the glTF extensions' parameters and textures by name")
+{
+	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
+	const ProgramDefinition program =
+	    ReadProgram(ReadFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
+
+	// A material that sets none has the glTF specification's defaults, as before.
+	const ResolvedMaterial defaults = ResolveDefaults(program);
+	REQUIRE(defaults.parameters.size() == 14);
+	const auto index = [&](std::string_view name)
+	{
+		for (std::size_t at = 0; at < program.parameters.size(); ++at)
+			if (program.parameters[at].name == name)
+				return at;
+		FAIL("no parameter ", name);
+		return std::size_t{0};
+	};
+	CHECK(defaults.parameters[index("emissiveStrength")] == glm::vec4{1, 0, 0, 0});
+	CHECK(defaults.parameters[index("ior")] == glm::vec4{1.5f, 0, 0, 0});
+	CHECK(defaults.parameters[index("specular")] == glm::vec4{1});
+	CHECK(defaults.parameters[index("clearcoat")] == glm::vec4{0, 0, 1, 0});
+	CHECK(defaults.parameters[index("volume")].a == std::numeric_limits<float>::infinity());
+
+	const MaterialDefinition material = ReadMaterial(
+	    R"(version: 1
+program: mesh
+parameters:
+  - name: normalScale
+    value: [0.5, 0, 0, 0]
+  - name: emissiveStrength
+    value: [3, 0, 0, 0]
+  - name: ior
+    value: [1.25, 0, 0, 0]
+  - name: specular
+    value: [0.25, 0.5, 0.75, 0.5]
+  - name: clearcoat
+    value: [0.75, 0.25, 0.125, 0]
+  - name: sheen
+    value: [0.125, 0.25, 0.5, 0.625]
+  - name: anisotropy
+    value: [0.75, 1.5, 0, 0]
+  - name: transmission
+    value: [0.875, 0, 0, 0]
+  - name: thickness
+    value: [2, 0, 0, 0]
+  - name: volume
+    value: [0.5, 0.25, 1, 4]
+  - name: diffuseTransmission
+    value: [0.875, 0.75, 0.5, 0.375]
+textures:
+  - slot: normal
+    path: textures/trim-normal.ktx2
+  - slot: specular
+    path: textures/trim-mask.ktx2
+  - slot: specularColor
+    path: textures/trim-specular-color.ktx2
+  - slot: clearcoat
+    path: textures/trim-mask.ktx2
+  - slot: clearcoatRoughness
+    path: textures/trim-mask.ktx2
+  - slot: clearcoatNormal
+    path: textures/trim-normal.ktx2
+    uv: trim
+  - slot: sheenColor
+    path: textures/trim-sheen-color.ktx2
+  - slot: sheenRoughness
+    path: textures/trim-mask.ktx2
+  - slot: anisotropy
+    path: textures/trim-mask.ktx2
+  - slot: transmission
+    path: textures/trim-mask.ktx2
+  - slot: thickness
+    path: textures/trim-mask.ktx2
+  - slot: diffuseTransmission
+    path: textures/trim-mask.ktx2
+  - slot: diffuseTransmissionColor
+    path: textures/trim-diffuse-transmission-color.ktx2
+)",
+	    "extensions.material.yaml");
+	const ResolvedMaterial resolved = ResolveMaterial(program, material, "extensions");
+	CHECK(resolved.parameters[index("normalScale")] == glm::vec4{0.5f, 0, 0, 0});
+	CHECK(resolved.parameters[index("emissiveStrength")] == glm::vec4{3, 0, 0, 0});
+	CHECK(resolved.parameters[index("ior")] == glm::vec4{1.25f, 0, 0, 0});
+	CHECK(resolved.parameters[index("specular")] == glm::vec4{0.25f, 0.5f, 0.75f, 0.5f});
+	CHECK(resolved.parameters[index("clearcoat")] == glm::vec4{0.75f, 0.25f, 0.125f, 0});
+	CHECK(resolved.parameters[index("sheen")] == glm::vec4{0.125f, 0.25f, 0.5f, 0.625f});
+	CHECK(resolved.parameters[index("anisotropy")] == glm::vec4{0.75f, 1.5f, 0, 0});
+	CHECK(resolved.parameters[index("transmission")] == glm::vec4{0.875f, 0, 0, 0});
+	CHECK(resolved.parameters[index("thickness")] == glm::vec4{2, 0, 0, 0});
+	CHECK(resolved.parameters[index("volume")] == glm::vec4{0.5f, 0.25f, 1, 4});
+	CHECK(resolved.parameters[index("diffuseTransmission")] == glm::vec4{0.875f, 0.75f, 0.5f, 0.375f});
+
+	// The slots fill the sixteen the block has, each at its place in the program.
+	REQUIRE(program.textures.size() == kMaterialTextureSlots);
+	std::size_t filled = 0;
+	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+		if (!resolved.textures[slot].empty())
+		{
+			CAPTURE(program.textures[slot].name);
+			++filled;
+		}
+	CHECK(filled == 13);
+	const auto texture = [&](std::string_view name)
+	{
+		for (std::size_t slot = 0; slot < program.textures.size(); ++slot)
+			if (program.textures[slot].name == name)
+				return slot;
+		FAIL("no slot ", name);
+		return std::size_t{0};
+	};
+	CHECK(resolved.textures[texture("specularColor")] == "textures/trim-specular-color.ktx2");
+	CHECK(resolved.textures[texture("clearcoatNormal")] == "textures/trim-normal.ktx2");
+	CHECK(resolved.uvRoles[texture("clearcoatNormal")] == "trim");
+	CHECK(resolved.fallbacks[texture("clearcoatNormal")] == TextureFallback::FlatNormal);
+	CHECK(resolved.fallbacks[texture("sheenColor")] == TextureFallback::White);
+
+	// Those the material leaves empty are the fallback, no change.
+	const ResolvedMaterial bare =
+	    ResolveMaterial(program, ReadMaterial("version: 1\nprogram: mesh\n", "bare"), "bare");
+	for (const std::string &path : bare.textures)
+		CHECK(path.empty());
+}
+
+
 TEST_CASE("Material: the default program's normal map is empty and flat, at a scale of one")
 {
 	// mesh.frag's kNormalTexture and kNormalScale: the fourth slot and the fourth parameter.
@@ -275,9 +400,9 @@ TEST_CASE("Material: the default program's normal map is empty and flat, at a sc
 	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
 	const ProgramDefinition program =
 	    ReadProgram(ReadFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
-	REQUIRE(program.textures.size() == kNormalSlot + 1);
+	REQUIRE(program.textures.size() > kNormalSlot);
 	CHECK(program.textures[kNormalSlot].name == "normal");
-	REQUIRE(program.parameters.size() == kNormalSlot + 1);
+	REQUIRE(program.parameters.size() > kNormalSlot);
 	CHECK(program.parameters[kNormalSlot].name == "normalScale");
 	CHECK(program.parameters[kNormalSlot].defaultValue.x == 1.0f);
 

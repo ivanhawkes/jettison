@@ -9,12 +9,14 @@ jettison_add_module(geometry
 	HEADERS
 		include/jettison/geometry/Cook.h
 		include/jettison/geometry/GltfFile.h
+		include/jettison/geometry/MaterialValues.h
 		include/jettison/geometry/Meshlets.h
 		include/jettison/geometry/TextureMap.h
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
 		src/GltfFile.cpp
+		src/MaterialValues.cpp
 		src/Meshlets.cpp
 		src/TextureMap.cpp
 	TESTS

@@ -319,7 +319,7 @@ A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its param
 defaults), its texture slots (each with a fallback: white, black or a flat normal) and its blend,
 opaque or transparent. A material is checked against its program when it loads, not when it draws.
 Every scene program shares one layout. Its texture slots, up to sixteen (`kMaterialTextureSlots`,
-the program format's limit), and up to eight parameters are a block in the frame's material
+the program format's limit), and up to sixteen parameters (`kMaxMaterialParameters`) are a block in the frame's material
 buffer: an index into the texture table for each slot, then the mesh's sets it reads
 ([texture coordinate sets](#texture-coordinate-sets)), then the parameters, which
 `material_block.glsl` and `material.glsl` read from the draw's offset (`MaterialTexture`,
@@ -407,7 +407,8 @@ Each glTF material's name binds the material file of that name, `<name>.material
 under `materials/` (`materials/props/crate-sides.material.yaml` for `crate-sides`, as the [art
 standards](../../manifest/docs/art-standards.md#names) lay the library out), and the glTF's own
 material values are not read, so a shared material, a trim sheet's, changes in one file
-([decided](decisions.md#rendering)). The cook refuses, naming the model and the name, a material with
+([decided](decisions.md#rendering)), but for the normal map and the extensions the file leaves
+unset ([the principled parameters](#the-principled-parameters)). The cook refuses, naming the model and the name, a material with
 no name, or whose name the library has no file for or more than one; and, naming the model, the file
 and the role, a file that does not read as YAML, or whose texture's `uv` or whose `vertexColor`
 names a role the primitive it is on lacks, checked per primitive as glTF's own textures are
@@ -435,6 +436,29 @@ content's crates, arm, asteroids, station kit, figure and window (on the transpa
 frame round a pane of glass in one mesh) bind theirs
 (`source/test/content/materials`), the crates' and the arm's with the images their glTFs carry, and
 the reference frames are the same to the pixel as when they drew those images themselves.
+
+<a id="the-principled-parameters"></a>**The principled parameters.** Blender's Principled BSDF reaches the
+engine as glTF's metallic-roughness core and its `KHR_materials_*` extensions, and `mesh` holds what
+the extensions say as parameters and texture slots of its own (`mesh.program.yaml`, which lists
+each one's channels), at the specification's defaults, so a material that sets none draws as it did.
+A material file sets them by those names: `normalScale` and the `normal` slot (the core's
+`normalTexture` and its scale), `emissiveStrength` (`KHR_materials_emissive_strength`), `ior`,
+`specular` and the slots `specular` and `specularColor`, `clearcoat` and its three slots,
+`sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`),
+`diffuseTransmission`: fourteen parameters, and sixteen slots, which is every slot a block has
+(`kMaterialTextureSlots`), each through the texture table like any other. The cook reads a model's
+glTF material for them (`Geometry::MaterialValues`, `MaterialTextures`) and gives what the library
+file leaves unset: for each parameter the file does not name and each slot it does not fill, the
+glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
+beside the model, not inside it; its `texCoord` is the `uv` role `uvSets` names for that set), the
+normal scale going only with the glTF's own normal map. The file and what it was given are one
+library material the cook writes beside the model's GLB, `<model>.<name>.material.yaml`, which the
+GLB's extras name in place of the library file, so a shared file is never changed by one model's
+glTF and a material the glTF gives nothing binds its file as it was. A file naming another program
+than `mesh` takes nothing. Other material extensions (iridescence, unlit, and the like) are still
+refused. Only two of these are drawn so far: the normal map and its scale ([normal maps](#normal-maps))
+and `emissiveStrength`, which multiplies the emissive's intensity; the lobes that read the rest are
+[J74](roadmap.md#j74)'s next steps, and `mesh_triplanar` has none of them.
 
 ### Models and textures
 

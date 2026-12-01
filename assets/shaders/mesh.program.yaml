@@ -16,6 +16,41 @@ parameters:
   # x: the normal map's scale, glTF's normalTexture.scale: how far it tilts the surface, 1 as authored.
   - name: normalScale
     default: [1, 0, 0, 0]
+  # The rest are glTF's material extensions (KHR_materials_*), whose defaults are the specification's,
+  # so a material that sets none draws as it did. The cook reads them from a model's glTF material
+  # into the library material (Geometry::MaterialValues); a material file sets them by these names.
+  # x: KHR_materials_emissive_strength, which multiplies emissive's intensity.
+  - name: emissiveStrength
+    default: [1, 0, 0, 0]
+  # x: KHR_materials_ior, the index of refraction.
+  - name: ior
+    default: [1.5, 0, 0, 0]
+  # rgb: KHR_materials_specular's specularColorFactor, a: its specularFactor.
+  - name: specular
+    default: [1, 1, 1, 1]
+  # x: KHR_materials_clearcoat's clearcoatFactor, y: its clearcoatRoughnessFactor, z: its
+  # clearcoatNormalTexture's scale.
+  - name: clearcoat
+    default: [0, 0, 1, 0]
+  # rgb: KHR_materials_sheen's sheenColorFactor, a: its sheenRoughnessFactor.
+  - name: sheen
+    default: [0, 0, 0, 0]
+  # x: KHR_materials_anisotropy's anisotropyStrength, y: its anisotropyRotation in radians.
+  - name: anisotropy
+    default: [0, 0, 0, 0]
+  # x: KHR_materials_transmission's transmissionFactor.
+  - name: transmission
+    default: [0, 0, 0, 0]
+  # x: KHR_materials_volume's thicknessFactor, in metres of the model's own units.
+  - name: thickness
+    default: [0, 0, 0, 0]
+  # rgb: KHR_materials_volume's attenuationColor, a: its attenuationDistance, infinite by default.
+  - name: volume
+    default: [1, 1, 1, .inf]
+  # rgb: KHR_materials_diffuse_transmission's diffuseTransmissionColorFactor, a: its
+  # diffuseTransmissionFactor.
+  - name: diffuseTransmission
+    default: [1, 1, 1, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -30,3 +65,37 @@ textures:
   # coordinate set.
   - name: normal
     fallback: FlatNormal
+  # The extensions' textures (KHR_materials_*), each as glTF packs it, multiplying the factor of the
+  # parameter of the same name; the fallback is no change. Nothing reads them yet, so they are held in
+  # the block for the lobes that will (J74c, J74d).
+  # KHR_materials_specular: alpha is specularFactor's, rgb specularColorFactor's.
+  - name: specular
+    fallback: White
+  - name: specularColor
+    fallback: White
+  # KHR_materials_clearcoat: red is clearcoatFactor's, green clearcoatRoughnessFactor's.
+  - name: clearcoat
+    fallback: White
+  - name: clearcoatRoughness
+    fallback: White
+  - name: clearcoatNormal
+    fallback: FlatNormal
+  # KHR_materials_sheen: rgb is sheenColorFactor's, alpha sheenRoughnessFactor's.
+  - name: sheenColor
+    fallback: White
+  - name: sheenRoughness
+    fallback: White
+  # KHR_materials_anisotropy: red and green are the direction, blue the strength.
+  - name: anisotropy
+    fallback: White
+  # KHR_materials_transmission: red is transmissionFactor's.
+  - name: transmission
+    fallback: White
+  # KHR_materials_volume: green is thicknessFactor's.
+  - name: thickness
+    fallback: White
+  # KHR_materials_diffuse_transmission: alpha is diffuseTransmissionFactor's, rgb its colour's.
+  - name: diffuseTransmission
+    fallback: White
+  - name: diffuseTransmissionColor
+    fallback: White

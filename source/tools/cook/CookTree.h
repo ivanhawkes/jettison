@@ -9,7 +9,7 @@
 namespace Jettison::Cook
 {
 // Part of every cook key, so a change to what the cook writes cooks every source again.
-inline constexpr std::uint32_t kCookVersion = 12;
+inline constexpr std::uint32_t kCookVersion = 13;
 
 // The game's settings, at the source root (Settings.h).
 inline constexpr std::string_view kGameSettingsName = "cook.yaml";
@@ -44,10 +44,12 @@ bool IsHidden(const std::filesystem::path &relative);
 // (docs/physics.md, "A model's collision shape") and its meshlet page file beside it
 // (Geometry::CookMeshlets, <name>.meshlets), each of its materials binding the library material of
 // its name, <name>.material.yaml under materials/ (copied as any file is), whose path its GLB carries
-// (Geometry::LibraryMaterial); an image (.png, .jpg, .jpeg, .tga) that no model
-// references as .ktx2; anything else copied. A settings file (cook.yaml at the root, or a source's
-// name with .yaml after it) is no output, nor is a file a model references. Hidden files and
-// directories (a leading dot) are not sources.
+// (Geometry::LibraryMaterial), or, where its glTF material has a normal map or a material extension
+// the file leaves unset (Geometry::MaterialValues), a copy of the file with them,
+// <model>.<name>.material.yaml beside the GLB, whose path it carries, the images it names cooked loose
+// as .ktx2; an image (.png, .jpg, .jpeg, .tga) that no model references as .ktx2; anything else copied.
+// A settings file (cook.yaml at the root, or a source's name with .yaml after it) is no output, nor is
+// a file a model references. Hidden files and directories (a leading dot) are not sources.
 //
 // A source whose cook key, the hash of its bytes, of each file it references, of the library files
 // its materials' names find, of its settings layers and of kCookVersion, matches the record's, and

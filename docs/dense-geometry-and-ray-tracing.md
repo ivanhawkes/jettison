@@ -237,8 +237,9 @@ flowchart LR
   ray-tracing level's error, quantisation and texture encoding.
 - **What it checks.** File names follow the [content-file rule](coding-standards.md#content-files),
   and a source that breaks it is refused, naming the file; a glTF the cook cannot read is refused
-  with fastgltf's error and the path, and one that uses a material extension (`KHR_materials_` and
-  the like, whose texture slots it knows no colour space for) naming the extension; a settings key it
+  with fastgltf's error and the path, and one that uses a material extension the library does not take (`KHR_materials_` and
+  the like other than the nine of [the principled parameters](rendering.md#the-principled-parameters),
+  whose texture slots it knows no colour space for) naming the extension; a settings key it
   does not know is an error, not ignored. A
   model is refused, naming it, when its primitives' vertices, which the cook reads apart where they
   share them, pass the reader's limit, and when `GltfFile::Parse` refuses what it cooks to: every
@@ -347,7 +348,7 @@ at build time below. As built:
   reference and an image's sides refused, data images' primaries, and a model's KTX 2 that is not
   Basis Universal, or a data image of BT.709, refused; and a material with no name, a name with no
   library file or with two, a library material reading a role its primitive lacks, a loose image
-  with no map word and a glTF naming a material extension, each refused.
+  with no map word and a glTF naming a material extension the library does not take, each refused.
 
 **Built (J37d): the engine's content cooked by the build.** `source/test/CMakeLists.txt` stages
 `source/test/content` as the cook's source tree, `build/<preset>/source/test/content-source`;

@@ -1,0 +1,48 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <string_view>
+#include <vector>
+
+namespace fastgltf
+{
+struct Material;
+} // namespace fastgltf
+
+namespace Jettison::Geometry
+{
+// What a glTF material gives the library material it is bound to (docs/rendering.md, "The material
+// library"): its normalTexture and scale, and KHR_materials_emissive_strength, _ior, _specular,
+// _clearcoat, _sheen, _anisotropy, _transmission, _volume and _diffuse_transmission, as the parameters
+// and texture slots of the mesh program (assets/shaders/mesh.program.yaml) and a material file
+// (Render::MaterialDefinition) name them. Each parameter is a vec4, its meaning listed with the
+// program's descriptor; a value a material lacks is the glTF specification's default, which is the
+// program's too, so nothing is given for an extension the material does not use.
+//
+// A parameter to set, and the slot whose texture it belongs with (empty for none): the normal map's
+// scale is set only when its map is.
+struct MaterialValue
+{
+	std::string_view name;
+	std::array<float, 4> value{};
+	std::string_view slot;
+};
+
+// A texture a material reads through a slot: its glTF texture, the texture coordinate set it reads,
+// and whether it holds colour (sRGB) rather than data.
+struct MaterialTextureUse
+{
+	std::string_view slot;
+	std::size_t textureIndex{0};
+	std::size_t texCoord{0};
+	bool colour{false};
+};
+
+// The parameters the material's extensions set, and its normal scale, in a fixed order.
+std::vector<MaterialValue> MaterialValues(const fastgltf::Material &material);
+
+// The textures of the normal map and of the extensions, in a fixed order; not the core's others (base
+// colour, metallic-roughness, occlusion, emissive), which the library material holds.
+std::vector<MaterialTextureUse> MaterialTextures(const fastgltf::Material &material);
+} // namespace Jettison::Geometry

@@ -28,6 +28,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/MaterialValues.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/physics/CollisionFile.h>
@@ -80,6 +81,20 @@ constexpr const char *kPathField = "path";
 
 constexpr const char *kVertexColorField = "vertexColor";
 
+// The fields it fills from a glTF material (Geometry::MaterialValues), and the program whose names
+// those are.
+constexpr const char *kProgramField = "program";
+
+constexpr const char *kParametersField = "parameters";
+
+constexpr const char *kNameField = "name";
+
+constexpr const char *kValueField = "value";
+
+constexpr const char *kSlotField = "slot";
+
+constexpr std::string_view kMeshProgram = "mesh";
+
 constexpr std::array kModelExtensions{std::string_view{".gltf"}, std::string_view{".glb"}};
 
 constexpr std::array kImageExtensions{
@@ -92,10 +107,27 @@ constexpr std::array kFontExtensions{std::string_view{".ttf"}, std::string_view{
 // What names a glTF material extension (KHR_materials_clearcoat, EXT_materials_..., a vendor's).
 constexpr std::string_view kMaterialExtensionWord = "_materials_";
 
+// The material extensions a library material takes (Geometry::MaterialValues); any other is refused.
+constexpr std::array kTakenMaterialExtensions{
+    std::string_view{"KHR_materials_emissive_strength"},
+    std::string_view{"KHR_materials_ior"},
+    std::string_view{"KHR_materials_specular"},
+    std::string_view{"KHR_materials_clearcoat"},
+    std::string_view{"KHR_materials_sheen"},
+    std::string_view{"KHR_materials_anisotropy"},
+    std::string_view{"KHR_materials_transmission"},
+    std::string_view{"KHR_materials_volume"},
+    std::string_view{"KHR_materials_diffuse_transmission"}};
+
 // What geometry's reader enables (GltfFile.cpp), so a source it reads lists its references too.
-constexpr auto kGltfExtensions = fastgltf::Extensions::EXT_meshopt_compression |
-                                 fastgltf::Extensions::KHR_mesh_quantization |
-                                 fastgltf::Extensions::KHR_texture_basisu;
+constexpr auto kGltfExtensions =
+    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::KHR_mesh_quantization |
+    fastgltf::Extensions::KHR_texture_basisu | fastgltf::Extensions::KHR_materials_emissive_strength |
+    fastgltf::Extensions::KHR_materials_ior | fastgltf::Extensions::KHR_materials_specular |
+    fastgltf::Extensions::KHR_materials_clearcoat | fastgltf::Extensions::KHR_materials_sheen |
+    fastgltf::Extensions::KHR_materials_anisotropy | fastgltf::Extensions::KHR_materials_transmission |
+    fastgltf::Extensions::KHR_materials_volume |
+    fastgltf::Extensions::KHR_materials_diffuse_transmission;
 
 // Folded into a key for a referenced file that is not there, which no file's hash stands for.
 constexpr std::uint64_t kMissingFile = 0;
@@ -108,6 +140,10 @@ struct RecordEntry
 
 	// A model's materials' names, each of which binds a library material.
 	std::vector<std::string> materials;
+
+	// The images a model's library materials take from its glTF materials, as the source tree has
+	// them, cooked loose as a material file's are.
+	std::vector<std::string> looseImages;
 };
 
 struct Record
@@ -148,6 +184,7 @@ struct Outcome
 	// The files the source references, which are not sources of their own even when it is refused.
 	std::vector<std::string> references;
 	std::vector<std::string> materials;
+	std::vector<std::string> looseImages;
 };
 
 // What a glTF names outside itself: the files its buffers and images are in, sorted, and its
@@ -171,7 +208,8 @@ void RegisterTypes()
 		    .Field<&RecordEntry::key>("key", Attribute::Saved)
 		    .Field<&RecordEntry::outputs>("outputs", Attribute::Saved)
 		    .Field<&RecordEntry::references>("references", Attribute::Saved)
-		    .Field<&RecordEntry::materials>("materials", Attribute::Saved);
+		    .Field<&RecordEntry::materials>("materials", Attribute::Saved)
+		    .Field<&RecordEntry::looseImages>("looseImages", Attribute::Saved);
 		RegisterType<Record>("Cook.Record").Field<&Record::sources>("sources", Attribute::Saved);
 		return true;
 	}();
@@ -374,6 +412,16 @@ std::string WithExtension(const std::string &path, std::string_view extension)
 }
 
 
+Bytes EmittedMaterial(const YAML::Node &node)
+{
+	YAML::Emitter emitter;
+	emitter << node;
+	const std::string text = std::string{emitter.c_str()} + "\n";
+	const auto *pBytes = reinterpret_cast<const std::byte *>(text.data());
+	return {pBytes, pBytes + text.size()};
+}
+
+
 // A material names its textures as the source tree has them; one naming an image the cook encodes
 // names its .ktx2 in the output. A material with none is copied as it is, and one that does not read
 // as YAML too, for the material cache to refuse as it loads.
@@ -403,11 +451,88 @@ Bytes CookedMaterial(const Bytes &bytes)
 	}
 	if (!renamed)
 		return bytes;
-	YAML::Emitter emitter;
-	emitter << node;
-	const std::string text = std::string{emitter.c_str()} + "\n";
-	const auto *pBytes = reinterpret_cast<const std::byte *>(text.data());
-	return {pBytes, pBytes + text.size()};
+	return EmittedMaterial(node);
+}
+
+
+// A texture a library material takes from its glTF material: the slot, the image as the source
+// tree has it, and the role of the set it reads (empty for the default).
+struct FillTexture
+{
+	std::string slot;
+	std::string path;
+	std::string uv;
+};
+
+// What a library material file became with its glTF material's values: its bytes, and the textures
+// the glTF gave it.
+struct FilledMaterial
+{
+	Bytes bytes;
+	std::vector<FillTexture> textures;
+};
+
+// A library material file with what its glTF material gives it where the file sets none: each value
+// by its name and each texture by its slot, added to the file's own lists, the normal scale only with
+// the normal map it goes with. resolve makes a texture's FillTexture, and is asked only for a slot the
+// file leaves empty. Nothing comes back for a file that names another program than mesh, whose names
+// these are, or that has nothing to fill.
+template <typename Resolve>
+std::optional<FilledMaterial> FillMaterial(
+    const Bytes &bytes, std::span<const Geometry::MaterialValue> values,
+    std::span<const Geometry::MaterialTextureUse> textures, const Resolve &resolve)
+{
+	YAML::Node node = YAML::Load(AsText(bytes));
+	const YAML::Node &view = node;
+	const YAML::Node program = view[kProgramField];
+	if (!node.IsMap() || (program && program.Scalar() != kMeshProgram))
+		return std::nullopt;
+	const auto setNames = [&](const char *list, const char *key)
+	{
+		std::set<std::string> names;
+		for (const YAML::Node &entry : view[list])
+			if (entry.IsMap() && entry[key].IsScalar())
+				names.insert(entry[key].Scalar());
+		return names;
+	};
+	const std::set<std::string> slots = setNames(kTexturesField, kSlotField);
+	const std::set<std::string> parameters = setNames(kParametersField, kNameField);
+	FilledMaterial filled;
+	for (const Geometry::MaterialTextureUse &use : textures)
+	{
+		if (slots.contains(std::string{use.slot}))
+			continue;
+		FillTexture texture = resolve(use);
+		YAML::Node entry;
+		entry[kSlotField] = texture.slot;
+		entry[kPathField] = texture.path;
+		if (!texture.uv.empty())
+			entry[kUvField] = texture.uv;
+		node[kTexturesField].push_back(entry);
+		filled.textures.push_back(std::move(texture));
+	}
+	bool added = !filled.textures.empty();
+	for (const Geometry::MaterialValue &value : values)
+	{
+		const std::string name{value.name};
+		const auto taken = [&](const FillTexture &texture) { return texture.slot == value.slot; };
+		if (parameters.contains(name) ||
+		    (!value.slot.empty() && std::ranges::none_of(filled.textures, taken)))
+			continue;
+		YAML::Node entry;
+		entry[kNameField] = name;
+		YAML::Node components;
+		components.SetStyle(YAML::EmitterStyle::Flow);
+		for (const float component : value.value)
+			components.push_back(component);
+		entry[kValueField] = components;
+		node[kParametersField].push_back(entry);
+		added = true;
+	}
+	if (!added)
+		return std::nullopt;
+	filled.bytes = EmittedMaterial(node);
+	return filled;
 }
 
 
@@ -460,12 +585,14 @@ ColourSpace LooseColourSpace(const std::string &path)
 }
 
 
-// A material extension's texture slots are ones the cook knows no colour space for and the engine
-// does not draw (the art standards' materials), so a model that uses one is refused.
+// A material extension the library material takes (Geometry::MaterialValues) is read; any other has
+// texture slots the cook knows no colour space for and the engine does not draw (the art standards'
+// materials), so a model that uses one is refused.
 void RefuseMaterialExtensions(const fastgltf::Asset &asset, const std::string &path)
 {
 	for (const std::string &extension : asset.extensionsUsed)
-		if (extension.find(kMaterialExtensionWord) != std::string::npos)
+		if (extension.find(kMaterialExtensionWord) != std::string::npos &&
+		    std::ranges::find(kTakenMaterialExtensions, extension) == kTakenMaterialExtensions.end())
 			throw std::runtime_error(
 			    std::format(
 			        "{}: it uses the material extension {}, which the engine does not draw; export it "
@@ -474,16 +601,14 @@ void RefuseMaterialExtensions(const fastgltf::Asset &asset, const std::string &p
 }
 
 
-// Each image's colour space by the material slots that name it: base colour and emission are colour,
-// the rest data, as is an image no material names.
+// Each image's colour space by the material slots that name it: base colour, emission and the
+// extensions' colours are colour, the rest data, as is an image no material names.
 std::vector<ColourSpace> ImageColourSpaces(const fastgltf::Asset &asset, const std::string &path)
 {
 	std::vector<std::optional<ColourSpace>> spaces(asset.images.size());
-	const auto use = [&](const auto &info, ColourSpace space)
+	const auto useTexture = [&](std::size_t textureIndex, ColourSpace space)
 	{
-		if (!info.has_value())
-			return;
-		const fastgltf::Texture &texture = asset.textures.at(info->textureIndex);
+		const fastgltf::Texture &texture = asset.textures.at(textureIndex);
 		const auto image = texture.imageIndex ? texture.imageIndex : texture.basisuImageIndex;
 		if (!image)
 			return;
@@ -495,13 +620,19 @@ std::vector<ColourSpace> ImageColourSpaces(const fastgltf::Asset &asset, const s
 			        *image));
 		chosen = space;
 	};
+	const auto use = [&](const auto &info, ColourSpace space)
+	{
+		if (info.has_value())
+			useTexture(info->textureIndex, space);
+	};
 	for (const fastgltf::Material &material : asset.materials)
 	{
 		use(material.pbrData.baseColorTexture, ColourSpace::Srgb);
 		use(material.emissiveTexture, ColourSpace::Srgb);
 		use(material.pbrData.metallicRoughnessTexture, ColourSpace::Linear);
-		use(material.normalTexture, ColourSpace::Linear);
 		use(material.occlusionTexture, ColourSpace::Linear);
+		for (const Geometry::MaterialTextureUse &texture : Geometry::MaterialTextures(material))
+			useTexture(texture.textureIndex, texture.colour ? ColourSpace::Srgb : ColourSpace::Linear);
 	}
 	std::vector<ColourSpace> chosen;
 	chosen.reserve(spaces.size());
@@ -572,13 +703,21 @@ class TreeCook
 		// A library material a model refused this cook binds keeps its last cooked file, so the GLB
 		// the record keeps for the model and the material it names stay of one cook.
 		std::map<std::string, std::string> held;
+		std::set<std::string> looseImages;
 		const std::vector<Outcome> outcomes = ProcessAll(models);
 		for (std::size_t index = 0; index < models.size(); ++index)
 		{
 			const Outcome &outcome = outcomes[index];
 			referenced.insert(outcome.references.begin(), outcome.references.end());
+			looseImages.insert(outcome.looseImages.begin(), outcome.looseImages.end());
 			if (outcome.result != Result::Refused)
 				continue;
+
+			// Its earlier cook's materials stay, so the images they name do.
+			if (const auto earlier = m_previous.sources.find(models[index]->path);
+			    earlier != m_previous.sources.end())
+				looseImages.insert(
+				    earlier->second.looseImages.begin(), earlier->second.looseImages.end());
 			for (const std::string &name : outcome.materials)
 				if (const auto found = m_library.find(name);
 				    found != m_library.end() && found->second.size() == 1)
@@ -587,7 +726,7 @@ class TreeCook
 
 		// An image a library material names is cooked loose though a model references it too, since
 		// the material reads the loose texture and the model only its own copy.
-		std::set<std::string> materialImages;
+		std::set<std::string> materialImages = std::move(looseImages);
 		for (const Source &source : sources)
 			if (source.kind == Kind::Material)
 				for (std::string &image : MaterialImages(ReadFile(m_source / source.path)))
@@ -863,6 +1002,7 @@ class TreeCook
 			{
 				outcome.result = Result::Skipped;
 				outcome.entry = m_previous.sources.at(source.path);
+				outcome.looseImages = outcome.entry.looseImages;
 				return outcome;
 			}
 
@@ -875,9 +1015,16 @@ class TreeCook
 					        "output",
 					        source.path, output, *link));
 
+			std::vector<std::string> outputs = source.outputs;
 			switch (source.kind)
 			{
-				case Kind::Model: CookModel(source, bytes, layers, key); break;
+				case Kind::Model:
+				{
+					ModelOutputs written = CookModel(source, bytes, layers, key);
+					outputs.insert(outputs.end(), written.materials.begin(), written.materials.end());
+					outcome.looseImages = std::move(written.images);
+					break;
+				}
 				case Kind::Image:
 					Core::WriteFileDurably(
 					    m_output / source.outputs.front(),
@@ -893,7 +1040,8 @@ class TreeCook
 					break;
 			}
 			outcome.result = Result::Cooked;
-			outcome.entry = RecordEntry{key, source.outputs, references, materials};
+			outcome.entry =
+			    RecordEntry{key, std::move(outputs), references, materials, outcome.looseImages};
 			return outcome;
 		}
 		catch (const std::exception &error)
@@ -905,10 +1053,19 @@ class TreeCook
 	}
 
 
+	// What a model's cook wrote besides its three files: the library materials its glTF materials gave
+	// values to, and the images those name.
+	struct ModelOutputs
+	{
+		std::vector<std::string> materials;
+		std::vector<std::string> images;
+	};
+
+
 	// The model's collision and meshlet files are written before its GLB, which names the cook key the
 	// meshlet file repeats, so a reader that finds the GLB finds the others whole
 	// (docs/dense-geometry-and-ray-tracing.md, "The pair").
-	void CookModel(
+	ModelOutputs CookModel(
 	    const Source &source, const Bytes &bytes, std::span<const SettingsLayer> layers,
 	    const std::string &key) const
 	{
@@ -930,8 +1087,24 @@ class TreeCook
 		}
 		std::vector<Geometry::LibraryMaterial> library;
 		library.reserve(asset.materials.size());
+		ModelOutputs outputs;
+		std::vector<std::pair<std::string, Bytes>> filledMaterials;
 		for (std::size_t index = 0; index < asset.materials.size(); ++index)
+		{
 			library.push_back(Bind(source.path, index, asset.materials[index].name));
+			if (std::optional<Filled> filled = Fill(source, asset, index, library.back(), settings))
+			{
+				library.back().path = filled->path;
+				for (const FillTexture &texture : filled->textures)
+				{
+					library.back().texCoordRoles.push_back(texture.uv);
+					if (HasExtension(texture.path, kImageExtensions))
+						outputs.images.push_back(texture.path);
+				}
+				outputs.materials.push_back(filled->path);
+				filledMaterials.emplace_back(filled->path, std::move(filled->bytes));
+			}
+		}
 		const Bytes model = Geometry::CookModel(
 		    *pFile, settings.lod, key, images,
 		    {settings.uvSets, settings.colorSets, source.path + std::string{kSettingsExtension}},
@@ -947,7 +1120,65 @@ class TreeCook
 		    m_output / collision,
 		    Physics::WriteCollisionFile(Bake::CollisionShape(m_source / source.path), collision));
 		Core::WriteFileDurably(m_output / meshlets, meshletFile);
+		for (const auto &[path, material] : filledMaterials)
+			Core::WriteFileDurably(m_output / path, CookedMaterial(material));
 		Core::WriteFileDurably(m_output / source.outputs[0], model);
+		return outputs;
+	}
+
+
+	// A library material filled from its glTF material: the path it is written to beside the model's
+	// GLB, its bytes, and the textures it took, which add their roles to the file's own.
+	struct Filled
+	{
+		std::string path;
+		Bytes bytes;
+		std::vector<FillTexture> textures;
+	};
+
+
+	// The library material a glTF material is bound to, with what the glTF gives it where its file sets
+	// none (FillMaterial); none when it gives nothing, so a material without them is the file as it
+	// was.
+	std::optional<Filled> Fill(
+	    const Source &source, const fastgltf::Asset &asset, std::size_t index,
+	    const Geometry::LibraryMaterial &bound, const Settings &settings) const
+	{
+		const fastgltf::Material &material = asset.materials[index];
+		const std::vector<Geometry::MaterialValue> values = Geometry::MaterialValues(material);
+		const std::vector<Geometry::MaterialTextureUse> textures = Geometry::MaterialTextures(material);
+		if (values.empty() && textures.empty())
+			return std::nullopt;
+		const auto resolve = [&](const Geometry::MaterialTextureUse &use)
+		{
+			const fastgltf::Texture &texture = asset.textures.at(use.textureIndex);
+			const auto image = texture.imageIndex ? texture.imageIndex : texture.basisuImageIndex;
+			const auto *pUri =
+			    image ? std::get_if<fastgltf::sources::URI>(&asset.images.at(*image).data) : nullptr;
+			if (pUri == nullptr)
+				throw std::runtime_error(
+				    std::format(
+				        "{}: material '{}' reads its {} texture from an image that is not a file "
+				        "beside the model, which its library material cannot name; export the "
+				        "images as files",
+				        source.path, material.name, use.slot));
+			if (use.texCoord >= std::max<std::size_t>(settings.uvSets.size(), 1))
+				throw std::runtime_error(
+				    std::format(
+				        "{}: material '{}' reads texture coordinate set {} for its {} texture, which "
+				        "uvSets gives no role",
+				        source.path, material.name, use.texCoord, use.slot));
+			return FillTexture{
+			    std::string{use.slot}, ReferencePath(m_source, source.path, *pUri->uri),
+			    use.texCoord < settings.uvSets.size() ? settings.uvSets[use.texCoord] : std::string{}};
+		};
+		std::optional<FilledMaterial> filled =
+		    FillMaterial(ReadFile(m_source / bound.path), values, textures, resolve);
+		if (!filled)
+			return std::nullopt;
+		const std::string path = std::format(
+		    "{}.{}{}", WithExtension(source.outputs.front(), ""), material.name, kMaterialExtension);
+		return Filled{path, std::move(filled->bytes), std::move(filled->textures)};
 	}
 
 

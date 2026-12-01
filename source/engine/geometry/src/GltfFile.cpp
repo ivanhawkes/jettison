@@ -1,4 +1,5 @@
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/MaterialValues.h>
 
 #include <jettison/core/Hash.h>
 
@@ -34,9 +35,14 @@ namespace
 {
 // What a cooked file uses (Cook.h); a file that does not use them parses the same. The parser fills
 // only these extensions' fields, so one added here whose indices it fills needs them in CheckIndices.
-constexpr auto kExtensions = fastgltf::Extensions::EXT_meshopt_compression |
-                             fastgltf::Extensions::KHR_mesh_quantization |
-                             fastgltf::Extensions::KHR_texture_basisu;
+constexpr auto kExtensions =
+    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::KHR_mesh_quantization |
+    fastgltf::Extensions::KHR_texture_basisu | fastgltf::Extensions::KHR_materials_emissive_strength |
+    fastgltf::Extensions::KHR_materials_ior | fastgltf::Extensions::KHR_materials_specular |
+    fastgltf::Extensions::KHR_materials_clearcoat | fastgltf::Extensions::KHR_materials_sheen |
+    fastgltf::Extensions::KHR_materials_anisotropy | fastgltf::Extensions::KHR_materials_transmission |
+    fastgltf::Extensions::KHR_materials_volume |
+    fastgltf::Extensions::KHR_materials_diffuse_transmission;
 
 // EXT_meshopt_compression's limits on an attribute view's stride, which meshoptimizer asserts rather
 // than checks.
@@ -607,9 +613,12 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 		};
 		slot(material.pbrData.baseColorTexture);
 		slot(material.pbrData.metallicRoughnessTexture);
-		slot(material.normalTexture);
 		slot(material.occlusionTexture);
 		slot(material.emissiveTexture);
+
+		// The normal map's and the extensions' (KHR_materials_*), whose fields the parser fills.
+		for (const MaterialTextureUse &use : MaterialTextures(material))
+			check("material", at, use.textureIndex, asset.textures.size(), "texture");
 	}
 	for (std::size_t at = 0; at < asset.meshes.size(); ++at)
 		for (const fastgltf::Primitive &primitive : asset.meshes[at].primitives)

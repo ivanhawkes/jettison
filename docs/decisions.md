@@ -592,7 +592,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   count of sets, was rejected. [Rendering](rendering.md#texture-coordinate-sets)
 - **The material library holds the look** (2026-11-27, the user's). A glTF material's name binds the
   library material of that name, and the glTF's own material values are not read, so a shared
-  material changes in one file. [The material library](rendering.md#the-material-library)
+  material changes in one file. [The material library](rendering.md#the-material-library) Since J74b
+  (2026-12-01) the normal map and the principled extensions are the exception, filled in where the
+  file leaves them unset, into a per-model copy so the shared file stays one; the glTF's base colour,
+  metallic-roughness, occlusion and emissive stay unread.
+  [The principled parameters](rendering.md#the-principled-parameters)
 - **The library is found by the cook, and its path carried in the material's extras** (2026-11-29,
   J65). The cook knows the source tree, so a name found twice or not at all is refused there, naming
   the model, rather than at draw time; the GLB carries the virtual path, so a mod can shadow the

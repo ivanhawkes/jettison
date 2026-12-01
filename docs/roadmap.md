@@ -99,7 +99,8 @@ spread over threads; what is left is the main thread's tail of passes over every
 workers run slower than it, [J75](history.md#j75), done: a worker keeps its block of each loop and its
 core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
 [J74](#j74), whose first step, normal mapping, the faces' wrinkle maps and skin stand on, done the
-same day ([J74a](history.md#j74a)); and the characters track's blend shapes, [J52](#j52), four steps
+same day ([J74a](history.md#j74a)), and its second, the parameters, the day after it
+([J74b](history.md#j74b)); and the characters track's blend shapes, [J52](#j52), four steps
 around animation authored in Blender and replayed under tag-based control. J75 and J74a were taken
 up first, each in its own lane. Manifest's queue starts at
 [L01](../../manifest/docs/delivery-order.md#l01).
@@ -488,7 +489,7 @@ materials to the shaders, and that is the interchange the engine reads. In steps
 | Step | What it is |
 | --- | --- |
 | J74a. Normal mapping in `mesh` | Done on 2026-12-01 ([history](history.md#j74a), [normal maps](rendering.md#normal-maps)): the tangent in the vertex, the meshlet pages and the deform pass, and `mesh`'s `normal` map; criterion met. Wrinkle maps ([J52b](#j52)) and skin ([J58](#j58)) stand on it. |
-| J74b. The parameters | The cook reads the core's `normalTexture` and its scale (J74a reads a normal map from a material file only), and `KHR_materials_emissive_strength`, `_ior`, `_specular`, `_clearcoat`, `_sheen`, `_anisotropy`, `_transmission`, `_volume` and `_diffuse_transmission` (fastgltf parses them) into the library material, with their textures; a material file sets the same names. A material's parameter block grows to hold them; textures go through the texture table. |
+| J74b. The parameters | Done on 2026-12-01 ([history](history.md#j74b), [the principled parameters](rendering.md#the-principled-parameters)): the cook reads the core's `normalTexture` and its scale and the nine `KHR_materials_*` extensions into the library material, with their textures, where its file leaves them unset, and a material file sets the same names; `mesh`'s block holds them (fourteen parameters, sixteen slots); criterion met. The normal map and `emissiveStrength` draw; the lobes that read the rest are J74c and J74d. |
 | J74c. The opaque lobes | `brdf.glsl` gains specular level and tint from the IOR, a clear coat over the base, sheen (Charlie), anisotropic GGX and multiple-scattering energy compensation; the image-based lighting gains the coat's second specular sample, a sheen lookup table and the anisotropic bent normal. Each lobe is a program variant, so a material pays only for the lobes it uses, and the meshlet variants follow. |
 | J74d. Transmission and volume | Rough refraction through a thin or thick surface from a copy of the opaque pass's colour, with Beer's law attenuation, on the transparent pass ([transparency](rendering-effects.md#transparency)). |
 | J74e. Subsurface | Blender's subsurface weight and radius mapped to the pre-integrated skin of [J58](#j58), for faces; general subsurface (wax, marble) stays out until a scene asks. |

@@ -26,6 +26,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/MaterialValues.h>
 #include <jettison/math/Tangents.h>
 
 namespace Jettison::Geometry
@@ -797,24 +798,31 @@ void CheckMaterialSets(
 		{ return primitive.findAttribute(name) == primitive.attributes.end(); };
 		const fastgltf::Material &material = asset.materials.at(*primitive.materialIndex);
 		const bool hasSets = !lacks("TEXCOORD_0");
-		const auto check = [&](const auto &texture, std::string_view slot)
+		const auto checkSet = [&](std::size_t texCoord, std::string_view slot)
 		{
-			if (!texture || (texture->texCoordIndex == 0 && !hasSets))
+			if (texCoord == 0 && !hasSets)
 				return;
-			const std::string name = std::format("TEXCOORD_{}", texture->texCoordIndex);
+			const std::string name = std::format("TEXCOORD_{}", texCoord);
 			if (lacks(name))
 				throw Error(
-				    source,
-				    std::format(
-				        "material '{}' reads texture coordinate set {} for its {} texture, "
-				        "and mesh '{}' primitive {} has no {} (uvSets in {})",
-				        material.name, texture->texCoordIndex, slot, mesh.name, index, name, settings));
+				    source, std::format(
+				                "material '{}' reads texture coordinate set {} for its {} texture, "
+				                "and mesh '{}' primitive {} has no {} (uvSets in {})",
+				                material.name, texCoord, slot, mesh.name, index, name, settings));
+		};
+		const auto check = [&](const auto &texture, std::string_view slot)
+		{
+			if (texture)
+				checkSet(texture->texCoordIndex, slot);
 		};
 		check(material.pbrData.baseColorTexture, "base colour");
 		check(material.pbrData.metallicRoughnessTexture, "metallic-roughness");
-		check(material.normalTexture, "normal");
 		check(material.occlusionTexture, "occlusion");
 		check(material.emissiveTexture, "emissive");
+
+		// The normal map's and the extensions', which a library material takes (MaterialValues.h).
+		for (const MaterialTextureUse &use : MaterialTextures(material))
+			checkSet(use.texCoord, use.slot);
 		if (library.empty())
 			continue;
 		const LibraryMaterial &bound = library[*primitive.materialIndex];

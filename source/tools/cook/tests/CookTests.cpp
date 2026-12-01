@@ -7,6 +7,7 @@
 #include <unistd.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <atomic>
@@ -18,6 +19,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -1150,15 +1152,218 @@ TEST_CASE("A 16-bit data image is rounded to the 8 bits it is encoded in, not tr
 }
 
 
-TEST_CASE("A model that uses a material extension is refused, naming it")
+TEST_CASE("A model that uses a material extension the library does not take is refused, naming it")
 {
 	const Fixture fixture{"material-extensions"};
 	EditModel(
 	    fixture, R"({"asset":{"version":"2.0"},)",
-	    R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_clearcoat"],)");
+	    R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_iridescence"],)");
 	const Cook::CookReport report = fixture.Run();
 	CHECK(Mentions(
 	    report.refusals,
-	    "models/terrain.gltf: it uses the material extension KHR_materials_clearcoat"));
+	    "models/terrain.gltf: it uses the material extension KHR_materials_iridescence"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
+}
+
+
+namespace
+{
+// The terrain's material with its normal map and every material extension a library material takes
+// (J74b), a texture each: the images in files of the model's own, named for the map words that set
+// their colour space. Image 1 is a normal map, 2 holds data, 3 to 5 colour.
+void UseEveryExtension(const Fixture &fixture)
+{
+	for (const char *name :
+	     {"trim-normal", "trim-mask", "trim-specular-color", "trim-sheen-color",
+	      "trim-diffuse-transmission-color"})
+		WritePng(fixture.source / "models" / "textures" / (std::string{name} + ".png"), 0);
+	EditModel(
+	    fixture, R"("images":[{"uri":"textures/terrain-color.png"}],"textures":[{"source":0}],)",
+	    R"("images":[{"uri":"textures/terrain-color.png"},{"uri":"textures/trim-normal.png"},)"
+	    R"({"uri":"textures/trim-mask.png"},{"uri":"textures/trim-specular-color.png"},)"
+	    R"({"uri":"textures/trim-sheen-color.png"},)"
+	    R"({"uri":"textures/trim-diffuse-transmission-color.png"}],)"
+	    R"("textures":[{"source":0},{"source":1},{"source":2},{"source":3},{"source":4},{"source":5}],)");
+	EditModel(
+	    fixture, R"({"asset":{"version":"2.0"},)",
+	    R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_emissive_strength",)"
+	    R"("KHR_materials_ior","KHR_materials_specular","KHR_materials_clearcoat",)"
+	    R"("KHR_materials_sheen","KHR_materials_anisotropy","KHR_materials_transmission",)"
+	    R"("KHR_materials_volume","KHR_materials_diffuse_transmission"],)");
+	EditModel(
+	    fixture, R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}})",
+	    R"("pbrMetallicRoughness":{"baseColorTexture":{"index":0}},)"
+	    R"("normalTexture":{"index":1,"scale":0.5},"extensions":{)"
+	    R"("KHR_materials_emissive_strength":{"emissiveStrength":3},)"
+	    R"("KHR_materials_ior":{"ior":1.25},)"
+	    R"("KHR_materials_specular":{"specularFactor":0.5,"specularTexture":{"index":2},)"
+	    R"("specularColorFactor":[0.25,0.5,0.75],"specularColorTexture":{"index":3}},)"
+	    R"("KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatTexture":{"index":2},)"
+	    R"("clearcoatRoughnessFactor":0.25,"clearcoatRoughnessTexture":{"index":2},)"
+	    R"("clearcoatNormalTexture":{"index":1,"scale":0.125}},)"
+	    R"("KHR_materials_sheen":{"sheenColorFactor":[0.125,0.25,0.5],)"
+	    R"("sheenColorTexture":{"index":4},"sheenRoughnessFactor":0.625,)"
+	    R"("sheenRoughnessTexture":{"index":2}},)"
+	    R"("KHR_materials_anisotropy":{"anisotropyStrength":0.75,"anisotropyRotation":1.5,)"
+	    R"("anisotropyTexture":{"index":2}},)"
+	    R"("KHR_materials_transmission":{"transmissionFactor":0.875,"transmissionTexture":{"index":2}},)"
+	    R"("KHR_materials_volume":{"thicknessFactor":2,"thicknessTexture":{"index":2},)"
+	    R"("attenuationDistance":4,"attenuationColor":[0.5,0.25,1]},)"
+	    R"("KHR_materials_diffuse_transmission":{"diffuseTransmissionFactor":0.375,)"
+	    R"("diffuseTransmissionTexture":{"index":2},)"
+	    R"("diffuseTransmissionColorFactor":[0.875,0.75,0.5],)"
+	    R"("diffuseTransmissionColorTexture":{"index":5}}})");
+}
+
+
+// A cooked library material's parameters by name, and its textures' paths by slot.
+struct CookedLibrary
+{
+	explicit CookedLibrary(const fs::path &path)
+	{
+		const YAML::Node node = YAML::LoadFile(path.string());
+		for (const YAML::Node &parameter : node["parameters"])
+			parameters[parameter["name"].as<std::string>()] =
+			    parameter["value"].as<std::vector<float>>();
+		for (const YAML::Node &texture : node["textures"])
+		{
+			paths[texture["slot"].as<std::string>()] = texture["path"].as<std::string>();
+			roles[texture["slot"].as<std::string>()] =
+			    texture["uv"] ? texture["uv"].as<std::string>() : std::string{};
+		}
+	}
+
+	std::map<std::string, std::vector<float>> parameters;
+	std::map<std::string, std::string> paths;
+	std::map<std::string, std::string> roles;
+};
+} // namespace
+
+
+TEST_CASE(
+    "A glTF material's normal map and material extensions are read into its library material, with "
+    "their textures")
+{
+	const Fixture fixture{"principled"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	UseEveryExtension(fixture);
+	REQUIRE(fixture.Run().refusals.empty());
+
+	// The GLB binds the library material the cook made beside it, and every value is the glTF's.
+	const std::string derived = "models/terrain.panel.material.yaml";
+	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
+	const CookedLibrary library{fixture.output / derived};
+	using Values = std::vector<float>;
+	CHECK(library.parameters.size() == 11);
+	CHECK(library.parameters.at("normalScale") == Values{0.5f, 0, 0, 0});
+	CHECK(library.parameters.at("emissiveStrength") == Values{3, 0, 0, 0});
+	CHECK(library.parameters.at("ior") == Values{1.25f, 0, 0, 0});
+	CHECK(library.parameters.at("specular") == Values{0.25f, 0.5f, 0.75f, 0.5f});
+	CHECK(library.parameters.at("clearcoat") == Values{0.75f, 0.25f, 0.125f, 0});
+	CHECK(library.parameters.at("sheen") == Values{0.125f, 0.25f, 0.5f, 0.625f});
+	CHECK(library.parameters.at("anisotropy") == Values{0.75f, 1.5f, 0, 0});
+	CHECK(library.parameters.at("transmission") == Values{0.875f, 0, 0, 0});
+	CHECK(library.parameters.at("thickness") == Values{2, 0, 0, 0});
+	CHECK(library.parameters.at("volume") == Values{0.5f, 0.25f, 1, 4});
+	CHECK(library.parameters.at("diffuseTransmission") == Values{0.875f, 0.75f, 0.5f, 0.375f});
+
+	// Its textures are the images the glTF names, as the KTX 2 files the cook makes of them loose.
+	CHECK(library.paths.size() == 13);
+	const std::string textures = "models/textures/";
+	CHECK(library.paths.at("normal") == textures + "trim-normal.ktx2");
+	CHECK(library.paths.at("clearcoatNormal") == textures + "trim-normal.ktx2");
+	for (const char *slot :
+	     {"specular", "clearcoat", "clearcoatRoughness", "sheenRoughness", "anisotropy", "transmission",
+	      "thickness", "diffuseTransmission"})
+		CHECK(library.paths.at(slot) == textures + "trim-mask.ktx2");
+	CHECK(library.paths.at("specularColor") == textures + "trim-specular-color.ktx2");
+	CHECK(library.paths.at("sheenColor") == textures + "trim-sheen-color.ktx2");
+	CHECK(
+	    library.paths.at("diffuseTransmissionColor") ==
+	    textures + "trim-diffuse-transmission-color.ktx2");
+	for (const auto &[slot, path] : library.paths)
+	{
+		CAPTURE(slot);
+		CHECK(IsKtx2(Read(fixture.output / path)));
+		CHECK(library.roles.at(slot).empty());
+	}
+	CHECK(Primaries(Read(fixture.output / library.paths.at("normal"))) == 0);
+	CHECK(Primaries(Read(fixture.output / library.paths.at("sheenColor"))) == 1);
+
+	// Unchanged, nothing is cooked again; with the extensions gone, the material is the file's, and the
+	// one the cook made is deleted.
+	const Cook::CookReport again = fixture.Run();
+	CHECK(again.cooked.empty());
+	CHECK(fs::exists(fixture.output / derived));
+	EditModel(fixture, R"("normalTexture":{"index":1,"scale":0.5},"extensions":{)", R"("unused":{)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+	CHECK(!fs::exists(fixture.output / derived));
+}
+
+
+TEST_CASE("A library material file's own values and textures stand over the glTF material's")
+{
+	const Fixture fixture{"principled-file"};
+	WriteText(
+	    fixture.source / "materials" / "panel.material.yaml",
+	    "version: 1\nprogram: mesh\nparameters:\n  - name: ior\n    value: [2, 0, 0, 0]\n"
+	    "textures:\n  - slot: normal\n    path: textures/panel-normal.png\n");
+	WritePng(fixture.source / "textures" / "panel-normal.png", 0);
+	UseEveryExtension(fixture);
+	REQUIRE(fixture.Run().refusals.empty());
+	const CookedLibrary library{fixture.output / "models" / "terrain.panel.material.yaml"};
+	CHECK(library.parameters.at("ior") == std::vector<float>{2, 0, 0, 0});
+
+	// The file's normal map is its own, and the glTF's scale is for the glTF's map.
+	CHECK(library.paths.at("normal") == "textures/panel-normal.ktx2");
+	CHECK(!library.parameters.contains("normalScale"));
+	CHECK(library.paths.at("clearcoatNormal") == "models/textures/trim-normal.ktx2");
+	CHECK(library.parameters.contains("clearcoat"));
+
+	// A library material of another program takes none of it, nor does the cook make one.
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: glass\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+	CHECK(!fs::exists(fixture.output / "models" / "terrain.panel.material.yaml"));
+}
+
+
+TEST_CASE(
+    "A glTF material's texture set is the role of its library material's texture, and its image a file")
+{
+	const Fixture fixture{"principled-sets"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	UseEveryExtension(fixture);
+	EditModel(
+	    fixture, R"("sheenColorTexture":{"index":4})",
+	    R"("sheenColorTexture":{"index":4,"texCoord":1})");
+	CHECK(
+	    Mentions(fixture.Run().refusals, "reads texture coordinate set 1 for its sheenColor texture"));
+
+	EditModel(fixture, R"("TEXCOORD_0":1)", R"("TEXCOORD_0":1,"TEXCOORD_1":1)");
+	WriteText(fixture.source / "models" / "terrain.gltf.yaml", "version: 1\nuvSets: [unique, trim]\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	const CookedLibrary library{fixture.output / "models" / "terrain.panel.material.yaml"};
+	CHECK(library.roles.at("sheenColor") == "trim");
+	CHECK(library.roles.at("normal") == "unique");
+
+	// An image inside the file has no path for a library material to name.
+	const std::vector<std::byte> png = Read(fixture.source / "models" / "textures" / "trim-normal.png");
+	constexpr std::string_view kDigits =
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	std::string encoded;
+	for (std::size_t at = 0; at < png.size(); at += 3)
+	{
+		const std::size_t left = std::min<std::size_t>(3, png.size() - at);
+		std::uint32_t word = 0;
+		for (std::size_t byte = 0; byte < 3; ++byte)
+			word = (word << 8) | (byte < left ? std::to_integer<std::uint32_t>(png[at + byte]) : 0u);
+		for (std::size_t digit = 0; digit < 4; ++digit)
+			encoded += digit <= left ? kDigits[(word >> (18 - (6 * digit))) & 63u] : '=';
+	}
+	EditModel(
+	    fixture, R"({"uri":"textures/trim-normal.png"})",
+	    R"({"uri":"data:image/png;base64,)" + encoded + R"("})");
+	CHECK(Mentions(fixture.Run().refusals, "which its library material cannot name"));
 }
