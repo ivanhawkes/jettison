@@ -333,8 +333,8 @@ Each is placed by the first scene or screen that needs it, and changes no data o
 
 - Rigs of a vehicle's own (landing gear, a hatch), which the docks' vehicle proxies lack.
 
-A glTF clip's events and cross-fades between clips moved to the characters track ([J54](#j54),
-[J53](#j53)).
+A glTF clip's events moved to the characters track ([J54](#j54)); cross-fades between clips moved
+there too and are done ([J53](history.md#j53)).
 
 **What exists.** Rigs and their clips from glTF
 (`source/engine/animation/include/jettison/animation/Rig.h`), and where a berth's clamps grip a
@@ -566,7 +566,7 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
 2026-11-29 ([current deliveries](#current-deliveries)), and both are done ([J51](history.md#j51),
-[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](#j74), its first step done the same day ([J52a](history.md#j52a)); the rest is scheduled apart from the
+[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](#j74), its first step done the same day ([J52a](history.md#j52a)), as was J53 ([J53](history.md#j53)); the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
@@ -577,7 +577,7 @@ MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbe
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
 | <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52a**, done 2026-12-01 ([history](history.md#j52a)): glTF morph targets read, sparse included, cooked to every level with tangent deltas, and morphed in the deform pass before the skin; weight tracks; weights set by name, from code and the console; morph-only draws culled by bounds widened by their weights; exit criterion met. **J52b**, done 2026-12-01 ([history](history.md#j52b)): wrinkle maps, regions read from the mesh's extras and weighted from the shapes, their own keyed channels and a set value by instance, drawn by `mesh`'s wrinkles variant; exit criterion met. **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). **J52d:** tag-based control: tags on a character choose its clips, layers, shape and wrinkle weights through a control file. | J51; J52c and J52d J53 | J52d's tags are set by [J22](#j22)'s sequences |
-| <a id="j53"></a>J53. Poses, cross-fades and layers | Clips sampled to poses and blended; a changed clip fades from the current pose; layers by joint mask. | J51 | Takes [J20](#j20)'s cross-fade row |
+| <a id="j53"></a>J53. Poses, cross-fades and layers | Done 2026-12-01 ([history](history.md#j53)): clips sampled to local poses with a cover per value and blended to the bit in any order; a changed clip fades from the pose its player is in, a fade part-way included; layers by joint mask; joint matrices, shape and wrinkle weights made once from the final pose; exit criterion met. | J51 | Took [J20](#j20)'s cross-fade row |
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Events in cooked glTF clips; foot contacts and each clip's speed found by the cook. | J37, J53 | Takes [J20](#j20)'s glTF-clip-events row |
 | <a id="j55"></a>J55. Blend spaces | 1D and 2D blend spaces in files, kept in step on sync markers, at a rate matched to speed; the ground sample's walker. | J54 | — |
 | <a id="j57"></a>J57. Lip sync at cook time | Folded into J52c on 2026-12-01: lip sync is authored in Blender and replayed; the cook runs no lip-sync tool. | — | — |

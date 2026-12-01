@@ -101,7 +101,7 @@ targets' names (`RigMesh::shapes`, `Geometry::GltfFile::TargetNames`) and their 
 (`RigMesh::weights`): the node's own `weights`, or else its mesh's, or zeros, so two nodes sharing a
 mesh keep their own. A glTF weights channel is read as a track for each target of its node's mesh,
 glTF's runs of every target's weight at each key taken apart. The game's code sets weights by name
-with an `Animation::ShapeWeightsComponent` on the entity, over what its clip or its rest gives, on
+with an `Animation::ShapeWeightsComponent` on the entity, over what its clips, its layers or its rest give, on
 every mesh node with a shape of that name; a mesh without the name ignores it, and while the
 component is on the entity its rig is posed every frame. It is presentation's and no scene file
 holds it. The console's `shape <entity> <name> <weight> | off` sets one on the scene's entity of that
@@ -113,11 +113,15 @@ their shapes' places, with their gains, in shape order, and its own channel, the
 `wrinkle.<region>`, if the mesh has one. A name under `wrinkle.` given to
 `ShapeWeightsComponent` is added to its region's weight rather than set over the channel's.
 
-Each frame, the update advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and
-holding one that does not loop at its end. It then calls `Rig::EvaluatePose`, which writes a pose for
+Each frame, the update calls `Animation::PoseRig`, on the worker pool, each rig on one thread. It
+advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and holding one that does
+not loop at its end, and samples its clip to a local pose, faded from the pose the player was in when
+its clip changed; lays that over the rest, then each layer of an `AnimationLayersComponent` over it
+in order, on its joints ([poses, cross-fades and layers](characters.md#poses-cross-fades-and-layers));
+and from the result `Rig::MeshPoses` writes a pose for
 each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file;
 for a node with a skin, a matrix for each joint, relative to the node; and its shapes' weights, the
-clip's weight tracks of its node over its rest weights and the component's over both, for the
+pose's and the component's over them, for the
 renderer's [deform pass](rendering.md#the-deform-pass); and its regions' weights (`MeshPose::regions`),
 each its drivers' weights times their gains, plus its channel's and the component's, clamped to 0
 to 1, its channel's own weight then 0. So a clip also moves a mesh with no skin: its node is
@@ -448,12 +452,11 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A glTF clip has no events, and a clip changed part-way starts from the new clip's first pose
-  rather than blending from where the rig is: [J54](roadmap.md#j54) and [J53](roadmap.md#j53).
+- A glTF clip has no events: [J54](roadmap.md#j54).
 - A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
-- No blend spaces, layers or IK, and blend shapes driven by clips and names alone, not yet by tags,
-  lip sync or wrinkle maps: planned in [characters](characters.md), J52 to J60.
+- No blend spaces or IK, and clips, layers and shapes chosen by the game's code alone, not yet by
+  tags or lip sync: planned in [characters](characters.md), J52 to J60.
 
 ## Decisions
 

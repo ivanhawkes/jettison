@@ -796,6 +796,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   clip moves the simulation, so animation stays presentation. [Characters](characters.md)
 - **Players, cross-fades and layers, chosen by the game's code** (2026-11-25, the user's). No
   animation state machine or graph is built. [Characters](characters.md)
+- **A pose covers what its clips move; a fade starts from the player's own pose, held** (2026-12-01,
+  J53). Each value of a pose carries a cover, so a layer moves only what its clip moves (a face layer
+  of weight tracks needs no mask) and a fade to no clip hands a value back to the layer below rather
+  than pulling it to the rest; one cover a node, its translation, rotation and scale together, as a
+  clip moves a joint. A player fades from its own pose as it was at the change, a fade part-way
+  included, not from the rig's final pose, which its layers would then lay twice; a player's first
+  clip does not fade, so a scene opens on its clips' poses. A blend is summed from its heaviest pose,
+  a tie by its place in its list, so no order of evaluation changes a bit.
+  [Poses, cross-fades and layers](characters.md#poses-cross-fades-and-layers)
 - **Animation is authored in Blender; the engine replays it** (2026-12-01, the user's). Shapes,
   rigs, clips, lip sync and wrinkle weights are made in Blender and exported; the engine builds no
   tool that makes animation (no shape generation, no lip-sync solving). It replays what was authored,

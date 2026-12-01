@@ -271,7 +271,8 @@ How: [animation and cinematics](animation.md).
 | Tag-based animation control | Open | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](roadmap.md#j52)) |
 | Animation authoring tools | Out | Shapes, rigs, clips, lip sync and wrinkle weights are made in Blender; the engine replays them (decided 2026-12-01) |
 | Blend shapes | In | glTF morph targets, driven by clips and by the game's code by name ([J52a](history.md#j52a)), and wrinkle maps weighted from them ([J52b](history.md#j52b)); driven by tags and by lip sync still open ([J52](roadmap.md#j52), [characters](characters.md)) |
-| Blend spaces, cross-fades, layers | Open | 1D and 2D blend spaces kept in step on sync markers, cross-fades and layers by joint mask ([J53](roadmap.md#j53) to [J55](roadmap.md#j55)) |
+| Cross-fades, layers | In | Local poses blended, a changed clip faded from the current pose, and layers by joint mask ([J53](history.md#j53)) |
+| Blend spaces | Open | 1D and 2D blend spaces kept in step on sync markers ([J54](roadmap.md#j54), [J55](roadmap.md#j55)) |
 | Root motion | Out | Animation never moves the simulation; locomotion plays in place, its rate matched to the controller's speed |
 | Animation state machines and graphs | Out | The game's code chooses what each layer plays |
 | Lip sync | Open | Authored in Blender as a clip of shape weights, replayed in step with the voice ([J52c](roadmap.md#j52)) |

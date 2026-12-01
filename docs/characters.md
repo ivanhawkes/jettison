@@ -78,7 +78,7 @@ had been going to replay only what Blender baked.
 | Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](history.md#j51)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
 | Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](history.md#j52b)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
-| Playback | One clip per entity (`AnimationPlayerComponent`), no blending; a changed clip starts from its first pose ([J20](roadmap.md#j20)) | `animation/Components.h` |
+| Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
 | Materials | glTF metallic-roughness and materials as data; no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
@@ -148,7 +148,7 @@ A model may have several mesh nodes, each with its own skin or none, sharing one
 - **Read.** The cooked reader takes each primitive's targets (positions, normals, tangents), sparse or not, the default weights and `targetNames`. A node's own `weights` override its mesh's, so two nodes sharing one mesh keep their own authored shapes; weights are held per mesh node, and an animation's weights channel moves its own node's. A model whose targets have no names gets `0`, `1` and so on, with a warning.
 - **Cooked.** The cook remaps the targets with the vertices whenever it reorders them (vertex cache and fetch optimisation), keeps them on every level of detail (`meshopt_simplify` keeps a subset of the original vertices, so their deltas carry over), quantises them as `KHR_mesh_quantization` allows, and makes tangent deltas by running MikkTSpace on each target's shape and subtracting the base's, both over the base's vertices as they are, a vertex MikkTSpace would split on the shape alone taking the first. As built (J52a): position deltas stay float, since 16 bits would need a dequantising scale only a node's transform carries, which a skinned mesh's glTF ignores; normal and tangent deltas are 16 bits where every one is within [-1, 1], float otherwise ([the cooked model](rendering.md#the-cooked-model)).
 - **Stored by vertex, sparse.** Shapes touch few vertices (a blink, a jaw). The model's deltas are laid out by vertex: for each vertex, the list of shapes that move it and their deltas. The deform pass reads a vertex's own list and multiplies each delta by its shape's weight. That needs no atomics and does no work for vertices no shape moves. As built (J52a), they follow the model's sets in its stream buffer, and a draw's weights ride in the frame's skin palette after its joints, sixteen to a matrix's place, so the pass binds nothing new ([the deform pass](rendering.md#the-deform-pass)).
-- **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override a layer's value for that name while set; until layers come (J53), they override the clip's and the rest weights, and the console's `shape` line sets one ([animation](animation.md#a-gltf-models-rig)).
+- **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override the layers' value for that name while set ([J53](history.md#j53)), and the console's `shape` line sets one ([animation](animation.md#a-gltf-models-rig)).
 - **Bounds.** A skinned draw is never culled, as today. A morphed draw that is not skinned has its bounds made each frame from its current weights: the rest bounds widened by each shape's longest position delta times the absolute value of its weight. That holds for any weight, negative or above one, which glTF does not forbid and cubic tracks overshoot to. As built (J52a), the longest delta is measured from the deltas as the model reads them, not taken from the min and max glTF requires of a `POSITION` target, which a file need not have right.
 
 ### Wrinkle maps
@@ -205,7 +205,7 @@ on its own.
     which glTF reads as zeros and which takes no bytes: the target is not dropped outright, since the
     weights channel Blender exports has a value for every target. The reader takes a view-less
     accessor as a morph target's, as Blender's "omit sparse accessor if empty" writes one.
-  - *Weighed.* `Rig::EvaluatePose` writes each mesh node's region weights (`MeshPose::regions`):
+  - *Weighed.* `Rig::MeshPoses` writes each mesh node's region weights (`MeshPose::regions`):
     the drivers' weights times their gains, summed in shape order whatever the file's (`RigRegion`),
     plus the channel's weight, plus what `ShapeWeightsComponent` sets under `wrinkle.<region>`
     (added, not in the channel's place), clamped to 0 to 1; the channel's own weight is then 0, so it
@@ -312,10 +312,12 @@ One compute pass, early in the frame, writes each animated instance's posed vert
 
 ### Poses, cross-fades and layers
 
-- **A pose** is each node's local translation, rotation and scale, with the model's shape weights. Sampling a clip writes a pose; joint matrices are made from the final pose once.
-- **Blending** is a weighted sum. Translations, scales and weights are summed by weight. Rotations are summed after each is turned into the hemisphere of the heaviest pose's rotation, then normalised; an exact tie in weight goes to the pose listed first in the blend space's file or the layer list, which is fixed. So the result does not depend on the order poses are evaluated in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, and a blend space whose samples differ that much at a joint is reported when it is loaded.
-- **Cross-fades** take J20's row: a player's clip changed part-way fades from the pose the rig is in, over a time the change gives.
-- **Animation layers** (not a scene's [layer](glossary.md#layer)) are listed on the entity, each a source (a clip or a blend space), a weight and a joint mask, applied in order. A mask names joints and their children. A face layer moves only shape weights, so it needs no mask: weight tracks and joint tracks do not meet.
+Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`.
+
+- **A pose** (`Animation::Pose`) is each node's local translation, rotation and scale, with the model's shape weights, and for each value a cover: 1 where the pose's clips move it, 0 where the rest holds. Sampling a clip writes a pose (`Rig::SampleClip`); joint matrices, shape weights and wrinkle region weights are made from the final pose once (`Rig::MeshPoses`), so the region weights follow the blended shapes and their channels.
+- **Blending** (`BlendPoses`) is a weighted sum, normalised. Each value is summed at its pose's weight times its cover, so a pose that does not move a value leaves it to the others. Rotations are summed after each is turned into the hemisphere of the rotation weighed heaviest there, then normalised. The poses are summed from the heaviest, an exact tie in weight going to the pose with the lower place in its list (a fade's: what it fades from first; a blend space's: its file's order), which is fixed. So the result is the same to the bit whatever order the poses are given in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, and a blend space whose samples differ that much at a joint is reported when it is loaded.
+- **Cross-fades** take J20's row: a player's clip changed part-way fades from the pose the player is in, held as it was at the change, a fade part-way included, the new clip's weight rising evenly over `fadeTime` (0.2 s unless the change gives its own; 0 cuts). A player's first clip does not fade, so a scene opens on its clips' poses. A change to no clip fades its cover out, handing the values back to what is below.
+- **Animation layers** (not a scene's [layer](glossary.md#layer); `AnimationLayersComponent`) are listed on the entity, each a player, a weight and the joints it moves, applied in order over the entity's `AnimationPlayerComponent` (`ApplyLayer`). A mask names joints and their children (`Rig::JointMask`); no names is every joint. A layer moves only what its clip covers, so a face layer of weight tracks needs no mask: weight tracks and joint tracks do not meet. The masks of shapes are J52d's. `ShapeWeightsComponent`'s names override the layers' result.
 - **The game's code** picks what each layer plays. No state machine or graph is built.
 
 ### Sync markers and clip speed
@@ -499,6 +501,8 @@ J57 folded in (2026-12-01): nothing is cooked from audio.
 
 ### J53. Poses, cross-fades and layers
 
+Done on 2026-12-01 ([history](history.md#j53)).
+
 - **Delivers.**
   - Local poses and their blend.
   - Cross-fades on a changed clip (J20's row).
@@ -506,7 +510,7 @@ J57 folded in (2026-12-01): nothing is cooked from audio.
   - Joint matrices made once from the final pose.
 - **Exit criterion.**
   - The animation suite proves the blend gives the same result for every order of its poses, ties included, and is normalised.
-  - A cross-fade starts from the current pose.
+  - A cross-fade starts from the current pose, a fade part-way through another included.
   - A masked layer leaves the other joints as the layer below has them.
   - The existing clip reference views unchanged.
 
@@ -656,7 +660,7 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
 
 | Item | How |
 | --- | --- |
-| [J20](roadmap.md#j20) | Its glTF-clip-events row moves to J54 and its cross-fade row to J53; its clamps and vehicle rigs stay |
+| [J20](roadmap.md#j20) | Its glTF-clip-events row moves to J54 and its cross-fade row to J53, done ([J53](history.md#j53)); its clamps and vehicle rigs stay |
 | [J37](history.md#j37) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
 | [J40](history.md#j40) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](roadmap.md#j42) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
