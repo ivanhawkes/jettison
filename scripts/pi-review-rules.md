@@ -25,7 +25,6 @@ Earlier local reviews reported issues that were not in the code. So:
 
 - Do not edit, create or delete tracked files, and do not commit. Write only under the review's directory.
 - Do not run scripts/ci.sh, scripts/tidy.sh, scripts/capture.sh, a clean or full-width build, or anything else that opens a window or starts Xvfb.
-- Do not read or search ./asciinema, or any commit that only adds recordings.
 
 ## Read before judging
 

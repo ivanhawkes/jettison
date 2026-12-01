@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 #
 # A Claude Code session in this repository, recorded with asciinema to ~/asciinema/jettison-NNNN.cast,
-# numbered one past the highest recording there or already shipped to asciinema/ here
-# (jettison-0000.cast first). The session is named jettison-NNNN after its recording, so the two can be
-# matched later. Recordings stay outside the repository while you work; you move them into asciinema/
-# here and commit them in batches.
+# numbered one past the highest recording there (jettison-0000.cast first). The session is named
+# jettison-NNNN after its recording, so the two can be matched later. Recordings stay outside the
+# repository.
 #
 #   scripts/record-claude.sh [claude arguments...]
 set -euo pipefail
@@ -15,8 +14,7 @@ mkdir -p "$directory"
 
 next=0
 shopt -s nullglob
-for recording in "$directory"/jettison-[0-9][0-9][0-9][0-9]*.cast \
-    asciinema/jettison-[0-9][0-9][0-9][0-9]*.cast; do
+for recording in "$directory"/jettison-[0-9][0-9][0-9][0-9]*.cast; do
     number="${recording##*/jettison-}"
     number="${number%.cast}"
     [[ $number =~ ^[0-9]+$ ]] || continue
