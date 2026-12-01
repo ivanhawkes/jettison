@@ -700,6 +700,9 @@ TEST_CASE("A cooked mesh's tangents follow glTF's convention: V down the image, 
 {
 	// A triangle in the XY plane facing +Z, U along +X and V (down the image) towards -Y, so the
 	// image's up is +Y: the tangent is +X and the bitangent, cross(normal, tangent) * w, +Y for w = 1.
+	// MikkTSpace on glTF's V as it is gives w = -1, its bitangent down the image, against glTF's normal
+	// maps' green; Blender 5.2.3 exports a plane laid out so with w = 1 (measured 2026-12-02), as
+	// three.js negates MikkTSpace's sign for glTF.
 	const std::string text = std::string{R"({"asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],
 		"buffers": [{"byteLength": 96, "uri": "data:application/octet-stream;base64,)"} +
 	                         "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/"
@@ -729,6 +732,64 @@ TEST_CASE("A cooked mesh's tangents follow glTF's convention: V down the image, 
 		    ++count;
 	    });
 	CHECK(count == 3);
+}
+
+
+TEST_CASE("A cooked mesh's tangents are made on the texture coordinate set its normal map reads")
+{
+	// The triangle above with a second set, U along +Y and V along +X, which its material's normal
+	// map reads: the tangent is +Y, and the bitangent, against V, -X for w = 1.
+	const std::string text = std::string{R"({"asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],
+		"buffers": [{"byteLength": 96, "uri": "data:application/octet-stream;base64,)"} +
+	                         "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/"
+	                         "AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AACAPwAAAAAAAAAA" +
+	                         R"("}, {"byteLength": 24,
+			"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAgD8AAAAA"}],
+		"bufferViews": [{"buffer": 0, "byteLength": 96}, {"buffer": 1, "byteLength": 24}],
+		"accessors": [
+			{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+			{"bufferView": 0, "byteOffset": 36, "componentType": 5126, "count": 3, "type": "VEC3"},
+			{"bufferView": 0, "byteOffset": 72, "componentType": 5126, "count": 3, "type": "VEC2"},
+			{"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
+		"images": [{"uri": "data:image/png;base64,AAAA"}], "textures": [{"source": 0}],
+		"materials": [{"name": "relief", "normalTexture": {"index": 0, "texCoord": 1}}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2,
+			"TEXCOORD_1": 3}, "material": 0}]}],
+		"scenes": [{"nodes": [0]}], "scene": 0})";
+	std::vector<std::byte> bytes(text.size());
+	std::memcpy(bytes.data(), text.data(), text.size());
+	const auto tangentOf = [](const std::vector<std::byte> &cooked)
+	{
+		const auto file = Geometry::GltfFile::Parse(cooked, "relief.gltf");
+		const auto &primitive = file->Asset().meshes[0].primitives[0];
+		const auto attribute = primitive.findAttribute("TANGENT");
+		REQUIRE(attribute != primitive.attributes.end());
+		std::vector<glm::vec4> tangents;
+		fastgltf::iterateAccessor<glm::vec4>(
+		    file->Asset(), file->Asset().accessors[attribute->accessorIndex],
+		    [&](glm::vec4 tangent) { tangents.push_back(tangent); });
+		REQUIRE(tangents.size() == 3);
+		for (const glm::vec4 &tangent : tangents)
+			CHECK(tangent == tangents.front());
+		return tangents.front();
+	};
+	const auto source = Geometry::GltfFile::Parse(bytes, "relief.gltf");
+	const Geometry::SetRoles roles{{"unique", "trim"}, {}, {}};
+	const glm::vec4 byGltf = tangentOf(Geometry::CookModel(*source, {}, "key", {}, roles));
+	CHECK(byGltf.x == doctest::Approx(0.0f).epsilon(0.001));
+	CHECK(byGltf.y == doctest::Approx(1.0f).epsilon(0.001));
+	CHECK(byGltf.w == 1.0f);
+
+	// A library material's normal map reads its set by role, which stands over the glTF's.
+	const auto withRole = [&](const char *role)
+	{
+		const Geometry::LibraryMaterial library{"materials/relief.material.yaml", {role}, {}, role};
+		return tangentOf(Geometry::CookModel(*source, {}, "key", {}, roles, {&library, 1}));
+	};
+	CHECK(withRole("trim").y == doctest::Approx(1.0f).epsilon(0.001));
+	const glm::vec4 byUnique = withRole("unique");
+	CHECK(byUnique.x == doctest::Approx(1.0f).epsilon(0.001));
+	CHECK(byUnique.w == 1.0f);
 }
 
 
@@ -2275,20 +2336,21 @@ TEST_CASE(
 	const auto source = Geometry::GltfFile::Parse(std::as_bytes(std::span{model}), "library.gltf");
 	CHECK(source->LibraryMaterial(0).empty());
 
-	const std::vector<Geometry::LibraryMaterial> unique{{"materials/hull.material.yaml", {""}, ""}};
+	const std::vector<Geometry::LibraryMaterial> unique{{"materials/hull.material.yaml", {""}, "", {}}};
 	const auto cooked = Geometry::CookModel(*source, {}, "key", {}, roles, unique);
 	CHECK(
 	    Geometry::GltfFile::Parse(cooked, "library.glb")->LibraryMaterial(0) ==
 	    "materials/hull.material.yaml");
 
-	const std::vector<Geometry::LibraryMaterial> trim{{"materials/hull.material.yaml", {"trim"}, ""}};
+	const std::vector<Geometry::LibraryMaterial> trim{
+	    {"materials/hull.material.yaml", {"trim"}, "", {}}};
 	CHECK_THROWS_WITH_AS(
 	    Geometry::CookModel(*source, {}, "key", {}, roles, trim),
 	    doctest::Contains(
 	        "library.gltf: library material materials/hull.material.yaml reads the texture coordinate "
 	        "set 'trim', which mesh '' primitive 1 lacks (its sets' roles in library.gltf.yaml)"),
 	    std::runtime_error);
-	const std::vector<Geometry::LibraryMaterial> wear{{"materials/hull.material.yaml", {}, "wear"}};
+	const std::vector<Geometry::LibraryMaterial> wear{{"materials/hull.material.yaml", {}, "wear", {}}};
 	CHECK_THROWS_WITH_AS(
 	    Geometry::CookModel(*source, {}, "key", {}, roles, wear),
 	    doctest::Contains("reads the colour set 'wear', which mesh '' primitive 0 lacks"),

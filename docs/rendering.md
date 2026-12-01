@@ -369,8 +369,9 @@ program `slots` reads all sixteen slots, one a cell of a grid, its index non-uni
 <a id="normal-maps"></a>**Normal maps.** `mesh`'s `normal` slot is a tangent-space map in glTF's convention (+Y up
 the image, linear), read through the set its slot names like the others, with `normalScale`
 (glTF's `normalTexture.scale`, 1 by default) on its x and y. The tangent is the vertex's, the
-cook's (MikkTSpace, from `TEXCOORD_0`, its sign turned for glTF's V down the image, so a Blender
-export's own tangents agree): a vec4 in `Render::Vertex`, in a meshlet page as a `TANGENT` stream,
+cook's (MikkTSpace, on the set the primitive's normal map reads, as glTF has it, its sign turned for
+glTF's V down the image, so a Blender export's own tangents agree; a primitive's own tangents are
+kept): a vec4 in `Render::Vertex`, in a meshlet page as a `TANGENT` stream,
 and through the deform pass posed as the normal is ([the deform pass](#the-deform-pass)); a mesh
 with none has zeros. The vertex stage passes the tangent's direction at unit length, its sign turned
 over by a transform that mirrors, and the fragment stage makes the bitangent per pixel,
@@ -897,7 +898,7 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   are aligned to 4 bytes in both.
 - **Vertices.** Each source primitive's vertices are stored once, every level reading them: normals
   where it had none (each vertex's face normals summed over the mesh's primitives that share its
-  vertices, `Geometry::SameVertices`, as the renderer makes them for an uncooked file), tangents by MikkTSpace where it has normals and `TEXCOORD_0` and no tangents (which splits
+  vertices, `Geometry::SameVertices`, as the renderer makes them for an uncooked file), tangents by MikkTSpace where it has normals and no tangents, on the set its normal map reads (its library material's normal map's role, or the glTF's `normalTexture.texCoord` uncooked; `TEXCOORD_0` with no map), where it has that set (which splits
   vertices on seams), in vertex-cache order and then in the order they are first fetched. One view
   per attribute, in the codec's attribute mode, its stride padded to whole words:
 

@@ -283,7 +283,7 @@ TEST_CASE(
 	const auto cook = [&](const std::string &sides)
 	{
 		const std::vector<Geometry::LibraryMaterial> library{
-		    {sides, {}, {}}, {"materials/props/crate-frame.material.yaml", {}, {}}};
+		    {sides, {}, {}, {}}, {"materials/props/crate-frame.material.yaml", {}, {}, {}}};
 		return Geometry::GltfFile::Parse(
 		    Geometry::CookModel(*source, {}, "key", {}, {}, library), "crate.glb");
 	};

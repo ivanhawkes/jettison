@@ -296,10 +296,12 @@ void AddNormals(std::vector<Primitive> &primitives, std::span<const std::size_t>
 }
 
 
-void AddTangents(const GltfFile &source, Primitive &primitive)
+// MikkTSpace's tangents on the set the primitive's normal map reads (TangentSet), for a primitive with
+// none of its own.
+void AddTangents(const GltfFile &source, Primitive &primitive, std::size_t set)
 {
 	Stream *pNormals = FindStream(primitive.streams, "NORMAL");
-	Stream *pTexCoords = FindStream(primitive.streams, "TEXCOORD_0");
+	Stream *pTexCoords = FindStream(primitive.streams, std::format("TEXCOORD_{}", set));
 	if (FindStream(primitive.streams, "TANGENT") || !pNormals || !pTexCoords ||
 	    pTexCoords->components != 2)
 		return;
@@ -354,12 +356,12 @@ void AddTangents(const GltfFile &source, Primitive &primitive)
 // (export_morph_tangent off): MikkTSpace's tangents of the target's shape less the base's, both made
 // over the primitive's vertices as they are, so a target's tangent moves only as its shape does,
 // whatever tangents the base was given. A vertex MikkTSpace would split on a shape takes the first of
-// its tangents: the targets' vertices are the base's. None for a primitive without tangents, normals or
-// TEXCOORD_0.
-void AddTargetTangents(const GltfFile &source, Primitive &primitive)
+// its tangents: the targets' vertices are the base's. Made on the set the base's tangents are; none
+// for a primitive without tangents, normals or that set.
+void AddTargetTangents(const GltfFile &source, Primitive &primitive, std::size_t set)
 {
 	const Stream *pNormals = FindStream(primitive.streams, "NORMAL");
-	const Stream *pTexCoords = FindStream(primitive.streams, "TEXCOORD_0");
+	const Stream *pTexCoords = FindStream(primitive.streams, std::format("TEXCOORD_{}", set));
 	if (!FindStream(primitive.streams, "TANGENT") || !pNormals || !pTexCoords ||
 	    pTexCoords->components != 2)
 		return;
@@ -422,6 +424,29 @@ void AddTargetTangents(const GltfFile &source, Primitive &primitive)
 		}
 		target.push_back(std::move(stream));
 	}
+}
+
+
+// The texture coordinate set a primitive's normal map reads, which glTF makes its missing tangents
+// on: its library material's normal map's role, when a library is given, or else its glTF material's
+// normal texture's set; set 0 where it has no normal map, or its role names no set.
+std::size_t TangentSet(
+    const GltfFile &source, const fastgltf::Primitive &primitive,
+    std::span<const LibraryMaterial> library, std::span<const std::string> texCoordRoles)
+{
+	if (!primitive.materialIndex)
+		return 0;
+	if (library.empty())
+	{
+		const auto &normal = source.Asset().materials.at(*primitive.materialIndex).normalTexture;
+		return normal ? normal->texCoordIndex : 0;
+	}
+	const std::optional<std::string> &role = library[*primitive.materialIndex].normalRole;
+	if (!role)
+		return 0;
+	const auto found =
+	    std::ranges::find(texCoordRoles, role->empty() ? std::string{kDefaultTexCoordRole} : *role);
+	return found == texCoordRoles.end() ? 0 : static_cast<std::size_t>(found - texCoordRoles.begin());
 }
 
 
@@ -1144,8 +1169,9 @@ fastgltf::Mesh CookMesh(
 	AddNormals(primitives, FirstSharing(mesh));
 	for (Primitive &read : primitives)
 	{
-		AddTangents(source, read);
-		AddTargetTangents(source, read);
+		const std::size_t set = TangentSet(source, *read.pSource, library, texCoordRoles);
+		AddTangents(source, read, set);
+		AddTargetTangents(source, read, set);
 		Optimise(read);
 	}
 	const std::vector<Level> levels = BuildLevels(primitives, settings);

@@ -102,6 +102,9 @@ constexpr const char *kSlotField = "slot";
 
 constexpr std::string_view kMeshProgram = "mesh";
 
+// The slot of a material's normal map, whose set its model's tangents are made on.
+constexpr std::string_view kNormalSlot = "normal";
+
 constexpr std::array kModelExtensions{std::string_view{".gltf"}, std::string_view{".glb"}};
 
 constexpr std::array kImageExtensions{
@@ -1135,6 +1138,8 @@ class TreeCook
 				for (const FillTexture &texture : filled->textures)
 				{
 					library.back().texCoordRoles.push_back(texture.uv);
+					if (texture.slot == kNormalSlot)
+						library.back().normalRole = texture.uv;
 					if (HasExtension(texture.path, kImageExtensions))
 						outputs.images.push_back(texture.path);
 				}
@@ -1266,7 +1271,7 @@ class TreeCook
 			        "{}: material '{}' is found more than once in the library: {}", model, name,
 			        paths));
 		}
-		Geometry::LibraryMaterial material{found->second.front(), {}, {}};
+		Geometry::LibraryMaterial material{found->second.front(), {}, {}, {}};
 		try
 		{
 			// Each field the cook checks is of the type the material cache reads it as, or absent: a
@@ -1286,6 +1291,9 @@ class TreeCook
 					throw std::runtime_error(
 					    std::format("a texture's {} is not a role's name", kUvField));
 				material.texCoordRoles.push_back(uv ? uv.Scalar() : std::string{});
+				const YAML::Node slot = texture[kSlotField];
+				if (slot && slot.IsScalar() && slot.Scalar() == kNormalSlot)
+					material.normalRole = material.texCoordRoles.back();
 			}
 			const YAML::Node color = node[kVertexColorField];
 			if (color && !color.IsScalar())

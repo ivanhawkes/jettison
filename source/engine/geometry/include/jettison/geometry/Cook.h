@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,16 +51,20 @@ struct SetRoles
 // The library material a glTF material binds by its name (docs/rendering.md, "The material
 // library"): its virtual path, which the cooked GLB's material extras carry (GltfFile::
 // LibraryMaterial), and the roles it reads, each texture's uv role (empty for the default) and its
-// vertexColor role (empty for the default), which the cook checks against each primitive it is on.
+// vertexColor role (empty for the default), which the cook checks against each primitive it is on;
+// and its normal map's uv role, none where it has no normal map, the set a primitive's tangents are
+// made on where it has none of its own.
 struct LibraryMaterial
 {
 	std::string path;
 	std::vector<std::string> texCoordRoles;
 	std::string colorRole;
+	std::optional<std::string> normalRole;
 };
 
 // The engine's cooked GLB for a model (docs/rendering.md, "The cooked model"): every mesh with its
-// normals, its tangents by MikkTSpace where it has normals and texture coordinates and no tangents,
+// normals, its tangents by MikkTSpace where it has normals and no tangents, on the texture coordinate
+// set its normal map reads (LibraryMaterial::normalRole, or else the glTF's normal texture's set),
 // its vertices in vertex-cache and fetch order, its levels of detail as runs of primitives, its
 // attributes quantised (KHR_mesh_quantization), each texture coordinate set to 16 bits over its own
 // range across the mesh, and its vertex and index views compressed (EXT_meshopt_compression); its morph
