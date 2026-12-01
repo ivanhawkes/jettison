@@ -67,7 +67,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   service: each body's record (what it was made from, its place, velocity and sleep) and the
   contacts as the engine sees them. Body identifiers are the engine's (the lowest free index, with a
   saved sequence number), because Jolt's free list is history a save does not hold. Jolt's job
-  system was single-threaded, as the simulation is; since 2026-12-02 ([J72](roadmap.md#j72)) a game
+  system was single-threaded, as the simulation is; since 2026-12-02 ([J72](history.md#j72)) a game
   may give a world's step threads of Jolt's own (`PhysicsSettings::threads`), as Jolt's step is the
   same on any number of them. [Physics](physics.md)
 - **Saves hold no Jolt state** (2026-11-29, the user's, revising Jolt's state kept in saves of
@@ -529,7 +529,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   groups a threshold refines are, and the one-by-one test stays whole with the flag in it. It is a
   word in the group table and a pass over the meshlets on the CPU when residency changes, where a
   walk would have replaced the task stage, its index order and the CPU reference. A walk may still
-  pay for its speed, which [J41](roadmap.md#j41) or [J72](roadmap.md#j72) measures.
+  pay for its speed, which [J41](roadmap.md#j41) or [J72](history.md#j72) measures.
   [Rendering](rendering.md#culling-meshlets)
 - **A model's indexed levels are runs from the start of its buffers, loaded a level a frame**
   (2026-11-30, J43c). Laid out coarsest first, the levels a model has loaded are its buffers' first

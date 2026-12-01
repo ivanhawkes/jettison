@@ -75,7 +75,7 @@ Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`57d2359
 cooked model by meshlets, done and pushed on 2026-11-30. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
 `feature-base` (`81c81e2`), gated and pushed on 2026-11-30, at the user's word before its
-cross-review, which the round below did. The CPU's share of the frame it measured is [J72](#j72), a reminder in the backlog.
+cross-review, which the round below did. The CPU's share of the frame it measured is [J72](history.md#j72), done.
 
 **Cross-review, 2026-11-30.** One Codex round over everything merged since `1e999c8`, in five
 scopes run together (`build/reviews/review-all/`): audio, scenes and the VFS; deform; materials and
@@ -93,9 +93,9 @@ within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300
 needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
-**Next.** Placed by the user on 2026-12-01, as one group: the CPU's share of the frame, [J72](#j72),
-taken up the same day (the benchmark's frame is the GPU's at 1.97 ms, and the CPU's own is 1.56 ms,
-spread over threads; what is left is the main thread's tail of passes over every draw), and why the
+**Next.** Placed by the user on 2026-12-01, as one group: the CPU's share of the frame, [J72](history.md#j72),
+done on 2026-12-02: 2,000 entities with a mesh and a body, half asleep, in 1.17 to 1.20 ms of CPU a
+frame, the world stepped beside the frame and Jolt on several threads; and why the
 workers run slower than it, [J75](history.md#j75), done: a worker keeps its block of each loop and its
 core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
 [J74](history.md#j74), done the same day in seven steps, from normal mapping, which the faces'
@@ -154,7 +154,7 @@ loaded as definitions and defined with `PhysicsWorld::DefineLayers`; a body is p
 group whose bodies never meet, by its `Body` (`layer`, `group`), and a cast or overlap is cast as a
 layer (`CastOptions::layer`), a snapshot pick too (`PickOptions::layer`); steering keeps clear only
 of what its vehicle's layer and group would meet. A world's step runs on `JPH::JobSystemSingleThreaded`,
-or on a `JPH::JobSystemThreadPool` of `PhysicsSettings::threads` ([J72](#j72)). The capacities are `maxBodies`
+or on a `JPH::JobSystemThreadPool` of `PhysicsSettings::threads` ([J72](history.md#j72)). The capacities are `maxBodies`
 8192, `maxBodyPairs` 32768 and `maxContactConstraints` 16384 (`PhysicsWorld.h`).
 
 **Feature doc:** [physics](physics.md).
@@ -281,92 +281,6 @@ parallel scheduler would have to keep apart ([the scheduler](simulation.md#the-s
 engine's threads are in [architecture](architecture.md#threading).
 
 **Feature doc:** [simulation](simulation.md).
-
-<a id="j72"></a>
-### J72. The CPU frame
-
-**What remains.** A profile of the CPU's share of a frame, and its costliest steps made cheaper:
-the meshlet path's first, then the frame in general. The meshlet path's own work on the CPU is
-per draw and per instance: choosing the path, the batches, each instance's culling words
-(`GpuInstance::meshlet`) and the per-frame buffers. In general the frame walks every mesh in the
-scene each frame, for its bounds, frustum test, level of detail, batch and instance, which may want
-caching across frames for what has not moved, work spread over threads, or less copying. It is done
-when a scene of 2,000 entities, each with a mesh and a physics body, 1,000 of them put to sleep at
-the start, takes under 2 ms of CPU time a frame, the physics step included, measured where the GPU
-cannot bound it (`--window 480x270 --no-ambient-occlusion`, the wall time a frame then being the
-CPU's), with the reference frames unchanged (the user's, 2026-12-02, in place of 10,000 all awake,
-which J72a and J72b measured and Codex's analysis put out of reach: Jolt's update alone took about
-2.8 ms for them on eight cores or more). Three steps, planned on 2026-12-02:
-
-- **J72a, the belt benchmark**, done 2026-12-02: `belt_benchmark` (`source/test/belt_benchmark.cpp`,
-  [benchmark](build-and-gates.md#benchmark)) starts the station kit's scene with 10,000 dynamic rocks
-  drifting and tumbling in the belt, each a convex hull of its model's ellipsoid at one of four sizes
-  and drawn by a proxy the shell places from the snapshots, a step a frame. Its baseline on Jolt's one
-  thread is 17.0 ms a frame (the median of three runs of 300 frames). `perf`'s samples split the main
-  thread's frame about so: Jolt's update 8 ms, the pairs its broad phase finds the most of it; the
-  physics module's own walk of its bodies 2.3 ms, much of it in `std::map`; the snapshot 1.3 ms; the
-  scene's update 2.6 ms; and the proxies' placing 1.8 ms, their lookups in the snapshots and their
-  turns made Euler angles.
-- **J72b, Jolt on several threads**, done 2026-12-02, [J07](#j07)'s first row:
-  `PhysicsSettings::threads` gives a world's step a `JPH::JobSystemThreadPool` of that many beside
-  the stepping thread, none by default; the contacts Jolt reports from them are recorded under a lock
-  and, of two for one pair, kept by a total order; its threads hold crash stacks ([J11](#j11)'s first
-  row); and the physics suite steps a heap of 1,000 bodies on none, 1, 3 and 8 threads to the same
-  state hash and contacts after every step ([physics](physics.md#determinism-and-saves)). The belt
-  benchmark, on one thread a core, went from 17.1 ms a frame to 12.8 ms: 13.3 ms on 3 threads,
-  12.8 on 7, 12.9 on 11 and 12.8 on 23. Jolt's update fell from about 8 ms to 4; what is left of it is
-  its serial work, the broad phase's update first.
-- **J72c, the frame tuned**, chosen by the user on 2026-12-02 from Codex's analysis
-  (`build/reviews/j72-perf/round-1.md`): the world stepped beside the frame, on a thread of its own
-  while the frame draws the snapshots before it, so the frame costs the longer of the two rather than
-  their sum; the proxies placed from indexed snapshot slots by their turns rather than Euler angles;
-  the snapshots' buffers reused; and the physics module's walk of its bodies made cheaper, each
-  storage found once and each body read back once (its records stay a map, in entity order). With the belt cut to 2,000 rocks, every other one still and asleep half a second
-  in (963 of the 1,000 when the timed frames start, the rest woken by the drifting rocks they touch),
-  the frame took 2.51 ms on one Jolt thread or seven. Done 2026-12-02, in four commits, each run three
-  times over 300 frames on the 5060 Ti with 7 Jolt threads: stepped beside the frame, 1.54 to 1.61 ms;
-  the proxies placed by quaternions from snapshot slots, 1.48 to 1.56 ms; the snapshots captured into
-  the memory they hold, 1.35 to 1.40 ms; the physics module's step finding each storage once, each
-  body once in its readback and skipping the bodies it has before working out their worlds, 1.11 to
-  1.19 ms, every pinned state hash unchanged. The step, at 1.36 ms before the last, was then the
-  frame's longest part, the main thread waiting 0.56 ms a frame for it.
-
-**Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
-takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time
-([J40](history.md#j40)), so the CPU bounds a scene of that size, and a game's own CPU work comes on
-top. Placed by the user on 2026-11-30 as a reminder, taken up on 2026-12-01.
-
-**Done so far.** Profiled with `perf` and Tracy on the benchmark (2026-12-01), the 5060 Ti's wall time
-a frame went from 9.3 ms to the GPU's own 1.97 ms: the frame is now the GPU's. The CPU's time a frame,
-measured where the GPU cannot bound it (`--window 480x270 --no-ambient-occlusion`, the GPU's 0.5 ms),
-went from 2.24 ms to 1.84 ms in the third round. The first round, on one thread, took the wall time to
-4.8 ms: the resource manager finds a type's pool by its name's address rather than hashing the name,
-the scene's world transforms are walked with a vector rather than a map and a set, an entity's turn is
-composed again only when its angles change, a rig no clip moves is posed once a revision, and a draw's
-passes are found once a frame. The second spread the frame over threads (the user's, 2026-12-01): a
-worker pool, `Jobs::WorkerPool`, takes the scene's own transforms and the renderer's draws (their
-models found, their bounds made, their levels picked, their culling against the view and the cascades,
-their instances packed), each item writing only its own place, the draw lists kept from frame to frame,
-and the renderer's steps in Tracy zones. The third put the rigs' poses, the view's and the cascades'
-batch lists (built side by side and joined in order) and the draw list's walk on the workers, read the
-scene's components from storage found once a pass rather than through the registry an entity at a
-time, and places a model's own materials once a frame rather than once a draw. Measured then: the frame
-took 3.8 ms on no workers, 2.3 ms on 3 and 2.0 ms on 11, so about 1.8 ms of it was the main thread's
-alone; and a worker kept spinning between loops rather than sleeping saved about 0.1 ms for a core
-kept busy, so it sleeps. The fourth, [J75](history.md#j75), found the workers no slower than the main
-thread an item, but moving each item's data from core to core: each thread now has a home block of a
-loop's items, the same every frame, on a core of its own, and the frame took 1.56 ms. What is left on
-the main thread, about 1.2 ms of the frame outside the loops, is a tail of passes over every draw,
-none above 0.15 ms: the deform plan, which reads every draw's pose, the batches' sorts, the levels'
-order kept, the compaction of the draw list, the instances' and the commands' recording.
-
-**What exists.** The benchmark prints the GPU's time per pass and the wall time per frame
-([benchmark](build-and-gates.md#benchmark)); Tracy's CPU zones, with `JETTISON_PROFILE`
-([profiling](build-and-gates.md#profiling)); `Renderer::WriteInstances` and `BuildBatches`
-(`render/src/vulkan/Renderer.cpp`, `render/DrawBatches.h`) and the scene's draw list
-(`render/src/vulkan/SceneDraws.cpp`), which a profile would start from.
-
-**Feature doc:** [rendering](rendering.md#measuring-the-frame).
 
 <a id="j61"></a>
 ### J61. Flown in under a low cover from any side
