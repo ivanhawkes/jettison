@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/resource/ResourceHandle.h>
@@ -39,7 +40,9 @@ struct ClipEventFired
 // (NodePoseComponent), then every world transform composed in double precision. A model's rig loads
 // through the resource manager (RigComponent); until it is ready the entity has no
 // SkeletonComponent, and the renderer does not draw it, since the rig is what places the mesh within
-// its file. A clip the rig does not have is reported once, and the model is posed at rest. A model's
+// its file. A clip the rig does not have is reported once, and the model is posed at rest. A blend
+// space a model's player, layer or control file names is loaded likewise and played at the entity's
+// Animation::LocomotionComponent, a still one for none, the rest until it is in. A model's
 // clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
 // (Animation::kHoldTagEvent), which its control reads the next frame. Last, each entity of a layer
 // the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
@@ -90,6 +93,10 @@ class SceneUpdateSystem
 	// Each control file an entity has named (Animation::AnimationControlComponent), held likewise.
 	mutable std::map<std::string, Resource::ResourceHandle<Animation::ControlFile>, std::less<>>
 	    m_controlFiles;
+
+	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
+	mutable std::map<std::string, Resource::ResourceHandle<Animation::BlendSpace>, std::less<>>
+	    m_blendSpaces;
 };
 
 // The presentation phase's camera rigs: each OrbitCameraComponent follows its target's world

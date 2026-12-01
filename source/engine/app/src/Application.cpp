@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
@@ -635,6 +636,13 @@ Application::Application(
 	    "lets "
 	    "one hold on it go: tag <entity> <tag> [off]",
 	    [this](DevTools::Console &, std::span<const std::string> arguments) { SetTag(arguments); });
+	m_console.RegisterCommand(
+	    "locomotion",
+	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
+	    "of the scene's entity of that id play by, or takes it away: locomotion <entity> <x> <y> <z> | "
+	    "off",
+	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    { SetLocomotion(arguments); });
 
 	DevTools::RegisterThemeTypes();
 
@@ -1166,6 +1174,7 @@ void Application::InitResources()
 	Animation::RegisterRigLoader(*m_pResources);
 	Animation::RegisterClipFileLoader(*m_pResources);
 	Animation::RegisterControlFileLoader(*m_pResources);
+	Animation::RegisterBlendSpaceLoader(*m_pResources);
 
 	// Its failure is a Host::StartupError, which names the phase and the source it was reading.
 	// The session runs the mods' scripts, as the game's server does.
@@ -1969,6 +1978,33 @@ void Application::SetTag(std::span<const std::string> arguments)
 		Animation::HoldTag(tags, arguments[1]);
 	else if (!Animation::ReleaseTag(tags, arguments[1]))
 		throw std::invalid_argument{std::format("'{}' holds no tag '{}'", arguments[0], arguments[1])};
+}
+
+
+void Application::SetLocomotion(std::span<const std::string> arguments)
+{
+	const bool off = arguments.size() == 2 && arguments[1] == "off";
+	if (arguments.size() != 4 && !off)
+		throw std::invalid_argument{"takes an entity and a velocity's three parts, or off"};
+	entt::registry &registry = m_pScene->Registry();
+	const entt::entity entity = Scene::FindById(registry, arguments[0]);
+	if (entity == entt::null)
+		throw std::invalid_argument{std::format("the scene has no entity '{}'", arguments[0])};
+	if (off)
+	{
+		registry.remove<Animation::LocomotionComponent>(entity);
+		return;
+	}
+	glm::vec3 velocity{0.0f};
+	for (int part = 0; part < 3; ++part)
+	{
+		const std::string &text = arguments[static_cast<std::size_t>(part) + 1];
+		const auto [end, error] =
+		    std::from_chars(text.data(), text.data() + text.size(), velocity[part]);
+		if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(velocity[part]))
+			throw std::invalid_argument{std::format("'{}' is not a number", text)};
+	}
+	registry.get_or_emplace<Animation::LocomotionComponent>(entity).velocity = velocity;
 }
 
 

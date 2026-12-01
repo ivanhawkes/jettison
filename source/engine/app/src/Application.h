@@ -203,6 +203,11 @@ class Application final : private Shell
 	// entity the scene lacks, a tag that is not one, or one it does not hold.
 	void SetTag(std::span<const std::string> arguments);
 
+	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
+	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,
+	// saying why, for an entity the scene lacks or a velocity that is not three numbers.
+	void SetLocomotion(std::span<const std::string> arguments);
+
 	// The console's grade: the scene's colour grade set, replaced or taken away.
 	void SetGrade(std::span<const std::string> arguments);
 

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -295,6 +296,8 @@ SceneUpdateSystem::~SceneUpdateSystem()
 		m_pResources->Release(handle);
 	for (const auto &[path, handle] : m_controlFiles)
 		m_pResources->Release(handle);
+	for (const auto &[path, handle] : m_blendSpaces)
+		m_pResources->Release(handle);
 }
 
 
@@ -318,12 +321,33 @@ void SceneUpdateSystem::Update(
 		const auto &shapeWeights = registry.storage<Animation::ShapeWeightsComponent>();
 		auto &controls = registry.storage<Animation::AnimationControlComponent>();
 		const auto &tags = registry.storage<Animation::AnimationTagsComponent>();
+		const auto &locomotion = registry.storage<Animation::LocomotionComponent>();
 
-		// Each control file loaded here, as the workers only read the map.
+		// Each control file and blend space loaded here, as the workers only read the maps.
 		for (const auto &control : controls)
 			if (!m_controlFiles.contains(control.file))
 				m_controlFiles.emplace(
 				    control.file, m_pResources->Load<Animation::ControlFile>(control.file));
+		const auto want = [&](const std::string &path)
+		{
+			if (!path.empty() && !m_blendSpaces.contains(path))
+				m_blendSpaces.emplace(path, m_pResources->Load<Animation::BlendSpace>(path));
+		};
+		for (const auto &player : players)
+			want(player.blendSpace);
+		for (const auto &stack : layers)
+			for (const auto &layer : stack.layers)
+				want(layer.player.blendSpace);
+		for (const auto &[path, handle] : m_controlFiles)
+			if (const Animation::ControlFile *file = m_pResources->TryGet(handle))
+				for (const Animation::ControlRule &rule : file->rules)
+					want(rule.blend);
+		const std::function<const Animation::BlendSpace *(std::string_view)> findBlend =
+		    [this](std::string_view path) -> const Animation::BlendSpace *
+		{
+			const auto found = m_blendSpaces.find(path);
+			return found != m_blendSpaces.end() ? m_pResources->TryGet(found->second) : nullptr;
+		};
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
 		m_rigsLeft.resize(m_rigged.size());
@@ -370,7 +394,10 @@ void SceneUpdateSystem::Update(
 			                   pControl == nullptr && pLayers == nullptr && pShapes == nullptr;
 			if (still && skeleton.restRevision == revision)
 				return true;
-			Animation::PoseRig(*rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton);
+			const Animation::BlendInputs blends{
+			    findBlend,
+			    locomotion.contains(entity) ? locomotion.get(entity).velocity : glm::vec3{0.0f}};
+			Animation::PoseRig(*rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton, &blends);
 			skeleton.restRevision = still ? revision : 0;
 			return true;
 		};

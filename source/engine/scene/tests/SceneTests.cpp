@@ -6,10 +6,12 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
+#include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Playback.h>
@@ -1096,6 +1098,94 @@ entities:
 		CHECK(held());
 		CHECK(registry.get<Animation::AnimationTagsComponent>(walker).tags.at("body.stride") == 1);
 		CHECK(rule() == 0);
+	}
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE(
+    "Scene: a control file's rule plays a blend space at the entity's locomotion, and a tag sits it")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-blend-space-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "animations");
+	std::ofstream{root / "animations/walker.control.yaml"} << R"(version: 1
+layers:
+  - name: body
+rules:
+  - all: [body.seated]
+    layer: body
+    clip: Sit
+    fade: 0
+  - layer: body
+    blend: animations/walker.blendspace.yaml
+    fade: 0
+)";
+	std::ofstream{root / "animations/walker.blendspace.yaml"} << R"(version: 1
+axes: [speed]
+samples:
+  - {clip: Idle, at: [0]}
+  - {clip: Walk, at: [1.2]}
+  - {clip: Run, at: [3.5]}
+)";
+	{
+		Jettison::Vfs::FileSystem assets;
+		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+		assets.AddMount({"test", root});
+		Jettison::Jobs::IoWorker worker;
+		Jettison::Resource::ResourceManager resources{
+		    assets, worker, {.hotReload = false, .pollInterval = {}}};
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterControlFileLoader(resources);
+		Animation::RegisterBlendSpaceLoader(resources);
+		Jettison::Jobs::WorkerPool pool{4};
+		Scene scene{&resources};
+		scene.LoadText(R"(version: 3
+entities:
+  - id: walker
+    mesh:
+      model: models/walker.glb
+    control: animations/walker.control.yaml
+)");
+		const SceneUpdateSystem update{&resources, &pool};
+		auto &registry = scene.Registry();
+		const entt::entity walker = Find(registry, "walker");
+		const auto settle = [&]
+		{
+			for (int frame = 0; frame < 2; ++frame)
+			{
+				update.Update(registry, 0.0f);
+				worker.WaitIdle();
+				resources.Update();
+			}
+		};
+		settle();
+		const auto &player =
+		    registry.get<Animation::AnimationControlComponent>(walker).layers[0].layer.player;
+		CHECK(player.blendSpace == "animations/walker.blendspace.yaml");
+		const auto hips = [&]
+		{
+			const auto &nodeNames = resources.TryGet(registry.get<RigComponent>(walker).rig)->nodeNames;
+			const auto node =
+			    static_cast<std::size_t>(std::ranges::find(nodeNames, "hips") - nodeNames.begin());
+			return registry.get<Animation::SkeletonComponent>(walker).pose.nodes[node].translation;
+		};
+
+		// Still, it stands; walking, the blend's phase moves on; tagged seated, it sits, lower.
+		update.Update(registry, 0.1f);
+		CHECK(player.phase > 0.0f);
+		const glm::vec3 standing = hips();
+		registry.emplace<Animation::LocomotionComponent>(walker).velocity = {0.0f, 0.0f, 1.2f};
+		const float phase = player.phase;
+		update.Update(registry, 0.1f);
+		CHECK(player.phase != phase);
+		Animation::HoldTag(
+		    registry.get_or_emplace<Animation::AnimationTagsComponent>(walker), "body.seated");
+		update.Update(registry, 0.1f);
+		CHECK(player.clipName == "Sit");
+		CHECK(player.blendSpace.empty());
+		CHECK(glm::length(hips() - standing) > 0.3f);
 	}
 	std::filesystem::remove_all(root);
 }
