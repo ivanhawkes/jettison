@@ -607,6 +607,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   primitive draws in the transparent pass: since J70 (2026-11-29) a draw whose level has primitives
   of both passes is a batch in each, which replaced drawing the default there, logged. [The material
   library](rendering.md#the-material-library)
+- **A program's optional parts are variants by specialisation constant** (2026-12-01, J74c). A
+  descriptor lists its variants, a material's values choose the mask, and the mask is the stages'
+  specialisation constant 0, one pipeline per mask in use, so a material pays only for the lobes it
+  uses. A define variant per lobe was rejected: four lobes make sixteen SPIR-V files, build rules and
+  descriptors, and their meshlet stages again. [Program variants](rendering.md#program-variants)
+- **Multiple scattering is compensated on every material** (2026-12-01, J74c). Single-scattering GGX
+  loses up to about 60% of a white metal's light at roughness 1; Turquin's scale gives it back, as
+  Blender's default multiscatter GGX does, so a material drawn here matches the one authored there.
+  [The principled lobes](rendering.md#the-principled-lobes)
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to

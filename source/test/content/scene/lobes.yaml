@@ -1,0 +1,95 @@
+# The principled lobes' bench (docs/rendering.md, "The principled lobes"): a row of material balls, the
+# generated sphere (models/props/material-ball.glb) each with a material of materials/debug, from the
+# left: plain, clear coat, sheen, anisotropy, specular tint and IOR, under the sun from the upper
+# left, two lamps in front of them and a sky whose band and nebula light them faintly.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 7.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 11
+      stars: 6000
+      starFlux: 3.0e-5
+      band:
+        normal: [0.3, 0.9, -0.3]
+        width: 0.25
+        color: [0.08, 0.07, 0.06]
+      nebula:
+        color: [0.03, 0.015, 0.04]
+        scale: 2
+  - id: row
+  - id: plain
+    parent: row
+    transform:
+      translation: [-3.0, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+  - id: coat
+    parent: row
+    transform:
+      translation: [-1.8, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+      material: materials/debug/lobe-coat.material.yaml
+  - id: sheen
+    parent: row
+    transform:
+      translation: [-0.6, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+      material: materials/debug/lobe-sheen.material.yaml
+  - id: anisotropy
+    parent: row
+    transform:
+      translation: [0.6, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+      material: materials/debug/lobe-anisotropy.material.yaml
+  - id: specular-tint
+    parent: row
+    transform:
+      translation: [1.8, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+      material: materials/debug/lobe-specular-tint.material.yaml
+  - id: ior
+    parent: row
+    transform:
+      translation: [3.0, 0, 0]
+    mesh:
+      model: models/props/material-ball.glb
+      material: materials/debug/lobe-ior.material.yaml
+  - id: lamp-left
+    parent: row
+    transform:
+      translation: [-2.0, 1.2, 2.0]
+    light:
+      type: point
+      color: [0.7, 0.85, 1]
+      intensity: 3
+      range: 8
+  - id: lamp-right
+    parent: row
+    transform:
+      translation: [2.0, -0.6, 2.0]
+    light:
+      type: point
+      color: [1, 0.8, 0.6]
+      intensity: 3
+      range: 8
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: row
+        distance: 5.5
+        yaw: 0
+        pitch: 0.1
+        minDistance: 2

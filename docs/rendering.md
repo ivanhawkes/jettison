@@ -215,7 +215,8 @@ The rules the grid sets:
 - **Light data lives in storage buffers**, one per frame in flight. The frame's uniform buffer holds
   only the light count and the grid's parameters.
 - **One lighting implementation.** Every lit program shades through `lighting.glsl` over
-  `brdf.glsl`, glTF's metallic-roughness model. No material lights itself its own way. `brdf.glsl`
+  `brdf.glsl`, glTF's metallic-roughness model with the principled BSDF's opaque lobes over it
+  ([the principled lobes](#the-principled-lobes)). No material lights itself its own way. `brdf.glsl`
   and `tonemap.glsl` are in the subset of GLSL that GLM compiles, so the render suite runs the
   shaders' own source as C++ against reference values (`BrdfTests.cpp`,
   `scripts/brdf-reference.py`).
@@ -265,7 +266,7 @@ nothing.
 When a scene loads or its sky changes, the renderer **bakes** the sky into image-based lighting: a
 128-texel cube capture, a specular cube filtered with one roughness per mip level, and a
 cosine-weighted irradiance cube. The split sum's lookup table depends only on the BRDF and is made
-once. The bake runs on the graphics queue outside the pass list, as a texture upload does, and
+once, with the sheen's albedo in its third channel ([the principled lobes](#the-principled-lobes)). The bake runs on the graphics queue outside the pass list, as a texture upload does, and
 waits for the queue. The sun is not in the capture: it lights the scene as the directional light,
 and a disc in the capture would light it twice.
 
@@ -351,7 +352,7 @@ program `slots` reads all sixteen slots, one a cell of a grid, its index non-uni
 
 | Program | For |
 | --- | --- |
-| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes', and its `normal` map tilts the surface ([normal maps](#normal-maps)). |
+| `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes', its `normal` map tilts the surface ([normal maps](#normal-maps)), and the principled BSDF's opaque lobes go over it, each a variant ([the principled lobes](#the-principled-lobes)). |
 | `mesh_triplanar` | `mesh` built with `TRIPLANAR`: projects textures along the object's axes in metres, for shapes without texture coordinates. |
 | `unlit` | What is a light rather than lit by one: lamps, beacons. |
 | `planet` | A body's surface, its maps read by longitude and latitude, with air, rings, clouds and city lights over it. |
@@ -375,8 +376,23 @@ way, as the test content's panel's trim set follows its unique one. The `relief`
 draws the panel with a normal map, by meshlets and, as `relief-indexed`, by the indexed path.
 
 A variant is a compile-time define on one source, built under its own name by
-`jettison_compile_shader_variant`. `PipelineCache` makes a graphics pipeline per program and
-render state, and a compute pipeline per program, finding the SPIR-V through the asset VFS.
+`jettison_compile_shader_variant`. `PipelineCache` makes a graphics pipeline per program, render
+state and set of the program's variants (below), and a compute pipeline per program, finding the
+SPIR-V through the asset VFS.
+
+<a id="program-variants"></a>**Program variants.** A program's descriptor may list `variants`, parts
+a material pays for only when it uses them, each naming the parameters and texture slots it reads
+(`Render::ProgramVariant`, at most 32). A material uses one when it gives any of those parameters a
+value other than the default, animates one, or fills any of those slots; `ResolveMaterial` makes
+the mask of those it uses, one bit a variant in the descriptor's order, and the material's pipelines,
+indexed and meshlet alike, are built with the mask as the stages' specialisation constant 0
+(`kVariantsConstant`). The shader tests its bits against constants, so the driver drops what a
+pipeline's mask leaves off, and a material using none draws the program as it was; a pipeline is
+made for each mask some material uses, the first time one does. A variant's parameters' defaults
+must therefore leave it nothing to do, as glTF's extensions' do. Unlike a define variant, it is one
+SPIR-V and one name, so it needs no build rule and no descriptor of its own, and a program's
+reload rebuilds every mask's pipelines. `mesh`'s variants are its lobes
+([the principled lobes](#the-principled-lobes)).
 
 <a id="programs-reloaded"></a>**Programs reloaded.** A developer who edits a shader rebuilds
 (`cmake --build` compiles the changed programs' SPIR-V into the build tree's `assets/shaders`, the
@@ -457,9 +473,52 @@ library material the cook writes beside the model's GLB, `<model>.<name>.materia
 GLB's extras name in place of the library file, so a shared file is never changed by one model's
 glTF and a material the glTF gives nothing binds its file as it was. A file naming another program
 than `mesh` takes nothing. Other material extensions (iridescence, unlit, and the like) are still
-refused. Only two of these are drawn so far: the normal map and its scale ([normal maps](#normal-maps))
-and `emissiveStrength`, which multiplies the emissive's intensity; the lobes that read the rest are
-[J74](roadmap.md#j74)'s next steps, and `mesh_triplanar` has none of them.
+refused. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
+`emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
+and `anisotropy`, with their slots, are the opaque lobes (below); `transmission`, `thickness`,
+`volume` and `diffuseTransmission` are held for [J74](roadmap.md#j74)d. `mesh_triplanar` has none
+of them.
+
+<a id="the-principled-lobes"></a>**The principled lobes.** `brdf.glsl` layers the extensions'
+opaque lobes over the metallic-roughness base as their specifications' informative mixing does
+(`EvaluatePrincipled`, the direct light; `lighting.glsl`'s `EnvironmentLighting`, the
+environment), each in a `Lobes` field that `mesh.frag` fills from its parameter times its map's
+channels:
+
+- **Specular and IOR** (`KHR_materials_ior`, `_specular`): a dielectric's reflectance at normal
+  incidence is the IOR's, ((n - 1) / (n + 1))², tinted by the specular colour, capped at one and
+  scaled by the specular level, which is its reflectance at grazing too; a metal's is its base
+  colour, at one. The base's diffuse takes what the Fresnel term leaves, as before.
+- **Clear coat** (`KHR_materials_clearcoat`): a dielectric of IOR 1.5 with a GGX lobe of its own
+  roughness, over its own normal (its map's, or the vertex's, not the base's map); it takes, of the
+  light the base would send, the share `clearcoat` times its Fresnel term at the view and that normal.
+- **Sheen** (`KHR_materials_sheen`): Estevez and Kulla's Charlie distribution with their fitted
+  visibility, over the base, which keeps one less the sheen colour's peak times the sheen's albedo
+  at the view.
+- **Anisotropy** (`KHR_materials_anisotropy`): GGX rougher along a direction in the surface, the
+  tangent's ([normal maps](#normal-maps)) turned by `anisotropy`'s rotation, or its map's in the
+  tangent space; a vertex with no tangent draws isotropic.
+- **Multiple scattering** (Turquin, 2019): the base's specular lobe is scaled by
+  1 + F0 (1 / E - 1), E its albedo under a white Fresnel term, the split sum's scale and bias added,
+  so a rough lobe gives back the light single-scattering GGX loses between microfacets, all of it
+  for a white mirror. It applies to every program that shades through `lighting.glsl`, as
+  Blender's multiscatter GGX, the Principled BSDF's default, does; it moved the reference frames by
+  at most two levels of 255 (five on a few pixels of `models`), since their materials are rough
+  dielectrics and smooth metals.
+
+The environment adds the coat's second specular sample (along its own reflection, at its own
+roughness, with its own split sum), the sheen's (the specular cube at the sheen's roughness, by its
+albedo, the lookup table's third channel, `IntegrateSheenBrdf`), and for an anisotropic surface
+the reflection about the bent normal the glTF Sample Viewer uses. Each lobe is one of `mesh`'s
+[variants](#program-variants), in `brdf.glsl`'s `kLobe*` order, so a material pays only for the
+lobes it uses, by meshlets as by the indexed path. The render suite checks each lobe's source
+against `scripts/brdf-reference.py`, and the `lobes` reference view draws a row of material balls,
+plain, coat, sheen, anisotropy, specular tint and IOR 2.4 (`scene/lobes.yaml`, the generated
+`models/props/material-ball.glb`, `materials/debug/lobe-*.material.yaml`), and `lobes-indexed` the
+same with meshlets off, which differs only at the silhouettes. Left as the Sample Viewer has them:
+the sheen's albedo scaling reads the view's albedo alone, not the light's too; the sheen's
+environment is the GGX-prefiltered cube's, not a Charlie-prefiltered one; and the coat is not
+compensated for multiple scattering.
 
 ### Models and textures
 

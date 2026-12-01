@@ -1,8 +1,10 @@
 // The metallic-roughness BRDF of glTF 2.0 (the specification's appendix B): a GGX distribution,
 // the height-correlated Smith visibility term, Schlick's Fresnel approximation, and a Lambertian
-// diffuse lobe weighted by what the Fresnel term leaves. Every lit program shades through this
-// file, through lighting.glsl, and the image-based lighting is baked through it (brdf_lut.frag,
-// prefilter.frag), so the split sum and the direct light agree on one model.
+// diffuse lobe weighted by what the Fresnel term leaves; and the principled BSDF's opaque lobes over
+// it, as glTF's KHR_materials_* extensions give them (docs/rendering.md, "The principled lobes").
+// Every lit program shades through this file, through lighting.glsl, and the image-based lighting is
+// baked through it (brdf_lut.frag, prefilter.frag), so the split sum and the direct light agree on
+// one model.
 //
 // It is written in the subset of GLSL that GLM also compiles as C++: no swizzles, no out
 // parameters, no struct constructors, float literals with an f suffix. The render suite includes it
@@ -22,6 +24,17 @@ const float kDielectricF0 = 0.04f;
 // sun's intensity stays well inside the HDR target's half-float range, where a perfect mirror's
 // would not.
 const float kMinDirectRoughness = 0.08f;
+
+// The smallest sheen roughness the Charlie distribution is evaluated at: its exponent, 1 / alpha,
+// grows without bound towards a smooth sheen, and at this one is already about a hundred.
+const float kMinSheenRoughness = 0.07f;
+
+// The principled lobes, each one bit of the mask a program variant is built with
+// (mesh.program.yaml's variants, in their order), so a material pays only for the lobes it uses.
+const uint kLobeSpecular = 1u;
+const uint kLobeClearcoat = 2u;
+const uint kLobeSheen = 4u;
+const uint kLobeAnisotropy = 8u;
 
 // What a surface is, in the material's terms: the glTF metallic-roughness parameters after the
 // textures, with roughness perceptual (alpha is its square).
@@ -64,6 +77,87 @@ vec3 FresnelSchlick(vec3 f0, float vDotH)
 	return f0 + (vec3(1.0f) - f0) * FresnelWeight(vDotH);
 }
 
+// What the principled lobes add to a surface (NoLobes for none), in the extensions' terms after the
+// textures: roughnesses perceptual, directions unit vectors in render space.
+struct Lobes
+{
+	// The lobes that are on (kLobe*).
+	uint mask;
+
+	// KHR_materials_specular and _ior: a dielectric's reflectance at normal incidence, by colour, and
+	// at grazing (DielectricF0; the specular level).
+	vec3 dielectricF0;
+	float dielectricF90;
+
+	// KHR_materials_clearcoat: the coat's share, its roughness and its normal.
+	float clearcoat;
+	float clearcoatRoughness;
+	vec3 clearcoatNormal;
+
+	// KHR_materials_sheen: its colour and roughness.
+	vec3 sheenColor;
+	float sheenRoughness;
+
+	// KHR_materials_anisotropy: its strength, 0 to 1, and the direction in the surface along which
+	// it is rougher, perpendicular to the normal.
+	float anisotropy;
+	vec3 anisotropyDirection;
+
+	// What the lighting looks up once a fragment (lighting.glsl): the specular lobe's
+	// multiple-scattering compensation (EnergyCompensation), and the share of the light the sheen
+	// leaves to what is under it, one less its colour's peak times its albedo (IntegrateSheenBrdf).
+	vec3 energyCompensation;
+	float sheenScaling;
+};
+
+Lobes NoLobes()
+{
+	Lobes lobes;
+	lobes.mask = 0u;
+	lobes.dielectricF0 = vec3(kDielectricF0);
+	lobes.dielectricF90 = 1.0f;
+	lobes.clearcoat = 0.0f;
+	lobes.clearcoatRoughness = 0.0f;
+	lobes.clearcoatNormal = vec3(0.0f, 0.0f, 1.0f);
+	lobes.sheenColor = vec3(0.0f);
+	lobes.sheenRoughness = 0.0f;
+	lobes.anisotropy = 0.0f;
+	lobes.anisotropyDirection = vec3(1.0f, 0.0f, 0.0f);
+	lobes.energyCompensation = vec3(1.0f);
+	lobes.sheenScaling = 1.0f;
+	return lobes;
+}
+
+// KHR_materials_ior: a dielectric's reflectance at normal incidence, in air.
+float IorF0(float ior)
+{
+	float ratio = (ior - 1.0f) / (ior + 1.0f);
+	return ratio * ratio;
+}
+
+// KHR_materials_specular: the IOR's reflectance tinted by the specular colour, at most one, and
+// scaled by the specular level, which is also the reflectance at grazing.
+vec3 DielectricF0(float ior, vec3 specularColor, float specularLevel)
+{
+	return min(vec3(IorF0(ior)) * specularColor, vec3(1.0f)) * specularLevel;
+}
+
+// Schlick's approximation between a reflectance at normal incidence and one at grazing.
+vec3 FresnelSchlick(vec3 f0, float f90, float vDotH)
+{
+	return f0 + (vec3(f90) - f0) * FresnelWeight(vDotH);
+}
+
+vec3 SpecularF0(Surface surface, Lobes lobes)
+{
+	return mix(lobes.dielectricF0, surface.baseColor, surface.metallic);
+}
+
+float SpecularF90(Surface surface, Lobes lobes)
+{
+	return mix(lobes.dielectricF90, 1.0f, surface.metallic);
+}
+
 vec3 SpecularColor(Surface surface)
 {
 	return mix(vec3(kDielectricF0), surface.baseColor, surface.metallic);
@@ -74,26 +168,160 @@ vec3 DiffuseColor(Surface surface)
 	return surface.baseColor * (1.0f - surface.metallic);
 }
 
-// The BRDF times the cosine of the light's angle: the radiance reflected towards v per unit of
-// irradiance arriving along l, perpendicular to it. n, v and l are unit vectors, v and l pointing
-// away from the surface. Zero for a light behind the surface.
+// KHR_materials_anisotropy's GGX, its roughness alphaT along the tangent t and alphaB along the
+// bitangent b, which is GGX where the two are one.
+float DistributionGgxAnisotropic(float nDotH, float tDotH, float bDotH, float alphaT, float alphaB)
+{
+	float alpha2 = alphaT * alphaB;
+	vec3 f = vec3(alphaB * tDotH, alphaT * bDotH, alpha2 * nDotH);
+	float w2 = alpha2 / dot(f, f);
+	return alpha2 * w2 * w2 / kPi;
+}
+
+// Its height-correlated Smith visibility term, with the BRDF's 1 / (4 n.l n.v) folded in.
+float VisibilitySmithGgxAnisotropic(
+    float nDotL, float nDotV, float tDotV, float bDotV, float tDotL, float bDotL, float alphaT,
+    float alphaB)
+{
+	float viewTerm = nDotL * length(vec3(alphaT * tDotV, alphaB * bDotV, nDotV));
+	float lightTerm = nDotV * length(vec3(alphaT * tDotL, alphaB * bDotL, nDotL));
+	float sum = viewTerm + lightTerm;
+	return sum > 0.0f ? 0.5f / sum : 0.0f;
+}
+
+// KHR_materials_sheen's distribution, the "Charlie" sheen of Estevez and Kulla ("Production
+// Friendly Microfacet Sheen BRDF", 2017): microfibres standing out of the surface, so it peaks
+// where the half vector lies in the surface's plane.
+float DistributionCharlie(float nDotH, float roughness)
+{
+	float alpha = max(roughness, kMinSheenRoughness);
+	alpha = alpha * alpha;
+	float inverse = 1.0f / alpha;
+	float sin2 = max(1.0f - nDotH * nDotH, 0.0f);
+	return (2.0f + inverse) * pow(sin2, inverse * 0.5f) / (2.0f * kPi);
+}
+
+// Estevez and Kulla's fit of the sheen's shadowing exponent, between its coefficients at alpha 0
+// and alpha 1 (the extension's informative appendix).
+float SheenLambdaFit(float x, float alpha)
+{
+	float smoothness = (1.0f - alpha) * (1.0f - alpha);
+	float a = mix(21.5473f, 25.3245f, smoothness);
+	float b = mix(3.82987f, 3.32435f, smoothness);
+	float c = mix(0.19823f, 0.16801f, smoothness);
+	float d = mix(-1.97760f, -1.27393f, smoothness);
+	float e = mix(-4.32054f, -4.85967f, smoothness);
+	return a / (1.0f + b * pow(x, c)) + d * x + e;
+}
+
+float SheenLambda(float cosTheta, float alpha)
+{
+	if (abs(cosTheta) < 0.5f)
+		return exp(SheenLambdaFit(cosTheta, alpha));
+	return exp(2.0f * SheenLambdaFit(0.5f, alpha) - SheenLambdaFit(1.0f - cosTheta, alpha));
+}
+
+// The sheen's visibility term, its shadowing with 1 / (4 n.l n.v) folded in, at most one.
+float VisibilitySheen(float nDotL, float nDotV, float roughness)
+{
+	float alpha = max(roughness, kMinSheenRoughness);
+	alpha = alpha * alpha;
+	float denominator =
+	    (1.0f + SheenLambda(nDotV, alpha) + SheenLambda(nDotL, alpha)) * (4.0f * nDotV * nDotL);
+	return denominator > 0.0f ? min(1.0f / denominator, 1.0f) : 1.0f;
+}
+
+// Multiple-scattering compensation (Turquin, "Practical multiple scattering compensation for
+// microfacet models", 2019): the GGX lobe is single scattering, and loses the light that bounces
+// between microfacets on its way out, more the rougher; scaled by this, it gives that light back,
+// all of it for a white mirror. albedo is the lobe's directional albedo under a Fresnel term of
+// one, the split sum's scale and bias added.
+vec3 EnergyCompensation(vec3 f0, float albedo)
+{
+	return vec3(1.0f) + f0 * (1.0f / albedo - 1.0f);
+}
+
+// The principled BSDF times the cosine of the light's angle, with the lobes their mask turns on,
+// layered as the extensions' informative mixing has it: the base (the metallic-roughness model, its
+// specular lobe's reflectance the specular extension's and its distribution anisotropic GGX where
+// anisotropy is on, compensated for multiple scattering), under the sheen, which leaves the base the
+// share sheenScaling gives, under the coat, which takes a share of the light by its Fresnel term at
+// its own normal and reflects it by its own GGX lobe. n, v and l are unit vectors, v and l pointing
+// away from the surface; zero for a light behind it.
+vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
+{
+	vec3 h = normalize(l + v);
+	vec3 base = vec3(0.0f);
+	float nDotL = dot(n, l);
+	if (nDotL > 0.0f)
+	{
+		float nDotV = max(dot(n, v), 0.0001f);
+		float nDotH = max(dot(n, h), 0.0f);
+		float vDotH = max(dot(v, h), 0.0f);
+		float roughness = max(surface.roughness, kMinDirectRoughness);
+		float alpha = roughness * roughness;
+		float specularTerm = 0.0f;
+		if ((lobes.mask & kLobeAnisotropy) != 0u)
+		{
+			vec3 t = lobes.anisotropyDirection;
+			vec3 b = cross(n, t);
+			float alphaT = mix(alpha, 1.0f, lobes.anisotropy * lobes.anisotropy);
+			specularTerm =
+			    DistributionGgxAnisotropic(nDotH, dot(t, h), dot(b, h), alphaT, alpha) *
+			    VisibilitySmithGgxAnisotropic(
+			        nDotL, nDotV, dot(t, v), dot(b, v), dot(t, l), dot(b, l), alphaT, alpha);
+		}
+		else
+			specularTerm = DistributionGgx(nDotH, alpha) * VisibilitySmithGgx(nDotL, nDotV, alpha);
+
+		vec3 fresnel =
+		    FresnelSchlick(SpecularF0(surface, lobes), SpecularF90(surface, lobes), vDotH);
+		vec3 diffuse = (vec3(1.0f) - fresnel) * DiffuseColor(surface) / kPi;
+		vec3 specular = fresnel * lobes.energyCompensation * specularTerm;
+		base = (diffuse + specular) * nDotL;
+		if ((lobes.mask & kLobeSheen) != 0u)
+			base = base * lobes.sheenScaling +
+			       lobes.sheenColor * (DistributionCharlie(nDotH, lobes.sheenRoughness) *
+			                           VisibilitySheen(nDotL, nDotV, lobes.sheenRoughness) * nDotL);
+	}
+	if ((lobes.mask & kLobeClearcoat) == 0u)
+		return base;
+
+	vec3 coatNormal = lobes.clearcoatNormal;
+	float coatWeight = lobes.clearcoat *
+	                   (kDielectricF0 + (1.0f - kDielectricF0) * FresnelWeight(dot(coatNormal, v)));
+	float coat = 0.0f;
+	float coatDotL = dot(coatNormal, l);
+	if (coatDotL > 0.0f)
+	{
+		float roughness = max(lobes.clearcoatRoughness, kMinDirectRoughness);
+		float alpha = roughness * roughness;
+		coat = DistributionGgx(max(dot(coatNormal, h), 0.0f), alpha) *
+		       VisibilitySmithGgx(coatDotL, max(dot(coatNormal, v), 0.0001f), alpha) * coatDotL;
+	}
+	return base * (1.0f - coatWeight) + vec3(coat * coatWeight);
+}
+
+// The metallic-roughness BRDF times the cosine of the light's angle: the radiance reflected towards
+// v per unit of irradiance arriving along l, perpendicular to it. n, v and l are unit vectors, v
+// and l pointing away from the surface. Zero for a light behind the surface.
 vec3 EvaluateBrdf(Surface surface, vec3 n, vec3 v, vec3 l)
 {
-	float nDotL = dot(n, l);
-	if (nDotL <= 0.0f)
-		return vec3(0.0f);
-	float nDotV = max(dot(n, v), 0.0001f);
-	vec3 h = normalize(l + v);
-	float nDotH = max(dot(n, h), 0.0f);
-	float vDotH = max(dot(v, h), 0.0f);
-	float roughness = max(surface.roughness, kMinDirectRoughness);
-	float alpha = roughness * roughness;
+	return EvaluatePrincipled(surface, NoLobes(), n, v, l);
+}
 
-	vec3 fresnel = FresnelSchlick(SpecularColor(surface), vDotH);
-	vec3 diffuse = (vec3(1.0f) - fresnel) * DiffuseColor(surface) / kPi;
-	vec3 specular =
-	    fresnel * (DistributionGgx(nDotH, alpha) * VisibilitySmithGgx(nDotL, nDotV, alpha));
-	return (diffuse + specular) * nDotL;
+// The normal the image-based lighting reflects the view about for an anisotropic surface (the glTF
+// Sample Viewer's, after Revie's "Implementing Fur Using Deferred Shading"): bent from the normal
+// towards the one the anisotropy's bitangent and the view make, more the stronger and the smoother
+// the surface, so the reflection stretches across the direction as the highlight does.
+vec3 AnisotropicBentNormal(vec3 n, vec3 v, vec3 bitangent, float anisotropy, float roughness)
+{
+	vec3 anisotropicTangent = cross(bitangent, v);
+	vec3 anisotropicNormal = cross(anisotropicTangent, bitangent);
+	float bend = 1.0f - anisotropy * (1.0f - roughness);
+	float bend2 = bend * bend;
+	vec3 bent = mix(anisotropicNormal, n, bend2 * bend2);
+	return dot(bent, bent) > 0.0f ? normalize(bent) : n;
 }
 
 // A small Lambertian sphere of albedo one, as a lit particle is taken to be: the mean radiance of its
@@ -164,6 +392,28 @@ vec2 IntegrateSpecularBrdf(float nDotV, float roughness, uint sampleCount)
 		}
 	}
 	return vec2(scale, bias) / float(sampleCount);
+}
+
+// The sheen's directional albedo, the share of white light from every direction it reflects
+// towards v, by n.v and sheen roughness: the lookup table's third channel beside the split sum's
+// two (brdf_lut.frag), which scales the environment's sheen and sets what the sheen leaves the base.
+// Integrated over cosine-weighted light directions with a Hammersley set.
+float IntegrateSheenBrdf(float nDotV, float roughness, uint sampleCount)
+{
+	vec3 v = vec3(sqrt(max(1.0f - nDotV * nDotV, 0.0f)), 0.0f, nDotV);
+	float albedo = 0.0f;
+	for (uint index = 0u; index < sampleCount; ++index)
+	{
+		vec3 l = ImportanceSampleCosine(Hammersley(index, sampleCount));
+		vec3 h = normalize(l + v);
+		float nDotL = l.z;
+
+		// The estimator for f cos / pdf with pdf(l) = cos / pi.
+		if (nDotL > 0.0f)
+			albedo += DistributionCharlie(h.z, roughness) *
+			          VisibilitySheen(nDotL, nDotV, roughness) * kPi;
+	}
+	return albedo / float(sampleCount);
 }
 
 #endif

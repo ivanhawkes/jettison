@@ -247,6 +247,11 @@ class MaterialCache
 	// in the asset tree.
 	const Program &GetProgram(const std::string &name);
 
+	// The pipelines of a program built with a set of its variants, made the first time they are
+	// asked for: what a binding binds but its block.
+	Binding Pipelines(
+	    const std::string &name, const ProgramDefinition &definition, std::uint32_t variants);
+
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.
 	bool Refresh(const std::string &virtualPath, NamedMaterial &material);

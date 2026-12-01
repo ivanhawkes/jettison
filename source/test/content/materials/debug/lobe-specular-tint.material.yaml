@@ -1,0 +1,11 @@
+# The material balls' specular tint (scene/lobes.yaml): a near-black dielectric whose reflection at
+# normal incidence is tinted gold by KHR_materials_specular's colour, and turns white towards grazing.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.02, 0.02, 0.02, 1]
+  - name: metallicRoughness
+    value: [0, 0.3, 0, 0]
+  - name: specular
+    value: [1, 0.55, 0.1, 1]

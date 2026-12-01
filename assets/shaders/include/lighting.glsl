@@ -37,8 +37,8 @@ layout(std430, set = 0, binding = 9) readonly buffer LightIndexList
 };
 
 // The star system's environment (Render::Environment): the sky's radiance prefiltered for GGX at
-// one roughness per level, its cosine-weighted irradiance over pi, and the split sum's scale and
-// bias by n.v and roughness.
+// one roughness per level, its cosine-weighted irradiance over pi, and the lookup table by n.v and
+// roughness: the split sum's scale and bias, and the sheen's albedo (brdf_lut.frag).
 layout(set = 0, binding = 4) uniform samplerCube environmentSpecular;
 layout(set = 0, binding = 5) uniform samplerCube environmentIrradiance;
 layout(set = 0, binding = 6) uniform sampler2D brdfLut;
@@ -55,19 +55,55 @@ float SurfaceAmbientAccess()
 	return texelFetch(ambientAccessMap, ivec2(gl_FragCoord.xy), 0).r;
 }
 
+// The radiance prefiltered for a lobe of a roughness, along a direction.
+vec3 PrefilteredRadiance(vec3 direction, float roughness)
+{
+	return textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb;
+}
+
 // The environment's light on a surface, by the split sum: the specular lobe's share is the
-// prefiltered radiance along the reflection, scaled by the lobe's reflectance under white light. The
-// ambient access dims both, the specular by as much of it as the lobe is wide.
-vec3 EnvironmentLighting(Surface surface, vec3 normal, vec3 toViewer, float access)
+// prefiltered radiance along the reflection, scaled by the lobe's reflectance under white light and
+// compensated for multiple scattering; an anisotropic one reflects about its bent normal. The sheen
+// is the radiance prefiltered at its roughness, by its colour and albedo, over what it leaves the
+// base; the coat is a second specular sample, along its own reflection at its own roughness, over
+// what its Fresnel term leaves of both. The ambient access dims them all, each specular by as much
+// of it as its lobe is wide.
+vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, float access)
 {
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
 	vec3 reflected = reflect(-toViewer, normal);
+	if ((lobes.mask & kLobeAnisotropy) != 0u)
+		reflected = reflect(
+		    -toViewer, AnisotropicBentNormal(
+		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
+		                   lobes.anisotropy, surface.roughness));
 	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
-	vec3 prefiltered =
-	    textureLod(environmentSpecular, reflected, surface.roughness * frame.environment.x).rgb;
-	vec3 specular = prefiltered * (SpecularColor(surface) * scaleBias.x + scaleBias.y);
+	vec3 specular = PrefilteredRadiance(reflected, surface.roughness) *
+	                (SpecularF0(surface, lobes) * scaleBias.x +
+	                 SpecularF90(surface, lobes) * scaleBias.y) *
+	                lobes.energyCompensation;
 	vec3 diffuse = texture(environmentIrradiance, normal).rgb * DiffuseColor(surface);
-	return diffuse * access + specular * SpecularAccess(nDotV, access, surface.roughness);
+	vec3 radiance = diffuse * access + specular * SpecularAccess(nDotV, access, surface.roughness);
+	if ((lobes.mask & kLobeSheen) != 0u)
+	{
+		float albedo = texture(brdfLut, vec2(nDotV, lobes.sheenRoughness)).b;
+		radiance = radiance * lobes.sheenScaling +
+		           PrefilteredRadiance(reflect(-toViewer, normal), lobes.sheenRoughness) *
+		               lobes.sheenColor * (albedo * access);
+	}
+	if ((lobes.mask & kLobeClearcoat) != 0u)
+	{
+		vec3 coatNormal = lobes.clearcoatNormal;
+		float coatDotV = clamp(dot(coatNormal, toViewer), 0.0001, 1.0);
+		float coatWeight =
+		    lobes.clearcoat * (kDielectricF0 + (1.0 - kDielectricF0) * FresnelWeight(coatDotV));
+		vec2 coatScaleBias = texture(brdfLut, vec2(coatDotV, lobes.clearcoatRoughness)).rg;
+		vec3 coat = PrefilteredRadiance(reflect(-toViewer, coatNormal), lobes.clearcoatRoughness) *
+		            ((coatScaleBias.x + coatScaleBias.y) *
+		             SpecularAccess(coatDotV, access, lobes.clearcoatRoughness));
+		radiance = radiance * (1.0 - coatWeight) + coat * coatWeight;
+	}
+	return radiance;
 }
 
 // The sun's shadow maps (Render::Renderer's sun-shadows pass): one layer per cascade, reversed
@@ -154,7 +190,8 @@ vec3 CascadeColor(float depth)
 
 // One local light's share: inverse square inside its range, windowed to zero at it, and for a spot
 // shaped by its cone.
-vec3 LocalLighting(Surface surface, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
+vec3 LocalLighting(
+    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
 {
 	vec3 toLight = light.positionRange.xyz - renderPosition;
 	float distanceSquared = dot(toLight, toLight);
@@ -162,7 +199,8 @@ vec3 LocalLighting(Surface surface, vec3 normal, vec3 toViewer, vec3 renderPosit
 	float attenuation = RangeAttenuation(distanceSquared, light.positionRange.w) *
 	                    SpotAttenuation(light.directionType.xyz, -lightDirection, light.cone.x,
 	                                    light.cone.y);
-	return EvaluateBrdf(surface, normal, toViewer, lightDirection) * light.colorIntensity.rgb *
+	return EvaluatePrincipled(surface, lobes, normal, toViewer, lightDirection) *
+	       light.colorIntensity.rgb *
 	       (light.colorIntensity.a * attenuation);
 }
 
@@ -195,16 +233,22 @@ vec3 ClusterHeat(uint cluster)
 	return mix(hot, full, heat * 4.0 - 3.0);
 }
 
-// The light a surface sends towards the camera, which is at the render-space origin, with the sun's
-// light by colour the share given of what it is above the air (the planet program's terminator and
-// the shadows of rings and clouds; 1 for every other program), and the environment's by the ambient
-// access given.
-vec3 ShadeSurfaceSunlit(Surface surface, vec3 normal, vec3 renderPosition, vec3 sunlight, float access)
+// An interpolated normal can lean away from a viewer that can still see its triangle; it is bent
+// back to the silhouette rather than shaded black.
+vec3 FacingNormal(vec3 normal, vec3 toViewer)
+{
+	return normalize(normal - toViewer * min(dot(normal, toViewer) - 0.001, 0.0));
+}
+
+// The light a surface sends towards the camera, which is at the render-space origin, with the
+// principled lobes given, the sun's light by colour the share given of what it is above the air (the
+// planet program's terminator and the shadows of rings and clouds; 1 for every other program), and
+// the environment's by the ambient access given.
+vec3 ShadeSurfaceSunlit(
+    Surface surface, Lobes lobes, vec3 normal, vec3 renderPosition, vec3 sunlight, float access)
 {
 	vec3 toViewer = normalize(-renderPosition);
-	// An interpolated normal can lean away from a viewer that can still see its triangle; it is
-	// bent back to the silhouette rather than shaded black.
-	normal = normalize(normal - toViewer * min(dot(normal, toViewer) - 0.001, 0.0));
+	normal = FacingNormal(normal, toViewer);
 
 	float depth = ViewDepth(renderPosition);
 	uint cluster = FragmentCluster(depth);
@@ -227,11 +271,26 @@ vec3 ShadeSurfaceSunlit(Surface surface, vec3 normal, vec3 renderPosition, vec3 
 	if (frame.counts.y == kDebugViewNormals)
 		return normal * 0.5 + 0.5;
 
+	// What every light's evaluation shares, looked up once: the specular lobe's compensation for
+	// multiple scattering, and what the sheen leaves the base.
+	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
+	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
+	lobes.energyCompensation =
+	    EnergyCompensation(SpecularF0(surface, lobes), scaleBias.x + scaleBias.y);
+	if ((lobes.mask & kLobeSheen) != 0u)
+	{
+		float albedo = texture(brdfLut, vec2(nDotV, lobes.sheenRoughness)).b;
+		lobes.sheenScaling = 1.0 - max(max(lobes.sheenColor.r, lobes.sheenColor.g),
+		                               lobes.sheenColor.b) * albedo;
+	}
+	if ((lobes.mask & kLobeClearcoat) != 0u)
+		lobes.clearcoatNormal = FacingNormal(lobes.clearcoatNormal, toViewer);
+
 	vec3 radiance = vec3(0.0);
 	// The sun is one direction for the whole frame: a star 150 million kilometres off subtends half
 	// a degree, and its light does not fall off across a station.
 	if (frame.sunDirection.w != 0.0)
-		radiance += EvaluateBrdf(surface, normal, toViewer, frame.sunDirection.xyz) *
+		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
 		            frame.sunColorIntensity.rgb * sunlight *
 		            (frame.sunColorIntensity.a * SunShadow(renderPosition, normal, depth));
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
@@ -241,9 +300,17 @@ vec3 ShadeSurfaceSunlit(Surface surface, vec3 normal, vec3 renderPosition, vec3 
 		uvec2 entry = clusterLights[cluster];
 		for (uint index = 0u; index < entry.y; ++index)
 			radiance += LocalLighting(
-			    surface, normal, toViewer, renderPosition, lights[lightIndices[entry.x + index]]);
+			    surface, lobes, normal, toViewer, renderPosition,
+			    lights[lightIndices[entry.x + index]]);
 	}
-	return radiance + EnvironmentLighting(surface, normal, toViewer, access);
+	return radiance + EnvironmentLighting(surface, lobes, normal, toViewer, access);
+}
+
+// A surface with none of the principled lobes.
+vec3 ShadeSurfaceSunlit(
+    Surface surface, vec3 normal, vec3 renderPosition, vec3 sunlight, float access)
+{
+	return ShadeSurfaceSunlit(surface, NoLobes(), normal, renderPosition, sunlight, access);
 }
 
 // An opaque surface, under the ambient occlusion of its pixel.
@@ -264,10 +331,11 @@ vec3 ShadeTransparentSurface(Surface surface, vec3 normal, vec3 renderPosition)
 vec3 SpecularReflectance(Surface surface, vec3 normal, vec3 renderPosition)
 {
 	vec3 toViewer = normalize(-renderPosition);
-	normal = normalize(normal - toViewer * min(dot(normal, toViewer) - 0.001, 0.0));
+	normal = FacingNormal(normal, toViewer);
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
 	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
-	return SpecularColor(surface) * scaleBias.x + scaleBias.y;
+	vec3 f0 = SpecularColor(surface);
+	return (f0 * scaleBias.x + scaleBias.y) * EnergyCompensation(f0, scaleBias.x + scaleBias.y);
 }
 
 // The light a lit particle sends towards the camera, per unit of its albedo: a small Lambertian

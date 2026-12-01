@@ -2,10 +2,11 @@
 // tonemap.glsl are written in the subset of GLSL that GLM also accepts, so these tests run the
 // source every lit program shades with, not a copy of it that could drift.
 //
-// The reference values are the glTF 2.0 specification's appendix B formulas evaluated
-// independently, in double precision, and for the split sum by plain quadrature over the light's
-// hemisphere rather than by importance sampling: 800 by 800 midpoints in theta and phi, which is
-// converged to better than 1e-4 at every roughness tested. scripts/brdf-reference.py makes them.
+// The reference values are the glTF 2.0 specification's appendix B formulas, and the KHR_materials_*
+// extensions' for the principled lobes, evaluated independently, in double precision, and for the
+// split sum and the sheen's albedo by plain quadrature over the light's hemisphere rather than by
+// importance sampling: 800 by 800 midpoints in theta and phi, which is converged to better than 1e-4
+// at every roughness tested. scripts/brdf-reference.py makes them.
 
 #include <doctest/doctest.h>
 
@@ -13,6 +14,14 @@
 #include <glm/gtc/constants.hpp>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <tuple>
+#include <utility>
+
+#include <jettison/render/Material.h>
 
 namespace Glsl
 {
@@ -205,4 +214,209 @@ TEST_CASE("BRDF: a lit particle's phase law is a Lambertian sphere's disc, avera
 		CHECK(
 		    Glsl::LambertSpherePhase(static_cast<float>(std::cos(phase))) ==
 		    Approx(bruteForce(phase)).epsilon(1e-3));
+}
+
+
+namespace
+{
+// The reference configuration of the metallic-roughness case, with the lobes given.
+glm::vec3 EvaluateReference(const Glsl::Lobes &lobes, bool behind = false)
+{
+	Glsl::Surface surface{};
+	surface.baseColor = glm::vec3{0.8f, 0.6f, 0.4f};
+	surface.metallic = 0.25f;
+	surface.roughness = 0.5f;
+	const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+	const glm::vec3 view = glm::normalize(glm::vec3{0.3f, 0.0f, 1.0f});
+	const glm::vec3 light = glm::normalize(glm::vec3{-0.5f, 0.2f, 1.0f});
+	return Glsl::EvaluatePrincipled(surface, lobes, normal, view, behind ? -light : light);
+}
+
+
+void CheckColour(const glm::vec3 &value, const glm::vec3 &reference)
+{
+	CHECK(value.x == Approx(reference.x).epsilon(1e-4));
+	CHECK(value.y == Approx(reference.y).epsilon(1e-4));
+	CHECK(value.z == Approx(reference.z).epsilon(1e-4));
+}
+} // namespace
+
+
+TEST_CASE("BRDF: the IOR and the specular extension set a dielectric's reflectance")
+{
+	CHECK(Glsl::IorF0(1.5f) == Approx(0.04).epsilon(1e-6));
+	CHECK(Glsl::IorF0(2.0f) == Approx(1.0 / 9.0).epsilon(1e-6));
+
+	// The default lobes are the metallic-roughness model's to the bit.
+	CHECK(Glsl::DielectricF0(1.5f, glm::vec3{1.0f}, 1.0f).y == Approx(0.04).epsilon(1e-6));
+	CHECK(
+	    EvaluateReference(Glsl::NoLobes()) ==
+	    Glsl::EvaluateBrdf(
+	        {glm::vec3{0.8f, 0.6f, 0.4f}, 0.25f, 0.5f}, glm::vec3{0.0f, 0.0f, 1.0f},
+	        glm::normalize(glm::vec3{0.3f, 0.0f, 1.0f}), glm::normalize(glm::vec3{-0.5f, 0.2f, 1.0f})));
+
+	// The tint is capped at one before the level scales it.
+	CHECK(Glsl::DielectricF0(1.5f, glm::vec3{30.0f}, 0.5f).x == Approx(0.5));
+
+	// IOR 1.8, the specular colour (1, 0.5, 0.25) at level 0.7.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeSpecular;
+	lobes.dielectricF0 = Glsl::DielectricF0(1.8f, glm::vec3{1.0f, 0.5f, 0.25f}, 0.7f);
+	lobes.dielectricF90 = 0.7f;
+	CheckColour(EvaluateReference(lobes), {0.3368643, 0.2524121, 0.1702983});
+}
+
+
+TEST_CASE("BRDF: anisotropic GGX gives the extension's values, and GGX where it is isotropic")
+{
+	CHECK(
+	    Glsl::DistributionGgxAnisotropic(0.9f, 0.3f, 0.2f, 0.6f, 0.25f) ==
+	    Approx(0.7342789).epsilon(1e-5));
+	CHECK(
+	    Glsl::VisibilitySmithGgxAnisotropic(0.5f, 0.8f, 0.3f, -0.2f, 0.4f, 0.1f, 0.6f, 0.25f) ==
+	    Approx(0.5848599).epsilon(1e-5));
+
+	// The half vector (0.3, 0.2, n.h) at unit length, and the view and light on either side.
+	const float nDotH = std::sqrt(1.0f - 0.13f);
+	CHECK(
+	    Glsl::DistributionGgxAnisotropic(nDotH, 0.3f, 0.2f, 0.4f, 0.4f) ==
+	    Approx(Glsl::DistributionGgx(nDotH, 0.4f)).epsilon(1e-5));
+	const float nDotV = std::sqrt(1.0f - 0.25f - 0.04f);
+	const float nDotL = std::sqrt(1.0f - 0.01f - 0.36f);
+	CHECK(
+	    Glsl::VisibilitySmithGgxAnisotropic(nDotL, nDotV, 0.5f, 0.2f, -0.1f, 0.6f, 0.3f, 0.3f) ==
+	    Approx(Glsl::VisibilitySmithGgx(nDotL, nDotV, 0.3f)).epsilon(1e-5));
+
+	// Strength 0.6 along the tangent (1, 0, 0) at the reference configuration.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeAnisotropy;
+	lobes.anisotropy = 0.6f;
+	lobes.anisotropyDirection = glm::vec3{1.0f, 0.0f, 0.0f};
+	CheckColour(EvaluateReference(lobes), {0.2373775, 0.1878575, 0.1341338});
+
+	// The image-based lighting's bent normal: none at no strength.
+	const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+	const glm::vec3 view = glm::normalize(glm::vec3{0.3f, 0.0f, 1.0f});
+	const glm::vec3 bitangent{0.0f, 1.0f, 0.0f};
+	const glm::vec3 bent = Glsl::AnisotropicBentNormal(normal, view, bitangent, 0.8f, 0.3f);
+	CHECK(bent.x == Approx(0.2769996).epsilon(1e-4));
+	CHECK(bent.y == Approx(0.0).scale(1.0));
+	CHECK(bent.z == Approx(0.9608700).epsilon(1e-4));
+	CHECK(
+	    glm::length(Glsl::AnisotropicBentNormal(normal, view, bitangent, 0.0f, 0.3f) - normal) < 1e-6f);
+}
+
+
+TEST_CASE("BRDF: the sheen's Charlie distribution and visibility give the extension's values")
+{
+	CHECK(Glsl::DistributionCharlie(0.3f, 0.5f) == Approx(0.7907773).epsilon(1e-5));
+	CHECK(Glsl::DistributionCharlie(0.8f, 1.0f) == Approx(0.2864789).epsilon(1e-5));
+	CHECK(Glsl::VisibilitySheen(0.5f, 0.8f, 0.5f) == Approx(0.2245635).epsilon(1e-4));
+	CHECK(Glsl::VisibilitySheen(0.2f, 0.3f, 0.9f) == Approx(0.7743228).epsilon(1e-4));
+
+	// Normalised, its projected area integrating to one, as GGX's does.
+	for (const float roughness : {0.3f, 0.6f, 1.0f})
+	{
+		CAPTURE(roughness);
+		constexpr int kSteps = 20000;
+		const double step = glm::half_pi<double>() / kSteps;
+		double integral = 0.0;
+		for (int index = 0; index < kSteps; ++index)
+		{
+			const double theta = (index + 0.5) * step;
+			integral += Glsl::DistributionCharlie(static_cast<float>(std::cos(theta)), roughness) *
+			            std::cos(theta) * std::sin(theta) * step * glm::two_pi<double>();
+		}
+		CHECK(integral == Approx(1.0).epsilon(1e-3));
+	}
+
+	// The colour (0.9, 0.3, 0.5) at roughness 0.4, over a base it leaves 0.8 of.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeSheen;
+	lobes.sheenColor = glm::vec3{0.9f, 0.3f, 0.5f};
+	lobes.sheenRoughness = 0.4f;
+	lobes.sheenScaling = 0.8f;
+	CheckColour(EvaluateReference(lobes), {0.2623469, 0.2069820, 0.1482544});
+
+	// Its albedo, the lookup table's third channel, against the quadrature.
+	constexpr unsigned kSamples = 1024;
+	for (const auto [nDotV, roughness, albedo] :
+	     {std::tuple{0.5f, 0.5f, 0.1878542}, std::tuple{0.9f, 0.3f, 0.0054804},
+	      std::tuple{0.2f, 1.0f, 0.5727959}, std::tuple{0.7f, 0.8f, 0.2203656}})
+	{
+		CAPTURE(nDotV);
+		CAPTURE(roughness);
+		CHECK(
+		    Glsl::IntegrateSheenBrdf(nDotV, roughness, kSamples) ==
+		    Approx(albedo).epsilon(0.005).scale(1.0));
+	}
+}
+
+
+TEST_CASE("BRDF: the clear coat lies over the base by its Fresnel term at its own normal")
+{
+	// A coat of 0.8 at roughness 0.2, its normal tilted from the base's.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeClearcoat;
+	lobes.clearcoat = 0.8f;
+	lobes.clearcoatRoughness = 0.2f;
+	lobes.clearcoatNormal = glm::normalize(glm::vec3{0.1f, 0.0f, 1.0f});
+	CheckColour(EvaluateReference(lobes), {0.3196571, 0.2526659, 0.1816055});
+	CHECK(EvaluateReference(lobes, true) == glm::vec3{0.0f});
+
+	// No coat is the base.
+	lobes.clearcoat = 0.0f;
+	CheckColour(EvaluateReference(lobes), {0.3279330, 0.2587272, 0.1853177});
+}
+
+
+TEST_CASE("BRDF: multiple scattering is compensated, a white mirror keeping all its light")
+{
+	constexpr unsigned kSamples = 1024;
+
+	// The compensation scales the specular lobe alone.
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.energyCompensation = glm::vec3{1.1f, 1.2f, 1.3f};
+	CheckColour(EvaluateReference(lobes), {0.3477785, 0.2897898, 0.2189690});
+
+	// A white metal at roughness 1 loses well over half its light to single scattering, and the
+	// compensation gives it back; a smooth one loses none, and is not changed.
+	for (const auto [nDotV, roughness] : {std::pair{0.7f, 1.0f}, std::pair{0.3f, 0.6f}})
+	{
+		CAPTURE(nDotV);
+		const glm::vec2 split = Glsl::IntegrateSpecularBrdf(nDotV, roughness, kSamples);
+		const float albedo = split.x + split.y;
+		CHECK(albedo < 0.9f);
+		const glm::vec3 white = Glsl::EnergyCompensation(glm::vec3{1.0f}, albedo);
+		CHECK(albedo * white.x == Approx(1.0).epsilon(1e-6));
+	}
+	const glm::vec2 mirror = Glsl::IntegrateSpecularBrdf(0.5f, 0.0f, kSamples);
+	CHECK(Glsl::EnergyCompensation(glm::vec3{1.0f}, mirror.x + mirror.y).x == Approx(1.0));
+
+	// A dielectric's is small: a few percent at the roughest.
+	const glm::vec2 rough = Glsl::IntegrateSpecularBrdf(0.7f, 1.0f, kSamples);
+	CHECK(Glsl::EnergyCompensation(glm::vec3{0.04f}, rough.x + rough.y).x < 1.1f);
+}
+
+
+TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bits")
+{
+	std::ifstream file{
+	    std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "mesh.program.yaml",
+	    std::ios::binary};
+	REQUIRE(file);
+	std::ostringstream contents;
+	contents << file.rdbuf();
+	const Jettison::Render::ProgramDefinition program =
+	    Jettison::Render::ReadProgram(contents.str(), "mesh");
+	REQUIRE(program.variants.size() == 4);
+	const auto bit = [&](std::size_t variant) { return 1u << variant; };
+	CHECK(program.variants[0].name == "specular");
+	CHECK(bit(0) == Glsl::kLobeSpecular);
+	CHECK(program.variants[1].name == "clearcoat");
+	CHECK(bit(1) == Glsl::kLobeClearcoat);
+	CHECK(program.variants[2].name == "sheen");
+	CHECK(bit(2) == Glsl::kLobeSheen);
+	CHECK(program.variants[3].name == "anisotropy");
+	CHECK(bit(3) == Glsl::kLobeAnisotropy);
 }

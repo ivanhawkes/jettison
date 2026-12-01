@@ -29,6 +29,9 @@ enum class VertexLayout
 	Meshlets,
 };
 
+// The specialisation constant a program's stages read their variants from: constant_id 0, a uint.
+inline constexpr std::uint32_t kVariantsConstant = 0;
+
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
 
@@ -101,6 +104,10 @@ struct PipelineKey
 	std::string program;
 	RenderState state;
 	VkPipelineLayout layout{VK_NULL_HANDLE};
+
+	// The program's variants (Render::ProgramVariant), given to every stage as specialisation
+	// constant kVariantsConstant, so each set of them is a pipeline of its own.
+	std::uint32_t variants{0};
 
 	friend auto operator<=>(const PipelineKey &, const PipelineKey &) = default;
 };

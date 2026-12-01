@@ -1,0 +1,11 @@
+# The material balls' clear coat (scene/lobes.yaml): the plain ball's red under a full, smooth coat,
+# as car paint is, so each light has a sharp highlight from the coat over the base's broad one.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.6, 0.1, 0.08, 1]
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]
+  - name: clearcoat
+    value: [1, 0.05, 1, 0]

@@ -117,6 +117,46 @@ TEST_CASE("Material: reading refuses what the format alone would let through")
 }
 
 
+TEST_CASE("Material: a material uses a program's variant where it moves a parameter or fills a slot")
+{
+	const std::string program = std::string{kProgram} + R"(variants:
+  - name: glow
+    parameters: [emissive]
+  - name: relief
+    textures: [normal]
+)";
+	const ProgramDefinition lit = ReadProgram(program, "lit.program.yaml");
+	REQUIRE(lit.variants.size() == 2);
+	CHECK(ReadProgram(WriteProgram(lit), "again").variants[1].textures[0] == "normal");
+
+	// The defaults use none; kMaterial animates the emissive and fills the normal slot, so both.
+	CHECK(ResolveDefaults(lit).variants == 0u);
+	CHECK(ResolveMaterial(lit, ReadMaterial(kMaterial, "test"), "test").variants == 3u);
+
+	// A parameter set to its default is not moved; one set to anything else is.
+	const auto resolve = [&](const std::string &parameters)
+	{
+		return ResolveMaterial(
+		           lit, ReadMaterial("version: 1\nprogram: lit\nparameters:\n" + parameters, "set"),
+		           "set")
+		    .variants;
+	};
+	CHECK(resolve("  - name: emissive\n    value: [0, 0, 0, 0]\n") == 0u);
+	CHECK(resolve("  - name: emissive\n    value: [0, 0, 0, 1]\n") == 1u);
+	CHECK(resolve("  - name: baseColor\n    value: [0, 0, 0, 1]\n") == 0u);
+
+	// A variant naming what the program lacks is refused, as is one given twice.
+	CHECK_THROWS_AS(
+	    ReadProgram(std::string{kProgram} + "variants:\n  - name: a\n    parameters: [gloss]\n", "x"),
+	    FormatError);
+	CHECK_THROWS_AS(
+	    ReadProgram(std::string{kProgram} + "variants:\n  - name: a\n    textures: [orm]\n", "x"),
+	    FormatError);
+	CHECK_THROWS_AS(
+	    ReadProgram(std::string{kProgram} + "variants:\n  - name: a\n  - name: a\n", "x"), FormatError);
+}
+
+
 TEST_CASE("Material: resolving binds parameters and textures in the program's order")
 {
 	const ProgramDefinition program = ReadProgram(kProgram, "lit.program.yaml");

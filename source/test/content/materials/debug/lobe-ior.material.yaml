@@ -1,0 +1,12 @@
+# The material balls' index of refraction (scene/lobes.yaml): the specular tint's near-black
+# dielectric at a diamond's IOR of 2.4, untinted, so it reflects four times the light at normal incidence
+# that the default 1.5 does.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.02, 0.02, 0.02, 1]
+  - name: metallicRoughness
+    value: [0, 0.3, 0, 0]
+  - name: ior
+    value: [2.4, 0, 0, 0]

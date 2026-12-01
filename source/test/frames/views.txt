@@ -98,3 +98,12 @@ relief-indexed --scene $CONTENT/scene/relief.yaml --no-meshlets
 # The same bench in the normals debug view (`view normals`): the shaded normal, the map applied, as
 # colour, so the seams, bevels and rivets show as shifts of hue where the flat plates are one.
 relief-normals --scene $CONTENT/scene/relief.yaml --run view|normals
+# The principled lobes' bench (scene/lobes.yaml): a row of the generated material ball, from the left
+# plain, clear coat (car paint: a sharp highlight for each light over the base's broad one), sheen
+# (velvet: a pale rim towards the light), anisotropy (brushed metal: each highlight drawn out round the
+# ball), specular tint (a black dielectric's highlights gold) and IOR 2.4 (the same, untinted and
+# brighter), each a variant of mesh built with its lobe alone, by meshlets; then the same with meshlets
+# forced off, which draws them the same but at the silhouettes, where the indexed level's triangles are
+# not the meshlets' cut (as relief and relief-indexed differ).
+lobes --scene $CONTENT/scene/lobes.yaml
+lobes-indexed --scene $CONTENT/scene/lobes.yaml --no-meshlets

@@ -27,6 +27,8 @@ namespace Jettison::Render
 // table is one descriptor array, so the slot count is not the descriptor layout's.
 constexpr std::size_t kMaterialTextureSlots = 16;
 constexpr std::size_t kMaxMaterialParameters = 16;
+// A program's variants are bits of one 32-bit mask (ProgramVariant).
+constexpr std::size_t kMaxProgramVariants = 32;
 constexpr std::uint32_t kMaterialFormatVersion = 1;
 constexpr std::uint32_t kProgramFormatVersion = 1;
 
@@ -62,12 +64,25 @@ enum class ProgramBlend : std::uint8_t
 	Transparent,
 };
 
+// A part of a program a material pays for only when it uses it, as mesh's principled lobes are
+// (docs/rendering.md, "Program variants"). Each is a bit of the mask the program's stages read as
+// specialisation constant 0, in the order the program lists them, and a material uses one when it
+// gives any of its parameters a value other than the default, animates one, or fills any of its
+// texture slots. The parameters' defaults must therefore leave the part with nothing to do.
+struct ProgramVariant
+{
+	std::string name;
+	std::vector<std::string> parameters;
+	std::vector<std::string> textures;
+};
+
 // shaders/<program>.program.yaml.
 struct ProgramDefinition
 {
 	ProgramBlend blend{ProgramBlend::Opaque};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
+	std::vector<ProgramVariant> variants;
 };
 
 // A time-driven parameter's shape over its period, which a light's intensity shares.
@@ -122,8 +137,9 @@ struct MaterialDefinition
 };
 
 // Read and written through Serialise::YamlArchive; reading also checks what the format alone does
-// not: a program is named, names are not repeated, periods are positive, and a program is within the
-// format's limits. Throws Serialise::FormatError naming the file.
+// not: a program is named, names are not repeated, periods are positive, a program is within the
+// format's limits, and its variants name its own parameters and slots. Throws
+// Serialise::FormatError naming the file.
 ProgramDefinition ReadProgram(std::string_view text, std::string_view name);
 
 std::string WriteProgram(const ProgramDefinition &program);
@@ -155,6 +171,9 @@ struct ResolvedMaterial
 	std::array<TextureFallback, kMaterialTextureSlots> fallbacks{};
 	std::array<std::string, kMaterialTextureSlots> uvRoles;
 	std::string vertexColorRole;
+
+	// The program's variants it uses, one bit each in the program's order (ProgramVariant).
+	std::uint32_t variants{0};
 };
 
 // Which of a mesh's sets a material reads, as its block holds them (material_block.glsl): the texture

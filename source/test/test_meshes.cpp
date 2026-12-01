@@ -28,11 +28,12 @@
 // test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): four
 // asteroids, displaced icospheres, and a station's kit of a corridor, a junction, a panel, a hab and a
 // truss, the last two dense and many-parted, to show meshlets at their best. Each has positions,
-// texture coordinates and a material, and no normals, which the cook makes; the panel
+// texture coordinates and a material, and no normals, which the cook makes (but the material ball's
+// below, whose normals are the sphere's own); the panel
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
 // characters' jointed figure: three meshes, two skins and a clip, and a face of ARKit's 52 shapes and a
-// clip of their weights (docs/characters.md), and a window of
-// an opaque frame and a glass pane in one mesh. The same
+// clip of their weights (docs/characters.md), a window of an opaque frame and a glass pane in one
+// mesh, and the material balls' sphere. The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -356,6 +357,20 @@ constexpr float kPaneThickness = 0.02f;
 constexpr Surface kWindowFrame{"window-frame", {0.25f, 0.27f, 0.3f, 1.0f}, 0.8f, 0.4f};
 
 constexpr Surface kWindowPane{"glass", {0.86f, 0.9f, 0.94f, 0.1f}, 0.0f, 0.05f};
+
+// The material balls' sphere (scene/lobes.yaml; docs/rendering.md, "The principled lobes"), in
+// metres: its texture coordinates the longitude across and the latitude down, so the cook's tangents
+// run round it as a brushed ball's grain should, and its normals written into the file, the sphere's
+// own, so its seam, where the longitude's two ends are two vertices each, does not show.
+constexpr std::string_view kBallPath = "models/props/material-ball.glb";
+
+constexpr float kBallRadius = 0.5f;
+
+constexpr int kBallSegments = 64;
+
+constexpr int kBallRings = 32;
+
+constexpr Surface kBall{"lobe-plain", {0.6f, 0.1f, 0.08f, 1.0f}, 0.0f, 0.5f};
 
 struct Mesh
 {
@@ -1008,6 +1023,47 @@ Mesh MakeVisor()
 }
 
 
+// The material ball: rings of latitude from its top, each a vertex past the last segment so the seam's
+// texture coordinates run to one; the poles' vertices take their segment's middle, so no triangle at a
+// pole is degenerate in the texture's plane. The triangles at a pole that would be a point are left
+// out.
+Mesh MakeBall()
+{
+	Mesh mesh;
+	for (int ring = 0; ring <= kBallRings; ++ring)
+	{
+		const float latitude = static_cast<float>(ring) / static_cast<float>(kBallRings);
+		const bool pole = ring == 0 || ring == kBallRings;
+		const float polar = kPi * latitude;
+		for (int segment = 0; segment <= kBallSegments; ++segment)
+		{
+			const float longitude = (static_cast<float>(segment) + (pole ? 0.5f : 0.0f)) /
+			                        static_cast<float>(kBallSegments);
+			const float azimuth = kTau * longitude;
+			mesh.positions.emplace_back(
+			    kBallRadius * std::sin(polar) * std::cos(azimuth), kBallRadius * std::cos(polar),
+			    -kBallRadius * std::sin(polar) * std::sin(azimuth));
+			mesh.texCoords.emplace_back(longitude, latitude);
+		}
+	}
+	const auto vertex = [](int ring, int segment)
+	{ return static_cast<std::uint32_t>((ring * (kBallSegments + 1)) + segment); };
+	for (int ring = 0; ring < kBallRings; ++ring)
+		for (int segment = 0; segment < kBallSegments; ++segment)
+		{
+			const std::uint32_t a = vertex(ring, segment);
+			const std::uint32_t b = vertex(ring, segment + 1);
+			const std::uint32_t c = vertex(ring + 1, segment);
+			const std::uint32_t d = vertex(ring + 1, segment + 1);
+			if (ring != 0)
+				mesh.indices.insert(mesh.indices.end(), {a, c, b});
+			if (ring + 1 != kBallRings)
+				mesh.indices.insert(mesh.indices.end(), {b, c, d});
+		}
+	return mesh;
+}
+
+
 // The window's frame: a bar across its top and its foot, and one up each side between them.
 Mesh MakeWindowFrame()
 {
@@ -1259,6 +1315,27 @@ std::vector<std::byte> WriteFigure()
 	}
 	glb.asset.animations.push_back(std::move(sway));
 	return glb.Export(root, "figure");
+}
+
+
+std::vector<std::byte> WriteBall()
+{
+	GlbBuilder glb;
+	const Mesh mesh = MakeBall();
+	std::vector<glm::vec3> normals;
+	normals.reserve(mesh.positions.size());
+	for (const glm::vec3 &position : mesh.positions)
+		normals.push_back(glm::normalize(position));
+	const std::size_t normalAccessor =
+	    glb.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	const std::size_t texCoordAccessor =
+	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	fastgltf::Primitive &primitive = glb.AddMesh(mesh, "material-ball", kBall);
+	primitive.attributes.push_back({"NORMAL", normalAccessor});
+	primitive.attributes.push_back({"TEXCOORD_0", texCoordAccessor});
+	const std::size_t root = glb.AddNode("material-ball", glm::vec3{0.0f}, {});
+	glb.asset.nodes[root].meshIndex = 0;
+	return glb.Export(root, "material-ball");
 }
 
 
@@ -1579,6 +1656,8 @@ int main(int argc, char **argv)
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kWindowPath).string());
 		Core::WriteFileDurably(root / kFacePath, WriteFace());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFacePath).string());
+		Core::WriteFileDurably(root / kBallPath, WriteBall());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kBallPath).string());
 	}
 	catch (const std::exception &error)
 	{

@@ -1,7 +1,8 @@
 # The default scene program: Render::ProgramDefinition (render/Material.h). Every procedural shape
 # without a material of its own, and every primitive of a model that was not cooked, draws with it, at
 # these defaults and with the model's own base-colour texture. Its parameters are vec4s; a material file sets them by name. It
-# is glTF's metallic-roughness model, lit through shaders/include/lighting.glsl.
+# is glTF's metallic-roughness model with the principled BSDF's opaque lobes, lit through
+# shaders/include/lighting.glsl.
 version: 1
 parameters:
   - name: baseColor
@@ -66,8 +67,8 @@ textures:
   - name: normal
     fallback: FlatNormal
   # The extensions' textures (KHR_materials_*), each as glTF packs it, multiplying the factor of the
-  # parameter of the same name; the fallback is no change. Nothing reads them yet, so they are held in
-  # the block for the lobes that will (J74c, J74d).
+  # parameter of the same name; the fallback is no change. Transmission's, volume's and diffuse
+  # transmission's are held in the block for the lobes that will read them (J74d).
   # KHR_materials_specular: alpha is specularFactor's, rgb specularColorFactor's.
   - name: specular
     fallback: White
@@ -85,7 +86,8 @@ textures:
     fallback: White
   - name: sheenRoughness
     fallback: White
-  # KHR_materials_anisotropy: red and green are the direction, blue the strength.
+  # KHR_materials_anisotropy: red and green are the direction in the tangent space, from -1 to 1, blue
+  # the strength; with none, the direction is the tangent's.
   - name: anisotropy
     fallback: White
   # KHR_materials_transmission: red is transmissionFactor's.
@@ -99,3 +101,19 @@ textures:
     fallback: White
   - name: diffuseTransmissionColor
     fallback: White
+# The principled lobes (docs/rendering.md, "The principled lobes"), each a variant a material uses when
+# it moves one of these parameters from its default or fills one of these slots, and pays for only
+# then. Their order is brdf.glsl's kLobe* bits.
+variants:
+  - name: specular
+    parameters: [ior, specular]
+    textures: [specular, specularColor]
+  - name: clearcoat
+    parameters: [clearcoat]
+    textures: [clearcoat, clearcoatRoughness, clearcoatNormal]
+  - name: sheen
+    parameters: [sheen]
+    textures: [sheenColor, sheenRoughness]
+  - name: anisotropy
+    parameters: [anisotropy]
+    textures: [anisotropy]

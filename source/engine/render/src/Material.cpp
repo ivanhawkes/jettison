@@ -31,10 +31,15 @@ void RegisterTypes()
 		RegisterType<ProgramTexture>("Render.ProgramTexture")
 		    .Field<&ProgramTexture::name>("name", Attribute::Saved)
 		    .Field<&ProgramTexture::fallback>("fallback", Attribute::Saved);
+		RegisterType<ProgramVariant>("Render.ProgramVariant")
+		    .Field<&ProgramVariant::name>("name", Attribute::Saved)
+		    .Field<&ProgramVariant::parameters>("parameters", Attribute::Saved)
+		    .Field<&ProgramVariant::textures>("textures", Attribute::Saved);
 		RegisterType<ProgramDefinition>("Render.ProgramDefinition")
 		    .Field<&ProgramDefinition::blend>("blend", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
-		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved);
+		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
+		    .Field<&ProgramDefinition::variants>("variants", Attribute::Saved);
 		RegisterType<MaterialParameter>("Render.MaterialParameter")
 		    .Field<&MaterialParameter::name>("name", Attribute::Saved)
 		    .Field<&MaterialParameter::value>("value", Attribute::Saved);
@@ -80,6 +85,18 @@ void RefuseRepeats(
 }
 
 
+std::string_view ParameterName(const ProgramParameter &parameter)
+{
+	return parameter.name;
+}
+
+
+std::string_view TextureName(const ProgramTexture &texture)
+{
+	return texture.name;
+}
+
+
 template <typename T, typename Name>
 std::size_t IndexOf(const std::vector<T> &items, std::string_view wanted, Name name)
 {
@@ -103,12 +120,26 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 		Refuse(
 		    "Program", name,
 		    "has more than " + std::to_string(kMaterialTextureSlots) + " texture slots");
+	RefuseRepeats(program.parameters, ParameterName, "Program", name, "parameter");
+	RefuseRepeats(program.textures, TextureName, "Program", name, "texture slot");
+	if (program.variants.size() > kMaxProgramVariants)
+		Refuse("Program", name, "has more than " + std::to_string(kMaxProgramVariants) + " variants");
 	RefuseRepeats(
-	    program.parameters, [](const ProgramParameter &p) -> std::string_view { return p.name; },
-	    "Program", name, "parameter");
-	RefuseRepeats(
-	    program.textures, [](const ProgramTexture &t) -> std::string_view { return t.name; }, "Program",
-	    name, "texture slot");
+	    program.variants, [](const ProgramVariant &v) -> std::string_view { return v.name; }, "Program",
+	    name, "variant");
+	for (const ProgramVariant &variant : program.variants)
+	{
+		for (const std::string &parameter : variant.parameters)
+			if (IndexOf(program.parameters, parameter, ParameterName) == program.parameters.size())
+				Refuse(
+				    "Program", name,
+				    "variant '" + variant.name + "' names no parameter of it, '" + parameter + "'");
+		for (const std::string &texture : variant.textures)
+			if (IndexOf(program.textures, texture, TextureName) == program.textures.size())
+				Refuse(
+				    "Program", name,
+				    "variant '" + variant.name + "' names no texture slot of it, '" + texture + "'");
+	}
 	return program;
 }
 
@@ -170,10 +201,9 @@ ResolvedMaterial ResolveMaterial(
     const ProgramDefinition &program, const MaterialDefinition &material, std::string_view name)
 {
 	ResolvedMaterial resolved = ResolveDefaults(program);
-	const auto parameterName = [](const ProgramParameter &p) -> std::string_view { return p.name; };
 	const auto parameterIndex = [&](const std::string &wanted)
 	{
-		const std::size_t index = IndexOf(program.parameters, wanted, parameterName);
+		const std::size_t index = IndexOf(program.parameters, wanted, ParameterName);
 		if (index == program.parameters.size())
 			Refuse(
 			    "Material", name,
@@ -188,9 +218,7 @@ ResolvedMaterial ResolveMaterial(
 		     animated.from, animated.to});
 	for (const MaterialTexture &texture : material.textures)
 	{
-		const std::size_t binding = IndexOf(
-		    program.textures, texture.slot,
-		    [](const ProgramTexture &t) -> std::string_view { return t.name; });
+		const std::size_t binding = IndexOf(program.textures, texture.slot, TextureName);
 		if (binding == program.textures.size())
 			Refuse(
 			    "Material", name,
@@ -199,6 +227,22 @@ ResolvedMaterial ResolveMaterial(
 		resolved.uvRoles[binding] = texture.uv;
 	}
 	resolved.vertexColorRole = material.vertexColor;
+
+	// A variant is used where a parameter of it moves from its default or a slot of it is filled.
+	const auto moved = [&](const std::string &parameter)
+	{
+		const std::size_t index = IndexOf(program.parameters, parameter, ParameterName);
+		return resolved.parameters[index] != program.parameters[index].defaultValue ||
+		       std::ranges::any_of(
+		           resolved.animations,
+		           [&](const ResolvedMaterial::Animation &a) { return a.parameter == index; });
+	};
+	const auto filled = [&](const std::string &texture)
+	{ return !resolved.textures[IndexOf(program.textures, texture, TextureName)].empty(); };
+	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
+		if (std::ranges::any_of(program.variants[bit].parameters, moved) ||
+		    std::ranges::any_of(program.variants[bit].textures, filled))
+			resolved.variants |= 1u << bit;
 	return resolved;
 }
 

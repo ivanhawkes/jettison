@@ -81,7 +81,9 @@ class Environment
 {
   public:
 	static constexpr VkFormat kCubeFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-	static constexpr VkFormat kBrdfLutFormat = VK_FORMAT_R16G16_SFLOAT;
+	// The split sum's scale and bias, and the sheen's albedo; the fourth channel is unused, since a
+	// three-channel half-float colour target is not one a device has to support.
+	static constexpr VkFormat kBrdfLutFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 	// Kept small for lavapipe, where the gate bakes twice a scene, though the bake is not yet timed:
 	// the sky's glow is smooth at these sizes, and the stars, which are not, are averaged away by

@@ -16,6 +16,11 @@ layout(set = 1, binding = 1) uniform sampler materialSampler;
 // normal map whose slot holds it, exactly as a surface with none.
 const uint kFlatNormalTexture = 2u;
 
+// The texture table's element of the white an empty slot whose fallback is White holds (the first
+// of the fallbacks): a program that must tell a map from none, as the anisotropy's direction does,
+// compares with it.
+const uint kWhiteTexture = 0u;
+
 vec4 MaterialTexture(uint slot, vec2 uv)
 {
 	return texture(sampler2D(materialTextures[MaterialTextureIndex(slot)], materialSampler), uv);

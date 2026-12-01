@@ -291,16 +291,27 @@ const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 	Program program;
 	program.definition = ReadProgram(AsText(*bytes), path);
 	program.defaults = ResolveDefaults(program.definition);
-	const bool transparent = program.definition.blend == ProgramBlend::Transparent;
-	program.pipeline =
-	    m_pipelines.Get({name, transparent ? m_transparentState : m_sceneState, m_sceneLayout});
-	if (!transparent && m_meshlets && m_pipelines.HasMeshStage(name))
+	const Binding pipelines = Pipelines(name, program.definition, 0);
+	program.pipeline = pipelines.pipeline;
+	program.meshletPipeline = pipelines.meshletPipeline;
+	return m_programs.emplace(name, std::move(program)).first->second;
+}
+
+
+MaterialCache::Binding MaterialCache::Pipelines(
+    const std::string &name, const ProgramDefinition &definition, std::uint32_t variants)
+{
+	Binding binding;
+	binding.transparent = definition.blend == ProgramBlend::Transparent;
+	binding.pipeline = m_pipelines.Get(
+	    {name, binding.transparent ? m_transparentState : m_sceneState, m_sceneLayout, variants});
+	if (!binding.transparent && m_meshlets && m_pipelines.HasMeshStage(name))
 	{
 		RenderState meshlets = m_sceneState;
 		meshlets.vertices = VertexLayout::Meshlets;
-		program.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout});
+		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, variants});
 	}
-	return m_programs.emplace(name, std::move(program)).first->second;
+	return binding;
 }
 
 
@@ -394,12 +405,14 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			for (const auto &texture : material.textures)
 				if (!texture.IsNull())
 					m_resources.Release(texture);
+			const Binding pipelines =
+			    Pipelines(definition.program, program.definition, resolved.variants);
 			material.textures = textures;
 			material.resolved = std::move(resolved);
 			material.bound.clear();
-			material.pipeline = program.pipeline;
-			material.meshletPipeline = program.meshletPipeline;
-			material.transparent = program.definition.blend == ProgramBlend::Transparent;
+			material.pipeline = pipelines.pipeline;
+			material.meshletPipeline = pipelines.meshletPipeline;
+			material.transparent = pipelines.transparent;
 		}
 		catch (const std::exception &error)
 		{

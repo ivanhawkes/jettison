@@ -17,6 +17,17 @@ const uint kEmissiveTexture = 1u;
 const uint kOrmTexture = 2u;
 // The tangent-space normal map (not read by the triplanar program).
 const uint kNormalTexture = 3u;
+#ifndef TRIPLANAR
+// The principled lobes' maps, as glTF's extensions pack them (mesh.program.yaml).
+const uint kSpecularTexture = 4u;
+const uint kSpecularColorTexture = 5u;
+const uint kClearcoatTexture = 6u;
+const uint kClearcoatRoughnessTexture = 7u;
+const uint kClearcoatNormalTexture = 8u;
+const uint kSheenColorTexture = 9u;
+const uint kSheenRoughnessTexture = 10u;
+const uint kAnisotropyTexture = 11u;
+#endif
 
 // The parameters, in the descriptor's order.
 const uint kBaseColor = 0u;
@@ -27,9 +38,20 @@ const uint kMetallicRoughness = 2u;
 #ifndef TRIPLANAR
 // x: the normal map's scale, glTF's normalTexture.scale.
 const uint kNormalScale = 3u;
-// x: KHR_materials_emissive_strength, which multiplies the emissive's intensity. The extensions' other
-// parameters follow it (mesh.program.yaml); no lobe reads them yet.
+// x: KHR_materials_emissive_strength, which multiplies the emissive's intensity.
 const uint kEmissiveStrength = 4u;
+// The extensions' parameters the opaque lobes read, with their channels as mesh.program.yaml has
+// them; transmission and volume, after them, are not read by this program.
+const uint kIor = 5u;
+const uint kSpecular = 6u;
+const uint kClearcoat = 7u;
+const uint kSheen = 8u;
+const uint kAnisotropy = 9u;
+
+// The lobes this variant of the program is built with (brdf.glsl's kLobe*): the mask the material's
+// variants make (Render::ProgramVariant), set when the pipeline is built, so the lobes it is built
+// without are left out of the shader altogether.
+layout(constant_id = 0) const uint kVariants = 0u;
 #endif
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
@@ -57,6 +79,82 @@ vec4 SampleTriplanar(uint slot, vec3 position, vec3 weights)
 	return MaterialTexture(slot, position.zy) * weights.x +
 	       MaterialTexture(slot, position.xz) * weights.y +
 	       MaterialTexture(slot, position.xy) * weights.z;
+}
+#endif
+
+#ifndef TRIPLANAR
+vec4 LobeTexture(uint slot)
+{
+	return MaterialTexture(slot, MaterialTexCoord(slot));
+}
+
+// The principled lobes this variant is built with, from the material's parameters and maps, over
+// the shaded normal; each parameter multiplied by its map's channels as the extension packs them.
+Lobes PrincipledLobes(vec3 normal)
+{
+	Lobes lobes = NoLobes();
+	lobes.mask = kVariants;
+	if ((kVariants & kLobeSpecular) != 0u)
+	{
+		vec4 specular = MaterialParameter(kSpecular) *
+		                vec4(LobeTexture(kSpecularColorTexture).rgb, LobeTexture(kSpecularTexture).a);
+		lobes.dielectricF0 = DielectricF0(MaterialParameter(kIor).x, specular.rgb, specular.a);
+		lobes.dielectricF90 = specular.a;
+	}
+	if ((kVariants & kLobeClearcoat) != 0u)
+	{
+		vec4 clearcoat = MaterialParameter(kClearcoat);
+		lobes.clearcoat = clamp(clearcoat.x * LobeTexture(kClearcoatTexture).r, 0.0, 1.0);
+		lobes.clearcoatRoughness =
+		    clamp(clearcoat.y * LobeTexture(kClearcoatRoughnessTexture).g, 0.0, 1.0);
+
+		// The coat has a normal of its own, the vertex's where it has no map, not the base's.
+		lobes.clearcoatNormal = normalize(fragNormal);
+		if (MaterialTextureIndex(kClearcoatNormalTexture) != kFlatNormalTexture)
+			lobes.clearcoatNormal = MappedNormal(
+			    fragNormal, fragTangent, LobeTexture(kClearcoatNormalTexture).xyz, clearcoat.z);
+	}
+	if ((kVariants & kLobeSheen) != 0u)
+	{
+		vec4 sheen = MaterialParameter(kSheen);
+		lobes.sheenColor = sheen.rgb * LobeTexture(kSheenColorTexture).rgb;
+		lobes.sheenRoughness = clamp(sheen.a * LobeTexture(kSheenRoughnessTexture).a, 0.0, 1.0);
+	}
+
+	// The direction is the tangent's, turned by the rotation, or the map's in the tangent space;
+	// a vertex with no tangent has no direction, and draws isotropic.
+	if ((kVariants & kLobeAnisotropy) != 0u)
+	{
+		if (dot(fragTangent.xyz, fragTangent.xyz) == 0.0)
+		{
+			lobes.mask &= ~kLobeAnisotropy;
+			return lobes;
+		}
+		vec4 anisotropy = MaterialParameter(kAnisotropy);
+		vec2 direction = vec2(1.0, 0.0);
+		float strength = anisotropy.x;
+		if (MaterialTextureIndex(kAnisotropyTexture) != kWhiteTexture)
+		{
+			vec3 texel = LobeTexture(kAnisotropyTexture).rgb;
+			direction = texel.rg * 2.0 - 1.0;
+			strength *= texel.b;
+		}
+		float c = cos(anisotropy.y);
+		float s = sin(anisotropy.y);
+		direction = vec2(c * direction.x - s * direction.y, s * direction.x + c * direction.y);
+		vec3 tangent = normalize(fragTangent.xyz);
+		vec3 bitangent = fragTangent.w * cross(normalize(fragNormal), tangent);
+		vec3 along = tangent * direction.x + bitangent * direction.y;
+		along -= normal * dot(normal, along);
+		if (dot(along, along) == 0.0)
+			lobes.mask &= ~kLobeAnisotropy;
+		else
+		{
+			lobes.anisotropy = clamp(strength, 0.0, 1.0);
+			lobes.anisotropyDirection = normalize(along);
+		}
+	}
+	return lobes;
 }
 #endif
 
@@ -93,10 +191,14 @@ void main()
 	Surface surface = Surface(
 	    albedo.rgb, clamp(metallicRoughness.x * surfaceTexel.b, 0.0, 1.0),
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));
+	Lobes lobes = NoLobes();
+#ifndef TRIPLANAR
+	lobes = PrincipledLobes(normal);
+#endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
 	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials").
 	vec3 lit = ShadeSurfaceSunlit(
-	    surface, normal, fragRenderPosition, vec3(1.0),
+	    surface, lobes, normal, fragRenderPosition, vec3(1.0),
 	    SurfaceAmbientAccess() * surfaceTexel.r);
 	outColor = vec4(lit + emissiveTexel * emissive.rgb * emissive.a, albedo.a);
 }

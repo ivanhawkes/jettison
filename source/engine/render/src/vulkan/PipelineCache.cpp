@@ -149,6 +149,9 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 		throw;
 	}
 
+	// A stage that declares no such constant ignores it.
+	const VkSpecializationMapEntry variantsEntry{kVariantsConstant, 0, sizeof(key.variants)};
+	const VkSpecializationInfo specialisation{1, &variantsEntry, sizeof(key.variants), &key.variants};
 	std::vector<VkPipelineShaderStageCreateInfo> stages;
 	for (const auto &[stage, module] : modules)
 	{
@@ -157,6 +160,7 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 		info.stage = stage;
 		info.module = module;
 		info.pName = "main";
+		info.pSpecializationInfo = &specialisation;
 	}
 
 	VkPipelineVertexInputStateCreateInfo vertexInput{};

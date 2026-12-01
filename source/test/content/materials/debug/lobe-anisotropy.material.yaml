@@ -1,0 +1,12 @@
+# The material balls' anisotropy (scene/lobes.yaml): a brushed metal, rougher along the tangent the
+# cook makes from the ball's longitude, so each highlight is drawn out round the ball, as the
+# extension has it.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.9, 0.9, 0.92, 1]
+  - name: metallicRoughness
+    value: [1, 0.35, 0, 0]
+  - name: anisotropy
+    value: [0.8, 0, 0, 0]
