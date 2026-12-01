@@ -80,7 +80,7 @@ had been going to replay only what Blender baked.
 | Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](history.md#j52b)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
 | Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint and shape mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)); clips, layers and shapes chosen by tags through a control file ([J52d](history.md#j52d)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
-| Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
+| Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](history.md#j54)) | `animation/Clip.h`, `animation/Rig.h` |
 | Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](roadmap.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
 | Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
 
@@ -270,8 +270,9 @@ game's code can still drive a layer directly.
     first choice cut. A rule's clip the rig lacks plays as the rest.
   - *Set* from code, from the console (`tag <entity> <tag> [off]`) and by a sequence's tag track
     (`tags: [{role, tag, start, end}]`), held while the sequence's time is in the span and held again
-    each frame, so a player removed by anything lets its tags go on the next update. Scripts, clip
-    events and voices do not set tags yet ([roadmap](roadmap.md#j52)).
+    each frame, so a player removed by anything lets its tags go on the next update; and by a model's
+    clip events, `hold:<tag>` and `release:<tag>` (J54, [clip events](animation.md#clip-events)).
+    Scripts and voices do not set tags yet ([roadmap](roadmap.md#j52)).
 
 ### Authoring in Blender
 
@@ -353,8 +354,10 @@ Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`
 
 ### Sync markers and clip speed
 
-- **Markers** are clip events of a kind the engine knows: `foot.left` and `foot.right`. glTF has no events and Blender exports no markers, so the cook makes them. It finds each contact from the foot joints the settings name, as the moments the foot is lowest and slowest. A clip's settings may list them instead, by time. The cook writes them as the clip's events in the cooked GLB's extras. That is J20's glTF-clip-events row, done generally: any clip can carry events listed in its settings.
-- **Velocity.** The cook measures each locomotion clip's velocity, in the character's frame, from how fast and which way a planted foot travels back: walking forward and strafing are different vectors at one speed. It writes it beside the markers. A clip's settings may set it.
+As built in [J54](history.md#j54), the markers and the velocity; the rest is [J55](#j55-blend-spaces)'s.
+
+- **Markers** are clip events of a kind the engine knows: `foot.left` and `foot.right` (`Animation::kLeftFootEvent`). Blender's exporter writes no marker, so the cook finds them (`Animation::FindStride`): it samples each clip 120 times a second as a cycle, its end its start, and follows the foot joints its settings name (`feet: {left, right}`, Blender's `foot.L` and `foot.R` by default). A foot is planted while it is within a tenth of its rise above its lowest, and lands as it is first planted; a foot that rises less than 2 cm does not step. The cook writes the landings as the clip's events in the cooked GLB's extras, beside those authored in Blender ([clip events](animation.md#clip-events)); a clip whose own events name a foot's marker keeps them, and is given none found for that foot.
+- **Velocity.** The cook measures each such clip's ground velocity on the model's axes: the planted feet's travel back over the middle half of each contact, where neither landing nor lifting moves it, plus how far each foot ends from where it began, over the clip's length, so a clip played in place and one that moves its root give the same; walking forward and strafing are different vectors at one speed. It writes it beside the markers, read as `Animation::Clip::velocity`; an action's own `velocity` custom property stands over it.
 - **In step.** Clips in a blend space share a sync group. The heaviest clip leads, and the others follow its phase between markers, each mapped onto its own segment between the same markers. A clip with no markers in a group falls back to normalised time, with a warning naming it.
 - **Events from blends.** A sync group delivers events in its own phase, measured in marker segments, so blended clips give one footstep per contact, not one per clip. The leader's events are delivered as the group's phase crosses them. The group remembers the phase it has delivered up to, so when the lead passes to another clip mid-segment, the new leader delivers only the events after that phase: none is repeated and none is lost. A loop's wrap follows `AdvanceClip`'s rule. A source at zero weight delivers nothing. A cross-fade's outgoing clip stops delivering when the fade begins, and a layer outside any group delivers its own clip's events as today.
 
@@ -408,8 +411,10 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 - a jointed figure with several mesh nodes;
 - a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`);
 - an eye built as MetaHuman's is, an eyeball with a cornea, lids and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
-- walk, run and strafe clips with foot contacts the cook finds;
+- run and strafe clips with foot contacts the cook finds (J55);
 - hair-card strips.
+
+One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet walking in place (`models/walker.glb`, `scripts/make-test-models.py`, J54), a one-second Walk whose foot contacts and speed are known and whose events are its action's custom property.
 
 The art team's assets serve Manifest's acceptance scenes. A MetaHuman is never committed: J76's check draws one from outside the repository.
 
@@ -526,7 +531,7 @@ J57 folded in (2026-12-01): nothing is cooked from audio.
 
 #### J52d. Tag-based control
 
-Done on 2026-12-01 ([history](history.md#j52d)), but for the tags scripts, clip events and voices set
+Done on 2026-12-01 ([history](history.md#j52d)), but for the tags scripts and voices set
 and the ground sample's walker, which are open ([roadmap](roadmap.md#j52)).
 
 - **Delivers.** The design in [tag-based control](#tag-based-control): `AnimationTagsComponent` with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
@@ -552,29 +557,30 @@ Done on 2026-12-01 ([history](history.md#j53)).
 
 ### J54. Clip events from the cook, sync markers and clip speed
 
+Done on 2026-12-01 ([history](history.md#j54)); event delivery from blends moved to J55.
+
 - **Delivers.**
-  - Events from a clip's settings into the cooked GLB (J20's other row).
-  - Foot contacts found from named joints.
-  - Each clip's speed.
-  - glTF clip events heard as clip-file events are.
-  - Event delivery from blends and cross-fades, by [the rule above](#sync-markers-and-clip-speed).
+  - Events authored in Blender, as an action's custom property, read and kept in the cooked GLB (J20's other row), and fired as a model's clips play, through fades, loops, speed changes and layers, heard as clip-file events are ([clip events](animation.md#clip-events)).
+  - A clip event's hold or release of a tag, so a clip drives the control file (J52d's left item).
+  - Foot contacts found from named joints, and each clip's ground velocity.
 - **Exit criterion.**
-  - The cook suite finds the generated walk's contacts within a frame of where the generator put them, and its velocity within 5%.
-  - A clip's listed events override what is found.
-  - A glTF clip's event fires a sound in a test.
-  - The animation suite proves a walk and run blended give one `foot.left` per contact; a lead changing mid-segment repeats and loses none; a loop's wrap fires once; a zero-weight source fires none.
+  - A Blender-made fixture clip with authored events cooks to a clip whose events fire at their times through a loop's wrap, a fade and a speed change, each exactly once, in the animation suite.
+  - An event holds and releases a tag that a control file acts on.
+  - The cook finds the fixture walk's contacts within a frame of where Blender's script put them, and its velocity within 5%.
+  - Every reference view unchanged.
 
 ### J55. Blend spaces
 
 - **Delivers.**
   - The blend-space file and its reader.
   - 1D and 2D blending, with Delaunay triangulation, clamping to the hull, and refusing collinear 2D samples.
-  - Sync groups on markers.
+  - Sync groups on markers, and event delivery from blends, by [the rule above](#sync-markers-and-clip-speed).
   - The playback rate from speed.
   - The ground sample's walker, a controller (J56) with a blend space.
 - **Exit criterion.**
   - The animation suite proves the barycentric weights sum to one, and the same parameter gives the same pose every run.
-  - Feet stay in step across a walk-to-run sweep (contacts' phase within a tolerance). A planted foot's slide stays within a tolerance at a blend of walk and run, and at a diagonal blend of forward and strafe, the rate taken after sync.
+  - Feet stay in step across a walk-to-run sweep (contacts' phase within a tolerance).
+  - A walk and run blended give one `foot.left` per contact; a lead changing mid-segment repeats and loses none; a loop's wrap fires once; a zero-weight source fires none. A planted foot's slide stays within a tolerance at a blend of walk and run, and at a diagonal blend of forward and strafe, the rate taken after sync.
   - The ground sample's walker standing on a turning platform plays its idle.
   - Reference views of the walker at three speeds and while strafing.
   - The ground sample's smoke-test stage walks it.
@@ -704,7 +710,7 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 | Item | How |
 | --- | --- |
-| [J20](roadmap.md#j20) | Its glTF-clip-events row moves to J54 and its cross-fade row to J53, done ([J53](history.md#j53)); its clamps and vehicle rigs stay |
+| [J20](roadmap.md#j20) | Its glTF-clip-events row moved to J54 and its cross-fade row to J53, both done ([J54](history.md#j54), [J53](history.md#j53)); its clamps and vehicle rigs stay |
 | [J37](history.md#j37) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
 | [J40](history.md#j40) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](roadmap.md#j42) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |

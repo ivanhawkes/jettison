@@ -862,6 +862,24 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   parent's query is one lookup and the game and a sequence may hold one tag apart; a sequence holds
   its tags again each frame rather than on entering and leaving a span, so a player removed by any
   path lets them go. [Tag-based control](characters.md#tag-based-control)
+- **A glTF clip's events are its action's custom property, in seconds** (2026-12-01, J54). Blender
+  5.2.3's glTF exporter writes no marker of any kind, pose or timeline, and writes an action's custom
+  properties to its animation's extras with Custom Properties on, as it does a material's subsurface
+  (J74e); so events are one property, `events`, each name to its times, and no exporter hook or
+  add-on is needed. Times are seconds of the exported clip, the frame over the frame rate, since the
+  file carries no frame rate for the cook to convert frames by. [Clip events](animation.md#clip-events)
+- **A clip's tag events are holds, not spans** (2026-12-01, J54). `hold:<tag>` and `release:<tag>`
+  each take or let go one counted hold, so a clip may leave a tag held after it stops (a sit's end
+  holding `body.seated` while the control plays a seated idle), where a sequence holds its tags as
+  spans again each frame; what a clip changed between the two leaves held is the game's to let go.
+  [Clip events](animation.md#clip-events)
+- **The cook finds a clip's stride from its feet, sampled as a cycle** (2026-12-01, J54). Landings
+  where each foot first comes within a tenth of its rise above its lowest; the velocity from the middle
+  half of each contact plus each foot's travel over the clip, so clips played in place and clips that
+  move their root agree; the feet named in the cook settings, Blender's `foot.L` and `foot.R` by
+  default, and an artist's own markers or velocity standing over what is found. It runs in the cook
+  tool, which links `animation` to pose the rig, and `Geometry::CookModel` is given the results, so
+  geometry needs no rig. [Sync markers and clip speed](characters.md#sync-markers-and-clip-speed)
 - **The engine's sampler is extended, ozz-animation not adopted** (2026-11-25, the user's). Blends,
   masks and sync markers are small beside the clips, events, cook and reference frames they keep as
   one system. [Characters](characters.md)

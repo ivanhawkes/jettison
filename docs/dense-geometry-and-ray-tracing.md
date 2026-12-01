@@ -314,7 +314,10 @@ at build time below. As built:
   `Geometry::LodSettings`) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
   2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and
   `uvSets` and `colorSets`, the roles of a model's sets in their order, at most eight each and none
-  twice ([texture coordinate sets](rendering.md#texture-coordinate-sets)). A layer is a YAML document
+  twice ([texture coordinate sets](rendering.md#texture-coordinate-sets)), and `feet` (`left`,
+  `right`), the joints whose paths give a model's clips their foot contacts and speed, Blender's
+  `foot.L` and `foot.R` by default ([sync markers and clip
+  speed](characters.md#sync-markers-and-clip-speed)). A layer is a YAML document
   with `version: 1`; the first layer whose patch puts a value out of range is named.
 - **Colour.** A model's image is sRGB when a material names it as base colour or emission, data
   otherwise (one named as both is refused); a loose image is sRGB when its map is `color` or

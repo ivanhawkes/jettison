@@ -714,7 +714,8 @@ stays English. See [UI, input and localisation](ui.md).
 ### Sync marker
 
 A clip event the engine itself reads (`foot.left`, `foot.right`), which the cook finds from a
-clip's foot contacts, so clips blended together keep their steps in phase. Planned: see [characters](characters.md).
+clip's foot contacts, so clips blended together can keep their steps in phase (blending on them is
+[J55](roadmap.md#j55)'s). See [characters](characters.md#sync-markers-and-clip-speed).
 
 ### System
 

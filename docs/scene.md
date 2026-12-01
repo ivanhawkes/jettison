@@ -163,7 +163,8 @@ name (`Game::RegisterFrame`), is in [the app shell](app-shell.md#the-frame).
 3. composes every world transform in double precision, throwing on a parent cycle;
 4. tags the entities of hidden layers.
 
-It returns the clip events crossed in the frame (`ClipEventFired`) for the game to hear. A model
+It returns the clip events crossed in the frame (`ClipEventFired`) for the game to hear, a model's
+clips' among them, whose tag events it applies ([clip events](animation.md#clip-events)). A model
 whose rig has not loaded is not drawn, and a clip its rig lacks leaves it at rest
 ([animation](animation.md#a-gltf-models-rig)).
 

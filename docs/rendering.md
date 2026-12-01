@@ -890,6 +890,11 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   convention Blender's exporter follows, beside the `jettison` object (`GltfFile::TargetNames`; a
   file whose targets have none is read with `"0"`, `"1"` and so on, and a warning).
 
+- **Clips.** Each clip's events and ground velocity are written to its extras, the source's with the
+  foot contacts and velocity the cook finds where it has none of its own:
+  `{"events": {"cycle": [0], "foot.left": [0.117]}, "velocity": [0, 0, 1.2]}` ([clip
+  events](animation.md#clip-events), [sync markers and clip
+  speed](characters.md#sync-markers-and-clip-speed)).
 - **Levels.** A mesh's primitives are its levels in turn, finest first, each holding every source
   primitive in its order with its material: level `k`'s primitive `p` is primitive `k × P + p`.
   Each level's indices are a view of their own in the codec's triangle mode, 16-bit up to 65,535

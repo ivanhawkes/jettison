@@ -54,6 +54,7 @@ flowchart LR
     skel --> render["Renderer"]
     world --> render
     clipfile --> events["ClipEventFired"] --> sounds["the shell's event sounds"]
+    gltf --> events
 ```
 
 Every kind keeps its running state out of what is saved
@@ -207,8 +208,27 @@ Playback crosses each event once, in the order met (`Animation::AdvanceClip`):
   have brought it there. A rig first seen already closed looks so.
 
 The update returns the events crossed in a frame as `Scene::ClipEventFired`: the entity whose player
-crossed it, and the event's name. glTF has no place for events, so only a clip file's clips have
-them.
+crossed it, and the event's name.
+
+**A glTF clip's events** ([J54](history.md#j54)) are authored in Blender as its action's custom
+property `events` (the Action editor's sidebar, Custom Properties, of the type Python): each event's
+name to its time in seconds, or to a list of its times, `{"step": [0.25, 0.75], "hold:body.stride":
+0.25}`. A time is the frame over the scene's frame rate, as the exporter writes the clip's keys, frame
+0 at 0. Exported with Custom Properties on, they are the clip's extras, which the reader checks
+(`Geometry::GltfFile::Marks`) and the cook keeps beside the foot contacts it finds ([sync markers
+and clip speed](characters.md#sync-markers-and-clip-speed)); an event past the clip's last key
+lengthens it. A model's players fire them by the rules above (`PosePlayer`), so a speed change, a
+loop's wrap or a frame longer than a lap fires each once. A cross-fade's new clip fires its events
+through the fade, and the pose faded from, held, fires none; each layer fires its own clip's, but a
+layer of no weight. `PoseRig` gathers them on the entity's `SkeletonComponent::events`, and the
+update hands them on once every rig is posed, the models' before the clip files'.
+
+**Tags from events.** An event named `hold:<tag>` holds the tag on the entity whose model plays it,
+and `release:<tag>` lets one hold on it go (`Animation::kHoldTagEvent`), so a clip drives its
+control file ([tags and the control file](#tags-and-the-control-file)), which reads them the next
+frame. A hold lasts until an event or the game lets it go, whatever plays meanwhile, so a clip changed
+between the two leaves its tag held. A tag that is not dotted names is refused as the rig is read,
+naming the file and the clip.
 
 The shell plays sounds for them by data. An event sound [definition](glossary.md#definition) in
 `defs/sounds/` names a clip event with `clip:`, in place of a simulation event's type. The sound is
@@ -479,10 +499,9 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A glTF clip has no events: [J54](roadmap.md#j54).
 - A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
-- No blend spaces or IK, and no lip sync; tags are not set by scripts, clip events or voices yet:
+- No blend spaces or IK, and no lip sync; tags are not set by scripts or voices yet:
   planned in [characters](characters.md), J52 to J60.
 
 ## Decisions
@@ -494,7 +513,7 @@ were built is in [history](history.md).
 
 | Module | Key headers |
 | --- | --- |
-| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h`, `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader) |
+| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h` (with `FindStride`, a clip's foot contacts and speed), `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader) |
 | `engine/scene` | `scene/Sequence.h` (the sequence's format, rails, sampling and loader), `scene/SceneSystems.h` (`SceneUpdateSystem`, `SequenceSystem`, `ClipEventFired`, `SequenceEventFired`), `scene/Components.h` (`ClipPlayerComponent`, `NodePoseComponent`, `SequencePlayerComponent`, `CameraPoseComponent`) |
 | `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
 
