@@ -87,14 +87,28 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budg
 		        }
 		        return pSet;
 	        },
-	        [this](ModelSet &models, std::string_view) { Upload(models); },
+	        [this](ModelSet &models, std::string_view path) { Upload(models, path); },
 	        [this](ModelSet &models) { Retire(models); }});
 	m_loaderRegistered = true;
 }
 
 
-void ModelCache::Upload(ModelSet &models)
+void ModelCache::Upload(ModelSet &models, std::string_view path)
 {
+	// Idle models make room for the set's pinned pages, which would otherwise draw indexed. Not the
+	// file's own: a reload's finish runs while its slot is still held.
+	if (m_pStreamer)
+	{
+		std::uint32_t pinned = 0;
+		for (const std::unique_ptr<Model> &pModel : models.meshes)
+			if (pModel)
+				pinned += pModel->PinnedPages();
+		while (m_pStreamer->UsedSlots() - RetiredSlots() + pinned > m_pStreamer->SlotCount() &&
+		       EvictIdle(path))
+		{
+		}
+	}
+
 	// A reload retires the models it replaces just before, between frames, and their meshlet slots
 	// would wait out the frames in flight, leaving the new models' pinned pages no room. An upload
 	// waits on the queue for its copies anyway: once the device is idle, all that is retired is free.
@@ -237,22 +251,22 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 }
 
 
-void ModelCache::ReleaseUnresolved(std::uint64_t idleFrames)
+void ModelCache::ReleaseUnresolved()
 {
 	std::erase_if(
 	    m_files,
-	    [this, idleFrames](auto &entry)
+	    [this](auto &entry)
 	    {
-		    if (entry.second.resolvedFrame + idleFrames >= m_frame)
+		    if (entry.second.resolvedFrame >= m_frame)
 			    return false;
 		    m_resources.Release(entry.second.handle);
 		    return true;
 	    });
 	std::erase_if(
 	    m_shapes,
-	    [this, idleFrames](auto &entry)
+	    [this](auto &entry)
 	    {
-		    if (entry.second.resolvedFrame + idleFrames >= m_frame)
+		    if (entry.second.resolvedFrame >= m_frame)
 			    return false;
 		    Retire(*entry.second.models);
 		    return true;
@@ -260,10 +274,52 @@ void ModelCache::ReleaseUnresolved(std::uint64_t idleFrames)
 }
 
 
+bool ModelCache::EvictIdle(std::string_view keep)
+{
+	const std::uint64_t idleBefore = m_frame > kModelIdleFrames ? m_frame - kModelIdleFrames : 0;
+	auto file = m_files.end();
+	for (auto entry = m_files.begin(); entry != m_files.end(); ++entry)
+		if (entry->first != keep && entry->second.resolvedFrame < idleBefore &&
+		    (file == m_files.end() || entry->second.resolvedFrame < file->second.resolvedFrame))
+			file = entry;
+	auto shape = m_shapes.end();
+	for (auto entry = m_shapes.begin(); entry != m_shapes.end(); ++entry)
+		if (entry->second.resolvedFrame < idleBefore &&
+		    (shape == m_shapes.end() || entry->second.resolvedFrame < shape->second.resolvedFrame))
+			shape = entry;
+	if (shape != m_shapes.end() &&
+	    (file == m_files.end() || shape->second.resolvedFrame < file->second.resolvedFrame))
+	{
+		Retire(*shape->second.models);
+		m_shapes.erase(shape);
+		return true;
+	}
+	if (file == m_files.end())
+		return false;
+	m_resources.Release(file->second.handle);
+	m_files.erase(file);
+	return true;
+}
+
+
+std::uint32_t ModelCache::RetiredSlots() const
+{
+	std::size_t slots = 0;
+	for (const Retired &retired : m_retired)
+		slots += retired.meshletSlots.size();
+	return static_cast<std::uint32_t>(slots);
+}
+
+
 void ModelCache::Stream()
 {
-	if (m_pStreamer)
-		m_pStreamer->Stream();
+	// One idle model a frame while the view wants pages the pool has no room for: its slots are free
+	// once the frames in flight are done with them.
+	if (!m_pStreamer)
+		return;
+	if (m_pStreamer->Full())
+		EvictIdle();
+	m_pStreamer->Stream();
 }
 
 
@@ -311,6 +367,7 @@ void ModelCache::WantLevels(const Model &model, std::uint32_t levels)
 
 void ModelCache::LoadLevels(std::uint64_t otherBytes)
 {
+	while (FixedBytes() + otherBytes > m_budget && EvictIdle()) {}
 	std::vector<Model *> models;
 	std::vector<LevelUse> uses;
 	std::uint64_t used = otherBytes;

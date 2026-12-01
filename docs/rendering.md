@@ -452,12 +452,16 @@ A procedural shape (`render/Procedural.h`: UV, ico and cube spheres, rings, cyli
 made on first use, each with five levels of detail but the box, which has one.
 
 A model, file or shape, that no draw or prefetch has asked for in `ModelCache::kModelIdleFrames` (300
-frames, five seconds at 60) is released while the scene runs (`ModelCache::ReleaseUnresolved`), so a
-scene that spawns and removes entities of many different models does not fill the page pool with ones
-nothing draws; one asked for again later loads again. A replaced scene releases the models its new
-contents do not name at once, after the frame that resolved theirs. A file's handle is released, so a
-load still in flight is dropped and a model another handle holds stays, and the models' buffers and
-meshlet slots wait out the frames in flight as any retired model's do.
+frames, five seconds at 60) is idle: it stays loaded, as the camera may turn back to it, until memory
+needs its room (`ModelCache::EvictIdle`). Then the idle models are released, the one unresolved
+longest first: before a model loads whose pinned pages the page pool has no free slots for, so a
+scene that spawns and removes many different models still draws the new ones by meshlets; one a frame
+while the view wants pages the pool has no room for; and while the budget's fixed share is over the
+budget. One asked for again after it went loads again. A replaced scene releases the models its new
+contents do not name at once, after the frame that resolved theirs (`ModelCache::ReleaseUnresolved`).
+A file's handle is released, so a load still in flight is dropped and a model another handle holds
+stays, and the models' buffers and meshlet slots wait out the frames in flight as any retired model's
+do.
 
 A scene's models are asked for as it loads (`IRenderer::PrefetchScene`), not the first frame that
 draws each, and the shell holds the scene behind a full fade until every model file it names, and

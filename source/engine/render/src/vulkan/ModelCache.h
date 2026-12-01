@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -39,10 +40,12 @@ class MaterialCache;
 // shape, colour and inner radius. Neither is keyed on an address, so a scene reload that frees one
 // model and makes another where it was cannot be mistaken for the old one.
 //
-// A model that no frame has resolved for kModelIdleFrames is released while the scene runs, so a scene
-// that spawns and removes entities of many different models does not fill the page pool with ones
-// nothing draws (ReleaseUnresolved); a replaced scene releases the ones its new contents do not
-// resolve at once.
+// A model that no frame has resolved for kModelIdleFrames is idle: it stays loaded, as the camera
+// may turn back to it, until memory needs its room. Then the idle ones go, the longest unresolved
+// first (EvictIdle): for a model whose pinned pages the page pool has no free slots for, for pages
+// the view wants that the pool has no room for, and while the budget's fixed share is over the
+// budget. A replaced scene releases the ones its new contents do not resolve at once
+// (ReleaseUnresolved).
 //
 // Nothing a frame in flight may read is freed on the spot. A model that a reload replaced, or that
 // nothing draws any more, hands its buffers to a queue that waits out kFramesInFlight frames, and its
@@ -50,10 +53,8 @@ class MaterialCache;
 class ModelCache
 {
   public:
-	// How many frames a model goes unresolved before ReleaseUnresolved lets it go: five seconds at 60
-	// frames a second, long enough that a layer hidden for a moment, or a model out of the scene for
-	// one, is found loaded when it returns, and short enough that a pool of many models is not held by
-	// the ones a scene dropped.
+	// How many frames a model goes unresolved before it is idle, and memory may take it back: five
+	// seconds at 60 frames a second, so a model drawn a moment ago is never what makes room.
 	static constexpr std::uint64_t kModelIdleFrames = 300;
 
 	// The files are the resource manager's, which the loader reads each model's page file from
@@ -74,10 +75,12 @@ class ModelCache
 	// where it is off, no page file is read, decoded or uploaded.
 	void Init(bool meshlets, std::uint32_t poolSlots = 0, std::uint64_t budget = 0);
 
-	// The model loader's finish: makes the buffers of every model of the set. When one throws, the set
-	// is left with none, those the models before it made freed on the spot (no frame has drawn it, and
-	// the resource manager never retires a set it refused), and the exception goes on.
-	void Upload(ModelSet &models);
+	// The model loader's finish: makes the buffers of every model of the set, the file at path's,
+	// first evicting idle models other than that file's while the page pool has no free slots for
+	// their pinned pages. When one throws, the set is left with none, those the models before it made
+	// freed on the spot (no frame has drawn it, and the resource manager never retires a set it
+	// refused), and the exception goes on.
+	void Upload(ModelSet &models, std::string_view path = {});
 
 	// Releases every model and frees everything, queued or not: the device has to be idle.
 	void Destroy();
@@ -121,12 +124,10 @@ class ModelCache
 	// reports.
 	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
 
-	// Releases every model that no Resolve or Prefetch has stamped for more than idleFrames frames:
-	// with 0, every model this frame did not resolve, as after a scene reload, the ones the new scene
-	// does not draw; called each frame with kModelIdleFrames, the ones nothing has asked for in a
-	// while. A file's handle is released (so a load in flight is dropped, and a model another handle
-	// keeps stays), and a shape retired.
-	void ReleaseUnresolved(std::uint64_t idleFrames);
+	// Releases every model this frame did not resolve or prefetch, as after a scene reload, the ones
+	// the new scene does not draw. A file's handle is released (so a load in flight is dropped, and a
+	// model another handle keeps stays), and a shape retired.
+	void ReleaseUnresolved();
 
 	// Asks for the mesh's model file now, as Resolve does, without drawing it, and once it is loaded
 	// for the library materials its primitives bind (MaterialCache::Prefetch), and says whether it is
@@ -157,6 +158,13 @@ class ModelCache
 
 	// The models' buffers and own materials into the queues, as of this frame.
 	void Retire(ModelSet &models);
+
+	// Releases the idle model unresolved the longest, as ReleaseUnresolved does, but not the file at
+	// keep: false when there is none.
+	bool EvictIdle(std::string_view keep = {});
+
+	// The meshlet slots retired, free once no frame in flight reads them.
+	std::uint32_t RetiredSlots() const;
 
 	// Every model drawn now, a file's or a shape's.
 	template <typename Function> void ForEachModel(Function function) const;

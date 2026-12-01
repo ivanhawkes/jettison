@@ -96,6 +96,12 @@ class MeshletStreamer
 		return m_residency.Busy();
 	}
 
+	// Whether the last Stream left wanted pages unread for want of room in the pool.
+	bool Full() const
+	{
+		return m_residency.Full();
+	}
+
 	std::uint32_t SlotCount() const
 	{
 		return m_residency.SlotCount();

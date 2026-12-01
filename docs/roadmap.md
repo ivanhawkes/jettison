@@ -89,7 +89,8 @@ limit past light's) is fixed. Each review prompt now says what the work is
 ([cross-review](build-and-gates.md#cross-review)), and a review is one round.
 
 Placed by the user on 2026-12-01: J43's two loose ends, [J73](history.md#j73), a model unloaded
-within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300) frames, and a page
+within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300) frames and memory
+needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
 **Next.** Nothing placed is open: the next delivery is the user's to place. The follow-up at hand is

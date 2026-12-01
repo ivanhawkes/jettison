@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -379,6 +380,12 @@ class Model
 	// The roles of its sets, in set order (Geometry::MeshSets), which a material's are found among.
 	std::vector<std::string> m_texCoordRoles;
 	std::vector<std::string> m_colorRoles;
+
+	// The meshlet pages its upload places in the pool for good: none once uploaded.
+	std::uint32_t PinnedPages() const
+	{
+		return static_cast<std::uint32_t>(std::ranges::count(m_meshletMap.pinned, true));
+	}
 
   private:
 	void ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints);

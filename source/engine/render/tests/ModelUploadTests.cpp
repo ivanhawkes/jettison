@@ -37,7 +37,7 @@ constexpr std::array<const char *, kPoolSlots> kModels{
     "models/asteroids/asteroid-small.glb", "models/asteroids/asteroid-chunk.glb",
     "models/asteroids/asteroid-shard.glb"};
 
-// The model after them, which the pool has no room for until they are released.
+// The model after them, which the pool has room for only once an idle one is evicted.
 constexpr const char *kBeyondPool = "models/station/station-corridor.glb";
 
 std::unique_ptr<Model> Triangle(const std::string &name)
@@ -98,8 +98,7 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 }
 
 
-TEST_CASE(
-    "ModelCache: models nothing asks for are released while the scene runs, freeing the page pool")
+TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slots")
 {
 	const TestDevice device;
 	if (!device.context)
@@ -130,7 +129,6 @@ TEST_CASE(
 			mesh.model = path;
 			cache.Resolve(mesh);
 		}
-		cache.ReleaseUnresolved(ModelCache::kModelIdleFrames);
 	};
 	const auto usedSlots = [&]
 	{
@@ -148,8 +146,7 @@ TEST_CASE(
 		return pSet->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE;
 	};
 
-	// Distinct models spawned one after another fill the pool, one page each, and the one past it
-	// draws indexed.
+	// Distinct models spawned one after another fill the pool, one page each.
 	std::vector<const char *> drawn;
 	for (const char *path : kModels)
 	{
@@ -158,30 +155,22 @@ TEST_CASE(
 		step(drawn);
 	}
 	CHECK(usedSlots() == kPoolSlots);
-	for (const char *path : kModels)
-		CHECK(drawsByMeshlets(path));
-	drawn.push_back(kBeyondPool);
-	step(drawn);
-	step(drawn);
-	CHECK_FALSE(drawsByMeshlets(kBeyondPool));
 
-	// Removed, they stay while a layer hidden for a moment would come back, and go once none has been
-	// asked for in kModelIdleFrames.
-	drawn.clear();
-	for (std::uint64_t idle = 0; idle < ModelCache::kModelIdleFrames; ++idle)
+	// All but the first removed, they stay loaded long past kModelIdleFrames, as nothing needs the
+	// room.
+	drawn.resize(1);
+	for (std::uint64_t idle = 0; idle <= 2 * ModelCache::kModelIdleFrames; ++idle)
 		step(drawn);
 	CHECK(usedSlots() == kPoolSlots);
-	step(drawn);
-	for (std::uint32_t wait = 0; wait < kFramesInFlight; ++wait)
-		step(drawn);
-	CHECK(usedSlots() == 0);
 
-	// A model added after them has the pool, and draws by meshlets.
+	// A model added after them takes an idle one's slot, and draws by meshlets; the one still drawn
+	// keeps its own, loaded all along.
 	drawn.push_back(kBeyondPool);
 	step(drawn);
 	step(drawn);
 	CHECK(drawsByMeshlets(kBeyondPool));
-	CHECK(usedSlots() == 1);
+	CHECK(drawsByMeshlets(kModels.front()));
+	CHECK(usedSlots() == kPoolSlots);
 
 	cache.Destroy();
 }
