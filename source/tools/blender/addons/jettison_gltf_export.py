@@ -12,6 +12,10 @@
 #   density * distance), glTF's attenuation colour^(distance / attenuationDistance), and the exporter
 #   writes the colour and 1 / density, so the colour is written as exp(-(1 - colour)).
 #
+# glTF has one roughness for reflection and transmission, where Cycles keeps the plain roughness for
+# transmission, so a material with both anisotropy and transmission has its transmission blur sharpened;
+# the add-on warns of it and exports it so (docs/decisions.md, the anisotropy entry).
+#
 # Values from a texture are left as the exporter wrote them: a map has no constant to convert. Nothing
 # is written to the .blend, and the exporter's Custom Properties option does not need to be on. How to
 # install and use it is in docs/characters.md, "Authoring in Blender".
@@ -95,6 +99,15 @@ def anisotropy(material):
     return math.sqrt(across), math.sqrt(max(stretch, 0.0))
 
 
+def transmits(material):
+    # Whether the material's Principled BSDF lets light through: a Transmission Weight above 0 or a map.
+    node = principled_of(material)
+    if node is None:
+        return False
+    weight = node.inputs['Transmission Weight']
+    return weight.is_linked or weight.default_value > 0.0
+
+
 def attenuation_color(material):
     # The colour glTF's Beer's law must have at the exporter's attenuationDistance, 1 / density, to let
     # through what the Volume Absorption on the material's output does, or None where it has none or a
@@ -126,6 +139,10 @@ class glTF2ExportUserExtension:
         if lobe is not None and 'KHR_materials_anisotropy' in extensions:
             gltf2_material.pbr_metallic_roughness.roughness_factor = lobe[0]
             extensions['KHR_materials_anisotropy'].extension['anisotropyStrength'] = lobe[1]
+            if transmits(blender_material):
+                print(f"Jettison glTF export: material '{blender_material.name}' has anisotropy and "
+                      'transmission; glTF shares one roughness, so its transmission is sharper than '
+                      "Blender's")
         color = attenuation_color(blender_material)
         if color is not None and 'KHR_materials_volume' in extensions:
             extensions['KHR_materials_volume'].extension['attenuationColor'] = color

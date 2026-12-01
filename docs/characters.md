@@ -311,7 +311,9 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
   so the same add-on writes the glTF that draws what Blender draws: the roughness across the tangent
   and the strength that stretches it along, as Cycles shapes the lobe, and the attenuation colour
   exp(-(1 - colour)) at the exporter's distance, 1 / density ([decided](decisions.md#rendering)).
-  A texture driving either is exported as it is; the anisotropy's rotation is the exporter's.
+  A texture driving either is exported as it is; the anisotropy's rotation is the exporter's. A
+  material with both anisotropy and transmission exports its transmission sharper than Blender draws
+  it, as glTF shares the roughness, and the add-on prints a warning naming it.
 
 ### Characters from MetaHuman
 

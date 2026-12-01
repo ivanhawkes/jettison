@@ -626,7 +626,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   Cycles'. The add-on, renamed `jettison_gltf_export` for its wider work, writes the roughness and
   strength of the equal glTF lobe and the colour exp(-(1 - c)) at the exporter's distance 1/ρ, so the
   engine keeps glTF's lobes and the glTF means what Blender draws; following Blender's meanings in
-  the engine instead was rejected, as other glTF content would then draw wrong. [Authoring in
+  the engine instead was rejected, as other glTF content would then draw wrong. glTF has one roughness
+  for reflection and transmission and Cycles keeps the plain one for transmission, so a material with
+  both is exported with its transmission sharper (roughness 0.5 at Anisotropic 0.8 transmits at about
+  0.364); the add-on warns of it, and a transmission roughness of the engine's own was rejected
+  (2026-12-02, the user's, from J74's cross-review) while anisotropic glass is rare. [Authoring in
   Blender](characters.md#authoring-in-blender)
 - **The principled BSDF is compared with Cycles** (2026-12-01, J74g). The reference for the
   Blender-made material balls is Blender's own render of them, Cycles on the CPU at a fixed seed and
