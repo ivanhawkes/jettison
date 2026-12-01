@@ -370,6 +370,10 @@ class Renderer
 		Buffer outlines{};
 		VkDescriptorSet frameSet{VK_NULL_HANDLE};
 
+		// The view the set names for the opaque copy: the copy's, or the split sum's table in its place
+		// while there is no copy, which no draw of a frame without one reads.
+		VkImageView opaqueCopyView{VK_NULL_HANDLE};
+
 		// The cluster check: the grid and the index list as this slot's frame left them, and what
 		// the CPU needs to assign the same lights. Pending from the frame that copied them out until
 		// the slot's fence is next waited on.
@@ -451,7 +455,9 @@ class Renderer
 		Image hdr{};
 		VkImageView hdrView{VK_NULL_HANDLE};
 
-		// The resolved opaque surfaces with their mips, which the refractive draws read.
+		// The resolved opaque surfaces with their mips, which the refractive draws read: made the first
+		// time a frame has one (EnsureOpaqueCopy), so a scene that never refracts does not hold it, and
+		// destroyed with the other targets.
 		Image opaqueCopy{};
 		VkImageView opaqueCopyView{VK_NULL_HANDLE};
 		std::uint32_t opaqueCopyLevels{0};
@@ -492,7 +498,12 @@ class Renderer
 
 	void CreateFrames();
 
-	void WriteFrameSet(const FrameData &frame);
+	void WriteFrameSet(FrameData &frame);
+
+	// Makes the copy of the opaque surfaces if there is none, for a frame with a refractive draw, and
+	// points the frame's set at it, after the slot's fence: the other slot's set is pointed at it when
+	// its own frame next has one.
+	void EnsureOpaqueCopy(FrameData &frame);
 
 	void WritePostSets();
 

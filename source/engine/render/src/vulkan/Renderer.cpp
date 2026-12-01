@@ -850,26 +850,6 @@ void Renderer::CreateTargets()
 	    m_targets.hdr.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(m_targets.hdrView, "hdr-view");
 
-	// The copy of the opaque surfaces, a level for each halving down to a texel. A frame without a
-	// refractive draw leaves it alone, and the frame set names it all the same, so it starts in the
-	// layout the transparent pass leaves it in.
-	m_targets.opaqueCopyLevels =
-	    static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
-	m_targets.opaqueCopy = m_pDeviceContext->CreateImage(
-	    extent.width, extent.height, m_targets.opaqueCopyLevels, VK_SAMPLE_COUNT_1_BIT, kHdrFormat,
-	    VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-	    "opaque-copy");
-	m_targets.opaqueCopyView = m_pDeviceContext->CreateImageView(
-	    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, m_targets.opaqueCopyLevels);
-	m_pDeviceContext->SetDebugName(m_targets.opaqueCopyView, "opaque-copy-view");
-	m_pDeviceContext->TransitionImageLayout(
-	    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_UNDEFINED,
-	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, m_targets.opaqueCopyLevels);
-	m_pDeviceContext->TransitionImageLayout(
-	    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_targets.opaqueCopyLevels);
-
 	m_targets.resolved = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, m_depthFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "resolved-depth");
@@ -896,6 +876,42 @@ void Renderer::CreateTargets()
 		m_targets.flood[index] = target(
 		    extent, VK_SAMPLE_COUNT_1_BIT, kSeedFormat, kRenderedAndRead,
 		    index == 0 ? "flood-a" : "flood-b");
+}
+
+
+void Renderer::EnsureOpaqueCopy(FrameData &frame)
+{
+	if (m_targets.opaqueCopy.handle == VK_NULL_HANDLE)
+	{
+		// A level for each halving down to a texel. It starts in the layout the transparent pass leaves
+		// it in, which the pass list takes it to be in as a frame begins.
+		const VkExtent2D extent = m_targets.extent;
+		m_targets.opaqueCopyLevels =
+		    static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
+		m_targets.opaqueCopy = m_pDeviceContext->CreateImage(
+		    extent.width, extent.height, m_targets.opaqueCopyLevels, VK_SAMPLE_COUNT_1_BIT, kHdrFormat,
+		    VK_IMAGE_TILING_OPTIMAL,
+		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+		        VK_IMAGE_USAGE_SAMPLED_BIT,
+		    "opaque-copy");
+		m_targets.opaqueCopyView = m_pDeviceContext->CreateImageView(
+		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT,
+		    m_targets.opaqueCopyLevels);
+		m_pDeviceContext->SetDebugName(m_targets.opaqueCopyView, "opaque-copy-view");
+		m_pDeviceContext->TransitionImageLayout(
+		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_UNDEFINED,
+		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, m_targets.opaqueCopyLevels);
+		m_pDeviceContext->TransitionImageLayout(
+		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_targets.opaqueCopyLevels);
+		Core::Log(
+		    Core::Severity::Info, kRender, "the opaque copy is made, {}x{} in {} levels", extent.width,
+		    extent.height, m_targets.opaqueCopyLevels);
+	}
+
+	// The slot's fence has been waited on, so no submission in flight reads its set.
+	if (frame.opaqueCopyView != m_targets.opaqueCopyView)
+		WriteFrameSet(frame);
 }
 
 
@@ -1090,7 +1106,7 @@ void Renderer::CreateFrames()
 }
 
 
-void Renderer::WriteFrameSet(const FrameData &frame)
+void Renderer::WriteFrameSet(FrameData &frame)
 {
 	const VkDescriptorBufferInfo constants{frame.constants.handle, 0, sizeof(FrameUBO)};
 	const VkDescriptorBufferInfo joints{frame.joints.handle, 0, frame.joints.size};
@@ -1119,8 +1135,11 @@ void Renderer::WriteFrameSet(const FrameData &frame)
 	const VkDescriptorBufferInfo outlines{frame.outlines.handle, 0, frame.outlines.size};
 	const VkDescriptorImageInfo access{
 	    m_outputSampler, m_targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	frame.opaqueCopyView = m_targets.opaqueCopyView != VK_NULL_HANDLE
+	                           ? m_targets.opaqueCopyView
+	                           : m_pEnvironment->GetBrdfLutView();
 	const VkDescriptorImageInfo opaqueCopy{
-	    m_opaqueCopySampler, m_targets.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	    m_opaqueCopySampler, frame.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	std::array<VkWriteDescriptorSet, 20> writes{};
 	for (auto &write : writes)
 	{
@@ -1437,8 +1456,9 @@ void Renderer::RecreateSwapchain()
 	CreateTargets();
 	WritePostSets();
 
-	// The frame sets name the ambient access and the opaque copy, which are targets.
-	for (const FrameData &frame : m_frames)
+	// The frame sets name the ambient access and the opaque copy, which are targets: the copy is made
+	// again by the next frame with a refractive draw.
+	for (FrameData &frame : m_frames)
 		WriteFrameSet(frame);
 	DestroyRenderFinishedSemaphores();
 	CreateRenderFinishedSemaphores();
@@ -1580,7 +1600,7 @@ void Renderer::UpdateEnvironment(
 	m_bakedFrame = m_frameNumber;
 
 	// The bake waited for the queue, so neither slot's set is read by a submission in flight.
-	for (const FrameData &frame : m_frames)
+	for (FrameData &frame : m_frames)
 		WriteFrameSet(frame);
 }
 
@@ -2283,6 +2303,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		return false;
 	};
 	m_frameRefraction = std::ranges::any_of(m_transparentBatches, refracts);
+	if (m_frameRefraction)
+		EnsureOpaqueCopy(frame);
 
 	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
 	m_workers.ParallelFor(
