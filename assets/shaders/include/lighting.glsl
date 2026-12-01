@@ -152,7 +152,8 @@ float CascadeShadow(uint cascade, vec3 renderPosition, vec3 normal, float sinToS
 }
 
 // How much of the sun reaches a surface at a view depth: one where it casts no shadow (none this
-// frame, past the shadow distance, or a surface facing away, which the sun does not light anyway),
+// frame, past the shadow distance, or a surface facing away, which the sun lights only through a
+// surface that lets light through, looked up by its back's normal),
 // and otherwise its cascade's answer, blended into the next cascade's, or out of shadow past the
 // last, across the end of the cascade.
 float SunShadow(vec3 renderPosition, vec3 normal, float depth)
@@ -318,9 +319,14 @@ vec3 ShadeSurfaceSunlit(
 	{
 		if ((lobes.mask & kLobeSkin) != 0u)
 			lobes.skinDiffusion = SkinDiffusion(lobes, normal, frame.sunDirection.xyz);
+
+		// The sun behind a surface that lets it through is shadowed by what blocks it on that side.
+		vec3 shadowNormal = normal;
+		if ((lobes.mask & kLobeTransmission) != 0u && dot(normal, frame.sunDirection.xyz) < 0.0)
+			shadowNormal = -normal;
 		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
 		            frame.sunColorIntensity.rgb * sunlight *
-		            (frame.sunColorIntensity.a * SunShadow(renderPosition, normal, depth));
+		            (frame.sunColorIntensity.a * SunShadow(renderPosition, shadowNormal, depth));
 	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
 	// there are none, and the surface has the sun, the sky and its own emission.

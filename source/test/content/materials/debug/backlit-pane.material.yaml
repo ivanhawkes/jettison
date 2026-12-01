@@ -1,0 +1,11 @@
+# The backlit pane (scene/backlit.yaml): thin, colourless and frosted, so the sun behind it shows
+# through it as a broad glow, the light its BTDF lets through.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [1, 1, 1, 1]
+  - name: metallicRoughness
+    value: [0, 0.6, 0, 0]
+  - name: transmission
+    value: [1, 0, 0, 0]

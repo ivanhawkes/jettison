@@ -156,3 +156,6 @@ principled --scene $CONTENT/scene/principled.yaml --bloom 0
 # same in the wrinkles debug view, the face's weights covering half of the stripes behind it.
 blend --scene $CONTENT/scene/blend.yaml
 blend-wrinkles --scene $CONTENT/scene/blend.yaml --run view|wrinkles
+# The backlit pane (scene/backlit.yaml): a frosted pane that lets light through, the sun behind it, and
+# an opaque plate between them shadowing its left half, so the sun glows through the right half alone.
+backlit --scene $CONTENT/scene/backlit.yaml

@@ -1,0 +1,43 @@
+# The backlit pane (docs/rendering-effects.md, "Refraction"): a frosted pane that lets light through,
+# the sun behind it and above to the left, and an opaque plate between them that shadows the pane's
+# left half, so the sun shows through the right half alone. Under no sky but the stars.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-3.0e10, 5.0e10, -8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 11
+      stars: 6000
+      starFlux: 3.0e-5
+  - id: bench
+  - id: pane
+    parent: bench
+    transform:
+      scale: [1.2, 0.8, 0.01]
+    mesh:
+      shape: box
+      material: materials/debug/backlit-pane.material.yaml
+  - id: plate
+    parent: bench
+    transform:
+      translation: [-1.2, 1.02, -1.62]
+      scale: [0.6, 1.0, 0.05]
+    mesh:
+      shape: box
+      color: [0.5, 0.5, 0.52]
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: bench
+        distance: 4
+        yaw: 0
+        pitch: 0.1
+        minDistance: 2

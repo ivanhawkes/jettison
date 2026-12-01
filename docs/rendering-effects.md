@@ -142,7 +142,10 @@ before, so it costs nothing, and a pass left out of a plan keeps its place in it
 `lobes` scene, which has none, the two passes read 0.000 ms.
 
 The copy holds the opaque surfaces alone: a glass pane, a particle or another refractive surface
-behind a refractive one is not seen through it. The `transmission` reference view draws a row of
+behind a refractive one is not seen through it. The sun behind a surface that lets light through is
+looked up in the cascades by the surface's back (`ShadeSurfaceSunlit`), so what blocks the sun on that
+side shadows the light let through; the `backlit` reference view (`scene/backlit.yaml`) draws a frosted
+pane with the sun behind it and a plate shadowing its left half. The `transmission` reference view draws a row of
 balls over a striped wall: thin and thick, smooth and rough, clear and tinted.
 
 ### Particles
