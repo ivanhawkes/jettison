@@ -393,6 +393,13 @@ constexpr float kCorneaRim = 0.006f;
 
 constexpr float kCorneaBulge = 0.0018f;
 
+// How far the eyeball sits behind the lids' plane: the lids' opening hides its sides at an angle, and
+// the cornea's bulge shows near the lid plane, as a real eye sits behind its lids.
+constexpr float kEyeSetback = 0.003f;
+
+// The lids' inner wall, from the opening's edge down to the eyeball, ends this far over it.
+constexpr float kLidWallClearance = 0.0002f;
+
 constexpr int kEyeRings = 48;
 
 constexpr int kEyeSegments = 64;
@@ -420,11 +427,9 @@ constexpr int kLidRings = 24;
 
 constexpr int kLidSegments = 96;
 
-// The tear line: a strip along the lower lid's edge, from this far out on the lid to this far in on
-// the eye, lifted this far over what it lies on.
-constexpr float kTearOutside = 0.0004f;
-
-constexpr float kTearInside = 0.0008f;
+// The tear line: a strip along the lower lid's edge, from the top of the lid's wall down it to this
+// far in on the eye, lifted this far over what it lies on.
+constexpr float kTearInside = 0.0015f;
 
 constexpr float kTearLift = 0.00005f;
 
@@ -438,7 +443,7 @@ constexpr Surface kEyeOcclusion{
     "eye-occlusion", {0.0f, 0.0f, 0.0f, 1.0f}, 0.0f, 1.0f, fastgltf::AlphaMode::Blend};
 
 constexpr Surface kTearLine{
-    "eye-tear-line", {0.6f, 0.4f, 0.38f, 1.0f}, 0.0f, 0.05f, fastgltf::AlphaMode::Blend};
+    "eye-tear-line", {0.9f, 0.82f, 0.78f, 0.6f}, 0.0f, 0.05f, fastgltf::AlphaMode::Blend};
 
 struct Mesh
 {
@@ -1836,7 +1841,7 @@ Mesh MakeEyeShell(float lastPolar, float lift, bool closed)
 		const float radius = EyeballRadius(polar) + lift;
 		const glm::vec3 position{
 		    radius * std::sin(polar) * std::cos(around), radius * std::sin(polar) * std::sin(around),
-		    radius * std::cos(polar)};
+		    (radius * std::cos(polar)) - kEyeSetback};
 		mesh.positions.push_back(position);
 		mesh.texCoords.push_back(AcrossFront({position.x, position.y}, kEyeRadius));
 	};
@@ -1868,10 +1873,18 @@ glm::vec2 OpeningEdge(float angle)
 }
 
 
-// The lids, rings from the opening's edge out to the patch's, closer together towards the opening.
+// The lids: a ring on the eyeball under the opening's edge, so the opening has a wall the eye sits
+// behind, then rings from the edge out to the patch's, closer together towards the opening.
 Mesh MakeLids()
 {
 	Mesh mesh;
+	for (int segment = 0; segment < kLidSegments; ++segment)
+	{
+		const float angle = kTau * static_cast<float>(segment) / static_cast<float>(kLidSegments);
+		const glm::vec2 edge = OpeningEdge(angle);
+		mesh.positions.emplace_back(edge, EyeballHeight(edge) - kEyeSetback + kLidWallClearance);
+		mesh.texCoords.push_back(AcrossFront(edge, kLidPatchRadius));
+	}
 	for (int ring = 0; ring <= kLidRings; ++ring)
 	{
 		const float out = static_cast<float>(ring) / static_cast<float>(kLidRings);
@@ -1885,7 +1898,7 @@ Mesh MakeLids()
 			mesh.texCoords.push_back(AcrossFront(at, kLidPatchRadius));
 		}
 	}
-	JoinRings(mesh, kLidRings + 1, kLidSegments, true, false);
+	JoinRings(mesh, kLidRings + 2, kLidSegments, true, false);
 	return mesh;
 }
 
@@ -1896,16 +1909,23 @@ Mesh MakeTearLine()
 {
 	Mesh mesh;
 	constexpr std::array kRows{
-	    std::pair{-kTearInside, 1.0f}, std::pair{0.0f, 0.4f}, std::pair{kTearOutside, 0.0f}};
+	    std::pair{-kTearInside, 1.0f}, std::pair{0.0f, 0.4f}, std::pair{-kTearLift, 0.0f}};
 	for (int segment = 0; segment <= kTearSegments; ++segment)
 	{
 		const float along = static_cast<float>(segment) / static_cast<float>(kTearSegments);
 		const glm::vec2 edge = OpeningEdge(kPi + (kPi * along));
 		const glm::vec2 outwards = glm::normalize(edge);
-		for (const auto &[offset, across] : kRows)
+		const float eyeHeight = EyeballHeight(edge) - kEyeSetback + kLidWallClearance;
+
+		// The strip lies on the eyeball inside the edge, climbs the lid's wall at the edge, and ends on
+		// the lid's own edge, the wall's top.
+		const std::array heights{
+		    EyeballHeight(edge - (outwards * kTearInside)) - kEyeSetback + kTearLift,
+		    eyeHeight + kTearLift, LidHeight(edge)};
+		for (std::size_t row = 0; row < kRows.size(); ++row)
 		{
-			const glm::vec2 at = edge + (outwards * offset);
-			mesh.positions.emplace_back(at, std::max(LidHeight(at), EyeballHeight(at)) + kTearLift);
+			const auto &[offset, across] = kRows[row];
+			mesh.positions.emplace_back(edge + (outwards * offset), heights[row]);
 			mesh.texCoords.emplace_back(along, across);
 		}
 	}
