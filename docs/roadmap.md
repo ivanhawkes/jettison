@@ -296,8 +296,19 @@ caching across frames for what has not moved, work spread over threads, or less 
 when a scene of 10,000 entities, each with a mesh and a physics body, takes under 2 ms of CPU time a
 frame, the physics step included, measured where the GPU cannot bound it (`--window 480x270
 --no-ambient-occlusion`, the wall time a frame then being the CPU's), with the reference frames
-unchanged (the user's, 2026-12-02). The benchmark's rocks have no bodies yet, so the scene gets them
-first.
+unchanged (the user's, 2026-12-02). Three steps, planned on 2026-12-02:
+
+- **J72a, the belt benchmark.** A game in the test tree that starts the station kit's scene with
+  10,000 dynamic rocks drifting and tumbling in the belt, each a convex hull of its model and drawn by
+  a proxy the shell places from the snapshots, timed with `--frame-step` so each frame takes one step;
+  its baseline on Jolt's one thread, split by Tracy into the step, the snapshots, the proxies and the
+  renderer.
+- **J72b, Jolt on the workers' threads**, [J07](#j07)'s first row: `PhysicsSettings` names the threads,
+  the contacts Jolt reports from them are recorded under a lock and kept in a fixed order, its threads
+  hold crash stacks ([J11](#j11)'s first row), and the physics suite steps a world of thousands of
+  bodies on one thread and on several to the same state hash. The belt benchmark measures the gain.
+- **J72c, the frame tuned** from J72b's profile until the goal is met: the step's threads, the
+  snapshots and proxies of 10,000 entities, and the main thread's tail below.
 
 **Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
 takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time
