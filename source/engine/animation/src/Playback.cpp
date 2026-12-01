@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include <glm/gtc/constants.hpp>
@@ -65,6 +66,125 @@ void SampleOrRest(const Rig &rig, const Clip *pClip, float time, Pose &pose)
 		rig.SampleClip(*pClip, time, pose);
 	else
 		rig.RestPose(pose);
+}
+
+
+// Below this speed, in metres a second, a blend's travel is standing: its heaviest clip plays at its
+// own rate, so an idle with a sliver of a walk in it plays as authored rather than at a rate set by the
+// sliver.
+constexpr float kStillSpeed = 0.05f;
+
+
+bool IsMarker(const ClipEvent &event)
+{
+	return event.name == kLeftFootEvent || event.name == kRightFootEvent;
+}
+
+
+// The sample's clip's length of the segment from its marker of that place to the next, round the lap.
+float SegmentLength(const SyncGroup &group, std::size_t sample, std::size_t segment)
+{
+	const SyncClip &clip = group.clips[sample];
+	if (clip.pClip == nullptr)
+		return 0.0f;
+	const float duration = clip.pClip->duration;
+	if (clip.markers.empty())
+		return duration / static_cast<float>(group.segments);
+	const float from = clip.markers[segment];
+	const float to = clip.markers[(segment + 1) % clip.markers.size()];
+	return to > from ? to - from : to + duration - from;
+}
+
+
+// SyncTime not wrapped at the clip's end, so it rises through the whole lap from the first marker.
+float LapTime(const SyncGroup &group, std::size_t sample, float phase)
+{
+	const SyncClip &clip = group.clips[sample];
+	if (clip.pClip == nullptr)
+		return 0.0f;
+	const float duration = clip.pClip->duration;
+	if (clip.markers.empty())
+		return phase / static_cast<float>(group.segments) * duration;
+	const auto segment = std::min(static_cast<std::size_t>(phase), group.segments - 1);
+	const float start = clip.markers[segment] < clip.markers.front() ? clip.markers[segment] + duration
+	                                                                 : clip.markers[segment];
+	return start + ((phase - static_cast<float>(segment)) * SegmentLength(group, sample, segment));
+}
+
+
+// The phase's rate, in segments a second, at which the weighed samples' travel matches the velocity
+// (PosePlayer).
+float PhaseRate(
+    const BlendSpace &space, const SyncGroup &group, std::span<const float> weights, std::size_t leader,
+    std::size_t segment, const glm::vec3 &velocity)
+{
+	glm::vec3 travel{0.0f};
+	for (std::size_t sample = 0; sample < weights.size(); ++sample)
+		if (weights[sample] > 0.0f && group.clips[sample].pClip != nullptr)
+			travel += weights[sample] * group.clips[sample].pClip->velocity *
+			          SegmentLength(group, sample, segment);
+	const float leading = SegmentLength(group, leader, segment);
+	if (!(leading > 0.0f))
+		return 0.0f;
+	const float length = glm::length(travel);
+	if (length < kStillSpeed * leading)
+		return 1.0f / leading;
+	if (std::ranges::find(space.axes, BlendAxis::Speed) != space.axes.end())
+		return glm::length(velocity) / length;
+	return glm::dot(velocity, travel) / (length * length);
+}
+
+
+// Plays the player's blend space (PosePlayer) into out.
+void PlayBlend(
+    const Rig &rig, const BlendSpace &space, AnimationPlayerComponent &player, float frameTime,
+    const glm::vec3 &velocity, std::vector<std::string> *pEvents, Pose &out)
+{
+	const SyncGroup group = MakeSyncGroup(rig, space);
+	std::vector<float> weights;
+	BlendWeights(space, BlendPoint(space, velocity), weights);
+	const auto segments = static_cast<float>(group.segments);
+
+	// A file read again may have fewer segments; NaN is caught by the first test.
+	if (!std::isfinite(player.phase) || player.phase < 0.0f || player.phase >= segments)
+		player.phase = std::isfinite(player.phase) ? std::fmod(std::abs(player.phase), segments) : 0.0f;
+	const auto leader = static_cast<std::size_t>(std::ranges::max_element(weights) - weights.begin());
+	if (player.playing)
+	{
+		const float from = player.phase;
+		const float rate =
+		    PhaseRate(space, group, weights, leader, static_cast<std::size_t>(from), velocity);
+		const float to = from + (rate * player.playbackSpeed * frameTime);
+		const float laps = std::isfinite(to) ? std::floor(to / segments) : 0.0f;
+		player.phase = std::isfinite(to) ? to - (laps * segments) : from;
+		if (!(player.phase < segments))
+			player.phase = 0.0f;
+		const Clip *pLead = group.clips[leader].pClip;
+		if (pEvents != nullptr && pLead != nullptr && player.phase != from)
+		{
+			const float delta = LapTime(group, leader, player.phase) - LapTime(group, leader, from) +
+			                    (laps * pLead->duration);
+			std::vector<std::size_t> crossed;
+			AdvanceClip(*pLead, SyncTime(group, leader, from), delta, true, crossed);
+			for (const std::size_t event : crossed)
+				pEvents->push_back(pLead->events[event].name);
+		}
+	}
+
+	// Each weighed sample at its time, summed by weight, a tie by the file's order.
+	const auto weighed = static_cast<std::size_t>(
+	    std::ranges::count_if(weights, [](float weight) { return weight > 0.0f; }));
+	std::vector<Pose> poses(weighed);
+	std::vector<WeightedPose> blend;
+	for (std::size_t sample = 0; sample < weights.size(); ++sample)
+	{
+		if (!(weights[sample] > 0.0f))
+			continue;
+		Pose &pose = poses[blend.size()];
+		SampleOrRest(rig, group.clips[sample].pClip, SyncTime(group, sample, player.phase), pose);
+		blend.push_back({&pose, weights[sample], sample});
+	}
+	BlendPoses(blend, out);
 }
 
 
@@ -165,36 +285,114 @@ float AdvanceClip(
 }
 
 
+SyncGroup MakeSyncGroup(const Rig &rig, const BlendSpace &space)
+{
+	SyncGroup group;
+	group.clips.resize(space.samples.size());
+	std::vector<std::vector<const ClipEvent *>> own(space.samples.size());
+	const std::vector<const ClipEvent *> *pReference = nullptr;
+	for (std::size_t sample = 0; sample < space.samples.size(); ++sample)
+	{
+		const Clip *pClip = FindClip(rig.clips, space.samples[sample].clip);
+		if (pClip == nullptr || !(pClip->duration > 0.0f))
+			continue;
+		group.clips[sample].pClip = pClip;
+		for (const ClipEvent &event : pClip->events)
+			if (IsMarker(event))
+				own[sample].push_back(&event);
+		if (pReference == nullptr && !own[sample].empty())
+			pReference = &own[sample];
+	}
+	if (pReference == nullptr)
+		return group;
+	const std::vector<const ClipEvent *> &reference = *pReference;
+	group.segments = reference.size();
+	for (std::size_t sample = 0; sample < space.samples.size(); ++sample)
+	{
+		const std::vector<const ClipEvent *> &markers = own[sample];
+		if (markers.size() != group.segments)
+			continue;
+		for (std::size_t turn = 0; turn < markers.size(); ++turn)
+		{
+			const auto at = [&](std::size_t place) { return markers[(place + turn) % markers.size()]; };
+			bool same = true;
+			for (std::size_t place = 0; place < markers.size() && same; ++place)
+				same = at(place)->name == reference[place]->name;
+			if (!same)
+				continue;
+			for (std::size_t place = 0; place < markers.size(); ++place)
+				group.clips[sample].markers.push_back(at(place)->time);
+			break;
+		}
+	}
+	return group;
+}
+
+
+float SyncTime(const SyncGroup &group, std::size_t sample, float phase)
+{
+	const SyncClip &clip = group.clips[sample];
+	if (clip.pClip == nullptr)
+		return 0.0f;
+	const float duration = clip.pClip->duration;
+	if (clip.markers.empty())
+		return std::min(phase / static_cast<float>(group.segments) * duration, duration);
+	const auto segment = std::min(static_cast<std::size_t>(phase), group.segments - 1);
+	const float fraction = phase - static_cast<float>(segment);
+	if (fraction == 0.0f)
+		return clip.markers[segment];
+	const float time = clip.markers[segment] + (fraction * SegmentLength(group, sample, segment));
+	return time < duration ? time : time - duration;
+}
+
+
 void PosePlayer(
     const Rig &rig, AnimationPlayerComponent &player, float frameTime,
-    std::vector<std::string> *pEvents)
+    std::vector<std::string> *pEvents, const BlendInputs *pBlends)
 {
-	const Clip *pClip = player.clipName.empty() ? nullptr : FindClip(rig.clips, player.clipName);
-	if (player.clipName != player.posedClip)
+	const BlendSpace *pSpace = !player.blendSpace.empty() && pBlends != nullptr && pBlends->find
+	                               ? pBlends->find(player.blendSpace)
+	                               : nullptr;
+	const Clip *pClip = player.blendSpace.empty() && !player.clipName.empty()
+	                        ? FindClip(rig.clips, player.clipName)
+	                        : nullptr;
+	if (player.clipName != player.posedClip || player.blendSpace != player.posedBlend)
 	{
 		std::swap(player.fadeFrom, player.pose);
 		player.fadeLength = std::max(player.fadeTime, 0.0f);
 		player.fadeLeft = player.fadeLength;
 		player.posedClip = player.clipName;
+		player.posedBlend = player.blendSpace;
 	}
-	if (pClip != nullptr && player.playing)
+
+	// The player's own pose this frame, advanced, before any fade.
+	const auto play = [&](Pose &pose)
 	{
-		std::vector<std::size_t> crossed;
-		player.time =
-		    AdvanceClip(*pClip, player.time, frameTime * player.playbackSpeed, player.looping, crossed);
-		if (pEvents != nullptr)
-			for (const std::size_t event : crossed)
-				pEvents->push_back(pClip->events[event].name);
-	}
+		if (pSpace != nullptr)
+		{
+			PlayBlend(rig, *pSpace, player, frameTime, pBlends->velocity, pEvents, pose);
+			return;
+		}
+		if (pClip != nullptr && player.playing)
+		{
+			std::vector<std::size_t> crossed;
+			player.time = AdvanceClip(
+			    *pClip, player.time, frameTime * player.playbackSpeed, player.looping, crossed);
+			if (pEvents != nullptr)
+				for (const std::size_t event : crossed)
+					pEvents->push_back(pClip->events[event].name);
+		}
+		SampleOrRest(rig, pClip, player.time, pose);
+	};
 	player.fadeLeft = std::max(player.fadeLeft - frameTime, 0.0f);
 	if (!(player.fadeLeft > 0.0f) || !Fits(rig, player.fadeFrom))
 	{
 		player.fadeLeft = 0.0f;
-		SampleOrRest(rig, pClip, player.time, player.pose);
+		play(player.pose);
 		return;
 	}
 	Pose sampled;
-	SampleOrRest(rig, pClip, player.time, sampled);
+	play(sampled);
 	const float from = player.fadeLeft / player.fadeLength;
 	const std::array<WeightedPose, 2> poses{{{&player.fadeFrom, from, 0}, {&sampled, 1.0f - from, 1}}};
 	BlendPoses(poses, player.pose);
@@ -203,7 +401,8 @@ void PosePlayer(
 
 bool AtRest(const AnimationPlayerComponent &player)
 {
-	return player.clipName.empty() && player.posedClip.empty() && !(player.fadeLeft > 0.0f);
+	return player.clipName.empty() && player.posedClip.empty() && player.blendSpace.empty() &&
+	       player.posedBlend.empty() && !(player.fadeLeft > 0.0f);
 }
 
 
@@ -295,6 +494,12 @@ void RunControl(
 				player.clipName = clip;
 				player.time = 0.0f;
 			}
+			const std::string &blend = winner != kNoRule ? file.rules[winner].blend : std::string{};
+			if (player.blendSpace != blend)
+			{
+				player.blendSpace = blend;
+				player.phase = 0.0f;
+			}
 			player.fadeTime = fade;
 			if (winner != kNoRule)
 			{
@@ -344,20 +549,21 @@ void RunControl(
 void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
-    SkeletonComponent &skeleton)
+    SkeletonComponent &skeleton, const BlendInputs *pBlends)
 {
 	rig.RestPose(skeleton.pose);
 	skeleton.events.clear();
 	if (pPlayer != nullptr)
 	{
-		PosePlayer(rig, *pPlayer, frameTime, &skeleton.events);
+		PosePlayer(rig, *pPlayer, frameTime, &skeleton.events, pBlends);
 		ApplyLayer(pPlayer->pose, 1.0f, {}, {}, skeleton.pose);
 	}
 	std::vector<std::uint8_t> mask;
 	std::vector<std::vector<std::uint8_t>> shapeMask;
 	const auto lay = [&](AnimationLayer &layer)
 	{
-		PosePlayer(rig, layer.player, frameTime, layer.weight > 0.0f ? &skeleton.events : nullptr);
+		PosePlayer(
+		    rig, layer.player, frameTime, layer.weight > 0.0f ? &skeleton.events : nullptr, pBlends);
 		rig.JointMask(layer.joints, mask);
 		rig.ShapeMask(layer.shapes, shapeMask);
 		ApplyLayer(layer.player.pose, layer.weight, mask, shapeMask, skeleton.pose);

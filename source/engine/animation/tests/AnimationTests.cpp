@@ -1,3 +1,4 @@
+#include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Playback.h>
@@ -6,10 +7,12 @@
 #include <jettison/animation/RigLoader.h>
 
 #include <doctest/doctest.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -1307,6 +1310,12 @@ TEST_CASE("Control file: a file a character could not play is refused, naming th
 	     "rule 1 plays on layer 'face', which the file does not name"},
 	    {"version: 1\nrules: [{clip: angry}]", "rule 1 plays clip 'angry' on no layer"},
 	    {"version: 1\nrules: [{all: [speech]}]", "rule 1 plays on no layer and sets no shape"},
+	    {"version: 1\nrules: [{blend: animations/walk.blendspace.yaml}]",
+	     "rule 1 plays blend space 'animations/walk.blendspace.yaml' on no layer"},
+	    {"version: 1\nlayers: [{name: body}]\nrules: [{layer: body, clip: Walk, blend: walk}]",
+	     "rule 1 plays both a clip and a blend space"},
+	    {"version: 1\nlayers: [{name: body}]\nrules: [{layer: body, blend: ../walk}]",
+	     "rule 1 plays blend space '../walk', which is not a virtual path"},
 	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face}, {all: [face..mood], layer: face}]",
 	     "rule 2 names 'face..mood', which is not a tag"},
 	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, fade: -1}]",
@@ -1457,4 +1466,388 @@ TEST_CASE("Playback: a layer masked to shapes moves only those, the others as be
 	SkeletonComponent skeleton;
 	PoseRig(rig, nullptr, nullptr, &layers, nullptr, 0.0f, skeleton);
 	CHECK(skeleton.meshes[0].weights == std::vector<float>{0.0f, 1.0f, 0.0f});
+}
+
+
+namespace
+{
+// models/walker.glb's rig, made in Blender (scripts/make-test-models.py), each clip given the foot
+// contacts and the velocity the cook finds (FindStride), as its cooked file has them.
+Rig WalkerRig()
+{
+	std::ifstream stream{
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb", std::ios::binary};
+	REQUIRE(stream);
+	const std::vector<char> chars{
+	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::vector<std::byte> bytes(chars.size());
+	std::memcpy(bytes.data(), chars.data(), chars.size());
+	Rig rig = ReadGltfRig(*ModelFile::Parse(bytes, "models/walker.glb"));
+	for (std::size_t index = 0; index < rig.clips.size(); ++index)
+	{
+		const std::optional<Stride> stride = FindStride(rig, rig.clips[index], "foot.L", "foot.R");
+		if (!stride)
+			continue;
+		Clip &clip = rig.clips[index];
+		clip.events.insert(clip.events.end(), stride->contacts.begin(), stride->contacts.end());
+		std::ranges::sort(
+		    clip.events, [](const ClipEvent &a, const ClipEvent &b)
+		    { return std::tie(a.time, a.name) < std::tie(b.time, b.name); });
+		clip.velocity = stride->velocity;
+	}
+	return rig;
+}
+
+
+// The node's place in the model's space, as the pose has it.
+glm::vec3 PlaceOf(const Rig &rig, const Pose &pose, std::string_view name)
+{
+	const auto found = std::ranges::find(rig.nodeNames, name);
+	REQUIRE(found != rig.nodeNames.end());
+	glm::mat4 transform{1.0f};
+	for (auto node = static_cast<int>(found - rig.nodeNames.begin()); node >= 0;
+	     node = rig.nodes[static_cast<std::size_t>(node)].parent)
+	{
+		const RigNode &local = pose.nodes[static_cast<std::size_t>(node)];
+		transform = glm::translate(glm::mat4{1.0f}, local.translation) *
+		            glm::mat4_cast(local.rotation) * glm::scale(glm::mat4{1.0f}, local.scale) *
+		            transform;
+	}
+	return glm::vec3{transform[3]};
+}
+
+
+// The weights' point: each sample's point by its weight, summed.
+glm::vec2 WeighedPoint(const BlendSpace &space, const std::vector<float> &weights)
+{
+	glm::vec2 point{0.0f};
+	for (std::size_t sample = 0; sample < weights.size(); ++sample)
+		point += weights[sample] * space.samples[sample].at;
+	return point;
+}
+
+
+float Sum(const std::vector<float> &weights)
+{
+	float sum = 0.0f;
+	for (const float weight : weights)
+		sum += weight;
+	return sum;
+}
+
+
+std::string Grid()
+{
+	std::string grid = "version: 1\naxes: [x, z]\nsamples:\n";
+	for (int z = 0; z < 3; ++z)
+		for (int x = 0; x < 3; ++x)
+			grid += std::format("  - {{clip: C{}{}, at: [{}, {}]}}\n", x, z, x, z);
+	return grid;
+}
+
+constexpr const char *kWalkRun = R"(version: 1
+axes: [speed]
+samples:
+  - {clip: Walk, at: [1.2]}
+  - {clip: Run, at: [3.5]}
+)";
+
+constexpr const char *kStar =
+    "version: 1\naxes: [x, z]\nsamples: [{clip: Idle, at: [0, 0]}, {clip: Walk, at: [0, 1.2]}, "
+    "{clip: Back, at: [0, -1.2]}, {clip: Left, at: [1.2, 0]}, {clip: Right, at: [-1.2, 0]}]";
+} // namespace
+
+
+TEST_CASE("Blend space: a file's axes and samples, its triangles made, and what cannot blend refused")
+{
+	const BlendSpace line = ReadBlendSpace(kWalkRun, "walk-run.blendspace.yaml");
+	CHECK(line.axes == std::vector{BlendAxis::Speed});
+	REQUIRE(line.samples.size() == 2);
+	CHECK(line.samples[1].clip == "Run");
+	CHECK(line.samples[1].at == glm::vec2{3.5f, 0.0f});
+	CHECK(line.triangles.empty());
+
+	// Idle in the middle of four, and a grid of nine, whose squares' corners share their circles: each
+	// square taken as two triangles, the same two every time.
+	const BlendSpace star = ReadBlendSpace(kStar, "star.blendspace.yaml");
+	CHECK(star.axes == std::vector{BlendAxis::X, BlendAxis::Z});
+	CHECK(star.triangles.size() == 4);
+	CHECK(star.boundary.size() == 4);
+	const BlendSpace squares = ReadBlendSpace(Grid(), "grid.blendspace.yaml");
+	CHECK(squares.triangles.size() == 8);
+	CHECK(squares.boundary.size() == 8);
+	CHECK(ReadBlendSpace(Grid(), "grid.blendspace.yaml").triangles == squares.triangles);
+
+	const std::vector<std::pair<std::string, std::string>> cases{
+	    {"version: 1\naxes: []\nsamples: []", "other than one or two axes"},
+	    {"version: 1\naxes: [x, y, z]", "other than one or two axes"},
+	    {"version: 1\naxes: [pace]", "axis 'pace' is none of speed, x, y and z"},
+	    {"version: 1\naxes: [x, x]", "axis 'x' is named twice"},
+	    {"version: 1\naxes: [speed]\nsamples: [{clip: Walk, at: [1]}]", "it has 1 samples"},
+	    {"version: 1\naxes: [x, z]\nsamples: [{clip: A, at: [0, 0]}, {clip: B, at: [1, 0]}]",
+	     "it has 2 samples, where 2 axes take from 3"},
+	    {"version: 1\naxes: [speed]\nsamples: [{at: [0]}, {clip: Walk, at: [1]}]",
+	     "sample 1 names no clip"},
+	    {"version: 1\naxes: [speed]\nsamples: [{clip: Idle, at: [0, 1]}, {clip: Walk, at: [1]}]",
+	     "sample 1 is not at a finite number for each axis"},
+	    {"version: 1\naxes: [speed]\nsamples: [{clip: Idle, at: [.nan]}, {clip: Walk, at: [1]}]",
+	     "sample 1 is not at a finite number"},
+	    {"version: 1\naxes: [speed]\nsamples: [{clip: Idle, at: [1]}, {clip: Walk, at: [1]}]",
+	     "sample 2 is at another's point"},
+	    {"version: 1\naxes: [x, z]\nsamples: [{clip: A, at: [0, 0]}, {clip: B, at: [1, 1]}, "
+	     "{clip: C, at: [2, 2]}]",
+	     "its samples lie on one line"},
+	    {"version: 1\naxes: [speed]\nsamples: [{clip: Idle, at: [0]}, {clip: Walk, at: [1]}]\nrate: 2",
+	     "rate"},
+	    {"version: 2\naxes: [speed]", "version"}};
+	for (const auto &[text, expected] : cases)
+	{
+		CAPTURE(text);
+		CHECK_THROWS_WITH_AS(
+		    ReadBlendSpace(text, "bad.blendspace.yaml"),
+		    doctest::Contains("Blend space 'bad.blendspace.yaml': "), Jettison::Serialise::FormatError);
+		CHECK_THROWS_WITH_AS(
+		    ReadBlendSpace(text, "bad.blendspace.yaml"), doctest::Contains(expected.c_str()),
+		    Jettison::Serialise::FormatError);
+	}
+}
+
+
+TEST_CASE("Blend space: one axis weighs the samples either side, two the triangle's corners")
+{
+	std::vector<float> weights;
+
+	// One axis, its samples out of order: the nearer end past them, linear between.
+	const BlendSpace line = ReadBlendSpace(
+	    "version: 1\naxes: [speed]\nsamples: [{clip: Walk, at: [1.2]}, {clip: Idle, at: [0]}, "
+	    "{clip: Run, at: [3.5]}]",
+	    "gait.blendspace.yaml");
+	const std::vector<std::pair<float, std::vector<float>>> along{
+	    {-1.0f, {0.0f, 1.0f, 0.0f}}, {0.0f, {0.0f, 1.0f, 0.0f}},  {0.6f, {0.5f, 0.5f, 0.0f}},
+	    {1.2f, {1.0f, 0.0f, 0.0f}},  {2.35f, {0.5f, 0.0f, 0.5f}}, {3.5f, {0.0f, 0.0f, 1.0f}},
+	    {9.0f, {0.0f, 0.0f, 1.0f}}};
+	for (const auto &[speed, expected] : along)
+	{
+		CAPTURE(speed);
+		BlendWeights(line, {speed, 0.0f}, weights);
+		REQUIRE(weights.size() == 3);
+		for (std::size_t sample = 0; sample < 3; ++sample)
+			CHECK(weights[sample] == doctest::Approx(expected[sample]).epsilon(1e-5));
+	}
+
+	// The speed is the velocity's length, whichever way it points.
+	BlendWeights(line, BlendPoint(line, {0.0f, 0.6f, -0.8f}), weights);
+	CHECK(weights[0] == doctest::Approx(1.0f / 1.2f).epsilon(1e-5));
+
+	// Two axes: each sample alone at its point; half and half half-way along an edge; a third each at
+	// a triangle's centroid; past the boundary, its nearest point on it.
+	const BlendSpace star = ReadBlendSpace(kStar, "star.blendspace.yaml");
+	for (std::size_t sample = 0; sample < star.samples.size(); ++sample)
+	{
+		BlendWeights(star, star.samples[sample].at, weights);
+		CHECK(weights[sample] == doctest::Approx(1.0f));
+		CHECK(Sum(weights) == doctest::Approx(1.0f));
+	}
+	const std::vector<std::pair<glm::vec2, std::vector<float>>> across{
+	    {{0.6f, 0.6f}, {0.0f, 0.5f, 0.0f, 0.5f, 0.0f}},
+	    {{0.4f, 0.4f}, {1.0f / 3.0f, 1.0f / 3.0f, 0.0f, 1.0f / 3.0f, 0.0f}},
+	    {{-0.3f, -0.3f}, {0.5f, 0.0f, 0.25f, 0.0f, 0.25f}},
+	    {{3.0f, 3.0f}, {0.0f, 0.5f, 0.0f, 0.5f, 0.0f}},
+	    {{0.0f, 5.0f}, {0.0f, 1.0f, 0.0f, 0.0f, 0.0f}}};
+	for (const auto &[point, expected] : across)
+	{
+		CAPTURE(point.x);
+		CAPTURE(point.y);
+		BlendWeights(star, point, weights);
+		for (std::size_t sample = 0; sample < expected.size(); ++sample)
+			CHECK(weights[sample] == doctest::Approx(expected[sample]).epsilon(1e-5));
+	}
+
+	// Across a grid whose squares' corners share circles: inside, the weights give back the point, at
+	// most three of them, summing to one, the same every time.
+	const BlendSpace squares = ReadBlendSpace(Grid(), "grid.blendspace.yaml");
+	std::vector<float> again;
+	for (int z = 0; z <= 40; ++z)
+		for (int x = 0; x <= 40; ++x)
+		{
+			const glm::vec2 point{0.05f * static_cast<float>(x), 0.05f * static_cast<float>(z)};
+			CAPTURE(point.x);
+			CAPTURE(point.y);
+			BlendWeights(squares, point, weights);
+			BlendWeights(squares, point, again);
+			CHECK(weights == again);
+			CHECK(Sum(weights) == doctest::Approx(1.0f).epsilon(1e-5));
+			CHECK(std::ranges::count_if(weights, [](float weight) { return weight > 0.0f; }) <= 3);
+			const glm::vec2 weighed = WeighedPoint(squares, weights);
+			CHECK(weighed.x == doctest::Approx(point.x).epsilon(1e-4));
+			CHECK(weighed.y == doctest::Approx(point.y).epsilon(1e-4));
+		}
+}
+
+
+TEST_CASE(
+    "Blend space: a Blender walk and run stay in step on their foot contacts across a speed change, "
+    "at the rate that keeps a planted foot from sliding")
+{
+	const Rig rig = WalkerRig();
+	const Clip *pWalk = FindClip(rig.clips, "Walk");
+	const Clip *pRun = FindClip(rig.clips, "Run");
+	REQUIRE(pWalk != nullptr);
+	REQUIRE(pRun != nullptr);
+
+	// The run's stride as Blender's script made it: contacts at frames 2 and 10 of 16, a frame being
+	// 1/24 s, at 3.5 m/s ahead (the walk's is the cook suite's); the idle has none.
+	const auto contact = [](const Clip &clip, std::string_view name)
+	{ return std::ranges::find(clip.events, name, &ClipEvent::name)->time; };
+	CHECK(std::abs(contact(*pRun, kLeftFootEvent) - (2.0f / 24.0f)) < 1.0f / 24.0f);
+	CHECK(std::abs(contact(*pRun, kRightFootEvent) - (10.0f / 24.0f)) < 1.0f / 24.0f);
+	CHECK(glm::length(pRun->velocity) == doctest::Approx(3.5f).epsilon(0.05));
+	CHECK(!FindStride(rig, *FindClip(rig.clips, "Idle"), "foot.L", "foot.R").has_value());
+
+	const BlendSpace space = ReadBlendSpace(kWalkRun, "walk-run.blendspace.yaml");
+	const SyncGroup group = MakeSyncGroup(rig, space);
+	REQUIRE(group.segments == 2);
+	CHECK(
+	    group.clips[0].markers ==
+	    std::vector{contact(*pWalk, kLeftFootEvent), contact(*pWalk, kRightFootEvent)});
+	CHECK(
+	    group.clips[1].markers ==
+	    std::vector{contact(*pRun, kLeftFootEvent), contact(*pRun, kRightFootEvent)});
+	BlendInputs blends{[&](std::string_view) { return &space; }, {}};
+	AnimationPlayerComponent player;
+	player.blendSpace = "animations/walk-run.blendspace.yaml";
+
+	// From a walk to a run over three seconds at 60 frames a second: each clip's contacts, as its own
+	// time passes its markers, come in the same frames as the other's.
+	constexpr float kFrame = 1.0f / 60.0f;
+	const auto crossed = [](const Clip &clip, float from, float to)
+	{
+		std::vector<std::size_t> events;
+		AdvanceClip(clip, from, to >= from ? to - from : to + clip.duration - from, true, events);
+		Names names;
+		for (const std::size_t event : events)
+			if (clip.events[event].name.starts_with("foot."))
+				names.push_back(clip.events[event].name);
+		return names;
+	};
+	int contacts = 0;
+	for (int frame = 0; frame < 240; ++frame)
+	{
+		const float speed = 1.2f + (2.3f * std::min(static_cast<float>(frame) / 180.0f, 1.0f));
+		blends.velocity = {0.0f, 0.0f, speed};
+		const float phase = player.phase;
+		PosePlayer(rig, player, kFrame, nullptr, &blends);
+		const Names walked =
+		    crossed(*pWalk, SyncTime(group, 0, phase), SyncTime(group, 0, player.phase));
+		const Names ran = crossed(*pRun, SyncTime(group, 1, phase), SyncTime(group, 1, player.phase));
+		CAPTURE(frame);
+		CHECK(walked == ran);
+		contacts += static_cast<int>(walked.size());
+	}
+	MESSAGE(std::format("{} contacts of each clip over the sweep", contacts));
+	CHECK(contacts >= 8);
+
+	// Held at a speed, a planted foot (its height within a millimetre of its lowest, where both clips
+	// have it down, and neither rising nor falling) travels back at the speed asked, as the ground
+	// passes under it.
+	for (const float speed : {1.2f, 1.8f, 2.35f, 3.0f, 3.5f})
+	{
+		CAPTURE(speed);
+		blends.velocity = {0.0f, 0.0f, speed};
+		std::vector<glm::vec3> feet;
+		for (int frame = 0; frame < 120; ++frame)
+		{
+			PosePlayer(rig, player, kFrame, nullptr, &blends);
+			feet.push_back(PlaceOf(rig, player.pose, "foot.L"));
+		}
+		const float lowest = std::ranges::min(feet, {}, [](const glm::vec3 &foot) { return foot.y; }).y;
+		float slide = 0.0f;
+		int planted = 0;
+		for (std::size_t frame = 1; frame < feet.size(); ++frame)
+			if (feet[frame].y < lowest + 0.001f && feet[frame - 1].y < lowest + 0.001f)
+			{
+				const glm::vec3 moved = (feet[frame] - feet[frame - 1]) / kFrame;
+				if (std::abs(moved.y) > 0.01f)
+					continue;
+				slide = std::max(slide, glm::length(moved + blends.velocity));
+				++planted;
+			}
+		MESSAGE(std::format("at {} m/s, {} planted frames, slide {:.1e} m/s", speed, planted, slide));
+		CHECK(planted > 10);
+		CHECK(slide < 0.02f * speed);
+	}
+
+	// The same velocity gives the same pose every run.
+	AnimationPlayerComponent first;
+	AnimationPlayerComponent second;
+	first.blendSpace = player.blendSpace;
+	second.blendSpace = player.blendSpace;
+	blends.velocity = {0.0f, 0.0f, 2.0f};
+	for (int frame = 0; frame < 30; ++frame)
+	{
+		PosePlayer(rig, first, kFrame, nullptr, &blends);
+		PosePlayer(rig, second, kFrame, nullptr, &blends);
+	}
+	REQUIRE(first.pose.nodes.size() == second.pose.nodes.size());
+	for (std::size_t node = 0; node < first.pose.nodes.size(); ++node)
+		CHECK(Same(first.pose.nodes[node], second.pose.nodes[node]));
+}
+
+
+TEST_CASE(
+    "Blend space: events come from the heaviest clip, once each, through a loop's wrap and a change of "
+    "lead mid-step, and none from a clip of no weight")
+{
+	const Rig rig = WalkerRig();
+	const BlendSpace space = ReadBlendSpace(kWalkRun, "walk-run.blendspace.yaml");
+	BlendInputs blends{[&](std::string_view) { return &space; }, {0.0f, 0.0f, 1.2f}};
+	AnimationPlayerComponent player;
+	player.blendSpace = "animations/walk-run.blendspace.yaml";
+	constexpr float kFrame = 1.0f / 60.0f;
+	Names fired;
+	const auto play = [&](int frames)
+	{
+		for (int frame = 0; frame < frames; ++frame)
+		{
+			std::vector<std::string> events;
+			PosePlayer(rig, player, kFrame, &events, &blends);
+			fired.insert(fired.end(), events.begin(), events.end());
+		}
+	};
+
+	// The walk alone, a lap and a third from its left foot's contact: its events in order, through
+	// the wrap, the run's push, at no weight, never.
+	play(80);
+	CHECK(
+	    fired == Names{
+	                 "foot.left", "hold:body.stride", "foot.right", "release:body.stride", "cycle",
+	                 "foot.left", "hold:body.stride"});
+
+	// Part-way through the step from the left foot, the run takes the lead and keeps it: the next
+	// contact is the right foot's, once, then the run's events alone, each once a lap.
+	REQUIRE(player.phase > 0.2f);
+	REQUIRE(player.phase < 0.8f);
+	fired.clear();
+	blends.velocity = {0.0f, 0.0f, 3.0f};
+	play(120);
+	REQUIRE(fired.size() >= 6);
+	for (std::size_t event = 0; event < fired.size(); ++event)
+		CHECK(fired[event] == (Names{"foot.right", "foot.left", "push"}[event % 3]));
+
+	// Back to the walk mid-step: the walk's events from the phase delivered to, a contact never twice
+	// in a row.
+	fired.clear();
+	blends.velocity = {0.0f, 0.0f, 1.5f};
+	play(120);
+	std::string last;
+	for (const std::string &event : fired)
+	{
+		CHECK(event != "push");
+		if (event.starts_with("foot."))
+		{
+			CHECK(event != last);
+			last = event;
+		}
+	}
+	CHECK(std::ranges::count(fired, "cycle") >= 1);
 }

@@ -99,13 +99,33 @@ struct AnimationPlayerComponent
 	// game's code sets it with the change, and the scene file, whose clip is the first, holds none.
 	float fadeTime{kDefaultFadeTime};
 
-	// The frame loop's, not written to the scene file (Animation::PosePlayer): the clip last posed,
-	// the player's pose, and the pose a fade started from, its length and the seconds left of it.
+	// A blend space's virtual path (animations/<name>.blendspace.yaml, BlendSpace.h), played in place
+	// of clipName while set, by the entity's LocomotionComponent, always looping; a change of it fades
+	// as one of clipName does. Set by the game's code or a control file's rule; no scene file holds it.
+	std::string blendSpace;
+
+	// The blend space's phase, in its sync markers' segments from its first (Animation::PosePlayer),
+	// owned by the frame loop and not written to the scene file.
+	float phase{0.0f};
+
+	// The frame loop's, not written to the scene file (Animation::PosePlayer): the clip and the blend
+	// space last posed, the player's pose, and the pose a fade started from, its length and the seconds
+	// left of it.
 	std::string posedClip;
+	std::string posedBlend;
 	Pose pose;
 	Pose fadeFrom;
 	float fadeLength{0.0f};
 	float fadeLeft{0.0f};
+};
+
+// How fast and which way a character travels over what it stands on, in metres a second on its
+// model's axes, which the blend spaces its players play follow (BlendSpace.h): the controller's
+// locomotion velocity, turned into the model's axes. Presentation's, set by the game each frame; no
+// scene file holds it, and an entity without one stands still.
+struct LocomotionComponent
+{
+	glm::vec3 velocity{0.0f};
 };
 
 // An animation layer (docs/characters.md, "Poses, cross-fades and layers"; not a scene's layer): a

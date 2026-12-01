@@ -1482,8 +1482,12 @@ TEST_CASE(
 	const auto walk = [&]
 	{
 		REQUIRE(fixture.Run().refusals.empty());
-		return Geometry::GltfFile::Parse(Read(fixture.output / "models" / "walker.glb"), "walker.glb")
-		    ->Marks(0);
+		const auto model =
+		    Geometry::GltfFile::Parse(Read(fixture.output / "models" / "walker.glb"), "walker.glb");
+		const auto &animations = model->Asset().animations;
+		const auto found = std::ranges::find(animations, "Walk", &fastgltf::Animation::name);
+		REQUIRE(found != animations.end());
+		return model->Marks(static_cast<std::size_t>(found - animations.begin()));
 	};
 	const auto timeOf = [](const Geometry::ClipMarks &marks, std::string_view name)
 	{

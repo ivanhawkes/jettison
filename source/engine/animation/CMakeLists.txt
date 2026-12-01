@@ -9,6 +9,7 @@ jettison_add_module(animation
 		resource
 		serialise
 	HEADERS
+		include/jettison/animation/BlendSpace.h
 		include/jettison/animation/Clip.h
 		include/jettison/animation/ClipFile.h
 		include/jettison/animation/Components.h
@@ -19,6 +20,7 @@ jettison_add_module(animation
 		include/jettison/animation/Rig.h
 		include/jettison/animation/RigLoader.h
 	SOURCES
+		src/BlendSpace.cpp
 		src/Clip.cpp
 		src/ClipFile.cpp
 		src/ControlFile.cpp

@@ -32,8 +32,8 @@ namespace Jettison::Animation
 //     - all: [face.mood.angry]   # holds while every one of these tags is held (or a child of one:
 //       any: []                  # face.mood for face.mood.angry), at least one of these when it
 //       none: [speech]           # names any, and none of these
-//       layer: expression        # what it plays, and on which layer
-//       clip: Squint
+//       layer: expression        # what it plays, and on which layer: a clip, or a blend space
+//       clip: Squint             # (blend: animations/walk.blendspace.yaml, BlendSpace.h)
 //       fade: 0.3                # seconds it fades in over as it wins, and out over as it stops
 //       weight: 1                # the layer's weight, 0 to 1
 //       speed: 1
@@ -55,8 +55,9 @@ struct ControlFileLayer
 };
 
 // A rule: its condition, as tags' string ids; the layer it plays on, an index into the file's
-// layers, or kNoLayer for a rule that only sets shapes, and its clip there, none for a layer it holds
-// at rest; and the shapes it sets, by index into the file's shapes, rising.
+// layers, or kNoLayer for a rule that only sets shapes, and its clip or its blend space's virtual path
+// there, neither for a layer it holds at rest; and the shapes it sets, by index into the file's shapes,
+// rising.
 struct ControlRule
 {
 	std::vector<Core::StringId> all;
@@ -64,6 +65,7 @@ struct ControlRule
 	std::vector<Core::StringId> none;
 	std::size_t layer{kNoLayer};
 	std::string clip;
+	std::string blend;
 	float fade{kDefaultFadeTime};
 	float weight{1.0f};
 	float speed{1.0f};
@@ -84,7 +86,8 @@ struct ControlFile
 bool IsTag(std::string_view text);
 
 // The file's layers and rules, checked: each layer named once, each rule's tags tags, its layer one
-// the file names, a clip only with a layer, a layer or a shape at least, a fade and a speed finite and
+// the file names, a clip or a blend space (a virtual path) only with a layer and not both, a layer or a
+// shape at least, a fade and a speed finite and
 // not negative, a weight from 0 to 1, and each shape named and its weight finite. Throws
 // Serialise::FormatError naming the file and the rule.
 ControlFile ReadControlFile(std::string_view text, std::string_view name);

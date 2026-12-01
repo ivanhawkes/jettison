@@ -10,6 +10,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/vfs/FileSystem.h>
 
 namespace Jettison::Animation
 {
@@ -30,6 +31,7 @@ struct RuleRecord
 	std::vector<std::string> none;
 	std::string layer;
 	std::string clip;
+	std::string blend;
 	float fade{kDefaultFadeTime};
 	float weight{1.0f};
 	float speed{1.0f};
@@ -59,6 +61,7 @@ void RegisterTypes()
 		    .Field<&RuleRecord::none>("none", Attribute::Saved)
 		    .Field<&RuleRecord::layer>("layer", Attribute::Saved)
 		    .Field<&RuleRecord::clip>("clip", Attribute::Saved)
+		    .Field<&RuleRecord::blend>("blend", Attribute::Saved)
 		    .Field<&RuleRecord::fade>("fade", Attribute::Saved)
 		    .Field<&RuleRecord::weight>("weight", Attribute::Saved)
 		    .Field<&RuleRecord::speed>("speed", Attribute::Saved)
@@ -149,10 +152,21 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 				              ruleRecord.layer));
 			rule.layer = static_cast<std::size_t>(layer - file.layers.begin());
 		}
-		else if (!ruleRecord.clip.empty())
-			Refuse(name, std::format("{} plays clip '{}' on no layer", where, ruleRecord.clip));
+		else if (!ruleRecord.clip.empty() || !ruleRecord.blend.empty())
+			Refuse(
+			    name, std::format(
+			              "{} plays {} '{}' on no layer", where,
+			              ruleRecord.clip.empty() ? "blend space" : "clip",
+			              ruleRecord.clip.empty() ? ruleRecord.blend : ruleRecord.clip));
 		else if (ruleRecord.shapes.empty())
 			Refuse(name, where + " plays on no layer and sets no shape: it does nothing");
+		if (!ruleRecord.clip.empty() && !ruleRecord.blend.empty())
+			Refuse(name, where + " plays both a clip and a blend space");
+		if (!ruleRecord.blend.empty() && !Vfs::FileSystem::IsValidPath(ruleRecord.blend))
+			Refuse(
+			    name,
+			    std::format(
+			        "{} plays blend space '{}', which is not a virtual path", where, ruleRecord.blend));
 		if (!std::isfinite(ruleRecord.fade) || ruleRecord.fade < 0.0f)
 			Refuse(name, where + " fades for a time that is negative or not finite");
 		if (!std::isfinite(ruleRecord.speed) || ruleRecord.speed < 0.0f)
@@ -160,6 +174,7 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 		if (!std::isfinite(ruleRecord.weight) || ruleRecord.weight < 0.0f || ruleRecord.weight > 1.0f)
 			Refuse(name, where + " weighs its layer other than from 0 to 1");
 		rule.clip = ruleRecord.clip;
+		rule.blend = ruleRecord.blend;
 		rule.fade = ruleRecord.fade;
 		rule.weight = ruleRecord.weight;
 		rule.speed = ruleRecord.speed;

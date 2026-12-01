@@ -6,20 +6,24 @@
 # two materials, the sides' painted with a base-colour texture made here, the frame's a plain
 # colour. arm.glb is a cargo arm 1.2 m tall: a lathed column skinned to three bones, with a two-second
 # clip, Swing, that turns the base and bends the two upper joints and back. Both sit on the ground at
-# the origin, metres, +Y up once exported. walker.glb is a figure's hips and two feet walking in place,
-# a one-second clip, Walk, whose foot contacts and speed are known (WALK_*), with events written as
-# its action's custom property (docs/animation.md, "Clip events"); its feet are named foot.L and
-# foot.R, the cook's default. Nothing is random: the same script makes the same files.
+# the origin, metres, +Y up once exported. walker.glb is a figure's hips and two feet, in place: a
+# one-second clip, Walk, and a shorter Run, whose foot contacts and speeds are known (WALK_*, RUN_*),
+# the walk's events written as its action's custom property (docs/animation.md, "Clip events"), and
+# an Idle and a Sit with no stride; its feet are named foot.L and foot.R, the cook's default. The
+# ground sample's content has a copy. Nothing is random: the same script makes the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
 import math
 import os
+import shutil
 import bpy
 from mathutils import Matrix, Vector
 
-OUT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), '..', 'source', 'test', 'content', 'models')
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+OUT = os.path.join(ROOT, 'source', 'test', 'content', 'models')
+# The ground sample's walker is the same file, in the sample's own content.
+GROUND = os.path.join(ROOT, 'source', 'samples', 'ground', 'assets', 'models')
 FPS = 24
 
 
@@ -194,23 +198,54 @@ def make_arm():
 
 # The walk's cycle in frames: each foot is planted for WALK_STANCE frames, sliding back at WALK_SPEED
 # metres a second, then swings forward for the rest, rising to WALK_LIFT; the left foot lands at
-# WALK_LEFT_LANDS and the right half a cycle later. The cook's tests hold it to these numbers.
+# WALK_LEFT_LANDS and the right half a cycle later. The cook's tests hold it to these numbers. The run
+# is the same gait, shorter, faster and higher (RUN_*), so a blend of the two has feet to keep in step.
 WALK_FRAMES = FPS
 WALK_STANCE = 14
 WALK_SPEED = 1.2
 WALK_LIFT = 0.15
 WALK_LEFT_LANDS = 3
+RUN_FRAMES = 16
+RUN_STANCE = 6
+RUN_SPEED = 3.5
+RUN_LIFT = 0.25
+RUN_LEFT_LANDS = 2
 ANKLE = 0.05
+HIPS = 0.9
 
 
-def foot_at(frame, lands):
+def foot_at(frame, lands, frames, stance, speed, lift):
 	# The foot's (forward, height) at a frame, its ankle's height above the ground.
-	phase = (frame - lands) % WALK_FRAMES
-	reach = WALK_SPEED * WALK_STANCE / FPS / 2
-	if phase < WALK_STANCE:
-		return reach - 2 * reach * phase / WALK_STANCE, 0.0
-	swing = (phase - WALK_STANCE) / (WALK_FRAMES - WALK_STANCE)
-	return -reach + 2 * reach * swing, WALK_LIFT * math.sin(math.pi * swing)
+	phase = (frame - lands) % frames
+	reach = speed * stance / FPS / 2
+	if phase < stance:
+		return reach - 2 * reach * phase / stance, 0.0
+	swing = (phase - stance) / (frames - stance)
+	return -reach + 2 * reach * swing, lift * math.sin(math.pi * swing)
+
+
+def key_pose(rig, frame, hips, left, right):
+	# Keys the hips' height and each foot's (forward, height) at the frame, in the armature's space.
+	# The figure faces -Y, so its left is +X and forward is -Y.
+	bone = rig.pose.bones['hips']
+	bone.matrix = Matrix.Translation(Vector((0, 0, hips))) @ bone.bone.matrix_local.to_3x3().to_4x4()
+	bone.keyframe_insert('location', frame=frame)
+	bpy.context.view_layer.update()
+	for name, side, (forward, height) in (('foot.L', 1, left), ('foot.R', -1, right)):
+		bone = rig.pose.bones[name]
+		rest = bone.bone.matrix_local
+		bone.matrix = Matrix.Translation(Vector((side * 0.1, -forward, ANKLE + height))) @ rest.to_3x3().to_4x4()
+		bone.keyframe_insert('location', frame=frame)
+		bpy.context.view_layer.update()
+
+
+def action(rig, name, frames, pose):
+	# A clip of frames + 1 keys, pose(frame) giving (hips, left, right) at each.
+	clip = bpy.data.actions.new(name)
+	rig.animation_data.action = clip
+	for frame in range(frames + 1):
+		key_pose(rig, frame, *pose(frame))
+	return clip
 
 
 def make_walker():
@@ -254,24 +289,30 @@ def make_walker():
 	bpy.context.view_layer.objects.active = rig
 	bpy.ops.object.mode_set(mode='POSE')
 	rig.animation_data_create()
-	walk = bpy.data.actions.new('Walk')
-	rig.animation_data.action = walk
-	for frame in range(WALK_FRAMES + 1):
-		for name, side, lands in (
-		    ('foot.L', 1, WALK_LEFT_LANDS), ('foot.R', -1, WALK_LEFT_LANDS + WALK_FRAMES // 2)):
-			forward, height = foot_at(frame, lands)
-			bone = rig.pose.bones[name]
-			rest = bone.bone.matrix_local
-			bone.matrix = Matrix.Translation(Vector((side * 0.1, -forward, ANKLE + height))) @ rest.to_3x3().to_4x4()
-			bone.keyframe_insert('location', frame=frame)
+	walk = action(rig, 'Walk', WALK_FRAMES, lambda frame: (
+	    HIPS, foot_at(frame, WALK_LEFT_LANDS, WALK_FRAMES, WALK_STANCE, WALK_SPEED, WALK_LIFT),
+	    foot_at(frame, WALK_LEFT_LANDS + WALK_FRAMES // 2, WALK_FRAMES, WALK_STANCE, WALK_SPEED, WALK_LIFT)))
 	# Events in seconds of the exported clip, frame / FPS: the cycle's start, and a tag held over
 	# the middle half of the stride, which a control file reads.
 	walk['events'] = {'cycle': [0.0], 'hold:body.stride': [0.25], 'release:body.stride': [0.75]}
+	run = action(rig, 'Run', RUN_FRAMES, lambda frame: (
+	    HIPS - 0.05, foot_at(frame, RUN_LEFT_LANDS, RUN_FRAMES, RUN_STANCE, RUN_SPEED, RUN_LIFT),
+	    foot_at(frame, RUN_LEFT_LANDS + RUN_FRAMES // 2, RUN_FRAMES, RUN_STANCE, RUN_SPEED, RUN_LIFT)))
+	# The run's own event, a quarter second in, which a blend hears only while the run leads it.
+	run['events'] = {'push': [0.25]}
+	# Standing, the hips rising and falling a centimetre over two seconds, the feet still: no stride.
+	action(rig, 'Idle', 2 * FPS, lambda frame: (
+	    HIPS - 0.01 * math.sin(math.pi * frame / FPS), (0.0, 0.0), (0.0, 0.0)))
+	# Seated on what the figure is given to sit on: the hips at a chair's height, the feet before them.
+	action(rig, 'Sit', FPS, lambda frame: (0.45, (0.3, 0.0), (0.3, 0.0)))
+	rig.animation_data.action = walk
 	bpy.ops.object.mode_set(mode='OBJECT')
 	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, WALK_FRAMES
 	export(
 	    'walker.glb', export_animations=True, export_animation_mode='ACTIONS', export_skins=True,
 	    export_extras=True)
+	os.makedirs(GROUND, exist_ok=True)
+	shutil.copyfile(os.path.join(OUT, 'walker.glb'), os.path.join(GROUND, 'walker.glb'))
 
 
 make_crate()

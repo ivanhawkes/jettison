@@ -1,11 +1,15 @@
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/Clip.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
@@ -36,6 +40,40 @@ void AdvanceRotation(RotationAnimationComponent &animation, float frameTime);
 float AdvanceClip(
     const Clip &clip, float time, float delta, bool looping, std::vector<std::size_t> &crossed);
 
+// What a rig's blend spaces are played by (PoseRig): the files by their virtual paths, null for one
+// not loaded, and the velocity they follow, in metres a second on the model's axes
+// (LocomotionComponent).
+struct BlendInputs
+{
+	std::function<const BlendSpace *(std::string_view)> find;
+	glm::vec3 velocity{0.0f};
+};
+
+// A blend space's clips on a rig, kept in step (docs/characters.md, "Sync markers and clip speed"):
+// for each sample, its clip, null for one the rig lacks or of no length, and its sync markers'
+// times (kLeftFootEvent, kRightFootEvent) in the order of the group's, the first sample's with
+// markers: from the marker of its first's name, round the clip. A clip with none, or with other
+// markers, has none here and follows the group in normalised time.
+struct SyncClip
+{
+	const Clip *pClip{nullptr};
+	std::vector<float> markers;
+};
+
+// The group's segments, between one marker and the next round the lap, one for a group with none.
+struct SyncGroup
+{
+	std::vector<SyncClip> clips;
+	std::size_t segments{1};
+};
+
+SyncGroup MakeSyncGroup(const Rig &rig, const BlendSpace &space);
+
+// The time in seconds the sample's clip plays at the phase, from 0 up to the group's segments: its
+// marker of the phase's whole part and on into the segment after it by the fraction, or the phase's
+// share of the lap for a clip with no markers. Exactly the marker's own time at a whole phase.
+float SyncTime(const SyncGroup &group, std::size_t sample, float phase);
+
 // Advances the player by frameTime at its playback speed, as AdvanceClip does, a paused player not at
 // all, appending the names of the events crossed to events, if given, and writes its pose
 // (player.pose): its clip's on the rig, or the rest with nothing covered for no clip or one the rig
@@ -43,11 +81,25 @@ float AdvanceClip(
 // player.fadeTime from the pose the player was in, a fade's part-way included, held as it was then;
 // the pose is the two blended, the new clip's weight rising evenly from 0 to 1 over the fade. The
 // player's first pose, or one for a rig of another shape, does not fade.
+//
+// A player with a blend space (docs/characters.md, "Blend spaces") plays it instead, found by
+// blends, at their velocity, the rest while it is not loaded; a change of it fades likewise. Its
+// samples are weighed at the velocity (BlendWeights) and blended (BlendPoses), each at its time for
+// the player's phase (SyncTime), so their sync markers meet. The phase moves at the rate that matches
+// the blend's travel to the velocity: each weighed clip's velocity times its current segment's
+// length, summed, is the blend's travel a segment, and the phase moves by the velocity's speed over
+// that length for a space with a speed axis, or by the velocity's projection on it for one of the
+// velocity's parts; at once below a twentieth of a metre a second of travel, the heaviest clip plays
+// at its own rate. The playback speed scales it. The heaviest sample, the first of a tie, leads: its
+// events are delivered as the phase crosses them, by AdvanceClip's rules for a looping clip, and no
+// other sample's, so a blend gives one step a contact and a lead passed on mid-segment delivers from
+// the phase delivered to.
 void PosePlayer(
     const Rig &rig, AnimationPlayerComponent &player, float frameTime,
-    std::vector<std::string> *pEvents = nullptr);
+    std::vector<std::string> *pEvents = nullptr, const BlendInputs *pBlends = nullptr);
 
-// Whether the player poses its rig at rest and will until its clip changes: no clip, and no fade.
+// Whether the player poses its rig at rest and will until its clip changes: no clip or blend space,
+// and no fade.
 bool AtRest(const AnimationPlayerComponent &player);
 
 // Holds a tag once more, a tag by IsTag: it and each of its parents.
@@ -63,7 +115,8 @@ bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
 // The control file's choice this frame (docs/characters.md, "Tag-based control"), by the tags held,
 // none for no tags: on each of its layers the first rule that holds and plays there, and for each
 // shape it sets the first that holds and sets it. A layer whose rule changes is given the rule's clip,
-// from its start if it is another clip, and its fade, so its player cross-fades as any does
+// from its start if it is another clip, or the rule's blend space from its phase's start, and its
+// fade, so its player cross-fades as any does
 // (PosePlayer), and its weight moves to the rule's over the fade, or is set at once when no rule held
 // it, as the clip fades in by itself; a layer no rule holds any more fades its clip out over the last
 // rule's fade and keeps its weight. A shape's value moves likewise, and how much the control holds it
@@ -80,9 +133,10 @@ void RunControl(
 // shapes mixed over them by how much it holds each, into skeleton.pose; and from it the mesh poses
 // (Rig::MeshPoses), shapeWeights' over the layers', the control's wrinkle regions added to them. The
 // events its players crossed are skeleton.events, in the order played: the player's, then each
-// layer's, a layer of no weight's none. Throws as MeshPoses does.
+// layer's, a layer of no weight's none. Its players' blend spaces are played by blends, if given, and
+// as not loaded if not. Throws as MeshPoses does.
 void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
-    SkeletonComponent &skeleton);
+    SkeletonComponent &skeleton, const BlendInputs *pBlends = nullptr);
 } // namespace Jettison::Animation
