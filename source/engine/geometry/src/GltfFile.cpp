@@ -136,6 +136,7 @@ struct ParsedExtras
 	std::string cookKey;
 	bool malformed{false};
 	std::optional<std::size_t> malformedClip;
+	std::optional<std::size_t> malformedSubsurface;
 };
 
 
@@ -272,16 +273,20 @@ bool ReadSubsurface(simdjson::dom::object extras, std::optional<MaterialSubsurfa
 		return false;
 	if (hasScale && !ReadMagnitude(scale, read.scale))
 		return false;
-	if (!hasRadius)
-		return true;
-	simdjson::dom::array array;
-	if (radius.get(array) != simdjson::SUCCESS || array.size() != read.radius.size())
-		return false;
-	std::size_t channel = 0;
-	for (const simdjson::dom::element value : array)
-		if (!ReadMagnitude(value, read.radius[channel++]))
+	if (hasRadius)
+	{
+		simdjson::dom::array array;
+		if (radius.get(array) != simdjson::SUCCESS || array.size() != read.radius.size())
 			return false;
-	return true;
+		std::size_t channel = 0;
+		for (const simdjson::dom::element value : array)
+			if (!ReadMagnitude(value, read.radius[channel++]))
+				return false;
+	}
+
+	// The skin's radius is the radius times the scale (MaterialValues), which must be a float too.
+	return std::ranges::all_of(
+	    read.radius, [&](float channel) { return std::isfinite(channel * read.scale); });
 }
 
 
@@ -398,7 +403,7 @@ void ReadExtras(
 		std::optional<MaterialSubsurface> subsurface;
 		if (!ReadSubsurface(*pExtras, subsurface))
 		{
-			parsed.malformed = true;
+			parsed.malformedSubsurface = index;
 			return;
 		}
 		if (subsurface)
@@ -464,6 +469,90 @@ void ReadExtras(
 		return;
 	}
 	parsed.sets.emplace_back(index, std::move(sets));
+}
+
+
+// Each material's factors within the ranges glTF's schemas give them, the core's and those of the
+// extensions a library material takes (MaterialValues), so a shader is given none it is not made for:
+// a negative attenuation colour once made pow's base negative. A normal map's scale and the
+// anisotropy's rotation may be any finite number, the attenuation distance any above 0, its default
+// infinity, and the IOR 0 or from 1.
+void CheckMaterials(const fastgltf::Asset &asset, const std::string &name)
+{
+	constexpr float kAny = std::numeric_limits<float>::max();
+	constexpr float kLeastIor = 1.0f;
+	for (std::size_t index = 0; index < asset.materials.size(); ++index)
+	{
+		const fastgltf::Material &material = asset.materials[index];
+		const auto refuse = [&](std::string_view field, float value)
+		{
+			throw std::runtime_error(
+			    std::format(
+			        "glTF material {} ('{}') has {} {}, outside what glTF allows: {}", index,
+			        material.name, field, value, name));
+		};
+
+		const auto check = [&](std::string_view field, float value, float low, float high)
+		{
+			if (std::isnan(value) || value < low || value > high)
+				refuse(field, value);
+		};
+		const auto checkEach = [&](std::string_view field, const auto &values, float low, float high)
+		{
+			for (std::size_t component = 0; component < values.size(); ++component)
+				check(field, values[component], low, high);
+		};
+		const auto &pbr = material.pbrData;
+		checkEach("baseColorFactor", pbr.baseColorFactor, 0.0f, 1.0f);
+		check("metallicFactor", pbr.metallicFactor, 0.0f, 1.0f);
+		check("roughnessFactor", pbr.roughnessFactor, 0.0f, 1.0f);
+		checkEach("emissiveFactor", material.emissiveFactor, 0.0f, 1.0f);
+		if (material.normalTexture)
+			check(
+			    "a normal map's scale", static_cast<float>(material.normalTexture->scale), -kAny, kAny);
+		check("emissiveStrength", material.emissiveStrength, 0.0f, kAny);
+		if (material.ior != 0.0f)
+			check("ior", material.ior, kLeastIor, kAny);
+		if (const auto &specular = material.specular)
+		{
+			check("specularFactor", specular->specularFactor, 0.0f, 1.0f);
+			checkEach("specularColorFactor", specular->specularColorFactor, 0.0f, kAny);
+		}
+		if (const auto &coat = material.clearcoat)
+		{
+			check("clearcoatFactor", coat->clearcoatFactor, 0.0f, 1.0f);
+			check("clearcoatRoughnessFactor", coat->clearcoatRoughnessFactor, 0.0f, 1.0f);
+			if (coat->clearcoatNormalTexture)
+				check(
+				    "a clear coat normal map's scale",
+				    static_cast<float>(coat->clearcoatNormalTexture->scale), -kAny, kAny);
+		}
+		if (const auto &sheen = material.sheen)
+		{
+			checkEach("sheenColorFactor", sheen->sheenColorFactor, 0.0f, 1.0f);
+			check("sheenRoughnessFactor", sheen->sheenRoughnessFactor, 0.0f, 1.0f);
+		}
+		if (const auto &anisotropy = material.anisotropy)
+		{
+			check("anisotropyStrength", anisotropy->anisotropyStrength, 0.0f, 1.0f);
+			check("anisotropyRotation", anisotropy->anisotropyRotation, -kAny, kAny);
+		}
+		if (const auto &transmission = material.transmission)
+			check("transmissionFactor", transmission->transmissionFactor, 0.0f, 1.0f);
+		if (const auto &volume = material.volume)
+		{
+			check("thicknessFactor", volume->thicknessFactor, 0.0f, kAny);
+			checkEach("attenuationColor", volume->attenuationColor, 0.0f, 1.0f);
+			if (!(volume->attenuationDistance > 0.0f))
+				refuse("attenuationDistance", volume->attenuationDistance);
+		}
+		if (const auto &diffuse = material.diffuseTransmission)
+		{
+			check("diffuseTransmissionFactor", diffuse->diffuseTransmissionFactor, 0.0f, 1.0f);
+			checkEach(
+			    "diffuseTransmissionColorFactor", diffuse->diffuseTransmissionColorFactor, 0.0f, 1.0f);
+		}
+	}
 }
 
 
@@ -1444,10 +1533,18 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		        "glTF clip {}'s extras give events that are not each a name to a time or a list of "
 		        "times, in seconds, or a velocity that is not three numbers: {}",
 		        *extras.malformedClip, label));
+	if (extras.malformedSubsurface)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF material {}'s extras give a subsurface whose weight is not from 0 to 1, whose "
+		        "radius is not three numbers, or whose radius or scale is negative, or past a float "
+		        "alone or multiplied together: {}",
+		        *extras.malformedSubsurface, label));
 
 	// Each check before the bytes it allows a reader to take: no buffer file is read, nor any view
 	// decoded, for a file whose JSON is refused.
 	CheckIndices(asset, label);
+	CheckMaterials(asset, label);
 	CheckHierarchy(asset, label);
 	CheckReads(asset, label);
 	ReadBufferFiles(asset, directory, label);

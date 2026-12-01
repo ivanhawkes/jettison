@@ -497,7 +497,9 @@ refused. Blender's subsurface comes another way, since its exporter writes none 
 ([authoring in Blender](characters.md#authoring-in-blender)) or a material's custom properties give
 with Custom Properties on, `subsurfaceWeight`, `subsurfaceRadius` (three numbers) and `subsurfaceScale`
 by the Principled BSDF's sockets, each left out Blender's default (`GltfFile::Subsurface`; a weight
-outside 0 to 1, or a radius or scale negative or not numbers, refused naming the file). A weight above
+outside 0 to 1, or a radius or scale negative, not numbers or whose product is past a float, refused
+naming the file). A factor outside the range glTF's schema gives it is refused too, naming the field
+([what a loader checks](files-and-mods.md#what-a-loader-checks)). A weight above
 0 gives `skin`: the radius times the scale by colour, and the weight ([skin](#skin)). A material whose
 `alphaMode` is `BLEND` gives `alphaBlend`, so it is drawn blended
 ([transparency](rendering-effects.md#transparency)); `MASK` gives nothing until alpha-tested

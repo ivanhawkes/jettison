@@ -19,6 +19,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <span>
@@ -1311,6 +1312,49 @@ TEST_CASE(
 }
 
 
+TEST_CASE("A glTF material's factor outside what glTF allows is refused, naming the file and the field")
+{
+	// The extensions' values, each made one glTF's schema does not allow.
+	struct Broken
+	{
+		const char *from;
+		const char *to;
+		const char *field;
+	};
+	for (const Broken &broken :
+	     {Broken{R"("metallicFactor":0,)", R"("metallicFactor":-1,)", "metallicFactor -1"},
+	      Broken{R"("ior":1.25)", R"("ior":0.5)", "ior 0.5"},
+	      Broken{R"("specularFactor":0.5)", R"("specularFactor":2)", "specularFactor 2"},
+	      Broken{
+	          R"("sheenRoughnessFactor":0.625)", R"("sheenRoughnessFactor":1.5)",
+	          "sheenRoughnessFactor 1.5"},
+	      Broken{
+	          R"("attenuationColor":[0.5,0.25,1])", R"("attenuationColor":[-0.5,0.25,1])",
+	          "attenuationColor -0.5"},
+	      Broken{R"("attenuationDistance":4)", R"("attenuationDistance":0)", "attenuationDistance 0"}})
+	{
+		CAPTURE(broken.to);
+		const Fixture fixture{"principled-broken"};
+		WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+		UseEveryExtension(fixture);
+		EditModel(fixture, broken.from, broken.to);
+		const Cook::CookReport report = fixture.Run();
+		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
+		CHECK(Mentions(report.refusals, broken.field));
+	}
+
+	// The attenuation distance left out is infinity, glTF's default, which stands.
+	const Fixture fixture{"principled-default-distance"};
+	WriteText(fixture.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	UseEveryExtension(fixture);
+	EditModel(fixture, R"("attenuationDistance":4,)", "");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(
+	    CookedLibrary{fixture.output / "models" / "terrain.panel.material.yaml"}.parameters.at(
+	        "volume")[3] == std::numeric_limits<float>::infinity());
+}
+
+
 TEST_CASE(
     "A glTF material's subsurface, as Blender's custom properties carry it, is read into its library "
     "material as skin")
@@ -1352,15 +1396,19 @@ TEST_CASE(
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
 
-	// A weight past one, a radius of two numbers, and a negative scale are refused, naming the file.
+	// A weight past one, a radius of two numbers, a negative scale, and a radius and scale each a float
+	// whose product is not are refused, naming the file.
 	for (const char *broken :
-	     {R"("subsurfaceWeight":1.5)", R"("subsurfaceRadius":[1,0.2])", R"("subsurfaceScale":-1)"})
+	     {R"("subsurfaceWeight":1.5)", R"("subsurfaceRadius":[1,0.2])", R"("subsurfaceScale":-1)",
+	      R"("subsurfaceWeight":1,"subsurfaceRadius":[1e30,1,1],"subsurfaceScale":1e30)"})
 	{
 		CAPTURE(broken);
 		const Fixture refused{"subsurface-broken"};
 		WriteText(refused.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
 		EditModel(refused, material, subsurface(broken));
-		CHECK(Mentions(refused.Run().refusals, "models/terrain.gltf"));
+		const Cook::CookReport report = refused.Run();
+		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
+		CHECK(Mentions(report.refusals, "glTF material 0's extras give a subsurface"));
 	}
 }
 
