@@ -93,20 +93,20 @@ within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300
 needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
-**Next.** The CPU's share of the frame, [J72](#j72), taken up on 2026-12-01: the benchmark's frame is the
-GPU's at 1.97 ms, and the CPU's own is 1.84 ms, spread over threads; what is left is the main thread's
-tail of passes over every draw, and why the workers run slower than it, [J75](#j75).
-Planned the same day, not yet placed: the principled BSDF Blender authors, [J74](#j74), whose first
+**Next.** Placed by the user on 2026-12-01, as one group: the CPU's share of the frame, [J72](#j72),
+taken up the same day (the benchmark's frame is the GPU's at 1.97 ms, and the CPU's own is 1.84 ms,
+spread over threads; what is left is the main thread's tail of passes over every draw), and why the
+workers run slower than it, [J75](#j75); the principled BSDF Blender authors, [J74](#j74), whose first
 step, normal mapping, the faces' wrinkle maps and skin stand on; and the characters track's blend
-shapes, [J52](#j52), now four steps around animation authored in Blender and replayed under tag-based
-control. Manifest's queue starts at [L01](../../manifest/docs/delivery-order.md#l01).
+shapes, [J52](#j52), four steps around animation authored in Blender and replayed under tag-based
+control. J75 and J74a are taken up first, each in its own lane. Manifest's queue starts at
+[L01](../../manifest/docs/delivery-order.md#l01).
 
 ## Waiting on you
 
 What needs the user's answer or action and is not a backlog item. Each line goes when it is settled.
 
-- Physics (J56's fixes, `c2168e4` to `be8ed80`): the user reviews it with the local model, Codex's
-  filter having refused it. Manifest's L57 had its Codex round, answered in Manifest's `073ee31`.
+Nothing waits: the local model's review of physics was dropped by the user on 2026-12-01.
 
 ## The backlog
 
@@ -497,8 +497,8 @@ fade has a whole model to show.
 <a id="j74"></a>
 ### J74. The principled BSDF
 
-**What remains.** Materials authored in Blender's Principled BSDF drawn as authored, added by the
-user on 2026-12-01. Blender's glTF exporter writes the Principled BSDF as glTF's metallic-roughness
+**What remains.** Materials authored in Blender's Principled BSDF drawn as authored, added and
+placed by the user on 2026-12-01 ([current deliveries](#current-deliveries)). Blender's glTF exporter writes the Principled BSDF as glTF's metallic-roughness
 core and its `KHR_materials_*` extensions, so the workflow is Blender to glTF to the cook's library
 materials to the shaders, and that is the interchange the engine reads. In steps:
 
@@ -576,7 +576,7 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
 2026-11-29 ([current deliveries](#current-deliveries)), and both are done ([J51](history.md#j51),
-[J56](history.md#j56)); the rest is scheduled apart from the
+[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](#j74); the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
