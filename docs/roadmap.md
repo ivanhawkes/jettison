@@ -497,7 +497,7 @@ Iridescence, thin film and Blender's procedural nodes stay out: a node graph is 
 Blender before export. It is done when a Blender-made fixture of material balls, one a lobe, exported
 to glTF, draws within the reference fuzz of the same balls drawn by a reference renderer at the same
 view (Khronos' glTF Sample Viewer, or Blender's EEVEE, chosen in the step), and `BrdfTests` checks
-each new lobe's source against `brdf-reference.py`.
+each new lobe's source against `brdf-reference.py`. J74a and J75 wait for the cross-review at J74's close (the user's, 2026-12-01), whose brief asks it to measure the frame too and look for speed.
 
 **Why.** The user's art is authored in Blender's Principled BSDF. Today only the metallic-roughness
 core is drawn, so a coat, a sheen, a tinted specular or glass authored there is lost or flattened, and
