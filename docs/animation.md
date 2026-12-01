@@ -67,7 +67,9 @@ A clip is the same structure whatever it moves (`animation/Clip.h`). Each track 
 times and values. A value is four floats: x, y, z, w for a rotation, the first three for a
 translation or a scale. A cubic-spline track holds three values a key (in-tangent, value,
 out-tangent), as glTF lays them out. `Sample` holds a track's first value before its first key and
-its last after its last key. It slerps rotations the shorter way and normalises them.
+its last after its last key. It slerps rotations the shorter way and normalises them. A weight track
+(`TrackPath::Weight`) moves one morph target's weight of its node's mesh (`Track::shape`), its value
+in x.
 
 ### A glTF model's rig
 
@@ -84,7 +86,8 @@ resource's decode is given only the file's own bytes. The rig loader refuses a f
 or no mesh node, a file whose mesh nodes take more than 65,536 joints from their skins together
 (each takes its skin's whole list, so one skin named from many nodes multiplies), and a clip whose
 sampler gives other than a value for each key (three for a cubic spline), which `Sample` would read
-past. Its mesh nodes are those the file's scene draws (`Geometry::SceneNodes`: the default scene's,
+past, or a weights channel other than a weight for each key and target, or on a node whose mesh has no
+targets. Its mesh nodes are those the file's scene draws (`Geometry::SceneNodes`: the default scene's,
 or scene 0's, or every node of a file with none), as the collision bake reads them, and the renderer's
 models are made for the same.
 
@@ -93,11 +96,23 @@ standards](../../manifest/docs/art-standards.md#names)). The rig lists them by n
 taken off (`Rig::sockets`), and `Rig::SocketTransform` gives one's transform in the model's space,
 at rest: a clip that moves a socket's parent does not move what it gives yet.
 
+**Shapes** ([blend shapes](characters.md#blend-shapes), J52a). Each mesh node holds its mesh's morph
+targets' names (`RigMesh::shapes`, `Geometry::GltfFile::TargetNames`) and their weights at rest
+(`RigMesh::weights`): the node's own `weights`, or else its mesh's, or zeros, so two nodes sharing a
+mesh keep their own. A glTF weights channel is read as a track for each target of its node's mesh,
+glTF's runs of every target's weight at each key taken apart. The game's code sets weights by name
+with an `Animation::ShapeWeightsComponent` on the entity, over what its clip or its rest gives, on
+every mesh node with a shape of that name; a mesh without the name ignores it, and while the
+component is on the entity its rig is posed every frame. It is presentation's and no scene file
+holds it. The console's `shape <entity> <name> <weight> | off` sets one on the scene's entity of that
+id, or gives it back to the clip.
+
 Each frame, the update advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and
 holding one that does not loop at its end. It then calls `Rig::EvaluatePose`, which writes a pose for
-each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file,
-and, for a node with a skin, a matrix for each joint, relative to the node, for the renderer's
-[deform pass](rendering.md#the-deform-pass). So a clip also moves a mesh with no skin: its node is
+each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file;
+for a node with a skin, a matrix for each joint, relative to the node; and its shapes' weights, the
+clip's weight tracks of its node over its rest weights and the component's over both, for the
+renderer's [deform pass](rendering.md#the-deform-pass). So a clip also moves a mesh with no skin: its node is
 posed, as a visor on a figure's neck is. Until the rig
 has loaded, the entity has no `SkeletonComponent` and the renderer does not draw the model. A clip
 the rig does not have is reported once, and the model is posed at rest.
@@ -429,7 +444,8 @@ A game whose own system places the camera orders it after `camera.rig` and befor
   rather than blending from where the rig is: [J54](roadmap.md#j54) and [J53](roadmap.md#j53).
 - A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
   grades: [J22](roadmap.md#j22).
-- No blend shapes, blend spaces, layers or IK: planned in [characters](characters.md), J52 to J60.
+- No blend spaces, layers or IK, and blend shapes driven by clips and names alone, not yet by tags,
+  lip sync or wrinkle maps: planned in [characters](characters.md), J52 to J60.
 
 ## Decisions
 

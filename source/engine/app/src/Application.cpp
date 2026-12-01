@@ -621,6 +621,12 @@ Application::Application(
 	    "scene's entity of that id, or the one it is on: orbit <yaw> <pitch> <distance> [target]",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
 	    { PlaceOrbitCamera(arguments); });
+	m_console.RegisterCommand(
+	    "shape",
+	    "Sets a shape's weight by its name on the scene's entity of that id, over what its clip gives, "
+	    "or gives it back to the clip: shape <entity> <name> <weight> | off",
+	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    { SetShapeWeight(arguments); });
 
 	DevTools::RegisterThemeTypes();
 
@@ -1909,6 +1915,30 @@ void Application::NextCameraTarget(entt::registry &registry)
 		    current == targets.end() || std::next(current) == targets.end() ? targets.front()
 		                                                                    : *std::next(current));
 	}
+}
+
+
+void Application::SetShapeWeight(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 3)
+		throw std::invalid_argument{"takes an entity, a shape's name, and a weight or off"};
+	entt::registry &registry = m_pScene->Registry();
+	const entt::entity entity = Scene::FindById(registry, arguments[0]);
+	if (entity == entt::null)
+		throw std::invalid_argument{std::format("the scene has no entity '{}'", arguments[0])};
+	if (arguments[2] == "off")
+	{
+		auto *pShapes = registry.try_get<Animation::ShapeWeightsComponent>(entity);
+		if (pShapes != nullptr && pShapes->weights.erase(arguments[1]) != 0 && pShapes->weights.empty())
+			registry.remove<Animation::ShapeWeightsComponent>(entity);
+		return;
+	}
+	const std::string &text = arguments[2];
+	float weight = 0.0f;
+	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), weight);
+	if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(weight))
+		throw std::invalid_argument{std::format("'{}' is not a number", text)};
+	registry.get_or_emplace<Animation::ShapeWeightsComponent>(entity).weights[arguments[1]] = weight;
 }
 
 

@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,6 +55,15 @@ struct SkeletonComponent
 	// The rig revision whose rest pose meshes holds, so a rig no clip moves is posed once, not every
 	// frame; 0 while it holds a clip's pose, or none.
 	std::uint32_t restRevision{0};
+};
+
+// Shape weights the game's code sets by name (a morph target's, Geometry::GltfFile::TargetNames), over
+// what the rig's clip or its rest gives, on every mesh node of the rig with a shape of that name; a
+// mesh without the name ignores it. While it is set, the rig is posed every frame. Presentation's, set
+// by the game each run: no scene file holds it.
+struct ShapeWeightsComponent
+{
+	std::map<std::string, float, std::less<>> weights;
 };
 
 struct AnimationPlayerComponent

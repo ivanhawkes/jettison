@@ -193,6 +193,11 @@ class Application final : private Shell
 	// about the target named if one is. Throws, saying why, on what it cannot do.
 	void PlaceOrbitCamera(std::span<const std::string> arguments);
 
+	// The console's shape command: a shape's weight set by its name on the scene's entity of that id
+	// (Animation::ShapeWeightsComponent), or given back to its clip by off. Throws, saying why, for an
+	// entity the scene lacks or a weight that is not a number.
+	void SetShapeWeight(std::span<const std::string> arguments);
+
 	// The console's grade: the scene's colour grade set, replaced or taken away.
 	void SetGrade(std::span<const std::string> arguments);
 

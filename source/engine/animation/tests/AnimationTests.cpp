@@ -39,7 +39,7 @@ Rig MakeSlidingRig()
 	child.parent = 0;
 	child.translation = {0.0f, 1.0f, 0.0f};
 	rig.nodes.push_back(child);
-	rig.meshes.push_back({0, 0, {{1, glm::mat4{1.0f}}}});
+	rig.meshes.push_back({0, 0, {{1, glm::mat4{1.0f}}}, {}, {}});
 
 	Track slide;
 	slide.nodeIndex = 1;
@@ -115,8 +115,8 @@ TEST_CASE("Rig: each mesh node is posed with its own skin, its joints in the mod
 	RigNode side;
 	side.translation = {1.0f, 0.0f, 0.0f};
 	rig.nodes.push_back(side);
-	rig.meshes.push_back({1, 1, {}});
-	rig.meshes.push_back({2, 2, {{1, glm::mat4{1.0f}}}});
+	rig.meshes.push_back({1, 1, {}, {}, {}});
+	rig.meshes.push_back({2, 2, {{1, glm::mat4{1.0f}}}, {}, {}});
 
 	std::vector<MeshPose> poses;
 	rig.EvaluatePose("slide", 0.5f, poses);
@@ -144,7 +144,7 @@ TEST_CASE("Rig: each mesh node is posed with its own skin, its joints in the mod
 		CHECK(flatPoses[2].transform == glm::mat4{1.0f});
 	}
 	CHECK(rig.HasSkin());
-	rig.meshes = {{1, 1, {}}};
+	rig.meshes = {{1, 1, {}, {}, {}}};
 	CHECK_FALSE(rig.HasSkin());
 }
 
@@ -630,7 +630,7 @@ TEST_CASE("Rig: a hierarchy as deep as the reader allows is posed without recurs
 		rig.nodes[index].translation = {0.01f, 0.0f, 0.0f};
 		rig.nodes[index].parent = index + 1 < kDepth ? static_cast<int>(index + 1) : -1;
 	}
-	rig.meshes.push_back({0, 0, {}});
+	rig.meshes.push_back({0, 0, {}, {}, {}});
 	std::vector<MeshPose> poses;
 	rig.EvaluatePose("", 0.0f, poses);
 	REQUIRE(poses.size() == 1);
@@ -639,4 +639,80 @@ TEST_CASE("Rig: a hierarchy as deep as the reader allows is posed without recurs
 	// A cycle is still refused.
 	rig.nodes[kDepth - 1].parent = 0;
 	CHECK_THROWS_AS(rig.EvaluatePose("", 0.0f, poses), std::runtime_error);
+}
+
+
+namespace
+{
+// A mesh of two morph targets, named and weighed 0.25 and 0.5 by the mesh, drawn by two nodes: face,
+// whose weights the clips move, linear (talk) and cubic (cubic), and twin, whose own weights, 1 and 0,
+// override its mesh's.
+std::unique_ptr<Jettison::Geometry::GltfFile> MakeShapes(const std::string &channelNode = "0")
+{
+	const std::string text =
+	    R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":108,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAC/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAQAAAAAAAAAAA"}],)"
+	    R"("bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":8},)"
+	    R"({"buffer":0,"byteOffset":44,"byteLength":16},{"buffer":0,"byteOffset":60,"byteLength":48}],)"
+	    R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},)"
+	    R"({"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR"},)"
+	    R"({"bufferView":2,"componentType":5126,"count":4,"type":"SCALAR"},)"
+	    R"({"bufferView":3,"componentType":5126,"count":12,"type":"SCALAR"}],)"
+	    R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":0},{"POSITION":0}]}],)"
+	    R"("weights":[0.25,0.5],"extras":{"targetNames":["jawOpen","eyeBlinkLeft"]}},)"
+	    R"({"primitives":[{"attributes":{"POSITION":0}}]}],)"
+	    R"("nodes":[{"mesh":0,"name":"face"},{"mesh":0,"name":"twin","weights":[1,0]},{"mesh":1,"name":"plain"}],)"
+	    R"("scenes":[{"nodes":[0,1,2]}],"scene":0,"animations":[)"
+	    R"({"name":"talk","samplers":[{"input":1,"output":2}],"channels":[{"sampler":0,"target":{"node":)" +
+	    channelNode +
+	    R"(,"path":"weights"}}]},)"
+	    R"({"name":"cubic","samplers":[{"input":1,"output":3,"interpolation":"CUBICSPLINE"}],)"
+	    R"("channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}]}]})";
+	return Jettison::Geometry::GltfFile::Parse(std::as_bytes(std::span{text}), "shapes.gltf");
+}
+} // namespace
+
+
+TEST_CASE("Rig: a weights channel is a track a shape, over the node's weights or else its mesh's")
+{
+	const Rig rig = ReadGltfRig(*MakeShapes());
+	REQUIRE(rig.meshes.size() == 3);
+	CHECK(rig.meshes[0].shapes == std::vector<std::string>{"jawOpen", "eyeBlinkLeft"});
+	CHECK(rig.meshes[0].weights == std::vector<float>{0.25f, 0.5f});
+	CHECK(rig.meshes[1].weights == std::vector<float>{1.0f, 0.0f});
+	CHECK(rig.meshes[2].weights.empty());
+	const Clip *talk = FindClip(rig.clips, "talk");
+	REQUIRE(talk != nullptr);
+	REQUIRE(talk->tracks.size() == 2);
+	CHECK(talk->tracks[1].path == TrackPath::Weight);
+	CHECK(talk->tracks[1].shape == 1);
+	CHECK(talk->duration == 1.0f);
+
+	// At rest, each node's own; halfway through talk, its node's shapes halfway, the twin's its own.
+	std::vector<MeshPose> poses;
+	rig.EvaluatePose("", 0.0f, poses);
+	CHECK(poses[0].weights == std::vector<float>{0.25f, 0.5f});
+	rig.EvaluatePose("talk", 0.5f, poses);
+	CHECK(poses[0].weights[0] == doctest::Approx(0.5f));
+	CHECK(poses[0].weights[1] == doctest::Approx(-0.25f));
+	CHECK(poses[1].weights == std::vector<float>{1.0f, 0.0f});
+	CHECK(poses[2].weights.empty());
+
+	// A cubic spline's three runs a key: its value is the middle one's, past 1 as the clip has it.
+	rig.EvaluatePose("cubic", 1.0f, poses);
+	CHECK(poses[0].weights == std::vector<float>{1.0f, 2.0f});
+
+	// The game's weights by name over the clip's, on every mesh node with the name; a name no mesh
+	// has, nothing.
+	ShapeWeightsComponent shapes;
+	shapes.weights = {{"eyeBlinkLeft", 0.75f}, {"browInnerUp", 1.0f}};
+	rig.EvaluatePose("talk", 0.5f, poses, &shapes);
+	CHECK(poses[0].weights[0] == doctest::Approx(0.5f));
+	CHECK(poses[0].weights[1] == 0.75f);
+	CHECK(poses[1].weights == std::vector<float>{1.0f, 0.75f});
+	CHECK(poses[2].weights.empty());
+
+	// A weights channel on a node whose mesh has no targets is refused as the rig is read.
+	CHECK_THROWS_WITH_AS(
+	    ReadGltfRig(*MakeShapes("2")), doctest::Contains("whose mesh has no morph targets"),
+	    std::runtime_error);
 }

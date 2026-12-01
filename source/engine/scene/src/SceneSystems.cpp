@@ -249,6 +249,9 @@ void Pose(NodePoseComponent &pose, const Animation::Track &track, const glm::vec
 			pose.scale = glm::vec3{value};
 			pose.scaled = true;
 			break;
+
+		// A clip file's reader makes none: it moves scene nodes, which have no shapes.
+		case Animation::TrackPath::Weight: break;
 	}
 }
 
@@ -308,6 +311,7 @@ void SceneUpdateSystem::Update(
 		const auto &meshes = registry.storage<MeshComponent>();
 		auto &skeletons = registry.storage<SkeletonComponent>();
 		auto &players = registry.storage<AnimationPlayerComponent>();
+		const auto &shapeWeights = registry.storage<Animation::ShapeWeightsComponent>();
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
 		m_rigsLeft.resize(m_rigged.size());
@@ -338,10 +342,12 @@ void SceneUpdateSystem::Update(
 				clipName = player.clipName;
 				animationTime = player.time;
 			}
-			if (clipName.empty() && skeleton.restRevision == revision)
+			const Animation::ShapeWeightsComponent *pShapes =
+			    shapeWeights.contains(entity) ? &shapeWeights.get(entity) : nullptr;
+			if (clipName.empty() && pShapes == nullptr && skeleton.restRevision == revision)
 				return true;
-			rig->EvaluatePose(clipName, animationTime, skeleton.meshes);
-			skeleton.restRevision = clipName.empty() ? revision : 0;
+			rig->EvaluatePose(clipName, animationTime, skeleton.meshes, pShapes);
+			skeleton.restRevision = clipName.empty() && pShapes == nullptr ? revision : 0;
 			return true;
 		};
 		const auto poseRigs = [&](std::size_t begin, std::size_t end)

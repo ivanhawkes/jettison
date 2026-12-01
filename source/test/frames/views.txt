@@ -50,6 +50,10 @@ figures --scene $CONTENT/scene/figures.yaml
 # deformed vertices pass what the budget leaves them, so the figures' finer levels give way, then the
 # farthest figures are drawn at rest, unposed, while the nearer sway (J43's overflow order).
 figures-budget --scene $CONTENT/scene/figures.yaml --geometry-budget 0.38 --run orbit|0.3|0.25|3|stage
+# The faces' bench (scene/faces.yaml) 0.75 s in: the generated face at rest, with jawOpen at 1 set by
+# name from the console, and three-eighths through its Talk clip, the jaw closing and the eyes half shut
+# (J52a).
+faces --scene $CONTENT/scene/faces.yaml --run shape|face-jaw|jawOpen|1 --after-frames 45
 # The generated asteroid (scene/asteroid.yaml) from 88 m, 165 m and 400 m off its centre: drawn by
 # meshlets, each view the cut its distance takes (ModelTests.cpp's asteroid case checks the levels the
 # indexed path takes there, and that a flight in and out across the switches changes the level once

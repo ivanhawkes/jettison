@@ -165,8 +165,8 @@ is the same every run. See [Simulation](simulation.md#definitions).
 ### Deform pass
 
 The compute pass that applies blend shapes and then skinning to each animated instance, once a
-frame, into vertices every later pass and the ray-tracing refits read. Its skinning is built, the
-blend shapes planned: see [rendering](rendering.md#the-deform-pass) and [characters](characters.md).
+frame, into vertices every later pass and the ray-tracing refits read. Both are built: see
+[rendering](rendering.md#the-deform-pass) and [characters](characters.md).
 
 ### Depth pyramid
 

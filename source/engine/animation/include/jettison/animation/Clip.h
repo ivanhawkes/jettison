@@ -13,7 +13,10 @@ enum class TrackPath
 {
 	Translation,
 	Rotation,
-	Scale
+	Scale,
+
+	// One morph target's weight of the node's mesh (Track::shape).
+	Weight
 };
 
 enum class Interpolation
@@ -26,12 +29,17 @@ enum class Interpolation
 // Keyframes for one property of one node. Rotations are stored x, y, z, w; translations and
 // scales use the first three components. A cubic-spline track holds three values per key, in-tangent,
 // value and out-tangent, as glTF lays them out. The node is an index into a rig's nodes for a
-// glTF clip, and into its file's node names for a clip file's (ClipFile.h).
+// glTF clip, and into its file's node names for a clip file's (ClipFile.h). A weight track's value is
+// in x: glTF's weights channel becomes a track for each of the mesh's targets, so it is sampled as any
+// other track is.
 struct Track
 {
 	std::size_t nodeIndex{};
 	TrackPath path{TrackPath::Translation};
 	Interpolation interpolation{Interpolation::Linear};
+
+	// The morph target a weight track moves, by its place in the node's mesh's.
+	std::size_t shape{};
 	std::vector<float> times;
 	std::vector<glm::vec4> values;
 };

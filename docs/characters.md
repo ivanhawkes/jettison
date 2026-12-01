@@ -6,7 +6,7 @@ The plan, agreed on 2026-11-25, for animated people:
 - walking driven by blend spaces over a character controller;
 - skin, eyes and hair cards to shade them.
 
-It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, and the character controller, J56, are done ([J51](history.md#j51), [J56](history.md#j56)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
+It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, and blend shapes' first step, J52a, are done ([J51](history.md#j51), [J56](history.md#j56), [J52a](history.md#j52a)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
 It began from a Gemini transcript. Every claim in it was checked against this repository, the glTF specification, the Blender exporter's source and the libraries' own repositories; [what was checked](#facts-checked) says which held.
 
@@ -70,7 +70,7 @@ planning for both is under J52, which is now four steps, and J57 is folded into 
 | --- | --- | --- |
 | Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](history.md#j51)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
-| Morph channels | Skipped: the rig loader passes over a `weights` channel | `RigLoader.cpp:62` |
+| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
 | Playback | One clip per entity (`AnimationPlayerComponent`), no blending; a changed clip starts from its first pose ([J20](roadmap.md#j20)) | `animation/Components.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files have them; glTF clips have none ([J20](roadmap.md#j20)) | `animation/ClipFile.h` |
@@ -98,6 +98,7 @@ Checked on 2026-11-25.
 | Delaunay triangulation for 2D blend spaces | Holds; run at load over a handful of samples | Design |
 | "1 to 3 weeks", "a few days with Claude Code" | Not used: [the stages](#stages) are estimated at this repository's bar | |
 | fastgltf reads targets, mesh weights and sparse accessors | Holds | `fastgltf/types.hpp`, `tools.hpp` (1.0.1, pinned) |
+| (Checked 2026-12-01, for J52a) fastgltf's accessor tools check a sparse accessor's indices | Does not hold: they read as many indices and values as it claims and match each index in turn, so the reader holds both within their views and the indices rising within its count | `fastgltf/tools.hpp`, `validate.cpp` (1.0.1, pinned) |
 | Rhubarb Lip Sync: MIT, permissive dependencies, maintained, Linux build | Holds: v1.14.0, April 2025; PocketSphinx for English, a phonetic recogniser for other languages; a dialogue text file improves it; 6 basic and 3 extended mouth shapes | Its LICENSE.md, README, releases |
 | ozz-animation: MIT, maintained | Holds: 0.17.0, August 2026 | Its LICENSE.md, releases |
 | Jolt has a character controller | Holds: `CharacterVirtual` | Pinned Jolt source |
@@ -138,10 +139,10 @@ A model may have several mesh nodes, each with its own skin or none, sharing one
 ### Blend shapes
 
 - **Read.** The cooked reader takes each primitive's targets (positions, normals, tangents), sparse or not, the default weights and `targetNames`. A node's own `weights` override its mesh's, so two nodes sharing one mesh keep their own authored shapes; weights are held per mesh node, and an animation's weights channel moves its own node's. A model whose targets have no names gets `0`, `1` and so on, with a warning.
-- **Cooked.** The cook remaps the targets with the vertices whenever it reorders them (vertex cache and fetch optimisation), keeps them on every level of detail (`meshopt_simplify` keeps a subset of the original vertices, so their deltas carry over), quantises them as `KHR_mesh_quantization` allows, and makes tangent deltas by running MikkTSpace on each target's shape and subtracting the base's.
-- **Stored by vertex, sparse.** Shapes touch few vertices (a blink, a jaw). The model's deltas are one storage buffer laid out by vertex: for each vertex, the list of shapes that move it and their deltas. The deform pass reads a vertex's own list and multiplies each delta by its shape's weight. That needs no atomics and does no work for vertices no shape moves.
-- **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override a layer's value for that name while set.
-- **Bounds.** A skinned draw is never culled, as today. A morphed draw that is not skinned has its bounds made each frame from its current weights: the rest bounds widened by each shape's largest delta (from the min and max glTF requires on every `POSITION` target) times the absolute value of its weight. That holds for any weight, negative or above one, which glTF does not forbid and cubic tracks overshoot to.
+- **Cooked.** The cook remaps the targets with the vertices whenever it reorders them (vertex cache and fetch optimisation), keeps them on every level of detail (`meshopt_simplify` keeps a subset of the original vertices, so their deltas carry over), quantises them as `KHR_mesh_quantization` allows, and makes tangent deltas by running MikkTSpace on each target's shape and subtracting the base's, both over the base's vertices as they are, a vertex MikkTSpace would split on the shape alone taking the first. As built (J52a): position deltas stay float, since 16 bits would need a dequantising scale only a node's transform carries, which a skinned mesh's glTF ignores; normal and tangent deltas are 16 bits where every one is within [-1, 1], float otherwise ([the cooked model](rendering.md#the-cooked-model)).
+- **Stored by vertex, sparse.** Shapes touch few vertices (a blink, a jaw). The model's deltas are laid out by vertex: for each vertex, the list of shapes that move it and their deltas. The deform pass reads a vertex's own list and multiplies each delta by its shape's weight. That needs no atomics and does no work for vertices no shape moves. As built (J52a), they follow the model's sets in its stream buffer, and a draw's weights ride in the frame's skin palette after its joints, sixteen to a matrix's place, so the pass binds nothing new ([the deform pass](rendering.md#the-deform-pass)).
+- **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override a layer's value for that name while set; until layers come (J53), they override the clip's and the rest weights, and the console's `shape` line sets one ([animation](animation.md#a-gltf-models-rig)).
+- **Bounds.** A skinned draw is never culled, as today. A morphed draw that is not skinned has its bounds made each frame from its current weights: the rest bounds widened by each shape's longest position delta times the absolute value of its weight. That holds for any weight, negative or above one, which glTF does not forbid and cubic tracks overshoot to. As built (J52a), the longest delta is measured from the deltas as the model reads them, not taken from the min and max glTF requires of a `POSITION` target, which a file need not have right.
 
 ### Wrinkle maps
 
@@ -235,7 +236,7 @@ builds no tool that makes them. What follows is guidance for the art pipeline, f
 
 ### The deform pass
 
-One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](roadmap.md#j52)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. The joints' part is built ([J51](history.md#j51)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
+One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](roadmap.md#j52)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. Both parts are built ([J51](history.md#j51), [J52a](history.md#j52a)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
 
 ### Poses, cross-fades and layers
 
@@ -300,7 +301,7 @@ Both run after the layers, as presentation. ozz-animation's solvers are read as 
 Generated at build time, as the dense test meshes are, so nothing large is committed and nothing carries another's licence:
 
 - a jointed figure with several mesh nodes;
-- a face with a subset of the ARKit shapes;
+- a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a);
 - walk, run and strafe clips with foot contacts the cook finds;
 - hair-card strips.
 
@@ -366,6 +367,8 @@ Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rende
 Four steps, planned on 2026-12-01 around what Blender authors and the engine replays.
 
 #### J52a. Blend shapes
+
+Done on 2026-12-01 ([history](history.md#j52a)).
 
 - **Delivers.**
   - Targets read, sparse included, with their names.
@@ -505,7 +508,9 @@ Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sy
     `DeviceFixture.h`) runs `deform.comp` through the production dispatch for four draws of two
     models, one at rest, with all eight influences weighed at every vertex, and compares each
     position and normal with a CPU calculation in double precision, and the buffer past the draws
-    with what it was filled with. The figure's reference views check the pass as pictured.
+    with what it was filled with; and the generated face, morphed alone at weights below 0 and past
+    1, and a skinned model morphed then posed, against the cooked file's own deltas (J52a). The
+    figure's and the faces' reference views check the pass as pictured.
 - **Reference views** of the generated figure, face and hair, each feature also forced off where it has a fallback (the deform pass has none: it replaces vertex skinning).
 - **The ground sample's** walker is the independent engine consumer. Manifest adds its portraits, interiors and pilots as it takes each stage up ([game integration](game-integration.md#provisioning-a-capability)).
 

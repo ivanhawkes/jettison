@@ -81,20 +81,25 @@ float Rig::AnimationDuration(std::string_view name) const
 }
 
 
-void Rig::EvaluatePose(std::string_view animationName, float time, std::vector<MeshPose> &poses) const
+void Rig::EvaluatePose(
+    std::string_view animationName, float time, std::vector<MeshPose> &poses,
+    const ShapeWeightsComponent *pShapeWeights) const
 {
 	if (nodes.empty() ||
 	    std::ranges::any_of(
 	        meshes, [&](const RigMesh &mesh) { return mesh.nodeIndex >= nodes.size(); }))
 		throw std::runtime_error("Cannot evaluate a skin without glTF node data");
 	std::vector<RigNode> pose = nodes;
+	const Clip *clip = nullptr;
 	if (!animationName.empty())
 	{
-		const Clip *clip = FindClip(clips, animationName);
+		clip = FindClip(clips, animationName);
 		if (clip == nullptr)
 			throw std::runtime_error("Unknown glTF animation clip: " + std::string(animationName));
 		for (const Track &track : clip->tracks)
 		{
+			if (track.path == TrackPath::Weight)
+				continue;
 			const glm::vec4 value = Sample(track, time);
 			RigNode &node = pose[track.nodeIndex];
 			if (track.path == TrackPath::Translation)
@@ -124,7 +129,25 @@ void Rig::EvaluatePose(std::string_view animationName, float time, std::vector<M
 		for (std::size_t index = 0; index < rigMesh.joints.size(); ++index)
 			meshPose.jointMatrices[index] = worldTransforms[rigMesh.joints[index].nodeIndex] *
 			                                rigMesh.joints[index].inverseBindMatrix;
+		meshPose.weights = rigMesh.weights;
 	}
+
+	// A weights channel moves its own node's shapes, on whichever of the mesh nodes it is.
+	if (clip != nullptr)
+		for (const Track &track : clip->tracks)
+			if (track.path == TrackPath::Weight)
+				for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+					if (meshes[mesh].nodeIndex == track.nodeIndex &&
+					    track.shape < poses[mesh].weights.size())
+						poses[mesh].weights[track.shape] = Sample(track, time).x;
+	if (pShapeWeights == nullptr)
+		return;
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+		for (const auto &[name, weight] : pShapeWeights->weights)
+			if (const auto shape = std::ranges::find(meshes[mesh].shapes, name);
+			    shape != meshes[mesh].shapes.end())
+				poses[mesh].weights[static_cast<std::size_t>(shape - meshes[mesh].shapes.begin())] =
+				    weight;
 }
 
 

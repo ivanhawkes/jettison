@@ -39,6 +39,18 @@ glm::quat ToGlm(const fastgltf::math::nquat &value)
 }
 
 
+Interpolation ReadInterpolation(const fastgltf::AnimationSampler &sampler)
+{
+	switch (sampler.interpolation)
+	{
+		case fastgltf::AnimationInterpolation::Step: return Interpolation::Step;
+		case fastgltf::AnimationInterpolation::CubicSpline: return Interpolation::CubicSpline;
+		case fastgltf::AnimationInterpolation::Linear: break;
+	}
+	return Interpolation::Linear;
+}
+
+
 RigNode ReadNode(const fastgltf::Node &source)
 {
 	RigNode result;
@@ -62,6 +74,55 @@ RigNode ReadNode(const fastgltf::Node &source)
 }
 
 
+// A weights channel as a track for each of its node's mesh's targets. glTF keys every target's weight
+// at each time, the targets in order, three runs of them a key for a cubic spline: in-tangents, values,
+// out-tangents.
+void ReadWeights(
+    const fastgltf::Asset &asset, const fastgltf::AnimationChannel &channel,
+    const fastgltf::AnimationSampler &sampler, const std::string &label, Clip &clip)
+{
+	const fastgltf::Node &node = asset.nodes[*channel.nodeIndex];
+	const std::size_t targets = node.meshIndex && !asset.meshes[*node.meshIndex].primitives.empty()
+	                                ? asset.meshes[*node.meshIndex].primitives[0].targets.size()
+	                                : 0;
+	if (targets == 0)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF clip '{}' weighs node {}, whose mesh has no morph targets: {}", clip.name,
+		        *channel.nodeIndex, label));
+	const Interpolation interpolation = ReadInterpolation(sampler);
+	std::vector<float> times;
+	fastgltf::iterateAccessor<float>(
+	    asset, asset.accessors[sampler.inputAccessor], [&](float value) { times.push_back(value); });
+	std::vector<float> weights;
+	weights.reserve(asset.accessors[sampler.outputAccessor].count);
+	fastgltf::iterateAccessor<float>(
+	    asset, asset.accessors[sampler.outputAccessor], [&](float value) { weights.push_back(value); });
+	const std::size_t perKey = interpolation == Interpolation::CubicSpline ? 3 : 1;
+	if (weights.size() != times.size() * perKey * targets)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF clip '{}' has {} weights for {} keys of {} targets, where it needs {}: {}",
+		        clip.name, weights.size(), times.size(), targets, times.size() * perKey * targets,
+		        label));
+	for (std::size_t shape = 0; shape < targets; ++shape)
+	{
+		Track track;
+		track.nodeIndex = *channel.nodeIndex;
+		track.path = TrackPath::Weight;
+		track.interpolation = interpolation;
+		track.shape = shape;
+		track.times = times;
+		track.values.reserve(times.size() * perKey);
+		for (std::size_t value = 0; value < times.size() * perKey; ++value)
+			track.values.emplace_back(weights[(value * targets) + shape], 0.0f, 0.0f, 0.0f);
+		if (!times.empty())
+			clip.duration = std::max(clip.duration, times.back());
+		clip.tracks.push_back(std::move(track));
+	}
+}
+
+
 Clip ReadClip(
     const fastgltf::Asset &asset, const fastgltf::Animation &animation, std::size_t index,
     const std::string &label)
@@ -70,22 +131,23 @@ Clip ReadClip(
 	clip.name = animation.name.empty() ? "Animation " + std::to_string(index) : animation.name;
 	for (const auto &channel : animation.channels)
 	{
-		if (!channel.nodeIndex || channel.path == fastgltf::AnimationPath::Weights)
+		if (!channel.nodeIndex)
 			continue;
 		if (*channel.nodeIndex >= asset.nodes.size() ||
 		    channel.samplerIndex >= animation.samplers.size())
 			throw std::runtime_error("glTF animation references an invalid node or sampler");
 		const auto &sampler = animation.samplers[channel.samplerIndex];
+		if (channel.path == fastgltf::AnimationPath::Weights)
+		{
+			ReadWeights(asset, channel, sampler, label, clip);
+			continue;
+		}
 		Track track;
 		track.nodeIndex = *channel.nodeIndex;
 		track.path = channel.path == fastgltf::AnimationPath::Translation ? TrackPath::Translation
 		             : channel.path == fastgltf::AnimationPath::Rotation  ? TrackPath::Rotation
 		                                                                  : TrackPath::Scale;
-		track.interpolation = sampler.interpolation == fastgltf::AnimationInterpolation::Step
-		                          ? Interpolation::Step
-		                      : sampler.interpolation == fastgltf::AnimationInterpolation::CubicSpline
-		                          ? Interpolation::CubicSpline
-		                          : Interpolation::Linear;
+		track.interpolation = ReadInterpolation(sampler);
 		fastgltf::iterateAccessor<float>(
 		    asset, asset.accessors[sampler.inputAccessor],
 		    [&](float value) { track.times.push_back(value); });
@@ -154,6 +216,14 @@ Rig ReadGltfRig(const ModelFile &file)
 		RigMesh &mesh = rig.meshes.emplace_back();
 		mesh.nodeIndex = nodeIndex;
 		mesh.meshIndex = *node.meshIndex;
+
+		// The node's weights over its mesh's, so two nodes sharing a mesh keep their own; zeros where
+		// neither has any. The reader has held both to one a target.
+		mesh.shapes = file.TargetNames(*node.meshIndex);
+		const auto &weights =
+		    node.weights.empty() ? asset.meshes[*node.meshIndex].weights : node.weights;
+		mesh.weights.assign(weights.begin(), weights.end());
+		mesh.weights.resize(mesh.shapes.size(), 0.0f);
 		if (!node.skinIndex)
 			continue;
 		if (*node.skinIndex >= asset.skins.size())

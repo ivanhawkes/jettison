@@ -99,9 +99,10 @@ spread over threads; what is left is the main thread's tail of passes over every
 workers run slower than it, [J75](history.md#j75), done: a worker keeps its block of each loop and its
 core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
 [J74](#j74), whose first step, normal mapping, the faces' wrinkle maps and skin stand on, done the
-same day ([J74a](history.md#j74a)), and its second, the parameters, the day after it
+same day ([J74a](history.md#j74a)), and its second, the parameters, the same day
 ([J74b](history.md#j74b)); and the characters track's blend shapes, [J52](#j52), four steps
-around animation authored in Blender and replayed under tag-based control. J75 and J74a were taken
+around animation authored in Blender and replayed under tag-based control, the first of them, J52a,
+done ([J52a](history.md#j52a)). J75 and J74a were taken
 up first, each in its own lane. Manifest's queue starts at
 [L01](../../manifest/docs/delivery-order.md#l01).
 
@@ -560,13 +561,13 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
 2026-11-29 ([current deliveries](#current-deliveries)), and both are done ([J51](history.md#j51),
-[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](#j74); the rest is scheduled apart from the
+[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](#j74), its first step done the same day ([J52a](history.md#j52a)); the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
-| <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52a:** glTF morph targets read, cooked and applied in the deform pass with their tangents; weight tracks; weights set by name. **J52b:** wrinkle maps, regions weighted from the shapes, from keyed tracks and from tags, under the shader requirements in [characters](characters.md#wrinkle-maps). **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). **J52d:** tag-based control: tags on a character choose its clips, layers, shape and wrinkle weights through a control file. | J51; J52b also J74a; J52c and J52d J53 | J52b reads [J74](#j74)'s normal mapping; J52d's tags are set by [J22](#j22)'s sequences |
+| <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52a**, done 2026-12-01 ([history](history.md#j52a)): glTF morph targets read, sparse included, cooked to every level with tangent deltas, and morphed in the deform pass before the skin; weight tracks; weights set by name, from code and the console; morph-only draws culled by bounds widened by their weights; exit criterion met. **J52b:** wrinkle maps, regions weighted from the shapes, from keyed tracks and from tags, under the shader requirements in [characters](characters.md#wrinkle-maps). **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). **J52d:** tag-based control: tags on a character choose its clips, layers, shape and wrinkle weights through a control file. | J51; J52b also J74a; J52c and J52d J53 | J52b reads [J74](#j74)'s normal mapping; J52d's tags are set by [J22](#j22)'s sequences |
 | <a id="j53"></a>J53. Poses, cross-fades and layers | Clips sampled to poses and blended; a changed clip fades from the current pose; layers by joint mask. | J51 | Takes [J20](#j20)'s cross-fade row |
 | <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Events in cooked glTF clips; foot contacts and each clip's speed found by the cook. | J37, J53 | Takes [J20](#j20)'s glTF-clip-events row |
 | <a id="j55"></a>J55. Blend spaces | 1D and 2D blend spaces in files, kept in step on sync markers, at a rate matched to speed; the ground sample's walker. | J54 | — |

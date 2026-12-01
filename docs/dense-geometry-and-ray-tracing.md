@@ -61,7 +61,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | What the cook takes | Models and the images their materials use; other files are copied through |
 | The engine's own test content | Cooked at build time, as shaders are compiled; nothing cooked is committed |
 | The engine's dense test meshes | Generated at build time, so no large binaries are committed |
-| Blend spaces and blend shapes | Planned in [characters](characters.md), J51 to J60 |
+| Blend spaces and blend shapes | In [characters](characters.md), J51 to J60: blend shapes built in J52a, blend spaces planned |
 
 ## What exists today
 

@@ -31,12 +31,15 @@ struct SkinJoint
 };
 
 // A node that draws a mesh: the glTF mesh, by its index in the file, and the joints of its skin, none
-// when the node's transform alone places the mesh.
+// when the node's transform alone places the mesh; its mesh's morph targets' names
+// (Geometry::GltfFile::TargetNames) and their weights at rest, the node's own or else its mesh's.
 struct RigMesh
 {
 	std::size_t nodeIndex{};
 	std::size_t meshIndex{};
 	std::vector<SkinJoint> joints;
+	std::vector<std::string> shapes;
+	std::vector<float> weights;
 };
 
 // A node named socket-<name> (Geometry::kSocketNodePrefix), an empty that marks where something
@@ -82,10 +85,14 @@ struct Rig
 
 	// Poses the rig at time seconds into the named clip, or at rest for an empty name, and writes a
 	// pose for each mesh node, in the order of meshes: the node's transform, and for a skinned one a
-	// matrix per joint in the model's space and the identity for the transform. Throws for a clip the
-	// rig does not have and for a hierarchy with a cycle: both are load-time errors that reached the
-	// frame loop.
-	void EvaluatePose(std::string_view animationName, float time, std::vector<MeshPose> &poses) const;
+	// matrix per joint in the model's space and the identity for the transform; and its shapes'
+	// weights, its rest weights with the clip's weight tracks of its node over them, and over those
+	// shapeWeights' by name, on every mesh node with a shape of that name. Throws for a clip the rig
+	// does not have and for a hierarchy with a cycle: both are load-time errors that reached the frame
+	// loop.
+	void EvaluatePose(
+	    std::string_view animationName, float time, std::vector<MeshPose> &poses,
+	    const ShapeWeightsComponent *pShapeWeights = nullptr) const;
 
 	// The named socket's transform in the model's space, at rest; nothing for a name the rig lacks.
 	// Throws for a hierarchy with a cycle, as EvaluatePose does.

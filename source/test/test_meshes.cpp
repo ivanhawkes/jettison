@@ -1327,7 +1327,7 @@ constexpr float kMouthHeight = -0.045f;
 
 constexpr float kJawReach = 0.12f;
 
-constexpr glm::vec3 kJawOpen{0.0f, -0.03f, -0.012f};
+constexpr glm::vec3 kJawOpen{0.0f, -0.06f, -0.02f};
 
 constexpr Bump kBlinkLeft{{kEyeSpacing, kEyeHeight, 0.0f}, 0.028f, {0.0f, -0.006f, -0.012f}};
 
