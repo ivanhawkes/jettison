@@ -8,6 +8,7 @@
 #include <memory>
 #include <utility>
 
+#include <jettison/animation/ControlFile.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -44,6 +45,14 @@ struct ShotRecord
 	std::vector<float> roll;
 };
 
+struct TagRecord
+{
+	std::string role;
+	std::string tag;
+	double start{};
+	double end{};
+};
+
 struct SequenceRecord
 {
 	float letterbox{};
@@ -52,6 +61,7 @@ struct SequenceRecord
 	std::vector<FadeKeyRecord> fade;
 	std::vector<ShotRecord> shots;
 	std::vector<EventRecord> events;
+	std::vector<TagRecord> tags;
 };
 
 
@@ -88,13 +98,19 @@ void RegisterTypes()
 		    .Field<&ShotRecord::lookAt>("lookAt", Attribute::Saved)
 		    .Field<&ShotRecord::fov>("fov", Attribute::Saved)
 		    .Field<&ShotRecord::roll>("roll", Attribute::Saved);
+		RegisterType<TagRecord>("Scene.SequenceTag")
+		    .Field<&TagRecord::role>("role", Attribute::Saved)
+		    .Field<&TagRecord::tag>("tag", Attribute::Saved)
+		    .Field<&TagRecord::start>("start", Attribute::Saved)
+		    .Field<&TagRecord::end>("end", Attribute::Saved);
 		RegisterType<SequenceRecord>("Scene.Sequence", Attribute::Moddable)
 		    .Field<&SequenceRecord::letterbox>("letterbox", Attribute::Saved)
 		    .Field<&SequenceRecord::blendOut>("blendOut", Attribute::Saved)
 		    .Field<&SequenceRecord::fadeColor>("fadeColor", Attribute::Saved)
 		    .Field<&SequenceRecord::fade>("fade", Attribute::Saved)
 		    .Field<&SequenceRecord::shots>("shots", Attribute::Saved)
-		    .Field<&SequenceRecord::events>("events", Attribute::Saved);
+		    .Field<&SequenceRecord::events>("events", Attribute::Saved)
+		    .Field<&SequenceRecord::tags>("tags", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -376,6 +392,19 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 
 	// In time order, which playback crosses them in; events at one time keep the file's order.
 	std::ranges::stable_sort(sequence.timeline.events, {}, &Animation::ClipEvent::time);
+	for (const TagRecord &tag : record.tags)
+	{
+		if (tag.role.empty() || !Animation::IsTag(tag.tag))
+			Refuse(
+			    name, std::format(
+			              "its tag track '{}' on role '{}' has no role or is not a tag (dotted names: "
+			              "face.mood)",
+			              tag.tag, tag.role));
+		if (!std::isfinite(tag.start) || !std::isfinite(tag.end) || tag.start < 0.0 ||
+		    !(tag.end > tag.start) || tag.end > sequence.duration)
+			Refuse(name, std::format("its tag track '{}' is not a span within it", tag.tag));
+		sequence.tags.push_back({RoleIndex(sequence, tag.role), tag.tag, tag.start, tag.end});
+	}
 	return sequence;
 }
 

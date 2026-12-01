@@ -1,0 +1,10 @@
+# The tags bench's sequence (scene/tags.yaml): the camera held on the three faces, and the middle face
+# angry from a quarter of a second to two seconds by its tag track, neutral before and after.
+version: 1
+shots:
+  - duration: 3
+    rail: [[0, 1.65, 0.95]]
+    lookAt: [0, 1.6, 0]
+    fov: [40]
+tags:
+  - {role: face-sequence, tag: face.mood.angry, start: 0.25, end: 2}

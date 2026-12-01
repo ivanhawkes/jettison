@@ -50,6 +50,8 @@ namespace Jettison::Scene
 //                             # sees it, from the shot's start to its end; none for 0
 //   events:                   # names for the game, heard as the timeline crosses them
 //     - {time: 2.5, name: dock.closing}
+//   tags:                     # a tag the role's entity holds from start until end, seconds
+//     - {role: pilot, tag: face.mood.angry, start: 1, end: 3}
 //
 // The camera's up is its frame's +Y, before its roll. A sequence lasts as long as its shots.
 inline constexpr std::uint32_t kSequenceVersion = 1;
@@ -89,9 +91,19 @@ struct SequenceFadeKey
 	float amount{0.0f};
 };
 
+// A tag track (docs/characters.md, "Tag-based control"): the tag a role's entity holds while the
+// sequence's time is from start until end (Animation::AnimationTagsComponent).
+struct SequenceTag
+{
+	std::size_t role{kNoRole};
+	std::string tag;
+	double start{0.0};
+	double end{0.0};
+};
+
 struct Sequence
 {
-	// Every role the shots name, in the order first named.
+	// Every role the shots and the tag tracks name, in the order first named.
 	std::vector<std::string> roles;
 	std::vector<SequenceShot> shots;
 	double duration{0.0};
@@ -103,14 +115,15 @@ struct Sequence
 	// The events, as a clip of no tracks, so playback crosses them as it crosses a clip's
 	// (Animation::AdvanceClip). Its duration is the sequence's.
 	Animation::Clip timeline;
+	std::vector<SequenceTag> tags;
 };
 
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
 // longer than it, a rail of at least one point and no two in a row the same, a field of view from 0
 // to 180 degrees, a roll of one or two angles from -180 to 180 degrees; the blend out no longer than
 // the sequence, the bars under half the frame, the fade's times rising within the sequence and its
-// amounts from 0 to 1, each event named and in the sequence. Throws Serialise::FormatError naming the
-// file.
+// amounts from 0 to 1, each event named and in the sequence, each tag track's tag a tag on a role and
+// its span within the sequence. Throws Serialise::FormatError naming the file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
 
 // The point a share of the way along a shot's rail by its length, from 0 to 1: a centripetal

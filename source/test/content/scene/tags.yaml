@@ -1,0 +1,45 @@
+# Tag-based control's bench (J52d): three of the generated face (models/characters/face.glb), each
+# played by one control file (animations/face.control.yaml) from the tags it holds. On the left none,
+# at rest; in the middle angry, held by the tags sequence's track (cinematics/tags.sequence.yaml); on
+# the right surprised and talking, held from the console, its speech layer masked to the jaw.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  # What the camera circles: the middle face.
+  - id: stage
+    transform:
+      translation: [0, 1.6, 0]
+  - id: face-neutral
+    transform:
+      translation: [-0.28, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+    control: animations/face.control.yaml
+  - id: face-sequence
+    transform:
+      translation: [0, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+    control: animations/face.control.yaml
+  - id: face-console
+    transform:
+      translation: [0.28, 1.6, 0]
+    mesh:
+      model: models/characters/face.glb
+    control: animations/face.control.yaml
+  - id: camera
+    camera:
+      fov: 40
+      near: 0.05
+      active: true
+      orbit:
+        target: stage
+        distance: 0.95
+        yaw: 0
+        pitch: 0.05
+        minDistance: 0.2

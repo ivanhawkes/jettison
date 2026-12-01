@@ -103,6 +103,11 @@ struct Rig
 	// joint, for no names. A name the rig lacks names nothing.
 	void JointMask(std::span<const std::string> joints, std::vector<std::uint8_t> &mask) const;
 
+	// For each mesh node, for each of its shapes, 1 if it is named among shapes, else 0; empty, every
+	// shape, for no names.
+	void ShapeMask(
+	    std::span<const std::string> shapes, std::vector<std::vector<std::uint8_t>> &mask) const;
+
 	// Writes a pose for each mesh node from the rig's local pose, in the order of meshes: the node's
 	// transform, and for a skinned one a matrix per joint in the model's space and the identity for
 	// the transform; and its shapes' weights, the pose's, and over those shapeWeights' by name, on

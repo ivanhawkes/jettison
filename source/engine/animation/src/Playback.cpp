@@ -4,8 +4,12 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 #include <glm/gtc/constants.hpp>
+
+#include <jettison/core/Assert.h>
+#include <jettison/geometry/GltfFile.h>
 
 namespace Jettison::Animation
 {
@@ -61,6 +65,37 @@ void SampleOrRest(const Rig &rig, const Clip *pClip, float time, Pose &pose)
 		rig.SampleClip(*pClip, time, pose);
 	else
 		rig.RestPose(pose);
+}
+
+
+// Calls visit with the tag's parents, shortest first, then the tag.
+template <typename Visit> void ForEachLevel(std::string_view tag, Visit &&visit)
+{
+	for (std::size_t dot = tag.find('.'); dot != std::string_view::npos; dot = tag.find('.', dot + 1))
+		visit(tag.substr(0, dot));
+	visit(tag);
+}
+
+
+float Value(const ControlFade &fade)
+{
+	return fade.left > 0.0f ? glm::mix(fade.to, fade.from, fade.left / fade.length) : fade.to;
+}
+
+
+// From where the fade has the value now, to the value given over length seconds.
+void Start(ControlFade &fade, float to, float length)
+{
+	fade.from = Value(fade);
+	fade.to = to;
+	fade.length = length;
+	fade.left = length;
+}
+
+
+void Advance(ControlFade &fade, float frameTime)
+{
+	fade.left = std::max(fade.left - frameTime, 0.0f);
 }
 } // namespace
 
@@ -174,26 +209,199 @@ bool AtRest(const AnimationPlayerComponent &player)
 }
 
 
+void HoldTag(AnimationTagsComponent &tags, std::string_view tag)
+{
+	JETTISON_ASSERT(IsTag(tag));
+	if (const auto held = tags.tags.find(tag); held != tags.tags.end())
+		++held->second;
+	else
+		tags.tags.emplace(tag, 1);
+	ForEachLevel(tag, [&](std::string_view level) { ++tags.held[Core::StringId{level}.Hash()]; });
+}
+
+
+bool ReleaseTag(AnimationTagsComponent &tags, std::string_view tag)
+{
+	const auto held = tags.tags.find(tag);
+	if (held == tags.tags.end())
+		return false;
+	if (--held->second == 0)
+		tags.tags.erase(held);
+	ForEachLevel(
+	    tag,
+	    [&](std::string_view level)
+	    {
+		    const auto count = tags.held.find(Core::StringId{level}.Hash());
+		    if (--count->second == 0)
+			    tags.held.erase(count);
+	    });
+	return true;
+}
+
+
+bool HasTag(const AnimationTagsComponent &tags, Core::StringId query)
+{
+	return tags.held.contains(query.Hash());
+}
+
+
+void RunControl(
+    const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
+    AnimationControlComponent &control, float frameTime)
+{
+	if (revision != control.revision || control.layers.size() != file.layers.size() ||
+	    control.shapes.size() != file.shapes.size())
+	{
+		control.revision = revision;
+		control.started = false;
+		control.layers.assign(file.layers.size(), {});
+		for (std::size_t index = 0; index < file.layers.size(); ++index)
+		{
+			control.layers[index].layer.joints = file.layers[index].joints;
+			control.layers[index].layer.shapes = file.layers[index].shapes;
+		}
+		control.shapes.assign(file.shapes.size(), {});
+		for (std::size_t index = 0; index < file.shapes.size(); ++index)
+			control.shapes[index].name = file.shapes[index];
+	}
+	const bool cut = !control.started;
+	control.started = true;
+
+	const auto has = [&](Core::StringId tag) { return pTags != nullptr && HasTag(*pTags, tag); };
+	std::vector<std::uint8_t> holds(file.rules.size());
+	for (std::size_t index = 0; index < file.rules.size(); ++index)
+	{
+		const ControlRule &rule = file.rules[index];
+		holds[index] = std::ranges::all_of(rule.all, has) &&
+		               (rule.any.empty() || std::ranges::any_of(rule.any, has)) &&
+		               std::ranges::none_of(rule.none, has);
+	}
+
+	// The fade into the rule that wins, or out of the one that held, which is there when none wins.
+	const auto fadeOf = [&](std::size_t to, std::size_t from)
+	{ return cut ? 0.0f : file.rules[to != kNoRule ? to : from].fade; };
+	for (std::size_t index = 0; index < control.layers.size(); ++index)
+	{
+		ControlLayer &state = control.layers[index];
+		std::size_t winner = kNoRule;
+		for (std::size_t rule = 0; rule < file.rules.size() && winner == kNoRule; ++rule)
+			if (holds[rule] != 0 && file.rules[rule].layer == index)
+				winner = rule;
+		if (winner != state.rule)
+		{
+			const float fade = fadeOf(winner, state.rule);
+			AnimationPlayerComponent &player = state.layer.player;
+			const std::string &clip = winner != kNoRule ? file.rules[winner].clip : std::string{};
+			if (player.clipName != clip)
+			{
+				player.clipName = clip;
+				player.time = 0.0f;
+			}
+			player.fadeTime = fade;
+			if (winner != kNoRule)
+			{
+				player.playbackSpeed = file.rules[winner].speed;
+				player.looping = file.rules[winner].loop;
+			}
+			Start(
+			    state.weight, winner != kNoRule ? file.rules[winner].weight : Value(state.weight),
+			    state.rule != kNoRule ? fade : 0.0f);
+			state.rule = winner;
+		}
+		Advance(state.weight, frameTime);
+		state.layer.weight = Value(state.weight);
+	}
+	for (std::size_t index = 0; index < control.shapes.size(); ++index)
+	{
+		ControlShape &state = control.shapes[index];
+		std::size_t winner = kNoRule;
+		float weight = 0.0f;
+		for (std::size_t rule = 0; rule < file.rules.size() && winner == kNoRule; ++rule)
+		{
+			if (holds[rule] == 0)
+				continue;
+			const auto &shapes = file.rules[rule].shapes;
+			const auto set = std::ranges::find(shapes, index, &std::pair<std::size_t, float>::first);
+			if (set != shapes.end())
+			{
+				winner = rule;
+				weight = set->second;
+			}
+		}
+		if (winner != state.rule)
+		{
+			const float fade = fadeOf(winner, state.rule);
+			Start(
+			    state.value, winner != kNoRule ? weight : Value(state.value),
+			    state.rule != kNoRule ? fade : 0.0f);
+			Start(state.amount, winner != kNoRule ? 1.0f : 0.0f, fade);
+			state.rule = winner;
+		}
+		Advance(state.value, frameTime);
+		Advance(state.amount, frameTime);
+	}
+}
+
+
 void PoseRig(
-    const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationLayersComponent *pLayers,
-    const ShapeWeightsComponent *pShapeWeights, float frameTime, SkeletonComponent &skeleton)
+    const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
+    AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
+    SkeletonComponent &skeleton)
 {
 	rig.RestPose(skeleton.pose);
 	if (pPlayer != nullptr)
 	{
 		PosePlayer(rig, *pPlayer, frameTime);
-		ApplyLayer(pPlayer->pose, 1.0f, {}, skeleton.pose);
+		ApplyLayer(pPlayer->pose, 1.0f, {}, {}, skeleton.pose);
 	}
-	if (pLayers != nullptr)
+	std::vector<std::uint8_t> mask;
+	std::vector<std::vector<std::uint8_t>> shapeMask;
+	const auto lay = [&](AnimationLayer &layer)
 	{
-		std::vector<std::uint8_t> mask;
+		PosePlayer(rig, layer.player, frameTime);
+		rig.JointMask(layer.joints, mask);
+		rig.ShapeMask(layer.shapes, shapeMask);
+		ApplyLayer(layer.player.pose, layer.weight, mask, shapeMask, skeleton.pose);
+	};
+	if (pControl != nullptr)
+		for (ControlLayer &layer : pControl->layers)
+			lay(layer.layer);
+	if (pLayers != nullptr)
 		for (AnimationLayer &layer : pLayers->layers)
-		{
-			PosePlayer(rig, layer.player, frameTime);
-			rig.JointMask(layer.joints, mask);
-			ApplyLayer(layer.player.pose, layer.weight, mask, skeleton.pose);
-		}
+			lay(layer);
+	if (pControl == nullptr)
+	{
+		rig.MeshPoses(skeleton.pose, skeleton.meshes, pShapeWeights);
+		return;
 	}
-	rig.MeshPoses(skeleton.pose, skeleton.meshes, pShapeWeights);
+
+	// A wrinkle region's set value is added to its weight as MeshPoses weighs it, so the control's go
+	// in with the game's; a shape's is mixed into the pose, under the game's.
+	ShapeWeightsComponent withRegions;
+	bool regions = false;
+	for (const ControlShape &shape : pControl->shapes)
+	{
+		const float amount = Value(shape.amount);
+		if (!(amount > 0.0f))
+			continue;
+		const float value = Value(shape.value);
+		if (shape.name.starts_with(Geometry::kWrinkleShapePrefix))
+		{
+			if (!regions && pShapeWeights != nullptr)
+				withRegions = *pShapeWeights;
+			regions = true;
+			withRegions.weights[shape.name] += value * amount;
+			continue;
+		}
+		for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
+			if (const auto found = std::ranges::find(rig.meshes[mesh].shapes, shape.name);
+			    found != rig.meshes[mesh].shapes.end())
+			{
+				float &weight = skeleton.pose.weights[mesh][static_cast<std::size_t>(
+				    found - rig.meshes[mesh].shapes.begin())];
+				weight = amount >= 1.0f ? value : glm::mix(weight, value, amount);
+			}
+	}
+	rig.MeshPoses(skeleton.pose, skeleton.meshes, regions ? &withRegions : pShapeWeights);
 }
 } // namespace Jettison::Animation

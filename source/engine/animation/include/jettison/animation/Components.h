@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -111,6 +112,9 @@ struct AnimationLayer
 	AnimationPlayerComponent player;
 	float weight{1.0f};
 	std::vector<std::string> joints;
+
+	// The shapes it moves, by name, on every mesh node with them; every shape for none.
+	std::vector<std::string> shapes;
 };
 
 // The layers over an entity's AnimationPlayerComponent, laid in order. Presentation's, set by the
@@ -118,5 +122,64 @@ struct AnimationLayer
 struct AnimationLayersComponent
 {
 	std::vector<AnimationLayer> layers;
+};
+
+// An entity's animation tags (docs/characters.md, "Tag-based control"): dotted names that say what
+// the character is doing or feeling (face.mood.angry, speech), which its control file reads, each
+// held as many times as it was held and not let go (Animation::HoldTag), so the game and a sequence
+// may hold one tag apart. Kept as counts, the same whatever order the tags were held in: each tag by
+// its text, and each tag and each of its parents (face.mood and face for face.mood.angry) by its
+// Core::StringId's hash, with the holds under it, so a query for a parent is one lookup.
+// Presentation's, held each run: no scene file holds it.
+struct AnimationTagsComponent
+{
+	std::map<std::string, std::uint32_t, std::less<>> tags;
+	std::map<std::uint64_t, std::uint32_t> held;
+};
+
+// A value a control file's rules set, moved evenly from where it was to where the winning rule puts
+// it over that rule's fade (Animation::RunControl).
+// A control layer or shape no rule holds.
+inline constexpr std::size_t kNoRule = std::numeric_limits<std::size_t>::max();
+
+struct ControlFade
+{
+	float from{0.0f};
+	float to{0.0f};
+	float length{0.0f};
+	float left{0.0f};
+};
+
+// One of a control file's layers as a character plays it: the layer, and the rule that won it, an
+// index into the file's rules or kNoRule, and the layer's weight on its way to that rule's.
+struct ControlLayer
+{
+	AnimationLayer layer;
+	std::size_t rule{kNoRule};
+	ControlFade weight;
+};
+
+// One shape or wrinkle region a control file's rules set, by name: the rule that sets it, or kNoRule,
+// the value it sets and how much of the shape it holds, from 0 (what the layers give) to 1.
+struct ControlShape
+{
+	std::string name;
+	std::size_t rule{kNoRule};
+	ControlFade value;
+	ControlFade amount;
+};
+
+// The control file that chooses what an entity plays by its tags (Animation::ControlFile): its
+// virtual path, which the scene file holds, and the rest the frame loop's, not written to the scene
+// file: the file's revision it was built for, whether it has chosen since, as its first choice cuts
+// rather than fades, its layers, laid over the entity's player and under the game's
+// AnimationLayersComponent, and its shapes, the game's ShapeWeightsComponent over them.
+struct AnimationControlComponent
+{
+	std::string file;
+	std::uint32_t revision{0};
+	bool started{false};
+	std::vector<ControlLayer> layers;
+	std::vector<ControlShape> shapes;
 };
 } // namespace Jettison::Animation

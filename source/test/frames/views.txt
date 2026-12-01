@@ -121,6 +121,12 @@ transmission --scene $CONTENT/scene/transmission.yaml
 # wrinkle map's weight as red and green where mesh's WRINKLES variant draws, the faces without it shaded.
 wrinkles --scene $CONTENT/scene/wrinkles.yaml
 wrinkles-weights --scene $CONTENT/scene/wrinkles.yaml --run view|wrinkles
+# Tag-based control's bench (scene/tags.yaml, J52d) 0.75 s in: three of the generated face played by
+# one control file from their tags. On the left none, at rest; in the middle angry, held by the tags
+# sequence's track (the brows down, the eyes narrowed with their crow's feet, the mouth's corners down
+# and the nose wrinkled); on the right surprised and talking, both tags held from the console (the brows
+# up with the forehead's lines, and the jaw half open on the speech layer, masked to it).
+tags --scene $CONTENT/scene/tags.yaml --run tag|face-console|face.mood.surprised --run tag|face-console|speech --run sequence|tags --after-frames 45
 # Pre-integrated skin's bench (scene/skin.yaml, J58a): three of the generated face in a skin tone under
 # a key light from the left, seen from nearly one direction. From the left: no skin, then mesh's skin
 # variant at a scattering radius of 2 mm and of 8 mm in red (a fifth and a tenth of it in green and

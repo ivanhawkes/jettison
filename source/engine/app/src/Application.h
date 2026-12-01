@@ -198,6 +198,11 @@ class Application final : private Shell
 	// entity the scene lacks or a weight that is not a number.
 	void SetShapeWeight(std::span<const std::string> arguments);
 
+	// The console's tag command: a tag held once more on the scene's entity of that id
+	// (Animation::AnimationTagsComponent), or one hold on it let go by off. Throws, saying why, for an
+	// entity the scene lacks, a tag that is not one, or one it does not hold.
+	void SetTag(std::span<const std::string> arguments);
+
 	// The console's grade: the scene's colour grade set, replaced or taken away.
 	void SetGrade(std::span<const std::string> arguments);
 

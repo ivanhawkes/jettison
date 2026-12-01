@@ -6,9 +6,11 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <jettison/animation/ClipFile.h>
+#include <jettison/animation/ControlFile.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/Sequence.h>
 
@@ -81,6 +83,10 @@ class SceneUpdateSystem
 	// so an update that fills it is still const.
 	mutable std::map<std::string, Resource::ResourceHandle<Animation::ClipFile>, std::less<>>
 	    m_clipFiles;
+
+	// Each control file an entity has named (Animation::AnimationControlComponent), held likewise.
+	mutable std::map<std::string, Resource::ResourceHandle<Animation::ControlFile>, std::less<>>
+	    m_controlFiles;
 };
 
 // The presentation phase's camera rigs: each OrbitCameraComponent follows its target's world
@@ -109,7 +115,9 @@ struct SequenceEventFired
 // transform, the player waits at its time, so a game may bind what it does not show yet. A file that
 // fails, a role the sequence names and the player has no binding for at all, or, once it has
 // started, an entity bound that is gone, is reported once and the player removed, the camera left to
-// its rigs; so is a player whose sequence has ended.
+// its rigs; so is a player whose sequence has ended. While a player's time is within a tag track's
+// span, the role's entity holds the tag (Animation::HoldTag), held again each frame from what the
+// players have then, so a player removed by anything lets its tags go on the next update.
 class SequenceSystem
 {
   public:
@@ -131,5 +139,8 @@ class SequenceSystem
   private:
 	Resource::ResourceManager &m_resources;
 	std::map<std::string, Resource::ResourceHandle<Sequence>, std::less<>> m_sequences;
+
+	// The tags the players held on the last update, and on which entities, let go on the next.
+	std::vector<std::pair<entt::entity, std::string>> m_held;
 };
 } // namespace Jettison::Scene

@@ -1,0 +1,22 @@
+# The generated face's control (models/characters/face.glb, docs/characters.md, "Tag-based control"):
+# an expression layer its mood tags choose, and a speech layer masked to the jaw, so a face may talk
+# while it frowns. The tags-bench reference view (scene/tags.yaml) holds them.
+version: 1
+layers:
+  - name: expression
+  - name: speech
+    shapes: [jawOpen]
+rules:
+  # Angry: the brows down and the eyes narrowed, the mouth's corners down and the nose wrinkled.
+  - all: [face.mood.angry]
+    layer: expression
+    clip: Squint
+    fade: 0.3
+    shapes: {mouthFrownLeft: 0.8, mouthFrownRight: 0.8, noseSneerLeft: 0.5, noseSneerRight: 0.5, wrinkle.nose: 0.6}
+  - all: [face.mood.surprised]
+    layer: expression
+    clip: Raise
+    fade: 0.3
+  - all: [speech]
+    layer: speech
+    clip: Talk

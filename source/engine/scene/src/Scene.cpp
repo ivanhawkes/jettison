@@ -189,6 +189,9 @@ struct EntityRecord
 	std::optional<TransformAnimationRecord> transformAnimation;
 	std::optional<AnimationRecord> animation;
 	std::optional<ClipRecord> clip;
+
+	// The control file that chooses its model's clips by its tags (Animation::ControlFile).
+	std::optional<std::string> control;
 };
 
 struct SceneDocument
@@ -363,7 +366,8 @@ void RegisterTypes()
 		    .Field<&EntityRecord::particles>("particles", kSaved)
 		    .Field<&EntityRecord::transformAnimation>("transformAnimation", kSaved)
 		    .Field<&EntityRecord::animation>("animation", kSaved)
-		    .Field<&EntityRecord::clip>("clip", kSaved);
+		    .Field<&EntityRecord::clip>("clip", kSaved)
+		    .Field<&EntityRecord::control>("control", kSaved);
 		RegisterType<SceneDocument>("Scene").Field<&SceneDocument::entities>("entities", kSaved);
 		return true;
 	}();
@@ -648,6 +652,12 @@ void Validate(const SceneDocument &document)
 				Refuse("Entity animation needs a model to play its clip on: " + id);
 			if (entity.animation->clip.empty())
 				Refuse("Animation clip name cannot be empty: " + id);
+		}
+		if (entity.control)
+		{
+			CheckVirtualPath(*entity.control, "a control file", id);
+			if (!entity.mesh || !entity.mesh->model)
+				Refuse("Entity control needs a model to play its clips on: " + id);
 		}
 		if (const auto &clip = entity.clip)
 		{
@@ -1008,6 +1018,8 @@ void Scene::Load(const SceneFile &file)
 				player.playing = animation->playing;
 				m_registry.emplace<AnimationPlayerComponent>(entity, std::move(player));
 			}
+			if (record.control)
+				m_registry.emplace<Animation::AnimationControlComponent>(entity).file = *record.control;
 		}
 
 		// Validate has checked that every parent and target exists.
@@ -1106,6 +1118,8 @@ std::string Scene::SaveText() const
 		if (const auto *player = m_registry.try_get<AnimationPlayerComponent>(entity))
 			record.animation = AnimationRecord{
 			    player->clipName, player->playbackSpeed, player->looping, player->playing};
+		if (const auto *control = m_registry.try_get<Animation::AnimationControlComponent>(entity))
+			record.control = control->file;
 		if (const auto *player = m_registry.try_get<ClipPlayerComponent>(entity))
 		{
 			ClipRecord &clip = record.clip.emplace();

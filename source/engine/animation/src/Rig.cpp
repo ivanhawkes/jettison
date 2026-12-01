@@ -180,6 +180,23 @@ void Rig::JointMask(std::span<const std::string> joints, std::vector<std::uint8_
 }
 
 
+void Rig::ShapeMask(
+    std::span<const std::string> shapes, std::vector<std::vector<std::uint8_t>> &mask) const
+{
+	mask.clear();
+	if (shapes.empty())
+		return;
+	mask.resize(meshes.size());
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		mask[mesh].assign(meshes[mesh].shapes.size(), 0);
+		for (std::size_t shape = 0; shape < meshes[mesh].shapes.size(); ++shape)
+			if (std::ranges::find(shapes, meshes[mesh].shapes[shape]) != shapes.end())
+				mask[mesh][shape] = 1;
+	}
+}
+
+
 void Rig::MeshPoses(
     const Pose &pose, std::vector<MeshPose> &poses, const ShapeWeightsComponent *pShapeWeights) const
 {

@@ -31,6 +31,8 @@
 
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Components.h>
+#include <jettison/animation/ControlFile.h>
+#include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Assert.h>
 #include <jettison/core/File.h>
@@ -627,6 +629,12 @@ Application::Application(
 	    "or gives it back to the clip: shape <entity> <name> <weight> | off",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
 	    { SetShapeWeight(arguments); });
+	m_console.RegisterCommand(
+	    "tag",
+	    "Holds an animation tag on the scene's entity of that id, which its control file reads, or "
+	    "lets "
+	    "one hold on it go: tag <entity> <tag> [off]",
+	    [this](DevTools::Console &, std::span<const std::string> arguments) { SetTag(arguments); });
 
 	DevTools::RegisterThemeTypes();
 
@@ -1157,6 +1165,7 @@ void Application::InitResources()
 	m_hotReloadPoll = resourceOptions.pollInterval;
 	Animation::RegisterRigLoader(*m_pResources);
 	Animation::RegisterClipFileLoader(*m_pResources);
+	Animation::RegisterControlFileLoader(*m_pResources);
 
 	// Its failure is a Host::StartupError, which names the phase and the source it was reading.
 	// The session runs the mods' scripts, as the game's server does.
@@ -1940,6 +1949,25 @@ void Application::SetShapeWeight(std::span<const std::string> arguments)
 	if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(weight))
 		throw std::invalid_argument{std::format("'{}' is not a number", text)};
 	registry.get_or_emplace<Animation::ShapeWeightsComponent>(entity).weights[arguments[1]] = weight;
+}
+
+
+void Application::SetTag(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 2 && !(arguments.size() == 3 && arguments[2] == "off"))
+		throw std::invalid_argument{"takes an entity and a tag, and off to let it go"};
+	entt::registry &registry = m_pScene->Registry();
+	const entt::entity entity = Scene::FindById(registry, arguments[0]);
+	if (entity == entt::null)
+		throw std::invalid_argument{std::format("the scene has no entity '{}'", arguments[0])};
+	if (!Animation::IsTag(arguments[1]))
+		throw std::invalid_argument{
+		    std::format("'{}' is not a tag: dotted names, as face.mood.angry", arguments[1])};
+	auto &tags = registry.get_or_emplace<Animation::AnimationTagsComponent>(entity);
+	if (arguments.size() == 2)
+		Animation::HoldTag(tags, arguments[1]);
+	else if (!Animation::ReleaseTag(tags, arguments[1]))
+		throw std::invalid_argument{std::format("'{}' holds no tag '{}'", arguments[0], arguments[1])};
 }
 
 

@@ -51,7 +51,10 @@ struct WeightedPose
 void BlendPoses(std::span<const WeightedPose> poses, Pose &out);
 
 // The layer laid over below at weight, from 0 to 1, on the nodes the mask holds (Rig::JointMask), on
-// every node for an empty mask, and on every shape: each value moved towards the layer's by weight
-// times the layer's cover, so what the layer's clips do not move stays as below has it.
-void ApplyLayer(const Pose &layer, float weight, std::span<const std::uint8_t> mask, Pose &below);
+// every node for an empty mask, and on the shapes shapeMask holds, for each mesh node (Rig::ShapeMask),
+// on every shape for an empty one: each value moved towards the layer's by weight times the layer's
+// cover, so what the layer's clips do not move stays as below has it.
+void ApplyLayer(
+    const Pose &layer, float weight, std::span<const std::uint8_t> mask,
+    std::span<const std::vector<std::uint8_t>> shapeMask, Pose &below);
 } // namespace Jettison::Animation

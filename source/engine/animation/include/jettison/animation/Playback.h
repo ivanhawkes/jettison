@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include <jettison/animation/Clip.h>
 #include <jettison/animation/Components.h>
+#include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Rig.h>
+#include <jettison/core/StringId.h>
 
 namespace Jettison::Animation
 {
@@ -45,11 +49,38 @@ void PosePlayer(const Rig &rig, AnimationPlayerComponent &player, float frameTim
 // Whether the player poses its rig at rest and will until its clip changes: no clip, and no fade.
 bool AtRest(const AnimationPlayerComponent &player);
 
+// Holds a tag once more, a tag by IsTag: it and each of its parents.
+void HoldTag(AnimationTagsComponent &tags, std::string_view tag);
+
+// Lets one hold on the tag go; false, and nothing changed, for a tag not held (one only a child of
+// it holds included).
+bool ReleaseTag(AnimationTagsComponent &tags, std::string_view tag);
+
+// Whether the tag, or a child of it, is held.
+bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
+
+// The control file's choice this frame (docs/characters.md, "Tag-based control"), by the tags held,
+// none for no tags: on each of its layers the first rule that holds and plays there, and for each
+// shape it sets the first that holds and sets it. A layer whose rule changes is given the rule's clip,
+// from its start if it is another clip, and its fade, so its player cross-fades as any does
+// (PosePlayer), and its weight moves to the rule's over the fade, or is set at once when no rule held
+// it, as the clip fades in by itself; a layer no rule holds any more fades its clip out over the last
+// rule's fade and keeps its weight. A shape's value moves likewise, and how much the control holds it
+// rises to 1 or falls to 0 over the fade. The control is built again for a revision of the file other
+// than its own, and its first choice after that cuts. Nothing depends on the order the tags were held
+// in.
+void RunControl(
+    const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
+    AnimationControlComponent &control, float frameTime);
+
 // The rig's pose this frame (docs/characters.md, "Poses, cross-fades and layers"): the player's,
-// when there is one, laid over the rest, then each layer's over that in order (ApplyLayer), each
-// player advanced by frameTime (PosePlayer), into skeleton.pose; and from it the mesh poses
-// (Rig::MeshPoses), shapeWeights' over the layers'. Throws as MeshPoses does.
+// when there is one, laid over the rest, then the control's layers' over that in order, then the
+// game's layers' (ApplyLayer), each player advanced by frameTime (PosePlayer), and the control's
+// shapes mixed over them by how much it holds each, into skeleton.pose; and from it the mesh poses
+// (Rig::MeshPoses), shapeWeights' over the layers', the control's wrinkle regions added to them.
+// Throws as MeshPoses does.
 void PoseRig(
-    const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationLayersComponent *pLayers,
-    const ShapeWeightsComponent *pShapeWeights, float frameTime, SkeletonComponent &skeleton);
+    const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
+    AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
+    SkeletonComponent &skeleton);
 } // namespace Jettison::Animation

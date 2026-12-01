@@ -292,6 +292,8 @@ SceneUpdateSystem::~SceneUpdateSystem()
 {
 	for (const auto &[path, handle] : m_clipFiles)
 		m_pResources->Release(handle);
+	for (const auto &[path, handle] : m_controlFiles)
+		m_pResources->Release(handle);
 }
 
 
@@ -313,6 +315,14 @@ void SceneUpdateSystem::Update(
 		auto &players = registry.storage<AnimationPlayerComponent>();
 		auto &layers = registry.storage<Animation::AnimationLayersComponent>();
 		const auto &shapeWeights = registry.storage<Animation::ShapeWeightsComponent>();
+		auto &controls = registry.storage<Animation::AnimationControlComponent>();
+		const auto &tags = registry.storage<Animation::AnimationTagsComponent>();
+
+		// Each control file loaded here, as the workers only read the map.
+		for (const auto &control : controls)
+			if (!m_controlFiles.contains(control.file))
+				m_controlFiles.emplace(
+				    control.file, m_pResources->Load<Animation::ControlFile>(control.file));
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
 		m_rigsLeft.resize(m_rigged.size());
@@ -340,11 +350,26 @@ void SceneUpdateSystem::Update(
 			    layers.contains(entity) ? &layers.get(entity) : nullptr;
 			const Animation::ShapeWeightsComponent *pShapes =
 			    shapeWeights.contains(entity) ? &shapeWeights.get(entity) : nullptr;
+
+			// A control whose file is not in yet, or did not load, plays nothing.
+			Animation::AnimationControlComponent *pControl = nullptr;
+			if (controls.contains(entity))
+			{
+				Animation::AnimationControlComponent &control = controls.get(entity);
+				const auto &handle = m_controlFiles.find(control.file)->second;
+				if (const Animation::ControlFile *file = m_pResources->TryGet(handle))
+				{
+					Animation::RunControl(
+					    *file, m_pResources->RevisionOf(handle),
+					    tags.contains(entity) ? &tags.get(entity) : nullptr, control, frameTime);
+					pControl = &control;
+				}
+			}
 			const bool still = (pPlayer == nullptr || Animation::AtRest(*pPlayer)) &&
-			                   pLayers == nullptr && pShapes == nullptr;
+			                   pControl == nullptr && pLayers == nullptr && pShapes == nullptr;
 			if (still && skeleton.restRevision == revision)
 				return true;
-			Animation::PoseRig(*rig, pPlayer, pLayers, pShapes, frameTime, skeleton);
+			Animation::PoseRig(*rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton);
 			skeleton.restRevision = still ? revision : 0;
 			return true;
 		};
@@ -517,6 +542,12 @@ void SequenceSystem::Update(
 {
 	// As the scene's update does, a long frame plays as a tenth of a second rather than jumping.
 	const double frameTime = std::clamp(deltaTime, 0.0, 0.1);
+	for (const auto &[entity, tag] : m_held)
+		if (auto *pTags = registry.valid(entity)
+		                      ? registry.try_get<Animation::AnimationTagsComponent>(entity)
+		                      : nullptr)
+			Animation::ReleaseTag(*pTags, tag);
+	m_held.clear();
 	std::vector<entt::entity> ended;
 	for (const auto [camera, player] : registry.view<SequencePlayerComponent>().each())
 	{
@@ -538,7 +569,9 @@ void SequenceSystem::Update(
 
 		// Where each role is this frame, after the world transforms.
 		std::vector<glm::dmat4> frames;
+		std::vector<entt::entity> entities;
 		frames.reserve(sequence.roles.size());
+		entities.reserve(sequence.roles.size());
 		std::string_view unbound;
 		bool absent = false;
 		for (const std::string &role : sequence.roles)
@@ -556,6 +589,7 @@ void SequenceSystem::Update(
 				break;
 			}
 			frames.push_back(world->matrix);
+			entities.push_back(entity);
 		}
 		if (!unbound.empty())
 		{
@@ -597,6 +631,14 @@ void SequenceSystem::Update(
 		player.fade = view.fade;
 		player.letterbox = view.letterbox;
 		player.weight = view.weight;
+		for (const SequenceTag &tag : sequence.tags)
+			if (player.time >= tag.start && player.time < tag.end)
+			{
+				const entt::entity entity = entities[tag.role];
+				Animation::HoldTag(
+				    registry.get_or_emplace<Animation::AnimationTagsComponent>(entity), tag.tag);
+				m_held.emplace_back(entity, tag.tag);
+			}
 		if (player.time >= sequence.duration)
 			ended.push_back(camera);
 	}

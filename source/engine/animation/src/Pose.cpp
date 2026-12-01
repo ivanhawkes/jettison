@@ -95,7 +95,9 @@ void BlendPoses(std::span<const WeightedPose> poses, Pose &out)
 }
 
 
-void ApplyLayer(const Pose &layer, float weight, std::span<const std::uint8_t> mask, Pose &below)
+void ApplyLayer(
+    const Pose &layer, float weight, std::span<const std::uint8_t> mask,
+    std::span<const std::vector<std::uint8_t>> shapeMask, Pose &below)
 {
 	for (std::size_t node = 0; node < below.nodes.size(); ++node)
 	{
@@ -123,7 +125,7 @@ void ApplyLayer(const Pose &layer, float weight, std::span<const std::uint8_t> m
 		for (std::size_t shape = 0; shape < below.weights[mesh].size(); ++shape)
 		{
 			const float amount = weight * layer.weightCover[mesh][shape];
-			if (!(amount > 0.0f))
+			if (!(amount > 0.0f) || (!shapeMask.empty() && shapeMask[mesh][shape] == 0))
 				continue;
 			float &result = below.weights[mesh][shape];
 			result = amount >= 1.0f ? layer.weights[mesh][shape]

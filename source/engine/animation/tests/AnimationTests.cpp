@@ -1,4 +1,5 @@
 #include <jettison/animation/ClipFile.h>
+#include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/Pose.h>
 #include <jettison/animation/Rig.h>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -955,15 +957,15 @@ TEST_CASE("Playback: a changed clip fades from the pose the player is in, a fade
 	// time of 0 cuts.
 	SkeletonComponent skeleton;
 	player.clipName.clear();
-	PoseRig(rig, &player, nullptr, nullptr, 0.5f, skeleton);
+	PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.5f, skeleton);
 	CHECK_FALSE(AtRest(player));
 	CHECK(skeleton.pose.nodes[1].translation.y == doctest::Approx(2.0f));
 	player.clipName = "hold";
 	player.fadeTime = 0.0f;
-	PoseRig(rig, &player, nullptr, nullptr, 0.0f, skeleton);
+	PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.0f, skeleton);
 	CHECK(skeleton.pose.nodes[1].translation == glm::vec3{4.0f, 1.0f, 0.0f});
 	player.clipName.clear();
-	PoseRig(rig, &player, nullptr, nullptr, 0.0f, skeleton);
+	PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.0f, skeleton);
 	CHECK(AtRest(player));
 	CHECK(Same(skeleton.pose.nodes[1], rig.nodes[1]));
 }
@@ -1007,7 +1009,7 @@ TEST_CASE("Playback: a masked layer moves its joints and their children, the oth
 	layers.layers[0].joints = {"arm"};
 	layers.layers[1].player.clipName = "blink";
 	SkeletonComponent skeleton;
-	PoseRig(rig, &player, &layers, nullptr, 0.0f, skeleton);
+	PoseRig(rig, &player, nullptr, &layers, nullptr, 0.0f, skeleton);
 	for (const std::size_t node : std::array<std::size_t, 3>{0, 1, 4})
 		CHECK(Same(skeleton.pose.nodes[node], walked.nodes[node]));
 	for (const std::size_t node : std::array<std::size_t, 2>{2, 3})
@@ -1019,8 +1021,308 @@ TEST_CASE("Playback: a masked layer moves its joints and their children, the oth
 
 	// At half weight the arm is between the two, the rest still the walk's.
 	layers.layers[0].weight = 0.5f;
-	PoseRig(rig, &player, &layers, nullptr, 0.0f, skeleton);
+	PoseRig(rig, &player, nullptr, &layers, nullptr, 0.0f, skeleton);
 	CHECK(Same(skeleton.pose.nodes[1], walked.nodes[1]));
 	const glm::quat between = glm::angleAxis(0.5f * (0.2f - 1.0f), y);
 	CHECK(std::abs(glm::dot(skeleton.pose.nodes[2].rotation, between)) == doctest::Approx(1.0f));
+}
+
+
+namespace
+{
+// A character: a root with a spine, an arm on the spine and a hand on the arm, and a leg; one mesh
+// node with three shapes and a wrinkle region, frown, driven by browDown. Its clips: walk turns the
+// spine, wave the arm, angry weighs browDown 1 and talk blink and jawOpen 1.
+Rig MakeCharacter()
+{
+	Rig rig;
+	rig.nodes = {{}, {0}, {1}, {2}, {0}};
+	rig.nodeNames = {"root", "spine", "arm", "hand", "leg"};
+	rig.meshes.push_back(
+	    {0,
+	     0,
+	     {{3, glm::mat4{1.0f}}},
+	     {"blink", "jawOpen", "browDown"},
+	     {0.0f, 0.0f, 0.0f},
+	     {{"frown", {{2, 1.0f}}, std::nullopt}}});
+	const glm::vec3 y{0.0f, 1.0f, 0.0f};
+	const glm::vec4 one{1.0f, 0.0f, 0.0f, 0.0f};
+	rig.clips = {
+	    {"walk", 0.0f, {Hold(1, TrackPath::Rotation, Rotation(0.2f, y))}, {}},
+	    {"wave", 0.0f, {Hold(2, TrackPath::Rotation, Rotation(-1.0f, y))}, {}},
+	    {"angry", 0.0f, {Hold(0, TrackPath::Weight, one, 2)}, {}},
+	    {"talk", 0.0f, {Hold(0, TrackPath::Weight, one, 0), Hold(0, TrackPath::Weight, one, 1)}, {}}};
+	return rig;
+}
+
+
+// Three layers: the arm alone, the whole face, and the speech layer masked to jawOpen. Waving waves
+// at half weight; angry, unless calm, plays angry and sets blink and the frown's region; any mood
+// plays talk on the face; speech plays talk on its layer at once.
+constexpr std::string_view kControl = R"(version: 1
+layers:
+  - name: arms
+    joints: [arm]
+  - name: face
+  - name: speech
+    shapes: [jawOpen]
+rules:
+  - all: [body.waving]
+    layer: arms
+    clip: wave
+    fade: 1
+    weight: 0.5
+  - all: [face.mood.angry]
+    none: [face.calm]
+    layer: face
+    clip: angry
+    fade: 1
+    shapes: {blink: 0.25, wrinkle.frown: 0.5}
+  - any: [face.mood, face.happy]
+    layer: face
+    clip: talk
+    fade: 0.5
+  - all: [speech]
+    layer: speech
+    clip: talk
+    fade: 0
+)";
+
+
+// The character's player, control and tags, run a frame at a time as the scene's update runs them.
+struct Character
+{
+	Rig rig = MakeCharacter();
+	ControlFile file = ReadControlFile(kControl, "test.control.yaml");
+	AnimationPlayerComponent player;
+	AnimationControlComponent control;
+	AnimationTagsComponent tags;
+	SkeletonComponent skeleton;
+
+	Character()
+	{
+		player.clipName = "walk";
+	}
+
+	void Frame(float frameTime, std::uint32_t revision = 1)
+	{
+		RunControl(file, revision, &tags, control, frameTime);
+		PoseRig(rig, &player, &control, nullptr, nullptr, frameTime, skeleton);
+	}
+
+	float Shape(std::size_t shape) const
+	{
+		return skeleton.meshes[0].weights[shape];
+	}
+};
+} // namespace
+
+
+TEST_CASE("Tags: a tag is held with its parents, counted, and let go only where it is held")
+{
+	AnimationTagsComponent tags;
+	HoldTag(tags, "face.mood.angry");
+	for (const std::string_view held : {"face", "face.mood", "face.mood.angry"})
+		CHECK(HasTag(tags, Jettison::Core::StringId{held}));
+	for (const std::string_view missing : {"face.mood.an", "mood", "face.mood.angry.very"})
+		CHECK_FALSE(HasTag(tags, Jettison::Core::StringId{missing}));
+
+	// Held twice, let go once, still held; a parent held only through its child cannot be let go.
+	HoldTag(tags, "face.mood.angry");
+	HoldTag(tags, "face.calm");
+	CHECK(ReleaseTag(tags, "face.mood.angry"));
+	CHECK(HasTag(tags, Jettison::Core::StringId{"face.mood.angry"}));
+	CHECK_FALSE(ReleaseTag(tags, "face.mood"));
+	CHECK(ReleaseTag(tags, "face.mood.angry"));
+	CHECK_FALSE(HasTag(tags, Jettison::Core::StringId{"face.mood"}));
+	CHECK(HasTag(tags, Jettison::Core::StringId{"face"}));
+	CHECK(ReleaseTag(tags, "face.calm"));
+	CHECK(tags.tags.empty());
+	CHECK(tags.held.empty());
+
+	CHECK(IsTag("speech"));
+	for (const std::string_view bad : {"", ".face", "face.", "face..mood"})
+		CHECK_FALSE(IsTag(bad));
+}
+
+
+TEST_CASE("Control file: layers, rules by their tags, and the shapes they set")
+{
+	const ControlFile file = ReadControlFile(kControl, "test.control.yaml");
+	REQUIRE(file.layers.size() == 3);
+	CHECK(file.layers[0].joints == std::vector<std::string>{"arm"});
+	CHECK(file.layers[2].shapes == std::vector<std::string>{"jawOpen"});
+	REQUIRE(file.rules.size() == 4);
+	CHECK(file.rules[1].layer == 1);
+	CHECK(file.rules[1].clip == "angry");
+	CHECK(file.rules[1].all == std::vector{Jettison::Core::StringId{"face.mood.angry"}});
+	CHECK(file.rules[1].none == std::vector{Jettison::Core::StringId{"face.calm"}});
+	CHECK(file.rules[0].weight == 0.5f);
+	CHECK(file.rules[2].fade == 0.5f);
+	CHECK(file.rules[2].loop);
+	CHECK(file.shapes == std::vector<std::string>{"blink", "wrinkle.frown"});
+	CHECK(file.rules[1].shapes == std::vector<std::pair<std::size_t, float>>{{0, 0.25f}, {1, 0.5f}});
+}
+
+
+TEST_CASE("Control file: a file a character could not play is refused, naming the file and the rule")
+{
+	const std::vector<std::pair<std::string, std::string>> cases{
+	    {"version: 1\nlayers: [{name: face}, {name: face}]",
+	     "layer names must be non-empty and unique"},
+	    {"version: 1\nlayers: [{joints: [arm]}]", "layer names must be non-empty and unique"},
+	    {"version: 1\nrules: [{layer: face, clip: angry}]",
+	     "rule 1 plays on layer 'face', which the file does not name"},
+	    {"version: 1\nrules: [{clip: angry}]", "rule 1 plays clip 'angry' on no layer"},
+	    {"version: 1\nrules: [{all: [speech]}]", "rule 1 plays on no layer and sets no shape"},
+	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face}, {all: [face..mood], layer: face}]",
+	     "rule 2 names 'face..mood', which is not a tag"},
+	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, fade: -1}]",
+	     "rule 1 fades for a time that is negative"},
+	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, speed: -1}]",
+	     "rule 1 plays at a speed that is negative"},
+	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, weight: 1.5}]",
+	     "rule 1 weighs its layer other than from 0 to 1"},
+	    {"version: 1\nrules: [{shapes: {'': 1}}]", "rule 1 sets shape '' to a weight"},
+	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, clips: angry}]", "clips"},
+	    {"version: 2\nlayers: []", "version"}};
+	for (const auto &[text, expected] : cases)
+	{
+		CAPTURE(text);
+		CHECK_THROWS_WITH_AS(
+		    ReadControlFile(text, "bad.control.yaml"),
+		    doctest::Contains("Control file 'bad.control.yaml': "), Jettison::Serialise::FormatError);
+		CHECK_THROWS_WITH_AS(
+		    ReadControlFile(text, "bad.control.yaml"), doctest::Contains(expected.c_str()),
+		    Jettison::Serialise::FormatError);
+	}
+}
+
+
+TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the change cross-fades")
+{
+	Character character;
+
+	// No tag: no rule holds, and the layers move nothing; the walk is the player's.
+	character.Frame(0.1f);
+	for (const ControlLayer &layer : character.control.layers)
+		CHECK(layer.rule == kNoRule);
+	CHECK(character.skeleton.meshes[0].weights == std::vector<float>{0.0f, 0.0f, 0.0f});
+	CHECK(Same(character.skeleton.pose.nodes[2], character.rig.nodes[2]));
+
+	// Angry: the face layer plays angry, fading in over its second from where it was, and the rule's
+	// blink and frown are faded in with it, the region the sum of its driver's and the set value.
+	HoldTag(character.tags, "face.mood.angry");
+	character.Frame(0.0f);
+	CHECK(character.control.layers[1].rule == 1);
+	CHECK(character.control.layers[1].layer.player.clipName == "angry");
+	CHECK(character.Shape(2) == 0.0f);
+	character.Frame(0.5f);
+	CHECK(character.Shape(2) == doctest::Approx(0.5f));
+	CHECK(character.Shape(0) == doctest::Approx(0.125f));
+	CHECK(character.skeleton.meshes[0].regions[0] == doctest::Approx(0.5f + 0.25f));
+	character.Frame(0.5f);
+	CHECK(character.Shape(2) == 1.0f);
+	CHECK(character.Shape(0) == 0.25f);
+	CHECK(character.skeleton.meshes[0].regions[0] == 1.0f);
+
+	// The talk rule holds too, its any matched by angry's parent, but angry is first. Calm stops
+	// angry, and the face cross-fades to talk over talk's half second, the blink given back to the
+	// layers over angry's second.
+	CHECK(character.control.layers[1].rule == 1);
+	HoldTag(character.tags, "face.calm");
+	character.Frame(0.25f);
+	CHECK(character.control.layers[1].rule == 2);
+	CHECK(character.control.layers[1].layer.player.clipName == "talk");
+	CHECK(character.Shape(2) == doctest::Approx(0.5f));
+	CHECK(character.Shape(1) == doctest::Approx(0.5f));
+	character.Frame(0.25f);
+	CHECK(character.Shape(2) == 0.0f);
+	CHECK(character.Shape(1) == 1.0f);
+	CHECK(character.Shape(0) == doctest::Approx(0.5f * 1.0f + 0.5f * 0.25f));
+	character.Frame(0.5f);
+	CHECK(character.Shape(0) == 1.0f);
+
+	// Waving: the arm alone, at the rule's half weight, the wave fading in over its second.
+	const glm::vec3 y{0.0f, 1.0f, 0.0f};
+	const glm::quat wave = glm::angleAxis(-1.0f, y);
+	HoldTag(character.tags, "body.waving");
+	character.Frame(0.5f);
+	CHECK(character.control.layers[0].layer.weight == 0.5f);
+	CHECK(
+	    std::abs(
+	        glm::dot(
+	            character.skeleton.pose.nodes[2].rotation,
+	            glm::normalize(0.75f * glm::quat{1.0f, 0.0f, 0.0f, 0.0f} + 0.25f * wave))) ==
+	    doctest::Approx(1.0f));
+	character.Frame(0.5f);
+	CHECK(character.control.layers[0].layer.weight == 0.5f);
+	CHECK(
+	    std::abs(glm::dot(character.skeleton.pose.nodes[2].rotation, glm::angleAxis(-0.5f, y))) ==
+	    doctest::Approx(1.0f));
+	CHECK(Same(character.skeleton.pose.nodes[4], character.rig.nodes[4]));
+
+	// Speech: its layer is masked to jawOpen, so talk's blink stays the face layer's, and it cuts.
+	ReleaseTag(character.tags, "face.calm");
+	ReleaseTag(character.tags, "face.mood.angry");
+	character.Frame(2.0f);
+	CHECK(character.control.layers[1].rule == kNoRule);
+	CHECK(character.Shape(0) == 0.0f);
+	HoldTag(character.tags, "speech");
+	character.Frame(0.0f);
+	CHECK(character.Shape(1) == 1.0f);
+	CHECK(character.Shape(0) == 0.0f);
+
+	// A new revision of the file builds the control again, and its first choice cuts.
+	ReleaseTag(character.tags, "speech");
+	HoldTag(character.tags, "face.mood.angry");
+	character.Frame(0.0f, 2);
+	CHECK(character.control.revision == 2);
+	CHECK(character.Shape(2) == 1.0f);
+	CHECK(character.Shape(1) == 0.0f);
+}
+
+
+TEST_CASE("Control: the pose is the same to the bit whatever order a frame's tags were held in")
+{
+	std::array<std::string_view, 4> order{"body.waving", "face.calm", "face.mood.angry", "speech"};
+	std::optional<Character> first;
+	do
+	{
+		Character character;
+		character.Frame(0.1f);
+		for (const std::string_view tag : order)
+			HoldTag(character.tags, tag);
+		for (int frame = 0; frame < 3; ++frame)
+			character.Frame(0.3f);
+		if (!first)
+		{
+			first.emplace(std::move(character));
+			continue;
+		}
+		CHECK(character.control.layers[1].rule == 2);
+		for (std::size_t node = 0; node < character.rig.nodes.size(); ++node)
+			CHECK(Same(character.skeleton.pose.nodes[node], first->skeleton.pose.nodes[node]));
+		CHECK(character.skeleton.meshes[0].weights == first->skeleton.meshes[0].weights);
+		CHECK(character.skeleton.meshes[0].regions == first->skeleton.meshes[0].regions);
+	} while (std::ranges::next_permutation(order).found);
+}
+
+
+TEST_CASE("Playback: a layer masked to shapes moves only those, the others as below has them")
+{
+	Rig rig = MakeCharacter();
+	std::vector<std::vector<std::uint8_t>> mask;
+	rig.ShapeMask(std::vector<std::string>{"jawOpen", "cheekPuff"}, mask);
+	CHECK(mask == std::vector<std::vector<std::uint8_t>>{{0, 1, 0}});
+	rig.ShapeMask({}, mask);
+	CHECK(mask.empty());
+
+	AnimationLayersComponent layers;
+	layers.layers.resize(1);
+	layers.layers[0].player.clipName = "talk";
+	layers.layers[0].shapes = {"jawOpen"};
+	SkeletonComponent skeleton;
+	PoseRig(rig, nullptr, nullptr, &layers, nullptr, 0.0f, skeleton);
+	CHECK(skeleton.meshes[0].weights == std::vector<float>{0.0f, 1.0f, 0.0f});
 }

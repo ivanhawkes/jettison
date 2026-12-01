@@ -11,6 +11,8 @@
 #include <string>
 
 #include <jettison/animation/Components.h>
+#include <jettison/animation/ControlFile.h>
+#include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
@@ -401,6 +403,12 @@ TEST_CASE("Scene: references, paths, cameras and meshes are checked as the file 
 	    "needs a model");
 	CheckRefused(
 	    scene, "  - id: m\n    transformAnimation:\n      axis: [0, 0, 0]\n", "cannot be zero");
+	CheckRefused(
+	    scene, "  - id: m\n    mesh:\n      shape: box\n    control: animations/a.control.yaml\n",
+	    "control needs a model");
+	CheckRefused(
+	    scene, "  - id: m\n    mesh:\n      shape: box\n    control: ../a.control.yaml\n",
+	    "a control file '../a.control.yaml', which is not a virtual path");
 
 	// A model's rig loads through the resource manager, which this scene was not given.
 	CheckRefused(scene, "  - id: m\n    mesh:\n      model: models/arm.glb\n", "resource manager");
@@ -936,4 +944,78 @@ TEST_CASE("Scene: a clip's file, name, speed and bindings are checked as the sce
 	const std::string saved = scene.SaveText();
 	CHECK(saved.find("node: arm") != std::string::npos);
 	CHECK(saved.find("time") == std::string::npos);
+}
+
+
+TEST_CASE(
+    "Scene: a tag chooses a model's clip through its control file, on the workers as on the caller")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root =
+	    std::filesystem::temp_directory_path() / ("jettison-control-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "animations");
+	std::ofstream{root / "animations/arm.control.yaml"} << R"(version: 1
+layers:
+  - name: body
+rules:
+  - all: [arm.swinging]
+    layer: body
+    clip: Swing
+    fade: 0.5
+)";
+	constexpr const char *kArm = R"(version: 3
+entities:
+  - id: arm
+    mesh:
+      model: models/arm.glb
+    control: animations/arm.control.yaml
+)";
+	std::vector<std::vector<glm::mat4>> posed;
+	{
+		Jettison::Vfs::FileSystem assets;
+		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+		assets.AddMount({"test", root});
+		Jettison::Jobs::IoWorker worker;
+		Jettison::Resource::ResourceManager resources{
+		    assets, worker, {.hotReload = false, .pollInterval = {}}};
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterControlFileLoader(resources);
+		Jettison::Jobs::WorkerPool pool{4};
+		for (Jettison::Jobs::WorkerPool *pWorkers :
+		     {static_cast<Jettison::Jobs::WorkerPool *>(nullptr), &pool})
+		{
+			Scene scene{&resources};
+			scene.LoadText(kArm);
+			const std::string authored = scene.SaveText();
+			CHECK(authored.find("control: animations/arm.control.yaml") != std::string::npos);
+			const SceneUpdateSystem update{&resources, pWorkers};
+			auto &registry = scene.Registry();
+			const entt::entity arm = Find(registry, "arm");
+			update.Update(registry, 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+
+			// Untagged, the arm is at rest; tagged, it swings, fading in, and on.
+			update.Update(registry, 0.1f);
+			const std::vector<glm::mat4> rest =
+			    registry.get<Animation::SkeletonComponent>(arm).meshes[0].jointMatrices;
+			Animation::HoldTag(
+			    registry.get_or_emplace<Animation::AnimationTagsComponent>(arm), "arm.swinging");
+			for (int frame = 0; frame < 4; ++frame)
+				update.Update(registry, 0.1f);
+			const auto &skeleton = registry.get<Animation::SkeletonComponent>(arm);
+			CHECK(skeleton.meshes[0].jointMatrices != rest);
+			CHECK(
+			    registry.get<Animation::AnimationControlComponent>(arm)
+			        .layers[0]
+			        .layer.player.clipName == "Swing");
+			posed.push_back(skeleton.meshes[0].jointMatrices);
+
+			// None of it reaches the file.
+			CHECK(scene.SaveText() == authored);
+		}
+	}
+	std::filesystem::remove_all(root);
+	REQUIRE(posed.size() == 2);
+	CHECK(posed[0] == posed[1]);
 }

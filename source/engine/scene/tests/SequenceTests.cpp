@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include <jettison/animation/Playback.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -50,6 +51,8 @@ shots:
 events:
   - {time: 2, name: cut}
   - {time: 0.5, name: early}
+tags:
+  - {role: ship, tag: face.mood.angry, start: 1, end: 3}
 )";
 
 
@@ -109,6 +112,13 @@ TEST_CASE("Sequence: a file's shots, roles and timeline are read as written")
 	CHECK(sequence.timeline.events[0].name == "early");
 	CHECK(sequence.timeline.events[1].name == "cut");
 	CHECK(sequence.timeline.duration == 5.0f);
+
+	// The tag track's role is one the shots name.
+	REQUIRE(sequence.tags.size() == 1);
+	CHECK(sequence.tags[0].role == 1);
+	CHECK(sequence.tags[0].tag == "face.mood.angry");
+	CHECK(sequence.tags[0].start == 1.0);
+	CHECK(sequence.tags[0].end == 3.0);
 }
 
 
@@ -149,6 +159,19 @@ TEST_CASE("Sequence: what a sequence cannot be is refused, naming the file")
 	CHECK(
 	    Refusal(OneShot(rail, "events: [{time: 2.5, name: late}]\n"))
 	        .find("event 'late' is not within it") != std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail, "tags: [{role: face, tag: face..mood, start: 0, end: 1}]\n"))
+	        .find("tag track 'face..mood' on role 'face' has no role or is not a tag") !=
+	    std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail, "tags: [{tag: speech, start: 0, end: 1}]\n")).find("has no role") !=
+	    std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail, "tags: [{role: face, tag: speech, start: 1, end: 2.5}]\n"))
+	        .find("tag track 'speech' is not a span within it") != std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail, "tags: [{role: face, tag: speech, start: 1, end: 1}]\n"))
+	        .find("is not a span within it") != std::string::npos);
 	CHECK(Refusal(OneShot(rail)).empty());
 	CHECK(
 	    Refusal(OneShot("duration: 2\n    rail: [[0, 0, 0]]", "letterbox: 0.6\n"))
@@ -412,6 +435,12 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		CHECK(events[0].camera == camera);
 		CHECK(events[0].name == "early");
 
+		// 1.5 s in, within its tag track's span, the ship holds the track's tag.
+		const Animation::AnimationTagsComponent *pTags =
+		    registry.try_get<Animation::AnimationTagsComponent>(ship);
+		REQUIRE(pTags != nullptr);
+		CHECK(Animation::HasTag(*pTags, Core::StringId{"face.mood.angry"}));
+
 		// To its end: the cut heard once, the camera the rig's again with its own field of view, and
 		// the player gone.
 		for (int frame = 0; frame < 60 && registry.all_of<SequencePlayerComponent>(camera); ++frame)
@@ -424,6 +453,7 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		CHECK(events[1].name == "cut");
 		CHECK(registry.get<CameraPoseComponent>(camera).position == game.position);
 		CHECK(registry.get<CameraPoseComponent>(camera).verticalFovDegrees == 50.0f);
+		CHECK(registry.get<Animation::AnimationTagsComponent>(ship).tags.empty());
 
 		// A role bound to no entity yet is waited for before the start, and stops it once it is gone.
 		auto &waiting = registry.emplace<SequencePlayerComponent>(camera);
