@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceHandle.h>
@@ -123,6 +125,12 @@ class ModelCache
 	// null while its file loads for the first time, and after it failed, which the resource manager
 	// reports.
 	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
+
+	// Resolve for many meshes, into sets in their order: the files' models already asked for are
+	// found on the workers, and the rest resolved on the calling thread, which may load them.
+	void ResolveAll(
+	    std::span<const Scene::MeshComponent *const> meshes, std::span<const ModelSet *> sets,
+	    Jobs::WorkerPool &workers);
 
 	// Releases every model this frame did not resolve or prefetch, as after a scene reload, the ones
 	// the new scene does not draw. A file's handle is released (so a load in flight is dropped, and a

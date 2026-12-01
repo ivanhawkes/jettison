@@ -37,6 +37,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Version.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/SnapshotPicker.h>
@@ -1131,6 +1132,7 @@ void Application::InitResources()
 		    m_assets, m_arguments.assets, m_arguments.content, m_userPaths.userData,
 		    m_userPaths.config / kModListFile);
 	m_pIoWorker = std::make_unique<Jobs::IoWorker>();
+	m_pWorkers = std::make_unique<Jobs::WorkerPool>();
 
 	// A fixed step's frames are the same every run only if each load ends on a frame the count sets,
 	// and a reload would change one mid-run.
@@ -1157,7 +1159,7 @@ void Application::InitResources()
 
 	// The stepper's current snapshot is the one after the step whose events the scripts are given.
 	m_pSession->Scripts().ReadFrom(m_simStepper->Current());
-	m_sceneUpdateSystem.emplace(m_pResources.get());
+	m_sceneUpdateSystem.emplace(m_pResources.get(), m_pWorkers.get());
 	Scene::RegisterSequenceLoader(*m_pResources);
 	m_sequences.emplace(*m_pResources);
 }
@@ -1202,7 +1204,7 @@ void Application::InitRenderer()
 		options.geometryBudget = std::max<std::uint64_t>(
 		    static_cast<std::uint64_t>(budget * static_cast<double>(kMebibyte)), 1);
 	options.offscreen = m_arguments.offscreen;
-	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, std::move(options));
+	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
 }
 
@@ -2301,6 +2303,7 @@ void Application::Shutdown() noexcept
 	m_sequences.reset();
 	m_pResources.reset();
 	m_pIoWorker.reset();
+	m_pWorkers.reset();
 
 	// What holds into the world goes before the session that owns it. The scripts are the session's:
 	// they read the stepper's snapshot only when called, and nothing calls them past here.

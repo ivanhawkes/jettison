@@ -45,7 +45,8 @@
 namespace Jettison::Jobs
 {
 class IoWorker;
-}
+class WorkerPool;
+} // namespace Jettison::Jobs
 namespace Jettison::Resource
 {
 class ResourceManager;
@@ -368,6 +369,10 @@ class Application final : private Shell
 	// before the render. The worker outlives the manager, and the manager the scene and the
 	// renderer, which hold its handles.
 	std::unique_ptr<Jobs::IoWorker> m_pIoWorker;
+
+	// The threads the frame's per-item work is shared out to: the scene's transforms and the
+	// renderer's draws.
+	std::unique_ptr<Jobs::WorkerPool> m_pWorkers;
 	std::unique_ptr<Resource::ResourceManager> m_pResources;
 
 	// The subsystems, in the order Init builds them. The renderer is the interface alone: the

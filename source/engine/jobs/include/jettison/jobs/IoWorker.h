@@ -8,8 +8,7 @@ namespace Jettison::Jobs
 // One worker thread that reads files and decodes assets for the resource manager, so a system
 // entry does not stall the frame loop. Work is a callable; completion is reported back on the
 // main thread through Drain(), which the frame loop calls once per frame, so nothing the worker
-// finished touches engine state from another thread. The general job system is deferred until a
-// profile asks for it (docs/scope.md); when it comes, it is a second type beside this one.
+// finished touches engine state from another thread. Loops shared over threads are WorkerPool's.
 //
 // Work runs in the order it was enqueued, one item at a time, and completions run in the same
 // order. Work that throws does not take the worker down: its completion is skipped and Drain()

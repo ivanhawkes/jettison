@@ -339,8 +339,8 @@ mods](files-and-mods.md).
 
 The one background thread that reads files and decodes assets for the resource manager
 (`Jobs::IoWorker`). Its completions run on the main thread, once a frame, so nothing it finishes
-touches engine state from another thread. The general job system is deferred. See [Runtime: core and
-platform](runtime.md).
+touches engine state from another thread. A frame's loops over items are shared out to the workers
+(`Jobs::WorkerPool`) instead. See [Runtime: core and platform](runtime.md).
 
 ### Input context
 

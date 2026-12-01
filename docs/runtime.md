@@ -328,8 +328,9 @@ sequenceDiagram
 
 The shell makes one worker in `InitResources` and gives it to `Resource::ResourceManager`, whose
 `Update` drains it once a frame ([resources](files-and-mods.md#resources)). The engine's threads are
-listed in [architecture](architecture.md#threading). A general job system waits until a profile
-shows the need ([scope](scope.md#runtime-core-and-platform)), as a second type beside this one.
+listed in [architecture](architecture.md#threading). Loops a frame runs item by item are shared out
+to `Jobs::WorkerPool`, the second type beside this one, which the shell also makes and gives to the
+scene's update and the renderer.
 
 ### Profiling
 

@@ -166,7 +166,9 @@ class ResourceManager
 	}
 
 	// The value, or null while it loads, after it failed, or for a stale handle. The pointer is
-	// valid until the next Update(), which may swap in a reloaded value, or Release().
+	// valid until the next Update(), which may swap in a reloaded value, or Release(). It, StatusOf
+	// and RevisionOf only read, so several threads may call them at once while nothing else uses the
+	// manager, as the renderer's and the scene's workers do.
 	template <typename T> const T *TryGet(ResourceHandle<T> handle) const
 	{
 		return static_cast<const T *>(TryGetRaw(typeid(T), Raw(handle)));

@@ -22,6 +22,7 @@
 #include "vulkan/SceneDraws.h"
 #include "vulkan/Swapchain.h"
 #include "vulkan/Window.h"
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/Clusters.h>
 #include <jettison/render/ColourGrade.h>
@@ -149,7 +150,7 @@ class Renderer
 	Renderer(
 	    std::shared_ptr<DeviceContext> pDeviceContext, std::shared_ptr<Window> pWindow,
 	    std::shared_ptr<Swapchain> pSwapchain, const Vfs::FileSystem &assets,
-	    Resource::ResourceManager &resources);
+	    Resource::ResourceManager &resources, Jobs::WorkerPool &workers);
 
 	~Renderer();
 
@@ -677,6 +678,11 @@ class Renderer
 	std::unique_ptr<PipelineCache> m_pPipelines;
 	std::unique_ptr<MaterialCache> m_pMaterials;
 	std::unique_ptr<ModelCache> m_pModels;
+
+	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose
+	// lists are kept from frame to frame.
+	Jobs::WorkerPool &m_workers;
+	DrawCollection m_drawCollection;
 	std::unique_ptr<Environment> m_pEnvironment;
 	std::unique_ptr<GpuProfiler> m_pProfiler;
 	std::unique_ptr<OverlayRenderer> m_pOverlay;
@@ -787,11 +793,14 @@ class Renderer
 	// Whether each draw is drawn by meshlets this frame (WriteInstances).
 	std::vector<bool> m_drawMeshlets;
 
-	// Each draw's level this frame and last, sorted by its entity and part (DrawKey), so a draw keeps
-	// its level inside the hysteresis band (SelectLod). Cleared with a replaced scene, whose entities
-	// are others.
+	// Each draw's key (its entity and part, DrawKey) and the level it wanted, this frame and last, by
+	// the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps its level inside the
+	// hysteresis band (SelectLod); and last frame's sorted by key, made only when the draws moved.
+	// Cleared with a replaced scene, whose entities are others.
+	static constexpr std::uint32_t kNoLevel = std::numeric_limits<std::uint32_t>::max();
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_entityLods;
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_lastEntityLods;
+	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_sortedLastLods;
 
 	// Each draw's share of the deform pass this frame, in draw order.
 	std::vector<DeformRange> m_deformRanges;

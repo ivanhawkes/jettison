@@ -6,8 +6,10 @@ jettison_add_module(jobs
 		platform
 	HEADERS
 		include/jettison/jobs/IoWorker.h
+		include/jettison/jobs/WorkerPool.h
 	SOURCES
 		src/IoWorker.cpp
+		src/WorkerPool.cpp
 	TESTS
 		tests/JobsTests.cpp
 	PRIVATE_LIBRARIES

@@ -4,18 +4,21 @@
 #include <glm/glm.hpp>
 #include <vulkan/vulkan.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
 
 namespace Jettison::Scene
 {
 struct AtmosphereComponent;
+struct MeshComponent;
 struct OutlineComponent;
 struct RingsComponent;
 } // namespace Jettison::Scene
@@ -24,6 +27,7 @@ namespace Jettison::Render
 {
 class Model;
 class ModelCache;
+struct ModelSet;
 
 struct SceneDrawCommand
 {
@@ -85,12 +89,41 @@ struct SceneDrawCommand
 	}
 };
 
-// Every mesh the scene draws this frame, made camera-relative against the camera's position, with
-// the model the cache has for it: a draw for each mesh node of a model file, and one for a shape. A
-// mesh whose model is still loading is left out, and so is a model file's mesh until its rig has
-// posed it (Scene::SceneUpdateSystem): the rig is what places each mesh within its file.
-std::vector<SceneDrawCommand> CollectDraws(
-    const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models);
+// What CollectDraws fills, kept from frame to frame, so ten thousand draws a frame are written into
+// memory already in use rather than lists made again: the draws, and the lists it works in.
+struct DrawCollection
+{
+	// A mesh to draw, its model resolved, and its first slot in draws: a slot a mesh node of its
+	// rig's pose, one for a shape.
+	struct Drawn
+	{
+		entt::entity entity{entt::null};
+		const Scene::MeshComponent *mesh{nullptr};
+		const ModelSet *set{nullptr};
+		const Animation::SkeletonComponent *skeleton{nullptr};
+		const glm::dmat4 *world{nullptr};
+		std::size_t first{0};
+	};
+
+	std::vector<SceneDrawCommand> draws;
+	std::vector<entt::entity> entities;
+	std::vector<const Scene::MeshComponent *> meshes;
+	std::vector<const ModelSet *> sets;
+	std::vector<Drawn> drawn;
+
+	// Whether each slot of draws was made, before the list is closed up.
+	std::vector<std::uint8_t> made;
+};
+
+// Every mesh the scene draws this frame into collection.draws, made camera-relative against the
+// camera's position, with the model the cache has for it: a draw for each mesh node of a model file,
+// and one for a shape. A mesh whose model is still loading is left out, and so is a model file's mesh
+// until its rig has posed it (Scene::SceneUpdateSystem): the rig is what places each mesh within its
+// file. The models are resolved through the cache (ModelCache::ResolveAll); each mesh's draws are then
+// made on the workers, in the order the meshes are walked, whatever the threads.
+void CollectDraws(
+    const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models,
+    Jobs::WorkerPool &workers, DrawCollection &collection);
 
 // The deform pass's workgroup, as deform.comp declares it.
 inline constexpr std::uint32_t kDeformGroupSize = 64;

@@ -4,7 +4,6 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/vfs/FileSystem.h>
 
-#include <array>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
@@ -116,27 +115,20 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 	std::unordered_map<std::type_index, Pool> pools;
 	std::uint64_t nextTicket{1};
 
-	// The pools found last, by their type's name's address: a type's name is one string, so the same
-	// address is the same type, and the lookups a frame makes for every model and rig skip hashing the
-	// name (std::hash<std::type_index> hashes its bytes). A pool is never removed, and its node never
-	// moves.
-	static constexpr std::size_t kRecentPools = 4;
-	mutable std::array<std::pair<const char *, const Pool *>, kRecentPools> recent{};
-	mutable std::size_t nextRecent{0};
+	// The pools by their type's name's address, as each was registered: a type's name is one string,
+	// so the same address is the same type, and the lookups a frame makes for every model and rig, on
+	// several threads, skip hashing the name (std::hash<std::type_index> hashes its bytes). A pool is
+	// never removed and its node never moves; a name at another address falls back to the hash.
+	std::vector<std::pair<const char *, const Pool *>> byName;
 
 
 	const Pool *FindPool(std::type_index type) const
 	{
-		for (const auto &[name, pPool] : recent)
+		for (const auto &[name, pPool] : byName)
 			if (name == type.name())
 				return pPool;
 		const auto found = pools.find(type);
-		if (found == pools.end())
-			return nullptr;
-		const Pool *pPool = &found->second;
-		recent[nextRecent] = {type.name(), pPool};
-		nextRecent = (nextRecent + 1) % kRecentPools;
-		return pPool;
+		return found != pools.end() ? &found->second : nullptr;
 	}
 	std::chrono::steady_clock::time_point lastPoll{std::chrono::steady_clock::now()};
 
@@ -443,6 +435,7 @@ void ResourceManager::RegisterRaw(std::type_index type, RawLoader loader)
 		throw std::logic_error{
 		    std::format("Resource: a loader for '{}' is already registered", type.name())};
 	pool->second.loader = std::make_shared<const RawLoader>(std::move(loader));
+	m_pState->byName.emplace_back(type.name(), &pool->second);
 }
 
 

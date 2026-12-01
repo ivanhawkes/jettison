@@ -23,8 +23,9 @@ class VulkanRenderer final : public IRenderer
 {
   public:
 	VulkanRenderer(
-	    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, RendererOptions options)
-	    : m_assets{assets}, m_resources{resources}, m_options{std::move(options)}
+	    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
+	    RendererOptions options)
+	    : m_assets{assets}, m_resources{resources}, m_workers{workers}, m_options{std::move(options)}
 	{
 	}
 
@@ -53,7 +54,7 @@ class VulkanRenderer final : public IRenderer
 		m_pSwapchain->Init();
 
 		m_pRenderer = std::make_unique<Renderer>(
-		    m_pDeviceContext, m_pWindow, m_pSwapchain, m_assets, m_resources);
+		    m_pDeviceContext, m_pWindow, m_pSwapchain, m_assets, m_resources, m_workers);
 		m_pRenderer->SetClusterCheck(m_options.clusterCheck);
 		m_pRenderer->SetMeshletCheck(m_options.meshletCheck);
 		m_pRenderer->SetDepthPrepass(m_options.depthPrepass);
@@ -289,6 +290,7 @@ class VulkanRenderer final : public IRenderer
   private:
 	const Vfs::FileSystem &m_assets;
 	Resource::ResourceManager &m_resources;
+	Jobs::WorkerPool &m_workers;
 	RendererOptions m_options;
 
 	// Shared where the backend hands one object to several of its neighbours: the device context to
@@ -303,8 +305,9 @@ class VulkanRenderer final : public IRenderer
 
 
 std::unique_ptr<IRenderer> CreateRenderer(
-    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, RendererOptions options)
+    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
+    RendererOptions options)
 {
-	return std::make_unique<VulkanRenderer>(assets, resources, std::move(options));
+	return std::make_unique<VulkanRenderer>(assets, resources, workers, std::move(options));
 }
 } // namespace Jettison::Render

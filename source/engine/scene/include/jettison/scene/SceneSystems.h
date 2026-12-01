@@ -1,6 +1,7 @@
 #pragma once
 
 #include <entt/entt.hpp>
+#include <glm/glm.hpp>
 
 #include <map>
 #include <string>
@@ -10,6 +11,10 @@
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/Sequence.h>
 
+namespace Jettison::Jobs
+{
+class WorkerPool;
+}
 namespace Jettison::Resource
 {
 class ResourceManager;
@@ -36,9 +41,12 @@ class SceneUpdateSystem
 {
   public:
 	// The rigs and the clip files are read from the resource manager, which outlives the system;
-	// without one, no model is posed and no clip played.
-	explicit SceneUpdateSystem(Resource::ResourceManager *pResources = nullptr)
-	    : m_pResources{pResources}
+	// without one, no model is posed and no clip played. The entities' own transforms are composed on
+	// the workers, which outlive it too, when it has them, and on the caller otherwise: the same
+	// result either way.
+	explicit SceneUpdateSystem(
+	    Resource::ResourceManager *pResources = nullptr, Jobs::WorkerPool *pWorkers = nullptr)
+	    : m_pResources{pResources}, m_pWorkers{pWorkers}
 	{
 	}
 
@@ -56,6 +64,12 @@ class SceneUpdateSystem
 
   private:
 	Resource::ResourceManager *m_pResources;
+	Jobs::WorkerPool *m_pWorkers;
+
+	// The entities with a transform and their own transforms by entity index, kept from frame to
+	// frame so they are not allocated again each one.
+	mutable std::vector<entt::entity> m_entities;
+	mutable std::vector<glm::dmat4> m_locals;
 
 	// Each clip file a player has named, loaded as it is first named and held while the system
 	// lives: a handful of small files a game, which a rig built again plays without waiting. A cache,

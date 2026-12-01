@@ -1,7 +1,9 @@
 #include "vulkan/SceneDraws.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include <jettison/render/Camera.h>
@@ -34,11 +36,12 @@ std::pair<entt::entity, const Component *> Nearest(const entt::registry &registr
 }
 
 
-// One mesh node's draw, or a shape's, placed at world.
-void AddDraw(
+// One mesh node's draw, or a shape's, placed at world: none for a mesh scaled to nothing. It only
+// reads the registry, so meshes' draws are made on several threads at once.
+std::optional<SceneDrawCommand> MakeDraw(
     const entt::registry &registry, entt::entity entity, std::uint32_t part,
     const Scene::MeshComponent &mesh, const Model &model, const Animation::MeshPose *pose,
-    const glm::dmat4 &world, const glm::dvec3 &camera, std::vector<SceneDrawCommand> &drawCommands)
+    const glm::dmat4 &world, const glm::dvec3 &camera)
 {
 	using Scene::Shape;
 
@@ -51,7 +54,7 @@ void AddDraw(
 	// nor casts a shadow, which no culling by size would keep it from.
 	const double scale = MaxScale(relative);
 	if (!(scale > 0.0))
-		return;
+		return std::nullopt;
 
 	// The draw's own transform is ToRenderSpace's, which the large-world test measures.
 	SceneDrawCommand draw{
@@ -83,53 +86,102 @@ void AddDraw(
 	draw.outlineOwner = owner;
 	draw.stencil =
 	    StencilBits(Nearest<Scene::MaskComponent>(registry, entity).second, outline != nullptr);
-	drawCommands.push_back(draw);
+	return draw;
 }
 } // namespace
 
 
-std::vector<SceneDrawCommand> CollectDraws(
-    const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models)
+void CollectDraws(
+    const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models,
+    Jobs::WorkerPool &workers, DrawCollection &collection)
 {
 	using Scene::MeshComponent;
-	std::vector<SceneDrawCommand> drawCommands;
+	std::vector<SceneDrawCommand> &draws = collection.draws;
+	std::vector<DrawCollection::Drawn> &drawn = collection.drawn;
+	collection.entities.clear();
+	collection.meshes.clear();
+	drawn.clear();
 
 	// A hidden layer's meshes are neither drawn nor cast shadows.
-	const auto meshes = registry.view<const MeshComponent, const Scene::WorldTransformComponent>(
+	const auto view = registry.view<const MeshComponent, const Scene::WorldTransformComponent>(
 	    entt::exclude<Scene::HiddenComponent>);
-
-	// At least a draw a mesh, so the list is not copied as it grows, ten thousand times a frame.
-	drawCommands.reserve(meshes.size_hint());
-	for (const entt::entity entity : meshes)
+	for (const entt::entity entity : view)
 	{
-		const auto &mesh = meshes.get<const MeshComponent>(entity);
+		collection.entities.push_back(entity);
+		collection.meshes.push_back(&view.get<const MeshComponent>(entity));
+	}
 
-		// Resolved first, so a model's file is asked for while its rig is still on the way.
-		const ModelSet *set = models.Resolve(mesh);
+	// A model's file is asked for while its rig is still on the way.
+	collection.sets.assign(collection.entities.size(), nullptr);
+	models.ResolveAll(collection.meshes, collection.sets, workers);
+	std::size_t slots = 0;
+	for (std::size_t index = 0; index < collection.entities.size(); ++index)
+	{
+		const entt::entity entity = collection.entities[index];
+		const MeshComponent &mesh = *collection.meshes[index];
+		const ModelSet *set = collection.sets[index];
 		const auto *skeleton = registry.try_get<Animation::SkeletonComponent>(entity);
 		if (set == nullptr || (!mesh.shape && skeleton == nullptr))
 			continue;
-		const glm::dmat4 &entityWorld = meshes.get<const Scene::WorldTransformComponent>(entity).matrix;
-		if (mesh.shape)
-		{
-			AddDraw(
-			    registry, entity, 0, mesh, *set->Mesh(0), nullptr, entityWorld, camera, drawCommands);
-			continue;
-		}
-		for (std::size_t part = 0; part < skeleton->meshes.size(); ++part)
-		{
-			// A reload publishes the model's geometry and its rig apart: until both are of one version
-			// of the file, a pose could name another version's meshes or joints, so the part waits.
-			const Animation::MeshPose &pose = skeleton->meshes[part];
-			if (pose.source != set->source)
-				continue;
-			if (const Model *model = set->Mesh(pose.mesh))
-				AddDraw(
-				    registry, entity, static_cast<std::uint32_t>(part), mesh, *model, &pose,
-				    entityWorld * glm::dmat4{pose.transform}, camera, drawCommands);
-		}
+		drawn.push_back(
+		    {entity, &mesh, set, skeleton,
+		     &view.get<const Scene::WorldTransformComponent>(entity).matrix, slots});
+		slots += mesh.shape ? 1 : skeleton->meshes.size();
 	}
-	return drawCommands;
+
+	// Each mesh's draws into its own slots, so the list is in the order above on any number of
+	// threads; the slots left empty are closed up after.
+	draws.resize(slots);
+	collection.made.assign(slots, 0);
+	const auto place = [&](std::size_t slot, std::optional<SceneDrawCommand> draw)
+	{
+		if (!draw)
+			return;
+		draws[slot] = *draw;
+		collection.made[slot] = 1;
+	};
+	constexpr std::size_t kMeshesAChunk = 256;
+	workers.ParallelFor(
+	    drawn.size(), kMeshesAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t index = begin; index < end; ++index)
+		    {
+			    const DrawCollection::Drawn &item = drawn[index];
+			    if (item.mesh->shape)
+			    {
+				    place(
+				        item.first, MakeDraw(
+				                        registry, item.entity, 0, *item.mesh, *item.set->Mesh(0),
+				                        nullptr, *item.world, camera));
+				    continue;
+			    }
+			    for (std::size_t part = 0; part < item.skeleton->meshes.size(); ++part)
+			    {
+				    // A reload publishes the model's geometry and its rig apart: until both are of one
+				    // version of the file, a pose could name another version's meshes or joints, so the
+				    // part waits.
+				    const Animation::MeshPose &pose = item.skeleton->meshes[part];
+				    if (pose.source != item.set->source)
+					    continue;
+				    if (const Model *model = item.set->Mesh(pose.mesh))
+					    place(
+					        item.first + part,
+					        MakeDraw(
+					            registry, item.entity, static_cast<std::uint32_t>(part), *item.mesh,
+					            *model, &pose, *item.world * glm::dmat4{pose.transform}, camera));
+			    }
+		    }
+	    });
+	std::size_t kept = 0;
+	for (std::size_t slot = 0; slot < slots; ++slot)
+		if (collection.made[slot] != 0)
+		{
+			if (kept != slot)
+				draws[kept] = draws[slot];
+			++kept;
+		}
+	draws.resize(kept);
 }
 
 

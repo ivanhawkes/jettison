@@ -7,6 +7,7 @@ jettison_add_module(scene
 		animation
 		core
 		ecs
+		jobs
 		math
 		reflect
 		resource

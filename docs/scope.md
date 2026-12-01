@@ -20,7 +20,7 @@ build every genre's features now: a capability marked Out is reassessed when a c
 | In | Built. Open work on it is a backlog item, linked | Physics, with shape offsets and compound shapes still open ([J07](roadmap.md#j07)) |
 | Open | Accepted but not built yet: a backlog item, linked | A shape offset in its body, and compound shapes ([J07](roadmap.md#j07)) |
 | Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Pathfinding: A* over graphs, not over navigation meshes |
-| Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | A general job system, until a profile shows a system needs it |
+| Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | A parallel scheduler of whole systems, until a profile shows a phase needs it |
 | Out | Not built | VR |
 | Manifest | A game's, not the engine's: Manifest builds it on the engine's neutral parts | Orbital mechanics, on the engine's [rails](glossary.md#rails) |
 
@@ -297,7 +297,7 @@ How: [runtime: core and platform](runtime.md).
 | CPU baseline | In | x86-64 with AVX2, checked before any static initialiser runs ([decisions](decisions.md#build-and-platform)) |
 | Profiling | In | Tracy, compiled in on demand, with GPU zones per pass |
 | I/O worker | In | One thread reads and decodes assets, so loading does not stall the frame |
-| General job system | Deferred | Until a profile shows a system needs it; systems already declare their reads and writes for it |
+| Work over threads | In part | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); whole systems side by side on their declared reads and writes wait for a profile ([J31](roadmap.md#j31)) |
 | Containers | Deferred | Standard containers until a profile names one |
 | Allocators | Deferred | Until a profile shows allocation in a hot path |
 | GPU memory | In | Vulkan Memory Allocator |

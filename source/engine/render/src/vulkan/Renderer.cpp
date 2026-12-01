@@ -98,6 +98,10 @@ constexpr std::uint32_t kPostBindings = 4;
 
 constexpr Core::Category kRender{"render"};
 
+// The draws a worker takes at a time from the frame's loops over every draw: enough that handing
+// them out costs little beside their work, few enough that ten thousand spread over every core.
+constexpr std::size_t kDrawsAChunk = 512;
+
 // Bytes in a MiB, for the geometry budget's messages.
 constexpr double kMebibyte = 1024.0 * 1024.0;
 
@@ -208,9 +212,9 @@ const Scene::SkyComponent *FindSky(const entt::registry &sceneRegistry)
 Renderer::Renderer(
     std::shared_ptr<DeviceContext> pDeviceContext, std::shared_ptr<Window> pWindow,
     std::shared_ptr<Swapchain> pSwapchain, const Vfs::FileSystem &assets,
-    Resource::ResourceManager &resources)
+    Resource::ResourceManager &resources, Jobs::WorkerPool &workers)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_pWindow{std::move(pWindow)},
-      m_pSwapchain{std::move(pSwapchain)}, m_assets{assets}, m_resources{resources}
+      m_pSwapchain{std::move(pSwapchain)}, m_assets{assets}, m_resources{resources}, m_workers{workers}
 {
 }
 
@@ -1764,40 +1768,87 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	m_drawWants.assign(draws.size(), 0);
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
-	m_entityLods.clear();
-	const auto byKey = [](const std::pair<std::uint64_t, std::uint32_t> &entry) { return entry.first; };
+	m_entityLods.assign(draws.size(), {0, kNoLevel});
+	const auto drawn = [&](std::size_t drawIndex)
+	{ return draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty(); };
+
+	// Last frame's level of each draw, which may be another model's when the mesh changed model:
+	// SelectLod keeps it only where it is within the band for this one. A scene that has not changed
+	// draws its meshes in the same order, so the level is at the draw's own place; one that has
+	// finds the rest by key, in last frame's levels sorted, only then.
+	std::vector<std::uint32_t> previous(draws.size(), kNoLevel);
+	std::vector<std::uint8_t> moved(draws.size(), 0);
+	m_workers.ParallelFor(
+	    draws.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
+		    {
+			    if (!drawn(drawIndex))
+				    continue;
+			    const std::uint64_t key = DrawKey(draws[drawIndex]);
+			    m_entityLods[drawIndex].first = key;
+			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].first == key)
+				    previous[drawIndex] = m_lastEntityLods[drawIndex].second;
+			    else
+				    moved[drawIndex] = 1;
+		    }
+	    });
+	if (std::ranges::any_of(moved, [](std::uint8_t value) { return value != 0; }))
+	{
+		const auto byKey = [](const std::pair<std::uint64_t, std::uint32_t> &entry)
+		{ return entry.first; };
+		m_sortedLastLods.clear();
+		for (const auto &entry : m_lastEntityLods)
+			if (entry.second != kNoLevel)
+				m_sortedLastLods.push_back(entry);
+		std::ranges::sort(m_sortedLastLods, {}, byKey);
+		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+		{
+			if (moved[drawIndex] == 0)
+				continue;
+			const std::uint64_t key = m_entityLods[drawIndex].first;
+			const auto found = std::ranges::lower_bound(m_sortedLastLods, key, {}, byKey);
+			if (found != m_sortedLastLods.end() && found->first == key)
+				previous[drawIndex] = found->second;
+		}
+	}
+
+	// Each draw's level on the workers, which write only the draw's own.
+	m_workers.ParallelFor(
+	    draws.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
+		    {
+			    if (!drawn(drawIndex))
+				    continue;
+			    const SceneDrawCommand &draw = draws[drawIndex];
+
+			    // The level kept for the hysteresis is the one wanted, so a draw takes the level its
+			    // model's levels all loaded would give it once they are.
+			    const std::uint32_t wanted = SelectLod(
+			        draw.model->m_lods, draw.scale, draw.bounds, m_frameLods,
+			        previous[drawIndex] != kNoLevel ? std::optional{previous[drawIndex]}
+			                                        : std::nullopt);
+			    m_entityLods[drawIndex].second = wanted;
+			    m_drawLods[drawIndex] = std::max(wanted, draw.model->FinestLoaded());
+			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
+		    }
+	    });
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (draw.model == nullptr || draw.model->m_lods.empty())
-			continue;
-
-		// Last frame's level, which may be another model's when the mesh changed model: SelectLod
-		// keeps it only where it is within the band for this one.
-		std::optional<std::uint32_t> previous;
-		const std::uint64_t key = DrawKey(draw);
-		const auto found = std::ranges::lower_bound(m_lastEntityLods, key, {}, byKey);
-		if (found != m_lastEntityLods.end() && found->first == key)
-			previous = found->second;
-		// The level kept for the hysteresis is the one wanted, so a draw takes the level its model's
-		// levels all loaded would give it once they are.
-		const std::uint32_t wanted =
-		    SelectLod(draw.model->m_lods, draw.scale, draw.bounds, m_frameLods, previous);
-		const std::uint32_t lod = std::max(wanted, draw.model->FinestLoaded());
-		m_drawLods[drawIndex] = lod;
-		m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
-		m_entityLods.emplace_back(key, wanted);
-		if (draw.occluderRadius <= 0.0)
+		if (!drawn(drawIndex) || draw.occluderRadius <= 0.0)
 			continue;
 
 		// The level's flat triangles dip inside the sphere they stand for by its error, so the sphere
 		// that hides nothing the mesh does not is that much smaller; and a millionth smaller again, for
 		// the bounds' centre, which is the box around the float vertices' and a planet's radius from
 		// its true centre is a metre in float.
-		const auto error = double{draw.model->m_lods[lod].error};
+		const auto error = double{draw.model->m_lods[m_drawLods[drawIndex]].error};
 		m_occluders.push_back({{draw.bounds.center, draw.occluderRadius * (1.0 - error - 1e-6)}});
 	}
-	std::ranges::sort(m_entityLods, {}, byKey);
 }
 
 
@@ -1884,17 +1935,66 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				return false;
 		return true;
 	};
-	m_drawMeshlets.assign(draws.size(), false);
-
-	// Each draw's passes once, for the view and every cascade: a model's own materials are looked up
-	// a primitive at a time.
+	// What each draw is, found on the workers, which only read: its passes (a model's own materials
+	// are looked up a primitive at a time), whether it goes by meshlets, what the view makes of it, and
+	// the cascades it casts into, a bit each. The lists below are then built from them in draw order.
+	enum class Seen : std::uint8_t
+	{
+		NotDrawn,
+		Visible,
+		OutsideView,
+		BehindHorizon,
+		TooSmall,
+	};
 	std::vector<Passes> drawPasses(draws.size());
+	std::vector<std::uint8_t> meshlets(draws.size(), 0);
+	std::vector<Seen> seen(draws.size(), Seen::NotDrawn);
+	std::vector<std::uint8_t> casts(draws.size(), 0);
+	m_workers.ParallelFor(
+	    draws.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
+		    {
+			    const SceneDrawCommand &draw = draws[drawIndex];
+			    if (draw.model == nullptr || draw.model->m_lods.empty())
+				    continue;
+			    meshlets[drawIndex] = byMeshlets(drawIndex) ? 1 : 0;
+			    const Passes passes = passesOf(drawIndex);
+			    drawPasses[drawIndex] = passes;
+
+			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.
+			    const bool skinned = draw.Skinned();
+			    if (!skinned && !Intersects(m_frameFrustum, draw.bounds))
+				    seen[drawIndex] = Seen::OutsideView;
+			    else if (
+			        !skinned && std::ranges::any_of(
+			                        m_occluders, [&](const HorizonOccluder &occluder)
+			                        { return Occludes(occluder, draw.bounds); }))
+				    seen[drawIndex] = Seen::BehindHorizon;
+			    else if (
+			        !skinned && TooSmallToSee(draw.breadth, draw.bounds, m_frameLods, kDetailPixels))
+				    seen[drawIndex] = Seen::TooSmall;
+			    else
+				    seen[drawIndex] = Seen::Visible;
+
+			    // What lets light through casts no shadow.
+			    if (!m_frameShadows || passes.opaque == 0)
+				    continue;
+			    for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+				    if (skinned || CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
+					    casts[drawIndex] |= static_cast<std::uint8_t>(1u << cascade);
+		    }
+	    });
+	m_drawMeshlets.assign(draws.size(), false);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-		if (draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty())
-		{
-			m_drawMeshlets[drawIndex] = byMeshlets(drawIndex);
-			drawPasses[drawIndex] = passesOf(drawIndex);
-		}
+	{
+		m_drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
+
+		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
+		if (meshlets[drawIndex] == 0 && (seen[drawIndex] == Seen::Visible || casts[drawIndex] != 0))
+			m_pModels->WantLevels(*draws[drawIndex].model, m_drawWants[drawIndex]);
+	}
 	const auto lodOf = [&](std::size_t drawIndex)
 	{ return m_drawMeshlets[drawIndex] ? 0u : m_drawLods[drawIndex]; };
 
@@ -1926,30 +2026,25 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (draw.model == nullptr || draw.model->m_lods.empty())
+		if (seen[drawIndex] == Seen::NotDrawn)
 			continue;
 		++m_frameStats.meshes;
 		const bool skinned = draw.Skinned();
-		if (!skinned && !Intersects(m_frameFrustum, draw.bounds))
+		if (seen[drawIndex] == Seen::OutsideView)
 		{
 			++m_frameStats.frustumCulled;
 			continue;
 		}
-		if (!skinned && std::ranges::any_of(
-		                    m_occluders, [&](const HorizonOccluder &occluder)
-		                    { return Occludes(occluder, draw.bounds); }))
+		if (seen[drawIndex] == Seen::BehindHorizon)
 		{
 			++m_frameStats.horizonCulled;
 			continue;
 		}
-		if (!skinned && TooSmallToSee(draw.breadth, draw.bounds, m_frameLods, kDetailPixels))
+		if (seen[drawIndex] == Seen::TooSmall)
 		{
 			++m_frameStats.detailCulled;
 			continue;
 		}
-		if (!m_drawMeshlets[drawIndex])
-			m_pModels->WantLevels(*draw.model, m_drawWants[drawIndex]);
-
 		// What is transparent goes back to front with the other transparent draws, by the draw's
 		// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
 		// shape.
@@ -1991,19 +2086,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			m_batchScratch.clear();
 			for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 			{
+				if ((casts[drawIndex] & (1u << cascade)) == 0)
+					continue;
 				const SceneDrawCommand &draw = draws[drawIndex];
-				if (draw.model == nullptr || draw.model->m_lods.empty())
-					continue;
 				const bool skinned = draw.Skinned();
-
-				// What lets light through casts no shadow.
 				const Passes passes = drawPasses[drawIndex];
-				if (passes.opaque == 0)
-					continue;
-				if (!skinned && !CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
-					continue;
-				if (!m_drawMeshlets[drawIndex])
-					m_pModels->WantLevels(*draw.model, m_drawWants[drawIndex]);
 				m_batchScratch.push_back(
 				    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
 				      m_drawMeshlets[drawIndex]},
@@ -2055,13 +2142,18 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	}
 
 	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
-	for (std::size_t instance = 0; instance < m_instanceDraws.size(); ++instance)
-	{
-		const std::uint32_t drawIndex = m_instanceDraws[instance];
-		m_instanceScratch[instance] = PackInstance(
-		    draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-		    ObjectId(drawIndex, m_drawOutlines[drawIndex]));
-	}
+	m_workers.ParallelFor(
+	    m_instanceDraws.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t instance = begin; instance < end; ++instance)
+		    {
+			    const std::uint32_t drawIndex = m_instanceDraws[instance];
+			    m_instanceScratch[instance] = PackInstance(
+			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
+			        ObjectId(drawIndex, m_drawOutlines[drawIndex]));
+		    }
+	    });
 	PlanMeshletCheck(frame);
 	ClearMeshletCounts(frame);
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
@@ -2483,11 +2575,11 @@ bool Renderer::Render(
 	m_presentationTime = presentationTime;
 
 	const CameraView camera = ActiveCameraView(scene.Registry());
-	const auto draws = [&]
 	{
 		JETTISON_PROFILE_ZONE("render.collect");
-		return CollectDraws(scene.Registry(), camera.position, *m_pModels);
-	}();
+		CollectDraws(scene.Registry(), camera.position, *m_pModels, m_workers, m_drawCollection);
+	}
+	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry());
 

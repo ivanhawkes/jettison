@@ -226,6 +226,38 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 }
 
 
+void ModelCache::ResolveAll(
+    std::span<const Scene::MeshComponent *const> meshes, std::span<const ModelSet *> sets,
+    Jobs::WorkerPool &workers)
+{
+	// The map and the resource manager are only read on the workers: a path's string compares are
+	// the cost, ten thousand a frame. A model met for the first time is resolved after, here.
+	std::vector<FileModel *> found(meshes.size(), nullptr);
+	constexpr std::size_t kMeshesAChunk = 512;
+	workers.ParallelFor(
+	    meshes.size(), kMeshesAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t index = begin; index < end; ++index)
+			    if (!meshes[index]->shape)
+				    if (const auto entry = m_files.find(meshes[index]->model); entry != m_files.end())
+				    {
+					    found[index] = &entry->second;
+					    sets[index] = m_resources.TryGet(entry->second.handle);
+				    }
+	    });
+	for (std::size_t index = 0; index < meshes.size(); ++index)
+	{
+		if (found[index] == nullptr)
+		{
+			sets[index] = Resolve(*meshes[index]);
+			continue;
+		}
+		found[index]->resolvedFrame = m_frame;
+	}
+}
+
+
 bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 {
 	if (mesh.shape)

@@ -15,6 +15,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/core/Log.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 
@@ -61,19 +62,11 @@ Walk &WalkOf(std::vector<Walk> &walk, entt::entity entity)
 }
 
 
-glm::dmat4 Finish(
-    entt::entity entity, entt::registry &registry, glm::dmat4 local, std::vector<Walk> &walk);
-
-
-glm::dmat4 ComputeWorldTransform(entt::entity entity, entt::registry &registry, std::vector<Walk> &walk)
+// An entity's transform within its parent's, or the frame's, from what it has this frame: a game's
+// placement, a clip's pose, a rotation animation's phase, or as authored. It reads the registry and
+// writes only its own turn, so entities' are made on several threads at once.
+glm::dmat4 LocalTransform(entt::entity entity, const entt::registry &registry, TurnCache &cache)
 {
-	Walk &state = WalkOf(walk, entity);
-	if (state == Walk::Composed)
-		return registry.get<WorldTransformComponent>(entity).matrix;
-	if (state == Walk::Composing)
-		throw std::runtime_error("Scene hierarchy contains a parent cycle");
-	state = Walk::Composing;
-
 	// In double precision throughout, so a child's offset from a parent a hundred million
 	// kilometres out keeps its millimetres.
 	const auto &transform = registry.get<TransformComponent>(entity);
@@ -81,8 +74,7 @@ glm::dmat4 ComputeWorldTransform(entt::entity entity, entt::registry &registry, 
 	if (const auto *placement = registry.try_get<PlacementComponent>(entity))
 	{
 		local = glm::translate(local, placement->position) * glm::mat4_cast(placement->orientation);
-		local = glm::scale(local, glm::dvec3{transform.scale});
-		return Finish(entity, registry, local, walk);
+		return glm::scale(local, glm::dvec3{transform.scale});
 	}
 
 	// A clip's pose replaces the authored transform path by path, and the rotation animation's
@@ -104,7 +96,6 @@ glm::dmat4 ComputeWorldTransform(entt::entity entity, entt::registry &registry, 
 		glm::vec3 rotation = transform.rotation;
 		if (animation != nullptr)
 			rotation += animation->rotationAxis * animation->angle;
-		auto &cache = registry.get_or_emplace<TurnCache>(entity);
 		if (!cache.made || cache.rotation != rotation)
 		{
 			glm::dmat4 turn{1.0};
@@ -117,26 +108,35 @@ glm::dmat4 ComputeWorldTransform(entt::entity entity, entt::registry &registry, 
 		local = cache.turn;
 		local[3] = translation;
 	}
-	local =
-	    glm::scale(local, glm::dvec3{pose != nullptr && pose->scaled ? pose->scale : transform.scale});
-	return Finish(entity, registry, local, walk);
+	return glm::scale(
+	    local, glm::dvec3{pose != nullptr && pose->scaled ? pose->scale : transform.scale});
 }
 
 
-glm::dmat4 Finish(
-    entt::entity entity, entt::registry &registry, glm::dmat4 local, std::vector<Walk> &walk)
+// The entity's world transform: its own (locals, by entity index) under its parent's, composed
+// first, and written to its WorldTransformComponent.
+glm::dmat4 ComputeWorldTransform(
+    entt::entity entity, entt::registry &registry, std::vector<Walk> &walk,
+    const std::vector<glm::dmat4> &locals)
 {
+	Walk &state = WalkOf(walk, entity);
+	if (state == Walk::Composed)
+		return registry.get<WorldTransformComponent>(entity).matrix;
+	if (state == Walk::Composing)
+		throw std::runtime_error("Scene hierarchy contains a parent cycle");
+	state = Walk::Composing;
+	glm::dmat4 world = locals[static_cast<std::size_t>(entt::to_entity(entity))];
 	if (const auto *parent = registry.try_get<ParentComponent>(entity))
 	{
-		if (!registry.valid(parent->entity))
+		if (!registry.valid(parent->entity) || !registry.all_of<TransformComponent>(parent->entity))
 			throw std::runtime_error("Scene hierarchy contains an invalid parent");
-		local = ComputeWorldTransform(parent->entity, registry, walk) * local;
+		world = ComputeWorldTransform(parent->entity, registry, walk, locals) * world;
 	}
 
-	// Found again: composing the parent may have grown the vector.
+	// Found again: composing the parent may have grown the vector. The component was made before.
 	WalkOf(walk, entity) = Walk::Composed;
-	registry.emplace_or_replace<WorldTransformComponent>(entity, local);
-	return local;
+	registry.get<WorldTransformComponent>(entity).matrix = world;
+	return world;
 }
 
 
@@ -349,9 +349,47 @@ void SceneUpdateSystem::Update(
 		}
 	}
 
-	std::vector<Walk> walk;
-	for (const entt::entity entity : registry.view<TransformComponent>())
-		ComputeWorldTransform(entity, registry, walk);
+	// Each entity's own transform on the workers, into its slot by entity index, and a root's world
+	// transform with it: its turn cache and its world transform are made first, here, as adding a
+	// component is not safe beside readers. Then each other entity is put under its parent's, here,
+	// in the view's order.
+	m_entities.assign(
+	    registry.view<TransformComponent>().begin(), registry.view<TransformComponent>().end());
+	std::size_t slots = 0;
+	for (const entt::entity entity : m_entities)
+	{
+		slots = std::max(slots, static_cast<std::size_t>(entt::to_entity(entity)) + 1);
+		if (!registry.all_of<TurnCache>(entity))
+			registry.emplace<TurnCache>(entity);
+		if (!registry.all_of<WorldTransformComponent>(entity))
+			registry.emplace<WorldTransformComponent>(entity);
+	}
+	m_locals.resize(slots);
+	std::vector<Walk> walk(slots, Walk::NotReached);
+	auto &turns = registry.storage<TurnCache>();
+	auto &worlds = registry.storage<WorldTransformComponent>();
+	const entt::registry &reading = registry;
+	const auto compose = [&](std::size_t begin, std::size_t end)
+	{
+		for (std::size_t index = begin; index < end; ++index)
+		{
+			const entt::entity entity = m_entities[index];
+			const auto slot = static_cast<std::size_t>(entt::to_entity(entity));
+			m_locals[slot] = LocalTransform(entity, reading, turns.get(entity));
+			if (reading.all_of<ParentComponent>(entity))
+				continue;
+			worlds.get(entity).matrix = m_locals[slot];
+			walk[slot] = Walk::Composed;
+		}
+	};
+	constexpr std::size_t kEntitiesAChunk = 512;
+	if (m_pWorkers != nullptr)
+		m_pWorkers->ParallelFor(m_entities.size(), kEntitiesAChunk, compose);
+	else
+		compose(0, m_entities.size());
+	for (const entt::entity entity : m_entities)
+		if (walk[static_cast<std::size_t>(entt::to_entity(entity))] != Walk::Composed)
+			ComputeWorldTransform(entity, registry, walk, m_locals);
 	ApplyLayerVisibility(registry);
 }
 

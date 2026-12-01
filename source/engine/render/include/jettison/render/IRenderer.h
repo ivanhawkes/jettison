@@ -16,6 +16,10 @@
 
 struct GLFWwindow;
 
+namespace Jettison::Jobs
+{
+class WorkerPool;
+}
 namespace Jettison::Resource
 {
 class ResourceManager;
@@ -236,7 +240,9 @@ class IRenderer
 	virtual std::uint32_t FrameHeight() const = 0;
 };
 
-// The Vulkan renderer. The asset tree and the resource manager outlive it.
+// The Vulkan renderer. The asset tree, the resource manager and the workers outlive it; the frame's
+// work done a draw at a time is shared out to the workers.
 std::unique_ptr<IRenderer> CreateRenderer(
-    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, RendererOptions options);
+    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
+    RendererOptions options);
 } // namespace Jettison::Render

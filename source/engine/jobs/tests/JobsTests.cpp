@@ -1,16 +1,22 @@
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <future>
+#include <mutex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 using Jettison::Jobs::IoWorker;
+using Jettison::Jobs::WorkerPool;
 
 
 TEST_CASE("Jobs: an empty worker drains and waits for nothing")
@@ -137,4 +143,60 @@ TEST_CASE("Jobs: destruction finishes the item in progress and drops the rest")
 
 	// The destructor joined after the first item, before any of the other ten began.
 	CHECK(started.load() == 1);
+}
+
+
+TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several threads, loop after loop")
+{
+	WorkerPool pool{4};
+	CHECK(pool.Threads() == 4);
+	constexpr std::size_t kItems = 10007;
+	std::vector<int> runs(kItems, 0);
+	std::mutex mutex;
+	std::set<std::thread::id> threads;
+	for (int loop = 0; loop < 50; ++loop)
+		pool.ParallelFor(
+		    kItems, 16,
+		    [&](std::size_t begin, std::size_t end)
+		    {
+			    for (std::size_t item = begin; item < end; ++item)
+				    ++runs[item];
+			    const std::scoped_lock lock{mutex};
+			    threads.insert(std::this_thread::get_id());
+		    });
+	CHECK(std::ranges::all_of(runs, [](int count) { return count == 50; }));
+	CHECK(threads.size() > 1);
+
+	// A loop of no items, or of one chunk, runs on the caller.
+	pool.ParallelFor(0, 16, [](std::size_t, std::size_t) { FAIL("no item to run"); });
+	std::thread::id ran;
+	pool.ParallelFor(3, 16, [&](std::size_t, std::size_t) { ran = std::this_thread::get_id(); });
+	CHECK(ran == std::this_thread::get_id());
+}
+
+
+TEST_CASE("Jobs: a worker pool rethrows a chunk's exception, and runs the next loop whole")
+{
+	WorkerPool pool{3};
+	CHECK_THROWS_WITH_AS(
+	    pool.ParallelFor(
+	        1000, 10,
+	        [](std::size_t begin, std::size_t)
+	        {
+		        if (begin == 500)
+			        throw std::runtime_error("chunk 50");
+	        }),
+	    "chunk 50", std::runtime_error);
+	std::atomic<std::size_t> items{0};
+	pool.ParallelFor(1000, 10, [&](std::size_t begin, std::size_t end) { items += end - begin; });
+	CHECK(items == 1000);
+}
+
+
+TEST_CASE("Jobs: a worker pool of no threads runs a loop on the caller")
+{
+	WorkerPool pool{0};
+	std::size_t items = 0;
+	pool.ParallelFor(100, 7, [&](std::size_t begin, std::size_t end) { items += end - begin; });
+	CHECK(items == 100);
 }

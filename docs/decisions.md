@@ -793,6 +793,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Runtime: core and platform
 
+- **Work is spread over threads** (2026-12-01, the user's). The development machine's CPU has many
+  cores that are slow alone, and a game's CPU must not hold back a fast GPU, so a frame's work done
+  item by item is shared out to a worker pool, `Jobs::WorkerPool`, each item writing only its own
+  place so the result is the same on any number of threads. One worker a core but the caller's: the
+  benchmark scene took 2.35 ms a frame with a worker a hardware thread and 2.25 ms with one a core.
+  [Architecture](architecture.md#threading)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
   not spdlog's bundled fmt as well. Engine code logs through `Core::Log`, never spdlog directly, so

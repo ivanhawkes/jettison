@@ -93,7 +93,8 @@ within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300
 needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
-**Next.** The CPU's share of the frame, [J72](#j72), taken up on 2026-12-01, has its first round done.
+**Next.** The CPU's share of the frame, [J72](#j72), taken up on 2026-12-01, is at 2.24 ms a frame on
+the benchmark against the GPU's 2, spread over threads; what is left is the main thread's own share.
 Planned the same day, not yet placed: the principled BSDF Blender authors, [J74](#j74), whose first
 step, normal mapping, the faces' wrinkle maps and skin stand on; and the characters track's blend
 shapes, [J52](#j52), now four steps around animation authored in Blender and replayed under tag-based
@@ -257,15 +258,18 @@ takes about 10 ms a frame of wall time in Release on either path, against 1 to 3
 ([J40](history.md#j40)), so the CPU bounds a scene of that size, and a game's own CPU work comes on
 top. Placed by the user on 2026-11-30 as a reminder, taken up on 2026-12-01.
 
-**Done so far.** The first round, profiled with `perf` on the benchmark (2026-12-01), took the
-5060 Ti's wall time a frame from 9.3 ms to 4.8 ms, the GPU's still about 2 ms: the resource
-manager finds a type's pool by its name's address before hashing the name, the scene's world
-transforms are walked with a vector rather than a map and a set, and an entity's turn is composed
-again only when its angles change; a rig no clip moves is posed once a revision; and a draw's passes
-are found once a frame rather than once for the view and each cascade. What is left is spread thin
-(each step under 7% of the run): the cascades' tests, the bounds, the levels, the material lookups
-and the batches, for each of the 10,000 meshes, every frame. Going further wants the draws kept
-across frames for what has not moved, or built on several threads.
+**Done so far.** Profiled with `perf` and Tracy on the benchmark (2026-12-01), the 5060 Ti's wall time
+a frame went from 9.3 ms to 2.24 ms, the GPU's about 2 ms. The first round, on one thread, took it to
+4.8 ms: the resource manager finds a type's pool by its name's address rather than hashing the name,
+the scene's world transforms are walked with a vector rather than a map and a set, an entity's turn is
+composed again only when its angles change, a rig no clip moves is posed once a revision, and a draw's
+passes are found once a frame. The second spread the frame over threads (the user's, 2026-12-01): a
+worker pool, `Jobs::WorkerPool`, takes the scene's own transforms and the renderer's draws (their
+models found, their bounds made, their levels picked, their culling against the view and the cascades,
+their instances packed), each item writing only its own place, the draw lists kept from frame to frame,
+and the renderer's steps in Tracy zones. What is left is the main thread's own share: the scene's rigs
+and the draws' order kept, the batches built and sorted, the materials written and the commands
+recorded, each under a millisecond.
 
 **What exists.** The benchmark prints the GPU's time per pass and the wall time per frame
 ([benchmark](build-and-gates.md#benchmark)); Tracy's CPU zones, with `JETTISON_PROFILE`

@@ -13,6 +13,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
@@ -168,6 +169,36 @@ entities:
 	const std::string saved = again.SaveText();
 	CHECK(saved.find("149600000000.125") != std::string::npos);
 	CHECK(saved.find("149600000000.0625") != std::string::npos);
+}
+
+
+TEST_CASE("Scene: world transforms composed on workers are the ones composed on one thread")
+{
+	// Children listed before their parents, and grandchildren, so the walk meets every order.
+	std::string text = "version: 3\nentities:\n";
+	for (int index = 0; index < 3000; ++index)
+	{
+		text += "  - id: e" + std::to_string(index) + "\n";
+		if (index % 3 != 0)
+			text += "    parent: e" + std::to_string(index % 3 == 1 ? index + 1 : index - 2) + "\n";
+		text += "    transform:\n      translation: [" + std::to_string(index) + ", 1, 2]\n" +
+		        "      rotation: [" + std::to_string(index * 0.01) + ", 0.5, 0.25]\n";
+	}
+	Scene alone;
+	alone.LoadText(text);
+	Scene shared;
+	shared.LoadText(text);
+	Jettison::Jobs::WorkerPool workers{4};
+	SceneUpdateSystem{}.Update(alone.Registry(), 0.0f);
+	SceneUpdateSystem{nullptr, &workers}.Update(shared.Registry(), 0.0f);
+	for (int index = 0; index < 3000; ++index)
+	{
+		const std::string id = "e" + std::to_string(index);
+		CAPTURE(id);
+		CHECK(
+		    alone.Registry().get<WorldTransformComponent>(FindById(alone.Registry(), id)).matrix ==
+		    shared.Registry().get<WorldTransformComponent>(FindById(shared.Registry(), id)).matrix);
+	}
 }
 
 
