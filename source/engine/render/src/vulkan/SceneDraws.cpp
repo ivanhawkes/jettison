@@ -61,7 +61,9 @@ void AddDraw(
 	    ToRenderSpace(world, camera),
 	    pose,
 	    &mesh.material,
-	    TransformBounds(model.m_bounds, relative),
+	    // TransformBounds', with the scale already found.
+	    {glm::dvec3{relative * glm::dvec4{glm::dvec3{model.m_bounds.center}, 1.0}},
+	     double{model.m_bounds.radius} * scale},
 	    scale,
 	    double{model.m_bounds.radius} * MiddleScale(relative),
 	    0.0};
@@ -95,6 +97,9 @@ std::vector<SceneDrawCommand> CollectDraws(
 	// A hidden layer's meshes are neither drawn nor cast shadows.
 	const auto meshes = registry.view<const MeshComponent, const Scene::WorldTransformComponent>(
 	    entt::exclude<Scene::HiddenComponent>);
+
+	// At least a draw a mesh, so the list is not copied as it grows, ten thousand times a frame.
+	drawCommands.reserve(meshes.size_hint());
 	for (const entt::entity entity : meshes)
 	{
 		const auto &mesh = meshes.get<const MeshComponent>(entity);

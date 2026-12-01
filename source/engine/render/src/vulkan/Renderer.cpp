@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <jettison/core/Log.h>
+#include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/MeshletCull.h>
@@ -1548,7 +1549,10 @@ void Renderer::WriteFrame(
 	m_pModels->ReportShares(m_frameStats);
 	m_frameFrustum = ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
 	m_frameLods = MakeLodSelection(camera, double{viewport.y}, double{m_lodThreshold});
-	SelectLods(draws);
+	{
+		JETTISON_PROFILE_ZONE("render.lods");
+		SelectLods(draws);
+	}
 	WriteLights(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);
@@ -1589,7 +1593,10 @@ void Renderer::WriteFrame(
 
 	WriteDeforms(frame, draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
-	WriteInstances(frame, draws);
+	{
+		JETTISON_PROFILE_ZONE("render.instances");
+		WriteInstances(frame, draws);
+	}
 	WriteOutlines(frame);
 
 	// What this frame runs, now that the view's outlines are known: the prepass whenever it is asked
@@ -2378,7 +2385,10 @@ bool Renderer::Render(
 {
 	FrameData &frame = m_frames[m_currentFrame];
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	vkWaitForFences(device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX);
+	{
+		JETTISON_PROFILE_ZONE("render.wait");
+		vkWaitForFences(device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX);
+	}
 
 	// The slot's last frame is done, and with it everything retired long enough ago to free.
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
@@ -2447,8 +2457,11 @@ bool Renderer::Render(
 
 	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
 	// loads are what its draws are given; the deformed vertices are as the last frame had them.
-	m_pModels->Stream();
-	m_pModels->LoadLevels(m_frameStats.deformedBytes);
+	{
+		JETTISON_PROFILE_ZONE("render.stream");
+		m_pModels->Stream();
+		m_pModels->LoadLevels(m_frameStats.deformedBytes);
+	}
 
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene
 	// whose contents were replaced leaves none of them stale: the ones the new contents still draw
@@ -2470,18 +2483,28 @@ bool Renderer::Render(
 	m_presentationTime = presentationTime;
 
 	const CameraView camera = ActiveCameraView(scene.Registry());
-	const auto draws = CollectDraws(scene.Registry(), camera.position, *m_pModels);
+	const auto draws = [&]
+	{
+		JETTISON_PROFILE_ZONE("render.collect");
+		return CollectDraws(scene.Registry(), camera.position, *m_pModels);
+	}();
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry());
 
 	// The materials first: a draw's batch is keyed on the one it resolved to.
-	WriteMaterials(frame, draws, presentationTime);
+	{
+		JETTISON_PROFILE_ZONE("render.materials");
+		WriteMaterials(frame, draws, presentationTime);
+	}
 	if (sceneReplaced)
 	{
 		m_pModels->ReleaseUnresolved();
 		m_pMaterials->ReleaseUnresolved();
 	}
-	WriteFrame(frame, scene.Registry(), camera, draws, seconds);
+	{
+		JETTISON_PROFILE_ZONE("render.write");
+		WriteFrame(frame, scene.Registry(), camera, draws, seconds);
+	}
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && frame.gridReadback.handle == VK_NULL_HANDLE)
 	{
@@ -2509,7 +2532,10 @@ bool Renderer::Render(
 		frame.screenshotExtent = extent;
 		m_screenshotRequest.clear();
 	}
-	Record(frame, imageIndex, imguiRenderer);
+	{
+		JETTISON_PROFILE_ZONE("render.record");
+		Record(frame, imageIndex, imguiRenderer);
+	}
 
 	VkSubmitInfo submitInfo{};
 	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
