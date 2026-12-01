@@ -11,7 +11,7 @@ scripts/make-principled-balls.py, which also writes each ball's disc in the fram
 frame's sRGB levels (0 to 255): the mean colour's difference, the largest of its three channels, and
 the mean of each pixel's difference, the three channels averaged. A ball passes when its mean colour
 is within TOLERANCE, or a ball's own allowance in EXCEPTIONS; a mean pixel difference is reported, not judged, since Cycles' noise is in it.
-Exit 1 when any ball fails. Why this metric and tolerance: docs/rendering.md, "The principled lobes".
+A ball whose disc holds no pixel of the frame fails, as does a manifest of no balls. Exit 1 when any ball fails. Why this metric and tolerance: docs/rendering.md, "The principled lobes".
 """
 import json
 import os
@@ -44,6 +44,8 @@ def main():
 	reference = load(os.path.join(FRAMES, 'principled-blender.png'))
 	with open(os.path.join(FRAMES, 'principled-balls.json')) as file:
 		balls = json.load(file)
+	if not balls:
+		sys.exit('compare-principled: principled-balls.json names no balls')
 	if frame.shape != reference.shape:
 		sys.exit(f'compare-principled: the frame is {frame.shape[1]}x{frame.shape[0]}, the reference '
 		         f'{reference.shape[1]}x{reference.shape[0]}')
@@ -53,13 +55,18 @@ def main():
 	for ball in balls:
 		inside = (columns + 0.5 - ball['x']) ** 2 + (rows + 0.5 - ball['y']) ** 2 <= \
 		    (INNER * ball['radius']) ** 2
+		allowed = EXCEPTIONS.get(ball['name'], TOLERANCE)
+		if not inside.any():
+			failed += 1
+			print(f'{ball["name"]:<14}  FAIL: its disc holds no pixel of the frame')
+			continue
 		ours = frame[inside].mean(axis=0)
 		theirs = reference[inside].mean(axis=0)
 		mean = numpy.abs(ours - theirs).max()
 		pixels = numpy.abs(frame[inside] - reference[inside]).mean()
-		allowed = EXCEPTIONS.get(ball['name'], TOLERANCE)
-		verdict = ('ok' if mean <= allowed else 'FAIL') + (f' (excepted, {allowed:g})' if allowed != TOLERANCE else '')
-		failed += mean > allowed
+		passed = bool(mean <= allowed)
+		verdict = ('ok' if passed else 'FAIL') + (f' (excepted, {allowed:g})' if allowed != TOLERANCE else '')
+		failed += not passed
 		print(f'{ball["name"]:<14}{str(ours.round().astype(int).tolist()):>18}'
 		      f'{str(theirs.round().astype(int).tolist()):>18}{mean:>8.1f}{pixels:>8.1f}  {verdict}')
 	print(f'compare-principled: {len(balls) - failed} of {len(balls)} balls within {TOLERANCE:g} levels, '
