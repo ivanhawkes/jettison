@@ -95,7 +95,7 @@ file's first read by range, its head and pinned pages alone, each in its own lan
 
 **Next.** The CPU's share of the frame, [J72](#j72), taken up on 2026-12-01: the benchmark's frame is the
 GPU's at 1.97 ms, and the CPU's own is 1.84 ms, spread over threads; what is left is the main thread's
-tail of passes over every draw.
+tail of passes over every draw, and why the workers run slower than it, [J75](#j75).
 Planned the same day, not yet placed: the principled BSDF Blender authors, [J74](#j74), whose first
 step, normal mapping, the faces' wrinkle maps and skin stand on; and the characters track's blend
 shapes, [J52](#j52), now four steps around animation authored in Blender and replayed under tag-based
@@ -251,8 +251,10 @@ per draw and per instance: choosing the path, the batches, each instance's culli
 (`GpuInstance::meshlet`) and the per-frame buffers. In general the frame walks every mesh in the
 scene each frame, for its bounds, frustum test, level of detail, batch and instance, which may want
 caching across frames for what has not moved, work spread over threads, or less copying. It is done
-when the benchmark scene's wall time a frame falls well under its GPU time on the 5060 Ti, with
-the reference frames unchanged.
+when the benchmark scene's CPU time a frame, measured where the GPU cannot bound it (`--window
+480x270 --no-ambient-occlusion`, the wall time a frame then being the CPU's), falls well under its
+GPU time a frame at full size on the 5060 Ti, with the reference frames unchanged. The wall time at
+full size cannot go under the GPU's, once the GPU bounds it (the user's wording, 2026-12-01).
 
 **Why.** The meshlet benchmark (`scripts/make-benchmark-scene.py`: the station kit in 10,000 rocks)
 takes about 10 ms a frame of wall time in Release on either path, against 1 to 3.5 ms of GPU time
@@ -287,6 +289,28 @@ kept, the instances' and the commands' recording.
 (`render/src/vulkan/SceneDraws.cpp`), which a profile would start from.
 
 **Feature doc:** [rendering](rendering.md#measuring-the-frame).
+
+<a id="j75"></a>
+### J75. Why the workers run slower than the main thread
+
+**What remains.** Find out why an item of a frame's loops takes about three times as long on a worker
+as on the main thread, and fix the cause if it is ours. On the benchmark (`perf`, 2026-12-01) each of
+the 11 workers was on the CPU about a quarter as long as the main thread, three times their share of
+the work the loops hold. Suspects to measure, not assumed: the 3900X's four core complexes, each with
+its own L3, so a worker reads the scene the main thread last wrote across the fabric (pinning the
+pool to the main thread's complex, or ordering chunks by complex, would show it); false sharing at
+chunk edges in the per-item output vectors; the workers' wake and the chunk counter's contention;
+and frequency, a worker's core clocking lower than the main thread's. It is done when the cause is
+named with a measurement, and either fixed, with the benchmark's CPU frame (J72's measure) shorter, or
+recorded in [decisions](decisions.md) as the machine's.
+
+**Why.** The engine spreads its work over threads for a CPU strong across cores and weak on one
+(the user's, 2026-12-01); a worker three times slower an item throws away most of what it adds.
+Found in [J72](#j72)'s third round; placed by the user on 2026-12-01.
+
+**What exists.** `Jobs::WorkerPool` (`jobs/src/WorkerPool.cpp`) and the loops J72 put on it;
+`perf record -e task-clock` with `perf report --sort pid` gives each thread's time, and
+`--tid=<id> --sort dso,sym` its functions.
 
 <a id="j61"></a>
 ### J61. Flown in under a low cover from any side
