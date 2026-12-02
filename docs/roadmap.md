@@ -139,19 +139,6 @@ engine lacks. Taken up when the branch is needed, if ever.
 
 **Feature doc:** [rendering](rendering.md).
 
-<a id="j83"></a>
-### J83. A test of the opaque copy made at the first refractive frame
-
-**What remains.** A test that a scene with no refractive draw holds no opaque copy, and that the
-first frame with one makes it (`Renderer::EnsureOpaqueCopy`,
-`source/engine/render/src/vulkan/Renderer.cpp`).
-
-**Why.** Left by [J74](history.md#j74)'s cross-review: the copy is made late to save its 21.1 MiB at
-1080p, and the `transmission` and `backlit` reference views draw it, but nothing fails if it is made
-at the start again.
-
-**Feature doc:** [rendering](rendering.md).
-
 <a id="j18"></a>
 ### J18. A prebuilt SDK
 

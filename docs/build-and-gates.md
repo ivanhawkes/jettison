@@ -585,7 +585,7 @@ The [smoke test](glossary.md#smoke-test), `scripts/smoke-test.sh`, runs the shel
 that have broken this engine, with the Vulkan validation layers on and no desktop session. It fails
 on a non-zero exit, any validation error or warning, or a stage that did not happen.
 
-It makes four runs:
+It makes five runs:
 
 1. `render_test --smoke-test` over the test content's `scene/main.yaml` (glTF models, a skinned
    clip, a point light, debug lines; no sun, so the shadow pass clears and draws nothing).
@@ -597,6 +597,11 @@ It makes four runs:
    fails.
 4. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), from its own
    content.
+5. `render_test` over `scene/transmission.yaml`, without the sequence, its refractive balls on the
+   effects layer hidden until frame 30 and the run ended by a screenshot once they have loaded. The
+   renderer logs the frame it makes the [opaque copy](rendering-effects.md#refraction) at, and the
+   test fails unless this run alone made it, once, at its balls' frame or after (the renderer's frame
+   29, counted from 0): made at the start, or in a scene with no refractive draw, it fails.
 
 Each run is in a [geometry budget](rendering.md#the-geometry-budget) of 6 MiB with a page pool of 8
 slots (`--geometry-budget 6 --meshlet-pool 8`): the field's view wants 10, so pages are evicted,

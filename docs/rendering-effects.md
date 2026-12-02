@@ -137,9 +137,9 @@ plan of the pass list (`Renderer::CreatePassList`), with two passes the first le
 A frame without a refractive draw runs the plan without the two, recording the opaque pass as
 before, so it costs no GPU time, and a pass left out of a plan keeps its place in it with no barriers
 (`PassList::Compile`). The copy's image, 8 bytes a texel and its mips (21.1 MiB at 1920 × 1080,
-84.4 MiB at 3840 × 2160), is made by the first frame with a refractive draw (`EnsureOpaqueCopy`) and
-kept until the swapchain is recreated, each slot's frame set pointed at it after that slot's fence;
-until then the sets name the split sum's table in its place, which no draw reads. The multisampled
+84.4 MiB at 3840 × 2160), is made by the first frame with a refractive draw (`EnsureOpaqueCopy`),
+which the [smoke test](build-and-gates.md#headless-render-test) checks, and kept until the swapchain
+is recreated, each slot's frame set pointed at it after that slot's fence; until then the sets name the split sum's table in its place, which no draw reads. The multisampled
 colour target is stored rather than transient in every frame, which costs nothing on the devices the
 engine runs on: none of the 5060 Ti, the 5070 Ti and lavapipe has lazily allocated memory
 (`vulkaninfo`, 2026-12-01). On the 5060 Ti (`render_test --offscreen --gpu 5060 --benchmark 300`, the

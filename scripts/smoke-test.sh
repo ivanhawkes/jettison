@@ -128,6 +128,8 @@ smoke_scenes=("" "$scenes/orbit.yaml" "$scenes/field.yaml")
 # finer levels (docs/rendering.md, "The geometry budget"): 6 MiB, its page pool 8 slots, of the 10
 # the field's view takes; from 6 to 9 the pool fills and evicts, on lavapipe and the 5060 Ti alike.
 budget_args=(--geometry-budget 6 --meshlet-pool 8)
+# The frame of the transmission run at which its balls are shown (run_app says why).
+refraction_frame=30
 
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" ${werror[@]+"${werror[@]}"} >/dev/null
@@ -255,6 +257,25 @@ run_app() {
 		[ "$ground_status" -ne 0 ] || ground_status=1
 		status=$ground_status
 	fi
+	# The transmission bench without the sequence, from the directories, its refractive balls hidden
+	# until the frame refraction_frame names and the run ended by a screenshot once they have loaded:
+	# the run that makes the opaque copy, which the check below reads apart from the runs above.
+	echo "smoke-test: the transmission bench, its balls shown at frame $refraction_frame"
+	refraction_log="$(mktemp "${TMPDIR:-/tmp}/jettison-smoke-refraction.XXXXXX")"
+	refraction_shot="$(mktemp --suffix .png "${TMPDIR:-/tmp}/jettison-smoke-refraction.XXXXXX")"
+	refraction_user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-smoke-user.XXXXXX")"
+	refraction_command=()
+	for word in "$@"; do
+		[ "$word" = --smoke-test ] || refraction_command+=("$word")
+	done
+	if ! "${refraction_command[@]}" --scene "$scenes/transmission.yaml" --run "layer effects off" \
+		--run "@$refraction_frame layer effects on" --screenshot "$refraction_shot" --user-dir "$refraction_user" 2>&1 |
+		tee -a "$app_log" "$refraction_log"; then
+		refraction_status=${PIPESTATUS[0]}
+		[ "$refraction_status" -ne 0 ] || refraction_status=1
+		status=$refraction_status
+	fi
+	rm -rf "$refraction_shot" "$refraction_user"
 }
 
 gpu_args=()
@@ -314,6 +335,20 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ] && grep -q 'Path meshlets: on'
 	fi
 fi
 
+# The opaque copy is made by the first frame with a refractive draw (docs/rendering-effects.md,
+# "Refraction"): the test content's three scenes and the ground sample draw none, so the transmission
+# run alone says it made one, once, and at its balls' frame or after. The renderer counts its frames
+# from 0 and --run's from 1, so that frame is the renderer's refraction_frame - 1.
+if [ -n "${refraction_log:-}" ] && [ -f "${refraction_log:-}" ]; then
+	made=$(grep -c 'the opaque copy is made' "$app_log" || true)
+	made_at=$(grep -oE 'the opaque copy is made at frame [0-9]+' "$refraction_log" | grep -oE '[0-9]+$' | head -n 1 || true)
+	if [ "${made:-0}" -ne 1 ] || [ -z "$made_at" ] || [ "$made_at" -lt $((refraction_frame - 1)) ]; then
+		echo "smoke-test: FAIL (the opaque copy was made $made times in the runs, not once by the transmission bench at its frame $((refraction_frame - 1)) or later${made_at:+; first at frame $made_at})" >&2
+		grep 'the opaque copy is made' "$app_log" | head -5 >&2
+		status=1
+	fi
+fi
+
 # A packed run proves what it read: the engine's assets a pack and the content a pack over them,
 # described by its mod.yaml, each said by the shell as it starts, once a scene.
 if [ "$packed" -eq 1 ] && [ -n "${app_log:-}" ]; then
@@ -341,7 +376,7 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-	echo "smoke-test: PASS (the test content's three scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, validation enabled)"
+	echo "smoke-test: PASS (the test content's three scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, the opaque copy made late, validation enabled)"
 else
 	echo "smoke-test: FAIL (exit $status)" >&2
 fi

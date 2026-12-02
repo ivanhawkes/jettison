@@ -911,8 +911,8 @@ void Renderer::EnsureOpaqueCopy(FrameData &frame)
 		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_targets.opaqueCopyLevels);
 		Core::Log(
-		    Core::Severity::Info, kRender, "the opaque copy is made, {}x{} in {} levels", extent.width,
-		    extent.height, m_targets.opaqueCopyLevels);
+		    Core::Severity::Info, kRender, "the opaque copy is made at frame {}, {}x{} in {} levels",
+		    m_frameNumber, extent.width, extent.height, m_targets.opaqueCopyLevels);
 	}
 
 	// The slot's fence has been waited on, so no submission in flight reads its set.

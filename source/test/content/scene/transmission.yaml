@@ -3,7 +3,8 @@
 # striped in four colours and crossed by two white bars, so what each lets through shows how it bends and
 # blurs it. From the left: thin and smooth, thick and smooth, thin and rough, thick and rough, thick and
 # tinted amber, and thick, rough and tinted sea green, under the sun from the upper left, a lamp in front
-# and the sky.
+# and the sky. The balls are on the effects layer, which the smoke test hides for its first frames to
+# check that the opaque copy is made by the first frame that refracts (scripts/smoke-test.sh).
 version: 3
 entities:
   - id: sun
@@ -268,6 +269,7 @@ entities:
       color: [0.9, 0.9, 0.88]
   - id: thin
     parent: bench
+    layer: effects
     transform:
       translation: [-3.0, 0, 0]
     mesh:
@@ -275,6 +277,7 @@ entities:
       material: materials/debug/lobe-transmission-thin.material.yaml
   - id: thick
     parent: bench
+    layer: effects
     transform:
       translation: [-1.8, 0, 0]
     mesh:
@@ -282,6 +285,7 @@ entities:
       material: materials/debug/lobe-transmission-thick.material.yaml
   - id: thin-rough
     parent: bench
+    layer: effects
     transform:
       translation: [-0.6, 0, 0]
     mesh:
@@ -289,6 +293,7 @@ entities:
       material: materials/debug/lobe-transmission-thin-rough.material.yaml
   - id: rough
     parent: bench
+    layer: effects
     transform:
       translation: [0.6, 0, 0]
     mesh:
@@ -296,6 +301,7 @@ entities:
       material: materials/debug/lobe-transmission-rough.material.yaml
   - id: tinted
     parent: bench
+    layer: effects
     transform:
       translation: [1.8, 0, 0]
     mesh:
@@ -303,6 +309,7 @@ entities:
       material: materials/debug/lobe-transmission-tinted.material.yaml
   - id: tinted-rough
     parent: bench
+    layer: effects
     transform:
       translation: [3.0, 0, 0]
     mesh:
