@@ -429,7 +429,8 @@ TEST_CASE("Mounts: a data mod in the user's directory changes the content's defi
 }
 
 
-TEST_CASE("Mounts: a signed mod's key is pinned in the list, and a pack of it signed otherwise is left out")
+TEST_CASE(
+    "Mounts: a signed mod's key is pinned in the list, and a pack of it signed otherwise is left out")
 {
 	const Scratch scratch;
 	scratch.Put("assets/defs/goods/beer.yaml", "version: 1\n");

@@ -83,8 +83,8 @@ std::optional<Jettison::Vfs::PackSigningKey> ReadKey(const std::filesystem::path
 	if (!seed)
 	{
 		Jettison::Core::Log(
-		    Jettison::Core::Severity::Error, kPack, "{} is not a key file jettison_pack --new-key wrote",
-		    path.string());
+		    Jettison::Core::Severity::Error, kPack,
+		    "{} is not a key file jettison_pack --new-key wrote", path.string());
 		return std::nullopt;
 	}
 	return Jettison::Vfs::PackSigningKeyFrom(*seed);

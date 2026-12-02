@@ -564,14 +564,16 @@ TEST_CASE("Pack: a signed pack names its signer, and one changed since it was si
 	// Every byte is signed: one changed in a file's bytes, the index, the key or the signature
 	// refuses the pack.
 	const std::string whole = scratch.Contents("signed.pack");
-	for (const std::size_t at : {std::size_t{100}, whole.size() - 100, whole.size() - 90, whole.size() - 1})
+	for (const std::size_t at :
+	     {std::size_t{100}, whole.size() - 100, whole.size() - 90, whole.size() - 1})
 	{
 		CAPTURE(at);
 		std::string changed = whole;
 		changed[at] = static_cast<char>(changed[at] ^ 1);
 		scratch.Put("changed.pack", changed);
 		FileSystem refused;
-		CHECK_THROWS_AS(refused.AddMount({"changed", scratch.Path("changed.pack")}), std::runtime_error);
+		CHECK_THROWS_AS(
+		    refused.AddMount({"changed", scratch.Path("changed.pack")}), std::runtime_error);
 	}
 
 	// A signature cut short is refused; one cut off leaves a pack not signed, which a mount that names

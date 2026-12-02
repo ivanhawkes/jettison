@@ -70,7 +70,8 @@ const unsigned char *Bytes(const PackKey &key)
 // of any size is signed or checked in bounded memory.
 void Digest(int descriptor, std::uint64_t size, crypto_sign_state &state, std::string_view name)
 {
-	std::vector<unsigned char> chunk(static_cast<std::size_t>(std::min<std::uint64_t>(size, kSigningChunk)));
+	std::vector<unsigned char> chunk(
+	    static_cast<std::size_t>(std::min<std::uint64_t>(size, kSigningChunk)));
 	for (std::uint64_t at = 0; at < size;)
 	{
 		const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(size - at, chunk.size()));
@@ -352,7 +353,8 @@ class PackSource final : public Detail::Source
 		const std::uint64_t indexSize = *fields.Take(8);
 		if (layout != kPackLayout)
 			Fail(std::format("its layout is {}, and this build reads {}", layout, kPackLayout));
-		if (indexOffset < kHeaderSize || indexOffset > m_fileSize || indexSize > m_fileSize - indexOffset)
+		if (indexOffset < kHeaderSize || indexOffset > m_fileSize ||
+		    indexSize > m_fileSize - indexOffset)
 			Fail("its index is not where its header says");
 		const std::uint64_t after = m_fileSize - indexOffset - indexSize;
 		if (after != 0 && after != kTrailerSize)
