@@ -2024,9 +2024,15 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		else if (
 		    from == kNoLevel || (opaque(drawIndex, from) && opaque(drawIndex, m_drawLods[drawIndex])))
 			continue;
+		// Changed at once, to the level it would draw: a third waiting on the change cut short too.
+		const Model &model = *draws[drawIndex].model;
+		const std::uint32_t chosen = std::max(m_entityLods[drawIndex].level, model.FinestLoaded());
+		m_drawLods[drawIndex] = chosen;
+		m_drawWants[drawIndex] =
+		    static_cast<std::uint32_t>(model.m_lods.size()) - m_entityLods[drawIndex].level;
 		m_drawFromLods[drawIndex] = kNoLevel;
 		m_drawLevelFades[drawIndex] = 1.0f;
-		m_entityLods[drawIndex].change = {m_drawLods[drawIndex]};
+		m_entityLods[drawIndex].change = {chosen};
 	}
 
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -2211,6 +2217,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		{
 			m_drawFromLods[drawIndex] = kNoLevel;
 			m_drawLevelFades[drawIndex] = 1.0f;
+			m_entityLods[drawIndex].change = {m_drawLods[drawIndex]};
 		}
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
@@ -2420,7 +2427,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 			if (m_drawFromLods[drawIndex] != kNoLevel &&
 			    kept[drawIndex] != (kIncomingKept | kOutgoingKept))
-				m_drawLevelFades[drawIndex] = (kept[drawIndex] & kIncomingKept) != 0 ? 1.0f : 0.0f;
+				m_drawLevelFades[drawIndex] =
+				    ((kept[drawIndex] & kIncomingKept) != 0) != m_entityLods[drawIndex].change.reversed
+				        ? 1.0f
+				        : 0.0f;
 		if (!std::exchange(m_instancesCapped, true))
 			Core::Log(
 			    Core::Severity::Warning, kRender,

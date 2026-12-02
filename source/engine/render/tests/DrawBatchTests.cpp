@@ -241,7 +241,7 @@ TEST_CASE("Draw batches: a level that changes cross-fades, goes back as far in, 
 	const LevelChange back = change(toFiner, 2, 10.3);
 	CHECK(back.drawn == 2);
 	CHECK(back.from == 1);
-	CHECK(back.fade == doctest::Approx(0.7f));
+	CHECK(back.fade == toFiner.fade);
 	CHECK(back.reversed);
 	const auto owner = [](const LevelChange &state, float fadeIn, float value)
 	{
@@ -270,6 +270,25 @@ TEST_CASE("Draw batches: a level that changes cross-fades, goes back as far in, 
 	CHECK(owner(backAgain, 1.0f, 0.05f) == 1);
 	CHECK(owner(backAgain, 1.0f, 0.95f) == 2);
 	CHECK(change(back, 2, 11.0).from == kNoLevel);
+
+	// To the bit: turned at a value the dither takes, and turned again at the same instant, each value
+	// keeps its level, the draw whole or fading in.
+	const double turn = 0x1.0efbf2p-2;
+	const LevelChange going = change(change(steady, 1, 10.0), 1, 10.0 + turn);
+	const LevelChange turned = change(going, 2, 10.0 + turn);
+	const LevelChange turnedBack = change(turned, 1, 10.0 + turn);
+	CHECK(turned.fade == going.fade);
+	CHECK(turnedBack.fade == going.fade);
+	for (const float fadeIn : {1.0f, 0.3f})
+		for (const float value :
+		     {going.fade, std::nextafter(going.fade, 0.0f), std::nextafter(going.fade, 1.0f),
+		      0x1.0efbfp-2f})
+		{
+			CAPTURE(fadeIn);
+			CAPTURE(value);
+			CHECK(owner(turned, fadeIn, value) == owner(going, fadeIn, value));
+			CHECK(owner(turnedBack, fadeIn, value) == owner(going, fadeIn, value));
+		}
 
 	// A third level, 0, waits while 2 and 1 are drawn, then cross-fades from 1 once that is done.
 	LevelChange third = change(toFiner, 0, 10.5);

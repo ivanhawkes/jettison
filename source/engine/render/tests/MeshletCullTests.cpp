@@ -542,47 +542,76 @@ TEST_CASE("Meshlet streaming: a page two wanted groups share, asked for once, le
 	other->meshlets = {
 	    meshlet(0, 1), meshlet(0, 2), meshlet(1, kMeshletNoGroup), meshlet(2, kMeshletNoGroup)};
 
-	// Four slots: each root's page, then Y for group 3 and the other model's page 1.
-	MeshletResidency residency{4};
-	const auto first = residency.Add({branches, {0, 0, 0, 1, 1, 2, 2}, {true, false, false}}, 0);
-	const auto second = residency.Add({other, {0, 0, 1, 2}, {true, false, false}}, 0);
-	REQUIRE(first);
-	REQUIRE(second);
-	const auto feed = [&](MeshletResidency::ModelId id, std::size_t groups, std::uint32_t stamp,
-	                      std::initializer_list<std::uint32_t> wanted)
+	// Each model's order in the pool's, which the requests go in.
+	for (const bool branchesFirst : {true, false})
 	{
-		std::vector<std::uint32_t> words(3 + groups, 0);
-		words[0] = stamp;
-		for (const std::uint32_t group : wanted)
-			words[3 + group] = stamp;
-		residency.Feedback(id, words, stamp, stamp);
-	};
-	feed(first->id, 4, 1, {3});
-	feed(second->id, 3, 1, {1});
-	REQUIRE(residency.Requests(64).size() == 2);
-	REQUIRE(residency.Place(first->id, 2, 1));
-	REQUIRE(residency.Place(second->id, 1, 1));
-	for (const MeshletResidency::ModelId id : {first->id, second->id})
-	{
-		static_cast<void>(residency.TakeTables(id));
-		residency.Settle(id);
-		static_cast<void>(residency.TakeTables(id));
-	}
+		CAPTURE(branchesFirst);
 
-	// The first wants groups 1 and 2, the second its group 2: X is read once for both of the first's,
-	// Y held for group 2 while it is, and the second's page waits for room rather than evict Y.
-	feed(first->id, 4, 2, {1, 2});
-	feed(second->id, 3, 2, {2});
-	const auto requests = residency.Requests(64);
-	REQUIRE(requests.size() == 1);
-	CHECK(requests[0].id == first->id);
-	CHECK(requests[0].page == 1);
-	CHECK(residency.Full());
-	REQUIRE(residency.Place(first->id, 1, 2));
-	const auto tables = residency.TakeTables(first->id);
-	REQUIRE(tables);
-	CHECK(tables->groups[1].error.y != 0.0f);
-	CHECK(tables->groups[2].error.y != 0.0f);
+		// Four slots: each root's page, then Y for group 3 and the other model's page 1.
+		MeshletResidency residency{4};
+		const MeshletPageMap branchesMap{branches, {0, 0, 0, 1, 1, 2, 2}, {true, false, false}};
+		const MeshletPageMap otherMap{other, {0, 0, 1, 2}, {true, false, false}};
+		auto first = residency.Add(branchesFirst ? branchesMap : otherMap, 0);
+		auto second = residency.Add(branchesFirst ? otherMap : branchesMap, 0);
+		REQUIRE(first);
+		REQUIRE(second);
+		if (!branchesFirst)
+			std::swap(first, second);
+		const auto feed = [&](MeshletResidency::ModelId id, std::size_t groups, std::uint32_t stamp,
+		                      std::initializer_list<std::uint32_t> wanted)
+		{
+			std::vector<std::uint32_t> words(3 + groups, 0);
+			words[0] = stamp;
+			for (const std::uint32_t group : wanted)
+				words[3 + group] = stamp;
+			residency.Feedback(id, words, stamp, stamp);
+		};
+		const auto settle = [&]
+		{
+			for (const MeshletResidency::ModelId id : {first->id, second->id})
+			{
+				static_cast<void>(residency.TakeTables(id));
+				residency.Settle(id);
+				static_cast<void>(residency.TakeTables(id));
+			}
+		};
+		feed(first->id, 4, 1, {3});
+		feed(second->id, 3, 1, {1});
+		REQUIRE(residency.Requests(64).size() == 2);
+		REQUIRE(residency.Place(first->id, 2, 1));
+		REQUIRE(residency.Place(second->id, 1, 1));
+		settle();
+
+		// The first wants groups 1 and 2, the second its group 2, frame after frame: every page asked
+		// for finds a slot, none taken by a hold after it was asked for.
+		for (std::uint32_t stamp = 2; stamp <= 6; ++stamp)
+		{
+			CAPTURE(stamp);
+			feed(first->id, 4, stamp, {1, 2});
+			feed(second->id, 3, stamp, {2});
+			const auto requests = residency.Requests(64);
+
+			// In the first's turn first, X is read once for both its groups, Y held for group 2 while
+			// it is, and the second's page waits for room rather than evict Y.
+			if (branchesFirst && stamp == 2)
+			{
+				REQUIRE(requests.size() == 1);
+				CHECK(requests[0].id == first->id);
+				CHECK(requests[0].page == 1);
+				CHECK(residency.Full());
+			}
+			for (const MeshletResidency::Request &request : requests)
+				CHECK(residency.Place(request.id, request.page, stamp));
+			if (branchesFirst && stamp == 2)
+			{
+				const auto tables = residency.TakeTables(first->id);
+				REQUIRE(tables);
+				CHECK(tables->groups[1].error.y != 0.0f);
+				CHECK(tables->groups[2].error.y != 0.0f);
+			}
+			settle();
+		}
+	}
 }
 
 

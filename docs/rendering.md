@@ -802,7 +802,8 @@ the new cut alone the dither's values below the share come in (`GpuInstance::cut
 placed during a fade wait out of the group table, held from eviction while they are wanted, and start
 the next fade when it ends, timed from the frame that draws it (`MeshletResidency::FadeBegan`), so a
 model refining in several steps takes the fade's time more a step; they are held before the pool's
-room is counted, so no page is asked for that they would leave no slot for. A change of `fade_in`
+room is counted, and a read counts the holds it sets off, so no page is asked for that they would
+leave no slot for. A change of `fade_in`
 places a cut's fade back in time as it does a draw's (`RetimeFade`).
 A page evicted leaves both cuts at once, its slot another's; a shadow cascade draws the new cut
 alone, the shadow pass having no fragment stage to dither; a draw whose materials do not fade takes

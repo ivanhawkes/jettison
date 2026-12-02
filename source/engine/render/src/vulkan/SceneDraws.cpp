@@ -525,15 +525,17 @@ LevelChange ChangeLevel(
 {
 	if (deformed || !std::isfinite(begins) || seconds <= 0.0f)
 		return {level};
-	LevelChange next{level, last.from, last.changed, 1.0f, last.reversed};
+	LevelChange next = last;
+	next.drawn = level;
 	if (last.drawn != kNoLevel && last.drawn != level)
 	{
 		const bool fading = last.from != kNoLevel && last.from >= finestLoaded;
 		if (fading && level == last.from)
 		{
-			// The level going out takes the side of the dither it drew, run back from where it was.
+			// Turned at the value between them now, which each level keeps its side of.
 			next.from = last.drawn;
-			next.changed = begins - ((1.0 - double{FadeIn(last.changed, now, seconds)}) * seconds);
+			next.changed = begins;
+			next.start = LevelBoundary(last, now, seconds);
 			next.reversed = !last.reversed;
 		}
 		else if (fading && last.drawn >= finestLoaded)
@@ -542,22 +544,34 @@ LevelChange ChangeLevel(
 		{
 			next.from = last.drawn;
 			next.changed = begins;
+			next.start = 0.0f;
 			next.reversed = false;
 		}
 	}
-	next.fade = next.from == kNoLevel ? 1.0f : FadeIn(next.changed, now, seconds);
-	if (next.fade >= 1.0f || next.from == next.drawn || next.from < finestLoaded)
+	if (next.from == kNoLevel || next.from == next.drawn || next.from < finestLoaded)
+		return {next.drawn};
+	next.fade = LevelBoundary(next, now, seconds);
+	if (next.reversed ? next.fade <= 0.0f : next.fade >= 1.0f)
 		return {next.drawn};
 	return next;
 }
 
 
+float LevelBoundary(const LevelChange &change, double now, float seconds)
+{
+	if (seconds <= 0.0f)
+		return change.reversed ? 0.0f : 1.0f;
+	const double moved = std::max(now - change.changed, 0.0) / double{seconds};
+	const double value = double{change.start} + (change.reversed ? -moved : moved);
+	return static_cast<float>(std::clamp(value, 0.0, 1.0));
+}
+
+
 DitherRange LevelRange(float fadeIn, float level, bool reversed, bool outgoing)
 {
-	if (reversed)
-		return outgoing ? DitherRange{0.0f, std::min(fadeIn, 1.0f - level)}
-		                : DitherRange{1.0f - level, fadeIn};
-	return outgoing ? DitherRange{level, fadeIn} : DitherRange{0.0f, std::min(fadeIn, level)};
+	const DitherRange below{0.0f, std::min(fadeIn, level)};
+	const DitherRange above{level, fadeIn};
+	return outgoing != reversed ? above : below;
 }
 
 

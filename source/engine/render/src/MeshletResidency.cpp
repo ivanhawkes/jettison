@@ -195,6 +195,10 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 			    const float rightError = model.all->groups[right].error.x;
 			    return leftError != rightError ? leftError > rightError : left < right;
 		    });
+		std::vector<Waits> before;
+		before.reserve(order.size());
+		for (const std::uint32_t wanted : order)
+			before.push_back(waits(model, wanted));
 		for (const std::uint32_t wanted : order)
 		{
 			auto [missing, held, failed] = waits(model, wanted);
@@ -202,16 +206,34 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 			{
 				for (const std::uint32_t pageIndex : held)
 					model.pages[pageIndex].lastUse = m_lastFeedback;
-				room -= std::min(room, held.size());
+				room -= held.size();
 			};
 			if (failed)
 				continue;
 
-			// All in or being read, some by a read asked for above: those in are held for the rest.
+			// All in or being read, some by a read asked for above, which counted those in as held.
 			if (missing.empty())
 			{
-				hold();
+				if (held.size() <= room)
+					hold();
 				continue;
+			}
+
+			// The model's other wanted groups this read leaves waiting on reads alone hold their pages
+			// in from now too, counted with it, or a slot it is given would go to their hold after.
+			const auto coming = [&](std::uint32_t pageIndex)
+			{
+				return model.pages[pageIndex].reading ||
+				       std::ranges::find(missing, pageIndex) != missing.end();
+			};
+			for (const Waits &other : before)
+			{
+				if (other.failed || other.missing.empty() || !std::ranges::all_of(other.missing, coming))
+					continue;
+				for (const std::uint32_t pageIndex : other.held)
+					if (CanEvict(model.pages[pageIndex]) &&
+					    std::ranges::find(held, pageIndex) == held.end())
+						held.push_back(pageIndex);
 			}
 			if (missing.size() + held.size() > room)
 			{
