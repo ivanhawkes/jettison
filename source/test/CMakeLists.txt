@@ -2,7 +2,7 @@
 # static scenes (a planet and a station at real scale, a ringed giant, the transparent pass's, the
 # post chain's and the levels of detail's benches, the texture table's, models and a skinned clip), a
 # fixture program of sixteen texture slots, their materials, textures and models, a clip, a sequence,
-# a grade and a few sounds.
+# a grade, a few sounds and a UI document.
 # The engine's suites read the sources; everything else reads the tree jettison_cook makes of them
 # (docs/dense-geometry-and-ray-tracing.md, "The cook"). The sources are staged as the cook's source
 # tree, content-source/, where the dense test meshes are generated beside them, and cooked into
@@ -13,7 +13,7 @@ set(content_cooked "${CMAKE_CURRENT_BINARY_DIR}/content")
 jettison_add_assets(jettison_test_content_source
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/content"
 	OUTPUT "${content_source}"
-	DIRECTORIES animations cinematics grades materials models scene
+	DIRECTORIES animations cinematics grades materials models scene ui
 	CONFIGURED audio textures
 	FILES mod.yaml shaders/slots.program.yaml
 )
@@ -71,7 +71,7 @@ set_property(TARGET jettison_test_content PROPERTY FOLDER "Test")
 # The pack names what the game reads, not the whole tree, so the cook's record (cook-record.yaml)
 # stays out: a new top-level directory or file of the content is named here as well.
 set(content_packed animations audio cinematics collision grades materials models mod.yaml scene shaders
-	textures)
+	textures ui)
 jettison_add_pack(jettison_test_content_pack
 	SOURCE "${content_cooked}"
 	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.pack"

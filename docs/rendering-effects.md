@@ -586,8 +586,7 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
   not spread over a sharp one behind it, and its silhouette stays hard; a transparent draw is blurred
   as the opaque surface behind it is, whose depth it has; bloom is taken from the frame before its
   blur: [depth of field](#depth-of-field).
-- The UI's clip masks and filters, which want the stencil and post targets in the output pass:
-  [J23](roadmap.md#j23).
+- The UI's filters, which want post targets in the output pass: [J23](roadmap.md#j23).
 - Rendering items not yet placed: [J27](roadmap.md#j27). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.
 

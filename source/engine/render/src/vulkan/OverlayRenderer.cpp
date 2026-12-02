@@ -24,6 +24,9 @@ struct OverlayPushConstants
 };
 static_assert(sizeof(OverlayPushConstants) == 80);
 
+// Every bit of the clip mask's stencil, which the mask's draws write.
+constexpr std::uint8_t kAllStencilBits = 0xff;
+
 // Textures the overlay holds at once: a font's atlas per face and size, and the images its
 // documents show. The market screen holds three.
 constexpr std::uint32_t kMaxTextures = 512;
@@ -45,9 +48,9 @@ glm::mat4 PixelProjection(VkExtent2D extent)
 
 OverlayRenderer::OverlayRenderer(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, VkFormat colorFormat,
-    bool encodesSrgb, std::uint32_t framesInFlight)
+    VkFormat stencilFormat, bool encodesSrgb, std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_pipelines{pipelines}, m_colorFormat{colorFormat},
-      m_encodesSrgb{encodesSrgb}, m_framesInFlight{framesInFlight}
+      m_stencilFormat{stencilFormat}, m_encodesSrgb{encodesSrgb}, m_framesInFlight{framesInFlight}
 {
 }
 
@@ -114,7 +117,27 @@ void OverlayRenderer::Init()
 	state.depthWrite = false;
 	state.blend = BlendMode::Premultiplied;
 	state.colorFormat = m_colorFormat;
+	state.stencilFormat = m_stencilFormat;
 	m_pipeline = m_pipelines.Get({"overlay", state, m_layout});
+
+	RenderState clipped = state;
+	clipped.stencilTest = true;
+	clipped.stencilCompare = VK_COMPARE_OP_EQUAL;
+	m_clippedPipeline = m_pipelines.Get({"overlay", clipped, m_layout});
+
+	RenderState mask = state;
+	mask.colorWrite = false;
+	mask.stencilTest = true;
+	mask.stencilCompare = VK_COMPARE_OP_ALWAYS;
+	mask.stencilPass = VK_STENCIL_OP_REPLACE;
+	mask.stencilWriteMask = kAllStencilBits;
+	m_maskSetPipeline = m_pipelines.Get({"overlay", mask, m_layout});
+
+	// Only what holds the reference is raised, so triangles of one mask that overlap raise a pixel
+	// once; clamped, so an Intersect past 255 deep leaves the deepest where it was.
+	mask.stencilCompare = VK_COMPARE_OP_EQUAL;
+	mask.stencilPass = VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+	m_maskIntersectPipeline = m_pipelines.Get({"overlay", mask, m_layout});
 }
 
 
@@ -135,8 +158,11 @@ void OverlayRenderer::Destroy()
 	m_retired.clear();
 	Free(m_white);
 
-	// The pipeline is the cache's.
+	// The pipelines are the cache's.
 	m_pipeline = VK_NULL_HANDLE;
+	m_clippedPipeline = VK_NULL_HANDLE;
+	m_maskSetPipeline = VK_NULL_HANDLE;
+	m_maskIntersectPipeline = VK_NULL_HANDLE;
 	if (device == VK_NULL_HANDLE)
 		return;
 	vkDestroySampler(device, m_sampler, nullptr);
@@ -220,16 +246,28 @@ void OverlayRenderer::Record(
 	const Slot &slot = m_slots.at(slotIndex);
 	if (slot.draws.empty())
 		return;
-	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
 	const VkDeviceSize offset = 0;
 	vkCmdBindVertexBuffers(commandBuffer, 0, 1, &slot.vertices.handle, &offset);
 	vkCmdBindIndexBuffer(commandBuffer, slot.indices.handle, 0, VK_INDEX_TYPE_UINT32);
 
 	const glm::mat4 projection = PixelProjection(extent);
 	const VkRect2D whole{{0, 0}, extent};
+	VkPipeline bound = VK_NULL_HANDLE;
 	for (std::size_t index = 0; index < slot.draws.size(); ++index)
 	{
 		const OverlayDraw &draw = slot.draws[index];
+
+		// A mask set afresh clears the whole frame's stencil, not its scissor's alone, so nothing of an
+		// earlier mask is left for a draw under a later, larger scissor.
+		if (draw.mask == OverlayMask::Set || draw.mask == OverlayMask::SetInverse)
+		{
+			VkClearAttachment clear{};
+			clear.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+			clear.clearValue.depthStencil.stencil =
+			    draw.mask == OverlayMask::Set ? 0u : std::uint32_t{kOverlayMaskInside};
+			const VkClearRect rect{whole, 0, 1};
+			vkCmdClearAttachments(commandBuffer, 1, &clear, 1, &rect);
+		}
 		VkRect2D scissor = whole;
 		if (draw.scissor)
 		{
@@ -249,6 +287,20 @@ void OverlayRenderer::Record(
 				continue;
 		}
 		vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+		VkPipeline pipeline = m_pipeline;
+		if (draw.mask == OverlayMask::Clipped)
+			pipeline = m_clippedPipeline;
+		else if (draw.mask == OverlayMask::Set || draw.mask == OverlayMask::SetInverse)
+			pipeline = m_maskSetPipeline;
+		else if (draw.mask == OverlayMask::Intersect)
+			pipeline = m_maskIntersectPipeline;
+		if (pipeline != bound)
+		{
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			bound = pipeline;
+		}
+		if (draw.mask != OverlayMask::None)
+			vkCmdSetStencilReference(commandBuffer, VK_STENCIL_FACE_FRONT_AND_BACK, draw.maskReference);
 		vkCmdBindDescriptorSets(
 		    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &slot.sets[index], 0,
 		    nullptr);

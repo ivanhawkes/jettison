@@ -106,6 +106,10 @@ ground --ground
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer.
 saves-de --scene $CONTENT/scene/orbit.yaml --run language|de --run saves|on
+# The clip masks' bench (ui/clip-masks.rml) over the orbit scene as it opens: overflow clipped by a
+# rounded border of two radii, and clipped while rotated, with a rounded clip in the rotated one that
+# both cut, drawn through the output pass's stencil (docs/ui.md, "The game UI").
+clip-masks --scene $CONTENT/scene/orbit.yaml --run document|ui/clip-masks.rml
 # The normal map's bench (scene/relief.yaml): the station panel's plating drawn with a tangent-space
 # normal map through its trim set, under a low sun, so the sunk seams, bevelled plates and domed rivets
 # catch the light; then the same with meshlets forced off, the panel at the level its indexed cut takes,

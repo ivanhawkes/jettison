@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -622,6 +623,9 @@ class Application final : private Shell
 	Ui::DataModel *m_pSavesModel{nullptr};
 	Ui::DocumentHandle m_savesDocument;
 	bool m_showSaves{false};
+
+	// The documents the console's document command has loaded, by path, kept open for the run.
+	std::map<std::string, Ui::DocumentHandle, std::less<>> m_consoleDocuments;
 	SavesScreen m_savesScreen;
 
 	// The warnings and errors RmlUi logged over the run, which the headless run holds at none.

@@ -1,0 +1,71 @@
+<rml>
+<head>
+	<title>Clip masks</title>
+	<!-- The clip masks' bench (the clip-masks reference view): overflow clipped by a rounded border,
+	     and clipped while rotated, with a rounded clip inside the rotated one, so its mask is the two
+	     intersected. Each fill is larger than its clip, so what is not clipped shows past its edge.
+	     RmlUi clips a transformed element by a mask only when content in its flow overflows it, as
+	     the nested clip does; an absolute element alone would not make it clip. The nested clip is
+	     positioned, so it is drawn over the backdrop, which is. -->
+	<style>
+		div { display: block; }
+		#panel {
+			position: absolute;
+			left: 40dp;
+			top: 40dp;
+			width: 600dp;
+			height: 320dp;
+			background-color: #202028;
+		}
+		.clip {
+			overflow: hidden;
+			width: 200dp;
+			height: 200dp;
+			background-color: #3060c0;
+		}
+		#rounded {
+			position: absolute;
+			left: 40dp;
+			top: 60dp;
+			border-radius: 80dp 20dp;
+		}
+		#rotated {
+			position: absolute;
+			left: 340dp;
+			top: 60dp;
+			transform: rotate(25deg);
+		}
+		#nested {
+			position: relative;
+			margin: 100dp 0dp 0dp 100dp;
+			width: 140dp;
+			height: 140dp;
+			border-radius: 70dp;
+		}
+		.fill {
+			margin: -60dp 0dp 0dp -60dp;
+			width: 320dp;
+			height: 320dp;
+			background-color: #e08020;
+		}
+		#backdrop {
+			position: absolute;
+			left: -60dp;
+			top: -60dp;
+			width: 320dp;
+			height: 320dp;
+			background-color: #e08020;
+		}
+		#nested .fill { background-color: #30b050; }
+	</style>
+</head>
+<body>
+	<div id="panel">
+		<div id="rounded" class="clip"><div class="fill"></div></div>
+		<div id="rotated" class="clip">
+			<div id="backdrop"></div>
+			<div id="nested" class="clip"><div class="fill"></div></div>
+		</div>
+	</div>
+</body>
+</rml>

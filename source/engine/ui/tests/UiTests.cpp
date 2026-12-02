@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace Jettison;
@@ -559,6 +560,54 @@ TEST_CASE("Ui: the theme set picks the base stylesheet's @media block of its nam
 	ui.SetTheme("");
 	CHECK(drawnIn(mocha));
 	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE("Ui: an element clipped by a rounded border, or rotated, clips its children by a mask")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "base/ui/clip.rml",
+	    "<rml><head><style>"
+	    "div { display: block; }"
+	    ".clip { overflow: hidden; width: 100px; height: 100px; }"
+	    "#rounded { position: absolute; border-radius: 30px; }"
+	    "#rotated { position: absolute; left: 200px; transform: rotate(20deg); }"
+	    "#nested { margin: 50px 0px 0px 50px; border-radius: 30px; }"
+	    ".fill { margin: -20px 0px 0px -20px; width: 160px; height: 160px; background-color: #e08020; }"
+	    "</style></head><body>"
+	    "<div id=\"rounded\" class=\"clip\"><div class=\"fill\"/></div>"
+	    "<div id=\"rotated\" class=\"clip\">"
+	    "<div id=\"nested\" class=\"clip\"><div class=\"fill\"/></div></div>"
+	    "</body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.Show(ui.LoadDocument("ui/clip.rml"));
+	ui.Update(0.0);
+	CHECK(ui.Problems() == 0);
+
+	// The rounded element's mask, set, and its fill drawn under it, and scissored to it too. Then the
+	// rotated element's, set when its child is drawn, which has no background, and for the fill the
+	// nested element's rounded mask intersected with the rotated square: no scissor, since the
+	// rotated element's is projected elsewhere, and every draw moved by the rotation.
+	using Render::OverlayMask;
+	const std::vector<Render::OverlayDraw> &draws = ui.Overlay().Draws();
+	const std::array<std::pair<OverlayMask, int>, 6> expected{{
+	    {OverlayMask::Set, 1},
+	    {OverlayMask::Clipped, 1},
+	    {OverlayMask::Set, 1},
+	    {OverlayMask::Set, 1},
+	    {OverlayMask::Intersect, 1},
+	    {OverlayMask::Clipped, 2},
+	}};
+	REQUIRE(draws.size() == expected.size());
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		CAPTURE(index);
+		CHECK(draws[index].mask == expected[index].first);
+		CHECK(draws[index].maskReference == expected[index].second);
+		CHECK(draws[index].scissor.has_value() == (index < 2));
+		CHECK(draws[index].transform.has_value() == (index >= 2));
+	}
 }
 
 

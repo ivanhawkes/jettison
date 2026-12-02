@@ -242,13 +242,14 @@ post-processing](rendering-effects.md).
 
 **What remains.**
 
-- RmlUi's clip masks: an element with `overflow` clipped by a rounded border, or clipped while
-  transformed. They want a stencil in the output pass, which draws the UI into the swapchain without
-  the depth target's stencil.
 - RmlUi's layers, filters and shaders (`filter`, `backdrop-filter`, `mask-image`, gradients drawn as
   shaders), which want render targets of their own, as the post chain's are.
 
 Until then RmlUi's defaults draw nothing for them, and no screen uses them.
+
+**What exists.** RmlUi's geometry, textures, scissor and transforms drawn through `Render::Overlay`;
+its clip masks, for overflow clipped by a rounded border or while transformed, through a stencil of
+the output pass's own (`Render::OverlayMask`).
 
 **Feature doc:** [UI, input and localisation](ui.md).
 
@@ -274,7 +275,8 @@ Until then RmlUi's defaults draw nothing for them, and no screen uses them.
 - A transparent part of an outlined shape (a canopy) in the outline. It is not in the depth prepass,
   so the outline runs round the opaque parts alone.
 - A pick read from the object IDs under the mouse; the physics ray answers it.
-- The game UI and the dev tools under a mask. The output pass draws them without the stencil.
+- The game UI and the dev tools under a mask. The output pass draws them without the scene's
+  stencil.
 - Ambient occlusion at half the frame's size, or kept from frame to frame, should a measured frame
   want it cheaper.
 

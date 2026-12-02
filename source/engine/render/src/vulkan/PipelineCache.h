@@ -81,6 +81,10 @@ struct RenderState
 	std::uint8_t stencilCompareMask{0xff};
 	std::uint8_t stencilWriteMask{0};
 	BlendMode blend{BlendMode::Opaque};
+
+	// Off for a draw into the stencil alone that still has the rendering's colour attachment, such as
+	// the UI's clip mask.
+	bool colorWrite{true};
 	VkFormat colorFormat{VK_FORMAT_UNDEFINED};
 
 	// A second colour target, written as it is, never blended: the depth prepass's object IDs.

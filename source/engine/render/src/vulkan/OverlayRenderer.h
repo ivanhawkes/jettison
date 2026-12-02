@@ -23,10 +23,11 @@ class OverlayRenderer
 {
   public:
 	// The pass draws into one single-sampled attachment of colorFormat, which encodes sRGB itself
-	// when encodesSrgb is set.
+	// when encodesSrgb is set, with a stencil of stencilFormat for the clip mask, cleared to 0 as the
+	// pass begins.
 	OverlayRenderer(
 	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, VkFormat colorFormat,
-	    bool encodesSrgb, std::uint32_t framesInFlight);
+	    VkFormat stencilFormat, bool encodesSrgb, std::uint32_t framesInFlight);
 
 	OverlayRenderer(const OverlayRenderer &) = delete;
 
@@ -87,6 +88,7 @@ class OverlayRenderer
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	PipelineCache &m_pipelines;
 	VkFormat m_colorFormat{VK_FORMAT_UNDEFINED};
+	VkFormat m_stencilFormat{VK_FORMAT_UNDEFINED};
 	bool m_encodesSrgb{false};
 	std::uint32_t m_framesInFlight{0};
 
@@ -95,6 +97,12 @@ class OverlayRenderer
 	VkDescriptorPool m_pool{VK_NULL_HANDLE};
 	VkSampler m_sampler{VK_NULL_HANDLE};
 	PipelineRef m_pipeline;
+
+	// A draw under the clip mask, and the mask's draws: a Set or SetInverse writing its reference,
+	// an Intersect raising what holds its reference.
+	PipelineRef m_clippedPipeline;
+	PipelineRef m_maskSetPipeline;
+	PipelineRef m_maskIntersectPipeline;
 	DeviceTexture m_white;
 	std::map<OverlayTextureId, DeviceTexture> m_textures;
 	std::vector<Retired> m_retired;

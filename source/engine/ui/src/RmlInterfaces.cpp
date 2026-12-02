@@ -537,4 +537,28 @@ void RenderInterface::SetTransform(const Rml::Matrix4f *transform)
 	// Column-major, as GLM is (RMLUI_MATRIX_ROW_MAJOR is off).
 	m_overlay.SetTransform(transform ? std::optional{glm::make_mat4(transform->data())} : std::nullopt);
 }
+
+
+void RenderInterface::EnableClipMask(bool enable)
+{
+	m_overlay.EnableClipMask(enable);
+}
+
+
+void RenderInterface::RenderToClipMask(
+    Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation)
+{
+	const auto found = m_geometry.find(geometry);
+	if (found == m_geometry.end())
+		return;
+	Render::OverlayMask mask = Render::OverlayMask::Set;
+	switch (operation)
+	{
+		case Rml::ClipMaskOperation::Set: mask = Render::OverlayMask::Set; break;
+		case Rml::ClipMaskOperation::SetInverse: mask = Render::OverlayMask::SetInverse; break;
+		case Rml::ClipMaskOperation::Intersect: mask = Render::OverlayMask::Intersect; break;
+	}
+	m_overlay.DrawClipMask(
+	    mask, found->second.vertices, found->second.indices, {translation.x, translation.y});
+}
 } // namespace Jettison::Ui::Detail

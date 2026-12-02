@@ -5,10 +5,12 @@
 #include <array>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using Jettison::Render::kNoOverlayTexture;
 using Jettison::Render::Overlay;
+using Jettison::Render::OverlayMask;
 using Jettison::Render::OverlayRect;
 using Jettison::Render::OverlayTexture;
 using Jettison::Render::OverlayVertex;
@@ -77,6 +79,62 @@ TEST_CASE("Overlay: a draw keeps the scissor and the transform in force when it 
 	overlay.Clear();
 	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
 	CHECK_FALSE(overlay.Draws()[0].scissor.has_value());
+}
+
+
+TEST_CASE("Overlay: the clip mask's draws set, invert and narrow it, and the draws under it test it")
+{
+	Overlay overlay;
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+
+	// Enabled before any mask is drawn, it holds the whole frame: the stencil's 0.
+	overlay.EnableClipMask(true);
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+	overlay.DrawClipMask(OverlayMask::Set, kQuad, kQuadIndices, {});
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+	overlay.DrawClipMask(OverlayMask::Intersect, kQuad, kQuadIndices, {});
+	overlay.DrawClipMask(OverlayMask::Intersect, kQuad, kQuadIndices, {});
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+	overlay.DrawClipMask(OverlayMask::SetInverse, kQuad, kQuadIndices, {});
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+	overlay.EnableClipMask(false);
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+
+	const auto &draws = overlay.Draws();
+	REQUIRE(draws.size() == 10);
+	const std::array<std::pair<OverlayMask, int>, 10> expected{{
+	    {OverlayMask::None, 0},
+	    {OverlayMask::Clipped, 0},
+	    {OverlayMask::Set, 1},
+	    {OverlayMask::Clipped, 1},
+	    {OverlayMask::Intersect, 1},
+	    {OverlayMask::Intersect, 2},
+	    {OverlayMask::Clipped, 3},
+	    {OverlayMask::SetInverse, 0},
+	    {OverlayMask::Clipped, 1},
+	    {OverlayMask::None, 1},
+	}};
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		CAPTURE(index);
+		CHECK(draws[index].mask == expected[index].first);
+		CHECK(draws[index].maskReference == expected[index].second);
+	}
+
+	// A mask of no triangles still clears the mask, so it is kept; only the mask's own operations
+	// draw into it.
+	overlay.DrawClipMask(OverlayMask::Set, kQuad, {}, {});
+	CHECK(overlay.Draws().size() == 11);
+	CHECK(overlay.Draws().back().indexCount == 0);
+	CHECK_THROWS_AS(
+	    overlay.DrawClipMask(OverlayMask::Clipped, kQuad, kQuadIndices, {}), std::invalid_argument);
+
+	// Clearing goes back to no mask.
+	overlay.EnableClipMask(true);
+	overlay.Clear();
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+	CHECK(overlay.Draws()[0].mask == OverlayMask::None);
+	CHECK(overlay.Draws()[0].maskReference == 0);
 }
 
 

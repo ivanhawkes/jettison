@@ -293,6 +293,9 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 		blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
 	}
 
+	if (!state.colorWrite)
+		blendAttachment.colorWriteMask = 0;
+
 	// The second target, when there is one, takes what is written whole.
 	VkPipelineColorBlendAttachmentState secondAttachment{};
 	secondAttachment.colorWriteMask = blendAttachment.colorWriteMask;

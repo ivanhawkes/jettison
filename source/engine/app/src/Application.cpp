@@ -492,6 +492,26 @@ Application::Application(
 	    });
 
 	m_console.RegisterCommand(
+	    "document",
+	    "Shows a UI document by its path in the asset tree, loaded the first time, or hides it: "
+	    "document <path> [on|off]",
+	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.empty() || arguments.size() > 2 ||
+		        (arguments.size() == 2 && arguments[1] != "on" && arguments[1] != "off"))
+			    throw std::invalid_argument{"takes a document's path, and on or off"};
+		    if (!m_pUi)
+			    throw std::runtime_error{"this run has no UI"};
+		    auto found = m_consoleDocuments.find(arguments[0]);
+		    if (found == m_consoleDocuments.end())
+			    found =
+			        m_consoleDocuments.emplace(arguments[0], m_pUi->LoadDocument(arguments[0])).first;
+		    if (arguments.size() == 2 && arguments[1] == "off")
+			    m_pUi->Hide(found->second);
+		    else
+			    m_pUi->Show(found->second);
+	    });
+	m_console.RegisterCommand(
 	    "volume",
 	    "Sets a bus's volume and saves the settings, or says what the volumes are: volume [bus] [0 to "
 	    "4], a bus being master, music, effects, ui or voice",

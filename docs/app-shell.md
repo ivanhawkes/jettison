@@ -282,6 +282,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `quit` | Ends the run |
 | `save [name]`, `load [name]` | Saves or loads by name, `quicksave` by default ([persistence](persistence.md#saving-in-the-shell)) |
 | `saves [on or off]` | Lists the saves, or shows or hides their screen |
+| `document <path> [on or off]` | Shows a UI document by its path in the asset tree, loaded the first time and kept for the run, or hides it ([the game UI](ui.md#the-game-ui)) |
 | `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |
 | `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or lists them |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |

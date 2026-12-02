@@ -511,6 +511,10 @@ class Renderer
 		// Depth of field's blur, at half the frame's size.
 		Target depthOfField;
 		VkExtent2D depthOfFieldExtent{0, 0};
+		// The UI's clip mask, single-sampled at the swapchain's size: cleared as the output pass
+		// begins and never stored.
+		Image uiStencil{};
+		VkImageView uiStencilView{VK_NULL_HANDLE};
 	};
 
 	void CreateLayouts();
@@ -1092,6 +1096,7 @@ class Renderer
 	PassResource m_depthOfFieldResource;
 	PassResource m_hdrResource;
 	PassResource m_swapchainResource;
+	PassResource m_uiStencilResource;
 	PassResource m_clusterBoundsResource;
 	PassResource m_clusterGridResource;
 	PassResource m_lightIndicesResource;
@@ -1128,6 +1133,7 @@ class Renderer
 	std::filesystem::path m_screenshotRequest;
 
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};
+	VkFormat m_uiStencilFormat{VK_FORMAT_UNDEFINED};
 	Targets m_targets;
 	float m_exposure{1.0f};
 	glm::vec3 m_fadeColor{0.0f};

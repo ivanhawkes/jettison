@@ -163,9 +163,9 @@ struct DecodedImage
 void RegisterImageLoader(Resource::ResourceManager &resources);
 
 // RmlUi's drawing, recorded into the overlay: geometry compiled once and kept here, appended to the
-// overlay each time it is drawn; textures held by the overlay, which the renderer uploads. Clip masks,
-// layers, filters and shaders are left at RmlUi's defaults, which draw nothing for them
-// (docs/roadmap.md, J23).
+// overlay each time it is drawn; textures held by the overlay, which the renderer uploads; clip masks
+// drawn into the overlay's stencil (Render::OverlayMask). Layers, filters and shaders are left at
+// RmlUi's defaults, which draw nothing for them (docs/roadmap.md, J23).
 class RenderInterface final : public Rml::RenderInterface
 {
   public:
@@ -206,6 +206,12 @@ class RenderInterface final : public Rml::RenderInterface
 	void SetScissorRegion(Rml::Rectanglei region) override;
 
 	void SetTransform(const Rml::Matrix4f *transform) override;
+
+	void EnableClipMask(bool enable) override;
+
+	void RenderToClipMask(
+	    Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry,
+	    Rml::Vector2f translation) override;
 
 	std::size_t GeometryCount() const
 	{

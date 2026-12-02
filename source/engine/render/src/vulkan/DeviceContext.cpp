@@ -820,6 +820,16 @@ VkFormat DeviceContext::FindShadowFormat()
 }
 
 
+VkFormat DeviceContext::FindStencilFormat()
+{
+	// S8_UINT is optional in Vulkan; the specification's required formats give every device one of
+	// the other two as an attachment.
+	return FindSupportedFormat(
+	    {VK_FORMAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT},
+	    VK_IMAGE_TILING_OPTIMAL, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+}
+
+
 VkPresentModeKHR DeviceContext::FindSupportedPresentMode(const std::vector<VkPresentModeKHR> candidates)
 {
 	uint32_t availableCount = 0;

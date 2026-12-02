@@ -167,7 +167,8 @@ The dev tools' ImGui faces are not checked: developer text stays English.
 
 **Drawing.** RmlUi's compiled geometry stays in the UI and is copied into a `Render::Overlay`
 (`render/Overlay.h`) each time it is drawn. The overlay is a plain draw list: vertices in the
-frame's pixels, indices, and draws with a translation, a scissor and an optional transform. Textures
+frame's pixels, indices, and draws with a translation, a scissor, an optional transform and a clip
+mask (below). Textures
 (a font's glyph atlas, an image) are held by identifiers the overlay never gives out twice, so a
 draw cannot name a removed texture's successor. Because the overlay names no device and no UI
 library, the UI's suite reads what a document drew with no GPU. The renderer draws the overlay in
@@ -180,8 +181,22 @@ Colours arrive as a stylesheet gives them: encoded sRGB, with alpha premultiplie
 multiplied and filtered as encoded, as a browser does. On an sRGB swapchain the fragment shader
 decodes the colour before it is written, so blending happens in linear light; a browser blends the
 encoded values, which leaves the half-covered edge of light text on dark a little brighter here.
-Clip masks, layers, filters and shaders are left to RmlUi's defaults, which draw nothing for them
+Layers, filters and shaders are left to RmlUi's defaults, which draw nothing for them
 ([J23](roadmap.md#j23)).
+
+**Clipping.** RmlUi clips an element's overflow by the scissor where a rectangle holds it, and by a
+clip mask where one cannot: an element with a rounded border, or a transformed one, whose scissor
+would be projected elsewhere. A transformed element is clipped by its mask only when content in its
+flow overflows it; an absolutely positioned child alone does not make it clip. The mask is a stencil
+the output pass holds for the UI alone (`ui-stencil`, single-sampled at the swapchain's size,
+`S8_UINT` where the device has it and a depth format's stencil where not), cleared to 0 as the pass
+begins. A mask draw (`Render::OverlayMask`) writes the stencil and no colour: `Set` clears it and
+writes 1 inside its geometry, `SetInverse` clears it to 1 and writes 0, and `Intersect` raises by
+one what holds the current value inside its geometry, so each nested clip is a value higher. A draw
+under the mask is drawn where the stencil holds the value the last mask draw left, and the scissor
+still applies. The dev tools are drawn in a rendering of their own after the overlay, without the
+stencil, which ImGui's pipelines do not declare. The test content's `ui/clip-masks.rml`, shown with
+the console's `document`, is the `clip-masks` reference view.
 
 **Images.** A document's image (`<img src>`) is read and decoded on the I/O worker by the
 [resource manager](files-and-mods.md#resources) the shell gives the UI, which registers the loader
@@ -651,7 +666,7 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
 
 - Right-to-left and shaped scripts, and a first-start language from the platform:
   [J15](roadmap.md#j15).
-- RmlUi's clip masks, layers, filters and shaders draw nothing: [J23](roadmap.md#j23).
+- RmlUi's layers, filters and shaders draw nothing: [J23](roadmap.md#j23).
 - The palette as a player setting on a game's own settings screen: [J26](roadmap.md#j26).
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
 - A key tapped and released inside one frame can be missed, since the shell polls the actions.

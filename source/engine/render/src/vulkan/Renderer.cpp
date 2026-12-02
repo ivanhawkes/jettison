@@ -246,6 +246,7 @@ void Renderer::Init()
 		throw std::runtime_error("the HDR target needs a multisampled colour and depth attachment");
 	m_depthFormat = m_pDeviceContext->FindDepthFormat();
 	m_shadowFormat = m_pDeviceContext->FindShadowFormat();
+	m_uiStencilFormat = m_pDeviceContext->FindStencilFormat();
 	m_pPipelines = std::make_unique<PipelineCache>(m_pDeviceContext, m_assets);
 	m_pMaterials = std::make_unique<MaterialCache>(
 	    m_pDeviceContext, m_assets, m_resources, *m_pPipelines, kFramesInFlight);
@@ -283,8 +284,8 @@ void Renderer::Init()
 	WritePostSets();
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
-	    m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_pSwapchain->EncodesSrgb(),
-	    kFramesInFlight);
+	    m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat,
+	    m_pSwapchain->EncodesSrgb(), kFramesInFlight);
 	m_pOverlay->Init();
 	CreateRenderFinishedSemaphores();
 }
@@ -663,6 +664,7 @@ void Renderer::CreatePassList()
 	m_floodResources[1] = m_passes.AddImage("flood-b");
 	m_depthOfFieldResource = m_passes.AddImage("depth-of-field");
 	m_swapchainResource = m_passes.AddImage("swapchain");
+	m_uiStencilResource = m_passes.AddImage("ui-stencil");
 	m_clusterBoundsResource = m_passes.AddBuffer("cluster-bounds");
 	m_clusterGridResource = m_passes.AddBuffer("cluster-grid");
 	m_lightIndicesResource = m_passes.AddBuffer("light-indices");
@@ -813,7 +815,8 @@ void Renderer::CreatePassList()
 	     {m_resolvedStencilResource, Usage::StencilRead},
 	     {m_depthOfFieldResource, Usage::SampledFragment},
 	     {m_resolvedDepthResource, Usage::SampledFragment},
-	     {m_swapchainResource, Usage::ColorAttachment}});
+	     {m_swapchainResource, Usage::ColorAttachment},
+	     {m_uiStencilResource, Usage::StencilAttachment}});
 
 	// The cluster check's copy. It is in every frame's plan, checked or not, and records its copies
 	// only when the check is on: the plan the gate's synchronization validation runs is then the
@@ -923,6 +926,16 @@ void Renderer::CreateTargets()
 	m_targets.depthOfField = target(
 	    m_targets.depthOfFieldExtent, VK_SAMPLE_COUNT_1_BIT, kHdrFormat, kRenderedAndRead,
 	    "depth-of-field");
+
+	// A view of every aspect the format has, as the depth target's: a depth beside the stencil where
+	// the device has no stencil alone, which nothing reads.
+	m_targets.uiStencil = m_pDeviceContext->CreateImage(
+	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, m_uiStencilFormat,
+	    VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, "ui-stencil");
+	m_targets.uiStencilView = m_pDeviceContext->CreateImageView(
+	    m_targets.uiStencil.handle, m_uiStencilFormat,
+	    m_uiStencilFormat == VK_FORMAT_S8_UINT ? VK_IMAGE_ASPECT_STENCIL_BIT : kDepthStencil, 1);
+	m_pDeviceContext->SetDebugName(m_targets.uiStencilView, "ui-stencil-view");
 }
 
 
@@ -978,11 +991,13 @@ void Renderer::DestroyTargets()
 	vkDestroyImageView(device, m_targets.resolvedView, nullptr);
 	vkDestroyImageView(device, m_targets.resolvedStencilView, nullptr);
 	vkDestroyImageView(device, m_targets.resolvedDepthView, nullptr);
+	vkDestroyImageView(device, m_targets.uiStencilView, nullptr);
 	m_pDeviceContext->DestroyImage(m_targets.hdr);
 	m_pDeviceContext->DestroyImage(m_targets.depth);
 	m_pDeviceContext->DestroyImage(m_targets.hdrMsaa);
 	m_pDeviceContext->DestroyImage(m_targets.opaqueCopy);
 	m_pDeviceContext->DestroyImage(m_targets.resolved);
+	m_pDeviceContext->DestroyImage(m_targets.uiStencil);
 	destroy(m_targets.normals);
 	destroy(m_targets.objectIds);
 	destroy(m_targets.access);
@@ -1469,6 +1484,7 @@ void Renderer::CreatePipelines()
 
 	RenderState output = post;
 	output.colorFormat = m_pSwapchain->GetImageFormat();
+	output.stencilFormat = m_uiStencilFormat;
 	m_outputPipeline = m_pPipelines->Get({"output", output, m_postLayout});
 }
 
@@ -3305,6 +3321,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 	bound[m_hdrResource.index] = {m_targets.hdr.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_uiStencilResource.index] = {m_targets.uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
 	bound[m_clusterBoundsResource.index] = {VK_NULL_HANDLE, 0, m_clusterBounds.handle};
 	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
 	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
@@ -4046,12 +4063,22 @@ void Renderer::RecordOutput(
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 
+	// The UI's clip mask, which the overlay's mask draws write and its clipped draws test.
+	VkRenderingAttachmentInfo stencil{};
+	stencil.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	stencil.imageView = m_targets.uiStencilView;
+	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
+	stencil.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	stencil.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	stencil.clearValue.depthStencil = {0.0f, 0};
+
 	VkRenderingInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
 	rendering.renderArea = {{0, 0}, m_targets.extent};
 	rendering.layerCount = 1;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachments = &color;
+	rendering.pStencilAttachment = &stencil;
 
 	vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
@@ -4070,8 +4097,13 @@ void Renderer::RecordOutput(
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
 
 	// The UI goes over the scene after exposure, single-sampled, in the swapchain's format: the game's
-	// overlay, then the dev tools over it.
+	// overlay, then the dev tools over it, in a rendering of their own without the stencil, which
+	// ImGui's pipelines do not declare.
 	m_pOverlay->Record(commandBuffer, m_currentFrame, m_targets.extent);
+	vkCmdEndRendering(commandBuffer);
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	rendering.pStencilAttachment = nullptr;
+	vkCmdBeginRendering(commandBuffer, &rendering);
 	imguiRenderer.RenderDrawData(commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }
