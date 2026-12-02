@@ -228,7 +228,8 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 			};
 			for (const Waits &other : before)
 			{
-				if (other.failed || other.missing.empty() || !std::ranges::all_of(other.missing, coming))
+				if (other.failed || other.missing.empty() ||
+				    !std::ranges::all_of(other.missing, coming))
 					continue;
 				for (const std::uint32_t pageIndex : other.held)
 					if (CanEvict(model.pages[pageIndex]) &&
