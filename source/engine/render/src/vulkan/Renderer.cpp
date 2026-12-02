@@ -1906,8 +1906,9 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				    continue;
 			    }
 			    const std::uint64_t key = DrawKey(draws[drawIndex]);
-			    const std::uint64_t model =
-			        (draws[drawIndex].part & kLevelGroupPart) != 0 ? 0 : draws[drawIndex].model->m_serial;
+			    const std::uint64_t model = (draws[drawIndex].part & kLevelGroupPart) != 0
+			                                    ? 0
+			                                    : draws[drawIndex].model->m_serial;
 			    m_entityLods[drawIndex].key = key;
 			    m_entityLods[drawIndex].model = model;
 			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key &&
@@ -1979,12 +1980,13 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    // level is another model's, whose levels are not this one's.
 			    entry.drawnModel = draw.model->m_serial;
 			    const auto levels = static_cast<std::uint32_t>(draw.model->m_lods.size());
-			    const bool mine = last.drawnModel == draw.model->m_serial && last.change.drawn < levels &&
+			    const bool mine = last.drawnModel == draw.model->m_serial &&
+			                      last.change.drawn < levels &&
 			                      (last.change.from == kNoLevel || last.change.from < levels);
 			    entry.change = ChangeLevel(
-			        mine ? last.change : LevelChange{},
-			        std::max(wanted, draw.model->FinestLoaded()), draw.model->FinestLoaded(),
-			        m_presentationTime, newlyShown, m_fadeInSeconds, draw.Deformed());
+			        mine ? last.change : LevelChange{}, std::max(wanted, draw.model->FinestLoaded()),
+			        draw.model->FinestLoaded(), m_presentationTime, newlyShown, m_fadeInSeconds,
+			        draw.Deformed());
 			    m_drawLods[drawIndex] = entry.change.drawn;
 			    m_drawFromLods[drawIndex] = entry.change.from;
 			    m_drawLevelFades[drawIndex] = entry.change.fade;
