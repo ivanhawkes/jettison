@@ -7,8 +7,10 @@ version: 1
 # Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
 fades: true
 parameters:
+  # Each channel 0 to 1, as glTF's baseColorFactor.
   - name: baseColor
     default: [1, 1, 1, 1]
+    range: [0, 1]
   # rgb: colour, a: intensity in the HDR target's linear units.
   - name: emissive
     default: [0, 0, 0, 0]
@@ -16,6 +18,8 @@ parameters:
   # blue and green channels, as glTF packs them.
   - name: metallicRoughness
     default: [0, 0.6, 0, 0]
+    components: 2
+    range: [0, 1]
   # x: the normal map's scale, glTF's normalTexture.scale: how far it tilts the surface, 1 as authored.
   - name: normalScale
     default: [1, 0, 0, 0]
@@ -25,9 +29,11 @@ parameters:
   # x: KHR_materials_emissive_strength, which multiplies emissive's intensity.
   - name: emissiveStrength
     default: [1, 0, 0, 0]
-  # x: KHR_materials_ior, the index of refraction.
+  # x: KHR_materials_ior, the index of refraction, 1 or more.
   - name: ior
     default: [1.5, 0, 0, 0]
+    components: 1
+    range: [1, 1000]
   # rgb: KHR_materials_specular's specularColorFactor, a: its specularFactor.
   - name: specular
     default: [1, 1, 1, 1]
@@ -38,12 +44,15 @@ parameters:
   # rgb: KHR_materials_sheen's sheenColorFactor, a: its sheenRoughnessFactor.
   - name: sheen
     default: [0, 0, 0, 0]
+    range: [0, 1]
   # x: KHR_materials_anisotropy's anisotropyStrength, y: its anisotropyRotation in radians.
   - name: anisotropy
     default: [0, 0, 0, 0]
   # x: KHR_materials_transmission's transmissionFactor.
   - name: transmission
     default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
   # x: KHR_materials_volume's thicknessFactor, in metres: the model's own units, which a
   # transform that scales the model does not scale here.
   - name: thickness
@@ -55,6 +64,7 @@ parameters:
   # diffuseTransmissionFactor.
   - name: diffuseTransmission
     default: [1, 1, 1, 0]
+    range: [0, 1]
   # The wrinkles (docs/characters.md, "Wrinkle maps"), the WRINKLES variant's: x to w, the wrinkle map
   # (0 to 2, wrinkle0 to wrinkle2) whose creases each mask's four regions fade in, wrinkleMask0's in x.
   - name: wrinkleMasks
@@ -78,6 +88,8 @@ parameters:
   # the base colour's alpha of what is behind it. The cook gives it from a glTF material's alphaMode.
   - name: alphaBlend
     default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White

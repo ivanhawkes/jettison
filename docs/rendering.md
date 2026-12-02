@@ -328,6 +328,14 @@ session hours long animates as smoothly as its first minute.
 A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its parameters (vec4s, with
 defaults), its texture slots (each with a fallback: white, black or a flat normal) and its blend,
 opaque or transparent. A material is checked against its program when it loads, not when it draws.
+A parameter may declare `range: [min, max]`, the least and greatest of each of its first
+`components` (1 to 4, default 4): a material's value, or an animated parameter's `from` or `to`,
+outside it, or any component not finite, is refused naming the material file and the parameter
+(`ResolveMaterial`), a component that equals the parameter's default excepted so an infinite default
+can be restated. A parameter with no range takes any finite value. A range that is not finite or has
+its minimum above its maximum, or a default outside it, is refused when the program is read. The
+shipped programs' ranges (`mesh.program.yaml`'s `ior`: `components: 1`, `range: [1, 1000]`) are those of the cook's checks of a glTF material (`Geometry::GltfFile`), for
+the factors that have an upper bound.
 Every scene program shares one layout. Its texture slots, up to 32 (`kMaterialTextureSlots`,
 the program format's limit), and up to 32 parameters (`kMaxMaterialParameters`) are a block in the frame's material
 buffer: an index into the texture table for each slot, then the mesh's sets it reads, two vec4s

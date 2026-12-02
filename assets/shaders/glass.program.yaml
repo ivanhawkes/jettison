@@ -11,9 +11,13 @@ parameters:
   # what its surface reflects; a: unused.
   - name: tint
     default: [0.92, 0.94, 0.95, 1]
+    components: 3
+    range: [0, 1]
   # x: perceptual roughness.
   - name: surface
     default: [0.04, 0, 0, 0]
+    components: 1
+    range: [0, 1]
   # rgb: colour, a: intensity in the HDR target's linear units.
   - name: emissive
     default: [0, 0, 0, 0]

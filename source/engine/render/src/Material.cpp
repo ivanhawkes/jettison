@@ -1,6 +1,7 @@
 #include <jettison/render/Material.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <stdexcept>
 
@@ -28,7 +29,9 @@ void RegisterTypes()
 		Scene::RegisterWave();
 		RegisterType<ProgramParameter>("Render.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
-		    .Field<&ProgramParameter::defaultValue>("default", Attribute::Saved);
+		    .Field<&ProgramParameter::defaultValue>("default", Attribute::Saved)
+		    .Field<&ProgramParameter::components>("components", Attribute::Saved)
+		    .Field<&ProgramParameter::range>("range", Attribute::Saved);
 		RegisterType<ProgramTexture>("Render.ProgramTexture")
 		    .Field<&ProgramTexture::name>("name", Attribute::Saved)
 		    .Field<&ProgramTexture::fallback>("fallback", Attribute::Saved);
@@ -100,6 +103,25 @@ std::string_view TextureName(const ProgramTexture &texture)
 }
 
 
+// Whether a program's parameter takes a value: each component finite, and the ones it uses within its
+// range, but for a component that is the default's.
+bool Admits(const ProgramParameter &parameter, const glm::vec4 &value)
+{
+	for (glm::length_t component = 0; component < 4; ++component)
+	{
+		const float given = value[component];
+		if (given == parameter.defaultValue[component])
+			continue;
+		const bool outside =
+		    parameter.range && component < static_cast<glm::length_t>(parameter.components) &&
+		    (given < parameter.range->x || given > parameter.range->y);
+		if (!std::isfinite(given) || outside)
+			return false;
+	}
+	return true;
+}
+
+
 template <typename T, typename Name>
 std::size_t IndexOf(const std::vector<T> &items, std::string_view wanted, Name name)
 {
@@ -125,6 +147,28 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 		    "has more than " + std::to_string(kMaterialTextureSlots) + " texture slots");
 	RefuseRepeats(program.parameters, ParameterName, "Program", name, "parameter");
 	RefuseRepeats(program.textures, TextureName, "Program", name, "texture slot");
+	for (const ProgramParameter &parameter : program.parameters)
+	{
+		if (parameter.components < 1 || parameter.components > kMaxParameterComponents)
+			Refuse(
+			    "Program", name,
+			    "parameter '" + parameter.name + "' uses " + std::to_string(parameter.components) +
+			        " components, not 1 to " + std::to_string(kMaxParameterComponents));
+		if (!parameter.range)
+			continue;
+		if (!std::isfinite(parameter.range->x) || !std::isfinite(parameter.range->y) ||
+		    parameter.range->x > parameter.range->y)
+			Refuse(
+			    "Program", name,
+			    "parameter '" + parameter.name + "' has a range that is not finite or not ordered");
+		for (glm::length_t component = 0; component < static_cast<glm::length_t>(parameter.components);
+		     ++component)
+			if (!(parameter.defaultValue[component] >= parameter.range->x &&
+			      parameter.defaultValue[component] <= parameter.range->y))
+				Refuse(
+				    "Program", name,
+				    "parameter '" + parameter.name + "' has a default outside its range");
+	}
 	if (program.variants.size() > kMaxProgramVariants)
 		Refuse("Program", name, "has more than " + std::to_string(kMaxProgramVariants) + " variants");
 	RefuseRepeats(
@@ -213,12 +257,29 @@ ResolvedMaterial ResolveMaterial(
 			    "program '" + material.program + "' has no parameter '" + wanted + "'");
 		return index;
 	};
+	const auto refuseOutside = [&](std::size_t index, const std::string &what)
+	{
+		Refuse(
+		    "Material", name,
+		    what + " '" + program.parameters[index].name +
+		        "' is not finite or is outside its program's range");
+	};
 	for (const MaterialParameter &parameter : material.parameters)
-		resolved.parameters[parameterIndex(parameter.name)] = parameter.value;
+	{
+		const std::size_t index = parameterIndex(parameter.name);
+		if (!Admits(program.parameters[index], parameter.value))
+			refuseOutside(index, "parameter");
+		resolved.parameters[index] = parameter.value;
+	}
 	for (const AnimatedParameter &animated : material.animated)
+	{
+		const std::size_t index = parameterIndex(animated.name);
+		if (!Admits(program.parameters[index], animated.from) ||
+		    !Admits(program.parameters[index], animated.to))
+			refuseOutside(index, "animated parameter");
 		resolved.animations.push_back(
-		    {parameterIndex(animated.name), animated.wave, animated.period, animated.phase,
-		     animated.from, animated.to});
+		    {index, animated.wave, animated.period, animated.phase, animated.from, animated.to});
+	}
 	for (const MaterialTexture &texture : material.textures)
 	{
 		const std::size_t binding = IndexOf(program.textures, texture.slot, TextureName);

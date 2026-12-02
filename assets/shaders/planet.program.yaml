@@ -8,6 +8,7 @@ fades: true
 parameters:
   - name: baseColor
     default: [1, 1, 1, 1]
+    range: [0, 1]
   # x: multiplies the roughness map, y: the normal map's strength.
   - name: surface
     default: [1, 1, 0, 0]

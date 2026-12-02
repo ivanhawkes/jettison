@@ -8,10 +8,13 @@ fades: true
 parameters:
   - name: baseColor
     default: [1, 1, 1, 1]
+    range: [0, 1]
   - name: emissive
     default: [0, 0, 0, 0]
   - name: metallicRoughness
     default: [0, 0.6, 0, 0]
+    components: 2
+    range: [0, 1]
   # x: texture repeats per metre of the object, y: how sharply the projections blend (1 or more).
   - name: triplanar
     default: [1, 4, 0, 0]

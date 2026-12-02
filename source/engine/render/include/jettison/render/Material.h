@@ -27,6 +27,7 @@ namespace Jettison::Render
 // table is one descriptor array, so the slot count is not the descriptor layout's.
 constexpr std::size_t kMaterialTextureSlots = 32;
 constexpr std::size_t kMaxMaterialParameters = 32;
+constexpr std::uint32_t kMaxParameterComponents = 4;
 // A program's variants are bits of one 32-bit mask (ProgramVariant).
 constexpr std::size_t kMaxProgramVariants = 32;
 constexpr std::uint32_t kMaterialFormatVersion = 1;
@@ -41,10 +42,17 @@ enum class TextureFallback : std::uint8_t
 	FlatNormal,
 };
 
+// A parameter is a vec4 of which a program may use only the first `components`. The `range`, when it
+// has one, is the least and greatest value of each of those components (a material's value, and an
+// animated one's from and to, outside it is refused); with none, they may be any finite number. A
+// component equal to the default is always taken, so an infinite default (a volume's attenuation
+// distance) can be restated.
 struct ProgramParameter
 {
 	std::string name;
 	glm::vec4 defaultValue{0.0f};
+	std::uint32_t components{kMaxParameterComponents};
+	std::optional<glm::vec2> range;
 };
 
 struct ProgramTexture
@@ -150,7 +158,8 @@ struct MaterialDefinition
 
 // Read and written through Serialise::YamlArchive; reading also checks what the format alone does
 // not: a program is named, names are not repeated, periods are positive, a program is within the
-// format's limits, and its variants name its own parameters and slots. Throws
+// format's limits, its parameters' ranges are finite, ordered and hold their defaults, and its
+// variants name its own parameters and slots. Throws
 // Serialise::FormatError naming the file.
 ProgramDefinition ReadProgram(std::string_view text, std::string_view name);
 
@@ -228,7 +237,8 @@ MaterialSets ResolveSets(
 // The program's defaults, for a draw that names no material.
 ResolvedMaterial ResolveDefaults(const ProgramDefinition &program);
 
-// Throws Serialise::FormatError for a parameter or texture slot the program does not have.
+// Throws Serialise::FormatError for a parameter or texture slot the program does not have, and for a
+// parameter's value, or an animated one's from or to, that is not finite or is outside its range.
 ResolvedMaterial ResolveMaterial(
     const ProgramDefinition &program, const MaterialDefinition &material, std::string_view name);
 

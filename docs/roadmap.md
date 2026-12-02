@@ -139,23 +139,6 @@ engine lacks. Taken up when the branch is needed, if ever.
 
 **Feature doc:** [rendering](rendering.md).
 
-<a id="j82"></a>
-### J82. Ranges for a hand-written material's parameters
-
-**What remains.** A program's parameters declare their ranges, and `Render::ReadMaterial` refuses a
-material file's parameter, or an animated parameter's `from` and `to`, outside its range or not
-finite, naming the file (`source/engine/render/src/Material.cpp`).
-
-**Why.** Left by [J74](history.md#j74)'s cross-review: the cook refuses a glTF material's factors out
-of range (`Geometry::GltfFile`), but a material written by hand reaches the shader with any value, a
-negative roughness or a metallic of 3 drawn as it comes.
-
-**What exists.** `ReadMaterial` refuses repeats, a material with no program, an animated parameter's
-period at or below zero and a texture slot with no file; a program's parameter has a name and a
-default only.
-
-**Feature doc:** [rendering](rendering.md).
-
 <a id="j83"></a>
 ### J83. A test of the opaque copy made at the first refractive frame
 

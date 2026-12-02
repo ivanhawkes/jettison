@@ -117,6 +117,89 @@ TEST_CASE("Material: reading refuses what the format alone would let through")
 }
 
 
+TEST_CASE("Material: a program's ranges refuse a material's values that are out of them")
+{
+	const ProgramDefinition program = ReadProgram(
+	    R"(version: 1
+parameters:
+  - name: rough
+    default: [0.5, 0.5, 7, 0]
+    components: 2
+    range: [0, 1]
+  - name: ior
+    default: [1.5, 0, 0, 0]
+    components: 1
+    range: [1, 1000]
+  - name: volume
+    default: [1, 1, 1, .inf]
+  - name: glow
+    default: [0, 0, 0, 0]
+)",
+	    "ranged");
+	const auto resolve = [&](const std::string &body)
+	{
+		return ResolveMaterial(
+		    program, ReadMaterial("version: 1\nprogram: ranged\n" + body, "hand.material.yaml"),
+		    "hand.material.yaml");
+	};
+	const auto value = [](const std::string &name, const std::string &vec)
+	{ return "parameters:\n  - name: " + name + "\n    value: " + vec + "\n"; };
+	const auto from = [](const std::string &name, const std::string &vec)
+	{ return "animated:\n  - name: " + name + "\n    from: " + vec + "\n    to: [1, 1, 1, 1]\n"; };
+	const auto to = [](const std::string &name, const std::string &vec)
+	{ return "animated:\n  - name: " + name + "\n    from: [1, 1, 1, 1]\n    to: " + vec + "\n"; };
+
+	// In range reads, the unused components of a ranged parameter being free, and an unranged one
+	// taking any finite number, a restated infinite default included.
+	CHECK(resolve(value("rough", "[0, 1, 99, -4]")).parameters[0] == glm::vec4{0, 1, 99, -4});
+	CHECK(resolve(value("ior", "[2.4, 0, 0, 0]")).parameters[1].x == 2.4f);
+	CHECK_NOTHROW(resolve(value("volume", "[3, 3, 3, .inf]")));
+	CHECK_NOTHROW(resolve(value("glow", "[-5, 100, 0, 0]")));
+	CHECK_NOTHROW(resolve(from("rough", "[0, 0.5, 0, 0]")));
+
+	// Out of it, a negative roughness and a metallic of 3 as the item's example, naming the file and
+	// the parameter.
+	CHECK_THROWS_AS(resolve(value("rough", "[-0.1, 0.5, 0, 0]")), FormatError);
+	CHECK_THROWS_AS(resolve(value("rough", "[0.5, 3, 0, 0]")), FormatError);
+	CHECK_THROWS_AS(resolve(value("ior", "[0.9, 0, 0, 0]")), FormatError);
+	CHECK_THROWS_AS(resolve(from("rough", "[0.5, 1.5, 0, 0]")), FormatError);
+	CHECK_THROWS_AS(resolve(to("rough", "[-1, 0, 0, 0]")), FormatError);
+	try
+	{
+		resolve(value("rough", "[0.5, 3, 0, 0]"));
+	}
+	catch (const FormatError &error)
+	{
+		CHECK(std::string{error.what()}.find("hand.material.yaml") != std::string::npos);
+		CHECK(std::string{error.what()}.find("rough") != std::string::npos);
+	}
+
+	// Not finite, ranged or not.
+	CHECK_THROWS_AS(resolve(value("rough", "[.nan, 0, 0, 0]")), FormatError);
+	CHECK_THROWS_AS(resolve(value("glow", "[.inf, 0, 0, 0]")), FormatError);
+	CHECK_THROWS_AS(resolve(value("glow", "[0, 0, 0, .nan]")), FormatError);
+	CHECK_THROWS_AS(resolve(value("volume", "[1, 1, 1, -.inf]")), FormatError);
+	CHECK_THROWS_AS(resolve(to("glow", "[0, 0, .inf, 0]")), FormatError);
+}
+
+
+TEST_CASE("Material: a program refuses a range that is not finite, not ordered or without its default")
+{
+	const auto program = [](const std::string &parameter)
+	{ return ReadProgram("version: 1\nparameters:\n  - name: p\n" + parameter, "bad.program.yaml"); };
+	CHECK_NOTHROW(program("    default: [0.5, 0, 0, 0]\n    range: [0, 1]\n"));
+	CHECK_THROWS_AS(program("    range: [1, 0]\n"), FormatError);
+	CHECK_THROWS_AS(program("    range: [0, .inf]\n"), FormatError);
+	CHECK_THROWS_AS(program("    range: [.nan, 1]\n"), FormatError);
+
+	// A default outside it, in a component the parameter uses; one it does not use is free.
+	CHECK_THROWS_AS(program("    default: [2, 0, 0, 0]\n    range: [0, 1]\n"), FormatError);
+	CHECK_NOTHROW(program("    default: [0.5, 9, 0, 0]\n    components: 1\n    range: [0, 1]\n"));
+	CHECK_THROWS_AS(program("    components: 0\n"), FormatError);
+	CHECK_THROWS_AS(program("    components: 5\n"), FormatError);
+}
+
+
 TEST_CASE("Material: a material uses a program's variant where it moves a parameter or fills a slot")
 {
 	const std::string program = std::string{kProgram} + R"(variants:
