@@ -276,6 +276,6 @@ float FadeIn(double shown, double now, float seconds);
 // start, its body's place in the frame's list of them (0 for none), its object ID, where its wrinkle
 // regions' weights are and how far it has faded in.
 GpuInstance PackInstance(
-    const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body,
-    std::uint32_t objectId, float fadeIn);
+    const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body, std::uint32_t objectId,
+    float fadeIn);
 } // namespace Jettison::Render

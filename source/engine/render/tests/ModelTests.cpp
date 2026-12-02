@@ -932,6 +932,7 @@ TEST_CASE(
 	rig.EvaluatePose("Sway", 0.5f, poses);
 	REQUIRE(poses.size() == 3);
 	std::vector<std::size_t> joints;
+	joints.reserve(poses.size());
 	for (const Animation::MeshPose &pose : poses)
 		joints.push_back(pose.jointMatrices.size());
 	std::ranges::sort(joints);
@@ -966,7 +967,7 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 			draw.part = static_cast<std::uint32_t>(part);
 			draw.pose = &poses[part];
 			draw.scale = 1.0;
-			const double radius = double{draw.model->m_bounds.radius};
+			const auto radius = double{draw.model->m_bounds.radius};
 			draw.bounds = {glm::dvec3{0.0, 0.0, -(distance + radius)}, radius};
 			draws.push_back(draw);
 		}
@@ -1001,7 +1002,8 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	CHECK(drawnLevel(drawsAt(first * 0.9), last, chosen) == 1);
 	CHECK(drawnLevel(drawsAt(first * 0.9), {}, chosen) == 0);
 
-	// A level whose draw is missing (its node scaled to nothing) gives way to the finest drawn below it.
+	// A level whose draw is missing (its node scaled to nothing) gives way to the finest drawn below
+	// it.
 	std::vector<SceneDrawCommand> missing = drawsAt(first * 1.1);
 	std::erase_if(
 	    missing, [](const SceneDrawCommand &draw)

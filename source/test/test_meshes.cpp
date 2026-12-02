@@ -1513,6 +1513,7 @@ std::vector<std::byte> WriteFigureLevels()
 		for (std::size_t index = 0; index < shape.shapes; ++index)
 		{
 			std::vector<glm::vec3> deltas;
+			deltas.reserve(body.mesh.positions.size());
 			for (const glm::vec3 &position : body.mesh.positions)
 				deltas.push_back(ShapeDelta(index, position));
 			glm::vec3 low{0.0f};

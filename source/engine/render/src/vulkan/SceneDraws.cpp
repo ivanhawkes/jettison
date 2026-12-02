@@ -321,8 +321,8 @@ void SelectAuthoredLevels(
 			const auto found = std::ranges::lower_bound(last, key, {}, &GroupLevel::key);
 			const std::optional<std::uint32_t> previous =
 			    found != last.end() && found->key == key ? std::optional{found->level} : std::nullopt;
-			const std::uint32_t wanted = SelectLod(
-			    finest.model->m_groupLods, finest.scale, finest.bounds, selection, previous);
+			const std::uint32_t wanted =
+			    SelectLod(finest.model->m_groupLods, finest.scale, finest.bounds, selection, previous);
 			chosen.push_back({key, wanted});
 
 			// The finest drawn at or below the level wanted, or the finest drawn of all.

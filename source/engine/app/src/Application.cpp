@@ -611,7 +611,8 @@ Application::Application(
 		         {Scene::Layer::Traffic, "traffic"},
 		         {Scene::Layer::Effects, "effects"}}};
 		    const auto found = std::ranges::find_if(
-		        kNames, [&](const auto &name) { return !arguments.empty() && name.second == arguments[0]; });
+		        kNames,
+		        [&](const auto &name) { return !arguments.empty() && name.second == arguments[0]; });
 		    if (found == kNames.end() || arguments.size() > 2 ||
 		        (arguments.size() == 2 && arguments[1] != "on" && arguments[1] != "off"))
 			    throw std::invalid_argument{"takes environment, traffic or effects, and on or off"};

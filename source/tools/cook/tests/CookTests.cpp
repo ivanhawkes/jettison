@@ -1797,7 +1797,7 @@ void WriteDna(
 		rotations.push_back(joint.rotation);
 	}
 	writer->setJointHierarchy(parents.data(), static_cast<std::uint16_t>(parents.size()));
-	for (std::uint16_t level = 0; level < levelJoints.size(); ++level)
+	for (std::uint16_t level = 0; level < static_cast<std::uint16_t>(levelJoints.size()); ++level)
 	{
 		writer->setJointIndices(
 		    level, levelJoints[level].data(), static_cast<std::uint16_t>(levelJoints[level].size()));
@@ -1810,7 +1810,7 @@ void WriteDna(
 	std::vector<std::vector<std::uint16_t>> levelMeshes(levelJoints.size());
 	std::vector<std::vector<std::uint16_t>> levelChannels(levelJoints.size());
 	std::uint16_t channels = 0;
-	for (std::uint16_t index = 0; index < meshes.size(); ++index)
+	for (std::uint16_t index = 0; index < static_cast<std::uint16_t>(meshes.size()); ++index)
 	{
 		const DnaMesh &mesh = meshes[index];
 		levelMeshes.at(mesh.level).push_back(index);
@@ -1860,7 +1860,7 @@ void WriteDna(
 			++channels;
 		}
 	}
-	for (std::uint16_t level = 0; level < levelJoints.size(); ++level)
+	for (std::uint16_t level = 0; level < static_cast<std::uint16_t>(levelJoints.size()); ++level)
 	{
 		writer->setMeshIndices(
 		    level, levelMeshes[level].data(), static_cast<std::uint16_t>(levelMeshes[level].size()));

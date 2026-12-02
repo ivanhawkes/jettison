@@ -252,8 +252,8 @@ class Renderer
 	}
 
 	// How long a draw first drawn after its scene is shown takes to fade in, in seconds, 0 for none
-	// (docs/rendering.md, "Fading in what loads late"). Throws std::invalid_argument for a value that is
-	// negative or not finite.
+	// (docs/rendering.md, "Fading in what loads late"). Throws std::invalid_argument for a value that
+	// is negative or not finite.
 	void SetFadeInSeconds(float seconds)
 	{
 		if (!(seconds >= 0.0f) || !std::isfinite(seconds))

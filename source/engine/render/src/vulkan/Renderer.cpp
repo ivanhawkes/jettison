@@ -2780,8 +2780,7 @@ bool Renderer::Render(
 	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
 	// which only the one its distance picks is drawn, deformed or shadowed.
 	m_frameLods = MakeLodSelection(
-	    camera, double{static_cast<float>(m_pSwapchain->GetExtents().height)},
-	    double{m_lodThreshold});
+	    camera, double{static_cast<float>(m_pSwapchain->GetExtents().height)}, double{m_lodThreshold});
 	m_lastGroupLevels.swap(m_groupLevels);
 	SelectAuthoredLevels(m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels);
 	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
