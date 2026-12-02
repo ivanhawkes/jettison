@@ -82,10 +82,10 @@ struct MeshletCullTables
 MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file);
 
 // Marks the tables' groups resident or not (GpuMeshletGroup::error's y, and its z alike), given which
-// of their meshlets are, by index (ResidentGroups): a group is resident when every one of its meshlets is, and every group that
-// a meshlet simplified from it is in is resident too. So a group's meshlets draw in place of the
-// coarser ones simplified from it only where those could draw themselves, and the cut stays whole
-// however few pages are in, as long as each part's coarsest group is resident. Throws
+// of their meshlets are, by index (ResidentGroups): a group is resident when every one of its meshlets
+// is, and every group that a meshlet simplified from it is in is resident too. So a group's meshlets
+// draw in place of the coarser ones simplified from it only where those could draw themselves, and the
+// cut stays whole however few pages are in, as long as each part's coarsest group is resident. Throws
 // std::invalid_argument for flags not one a meshlet.
 void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &residentMeshlets);
 
