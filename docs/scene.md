@@ -70,7 +70,7 @@ among others:
 
 - an empty or repeated id, or a `parent`, orbit `target`, clip binding or particle `frame` that
   names no entity;
-- more than one active camera, sun, sky or colour grade;
+- more than one active camera, sun, sky or colour grade; a colour grade with a negative blend;
 - a mesh with both a model and a shape, or neither; a `color` on a model; an `innerRadius` on
   anything but a ring; a negative `emissiveScale`;
 - a path that is not a virtual path (`../models/arm.glb`);

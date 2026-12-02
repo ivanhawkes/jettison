@@ -182,6 +182,77 @@ TEST_CASE("Sequence: what a sequence cannot be is refused, naming the file")
 }
 
 
+TEST_CASE("Sequence: its own grade is read, checked, and blended in and out with the camera's weight")
+{
+	// Left out, none; a table alone is at full strength.
+	CHECK(ReadSequence(kDock, "dock").gradeLut.empty());
+	const std::string shot = "duration: 4\n    blend: 1\n    rail: [[0, 0, 10]]";
+	Sequence sequence =
+	    ReadSequence(OneShot(shot, "blendOut: 1\ngrade: {lut: grades/warm.cube}\n"), "graded");
+	CHECK(sequence.gradeLut == "grades/warm.cube");
+	CHECK(sequence.gradeStrength == 1.0f);
+	sequence =
+	    ReadSequence(OneShot(shot, "grade:\n  lut: grades/warm.cube\n  strength: 0.4\n"), "graded");
+	CHECK(sequence.gradeStrength == 0.4f);
+
+	CHECK(
+	    Refusal(OneShot(shot, "grade: {strength: 1}\n")).find("its grade names a table") !=
+	    std::string::npos);
+	CHECK(
+	    Refusal(OneShot(shot, "grade: {lut: a.cube, strength: 1.5}\n"))
+	        .find("strength is from 0 to 1") != std::string::npos);
+	CHECK(
+	    Refusal(OneShot(shot, "grade: {lut: a.cube, strength: -0.1}\n")).find("its grade") !=
+	    std::string::npos);
+
+	// The player carries the grade for the shell to show, by the weight: in over the first shot's
+	// blend, whole between, and out over the blend out.
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-sequence-grade-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "cinematics");
+	std::ofstream{root / "cinematics/graded.sequence.yaml"}
+	    << OneShot(shot, "blendOut: 1\ngrade: {lut: grades/warm.cube, strength: 0.6}\n");
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", root});
+		Jobs::IoWorker worker;
+		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+		RegisterSequenceLoader(resources);
+		entt::registry registry;
+		const entt::entity camera = registry.create();
+		registry.emplace<CameraComponent>(camera);
+		registry.emplace<SequencePlayerComponent>(camera).file = "cinematics/graded.sequence.yaml";
+		SequenceSystem system{resources};
+		system.Update(registry, 0.1, nullptr);
+		worker.WaitIdle();
+		resources.Update();
+
+		// The first update shows the start, then a tenth of a second a step.
+		const auto advance = [&](int steps)
+		{
+			for (int step = 0; step < steps; ++step)
+				system.Update(registry, 0.1, nullptr);
+		};
+		advance(1);
+		const auto &player = registry.get<SequencePlayerComponent>(camera);
+		CHECK(player.gradeLut == "grades/warm.cube");
+		CHECK(player.gradeStrength == 0.6f);
+		CHECK(player.weight == 0.0f);
+		advance(5);
+		CHECK(player.weight == doctest::Approx(0.5f).epsilon(0.01));
+		advance(10);
+		CHECK(player.weight == 1.0f);
+		advance(10);
+		CHECK(player.time == doctest::Approx(2.5).epsilon(0.01));
+		CHECK(player.weight == 1.0f);
+		advance(10);
+		CHECK(player.time == doctest::Approx(3.5).epsilon(0.01));
+		CHECK(player.weight == doctest::Approx(0.5f).epsilon(0.01));
+	}
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("Sequence: a rail is flown at an even speed through its points")
 {
 	// Three points on a line, unevenly spaced: the middle is a quarter of the way along. Between its

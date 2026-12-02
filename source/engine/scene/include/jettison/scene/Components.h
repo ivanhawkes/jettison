@@ -337,11 +337,15 @@ struct SkyComponent
 
 // The scene's colour grade (render/ColourGrade.h): a .cube's table over the display's colours, after
 // the tonemap and under the UI, by a strength from 0 (none) to 1 (the table's grade). A scene has at
-// most one; without one, or while its table loads, the frame is shown as tonemapped.
+// most one; without one, or while its table loads, the frame is shown as tonemapped. When the grade
+// changes (its table or its strength) and blend is above 0, the renderer cross-fades from what was
+// shown to the new grade over that many seconds, once the new table is in, the old one showing
+// until then; 0 changes it at once.
 struct ColourGradeComponent
 {
 	std::string lut;
 	float strength{1.0f};
+	float blend{0.0f};
 
 	friend bool operator==(const ColourGradeComponent &, const ColourGradeComponent &) = default;
 };
@@ -562,11 +566,15 @@ struct SequencePlayerComponent
 	double time{0.0};
 
 	// What the frame shows of it, which the update writes for the game to draw: the fade's colour and
-	// amount, the letterbox's bars, and how much of the camera is the sequence's.
+	// amount, the letterbox's bars, how much of the camera is the sequence's, and the sequence's own
+	// colour grade (its table's path, empty for none, and its strength) which the same weight blends
+	// in over the scene's.
 	glm::vec3 fadeColor{0.0f};
 	float fade{0.0f};
 	float letterbox{0.0f};
 	float weight{0.0f};
+	std::string gradeLut;
+	float gradeStrength{1.0f};
 
 	// Runtime: whether the update has shown its first frame, from which its time runs.
 	bool started{false};

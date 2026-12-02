@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
@@ -222,6 +223,14 @@ class Renderer
 	void SetLetterbox(float share)
 	{
 		m_letterbox = std::clamp(share, 0.0f, 0.5f);
+	}
+
+	// A cinematic's own colour grade over the scene's (IRenderer::SetSequenceGrade).
+	void SetSequenceGrade(std::string_view lut, float strength, float weight)
+	{
+		m_sequenceGradeWanted = lut;
+		m_sequenceGradeStrength = std::clamp(strength, 0.0f, 1.0f);
+		m_sequenceGradeWeight = std::clamp(weight, 0.0f, 1.0f);
 	}
 
 	void SetDebugView(DebugView view)
@@ -524,12 +533,23 @@ class Renderer
 	    const entt::registry &sceneRegistry, bool sceneReplaced, const CameraView &camera,
 	    const std::vector<SceneDrawCommand> &draws);
 
-	// The scene's colour grade: its table loaded as the scene names it, and uploaded once it is ready
-	// and each time it reloads, into the output set's grade. Until then the frame is not graded.
-	void UpdateGrade(const entt::registry &sceneRegistry);
+	// The colour grade this frame: the scene's, its table loaded as the scene names it and uploaded
+	// once it is ready and each time it reloads, cross-faded to over its blend when its table or its
+	// strength changes, with a sequence's own over it (UpdateSequenceGrade). Until the table is in
+	// the frame is not graded, or shows the grade before when it blends. seconds is the frame's time.
+	void UpdateGrade(const entt::registry &sceneRegistry, double seconds);
 
-	// The table made the output pass's grade, in place of the one before.
-	void ReplaceGrade(const ColourLut &lut, const std::string &name);
+	// The sequence's grade: its table loaded as the sequence names it, and, from the weight above 0
+	// once it is in, the output pass's "to" table, the scene's moved to "from", mixed by the weight.
+	void UpdateSequenceGrade();
+
+	// The sequence's grade taken off: the scene's is the output pass's again, uploaded on the next
+	// UpdateGrade.
+	void HideSequenceGrade();
+
+	// The table made the output pass's "to" grade, in place of the one before, which keepAsFrom makes
+	// the "from" grade, and which otherwise is destroyed.
+	void ReplaceGrade(const ColourLut &lut, const std::string &name, bool keepAsFrom);
 
 	void DestroyRenderFinishedSemaphores();
 
@@ -733,18 +753,47 @@ class Renderer
 	CaptureLight m_bakedLight;
 	std::uint64_t m_bakedFrame{0};
 
-	// The output pass's grade, a 3D image of the table's entries: the identity's until a scene names
-	// one that has loaded, and then the last such, since a frame not graded reads none of it.
-	Image m_gradeImage;
-	VkImageView m_gradeView{VK_NULL_HANDLE};
+	// One of the output pass's grade tables, a 3D image of a table's entries: the identity's until a
+	// grade has loaded, and then the last such, since a frame not graded reads none of it.
+	struct GradeTable
+	{
+		Image image;
+		VkImageView view{VK_NULL_HANDLE};
+	};
+
+	// The output pass shows mix(grade of "from", grade of "to", m_gradeMix), each graded by its
+	// strength: "to" is the grade the frame has, "from" what it blends from, which a strength of 0
+	// leaves out.
+	GradeTable m_gradeFrom;
+	GradeTable m_gradeTo;
+	float m_gradeFromStrength{0.0f};
+	float m_gradeStrength{0.0f};
+	float m_gradeMix{1.0f};
+
+	// A blend of the scene's grade under way: its length, and the seconds done.
+	float m_gradeBlendSeconds{0.0f};
+	float m_gradeBlendElapsed{0.0f};
+
+	// Set when a sequence's grade has gone, so the scene's own is shown whole at once, not blended to.
+	bool m_gradeSnap{false};
 
 	// The table the scene names, the revision of it uploaded (0 for none), and its strength this
 	// frame, 0 until it is uploaded.
 	std::string m_gradePath;
 	Resource::ResourceHandle<ColourLut> m_gradeHandle;
 	std::uint32_t m_gradeRevision{0};
-	float m_gradeStrength{0.0f};
 	bool m_gradeReported{false};
+
+	// The sequence's grade: the table it is given and the one loaded, its revision uploaded, its
+	// strength and weight this frame, and whether it is the output pass's "to" table now.
+	std::string m_sequenceGradeWanted;
+	std::string m_sequenceGradePath;
+	Resource::ResourceHandle<ColourLut> m_sequenceGradeHandle;
+	std::uint32_t m_sequenceGradeRevision{0};
+	float m_sequenceGradeStrength{0.0f};
+	float m_sequenceGradeWeight{0.0f};
+	bool m_sequenceGradeShown{false};
+	bool m_sequenceGradeReported{false};
 
 	// Set 0 of the scene and cluster programs (constants, skin palette, lights, material
 	// parameters, the environment, the cluster grid, the shadow map), set 1 of the scene programs

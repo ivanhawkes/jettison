@@ -296,9 +296,11 @@ view, as far out as the shot's subject is from the shot's camera. Because a blen
 line, a rail should start on the game camera's side of what it circles.
 
 **Weight, bars and fade.** The weight is how much of the camera is the sequence's, from 0 (the
-game's) to 1, rising over the blend in and falling over the blend out; the letterbox bars follow
-it. The fade is an amount keyed by time, linear between keys and held past them, in the
-sequence's `fadeColor`.
+game's) to 1, rising over the blend in and falling over the blend out; the letterbox bars and the
+sequence's own colour grade follow it. A sequence's `grade` (`lut` and a `strength` from 0 to 1,
+default 1, refused without a table or out of range) is blended in over the scene's by that weight
+([blending two grades](rendering-effects.md#colour-grading)). The fade is an amount keyed by time,
+linear between keys and held past them, in the sequence's `fadeColor`.
 
 **Events.** A sequence's events sit on a clip with no tracks (`Sequence::timeline`), so they are
 crossed exactly as a clip's are. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
@@ -335,12 +337,12 @@ While loading or waiting, the player's time stays where it was set, so a game ma
 entity it has not shown yet. The first frame played shows the sequence at its set time, and the time
 runs from the next. Each frame the system samples the sequence over the rigs' pose (or the camera's
 authored one). It writes the camera's `CameraPoseComponent`, and
-writes the fade, the bars and the weight into the player for the game to show. A problem is logged
-once and the player removed, which leaves the camera to its rigs.
+writes the fade, the bars, the weight and its grade into the player for the game to show. A problem
+is logged once and the player removed, which leaves the camera to its rigs.
 
-The shell shows the fade and the bars of the first player it finds, through `IRenderer::SetFade`
-and `IRenderer::SetLetterbox`. A game's own fade, set later in the frame, wins over the sequence's.
-The output pass draws both after the tonemap and the colour grade
+The shell shows the fade, the bars and the grade of the first player it finds, through
+`IRenderer::SetFade`, `IRenderer::SetLetterbox` and `IRenderer::SetSequenceGrade`. A game's own fade,
+set later in the frame, wins over the sequence's. The output pass draws both after the tonemap and the colour grade
 ([effects](rendering-effects.md#post-processing)). The shell starts a sequence three ways:
 
 | Entry point | Does |
@@ -518,8 +520,8 @@ shots:
     fov: [40]
 ```
 
-The format's other fields (`fadeColor`, `fade` keys, `events`, `tags`) are shown in the example in
-`scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`) are shown in the
+example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
 
@@ -553,8 +555,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A shot has no depth of field; a blend cannot steer round an obstacle; a sequence cannot blend between two colour
-  grades: [J22](roadmap.md#j22).
+- A shot has no depth of field; a blend cannot steer round an obstacle: [J22](roadmap.md#j22).
 - No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 

@@ -7,20 +7,23 @@
 
 // The resolved HDR target, linear light; the bloom chain's top level, which holds every level's
 // light (post.glsl's ApplyBloom); the stencil, where post-processing leaves a pixel alone; and the
-// colour grade's table, from the display's encoded colours to the graded ones (render/ColourGrade.h).
+// colour grade's tables, from the display's encoded colours to the graded ones (render/ColourGrade.h):
+// the grade blended from, and the one it blends to.
 layout(set = 1, binding = 0) uniform sampler2D hdrColor;
 layout(set = 1, binding = 1) uniform sampler2D bloom;
 layout(set = 1, binding = 2) uniform usampler2D stencil;
-layout(set = 1, binding = 3) uniform sampler3D grade;
+layout(set = 1, binding = 3) uniform sampler3D gradeFrom;
+layout(set = 1, binding = 4) uniform sampler3D grade;
 
 layout(push_constant) uniform Output
 {
 	// A colour over the scene and how much of it, from 0 to 1: a jump's effect.
 	vec4 fade;
 	// x: the exposure, y: the bloom's strength, 0 for none; z: 1 when the swapchain is UNORM and this
-	// pass has to do the sRGB encoding itself; w: the grade's strength, 0 for none.
+	// pass has to do the sRGB encoding itself; w: the strength of the grade blended to, 0 for none.
 	vec4 settings;
-	// x: the letterbox's bars, each a share of the frame's height.
+	// x: the letterbox's bars, each a share of the frame's height; y: the strength of the grade blended
+	// from, 0 for none; z: the share of the grade blended to in the mix, 1 for all of it.
 	vec4 frame;
 } outputSettings;
 
@@ -40,12 +43,29 @@ void main()
 	vec3 display = clamp(TonemapPbrNeutral(exposed), 0.0, 1.0);
 	// Graded as the display shows it, encoded, as a grading tool grades a screenshot.
 	float gradeStrength = outputSettings.settings.w;
-	if (gradeStrength > 0.0)
+	float gradeFromStrength = outputSettings.frame.y;
+	float gradeMix = outputSettings.frame.z;
+	if (gradeStrength > 0.0 || gradeFromStrength > 0.0)
 	{
 		vec3 encoded = LinearToSrgb(display);
-		vec3 graded =
-		    texture(grade, LutCoordinate(encoded, float(textureSize(grade, 0).x))).rgb;
-		display = SrgbToLinear(clamp(mix(encoded, graded, gradeStrength), 0.0, 1.0));
+		vec3 shown = encoded;
+		if (gradeStrength > 0.0)
+			shown = mix(
+			    encoded,
+			    texture(grade, LutCoordinate(encoded, float(textureSize(grade, 0).x))).rgb,
+			    gradeStrength);
+		// Over a blend, the colour the grade blended from gave, with none a grade of strength 0.
+		if (gradeMix < 1.0)
+		{
+			vec3 from = encoded;
+			if (gradeFromStrength > 0.0)
+				from = mix(
+				    encoded,
+				    texture(gradeFrom, LutCoordinate(encoded, float(textureSize(gradeFrom, 0).x))).rgb,
+				    gradeFromStrength);
+			shown = mix(from, shown, gradeMix);
+		}
+		display = SrgbToLinear(clamp(shown, 0.0, 1.0));
 	}
 	display = mix(display, outputSettings.fade.rgb, outputSettings.fade.a);
 	// Whole rows, so a bar's edge is the same on every frame of a sequence that holds it.

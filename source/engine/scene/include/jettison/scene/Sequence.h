@@ -31,6 +31,9 @@ namespace Jettison::Scene
 //
 //   version: 1
 //   letterbox: 0.1            # each bar's share of the frame's height, eased in and out with it
+//   grade:                    # the sequence's own colour grade (render/ColourGrade.h), blended in
+//     lut: grades/x.cube      # over the scene's by the weight, as the camera is; none for the
+//     strength: 1             # scene's alone; the strength is from 0 to 1, 1 if left out
 //   blendOut: 1.5             # seconds over the end of the last shot back to the game's camera
 //   fadeColor: [0, 0, 0]
 //   fade:                     # the fade's amount, keyed by time and linear between, held past
@@ -109,6 +112,10 @@ struct Sequence
 	double duration{0.0};
 	double blendOut{0.0};
 	float letterbox{0.0f};
+
+	// The table of the sequence's own colour grade, a path, empty for none, and its strength.
+	std::string gradeLut;
+	float gradeStrength{1.0f};
 	glm::vec3 fadeColor{0.0f};
 	std::vector<SequenceFadeKey> fade;
 
@@ -121,7 +128,8 @@ struct Sequence
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
 // longer than it, a rail of at least one point and no two in a row the same, a field of view from 0
 // to 180 degrees, a roll of one or two angles from -180 to 180 degrees; the blend out no longer than
-// the sequence, the bars under half the frame, the fade's times rising within the sequence and its
+// the sequence, the bars under half the frame, a grade naming a table and a strength from 0 to 1, the
+// fade's times rising within the sequence and its
 // amounts from 0 to 1, each event named and in the sequence, each tag track's tag a tag on a role and
 // its span within the sequence. Throws Serialise::FormatError naming the file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
@@ -133,9 +141,9 @@ glm::dvec3 RailPoint(const SequenceShot &shot, double share);
 
 // Where the sequence has the camera, and what it shows over it, at a time: the game's camera blended
 // in over the first shot's blend and out over the blend out, by weight; each shot from the one before
-// over its own blend; the bars by the same weight. A blend moves the camera along a line and the
-// point it looks at along another, so a shot's subject stays in view: the game camera's point is
-// along its view, as far as the shot's subject is from the shot's camera.
+// over its own blend; the bars and the sequence's colour grade by the same weight. A blend moves the
+// camera along a line and the point it looks at along another, so a shot's subject stays in view: the
+// game camera's point is along its view, as far as the shot's subject is from the shot's camera.
 struct SequenceView
 {
 	CameraPose pose;

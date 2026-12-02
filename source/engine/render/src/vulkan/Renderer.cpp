@@ -100,7 +100,10 @@ struct PostPushConstants
 	glm::vec4 third{0.0f};
 };
 static_assert(sizeof(PostPushConstants) == 48);
-constexpr std::uint32_t kPostBindings = 4;
+constexpr std::uint32_t kPostBindings = 5;
+
+// The output pass's grade tables in its set: the grade blended from, and the one it blends to.
+constexpr std::uint32_t kPostGradeFromBinding = 3;
 
 constexpr Core::Category kRender{"render"};
 
@@ -269,8 +272,10 @@ void Renderer::Init()
 	m_pEnvironment->Init();
 	CreateFrames();
 
-	// The output set's grade is the identity's until a scene names one, so the set is whole.
-	ReplaceGrade(IdentityLut(kMinLutSize), "identity");
+	// The output set's grades are the identity's until a scene names one, so the set is whole: the
+	// first goes to "to", the second moves it to "from" and puts a table of its own there.
+	ReplaceGrade(IdentityLut(kMinLutSize), "identity", false);
+	ReplaceGrade(IdentityLut(kMinLutSize), "identity", true);
 	WritePostSets();
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
@@ -319,15 +324,27 @@ void Renderer::Destroy()
 	m_lastPresentationTime.reset();
 	DestroyShadowMap();
 	DestroyTargets();
-	vkDestroyImageView(device, m_gradeView, nullptr);
-	m_gradeView = VK_NULL_HANDLE;
-	m_pDeviceContext->DestroyImage(m_gradeImage);
+	for (GradeTable *table : {&m_gradeFrom, &m_gradeTo})
+	{
+		vkDestroyImageView(device, table->view, nullptr);
+		table->view = VK_NULL_HANDLE;
+		m_pDeviceContext->DestroyImage(table->image);
+	}
 	if (!m_gradeHandle.IsNull())
 		m_resources.Release(m_gradeHandle);
 	m_gradeHandle = {};
 	m_gradePath.clear();
 	m_gradeRevision = 0;
 	m_gradeStrength = 0.0f;
+	m_gradeFromStrength = 0.0f;
+	m_gradeMix = 1.0f;
+	m_gradeSnap = false;
+	if (!m_sequenceGradeHandle.IsNull())
+		m_resources.Release(m_sequenceGradeHandle);
+	m_sequenceGradeHandle = {};
+	m_sequenceGradePath.clear();
+	m_sequenceGradeRevision = 0;
+	m_sequenceGradeShown = false;
 	if (m_pProfiler)
 		m_pProfiler->Destroy();
 
@@ -1241,7 +1258,8 @@ void Renderer::WritePostSets()
 	    {kPostOutput, 1, m_targets.bloom[0].view, true},
 	    {kPostOutput, 2, m_targets.resolvedStencilView, false,
 	     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
-	    {kPostOutput, 3, m_gradeView, true},
+	    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
+	    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
 	};
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 	{
@@ -1472,8 +1490,19 @@ void Renderer::RecreateSwapchain()
 }
 
 
-void Renderer::UpdateGrade(const entt::registry &sceneRegistry)
+void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 {
+	UpdateSequenceGrade();
+
+	// A blend under way moves on by the frame's time, unless the sequence's weight mixes instead.
+	if (!m_sequenceGradeShown && m_gradeMix < 1.0f)
+	{
+		m_gradeBlendElapsed += static_cast<float>(seconds);
+		m_gradeMix = std::min(m_gradeBlendElapsed / m_gradeBlendSeconds, 1.0f);
+		if (m_gradeMix >= 1.0f)
+			m_gradeFromStrength = 0.0f;
+	}
+
 	// The scene loader allows one.
 	const auto view = sceneRegistry.view<const Scene::ColourGradeComponent>();
 	const Scene::ColourGradeComponent *pGrade =
@@ -1489,62 +1518,181 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry)
 		m_gradeRevision = 0;
 		m_gradeReported = false;
 	}
-	m_gradeStrength = 0.0f;
-	if (path.empty())
+
+	// shortcut: a scene's grade that changes while a sequence's own is shown waits for the sequence
+	// to end and then shows at once, not blended to; upgrade when a game changes it over a cinematic.
+	if (m_sequenceGradeShown)
 		return;
-	switch (m_resources.StatusOf(m_gradeHandle))
-	{
-		case Resource::Status::Ready:
+
+	// The scene's grade as this frame has it: its table once it is in, and its strength, 0 for none.
+	const float blend = pGrade != nullptr ? std::max(pGrade->blend, 0.0f) : 0.0f;
+	const ColourLut *pLut = nullptr;
+	float strength = 0.0f;
+	if (!path.empty())
+		switch (m_resources.StatusOf(m_gradeHandle))
 		{
-			// A reload is a new revision, uploaded over the old.
-			if (const std::uint32_t revision = m_resources.RevisionOf(m_gradeHandle);
-			    revision != m_gradeRevision)
-			{
-				const ColourLut &lut = *m_resources.TryGet(m_gradeHandle);
-				ReplaceGrade(lut, m_gradePath);
-				m_gradeRevision = revision;
-				Core::Log(
-				    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side",
-				    m_gradePath, lut.title.empty() ? "untitled" : lut.title, lut.size);
-			}
-			m_gradeStrength = std::clamp(pGrade->strength, 0.0f, 1.0f);
-			m_gradeReported = false;
-			break;
+			case Resource::Status::Ready:
+				pLut = m_resources.TryGet(m_gradeHandle);
+				strength = std::clamp(pGrade->strength, 0.0f, 1.0f);
+				m_gradeReported = false;
+				break;
+			case Resource::Status::Failed:
+				if (!m_gradeReported)
+					Core::Log(
+					    Core::Severity::Warning, kRender, "The scene's colour grade is not applied: {}",
+					    m_resources.ErrorOf(m_gradeHandle));
+				m_gradeReported = true;
+				break;
+			default:
+				// A grade that blends keeps showing the one before until the new table is in.
+				if (blend > 0.0f)
+					return;
+				break;
 		}
-		case Resource::Status::Failed:
-			if (!m_gradeReported)
-				Core::Log(
-				    Core::Severity::Warning, kRender, "The scene's colour grade is not applied: {}",
-				    m_resources.ErrorOf(m_gradeHandle));
-			m_gradeReported = true;
-			break;
-		default: break;
+
+	// A table not uploaded yet is a new one; a reload is a new revision, uploaded over the old.
+	const std::uint32_t revision = pLut != nullptr ? m_resources.RevisionOf(m_gradeHandle) : 0;
+	const bool newTable = pLut != nullptr && m_gradeRevision == 0;
+	const bool reload = pLut != nullptr && !newTable && revision != m_gradeRevision;
+	const bool changed = newTable || strength != m_gradeStrength;
+	if (!changed && !reload)
+		return;
+	const bool upload = newTable || reload;
+	if (changed && blend > 0.0f && !m_gradeSnap)
+	{
+		// What was shown, held as it is, mixes to the new grade. The table goes up again when only the
+		// strength changed, so "from" and "to" are two images.
+		ReplaceGrade(pLut != nullptr ? *pLut : IdentityLut(kMinLutSize), m_gradePath, true);
+
+		// shortcut: a grade changed again mid-blend blends from the one it was heading to, so the
+		// blend before it is cut short; upgrade with a third table if a game changes it that fast.
+		m_gradeFromStrength = m_gradeStrength;
+		m_gradeMix = 0.0f;
+		m_gradeBlendElapsed = 0.0f;
+		m_gradeBlendSeconds = blend;
+	}
+	else
+	{
+		if (upload)
+			ReplaceGrade(*pLut, m_gradePath, false);
+		if (changed)
+		{
+			m_gradeFromStrength = 0.0f;
+			m_gradeMix = 1.0f;
+		}
+	}
+	if (changed)
+		m_gradeSnap = false;
+	m_gradeStrength = strength;
+	if (upload)
+	{
+		m_gradeRevision = revision;
+		Core::Log(
+		    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side", m_gradePath,
+		    pLut->title.empty() ? "untitled" : pLut->title, pLut->size);
 	}
 }
 
 
-void Renderer::ReplaceGrade(const ColourLut &lut, const std::string &name)
+void Renderer::UpdateSequenceGrade()
 {
-	Image image;
-	VkImageView view = VK_NULL_HANDLE;
-	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + name, image, view);
+	if (m_sequenceGradeWanted != m_sequenceGradePath)
+	{
+		if (m_sequenceGradeShown)
+			HideSequenceGrade();
+		if (!m_sequenceGradeHandle.IsNull())
+			m_resources.Release(m_sequenceGradeHandle);
+		m_sequenceGradeHandle = m_sequenceGradeWanted.empty()
+		                            ? Resource::ResourceHandle<ColourLut>{}
+		                            : m_resources.Load<ColourLut>(m_sequenceGradeWanted);
+		m_sequenceGradePath = m_sequenceGradeWanted;
+		m_sequenceGradeRevision = 0;
+		m_sequenceGradeReported = false;
+	}
+	if (m_sequenceGradePath.empty())
+		return;
+	const Resource::Status status = m_resources.StatusOf(m_sequenceGradeHandle);
+	if (status == Resource::Status::Failed && !m_sequenceGradeReported)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kRender, "The sequence's colour grade is not applied: {}",
+		    m_resources.ErrorOf(m_sequenceGradeHandle));
+		m_sequenceGradeReported = true;
+	}
+	if (status != Resource::Status::Ready || m_sequenceGradeWeight <= 0.0f)
+	{
+		if (m_sequenceGradeShown)
+			HideSequenceGrade();
+		return;
+	}
+	const ColourLut &lut = *m_resources.TryGet(m_sequenceGradeHandle);
+	const std::uint32_t revision = m_resources.RevisionOf(m_sequenceGradeHandle);
+	if (!m_sequenceGradeShown)
+	{
+		// The scene's table stays where it is, as "from", at the strength the frame had it.
+		ReplaceGrade(lut, m_sequenceGradePath, true);
+		m_gradeFromStrength = m_gradeStrength;
+		m_sequenceGradeShown = true;
+	}
+	else if (revision != m_sequenceGradeRevision)
+		ReplaceGrade(lut, m_sequenceGradePath, false);
+	m_sequenceGradeRevision = revision;
+	m_gradeStrength = m_sequenceGradeStrength;
+	m_gradeMix = m_sequenceGradeWeight;
+}
 
-	// The upload waited for the queue, so no submission in flight reads the grade it replaces, and
-	// the output set may name the new one.
-	vkDestroyImageView(m_pDeviceContext->GetLogicalDevice(), m_gradeView, nullptr);
-	m_pDeviceContext->DestroyImage(m_gradeImage);
-	m_gradeImage = image;
-	m_gradeView = view;
-	const VkDescriptorImageInfo info{
-	    m_linearSampler, m_gradeView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	VkWriteDescriptorSet write{};
-	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	write.dstSet = m_postSets[kPostOutput];
-	write.dstBinding = 3;
-	write.descriptorCount = 1;
-	write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-	write.pImageInfo = &info;
-	vkUpdateDescriptorSets(m_pDeviceContext->GetLogicalDevice(), 1, &write, 0, nullptr);
+
+void Renderer::HideSequenceGrade()
+{
+	// The scene's table was moved to "from" and may have changed since, so it is uploaded again, at
+	// once, by UpdateGrade, and nothing is shown of the sequence's till then.
+	m_sequenceGradeShown = false;
+	m_gradeRevision = 0;
+	m_gradeStrength = 0.0f;
+	m_gradeFromStrength = 0.0f;
+	m_gradeMix = 1.0f;
+	m_gradeSnap = true;
+}
+
+
+void Renderer::ReplaceGrade(const ColourLut &lut, const std::string &name, bool keepAsFrom)
+{
+	GradeTable table;
+	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + name, table.image, table.view);
+
+	// The upload waited for the queue, so no submission in flight reads the grades it replaces, and
+	// the output set may name the new ones.
+	VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	if (keepAsFrom)
+	{
+		vkDestroyImageView(device, m_gradeFrom.view, nullptr);
+		m_pDeviceContext->DestroyImage(m_gradeFrom.image);
+		m_gradeFrom = m_gradeTo;
+	}
+	else
+	{
+		vkDestroyImageView(device, m_gradeTo.view, nullptr);
+		m_pDeviceContext->DestroyImage(m_gradeTo.image);
+	}
+	m_gradeTo = table;
+	const std::array<VkDescriptorImageInfo, 2> infos{
+	    {{m_linearSampler, m_gradeFrom.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+	     {m_linearSampler, m_gradeTo.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}}};
+	std::vector<VkWriteDescriptorSet> writes;
+	for (std::uint32_t index = 0; index < infos.size(); ++index)
+	{
+		// The first table is made before there is a "from" to name.
+		if (infos[index].imageView == VK_NULL_HANDLE)
+			continue;
+		VkWriteDescriptorSet &write = writes.emplace_back();
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_postSets[kPostOutput];
+		write.dstBinding = kPostGradeFromBinding + index;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		write.pImageInfo = &infos[index];
+	}
+	vkUpdateDescriptorSets(device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
 
 
@@ -2976,7 +3124,7 @@ bool Renderer::Render(
 	SelectAuthoredLevels(m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels);
 	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
-	UpdateGrade(scene.Registry());
+	UpdateGrade(scene.Registry(), seconds);
 
 	// The materials first: a draw's batch is keyed on the one it resolved to.
 	{
@@ -3879,7 +4027,7 @@ void Renderer::RecordOutput(
 	const PostPushConstants output{
 	    glm::vec4{m_fadeColor, m_fade},
 	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_gradeStrength},
-	    glm::vec4{m_letterbox, 0.0f, 0.0f, 0.0f}};
+	    glm::vec4{m_letterbox, m_gradeFromStrength, m_gradeMix, 0.0f}};
 	vkCmdPushConstants(
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);

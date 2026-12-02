@@ -389,6 +389,11 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	void SetSequenceGrade(std::string_view /*lut*/, float /*strength*/, float /*weight*/) override
+	{
+	}
+
+
 	void SetDebugView(Render::DebugView /*view*/) override
 	{
 	}

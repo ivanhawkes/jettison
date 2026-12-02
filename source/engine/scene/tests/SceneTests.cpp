@@ -590,6 +590,38 @@ TEST_CASE("Scene: a scene has one sky, with a band and a nebula it can draw")
 }
 
 
+TEST_CASE("Scene: a colour grade's blend is saved and loaded, from no time, and never a negative one")
+{
+	Scene scene;
+	scene.LoadText(R"(version: 3
+entities:
+  - id: cam
+    grade:
+      lut: grades/cold-light.cube
+      strength: 0.5
+      blend: 2.5
+)");
+	const auto grades = scene.Registry().view<const ColourGradeComponent>();
+	REQUIRE(grades.size() == 1);
+	const auto &grade = grades.get<const ColourGradeComponent>(grades.front());
+	CHECK(grade.lut == "grades/cold-light.cube");
+	CHECK(grade.strength == 0.5f);
+	CHECK(grade.blend == 2.5f);
+	const std::string saved = scene.SaveText();
+	CHECK(saved.find("blend: 2.5") != std::string::npos);
+	scene.LoadText(saved);
+	CHECK(scene.SaveText() == saved);
+
+	// Left out, the grade changes at once.
+	scene.LoadText("version: 3\nentities:\n  - id: cam\n    grade: {lut: grades/a.cube}\n");
+	const auto again = scene.Registry().view<const ColourGradeComponent>();
+	CHECK(again.get<const ColourGradeComponent>(again.front()).blend == 0.0f);
+	CheckRefused(
+	    scene, "  - id: a\n    grade: {lut: grades/a.cube, blend: -1}\n",
+	    "blend is a number of seconds");
+}
+
+
 TEST_CASE("Scene: an atmosphere and rings are over a shape, and saved as they were given")
 {
 	Scene scene;

@@ -162,6 +162,38 @@ TEST_CASE("Colour grade: the identity leaves a colour as it was, and a grade's e
 }
 
 
+TEST_CASE("Colour grade: a blend of two grades mixes the colours each gives, as the output pass does")
+{
+	const ColourLut identity = IdentityLut(5);
+	const ColourLut invert =
+	    ReadCubeLut(Cube(5, [](glm::vec3 colour) { return 1.0f - colour; }), "grades/invert.cube");
+	const glm::vec3 colour{0.2f, 0.5f, 0.9f};
+	const auto near = [](glm::vec3 a, glm::vec3 b)
+	{
+		for (int channel = 0; channel < 3; ++channel)
+			CHECK(a[channel] == doctest::Approx(b[channel]).epsilon(1e-6));
+	};
+
+	// A whole mix is the grade to alone, as a grade shown without a blend, by its strength.
+	near(BlendGrades(identity, 0.0f, invert, 1.0f, 1.0f, colour), 1.0f - colour);
+	near(
+	    BlendGrades(invert, 1.0f, invert, 0.25f, 1.0f, colour), glm::mix(colour, 1.0f - colour, 0.25f));
+
+	// None, and the grade from at no mix; between them, the mix of the two colours.
+	near(BlendGrades(invert, 1.0f, identity, 1.0f, 0.0f, colour), 1.0f - colour);
+	near(BlendGrades(invert, 1.0f, identity, 1.0f, 0.5f, colour), glm::vec3{0.5f});
+	near(
+	    BlendGrades(invert, 1.0f, identity, 1.0f, 0.25f, colour),
+	    glm::mix(1.0f - colour, colour, 0.25f));
+
+	// A grade blended in from none, or out to none, mixes with the colour as it was.
+	near(
+	    BlendGrades(identity, 0.0f, invert, 1.0f, 0.5f, colour), glm::mix(colour, 1.0f - colour, 0.5f));
+	near(
+	    BlendGrades(invert, 1.0f, identity, 0.0f, 0.5f, colour), glm::mix(1.0f - colour, colour, 0.5f));
+}
+
+
 TEST_CASE("Colour grade: the output pass's lookup, through a trilinear filter, is the table's grade")
 {
 	// A grade with no straight lines in it, so a coordinate a texel out would show.

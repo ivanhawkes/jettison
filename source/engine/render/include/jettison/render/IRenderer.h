@@ -212,6 +212,13 @@ class IRenderer
 	// half: a cinematic's (scene/Sequence.h). Drawn with the fade, under the UI.
 	virtual void SetLetterbox(float share) = 0;
 
+	// A cinematic's own colour grade (scene/Sequence.h): the table at a virtual path (empty for none),
+	// by a strength from 0 to 1, shown over the scene's grade by a weight from 0 (the scene's alone)
+	// to 1, which the sequence blends in and out as it does its camera. Set each frame it plays;
+	// the table loads once named, and the scene's grade shows until it is in
+	// (docs/rendering-effects.md, "Colour grading").
+	virtual void SetSequenceGrade(std::string_view lut, float strength, float weight) = 0;
+
 	virtual void SetDebugView(DebugView view) = 0;
 
 	virtual DebugView GetDebugView() const = 0;

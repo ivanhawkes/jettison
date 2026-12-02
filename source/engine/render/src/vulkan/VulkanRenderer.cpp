@@ -162,6 +162,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetSequenceGrade(std::string_view lut, float strength, float weight) override
+	{
+		m_pRenderer->SetSequenceGrade(lut, strength, weight);
+	}
+
+
 	void SetDebugView(DebugView view) override
 	{
 		m_pRenderer->SetDebugView(view);

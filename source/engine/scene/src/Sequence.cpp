@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include <jettison/animation/ControlFile.h>
@@ -53,9 +54,16 @@ struct TagRecord
 	double end{};
 };
 
+struct GradeRecord
+{
+	std::string lut;
+	float strength{1.0f};
+};
+
 struct SequenceRecord
 {
 	float letterbox{};
+	std::optional<GradeRecord> grade;
 	double blendOut{};
 	glm::vec3 fadeColor{0.0f};
 	std::vector<FadeKeyRecord> fade;
@@ -103,8 +111,12 @@ void RegisterTypes()
 		    .Field<&TagRecord::tag>("tag", Attribute::Saved)
 		    .Field<&TagRecord::start>("start", Attribute::Saved)
 		    .Field<&TagRecord::end>("end", Attribute::Saved);
+		RegisterType<GradeRecord>("Scene.SequenceGrade")
+		    .Field<&GradeRecord::lut>("lut", Attribute::Saved)
+		    .Field<&GradeRecord::strength>("strength", Attribute::Saved);
 		RegisterType<SequenceRecord>("Scene.Sequence", Attribute::Moddable)
 		    .Field<&SequenceRecord::letterbox>("letterbox", Attribute::Saved)
+		    .Field<&SequenceRecord::grade>("grade", Attribute::Saved)
 		    .Field<&SequenceRecord::blendOut>("blendOut", Attribute::Saved)
 		    .Field<&SequenceRecord::fadeColor>("fadeColor", Attribute::Saved)
 		    .Field<&SequenceRecord::fade>("fade", Attribute::Saved)
@@ -364,6 +376,14 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 	if (!(record.letterbox >= 0.0f) || !(record.letterbox < 0.5f))
 		Refuse(name, "its letterbox's bars are each from none to under half the frame");
 	sequence.letterbox = record.letterbox;
+	if (record.grade)
+	{
+		if (record.grade->lut.empty() || !(record.grade->strength >= 0.0f) ||
+		    !(record.grade->strength <= 1.0f))
+			Refuse(name, "its grade names a table, and its strength is from 0 to 1");
+		sequence.gradeLut = record.grade->lut;
+		sequence.gradeStrength = record.grade->strength;
+	}
 	if (!std::isfinite(record.fadeColor.x) || !std::isfinite(record.fadeColor.y) ||
 	    !std::isfinite(record.fadeColor.z) ||
 	    glm::any(glm::lessThan(record.fadeColor, glm::vec3{0.0f})))

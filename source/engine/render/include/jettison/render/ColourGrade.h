@@ -49,6 +49,14 @@ ColourLut IdentityLut(std::uint32_t size);
 // filtering.
 glm::vec3 SampleLut(const ColourLut &lut, glm::vec3 colour);
 
+// A colour as the output pass shows it between two grades (Scene::ColourGradeComponent::blend, a
+// sequence's own grade): the "from" table's grade by its strength mixed to the "to" table's by its
+// own, by mix from 0 (the "from") to 1 (the "to" alone, as a grade shown without a blend). A strength
+// of 0 is no grade, whose table is not read. What output.frag does, to within the device's filtering.
+glm::vec3 BlendGrades(
+    const ColourLut &from, float fromStrength, const ColourLut &to, float toStrength, float mix,
+    glm::vec3 colour);
+
 // Registers the loader of Render::ColourLut, from a .cube's virtual path, with the resource manager:
 // the text is read and parsed on the I/O worker, since nothing in it reads the reflection tables.
 void RegisterColourLutLoader(Resource::ResourceManager &resources);

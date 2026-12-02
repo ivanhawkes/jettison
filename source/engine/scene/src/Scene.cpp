@@ -250,7 +250,8 @@ void RegisterTypes()
 		    .Field<&SunComponent::intensity>("intensity", kSaved);
 		RegisterType<ColourGradeComponent>("Scene.ColourGrade")
 		    .Field<&ColourGradeComponent::lut>("lut", kSaved)
-		    .Field<&ColourGradeComponent::strength>("strength", kSaved);
+		    .Field<&ColourGradeComponent::strength>("strength", kSaved)
+		    .Field<&ColourGradeComponent::blend>("blend", kSaved);
 		RegisterType<BandRecord>("Scene.Band")
 		    .Field<&BandRecord::normal>("normal", kSaved)
 		    .Field<&BandRecord::width>("width", kSaved)
@@ -613,6 +614,8 @@ void Validate(const SceneDocument &document)
 			if (entity.grade->lut.empty() || !(entity.grade->strength >= 0.0f) ||
 			    !(entity.grade->strength <= 1.0f))
 				Refuse("A colour grade names its table, and its strength is from 0 to 1: " + id);
+			if (!std::isfinite(entity.grade->blend) || entity.grade->blend < 0.0f)
+				Refuse("A colour grade's blend is a number of seconds, 0 or more: " + id);
 			if (++grades > 1)
 				Refuse("A scene can have only one colour grade");
 		}

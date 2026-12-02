@@ -197,6 +197,17 @@ glm::vec3 SampleLut(const ColourLut &lut, glm::vec3 colour)
 }
 
 
+glm::vec3 BlendGrades(
+    const ColourLut &from, float fromStrength, const ColourLut &to, float toStrength, float mix,
+    glm::vec3 colour)
+{
+	const auto graded = [&](const ColourLut &lut, float strength)
+	{ return strength > 0.0f ? glm::mix(colour, SampleLut(lut, colour), strength) : colour; };
+	const glm::vec3 shown = graded(to, toStrength);
+	return mix < 1.0f ? glm::mix(graded(from, fromStrength), shown, mix) : shown;
+}
+
+
 void RegisterColourLutLoader(Resource::ResourceManager &resources)
 {
 	resources.RegisterLoader(

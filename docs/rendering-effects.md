@@ -342,7 +342,7 @@ marks are the game's to set.
 A colour grade gives a scene its look. It is a 3D table, from 2 to 65 entries a side, read from a
 `.cube` file (`Render::ReadCubeLut`, `render/ColourGrade.h`). A scene has at most one
 (`Scene::ColourGradeComponent`), with a `strength` from 0 to 1 mixing the graded colour with the
-ungraded.
+ungraded, and a `blend`, in seconds, over which a change of its table or strength is cross-faded.
 
 The output pass applies it after the tonemap, before the fade, the letterbox bars and the UI. It
 looks the table up with the displayed colour encoded sRGB: what a screenshot holds and what a
@@ -357,6 +357,27 @@ The table is a [resource](files-and-mods.md#resources), parsed on the I/O worker
 no frame in flight still reads the table it replaces and the output pass's descriptor set can name
 the new one at once. Until the table is in, and without one, the grade's strength is 0 and the frame
 is shown as tonemapped. A table that fails to load is logged once as a warning.
+
+**Blending two grades.** The output pass holds two tables, "from" (descriptor binding 3) and "to"
+(binding 4), and shows `mix(grade_from(c), grade_to(c), t)`, each `grade_X(c)` being the colour mixed
+with the table's lookup by that table's strength; with `t` of 1 and no "from" it is the grade above,
+to the bit. The strengths and `t` ride the push constants (`output.frag`'s `settings.w`, `frame.y`,
+`frame.z`); `Render::BlendGrades` is the same arithmetic on the CPU, which the render suite holds to
+the cases. A "from" strength of 0 reads no table.
+
+- **A scene's change of grade.** When the scene's table or strength changes and its `blend` is above
+  0, the renderer moves the table shown to "from", uploads the new one as "to" (the same table again
+  for a change of strength alone) and raises `t` from 0 to 1 over `blend` seconds of the frame's
+  own time, linearly. The old grade keeps showing while the new table loads. A grade with no `blend`
+  changes at once, and a reload of the same table is uploaded over it, never blended. A scene's
+  first grade, or one taken away, blends from or to no grade, and a grade changed again part-way
+  through a blend blends from the one it was heading to, which cuts the first short.
+- **A sequence's own look.** A [sequence](animation.md#sequences) may name a grade; the shell gives
+  it to the renderer each frame with the sequence's weight (`IRenderer::SetSequenceGrade`). Once the
+  table is in and the weight is above 0, the scene's table is "from", the sequence's "to", and `t`
+  the weight: in over the first shot's blend, out over the blend out, as the camera is. When the weight
+  is 0 again the scene's table is uploaded back as "to". A scene's grade that changes while a
+  sequence's is shown shows once the sequence's is gone, at once.
 
 ## Using it
 
@@ -490,9 +511,15 @@ saved from the Scene panel keeps it. The `graded` reference view runs it at star
 graded --scene $PWD/source/test/content/scene/orbit.yaml --run grade|cold-light
 ```
 
-In a scene file, the entity's `grade` field holds the component's `lut` path and `strength`
-(`Scene.cpp`'s reflection of `Scene.ColourGrade`). A scene with more than one grade, or a grade
-without a table or with a strength outside 0 to 1, is refused.
+In a scene file, the entity's `grade` field holds the component's `lut` path, `strength` and
+`blend` (seconds, 0 if left out; `Scene.cpp`'s reflection of `Scene.ColourGrade`):
+
+```yaml
+grade: {lut: grades/cold-light.cube, strength: 1, blend: 2}
+```
+
+A scene with more than one grade, or a grade without a table, with a strength outside 0 to 1 or a
+blend below 0, is refused. The console's `grade` leaves the blend at 0.
 
 `ReadCubeLut` refuses a 1D table, a size outside 2 to 65, a domain other than 0 to 1, the wrong
 number of entries, or anything not a finite number, and names the file and the line
@@ -517,7 +544,6 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
   is, not from where the light leaves the volume: [refraction](#refraction).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
   not under a mask; ambient occlusion has no cheaper half-size mode: [J25](roadmap.md#j25).
-- A grade blended between two tables, for a sequence's own look: [J22](roadmap.md#j22).
 - The UI's clip masks and filters, which want the stencil and post targets in the output pass:
   [J23](roadmap.md#j23).
 - Rendering items not yet placed: [J27](roadmap.md#j27). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).

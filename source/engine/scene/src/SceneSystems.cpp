@@ -696,6 +696,8 @@ void SequenceSystem::Update(
 		player.fade = view.fade;
 		player.letterbox = view.letterbox;
 		player.weight = view.weight;
+		player.gradeLut = sequence.gradeLut;
+		player.gradeStrength = sequence.gradeStrength;
 		for (const SequenceTag &tag : sequence.tags)
 			if (player.time >= tag.start && player.time < tag.end)
 			{
