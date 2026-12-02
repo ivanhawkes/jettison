@@ -3,6 +3,8 @@
 # reflecting the lights and the environment and letting the rest through, tinted. The mesh's colour
 # is not used: it is what the mesh shows while the material loads.
 version: 1
+# Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
+fades: true
 blend: Transparent
 parameters:
   # rgb: the share of the light behind it that it lets through at normal incidence, by colour, before

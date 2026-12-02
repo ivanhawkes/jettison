@@ -63,9 +63,9 @@ asteroid-mid --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|165|astero
 asteroid-far --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|400|asteroid
 # The fade-in bench (scene/fade-in.yaml): its asteroid hidden at the start and shown at 0.2 s, its model
 # loaded then, and caught the 30 frames after, half way through a fade of 1 s, half its pixels left
-# out by the dither; by meshlets, then by its indexed levels with the depth prepass, which leaves out
-# the same pixels the opaque pass does (docs/rendering.md, "Fading in what loads late").
-fade-in --scene $CONTENT/scene/fade-in.yaml --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
+# out by the dither; by meshlets, then by its indexed levels, each with the depth prepass, which leaves
+# out the same pixels the opaque pass does (docs/rendering.md, "Fading in what loads late").
+fade-in --scene $CONTENT/scene/fade-in.yaml --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
 fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
 # The authored levels' bench (scene/figure-levels.yaml): three of the generated figure of authored
 # levels at 3, 7 and 14 m, each drawing the one level its distance picks, 0, 1 and 2, skinned and

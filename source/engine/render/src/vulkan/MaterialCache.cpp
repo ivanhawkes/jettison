@@ -306,6 +306,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	Binding binding;
 	binding.transparent = blend != ProgramBlend::Opaque;
 	binding.refractive = ReadsOpaqueCopy(definition, variants);
+	binding.fades = definition.fades;
 	const RenderState &state = blend == ProgramBlend::Refractive ? m_refractiveState
 	                           : binding.transparent             ? m_transparentState
 	                                                             : m_sceneState;
@@ -420,6 +421,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.meshletPipeline = pipelines.meshletPipeline;
 			material.transparent = pipelines.transparent;
 			material.refractive = pipelines.refractive;
+			material.fades = pipelines.fades;
 		}
 		catch (const std::exception &error)
 		{
@@ -454,6 +456,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	material.binding.meshletPipeline = material.meshletPipeline;
 	material.binding.transparent = material.transparent;
 	material.binding.refractive = material.refractive;
+	material.binding.fades = material.fades;
 	return true;
 }
 
@@ -524,6 +527,7 @@ void MaterialCache::EnsureModel(const Model &model, double time, std::vector<glm
 		material.binding = {
 		    m_pDefaultProgram->pipeline, static_cast<std::uint32_t>(parameters.size()), false,
 		    m_pDefaultProgram->meshletPipeline};
+		material.binding.fades = m_pDefaultProgram->definition.fades;
 		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}
 	materials.parameterFrame = m_frame;

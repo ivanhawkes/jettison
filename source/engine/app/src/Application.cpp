@@ -2830,9 +2830,11 @@ bool Application::SceneReady() const
 
 void Application::BeginPrefetch()
 {
-	// Its models asked for now, and the scene held behind a full fade until they are in (J13). The
-	// first scene loads before the renderer is made, which begins its hold once it is (InitRenderer).
-	if (!m_pRenderer)
+	// Its models asked for now, and the scene held behind a full fade until they are in (J13): not
+	// ready from here (SceneReady), the game's SceneLoaded included. The first scene loads before the
+	// renderer is made, which begins the hold again once it is (InitRenderer), its wait timed from
+	// there. A shell with no renderer, and none being made, has no models to wait for.
+	if (!m_pRenderer && m_state != State::Initialising)
 		return;
 	m_prefetching = true;
 	m_prefetchStart = std::chrono::steady_clock::now();
@@ -2863,7 +2865,11 @@ void Application::HoldForModels()
 		        std::chrono::steady_clock::now() - m_prefetchStart)
 		        .count());
 	m_prefetching = false;
-	m_pRenderer->SetFade(m_fadeColour, m_fadeAmount);
+
+	// A sequence's fade this frame stays, as it would over the game's had the scene not been held
+	// (ShowSequence sets it every frame it is on).
+	if (!m_sequenceFaded)
+		m_pRenderer->SetFade(m_fadeColour, m_fadeAmount);
 }
 
 

@@ -3,6 +3,8 @@
 # (an ico sphere, a hull made of boxes). The first three parameters and textures are mesh's; it reads
 # no normal map.
 version: 1
+# Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
+fades: true
 parameters:
   - name: baseColor
     default: [1, 1, 1, 1]

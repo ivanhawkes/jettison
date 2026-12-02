@@ -1902,8 +1902,12 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				    continue;
 			    }
 			    const std::uint64_t key = DrawKey(draws[drawIndex]);
+			    const Model *model =
+			        (draws[drawIndex].part & kLevelGroupPart) != 0 ? nullptr : draws[drawIndex].model;
 			    m_entityLods[drawIndex].key = key;
-			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key)
+			    m_entityLods[drawIndex].model = model;
+			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key &&
+			        m_lastEntityLods[drawIndex].model == model)
 			    {
 				    previous[drawIndex] = m_lastEntityLods[drawIndex].level;
 				    previousShown[drawIndex] = m_lastEntityLods[drawIndex].shown;
@@ -1926,7 +1930,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				continue;
 			const std::uint64_t key = m_entityLods[drawIndex].key;
 			const auto found = std::ranges::lower_bound(m_sortedLastLods, key, {}, byKey);
-			if (found != m_sortedLastLods.end() && found->key == key)
+			if (found != m_sortedLastLods.end() && found->key == key &&
+			    found->model == m_entityLods[drawIndex].model)
 			{
 				previous[drawIndex] = found->level;
 				previousShown[drawIndex] = found->shown;
@@ -1972,6 +1977,29 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
 		    }
 	    });
+
+	// A draw with a material whose program does not leave out the faded pixels is whole at once, or
+	// its colour pass would draw where the prepass left a hole (ProgramDefinition::fades). Only draws
+	// fading in are looked at, so the materials are read for those alone.
+	const auto fades = [&](std::size_t drawIndex)
+	{
+		if (m_drawMaterials[drawIndex] != nullptr)
+			return m_drawMaterials[drawIndex]->fades;
+		const Model &model = *draws[drawIndex].model;
+		const ModelLod &finest = model.m_lods.front();
+		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			if (!m_pMaterials->Ensure(model, model.MaterialPrimitive(finest.firstPrimitive + index))
+			         .fades)
+				return false;
+		return true;
+	};
+	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+		if (m_drawFades[drawIndex] < 1.0f && !fades(drawIndex))
+		{
+			m_drawFades[drawIndex] = 1.0f;
+			m_entityLods[drawIndex].shown = kShownWhole;
+		}
+
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
@@ -2205,8 +2233,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			if (passes.opaque == 0)
 				continue;
 			keepOutline(drawIndex);
+
+			// The outlined bit goes with the outline: a draw with none (one fading in, or past
+			// kMaxOutlines) writes the stencil of an unoutlined one, so its pixels neither hide
+			// another's glow nor mark an edge.
+			const auto stencil = m_drawOutlines[drawIndex] < kMaxOutlines
+			                         ? draw.stencil
+			                         : static_cast<std::uint8_t>(draw.stencil & ~kStencilOutlined);
 			inputs.push_back(
-			    {{draw.model, lodOf(drawIndex), material, draw.stencil,
+			    {{draw.model, lodOf(drawIndex), material, stencil,
 			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
@@ -2661,6 +2696,25 @@ void Renderer::WriteMaterials(FrameData &frame, const std::vector<SceneDrawComma
 bool Renderer::Streaming() const
 {
 	return m_pModels->Streaming();
+}
+
+
+void Renderer::SetFadeInSeconds(float seconds)
+{
+	if (!(seconds >= 0.0f) || !std::isfinite(seconds))
+		throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
+
+	// Each draw fading in is placed back in time so it is as far in at the new length; at 0 it is
+	// whole. One already whole is latched (SelectLods), and one not yet drawn has no time.
+	for (EntityLod &entry : m_entityLods)
+	{
+		if (!std::isfinite(entry.shown))
+			continue;
+		const double progress = FadeIn(entry.shown, m_presentationTime, m_fadeInSeconds);
+		entry.shown =
+		    seconds > 0.0f ? m_presentationTime - progress * double{seconds} : kShownWhole;
+	}
+	m_fadeInSeconds = seconds;
 }
 
 

@@ -139,6 +139,12 @@ struct ApplicationProbe
 	{
 		return *shell.m_pScene;
 	}
+
+
+	static bool SceneReady(const Application &shell)
+	{
+		return shell.SceneReady();
+	}
 };
 } // namespace Jettison::App
 
@@ -156,9 +162,10 @@ class SeamGame final : public App::Game
 	}
 
 
-	void SceneLoaded(App::Shell & /*shell*/) override
+	void SceneLoaded(App::Shell &shell) override
 	{
 		++loaded;
+		readyWhenLoaded.push_back(shell.SceneReady());
 	}
 
 
@@ -189,6 +196,7 @@ class SeamGame final : public App::Game
 	std::vector<std::byte> read;
 	int loaded{0};
 	int unloading{0};
+	std::vector<bool> readyWhenLoaded;
 };
 
 
@@ -637,6 +645,11 @@ TEST_CASE("Game: a game's frame system, save section and scene hooks run on the 
 		App::ApplicationProbe::Start(shell);
 		CHECK(game.loaded == 1);
 		CHECK(game.unloading == 0);
+
+		// A shell started with no renderer, and none being made, has no models to wait for: its scene
+		// is ready to the game as it loads.
+		CHECK(game.readyWhenLoaded == std::vector<bool>{true});
+		CHECK(App::ApplicationProbe::SceneReady(shell));
 
 		// The user's own directories are made private from the start (XDG), the crash reports' and
 		// the log's among them, whatever the umask.

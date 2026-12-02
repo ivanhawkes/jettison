@@ -719,7 +719,9 @@ draws each, and the shell holds the scene behind a full fade until every model f
 the library materials those bind with their textures ([the material library](#the-material-library)),
 has loaded or failed and every mesh shown is posed by its rig, which a model file's mesh is drawn
 after, `App::kPrefetchSeconds` (5 s) at most, so the first frame shown draws complete. The first scene
-is held from the frame the renderer is made, which is after it loads. Past the wait, the scene is shown as it stands and the wait is logged. A game can wait on the same
+is held from the frame the renderer is made, which is after it loads, and is not ready
+(`Shell::SceneReady`) from its load, the game's `SceneLoaded` included. A sequence's fade on the frame
+the hold ends stays over the game's. Past the wait, the scene is shown as it stands and the wait is logged. A game can wait on the same
 (`Shell::SceneReady`), holding its own effect over a change of scene.
 
 #### Fading in what loads late
@@ -728,10 +730,13 @@ A draw first drawn after its scene is shown fades in from nothing to whole over
 `Render::kDefaultFadeInSeconds` (0.3 s), set by `IRenderer::SetFadeInSeconds` and the console's
 `fade_in [seconds]`, 0 for none: a model that loads past the prefetch's wait, an entity a game adds,
 or one shown again after it was hidden (a layer, `HiddenComponent`). A draw is known by its entity and
-part (`DrawKey`), as its level of detail's hysteresis is (`Renderer::SelectLods`), and fades from the
+part (`DrawKey`) and the model it draws, as its level of detail's hysteresis is
+(`Renderer::SelectLods`), so a part whose place draws another model starts afresh; a level group's
+draw is known by its group alone, so a change of level does not fade. It fades from the
 first frame it is drawn, by presentation time, so a fade looks the same at any frame rate; one culled
-by the view stays drawn, so turning back to it does not fade it again, and one once whole stays whole
-whatever `fade_in` is set to later. What is first drawn on its scene's first frame, under a whole
+by the view stays drawn, so turning back to it does not fade it again. One once whole stays whole
+whatever `fade_in` is set to later, and one still fading keeps how far it has come and takes the new
+length for the rest. What is first drawn on its scene's first frame, under a whole
 screen fade (`SetFade` at 1, as the shell holds a scene's first loads), or on the frame after one,
 which shows what loaded while the fade held, is whole from its first frame. A scene's contents are
 known by `Scene::Generation`, unique to every scene of the process, so a renderer given another
@@ -740,21 +745,23 @@ scene forgets the last one's fades and levels.
 An opaque draw fades by a dither: each pixel past the share it has faded in is left out
 (`assets/shaders/include/fade_in.glsl`, the R2 lattice on the pixel in integer arithmetic), so it
 needs no sorting and its depth stays right. The depth prepass and the opaque programs leave out the
-same pixels, to the bit in every pipeline, since the opaque pass tests its depth against the
-prepass's for equality: a material program of a game's own that draws opaque must call `FadedOut` as
-the engine's do, or it draws colour where the prepass left a hole. Glass fades by the same dither, so
-a model of glass and other materials fades as one. Until a draw is whole it has no outline, whose
-passes would read its holes as edges, and hides nothing behind it from the horizon culling. The
-fragment is demoted to a helper
-once its colour is made (`shaderDemoteToHelperInvocation`, required of every 1.3 device), so the
+same pixels, to the bit in every pipeline: the opaque pass's depth test passes at what the prepass
+laid down or nearer, so where the prepass left a hole, an opaque program that did not leave it out
+too would draw colour over what is behind with no prepass ID or normal there. A program says it
+leaves them out with `fades: true` (`ProgramDefinition::fades`), as the engine's do; a draw any of
+whose materials' programs does not is whole from its first frame, in both passes. Glass fades by the
+same dither, so a model of glass and other materials fades as one. Until a draw is whole it has no
+outline and writes no outlined stencil bit, since the outline passes would read its holes as edges,
+and it hides nothing behind it from the horizon culling. The fragment is demoted to a helper once its
+colour is made (`shaderDemoteToHelperInvocation`, required of every 1.3 device), so the
 derivatives its quad takes are whole. The fade rides in the instance (`GpuInstance::fadeIn`), so
 instances of one batch fade apart, by meshlets and by the indexed path alike. The shadow pass has no
 fragment stage, so a fading draw's shadow is whole from its first frame. A temporal resolve
 ([J49](roadmap.md#j49)) will smooth the dither once it exists.
 
 The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
-the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on to catch the
-generated asteroid half faded in (`scene/fade-in.yaml`). A finer level arriving and a material's
+the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on, with the depth
+prepass, to catch the generated asteroid half faded in by meshlets and indexed (`scene/fade-in.yaml`). A finer level arriving and a material's
 textures arriving are not yet faded ([J71](roadmap.md#j71)).
 
 Textures decode on the I/O worker with no device (`render/Texture.h`):

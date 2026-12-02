@@ -2947,6 +2947,25 @@ TEST_CASE("A level group that is not whole, or whose levels differ, is refused, 
 }
 
 
+TEST_CASE("A level group of more than kMaxGroupLevels levels is refused, naming it")
+{
+	const auto levels = [](std::size_t count)
+	{
+		std::vector<Piece> pieces;
+		pieces.reserve(count);
+		for (std::size_t level = 0; level < count; ++level)
+			pieces.emplace_back("head_lod" + std::to_string(level));
+		return MakePieces(pieces);
+	};
+	const auto file = Geometry::GltfFile::Parse(levels(Geometry::kMaxGroupLevels), "figure.glb");
+	REQUIRE(file->LevelGroups().size() == 1);
+	CHECK(file->LevelGroups()[0].nodes.size() == Geometry::kMaxGroupLevels);
+	CHECK_THROWS_WITH_AS(
+	    Geometry::GltfFile::Parse(levels(Geometry::kMaxGroupLevels + 1), "figure.glb"),
+	    doctest::Contains("head has more than 16 levels: figure.glb"), std::runtime_error);
+}
+
+
 TEST_CASE("The cook measures an authored level against the finest, and its errors never fall")
 {
 	// A unit cube and its levels as cubes 1 % and 0.5 % larger: each corner of a larger cube lies

@@ -87,6 +87,11 @@ struct ProgramVariant
 struct ProgramDefinition
 {
 	ProgramBlend blend{ProgramBlend::Opaque};
+
+	// Its fragment stage leaves out a draw's faded pixels as the depth prepass does (fade_in.glsl's
+	// FadedOut, docs/rendering.md, "Fading in what loads late"). A draw with a material whose program
+	// does not is whole from its first frame, so the two passes draw the same pixels.
+	bool fades{false};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
 	std::vector<ProgramVariant> variants;

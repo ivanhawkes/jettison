@@ -252,14 +252,10 @@ class Renderer
 	}
 
 	// How long a draw first drawn after its scene is shown takes to fade in, in seconds, 0 for none
-	// (docs/rendering.md, "Fading in what loads late"). Throws std::invalid_argument for a value that
-	// is negative or not finite.
-	void SetFadeInSeconds(float seconds)
-	{
-		if (!(seconds >= 0.0f) || !std::isfinite(seconds))
-			throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
-		m_fadeInSeconds = seconds;
-	}
+	// (docs/rendering.md, "Fading in what loads late"). A draw fading in keeps how far it has come and
+	// takes the new length for the rest. Throws std::invalid_argument for a value that is negative or
+	// not finite.
+	void SetFadeInSeconds(float seconds);
 
 	float GetFadeInSeconds() const
 	{
@@ -848,6 +844,11 @@ class Renderer
 	struct EntityLod
 	{
 		std::uint64_t key{};
+
+		// The model drawn, so a part whose place now draws another model (a mesh node added or
+		// reordered, the entity given another model) starts afresh; none for a level group's draw,
+		// whose model is its level's.
+		const Model *model{};
 		std::uint32_t level{kNoLevel};
 		double shown{kShownWhole};
 	};

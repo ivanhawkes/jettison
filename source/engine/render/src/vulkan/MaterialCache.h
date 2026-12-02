@@ -69,6 +69,9 @@ struct MaterialBinding
 	// It reads the copy of the opaque surfaces a frame with one takes before the transparent draws
 	// (Render::ReadsOpaqueCopy): transparent, drawn refractive or, where a variant blends it, blended.
 	bool refractive{false};
+
+	// Its program fades (ProgramDefinition::fades).
+	bool fades{false};
 };
 
 // The materials on the device (docs/rendering.md): what a draw binds for its material, which is a
@@ -210,6 +213,7 @@ class MaterialCache
 		PipelineRef meshletPipeline;
 		bool transparent{false};
 		bool refractive{false};
+		bool fades{false};
 
 		// Each slot's element of the texture table, as its texture is now: a reload's new one, or the
 		// fallback for a slot that is empty or whose texture failed.
