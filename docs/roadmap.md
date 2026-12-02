@@ -28,93 +28,19 @@ it, and an item done or dropped leaves its number unused.
 
 ## Current deliveries
 
-Manifest's Stage 5 closed on the engine's commit `dfb44d0` (2026-11-25). Manifest now builds against
-`8a45bd2`, the docs review's head; the four gaps its Stage 5 cross-review found were provisioned
-by `cefda11` and the commit before it ([history](history.md)). The user plays its first loop in its
-graphical client ([its L15](../../manifest/docs/delivery-order.md#l15)), not in the terminal UI,
-which is mainly for administration (decided 2026-11-27); the engine work L15 stands on, the shell
-started through a session, J30, is done. Encryption, J01, a script's sender,
-J02, and dock control a game decides, J35, are done ([history](history.md)), and of the backlog
-behaviour trees, J03, scripts, J04, packs and mods, J05, picking against the snapshots, J06,
-overlap queries and all-hit casts of J07, steering, J08, the way in to a berth, J09, and the shell's
-log file, J10. Manifest's adoption of encryption, its server's key in
-a file and the public half in its test builds' client configuration, is Manifest's.
+What the user has placed and is still open. How the deliveries up to 2026-12-02 were placed and
+closed, and the cross-review of 2026-11-30, are in [deliveries](history/deliveries.md); each item's
+record is in the [history](history.md).
 
-Deliveries placed by the user on 2026-11-27, each in its own lane: the server's pack, client-side
-mods and the content check, J63, the device's capabilities, J36, and bindless textures, J68, from
-the dense-geometry track, are done ([history](history.md)). J63 serves Manifest's graphical client
-on a server ([its graphical client](../../manifest/docs/roadmap.md#the-graphical-client)).
+- **J71's mips.** A finer mip level cross-faded as it arrives, once [J79](#j79) streams them; the
+  rest of [J71](#j71) is done.
+- **J52c.** Lip sync authored in Blender and replayed with the voice, the last of [J52](#j52)'s four
+  steps; it wants a MetaHuman's controls keyed in Blender ([waiting on you](#waiting-on-you)).
+- **J75's cross-review.** It did not run: Codex's safety filter refused its brief, which asks it to
+  measure the frame and look for speed, so it waits for a reworded brief or a pi review with the
+  local AI up ([J75](history.md#j75)).
 
-Placed by the user on 2026-11-28: the geometry module, the cook and levels of detail for model
-files, [J37](history.md#j37), the dense-geometry track's stage that the rest of that track, the
-characters track and the art standards' support stand on, is done, and so is the cook's watch mode,
-[J38](history.md#j38), placed the same day.
-
-Placed by the user on 2026-11-29, in this order: the meshlet hierarchy and its page file,
-[J39](history.md#j39), first, done the same day, then texture coordinate sets by role,
-[J64](history.md#j64), after it in the same lane, done the same day, since J39's pages and J64's
-streams both shape the cooked mesh; J69's loose ends, [done](history.md#j69), beside them, then the
-character controller, [J56](history.md#j56), done; the deform pass, [J51](history.md#j51), on the
-streams J64 fixed, done; then the material library, [J65](history.md#j65), done, and the standard's
-names in the cook, [J66](history.md#j66), done, then a model's library materials drawn as it has
-them, [J70](history.md#j70), after it in the same lane, done.
-J37, also named, was already done. The test content in the standard's layout,
-[J67](history.md#j67), placed later the same day, is done. Placed later still, each low in clash
-with the work under review: music crossfades and playlists, [J21's row](history.md#j21-music), a
-sequence's events heard and a shot's roll, [J22's rows](history.md#j22-events-and-roll), an emitter
-started warm, [J24's row](history.md#j24-warm), and ranged reads in the VFS,
-[J43's first delivery](history.md#j43-ranged-reads), all done and pushed (`a0ab2d3`).
-
-Placed by the user on 2026-11-30, at high priority, ahead of the backlog, so Manifest can test a
-model drawn by meshlets soon: GPU culling and mesh-shader drawing, [J40](history.md#j40), first, done, then
-streaming, [J43](history.md#j43), done: its ranged reads, page pool ([J43a](history.md#j43a)), pages
-read on demand ([J43b](history.md#j43b)), geometry budget ([J43c](history.md#j43c)), overflow order
-([J43d](history.md#j43d)) and the default measured ([J43e](history.md#j43e)), and its
-cross-review (one round, 18 findings, answered in `bf027e1`; what it left open is [J73](history.md#j73), done).
-Manifest's [L58](../../manifest/docs/history/tasks.md#l58) pinned them (`57d2359`) and draws its own
-cooked model by meshlets, done and pushed on 2026-11-30. J40 was
-built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
-`feature-base` (`81c81e2`), gated and pushed on 2026-11-30, at the user's word before its
-cross-review, which the round below did. The CPU's share of the frame it measured is [J72](history.md#j72), done.
-
-**Cross-review, 2026-11-30.** One Codex round over everything merged since `1e999c8`, in five
-scopes run together (`build/reviews/review-all/`): audio, scenes and the VFS; deform; materials and
-the cook; meshlets; physics. Of 33 findings, 29 distinct, 27 were fixed, one disputed with evidence (a page
-file of another mount, whose equal cook key is the same inputs) and one, the deform pass's CPU
-reference, answered in the documents and then built as a device test (`c783cc9`, `9ad8672`,
-`c58665a`, gated; the other device test, a failed upload freeing what it made, is built with it); the
-replies are beside the findings. Physics had no
-Codex round: the reviewer's safety filter flagged it three times, the one finding it saw (a speed
-limit past light's) is fixed. Each review prompt now says what the work is
-([cross-review](build-and-gates.md#cross-review)), and a review is one round.
-
-Placed by the user on 2026-12-01: J43's two loose ends, [J73](history.md#j73), a model unloaded
-within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300) frames and memory
-needs its room, and a page
-file's first read by range, its head and pinned pages alone, each in its own lane, done.
-
-Placed by the user on 2026-12-02, each in its own lane: what loads late fades in, [J71](#j71), its
-first step done ([J71a](history.md#j71a)), its levels' and meshlet pages' ([J71b](history.md#j71b),
-[J71b's meshlets](history.md#j71b-meshlets)) and its textures' ([J71c](history.md#j71c)), and authored levels of detail, [J77](#j77), done in two steps
-([J77a](history.md#j77a), [J77b](history.md#j77b)).
-
-**Next.** Placed by the user on 2026-12-01, as one group: the CPU's share of the frame, [J72](history.md#j72),
-done on 2026-12-02: 2,000 entities with a mesh and a body, half asleep, in 1.17 to 1.20 ms of CPU a
-frame, the world stepped beside the frame and Jolt on several threads; and why the
-workers run slower than it, [J75](history.md#j75), done: a worker keeps its block of each loop and its
-core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blender authors,
-[J74](history.md#j74), done the same day in seven steps, from normal mapping, which the faces'
-wrinkle maps and skin stand on ([J74a](history.md#j74a)), to Blender-made material balls drawn within
-the tolerance of Cycles' render ([J74g](history.md#j74g)); J74's cross-review ran at its close and
-its findings are answered, but J75's did not run: Codex's safety filter refused its brief, which
-asks it to measure the frame and look for speed, so it waits for a reworded brief or a pi review
-with the local AI up; and the
-characters track's blend shapes, [J52](#j52), four steps around animation authored in Blender and
-replayed under tag-based control, J52a, J52b and J52d done ([J52a](history.md#j52a),
-[J52b](history.md#j52b), [J52d](history.md#j52d)). J75 and
-J74a were taken
-up first, each in its own lane. Manifest's queue starts at
-[L01](../../manifest/docs/delivery-order.md#l01).
+Manifest's queue starts at [L01](../../manifest/docs/delivery-order.md#l01).
 
 ## Waiting on you
 
@@ -320,9 +246,6 @@ Each is placed by the first scene or screen that needs it, and changes no data o
 
 - Rigs of a vehicle's own (landing gear, a hatch), which the docks' vehicle proxies lack.
 
-A glTF clip's events and cross-fades between clips moved to the characters track and are done
-([J54](history.md#j54), [J53](history.md#j53)).
-
 **What exists.** Rigs and their clips from glTF
 (`source/engine/animation/include/jettison/animation/Rig.h`), and where a berth's clamps grip a
 vehicle, on its box or its collision shape (`Dock::Docks::FindClampGrips`, [docks](docks.md#where-the-clamps-grip)).
@@ -444,19 +367,12 @@ palette](ui.md)). `em` draws in Roboto Italic.
 ### J71. What loads late fades in
 
 **What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
-fades in over a few frames rather than appearing at once, so pop-in distracts less. Placed by the
-user the same day right after [J43](history.md#j43), and taken up on 2026-12-02 with J77. Its first
-step, [J71a](history.md#j71a), is done: a draw first drawn after its scene is shown fades in by a
-dither, by meshlets and indexed, over a time, off in the reference frames
-([fading in what loads late](rendering.md#fading-in-what-loads-late)); and so are
-[J71b](history.md#j71b)'s, a level that changes and a meshlet cut that streamed pages change
-cross-fading from the last ([J71b's meshlets](history.md#j71b-meshlets)), and
-[J71c](history.md#j71c)'s for textures: a model is not drawn till its library materials' textures
-are in, so it fades in whole. Left:
+fades in rather than appearing at once, so pop-in distracts less. New draws, levels, meshlet cuts and
+library textures do ([J71a](history.md#j71a), [J71b](history.md#j71b), [J71b's
+meshlets](history.md#j71b-meshlets), [J71c](history.md#j71c)). Left:
 
-- **J71c's rest, mips.** A finer mip level that arrives, once [J79](#j79) streams them, cross-faded
-  so a material sharpens rather than snaps. J71c's first half is done
-  ([J71c](history.md#j71c)): a model is drawn once its library materials' textures are in.
+- **Mips.** A finer mip level that arrives, once [J79](#j79) streams them, cross-faded so a material
+  sharpens rather than snaps.
 
 **Why.** A model or texture that appears in one frame draws the eye to it, away from what the
 player is doing; a short fade reads as the world settling. The prefetch's full fade hides the
@@ -491,8 +407,8 @@ Nothing stands on it.
 Meshlets drawn by mesh shaders, an asset cook, streaming, and ray-traced shadows, ambient occlusion
 and reflections, with RTX Mega Geometry on NVIDIA: the plan agreed on 2026-11-25, for Manifest's
 station kits, instance fields and asteroids. It is scheduled apart from the backlog's tiers until
-the user places it; J36 and J68, placed on 2026-11-27, and J37 and J38, placed on 2026-11-28, are built, and so is J39, placed on 2026-11-29; J40 and J43 are placed, at high priority, on
-2026-11-30 ([current deliveries](#current-deliveries)). Its design, decisions, budgets, risks and each
+the user places it; the stages built so far, J36 to J40, J43 and J68, are in [history](history.md).
+Its design, decisions, budgets, risks and each
 stage's exit criterion are in [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#stages);
 the rows below say what each stage is, what it waits on, and which backlog items it touches.
 
@@ -514,9 +430,9 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 ## A separate track: characters
 
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
-agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. J51 and J56 were placed on
-2026-11-29 ([current deliveries](#current-deliveries)), and both are done ([J51](history.md#j51),
-[J56](history.md#j56)), and J52 was placed on 2026-12-01 with [J74](history.md#j74), its first step done the same day ([J52a](history.md#j52a)), as were J53 and J52d ([J53](history.md#j53), [J52d](history.md#j52d)), and J54 and J55 after them ([J54](history.md#j54), [J55](history.md#j55)); the rest is scheduled apart from the
+agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. Its stages built so far, J51, J53
+to J56, J58, J77 and three of J52's four steps, are in [history](history.md); J52 is placed
+([current deliveries](#current-deliveries)), and the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
 
@@ -526,19 +442,15 @@ MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbe
 
 | Stage | What it is | Needs | Touches |
 | --- | --- | --- | --- |
-| <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52a**, done 2026-12-01 ([history](history.md#j52a)): glTF morph targets read, sparse included, cooked to every level with tangent deltas, and morphed in the deform pass before the skin; weight tracks; weights set by name, from code and the console; morph-only draws culled by bounds widened by their weights; exit criterion met. **J52b**, done 2026-12-01 ([history](history.md#j52b)): wrinkle maps, regions read from the mesh's extras and weighted from the shapes, their own keyed channels and a set value by instance, drawn by `mesh`'s wrinkles variant; exit criterion met. **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). **J52d**, done 2026-12-01 ([history](history.md#j52d)): tag-based control, `AnimationTagsComponent`'s counted tags with parent queries, set from code, the console and a sequence's tag track; a control file's layers, with joint and shape masks, and rules choosing clips, weights and shape and wrinkle weights, cross-faded, hot-reloaded; exit criterion met but for what is left. **Left of J52d:** tags set by scripts (no script API reaches presentation's components) and by a voice (with J52c), clip events setting them since [J54](#j54); the ground sample's walker sits by its tag since [J55](#j55). | J51; J52c and J52d J53 | J52d's tags are set by [J22](#j22)'s sequences |
-| <a id="j53"></a>J53. Poses, cross-fades and layers | Done 2026-12-01 ([history](history.md#j53)): clips sampled to local poses with a cover per value and blended to the bit in any order; a changed clip fades from the pose its player is in, a fade part-way included; layers by joint mask; joint matrices, shape and wrinkle weights made once from the final pose; exit criterion met. | J51 | Took [J20](#j20)'s cross-fade row |
-| <a id="j54"></a>J54. Clip events from the cook, sync markers and clip speed | Done 2026-12-01 ([history](history.md#j54)): a glTF clip's events authored in Blender as its action's custom property `events`, read from its extras, kept by the cook and fired as a model's players and layers play, through fades, loops, speed changes and long frames, heard as clip-file events are; a `hold:<tag>` or `release:<tag>` event holds or lets go a tag on its entity, so a clip drives its control file; the cook finds each clip's foot contacts (`foot.left`, `foot.right`) and ground velocity from the feet its settings name (`foot.L`, `foot.R` by default). Exit criterion as met: a Blender-made fixture clip (`models/walker.glb`) with authored events cooks to a clip whose events fire at their times through a loop's wrap, a fade and a speed change, each exactly once, in the animation suite; an event holds and releases a tag that a control file acts on, in the scene suite; the cook finds the fixture walk's foot contacts within a frame (1/24 s) of the known values, found 8 ms early, and its speed within 5%, found at 1.2 m/s straight ahead, in the cook suite; every reference view unchanged. | J37, J53 | Took [J20](#j20)'s glTF-clip-events row; [J55](#j55) takes event delivery from blends |
-| <a id="j55"></a>J55. Blend spaces | Done 2026-12-01 ([history](history.md#j55)): 1D and 2D blend spaces in files (`animations/<name>.blendspace.yaml`), axes of the locomotion velocity, hot-reloaded; two axes by Delaunay triangles and barycentric weights, a point past the hull taken to it; clips kept in step on the cook's foot contacts, the phase counted in their segments, at the rate that matches the blend's travel to the velocity asked; events from the heaviest clip alone, in the phase; played by a model's player, a layer or a control file's rule (`blend`), at the entity's `LocomotionComponent`, set from code and the console's `locomotion`; the ground sample's walker strolling, its content cooked. Exit criterion as met: a 1D blend space of the Blender walk and run keeps every foot contact of each in the same frame at 60 frames a second, 11 contacts each across a sweep from 1.2 to 3.5 m/s, in the animation suite; a 2D space's weights are 1 at each sample, a half each half-way along an edge, a third each at a centroid, the nearest hull point's past it, and across a 3 by 3 grid of shared circles sum to one, number three at most and give back the point to 1e-4; at 1.2, 1.8, 2.35, 3.0 and 3.5 m/s a planted foot slides at most 1e-5 m/s (2% of the speed allowed); the walk's events fire once each a lap through the wrap, the run's never at no weight, and a lead passed mid-step gives the next contact once; the ground sample's walker is led by its idle, walk and run at 0.5, 3 and 6 s and sits at 8 s by `body.seated`, in the sample's suite; the 41 reference views unchanged to the pixel. **Left:** a diagonal blend's slide and a view of the walker strafing, which wait on strafe clips; reference views of the walker, and its idle on a turning platform, which the sample has neither of. | J54 | Took J52d's walker sitting by `body.seated` |
-| <a id="j57"></a>J57. Lip sync at cook time | Folded into J52c on 2026-12-01: lip sync is authored in Blender and replayed; the cook runs no lip-sync tool. | — | — |
-| <a id="j58"></a>J58. Skin and eyes, in two steps split on 2026-12-01 | Done 2026-12-01. **J58a** ([history](history.md#j58a)): pre-integrated skin, `mesh`'s `skin` variant, its lookup table made once and its curvature from screen-space derivatives ([skin](rendering.md#skin)); reference views of the generated face in key light and backlight, `BrdfTests` against `brdf-reference.py`, every other reference view unchanged, its cost on the 5060 Ti recorded; exit criterion met. **J58b** ([history](history.md#j58b)): the eye material built to MetaHuman's eyeball, `mesh`'s `eye` variant, the iris read through the cornea by parallax, the limbal ring, the sclera's skin and the wet specular ([eyes](rendering.md#eyes)); glTF's `BLEND` drawn blended by `mesh`'s `alphaBlend` variant, for the eye occlusion and the tear line; reference views of the generated eye square on and at an angle, `BrdfTests` against `brdf-reference.py`, every other reference view unchanged, its cost on the 5060 Ti recorded; exit criterion met. The MetaHuman check waits on [J76](#j76). | J37, J74a | [J74e](history.md#j74e) maps Blender's subsurface to it; J58b took [J24](#j24)'s `BLEND` row |
+| <a id="j52"></a>J52. Blend shapes, in four steps planned on 2026-12-01 | Animation is authored in Blender and replayed. **J52c:** lip sync authored in Blender, replayed in step with the voice (J57 folded in). J52a, J52b and J52d are done ([J52a](history.md#j52a), [J52b](history.md#j52b), [J52d](history.md#j52d)). **Left of J52d:** tags set by scripts (no script API reaches presentation's components) and by a voice (with J52c). | J51, [J53](history.md#j53) | J52d's tags are set by [J22](#j22)'s sequences |
+| <a id="j55"></a>J55. Blend spaces | Done 2026-12-01 ([history](history.md#j55)). **Left:** a diagonal blend's slide and a view of the walker strafing, which wait on strafe clips; reference views of the walker, and its idle on a turning platform, which the sample has neither of. | [J54](history.md#j54) | — |
 | <a id="j59"></a>J59. Hair cards and alpha-tested materials | The first alpha-tested materials, in the raster passes and as non-opaque geometry for ray queries. Also glTF's `doubleSided` read into the library material, back faces culled by material for opaque and blended draws alike and a back face's normal flipped (left by [J74](history.md#j74)'s cross-review: blended draws are two-sided today, whatever the glTF says). | J51 | [J44](#j44)'s shadow rays; [J49](#j49)'s dither |
-| <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | J53, [J56](history.md#j56) | — |
-| <a id="j76"></a>J76. A MetaHuman through the pipeline | One MetaHuman from Unreal, cooked and drawn by a check outside the gate; its joints, influences, shapes, sizes and deform cost measured. **2026-12-02:** its DNA cooked directly (Epic's DNA library in `source/external`, `<name>.metahuman.yaml`, `scripts/metahuman-check.sh`), cooked morph targets sparse, Betty drawn skinned and morphed and her numbers recorded ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)), her deform cost on the 5060 Ti among them: 0.04 ms a head skinned, 0.72 ms with any shape weighed, as the pass reads every delta. Left: her textures and a clip; the generated levels picked too coarse for her face are replaced by her own ([J77](#j77)). | J52a | Sizes J77 to J80 |
-| <a id="j77"></a>J77. Authored levels of detail | A model's own levels, each with its own vertices, joints and shapes, in place of simplified ones. Done 2026-12-02 in two steps, exit criterion met: **J77a** ([history](history.md#j77a)), the cook and the reader: nodes named `_lod<N>` are a group, each cooked as one level with its error measured, a MetaHuman's DNA cooked at every level, a generated figure of three ([authored levels](rendering.md#the-cooked-model)); **J77b** ([history](history.md#j77b)), the renderer drawing, deforming and shadowing the one member of a group its distance picks, the `figure-levels` view. **Left:** the rig posing only the member drawn, a clip's weight track moving every level, the geometry budget shedding a group's finer levels, and the deform pass giving way to a coarser member ([J77](characters.md#j77-authored-levels-of-detail)). | J76 | The cook's levels ([J37](history.md#j37)) |
-| <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives; for characters that are not MetaHumans, whose correctives J81 evaluates. | J53, J76 | — |
+| <a id="j60"></a>J60. Two-bone IK and look-at, later | Feet on steps, hands on controls, heads and eyes that follow a target. | [J53](history.md#j53), [J56](history.md#j56) | — |
+| <a id="j76"></a>J76. A MetaHuman through the pipeline | One MetaHuman from Unreal, cooked and drawn by a check outside the gate; its joints, influences, shapes, sizes and deform cost measured. **2026-12-02:** its DNA cooked directly (Epic's DNA library in `source/external`, `<name>.metahuman.yaml`, `scripts/metahuman-check.sh`), cooked morph targets sparse, Betty drawn skinned and morphed and her numbers recorded ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)), her deform cost on the 5060 Ti among them: 0.04 ms a head skinned, 0.72 ms with any shape weighed, as the pass reads every delta. Left: her textures and a clip, and J58's skin and eyes checked on her. | J52a | Sizes J77 to J80 |
+| <a id="j77"></a>J77. Authored levels of detail | Done 2026-12-02 ([J77a](history.md#j77a), [J77b](history.md#j77b)). **Left:** the rig posing only the member drawn, a clip's weight track moving every level, the geometry budget shedding a group's finer levels, and the deform pass giving way to a coarser member ([J77](characters.md#j77-authored-levels-of-detail)). | J76 | The cook's levels ([J37](history.md#j37)) |
+| <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives; for characters that are not MetaHumans, whose correctives J81 evaluates. | [J53](history.md#j53), J76 | — |
 | <a id="j79"></a>J79. Texture streaming | A texture's finer mips read on demand within a budget; serves every scene. | [J43](history.md#j43) | [J71](#j71)'s texture fade |
-| <a id="j80"></a>J80. Screen-space subsurface, if skin asks | A separable subsurface pass for faces close up, built only if J58's skin falls short beside MetaHuman's. | J58 | — |
+| <a id="j80"></a>J80. Screen-space subsurface, if skin asks | A separable subsurface pass for faces close up, built only if J58's skin falls short beside MetaHuman's. | [J58a](history.md#j58a) | — |
 | <a id="j81"></a>J81. RigLogic and DNA in the engine | Epic's OpenRigLogic (MIT): a MetaHuman's head and body DNA cooked beside its glTF, its controls in clips, evaluated a frame per character into joints, shapes and wrinkle weights. | J76, [J52b](history.md#j52b) | Feeds [J52](#j52)'s shapes and wrinkles; takes J78's MetaHuman share |
 
 **Feature doc:** [characters](characters.md).

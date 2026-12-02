@@ -215,7 +215,7 @@ How: [rendering](rendering.md), and
 | Multiple texture coordinate sets | In | Up to eight a mesh, and eight colour sets, named by role and fetched by vertex pulling ([rendering](rendering.md#texture-coordinate-sets)) |
 | Surface types (sounds, decals) | Out | No consumer needs footsteps or decals |
 | Terrain, water | Out | No consumer has a walkable surface |
-| Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits, open ([J58](roadmap.md#j58)b) |
+| Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](history.md#j58b)) |
 | Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](roadmap.md#j59)); strands out |
 | Cloth | Out | No consumer asks for it |
 | Global illumination | Out | Image-based lighting and a sun serve the consumers' scenes |
