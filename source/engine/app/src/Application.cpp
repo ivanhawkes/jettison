@@ -76,8 +76,9 @@ namespace
 constexpr int kSmokeWindowWidth = 640;
 constexpr int kSmokeWindowHeight = 480;
 
-// Frames a benchmark draws before it times any: the pipelines a material builds on its first draw,
-// the textures' uploads, and the driver's own warming up are not the frame it is measuring.
+// Frames a benchmark draws before it times any, once nothing is loading: the pipelines a material
+// builds on its first draw, the textures' uploads, and the driver's own warming up are not the frame it
+// is measuring.
 constexpr std::uint32_t kBenchmarkWarmUp = 60;
 constexpr Core::Category kShell{"shell"};
 
@@ -1769,6 +1770,11 @@ void Application::DrawRendererPanel()
 
 void Application::AdvanceBenchmark()
 {
+	// The warm-up counts frames with nothing loading: a MetaHuman's 64 MB model took longer than its
+	// 60 frames to load, and the benchmark timed a frame with nothing in it (J76, 2026-12-02).
+	if (m_benchmarkFrame < kBenchmarkWarmUp &&
+	    (m_pResources->Loading() != 0 || m_pRenderer->Streaming()))
+		return;
 	++m_benchmarkFrame;
 	if (m_benchmarkFrame == kBenchmarkWarmUp)
 	{

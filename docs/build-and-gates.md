@@ -799,8 +799,8 @@ is small or made of a few fields, as most are, or, when it is a file mutated fro
 project's own, committed under `regressions/<target>`, which the replay runs.
 ## Benchmark
 
-`render_test --benchmark <frames>` measures the frame. It draws 60 frames to warm up (the pipelines
-a material builds on its first draw, the textures' uploads), then the frames asked for, and prints
+`render_test --benchmark <frames>` measures the frame. Once nothing is loading, it draws 60 frames to
+warm up (the pipelines a material builds on its first draw, the textures' uploads), then the frames asked for, and prints
 the GPU's mean time in each declared pass and the frame's, the wall time per frame, and the last
 frame's counts, then closes. The counts are the meshes and what culling left out, by reason; the
 draws and their triangles; each cascade's casters; the lights and those listed; the transparent

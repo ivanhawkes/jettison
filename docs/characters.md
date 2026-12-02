@@ -387,9 +387,18 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   7,982 of the body's vertices and 8,385 of the head's past 8; 737 shapes on the head, each moving
   3,015 of its 24,408 vertices on average, 2.2 million deltas, the deepest (`jaw_open`) 5 mm, with 41
   on the teeth, 76 on the cartilage and 2 on each eye. It cooks to a 64 MB GLB in 53 s at 0.66 GB, in
-  a debug build. Not yet measured: the deform pass's time and memory on the 5060 Ti, and its textures,
-  which were not exported.
+  a debug build. Its textures are not yet measured: they were not exported.
+- **Its deform cost** on the RTX 5060 Ti at 1920 × 1080, Release, at its finest level (2026-12-02):
+  skinned alone, 0.038 ms for one and 0.131 ms for four; with a shape weighed (`jaw_open` at 1),
+  0.717 ms for one and 2.290 ms for four, the frame 1.61 ms and 3.92 ms. The model holds 116 MB on the
+  GPU, its vertices and its 2.2 million deltas, once for every instance; each instance's deformed
+  vertices hold 10 MiB (two frames in flight).
 - **What it found.**
+  - The shapes' cost is their deltas', not their weights': the pass reads every delta of a vertex
+    (`Render::MorphTargets`, by vertex) to weigh it, so one shape weighed costs what all 737 do,
+    0.68 ms a head, where skinning costs 0.04 ms. A MetaHuman under RigLogic weighs a few dozen at
+    once; a layout that reads only the weighed targets' deltas is J76's input to
+    [J81](#j81-riglogic-and-dna-in-the-engine).
   - Dense, the head's targets would hold 54 million deltas in the cooked file (positions and the
     tangents the cook makes), past the reader's limit; a cooked target is sparse where that holds less,
     and counted by what it holds ([the cooked model](rendering.md#the-cooked-model)).
@@ -714,9 +723,9 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 ### J76. A MetaHuman through the pipeline
 
-- **Progress.** 2026-12-02: cooked from its DNA and drawn skinned and morphed, its numbers recorded
-  but the deform pass's and its textures' ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)).
-  Left: those, and a clip.
+- **Progress.** 2026-12-02: cooked from its DNA and drawn skinned and morphed, its numbers and its
+  deform cost on the 5060 Ti recorded ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)). Left:
+  its textures and a clip.
 - **Delivers.**
   - One MetaHuman exported from Unreal, cooked from its DNA (or through Blender to glTF) and drawn, animated by a clip; any reader limit it meets raised, or reported by name.
   - `scripts/metahuman-check.sh`, outside the gate, cooking and drawing it from a path outside the repository.
