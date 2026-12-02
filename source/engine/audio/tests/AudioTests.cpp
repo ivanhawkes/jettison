@@ -19,6 +19,7 @@
 #include <bit>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -698,7 +699,7 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 		CAPTURE(path);
 		said.clear();
 		CHECK(audio.PlayFlat(path, Bus::Ui) == Audio::SourceHandle{});
-		const std::string refusal = "'" + path + "' is refused: " + problem;
+		const std::string refusal = std::format("'{}' is refused: {}", path, problem);
 		CHECK_MESSAGE(std::ranges::find(said, refusal) != said.end(), refusal);
 	}
 	const std::uint64_t before = scratch.Files().BytesRead();
