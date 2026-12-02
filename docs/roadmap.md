@@ -49,6 +49,8 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **A MetaHuman's controls keyed in Blender.** An add-on that evaluates its rig there (Poly Hammer's
   DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
+- **Whether to cross-review the batches of 2026-12-03**: J21's sound ranges, J22's grade blend and
+  depth of field, and J23's clip masks, gated and pushed without one.
 - **A MetaHuman's textures**, for J76: its head's, body's, eyes' and lashes' maps as Unreal exports
   them, beside its DNA outside the repository ([a MetaHuman from its
   DNA](characters.md#a-metahuman-from-its-dna)).
@@ -216,6 +218,8 @@ vehicle, on its box or its collision shape (`Dock::Docks::FindClampGrips`, [dock
 
 - Doppler, once something reports velocities to presentation.
 - A vehicle's own sounds, and occlusion by what is in the way.
+- A sound file's read that fails mid-stream counted in `AudioSystem::Problems()`, so the smoke test
+  sees it; it is only logged today.
 
 **What exists.** Sound files read from their mount a range at a time, music decoded as it plays,
 crossfading from one piece to the next and from a playlist's pieces in turn, and a voice bus with nothing on it ([audio](audio.md), `source/engine/audio/include/jettison/audio/AudioSystem.h`).
@@ -228,6 +232,14 @@ crossfading from one piece to the next and from a playlist's pieces in turn, and
 **What remains.**
 
 - A camera blend that steers round an object rather than along a line; a rail is drawn to avoid it.
+- The grade blend's two shortcuts (`Renderer.cpp`): a grade changed again mid-blend blends from the
+  one it was heading to, and a scene's grade changed while a sequence's own is shown waits for the
+  sequence to end. Each change of table also stalls a frame on its upload.
+- Depth of field's near field: a blurred surface before the focus spread over a sharp one behind it
+  (the `shortcut:` in `assets/shaders/depth_of_field.frag`); a transparent draw blurred by its own
+  depth; bloom taken from the blurred frame ([depth of field](rendering-effects.md#depth-of-field)).
+- A reference view with a sequence playing, so its grade and depth of field are drawn by the gate;
+  one capture covers them today.
 
 **What exists.** Sequences of shots, fades, letterbox bars and named events
 (`source/engine/scene/include/jettison/scene/Sequence.h`); a colour grade as a 3D lookup table
@@ -246,6 +258,9 @@ post-processing](rendering-effects.md).
   shaders), which want render targets of their own, as the post chain's are.
 
 Until then RmlUi's defaults draw nothing for them, and no screen uses them.
+
+- The UI stencil's `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` fallbacks tried on a device without
+  `S8_UINT`; only lavapipe, forced, has drawn them.
 
 **What exists.** RmlUi's geometry, textures, scissor and transforms drawn through `Render::Overlay`;
 its clip masks, for overflow clipped by a rounded border or while transformed, through a stencil of
