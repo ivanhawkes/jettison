@@ -115,6 +115,13 @@ Physics::ShapeDefinition CollisionShape(const Geometry::GltfFile &file)
 	Physics::ShapeDefinition shape;
 	shape.kind = Physics::ShapeKind::Compound;
 
+	// A group of authored levels of detail (GltfFile::LevelGroups) is one body at several details, so
+	// the finest level is the one collided with.
+	std::vector<bool> coarser(asset.nodes.size());
+	for (const Geometry::NodeLevelGroup &group : file.LevelGroups())
+		for (std::size_t level = 1; level < group.nodes.size(); ++level)
+			coarser[group.nodes[level]] = true;
+
 	// glTF's nodes are trees, each node in one place; one met twice is in a cycle, which would recurse
 	// without end, or is shared, which a file can nest to bake a mesh exponentially many times.
 	std::vector<bool> visited(asset.nodes.size());
@@ -126,7 +133,7 @@ Physics::ShapeDefinition CollisionShape(const Geometry::GltfFile &file)
 		    if (visited[index])
 			    Refuse(model, std::format("has node '{}' in its scene more than once", node.name));
 		    visited[index] = true;
-		    if (!node.meshIndex || (hasAuthored && !authored(node)))
+		    if (!node.meshIndex || coarser[index] || (hasAuthored && !authored(node)))
 			    return;
 		    Physics::ShapeDefinition part;
 		    ReadTriangles(model, asset, node, glm::make_mat4(matrix.data()), part);

@@ -895,6 +895,50 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 }
 
 
+TEST_CASE(
+    "Model: the generated figure of authored levels is three meshes, each of fewer joints and shapes")
+{
+	const auto bytes = ReadFile(
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure-levels.glb");
+	const auto file = Geometry::GltfFile::Parse(bytes, "figure-levels.glb");
+	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
+	REQUIRE(set->meshes.size() == 3);
+
+	// One group of the three body nodes, finest first, each a mesh of one level that strays further.
+	const auto groups = file->LevelGroups();
+	REQUIRE(groups.size() == 1);
+	CHECK(groups[0].name == "body");
+	REQUIRE(groups[0].errors.size() == 3);
+	CHECK(groups[0].errors[0] == 0.0f);
+	CHECK(groups[0].errors[1] > 0.0f);
+	CHECK(groups[0].errors[2] > groups[0].errors[1]);
+	CHECK(groups[0].errors[2] < 1.0f);
+	std::vector<std::size_t> shapes;
+	std::vector<std::size_t> vertices;
+	for (std::size_t level = 0; level < 3; ++level)
+	{
+		const std::size_t mesh = *file->Asset().nodes[groups[0].nodes[level]].meshIndex;
+		CHECK(file->Levels(mesh).size() == 1);
+		shapes.push_back(file->TargetNames(mesh).size());
+		vertices.push_back(set->meshes[mesh]->m_vertexCount);
+	}
+	CHECK(shapes == std::vector<std::size_t>{2, 1, 0});
+	CHECK(vertices[0] > vertices[1]);
+	CHECK(vertices[1] > vertices[2]);
+
+	// Each level's skin holds one joint fewer.
+	const Animation::Rig rig = Animation::ReadGltfRig(*file);
+	std::vector<Animation::MeshPose> poses;
+	rig.EvaluatePose("Sway", 0.5f, poses);
+	REQUIRE(poses.size() == 3);
+	std::vector<std::size_t> joints;
+	for (const Animation::MeshPose &pose : poses)
+		joints.push_back(pose.jointMatrices.size());
+	std::ranges::sort(joints);
+	CHECK(joints == std::vector<std::size_t>{1, 2, 3});
+}
+
+
 TEST_CASE("Model: a frame buffer doubles as it grows, but not past what a storage binding reaches")
 {
 	CHECK(GrownCapacity(0, 24) == 32);

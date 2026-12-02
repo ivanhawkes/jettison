@@ -16,6 +16,8 @@ jettison_add_module(geometry
 		src/Cook.cpp
 		src/Extras.h
 		src/GltfFile.cpp
+		src/LevelError.cpp
+		src/LevelError.h
 		src/MaterialValues.cpp
 		src/Meshlets.cpp
 		src/TextureMap.cpp

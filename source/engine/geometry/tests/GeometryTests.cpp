@@ -17,6 +17,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -2650,5 +2651,373 @@ TEST_CASE(
 		CHECK_THROWS_WITH_AS(
 		    Geometry::GltfFile::Parse(AsBytes(bad), "wrinkles.gltf"),
 		    doctest::Contains(std::string{message}), std::runtime_error);
+	}
+}
+
+
+namespace
+{
+enum class Shape
+{
+	Cube,
+	Plate,
+};
+
+// A node of a model of authored levels, drawing a mesh of its own (or another piece's, or none) under a
+// piece's node, or a scene root.
+struct Piece
+{
+	explicit Piece(std::string pieceName) : name{std::move(pieceName)}
+	{
+	}
+
+	std::string name;
+	std::optional<std::size_t> parent;
+	std::optional<std::size_t> sharesMeshOf;
+	bool empty{false};
+	Shape shape{Shape::Cube};
+	float scale{1.0f};
+	glm::vec3 translation{0.0f};
+
+	Piece In(std::size_t parentPiece) &&
+	{
+		parent = parentPiece;
+		return std::move(*this);
+	}
+
+	Piece Sharing(std::size_t piece) &&
+	{
+		sharesMeshOf = piece;
+		return std::move(*this);
+	}
+
+	Piece Empty() &&
+	{
+		empty = true;
+		return std::move(*this);
+	}
+
+	Piece Plated() &&
+	{
+		shape = Shape::Plate;
+		return std::move(*this);
+	}
+
+	Piece Scaled(float by) &&
+	{
+		scale = by;
+		return std::move(*this);
+	}
+
+	Piece Moved(const glm::vec3 &by) &&
+	{
+		translation = by;
+		return std::move(*this);
+	}
+};
+
+
+// A unit cube about the origin, or a plate of 12 by 12 vertices, bumped so the simplifier has levels to
+// make, which a piece scales.
+std::pair<std::vector<glm::vec3>, std::vector<std::uint32_t>> ShapeOf(Shape shape, float scale)
+{
+	std::vector<glm::vec3> positions;
+	std::vector<std::uint32_t> indices;
+	if (shape == Shape::Cube)
+	{
+		for (std::uint32_t corner = 0; corner < 8; ++corner)
+			positions.emplace_back(
+			    (corner & 1u) != 0 ? 0.5f : -0.5f, (corner & 2u) != 0 ? 0.5f : -0.5f,
+			    (corner & 4u) != 0 ? 0.5f : -0.5f);
+		const std::uint32_t faces[6][4] = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4},
+		                                   {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}};
+		for (const auto &face : faces)
+			indices.insert(indices.end(), {face[0], face[1], face[2], face[0], face[2], face[3]});
+	}
+	else
+	{
+		constexpr std::uint32_t side = 12;
+		for (std::uint32_t row = 0; row < side; ++row)
+			for (std::uint32_t column = 0; column < side; ++column)
+			{
+				const auto x = static_cast<float>(column);
+				const auto z = static_cast<float>(row);
+				positions.emplace_back(x, 0.1f * std::sin(0.3f * x) * std::cos(0.3f * z), z);
+			}
+		for (std::uint32_t row = 0; row + 1 < side; ++row)
+			for (std::uint32_t column = 0; column + 1 < side; ++column)
+			{
+				const std::uint32_t corner = (row * side) + column;
+				indices.insert(
+				    indices.end(),
+				    {corner, corner + side, corner + 1, corner + 1, corner + side, corner + side + 1});
+			}
+	}
+	for (glm::vec3 &position : positions)
+		position *= scale;
+	return {positions, indices};
+}
+
+
+// A model of these pieces, a mesh and a node each, in a scene of its roots.
+std::vector<std::byte> MakePieces(const std::vector<Piece> &pieces)
+{
+	fastgltf::Asset asset;
+	std::vector<std::byte> bytes;
+	for (const Piece &piece : pieces)
+	{
+		const auto [positions, indices] = ShapeOf(piece.shape, piece.scale);
+		fastgltf::BufferView positionView{};
+		positionView.byteOffset = bytes.size();
+		positionView.byteLength = positions.size() * sizeof(glm::vec3);
+		Append(bytes, positions);
+		asset.bufferViews.push_back(std::move(positionView));
+		fastgltf::Accessor positionAccessor{};
+		positionAccessor.bufferViewIndex = asset.bufferViews.size() - 1;
+		positionAccessor.count = positions.size();
+		positionAccessor.type = fastgltf::AccessorType::Vec3;
+		positionAccessor.componentType = fastgltf::ComponentType::Float;
+		asset.accessors.push_back(std::move(positionAccessor));
+		fastgltf::Primitive primitive{};
+		primitive.attributes = {{"POSITION", asset.accessors.size() - 1}};
+
+		fastgltf::BufferView indexView{};
+		indexView.byteOffset = bytes.size();
+		indexView.byteLength = indices.size() * sizeof(std::uint32_t);
+		Append(bytes, indices);
+		asset.bufferViews.push_back(std::move(indexView));
+		fastgltf::Accessor indexAccessor{};
+		indexAccessor.bufferViewIndex = asset.bufferViews.size() - 1;
+		indexAccessor.count = indices.size();
+		indexAccessor.type = fastgltf::AccessorType::Scalar;
+		indexAccessor.componentType = fastgltf::ComponentType::UnsignedInt;
+		asset.accessors.push_back(std::move(indexAccessor));
+		primitive.indicesAccessor = asset.accessors.size() - 1;
+		fastgltf::Mesh mesh{};
+		mesh.primitives.push_back(std::move(primitive));
+		asset.meshes.push_back(std::move(mesh));
+	}
+	fastgltf::Buffer buffer{};
+	buffer.byteLength = bytes.size();
+	buffer.data = fastgltf::sources::Vector{std::move(bytes)};
+	asset.buffers.push_back(std::move(buffer));
+	fastgltf::Scene scene{};
+	for (std::size_t index = 0; index < pieces.size(); ++index)
+	{
+		const Piece &piece = pieces[index];
+		fastgltf::Node node{};
+		node.name = piece.name;
+		if (!piece.empty)
+			node.meshIndex = piece.sharesMeshOf.value_or(index);
+		fastgltf::TRS transform{};
+		transform.translation = {piece.translation.x, piece.translation.y, piece.translation.z};
+		node.transform = transform;
+		asset.nodes.push_back(std::move(node));
+		if (!piece.parent)
+			scene.nodeIndices.push_back(index);
+	}
+	for (std::size_t index = 0; index < pieces.size(); ++index)
+		if (pieces[index].parent)
+			asset.nodes[*pieces[index].parent].children.push_back(index);
+	asset.scenes.push_back(std::move(scene));
+	asset.defaultScene = 0;
+
+	fastgltf::Exporter exporter;
+	auto written = exporter.writeGltfBinary(asset);
+	REQUIRE(written.error() == fastgltf::Error::None);
+	return std::move(written.get().output);
+}
+
+
+std::vector<std::uint32_t> Nodes(const Geometry::NodeLevelGroup &group)
+{
+	return group.nodes;
+}
+
+
+std::vector<std::byte> CookPieces(const std::vector<Piece> &pieces, const char *name = "levels.glb")
+{
+	const auto source = Geometry::GltfFile::Parse(MakePieces(pieces), name);
+	return Geometry::CookModel(*source, {}, "key-1");
+}
+
+
+// A cooked file's JSON text, and its level groups' text in it.
+std::string JsonOf(const std::vector<std::byte> &glb)
+{
+	std::uint32_t length{};
+	std::memcpy(&length, glb.data() + 12, sizeof length);
+	return {reinterpret_cast<const char *>(glb.data() + 20), length};
+}
+
+
+std::string GroupsText(const std::vector<std::byte> &glb)
+{
+	const std::string json = JsonOf(glb);
+	const auto first = json.find("\"levelGroups\":");
+	REQUIRE(first != std::string::npos);
+	return json.substr(first, json.find("}]", first) + 2 - first);
+}
+} // namespace
+
+
+TEST_CASE("Nodes named _lod<N> that share a parent are the levels of one group, finest first")
+{
+	// A MetaHuman's names, and Blender's, the levels out of order; a lone level is a node, not a group.
+	const auto file = Geometry::GltfFile::Parse(
+	    MakePieces({
+	        Piece{"head_lod2_mesh"},
+	        Piece{"head_lod0_mesh"},
+	        Piece{"body_lod1"},
+	        Piece{"head_lod1_mesh"},
+	        Piece{"body_lod0"},
+	        Piece{"teeth_lod0_mesh"},
+	        Piece{"hand_lod1"},
+	        Piece{"tool_lod1a"},
+	        Piece{"tool_lod0a"},
+	        Piece{"plain"},
+	    }),
+	    "figure.glb");
+	const auto groups = file->LevelGroups();
+	REQUIRE(groups.size() == 2);
+	CHECK(groups[0].name == "body");
+	CHECK(Nodes(groups[0]) == std::vector<std::uint32_t>{4, 2});
+	CHECK(groups[1].name == "head_mesh");
+	CHECK(Nodes(groups[1]) == std::vector<std::uint32_t>{1, 3, 0});
+
+	// A file that was not cooked is one level, exact: the finest at 0, the rest as coarse as can be.
+	constexpr float coarsest = std::numeric_limits<float>::max();
+	CHECK(groups[0].errors == std::vector<float>{0.0f, coarsest});
+	CHECK(groups[1].errors == std::vector<float>{0.0f, coarsest, coarsest});
+}
+
+
+TEST_CASE("A level group is among the nodes of one parent, or one root")
+{
+	// Two arms under their sides, each with its own levels, are two groups of one name; a level under
+	// each side, one group's levels in different places, are none.
+	const auto file = Geometry::GltfFile::Parse(
+	    MakePieces({
+	        Piece{"left"},
+	        Piece{"right"},
+	        Piece{"arm_lod0"}.In(0),
+	        Piece{"arm_lod1"}.In(0),
+	        Piece{"arm_lod0"}.In(1),
+	        Piece{"arm_lod1"}.In(1),
+	        Piece{"leg_lod0"}.In(0),
+	        Piece{"leg_lod1"}.In(1),
+	    }),
+	    "sides.glb");
+	const auto groups = file->LevelGroups();
+	REQUIRE(groups.size() == 2);
+	CHECK(groups[0].name == "arm");
+	CHECK(Nodes(groups[0]) == std::vector<std::uint32_t>{2, 3});
+	CHECK(groups[1].name == "arm");
+	CHECK(Nodes(groups[1]) == std::vector<std::uint32_t>{4, 5});
+}
+
+
+TEST_CASE("A level group that is not whole, or whose levels differ, is refused, naming it")
+{
+	const std::pair<std::vector<Piece>, const char *> cases[] = {
+	    {{Piece{"head_lod0"}, Piece{"head_lod2"}}, "does not have each of the levels 0 to 1 once"},
+	    {{Piece{"head_lod1"}, Piece{"head_lod2"}}, "does not have each of the levels 0 to 1 once"},
+	    {{Piece{"head_lod0"}, Piece{"head_lod0"}, Piece{"head_lod1"}},
+	     "does not have each of the levels 0 to 2 once"},
+	    {{Piece{"head_lod0"}, Piece{"head_lod1"}.Moved({0.0f, 0.1f, 0.0f})},
+	     "levels that differ in transform"},
+	    {{Piece{"head_lod0"}, Piece{"head_lod1"}, Piece{"shown"}, Piece{"head_lod2"},
+	      Piece{"other"}.Sharing(1)},
+	     "a level whose mesh another node draws"},
+	    {{Piece{"head_lod0"}, Piece{"head_lod1"}.Sharing(0)}, "a level whose mesh another node draws"},
+	};
+	for (const auto &[pieces, message] : cases)
+	{
+		CAPTURE(message);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(MakePieces(pieces), "figure.glb"),
+		    doctest::Contains("figure.glb"), std::runtime_error);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(MakePieces(pieces), "figure.glb"), doctest::Contains(message),
+		    std::runtime_error);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(MakePieces(pieces), "figure.glb"), doctest::Contains("head"),
+		    std::runtime_error);
+	}
+}
+
+
+TEST_CASE("The cook measures an authored level against the finest, and its errors never fall")
+{
+	// A unit cube and its levels as cubes 1 % and 0.5 % larger: each corner of a larger cube lies
+	// 0.005 * sqrt(3) from the unit cube's, the furthest either mesh strays; the third level strays
+	// less than the second, so it is given the second's.
+	const std::vector<Piece> pieces = {
+	    Piece{"cube_lod0"},
+	    Piece{"cube_lod1"}.Scaled(1.01f),
+	    Piece{"cube_lod2"}.Scaled(1.005f),
+	    Piece{"plate"}.Plated(),
+	};
+	const auto bytes = CookPieces(pieces);
+	CHECK(bytes == CookPieces(pieces));
+	const auto cooked = Geometry::GltfFile::Parse(bytes, "levels.glb");
+	const auto groups = cooked->LevelGroups();
+	REQUIRE(groups.size() == 1);
+	CHECK(groups[0].name == "cube");
+	CHECK(Nodes(groups[0]) == std::vector<std::uint32_t>{0, 1, 2});
+	REQUIRE(groups[0].errors.size() == 3);
+	CHECK(groups[0].errors[0] == 0.0f);
+	CHECK(groups[0].errors[1] == doctest::Approx(0.005 * std::sqrt(3.0)).epsilon(0.001));
+	CHECK(groups[0].errors[2] == groups[0].errors[1]);
+
+	// Each authored level is one level of its own mesh; a mesh in no group is simplified as ever.
+	for (std::size_t mesh = 0; mesh < 3; ++mesh)
+		CHECK(cooked->Levels(mesh).size() == 1);
+	CHECK(cooked->Levels(3).size() > 1);
+
+	// What the reader reads is what the cook measured.
+	const auto source = Geometry::GltfFile::Parse(MakePieces(pieces), "levels.glb");
+	CHECK(source->LevelGroups()[0].errors[1] == std::numeric_limits<float>::max());
+	CHECK(cooked->Asset().nodes[1].name == "cube_lod1");
+}
+
+
+TEST_CASE("A cooked file's level groups that break the reader's rules are refused")
+{
+	const std::vector<Piece> pieces = {
+	    Piece{"cube_lod0"},      Piece{"cube_lod1"}.Scaled(1.01f), Piece{"cube_lod2"}.Scaled(1.02f),
+	    Piece{"plate"}.Plated(), Piece{"nothing"}.Empty(),
+	};
+	const auto bytes = CookPieces(pieces);
+	const std::string groups = GroupsText(bytes);
+	const auto edited = [&](const std::string &text) { return EditJson(bytes, groups, text); };
+	CHECK_NOTHROW(Geometry::GltfFile::Parse(edited(groups), "levels.glb"));
+	const auto group = [](const std::string &nodes, const std::string &errors)
+	{ return R"("levelGroups":[{"name":"cube","nodes":)" + nodes + R"(,"errors":)" + errors + "}]"; };
+
+	// Equal errors do not fall: 0.05 as a double is less than the float the cook wrote it from.
+	CHECK_NOTHROW(Geometry::GltfFile::Parse(edited(group("[0,1,2]", "[0,0.05,0.05]")), "levels.glb"));
+	const std::pair<std::string, const char *> cases[] = {
+	    {R"("levelGroups":{})", "extras are malformed"},
+	    {R"("levelGroups":[{"name":"cube","nodes":[0,1,2]}])", "extras are malformed"},
+	    {group("[0,1,2]", "[0.5,1,2]"), "extras are malformed"},
+	    {group("[0,1,2]", "[0,2,1]"), "extras are malformed"},
+	    {group("[0,1,2]", "[0,1,1e39]"), "extras are malformed"},
+	    {group("[0,1,-2]", "[0,1,2]"), "extras are malformed"},
+	    {group("[0]", "[0]"), "fewer than two nodes"},
+	    {group("[0,1,2]", "[0,1]"), "a different number of errors and nodes"},
+	    {group("[0,1,99]", "[0,1,2]"), "a node the file lacks"},
+	    {group("[0,1,4]", "[0,1,2]"), "draws no mesh, or one of more than one level"},
+	    {group("[0,1,3]", "[0,1,2]"), "draws no mesh, or one of more than one level"},
+	    {group("[0,1,1]", "[0,1,2]"), "names a node that another group, or it, names too"},
+	    {group("[0,2,1]", "[0,1,2]"), "are not the groups its node names make"},
+	    {R"("levelGroups":[])", "are not the groups its node names make"},
+	};
+	for (const auto &[text, message] : cases)
+	{
+		CAPTURE(text);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(edited(text), "levels.glb"), doctest::Contains(message),
+		    std::runtime_error);
 	}
 }

@@ -974,6 +974,25 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   `{"jettison": {"levels": [{"primitives": 2, "error": 0}, {"primitives": 2, "error": 0.0037}]}}`;
   levels that are empty, a finest level's error that is not 0, or an error past a float's range or
   less than the finer level's, are refused as malformed.
+- **Authored levels.** A node that draws a mesh and has `_lod<N>` in its name, at its end or before an
+  `_`, is level N of the group its name less that mark names (`head_lod0_mesh` is level 0 of
+  `head_mesh`; Blender's object names give node names), among the nodes with its parent
+  (`Geometry::FindLevelGroups`). Each level is a node, mesh, skin and shapes of its own, which glTF
+  needs, a mesh's primitives sharing their targets. A group has each level from 0 to its last once, in
+  nodes of one local transform, none drawing a mesh another node draws too; the cook and the reader
+  refuse one that does not, naming the file and the group. The cook makes each member's mesh one level,
+  not simplified, and measures its error against the finest level's: the furthest any vertex of either
+  mesh lies from the other's triangles at rest, over every primitive, raised to the finer level's where
+  it is less. The default scene's extras list the groups beside the key, with the cooked file's node
+  indices, in name order and then the order found, each group's nodes finest first:
+  `{"jettison": {"cookKey": "...", "levelGroups": [{"name": "head_mesh", "nodes": [3, 9, 15], "errors":
+  [0, 0.0004, 0.0011]}]}}` (`GltfFile::LevelGroups`; left out where there are none). The reader holds
+  them to what a reader can rely on: at least two nodes, in range, in no other group, each drawing a mesh
+  of one level, an error each, the first 0, each within a float's range and none less than the one
+  before, and the groups the node names make. A file that was not cooked has its groups from its names,
+  each coarser level's error the largest float, so its finest is the one drawn. The renderer still
+  draws every member of a group until [J77b](characters.md#j77-authored-levels-of-detail); the
+  collision bake takes a group's finest level alone ([a model's collision shape](physics.md#a-models-collision-shape)).
 - **Sets.** The mesh's extras name its sets by role ([texture coordinate
   sets](#texture-coordinate-sets)), each texture coordinate set with the offset and scale that take its
   16 bits back to its range, `offset + scale × value`:
@@ -994,7 +1013,8 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   (`GltfFile::LibraryMaterial`, empty for a material with none); one that is not a string, or is
   empty, is refused as malformed. The glTF material itself is copied as it was, for other viewers.
 - **The cook key.** `{"jettison": {"cookKey": "..."}}` in the default scene's extras, what the cook
-  record names the source by (`GltfFile::CookKey`, empty for a file that was not cooked).
+  record names the source by (`GltfFile::CookKey`, empty for a file that was not cooked), and the
+  groups of authored levels above.
 - **The rest, as it was.** Nodes, materials, textures, samplers, cameras and lights are copied. A
   skin's matrices and a clip's times and values are float accessors with their bounds, stored
   uncompressed, a shared one once. A primitive that is not triangles is refused, naming the file.

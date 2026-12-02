@@ -38,6 +38,7 @@ set(test_meshes
 	models/station/station-hab.glb
 	models/station/station-truss.glb
 	models/characters/figure.glb
+	models/characters/figure-levels.glb
 	models/characters/face.glb
 	models/props/window.glb
 	models/props/material-ball.glb

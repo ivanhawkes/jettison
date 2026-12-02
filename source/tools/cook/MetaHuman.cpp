@@ -44,8 +44,9 @@ constexpr float kMetresPerCentimetre = 0.01f;
 // What ends a DNA mesh's name after the name its source binds a material by: head_lod0_mesh.
 constexpr std::string_view kLevelMark = "_lod";
 
-// The finest level, the only one read until a model carries its own levels (J77).
-constexpr std::uint16_t kFinestLevel = 0;
+// A joint of the DNA that a level's skin does not hold; a skin holds at most the DNA's joints, which
+// its 16-bit indices number below this, so no skin's own index is this.
+constexpr std::uint16_t kNotInSkin = std::numeric_limits<std::uint16_t>::max();
 
 // Every view starts on a word, the alignment of every component type written here.
 constexpr std::size_t kWordBytes = 4;
@@ -79,7 +80,7 @@ bool Finite(const glm::vec3 &value)
 }
 
 
-// The DNA, read to its finest level's geometry in glTF's axes and rotation order, closed with it.
+// The DNA, read to every level's geometry in glTF's axes and rotation order, closed with it.
 class Dna
 {
   public:
@@ -96,8 +97,6 @@ class Dna
 		    dna::FileStream::OpenMode::Binary);
 		dna::Configuration config;
 		config.layer = dna::DataLayer::Geometry;
-		config.maxLOD = kFinestLevel;
-		config.minLOD = kFinestLevel;
 		config.coordinateSystemTransformPolicy = dna::CoordinateSystemTransformPolicy::Transform;
 		config.coordinateSystem = {dna::Direction::left, dna::Direction::up, dna::Direction::front};
 		config.rotationSequence = dna::RotationSequence::xyz;
@@ -262,23 +261,78 @@ class Builder
 	}
 
 
-	std::size_t AddSkin(const DnaJoints &joints)
-	{
-		fastgltf::Skin skin{};
-		skin.joints.assign(joints.nodes.begin(), joints.nodes.end());
-		skin.inverseBindMatrices = Add<glm::mat4>(
-		    joints.inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
-		m_asset.skins.push_back(std::move(skin));
-		return m_asset.skins.size() - 1;
-	}
-
-
+	// Each level's meshes, finest level first, each level's skin holding the joints the DNA lists for
+	// it and then those its meshes weigh that the list lacks: Betty's head lists 840 of its 870 joints
+	// at the finest level, and a vertex of that level weighs only one that it does not (measured
+	// 2026-12-02), so the list is what the rig drives, not what the skin holds. A mesh the DNA lists
+	// for more than one level is written once, under the finest level that lists it (its name,
+	// head_lod0_mesh, says which level it is), so the DNA's own lists, which give each mesh to one
+	// level, decide how the nodes group (FindLevelGroups); a level that lists none has no skin.
 	void AddMeshes(
-	    const Dna &file, std::size_t skin, float scale,
+	    const Dna &file, const DnaJoints &joints, float scale,
 	    const std::map<std::string, std::size_t, std::less<>> &materials, std::set<std::string> &bound)
 	{
-		for (const std::uint16_t mesh : file->getMeshIndicesForLOD(kFinestLevel))
-			AddMesh(file, mesh, skin, scale, materials, bound);
+		const dna::Reader &reader = *file;
+		const auto refuse = [&](std::string_view what)
+		{ return Error(m_path, std::format("{}: {}", file.Name(), what)); };
+		std::set<std::uint16_t> written;
+		for (std::uint16_t level = 0; level < reader.getLODCount(); ++level)
+		{
+			std::vector<std::uint16_t> meshes;
+			for (const std::uint16_t mesh : reader.getMeshIndicesForLOD(level))
+			{
+				if (mesh >= reader.getMeshCount())
+					throw refuse(std::format("level {} lists a mesh it lacks", level));
+				if (written.insert(mesh).second)
+					meshes.push_back(mesh);
+			}
+			if (meshes.empty())
+				continue;
+
+			// A vertex's influence on a joint is that joint's place in the skin.
+			fastgltf::Skin skin{};
+			std::vector<glm::mat4> inverseBinds;
+			std::vector<std::uint16_t> skinJoints(joints.nodes.size(), kNotInSkin);
+			const auto addJoint = [&](std::uint16_t joint)
+			{
+				skinJoints[joint] = static_cast<std::uint16_t>(skin.joints.size());
+				skin.joints.push_back(joints.nodes[joint]);
+				inverseBinds.push_back(joints.inverseBinds[joint]);
+			};
+			for (const std::uint16_t joint : reader.getJointIndicesForLOD(level))
+			{
+				if (joint >= joints.nodes.size() || skinJoints[joint] != kNotInSkin)
+					throw refuse(
+					    std::format("level {} lists a joint it lacks, or lists one twice", level));
+				addJoint(joint);
+			}
+			std::set<std::uint16_t> weighed;
+			for (const std::uint16_t mesh : meshes)
+				for (std::uint32_t vertex = 0; vertex < reader.getVertexPositionCount(mesh); ++vertex)
+				{
+					const auto weights = reader.getSkinWeightsValues(mesh, vertex);
+					const auto influences = reader.getSkinWeightsJointIndices(mesh, vertex);
+					for (std::size_t index = 0; index < std::min(weights.size(), influences.size());
+					     ++index)
+						if (weights[index] > 0.0f && influences[index] < joints.nodes.size() &&
+						    skinJoints[influences[index]] == kNotInSkin)
+							weighed.insert(influences[index]);
+				}
+			for (const std::uint16_t joint : weighed)
+				addJoint(joint);
+			if (!weighed.empty())
+				Core::Log(
+				    Core::Severity::Info, kCook,
+				    "{}: {}: level {}'s meshes weigh {} joints its list lacks, added to its skin",
+				    m_path, file.Name(), level, weighed.size());
+			if (inverseBinds.empty())
+				throw refuse(std::format("level {} lists meshes and no joints", level));
+			skin.inverseBindMatrices = Add<glm::mat4>(
+			    inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
+			m_asset.skins.push_back(std::move(skin));
+			for (const std::uint16_t mesh : meshes)
+				AddMesh(file, mesh, m_asset.skins.size() - 1, skinJoints, scale, materials, bound);
+		}
 	}
 
 
@@ -356,7 +410,8 @@ class Builder
 
   private:
 	void AddMesh(
-	    const Dna &file, std::uint16_t mesh, std::size_t skin, float scale,
+	    const Dna &file, std::uint16_t mesh, std::size_t skin,
+	    const std::vector<std::uint16_t> &skinJoints, float scale,
 	    const std::map<std::string, std::size_t, std::less<>> &materials, std::set<std::string> &bound)
 	{
 		const dna::Reader &reader = *file;
@@ -444,7 +499,7 @@ class Builder
 					throw refuse(
 					    std::format("vertex {} has an influence that is not usable", position));
 				if (weights[index] > 0.0f)
-					influences.emplace_back(weights[index], joints[index]);
+					influences.emplace_back(weights[index], skinJoints[joints[index]]);
 			}
 
 			// Heaviest first, a tie by joint, so the same file keeps the same eight.
@@ -720,8 +775,7 @@ std::vector<std::byte> MetaHumanGlb(
 	{
 		const float scale =
 		    (*pFile)->getTranslationUnit() == dna::TranslationUnit::cm ? kMetresPerCentimetre : 1.0f;
-		const DnaJoints joints = builder.AddJoints(*pFile, scale);
-		builder.AddMeshes(*pFile, builder.AddSkin(joints), scale, meshMaterials, bound);
+		builder.AddMeshes(*pFile, builder.AddJoints(*pFile, scale), scale, meshMaterials, bound);
 	}
 	for (const auto &[mesh, material] : source.materials)
 		if (!bound.contains(mesh))

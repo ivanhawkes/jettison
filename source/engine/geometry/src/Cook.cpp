@@ -1,6 +1,7 @@
 #include <jettison/geometry/Cook.h>
 
 #include "Extras.h"
+#include "LevelError.h"
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/glm_element_traits.hpp>
@@ -997,6 +998,34 @@ std::string MeshExtras(
 }
 
 
+// The default scene's extras: the cook key and the level groups (Extras.h), the key left out when
+// there are none.
+std::string SceneExtras(std::string_view cookKey, const std::vector<NodeLevelGroup> &groups)
+{
+	std::string json =
+	    std::format("{{\"{}\":{{\"{}\":{}", kExtrasObject, kCookKeyName, JsonString(cookKey));
+	if (!groups.empty())
+	{
+		json += std::format(",\"{}\":[", kLevelGroupsName);
+		for (std::size_t index = 0; index < groups.size(); ++index)
+		{
+			const NodeLevelGroup &group = groups[index];
+			json += std::format(
+			    "{}{{\"{}\":{},\"{}\":[", index == 0 ? "" : ",", kGroupNameName, JsonString(group.name),
+			    kGroupNodesName);
+			for (std::size_t node = 0; node < group.nodes.size(); ++node)
+				json += std::format("{}{}", node == 0 ? "" : ",", group.nodes[node]);
+			json += std::format("],\"{}\":[", kGroupErrorsName);
+			for (std::size_t error = 0; error < group.errors.size(); ++error)
+				json += std::format("{}{}", error == 0 ? "" : ",", group.errors[error]);
+			json += "]}";
+		}
+		json += "]";
+	}
+	return json + "}}";
+}
+
+
 // A clip's events and velocity (Extras.h), each event's times in a list under its name; empty for
 // none.
 std::string ClipExtras(const ClipMarks &marks)
@@ -1368,6 +1397,15 @@ std::vector<std::byte> CookModel(
 	out.lights = asset.lights;
 	out.materials = asset.materials;
 
+	// An authored level's mesh is cooked as the one level the artist made, not simplified further.
+	std::vector<NodeLevelGroup> groups = FindLevelGroups(asset, source.Name());
+	std::vector<bool> authored(asset.meshes.size(), false);
+	for (const NodeLevelGroup &group : groups)
+		for (const std::uint32_t node : group.nodes)
+			authored.at(*asset.nodes[node].meshIndex) = true;
+	LodSettings authoredSettings = settings;
+	authoredSettings.maxLevels = 1;
+
 	// A collision- node's mesh is baked from the source into the collision file, so the cooked file
 	// draws none: the node is kept, empty, and a mesh only such nodes name is left out. A mesh no node
 	// names is cooked still.
@@ -1417,8 +1455,6 @@ std::vector<std::byte> CookModel(
 
 	WrittenExtras extras;
 	extras.scene = asset.defaultScene.value_or(0);
-	extras.sceneExtras =
-	    std::format("{{\"{}\":{{\"{}\":{}}}}}", kExtrasObject, kCookKeyName, JsonString(cookKey));
 	for (const LibraryMaterial &material : library)
 		extras.materials.push_back(
 		    std::format(
@@ -1427,8 +1463,18 @@ std::vector<std::byte> CookModel(
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
 		if (cookedMesh[index])
 			out.meshes.push_back(CookMesh(
-			    source, index, settings, roles, library, out, writer,
-			    extras.meshes[*cookedMesh[index]]));
+			    source, index, authored[index] ? authoredSettings : settings, roles, library, out,
+			    writer, extras.meshes[*cookedMesh[index]]));
+
+	// Each authored level's error against the finest, never less than the finer level's, since a level
+	// that lies nearer the finest than the one before it is still the coarser to draw.
+	for (NodeLevelGroup &group : groups)
+		for (std::size_t level = 1; level < group.nodes.size(); ++level)
+			group.errors[level] = std::max(
+			    group.errors[level - 1], MeshDistance(
+			                                 source, *asset.nodes[group.nodes.front()].meshIndex,
+			                                 *asset.nodes[group.nodes[level]].meshIndex));
+	extras.sceneExtras = SceneExtras(cookKey, groups);
 
 	// A clip's times are often shared by its samplers, so each accessor is copied once.
 	std::map<std::size_t, std::size_t> copied;

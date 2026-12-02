@@ -79,6 +79,12 @@ struct LibraryMaterial
 // mesh baked into the collision file instead, and a mesh only such nodes name is left out. cookKey is
 // written into the default scene's extras, read back by GltfFile::CookKey.
 //
+// A group of nodes that are authored levels of detail (FindLevelGroups) has each node's mesh cooked as
+// one level, not simplified, and each level's error measured against the finest: the furthest any
+// vertex of either mesh lies from the other's triangles, at rest, raised to the finer level's where it
+// is less. The groups, with their errors, are written into the default scene's extras, read back by
+// GltfFile::LevelGroups.
+//
 // clips, when given, has one ClipMarks for each of the source's clips, in its order, written as that
 // clip's in place of the source's own.
 //
@@ -92,14 +98,14 @@ struct LibraryMaterial
 // The same source, settings, key and images give the same bytes. Throws std::runtime_error naming the
 // source for what it cannot cook: a primitive that is not triangles, a model
 // with no scene, an image that is not embedded and not replaced, ktxImages not one for each image,
-// settings out of range, clips not one for each clip, primitives whose vertices, read apart where they
-// share them, pass kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to.
-// And, naming the settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one
-// and fewer roles than sets; a material whose texture reads a set its primitive lacks; a texture
-// coordinate that is not finite, or a set whose range a float cannot hold. And, naming the library
-// material: library not one for each material, or a library material on a primitive that reads a role
-// its mesh does not name or whose set the primitive lacks (a default role either lacks is read as
-// nothing, as the renderer does).
+// settings out of range, a level group FindLevelGroups refuses, a level of one with no triangles, clips
+// not one for each clip, primitives whose vertices, read apart where they share them, pass
+// kMaxReadVertices, and what GltfFile::Parse would refuse to read of what it cooks to. And, naming the
+// settings file: a mesh with more than kMaxVertexSets sets of a kind, or more than one and fewer roles
+// than sets; a material whose texture reads a set its primitive lacks; a texture coordinate that is not
+// finite, or a set whose range a float cannot hold. And, naming the library material: library not one
+// for each material, or a library material on a primitive that reads a role its mesh does not name or
+// whose set the primitive lacks (a default role either lacks is read as nothing, as the renderer does).
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
     std::span<const std::vector<std::byte>> ktxImages = {}, const SetRoles &roles = {},

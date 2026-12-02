@@ -372,12 +372,17 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   materials:
     head: face-skin
   ```
-- **What the cook makes of it.** Epic's DNA library (OpenRigLogic, MIT) reads each file to its finest
+- **What the cook makes of it.** Epic's DNA library (OpenRigLogic, MIT) reads each file at every
   level and converts its axes to glTF's, and the cook its centimetres to metres. One node a joint: the
-  body's, then the head's the body lacks, by name, each in its neutral pose; one skin a DNA, bound
-  where that DNA's own pose puts its joints, so the head follows the body's spine and neck as Unreal's
-  face follows the body. A mesh's vertex layouts are its vertices, its polygons fans of triangles, its
-  V flipped to glTF's origin; a vertex keeps its eight heaviest influences, renormalised, with a
+  body's, then the head's the body lacks, by name, each in its neutral pose; one node a mesh of a
+  level, named as the DNA names it (`head_lod3_mesh`), so a mesh's levels are a group of authored
+  levels ([J77](#j77-authored-levels-of-detail)); one skin a DNA and level, bound where that DNA's own
+  pose puts its joints, so the head follows the body's spine and neck as Unreal's face follows the
+  body. A level's skin holds the joints the DNA lists for it, and those its meshes weigh that the list
+  lacks (Betty's head lists 840 of 870 at its finest level and a vertex of it weighs only a joint
+  outside the list); a mesh the DNA lists for several levels is written once, under the finest. A
+  mesh's shapes are its own, so a coarser level has fewer. A mesh's vertex layouts are its vertices,
+  its polygons fans of triangles, its V flipped to glTF's origin; a vertex keeps its eight heaviest influences, renormalised, with a
   warning counting the vertices that had more; its blend shapes are sparse morph targets named by
   their channels.
 - **Measured on Betty**, a female MetaHuman from Unreal 5.9's beta (2026-12-02): DNA of 4.6 MB for the
@@ -402,9 +407,11 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   - Dense, the head's targets would hold 54 million deltas in the cooked file (positions and the
     tangents the cook makes), past the reader's limit; a cooked target is sparse where that holds less,
     and counted by what it holds ([the cooked model](rendering.md#the-cooked-model)).
-  - The cook's generated levels are picked too coarse for a skinned face close up: Betty's face drew
-    faceted at 0.7 m with five of them, smooth with one. The check cooks a MetaHuman at one level
-    until [J77](#j77-authored-levels-of-detail) reads its own (eight for the head, four for the body).
+  - The cook's generated levels were picked too coarse for a skinned face close up: Betty's face drew
+    faceted at 0.7 m with five of them, smooth with one. The cook now reads her own levels, eight for
+    the head and four for the body ([J77](#j77-authored-levels-of-detail)), whose errors it measures:
+    the head's first is 4.4 mm and its eighth 29 mm. They are cooked, but the renderer draws every
+    member of a group until J77b, so the check's frames show them over one another.
   - Its shapes are correctives a few millimetres deep; its expressions are its joints, which RigLogic
     moves ([J81](#j81-riglogic-and-dna-in-the-engine)), so its face does not move without it.
   - Epic's DNA library asserts, rather than refuse, on a file it cannot open; the cook refuses one
@@ -488,6 +495,7 @@ Both run after the layers, as presentation. ozz-animation's solvers are read as 
 Generated at build time, as the dense test meshes are, so nothing large is committed and nothing carries another's licence:
 
 - a jointed figure with several mesh nodes;
+- the figure's body at three authored levels, `body_lod0` to `body_lod2`, each a node, mesh and skin of its own with fewer vertices, joints (3, 2, 1) and shapes (2, 1, 0), and a clip that turns the joints and weighs the shapes (`models/characters/figure-levels.glb`, J77a);
 - a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`);
 - an eye built as MetaHuman's is, an eyeball with a cornea, set back behind lids that have an inner wall, and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
 - hair-card strips.
@@ -734,8 +742,15 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 ### J77. Authored levels of detail
 
+- **Progress.** 2026-12-02: J77a, the cook and the reader. Nodes named `_lod<N>` are the levels of a
+  group, each cooked as one level with its error measured and written to the scene's extras
+  ([the cooked model](rendering.md#the-cooked-model)); a MetaHuman's DNA is cooked at every level, each
+  its own nodes, skin and shapes; a generated figure has three levels of fewer vertices, joints and
+  shapes (`models/characters/figure-levels.glb`). Left, J77b: the renderer drawing one member of a
+  group by its distance, the deform pass, the geometry budget and the rig over groups, and a
+  reference view of each level.
 - **Delivers.**
-  - A model's own levels read from its file (by a name Blender exports, or `MSFT_lod`, chosen in the stage), each with its own vertices, joints and shapes, in place of simplified levels; a model with none is simplified as today.
+  - A model's own levels read from its file (by a name Blender exports, `_lod<N>`, chosen in J77a), each with its own vertices, joints and shapes, in place of simplified levels; a model with none is simplified as today.
   - The deform pass and the geometry budget over levels that differ in joints and shapes.
 - **Exit criterion.**
   - A generated figure with three authored levels, each with fewer joints and shapes, draws each at its distance, skinned and morphed.

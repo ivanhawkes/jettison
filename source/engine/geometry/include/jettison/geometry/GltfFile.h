@@ -129,6 +129,21 @@ struct MeshLevel
 	float error{};
 };
 
+// An authored level of detail is a node of its own, with a mesh, skin and shapes of its own: a group of
+// them, finest first, is one thing drawn at the level its distance picks (docs/characters.md, "J77.
+// Authored levels of detail"). Its name is its nodes' name less the "_lod<N>" mark (kLevelNodeMark),
+// and errors, one a node, is the furthest each node's mesh strays from the first's, in the mesh's own
+// units: 0 for the first and never less than the one before.
+struct NodeLevelGroup
+{
+	std::string name;
+	std::vector<std::uint32_t> nodes;
+	std::vector<float> errors;
+};
+
+// The mark in a node's name that makes it a level: name_lod<N> or name_lod<N>_more, N in decimal.
+inline constexpr std::string_view kLevelNodeMark = "_lod";
+
 // A glTF model file, cooked (Cook.h) or not, parsed once. A cooked file's compressed buffer views are
 // decoded here, so fastgltf's accessor tools read them as any other's, and its meshes' levels are
 // read from their extras.
@@ -161,13 +176,18 @@ class GltfFile
 	// (each channel's sampler's times and values), any index naming what the file lacks, nodes that are
 	// not trees, a primitive whose attributes differ in count, and levels that are empty, whose finest
 	// error is not 0, that have an error past a float's range or less than the finer level's, or do not
-	// cover their mesh's primitives, and a material's extras whose library material is not a string or
-	// is empty, or whose subsurface (Subsurface) has a weight outside 0 to 1, or a radius that is not
-	// three numbers, or a radius or scale that is negative or past a float's range, and a clip's extras
-	// whose events (Marks) are not each a name, not empty, to a time or a list of times, each finite,
-	// not negative and within a float's range, or whose velocity is not three finite numbers within a
-	// float's range. A file it returns can be read by fastgltf's accessor tools, as the type its use
-	// allows and at any index it holds, without reading outside its buffers.
+	// cover their mesh's primitives, and a level group (FindLevelGroups) that skips a level, repeats
+	// one, whose nodes differ in transform, or whose mesh another node draws, and a cooked file's
+	// groups (LevelGroups) that are not each at least two nodes in range, in no other group, each
+	// drawing a mesh of one level, with as many errors as nodes, the first 0, each within a float's
+	// range and none less than the one before, or that are not the groups its node names make, and a
+	// material's extras whose library material is not a string or is empty, or whose subsurface
+	// (Subsurface) has a weight outside 0 to 1, or a radius that is not three numbers, or a radius or
+	// scale that is negative or past a float's range, and a clip's extras whose events (Marks) are not
+	// each a name, not empty, to a time or a list of times, each finite, not negative and within a
+	// float's range, or whose velocity is not three finite numbers within a float's range. A file it
+	// returns can be read by fastgltf's accessor tools, as the type its use allows and at any index it
+	// holds, without reading outside its buffers.
 	static std::unique_ptr<GltfFile> Parse(
 	    std::span<const std::byte> bytes, std::string_view name,
 	    const std::filesystem::path &directory = {});
@@ -203,6 +223,15 @@ class GltfFile
 	const MeshSets &Sets(std::size_t mesh) const
 	{
 		return m_sets.at(mesh);
+	}
+
+	// The groups of authored levels of detail, in name order: from the extras of a cooked file, and for
+	// one that was not cooked, as FindLevelGroups finds them with every level but the finest of error
+	// the largest float, so the finest is drawn, as a file not cooked is one level, exact. Every node
+	// of a group draws a mesh of one level.
+	std::span<const NodeLevelGroup> LevelGroups() const
+	{
+		return m_levelGroups;
 	}
 
 	// The names of a mesh's morph targets, one a target, every primitive of a mesh having the same
@@ -261,6 +290,7 @@ class GltfFile
 	std::unique_ptr<fastgltf::Asset> m_pAsset;
 	std::string m_name;
 	std::vector<std::vector<MeshLevel>> m_levels;
+	std::vector<NodeLevelGroup> m_levelGroups;
 	std::vector<MeshSets> m_sets;
 	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
@@ -285,6 +315,16 @@ std::size_t SetCount(const fastgltf::Mesh &mesh, std::string_view prefix);
 // earlier one does: found through a sorted map, so a mesh of many primitives costs no more than
 // sorting them.
 std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh);
+
+// The authored levels of detail in a file's nodes: a node that draws a mesh and has "_lod<N>"
+// (kLevelNodeMark) in its name, followed by the name's end or by "_", is level N of the group named by
+// its name less that mark (head_lod0_mesh is level 0 of head_mesh), among the nodes with its parent, or
+// among the roots; a collision- node is none. A single node is no group. Groups are in name order, a
+// tie by their finest node, their nodes by level, their errors those of a file not cooked
+// (LevelGroups). Throws std::runtime_error naming name, the file, for a group that does not have each
+// of the levels from 0 to its last once, whose nodes differ in local transform by more than a
+// tolerance, or one of whose meshes is drawn by another node too. Nodes' children must be in range.
+std::vector<NodeLevelGroup> FindLevelGroups(const fastgltf::Asset &asset, std::string_view name);
 
 // The nodes the file's scene draws, by index: those its default scene reaches, or scene 0's when it
 // names none, as the collision bake reads it, so a model's drawn meshes are its collision's; every

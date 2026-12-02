@@ -53,9 +53,6 @@ materials:
   eyeshell: eye-occlusion
   eyeEdge: eye-tear-line
 EOF
-# One level: the generated ones are picked too coarse for a skinned face close up (J76's finding), and
-# a MetaHuman's own levels wait on J77.
-printf 'version: 1\nlod:\n  maxLevels: 1\n' >"$character/metahuman.metahuman.yaml.yaml"
 cat >"$work/source/scene/metahuman.yaml" <<'EOF'
 version: 3
 entities:

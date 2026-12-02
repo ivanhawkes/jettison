@@ -24,12 +24,14 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "CookTree.h"
+#include "MetaHuman.h"
 #include "Texture.h"
 #include "Watch.h"
 #include <jettison/geometry/GltfFile.h>
@@ -1766,10 +1768,15 @@ struct DnaMesh
 	const char *shape = nullptr;
 	std::vector<std::uint32_t> shapeVertices{};
 	std::vector<dna::Delta> shapeDeltas{};
+	std::uint16_t level = 0;
 };
 
 
-void WriteDna(const fs::path &path, const std::vector<DnaJoint> &joints, const DnaMesh &mesh)
+// The joints a level lists, by their index in the DNA's joints, and the DNA's meshes, each of a level.
+// The levels are as many as the joint lists.
+void WriteDna(
+    const fs::path &path, const std::vector<DnaJoint> &joints, const std::vector<DnaMesh> &meshes,
+    const std::vector<std::vector<std::uint16_t>> &levelJoints)
 {
 	fs::create_directories(path.parent_path());
 	auto stream = dna::makeScoped<dna::FileStream>(
@@ -1778,76 +1785,105 @@ void WriteDna(const fs::path &path, const std::vector<DnaJoint> &joints, const D
 	writer->setTranslationUnit(dna::TranslationUnit::cm);
 	writer->setRotationUnit(dna::RotationUnit::degrees);
 	writer->setCoordinateSystem({dna::Direction::left, dna::Direction::up, dna::Direction::front});
-	writer->setLODCount(1);
+	writer->setLODCount(static_cast<std::uint16_t>(levelJoints.size()));
 	std::vector<std::uint16_t> parents;
-	std::vector<std::uint16_t> all;
 	std::vector<dna::Vector3> translations;
 	std::vector<dna::Vector3> rotations;
 	for (const DnaJoint &joint : joints)
 	{
-		const auto index = static_cast<std::uint16_t>(all.size());
-		writer->setJointName(index, joint.name);
+		writer->setJointName(static_cast<std::uint16_t>(parents.size()), joint.name);
 		parents.push_back(joint.parent);
-		all.push_back(index);
 		translations.push_back(joint.translation);
 		rotations.push_back(joint.rotation);
 	}
 	writer->setJointHierarchy(parents.data(), static_cast<std::uint16_t>(parents.size()));
-	writer->setJointIndices(0, all.data(), static_cast<std::uint16_t>(all.size()));
-	writer->setLODJointMapping(0, 0);
+	for (std::uint16_t level = 0; level < levelJoints.size(); ++level)
+	{
+		writer->setJointIndices(
+		    level, levelJoints[level].data(), static_cast<std::uint16_t>(levelJoints[level].size()));
+		writer->setLODJointMapping(level, level);
+	}
 	writer->setNeutralJointTranslations(
 	    translations.data(), static_cast<std::uint16_t>(translations.size()));
 	writer->setNeutralJointRotations(rotations.data(), static_cast<std::uint16_t>(rotations.size()));
 
-	writer->setMeshName(0, mesh.name);
-	const std::uint16_t meshes[] = {0};
-	writer->setMeshIndices(0, meshes, 1);
-	writer->setLODMeshMapping(0, 0);
-	const auto count = static_cast<std::uint32_t>(mesh.positions.size());
-	writer->setVertexPositions(0, mesh.positions.data(), count);
-	writer->setVertexTextureCoordinates(0, mesh.texCoords.data(), count);
-	const std::vector<dna::Normal> normals(count, dna::Normal{0.0f, 0.0f, 1.0f});
-	writer->setVertexNormals(0, normals.data(), count);
-	std::vector<dna::VertexLayout> layouts;
-	layouts.reserve(count);
-	for (std::uint32_t vertex = 0; vertex < count; ++vertex)
-		layouts.push_back({vertex, vertex, vertex});
-	writer->setVertexLayouts(0, layouts.data(), count);
-	for (std::uint32_t face = 0; face < mesh.faces.size(); ++face)
-		writer->setFaceVertexLayoutIndices(
-		    0, face, mesh.faces[face].data(), static_cast<std::uint32_t>(mesh.faces[face].size()));
-	std::uint16_t most = 0;
-	for (std::uint32_t vertex = 0; vertex < count; ++vertex)
+	std::vector<std::vector<std::uint16_t>> levelMeshes(levelJoints.size());
+	std::vector<std::vector<std::uint16_t>> levelChannels(levelJoints.size());
+	std::uint16_t channels = 0;
+	for (std::uint16_t index = 0; index < meshes.size(); ++index)
 	{
-		std::vector<float> weights;
-		std::vector<std::uint16_t> indices;
-		for (const auto &[joint, weight] : mesh.influences[vertex])
+		const DnaMesh &mesh = meshes[index];
+		levelMeshes.at(mesh.level).push_back(index);
+		writer->setMeshName(index, mesh.name);
+		const auto count = static_cast<std::uint32_t>(mesh.positions.size());
+		writer->setVertexPositions(index, mesh.positions.data(), count);
+		writer->setVertexTextureCoordinates(index, mesh.texCoords.data(), count);
+		const std::vector<dna::Normal> normals(count, dna::Normal{0.0f, 0.0f, 1.0f});
+		writer->setVertexNormals(index, normals.data(), count);
+		std::vector<dna::VertexLayout> layouts;
+		layouts.reserve(count);
+		for (std::uint32_t vertex = 0; vertex < count; ++vertex)
+			layouts.push_back({vertex, vertex, vertex});
+		writer->setVertexLayouts(index, layouts.data(), count);
+		for (std::uint32_t face = 0; face < mesh.faces.size(); ++face)
+			writer->setFaceVertexLayoutIndices(
+			    index, face, mesh.faces[face].data(),
+			    static_cast<std::uint32_t>(mesh.faces[face].size()));
+		std::uint16_t most = 0;
+		for (std::uint32_t vertex = 0; vertex < count; ++vertex)
 		{
-			indices.push_back(joint);
-			weights.push_back(weight);
+			std::vector<float> weights;
+			std::vector<std::uint16_t> indices;
+			for (const auto &[joint, weight] : mesh.influences[vertex])
+			{
+				indices.push_back(joint);
+				weights.push_back(weight);
+			}
+			most = std::max(most, static_cast<std::uint16_t>(weights.size()));
+			writer->setSkinWeightsValues(
+			    index, vertex, weights.data(), static_cast<std::uint16_t>(weights.size()));
+			writer->setSkinWeightsJointIndices(
+			    index, vertex, indices.data(), static_cast<std::uint16_t>(indices.size()));
 		}
-		most = std::max(most, static_cast<std::uint16_t>(weights.size()));
-		writer->setSkinWeightsValues(
-		    0, vertex, weights.data(), static_cast<std::uint16_t>(weights.size()));
-		writer->setSkinWeightsJointIndices(
-		    0, vertex, indices.data(), static_cast<std::uint16_t>(indices.size()));
+		writer->setMaximumInfluencePerVertex(index, most);
+		if (mesh.shape)
+		{
+			writer->setBlendShapeChannelName(channels, mesh.shape);
+			levelChannels.at(mesh.level).push_back(channels);
+			writer->setMeshBlendShapeChannelMapping(channels, index, channels);
+			writer->setBlendShapeChannelIndex(index, 0, channels);
+			writer->setBlendShapeTargetDeltas(
+			    index, 0, mesh.shapeDeltas.data(), static_cast<std::uint32_t>(mesh.shapeDeltas.size()));
+			writer->setBlendShapeTargetVertexIndices(
+			    index, 0, mesh.shapeVertices.data(),
+			    static_cast<std::uint32_t>(mesh.shapeVertices.size()));
+			++channels;
+		}
 	}
-	writer->setMaximumInfluencePerVertex(0, most);
-	if (mesh.shape)
+	for (std::uint16_t level = 0; level < levelJoints.size(); ++level)
 	{
-		writer->setBlendShapeChannelName(0, mesh.shape);
-		const std::uint16_t channels[] = {0};
-		writer->setBlendShapeChannelIndices(0, channels, 1);
-		writer->setLODBlendShapeChannelMapping(0, 0);
-		writer->setMeshBlendShapeChannelMapping(0, 0, 0);
-		writer->setBlendShapeChannelIndex(0, 0, 0);
-		writer->setBlendShapeTargetDeltas(
-		    0, 0, mesh.shapeDeltas.data(), static_cast<std::uint32_t>(mesh.shapeDeltas.size()));
-		writer->setBlendShapeTargetVertexIndices(
-		    0, 0, mesh.shapeVertices.data(), static_cast<std::uint32_t>(mesh.shapeVertices.size()));
+		writer->setMeshIndices(
+		    level, levelMeshes[level].data(), static_cast<std::uint16_t>(levelMeshes[level].size()));
+		writer->setLODMeshMapping(level, level);
+		if (!levelChannels[level].empty())
+		{
+			writer->setBlendShapeChannelIndices(
+			    level, levelChannels[level].data(),
+			    static_cast<std::uint16_t>(levelChannels[level].size()));
+			writer->setLODBlendShapeChannelMapping(level, level);
+		}
 	}
 	writer->write();
 	REQUIRE(dna::Status::isOk());
+}
+
+
+// A DNA of one level, every joint listed.
+void WriteDna(const fs::path &path, const std::vector<DnaJoint> &joints, const DnaMesh &mesh)
+{
+	std::vector<std::uint16_t> all(joints.size());
+	std::iota(all.begin(), all.end(), std::uint16_t{0});
+	WriteDna(path, joints, {mesh}, {all});
 }
 
 
@@ -1888,6 +1924,63 @@ void WriteMetaHuman(const fs::path &directory, const std::string &materials = ""
 	WriteText(
 	    directory / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\n" + materials);
+}
+
+
+// A body and a head of two levels each: the body's second level has the pelvis alone, the head's three
+// joints, pelvis, j1 and j2, and no shape; the head's second level is its first without the fourth
+// corner, one of its vertices weighing j1, j2 and j5, which that level does not list, as Betty's head
+// does at its finest level.
+void WriteMetaHumanLevels(const fs::path &directory)
+{
+	const std::vector<std::pair<std::uint16_t, float>> pelvis{{1, 1.0f}};
+	const std::vector<dna::Position> bodyCorners{
+	    {-10, 90, 0}, {10, 90, 0}, {10, 110, 0}, {-10, 110, 0}};
+	const std::vector<dna::TextureCoordinate> bodyUvs{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+	WriteDna(
+	    directory / "person-body.dna",
+	    {{"root", 0, {0, 0, 0}, {-90, 0, 0}}, {"pelvis", 0, {0, 0, 100}, {90, 0, 0}}},
+	    {{"body_lod0_mesh",
+	      bodyCorners,
+	      bodyUvs,
+	      {{0, 1, 2, 3}},
+	      {{{0, 0.25f}, {1, 0.75f}}, pelvis, pelvis, pelvis}},
+	     {"body_lod1_mesh",
+	      bodyCorners,
+	      bodyUvs,
+	      {{0, 1, 2, 3}},
+	      {pelvis, pelvis, pelvis, pelvis},
+	      nullptr,
+	      {},
+	      {},
+	      1}},
+	    {{0, 1}, {1}});
+	std::vector<DnaJoint> headJoints{{"pelvis", 0, {0, 100, 0}, {0, 0, 0}}};
+	for (const char *name : {"j1", "j2", "j3", "j4", "j5"})
+		headJoints.push_back({name, 0, {0, 5, 0}, {0, 0, 0}});
+	WriteDna(
+	    directory / "person-head.dna", headJoints,
+	    {{"head_lod0_mesh",
+	      {{0, 150, 0}, {5, 150, 0}, {0, 155, 0}, {0, 150, 5}},
+	      {{0, 0}, {1, 0}, {0, 1}, {1, 1}},
+	      {{0, 1, 2}, {0, 3, 1}},
+	      {{{1, 1.0f}}, {{1, 1.0f}}, {{2, 1.0f}}, {{3, 1.0f}}},
+	      "jaw_open",
+	      {2},
+	      {{0, 0, 1}}},
+	     {"head_lod1_mesh",
+	      {{0, 150, 0}, {5, 150, 0}, {0, 155, 0}},
+	      {{0, 0}, {1, 0}, {0, 1}},
+	      {{0, 1, 2}},
+	      {{{1, 0.5f}, {2, 0.25f}, {5, 0.25f}}, {{1, 1.0f}}, {{2, 1.0f}}},
+	      nullptr,
+	      {},
+	      {},
+	      1}},
+	    {{0, 1, 2, 3, 4, 5}, {0, 1, 2}});
+	WriteText(
+	    directory / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nmaterials:\n  head: panel\n");
 }
 
 
@@ -1996,6 +2089,85 @@ TEST_CASE("A MetaHuman's body and head DNA cook to one model, its joints merged 
 	REQUIRE(head.materialIndex);
 	CHECK(file->LibraryMaterial(*head.materialIndex) == "materials/panel.material.yaml");
 	CHECK(!body.materialIndex);
+}
+
+
+TEST_CASE(
+    "A MetaHuman's levels cook to a group of nodes each, with a skin of the joints its level lists")
+{
+	const Fixture fixture{"metahuman-levels"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHumanLevels(person);
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.empty());
+	const std::vector<std::byte> bytes = Read(fixture.output / "models" / "person" / "person.glb");
+	const auto file = Geometry::GltfFile::Parse(bytes, "person.glb");
+	const fastgltf::Asset &asset = file->Asset();
+	const auto nodeOf = [&](std::string_view name)
+	{
+		const auto found = std::ranges::find(asset.nodes, name, &fastgltf::Node::name);
+		REQUIRE(found != asset.nodes.end());
+		return static_cast<std::uint32_t>(found - asset.nodes.begin());
+	};
+	const auto skinJoints = [&](std::string_view name)
+	{ return asset.skins[asset.nodes[nodeOf(name)].skinIndex.value()].joints.size(); };
+
+	// Each mesh's two levels are a group, a mesh's name less its level's mark its group's.
+	const auto groups = file->LevelGroups();
+	REQUIRE(groups.size() == 2);
+	CHECK(groups[0].name == "body_mesh");
+	CHECK(groups[0].nodes == std::vector{nodeOf("body_lod0_mesh"), nodeOf("body_lod1_mesh")});
+	CHECK(groups[1].name == "head_mesh");
+	CHECK(groups[1].nodes == std::vector{nodeOf("head_lod0_mesh"), nodeOf("head_lod1_mesh")});
+	CHECK(groups[0].errors[1] == 0.0f);
+
+	// The head's second level lacks the fourth corner, 5 cm off the first level's triangle.
+	CHECK(groups[1].errors[1] == doctest::Approx(0.05f).epsilon(1e-3));
+
+	// A level's skin holds the joints its level lists and any its meshes weigh, and a mesh is one
+	// level.
+	CHECK(skinJoints("body_lod0_mesh") == 2);
+	CHECK(skinJoints("body_lod1_mesh") == 1);
+	CHECK(skinJoints("head_lod0_mesh") == 6);
+	CHECK(skinJoints("head_lod1_mesh") == 4);
+	for (const fastgltf::Node &node : asset.nodes)
+		if (node.meshIndex)
+			CHECK(file->Levels(*node.meshIndex).size() == 1);
+
+	// The shape is the first level's; the second's vertex that weighs j5 has it, the skin's fourth
+	// joint.
+	const fastgltf::Primitive &coarse = MeshPrimitive(asset, "head_lod1_mesh");
+	CHECK(MeshPrimitive(asset, "head_lod0_mesh").targets.size() == 1);
+	CHECK(coarse.targets.empty());
+	std::vector<glm::vec3> vertices;
+	std::vector<glm::u16vec4> joints;
+	std::vector<glm::vec4> weights;
+	fastgltf::iterateAccessor<glm::vec3>(
+	    asset, asset.accessors[coarse.findAttribute("POSITION")->accessorIndex],
+	    [&](glm::vec3 value) { vertices.push_back(value); });
+	fastgltf::iterateAccessor<glm::u16vec4>(
+	    asset, asset.accessors[coarse.findAttribute("JOINTS_0")->accessorIndex],
+	    [&](glm::u16vec4 value) { joints.push_back(value); });
+	fastgltf::iterateAccessor<glm::vec4>(
+	    asset, asset.accessors[coarse.findAttribute("WEIGHTS_0")->accessorIndex],
+	    [&](glm::vec4 value) { weights.push_back(value); });
+	const auto corner = std::ranges::find_if(
+	    vertices, [](const glm::vec3 &value)
+	    { return glm::length(value - glm::vec3{0.0f, 1.5f, 0.0f}) < 1e-5f; });
+	REQUIRE(corner != vertices.end());
+	const auto at = static_cast<std::size_t>(corner - vertices.begin());
+	CHECK(weights[at][0] + weights[at][1] + weights[at][2] == doctest::Approx(1.0f));
+	CHECK(weights[at][0] == doctest::Approx(0.5f));
+	CHECK(joints[at][0] == 1);
+	CHECK(joints[at][1] == 2);
+	CHECK(joints[at][2] == 3);
+	CHECK(weights[at][3] == 0.0f);
+
+	// The same files give the same bytes.
+	const Cook::MetaHumanSource source{"person-body.dna", "person-head.dna", {{"head", "panel"}}};
+	CHECK(
+	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml") ==
+	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml"));
 }
 
 

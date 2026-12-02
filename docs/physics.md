@@ -143,7 +143,7 @@ refuses, naming the model, a node its scene reaches twice, shared or in a cycle:
 | --- | --- |
 | `collision-<name>` | A convex hull of each one's vertices, kept whole within Jolt's limit of 256 points |
 | `collision-mesh-<name>` | A mesh of each one's triangles |
-| None named either way | A convex hull of each mesh node, simplified to at most 32 points (`Bake::kDrawnConvexHullPoints`) |
+| None named either way | A convex hull of each mesh node, simplified to at most 32 points (`Bake::kDrawnConvexHullPoints`); of a group of authored levels of detail ([J77](characters.md#j77-authored-levels-of-detail)), the finest level's alone |
 
 A model with `collision-` nodes collides as them alone, its drawn nodes left out, and its cooked GLB
 draws none of them ([the cook](dense-geometry-and-ray-tracing.md#the-cook)). Each part is moved

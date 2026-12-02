@@ -7,12 +7,14 @@
 #include "Extras.h"
 
 #include <fastgltf/core.hpp>
+#include <fastgltf/tools.hpp>
 #include <meshoptimizer.h>
 #include <simdjson.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -23,6 +25,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -53,6 +56,10 @@ constexpr std::size_t kAttributeStrideAlignment = 4;
 constexpr std::size_t kMaxAttributeStride = 256;
 
 constexpr std::size_t kTriangleCorners = 3;
+
+// How far two nodes of a level group may differ in any element of their local matrices: a rounding
+// of the exporter's, far below what a level's own mesh is placed to.
+constexpr float kLevelTransformTolerance = 1e-5f;
 
 // The most one compressed view decodes to, one attribute or one level's indices of one primitive, so
 // a file cannot make the reader allocate more for it: 22 million float positions, or 22 million
@@ -128,12 +135,14 @@ struct ParsedExtras
 {
 	std::vector<std::pair<std::size_t, std::vector<MeshLevel>>> levels;
 	std::vector<std::pair<std::size_t, ParsedSets>> sets;
+	std::vector<NodeLevelGroup> levelGroups;
 	std::vector<std::pair<std::size_t, std::string>> materials;
 	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
 	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
 	std::vector<std::pair<std::size_t, MaterialSubsurface>> subsurfaces;
 	std::vector<std::pair<std::size_t, ClipMarks>> clipMarks;
 	std::string cookKey;
+	bool cooked{false};
 	bool malformed{false};
 	std::optional<std::size_t> malformedClip;
 	std::optional<std::size_t> malformedSubsurface;
@@ -148,6 +157,50 @@ bool ReadNumber(simdjson::dom::element element, double &value)
 	if (element.get(integer) != simdjson::SUCCESS)
 		return false;
 	value = static_cast<double>(integer);
+	return true;
+}
+
+
+// A cooked file's level groups: each a name, its nodes and its errors, the errors each a number a float
+// holds, the first 0 and none less than the one before. How many nodes, and which, Parse checks.
+bool ReadLevelGroups(simdjson::dom::element element, std::vector<NodeLevelGroup> &groups)
+{
+	simdjson::dom::array array;
+	if (element.get(array) != simdjson::SUCCESS)
+		return false;
+	for (const simdjson::dom::element entry : array)
+	{
+		simdjson::dom::object object;
+		std::string_view name;
+		simdjson::dom::array nodes;
+		simdjson::dom::array errors;
+		if (entry.get(object) != simdjson::SUCCESS ||
+		    object[kGroupNameName].get(name) != simdjson::SUCCESS ||
+		    object[kGroupNodesName].get(nodes) != simdjson::SUCCESS ||
+		    object[kGroupErrorsName].get(errors) != simdjson::SUCCESS)
+			return false;
+		NodeLevelGroup group{std::string{name}, {}, {}};
+		for (const simdjson::dom::element node : nodes)
+		{
+			std::uint64_t index{};
+			if (node.get(index) != simdjson::SUCCESS ||
+			    index > std::numeric_limits<std::uint32_t>::max())
+				return false;
+			group.nodes.push_back(static_cast<std::uint32_t>(index));
+		}
+		for (const simdjson::dom::element value : errors)
+		{
+			double error{};
+
+			// Compared as floats, which the cook wrote them as: a decimal read as a double may lie
+			// below the float it was written from, so an equal error would read as one that falls.
+			if (!ReadNumber(value, error) || error > std::numeric_limits<float>::max() ||
+			    (group.errors.empty() ? error != 0.0 : static_cast<float>(error) < group.errors.back()))
+				return false;
+			group.errors.push_back(static_cast<float>(error));
+		}
+		groups.push_back(std::move(group));
+	}
 	return true;
 }
 
@@ -415,10 +468,16 @@ void ReadExtras(
 	if (category == fastgltf::Category::Scenes)
 	{
 		std::string_view key;
-		if (ours[kCookKeyName].get(key) == simdjson::SUCCESS)
-			parsed.cookKey = key;
-		else
+		simdjson::dom::element groups;
+		if (ours[kCookKeyName].get(key) != simdjson::SUCCESS ||
+		    (ours[kLevelGroupsName].get(groups) == simdjson::SUCCESS &&
+		     !ReadLevelGroups(groups, parsed.levelGroups)))
 			parsed.malformed = true;
+		else
+		{
+			parsed.cookKey = key;
+			parsed.cooked = true;
+		}
 		return;
 	}
 	if (category == fastgltf::Category::Materials)
@@ -452,8 +511,8 @@ void ReadExtras(
 		    level[kErrorName].get(errorElement) != simdjson::SUCCESS ||
 		    !ReadNumber(errorElement, error) || count == 0 ||
 		    count > std::numeric_limits<std::uint32_t>::max() ||
-		    (read.empty() ? error != 0.0 : error < double{read.back().error}) ||
-		    error > std::numeric_limits<float>::max())
+		    error > std::numeric_limits<float>::max() ||
+		    (read.empty() ? error != 0.0 : static_cast<float>(error) < read.back().error))
 		{
 			parsed.malformed = true;
 			return;
@@ -1425,6 +1484,84 @@ void CheckUses(const fastgltf::Asset &asset, const std::string &name)
 		}
 	}
 }
+
+
+// A node's level and the name of its group: "_lod<N>" in its name, N in decimal, at its end or before
+// an
+// "_", the first such mark if there are several. A level too large for 32 bits is no level.
+struct LevelName
+{
+	std::string group;
+	std::uint32_t level{};
+};
+
+
+std::optional<LevelName> ParseLevelName(std::string_view name)
+{
+	for (std::size_t mark = name.find(kLevelNodeMark); mark != std::string_view::npos;
+	     mark = name.find(kLevelNodeMark, mark + 1))
+	{
+		const std::size_t first = mark + kLevelNodeMark.size();
+		std::size_t end = first;
+		while (end < name.size() && std::isdigit(static_cast<unsigned char>(name[end])) != 0)
+			++end;
+		if (end == first || (end != name.size() && name[end] != '_'))
+			continue;
+		std::uint32_t level{};
+		if (std::from_chars(name.data() + first, name.data() + end, level).ec != std::errc{})
+			continue;
+		return LevelName{std::string{name.substr(0, mark)} + std::string{name.substr(end)}, level};
+	}
+	return std::nullopt;
+}
+
+
+bool SameLocalTransform(const fastgltf::Node &a, const fastgltf::Node &b)
+{
+	const auto left = fastgltf::getLocalTransformMatrix(a);
+	const auto right = fastgltf::getLocalTransformMatrix(b);
+	for (std::size_t element = 0; element < 16; ++element)
+		if (!(std::abs(left.data()[element] - right.data()[element]) <= kLevelTransformTolerance))
+			return false;
+	return true;
+}
+
+
+// A cooked file's groups as its extras give them, held to what a reader can rely on, and to the
+// groups its node names make.
+void CheckLevelGroups(
+    const std::vector<NodeLevelGroup> &groups, const std::vector<NodeLevelGroup> &found,
+    const fastgltf::Asset &asset, const std::vector<std::vector<MeshLevel>> &levels,
+    const std::string &name)
+{
+	std::set<std::uint32_t> grouped;
+	for (const NodeLevelGroup &group : groups)
+	{
+		const auto refuse = [&](std::string_view what)
+		{
+			return std::runtime_error(
+			    std::format("glTF model's level group {} {}: {}", group.name, what, name));
+		};
+		if (group.nodes.size() < 2)
+			throw refuse("has fewer than two nodes");
+		if (group.errors.size() != group.nodes.size())
+			throw refuse("has a different number of errors and nodes");
+		for (const std::uint32_t node : group.nodes)
+		{
+			if (node >= asset.nodes.size())
+				throw refuse("names a node the file lacks");
+			if (!asset.nodes[node].meshIndex || levels[*asset.nodes[node].meshIndex].size() != 1)
+				throw refuse("has a node that draws no mesh, or one of more than one level");
+			if (!grouped.insert(node).second)
+				throw refuse("names a node that another group, or it, names too");
+		}
+	}
+	const auto same = [](const NodeLevelGroup &a, const NodeLevelGroup &b)
+	{ return a.name == b.name && a.nodes == b.nodes; };
+	if (!std::ranges::equal(groups, found, same))
+		throw std::runtime_error(
+		    std::format("glTF model's level groups are not the groups its node names make: {}", name));
+}
 } // namespace
 
 
@@ -1463,6 +1600,74 @@ std::vector<bool> SceneNodes(const fastgltf::Asset &asset)
 		pending.insert(pending.end(), children.begin(), children.end());
 	}
 	return drawn;
+}
+
+
+std::vector<NodeLevelGroup> FindLevelGroups(const fastgltf::Asset &asset, std::string_view name)
+{
+	constexpr std::size_t kRoot = std::numeric_limits<std::size_t>::max();
+	std::vector<std::size_t> parents(asset.nodes.size(), kRoot);
+	for (std::size_t node = 0; node < asset.nodes.size(); ++node)
+		for (const std::size_t child : asset.nodes[node].children)
+			parents.at(child) = node;
+
+	// How many nodes draw each mesh; a collision- node draws none.
+	const auto draws = [](const fastgltf::Node &node)
+	{ return node.meshIndex && !std::string_view{node.name}.starts_with(kCollisionNodePrefix); };
+	std::vector<std::size_t> drawn(asset.meshes.size(), 0);
+	for (const fastgltf::Node &node : asset.nodes)
+		if (draws(node))
+			++drawn.at(*node.meshIndex);
+
+	using Member = std::pair<std::uint32_t, std::uint32_t>;
+	std::map<std::pair<std::size_t, std::string>, std::vector<Member>> members;
+	for (std::size_t index = 0; index < asset.nodes.size(); ++index)
+	{
+		const fastgltf::Node &node = asset.nodes[index];
+		if (!draws(node))
+			continue;
+		if (auto level = ParseLevelName(node.name))
+			members[{parents[index], std::move(level->group)}].emplace_back(
+			    level->level, static_cast<std::uint32_t>(index));
+	}
+
+	std::vector<NodeLevelGroup> groups;
+	for (auto &[key, levels] : members)
+	{
+		if (levels.size() < 2)
+			continue;
+		const auto &group = key.second;
+		std::ranges::sort(levels);
+		for (std::size_t level = 0; level < levels.size(); ++level)
+			if (levels[level].first != level)
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's level group {} does not have each of the levels 0 to {} once: {}",
+				        group, levels.size() - 1, name));
+		NodeLevelGroup found{group, {}, {}};
+		for (const auto &[level, node] : levels)
+		{
+			if (!SameLocalTransform(asset.nodes[node], asset.nodes[levels.front().second]))
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's level group {} has levels that differ in transform: {}", group,
+				        name));
+			if (drawn.at(*asset.nodes[node].meshIndex) != 1)
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's level group {} has a level whose mesh another node draws: {}",
+				        group, name));
+			found.nodes.push_back(node);
+
+			// A file not cooked is one level, exact: the finest.
+			found.errors.push_back(level == 0 ? 0.0f : std::numeric_limits<float>::max());
+		}
+		groups.push_back(std::move(found));
+	}
+	std::ranges::sort(
+	    groups, [](const NodeLevelGroup &a, const NodeLevelGroup &b)
+	    { return std::tie(a.name, a.nodes.front()) < std::tie(b.name, b.nodes.front()); });
+	return groups;
 }
 
 
@@ -1605,6 +1810,17 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		if (pFile->m_levels[mesh].empty())
 			pFile->m_levels[mesh] = {
 			    {0, static_cast<std::uint32_t>(meshes[mesh].primitives.size()), 0.0f}};
+
+	// A file not cooked has the groups its node names make, one level of each node's mesh; a cooked
+	// file has its extras', which must be those.
+	std::vector<NodeLevelGroup> found = FindLevelGroups(*pFile->m_pAsset, pFile->m_name);
+	if (extras.cooked)
+	{
+		CheckLevelGroups(extras.levelGroups, found, *pFile->m_pAsset, pFile->m_levels, pFile->m_name);
+		pFile->m_levelGroups = std::move(extras.levelGroups);
+	}
+	else
+		pFile->m_levelGroups = std::move(found);
 
 	// Each mesh's target names, as its extras give them or by number.
 	pFile->m_targetNames.resize(meshes.size());

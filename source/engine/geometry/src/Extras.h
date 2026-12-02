@@ -10,7 +10,10 @@ namespace Jettison::Geometry
 // levels finest first, each the next run of that many primitives, and its sets in their order, each
 // texture coordinate set with the offset and scale that take its 16 bits back to its range. The
 // default scene's:
-// {"jettison": {"cookKey": "..."}}. A material's, the library material it binds:
+// {"jettison": {"cookKey": "...", "levelGroups": [{"name": "head_mesh", "nodes": [3, 9], "errors": [0,
+// 0.0004]}, ...]}}, its authored levels' groups (GltfFile::LevelGroups), left out when there are none:
+// each group's nodes finest first, each drawing a mesh of one level, and the error of each, the
+// furthest its mesh strays from the finest's. A material's, the library material it binds:
 // {"jettison": {"material": "materials/hull.material.yaml"}}. fastgltf 1.0.1 writes no asset or
 // primitive extras, which is why they sit on the mesh, the scene and the material.
 inline constexpr std::string_view kExtrasObject = "jettison";
@@ -22,6 +25,14 @@ inline constexpr std::string_view kPrimitivesName = "primitives";
 inline constexpr std::string_view kErrorName = "error";
 
 inline constexpr std::string_view kCookKeyName = "cookKey";
+
+inline constexpr std::string_view kLevelGroupsName = "levelGroups";
+
+inline constexpr std::string_view kGroupNameName = "name";
+
+inline constexpr std::string_view kGroupNodesName = "nodes";
+
+inline constexpr std::string_view kGroupErrorsName = "errors";
 
 inline constexpr std::string_view kTexCoordSetsName = "uvSets";
 

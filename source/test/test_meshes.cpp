@@ -320,6 +320,45 @@ constexpr std::array kChestLean{0.0f, 0.3f, 0.0f, -0.3f, 0.0f};
 
 constexpr std::array kNeckNod{0.0f, -0.25f, 0.0f, 0.25f, 0.0f};
 
+// The figure of authored levels of detail (docs/characters.md, "J77. Authored levels of detail"): the
+// body alone, three times over, as body_lod0 to body_lod2, each level a node, mesh and skin of its own
+// over one hierarchy, with fewer vertices, joints and shapes than the one before: the lathe's segments
+// around and along, the joints its skin holds (the hips, then the chest, then the neck) and the shapes
+// it morphs by.
+constexpr std::string_view kFigureLevelsPath = "models/characters/figure-levels.glb";
+
+struct FigureLevel
+{
+	int segmentsAround;
+	int segmentsAlong;
+	std::size_t joints;
+	std::size_t shapes;
+};
+
+constexpr std::array<FigureLevel, 3> kFigureLevels{{{64, 96, 3, 2}, {32, 48, 2, 1}, {16, 24, 1, 0}}};
+
+// Where the body's weight passes from the chest to the neck, and how far below and above it.
+constexpr float kCollarHeight = 1.5f;
+
+constexpr float kCollarBlend = 0.1f;
+
+// The shapes, in the order a level takes the first of: breathing swells the chest outward, and leaning
+// carries the body above the waist forward. Metres.
+constexpr std::array<std::string_view, 2> kLevelShapes{"breathe", "lean"};
+
+constexpr float kBreatheDepth = 0.03f;
+
+constexpr float kBreatheCentre = 1.35f;
+
+constexpr float kBreatheReach = 0.25f;
+
+constexpr float kLeanDepth = 0.06f;
+
+// The weights of the shapes at the clip's keys, in the order of kLevelShapes.
+constexpr std::array kBreatheWeights{0.0f, 1.0f, 0.0f, 1.0f, 0.0f};
+
+constexpr std::array kLeanWeights{0.0f, 0.5f, 1.0f, 0.5f, 0.0f};
+
 constexpr std::size_t kWordBytes = 4;
 
 // The glTF material: its name, which binds the test content's library material of that name
@@ -814,15 +853,13 @@ template <typename Profile> Mesh Lathe(int around, int along, const Profile &pro
 }
 
 
-// The body, its weight passing from the hips (joint 0) to the chest (joint 1) across the waist.
-SkinnedMesh MakeBody()
+// The body's surface: round at both ends, and narrower at the waist.
+Mesh BodySurface(int around, int along)
 {
-	SkinnedMesh body;
-	body.mesh = Lathe(
-	    kBodySegmentsAround, kBodySegmentsAlong,
+	return Lathe(
+	    around, along,
 	    [](float t)
 	    {
-		    // Round at both ends, and narrower at the waist.
 		    const float height = kBodyBottom + (t * (kBodyTop - kBodyBottom));
 		    const float nearWaist =
 		        std::max(0.0f, 1.0f - (std::abs(height - kWaistHeight) / (2.0f * kWaistBlend)));
@@ -830,6 +867,14 @@ SkinnedMesh MakeBody()
 		        kBodyRadius * std::sqrt(std::sin(kPi * t)) * (1.0f - (kWaistNarrowing * nearWaist)),
 		        height};
 	    });
+}
+
+
+// The body, its weight passing from the hips (joint 0) to the chest (joint 1) across the waist.
+SkinnedMesh MakeBody()
+{
+	SkinnedMesh body;
+	body.mesh = BodySurface(kBodySegmentsAround, kBodySegmentsAlong);
 	for (const glm::vec3 &position : body.mesh.positions)
 	{
 		const float chest =
@@ -1183,8 +1228,10 @@ struct GlbBuilder
 	fastgltf::Asset asset;
 	std::vector<std::byte> bytes;
 
-	// Every mesh's extras, as JSON, or none for empty.
+	// Every mesh's extras, as JSON, or none for empty, and the extras of a mesh by its index that stand
+	// in place of them.
 	std::string meshExtras;
+	std::map<std::size_t, std::string> extrasOfMesh;
 
 
 	// A view of the values, with no accessor: a sparse accessor's indices or values.
@@ -1328,15 +1375,21 @@ struct GlbBuilder
 		asset.defaultScene = 0;
 
 		fastgltf::Exporter exporter;
-		if (!meshExtras.empty())
+		if (!meshExtras.empty() || !extrasOfMesh.empty())
 		{
-			exporter.setUserPointer(&meshExtras);
+			exporter.setUserPointer(this);
 			exporter.setExtrasWriteCallback(
-			    [](std::size_t, fastgltf::Category category, void *pUser) -> std::optional<std::string>
+			    [](std::size_t index, fastgltf::Category category,
+			       void *pUser) -> std::optional<std::string>
 			    {
+				    const auto &glb = *static_cast<const GlbBuilder *>(pUser);
 				    if (category != fastgltf::Category::Meshes)
 					    return std::nullopt;
-				    return *static_cast<const std::string *>(pUser);
+				    if (const auto own = glb.extrasOfMesh.find(index); own != glb.extrasOfMesh.end())
+					    return own->second;
+				    if (glb.meshExtras.empty())
+					    return std::nullopt;
+				    return glb.meshExtras;
 			    });
 		}
 		auto written = exporter.writeGltfBinary(asset);
@@ -1399,6 +1452,141 @@ std::vector<std::byte> WriteFigure()
 	}
 	glb.asset.animations.push_back(std::move(sway));
 	return glb.Export(root, "figure");
+}
+
+
+// A level of the leveled figure's body: as many joints as the level holds, the weight passing from the
+// hips to the chest across the waist, and from the chest to the neck across the collar, where it has
+// them.
+SkinnedMesh MakeLevelBody(const FigureLevel &level)
+{
+	SkinnedMesh body;
+	body.mesh = BodySurface(level.segmentsAround, level.segmentsAlong);
+	for (const glm::vec3 &position : body.mesh.positions)
+	{
+		const float chest =
+		    level.joints < 2
+		        ? 0.0f
+		        : std::clamp(
+		              (position.y - (kWaistHeight - kWaistBlend)) / (2.0f * kWaistBlend), 0.0f, 1.0f);
+		const float neck =
+		    level.joints < 3
+		        ? 0.0f
+		        : std::clamp(
+		              (position.y - (kCollarHeight - kCollarBlend)) / (2.0f * kCollarBlend), 0.0f,
+		              1.0f);
+		body.joints.emplace_back(0, 1, 2, 0);
+		body.weights.emplace_back(1.0f - chest, chest * (1.0f - neck), neck, 0.0f);
+	}
+	return body;
+}
+
+
+// What a shape moves a body's vertex by.
+glm::vec3 ShapeDelta(std::size_t shape, const glm::vec3 &position)
+{
+	if (shape == 0)
+	{
+		const float reach =
+		    std::max(0.0f, 1.0f - (std::abs(position.y - kBreatheCentre) / kBreatheReach));
+		const glm::vec3 outward{position.x, 0.0f, position.z};
+		return glm::length(outward) > 0.0f ? glm::normalize(outward) * (kBreatheDepth * reach)
+		                                   : glm::vec3{0.0f};
+	}
+	const float above = std::clamp((position.y - kWaistHeight) / (kBodyTop - kWaistHeight), 0.0f, 1.0f);
+	return {0.0f, 0.0f, kLeanDepth * above};
+}
+
+
+std::vector<std::byte> WriteFigureLevels()
+{
+	GlbBuilder glb;
+	const std::array<float, 3> heights{
+	    kHipsHeight, kHipsHeight + kChestRise, kHipsHeight + kChestRise + kNeckRise};
+	for (std::size_t level = 0; level < kFigureLevels.size(); ++level)
+	{
+		const FigureLevel &shape = kFigureLevels[level];
+		const SkinnedMesh body = MakeLevelBody(shape);
+		glb.AddSkinned(body, std::format("body_lod{}", level), kCloth);
+		fastgltf::Mesh &mesh = glb.asset.meshes.back();
+		std::string names;
+		for (std::size_t index = 0; index < shape.shapes; ++index)
+		{
+			std::vector<glm::vec3> deltas;
+			for (const glm::vec3 &position : body.mesh.positions)
+				deltas.push_back(ShapeDelta(index, position));
+			glm::vec3 low{0.0f};
+			glm::vec3 high{0.0f};
+			for (const glm::vec3 &delta : deltas)
+			{
+				low = glm::min(low, delta);
+				high = glm::max(high, delta);
+			}
+			const std::size_t accessor =
+			    glb.Add(deltas, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+			glb.Bound(accessor, {&low.x, 3}, {&high.x, 3});
+			mesh.primitives.front().targets.push_back({{"POSITION", accessor}});
+			names += std::format("{}\"{}\"", index == 0 ? "" : ",", kLevelShapes[index]);
+		}
+		mesh.weights.assign(shape.shapes, 0.0f);
+		if (shape.shapes != 0)
+			glb.extrasOfMesh[level] = std::format("{{\"targetNames\":[{}]}}", names);
+	}
+
+	// The joints, the hips holding the chest and the chest the neck, and each level's node and skin:
+	// the hips alone, the hips and chest, and all three.
+	const std::size_t neck = glb.AddNode("neck", {0.0f, kNeckRise, 0.0f}, {});
+	const std::size_t chest = glb.AddNode("chest", {0.0f, kChestRise, 0.0f}, {neck});
+	const std::size_t hips = glb.AddNode("hips", {0.0f, kHipsHeight, 0.0f}, {chest});
+	const std::array<std::size_t, 3> joints{hips, chest, neck};
+	std::vector<std::size_t> children{hips};
+	std::vector<std::size_t> levelNodes;
+	for (std::size_t level = 0; level < kFigureLevels.size(); ++level)
+	{
+		const std::size_t count = kFigureLevels[level].joints;
+		const std::size_t node = glb.AddNode(std::format("body_lod{}", level), glm::vec3{0.0f}, {});
+		glb.asset.nodes[node].meshIndex = level;
+		glb.asset.nodes[node].skinIndex = glb.AddSkin(
+		    {joints.begin(), joints.begin() + static_cast<std::ptrdiff_t>(count)},
+		    {heights.begin(), heights.begin() + static_cast<std::ptrdiff_t>(count)});
+		levelNodes.push_back(node);
+		children.push_back(node);
+	}
+	const std::size_t root = glb.AddNode("figure-levels", glm::vec3{0.0f}, std::move(children));
+
+	// The clip: the chest and neck turned as the figure's are, and each level's shapes weighed.
+	const std::vector<float> times{kSwayTimes.begin(), kSwayTimes.end()};
+	const std::size_t input =
+	    glb.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
+	fastgltf::Animation sway{};
+	sway.name = kFigureClip;
+	for (const auto &[node, axis, angles] :
+	     {std::tuple{chest, glm::vec3{0, 0, 1}, std::span<const float>{kChestLean}},
+	      std::tuple{neck, glm::vec3{1, 0, 0}, std::span<const float>{kNeckNod}}})
+	{
+		const std::size_t output =
+		    glb.Add(Turns(axis, angles), fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+		sway.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
+		sway.channels.push_back({sway.samplers.size() - 1, node, fastgltf::AnimationPath::Rotation});
+	}
+	for (std::size_t level = 0; level < kFigureLevels.size(); ++level)
+	{
+		const std::size_t shapes = kFigureLevels[level].shapes;
+		if (shapes == 0)
+			continue;
+		std::vector<float> weights;
+		for (std::size_t key = 0; key < times.size(); ++key)
+			for (std::size_t shape = 0; shape < shapes; ++shape)
+				weights.push_back(shape == 0 ? kBreatheWeights[key] : kLeanWeights[key]);
+		const std::size_t output =
+		    glb.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+		sway.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
+		sway.channels.push_back(
+		    {sway.samplers.size() - 1, levelNodes[level], fastgltf::AnimationPath::Weights});
+	}
+	glb.asset.animations.push_back(std::move(sway));
+	return glb.Export(root, "figure-levels");
 }
 
 
@@ -2023,6 +2211,8 @@ int main(int argc, char **argv)
 		Write(root, kTrussPath, MakeTruss(), kHull);
 		Core::WriteFileDurably(root / kFigurePath, WriteFigure());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFigurePath).string());
+		Core::WriteFileDurably(root / kFigureLevelsPath, WriteFigureLevels());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFigureLevelsPath).string());
 		Core::WriteFileDurably(root / kWindowPath, WriteWindow());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kWindowPath).string());
 		Core::WriteFileDurably(root / kFacePath, WriteFace());
