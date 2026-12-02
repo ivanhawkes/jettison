@@ -3,6 +3,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #include "draw.glsl"
+#include "fade_in.glsl"
 #include "frame.glsl"
 #include "lighting.glsl"
 #include "material.glsl"
@@ -30,6 +31,9 @@ layout(location = 0) in vec4 fragColor;
 layout(location = 2) in vec3 fragNormal;
 layout(location = 3) in vec3 fragRenderPosition;
 layout(location = 9) flat in vec4 fragEmissiveScale;
+// How far the draw has faded in (fade_in.glsl): a pane fades by the dither the opaque draws do, so a
+// model of glass and other materials fades in as one.
+layout(location = 14) flat in float fragFadeIn;
 
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -48,4 +52,6 @@ void main()
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
 	outColor = vec4(reflected + emissive.rgb * emissive.a, 0.0);
 	outThrough = vec4(tint * (vec3(1.0) - reflectance), 1.0);
+	if (FadedOut(fragFadeIn))
+		discard;
 }

@@ -684,8 +684,9 @@ and their materials are the finest level's. A file's authored levels ([the cooke
 model](#the-cooked-model)) are each a mesh of its own, and each member's `Model` carries its group's
 errors (`m_groupLods`): of an entity's draws of one group, `SelectAuthoredLevels`
 (`SceneDraws.h`) leaves the one `SelectLod` picks over those errors at its finest member's bounds,
-kept in the hysteresis band of the level it wanted last frame, or the finest drawn below it where that
-draw is missing, before anything else reads the draws; the others are neither deformed, drawn nor
+kept in the hysteresis band of the level it wanted last frame, before anything else reads the draws;
+where that level's draw is missing, the nearest finer level drawn is kept, or where none is, the
+finest drawn; the others are neither deformed, drawn nor
 shadowed. The draw left is keyed by its group, not its node (`kLevelGroupPart`), so a change of
 level is one draw changing model. Each member is a model of one level, so the geometry budget keeps
 every level of a group loaded, and the deform pass rests a member past its cap rather than taking it
@@ -716,8 +717,9 @@ do.
 A scene's models are asked for as it loads (`IRenderer::PrefetchScene`), not the first frame that
 draws each, and the shell holds the scene behind a full fade until every model file it names, and
 the library materials those bind with their textures ([the material library](#the-material-library)),
-has loaded or failed, `App::kPrefetchSeconds` (5 s) at most, so the first frame shown draws complete;
-past it, the scene is shown as it stands and the wait is logged. A game can wait on the same
+has loaded or failed and every mesh shown is posed by its rig, which a model file's mesh is drawn
+after, `App::kPrefetchSeconds` (5 s) at most, so the first frame shown draws complete. The first scene
+is held from the frame the renderer is made, which is after it loads. Past the wait, the scene is shown as it stands and the wait is logged. A game can wait on the same
 (`Shell::SceneReady`), holding its own effect over a change of scene.
 
 #### Fading in what loads late
@@ -728,14 +730,22 @@ A draw first drawn after its scene is shown fades in from nothing to whole over
 or one shown again after it was hidden (a layer, `HiddenComponent`). A draw is known by its entity and
 part (`DrawKey`), as its level of detail's hysteresis is (`Renderer::SelectLods`), and fades from the
 first frame it is drawn, by presentation time, so a fade looks the same at any frame rate; one culled
-by the view stays drawn, so turning back to it does not fade it again. What is drawn on its scene's
-first frame, or under a whole screen fade (`SetFade` at 1, as the shell holds a scene's first loads),
-is whole from its first frame.
+by the view stays drawn, so turning back to it does not fade it again, and one once whole stays whole
+whatever `fade_in` is set to later. What is first drawn on its scene's first frame, under a whole
+screen fade (`SetFade` at 1, as the shell holds a scene's first loads), or on the frame after one,
+which shows what loaded while the fade held, is whole from its first frame. A scene's contents are
+known by `Scene::Generation`, unique to every scene of the process, so a renderer given another
+scene forgets the last one's fades and levels.
 
 An opaque draw fades by a dither: each pixel past the share it has faded in is left out
-(`assets/shaders/include/fade_in.glsl`, interleaved gradient noise on the pixel), so it needs no sorting
-and its depth stays right. The depth prepass and the opaque programs leave out the same pixels, since
-the opaque pass tests its depth against the prepass's for equality; the fragment is demoted to a helper
+(`assets/shaders/include/fade_in.glsl`, the R2 lattice on the pixel in integer arithmetic), so it
+needs no sorting and its depth stays right. The depth prepass and the opaque programs leave out the
+same pixels, to the bit in every pipeline, since the opaque pass tests its depth against the
+prepass's for equality: a material program of a game's own that draws opaque must call `FadedOut` as
+the engine's do, or it draws colour where the prepass left a hole. Glass fades by the same dither, so
+a model of glass and other materials fades as one. Until a draw is whole it has no outline, whose
+passes would read its holes as edges, and hides nothing behind it from the horizon culling. The
+fragment is demoted to a helper
 once its colour is made (`shaderDemoteToHelperInvocation`, required of every 1.3 device), so the
 derivatives its quad takes are whole. The fade rides in the instance (`GpuInstance::fadeIn`), so
 instances of one batch fade apart, by meshlets and by the indexed path alike. The shadow pass has no
@@ -987,8 +997,8 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   `_`, is level N of the group its name less that mark names (`head_lod0_mesh` is level 0 of
   `head_mesh`; Blender's object names give node names), among the nodes with its parent
   (`Geometry::FindLevelGroups`). Each level is a node, mesh, skin and shapes of its own, which glTF
-  needs, a mesh's primitives sharing their targets. A group has each level from 0 to its last once, in
-  nodes of one local transform, none drawing a mesh another node draws too; the cook and the reader
+  needs, a mesh's primitives sharing their targets. A group has each level from 0 to its last once, at
+  most `Geometry::kMaxGroupLevels` (16), in nodes of one local transform, none drawing a mesh another node draws too; the cook and the reader
   refuse one that does not, naming the file and the group. The cook makes each member's mesh one level,
   not simplified, and measures its error against the finest level's: the furthest any vertex of either
   mesh lies from the other's triangles at rest, over every primitive, raised to the finer level's where

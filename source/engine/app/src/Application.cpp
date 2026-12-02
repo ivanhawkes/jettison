@@ -1325,6 +1325,7 @@ void Application::InitRenderer()
 	options.offscreen = m_arguments.offscreen;
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
+	BeginPrefetch();
 }
 
 
@@ -1958,13 +1959,7 @@ void Application::LoadScene()
 	PublishStep();
 	m_simStepper->Resync();
 
-	// Its models asked for now, and the scene held behind a full fade until they are in (J13).
-	if (m_pRenderer)
-	{
-		m_prefetching = true;
-		m_prefetchStart = std::chrono::steady_clock::now();
-		HoldForModels();
-	}
+	BeginPrefetch();
 	m_pGame->SceneLoaded(*this);
 }
 
@@ -2830,6 +2825,18 @@ void Application::SetFade(const glm::vec3 &colour, float amount)
 bool Application::SceneReady() const
 {
 	return !m_prefetching;
+}
+
+
+void Application::BeginPrefetch()
+{
+	// Its models asked for now, and the scene held behind a full fade until they are in (J13). The
+	// first scene loads before the renderer is made, which begins its hold once it is (InitRenderer).
+	if (!m_pRenderer)
+		return;
+	m_prefetching = true;
+	m_prefetchStart = std::chrono::steady_clock::now();
+	HoldForModels();
 }
 
 

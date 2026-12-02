@@ -952,13 +952,17 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	REQUIRE(poses.size() == 3);
 	const std::span<const float> errors = file->LevelGroups()[0].errors;
 
-	// The figure's three body nodes as CollectDraws makes them, a surface distance off along -Z, with a
-	// shape at the end of another entity's draws after them; a pixel a milliradian.
+	// The figure's three body nodes as CollectDraws makes them, a surface distance off along -Z, after a
+	// draw of the same entity with no model (which the selection passes by) and before another
+	// entity's; a pixel a milliradian.
 	const LodSelection selection{1000.0, 1.0, 0.1};
 	const auto drawsAt = [&](double distance)
 	{
 		std::vector<SceneDrawCommand> draws;
-		draws.reserve(poses.size() + 1);
+		draws.reserve(poses.size() + 2);
+		SceneDrawCommand bare;
+		bare.entity = entt::entity{1};
+		draws.push_back(bare);
 		for (std::size_t part = 0; part < poses.size(); ++part)
 		{
 			SceneDrawCommand draw;
@@ -980,11 +984,12 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	                            std::vector<GroupLevel> &chosen)
 	{
 		SelectAuthoredLevels(draws, selection, last, chosen);
-		REQUIRE(draws.size() == 2);
-		CHECK(draws[0].part == kLevelGroupPart);
-		CHECK(draws[1].entity == entt::entity{2});
+		REQUIRE(draws.size() == 3);
+		CHECK(draws[0].model == nullptr);
+		CHECK(draws[1].part == kLevelGroupPart);
+		CHECK(draws[2].entity == entt::entity{2});
 		REQUIRE(chosen.size() == 1);
-		return draws[0].model->m_groupLevel;
+		return draws[1].model->m_groupLevel;
 	};
 
 	// Each level from the distance its error covers a pixel at, the finest nearer than the first.
@@ -1002,16 +1007,22 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	CHECK(drawnLevel(drawsAt(first * 0.9), last, chosen) == 1);
 	CHECK(drawnLevel(drawsAt(first * 0.9), {}, chosen) == 0);
 
-	// A level whose draw is missing (its node scaled to nothing) gives way to the finest drawn below
-	// it.
-	std::vector<SceneDrawCommand> missing = drawsAt(first * 1.1);
-	std::erase_if(
-	    missing, [](const SceneDrawCommand &draw)
-	    { return draw.model != nullptr && draw.model->m_groupLevel == 1; });
-	SelectAuthoredLevels(missing, selection, {}, chosen);
-	REQUIRE(missing.size() == 2);
-	CHECK(missing[0].model->m_groupLevel == 0);
+	// A level whose draw is missing (its node scaled to nothing) gives way to the nearest finer one
+	// drawn, not the finest; and where none finer is drawn, to the finest drawn.
+	const auto without = [&](double distance, std::uint32_t level)
+	{
+		std::vector<SceneDrawCommand> draws = drawsAt(distance);
+		std::erase_if(
+		    draws, [&](const SceneDrawCommand &draw)
+		    { return draw.model != nullptr && draw.model->m_groupLevel == level; });
+		SelectAuthoredLevels(draws, selection, {}, chosen);
+		REQUIRE(draws.size() == 3);
+		return draws[1].model->m_groupLevel;
+	};
+	CHECK(without(first * 1.1, 1) == 0);
 	CHECK(chosen[0].level == 1);
+	CHECK(without(second * 1.1, 2) == 1);
+	CHECK(without(first * 0.9, 0) == 1);
 }
 
 

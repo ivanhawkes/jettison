@@ -7,18 +7,26 @@
 #ifndef JETTISON_FADE_IN_GLSL
 #define JETTISON_FADE_IN_GLSL
 
-// Interleaved gradient noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced
-// Warfare", 2014): a value in [0, 1) at each pixel, its neighbours spread evenly through the range, so
-// any share of a surface is left out evenly. A function of the pixel alone, the same in every pass.
-float FadeInNoise(vec2 pixel)
+// The R2 sequence's lattice on the pixel (Roberts, "The Unreasonable Effectiveness of Quasirandom
+// Sequences", 2018): a value in [0, 1) at each pixel, its neighbours spread evenly through the range,
+// so any share of a surface is left out evenly. In 32-bit fixed point, wrapping, so every pipeline
+// gives a pixel the same value to the bit: float arithmetic may be contracted differently in each,
+// which would put a pixel the prepass keeps on the other side of the threshold in the opaque pass.
+// The steps are 2^32 over the plastic number and over its square.
+const uint kFadeInStepX = 3242174889u;
+const uint kFadeInStepY = 2447445414u;
+const float kFadeInUnit = 1.0 / 16777216.0;
+
+float FadeInNoise(uvec2 pixel)
 {
-	return fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
+	return float((pixel.x * kFadeInStepX + pixel.y * kFadeInStepY) >> 8u) * kFadeInUnit;
 }
 
-// Whether this fragment of a draw faded in this far is left out: none at 1, every one at 0.
+// Whether this fragment of a draw faded in this far is left out: none at 1, every one at 0. The
+// pixel's centre is a half past its integer, which a float holds exactly, so its conversion is exact.
 bool FadedOut(float fadeIn)
 {
-	return fadeIn < 1.0 && FadeInNoise(gl_FragCoord.xy) >= fadeIn;
+	return fadeIn < 1.0 && FadeInNoise(uvec2(gl_FragCoord.xy)) >= fadeIn;
 }
 
 #endif

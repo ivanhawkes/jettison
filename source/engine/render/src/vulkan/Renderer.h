@@ -867,10 +867,11 @@ class Renderer
 	std::vector<double> m_previousShown;
 	std::vector<std::uint8_t> m_lodsMoved;
 
-	// How far each draw has faded in this frame (FadeIn), in draw order; and whether this frame is its
-	// scene's first, whose draws are all whole.
+	// How far each draw has faded in this frame (FadeIn), in draw order; whether a draw first drawn
+	// this frame is whole (Render); and the screen fade of the frame before.
 	std::vector<float> m_drawFades;
-	bool m_frameNewScene{false};
+	bool m_frameShowsWhole{false};
+	float m_lastFade{0.0f};
 
 	// Each draw's share of the deform pass this frame, in draw order.
 	std::vector<DeformRange> m_deformRanges;

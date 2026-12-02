@@ -107,6 +107,18 @@ void CheckRefused(Scene &scene, const std::string &entity, const char *reason)
 } // namespace
 
 
+TEST_CASE("Scene: each scene's contents, and each time they are replaced, have a generation of their own")
+{
+	Scene first;
+	Scene second;
+	CHECK(first.Generation() != second.Generation());
+	const std::uint64_t before = first.Generation();
+	first.Clear();
+	CHECK(first.Generation() != before);
+	CHECK(first.Generation() != second.Generation());
+}
+
+
 TEST_CASE("Scene: a saved scene loads back to the same file, with the frame loop's phase unsaved")
 {
 	Scene scene;

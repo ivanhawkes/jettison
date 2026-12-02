@@ -251,6 +251,9 @@ class Application final : private Shell
 	// What the playing sequence shows over the frame: its fade and its bars.
 	void ShowSequence(entt::registry &registry);
 
+	// Begins the loaded scene's hold (HoldForModels), once there is a renderer to ask.
+	void BeginPrefetch();
+
 	// Asks for the loaded scene's models and keeps it behind a full fade until they are in, or
 	// kPrefetchSeconds have passed, then puts back the fade a game set.
 	void HoldForModels();

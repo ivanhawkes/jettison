@@ -70,7 +70,8 @@ class Scene
 
 	// The resource manager loads each model mesh's rig, and outlives the scene. A scene without one
 	// refuses a file with a model mesh, which the tests that need no assets rely on.
-	explicit Scene(Resource::ResourceManager *pResources = nullptr) : m_pResources{pResources}
+	explicit Scene(Resource::ResourceManager *pResources = nullptr)
+	    : m_pResources{pResources}, m_generation{NextGeneration()}
 	{
 	}
 
@@ -114,8 +115,9 @@ class Scene
 
 	bool IsLayerVisible(Layer layer) const;
 
-	// Counts the times this scene's contents have been replaced, so the renderer knows to rebake the
-	// environment and release what the new scene no longer draws.
+	// Which contents the scene holds, new each time they are replaced and unique among every scene of
+	// the process, so the renderer knows to rebake the environment, release what the new contents no
+	// longer draw and forget their draws' fades and levels, whichever scene it is given.
 	std::uint64_t Generation() const
 	{
 		return m_generation;
@@ -132,8 +134,11 @@ class Scene
 	}
 
   private:
+	// The next generation of any scene's contents.
+	static std::uint64_t NextGeneration();
+
 	Resource::ResourceManager *m_pResources;
 	entt::registry m_registry;
-	std::uint64_t m_generation{0};
+	std::uint64_t m_generation;
 };
 } // namespace Jettison::Scene

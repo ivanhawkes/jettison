@@ -325,15 +325,13 @@ void SelectAuthoredLevels(
 			    SelectLod(finest.model->m_groupLods, finest.scale, finest.bounds, selection, previous);
 			chosen.push_back({key, wanted});
 
-			// The finest drawn at or below the level wanted, or the finest drawn of all.
+			// The level wanted where it is drawn; otherwise the nearest finer one drawn, or where none
+			// is, the finest drawn.
 			std::size_t best = finestIndex;
 			for (std::size_t other = begin; other < end; ++other)
-			{
-				const Model &model = *draws[other].model;
-				if (ofGroup(draws[other]) && model.m_groupLevel <= wanted &&
-				    model.m_groupLevel > draws[best].model->m_groupLevel)
+				if (ofGroup(draws[other]) && draws[other].model->m_groupLevel <= wanted &&
+				    draws[other].model->m_groupLevel > draws[best].model->m_groupLevel)
 					best = other;
-			}
 			picked.push_back(best);
 		}
 

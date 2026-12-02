@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include <jettison/animation/Components.h>
 #include <jettison/core/Log.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
@@ -22,6 +23,7 @@
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/Screenshot.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
 
 #include "vulkan/Environment.h"
@@ -1932,10 +1934,9 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		}
 	}
 
-	// A draw not drawn last frame fades in from now, unless nothing it appears over has been seen:
-	// the first frame of a scene, or one under a whole screen fade, which holds a scene's first
-	// loads (docs/rendering.md, "Fading in what loads late").
-	const double newlyShown = m_frameNewScene || m_fade >= 1.0f ? kShownWhole : m_presentationTime;
+	// A draw not drawn last frame fades in from now, unless nothing it appears over has been seen
+	// (m_frameShowsWhole; docs/rendering.md, "Fading in what loads late").
+	const double newlyShown = m_frameShowsWhole ? kShownWhole : m_presentationTime;
 
 	// Each draw's level on the workers, which write only the draw's own.
 	m_workers.ParallelFor(
@@ -1962,8 +1963,11 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    m_entityLods[drawIndex].level = wanted;
 			    const double shown =
 			        std::isnan(previousShown[drawIndex]) ? newlyShown : previousShown[drawIndex];
-			    m_entityLods[drawIndex].shown = shown;
 			    m_drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
+
+			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
+			    // what is already drawn.
+			    m_entityLods[drawIndex].shown = m_drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
 			    m_drawLods[drawIndex] = std::max(wanted, draw.model->FinestLoaded());
 			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
 		    }
@@ -1971,7 +1975,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (!drawn(drawIndex) || draw.occluderRadius <= 0.0)
+		// A body fading in hides nothing yet: what is behind it shows through what it leaves out.
+		if (!drawn(drawIndex) || draw.occluderRadius <= 0.0 || m_drawFades[drawIndex] < 1.0f)
 			continue;
 
 		// The level's flat triangles dip inside the sphere they stand for by its error, so the sphere
@@ -2133,8 +2138,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// so every mesh under one outline is one shape to it.
 	const auto keepOutline = [&](std::size_t drawIndex)
 	{
+		// A draw fading in has none until it is whole: the outlines read every pixel it leaves out
+		// as an edge, and a targeted glow would seed from its holes.
 		const SceneDrawCommand &draw = draws[drawIndex];
-		if (draw.outline == nullptr)
+		if (draw.outline == nullptr || m_drawFades[drawIndex] < 1.0f)
 			return;
 		const auto found = std::ranges::find(m_outlineOwners, draw.outlineOwner);
 		if (found != m_outlineOwners.end())
@@ -2659,9 +2666,20 @@ bool Renderer::Streaming() const
 
 bool Renderer::PrefetchScene(const Scene::Scene &scene)
 {
+	// Settled once every mesh shown would be drawn: its model in, and a model file's mesh posed by its
+	// rig, which CollectDraws waits for, so the frame the shell lifts its fade on draws the scene whole
+	// rather than fading in what is posed after it. A rig that failed poses nothing, and is not waited
+	// for.
+	const entt::registry &registry = scene.Registry();
 	bool settled = true;
-	for (const auto [entity, mesh] : scene.Registry().view<const Scene::MeshComponent>().each())
+	for (const auto [entity, mesh] : registry.view<const Scene::MeshComponent>().each())
+	{
 		settled = m_pModels->Prefetch(mesh) && settled;
+		const auto *pRig = registry.try_get<Scene::RigComponent>(entity);
+		const bool posed = mesh.shape || pRig == nullptr ||
+		                   registry.any_of<Scene::HiddenComponent, Animation::SkeletonComponent>(entity) ||
+		                   m_resources.StatusOf(pRig->rig) == Resource::Status::Failed;
+		settled = posed && settled;	}
 	return settled;
 }
 
@@ -2756,8 +2774,14 @@ bool Renderer::Render(
 	// the new contents' own, into queues that wait out the frames in flight. As the scene runs, a
 	// model nothing resolves stays until memory needs its room (ModelCache::EvictIdle).
 	const bool sceneReplaced = m_sceneGeneration && *m_sceneGeneration != scene.Generation();
-	m_frameNewScene = !m_sceneGeneration || sceneReplaced;
+	const bool sceneFirstFrame = !m_sceneGeneration || sceneReplaced;
 	m_sceneGeneration = scene.Generation();
+
+	// A draw first drawn this frame is whole where nothing it appears over has been seen: on its
+	// scene's first frame, under a whole screen fade, and on the first frame after one, which shows
+	// what loaded while it held (the shell's prefetch lifts its fade on the frame its last model is in).
+	m_frameShowsWhole = sceneFirstFrame || m_fade >= 1.0f || m_lastFade >= 1.0f;
+	m_lastFade = m_fade;
 
 	// A replaced scene's emitters are other emitters, whatever their entities are numbered.
 	if (sceneReplaced)

@@ -1814,6 +1814,12 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	// A file not cooked has the groups its node names make, one level of each node's mesh; a cooked
 	// file has its extras', which must be those.
 	std::vector<NodeLevelGroup> found = FindLevelGroups(*pFile->m_pAsset, pFile->m_name);
+	for (const NodeLevelGroup &group : found)
+		if (group.nodes.size() > kMaxGroupLevels)
+			throw std::runtime_error(
+			    std::format(
+			        "glTF model's level group {} has more than {} levels: {}", group.name,
+			        kMaxGroupLevels, pFile->m_name));
 	if (extras.cooked)
 	{
 		CheckLevelGroups(extras.levelGroups, found, *pFile->m_pAsset, pFile->m_levels, pFile->m_name);

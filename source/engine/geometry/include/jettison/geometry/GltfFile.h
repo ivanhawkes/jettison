@@ -144,6 +144,10 @@ struct NodeLevelGroup
 // The mark in a node's name that makes it a level: name_lod<N> or name_lod<N>_more, N in decimal.
 inline constexpr std::string_view kLevelNodeMark = "_lod";
 
+// The most levels a group has, twice a MetaHuman's head's eight: each of its models holds the group's
+// errors (the renderer's Model::m_groupLods), so a file's groups cost their levels squared.
+inline constexpr std::size_t kMaxGroupLevels = 16;
+
 // A glTF model file, cooked (Cook.h) or not, parsed once. A cooked file's compressed buffer views are
 // decoded here, so fastgltf's accessor tools read them as any other's, and its meshes' levels are
 // read from their extras.

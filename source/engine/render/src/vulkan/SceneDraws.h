@@ -160,7 +160,8 @@ struct GroupLevel
 // Of each entity's draws of one level group, authored levels of detail each a mesh of its own
 // (Model::m_groupLods), leaves the one its distance picks: SelectLod over the group's errors at the
 // bounds and scale of its finest member drawn, kept within the hysteresis band of the level it wanted
-// last frame (last, sorted by key), or the finest drawn below it where that level's draw is missing.
+// last frame (last, sorted by key). Where that level's draw is missing, the nearest finer level drawn
+// is left, or where none is, the finest drawn.
 // The draw left takes the group's part (kLevelGroupPart); the others, which nothing then deforms or
 // draws, are closed up, the rest kept in order. chosen is what each group wanted, sorted by key.
 void SelectAuthoredLevels(

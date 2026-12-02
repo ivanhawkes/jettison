@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -1185,9 +1186,16 @@ bool Scene::IsLayerVisible(Layer layer) const
 }
 
 
+std::uint64_t Scene::NextGeneration()
+{
+	static std::atomic<std::uint64_t> next{0};
+	return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+
 void Scene::Clear()
 {
-	++m_generation;
+	m_generation = NextGeneration();
 	if (m_pResources != nullptr)
 		for (const auto [entity, rig] : m_registry.view<const RigComponent>().each())
 			m_pResources->Release(rig.rig);
