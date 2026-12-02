@@ -374,6 +374,14 @@ class Model
 	// Finest first.
 	std::vector<ModelLod> m_lods{};
 	ModelBounds m_bounds{};
+
+	// For a mesh that is an authored level of detail (Geometry::NodeLevelGroup), one node of a group
+	// drawn at the level its distance picks (SelectAuthoredLevels): the group's index in its file, the
+	// mesh's level in it, and the group's levels, finest first, each with only its error; no levels
+	// for any other mesh.
+	std::uint32_t m_levelGroup{0};
+	std::uint32_t m_groupLevel{0};
+	std::vector<ModelLod> m_groupLods;
 	Buffer m_vertexBuffer{};
 	Buffer m_indexBuffer{};
 	Buffer m_streamBuffer{};

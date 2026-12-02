@@ -1653,7 +1653,6 @@ void Renderer::WriteFrame(
 	m_frameStats = {};
 	m_pModels->ReportShares(m_frameStats);
 	m_frameFrustum = ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
-	m_frameLods = MakeLodSelection(camera, double{viewport.y}, double{m_lodThreshold});
 	{
 		JETTISON_PROFILE_ZONE("render.lods");
 		SelectLods(draws);
@@ -2765,6 +2764,7 @@ bool Renderer::Render(
 	{
 		m_particlePool.Clear();
 		m_entityLods.clear();
+		m_groupLevels.clear();
 	}
 	const double seconds =
 	    m_lastPresentationTime ? std::max(presentationTime - *m_lastPresentationTime, 0.0) : 0.0;
@@ -2776,6 +2776,14 @@ bool Renderer::Render(
 		JETTISON_PROFILE_ZONE("render.collect");
 		CollectDraws(scene.Registry(), camera.position, *m_pModels, m_workers, m_drawCollection);
 	}
+
+	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
+	// which only the one its distance picks is drawn, deformed or shadowed.
+	m_frameLods = MakeLodSelection(
+	    camera, double{static_cast<float>(m_pSwapchain->GetExtents().height)},
+	    double{m_lodThreshold});
+	m_lastGroupLevels.swap(m_groupLevels);
+	SelectAuthoredLevels(m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels);
 	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry());

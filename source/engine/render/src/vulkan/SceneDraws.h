@@ -145,6 +145,28 @@ void CollectDraws(
 // The deform pass's workgroup, as deform.comp declares it.
 inline constexpr std::uint32_t kDeformGroupSize = 64;
 
+// A draw's part with this bit set names an entity's level group (SelectAuthoredLevels), not one of
+// its mesh nodes, so the draw keeps its key (Renderer's DrawKey) whichever level it is drawn at.
+inline constexpr std::uint32_t kLevelGroupPart = std::uint32_t{1} << 31;
+
+// The level an entity's level group wanted last frame, for the hysteresis: the entity's and the
+// group's key, and the level.
+struct GroupLevel
+{
+	std::uint64_t key{};
+	std::uint32_t level{};
+};
+
+// Of each entity's draws of one level group, authored levels of detail each a mesh of its own
+// (Model::m_groupLods), leaves the one its distance picks: SelectLod over the group's errors at the
+// bounds and scale of its finest member drawn, kept within the hysteresis band of the level it wanted
+// last frame (last, sorted by key), or the finest drawn below it where that level's draw is missing.
+// The draw left takes the group's part (kLevelGroupPart); the others, which nothing then deforms or
+// draws, are closed up, the rest kept in order. chosen is what each group wanted, sorted by key.
+void SelectAuthoredLevels(
+    std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
+    std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen);
+
 // What every Vulkan device gives at least (the specification's required limits): groups in one
 // dispatch along X (maxComputeWorkGroupCount[0]), and the bytes one storage buffer binding reaches
 // (maxStorageBufferRange). The deform pass dispatches each draw along X and binds the frame's deformed

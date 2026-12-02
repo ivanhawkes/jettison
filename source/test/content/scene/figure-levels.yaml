@@ -1,0 +1,64 @@
+# The authored levels' bench: three of the generated figure of authored levels
+# (models/characters/figure-levels.glb), its body as three nodes of fewer vertices, joints and shapes,
+# at 3, 7 and 14 m from the camera, so each draws the one level its distance picks, skinned and
+# morphed by its sway (docs/rendering.md, "Authored levels of detail"). On a deck, under the sun.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: deck
+    transform:
+      translation: [0, -0.05, -6]
+      scale: [4, 0.05, 9]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  # What the camera looks from: 3 m in front of the nearest figure's middle.
+  - id: stage
+    transform:
+      translation: [0, 0.9, 0]
+  - id: figure-near
+    transform:
+      translation: [-0.7, 0, 0]
+    mesh:
+      model: models/characters/figure-levels.glb
+    animation:
+      clip: Sway
+      speed: 0.6
+      loop: true
+      playing: true
+  - id: figure-mid
+    transform:
+      translation: [0.4, 0, -4]
+    mesh:
+      model: models/characters/figure-levels.glb
+    animation:
+      clip: Sway
+      speed: 0.8
+      loop: true
+      playing: true
+  - id: figure-far
+    transform:
+      translation: [1.6, 0, -11]
+    mesh:
+      model: models/characters/figure-levels.glb
+    animation:
+      clip: Sway
+      speed: 1
+      loop: true
+      playing: true
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 3
+        yaw: 0
+        pitch: 0.05
+        minDistance: 1

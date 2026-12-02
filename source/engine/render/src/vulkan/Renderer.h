@@ -855,6 +855,11 @@ class Renderer
 	std::vector<EntityLod> m_lastEntityLods;
 	std::vector<EntityLod> m_sortedLastLods;
 
+	// The level each entity's level group wanted, this frame and last, sorted by key, so a group keeps
+	// its level inside the hysteresis band (SelectAuthoredLevels). Cleared with a replaced scene.
+	std::vector<GroupLevel> m_groupLevels;
+	std::vector<GroupLevel> m_lastGroupLevels;
+
 	// Each draw's level last frame, kNoLevel where it was not drawn or is found by key, when it was
 	// first drawn, NaN where it was not drawn last frame, and whether it is found by key: SelectLods'
 	// own, kept so the workers rather than the caller first write them.

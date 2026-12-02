@@ -939,6 +939,80 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Model: an entity's authored levels draw one at a time, each at the distance it is picked at")
+{
+	const auto bytes = ReadFile(
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure-levels.glb");
+	const auto file = Geometry::GltfFile::Parse(bytes, "figure-levels.glb");
+	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
+	const Animation::Rig rig = Animation::ReadGltfRig(*file);
+	std::vector<Animation::MeshPose> poses;
+	rig.EvaluatePose("Sway", 0.5f, poses);
+	REQUIRE(poses.size() == 3);
+	const std::span<const float> errors = file->LevelGroups()[0].errors;
+
+	// The figure's three body nodes as CollectDraws makes them, a surface distance off along -Z, with a
+	// shape at the end of another entity's draws after them; a pixel a milliradian.
+	const LodSelection selection{1000.0, 1.0, 0.1};
+	const auto drawsAt = [&](double distance)
+	{
+		std::vector<SceneDrawCommand> draws;
+		draws.reserve(poses.size() + 1);
+		for (std::size_t part = 0; part < poses.size(); ++part)
+		{
+			SceneDrawCommand draw;
+			draw.model = set->Mesh(poses[part].mesh);
+			draw.entity = entt::entity{1};
+			draw.part = static_cast<std::uint32_t>(part);
+			draw.pose = &poses[part];
+			draw.scale = 1.0;
+			const double radius = double{draw.model->m_bounds.radius};
+			draw.bounds = {glm::dvec3{0.0, 0.0, -(distance + radius)}, radius};
+			draws.push_back(draw);
+		}
+		SceneDrawCommand other;
+		other.entity = entt::entity{2};
+		draws.push_back(other);
+		return draws;
+	};
+	const auto drawnLevel = [&](std::vector<SceneDrawCommand> draws, std::span<const GroupLevel> last,
+	                            std::vector<GroupLevel> &chosen)
+	{
+		SelectAuthoredLevels(draws, selection, last, chosen);
+		REQUIRE(draws.size() == 2);
+		CHECK(draws[0].part == kLevelGroupPart);
+		CHECK(draws[1].entity == entt::entity{2});
+		REQUIRE(chosen.size() == 1);
+		return draws[0].model->m_groupLevel;
+	};
+
+	// Each level from the distance its error covers a pixel at, the finest nearer than the first.
+	std::vector<GroupLevel> chosen;
+	const double first = double{errors[1]} * selection.pixelsPerRadian;
+	const double second = double{errors[2]} * selection.pixelsPerRadian;
+	CHECK(drawnLevel(drawsAt(first * 0.9), {}, chosen) == 0);
+	CHECK(drawnLevel(drawsAt(first * 1.1), {}, chosen) == 1);
+	CHECK(drawnLevel(drawsAt(second * 1.1), {}, chosen) == 2);
+	CHECK(chosen[0].level == 2);
+
+	// Inside the hysteresis band a group keeps the level it had: level 1 a little nearer than its
+	// switch, where a group seen for the first time takes level 0.
+	const std::vector<GroupLevel> last{{chosen[0].key, 1}};
+	CHECK(drawnLevel(drawsAt(first * 0.9), last, chosen) == 1);
+	CHECK(drawnLevel(drawsAt(first * 0.9), {}, chosen) == 0);
+
+	// A level whose draw is missing (its node scaled to nothing) gives way to the finest drawn below it.
+	std::vector<SceneDrawCommand> missing = drawsAt(first * 1.1);
+	std::erase_if(
+	    missing, [](const SceneDrawCommand &draw)
+	    { return draw.model != nullptr && draw.model->m_groupLevel == 1; });
+	SelectAuthoredLevels(missing, selection, {}, chosen);
+	REQUIRE(missing.size() == 2);
+	CHECK(missing[0].model->m_groupLevel == 0);
+	CHECK(chosen[0].level == 1);
+}
+
+
 TEST_CASE("Model: a frame buffer doubles as it grows, but not past what a storage binding reaches")
 {
 	CHECK(GrownCapacity(0, 24) == 32);

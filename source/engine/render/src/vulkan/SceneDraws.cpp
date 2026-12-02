@@ -8,6 +8,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include <jettison/geometry/GltfFile.h>
@@ -276,6 +277,79 @@ void CollectDraws(
 			++kept;
 		}
 	draws.resize(kept);
+}
+
+
+void SelectAuthoredLevels(
+    std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
+    std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen)
+{
+	constexpr int kEntityShift = 32;
+	const auto member = [](const SceneDrawCommand &draw)
+	{ return draw.model != nullptr && !draw.model->m_groupLods.empty(); };
+	chosen.clear();
+	std::size_t kept = 0;
+	std::vector<std::size_t> picked;
+	for (std::size_t begin = 0; begin < draws.size();)
+	{
+		// One entity's draws are next to one another, as CollectDraws makes them.
+		std::size_t end = begin + 1;
+		while (end < draws.size() && draws[end].entity == draws[begin].entity)
+			++end;
+		// For each of its groups, the member whose level it is drawn at.
+		picked.clear();
+		for (std::size_t index = begin; index < end; ++index)
+		{
+			if (!member(draws[index]))
+				continue;
+			const std::uint32_t group = draws[index].model->m_levelGroup;
+			const bool seen = std::ranges::any_of(
+			    picked, [&](std::size_t other) { return draws[other].model->m_levelGroup == group; });
+			if (seen)
+				continue;
+			const auto ofGroup = [&](const SceneDrawCommand &draw)
+			{ return member(draw) && draw.model->m_levelGroup == group; };
+			std::size_t finestIndex = index;
+			for (std::size_t other = index + 1; other < end; ++other)
+				if (ofGroup(draws[other]) &&
+				    draws[other].model->m_groupLevel < draws[finestIndex].model->m_groupLevel)
+					finestIndex = other;
+			const SceneDrawCommand &finest = draws[finestIndex];
+			const std::uint64_t key =
+			    (std::uint64_t{entt::to_integral(draws[index].entity)} << kEntityShift) |
+			    (kLevelGroupPart | group);
+			const auto found = std::ranges::lower_bound(last, key, {}, &GroupLevel::key);
+			const std::optional<std::uint32_t> previous =
+			    found != last.end() && found->key == key ? std::optional{found->level} : std::nullopt;
+			const std::uint32_t wanted = SelectLod(
+			    finest.model->m_groupLods, finest.scale, finest.bounds, selection, previous);
+			chosen.push_back({key, wanted});
+
+			// The finest drawn at or below the level wanted, or the finest drawn of all.
+			std::size_t best = finestIndex;
+			for (std::size_t other = begin; other < end; ++other)
+			{
+				const Model &model = *draws[other].model;
+				if (ofGroup(draws[other]) && model.m_groupLevel <= wanted &&
+				    model.m_groupLevel > draws[best].model->m_groupLevel)
+					best = other;
+			}
+			picked.push_back(best);
+		}
+
+		for (std::size_t index = begin; index < end; ++index)
+		{
+			if (member(draws[index]) && std::ranges::find(picked, index) == picked.end())
+				continue;
+			SceneDrawCommand &draw = draws[kept++];
+			draw = draws[index];
+			if (member(draw))
+				draw.part = kLevelGroupPart | draw.model->m_levelGroup;
+		}
+		begin = end;
+	}
+	draws.resize(kept);
+	std::ranges::sort(chosen, {}, &GroupLevel::key);
 }
 
 

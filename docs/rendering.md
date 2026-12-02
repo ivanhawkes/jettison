@@ -680,7 +680,16 @@ memory beside them; a model first asked for after that reads the file again.
 
 A model's levels of detail are its file's (`GltfFile::Levels`), chosen by `SelectLod`
 (`render/Culling.h`); a cooked file's levels share their source primitive's vertices, read once,
-and their materials are the finest level's. A file that was not cooked is one level, exact, and is
+and their materials are the finest level's. A file's authored levels ([the cooked
+model](#the-cooked-model)) are each a mesh of its own, and each member's `Model` carries its group's
+errors (`m_groupLods`): of an entity's draws of one group, `SelectAuthoredLevels`
+(`SceneDraws.h`) leaves the one `SelectLod` picks over those errors at its finest member's bounds,
+kept in the hysteresis band of the level it wanted last frame, or the finest drawn below it where that
+draw is missing, before anything else reads the draws; the others are neither deformed, drawn nor
+shadowed. The draw left is keyed by its group, not its node (`kLevelGroupPart`), so a change of
+level is one draw changing model. Each member is a model of one level, so the geometry budget keeps
+every level of a group loaded, and the deform pass rests a member past its cap rather than taking it
+coarser. A file that was not cooked is one level, exact, and is
 logged as a warning naming `jettison_cook`. A model's own base-colour image, which a primitive that
 binds a library material does not read ([the material library](#the-material-library)), is a KTX 2
 file where its texture names it through `KHR_texture_basisu`, as a cooked file's does, and otherwise
@@ -990,9 +999,9 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   them to what a reader can rely on: at least two nodes, in range, in no other group, each drawing a mesh
   of one level, an error each, the first 0, each within a float's range and none less than the one
   before, and the groups the node names make. A file that was not cooked has its groups from its names,
-  each coarser level's error the largest float, so its finest is the one drawn. The renderer still
-  draws every member of a group until [J77b](characters.md#j77-authored-levels-of-detail); the
-  collision bake takes a group's finest level alone ([a model's collision shape](physics.md#a-models-collision-shape)).
+  each coarser level's error the largest float, so its finest is the one drawn. The renderer draws
+  one member of each group ([models and textures](#models-and-textures)); the collision bake takes a
+  group's finest level alone ([a model's collision shape](physics.md#a-models-collision-shape)).
 - **Sets.** The mesh's extras name its sets by role ([texture coordinate
   sets](#texture-coordinate-sets)), each texture coordinate set with the offset and scale that take its
   16 bits back to its range, `offset + scale × value`:

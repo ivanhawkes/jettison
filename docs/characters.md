@@ -410,8 +410,8 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   - The cook's generated levels were picked too coarse for a skinned face close up: Betty's face drew
     faceted at 0.7 m with five of them, smooth with one. The cook now reads her own levels, eight for
     the head and four for the body ([J77](#j77-authored-levels-of-detail)), whose errors it measures:
-    the head's first is 4.4 mm and its eighth 29 mm. They are cooked, but the renderer draws every
-    member of a group until J77b, so the check's frames show them over one another.
+    the head's first is 4.4 mm and its eighth 29 mm. The renderer draws the one her distance picks,
+    her face smooth at 0.7 m.
   - Its shapes are correctives a few millimetres deep; its expressions are its joints, which RigLogic
     moves ([J81](#j81-riglogic-and-dna-in-the-engine)), so its face does not move without it.
   - Epic's DNA library asserts, rather than refuse, on a file it cannot open; the cook refuses one
@@ -742,13 +742,19 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 ### J77. Authored levels of detail
 
-- **Progress.** 2026-12-02: J77a, the cook and the reader. Nodes named `_lod<N>` are the levels of a
-  group, each cooked as one level with its error measured and written to the scene's extras
-  ([the cooked model](rendering.md#the-cooked-model)); a MetaHuman's DNA is cooked at every level, each
-  its own nodes, skin and shapes; a generated figure has three levels of fewer vertices, joints and
-  shapes (`models/characters/figure-levels.glb`). Left, J77b: the renderer drawing one member of a
-  group by its distance, the deform pass, the geometry budget and the rig over groups, and a
-  reference view of each level.
+- **Progress.** Done 2026-12-02 in two steps. J77a, the cook and the reader: nodes named `_lod<N>`
+  are the levels of a group, each cooked as one level with its error measured and written to the
+  scene's extras ([the cooked model](rendering.md#the-cooked-model)); a MetaHuman's DNA is cooked at
+  every level, each its own nodes, skin and shapes; a generated figure has three levels of fewer
+  vertices, joints and shapes (`models/characters/figure-levels.glb`). J77b, the renderer: an
+  entity draws, deforms and shadows the one member of each group its distance picks, with the
+  hysteresis of a model's own levels ([models and textures](rendering.md#models-and-textures)); the
+  `figure-levels` reference view draws the figure at 3, 7 and 14 m, levels 0, 1 and 2. Exit
+  criterion met. **Left:** the rig still poses every member each frame, a cost on the CPU a
+  MetaHuman's eight head levels make felt; a clip's weight track moves the node it is keyed on alone
+  (Blender exports a level's shape keys with its object), where weights set by name move every
+  level; the geometry budget keeps every level of a group loaded; and the deform pass rests a member
+  past its cap rather than taking a coarser one.
 - **Delivers.**
   - A model's own levels read from its file (by a name Blender exports, `_lod<N>`, chosen in J77a), each with its own vertices, joints and shapes, in place of simplified levels; a model with none is simplified as today.
   - The deform pass and the geometry budget over levels that differ in joints and shapes.

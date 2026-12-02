@@ -369,6 +369,27 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 			pSet->meshes[mesh] = Model::FromGltf(
 			    file, mesh, *skinJoints[mesh],
 			    asset.meshes.size() == 1 ? path : std::format("{}#{}", path, mesh));
+
+	// Each authored level knows its group, so a draw of it finds the level its group is drawn at
+	// without the set: every member's mesh is drawn by its node alone (Geometry::FindLevelGroups).
+	const std::span<const Geometry::NodeLevelGroup> groups = file.LevelGroups();
+	for (std::size_t group = 0; group < groups.size(); ++group)
+	{
+		std::vector<ModelLod> lods;
+		lods.reserve(groups[group].errors.size());
+		for (const float error : groups[group].errors)
+			lods.push_back({0, 0, error});
+		for (std::size_t level = 0; level < groups[group].nodes.size(); ++level)
+		{
+			const auto &mesh = asset.nodes[groups[group].nodes[level]].meshIndex;
+			Model *pModel = mesh ? pSet->meshes[*mesh].get() : nullptr;
+			if (pModel == nullptr)
+				continue;
+			pModel->m_levelGroup = static_cast<std::uint32_t>(group);
+			pModel->m_groupLevel = static_cast<std::uint32_t>(level);
+			pModel->m_groupLods = lods;
+		}
+	}
 	if (file.CookKey().empty())
 		Core::Log(
 		    Core::Severity::Warning, kRender,
