@@ -107,7 +107,8 @@ void CheckRefused(Scene &scene, const std::string &entity, const char *reason)
 } // namespace
 
 
-TEST_CASE("Scene: each scene's contents, and each time they are replaced, have a generation of their own")
+TEST_CASE(
+    "Scene: each scene's contents, and each time they are replaced, have a generation of their own")
 {
 	Scene first;
 	Scene second;

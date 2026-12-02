@@ -952,8 +952,8 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	REQUIRE(poses.size() == 3);
 	const std::span<const float> errors = file->LevelGroups()[0].errors;
 
-	// The figure's three body nodes as CollectDraws makes them, a surface distance off along -Z, after a
-	// draw of the same entity with no model (which the selection passes by) and before another
+	// The figure's three body nodes as CollectDraws makes them, a surface distance off along -Z, after
+	// a draw of the same entity with no model (which the selection passes by) and before another
 	// entity's; a pixel a milliradian.
 	const LodSelection selection{1000.0, 1.0, 0.1};
 	const auto drawsAt = [&](double distance)

@@ -2711,8 +2711,7 @@ void Renderer::SetFadeInSeconds(float seconds)
 		if (!std::isfinite(entry.shown))
 			continue;
 		const double progress = FadeIn(entry.shown, m_presentationTime, m_fadeInSeconds);
-		entry.shown =
-		    seconds > 0.0f ? m_presentationTime - progress * double{seconds} : kShownWhole;
+		entry.shown = seconds > 0.0f ? m_presentationTime - progress * double{seconds} : kShownWhole;
 	}
 	m_fadeInSeconds = seconds;
 }
@@ -2730,10 +2729,12 @@ bool Renderer::PrefetchScene(const Scene::Scene &scene)
 	{
 		settled = m_pModels->Prefetch(mesh) && settled;
 		const auto *pRig = registry.try_get<Scene::RigComponent>(entity);
-		const bool posed = mesh.shape || pRig == nullptr ||
-		                   registry.any_of<Scene::HiddenComponent, Animation::SkeletonComponent>(entity) ||
-		                   m_resources.StatusOf(pRig->rig) == Resource::Status::Failed;
-		settled = posed && settled;	}
+		const bool posed =
+		    mesh.shape || pRig == nullptr ||
+		    registry.any_of<Scene::HiddenComponent, Animation::SkeletonComponent>(entity) ||
+		    m_resources.StatusOf(pRig->rig) == Resource::Status::Failed;
+		settled = posed && settled;
+	}
 	return settled;
 }
 
@@ -2833,7 +2834,8 @@ bool Renderer::Render(
 
 	// A draw first drawn this frame is whole where nothing it appears over has been seen: on its
 	// scene's first frame, under a whole screen fade, and on the first frame after one, which shows
-	// what loaded while it held (the shell's prefetch lifts its fade on the frame its last model is in).
+	// what loaded while it held (the shell's prefetch lifts its fade on the frame its last model is
+	// in).
 	m_frameShowsWhole = sceneFirstFrame || m_fade >= 1.0f || m_lastFade >= 1.0f;
 	m_lastFade = m_fade;
 
