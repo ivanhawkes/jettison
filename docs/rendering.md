@@ -767,13 +767,13 @@ the indexed one cross-fading its finer levels as they load.
 
 A draw on the indexed path whose level changes, by its distance or as a finer level loads,
 cross-fades from the level it drew last frame over the same time (`Renderer::SelectLods`,
-`EntityLod::from`): its new level draws the dither's values below the share it has come in, and the
+`ChangeLevel`, `LevelRange`): its new level draws the dither's values below the share it has come in, and the
 old one, an instance of its own in the view, the rest, so each pixel both levels cover is drawn once
 between them, in the prepass as in the opaque pass, and the old level is wanted, so kept loaded, till
 it is done. Where their silhouettes differ, a pixel only one covers is drawn at that one's share
 alone, so the background shows through the rest of it till the change is done: a dither cannot draw
 a level where it has no surface. A change back to the level being faded from keeps the pixels each
-draws, and a change to a third level waits, the pair drawn on, till the change under way is done
+draws, the fade run backwards with the new level at the top of the dither's values, and a change to a third level waits, the pair drawn on, till the change under way is done
 (`ChangeLevel`), unless the level drawn is no longer loaded; one on a frame drawn whole (above) does
 not fade. A level group's draw whose level is another model's does not cross-fade, as their levels
 are not one model's. A draw by meshlets takes no indexed cross-fade, though its model's levels may
@@ -783,7 +783,8 @@ two levels' silhouettes till it is done. Both instances carry the draw's object 
 the shadow is the new level's from the change. A deformed draw, which the deform pass poses at one
 level, a draw whose materials do not fade, and one with a transparent primitive at either level,
 which is not dithered, change level at once. The `level-fade` view raises the level-of-detail
-threshold at 0.2 s and catches the asteroid 0.3 s into the change, with the depth prepass.
+threshold at 2 s, once the asteroid's finer levels have loaded and settled, and catches it 0.3 s
+into the change, with the depth prepass.
 
 A model file's meshes are not drawn until the library materials its primitives bind, and their
 textures, have loaded or failed (`ModelCache::Resolve`), as the prefetch waits for them, so a model

@@ -523,14 +523,18 @@ LevelChange ChangeLevel(
     const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now, double begins,
     float seconds, bool deformed)
 {
-	LevelChange next{level, last.from, last.changed};
+	if (deformed || !std::isfinite(begins) || seconds <= 0.0f)
+		return {level};
+	LevelChange next{level, last.from, last.changed, 1.0f, last.reversed};
 	if (last.drawn != kNoLevel && last.drawn != level)
 	{
 		const bool fading = last.from != kNoLevel && last.from >= finestLoaded;
 		if (fading && level == last.from)
 		{
+			// The level going out takes the side of the dither it drew, run back from where it was.
 			next.from = last.drawn;
 			next.changed = begins - ((1.0 - double{FadeIn(last.changed, now, seconds)}) * seconds);
+			next.reversed = !last.reversed;
 		}
 		else if (fading && last.drawn >= finestLoaded)
 			next.drawn = last.drawn;
@@ -538,16 +542,22 @@ LevelChange ChangeLevel(
 		{
 			next.from = last.drawn;
 			next.changed = begins;
+			next.reversed = false;
 		}
 	}
 	next.fade = next.from == kNoLevel ? 1.0f : FadeIn(next.changed, now, seconds);
-	if (next.fade >= 1.0f || next.from == next.drawn || next.from < finestLoaded || deformed)
-	{
-		next.from = kNoLevel;
-		next.changed = kShownWhole;
-		next.fade = 1.0f;
-	}
+	if (next.fade >= 1.0f || next.from == next.drawn || next.from < finestLoaded)
+		return {next.drawn};
 	return next;
+}
+
+
+DitherRange LevelRange(float fadeIn, float level, bool reversed, bool outgoing)
+{
+	if (reversed)
+		return outgoing ? DitherRange{0.0f, std::min(fadeIn, 1.0f - level)}
+		                : DitherRange{1.0f - level, fadeIn};
+	return outgoing ? DitherRange{level, fadeIn} : DitherRange{0.0f, std::min(fadeIn, level)};
 }
 
 

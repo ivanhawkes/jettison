@@ -849,17 +849,17 @@ class Renderer
 	{
 		std::uint64_t key{};
 
-		// The model drawn, so a part whose place now draws another model (a mesh node added or
-		// reordered, the entity given another model) starts afresh; none for a level group's draw,
-		// whose model is its level's.
-		const Model *model{};
+		// The model drawn, by its Model::m_serial, so a part whose place now draws another model (a
+		// mesh node added or reordered, the entity given another model) starts afresh; 0 for a level
+		// group's draw, whose model is its level's.
+		std::uint64_t model{};
 		std::uint32_t level{kNoLevel};
 		double shown{kShownWhole};
 
-		// The level drawn, the one cross-faded from, and the model whose levels they are, which a
-		// level group's draw changes as its level does.
+		// The level drawn, the one cross-faded from, and the model whose levels they are, by its
+		// serial, which a level group's draw changes as its level does.
 		LevelChange change{};
-		const Model *drawnModel{};
+		std::uint64_t drawnModel{};
 	};
 	std::vector<EntityLod> m_entityLods;
 	std::vector<EntityLod> m_lastEntityLods;
@@ -881,8 +881,8 @@ class Renderer
 	std::vector<float> m_drawFades;
 
 	// The level each draw drawn indexed is cross-fading from, kNoLevel for none, and how far its new
-	// level has faded in over it (FadeIn): the new level draws the dither's values below that, and the
-	// old one the rest.
+	// level has faded in over it (FadeIn): the new level draws that share of the dither's values, and
+	// the old one the rest (LevelRange).
 	std::vector<std::uint32_t> m_drawFromLods;
 	std::vector<float> m_drawLevelFades;
 

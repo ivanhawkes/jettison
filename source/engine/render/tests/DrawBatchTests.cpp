@@ -236,11 +236,40 @@ TEST_CASE("Draw batches: a level that changes cross-fades, goes back as far in, 
 	toFiner = change(toFiner, 1, 10.3);
 	CHECK(toFiner.fade == doctest::Approx(0.3f));
 
-	// Back to 2 at 10.3: 2 keeps the 70% it drew, and 1 its 30%.
+	// Back to 2 at 10.3: 2 keeps the 70% it drew, and 1 its 30%, each the same values of the dither,
+	// whether the draw is whole or still fading in itself.
 	const LevelChange back = change(toFiner, 2, 10.3);
 	CHECK(back.drawn == 2);
 	CHECK(back.from == 1);
 	CHECK(back.fade == doctest::Approx(0.7f));
+	CHECK(back.reversed);
+	const auto owner = [](const LevelChange &state, float fadeIn, float value)
+	{
+		for (const bool outgoing : {false, true})
+		{
+			const DitherRange range = LevelRange(fadeIn, state.fade, state.reversed, outgoing);
+			if (value >= range.from && value < range.to)
+				return outgoing ? state.from : state.drawn;
+		}
+		return kNoLevel;
+	};
+	for (const float fadeIn : {1.0f, 0.4f, 0.2f})
+		for (int step = 0; step < 100; ++step)
+		{
+			const float value = (static_cast<float>(step) + 0.5f) / 100.0f;
+			CAPTURE(fadeIn);
+			CAPTURE(value);
+			CHECK(owner(back, fadeIn, value) == owner(toFiner, fadeIn, value));
+			CHECK((owner(back, fadeIn, value) == kNoLevel) == (value >= fadeIn));
+		}
+
+	// Run on to its end, 2 takes every value; and back again, 1 keeps its side once more.
+	const LevelChange backAgain = change(change(back, 2, 10.5), 1, 10.5);
+	CHECK(backAgain.drawn == 1);
+	CHECK_FALSE(backAgain.reversed);
+	CHECK(owner(backAgain, 1.0f, 0.05f) == 1);
+	CHECK(owner(backAgain, 1.0f, 0.95f) == 2);
+	CHECK(change(back, 2, 11.0).from == kNoLevel);
 
 	// A third level, 0, waits while 2 and 1 are drawn, then cross-fades from 1 once that is done.
 	LevelChange third = change(toFiner, 0, 10.5);
@@ -261,10 +290,21 @@ TEST_CASE("Draw batches: a level that changes cross-fades, goes back as far in, 
 	CHECK(unloaded.drawn == 3);
 	CHECK(unloaded.from == kNoLevel);
 
-	// Deformed, or begun on a frame shown whole, or with no fade, it changes at once.
-	CHECK(ChangeLevel(steady, 1, 0, 10.0, 10.0, kSeconds, true).from == kNoLevel);
-	CHECK(ChangeLevel(steady, 1, 0, 10.0, kShownWhole, kSeconds, false).from == kNoLevel);
-	CHECK(ChangeLevel(steady, 1, 0, 10.0, 10.0, 0.0f, false).from == kNoLevel);
+	// Deformed, or begun on a frame shown whole, or with no fade, it changes at once, from a level
+	// steady or a change under way alike.
+	for (const LevelChange &last : {steady, toFiner})
+	{
+		const LevelChange cases[] = {
+		    ChangeLevel(last, 0, 0, 10.3, 10.3, kSeconds, true),
+		    ChangeLevel(last, 0, 0, 10.3, kShownWhole, kSeconds, false),
+		    ChangeLevel(last, 0, 0, 10.3, 10.3, 0.0f, false)};
+		for (const LevelChange &now : cases)
+		{
+			CHECK(now.drawn == 0);
+			CHECK(now.from == kNoLevel);
+			CHECK(now.fade == 1.0f);
+		}
+	}
 
 	// A draw new, or whose levels are another model's, starts from none.
 	CHECK(change({}, 1, 10.0).from == kNoLevel);

@@ -509,6 +509,83 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Meshlet streaming: a page two wanted groups share, asked for once, leaves the second's held")
+{
+	// A root of three meshlets refining to groups 1, 2 and 3: groups 1 and 2 share page X (1), groups 2
+	// and 3 page Y (2). A second model refines its root to groups 1 and 2, on pages 1 and 2.
+	const auto meshlet = [](std::uint32_t group, std::uint32_t refined)
+	{
+		GpuMeshletCull entry;
+		entry.group = group;
+		entry.refined = refined;
+		return entry;
+	};
+	auto branches = std::make_shared<MeshletCullTables>();
+	branches->groups.resize(4);
+	branches->groups[0].error.x = 100.0f;
+	branches->groups[1].error.x = 3.0f;
+	branches->groups[2].error.x = 2.0f;
+	branches->groups[3].error.x = 1.0f;
+	branches->meshlets = {
+	    meshlet(0, 1),
+	    meshlet(0, 2),
+	    meshlet(0, 3),
+	    meshlet(1, kMeshletNoGroup),
+	    meshlet(2, kMeshletNoGroup),
+	    meshlet(2, kMeshletNoGroup),
+	    meshlet(3, kMeshletNoGroup)};
+	auto other = std::make_shared<MeshletCullTables>();
+	other->groups.resize(3);
+	other->groups[0].error.x = 100.0f;
+	other->groups[1].error.x = 2.0f;
+	other->groups[2].error.x = 1.0f;
+	other->meshlets = {
+	    meshlet(0, 1), meshlet(0, 2), meshlet(1, kMeshletNoGroup), meshlet(2, kMeshletNoGroup)};
+
+	// Four slots: each root's page, then Y for group 3 and the other model's page 1.
+	MeshletResidency residency{4};
+	const auto first = residency.Add({branches, {0, 0, 0, 1, 1, 2, 2}, {true, false, false}}, 0);
+	const auto second = residency.Add({other, {0, 0, 1, 2}, {true, false, false}}, 0);
+	REQUIRE(first);
+	REQUIRE(second);
+	const auto feed = [&](MeshletResidency::ModelId id, std::size_t groups, std::uint32_t stamp,
+	                      std::initializer_list<std::uint32_t> wanted)
+	{
+		std::vector<std::uint32_t> words(3 + groups, 0);
+		words[0] = stamp;
+		for (const std::uint32_t group : wanted)
+			words[3 + group] = stamp;
+		residency.Feedback(id, words, stamp, stamp);
+	};
+	feed(first->id, 4, 1, {3});
+	feed(second->id, 3, 1, {1});
+	REQUIRE(residency.Requests(64).size() == 2);
+	REQUIRE(residency.Place(first->id, 2, 1));
+	REQUIRE(residency.Place(second->id, 1, 1));
+	for (const MeshletResidency::ModelId id : {first->id, second->id})
+	{
+		static_cast<void>(residency.TakeTables(id));
+		residency.Settle(id);
+		static_cast<void>(residency.TakeTables(id));
+	}
+
+	// The first wants groups 1 and 2, the second its group 2: X is read once for both of the first's,
+	// Y held for group 2 while it is, and the second's page waits for room rather than evict Y.
+	feed(first->id, 4, 2, {1, 2});
+	feed(second->id, 3, 2, {2});
+	const auto requests = residency.Requests(64);
+	REQUIRE(requests.size() == 1);
+	CHECK(requests[0].id == first->id);
+	CHECK(requests[0].page == 1);
+	CHECK(residency.Full());
+	REQUIRE(residency.Place(first->id, 1, 2));
+	const auto tables = residency.TakeTables(first->id);
+	REQUIRE(tables);
+	CHECK(tables->groups[1].error.y != 0.0f);
+	CHECK(tables->groups[2].error.y != 0.0f);
+}
+
+
 TEST_CASE("Meshlet streaming: a pool too small for both halves evicts one for the other, whole")
 {
 	const Rock rock = LoadRock("asteroid-large");

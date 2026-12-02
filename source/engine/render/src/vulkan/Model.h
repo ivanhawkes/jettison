@@ -3,6 +3,7 @@
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -251,9 +252,19 @@ class Model
   public:
 	Model() = default;
 
+	// What tells this model from every other the process makes, as its address does not once it is
+	// gone and another is made there: a number counted from 1, 0 for none.
+	const std::uint64_t m_serial{NextSerial()};
+
 	Model(const Model &) = delete;
 
 	Model &operator=(const Model &) = delete;
+
+	static std::uint64_t NextSerial()
+	{
+		static std::atomic<std::uint64_t> s_next{1};
+		return s_next.fetch_add(1, std::memory_order_relaxed);
+	}
 
 	// The geometry of one of a parsed glTF file's meshes, by its index: its triangle primitives, each
 	// with the library material its material binds, or else the base colour image its material names,

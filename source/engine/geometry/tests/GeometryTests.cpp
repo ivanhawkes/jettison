@@ -2947,6 +2947,28 @@ TEST_CASE("A level group that is not whole, or whose levels differ, is refused, 
 }
 
 
+TEST_CASE("A level group in a file not cooked whose member's mesh has levels of its own is refused")
+{
+	// A cooked file whose plate the cook gave levels, its scene's extras renamed away so it reads as
+	// not cooked, and the plate's node renamed into the head's group, its names the same length.
+	std::vector<std::byte> glb =
+	    CookPieces({Piece{"head_lod0"}, Piece{"head_lod1"}, Piece{"abcdefghi"}.Plated()});
+	REQUIRE(Geometry::GltfFile::Parse(glb, "figure.glb")->Levels(2).size() > 1);
+	std::string json = JsonOf(glb);
+	for (std::size_t at = json.find("\"abcdefghi\""); at != std::string::npos;
+	     at = json.find("\"abcdefghi\"", at))
+		json.replace(at, 11, "\"head_lod2\"");
+	const std::size_t extras = json.find("\"jettison\"", json.find("\"scenes\""));
+	REQUIRE(extras != std::string::npos);
+	json.replace(extras, 10, "\"jettisoX\"");
+	std::memcpy(glb.data() + 20, json.data(), json.size());
+	CHECK_THROWS_WITH_AS(
+	    Geometry::GltfFile::Parse(glb, "figure.glb"),
+	    doctest::Contains("level group head has a node whose mesh is of more than one level"),
+	    std::runtime_error);
+}
+
+
 TEST_CASE("A level group of more than kMaxGroupLevels levels is refused, naming it")
 {
 	const auto levels = [](std::size_t count)

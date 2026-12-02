@@ -1906,8 +1906,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				    continue;
 			    }
 			    const std::uint64_t key = DrawKey(draws[drawIndex]);
-			    const Model *model =
-			        (draws[drawIndex].part & kLevelGroupPart) != 0 ? nullptr : draws[drawIndex].model;
+			    const std::uint64_t model =
+			        (draws[drawIndex].part & kLevelGroupPart) != 0 ? 0 : draws[drawIndex].model->m_serial;
 			    m_entityLods[drawIndex].key = key;
 			    m_entityLods[drawIndex].model = model;
 			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key &&
@@ -1977,15 +1977,20 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    // drawn last frame, which stays loaded till it is done (ChangeLevel). A deformed draw
 			    // does not: the deform pass poses its one level. Nor does a level group's draw whose
 			    // level is another model's, whose levels are not this one's.
-			    entry.drawnModel = draw.model;
+			    entry.drawnModel = draw.model->m_serial;
+			    const auto levels = static_cast<std::uint32_t>(draw.model->m_lods.size());
+			    const bool mine = last.drawnModel == draw.model->m_serial && last.change.drawn < levels &&
+			                      (last.change.from == kNoLevel || last.change.from < levels);
 			    entry.change = ChangeLevel(
-			        last.drawnModel == draw.model ? last.change : LevelChange{},
+			        mine ? last.change : LevelChange{},
 			        std::max(wanted, draw.model->FinestLoaded()), draw.model->FinestLoaded(),
 			        m_presentationTime, newlyShown, m_fadeInSeconds, draw.Deformed());
 			    m_drawLods[drawIndex] = entry.change.drawn;
 			    m_drawFromLods[drawIndex] = entry.change.from;
 			    m_drawLevelFades[drawIndex] = entry.change.fade;
-			    const std::uint32_t finest = std::min(wanted, entry.change.from);
+			    // Both levels drawn stay wanted, so loaded, while the change is under way, the one
+			    // drawn included where a third waits on it.
+			    const std::uint32_t finest = std::min({wanted, entry.change.drawn, entry.change.from});
 			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - finest;
 		    }
 	    });
@@ -2451,18 +2456,17 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		    for (std::size_t instance = begin; instance < end; ++instance)
 		    {
 			    // A level a draw is changing from draws the dither's values its new one leaves, and
-			    // either no more of them than the draw has faded in.
+			    // either no more of them than the draw has faded in (LevelRange).
 			    const std::uint32_t drawIndex = m_instanceDraws[instance] & ~kOutgoingLevel;
-			    const bool outgoing = (m_instanceDraws[instance] & kOutgoingLevel) != 0;
-			    const float fade = m_drawFades[drawIndex];
-			    const float level = m_drawLevelFades[drawIndex];
+			    const DitherRange range = LevelRange(
+			        m_drawFades[drawIndex], m_drawLevelFades[drawIndex],
+			        m_entityLods[drawIndex].change.reversed,
+			        (m_instanceDraws[instance] & kOutgoingLevel) != 0);
 			    GpuInstance &packed = m_instanceScratch[instance];
 			    packed = PackInstance(
 			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-			        ObjectId(drawIndex, m_drawOutlines[drawIndex]),
-			        outgoing ? fade : std::min(fade, level));
-			    if (outgoing)
-				    packed.fadeFrom = level;
+			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), range.to);
+			    packed.fadeFrom = range.from;
 			    packed.cutFade = m_drawCutFades[drawIndex];
 		    }
 	    });

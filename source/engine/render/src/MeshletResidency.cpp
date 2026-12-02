@@ -204,8 +204,15 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 					model.pages[pageIndex].lastUse = m_lastFeedback;
 				room -= std::min(room, held.size());
 			};
-			if (failed || missing.empty())
+			if (failed)
 				continue;
+
+			// All in or being read, some by a read asked for above: those in are held for the rest.
+			if (missing.empty())
+			{
+				hold();
+				continue;
+			}
 			if (missing.size() + held.size() > room)
 			{
 				m_full = true;

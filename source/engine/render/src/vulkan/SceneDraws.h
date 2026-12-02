@@ -283,24 +283,38 @@ double RetimeFade(double since, double now, float from, float to);
 
 // A draw's change of level of detail (docs/rendering.md, "Fading in what loads late"): the level it
 // draws, the one it is cross-fading from, kNoLevel for none, when that began, and how far the level
-// drawn has come in, 1 for whole.
+// drawn has come in, 1 for whole; and whether the change has gone back, so the level drawn takes the
+// dither's values from the top down (LevelRange).
 struct LevelChange
 {
 	std::uint32_t drawn{kNoLevel};
 	std::uint32_t from{kNoLevel};
 	double changed{kShownWhole};
 	float fade{1.0f};
+	bool reversed{false};
 };
 
 // The draw's change this frame, given last frame's (a default one for a draw new, or whose levels are
 // another model's), the level it would draw now, the finest its model has loaded, now, when a change
 // begun now begins (now, or kShownWhole where it shows whole at once), the fade's seconds, and whether
-// it is deformed, which changes at once. A level that changes cross-fades from the one drawn; one
-// that goes back to the level being faded from keeps the pixels each draws; and a third waits, the
-// pair drawn on, till the change under way is done, unless the level drawn is no longer loaded.
+// it is deformed. A level that changes cross-fades from the one drawn; one that goes back to the
+// level being faded from keeps the pixels each draws, the fade run backwards; and a third waits, the
+// pair drawn on, till the change under way is done, unless the level drawn is no longer loaded. A
+// deformed draw, a frame shown whole and a fade of 0 change to the level at once.
 LevelChange ChangeLevel(
     const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now, double begins,
     float seconds, bool deformed);
+
+// The dither's values an instance of a draw changing level draws, [from, to) (fade_in.glsl): of those
+// the draw has faded in, below fadeIn, its new level the share level has come in and its old one,
+// outgoing, the rest, the new level's share at the bottom, or at the top for a change gone back, so
+// each keeps its pixels as the change turns.
+struct DitherRange
+{
+	float from{0.0f};
+	float to{1.0f};
+};
+DitherRange LevelRange(float fadeIn, float level, bool reversed, bool outgoing);
 
 // The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
 // start, its body's place in the frame's list of them (0 for none), its object ID, where its wrinkle

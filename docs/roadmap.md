@@ -367,9 +367,10 @@ palette](ui.md)). `em` draws in Roboto Italic.
 ### J71. What loads late fades in
 
 **What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
-fades in rather than appearing at once, so pop-in distracts less. New draws, levels, meshlet cuts and
-library textures do ([J71a](history.md#j71a), [J71b](history.md#j71b), [J71b's
-meshlets](history.md#j71b-meshlets), [J71c](history.md#j71c)). Left:
+fades in rather than appearing at once, so pop-in distracts less. New draws, levels and meshlet cuts do
+([J71a](history.md#j71a), [J71b](history.md#j71b), [J71b's meshlets](history.md#j71b-meshlets)),
+and a model is held till its library materials' textures are in, so it fades in whole rather than
+its textures changing on it ([J71c](history.md#j71c)). Left:
 
 - **Mips.** A finer mip level that arrives, once [J79](#j79) streams them, cross-faded so a material
   sharpens rather than snaps.

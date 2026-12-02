@@ -1826,7 +1826,19 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		pFile->m_levelGroups = std::move(extras.levelGroups);
 	}
 	else
+	{
+		// A file not cooked may still carry a mesh's levels in its extras: a group's member draws one.
+		for (const NodeLevelGroup &group : found)
+			for (const std::uint32_t node : group.nodes)
+				if (const auto &mesh = pFile->m_pAsset->nodes[node].meshIndex;
+				    mesh && pFile->m_levels[*mesh].size() != 1)
+					throw std::runtime_error(
+					    std::format(
+					        "glTF model's level group {} has a node whose mesh is of more than one "
+					        "level: {}",
+					        group.name, pFile->m_name));
 		pFile->m_levelGroups = std::move(found);
+	}
 
 	// Each mesh's target names, as its extras give them or by number.
 	pFile->m_targetNames.resize(meshes.size());
