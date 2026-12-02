@@ -202,14 +202,22 @@ device. Everything else in `AudioSystem` is for the main thread only.
 
 miniaudio opens files through callbacks over `Vfs::FileSystem`, from a directory or a
 [pack](glossary.md#pack) alike ([files, packs and mods](files-and-mods.md)). The callbacks read a
-file whole as it is opened, though the file system can read a range of one
-([`ReadRange`](files-and-mods.md#the-file-system)). Music is then decoded a page at a time from
-that copy in memory. A path that is not a valid virtual path (`../outside.wav`) is refused.
+file a range at a time ([`ReadRange`](files-and-mods.md#the-file-system)) into a read-ahead of
+64 KiB, refilled when a read passes its end or a seek leaves it: music is read as it is decoded, a
+page at a time, and a short sound as it is decoded whole, neither copied whole first. For streamed
+music the callbacks run on miniaudio's job thread, which the file system's reads allow beside the
+main thread's. A pack stores sound files as they are (`PackOptions::storedSuffixes`), so a range of
+one is read in place rather than cut from the whole file. A file whose size or time has changed
+since it was opened, or whose pack has been opened again, or that is gone, fails to read, with a
+warning naming it: music then ends where its read-ahead ends, rather than a decoder reading bytes
+the checks never saw. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
 miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off, because each is a
 system library found on one machine and not another ([build and gates](build-and-gates.md)). A file
 is checked before miniaudio reads it ([what a loader checks](files-and-mods.md#what-a-loader-checks)),
-and one refused is logged, naming it, and counted as a sound that could not be played.
+through the same ranged reads, its size from the file system's `Find`; the WAV check asks for each
+chunk's header alone, so a long data chunk is passed over, not read. One refused is logged, naming
+it, and counted as a sound that could not be played.
 
 ### Problems and counters
 
@@ -350,8 +358,7 @@ music off              # fades the music out over a second; "music on" fades it 
 
 ## Limits and open work
 
-- Doppler, a vehicle's own sounds, occlusion, and a sound streamed from its mount rather than read
-  whole: [J21](roadmap.md#j21).
+- Doppler, a vehicle's own sounds and occlusion: [J21](roadmap.md#j21).
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - The voice bus has nothing on it yet.

@@ -40,10 +40,15 @@ constexpr std::uint32_t kMillisecondsPerSecond = 1000;
 constexpr ma_uint64 kMaxFadeFrames = std::numeric_limits<std::uint32_t>::max();
 
 
-// The largest sound file read. The test content's music is 1.2 MB of FLAC, and the largest effect
+// The largest sound file played. The test content's music is 1.2 MB of FLAC, and the largest effect
 // 103 KiB of WAV (2026-11-28): this is about six minutes of 16-bit stereo WAV at 48 kHz, or hours of
-// compressed music, and keeps a file from being read whole however large.
+// compressed music, and bounds an effect, which is decoded whole.
 constexpr std::size_t kMaxSoundBytes = std::size_t{64} * 1024 * 1024;
+
+// A sound file's read-ahead, refilled by a ranged read: more than a second of compressed music (the
+// test content's FLAC is 37 KiB a second), so decoding a page of streamed music, a second of it, takes
+// a read or two, while a sound playing holds no more of its file than this.
+constexpr std::size_t kReadAheadBytes = std::size_t{64} * 1024;
 
 // WAV: a RIFF file of form WAVE, chunks of a four-character id and a little-endian u32 size, each
 // padded to an even length. Its format chunk is at least PCM's 16 bytes.
@@ -90,13 +95,71 @@ std::size_t BusIndex(Bus bus)
 	return static_cast<std::size_t>(bus);
 }
 
-// A file the VFS read whole. The VFS has no streaming read, and a sound file is small beside what
-// decoding it costs: a streamed piece of music is read once, as compressed bytes, and decoded a page
-// at a time from memory.
-struct OpenFile
+// A sound file open, read a range at a time through its read-ahead as the checks and miniaudio's
+// decoders ask. miniaudio calls on its job thread for a streamed sound while the main thread opens
+// others: Find and ReadRange are safe from any thread, a pack opened again by Refresh included
+// (Vfs::FileSystem). A file changed since it was opened (its size, its time, its pack opened again)
+// fails to read, rather than a decoder reading bytes the checks never saw.
+class OpenFile
 {
-	std::vector<std::byte> bytes;
-	std::size_t cursor{0};
+  public:
+	OpenFile(const Vfs::FileSystem &files, std::string path, const Vfs::FileInfo &info)
+	    : m_pFiles{&files}, m_path{std::move(path)}, m_info{info}
+	{
+	}
+
+
+	std::uint64_t Size() const
+	{
+		return m_info.size;
+	}
+
+
+	const std::string &Path() const
+	{
+		return m_path;
+	}
+
+
+	// The count bytes at the offset, which lie within Size(), count at most kReadAheadBytes; valid
+	// until the next call. Throws std::runtime_error for a file changed or gone, and as ReadRange does.
+	std::span<const std::byte> Bytes(std::uint64_t at, std::size_t count)
+	{
+		if (at < m_bufferAt || at + count > m_bufferAt + m_buffer.size())
+		{
+			if (m_pFiles->Find(m_path) != m_info)
+				throw std::runtime_error(std::format("'{}' changed as it was read", m_path));
+			std::optional<std::vector<std::byte>> bytes = m_pFiles->ReadRange(
+			    m_path, at, std::min<std::uint64_t>(kReadAheadBytes, m_info.size - at));
+			if (!bytes)
+				throw std::runtime_error(std::format("'{}' is gone", m_path));
+			m_buffer = std::move(*bytes);
+			m_bufferAt = at;
+		}
+		return std::span<const std::byte>{m_buffer}.subspan(
+		    static_cast<std::size_t>(at - m_bufferAt), count);
+	}
+
+
+	// Where miniaudio reads next.
+	std::uint64_t Cursor() const
+	{
+		return m_cursor;
+	}
+
+
+	void MoveTo(std::uint64_t cursor)
+	{
+		m_cursor = cursor;
+	}
+
+  private:
+	const Vfs::FileSystem *m_pFiles;
+	std::string m_path;
+	Vfs::FileInfo m_info;
+	std::vector<std::byte> m_buffer;
+	std::uint64_t m_bufferAt{0};
+	std::uint64_t m_cursor{0};
 };
 
 // miniaudio's VFS is a pointer to a struct whose first member is its callbacks.
@@ -135,13 +198,18 @@ std::uint32_t LittleEndian32(std::span<const std::byte> bytes, std::size_t at)
 }
 
 
-std::optional<std::string> WavProblem(std::span<const std::byte> bytes)
+// The walk asks for each chunk's header alone, so a long data chunk is passed over, not read.
+std::optional<std::string> WavProblem(OpenFile &file)
 {
-	if (bytes.size() < kRiffHeaderBytes || !HasTag(bytes, kChunkHeaderBytes, "WAVE"))
+	const std::uint64_t fileSize = file.Size();
+	if (fileSize < kRiffHeaderBytes)
 		return "a RIFF file that is not a WAVE";
-	const std::uint64_t end = std::uint64_t{LittleEndian32(bytes, kChunkIdBytes)} + kChunkHeaderBytes;
-	if (end > bytes.size())
-		return std::format("a WAVE that claims {} bytes and has {}", end, bytes.size());
+	const std::span<const std::byte> riff = file.Bytes(0, kRiffHeaderBytes);
+	if (!HasTag(riff, kChunkHeaderBytes, "WAVE"))
+		return "a RIFF file that is not a WAVE";
+	const std::uint64_t end = std::uint64_t{LittleEndian32(riff, kChunkIdBytes)} + kChunkHeaderBytes;
+	if (end > fileSize)
+		return std::format("a WAVE that claims {} bytes and has {}", end, fileSize);
 	bool format = false;
 	bool data = false;
 	std::uint64_t at = kRiffHeaderBytes;
@@ -149,17 +217,17 @@ std::optional<std::string> WavProblem(std::span<const std::byte> bytes)
 	{
 		if (end - at < kChunkHeaderBytes)
 			return "a WAVE whose last chunk is cut short";
-		const auto chunk = static_cast<std::size_t>(at);
-		const std::uint32_t size = LittleEndian32(bytes, chunk + kChunkIdBytes);
+		const std::span<const std::byte> chunk = file.Bytes(at, kChunkHeaderBytes);
+		const std::uint32_t size = LittleEndian32(chunk, kChunkIdBytes);
 		if (size > end - at - kChunkHeaderBytes)
 			return std::format("a WAVE with a chunk of {} bytes past its end", size);
-		if (HasTag(bytes, chunk, "fmt "))
+		if (HasTag(chunk, 0, "fmt "))
 		{
 			if (size < kWavFormatBytes)
 				return "a WAVE whose format chunk is too short";
 			format = true;
 		}
-		data = data || HasTag(bytes, chunk, "data");
+		data = data || HasTag(chunk, 0, "data");
 		at += kChunkHeaderBytes + size + (size & 1u);
 	}
 	if (!format || !data)
@@ -168,22 +236,24 @@ std::optional<std::string> WavProblem(std::span<const std::byte> bytes)
 }
 
 
-std::optional<std::string> FlacProblem(std::span<const std::byte> bytes)
+std::optional<std::string> FlacProblem(OpenFile &file)
 {
-	std::size_t at = kFlacMagicBytes;
+	const std::uint64_t fileSize = file.Size();
+	std::uint64_t at = kFlacMagicBytes;
 	for (bool first = true;; first = false)
 	{
-		if (bytes.size() - at < kFlacBlockHeaderBytes)
+		if (fileSize - at < kFlacBlockHeaderBytes)
 			return "a FLAC file cut short in its metadata";
-		const std::uint32_t header = ByteAt(bytes, at);
+		const std::span<const std::byte> block = file.Bytes(at, kFlacBlockHeaderBytes);
+		const std::uint32_t header = ByteAt(block, 0);
 		const std::uint32_t type = header & kFlacBlockType;
 		std::uint32_t length = 0;
 		for (std::size_t index = 1; index < kFlacBlockHeaderBytes; ++index)
-			length = (length << kBitsPerByte) | ByteAt(bytes, at + index);
+			length = (length << kBitsPerByte) | ByteAt(block, index);
 		at += kFlacBlockHeaderBytes;
 		if (type == kFlacInvalidBlock || (first && (type != 0 || length != kFlacStreamInfoBytes)))
 			return "a FLAC file whose metadata does not begin with its stream info";
-		if (length > bytes.size() - at)
+		if (length > fileSize - at)
 			return std::format("a FLAC file with a metadata block of {} bytes past its end", length);
 		at += length;
 		if ((header & kFlacLastBlock) != 0)
@@ -192,29 +262,32 @@ std::optional<std::string> FlacProblem(std::span<const std::byte> bytes)
 }
 
 
-std::optional<std::string> Mp3Problem(std::span<const std::byte> bytes)
+std::optional<std::string> Mp3Problem(OpenFile &file)
 {
+	const std::uint64_t fileSize = file.Size();
 	std::uint64_t at = 0;
-	if (HasTag(bytes, 0, "ID3"))
+	const std::span<const std::byte> tag =
+	    file.Bytes(0, static_cast<std::size_t>(std::min<std::uint64_t>(fileSize, kId3HeaderBytes)));
+	if (HasTag(tag, 0, "ID3"))
 	{
-		if (bytes.size() < kId3HeaderBytes)
+		if (tag.size() < kId3HeaderBytes)
 			return "an MP3 file cut short in its tag";
 		std::uint64_t size = 0;
 		for (std::size_t index = kId3SizeAt; index < kId3HeaderBytes; ++index)
 		{
-			if ((ByteAt(bytes, index) & kId3SizeHigh) != 0)
+			if ((ByteAt(tag, index) & kId3SizeHigh) != 0)
 				return "an MP3 file whose tag's size is not one";
-			size = (size << kId3SizeBits) | ByteAt(bytes, index);
+			size = (size << kId3SizeBits) | ByteAt(tag, index);
 		}
 		at = kId3HeaderBytes + size +
-		     ((ByteAt(bytes, kId3FlagsAt) & kId3Footer) != 0 ? kId3HeaderBytes : 0);
+		     ((ByteAt(tag, kId3FlagsAt) & kId3Footer) != 0 ? kId3HeaderBytes : 0);
 	}
-	if (at > bytes.size() || bytes.size() - at < kMp3FrameHeaderBytes)
+	if (at > fileSize || fileSize - at < kMp3FrameHeaderBytes)
 		return "an MP3 file with no frame after its tag";
-	const auto offset = static_cast<std::size_t>(at);
-	const std::uint32_t second = ByteAt(bytes, offset + 1);
-	const std::uint32_t third = ByteAt(bytes, offset + 2);
-	if (ByteAt(bytes, offset) != kMp3SyncByte || (second & kMp3Sync) != kMp3Sync ||
+	const std::span<const std::byte> frame = file.Bytes(at, kMp3FrameHeaderBytes);
+	const std::uint32_t second = ByteAt(frame, 1);
+	const std::uint32_t third = ByteAt(frame, 2);
+	if (ByteAt(frame, 0) != kMp3SyncByte || (second & kMp3Sync) != kMp3Sync ||
 	    ((second >> kMp3VersionShift) & kMp3TwoBits) == kMp3ReservedVersion ||
 	    ((second >> kMp3LayerShift) & kMp3TwoBits) == kMp3ReservedLayer ||
 	    (third >> kMp3BitrateShift) == kMp3BadBitrate ||
@@ -226,17 +299,20 @@ std::optional<std::string> Mp3Problem(std::span<const std::byte> bytes)
 
 // What is wrong with a sound file before miniaudio reads it, or nothing: its size, and, by its first
 // bytes, the container's header and the lengths it declares, which must lie within the file. The
-// one check of a sound's bytes the engine makes; miniaudio's decoders read the rest.
-std::optional<std::string> SoundProblem(std::span<const std::byte> bytes)
+// one check of a sound's bytes the engine makes; miniaudio's decoders read the rest. Throws as
+// OpenFile::Bytes does.
+std::optional<std::string> SoundProblem(OpenFile &file)
 {
-	if (bytes.size() > kMaxSoundBytes)
-		return std::format("{} bytes, more than the {} a sound may be", bytes.size(), kMaxSoundBytes);
-	if (HasTag(bytes, 0, "RIFF"))
-		return WavProblem(bytes);
-	if (HasTag(bytes, 0, "fLaC"))
-		return FlacProblem(bytes);
-	if (HasTag(bytes, 0, "ID3") || (!bytes.empty() && ByteAt(bytes, 0) == kMp3SyncByte))
-		return Mp3Problem(bytes);
+	if (file.Size() > kMaxSoundBytes)
+		return std::format("{} bytes, more than the {} a sound may be", file.Size(), kMaxSoundBytes);
+	const std::span<const std::byte> magic =
+	    file.Bytes(0, static_cast<std::size_t>(std::min<std::uint64_t>(file.Size(), kChunkIdBytes)));
+	if (HasTag(magic, 0, "RIFF"))
+		return WavProblem(file);
+	if (HasTag(magic, 0, "fLaC"))
+		return FlacProblem(file);
+	if (HasTag(magic, 0, "ID3") || (!magic.empty() && ByteAt(magic, 0) == kMp3SyncByte))
+		return Mp3Problem(file);
 	return "not a WAV, FLAC or MP3 file";
 }
 
@@ -248,18 +324,29 @@ ma_result OnOpen(ma_vfs *pVfs, const char *pPath, ma_uint32 openMode, ma_vfs_fil
 	const auto &bridge = *static_cast<VfsBridge *>(pVfs);
 	if (!Vfs::FileSystem::IsValidPath(pPath))
 		return MA_INVALID_FILE;
-	std::optional<std::vector<std::byte>> bytes = bridge.pFiles->Read(pPath);
-	if (!bytes)
-		return MA_DOES_NOT_EXIST;
-	if (const std::optional<std::string> problem = SoundProblem(*bytes))
-	{
-		Core::Log(Core::Severity::Warning, kAudio, "'{}' is refused: {}", pPath, *problem);
-		return MA_INVALID_FILE;
-	}
 
-	// miniaudio holds the file by an opaque pointer until it closes it, which takes it back.
-	*pFile = std::make_unique<OpenFile>(OpenFile{std::move(*bytes), 0}).release();
-	return MA_SUCCESS;
+	// Nothing is thrown into miniaudio, which is C.
+	try
+	{
+		const std::optional<Vfs::FileInfo> info = bridge.pFiles->Find(pPath);
+		if (!info)
+			return MA_DOES_NOT_EXIST;
+		auto pOpen = std::make_unique<OpenFile>(*bridge.pFiles, pPath, *info);
+		if (const std::optional<std::string> problem = SoundProblem(*pOpen))
+		{
+			Core::Log(Core::Severity::Warning, kAudio, "'{}' is refused: {}", pPath, *problem);
+			return MA_INVALID_FILE;
+		}
+
+		// miniaudio holds the file by an opaque pointer until it closes it, which takes it back.
+		*pFile = pOpen.release();
+		return MA_SUCCESS;
+	}
+	catch (const std::exception &error)
+	{
+		Core::Log(Core::Severity::Warning, kAudio, "'{}' cannot be read: {}", pPath, error.what());
+		return MA_IO_ERROR;
+	}
 }
 
 
@@ -280,13 +367,30 @@ ma_result OnClose(ma_vfs * /*unused*/, ma_vfs_file file)
 ma_result OnRead(ma_vfs * /*unused*/, ma_vfs_file file, void *pDestination, size_t size, size_t *pRead)
 {
 	OpenFile &open = FileOf(file);
-	const std::size_t count = std::min(size, open.bytes.size() - open.cursor);
-	if (count > 0)
-		std::memcpy(pDestination, open.bytes.data() + open.cursor, count);
-	open.cursor += count;
+	const auto count =
+	    static_cast<std::size_t>(std::min<std::uint64_t>(size, open.Size() - open.Cursor()));
+	std::size_t done = 0;
+	ma_result result = count == 0 && size > 0 ? MA_AT_END : MA_SUCCESS;
+	try
+	{
+		while (done < count)
+		{
+			const std::span<const std::byte> bytes =
+			    open.Bytes(open.Cursor(), std::min(count - done, kReadAheadBytes));
+			std::memcpy(static_cast<std::byte *>(pDestination) + done, bytes.data(), bytes.size());
+			done += bytes.size();
+			open.MoveTo(open.Cursor() + bytes.size());
+		}
+	}
+	catch (const std::exception &error)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kAudio, "'{}' cannot be read: {}", open.Path(), error.what());
+		result = MA_IO_ERROR;
+	}
 	if (pRead != nullptr)
-		*pRead = count;
-	return count == 0 && size > 0 ? MA_AT_END : MA_SUCCESS;
+		*pRead = done;
+	return result;
 }
 
 
@@ -301,28 +405,28 @@ ma_result OnWrite(
 ma_result OnSeek(ma_vfs * /*unused*/, ma_vfs_file file, ma_int64 offset, ma_seek_origin origin)
 {
 	OpenFile &open = FileOf(file);
-	const auto size = static_cast<ma_int64>(open.bytes.size());
+	const auto size = static_cast<ma_int64>(open.Size());
 	const ma_int64 base = origin == ma_seek_origin_start     ? 0
-	                      : origin == ma_seek_origin_current ? static_cast<ma_int64>(open.cursor)
+	                      : origin == ma_seek_origin_current ? static_cast<ma_int64>(open.Cursor())
 	                                                         : size;
 	const ma_int64 target = base + offset;
 	if (target < 0 || target > size)
 		return MA_BAD_SEEK;
-	open.cursor = static_cast<std::size_t>(target);
+	open.MoveTo(static_cast<std::uint64_t>(target));
 	return MA_SUCCESS;
 }
 
 
 ma_result OnTell(ma_vfs * /*unused*/, ma_vfs_file file, ma_int64 *pCursor)
 {
-	*pCursor = static_cast<ma_int64>(FileOf(file).cursor);
+	*pCursor = static_cast<ma_int64>(FileOf(file).Cursor());
 	return MA_SUCCESS;
 }
 
 
 ma_result OnInfo(ma_vfs * /*unused*/, ma_vfs_file file, ma_file_info *pInfo)
 {
-	pInfo->sizeInBytes = FileOf(file).bytes.size();
+	pInfo->sizeInBytes = FileOf(file).Size();
 	return MA_SUCCESS;
 }
 

@@ -2,11 +2,13 @@
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
 
+#include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/scene/Components.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
 #include <jettison/vfs/FileSystem.h>
+#include <jettison/vfs/Pack.h>
 
 #include <doctest/doctest.h>
 
@@ -14,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -73,6 +76,12 @@ class Scratch
 	}
 
 
+	std::filesystem::path Path(const std::string &path) const
+	{
+		return m_directory / path;
+	}
+
+
 	const Vfs::FileSystem &Files() const
 	{
 		return m_files;
@@ -122,6 +131,28 @@ Peaks MixPeaks(AudioSystem &audio, double seconds)
 		audio.Update();
 	}
 	return peaks;
+}
+
+// The output over that many seconds as FNV-1a over its samples' bits, so two runs can be found the
+// same to the last bit.
+std::uint64_t MixHash(AudioSystem &audio, double seconds)
+{
+	std::vector<float> buffer(std::size_t{2} * 4800);
+	std::uint64_t hash = 0xcbf29ce484222325ULL;
+	auto frames = static_cast<std::size_t>(seconds * audio.SampleRate());
+	while (frames > 0)
+	{
+		const std::size_t chunk = std::min(frames, buffer.size() / 2);
+		REQUIRE(audio.Mix({buffer.data(), chunk * 2}) == chunk);
+		for (std::size_t i = 0; i < chunk * 2; ++i)
+		{
+			hash ^= std::bit_cast<std::uint32_t>(buffer[i]);
+			hash *= 0x100000001b3ULL;
+		}
+		frames -= chunk;
+		audio.Update();
+	}
+	return hash;
 }
 
 // A ship and a station, as an event names them.
@@ -616,24 +647,134 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	{ return "RIFF"s + le32(static_cast<std::uint32_t>(4 + chunks.size())) + "WAVE" + chunks; };
 
 	Scratch scratch;
+	const std::vector<std::pair<std::string, std::string>> refused{
+	    {"text.wav", "not a WAV, FLAC or MP3 file"},
+	    {"not-wave.wav", "a RIFF file that is not a WAVE"},
+	    {"claims-more.wav", "a WAVE that claims 1008 bytes and has 36"},
+	    {"last-cut.wav", "a WAVE whose last chunk is cut short"},
+	    {"chunk-past.wav", "a WAVE with a chunk of 64 bytes past its end"},
+	    {"no-data.wav", "a WAVE without its format and data chunks"},
+	    {"short-format.wav", "a WAVE whose format chunk is too short"},
+	    {"cut-metadata.flac", "a FLAC file cut short in its metadata"},
+	    {"no-stream-info.flac", "a FLAC file whose metadata does not begin with its stream info"},
+	    {"block-past.flac", "a FLAC file with a metadata block of 4096 bytes past its end"},
+	    {"short-tag.mp3", "an MP3 file cut short in its tag"},
+	    {"tag-size.mp3", "an MP3 file whose tag's size is not one"},
+	    {"tag-past.mp3", "an MP3 file with no frame after its tag"},
+	    {"bad-frame.mp3", "an MP3 file whose first frame's header is not one"},
+	    {"large.wav", "67108868 bytes, more than the 67108864 a sound may be"}};
 	scratch.Put("text.wav", "not a sound");
+	scratch.Put("not-wave.wav", "RIFF"s + le32(4) + "AVI ");
 	scratch.Put("claims-more.wav", "RIFF"s + le32(1000) + "WAVE" + format);
+	scratch.Put("last-cut.wav", wave(format + "abc"));
 	scratch.Put("chunk-past.wav", wave(format + "data" + le32(64) + "abcd"));
 	scratch.Put("no-data.wav", wave(format));
 	scratch.Put("short-format.wav", wave("fmt "s + le32(2) + "ab" + "data" + le32(0)));
+	scratch.Put("cut-metadata.flac", "fLaC\0\0"s);
 	scratch.Put("no-stream-info.flac", "fLaC\x81\0\0\x04"s + "abcd");
 	scratch.Put("block-past.flac", "fLaC\0\0\0\x22"s + std::string(34, '\0') + "\x84\0\x10\0"s);
+	scratch.Put("short-tag.mp3", "ID3\x04"s);
+	scratch.Put("tag-size.mp3", "ID3\x04\0\0\x80\0\0\0"s);
 	scratch.Put("tag-past.mp3", "ID3\x04\0\0\0\0\x7f\x7f"s);
 	scratch.Put("bad-frame.mp3", "\xff\xfb\xf0\0"s);
 	scratch.Put("large.wav", "RIFF"s + std::string(std::size_t{64} * 1024 * 1024, '\0'));
+
+	// A megabyte of samples with no format chunk: the walk reads its chunk's header, not the samples.
+	const std::size_t samples = std::size_t{1024} * 1024;
+	scratch.Put(
+	    "no-format.wav",
+	    wave("data"s + le32(static_cast<std::uint32_t>(samples)) + std::string(samples, '\0')));
+
+	std::vector<std::string> said;
+	const Core::LogCallbackId listening = Core::AddLogCallback(
+	    [&said](const Core::LogRecord &record)
+	    {
+		    if (record.category == "audio")
+			    said.emplace_back(record.message);
+	    });
 	AudioSystem audio(scratch.Files(), NoDevice());
-	const std::vector<std::string> refused{"text.wav",        "claims-more.wav",  "chunk-past.wav",
-	                                       "no-data.wav",     "short-format.wav", "no-stream-info.flac",
-	                                       "block-past.flac", "tag-past.mp3",     "bad-frame.mp3",
-	                                       "large.wav"};
-	for (const std::string &path : refused)
-		CHECK_MESSAGE(audio.PlayFlat(path, Bus::Ui) == Audio::SourceHandle{}, path);
-	CHECK(audio.Counters().failed == refused.size());
+	for (const auto &[path, problem] : refused)
+	{
+		CAPTURE(path);
+		said.clear();
+		CHECK(audio.PlayFlat(path, Bus::Ui) == Audio::SourceHandle{});
+		const std::string refusal = "'" + path + "' is refused: " + problem;
+		CHECK_MESSAGE(std::ranges::find(said, refusal) != said.end(), refusal);
+	}
+	const std::uint64_t before = scratch.Files().BytesRead();
+	CHECK(audio.PlayFlat("no-format.wav", Bus::Ui) == Audio::SourceHandle{});
+	CHECK(scratch.Files().BytesRead() - before < samples);
+	Core::RemoveLogCallback(listening);
+	CHECK(audio.Counters().failed == refused.size() + 1);
+}
+
+
+TEST_CASE("Audio: a sound longer than a read is decoded as it was read whole, across its loop")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+
+	// 103 KiB of WAV decoded whole, then 1.2 MB of FLAC streamed, read again from its start at 32 s.
+	audio.PlayFlat(kDocked, Bus::Effects);
+	const std::uint64_t effect = MixHash(audio, 1.2);
+	audio.PlayMusic(kMusic);
+	const std::uint64_t music = MixHash(audio, 34.0);
+
+	// The output of the files read whole, before they were read in ranges (2026-12-02).
+	CHECK(effect == 0x0ce6749bbfed9725ULL);
+	CHECK(music == 0xa3ef13b9ca104925ULL);
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: music whose file changes as it streams ends there, the failed read logged")
+{
+	Scratch scratch;
+	std::ifstream in{
+	    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic, std::ios::binary};
+	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	scratch.Put("changing.flac", whole);
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle music = audio.PlayMusic("changing.flac", false);
+	REQUIRE(music != Audio::SourceHandle{});
+	CHECK(MixPeaks(audio, 2.0).Both() > 0.05f);
+	CHECK(audio.Problems() == 0);
+
+	// Cut short as it plays, it plays no further than the read-ahead it holds.
+	std::vector<std::string> said;
+	const Core::LogCallbackId listening = Core::AddLogCallback(
+	    [&said](const Core::LogRecord &record)
+	    {
+		    if (record.category == "audio")
+			    said.emplace_back(record.message);
+	    });
+	scratch.Put("changing.flac", whole.substr(0, whole.size() / 2));
+	MixPeaks(audio, 34.0);
+	Core::RemoveLogCallback(listening);
+	CHECK_FALSE(audio.IsPlaying(music));
+	const std::string failed = "'changing.flac' cannot be read: 'changing.flac' changed as it was read";
+	CHECK(std::ranges::find(said, failed) != said.end());
+}
+
+
+TEST_CASE("Audio: a sound plays from a pack as it does from a directory")
+{
+	Scratch scratch;
+	Vfs::WritePack(
+	    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio", scratch.Path("sounds.pack"));
+	Vfs::FileSystem packed;
+	packed.AddMount({"sounds", scratch.Path("sounds.pack"), false});
+	const auto heard = [](const Vfs::FileSystem &files)
+	{
+		AudioSystem audio(files, NoDevice());
+		audio.PlayFlat(kFilled, Bus::Ui);
+		audio.PlayFlat(kDocked, Bus::Effects);
+		audio.PlayMusic(kMusic);
+		const std::uint64_t hash = MixHash(audio, 3.0);
+		CHECK(audio.Problems() == 0);
+		return hash;
+	};
+	CHECK(heard(packed) == heard(scratch.Files()));
 }
 
 

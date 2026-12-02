@@ -214,7 +214,9 @@ A compressed file's frame checksum and size are checked as it is read; a stored 
 disk. A compressed file's frame cannot be entered part-way, so its range is cut from the whole
 file, decompressed: no cheaper than `Read`. So the packer stores a file read in ranges as it is,
 however well it would compress (`PackOptions::storedSuffixes`: the cook's meshlet page files,
-whose pages are read one at a time), and its ranges are read in place.
+whose pages are read one at a time, and sound files, `.wav`, `.flac` and `.mp3`, read a
+read-ahead at a time as they play, [audio](audio.md#files-and-formats)), and its ranges are read in
+place.
 
 A file is compressed only where that pays. The packer tries zstd at level 1 and stores the file as
 it is unless that saves at least a thirty-second of it, then compresses the files that pass at the
@@ -585,7 +587,7 @@ manager.Release(handle);
   authors' keys ships with a game. The game's own packs are not held to a key, and a server pack is
   not signed (`jettison_pack --server` takes no `--sign`).
 - A range of a compressed file in a pack is cut from the whole file, so a file read in ranges is
-  stored, and audio still reads a sound whole: [J21](roadmap.md#j21).
+  stored.
 
 ## Decisions
 
