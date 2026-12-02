@@ -59,6 +59,8 @@ std::optional<MeshletResidency::Added> MeshletResidency::Add(MeshletPageMap map,
 		placed.lastUse = frame;
 		added.slots[page] = placed.slot;
 	}
+	model.shown.assign(map.pinned.begin(), map.pinned.end());
+	model.before = model.shown;
 	model.stale = true;
 	Mark(model);
 	model.fresh = false;
@@ -153,7 +155,6 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 			std::vector<std::uint32_t> held;
 			std::vector<bool> visited(model.all->groups.size());
 			bool failed = false;
-			bool reading = false;
 			std::vector<std::uint32_t> stack{wanted};
 			while (!stack.empty() && !failed)
 			{
@@ -166,7 +167,6 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 				{
 					const Page &page = model.pages[pageIndex];
 					failed = failed || page.failed;
-					reading = reading || page.reading;
 					if (page.slot == kNoSlot && !page.reading && !page.failed &&
 					    std::ranges::find(missing, pageIndex) == missing.end())
 						missing.push_back(pageIndex);
@@ -181,8 +181,11 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 					model.pages[pageIndex].lastUse = m_lastFeedback;
 				room -= std::min(room, held.size());
 			};
-			if (failed || (missing.empty() && !reading))
+			if (failed)
 				continue;
+
+			// All in or being read: those in wait to be marked, as the pages placed while the model
+			// fades do, or for the rest.
 			if (missing.empty())
 			{
 				hold();
@@ -269,17 +272,79 @@ void MeshletResidency::Retake(ModelId id)
 }
 
 
+bool MeshletResidency::Fading(ModelId id) const
+{
+	const auto found = m_models.find(id);
+	return found != m_models.end() && found->second.fading;
+}
+
+
+void MeshletResidency::Settle(ModelId id)
+{
+	const auto found = m_models.find(id);
+	if (found == m_models.end() || !found->second.fading)
+		return;
+	Model &model = found->second;
+	model.fading = false;
+	model.before = model.shown;
+	model.stale = true;
+}
+
+
 void MeshletResidency::Mark(Model &model)
 {
 	if (!model.stale)
 		return;
-	std::vector<bool> resident(model.meshletPages.size());
-	for (std::size_t meshlet = 0; meshlet < resident.size(); ++meshlet)
-		resident[meshlet] = model.pages[model.meshletPages[meshlet]].slot != kNoSlot;
-	MeshletCullTables tables = *model.all;
-	MarkResidentGroups(tables, resident);
-	model.tables = std::make_shared<const MeshletCullTables>(std::move(tables));
+	std::vector<bool> in(model.pages.size());
+	for (std::size_t page = 0; page < in.size(); ++page)
+	{
+		in[page] = model.pages[page].slot != kNoSlot;
+		model.shown[page] = model.shown[page] && in[page];
+		model.before[page] = model.before[page] && in[page];
+	}
+	const auto groups = [&](const std::vector<bool> &pages)
+	{
+		std::vector<bool> resident(model.meshletPages.size());
+		for (std::size_t meshlet = 0; meshlet < resident.size(); ++meshlet)
+			resident[meshlet] = pages[model.meshletPages[meshlet]];
+		return ResidentGroups(*model.all, resident);
+	};
+	std::vector<bool> now = groups(model.shown);
+	std::vector<bool> before = model.fading ? groups(model.before) : now;
+
+	// Pages placed while the model fades wait for the next. Ones that change no group, as the first
+	// read of a group's several do, go in at once.
+	if (!model.fading)
+	{
+		std::vector<bool> placed = groups(in);
+		if (placed != now)
+		{
+			model.before = model.shown;
+			model.fading = true;
+			now = std::move(placed);
+		}
+		model.shown = std::move(in);
+	}
 	model.stale = false;
+
+	// Pages that wait, or that change no group, leave the tables as they were, not taken again.
+	const auto marked = [&](const MeshletCullTables &tables)
+	{
+		for (std::size_t group = 0; group < tables.groups.size(); ++group)
+			if ((tables.groups[group].error.y != 0.0f) != now[group] ||
+			    (tables.groups[group].error.z != 0.0f) != before[group])
+				return false;
+		return true;
+	};
+	if (model.tables && marked(*model.tables))
+		return;
+	MeshletCullTables tables = *model.all;
+	for (std::size_t group = 0; group < tables.groups.size(); ++group)
+	{
+		tables.groups[group].error.y = now[group] ? 1.0f : 0.0f;
+		tables.groups[group].error.z = before[group] ? 1.0f : 0.0f;
+	}
+	model.tables = std::make_shared<const MeshletCullTables>(std::move(tables));
 	model.fresh = true;
 }
 

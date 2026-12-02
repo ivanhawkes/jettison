@@ -94,8 +94,9 @@ class ModelCache
 
 	// The meshlet pages read, placed and marked for the frame, once it is sure to be recorded; then
 	// the frame's copies of them, before anything draws, and of the models' feedback, after
-	// everything has (MeshletStreamer).
-	void Stream();
+	// everything has (MeshletStreamer), at now in seconds of presentation time, a model whose cut
+	// changes cross-fading over fadeSeconds.
+	void Stream(double now, float fadeSeconds);
 
 	void RecordUploads(VkCommandBuffer commandBuffer) const;
 

@@ -43,8 +43,9 @@ struct GpuMeshletCull
 };
 static_assert(sizeof(GpuMeshletCull) == 48);
 
-// A group's entry, as MeshletGroupEntry: its sphere in the mesh's space, its error in x, and in y 1
-// where it is resident and 0 where it is not (MarkResidentGroups).
+// A group's entry, as MeshletGroupEntry: its sphere in the mesh's space, its error in x, in y 1
+// where it is resident and 0 where it is not (MarkResidentGroups), and in z y as it was before its
+// model's last pages came, while the model cross-fades from that cut (MeshletResidency).
 struct GpuMeshletGroup
 {
 	glm::vec4 sphere{0.0f};
@@ -80,13 +81,18 @@ struct MeshletCullTables
 // Every group resident.
 MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file);
 
-// Marks the tables' groups resident or not (GpuMeshletGroup::error's y), given which of their
-// meshlets are, by index: a group is resident when every one of its meshlets is, and every group that
+// Marks the tables' groups resident or not (GpuMeshletGroup::error's y, and its z alike), given which
+// of their meshlets are, by index (ResidentGroups): a group is resident when every one of its meshlets is, and every group that
 // a meshlet simplified from it is in is resident too. So a group's meshlets draw in place of the
 // coarser ones simplified from it only where those could draw themselves, and the cut stays whole
 // however few pages are in, as long as each part's coarsest group is resident. Throws
 // std::invalid_argument for flags not one a meshlet.
 void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &residentMeshlets);
+
+// Which of the tables' groups are resident, by index, as MarkResidentGroups marks them. Throws
+// std::invalid_argument for flags not one a meshlet.
+std::vector<bool> ResidentGroups(
+    const MeshletCullTables &tables, const std::vector<bool> &residentMeshlets);
 
 // The camera's view: its frustum and level-of-detail selection, culling by cone.
 GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selection);
@@ -108,7 +114,9 @@ float MeshletConeSign(const glm::dmat4 &transform);
 inline constexpr double kUniformScaleTolerance = 1.0e-4;
 
 // An instance of a part's meshlets: its transform to render space, its largest scale and cone sign,
-// and its part's meshlets, a range of its model's cull table.
+// its part's meshlets, a range of its model's cull table, and whether the cut its model is
+// cross-fading from is drawn too, as the camera's view draws it (meshlet_cull.glsl's
+// MeshletVisibleCuts).
 struct MeshletInstance
 {
 	glm::mat4 model{1.0f};
@@ -116,9 +124,11 @@ struct MeshletInstance
 	float coneSign{1.0f};
 	std::uint32_t firstMeshlet{0};
 	std::uint32_t meshletCount{0};
+	bool cutBefore{false};
 };
 
-// The meshlets the view draws of the instance, by their index in the table, in order. A positive
+// The meshlets the view draws of the instance, by their index in the table, in order: in either cut,
+// where it draws the one before too. A positive
 // slack keeps more and a negative one fewer (meshlet_cull.glsl); the GPU's own is zero.
 std::vector<std::uint32_t> CullMeshlets(
     const GpuMeshletView &view, const MeshletInstance &instance, const MeshletCullTables &tables,

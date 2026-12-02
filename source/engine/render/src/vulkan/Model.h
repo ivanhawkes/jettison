@@ -403,6 +403,10 @@ class Model
 	// which a model retired meanwhile does not outlive.
 	std::shared_ptr<const MeshletCullTables> m_meshletTables;
 
+	// How far its meshlets have cross-faded from the cut before its last pages came to the one its
+	// tables mark now (MeshletStreamer::Stream), 1 where they are not fading.
+	float m_meshletFade{1.0f};
+
 	// The vertices' address on the device, which the deform pass reads (assets/shaders/deform.comp),
 	// and the count its buffer holds: a deformed draw has as many of its own.
 	VkDeviceAddress m_vertexAddress{0};

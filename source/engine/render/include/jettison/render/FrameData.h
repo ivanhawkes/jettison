@@ -179,7 +179,10 @@ struct GpuInstance
 	float fadeIn{1.0f};
 	float fadeFrom{0.0f};
 
-	std::uint32_t unused{0u};
+	// How far its model's meshlets have cross-faded from the cut before its last pages came to the one
+	// now (MeshletStreamer), 1 where they are not, and for a draw on the indexed path: the cut now
+	// draws the dither's values up to it, within the range above, and the cut before the rest.
+	float cutFade{1.0f};
 };
 static_assert(sizeof(GpuInstance) == 128);
 static_assert(offsetof(GpuInstance, skin) == 64);
@@ -188,6 +191,7 @@ static_assert(offsetof(GpuInstance, meshlet) == 96);
 static_assert(offsetof(GpuInstance, wrinkles) == 112);
 static_assert(offsetof(GpuInstance, fadeIn) == 116);
 static_assert(offsetof(GpuInstance, fadeFrom) == 120);
+static_assert(offsetof(GpuInstance, cutFade) == 124);
 
 // One vertex of the frame's deformed vertices, in its model's space: deform.comp writes it and
 // mesh_vertex.glsl reads it, as floats, kDeformedVertexFloats a vertex (frame.glsl). Tightly packed,

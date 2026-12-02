@@ -781,8 +781,21 @@ A model file's meshes are not drawn until the library materials its primitives b
 textures, have loaded or failed (`ModelCache::Resolve`), as the prefetch waits for them, so a model
 that loads late fades in whole rather than showing its own materials and then snapping to the
 library's; it is held once, so a reload that binds other materials draws its own for a primitive
-until they load. A meshlet page arriving, and a finer mip once [J79](roadmap.md#j79) streams them,
-are not yet faded ([J71](roadmap.md#j71)).
+until they load.
+
+A draw by meshlets whose model's cut changes as its pages come cross-fades the same way, a model at a
+time (`MeshletResidency`, `MeshletStreamer::Stream`): its group table marks each group's residency
+now (`error.y`) and before the change (`error.z`), the task stage keeps a meshlet in either cut in
+the camera's view and hands on which (`MeshletVisibleCuts`), and the mesh stage gives a meshlet of
+the new cut alone the dither's values below the share come in (`GpuInstance::cutFade`,
+`Model::m_meshletFade`), one of the old cut alone the rest, and one in both the whole. The pages
+placed during a fade wait out of the group table, held from eviction while they are wanted, and start
+the next fade when it ends, so a model refining in several steps takes the fade's time more a step.
+A page evicted leaves both cuts at once, its slot another's; a shadow cascade draws the new cut
+alone, the shadow pass having no fragment stage to dither; a draw whose materials do not fade takes
+the new cut whole. A fade is not waited on as streaming is (below), as a fixed-step run's clock holds
+while it streams. A finer mip once [J79](roadmap.md#j79) streams them is not yet faded
+([J71](roadmap.md#j71)).
 
 Textures decode on the I/O worker with no device (`render/Texture.h`):
 
@@ -1329,7 +1342,8 @@ frame to the one its distance takes.
   rest are read, so a group read across several pages is not evicted before it is whole, nor one a
   pinned page took a page of evicted, a page for the other, in a pool that cannot hold it whole.
   Each model whose pages came or went has its groups marked again (`MarkResidentGroups`): its
-  tables for the meshlet check, and the group table on the device.
+  tables for the meshlet check, and the group table on the device, a change of its cut cross-fading
+  from the one before ([fading in what loads late](#fading-in-what-loads-late)).
 - **The copies.** First in the frame's commands, after a barrier on everything queued before, since
   a frame in flight may still read an evicted slot: the pages into their slots through the frame's
   staging buffer, each one's page table entry, and the group tables. One queue orders every frame,

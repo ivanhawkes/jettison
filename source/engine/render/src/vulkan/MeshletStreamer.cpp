@@ -1,6 +1,7 @@
 #include "vulkan/MeshletStreamer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -10,6 +11,8 @@
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/vfs/FileSystem.h>
+
+#include "vulkan/SceneDraws.h"
 
 namespace Jettison::Render
 {
@@ -209,7 +212,7 @@ void MeshletStreamer::BeginFrame(std::uint64_t frame, std::uint32_t slot)
 }
 
 
-void MeshletStreamer::Stream()
+void MeshletStreamer::Stream(double now, float fadeSeconds)
 {
 	const std::size_t reading = m_residency.Reading();
 	for (const MeshletResidency::Request &request :
@@ -285,9 +288,12 @@ void MeshletStreamer::Stream()
 
 	m_mostUsed = std::max(m_mostUsed, m_residency.UsedSlots());
 
-	// Each model whose pages came or went: its groups marked again, on the CPU for the meshlet check
-	// and on the device for the cull.
+	// Each model whose pages came or went, or whose cross-fade is done: its groups marked again, on
+	// the CPU for the meshlet check and on the device for the cull.
 	for (auto &[id, model] : m_models)
+	{
+		if (m_residency.Fading(id) && FadeIn(model.fadeBegan, now, fadeSeconds) >= 1.0f)
+			m_residency.Settle(id);
 		if (std::shared_ptr<const MeshletCullTables> pTables = m_residency.TakeTables(id))
 		{
 			const std::size_t size = pTables->groups.size() * sizeof(GpuMeshletGroup);
@@ -295,6 +301,13 @@ void MeshletStreamer::Stream()
 			    {model.buffer, {stage(pTables->groups.data(), size), model.header.groupOffset, size}});
 			model.pModel->m_meshletTables = std::move(pTables);
 		}
+		if (!m_residency.Fading(id))
+			model.fadeBegan = std::numeric_limits<double>::quiet_NaN();
+		else if (std::isnan(model.fadeBegan))
+			model.fadeBegan = now;
+		model.pModel->m_meshletFade =
+		    m_residency.Fading(id) ? FadeIn(model.fadeBegan, now, fadeSeconds) : 1.0f;
+	}
 	if (staged.empty())
 		return;
 	Ensure(

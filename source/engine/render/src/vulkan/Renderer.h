@@ -550,6 +550,10 @@ class Renderer
 	// view.
 	void SelectLods(const std::vector<SceneDrawCommand> &draws);
 
+	// Whether the draw's material, or each of its finest level's primitives' materials, leaves out the
+	// faded pixels (ProgramDefinition::fades).
+	bool DrawFades(const std::vector<SceneDrawCommand> &draws, std::size_t drawIndex);
+
 	// The frame's local lights into the slot's light list: camera-relative, and only those whose
 	// range reaches into the cluster range, the view's frustum, and out from behind every planet.
 	void WriteLights(FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera);
@@ -880,6 +884,10 @@ class Renderer
 	// old one the rest.
 	std::vector<std::uint32_t> m_drawFromLods;
 	std::vector<float> m_drawLevelFades;
+
+	// How far each draw by meshlets has cross-faded its model's cut (Model::m_meshletFade): 1 for one
+	// whose materials do not leave out the faded pixels, and for a draw drawn indexed.
+	std::vector<float> m_drawCutFades;
 	bool m_frameShowsWhole{false};
 	float m_lastFade{0.0f};
 

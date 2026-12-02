@@ -39,7 +39,9 @@ struct MeshletCullEntry
 // A group's entry: its sphere in the mesh's space, its error (x), the error of the meshlets
 // simplified from it, and (y) 1 where the group is resident and 0 where it is not
 // (Render::MarkResidentGroups): its meshlets' pages are in the pool, and so is every coarser group
-// that a meshlet simplified from it is in.
+// that a meshlet simplified from it is in. Its z is y as it was before the model's last pages came,
+// while the model cross-fades from that cut to the one y makes, and y otherwise
+// (Render::MeshletResidency).
 struct MeshletGroupEntry
 {
 	vec4 sphere;
@@ -111,6 +113,20 @@ bool MeshletInCut(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGrou
 	       !MeshletGroupRefines(refined, model, scale, view, -slack);
 }
 
+// The cuts a meshlet is in, a bit each: the one its groups' residency makes now (y), and the one it
+// made before the model's last pages came (z), which the model cross-fades from (docs/rendering.md,
+// "Fading in what loads late"). Where the model is not fading the two are one.
+const uint kMeshletCutNow = 1u;
+const uint kMeshletCutBefore = 2u;
+
+// The group as it was resident before the model's last pages came.
+MeshletGroupEntry MeshletGroupBefore(MeshletGroupEntry group)
+{
+	MeshletGroupEntry before = group;
+	before.error.y = group.error.z;
+	return before;
+}
+
 // Whether a sphere in render space is inside every one of the view's planes, or crosses one.
 bool MeshletInView(vec4 sphere, MeshletView view, float slack)
 {
@@ -160,17 +176,28 @@ bool MeshletWants(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGrou
 	return MeshletInView(MeshletSphereInView(meshlet.sphere, model, scale), view, 0.0f);
 }
 
-// Whether the view draws the instance's meshlet. The refined group's entry is read only when the
-// meshlet has one.
-bool MeshletVisible(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
-                    mat4 model, float scale, float coneSign, MeshletView view, float slack)
+// The cuts the view draws the instance's meshlet in (kMeshletCutNow and kMeshletCutBefore), 0 for
+// none: the cut before only where before is true, as the camera's view is, which dithers between the
+// two; a cascade's draws the cut now, as the shadow pass has no fragment stage to dither with. The
+// refined group's entry is read only when the meshlet has one.
+uint MeshletVisibleCuts(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
+                        mat4 model, float scale, float coneSign, MeshletView view, bool before,
+                        float slack)
 {
-	if (!MeshletInCut(meshlet, group, refined, model, scale, view, slack))
-		return false;
+	uint cuts = 0u;
+	if (MeshletInCut(meshlet, group, refined, model, scale, view, slack))
+		cuts = kMeshletCutNow;
+	if (before && MeshletInCut(meshlet, MeshletGroupBefore(group), MeshletGroupBefore(refined), model,
+	                           scale, view, slack))
+		cuts = cuts | kMeshletCutBefore;
+	if (cuts == 0u)
+		return 0u;
 	vec4 sphere = MeshletSphereInView(meshlet.sphere, model, scale);
 	if (!MeshletInView(sphere, view, slack))
-		return false;
-	return view.cones == 0.0f || !MeshletFacesAway(sphere, meshlet.cone, model, coneSign, slack);
+		return 0u;
+	if (view.cones != 0.0f && MeshletFacesAway(sphere, meshlet.cone, model, coneSign, slack))
+		return 0u;
+	return cuts;
 }
 
 #endif

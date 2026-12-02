@@ -106,7 +106,9 @@ struct Instance
 	// from, the rest of what its new one leaves.
 	float fadeIn;
 	float fadeFrom;
-	uint unused;
+	// How far its model's meshlets have cross-faded from the cut before its last pages came to the one
+	// now (meshlet.mesh), 1 where they are not, and for a draw on the indexed path.
+	float cutFade;
 };
 
 layout(std430, set = 0, binding = 11) readonly buffer Instances

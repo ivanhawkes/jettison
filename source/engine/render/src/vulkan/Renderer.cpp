@@ -2008,18 +2008,6 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	// its colour pass would draw where the prepass left a hole (ProgramDefinition::fades), and so is
 	// a change of its level, which also needs both levels' primitives opaque, since a transparent one
 	// is not dithered. Only draws fading are looked at, so the materials are read for those alone.
-	const auto fades = [&](std::size_t drawIndex)
-	{
-		if (m_drawMaterials[drawIndex] != nullptr)
-			return m_drawMaterials[drawIndex]->fades;
-		const Model &model = *draws[drawIndex].model;
-		const ModelLod &finest = model.m_lods.front();
-		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
-			if (!m_pMaterials->Ensure(model, model.MaterialPrimitive(finest.firstPrimitive + index))
-			         .fades)
-				return false;
-		return true;
-	};
 	const auto opaque = [&](std::size_t drawIndex, std::uint32_t level)
 	{
 		if (m_drawMaterials[drawIndex] != nullptr)
@@ -2035,7 +2023,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const std::uint32_t from = m_drawFromLods[drawIndex];
-		if ((m_drawFades[drawIndex] < 1.0f || from != kNoLevel) && !fades(drawIndex))
+		if ((m_drawFades[drawIndex] < 1.0f || from != kNoLevel) && !DrawFades(draws, drawIndex))
 		{
 			m_drawFades[drawIndex] = 1.0f;
 			m_entityLods[drawIndex].shown = kShownWhole;
@@ -2063,6 +2051,19 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		const auto error = double{draw.model->m_lods[m_drawLods[drawIndex]].error};
 		m_occluders.push_back({{draw.bounds.center, draw.occluderRadius * (1.0 - error - 1e-6)}});
 	}
+}
+
+
+bool Renderer::DrawFades(const std::vector<SceneDrawCommand> &draws, std::size_t drawIndex)
+{
+	if (m_drawMaterials[drawIndex] != nullptr)
+		return m_drawMaterials[drawIndex]->fades;
+	const Model &model = *draws[drawIndex].model;
+	const ModelLod &finest = model.m_lods.front();
+	for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+		if (!m_pMaterials->Ensure(model, model.MaterialPrimitive(finest.firstPrimitive + index)).fades)
+			return false;
+	return true;
 }
 
 
@@ -2200,9 +2201,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		    }
 	    });
 	m_drawMeshlets.assign(draws.size(), false);
+	m_drawCutFades.assign(draws.size(), 1.0f);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		m_drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
+
+		// A draw by meshlets cross-fades its model's cut as pages come, where its materials dither.
+		const float cutFade = meshlets[drawIndex] != 0 ? draws[drawIndex].model->m_meshletFade : 1.0f;
+		if (cutFade < 1.0f && DrawFades(draws, drawIndex))
+			m_drawCutFades[drawIndex] = cutFade;
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
 		if (meshlets[drawIndex] == 0 && (seen[drawIndex] == Seen::Visible || casts[drawIndex] != 0))
@@ -2444,6 +2451,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			        outgoing ? fade : std::min(fade, level));
 			    if (outgoing)
 				    packed.fadeFrom = level;
+			    packed.cutFade = m_drawCutFades[drawIndex];
 		    }
 	    });
 	PlanMeshletCheck(frame);
@@ -2597,7 +2605,7 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 				instance.meshlet.z = std::bit_cast<float>(bits);
 				frame.meshletCheckInstances.push_back(
 				    {tables,
-				     {instance.model, instance.meshlet.x, instance.meshlet.y, 0, count},
+				     {instance.model, instance.meshlet.x, instance.meshlet.y, 0, count, view == 0},
 				     view,
 				     bits});
 				bits += count;
@@ -2892,7 +2900,7 @@ bool Renderer::Render(
 	// loads are what its draws are given; the deformed vertices are as the last frame had them.
 	{
 		JETTISON_PROFILE_ZONE("render.stream");
-		m_pModels->Stream();
+		m_pModels->Stream(presentationTime, m_fadeInSeconds);
 		m_pModels->LoadLevels(m_frameStats.deformedBytes);
 	}
 

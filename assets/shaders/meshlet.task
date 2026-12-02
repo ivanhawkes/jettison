@@ -32,7 +32,7 @@ void main()
 	uint index = gl_WorkGroupID.x * kMeshletTaskGroup + local;
 	uint instanceIndex = draw.firstInstance + gl_WorkGroupID.y;
 	uint meshlet = draw.firstMeshlet + index;
-	bool keep = false;
+	uint cuts = 0u;
 	uint checkBit = kMeshletUnchecked;
 	uint triangles = 0u;
 	if (index < draw.meshletCount)
@@ -45,8 +45,11 @@ void main()
 		    entry.refined == kMeshletNoGroup ? group : groups.groups[entry.refined];
 		Instance instance = instances[instanceIndex];
 		MeshletView view = frame.meshletViews[draw.view];
-		keep = MeshletVisible(
-		    entry, group, refined, instance.model, instance.meshlet.x, instance.meshlet.y, view, 0.0);
+
+		// The camera's view, which the prepass and the opaque pass draw, dithers from the cut before
+		// the model's last pages came to the one now; a cascade's draws the one now.
+		cuts = MeshletVisibleCuts(entry, group, refined, instance.model, instance.meshlet.x,
+		                          instance.meshlet.y, view, draw.view == 0u, 0.0);
 
 		// What the streaming reads back: the page in use where the group refines within the view,
 		// and the group simplified from wanted where it is not resident and this meshlet is too
@@ -59,6 +62,7 @@ void main()
 		if (MeshletWants(entry, group, refined, instance.model, instance.meshlet.x, view))
 			atomicExchange(feedback.words[header.pageCount + entry.refined], draw.stamp);
 		uint firstBit = floatBitsToUint(instance.meshlet.z);
+		bool keep = cuts != 0u;
 		if (keep && any(notEqual(draw.kept, uvec2(0u))) && firstBit != kMeshletUnchecked)
 			checkBit = firstBit + meshlet;
 		if (keep && any(notEqual(draw.counts, uvec2(0u))))
@@ -66,15 +70,18 @@ void main()
 	}
 	if (checkBit != kMeshletUnchecked)
 		atomicOr(MeshletKept(draw.kept).words[checkBit / 32u], 1u << (checkBit % 32u));
-	kept[local] = keep ? 1u : 0u;
+	kept[local] = cuts != 0u ? 1u : 0u;
 	keptTriangles[local] = triangles;
 	barrier();
 
 	uint place = 0u;
 	for (uint before = 0u; before < local; ++before)
 		place += kept[before];
-	if (keep)
+	if (cuts != 0u)
+	{
 		payload.meshlets[place] = meshlet;
+		payload.cuts[place] = cuts;
+	}
 	if (local == 0u)
 		payload.instance = instanceIndex;
 

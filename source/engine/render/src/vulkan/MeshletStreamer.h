@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -81,8 +82,10 @@ class MeshletStreamer
 	// The frame's start, after its slot's fence: reads the feedback the slot's last frame copied out.
 	void BeginFrame(std::uint64_t frame, std::uint32_t slot);
 
-	// Reads, places and marks for the frame, which is then recorded.
-	void Stream();
+	// Reads, places and marks for the frame, which is then recorded, at now in seconds of presentation
+	// time: a model whose cut changed cross-fades from the cut before over fadeSeconds, the share done
+	// in its Model::m_meshletFade, and its next change waits till it is done (MeshletResidency).
+	void Stream(double now, float fadeSeconds);
 
 	// The frame's copies, before anything that draws.
 	void RecordUploads(VkCommandBuffer commandBuffer) const;
@@ -127,6 +130,9 @@ class MeshletStreamer
 		VkBuffer buffer{VK_NULL_HANDLE};
 		GpuMeshletHeader header{};
 		std::uint32_t groupCount{0};
+
+		// When its cross-fade began, in seconds of presentation time: NaN while it is not fading.
+		double fadeBegan{std::numeric_limits<double>::quiet_NaN()};
 	};
 
 	// A page read on the worker: its slot's bytes, or why it could not be read.

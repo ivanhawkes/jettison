@@ -284,6 +284,9 @@ struct StreamedRock
 	std::shared_ptr<const MeshletCullTables> tables;
 	std::uint64_t frame{0};
 
+	// Whether each frame ends the cross-fade its pages started, as a fade of no time does.
+	bool settle{true};
+
 	StreamedRock(const Rock &streamed, std::uint32_t slots) : rock{streamed}, residency{slots}
 	{
 		pinned.resize(rock.file.pages.size());
@@ -311,6 +314,8 @@ struct StreamedRock
 		residency.Feedback(id, words, stamp, frame);
 		for (const MeshletResidency::Request &request : residency.Requests(16))
 			residency.Place(request.id, request.page, frame);
+		if (settle)
+			residency.Settle(id);
 		if (auto pTables = residency.TakeTables(id))
 			tables = std::move(pTables);
 		return visible;
@@ -371,6 +376,70 @@ TEST_CASE("Meshlet streaming: pages read as the feedback wants them bring the cu
 	streamed.residency.Free(slots);
 	CHECK(streamed.residency.UsedSlots() == 0);
 	CHECK(streamed.residency.TakeTables(streamed.id) == nullptr);
+}
+
+
+TEST_CASE("Meshlet streaming: a cut that changes cross-fades from the one before, the next waiting")
+{
+	const Rock rock = LoadRock();
+	const auto instance = Instance(rock, glm::translate(glm::dmat4{1.0}, {0, 0, -20}));
+	const GpuMeshletView view = OpenView(1.0f, false);
+	StreamedRock streamed{rock, 1024};
+	streamed.settle = false;
+	MeshletResidency &residency = streamed.residency;
+	const auto oneCut = [](const MeshletCullTables &tables)
+	{
+		return std::ranges::all_of(
+		    tables.groups, [](const GpuMeshletGroup &group) { return group.error.y == group.error.z; });
+	};
+
+	// As added, its tables mark one cut, in y and z alike.
+	CHECK_FALSE(residency.Fading(streamed.id));
+	CHECK(oneCut(*streamed.tables));
+
+	// The first pages placed change the cut: z marks the one before, and the camera's view draws
+	// both, each meshlet once.
+	const std::vector<std::uint32_t> coarsest = streamed.Frame(view, instance);
+	REQUIRE(residency.Fading(streamed.id));
+	const std::shared_ptr<const MeshletCullTables> fading = streamed.tables;
+	CHECK_FALSE(oneCut(*fading));
+	MeshletCullTables before = *fading;
+	for (GpuMeshletGroup &group : before.groups)
+		group.error.y = group.error.z;
+	CHECK(CullMeshlets(view, instance, before) == coarsest);
+	const std::vector<std::uint32_t> now = CullMeshlets(view, instance, *fading);
+	CHECK(now != coarsest);
+	CheckWhole(streamed, now);
+	MeshletInstance both = instance;
+	both.cutBefore = true;
+	std::vector<std::uint32_t> either;
+	std::ranges::set_union(coarsest, now, std::back_inserter(either));
+	CHECK(CullMeshlets(view, both, *fading) == either);
+
+	// While it fades, the pages the cut now wants are read and placed, but its tables wait.
+	const std::uint32_t used = residency.UsedSlots();
+	for (int frame = 0; frame < 4; ++frame)
+		CHECK(streamed.Frame(view, instance) == now);
+	CHECK(streamed.tables == fading);
+	CHECK(residency.UsedSlots() > used);
+
+	// Settled, the cut now is the one before, and the pages placed meanwhile start the next fade.
+	residency.Settle(streamed.id);
+	const std::shared_ptr<const MeshletCullTables> next = residency.TakeTables(streamed.id);
+	REQUIRE(next);
+	CHECK(residency.Fading(streamed.id));
+	for (std::size_t group = 0; group < next->groups.size(); ++group)
+		CHECK(next->groups[group].error.z == fading->groups[group].error.y);
+
+	// Settled each frame from here, it comes to the whole cut, and rests on one.
+	streamed.tables = next;
+	streamed.settle = true;
+	for (int frame = 0; frame < 64 && (residency.Busy() || residency.Fading(streamed.id)); ++frame)
+		streamed.Frame(view, instance);
+	CHECK_FALSE(residency.Busy());
+	CHECK_FALSE(residency.Fading(streamed.id));
+	CHECK(oneCut(*streamed.tables));
+	CHECK(streamed.Frame(view, instance) == CullMeshlets(view, instance, rock.tables));
 }
 
 

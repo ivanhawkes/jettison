@@ -358,7 +358,7 @@ std::uint32_t ModelCache::RetiredSlots() const
 }
 
 
-void ModelCache::Stream()
+void ModelCache::Stream(double now, float fadeSeconds)
 {
 	// One idle model a frame while the view wants pages the pool has no room for: its slots are free
 	// once the frames in flight are done with them.
@@ -366,7 +366,7 @@ void ModelCache::Stream()
 		return;
 	if (m_pStreamer->Full())
 		EvictIdle();
-	m_pStreamer->Stream();
+	m_pStreamer->Stream(now, fadeSeconds);
 }
 
 

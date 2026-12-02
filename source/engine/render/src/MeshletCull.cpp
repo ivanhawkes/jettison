@@ -91,12 +91,13 @@ MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file)
 		     0});
 	tables.groups.reserve(file.groups.size());
 	for (const Geometry::MeshletGroup &group : file.groups)
-		tables.groups.push_back({Sphere(group.bounds), {group.bounds.error, 1.0f, 0.0f, 0.0f}});
+		tables.groups.push_back({Sphere(group.bounds), {group.bounds.error, 1.0f, 1.0f, 0.0f}});
 	return tables;
 }
 
 
-void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &residentMeshlets)
+std::vector<bool> ResidentGroups(
+    const MeshletCullTables &tables, const std::vector<bool> &residentMeshlets)
 {
 	if (residentMeshlets.size() != tables.meshlets.size())
 		throw std::invalid_argument(
@@ -120,8 +121,18 @@ void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &resi
 				changed = true;
 			}
 	}
+	return resident;
+}
+
+
+void MarkResidentGroups(MeshletCullTables &tables, const std::vector<bool> &residentMeshlets)
+{
+	const std::vector<bool> resident = ResidentGroups(tables, residentMeshlets);
 	for (std::size_t group = 0; group < tables.groups.size(); ++group)
+	{
 		tables.groups[group].error.y = resident[group] ? 1.0f : 0.0f;
+		tables.groups[group].error.z = tables.groups[group].error.y;
+	}
 }
 
 
@@ -190,9 +201,9 @@ std::vector<std::uint32_t> CullMeshlets(
 		const GpuMeshletGroup &group = tables.groups.at(meshlet.group);
 		const GpuMeshletGroup &refined =
 		    meshlet.refined == kMeshletNoGroup ? group : tables.groups.at(meshlet.refined);
-		if (Glsl::MeshletVisible(
+		if (Glsl::MeshletVisibleCuts(
 		        ToGlsl(meshlet), ToGlsl(group), ToGlsl(refined), instance.model, instance.scale,
-		        instance.coneSign, glslView, slack))
+		        instance.coneSign, glslView, instance.cutBefore, slack) != 0u)
 			visible.push_back(index);
 	}
 	return visible;

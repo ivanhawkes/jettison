@@ -97,11 +97,13 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletCount
 };
 
 // What a task workgroup hands its mesh workgroups: the instance, by its index in the frame's, and
-// the meshlets it keeps, by their index in the model's tables, in order.
+// the meshlets it keeps, by their index in the model's tables, in order, with the cuts each is in
+// (meshlet_cull.glsl's MeshletVisibleCuts).
 struct MeshletPayload
 {
 	uint instance;
 	uint meshlets[kMeshletTaskGroup];
+	uint cuts[kMeshletTaskGroup];
 };
 
 // An address in the buffer, offset bytes from its start: the device address's low word, carried into

@@ -36,6 +36,15 @@ void main()
 {
 	uint meshlet = payload.meshlets[gl_WorkGroupID.x];
 	Instance instance = instances[payload.instance];
+
+	// A meshlet in one of the two cuts its model cross-fades between draws that cut's share of the
+	// dither's range (fade_in.glsl): the cut now up to how far the change has faded in, and the cut
+	// before it the rest. One in both is whole.
+	uint cuts = payload.cuts[gl_WorkGroupID.x];
+	if (cuts == kMeshletCutNow)
+		instance.fadeIn = min(instance.fadeIn, instance.cutFade);
+	else if (cuts == kMeshletCutBefore)
+		instance.fadeFrom = instance.cutFade;
 	MeshletHeader header = MeshletHeader(draw.meshlets);
 	MeshletDrawEntry entry = MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet];
 	uvec2 table = MeshletPages(MeshletAddress(header.pageOffset)).pages[entry.page];

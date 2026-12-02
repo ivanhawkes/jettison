@@ -36,6 +36,11 @@ struct MeshletPageMap
 // page before it is whole. The same feedback, requests
 // and placements give the same slots.
 //
+// A model whose cut changes as pages come cross-fades from the cut before (docs/rendering.md, "Fading
+// in what loads late"): its tables mark both, the one before in each group's z, until Settle, and
+// the pages placed meanwhile wait out of its tables, held from eviction while they are wanted, for the
+// next. A page evicted leaves both cuts at once, as its slot holds another's.
+//
 // shortcut: eviction scans every page for the least recently used, linear in the pool's slots; an
 // ordered set when a pool of many thousands of slots shows in a profile.
 class MeshletResidency
@@ -102,9 +107,17 @@ class MeshletResidency
 	// device.
 	void Retake(ModelId id);
 
+	// Whether the model's tables, as last marked, hold a cut it is cross-fading from.
+	bool Fading(ModelId id) const;
+
+	// The model's cross-fade done: its tables are marked with the cut now alone, and with the pages
+	// placed meanwhile, which may start the next.
+	void Settle(ModelId id);
+
 	// Whether pages are being read, the last Requests left wanted ones for its limit, or no feedback
 	// has been read yet from a frame drawn with the last pages placed or the last model added, which
-	// may want more: what a capture waits on. Wanted pages the pool has no room for are not waited on.
+	// may want more: what a capture waits on. Wanted pages the pool has no room for are not waited on,
+	// nor is a cross-fade, which a run of fixed frames holds the clock still for while this is busy.
 	bool Busy() const
 	{
 		return m_reading > 0 || m_unmet || (!m_models.empty() && m_lastFeedback < m_settleFrame);
@@ -163,12 +176,18 @@ class MeshletResidency
 		// What the last feedback wanted.
 		std::vector<std::uint32_t> wanted;
 
+		// The pages its tables mark the cut now with, and the cut it is fading from, a flag a page:
+		// those in a slot, less the ones placed while it fades.
+		std::vector<bool> shown;
+		std::vector<bool> before;
+		bool fading{false};
+
 		// The pages' residency changed since the tables were marked, and since they were taken.
 		bool stale{false};
 		bool fresh{false};
 	};
 
-	// Marks the model's tables again if its pages changed.
+	// Marks the model's tables again if its pages changed, starting a cross-fade where its cut does.
 	static void Mark(Model &model);
 
 	// A free slot, or an evicted page's; nullopt when there is neither. inUse: a page the last

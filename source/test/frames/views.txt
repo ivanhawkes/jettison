@@ -64,7 +64,8 @@ asteroid-far --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|400|astero
 # The fade-in bench (scene/fade-in.yaml): its asteroid hidden at the start and shown at 0.2 s, its model
 # loaded then, and caught the 30 frames after, half way through a fade of 1 s, half its pixels left
 # out by the dither; by meshlets, then by its indexed levels, each with the depth prepass, which leaves
-# out the same pixels the opaque pass does (docs/rendering.md, "Fading in what loads late").
+# out the same pixels the opaque pass does (docs/rendering.md, "Fading in what loads late"). Each also
+# cross-fades within that, as its meshlet pages and its finer levels come.
 fade-in --scene $CONTENT/scene/fade-in.yaml --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
 fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
 # The level-of-detail bench drawn indexed, its threshold raised at 0.2 s so the asteroid takes a much
