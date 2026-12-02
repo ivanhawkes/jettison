@@ -13,5 +13,6 @@ jettison_add_module(vfs
 		tests/PackTests.cpp
 		tests/VfsTests.cpp
 	PRIVATE_LIBRARIES
+		sodium
 		zstd::zstd
 )

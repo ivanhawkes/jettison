@@ -7,6 +7,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
+#include <jettison/vfs/Pack.h>
 
 #include <algorithm>
 #include <exception>
@@ -148,7 +149,8 @@ void RegisterModTypes()
 		using Reflect::Attribute;
 		Reflect::RegisterType<ModEntry>("Shell.ModEntry")
 		    .Field<&ModEntry::mod>("mod", Attribute::Saved)
-		    .Field<&ModEntry::enabled>("enabled", Attribute::Saved);
+		    .Field<&ModEntry::enabled>("enabled", Attribute::Saved)
+		    .Field<&ModEntry::key>("key", Attribute::Saved);
 		Reflect::RegisterType<ModList>("Shell.ModList").Field<&ModList::mods>("mods", Attribute::Saved);
 		return true;
 	}();
@@ -214,24 +216,9 @@ std::vector<Sim::ModVersion> MountAssets(
 			added.push_back(name);
 		}
 	}
-	if (!modList.empty() && readable && !added.empty())
-	{
-		try
-		{
-			Core::WriteFileDurably(modList, Serialise::YamlArchive::Write(list, {kModFormatVersion}));
-			for (const std::string &name : added)
-				Core::Log(
-				    Core::Severity::Info, kMounts, "The mod {} is added to {}", name, modList.string());
-		}
-		catch (const std::exception &problem)
-		{
-			Core::Log(
-			    Core::Severity::Error, kMounts, "The list of mods is not written: {}", problem.what());
-		}
-	}
-
 	std::vector<Sim::ModVersion> mounted;
-	for (const ModEntry &entry : list.mods)
+	std::vector<std::string> pinned;
+	for (ModEntry &entry : list.mods)
 	{
 		const std::filesystem::path *pPath = pathOf(entry.mod);
 		if (pPath == nullptr)
@@ -261,14 +248,59 @@ std::vector<Sim::ModVersion> MountAssets(
 				    std::ranges::find(mounted, required, &Sim::ModVersion::mod) == mounted.end())
 					throw std::runtime_error{std::format(
 					    "it requires the mod {}, which is not mounted before it", required)};
-			files.AddMount({std::string{Host::kModMountPrefix} + entry.mod, *pPath});
+			const std::optional<Vfs::PackKey> key =
+			    entry.key.empty() ? std::nullopt : Vfs::ParsePackKey(entry.key);
+			if (!entry.key.empty() && !key)
+				throw std::runtime_error{
+				    std::format("the key the list holds for it, '{}', is not a key", entry.key)};
+			try
+			{
+				files.AddMount({std::string{Host::kModMountPrefix} + entry.mod, *pPath, false, key});
+			}
+			catch (const std::exception &problem)
+			{
+				if (!key)
+					throw;
+				throw std::runtime_error{std::format(
+				    "{}; the list pins its key, which its player removes to take another signer",
+				    problem.what())};
+			}
 			mounted.push_back({entry.mod, description.release});
+			const std::optional<Vfs::PackKey> signer = files.SignerOf(files.Mounts().size() - 1);
+			if (signer && !key)
+			{
+				entry.key = Vfs::PackKeyText(*signer);
+				pinned.push_back(entry.mod);
+			}
+			Core::Log(
+			    Core::Severity::Info, kMounts, "The mod {} is {}", entry.mod,
+			    signer ? "signed by " + Vfs::PackKeyText(*signer) : std::string{"not signed"});
 		}
 		catch (const std::exception &problem)
 		{
 			Core::Log(
 			    Core::Severity::Error, kMounts, "The mod {} is left out: {}", pPath->string(),
 			    problem.what());
+		}
+	}
+
+	if (!modList.empty() && readable && (!added.empty() || !pinned.empty()))
+	{
+		try
+		{
+			Core::WriteFileDurably(modList, Serialise::YamlArchive::Write(list, {kModFormatVersion}));
+			for (const std::string &name : added)
+				Core::Log(
+				    Core::Severity::Info, kMounts, "The mod {} is added to {}", name, modList.string());
+			for (const std::string &name : pinned)
+				Core::Log(
+				    Core::Severity::Info, kMounts, "The key of the mod {} is pinned in {}", name,
+				    modList.string());
+		}
+		catch (const std::exception &problem)
+		{
+			Core::Log(
+			    Core::Severity::Error, kMounts, "The list of mods is not written: {}", problem.what());
 		}
 	}
 

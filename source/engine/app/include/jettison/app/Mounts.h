@@ -30,6 +30,10 @@ struct ModEntry
 {
 	std::string mod;
 	bool enabled{true};
+
+	// The key its pack was signed by when it was first mounted (Vfs::PackKeyText), which it must be
+	// signed by from then on; empty for a mod not yet mounted signed.
+	std::string key{};
 };
 
 // The player's list (mods.yaml), in mount order, a later mod winning where two change one file:
@@ -51,7 +55,13 @@ struct ModList
 // keeps its place. Without a list's path, every mod found mounts in the order of the identifiers'
 // bytes. It is logged, with what each mount is.
 //
-// One bad mod does not stop the game: a mod that cannot be mounted (a damaged pack), whose
+// A mod's pack signed as a whole (Vfs::PackOptions::signer) is mounted only signed by the key the
+// list holds for it, which the first mount of it signed writes there, as an SSH client pins a host's
+// key: a later pack of it signed by another key, or not signed, is left out until its player removes
+// the key from the list. A mod not signed mounts as before, and is logged as not signed.
+//
+// One bad mod does not stop the game: a mod that cannot be mounted (a damaged pack, or one signed
+// otherwise than its pinned key), whose
 // description does not read, is for a newer engine, needs a mod not mounted before it, or is for the
 // client alone (Host::Side) and holds world content, is reported and left out; anything else in the
 // mods directory is reported and ignored; a list that does not read is reported, every mod found

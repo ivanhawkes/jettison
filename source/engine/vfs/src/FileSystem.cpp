@@ -149,6 +149,12 @@ class CountingSource final : public Detail::Source
 		m_pSource->Refresh();
 	}
 
+
+	std::optional<PackKey> Signer() const override
+	{
+		return m_pSource->Signer();
+	}
+
   private:
 	std::optional<std::vector<std::byte>> Counted(std::optional<std::vector<std::byte>> bytes) const
 	{
@@ -247,8 +253,22 @@ void FileSystem::AddMount(Mount mount)
 		throw std::runtime_error{std::format(
 		    "Vfs: the mount '{}' at {} is not a directory{}", mount.name, mount.source.string(),
 		    mount.writable ? "" : " or a pack")};
+	if (mount.key && source->Signer() != mount.key)
+	{
+		const std::optional<PackKey> signer = source->Signer();
+		throw std::runtime_error{std::format(
+		    "Vfs: the mount '{}' at {} must be signed by {}, and is {}", mount.name,
+		    mount.source.string(), PackKeyText(*mount.key),
+		    signer ? "signed by " + PackKeyText(*signer) : std::string{"not signed"})};
+	}
 	m_mounts.push_back(std::move(mount));
 	m_sources.push_back(std::make_shared<CountingSource>(std::move(source), m_pBytesRead));
+}
+
+
+std::optional<PackKey> FileSystem::SignerOf(std::size_t mount) const
+{
+	return m_sources.at(mount)->Signer();
 }
 
 

@@ -453,8 +453,8 @@ gates](build-and-gates.md#headless-render-test).
 
 A directory's files in one file (`.pack`, header `JETPACK`), for shipping, mounted exactly as the
 directory would be. Each file is stored as it is or compressed as one zstd frame, whose checksum is
-checked on read. `jettison_pack` (`source/tools/pack`) makes one. See [Files, packs and
-mods](files-and-mods.md#packs).
+checked on read; a pack may be signed as a whole, and is then checked as it mounts. `jettison_pack`
+(`source/tools/pack`) makes one. See [Files, packs and mods](files-and-mods.md#packs).
 
 ### Package
 

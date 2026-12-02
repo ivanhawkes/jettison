@@ -35,6 +35,13 @@ class Source
 	virtual void Refresh() const
 	{
 	}
+
+	// The key a signed pack's signature was checked against as it was opened; nothing for a
+	// directory or a pack not signed.
+	virtual std::optional<PackKey> Signer() const
+	{
+		return std::nullopt;
+	}
 };
 
 std::shared_ptr<const Source> MakeDirectorySource(std::filesystem::path root);

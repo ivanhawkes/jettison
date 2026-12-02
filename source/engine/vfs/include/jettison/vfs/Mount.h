@@ -1,7 +1,10 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
+
+#include <jettison/vfs/Pack.h>
 
 namespace Jettison::Vfs
 {
@@ -14,5 +17,9 @@ struct Mount
 	std::string name;
 	std::filesystem::path source;
 	bool writable{false};
+
+	// The key the source must be signed by, when set: FileSystem::AddMount refuses a directory, a
+	// pack not signed, or one signed by another key.
+	std::optional<PackKey> key{};
 };
 } // namespace Jettison::Vfs

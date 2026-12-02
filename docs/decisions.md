@@ -337,6 +337,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   opens a changed pack again, and only the resource manager's hot-reload check asks, so a shipped
   build reads a pack as mounted and no thread or file watcher is added. A pack that does not open
   keeps the old one. [Files, packs and mods](files-and-mods.md#packs)
+- **A pack is signed as a whole, and a mod's key is pinned on first use** (2026-12-02). Ed25519ph,
+  from libsodium, which the network's seal already uses, over every byte, checked whole as the pack
+  mounts: a check per file as it is read would need a cryptographic hash per file in the index and
+  could not check a range without reading its whole file. Trust is the player's mod list, which pins
+  the key a mod's first signed mount names, as SSH pins a host's: it shows that an update comes from
+  whoever signed the release installed. A list of authors' keys would need a distributor to keep it,
+  which no game has yet. [Files, packs and mods](files-and-mods.md#signed-packs)
 - **Assets are cooked from a source tree outside the game's repository** (2026-11-25, the user's).
   `jettison_cook` cooks models and the images they use, once or watching as a daemon, into the
   game's asset folder, mirroring the source tree; a settings file beside a source

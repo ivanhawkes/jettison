@@ -153,19 +153,6 @@ commit.
 
 **Feature doc:** [build and gates](build-and-gates.md#consuming-the-engine).
 
-<a id="j19"></a>
-### J19. A pack signed as a whole
-
-**What remains.** A signature over a whole pack, checked as it mounts.
-
-**Why.** A player installs mods made by others, and nothing shows that a pack is the one its author
-released.
-
-**What exists.** Per-file checks that catch damage, not tampering
-([packs](files-and-mods.md#packs)).
-
-**Feature doc:** [files, packs and mods](files-and-mods.md).
-
 <a id="j31"></a>
 ### J31. A parallel scheduler
 

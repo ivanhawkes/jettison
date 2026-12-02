@@ -80,9 +80,14 @@ class FileSystem
 	// A source that is a regular file is mounted as a pack. Throws std::invalid_argument for a
 	// mount with no name, a name already mounted, a second writable mount or a mount after the
 	// writable one, and std::runtime_error for a read-only source that is neither a directory nor a
-	// pack, naming what is wrong with it. A writable source is a directory, created if it does not
-	// exist yet.
+	// pack, naming what is wrong with it, or one not signed by the mount's key (Mount::key). A
+	// writable source is a directory, created if it does not exist yet.
 	void AddMount(Mount mount);
+
+	// The key a mounted pack is signed by, its signature checked as it was mounted (PackOptions::
+	// signer); nothing for a directory or a pack not signed. Throws std::out_of_range for a mount past
+	// Mounts().
+	std::optional<PackKey> SignerOf(std::size_t mount) const;
 
 	const std::vector<Mount> &Mounts() const
 	{

@@ -835,7 +835,7 @@ order, logging each step with the model's name:
 | [J12](history.md#j12) | Built before it, with a baker of its own (`source/tools/collision`); the cook calls its library, `Bake::CollisionShape`, for every model, which reads the model through `geometry`'s reader. Physics reads only the baked file. |
 | [J13](history.md#j13) | Done: a scene's load waits on the model cache's prefetch, which streaming (J43) keeps when it changes the cache. |
 | [J18](roadmap.md#j18) | A new dependency and a new tool to install with the SDK. |
-| [J19](roadmap.md#j19) | Cooked files are signed with the pack; nothing new. |
+| [J19](history.md#j19) | Cooked files are signed with the pack; nothing new. |
 | [J20](roadmap.md#j20) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
 | [J24](roadmap.md#j24) | Transparent draws stay out of the TLAS; its tinted shadow would be the first any-hit shader. |
 | [J25](roadmap.md#j25) | J46 changes how ambient occlusion samples, not whether it runs at half size. |

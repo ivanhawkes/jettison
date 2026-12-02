@@ -169,7 +169,8 @@ to another mod's `requires`. If both are present, the pack is reported and the d
 Anything else in the mods directory is reported and ignored.
 
 The order is the player's, in `mods.yaml` (`App::ModList`) beside `settings.yaml`: the mods in
-mount order, a later one winning, each enabled or not. The game's menu writes it; until a game has
+mount order, a later one winning, each enabled or not, and a signed mod's key
+([signed packs](#signed-packs)). The game's menu writes it; until a game has
 one, the player edits it by hand. The diagram shows how `MountAssets` reads it.
 
 ```mermaid
@@ -201,10 +202,11 @@ file in it is stored as it is or compressed as one zstd frame, so one file reads
 | Header | `JETPACK` and a zero byte; u32 layout (1); u32 file count; u64 index offset; u64 index size |
 | Data | Every file's bytes as stored, in the index's order |
 | Index | For each file: u32 path length, the path, u8 method (0 stored, 1 zstd), u64 offset, u64 stored size, u64 size |
+| Signature | In a [signed pack](#signed-packs) alone: the signer's Ed25519 public key (32 bytes), then the signature (64 bytes) of every byte before it |
 
 The index is sorted by path, each path once, and every file's bytes lie between the header and the
 index. The index is checked whole as the pack is mounted; a pack that breaks the layout, any
-truncated prefix included, is refused with a message naming what is wrong, and so is a compressed
+truncated prefix included (but a signed pack's without its signature, a pack not signed), is refused with a message naming what is wrong, and so is a compressed
 file whose size is more than its stored bytes can hold: a zstd block regenerates at most 128 KiB
 and takes four bytes at the least, so a size past 32,768 times the stored bytes is never allocated.
 A compressed file's frame checksum and size are checked as it is read; a stored file is not checked.
@@ -238,6 +240,32 @@ build, a pack stays as mounted.
 renamed over it once complete, so a reader never finds half a pack. Files whose
 names no virtual path could have are left out and listed in `PackSummary::skipped`.
 
+### Signed packs
+
+A pack can be signed as a whole, so that a player's game takes a mod's next release from whoever
+released the one installed, and from no one else. `jettison_pack --new-key <key file>` makes an
+author's key: its seed, 64 hexadecimal digits, in a file only its owner can read, and its public key
+logged. `jettison_pack <directory> <pack> --sign <key file>` signs the pack it writes
+(`PackOptions::signer`) with libsodium's Ed25519ph over every byte of it, and appends the public key
+and the signature after the index.
+
+As it is mounted, a signed pack is read whole and its signature checked against the key it names,
+which `FileSystem::SignerOf` gives from then on; a pack with a byte changed since it was signed is
+refused. A mount may name the key its source must be signed by (`Mount::key`), and then refuses a
+directory, a pack not signed and a pack signed by another key. A pack opened again by `Refresh` must
+have the signer it was mounted with, or the one before it is kept. A pack with its signature cut off
+is a pack not signed, which only a mount naming a key refuses.
+
+The player's mod list pins a signed mod's key, as an SSH client pins a host's: the first mount of it
+signed writes the key into its entry in `mods.yaml` (`key`), and from then on a pack of it signed by
+another key, or not signed, is left out, saying so, until the player removes the key. A mod not
+signed mounts as before, and the log says it is not signed.
+
+The signature is checked as the pack mounts, not as each file is read, so a pack written over in
+place after its mount is not checked again until it is opened again. Checking reads the whole pack:
+512 MiB took 1.1 s on the debug build (2026-12-02), and the shell checks a mod's pack twice, once to
+read its description and once to mount it.
+
 ### What a loader checks
 
 A mod can ship a file of any format the engine reads, so each loader checks what a file declares
@@ -250,7 +278,7 @@ library's own refusals after them. The engine's own loaders are fuzzed on demand
 | glTF model | `Geometry::GltfFile::Parse` | Every index, view, accessor and compressed view within the file, each accessor's type the one its use allows, a compressed view aligned to its numbers, an animation's paths glTF's, the decoded sizes bounded, a mesh's sets in its extras at most eight of a kind and as many as it has, a material's library material in its extras a string, not empty, and a virtual path when the model is made, its subsurface in its extras a weight from 0 to 1 and a radius of three and a scale, none negative and their products floats, and its factors, the core's and its extensions', within the ranges glTF's schemas give them (the IOR 0 or from 1, the attenuation distance above 0), and a clip's events in its extras each a name to times, finite and not negative, and its velocity three finite numbers; its primitives' vertices bounded, a morph target counted by the values it holds ([the cooked model](rendering.md#the-cooked-model), [clip events](animation.md#clip-events)) |
 | MetaHuman DNA (the cook only) | `Cook::MetaHumanGlb` | Its file one the cook can open, since Epic's DNA library asserts on one it cannot; then the library's reader, its version one the library knows; every index the cook follows (a layout's attributes, a face's layouts, an influence's joint, a shape's channel and vertices, a joint's parent before it) within its DNA, and every value finite ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)) |
 | Meshlet page file | `Geometry::ReadMeshletFile`, or from its first bytes by range `ReadMeshletHeadSize` and `ReadMeshletHead` (given the file's size), `DecodeMeshletPage` | A head length within the file and equal to where the head's records end; the page data's length the file's size less the head's; every page within the page data in arithmetic that cannot overflow; every count bounded by the bytes left before anything is allocated; the parts tiling every table in order; every index within its part; the depths' trees reached from their roots, each node a child of one; a page's meshlets filling it in turn and decoding within 128 KiB; a stride of whole words its type fits; bounds and errors not negative or not a number; a decoded triangle within its meshlet's vertices ([the meshlet page file](rendering.md#the-meshlet-page-file)) |
-| Pack | `Vfs` (mount) | Its header and index whole, each file within the data, a compressed file's size within what its frame can hold ([packs](#packs)) |
+| Pack | `Vfs` (mount) | Its header and index whole, each file within the data, a compressed file's size within what its frame can hold, and a signed pack's signature over every byte before it ([packs](#packs), [signed packs](#signed-packs)) |
 | KTX 2 texture | `Render::DecodeKtx2` | Its header, and every region its index names (data format, key/value, supercompression data, each level) within the file, before libktx allocates for any; 16,384 texels a side; each level within the bytes it has |
 | PNG, JPEG and stb_image's others | `Render::DecodeImage` | Its size from its header, 4,096 texels a side, before stb_image allocates |
 | World save, save game | `Sim::SimWorld::Load`, `Sim::SaveGame::Read` | Every count within the data; the entity storage's entities in use within its length, each entity once; a component's entities among them |
@@ -552,7 +580,10 @@ manager.Release(handle);
 ## Limits and open work
 
 - The menu over `mods.yaml` is the game's to build; until then the player edits the file.
-- A pack is not signed as a whole, and a stored file in it is not checked: [J19](roadmap.md#j19).
+- A stored file in a pack not signed is not checked as it is read.
+- A mod's pinned key shows that its releases come from one signer, not who the signer is: no list of
+  authors' keys ships with a game. The game's own packs are not held to a key, and a server pack is
+  not signed (`jettison_pack --server` takes no `--sign`).
 - A range of a compressed file in a pack is cut from the whole file, so a file read in ranges is
   stored, and audio still reads a sound whole: [J21](roadmap.md#j21).
 

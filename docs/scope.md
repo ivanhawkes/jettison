@@ -156,7 +156,7 @@ How: [files, packs and mods](files-and-mods.md).
 | Streaming | Reframed | Assets load when a scene is entered, behind a transition; not open-world streaming ([J13](history.md#j13)) |
 | Geometry streaming | In | A model's meshlet pages read as the view needs them, within a scene, under one geometry budget ([J43](history.md#j43)) |
 | Zip archives | Reframed | Packs instead: a mod is a directory or a pack |
-| Signed packs | Open | A pack signed as a whole ([J19](roadmap.md#j19)) |
+| Signed packs | In | A pack signed as a whole and checked as it mounts, a mod's key pinned in the player's list ([signed packs](files-and-mods.md#signed-packs)) |
 | Storefront integration | Out | A game may integrate a storefront's SDK; the mounts stay storefront-agnostic so it can |
 
 ## Scripts

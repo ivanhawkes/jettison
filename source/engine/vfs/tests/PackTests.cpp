@@ -15,7 +15,12 @@
 #include <vector>
 
 using Jettison::Vfs::FileSystem;
+using Jettison::Vfs::MakePackSigningKey;
+using Jettison::Vfs::PackKeyText;
+using Jettison::Vfs::PackOptions;
+using Jettison::Vfs::PackSigningKey;
 using Jettison::Vfs::PackSummary;
+using Jettison::Vfs::ParsePackKey;
 using Jettison::Vfs::WritePack;
 
 namespace
@@ -512,4 +517,97 @@ TEST_CASE("Pack: a pack replaced keeping its time and its files' sizes still cha
 	REQUIRE(files.Find("note.txt"));
 	CHECK(files.Find("note.txt")->size == before->size);
 	CHECK(files.Find("note.txt") != before);
+}
+
+
+TEST_CASE("Pack: a signed pack names its signer, and one changed since it was signed is refused")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	const PackSigningKey signer = MakePackSigningKey();
+	PackOptions options;
+	options.signer = signer;
+	const PackSummary summary = WritePack(scratch.Path("assets"), scratch.Path("signed.pack"), options);
+	WritePack(scratch.Path("assets"), scratch.Path("plain.pack"));
+	CHECK(summary.packedBytes == std::filesystem::file_size(scratch.Path("signed.pack")));
+	CHECK(summary.packedBytes == std::filesystem::file_size(scratch.Path("plain.pack")) + 96);
+
+	FileSystem files;
+	files.AddMount({"signed", scratch.Path("signed.pack")});
+	files.AddMount({"plain", scratch.Path("plain.pack")});
+	CHECK(files.SignerOf(0) == signer.publicKey);
+	CHECK_FALSE(files.SignerOf(1));
+	CHECK(Text(files.ReadInMount(0, "defs/goods/beer.yaml")) == Repetitive(4096));
+
+	// A seed makes its key pair again, and a key reads back from its text.
+	CHECK(Jettison::Vfs::PackSigningKeyFrom(signer.seed).publicKey == signer.publicKey);
+	CHECK(PackKeyText(signer.publicKey).size() == 64);
+	CHECK(ParsePackKey(PackKeyText(signer.publicKey)) == signer.publicKey);
+	CHECK_FALSE(ParsePackKey("not a key"));
+	CHECK_FALSE(ParsePackKey(std::string(64, 'g')));
+
+	// A mount that names a key takes a pack signed by it alone.
+	const PackSigningKey other = MakePackSigningKey();
+	FileSystem pinned;
+	pinned.AddMount({"signed", scratch.Path("signed.pack"), false, signer.publicKey});
+	CHECK_THROWS_WITH_AS(
+	    pinned.AddMount({"other", scratch.Path("signed.pack"), false, other.publicKey}),
+	    doctest::Contains("must be signed by " + PackKeyText(other.publicKey) + ", and is signed by"),
+	    std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    pinned.AddMount({"plain", scratch.Path("plain.pack"), false, signer.publicKey}),
+	    doctest::Contains("and is not signed"), std::runtime_error);
+	CHECK_THROWS_AS(
+	    pinned.AddMount({"directory", scratch.Path("assets"), false, signer.publicKey}),
+	    std::runtime_error);
+
+	// Every byte is signed: one changed in a file's bytes, the index, the key or the signature
+	// refuses the pack.
+	const std::string whole = scratch.Contents("signed.pack");
+	for (const std::size_t at : {std::size_t{100}, whole.size() - 100, whole.size() - 90, whole.size() - 1})
+	{
+		CAPTURE(at);
+		std::string changed = whole;
+		changed[at] = static_cast<char>(changed[at] ^ 1);
+		scratch.Put("changed.pack", changed);
+		FileSystem refused;
+		CHECK_THROWS_AS(refused.AddMount({"changed", scratch.Path("changed.pack")}), std::runtime_error);
+	}
+
+	// A signature cut short is refused; one cut off leaves a pack not signed, which a mount that names
+	// the key refuses.
+	scratch.Put("short.pack", whole.substr(0, whole.size() - 1));
+	FileSystem cut;
+	CHECK_THROWS_AS(cut.AddMount({"short", scratch.Path("short.pack")}), std::runtime_error);
+	scratch.Put("stripped.pack", whole.substr(0, whole.size() - 96));
+	FileSystem stripped;
+	stripped.AddMount({"stripped", scratch.Path("stripped.pack")});
+	CHECK_FALSE(stripped.SignerOf(0));
+}
+
+
+TEST_CASE("Pack: a signed pack opened again keeps its signer, or the one before it is kept")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	PackOptions options;
+	options.signer = MakePackSigningKey();
+	WritePack(scratch.Path("assets"), scratch.Path("live.pack"), options);
+	FileSystem files;
+	files.AddMount({"live", scratch.Path("live.pack")});
+
+	// Signed by another key, the new pack is not read.
+	scratch.Put("assets/defs/goods/beer.yaml", "forged beer");
+	PackOptions forged;
+	forged.signer = MakePackSigningKey();
+	WritePack(scratch.Path("assets"), scratch.Path("live.pack"), forged);
+	files.Refresh();
+	CHECK(Text(files.Read("defs/goods/beer.yaml")) == Repetitive(4096));
+	CHECK(files.SignerOf(0) == options.signer->publicKey);
+
+	// Signed by its own, it is.
+	scratch.Put("assets/defs/goods/beer.yaml", "next release's beer");
+	WritePack(scratch.Path("assets"), scratch.Path("live.pack"), options);
+	files.Refresh();
+	CHECK(Text(files.Read("defs/goods/beer.yaml")) == "next release's beer");
 }

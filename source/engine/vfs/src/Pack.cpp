@@ -3,6 +3,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <sodium.h>
 #include <zstd.h>
 
 #include <algorithm>
@@ -41,6 +42,55 @@ constexpr std::size_t kRecordSize = 4 + 1 + 8 + 8 + 8;
 // ZSTD_BLOCKSIZE_MAX (128 KiB) and takes four bytes at the least, its 3-byte header and an RLE block's
 // one byte (RFC 8878, 3.1.1.2). A size an index claims past it is refused before it is allocated.
 constexpr std::uint64_t kZstdMostPerByte = ZSTD_BLOCKSIZE_MAX / 4;
+
+// A signed pack's end: its signer's public key, then the signature of every byte before them.
+constexpr std::size_t kSignatureBytes = crypto_sign_BYTES;
+constexpr std::size_t kTrailerSize = kPackKeyBytes + kSignatureBytes;
+static_assert(kPackKeyBytes == crypto_sign_PUBLICKEYBYTES && kPackKeyBytes == crypto_sign_SEEDBYTES);
+
+// How much of a pack is read at a time as its signature is made or checked.
+constexpr std::size_t kSigningChunk = std::size_t{1} << 20;
+
+
+void StartSodium()
+{
+	static const bool started = sodium_init() >= 0;
+	if (!started)
+		throw std::runtime_error{"Vfs: libsodium could not start, so no pack can be signed or checked"};
+}
+
+
+const unsigned char *Bytes(const PackKey &key)
+{
+	return reinterpret_cast<const unsigned char *>(key.data());
+}
+
+
+// Feeds the file's first size bytes to an Ed25519ph signature's state, a chunk at a time, so a pack
+// of any size is signed or checked in bounded memory.
+void Digest(int descriptor, std::uint64_t size, crypto_sign_state &state, std::string_view name)
+{
+	std::vector<unsigned char> chunk(static_cast<std::size_t>(std::min<std::uint64_t>(size, kSigningChunk)));
+	for (std::uint64_t at = 0; at < size;)
+	{
+		const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(size - at, chunk.size()));
+		const ssize_t count = ::pread(descriptor, chunk.data(), want, static_cast<off_t>(at));
+		if (count < 0 && errno == EINTR)
+			continue;
+		if (count <= 0)
+			throw std::runtime_error{std::format(
+			    "Vfs: the pack {} could not be read for its signature: {}", name,
+			    count < 0 ? std::generic_category().message(errno) : "it is short")};
+		crypto_sign_update(&state, chunk.data(), static_cast<unsigned long long>(count));
+		at += static_cast<std::uint64_t>(count);
+	}
+}
+
+
+std::string SignerText(const std::optional<PackKey> &signer)
+{
+	return signer ? "signed by " + PackKeyText(*signer) : "not signed";
+}
 
 enum class Method : std::uint8_t
 {
@@ -180,6 +230,12 @@ class PackSource final : public Detail::Source
 	}
 
 
+	std::optional<PackKey> Signer() const override
+	{
+		return m_signer;
+	}
+
+
 	std::optional<FileInfo> Find(std::string_view virtualPath) const override
 	{
 		const Entry *entry = Lookup(virtualPath);
@@ -296,9 +352,11 @@ class PackSource final : public Detail::Source
 		const std::uint64_t indexSize = *fields.Take(8);
 		if (layout != kPackLayout)
 			Fail(std::format("its layout is {}, and this build reads {}", layout, kPackLayout));
-		if (indexOffset < kHeaderSize || indexOffset > m_fileSize ||
-		    indexSize != m_fileSize - indexOffset)
-			Fail("its index is not where its header says, at its end");
+		if (indexOffset < kHeaderSize || indexOffset > m_fileSize || indexSize > m_fileSize - indexOffset)
+			Fail("its index is not where its header says");
+		const std::uint64_t after = m_fileSize - indexOffset - indexSize;
+		if (after != 0 && after != kTrailerSize)
+			Fail("its index is not at its end, nor followed by a signature alone");
 		if (count > indexSize / kRecordSize)
 			Fail("its index is too short for the files its header counts");
 
@@ -344,6 +402,30 @@ class PackSource final : public Detail::Source
 		}
 		if (records.Left() != 0)
 			Fail("its index runs on past the files its header counts");
+		if (after == kTrailerSize)
+			CheckSignature(indexOffset + indexSize);
+	}
+
+
+	// Every byte before the signature, read again whole: what was signed is what is read from here on,
+	// unless the file is written over in place, which Refresh opens and checks again.
+	void CheckSignature(std::uint64_t signedSize)
+	{
+		const std::vector<std::byte> trailer = ReadAt(signedSize, kTrailerSize, "the signature");
+		PackKey key{};
+		std::copy_n(trailer.begin(), kPackKeyBytes, key.begin());
+		StartSodium();
+		crypto_sign_state state{};
+		crypto_sign_init(&state);
+		Digest(m_descriptor, signedSize, state, m_name);
+		if (crypto_sign_final_verify(
+		        &state, reinterpret_cast<const unsigned char *>(trailer.data() + kPackKeyBytes),
+		        Bytes(key)) != 0)
+			throw std::runtime_error{std::format(
+			    "the pack {} does not match its signature: it was changed after it was signed, or its "
+			    "signature is damaged",
+			    m_name)};
+		m_signer = key;
 	}
 
 	std::string m_name;
@@ -352,6 +434,7 @@ class PackSource final : public Detail::Source
 	std::filesystem::file_time_type m_time{};
 	std::uint64_t m_revision{0};
 	Signature m_signature;
+	std::optional<PackKey> m_signer;
 
 	// Sorted by path.
 	std::vector<Entry> m_entries;
@@ -366,8 +449,16 @@ class ReopeningPackSource final : public Detail::Source
 {
   public:
 	explicit ReopeningPackSource(std::filesystem::path pack)
-	    : m_path{std::move(pack)}, m_current{std::make_shared<const PackSource>(m_path)}
+	    : m_path{std::move(pack)}, m_current{std::make_shared<const PackSource>(m_path)},
+	      m_signer{m_current->Signer()}
 	{
+	}
+
+
+	// The signer it was mounted with, which a pack opened again must have too.
+	std::optional<PackKey> Signer() const override
+	{
+		return m_signer;
 	}
 
 
@@ -407,7 +498,12 @@ class ReopeningPackSource final : public Detail::Source
 			return;
 		try
 		{
-			m_current = std::make_shared<const PackSource>(m_path, ++m_revision);
+			auto next = std::make_shared<const PackSource>(m_path, ++m_revision);
+			if (next->Signer() != m_signer)
+				throw std::runtime_error{std::format(
+				    "it is {}, and was {} as it was mounted", SignerText(next->Signer()),
+				    SignerText(m_signer))};
+			m_current = std::move(next);
 			Core::Log(
 			    Core::Severity::Info, kVfs, "the pack {} changed and was opened again",
 			    m_path.string());
@@ -443,6 +539,7 @@ class ReopeningPackSource final : public Detail::Source
 	mutable std::shared_ptr<const PackSource> m_current;
 	mutable Signature m_refused;
 	mutable std::uint64_t m_revision{0};
+	const std::optional<PackKey> m_signer;
 };
 
 
@@ -470,7 +567,94 @@ std::vector<std::byte> Compress(ZSTD_CCtx &context, std::span<const std::byte> b
 	frame.resize(size);
 	return frame;
 }
+
+
+// Signs the pack written so far, its first size bytes, and appends its signer's key and the
+// signature.
+void AppendSignature(
+    const std::filesystem::path &pack, std::uint64_t size, const PackSigningKey &signer)
+{
+	StartSodium();
+	crypto_sign_state state{};
+	crypto_sign_init(&state);
+	{
+		const int descriptor = ::open(pack.c_str(), O_RDONLY | O_CLOEXEC);
+		if (descriptor < 0)
+			throw std::runtime_error{std::format(
+			    "Vfs: {} could not be read to sign it: {}", pack.string(),
+			    std::generic_category().message(errno))};
+		struct Closer
+		{
+			int descriptor;
+
+
+			~Closer()
+			{
+				::close(descriptor);
+			}
+		} closer{descriptor};
+		Digest(descriptor, size, state, pack.string());
+	}
+
+	std::array<unsigned char, crypto_sign_SECRETKEYBYTES> secret{};
+	std::array<unsigned char, crypto_sign_PUBLICKEYBYTES> publicKey{};
+	crypto_sign_seed_keypair(publicKey.data(), secret.data(), Bytes(signer.seed));
+	std::array<unsigned char, kSignatureBytes> signature{};
+	crypto_sign_final_create(&state, signature.data(), nullptr, secret.data());
+	sodium_memzero(secret.data(), secret.size());
+
+	std::ofstream out{pack, std::ios::binary | std::ios::app};
+	out.write(reinterpret_cast<const char *>(publicKey.data()), publicKey.size());
+	out.write(reinterpret_cast<const char *>(signature.data()), signature.size());
+	out.close();
+	if (!out)
+		throw std::runtime_error{std::format("Vfs: {} could not be signed", pack.string())};
+}
 } // namespace
+
+
+PackSigningKey PackSigningKeyFrom(const PackKey &seed)
+{
+	StartSodium();
+	PackSigningKey key{seed, {}};
+	std::array<unsigned char, crypto_sign_SECRETKEYBYTES> secret{};
+	crypto_sign_seed_keypair(
+	    reinterpret_cast<unsigned char *>(key.publicKey.data()), secret.data(), Bytes(seed));
+	sodium_memzero(secret.data(), secret.size());
+	return key;
+}
+
+
+PackSigningKey MakePackSigningKey()
+{
+	StartSodium();
+	PackKey seed{};
+	randombytes_buf(seed.data(), seed.size());
+	return PackSigningKeyFrom(seed);
+}
+
+
+std::string PackKeyText(const PackKey &key)
+{
+	std::string text(2 * kPackKeyBytes + 1, '\0');
+	sodium_bin2hex(text.data(), text.size(), Bytes(key), key.size());
+	text.pop_back();
+	return text;
+}
+
+
+std::optional<PackKey> ParsePackKey(std::string_view text)
+{
+	PackKey key{};
+	std::size_t length = 0;
+	if (text.size() != 2 * kPackKeyBytes ||
+	    sodium_hex2bin(
+	        reinterpret_cast<unsigned char *>(key.data()), key.size(), text.data(), text.size(),
+	        nullptr, &length, nullptr) != 0 ||
+	    length != kPackKeyBytes)
+		return std::nullopt;
+	return key;
+}
 
 
 std::shared_ptr<const Detail::Source> Detail::MakePackSource(const std::filesystem::path &pack)
@@ -635,6 +819,11 @@ PackSummary WritePack(
 	summary.packedBytes = offset + index.size();
 	if (!out)
 		throw std::runtime_error{std::format("Vfs: {} could not be written", partial.string())};
+	if (options.signer)
+	{
+		AppendSignature(partial, summary.packedBytes, *options.signer);
+		summary.packedBytes += kTrailerSize;
+	}
 	std::filesystem::rename(partial, pack, error);
 	if (error)
 		throw std::runtime_error{

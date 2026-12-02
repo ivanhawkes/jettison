@@ -427,3 +427,58 @@ TEST_CASE("Mounts: a data mod in the user's directory changes the content's defi
 	// The other is the pack's.
 	CHECK(definitions.Find<Audio::EventSound>("opened")->volume == 1.0f);
 }
+
+
+TEST_CASE("Mounts: a signed mod's key is pinned in the list, and a pack of it signed otherwise is left out")
+{
+	const Scratch scratch;
+	scratch.Put("assets/defs/goods/beer.yaml", "version: 1\n");
+	scratch.Put("mod-source/defs/goods/mead.yaml", "version: 1\n");
+	const std::filesystem::path pack = scratch.Path("user/mods/mead.pack");
+	const std::filesystem::path list = scratch.Path("config/mods.yaml");
+	Vfs::PackOptions author;
+	author.signer = Vfs::MakePackSigningKey();
+	Vfs::WritePack(scratch.Path("mod-source"), pack, author);
+	const auto mountsOf = [&]
+	{
+		Vfs::FileSystem files;
+		App::MountAssets(files, scratch.Path("assets"), {}, scratch.Path("user"), list);
+		return NamesOf(files);
+	};
+	const std::vector<std::string> withMead{"engine", "mod:mead", "user"};
+	const std::vector<std::string> without{"engine", "user"};
+
+	// Its first mount pins the key, and the author's next release mounts.
+	CHECK(mountsOf() == withMead);
+	App::RegisterModTypes();
+	const auto keyOf = [&]
+	{ return Serialise::YamlArchive::Read<App::ModList>(ReadFile(list), {1}).mods.at(0).key; };
+	CHECK(keyOf() == Vfs::PackKeyText(author.signer->publicKey));
+	Vfs::WritePack(scratch.Path("mod-source"), pack, author);
+	CHECK(mountsOf() == withMead);
+
+	// Another's signature, or none, is left out, and the pin kept.
+	Vfs::PackOptions forger;
+	forger.signer = Vfs::MakePackSigningKey();
+	Vfs::WritePack(scratch.Path("mod-source"), pack, forger);
+	{
+		const Reported reported;
+		CHECK(mountsOf() == without);
+		CHECK(reported.Contains("must be signed by " + keyOf()));
+		CHECK(reported.Contains("which its player removes to take another signer"));
+	}
+	Vfs::WritePack(scratch.Path("mod-source"), pack);
+	CHECK(mountsOf() == without);
+	CHECK(keyOf() == Vfs::PackKeyText(author.signer->publicKey));
+
+	// A key that is not one is said; with the key removed, the pack mounts and is not pinned.
+	scratch.Put("config/mods.yaml", "version: 1\nmods:\n  - {mod: mead, key: nonsense}\n");
+	{
+		const Reported reported;
+		CHECK(mountsOf() == without);
+		CHECK(reported.Contains("'nonsense', is not a key"));
+	}
+	scratch.Put("config/mods.yaml", "version: 1\nmods:\n  - {mod: mead}\n");
+	CHECK(mountsOf() == withMead);
+	CHECK(keyOf().empty());
+}

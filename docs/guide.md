@@ -147,12 +147,15 @@ Give players `mymod.pack` alone, to put in their mods directory: for the engine'
 the end of the player's `mods.yaml`, enabled, where the player orders and enables mods
 ([the player's mod list](files-and-mods.md#the-players-mod-list)).
 
+Sign it, so your players' games take your next release and no one else's: make a key once with
+`jettison_pack --new-key ~/mymod.key`, keep the file outside the mod and to yourself, and pass
+`--sign ~/mymod.key` each time you pack ([signed packs](files-and-mods.md#signed-packs)).
+
 ### What is not there yet
 
 - No prebuilt SDK, so building the pack tool and a script needs the engine built from source:
   [J18](roadmap.md#j18), [installing](build-and-gates.md#installing-not-yet-supported).
-- A file stored uncompressed in a pack is not checked, and the pack is not signed as a whole:
-  [J19](roadmap.md#j19).
+- A file stored uncompressed in a pack not signed is not checked as it is read.
 
 ## Composing a game on the engine
 

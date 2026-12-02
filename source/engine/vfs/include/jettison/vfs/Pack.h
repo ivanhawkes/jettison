@@ -1,9 +1,12 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Jettison::Vfs
@@ -21,9 +24,36 @@ namespace Jettison::Vfs
 //   data     every file's bytes, as stored, in the index's order
 //   index    for each file: u32 path length, the path (a valid virtual path), u8 method (0 stored,
 //            1 zstd), u64 offset of its bytes, u64 their size as stored, u64 its size
+//   signature, in a signed pack alone: the signer's Ed25519 public key (32 bytes), then the Ed25519ph
+//            signature (64 bytes) of every byte before it
 // The index is sorted by path, each once, and every file's bytes lie between the header and the
-// index; a pack that breaks any of this is refused as it is mounted.
+// index; a pack that breaks any of this, or whose signature does not match its bytes, is refused as
+// it is mounted (docs/files-and-mods.md, "Signed packs").
 inline constexpr std::uint32_t kPackLayout = 1;
+
+inline constexpr std::size_t kPackKeyBytes = 32;
+
+// An Ed25519 public key, which a signed pack names as its signer, or the seed its secret is made from.
+using PackKey = std::array<std::byte, kPackKeyBytes>;
+
+// What signs a pack: an Ed25519 key pair made from its seed, which is all its author keeps secret.
+struct PackSigningKey
+{
+	PackKey seed{};
+	PackKey publicKey{};
+};
+
+// A new key pair from a random seed.
+PackSigningKey MakePackSigningKey();
+
+// The key pair the seed makes, the same every time.
+PackSigningKey PackSigningKeyFrom(const PackKey &seed);
+
+// A key as 64 lower-case hexadecimal digits, as a player's mod list and a key file hold it.
+std::string PackKeyText(const PackKey &key);
+
+// The key the text holds, in PackKeyText's form, or nothing for text that is not one.
+std::optional<PackKey> ParsePackKey(std::string_view text);
 
 struct PackOptions
 {
@@ -41,6 +71,10 @@ struct PackOptions
 	// read in ranges, which a compressed one is read whole for (FileSystem::ReadRange), as a model's
 	// meshlet page file is a page at a time (docs/rendering.md, "Streaming meshlets").
 	std::vector<std::string> storedSuffixes{".meshlets"};
+
+	// Signs the pack as a whole with the key when set, so a mount names who signed it and refuses it
+	// changed since (FileSystem::SignerOf).
+	std::optional<PackSigningKey> signer{};
 };
 
 struct PackSummary
