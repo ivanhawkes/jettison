@@ -258,7 +258,7 @@ run_app() {
 		[ "$ground_status" -ne 0 ] || ground_status=1
 		status=$ground_status
 	fi
-	# The transmission bench without the sequence, from the directories, its refractive balls hidden
+	# The transmission bench without the sequence, packed as the scenes are, its refractive balls hidden
 	# until the frame refraction_frame names and the run ended by a screenshot once they have loaded:
 	# the run that makes the opaque copy, which the check below reads apart from the runs above.
 	echo "smoke-test: the transmission bench, its balls shown at frame $refraction_frame"
@@ -269,6 +269,7 @@ run_app() {
 	for word in "$@"; do
 		[ "$word" = --smoke-test ] || refraction_command+=("$word")
 	done
+	[ "$packed" -eq 0 ] || refraction_command+=(--assets "$PWD/$pack" --content "$PWD/$content")
 	if ! "${refraction_command[@]}" --scene "$scenes/transmission.yaml" --run "layer effects off" \
 		--run "@$refraction_frame layer effects on" --screenshot "$refraction_shot" --user-dir "$refraction_user" 2>&1 |
 		tee -a "$app_log" "$refraction_log"; then
@@ -352,12 +353,12 @@ if [ -n "${refraction_log:-}" ] && [ -f "${refraction_log:-}" ]; then
 fi
 
 # A packed run proves what it read: the engine's assets a pack and the content a pack over them,
-# described by its mod.yaml, each said by the shell as it starts, once a scene.
+# described by its mod.yaml, each said by the shell as it starts, once a scene and once by the bench.
 if [ "$packed" -eq 1 ] && [ -n "${app_log:-}" ]; then
 	for said in "engine: the pack " "base: the pack " "The content is Jettison test content 1.0.0"; do
 		count=$(grep -cF "$said" "$app_log" || true)
-		if [ "${count:-0}" -ne "${#smoke_scenes[@]}" ]; then
-			echo "smoke-test: FAIL (the packed run said '$said' $count times, not once a scene)" >&2
+		if [ "${count:-0}" -ne $((${#smoke_scenes[@]} + 1)) ]; then
+			echo "smoke-test: FAIL (the packed run said '$said' $count times, not once a scene and the bench)" >&2
 			status=1
 		fi
 	done
