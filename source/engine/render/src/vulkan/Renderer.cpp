@@ -1990,8 +1990,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    float levelFade = entry.from == kNoLevel
 			                          ? 1.0f
 			                          : FadeIn(entry.changed, m_presentationTime, m_fadeInSeconds);
-			    if (levelFade >= 1.0f || entry.from == level || entry.from < draw.model->FinestLoaded() ||
-			        draw.Deformed())
+			    if (levelFade >= 1.0f || entry.from == level ||
+			        entry.from < draw.model->FinestLoaded() || draw.Deformed())
 			    {
 				    entry.from = kNoLevel;
 				    entry.changed = kShownWhole;
@@ -2041,8 +2041,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			m_entityLods[drawIndex].shown = kShownWhole;
 		}
 		else if (
-		    from == kNoLevel ||
-		    (opaque(drawIndex, from) && opaque(drawIndex, m_drawLods[drawIndex])))
+		    from == kNoLevel || (opaque(drawIndex, from) && opaque(drawIndex, m_drawLods[drawIndex])))
 			continue;
 		m_drawFromLods[drawIndex] = kNoLevel;
 		m_drawLevelFades[drawIndex] = 1.0f;
@@ -2441,7 +2440,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    GpuInstance &packed = m_instanceScratch[instance];
 			    packed = PackInstance(
 			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), outgoing ? fade : std::min(fade, level));
+			        ObjectId(drawIndex, m_drawOutlines[drawIndex]),
+			        outgoing ? fade : std::min(fade, level));
 			    if (outgoing)
 				    packed.fadeFrom = level;
 		    }
