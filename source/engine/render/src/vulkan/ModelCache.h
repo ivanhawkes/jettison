@@ -122,8 +122,9 @@ class ModelCache
 	std::uint64_t FixedBytes() const;
 
 	// The models the mesh draws this frame, one for each of its file's meshes, or one for a shape:
-	// null while its file loads for the first time, and after it failed, which the resource manager
-	// reports.
+	// null while its file loads for the first time, and its library materials with their textures
+	// (MaterialCache::Prefetch), so it is first drawn whole and fades in as one, and after it failed,
+	// which the resource manager reports.
 	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
 
 	// Resolve for many meshes, into sets in their order: the files' models already asked for are
@@ -148,6 +149,10 @@ class ModelCache
 	{
 		Resource::ResourceHandle<ModelSet> handle;
 		std::uint64_t resolvedFrame{0};
+
+		// Its library materials and their textures have loaded or failed, once; a reload that names
+		// others draws its model's own for a primitive until they have.
+		bool materialsSettled{false};
 	};
 	struct ShapeModel
 	{
@@ -163,6 +168,9 @@ class ModelCache
 		Buffer meshletBuffer{};
 		std::vector<std::uint32_t> meshletSlots{};
 	};
+
+	// The file's models, once its library materials have settled (Prefetch), else null.
+	const ModelSet *Settled(FileModel &file);
 
 	// The models' buffers and own materials into the queues, as of this frame.
 	void Retire(ModelSet &models);

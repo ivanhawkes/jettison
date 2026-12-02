@@ -119,6 +119,11 @@ class MaterialCache
 	    const RenderState &sceneState, const RenderState &transparentState,
 	    const RenderState &refractiveState, bool meshlets);
 
+	// Registers the texture and material loaders, as Init does, without its device objects or its
+	// programs: for a test of what loads through them, where a material's program does not build and
+	// it falls back.
+	void RegisterLoaders();
+
 	VkDescriptorSet GetTextureSet() const
 	{
 		return m_textureSet;
@@ -248,8 +253,6 @@ class MaterialCache
 		PipelineRef pipeline;
 		PipelineRef meshletPipeline;
 	};
-
-	void RegisterLoaders();
 
 	// The named material at the path, asked for on first use, marked resolved this frame.
 	NamedMaterial &Named(const std::string &virtualPath);

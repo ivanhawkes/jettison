@@ -222,7 +222,23 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 		found = m_files.emplace(mesh.model, FileModel{m_resources.Load<ModelSet>(mesh.model), m_frame})
 		            .first;
 	found->second.resolvedFrame = m_frame;
-	return m_resources.TryGet(found->second.handle);
+	return Settled(found->second);
+}
+
+
+const ModelSet *ModelCache::Settled(FileModel &file)
+{
+	const ModelSet *pSet = m_resources.TryGet(file.handle);
+	if (pSet == nullptr || file.materialsSettled)
+		return pSet;
+	bool settled = true;
+	for (const std::unique_ptr<Model> &pModel : pSet->meshes)
+		if (pModel)
+			for (const ModelPrimitive &primitive : pModel->m_primitives)
+				if (!primitive.material.empty())
+					settled = m_materials.Prefetch(primitive.material) && settled;
+	file.materialsSettled = settled;
+	return settled ? pSet : nullptr;
 }
 
 
@@ -247,7 +263,8 @@ void ModelCache::ResolveAll(
 				    if (const auto entry = m_files.find(meshes[index]->model); entry != m_files.end())
 				    {
 					    found[index] = &entry->second;
-					    sets[index] = m_resources.TryGet(entry->second.handle);
+					    if (entry->second.materialsSettled)
+						    sets[index] = m_resources.TryGet(entry->second.handle);
 				    }
 		    }
 	    });
@@ -259,6 +276,8 @@ void ModelCache::ResolveAll(
 			continue;
 		}
 		found[index]->resolvedFrame = m_frame;
+		if (sets[index] == nullptr)
+			sets[index] = Settled(*found[index]);
 	}
 }
 
@@ -275,16 +294,7 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 	const Resource::Status status = m_resources.StatusOf(found->second.handle);
 	if (status != Resource::Status::Ready)
 		return status == Resource::Status::Failed;
-
-	// Its library materials and their textures load with it, so no primitive draws the default for
-	// the frames they take.
-	bool settled = true;
-	for (const std::unique_ptr<Model> &pModel : m_resources.TryGet(found->second.handle)->meshes)
-		if (pModel)
-			for (const ModelPrimitive &primitive : pModel->m_primitives)
-				if (!primitive.material.empty())
-					settled = m_materials.Prefetch(primitive.material) && settled;
-	return settled;
+	return Settled(found->second) != nullptr;
 }
 
 

@@ -94,7 +94,7 @@ needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
 Placed by the user on 2026-12-02, each in its own lane: what loads late fades in, [J71](#j71), its
-first step done ([J71a](history.md#j71a)), and authored levels of detail, [J77](#j77), done in two steps
+first step done ([J71a](history.md#j71a)), and its textures' ([J71c](history.md#j71c)), and authored levels of detail, [J77](#j77), done in two steps
 ([J77a](history.md#j77a), [J77b](history.md#j77b)).
 
 **Next.** Placed by the user on 2026-12-01, as one group: the CPU's share of the frame, [J72](history.md#j72),
@@ -447,14 +447,16 @@ fades in over a few frames rather than appearing at once, so pop-in distracts le
 user the same day right after [J43](history.md#j43), and taken up on 2026-12-02 with J77. Its first
 step, [J71a](history.md#j71a), is done: a draw first drawn after its scene is shown fades in by a
 dither, by meshlets and indexed, over a time, off in the reference frames
-([fading in what loads late](rendering.md#fading-in-what-loads-late)). Left:
+([fading in what loads late](rendering.md#fading-in-what-loads-late)); and so is
+[J71c](history.md#j71c)'s for textures: a model is not drawn till its library materials' textures
+are in, so it fades in whole. Left:
 
 - **J71b, finer levels.** A streamed page's finer level ([J43](history.md#j43)), and an indexed
   level that loads, cross-faded from the coarser one by complementary dithers, rather than swapped
   in one frame: today the meshlets' cut takes a page the frame it is placed, for every instance.
-- **J71c, textures.** A material whose textures arrive after its draw is shown, drawn till then as
-  its model's own ([the material library](rendering.md#the-material-library)), cross-faded to it, so a
-  material sharpens rather than snaps; a finer mip level that arrives, once [J79](#j79) streams them.
+- **J71c's rest, mips.** A finer mip level that arrives, once [J79](#j79) streams them, cross-faded
+  so a material sharpens rather than snaps. J71c's first half is done
+  ([J71c](history.md#j71c)): a model is drawn once its library materials' textures are in.
 
 **Why.** A model or texture that appears in one frame draws the eye to it, away from what the
 player is doing; a short fade reads as the world settling. The prefetch's full fade hides the

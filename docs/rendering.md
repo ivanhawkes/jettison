@@ -761,8 +761,14 @@ fragment stage, so a fading draw's shadow is whole from its first frame. A tempo
 
 The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
 the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on, with the depth
-prepass, to catch the generated asteroid half faded in by meshlets and indexed (`scene/fade-in.yaml`). A finer level arriving and a material's
-textures arriving are not yet faded ([J71](roadmap.md#j71)).
+prepass, to catch the generated asteroid half faded in by meshlets and indexed (`scene/fade-in.yaml`).
+
+A model file's meshes are not drawn until the library materials its primitives bind, and their
+textures, have loaded or failed (`ModelCache::Resolve`), as the prefetch waits for them, so a model
+that loads late fades in whole rather than showing its own materials and then snapping to the
+library's; it is held once, so a reload that binds other materials draws its own for a primitive
+until they load. A finer level arriving, and a finer mip once [J79](roadmap.md#j79) streams them,
+are not yet faded ([J71](roadmap.md#j71)).
 
 Textures decode on the I/O worker with no device (`render/Texture.h`):
 

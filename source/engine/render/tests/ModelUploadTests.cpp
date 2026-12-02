@@ -114,6 +114,7 @@ TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slo
 	Animation::RegisterRigLoader(manager);
 	PipelineCache pipelines{device.context, files};
 	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	materials.RegisterLoaders();
 	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
 	cache.Init(true, kPoolSlots);
 
@@ -165,12 +166,20 @@ TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slo
 
 	// A model added after them takes an idle one's slot, and draws by meshlets; the one still drawn
 	// keeps its own, loaded all along.
+	// Loaded in two updates, it is not drawn till its library materials and their textures have
+	// settled too, here failed, as the test builds no programs.
 	drawn.push_back(kBeyondPool);
 	step(drawn);
 	step(drawn);
+	Scene::MeshComponent beyond;
+	beyond.model = kBeyondPool;
+	CHECK(cache.Resolve(beyond) == nullptr);
+	for (int update = 0; update < 100 && cache.Resolve(beyond) == nullptr; ++update)
+		step(drawn);
 	CHECK(drawsByMeshlets(kBeyondPool));
 	CHECK(drawsByMeshlets(kModels.front()));
 	CHECK(usedSlots() == kPoolSlots);
 
 	cache.Destroy();
+	materials.Destroy();
 }
