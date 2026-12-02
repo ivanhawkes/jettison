@@ -2793,8 +2793,8 @@ void Renderer::SetFadeInSeconds(float seconds)
 		throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
 
 	// Each draw fading in, each change of level and each meshlet cut cross-fading, is placed back in
-	// time so it is as far in at the new length; at 0 it is whole. One already whole is latched (SelectLods), and one
-	// not yet drawn has no time.
+	// time so it is as far in at the new length; at 0 it is whole. One already whole is latched
+	// (SelectLods), and one not yet drawn has no time.
 	for (EntityLod &entry : m_entityLods)
 	{
 		entry.shown = RetimeFade(entry.shown, m_presentationTime, m_fadeInSeconds, seconds);

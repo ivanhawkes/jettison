@@ -520,8 +520,8 @@ double RetimeFade(double since, double now, float from, float to)
 
 
 LevelChange ChangeLevel(
-    const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now,
-    double begins, float seconds, bool deformed)
+    const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now, double begins,
+    float seconds, bool deformed)
 {
 	LevelChange next{level, last.from, last.changed};
 	if (last.drawn != kNoLevel && last.drawn != level)

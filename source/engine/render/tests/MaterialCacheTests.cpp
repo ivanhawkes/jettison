@@ -111,7 +111,8 @@ struct ProbeLayouts
 		textureInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
 		textureInfo.bindingCount = static_cast<std::uint32_t>(textureBindings.size());
 		textureInfo.pBindings = textureBindings.data();
-		REQUIRE(vkCreateDescriptorSetLayout(handle, &textureInfo, nullptr, &textureLayout) == VK_SUCCESS);
+		REQUIRE(
+		    vkCreateDescriptorSetLayout(handle, &textureInfo, nullptr, &textureLayout) == VK_SUCCESS);
 		const std::array<VkDescriptorSetLayout, 2> sets{frameLayout, textureLayout};
 		VkPipelineLayoutCreateInfo layoutInfo{};
 		layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;

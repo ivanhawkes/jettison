@@ -299,8 +299,8 @@ struct LevelChange
 // that goes back to the level being faded from keeps the pixels each draws; and a third waits, the
 // pair drawn on, till the change under way is done, unless the level drawn is no longer loaded.
 LevelChange ChangeLevel(
-    const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now,
-    double begins, float seconds, bool deformed);
+    const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now, double begins,
+    float seconds, bool deformed);
 
 // The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
 // start, its body's place in the frame's list of them (0 for none), its object ID, where its wrinkle

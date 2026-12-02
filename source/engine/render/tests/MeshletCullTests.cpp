@@ -451,7 +451,8 @@ TEST_CASE("Meshlet streaming: a cut that changes cross-fades from the one before
 }
 
 
-TEST_CASE("Meshlet streaming: a full pool asks for no page that a page held for a fade leaves no room for")
+TEST_CASE(
+    "Meshlet streaming: a full pool asks for no page that a page held for a fade leaves no room for")
 {
 	// Three groups, each one meshlet on its own page, each refining the one before: page 0 pinned.
 	auto chain = std::make_shared<MeshletCullTables>();
@@ -473,8 +474,8 @@ TEST_CASE("Meshlet streaming: a full pool asks for no page that a page held for 
 	const auto later = residency.Add(map, 0);
 	REQUIRE(earlier);
 	REQUIRE(later);
-	const auto feed = [&](MeshletResidency::ModelId id, std::uint32_t stamp, std::uint32_t used,
-	                      std::uint32_t wanted)
+	const auto feed =
+	    [&](MeshletResidency::ModelId id, std::uint32_t stamp, std::uint32_t used, std::uint32_t wanted)
 	{
 		std::array<std::uint32_t, 6> words{};
 		for (std::uint32_t page = 0; page < used; ++page)
