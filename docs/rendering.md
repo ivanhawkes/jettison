@@ -914,7 +914,11 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
 
 - **Morph targets.** Each primitive's targets are kept on every level, as its vertices are, their
   `POSITION`, `NORMAL` and `TANGENT` deltas remapped with the vertices wherever the cook moves them,
-  a sparse source's read whole, so the cooked file has no sparse accessor. A target without tangent
+  a sparse source's read whole. Each is written sparse where that is less for a reader to hold (its
+  moved vertices' indices and their deltas packed, not compressed, with no view below them), dense
+  otherwise, and the reader counts it by what it holds, so a MetaHuman's 737 shapes, an eighth of its
+  head's vertices each, fit ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)). A
+  target without tangent
   deltas, as Blender exports by default, is given them where the primitive has tangents: MikkTSpace's
   tangents of the target's shape less the base's, both made over the primitive's vertices as they are,
   a vertex MikkTSpace would split on the shape alone taking the first. A target's `POSITION` is float,

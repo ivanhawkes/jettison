@@ -7,6 +7,9 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <dna/BinaryStreamReader.h>
+#include <dna/BinaryStreamWriter.h>
+
 #include <GLFW/glfw3.h>
 #include <enet/enet.h>
 #include <entt/entt.hpp>
@@ -121,6 +124,24 @@ TEST_CASE("fastgltf and its simdjson")
 	fastgltf::Parser parser;
 	auto asset = parser.loadGltfJson(data.get(), {});
 	REQUIRE(asset.error() == fastgltf::Error::None);
+}
+
+
+TEST_CASE("OpenRigLogic's DNA library writes and reads a DNA in memory")
+{
+	auto stream = dna::makeScoped<dna::MemoryStream>();
+	{
+		auto writer = dna::makeScoped<dna::BinaryStreamWriter>(stream.get());
+		writer->setJointName(0, "root");
+		writer->write();
+	}
+	REQUIRE(dna::Status::isOk());
+	stream->seek(0);
+	auto reader = dna::makeScoped<dna::BinaryStreamReader>(stream.get());
+	reader->read();
+	REQUIRE(dna::Status::isOk());
+	REQUIRE(reader->getJointCount() == 1);
+	CHECK(std::string_view{reader->getJointName(0).c_str()} == "root");
 }
 
 

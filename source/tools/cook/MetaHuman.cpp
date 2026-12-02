@@ -1,0 +1,733 @@
+#include "MetaHuman.h"
+
+#include <dna/BinaryStreamReader.h>
+#include <dna/Reader.h>
+#include <fastgltf/core.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <yaml-cpp/yaml.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <set>
+#include <span>
+#include <stdexcept>
+#include <utility>
+
+#include <jettison/core/Log.h>
+#include <jettison/geometry/MaterialValues.h>
+
+namespace Jettison::Cook
+{
+namespace
+{
+namespace fs = std::filesystem;
+
+constexpr Core::Category kCook{"cook"};
+
+// The influences the cooked vertex holds (JOINTS_0 and JOINTS_1), four a set.
+constexpr std::size_t kMaxInfluences = 8;
+
+constexpr std::size_t kInfluencesPerSet = 4;
+
+constexpr float kMetresPerCentimetre = 0.01f;
+
+// What ends a DNA mesh's name after the name its source binds a material by: head_lod0_mesh.
+constexpr std::string_view kLevelMark = "_lod";
+
+// The finest level, the only one read until a model carries its own levels (J77).
+constexpr std::uint16_t kFinestLevel = 0;
+
+// Every view starts on a word, the alignment of every component type written here.
+constexpr std::size_t kWordBytes = 4;
+
+
+std::runtime_error Error(const std::string &path, std::string_view what)
+{
+	return std::runtime_error(std::format("{}: {}", path, what));
+}
+
+
+std::string JsonString(std::string_view text)
+{
+	std::string out = "\"";
+	for (const char ch : text)
+	{
+		if (ch == '"' || ch == '\\')
+			out += '\\';
+		if (static_cast<unsigned char>(ch) < ' ')
+			out += std::format("\\u{:04x}", static_cast<unsigned>(ch));
+		else
+			out += ch;
+	}
+	return out + "\"";
+}
+
+
+bool Finite(const glm::vec3 &value)
+{
+	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+
+// The DNA, read to its finest level's geometry in glTF's axes and rotation order, closed with it.
+class Dna
+{
+  public:
+	Dna(const fs::path &file, std::string name) : m_name{std::move(name)}
+	{
+		// The library asserts, rather than refuse, on a file it cannot open (OpenRigLogic 5.8, its
+		// status registry, found 2026-12-02), so one it cannot is refused first.
+		std::error_code error;
+		if (!fs::is_regular_file(file, error) || !std::ifstream{file, std::ios::binary})
+			throw std::runtime_error(
+			    std::format("{} does not read: it is not a file it can open", m_name));
+		m_pStream = dna::makeScoped<dna::FileStream>(
+		    file.string().c_str(), dna::FileStream::AccessMode::Read,
+		    dna::FileStream::OpenMode::Binary);
+		dna::Configuration config;
+		config.layer = dna::DataLayer::Geometry;
+		config.maxLOD = kFinestLevel;
+		config.minLOD = kFinestLevel;
+		config.coordinateSystemTransformPolicy = dna::CoordinateSystemTransformPolicy::Transform;
+		config.coordinateSystem = {dna::Direction::left, dna::Direction::up, dna::Direction::front};
+		config.rotationSequence = dna::RotationSequence::xyz;
+		config.faceWindingOrder = dna::FaceWindingOrder::ccw;
+		m_pReader = dna::makeScoped<dna::BinaryStreamReader>(m_pStream.get(), config);
+		m_pReader->read();
+		if (!dna::Status::isOk())
+			throw std::runtime_error(
+			    std::format("{} does not read: {}", m_name, dna::Status::get().message));
+	}
+
+
+	const dna::Reader &operator*() const
+	{
+		return *m_pReader;
+	}
+
+
+	const dna::Reader *operator->() const
+	{
+		return m_pReader.get();
+	}
+
+
+	const std::string &Name() const
+	{
+		return m_name;
+	}
+
+  private:
+	std::string m_name;
+	pma::ScopedPtr<dna::FileStream> m_pStream;
+	pma::ScopedPtr<dna::BinaryStreamReader> m_pReader;
+};
+
+
+std::string_view Text(dna::StringView text)
+{
+	return {text.c_str(), text.size()};
+}
+
+
+struct Joint
+{
+	std::string name;
+	std::optional<std::size_t> parent;
+	glm::vec3 translation{0.0f};
+	glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
+
+// What a DNA's joints are in the model: each one's node, and where its own neutral pose puts it.
+struct DnaJoints
+{
+	std::vector<std::size_t> nodes;
+	std::vector<glm::mat4> inverseBinds;
+};
+
+
+class Builder
+{
+  public:
+	explicit Builder(std::string path) : m_path{std::move(path)}
+	{
+	}
+
+
+	std::size_t AddView(std::span<const std::byte> bytes)
+	{
+		m_bytes.resize((m_bytes.size() + kWordBytes - 1) / kWordBytes * kWordBytes);
+		fastgltf::BufferView view{};
+		view.bufferIndex = 0;
+		view.byteOffset = m_bytes.size();
+		view.byteLength = bytes.size();
+		m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
+		m_asset.bufferViews.push_back(std::move(view));
+		return m_asset.bufferViews.size() - 1;
+	}
+
+
+	template <typename T>
+	std::size_t Add(
+	    std::span<const T> values, fastgltf::AccessorType type, fastgltf::ComponentType componentType)
+	{
+		fastgltf::Accessor accessor{};
+		accessor.bufferViewIndex = AddView(std::as_bytes(values));
+		accessor.count = values.size();
+		accessor.type = type;
+		accessor.componentType = componentType;
+		m_asset.accessors.push_back(std::move(accessor));
+		return m_asset.accessors.size() - 1;
+	}
+
+
+	// glTF requires a position's bounds, a morph target's included.
+	void Bound(std::size_t accessor, const glm::vec3 &low, const glm::vec3 &high)
+	{
+		auto min = fastgltf::AccessorBoundsArray::ForType<double>(3);
+		auto max = fastgltf::AccessorBoundsArray::ForType<double>(3);
+		for (glm::length_t axis = 0; axis < 3; ++axis)
+		{
+			min.data<double>()[axis] = double{low[axis]};
+			max.data<double>()[axis] = double{high[axis]};
+		}
+		m_asset.accessors[accessor].min = std::move(min);
+		m_asset.accessors[accessor].max = std::move(max);
+	}
+
+
+	// The joints of one DNA: those another DNA has named already are that DNA's nodes, the rest new
+	// nodes under their parents'.
+	DnaJoints AddJoints(const Dna &file, float scale)
+	{
+		const dna::Reader &reader = *file;
+		const std::uint16_t count = reader.getJointCount();
+		const bool degrees = reader.getRotationUnit() == dna::RotationUnit::degrees;
+		DnaJoints joints;
+		joints.nodes.reserve(count);
+		std::vector<glm::mat4> world(count);
+		std::set<std::string, std::less<>> named;
+		for (std::uint16_t index = 0; index < count; ++index)
+		{
+			const std::string name{Text(reader.getJointName(index))};
+			if (!named.insert(name).second)
+				throw Error(m_path, std::format("{} names joint {} twice", file.Name(), name));
+			const std::uint16_t parent = reader.getJointParentIndex(index);
+			if (parent > index)
+				throw Error(
+				    m_path, std::format("{}: joint {}'s parent comes after it", file.Name(), name));
+			const dna::Vector3 at = reader.getNeutralJointTranslation(index);
+			const dna::Vector3 turn = reader.getNeutralJointRotation(index);
+			const glm::vec3 translation = glm::vec3{at.x, at.y, at.z} * scale;
+			glm::vec3 angles{turn.x, turn.y, turn.z};
+			if (degrees)
+				angles = glm::radians(angles);
+			if (!Finite(translation) || !Finite(angles))
+				throw Error(
+				    m_path,
+				    std::format("{}: joint {}'s neutral pose is not finite", file.Name(), name));
+
+			// The DNA's xyz order turns about X first, then Y, then Z: checked on a MetaHuman, whose
+			// joints so placed lie within 2 cm on average of the vertices each carries most of.
+			const glm::quat rotation = glm::angleAxis(angles.z, glm::vec3{0.0f, 0.0f, 1.0f}) *
+			                           glm::angleAxis(angles.y, glm::vec3{0.0f, 1.0f, 0.0f}) *
+			                           glm::angleAxis(angles.x, glm::vec3{1.0f, 0.0f, 0.0f});
+			const glm::mat4 local =
+			    glm::translate(glm::mat4{1.0f}, translation) * glm::mat4_cast(rotation);
+			world[index] = parent == index ? local : world[parent] * local;
+			joints.inverseBinds.push_back(glm::inverse(world[index]));
+			if (const auto found = m_jointNodes.find(name); found != m_jointNodes.end())
+			{
+				joints.nodes.push_back(found->second);
+				continue;
+			}
+			const std::optional<std::size_t> parentNode =
+			    parent == index ? std::nullopt : std::optional{joints.nodes[parent]};
+			m_joints.push_back({name, parentNode, translation, rotation});
+			m_jointNodes.emplace(name, m_joints.size() - 1);
+			joints.nodes.push_back(m_joints.size() - 1);
+		}
+		return joints;
+	}
+
+
+	std::size_t AddSkin(const DnaJoints &joints)
+	{
+		fastgltf::Skin skin{};
+		skin.joints.assign(joints.nodes.begin(), joints.nodes.end());
+		skin.inverseBindMatrices = Add<glm::mat4>(
+		    joints.inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
+		m_asset.skins.push_back(std::move(skin));
+		return m_asset.skins.size() - 1;
+	}
+
+
+	void AddMeshes(
+	    const Dna &file, std::size_t skin, float scale,
+	    const std::map<std::string, std::size_t, std::less<>> &materials, std::set<std::string> &bound)
+	{
+		for (const std::uint16_t mesh : file->getMeshIndicesForLOD(kFinestLevel))
+			AddMesh(file, mesh, skin, scale, materials, bound);
+	}
+
+
+	void AddMaterial(const std::string &name)
+	{
+		fastgltf::Material material{};
+		material.name = name;
+		material.pbrData.metallicFactor = Geometry::kDefaultMetallic;
+		material.pbrData.roughnessFactor = Geometry::kDefaultRoughness;
+		m_asset.materials.push_back(std::move(material));
+	}
+
+
+	std::vector<std::byte> Export(const std::string &name)
+	{
+		const std::size_t meshNodes = m_asset.nodes.size();
+		std::vector<std::size_t> rootChildren;
+		for (const Joint &joint : m_joints)
+		{
+			fastgltf::Node node{};
+			node.name = joint.name;
+			fastgltf::TRS transform{};
+			transform.translation = {joint.translation.x, joint.translation.y, joint.translation.z};
+			transform.rotation = fastgltf::math::fquat{
+			    joint.rotation.x, joint.rotation.y, joint.rotation.z, joint.rotation.w};
+			node.transform = transform;
+			m_asset.nodes.push_back(std::move(node));
+		}
+
+		// The mesh nodes were added first; the joints follow them.
+		for (fastgltf::Skin &skin : m_asset.skins)
+			for (std::size_t &joint : skin.joints)
+				joint += meshNodes;
+		for (std::size_t index = 0; index < m_joints.size(); ++index)
+		{
+			if (const auto parent = m_joints[index].parent)
+				m_asset.nodes[meshNodes + *parent].children.push_back(meshNodes + index);
+			else
+				rootChildren.push_back(meshNodes + index);
+		}
+		for (std::size_t index = 0; index < meshNodes; ++index)
+			rootChildren.push_back(index);
+		fastgltf::Node root{};
+		root.name = name;
+		root.children = std::move(rootChildren);
+		m_asset.nodes.push_back(std::move(root));
+
+		fastgltf::Buffer buffer{};
+		buffer.byteLength = m_bytes.size();
+		buffer.data = fastgltf::sources::Vector{std::move(m_bytes)};
+		m_asset.buffers.push_back(std::move(buffer));
+		m_asset.scenes.push_back({{m_asset.nodes.size() - 1}, name});
+		m_asset.defaultScene = 0;
+
+		fastgltf::Exporter exporter;
+		exporter.setUserPointer(&m_meshExtras);
+		exporter.setExtrasWriteCallback(
+		    [](std::size_t index, fastgltf::Category category,
+		       void *pUser) -> std::optional<std::string>
+		    {
+			    if (category != fastgltf::Category::Meshes)
+				    return std::nullopt;
+			    const std::string &extras =
+			        (*static_cast<const std::vector<std::string> *>(pUser))[index];
+			    return extras.empty() ? std::nullopt : std::optional{extras};
+		    });
+		auto written = exporter.writeGltfBinary(m_asset);
+		if (written.error() != fastgltf::Error::None)
+			throw Error(
+			    m_path,
+			    std::format(
+			        "fastgltf could not write it ({})", fastgltf::getErrorMessage(written.error())));
+		return std::move(written.get().output);
+	}
+
+  private:
+	void AddMesh(
+	    const Dna &file, std::uint16_t mesh, std::size_t skin, float scale,
+	    const std::map<std::string, std::size_t, std::less<>> &materials, std::set<std::string> &bound)
+	{
+		const dna::Reader &reader = *file;
+		const std::string name{Text(reader.getMeshName(mesh))};
+		const std::string where = std::format("{} mesh {}", file.Name(), name);
+		const auto refuse = [&](std::string_view what)
+		{ return Error(m_path, std::format("{}: {}", where, what)); };
+
+		const auto xs = reader.getVertexPositionXs(mesh);
+		const auto ys = reader.getVertexPositionYs(mesh);
+		const auto zs = reader.getVertexPositionZs(mesh);
+		const auto us = reader.getVertexTextureCoordinateUs(mesh);
+		const auto vs = reader.getVertexTextureCoordinateVs(mesh);
+		const auto nxs = reader.getVertexNormalXs(mesh);
+		const auto nys = reader.getVertexNormalYs(mesh);
+		const auto nzs = reader.getVertexNormalZs(mesh);
+		const auto positionOf = reader.getVertexLayoutPositionIndices(mesh);
+		const auto texCoordOf = reader.getVertexLayoutTextureCoordinateIndices(mesh);
+		const auto normalOf = reader.getVertexLayoutNormalIndices(mesh);
+		if (ys.size() != xs.size() || zs.size() != xs.size() || vs.size() != us.size() ||
+		    nys.size() != nxs.size() || nzs.size() != nxs.size() ||
+		    texCoordOf.size() != positionOf.size() || normalOf.size() != positionOf.size())
+			throw refuse("its arrays of one attribute differ in length");
+		const std::size_t positionCount = xs.size();
+		const std::size_t vertexCount = positionOf.size();
+
+		std::vector<glm::vec3> positions(vertexCount);
+		std::vector<glm::vec3> normals(vertexCount);
+		std::vector<glm::vec2> texCoords(vertexCount);
+		glm::vec3 low{std::numeric_limits<float>::max()};
+		glm::vec3 high{std::numeric_limits<float>::lowest()};
+		for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
+		{
+			const std::uint32_t position = positionOf[vertex];
+			const std::uint32_t texCoord = texCoordOf[vertex];
+			const std::uint32_t normal = normalOf[vertex];
+			if (position >= positionCount || texCoord >= us.size() || normal >= nxs.size())
+				throw refuse(std::format("layout {} names an attribute it lacks", vertex));
+			positions[vertex] = glm::vec3{xs[position], ys[position], zs[position]} * scale;
+			const glm::vec3 direction{nxs[normal], nys[normal], nzs[normal]};
+			const float length = glm::length(direction);
+			if (!Finite(positions[vertex]) || !std::isfinite(length) || !(length > 0.0f))
+				throw refuse(std::format("layout {}'s position or normal is not usable", vertex));
+			normals[vertex] = direction / length;
+
+			// shortcut: V flipped as Maya's bottom-left origin becomes glTF's top-left, unchecked
+			// against MetaHuman's own textures until they are exported; check it when they are.
+			texCoords[vertex] = {us[texCoord], 1.0f - vs[texCoord]};
+			if (!std::isfinite(texCoords[vertex].x) || !std::isfinite(texCoords[vertex].y))
+				throw refuse(std::format("layout {}'s texture coordinate is not finite", vertex));
+			low = glm::min(low, positions[vertex]);
+			high = glm::max(high, positions[vertex]);
+		}
+
+		std::vector<std::uint32_t> indices;
+		const std::uint32_t faceCount = reader.getFaceCount(mesh);
+		for (std::uint32_t face = 0; face < faceCount; ++face)
+		{
+			const auto corners = reader.getFaceVertexLayoutIndices(mesh, face);
+			if (corners.size() < 3)
+				throw refuse(std::format("face {} has fewer than three corners", face));
+			for (const std::uint32_t corner : corners)
+				if (corner >= vertexCount)
+					throw refuse(std::format("face {} names a layout it lacks", face));
+			for (std::size_t corner = 2; corner < corners.size(); ++corner)
+				indices.insert(indices.end(), {corners[0], corners[corner - 1], corners[corner]});
+		}
+
+		// Influences are the positions'; a layout takes its position's.
+		std::vector<std::array<std::uint16_t, kMaxInfluences>> positionJoints(positionCount);
+		std::vector<std::array<float, kMaxInfluences>> positionWeights(positionCount);
+		const std::uint16_t jointCount = reader.getJointCount();
+		std::size_t truncated = 0;
+		std::size_t mostInfluences = 0;
+		for (std::uint32_t position = 0; position < positionCount; ++position)
+		{
+			const auto weights = reader.getSkinWeightsValues(mesh, position);
+			const auto joints = reader.getSkinWeightsJointIndices(mesh, position);
+			if (joints.size() != weights.size())
+				throw refuse(std::format("vertex {}'s weights and joints differ in number", position));
+			std::vector<std::pair<float, std::uint16_t>> influences;
+			for (std::size_t index = 0; index < weights.size(); ++index)
+			{
+				if (joints[index] >= jointCount || !std::isfinite(weights[index]))
+					throw refuse(
+					    std::format("vertex {} has an influence that is not usable", position));
+				if (weights[index] > 0.0f)
+					influences.emplace_back(weights[index], joints[index]);
+			}
+
+			// Heaviest first, a tie by joint, so the same file keeps the same eight.
+			std::ranges::sort(
+			    influences, [](const auto &a, const auto &b)
+			    { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+			mostInfluences = std::max(mostInfluences, influences.size());
+			if (influences.size() > kMaxInfluences)
+			{
+				++truncated;
+				influences.resize(kMaxInfluences);
+			}
+			float total = 0.0f;
+			for (const auto &influence : influences)
+				total += influence.first;
+			if (!(total > 0.0f))
+				throw refuse(std::format("vertex {} has no influence that weighs anything", position));
+			for (std::size_t index = 0; index < influences.size(); ++index)
+			{
+				positionWeights[position][index] = influences[index].first / total;
+				positionJoints[position][index] = influences[index].second;
+			}
+		}
+		if (truncated > 0)
+			Core::Log(
+			    Core::Severity::Warning, kCook,
+			    "{}: {}: {} of its {} vertices have more than {} influences, up to {}; their {} "
+			    "heaviest "
+			    "are kept",
+			    m_path, where, truncated, positionCount, kMaxInfluences, mostInfluences,
+			    kMaxInfluences);
+		const bool twoSets = mostInfluences > kInfluencesPerSet;
+		std::vector<std::array<std::uint16_t, kInfluencesPerSet>> joints0(vertexCount);
+		std::vector<std::array<float, kInfluencesPerSet>> weights0(vertexCount);
+		std::vector<std::array<std::uint16_t, kInfluencesPerSet>> joints1(twoSets ? vertexCount : 0);
+		std::vector<std::array<float, kInfluencesPerSet>> weights1(twoSets ? vertexCount : 0);
+		for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
+		{
+			const std::uint32_t position = positionOf[vertex];
+			std::copy_n(positionJoints[position].begin(), kInfluencesPerSet, joints0[vertex].begin());
+			std::copy_n(positionWeights[position].begin(), kInfluencesPerSet, weights0[vertex].begin());
+			if (!twoSets)
+				continue;
+			std::copy_n(
+			    positionJoints[position].begin() + kInfluencesPerSet, kInfluencesPerSet,
+			    joints1[vertex].begin());
+			std::copy_n(
+			    positionWeights[position].begin() + kInfluencesPerSet, kInfluencesPerSet,
+			    weights1[vertex].begin());
+		}
+
+		fastgltf::Primitive primitive{};
+		const std::size_t positionAccessor =
+		    Add<glm::vec3>(positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+		Bound(positionAccessor, low, high);
+		primitive.attributes.push_back({"POSITION", positionAccessor});
+		primitive.attributes.push_back(
+		    {"NORMAL",
+		     Add<glm::vec3>(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float)});
+		primitive.attributes.push_back(
+		    {"TEXCOORD_0",
+		     Add<glm::vec2>(texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float)});
+		const auto addInfluences =
+		    [&](std::string_view set, const auto &setJoints, const auto &setWeights)
+		{
+			primitive.attributes.push_back(
+			    {std::format("JOINTS_{}", set),
+			     Add<std::array<std::uint16_t, kInfluencesPerSet>>(
+			         setJoints, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::UnsignedShort)});
+			primitive.attributes.push_back(
+			    {std::format("WEIGHTS_{}", set),
+			     Add<std::array<float, kInfluencesPerSet>>(
+			         setWeights, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float)});
+		};
+		addInfluences("0", joints0, weights0);
+		if (twoSets)
+			addInfluences("1", joints1, weights1);
+		primitive.indicesAccessor = Add<std::uint32_t>(
+		    indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+		const std::string key = name.substr(0, name.find(kLevelMark));
+		if (const auto found = materials.find(key); found != materials.end())
+		{
+			primitive.materialIndex = found->second;
+			bound.insert(key);
+		}
+
+		std::string extras;
+		AddTargets(file, mesh, scale, positionOf, primitive, extras, refuse);
+
+		fastgltf::Mesh gltfMesh{};
+		gltfMesh.name = name;
+		gltfMesh.primitives.push_back(std::move(primitive));
+		m_asset.meshes.push_back(std::move(gltfMesh));
+		m_meshExtras.push_back(std::move(extras));
+
+		fastgltf::Node node{};
+		node.name = name;
+		node.meshIndex = m_asset.meshes.size() - 1;
+		node.skinIndex = skin;
+		m_asset.nodes.push_back(std::move(node));
+	}
+
+
+	// Each blend shape as a sparse target over the layouts, a position's delta moving every layout on
+	// it, and the targets' names in extras.
+	template <typename Refuse>
+	void AddTargets(
+	    const Dna &file, std::uint16_t mesh, float scale, dna::ConstArrayView<std::uint32_t> positionOf,
+	    fastgltf::Primitive &primitive, std::string &extras, const Refuse &refuse)
+	{
+		const dna::Reader &reader = *file;
+		const std::uint16_t targetCount = reader.getBlendShapeTargetCount(mesh);
+		if (targetCount == 0)
+			return;
+		const std::size_t positionCount = reader.getVertexPositionCount(mesh);
+
+		// The layouts on each position, in layout order.
+		std::vector<std::uint32_t> firstLayout(positionCount + 1, 0);
+		for (const std::uint32_t position : positionOf)
+			++firstLayout[position + 1];
+		for (std::size_t position = 0; position < positionCount; ++position)
+			firstLayout[position + 1] += firstLayout[position];
+		std::vector<std::uint32_t> layouts(positionOf.size());
+		{
+			std::vector<std::uint32_t> filled(firstLayout.begin(), firstLayout.end() - 1);
+			for (std::uint32_t layout = 0; layout < positionOf.size(); ++layout)
+				layouts[filled[positionOf[layout]]++] = layout;
+		}
+
+		extras = "{\"targetNames\":[";
+		const std::uint16_t channelCount = reader.getBlendShapeChannelCount();
+		for (std::uint16_t target = 0; target < targetCount; ++target)
+		{
+			const std::uint16_t channel = reader.getBlendShapeChannelIndex(mesh, target);
+			if (channel >= channelCount)
+				throw refuse(std::format("blend shape {} names a channel it lacks", target));
+			const std::string name{Text(reader.getBlendShapeChannelName(channel))};
+			extras += std::format("{}{}", target == 0 ? "" : ",", JsonString(name));
+
+			const auto vertices = reader.getBlendShapeTargetVertexIndices(mesh, target);
+			const auto xs = reader.getBlendShapeTargetDeltaXs(mesh, target);
+			const auto ys = reader.getBlendShapeTargetDeltaYs(mesh, target);
+			const auto zs = reader.getBlendShapeTargetDeltaZs(mesh, target);
+			if (xs.size() != vertices.size() || ys.size() != vertices.size() ||
+			    zs.size() != vertices.size())
+				throw refuse(std::format("blend shape {}'s arrays differ in length", name));
+			std::vector<std::pair<std::uint32_t, glm::vec3>> moved;
+			for (std::size_t index = 0; index < vertices.size(); ++index)
+			{
+				const std::uint32_t position = vertices[index];
+				const glm::vec3 delta = glm::vec3{xs[index], ys[index], zs[index]} * scale;
+				if (position >= positionCount || !Finite(delta))
+					throw refuse(std::format("blend shape {} has a delta that is not usable", name));
+				for (std::uint32_t layout = firstLayout[position]; layout < firstLayout[position + 1];
+				     ++layout)
+					moved.emplace_back(layouts[layout], delta);
+			}
+			std::ranges::sort(moved, {}, &std::pair<std::uint32_t, glm::vec3>::first);
+			if (std::ranges::adjacent_find(moved, {}, &std::pair<std::uint32_t, glm::vec3>::first) !=
+			    moved.end())
+				throw refuse(std::format("blend shape {} names a vertex twice", name));
+
+			// A shape that moves nothing has no view and no sparse values, as Blender writes one.
+			fastgltf::Accessor accessor{};
+			accessor.count = positionOf.size();
+			accessor.type = fastgltf::AccessorType::Vec3;
+			accessor.componentType = fastgltf::ComponentType::Float;
+			glm::vec3 low{0.0f};
+			glm::vec3 high{0.0f};
+			if (!moved.empty())
+			{
+				std::vector<std::uint32_t> at;
+				std::vector<glm::vec3> values;
+				at.reserve(moved.size());
+				values.reserve(moved.size());
+				for (const auto &[layout, delta] : moved)
+				{
+					at.push_back(layout);
+					values.push_back(delta);
+					low = glm::min(low, delta);
+					high = glm::max(high, delta);
+				}
+				const std::size_t indicesView = AddView(std::as_bytes(std::span{at}));
+				const std::size_t valuesView = AddView(std::as_bytes(std::span{values}));
+				accessor.sparse = fastgltf::SparseAccessor{
+				    moved.size(), indicesView, 0, valuesView, 0, fastgltf::ComponentType::UnsignedInt};
+			}
+			m_asset.accessors.push_back(std::move(accessor));
+			Bound(m_asset.accessors.size() - 1, low, high);
+			primitive.targets.push_back({{"POSITION", m_asset.accessors.size() - 1}});
+		}
+		extras += "]}";
+	}
+
+	std::string m_path;
+	fastgltf::Asset m_asset;
+	std::vector<std::byte> m_bytes;
+	std::vector<std::string> m_meshExtras;
+	std::vector<Joint> m_joints;
+	std::map<std::string, std::size_t, std::less<>> m_jointNodes;
+};
+} // namespace
+
+
+MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &path)
+{
+	YAML::Node root;
+	try
+	{
+		root = YAML::Load(std::string{text});
+	}
+	catch (const YAML::Exception &error)
+	{
+		throw Error(path, std::format("it is not YAML ({})", error.what()));
+	}
+	if (!root.IsMap())
+		throw Error(path, "it is not a map of body, head and materials");
+	MetaHumanSource source;
+	const auto string = [&](const YAML::Node &node, std::string_view what)
+	{
+		if (!node.IsScalar())
+			throw Error(path, std::format("its {} is not a string", what));
+		return node.as<std::string>();
+	};
+	for (const auto &entry : root)
+	{
+		const std::string key = string(entry.first, "key");
+		if (key == "body")
+			source.body = string(entry.second, "body");
+		else if (key == "head")
+			source.head = string(entry.second, "head");
+		else if (key == "materials")
+		{
+			if (!entry.second.IsMap())
+				throw Error(path, "its materials are not a map of mesh names to material names");
+			for (const auto &material : entry.second)
+				source.materials[string(material.first, "material's mesh")] =
+				    string(material.second, "material's name");
+		}
+		else
+			throw Error(
+			    path, std::format("it has a key {}, which is not body, head or materials", key));
+	}
+	if (source.body.empty() || source.head.empty())
+		throw Error(path, "it names no body or no head");
+	return source;
+}
+
+
+std::vector<std::byte> MetaHumanGlb(
+    const MetaHumanSource &source, const fs::path &directory, const std::string &path)
+{
+	const Dna body{directory / source.body, source.body};
+	const Dna head{directory / source.head, source.head};
+	Builder builder{path};
+
+	// Materials in name order, as the cook lists the model's.
+	std::map<std::string, std::size_t, std::less<>> materialIndices;
+	std::set<std::string> names;
+	for (const auto &[mesh, material] : source.materials)
+		names.insert(material);
+	for (const std::string &name : names)
+	{
+		materialIndices.emplace(name, materialIndices.size());
+		builder.AddMaterial(name);
+	}
+	std::map<std::string, std::size_t, std::less<>> meshMaterials;
+	for (const auto &[mesh, material] : source.materials)
+		meshMaterials.emplace(mesh, materialIndices.at(material));
+
+	std::set<std::string> bound;
+	for (const Dna *pFile : {&body, &head})
+	{
+		const float scale =
+		    (*pFile)->getTranslationUnit() == dna::TranslationUnit::cm ? kMetresPerCentimetre : 1.0f;
+		const DnaJoints joints = builder.AddJoints(*pFile, scale);
+		builder.AddMeshes(*pFile, builder.AddSkin(joints), scale, meshMaterials, bound);
+	}
+	for (const auto &[mesh, material] : source.materials)
+		if (!bound.contains(mesh))
+			throw Error(path, std::format("it binds {} to {}, a mesh neither DNA has", material, mesh));
+	return builder.Export(
+	    fs::path{path}.filename().string().substr(
+	        0, fs::path{path}.filename().string().size() - kMetaHumanExtension.size()));
+}
+} // namespace Jettison::Cook

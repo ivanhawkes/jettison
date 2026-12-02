@@ -38,6 +38,12 @@ struct MaterialValue
 	std::optional<std::size_t> slotComponent;
 };
 
+// The mesh program's metallic and roughness, which a glTF material equal to them leaves as they are: a
+// dielectric of roughness 0.6. A material made to carry nothing but its name sets them.
+inline constexpr float kDefaultMetallic = 0.0f;
+
+inline constexpr float kDefaultRoughness = 0.6f;
+
 // A normal map's scale where none is given, glTF's default.
 inline constexpr float kUnscaled = 1.0f;
 

@@ -91,14 +91,21 @@ Physics::ShapeDefinition CollisionShape(const std::filesystem::path &model)
 	if (!stream)
 		Refuse(model, "does not read");
 	const auto *pBytes = reinterpret_cast<const std::byte *>(chars.data());
-	const std::unique_ptr<Geometry::GltfFile> pFile = Geometry::GltfFile::Parse(
-	    {pBytes, chars.size()}, model.string(), std::filesystem::absolute(model).parent_path());
-	const fastgltf::Asset &asset = pFile->Asset();
+	return CollisionShape(*Geometry::GltfFile::Parse(
+	    {pBytes, chars.size()}, model.string(), std::filesystem::absolute(model).parent_path()));
+}
+
+
+Physics::ShapeDefinition CollisionShape(const Geometry::GltfFile &file)
+{
+	const std::filesystem::path model{file.Name()};
+	const fastgltf::Asset &asset = file.Asset();
 	if (asset.scenes.empty())
 		Refuse(model, "has no scene");
 
 	const auto authored = [](const fastgltf::Node &node)
 	{ return node.meshIndex && std::string_view{node.name}.starts_with(kCollisionPrefix); };
+
 	// Authored parts in the scene the bake walks, not in another scene of the file's, decide whether
 	// the drawn nodes' hull is left out.
 	const std::vector<bool> inScene = Geometry::SceneNodes(asset);

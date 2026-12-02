@@ -12,6 +12,7 @@
 #include <array>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -154,39 +155,58 @@ void ReadSet(
 
 // A primitive's morph targets' deltas by vertex, appended to morph's (MorphTargets): a target's
 // POSITION, NORMAL and TANGENT, zero where it has none, and a vertex's deltas only of the targets that
-// move it. Sparse or not, as fastgltf's accessor tools read either.
+// move it, in target order. Sparse or not, as fastgltf's accessor tools read either; only the deltas
+// that move a vertex are held, so a sparse target costs its values, as the reader counts it
+// (Geometry::GltfFile::Parse), not a delta a vertex.
 void ReadTargets(
     const fastgltf::Asset &asset, const fastgltf::Primitive &primitive, std::size_t vertexCount,
     MorphTargets &morph)
 {
 	constexpr std::array<std::string_view, 3> kMorphed{"POSITION", "NORMAL", "TANGENT"};
-	std::vector<std::array<std::vector<glm::vec3>, kMorphed.size()>> read(primitive.targets.size());
-	for (std::size_t target = 0; target < read.size(); ++target)
+	constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
+
+	// Gathered target by target, so a stable sort by vertex leaves each vertex's in target order.
+	std::vector<std::pair<std::uint32_t, MorphDelta>> moved;
+	std::vector<std::uint32_t> slot(vertexCount, kNone);
+	for (std::size_t target = 0; target < primitive.targets.size(); ++target)
+	{
+		const std::size_t first = moved.size();
+		const auto &attributes = primitive.targets[target];
 		for (std::size_t kind = 0; kind < kMorphed.size(); ++kind)
 		{
-			std::vector<glm::vec3> &deltas = read[target][kind];
-			deltas.assign(vertexCount, glm::vec3{0.0f});
-			const auto &attributes = primitive.targets[target];
 			const auto attribute =
 			    std::ranges::find(attributes, kMorphed[kind], &fastgltf::Attribute::name);
-			if (attribute != attributes.end())
-				fastgltf::iterateAccessorWithIndex<glm::vec3>(
-				    asset, asset.accessors[attribute->accessorIndex],
-				    [&](glm::vec3 value, std::size_t index) { deltas[index] = value; });
+			if (attribute == attributes.end())
+				continue;
+			fastgltf::iterateAccessorWithIndex<glm::vec3>(
+			    asset, asset.accessors[attribute->accessorIndex],
+			    [&](glm::vec3 value, std::size_t index)
+			    {
+				    if (value == glm::vec3{0.0f})
+					    return;
+				    std::uint32_t &at = slot[index];
+				    if (at == kNone)
+				    {
+					    at = static_cast<std::uint32_t>(moved.size());
+					    moved.emplace_back(
+					        static_cast<std::uint32_t>(index),
+					        MorphDelta{static_cast<std::uint32_t>(target), {}, {}, {}});
+				    }
+				    MorphDelta &delta = moved[at].second;
+				    (kind == 0 ? delta.position : kind == 1 ? delta.normal : delta.tangent) = value;
+			    });
 		}
+		for (std::size_t at = first; at < moved.size(); ++at)
+			slot[moved[at].first] = kNone;
+	}
+	std::ranges::stable_sort(moved, {}, &std::pair<std::uint32_t, MorphDelta>::first);
 	if (morph.first.empty())
 		morph.first.push_back(0);
+	std::size_t at = 0;
 	for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
 	{
-		for (std::size_t target = 0; target < read.size(); ++target)
-		{
-			const MorphDelta delta{
-			    static_cast<std::uint32_t>(target), read[target][0][vertex], read[target][1][vertex],
-			    read[target][2][vertex]};
-			const glm::vec3 zero{0.0f};
-			if (delta.position != zero || delta.normal != zero || delta.tangent != zero)
-				morph.deltas.push_back(delta);
-		}
+		for (; at < moved.size() && moved[at].first == vertex; ++at)
+			morph.deltas.push_back(moved[at].second);
 		morph.first.push_back(static_cast<std::uint32_t>(morph.deltas.size()));
 	}
 }

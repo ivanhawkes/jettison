@@ -21,6 +21,7 @@
 #include <variant>
 
 #include "Bake.h"
+#include "MetaHuman.h"
 #include "Settings.h"
 #include "Texture.h"
 #include <jettison/animation/Rig.h>
@@ -340,8 +341,31 @@ std::string ReferencePath(const fs::path &root, const std::string &modelPath, co
 }
 
 
+bool IsMetaHuman(std::string_view path)
+{
+	return path.ends_with(kMetaHumanExtension);
+}
+
+
+// A MetaHuman's references are its DNA files, and its materials the names it binds, in name order, as
+// MetaHumanGlb makes them.
+ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::string &path)
+{
+	const MetaHumanSource source = ReadMetaHumanSource(AsText(bytes), path);
+	std::set<std::string> references;
+	for (const std::string &dna : {source.body, source.head})
+		references.insert(ReferencePath(root, path, fastgltf::URI{dna}));
+	std::set<std::string> materials;
+	for (const auto &[mesh, material] : source.materials)
+		materials.insert(material);
+	return {{references.begin(), references.end()}, {materials.begin(), materials.end()}};
+}
+
+
 ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &path)
 {
+	if (IsMetaHuman(path))
+		return MetaHumanNames(bytes, root, path);
 	auto data = fastgltf::GltfDataBuffer::FromBytes(bytes.data(), bytes.size());
 	if (data.error() != fastgltf::Error::None)
 		throw std::runtime_error(std::format("{}: it is not a glTF model the cook can read", path));
@@ -507,6 +531,7 @@ struct FilledMaterial
 	Bytes bytes;
 	std::vector<FillTexture> textures;
 };
+
 
 // A library material file with what its glTF material gives it where the file sets none: each value
 // by its name and each texture by its slot, added to the file's own lists, the normal scale only with
@@ -882,12 +907,18 @@ class TreeCook
 				continue;
 			}
 			Source source{path, Kind::Copy, {path}};
-			if (HasExtension(path, kModelExtensions))
+			if (HasExtension(path, kModelExtensions) || IsMetaHuman(path))
+			{
+				const std::string model =
+				    IsMetaHuman(path) ? path.substr(0, path.size() - kMetaHumanExtension.size()) +
+				                            std::string{kModelOutputExtension}
+				                      : path;
 				source = {
 				    path,
 				    Kind::Model,
-				    {WithExtension(path, kModelOutputExtension), CollisionPath(path),
-				     WithExtension(path, kMeshletsOutputExtension)}};
+				    {WithExtension(model, kModelOutputExtension), CollisionPath(model),
+				     WithExtension(model, kMeshletsOutputExtension)}};
+			}
 			else if (HasExtension(path, kImageExtensions))
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
 			else if (path.ends_with(kMaterialExtension))
@@ -1110,8 +1141,16 @@ class TreeCook
 	    const std::string &key) const
 	{
 		const Settings settings = ReadSettings(layers);
-		const auto pFile =
-		    Geometry::GltfFile::Parse(bytes, source.path, (m_source / source.path).parent_path());
+		const fs::path directory = (m_source / source.path).parent_path();
+		const Bytes converted =
+		    IsMetaHuman(source.path)
+		        ? MetaHumanGlb(ReadMetaHumanSource(AsText(bytes), source.path), directory, source.path)
+		        : Bytes{};
+
+		// A MetaHuman's glTF is read by its GLB's name, which the reader takes by its extension.
+		const auto pFile = IsMetaHuman(source.path)
+		                       ? Geometry::GltfFile::Parse(converted, source.outputs.front(), directory)
+		                       : Geometry::GltfFile::Parse(bytes, source.path, directory);
 		const fastgltf::Asset &asset = pFile->Asset();
 		RefuseMaterialExtensions(asset, source.path);
 		const std::vector<ColourSpace> spaces = ImageColourSpaces(asset, source.path);
@@ -1176,8 +1215,7 @@ class TreeCook
 
 		const std::string &collision = source.outputs[1];
 		Core::WriteFileDurably(
-		    m_output / collision,
-		    Physics::WriteCollisionFile(Bake::CollisionShape(m_source / source.path), collision));
+		    m_output / collision, Physics::WriteCollisionFile(Bake::CollisionShape(*pFile), collision));
 		Core::WriteFileDurably(m_output / meshlets, meshletFile);
 		for (const auto &[path, material] : filledMaterials)
 			Core::WriteFileDurably(m_output / path, CookedMaterial(material));

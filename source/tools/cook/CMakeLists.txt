@@ -4,12 +4,14 @@
 # ktx_read beside it (source/external/CMakeLists.txt says why), and compiles stb_image's
 # implementation in Texture.cpp.
 add_library(jettison_cook_tree STATIC
-	CookTree.cpp CookTree.h Settings.cpp Settings.h Texture.cpp Texture.h Watch.cpp Watch.h)
+	CookTree.cpp CookTree.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Texture.cpp Texture.h Watch.cpp
+	Watch.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(jettison_cook_tree
 	PUBLIC Jettison::Geometry
 	PRIVATE jettison_collision_bake Jettison::Animation Jettison::Physics Jettison::Platform Jettison::Serialise
-		Jettison::Reflect Jettison::Core fastgltf ktx stb yaml-cpp::yaml-cpp jettison_warnings)
+		Jettison::Reflect Jettison::Core fastgltf glm ktx openriglogic_dna stb yaml-cpp::yaml-cpp
+		jettison_warnings)
 set_property(TARGET jettison_cook_tree PROPERTY FOLDER "Tools")
 
 add_executable(jettison_cook main.cpp)
@@ -22,8 +24,8 @@ if(JETTISON_BUILD_TESTS)
 	target_compile_definitions(jettison_cook_tests PRIVATE
 		JETTISON_COOK_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 	target_link_libraries(jettison_cook_tests PRIVATE
-		jettison_cook_tree Jettison::Physics Jettison::Core fastgltf ktx stb yaml-cpp::yaml-cpp
-		doctest::doctest_with_main jettison_warnings)
+		jettison_cook_tree Jettison::Physics Jettison::Core fastgltf glm ktx openriglogic_dna stb
+		yaml-cpp::yaml-cpp doctest::doctest_with_main jettison_warnings)
 	set_target_properties(jettison_cook_tests PROPERTIES FOLDER "Test")
 	add_test(NAME cook COMMAND jettison_cook_tests)
 

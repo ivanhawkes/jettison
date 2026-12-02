@@ -323,7 +323,8 @@ body, skeleton, weights, face rig and its shapes; Blender is where it is animate
 Blender](#authoring-in-blender)); the engine reads the result and replays it, as it does any character.
 
 - **What already fits.** A MetaHuman is several meshes (body, face, teeth, eyes, lashes) on one
-  skeleton ([J51](history.md#j51)); its vertices take up to eight joints, which the cooked vertex holds;
+  skeleton ([J51](history.md#j51)); its vertices take up to twelve joints, of which the cooked vertex
+  holds the eight heaviest ([a MetaHuman from its DNA](#a-metahuman-from-its-dna));
   its corrective shapes are morph targets ([J52a](history.md#j52a)); its wrinkle maps and masks are what
   [wrinkle maps](#wrinkle-maps) were modelled on; its skin, cavity and roughness maps are principled
   BSDF inputs ([J74](history.md#j74)); its hair, brows and lashes come as cards at its lower levels,
@@ -353,6 +354,55 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   keyed in Blender: an add-on that evaluates the rig there (Poly Hammer's DNA add-on is built on
   OpenRigLogic), or a performance captured with MetaHuman Animator in Unreal and edited in Blender. It decides where
   [J52c](#j52c-lip-sync-replayed-with-the-voice)'s lip sync is made.
+
+### A MetaHuman from its DNA
+
+Built in [J76](#j76-a-metahuman-through-the-pipeline) on 2026-12-02, the user's call that day: the
+cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's export and the engine.
+
+- **The source.** `<name>.metahuman.yaml` names its body's and its head's DNA, beside it or below it,
+  and the library material each mesh binds, by the mesh's name less its level (`head` for
+  `head_lod0_mesh`, `eyeLeft`, `teeth`, `body`); a mesh it does not name binds none. The DNA files
+  are its references, in its cook key, with no outputs of their own; it cooks to `<name>.glb`, and
+  from there on as any model does (`Cook::MetaHumanGlb`).
+
+  ```yaml
+  body: betty-body.dna
+  head: betty-head.dna
+  materials:
+    head: face-skin
+  ```
+- **What the cook makes of it.** Epic's DNA library (OpenRigLogic, MIT) reads each file to its finest
+  level and converts its axes to glTF's, and the cook its centimetres to metres. One node a joint: the
+  body's, then the head's the body lacks, by name, each in its neutral pose; one skin a DNA, bound
+  where that DNA's own pose puts its joints, so the head follows the body's spine and neck as Unreal's
+  face follows the body. A mesh's vertex layouts are its vertices, its polygons fans of triangles, its
+  V flipped to glTF's origin; a vertex keeps its eight heaviest influences, renormalised, with a
+  warning counting the vertices that had more; its blend shapes are sparse morph targets named by
+  their channels.
+- **Measured on Betty**, a female MetaHuman from Unreal 5.9's beta (2026-12-02): DNA of 4.6 MB for the
+  body (format 2.8) and 46.6 MB for the head (2.5); 1,185 joints, 342 the body's and 843 the head's
+  own, 27 in both; at the finest level 30,455 positions in the body and 24,049 in the head, with
+  teeth, eyes, lashes, eye shell, eye edge, saliva and cartilage besides; up to 12 influences a vertex,
+  7,982 of the body's vertices and 8,385 of the head's past 8; 737 shapes on the head, each moving
+  3,015 of its 24,408 vertices on average, 2.2 million deltas, the deepest (`jaw_open`) 5 mm, with 41
+  on the teeth, 76 on the cartilage and 2 on each eye. It cooks to a 64 MB GLB in 53 s at 0.66 GB, in
+  a debug build. Not yet measured: the deform pass's time and memory on the 5060 Ti, and its textures,
+  which were not exported.
+- **What it found.**
+  - Dense, the head's targets would hold 54 million deltas in the cooked file (positions and the
+    tangents the cook makes), past the reader's limit; a cooked target is sparse where that holds less,
+    and counted by what it holds ([the cooked model](rendering.md#the-cooked-model)).
+  - The cook's generated levels are picked too coarse for a skinned face close up: Betty's face drew
+    faceted at 0.7 m with five of them, smooth with one. The check cooks a MetaHuman at one level
+    until [J77](#j77-authored-levels-of-detail) reads its own (eight for the head, four for the body).
+  - Its shapes are correctives a few millimetres deep; its expressions are its joints, which RigLogic
+    moves ([J81](#j81-riglogic-and-dna-in-the-engine)), so its face does not move without it.
+  - Epic's DNA library asserts, rather than refuse, on a file it cannot open; the cook refuses one
+    first.
+- **The check.** `scripts/metahuman-check.sh <body.dna> <head.dna> <out-dir>` cooks a MetaHuman into
+  a copy of the test content, binding the test content's skin and eye materials, and draws it whole,
+  its face, and its face with `jaw_open` weighed, on lavapipe; nothing of it is committed.
 
 ### The deform pass
 
@@ -664,8 +714,11 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 ### J76. A MetaHuman through the pipeline
 
+- **Progress.** 2026-12-02: cooked from its DNA and drawn skinned and morphed, its numbers recorded
+  but the deform pass's and its textures' ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)).
+  Left: those, and a clip.
 - **Delivers.**
-  - One MetaHuman exported from Unreal, posed and animated in Blender, exported to glTF, cooked and drawn; any reader limit it meets raised, or reported by name.
+  - One MetaHuman exported from Unreal, cooked from its DNA (or through Blender to glTF) and drawn, animated by a clip; any reader limit it meets raised, or reported by name.
   - `scripts/metahuman-check.sh`, outside the gate, cooking and drawing it from a path outside the repository.
   - Its numbers recorded here: joints, influences a vertex, shapes and their size a level, file and texture sizes, wrinkle maps and mask channels, and the deform pass's time and memory for one and for four heads on the 5060 Ti.
 - **Exit criterion.** Its head and body draw skinned and morphed through a clip, a frame captured; the numbers recorded; J77 to J80 revised from them.
@@ -701,8 +754,8 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 ### J81. RigLogic and DNA in the engine
 
 - **Delivers.**
-  - Epic's OpenRigLogic (the DNA and RigLogic libraries, MIT, its `5.8` branch, no third-party dependency) through `source/external`, its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
-  - The cook reading a MetaHuman's head and body DNA beside its glTF: the behaviour layers (with their RBF and twist-swing correctives) kept with the cooked model, and its joint, shape and wrinkle-map names checked against the glTF's joints, morph targets and `wrinkle.<region>` channels, a mismatch refused by name.
+  - Epic's OpenRigLogic (MIT, its `5.8` branch, no third-party dependency) through `source/external`: its DNA library came in with J76, RigLogic joins it; its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
+  - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name.
   - The rig's controls in clips as `ctrl.<name>` channels with no deltas, as [wrinkle maps](#wrinkle-maps) keep a region's, and set by name from code, the console, tags and lip sync.
   - Each frame, per character on the worker pool: controls into RigLogic at the drawn level, its joint deltas onto the pose, its shape weights into the shapes', its wrinkle-map weights into the regions'. Unreal's frame and units converted to glTF's once, at the cook.
 - **Exit criterion.**

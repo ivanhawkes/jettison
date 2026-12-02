@@ -9,7 +9,7 @@
 namespace Jettison::Cook
 {
 // Part of every cook key, so a change to what the cook writes cooks every source again.
-inline constexpr std::uint32_t kCookVersion = 21;
+inline constexpr std::uint32_t kCookVersion = 22;
 
 // The game's settings, at the source root (Settings.h).
 inline constexpr std::string_view kGameSettingsName = "cook.yaml";
@@ -40,8 +40,9 @@ bool IsHidden(const std::filesystem::path &relative);
 
 // Cooks the source tree into the output tree once (docs/dense-geometry-and-ray-tracing.md, "The
 // cook"). A source's output is at its relative path: a model (.gltf, .glb) as the engine's GLB
-// (Geometry::CookModel), its images KTX 2 inside it, with its collision file
-// (docs/physics.md, "A model's collision shape") and its meshlet page file beside it
+// (Geometry::CookModel), or a MetaHuman's source (<name>.metahuman.yaml, MetaHuman.h) as <name>.glb
+// made from the DNA it names, which are its references, its images KTX 2 inside it, with its collision
+// file (docs/physics.md, "A model's collision shape") and its meshlet page file beside it
 // (Geometry::CookMeshlets, <name>.meshlets), each of its materials binding the library material of
 // its name, <name>.material.yaml under materials/ (copied as any file is), whose path its GLB carries
 // (Geometry::LibraryMaterial), or, where its glTF material has a normal map or a material extension

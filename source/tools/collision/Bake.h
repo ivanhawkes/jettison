@@ -34,4 +34,7 @@ inline constexpr std::size_t kAuthoredConvexHullPoints = 256;
 // scene or no mesh node, has a node in its scene more than once, has a primitive that is not triangles
 // or has no positions, or a node whose points make no convex hull (all on a line).
 Physics::ShapeDefinition CollisionShape(const std::filesystem::path &model);
+
+// The same, of a model already parsed, named by the name it was parsed with.
+Physics::ShapeDefinition CollisionShape(const Geometry::GltfFile &file);
 } // namespace Jettison::Bake

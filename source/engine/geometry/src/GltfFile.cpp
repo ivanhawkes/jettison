@@ -1055,11 +1055,19 @@ void CheckReads(const fastgltf::Asset &asset, const std::string &name)
 			{
 				add(meshVertices, count, 1, kMaxReadVertices, "primitives", "vertices");
 
-				// A morph target's attributes are read as its vertices are, so each counts as many.
+				// A morph target's attributes count as many as they hold: the renderer reads a target
+				// for the vertices it moves (ModelGltf.cpp), so a sparse one with no view below it
+				// costs its values and one with neither nothing; the cook, which reads a source's
+				// whole, holds the source to its own count (CookModel).
 				for (const auto &target : primitive.targets)
 					for (const fastgltf::Attribute &attribute : target)
-						add(meshVertices, asset.accessors[attribute.accessorIndex].count, 1,
-						    kMaxReadVertices, "primitives", "vertices");
+					{
+						const fastgltf::Accessor &accessor = asset.accessors[attribute.accessorIndex];
+						const std::size_t held = accessor.bufferViewIndex ? accessor.count
+						                         : accessor.sparse        ? accessor.sparse->count
+						                                                  : 0;
+						add(meshVertices, held, 1, kMaxReadVertices, "primitives", "vertices");
+					}
 			}
 			add(meshIndices,
 			    primitive.indicesAccessor ? asset.accessors[*primitive.indicesAccessor].count : count,

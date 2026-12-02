@@ -884,6 +884,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   clip does not fade, so a scene opens on its clips' poses. A blend is summed from its heaviest pose,
   a tie by its place in its list, so no order of evaluation changes a bit.
   [Poses, cross-fades and layers](characters.md#poses-cross-fades-and-layers)
+- **A MetaHuman is cooked from its DNA** (2026-12-02, the user's). The cook converts a MetaHuman's
+  body and head DNA to glTF with Epic's DNA library, which knows every version of the format, rather
+  than through Blender or a reader of the project's own; from there it is cooked as any model is.
+  Blender stays where a MetaHuman is animated. [A MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)
+- **Cooked morph targets are sparse where that holds less** (2026-12-02, the user's). The reader
+  counts a target by what it holds and the renderer reads only the deltas that move a vertex, so a
+  MetaHuman's 737 shapes fit the reader's limit without raising it; the cook still reads a source's
+  targets whole, under the same limit. [The cooked model](rendering.md#the-cooked-model)
 - **Animation is authored in Blender; the engine replays it** (2026-12-01, the user's). Shapes,
   rigs, clips, lip sync and wrinkle weights are made in Blender and exported; the engine builds no
   tool that makes animation (no shape generation, no lip-sync solving). It replays what was authored,

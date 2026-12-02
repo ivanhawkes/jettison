@@ -273,6 +273,29 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(fastgltf)
 
+# MetaHuman's DNA, behind the cook's MetaHuman.cpp (J76, docs/characters.md): Epic's OpenRigLogic, MIT
+# (its LICENSE, read 2026-12-02), the reader of the format Epic wrote, which knows every version of it
+# (2.1 to 2.8 on this branch; a MetaHuman from Unreal 5.9's beta writes 2.5 for the head, 2.8 for the
+# body) and converts its axes; RigLogic itself joins it with J81. The 5.8 branch, which Epic calls
+# production-ready (main is experimental), at its newest commit. Its own CMake writes headers into its
+# source tree and adds install, uninstall and packaging targets, so the DNA library and the four it
+# stands on (pma, trio, status, and terse and tdm, header-only) are built from its sources here instead.
+FetchContent_Declare(
+  openriglogic
+  GIT_REPOSITORY https://github.com/EpicGames/openriglogic.git
+  GIT_TAG d3d329bbd6992ac38adc1c1b24203ceb998f75c0
+  SOURCE_SUBDIR _fetchcontent_no_cmake
+)
+FetchContent_MakeAvailable(openriglogic)
+file(GLOB_RECURSE openriglogic_dna_sources CONFIGURE_DEPENDS
+	"${openriglogic_SOURCE_DIR}/src/dna/*.cpp"
+	"${openriglogic_SOURCE_DIR}/src/pma/*.cpp"
+	"${openriglogic_SOURCE_DIR}/src/trio/*.cpp"
+	"${openriglogic_SOURCE_DIR}/src/status/*.cpp")
+add_library(openriglogic_dna STATIC EXCLUDE_FROM_ALL ${openriglogic_dna_sources})
+target_include_directories(openriglogic_dna SYSTEM PUBLIC "${openriglogic_SOURCE_DIR}/include")
+target_include_directories(openriglogic_dna PRIVATE "${openriglogic_SOURCE_DIR}/src")
+
 # Unit tests: every engine module's suite links doctest_with_main, and the dependency probe links
 # doctest. Fetched in every tree, planned dependencies or not, because the headless trees run the
 # unit tests too.

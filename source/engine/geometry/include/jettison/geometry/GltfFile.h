@@ -24,7 +24,9 @@ namespace Jettison::Geometry
 // counted as often as a reader reads it: once for each node naming its mesh, as the bake reads them,
 // and once for a mesh no node names, which the cook still cooks; primitives that share their vertices
 // (FirstSharing) for their vertices once, as the renderer and the bake read them, a cooked file's
-// levels among them; and a primitive with no indices drawn by as many as it has vertices. As many as
+// levels among them; a morph target's attributes by the values they hold, a sparse one's with no
+// view below it its sparse values, as the renderer reads them; and a primitive with no indices drawn
+// by as many as it has vertices. As many as
 // a decoded view at its limit (256 MiB) holds, so naming one accessor from many primitives or nodes
 // costs no more than one primitive of that view: a 500-byte file of four primitives naming 22 million
 // vertices each once made the cook take 5.8 GiB. The cook, which reads sharing primitives apart,

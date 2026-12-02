@@ -26,7 +26,8 @@ for you; a checkout without LFS gives the render test 132-byte pointer files.
 There are no submodules. Every third-party library is pinned in `source/external/CMakeLists.txt` and
 downloaded by `FetchContent` on the first configure. Each pin's comment says why it is configured as
 it is, and why it is held back where it is older than upstream's newest release. Versions were last
-reviewed on 2026-11-10; ENet and libsodium were added on 2026-11-20, meshoptimizer on 2026-11-28.
+reviewed on 2026-11-10; ENet and libsodium were added on 2026-11-20, meshoptimizer on 2026-11-28,
+OpenRigLogic's DNA library on 2026-12-02.
 
 | Library | Pin | Linked by | Note |
 |---|---|---|---|
@@ -53,6 +54,7 @@ reviewed on 2026-11-10; ENet and libsodium were added on 2026-11-20, meshoptimiz
 | zstd | v1.5.7 | `vfs`, privately; `ktx_read` and `ktx` | The library alone, static |
 | ENet | v1.3.18 | `net`, privately | Reliable and unreliable channels over UDP ([networking](networking.md)) |
 | libsodium | robinlinden/libsodium-cmake 9b2848d | `net`, privately | libsodium 1.0.20 (stable branch) through a CMake wrapper, static |
+| OpenRigLogic | 5.8 branch, d3d329b (commit) | `jettison_cook`, privately | Epic's; its DNA library and the four it stands on, built from its sources, its own CMake left unused ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)) |
 
 Three tool sets come from the devenv shell, not from `FetchContent`:
 

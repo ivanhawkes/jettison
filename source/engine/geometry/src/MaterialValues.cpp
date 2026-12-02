@@ -26,11 +26,8 @@ constexpr std::string_view kBaseColor = "baseColor";
 constexpr std::string_view kMetallicRoughness = "metallicRoughness";
 constexpr std::string_view kEmissive = "emissive";
 
-// The mesh program's defaults for the core's values, which a glTF material equal to them leaves as
-// they are: its base colour white, a dielectric of roughness 0.6, and no glow.
+// The mesh program's default base colour, white, which a glTF material equal to it leaves as it is.
 constexpr std::array kDefaultBaseColor{1.0f, 1.0f, 1.0f, 1.0f};
-constexpr float kDefaultMetallic = 0.0f;
-constexpr float kDefaultRoughness = 0.6f;
 
 // emissive's intensity, by which its colour, the glTF's emissiveFactor, is lit.
 constexpr float kEmissiveIntensity = 1.0f;

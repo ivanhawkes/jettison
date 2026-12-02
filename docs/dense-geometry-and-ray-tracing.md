@@ -229,7 +229,9 @@ flowchart LR
   Deferred in [scope](scope.md)). A development run hot-reloads what lands in its asset folder, as
   the `ResourceManager` already does for loose files.
 - **Output mirrors the source tree.** A source's relative path is its output's, with the cooked
-  extension. A file the cook has no processor for is copied through.
+  extension. A file the cook has no processor for is copied through. A MetaHuman's source,
+  `<name>.metahuman.yaml`, cooks to `<name>.glb` from the DNA it names ([a MetaHuman from its
+  DNA](characters.md#a-metahuman-from-its-dna)).
 - **Settings in layers.** The engine's defaults, then the game's `cook.yaml` at the source root, then
   a source's own settings file (`big-ship.gltf.yaml`), merged as definition patches are
   ([layering definitions](files-and-mods.md#layering-definitions)), so one reader and its error
@@ -242,7 +244,7 @@ flowchart LR
   whose texture slots it knows no colour space for) naming the extension; a settings key it
   does not know is an error, not ignored. A
   model is refused, naming it, when its primitives' vertices, which the cook reads apart where they
-  share them, pass the reader's limit, and when `GltfFile::Parse` refuses what it cooks to: every
+  share them, and their targets' deltas, which it reads whole, pass the reader's limit, and when `GltfFile::Parse` refuses what it cooks to: every
   level's indices are read, and tangents split vertices, so a source within the reader's limits
   can cook past them ([the cooked model](rendering.md#the-cooked-model)).
 - **The cook record.** A file in the output names each source with its cook key: hashes of the

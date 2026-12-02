@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
+#include <dna/BinaryStreamWriter.h>
 #include <fastgltf/core.hpp>
+#include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
 #include <ktx.h>
@@ -1736,4 +1738,278 @@ TEST_CASE(
 	const Geometry::ClipMarks none = walk();
 	CHECK(none.events.size() == 3);
 	CHECK(!none.velocity.has_value());
+}
+
+
+namespace
+{
+// A joint of a DNA the suite writes: its name, its parent's index (its own for a root), and its
+// neutral pose in centimetres and degrees.
+struct DnaJoint
+{
+	const char *name;
+	std::uint16_t parent;
+	dna::Vector3 translation;
+	dna::Vector3 rotation;
+};
+
+
+// One mesh of a DNA the suite writes, a vertex a layout, each vertex's influences and one blend shape
+// moving some vertices, as Unreal writes a MetaHuman's: centimetres and degrees, in glTF's axes.
+struct DnaMesh
+{
+	const char *name;
+	std::vector<dna::Position> positions;
+	std::vector<dna::TextureCoordinate> texCoords;
+	std::vector<std::vector<std::uint32_t>> faces;
+	std::vector<std::vector<std::pair<std::uint16_t, float>>> influences;
+	const char *shape = nullptr;
+	std::vector<std::uint32_t> shapeVertices{};
+	std::vector<dna::Delta> shapeDeltas{};
+};
+
+
+void WriteDna(const fs::path &path, const std::vector<DnaJoint> &joints, const DnaMesh &mesh)
+{
+	fs::create_directories(path.parent_path());
+	auto stream = dna::makeScoped<dna::FileStream>(
+	    path.string().c_str(), dna::FileStream::AccessMode::Write, dna::FileStream::OpenMode::Binary);
+	auto writer = dna::makeScoped<dna::BinaryStreamWriter>(stream.get());
+	writer->setTranslationUnit(dna::TranslationUnit::cm);
+	writer->setRotationUnit(dna::RotationUnit::degrees);
+	writer->setCoordinateSystem({dna::Direction::left, dna::Direction::up, dna::Direction::front});
+	writer->setLODCount(1);
+	std::vector<std::uint16_t> parents;
+	std::vector<std::uint16_t> all;
+	std::vector<dna::Vector3> translations;
+	std::vector<dna::Vector3> rotations;
+	for (const DnaJoint &joint : joints)
+	{
+		const auto index = static_cast<std::uint16_t>(all.size());
+		writer->setJointName(index, joint.name);
+		parents.push_back(joint.parent);
+		all.push_back(index);
+		translations.push_back(joint.translation);
+		rotations.push_back(joint.rotation);
+	}
+	writer->setJointHierarchy(parents.data(), static_cast<std::uint16_t>(parents.size()));
+	writer->setJointIndices(0, all.data(), static_cast<std::uint16_t>(all.size()));
+	writer->setLODJointMapping(0, 0);
+	writer->setNeutralJointTranslations(
+	    translations.data(), static_cast<std::uint16_t>(translations.size()));
+	writer->setNeutralJointRotations(rotations.data(), static_cast<std::uint16_t>(rotations.size()));
+
+	writer->setMeshName(0, mesh.name);
+	const std::uint16_t meshes[] = {0};
+	writer->setMeshIndices(0, meshes, 1);
+	writer->setLODMeshMapping(0, 0);
+	const auto count = static_cast<std::uint32_t>(mesh.positions.size());
+	writer->setVertexPositions(0, mesh.positions.data(), count);
+	writer->setVertexTextureCoordinates(0, mesh.texCoords.data(), count);
+	const std::vector<dna::Normal> normals(count, dna::Normal{0.0f, 0.0f, 1.0f});
+	writer->setVertexNormals(0, normals.data(), count);
+	std::vector<dna::VertexLayout> layouts;
+	layouts.reserve(count);
+	for (std::uint32_t vertex = 0; vertex < count; ++vertex)
+		layouts.push_back({vertex, vertex, vertex});
+	writer->setVertexLayouts(0, layouts.data(), count);
+	for (std::uint32_t face = 0; face < mesh.faces.size(); ++face)
+		writer->setFaceVertexLayoutIndices(
+		    0, face, mesh.faces[face].data(), static_cast<std::uint32_t>(mesh.faces[face].size()));
+	std::uint16_t most = 0;
+	for (std::uint32_t vertex = 0; vertex < count; ++vertex)
+	{
+		std::vector<float> weights;
+		std::vector<std::uint16_t> indices;
+		for (const auto &[joint, weight] : mesh.influences[vertex])
+		{
+			indices.push_back(joint);
+			weights.push_back(weight);
+		}
+		most = std::max(most, static_cast<std::uint16_t>(weights.size()));
+		writer->setSkinWeightsValues(
+		    0, vertex, weights.data(), static_cast<std::uint16_t>(weights.size()));
+		writer->setSkinWeightsJointIndices(
+		    0, vertex, indices.data(), static_cast<std::uint16_t>(indices.size()));
+	}
+	writer->setMaximumInfluencePerVertex(0, most);
+	if (mesh.shape)
+	{
+		writer->setBlendShapeChannelName(0, mesh.shape);
+		const std::uint16_t channels[] = {0};
+		writer->setBlendShapeChannelIndices(0, channels, 1);
+		writer->setLODBlendShapeChannelMapping(0, 0);
+		writer->setMeshBlendShapeChannelMapping(0, 0, 0);
+		writer->setBlendShapeChannelIndex(0, 0, 0);
+		writer->setBlendShapeTargetDeltas(
+		    0, 0, mesh.shapeDeltas.data(), static_cast<std::uint32_t>(mesh.shapeDeltas.size()));
+		writer->setBlendShapeTargetVertexIndices(
+		    0, 0, mesh.shapeVertices.data(), static_cast<std::uint32_t>(mesh.shapeVertices.size()));
+	}
+	writer->write();
+	REQUIRE(dna::Status::isOk());
+}
+
+
+// A body of two joints, the root turned as Unreal's is, -90 degrees about X, and the pelvis a metre
+// along the root's Z turned back, so it stands a metre up, unturned; its mesh a quad under the pelvis,
+// one corner weighed to both. A head whose root is the pelvis again, as a MetaHuman's head DNA repeats
+// the body's spine, and nine joints of its own, its triangle's first corner weighed to all ten, a
+// tenth each from 0.19 down to 0.01, and jaw_open moving its third corner a centimetre forward; a
+// fourth corner off its plane gives the collision bake a hull.
+void WriteMetaHuman(const fs::path &directory, const std::string &materials = "")
+{
+	WriteDna(
+	    directory / "person-body.dna",
+	    {{"root", 0, {0, 0, 0}, {-90, 0, 0}}, {"pelvis", 0, {0, 0, 100}, {90, 0, 0}}},
+	    {"body_lod0_mesh",
+	     {{-10, 90, 0}, {10, 90, 0}, {10, 110, 0}, {-10, 110, 0}},
+	     {{0, 0}, {1, 0}, {1, 1}, {0, 1}},
+	     {{0, 1, 2, 3}},
+	     {{{0, 0.25f}, {1, 0.75f}}, {{1, 1.0f}}, {{1, 1.0f}}, {{1, 1.0f}}}});
+	std::vector<DnaJoint> headJoints{{"pelvis", 0, {0, 100, 0}, {0, 0, 0}}};
+	constexpr std::array kNames{"j1", "j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9"};
+	for (const char *name : kNames)
+		headJoints.push_back({name, 0, {0, 5, 0}, {0, 0, 0}});
+	std::vector<std::pair<std::uint16_t, float>> ten;
+	ten.reserve(10);
+	for (std::uint16_t joint = 0; joint < 10; ++joint)
+		ten.emplace_back(joint, 0.19f - (0.02f * static_cast<float>(joint)));
+	WriteDna(
+	    directory / "person-head.dna", headJoints,
+	    {"head_lod0_mesh",
+	     {{0, 150, 0}, {5, 150, 0}, {0, 155, 0}, {0, 150, 5}},
+	     {{0, 0}, {1, 0}, {0, 1}, {1, 1}},
+	     {{0, 1, 2}, {0, 3, 1}},
+	     {ten, {{1, 1.0f}}, {{2, 1.0f}}, {{3, 1.0f}}},
+	     "jaw_open",
+	     {2},
+	     {{0, 0, 1}}});
+	WriteText(
+	    directory / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\n" + materials);
+}
+
+
+const fastgltf::Primitive &MeshPrimitive(const fastgltf::Asset &asset, std::string_view name)
+{
+	const auto found = std::ranges::find(asset.meshes, name, &fastgltf::Mesh::name);
+	REQUIRE(found != asset.meshes.end());
+	return found->primitives.front();
+}
+} // namespace
+
+
+TEST_CASE("A MetaHuman's body and head DNA cook to one model, its joints merged by name")
+{
+	const Fixture fixture{"metahuman"};
+	WriteMetaHuman(fixture.source / "models" / "person", "materials:\n  head: panel\n");
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.empty());
+	CHECK(
+	    std::ranges::find(report.cooked, "models/person/person.metahuman.yaml") != report.cooked.end());
+	CHECK(!fs::exists(fixture.output / "models" / "person" / "person-head.dna"));
+	const auto file = Geometry::GltfFile::Parse(
+	    Read(fixture.output / "models" / "person" / "person.glb"), "person.glb");
+	const fastgltf::Asset &asset = file->Asset();
+
+	// The head's pelvis is the body's: one node, where the body's pose puts it, a metre up.
+	CHECK(std::ranges::count(asset.nodes, std::string_view{"pelvis"}, &fastgltf::Node::name) == 1);
+	CHECK(std::ranges::count(asset.nodes, std::string_view{"j9"}, &fastgltf::Node::name) == 1);
+	std::map<std::string, glm::vec3> placed;
+	fastgltf::iterateSceneNodes(
+	    asset, 0, fastgltf::math::fmat4x4{},
+	    [&](const fastgltf::Node &node, const fastgltf::math::fmat4x4 &matrix)
+	    { placed[std::string{node.name}] = {matrix[3][0], matrix[3][1], matrix[3][2]}; });
+	CHECK(glm::length(placed.at("pelvis") - glm::vec3{0.0f, 1.0f, 0.0f}) < 1e-5f);
+	CHECK(glm::length(placed.at("j1") - glm::vec3{0.0f, 1.05f, 0.0f}) < 1e-5f);
+
+	// In metres, its texture coordinates' V flipped.
+	const fastgltf::Primitive &body = MeshPrimitive(asset, "body_lod0_mesh");
+	std::vector<glm::vec3> positions;
+	fastgltf::iterateAccessor<glm::vec3>(
+	    asset, asset.accessors[body.findAttribute("POSITION")->accessorIndex],
+	    [&](glm::vec3 value) { positions.push_back(value); });
+	const auto near = [](const std::vector<glm::vec3> &values, const glm::vec3 &at)
+	{
+		return static_cast<std::size_t>(
+		    std::ranges::find_if(
+		        values, [&](const glm::vec3 &value) { return glm::length(value - at) < 1e-5f; }) -
+		    values.begin());
+	};
+	CHECK(near(positions, {-0.1f, 0.9f, 0.0f}) < positions.size());
+	CHECK(near(positions, {0.1f, 1.1f, 0.0f}) < positions.size());
+
+	// The head's ten influences kept to the eight heaviest, renormalised: the lightest two gone.
+	const fastgltf::Primitive &head = MeshPrimitive(asset, "head_lod0_mesh");
+	REQUIRE(head.findAttribute("JOINTS_1") != head.attributes.end());
+	CHECK(file->TargetNames(1) == std::vector<std::string>{"jaw_open"});
+	std::vector<glm::vec3> heads;
+	fastgltf::iterateAccessor<glm::vec3>(
+	    asset, asset.accessors[head.findAttribute("POSITION")->accessorIndex],
+	    [&](glm::vec3 value) { heads.push_back(value); });
+	std::array<std::vector<glm::u16vec4>, 2> joints;
+	std::array<std::vector<glm::vec4>, 2> weights;
+	for (const std::size_t set : {0u, 1u})
+	{
+		fastgltf::iterateAccessor<glm::u16vec4>(
+		    asset, asset.accessors[head.findAttribute(std::format("JOINTS_{}", set))->accessorIndex],
+		    [&](glm::u16vec4 value) { joints[set].push_back(value); });
+		fastgltf::iterateAccessor<glm::vec4>(
+		    asset, asset.accessors[head.findAttribute(std::format("WEIGHTS_{}", set))->accessorIndex],
+		    [&](glm::vec4 value) { weights[set].push_back(value); });
+	}
+	const std::size_t first = near(heads, {0.0f, 1.5f, 0.0f});
+	REQUIRE(first < heads.size());
+	std::map<std::uint16_t, float> kept;
+	for (const std::size_t set : {0u, 1u})
+		for (glm::length_t slot = 0; slot < 4; ++slot)
+			if (weights[set][first][slot] > 0.0f)
+				kept[joints[set][first][slot]] = weights[set][first][slot];
+	CHECK(kept.size() == 8);
+	float total = 0.0f;
+	for (const auto &[joint, weight] : kept)
+		total += weight;
+	CHECK(total == doctest::Approx(1.0f).epsilon(1e-3));
+	const auto headNode =
+	    std::ranges::find(asset.nodes, std::string_view{"head_lod0_mesh"}, &fastgltf::Node::name);
+	REQUIRE(headNode != asset.nodes.end());
+	const auto &skinJoints = asset.skins[headNode->skinIndex.value()].joints;
+	for (const auto &[joint, weight] : kept)
+		CHECK(asset.nodes[skinJoints[joint]].name != "j8");
+
+	// jaw_open moves the third corner alone, a centimetre forward, sparse in the cooked file.
+	const auto &target = asset.accessors[head.targets[0][0].accessorIndex];
+	REQUIRE(target.sparse);
+	CHECK(target.sparse->count == 1);
+	std::vector<glm::vec3> deltas;
+	fastgltf::iterateAccessor<glm::vec3>(
+	    asset, target, [&](glm::vec3 value) { deltas.push_back(value); });
+	const std::size_t third = near(heads, {0.0f, 1.55f, 0.0f});
+	REQUIRE(third < heads.size());
+	CHECK(glm::length(deltas[third] - glm::vec3{0.0f, 0.0f, 0.01f}) < 1e-6f);
+	CHECK(
+	    std::ranges::count_if(
+	        deltas, [](const glm::vec3 &delta) { return delta != glm::vec3{0.0f}; }) == 1);
+
+	// The head binds the library material its source names; the body none.
+	REQUIRE(head.materialIndex);
+	CHECK(file->LibraryMaterial(*head.materialIndex) == "materials/panel.material.yaml");
+	CHECK(!body.materialIndex);
+}
+
+
+TEST_CASE("A MetaHuman's source that names what its DNA lacks, or reads nothing, is refused, naming it")
+{
+	const Fixture fixture{"metahuman-refused"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(person, "materials:\n  tail: panel\n");
+	CHECK(Mentions(fixture.Run().refusals, "it binds panel to tail, a mesh neither DNA has"));
+	WriteText(
+	    person / "person.metahuman.yaml", "body: person-body.dna\nhead: person-head.dna\nhair: x\n");
+	CHECK(Mentions(fixture.Run().refusals, "it has a key hair"));
+	WriteText(person / "person.metahuman.yaml", "body: person-body.dna\nhead: absent.dna\n");
+	CHECK(Mentions(fixture.Run().refusals, "absent.dna does not read"));
+	WriteText(person / "person.metahuman.yaml", "body: person-body.dna\nhead: ../person-head.dna\n");
+	CHECK(Mentions(fixture.Run().refusals, "which is not a file beside it or below it"));
 }

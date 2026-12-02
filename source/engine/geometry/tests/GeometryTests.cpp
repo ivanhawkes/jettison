@@ -1742,7 +1742,9 @@ TEST_CASE("Primitives that share their vertices are read once, but the cook read
 	const auto source = Geometry::GltfFile::Parse(AsBytes(gltf), "soup.gltf");
 	CHECK_THROWS_WITH_AS(
 	    Geometry::CookModel(*source, {}, "key"),
-	    doctest::Contains("Cannot cook soup.gltf: its primitives' vertices are more than 22369621"),
+	    doctest::Contains(
+	        "Cannot cook soup.gltf: its primitives' vertices and their targets' deltas are more than "
+	        "22369621"),
 	    std::runtime_error);
 }
 
@@ -2032,6 +2034,7 @@ TEST_CASE(
 					CHECK(glm::dot(normal, triangle[0] - viewer) >= 0.0f);
 			}
 		}
+
 		// Seen from straight behind, a cone narrower than a hemisphere culls it.
 		const glm::vec3 behind = centre - (meshlet.coneAxis * distance);
 		if (meshlet.coneCutoff < 0.5f)
@@ -2444,9 +2447,6 @@ TEST_CASE("Morph targets, sparse or dense, cook to every level and morph as the 
 		CHECK(file->TargetNames(0) == source->TargetNames(0));
 		const fastgltf::Mesh &mesh = cooked.meshes[0];
 		CHECK(mesh.weights == decltype(mesh.weights){0.5f, 0.0f});
-		CHECK(
-		    std::ranges::none_of(
-		        cooked.accessors, [](const auto &accessor) { return accessor.sparse.has_value(); }));
 
 		// Every level reads the finest's targets, as it reads its vertices.
 		REQUIRE(file->Levels(0).size() >= 1);
@@ -2454,6 +2454,19 @@ TEST_CASE("Morph targets, sparse or dense, cook to every level and morph as the 
 			CHECK(Geometry::SameVertices(primitive, mesh.primitives[0]));
 		const fastgltf::Primitive &finest = mesh.primitives[0];
 		REQUIRE(finest.targets.size() == 2);
+
+		// Written sparse where that is less to hold, whatever the source was: jawOpen, which moves
+		// every vertex, dense; eyeBlinkLeft, which moves three of the 25, sparse, with no view below.
+		const auto positionOf = [&](std::size_t target) -> const fastgltf::Accessor &
+		{
+			return cooked.accessors[std::ranges::find(
+			                            finest.targets[target], "POSITION", &fastgltf::Attribute::name)
+			                            ->accessorIndex];
+		};
+		CHECK(!positionOf(0).sparse);
+		REQUIRE(positionOf(1).sparse);
+		CHECK(positionOf(1).sparse->count == 3);
+		CHECK(!positionOf(1).bufferViewIndex);
 
 		// The cook made each target's tangents, stored as glTF allows a target's.
 		for (const auto &target : finest.targets)
@@ -2598,7 +2611,8 @@ TEST_CASE(
 	const fastgltf::Asset &asset = cooked->Asset();
 	const fastgltf::Primitive &finest = asset.meshes[0].primitives[0];
 	REQUIRE(finest.targets.size() == 2);
-	CHECK(asset.accessors[finest.targets[0][0].accessorIndex].bufferViewIndex.has_value());
+	const fastgltf::Accessor &moving = asset.accessors[finest.targets[0][0].accessorIndex];
+	CHECK((moving.bufferViewIndex.has_value() || moving.sparse.has_value()));
 	REQUIRE(finest.targets[1].size() == 1);
 	CHECK(finest.targets[1][0].name == "POSITION");
 	CHECK(!asset.accessors[finest.targets[1][0].accessorIndex].bufferViewIndex.has_value());

@@ -210,8 +210,8 @@ Primitive ReadPrimitive(const GltfFile &source, const fastgltf::Primitive &primi
 		read.streams.push_back({pAttribute->name, components, ReadFloats(source, accessor)});
 	}
 
-	// A target's sparse accessors are read whole, a delta a vertex; the reader has held their counts
-	// to the vertices'.
+	// A target's sparse accessors are read whole, a delta a vertex; CookModel has held their counts
+	// to the reader's limit.
 	for (const auto &target : primitive.targets)
 	{
 		auto &streams = read.targets.emplace_back();
@@ -863,7 +863,10 @@ std::size_t AddVertexStream(
 // A morph target's deltas as KHR_mesh_quantization allows them: a normal's or a tangent's in 16 bits
 // normalised where every value lies within [-1, 1] (a difference of unit vectors reaches 2), float
 // otherwise, kept exactly; a position's float, since 16 bits would need a scale that only a node's
-// transform can carry, which a skinned mesh's glTF ignores.
+// transform can carry, which a skinned mesh's glTF ignores. Written sparse, the vertices it moves and
+// their deltas packed, where that is less for a reader to hold than a delta a vertex, and with no view
+// where it moves none: a MetaHuman's head moves an eighth of its 24,408 vertices a shape, on average,
+// over 737 shapes, 2.2 million deltas where a delta a vertex would be 18 million (J76).
 std::size_t AddTargetStream(
     fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount)
 {
@@ -874,7 +877,40 @@ std::size_t AddTargetStream(
 	        : Quantise<float>(
 	              stream, vertexCount, fastgltf::ComponentType::Float, false,
 	              [](float value) { return value; });
-	return AddStored(out, writer, stream, stored, vertexCount);
+	const std::size_t element = (unit ? sizeof(std::int16_t) : sizeof(float)) * stream.components;
+	std::vector<std::uint32_t> moved;
+	for (std::uint32_t vertex = 0; vertex < vertexCount; ++vertex)
+		if (std::ranges::any_of(
+		        std::span{stored.bytes}.subspan(vertex * stored.stride, element),
+		        [](unsigned char byte) { return byte != 0; }))
+			moved.push_back(vertex);
+	if (moved.size() * (sizeof(std::uint32_t) + element) >= vertexCount * stored.stride)
+		return AddStored(out, writer, stream, stored, vertexCount);
+
+	// shortcut: the sparse views are not compressed, as meshopt's attribute codec takes only strides of
+	// whole words and a 16-bit delta's is six bytes; compress them if a cooked file's size asks.
+	std::vector<unsigned char> values(moved.size() * element);
+	for (std::size_t index = 0; index < moved.size(); ++index)
+		std::memcpy(
+		    values.data() + (index * element), stored.bytes.data() + (moved[index] * stored.stride),
+		    element);
+	fastgltf::Accessor accessor{};
+	accessor.count = vertexCount;
+	accessor.type = VectorType(stream.components);
+	accessor.componentType = stored.componentType;
+	accessor.normalized = stored.normalized;
+	if (!moved.empty())
+		accessor.sparse = fastgltf::SparseAccessor{
+		    moved.size(),
+		    writer.AddView(std::as_bytes(std::span{moved})),
+		    0,
+		    writer.AddView(std::as_bytes(std::span{values})),
+		    0,
+		    fastgltf::ComponentType::UnsignedInt};
+	if (stream.name == "POSITION")
+		SetBounds(accessor, stream.values, stream.components);
+	out.accessors.push_back(std::move(accessor));
+	return out.accessors.size() - 1;
 }
 
 
@@ -1291,22 +1327,33 @@ std::vector<std::byte> CookModel(
 		    std::format(
 		        "it has {} clips and was given events for {}", asset.animations.size(), clips.size()));
 
-	// Primitives that share their vertices are read apart here, each cooked on its own, so the source
-	// is held to the reader's limit counted so before any is read.
+	// Primitives that share their vertices are read apart here, each cooked on its own, and their
+	// targets read whole, a delta a vertex, sparse or not, where the reader counts a sparse target by
+	// its values; so the source is held to the reader's limit counted so before any is read.
 	std::size_t vertices = 0;
 	for (const fastgltf::Mesh &mesh : asset.meshes)
 		for (const fastgltf::Primitive &primitive : mesh.primitives)
 			if (const auto position = primitive.findAttribute("POSITION");
 			    position != primitive.attributes.end())
 			{
-				vertices += asset.accessors[position->accessorIndex].count;
-				if (vertices > kMaxReadVertices)
+				const std::size_t count = asset.accessors[position->accessorIndex].count;
+				std::size_t read = 1;
+				for (const auto &target : primitive.targets)
+					read += static_cast<std::size_t>(std::ranges::count_if(
+					    target,
+					    [](const fastgltf::Attribute &attribute)
+					    {
+						    return attribute.name == "POSITION" || attribute.name == "NORMAL" ||
+						           attribute.name == "TANGENT";
+					    }));
+				if (count > (kMaxReadVertices - vertices) / read)
 					throw Error(
 					    source,
 					    std::format(
-					        "its primitives' vertices are more than {} read apart, as the cook reads "
-					        "them",
+					        "its primitives' vertices and their targets' deltas are more than {} read "
+					        "apart and whole, as the cook reads them",
 					        kMaxReadVertices));
+				vertices += count * read;
 			}
 
 	fastgltf::Asset out;
