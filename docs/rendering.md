@@ -754,20 +754,34 @@ same dither, so a model of glass and other materials fades as one. Until a draw 
 outline and writes no outlined stencil bit, since the outline passes would read its holes as edges,
 and it hides nothing behind it from the horizon culling. The fragment is demoted to a helper once its
 colour is made (`shaderDemoteToHelperInvocation`, required of every 1.3 device), so the
-derivatives its quad takes are whole. The fade rides in the instance (`GpuInstance::fadeIn`), so
-instances of one batch fade apart, by meshlets and by the indexed path alike. The shadow pass has no
+derivatives its quad takes are whole. The fade rides in the instance as the range of the dither's
+values it draws (`GpuInstance::fadeFrom` to `fadeIn`, [0, 1) whole), so instances of one batch fade
+apart, by meshlets and by the indexed path alike. The shadow pass has no
 fragment stage, so a fading draw's shadow is whole from its first frame. A temporal resolve
 ([J49](roadmap.md#j49)) will smooth the dither once it exists.
 
 The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
 the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on, with the depth
-prepass, to catch the generated asteroid half faded in by meshlets and indexed (`scene/fade-in.yaml`).
+prepass, to catch the generated asteroid half faded in by meshlets and indexed (`scene/fade-in.yaml`),
+the indexed one cross-fading its finer levels as they load.
+
+A draw on the indexed path whose level changes, by its distance or as a finer level loads,
+cross-fades from the level it drew last frame over the same time (`Renderer::SelectLods`,
+`EntityLod::from`): its new level draws the dither's values below the share it has come in, and the
+old one, an instance of its own in the view, the rest, so each pixel is drawn once between them,
+in the prepass as in the opaque pass, and the old level is wanted, so kept loaded, till it is done. A
+change during a cross-fade starts another from the level drawn last; one on a frame drawn whole
+(above) does not fade. Both instances carry the draw's object ID, so an outline sees one shape;
+the shadow is the new level's from the change. A deformed draw, which the deform pass poses at one
+level, a draw whose materials do not fade, and one with a transparent primitive at either level,
+which is not dithered, change level at once. The `level-fade` view raises the level-of-detail
+threshold at 0.2 s and catches the asteroid 0.3 s into the change, with the depth prepass.
 
 A model file's meshes are not drawn until the library materials its primitives bind, and their
 textures, have loaded or failed (`ModelCache::Resolve`), as the prefetch waits for them, so a model
 that loads late fades in whole rather than showing its own materials and then snapping to the
 library's; it is held once, so a reload that binds other materials draws its own for a primitive
-until they load. A finer level arriving, and a finer mip once [J79](roadmap.md#j79) streams them,
+until they load. A meshlet page arriving, and a finer mip once [J79](roadmap.md#j79) streams them,
 are not yet faded ([J71](roadmap.md#j71)).
 
 Textures decode on the I/O worker with no device (`render/Texture.h`):
@@ -1347,7 +1361,7 @@ came to.
   count's bytes), and keeps the CPU copy of the rest.
 - **Wants.** A draw on the indexed path takes the level `SelectLod` chooses, its hysteresis kept on
   that level, at the finest its model has loaded, and wants its model's levels down to the one
-  chosen (`ModelCache::WantLevels`). A draw by meshlets wants none: its model's finer levels never
+  chosen, or to the one it is cross-fading from where that is finer (`ModelCache::WantLevels`). A draw by meshlets wants none: its model's finer levels never
   load.
 - **Loading.** Once the next frame is sure to be recorded, each model wanted finer than it has gets
   one level more, the fewest loaded first, while the budget holds (`PlanLevels`), and its buffers

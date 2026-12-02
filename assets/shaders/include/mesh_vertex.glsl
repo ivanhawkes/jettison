@@ -101,9 +101,12 @@ struct Instance
 	// One more than the skin palette's matrix that holds its wrinkle regions' weights, 0 for none
 	// (wrinkles.glsl).
 	uint wrinkles;
-	// How far it has faded in since it was first drawn, 0 to 1 (fade_in.glsl).
+	// The share of its pixels it draws, by the dither's value at each, from fadeFrom to fadeIn
+	// (fade_in.glsl): how far it has faded in since it was first drawn, and for a level it is changing
+	// from, the rest of what its new one leaves.
 	float fadeIn;
-	uvec2 unused;
+	float fadeFrom;
+	uint unused;
 };
 
 layout(std430, set = 0, binding = 11) readonly buffer Instances

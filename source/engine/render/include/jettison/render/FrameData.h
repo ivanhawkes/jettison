@@ -172,11 +172,14 @@ struct GpuInstance
 	// 0 for none (docs/characters.md, "Wrinkle maps").
 	std::uint32_t wrinkles{0u};
 
-	// How far it has faded in since it was first drawn, 0 to 1 (docs/rendering.md, "Fading in what
-	// loads late").
+	// The share of its pixels it draws, by the dither's value at each (fade_in.glsl): from fadeFrom
+	// to fadeIn, [0, 1) whole. fadeIn is how far it has faded in since it was first drawn, and a level
+	// it is changing from draws the rest of the range its new one leaves (docs/rendering.md, "Fading
+	// in what loads late").
 	float fadeIn{1.0f};
+	float fadeFrom{0.0f};
 
-	glm::uvec2 unused{0u};
+	std::uint32_t unused{0u};
 };
 static_assert(sizeof(GpuInstance) == 128);
 static_assert(offsetof(GpuInstance, skin) == 64);
@@ -184,6 +187,7 @@ static_assert(offsetof(GpuInstance, emissiveScale) == 80);
 static_assert(offsetof(GpuInstance, meshlet) == 96);
 static_assert(offsetof(GpuInstance, wrinkles) == 112);
 static_assert(offsetof(GpuInstance, fadeIn) == 116);
+static_assert(offsetof(GpuInstance, fadeFrom) == 120);
 
 // One vertex of the frame's deformed vertices, in its model's space: deform.comp writes it and
 // mesh_vertex.glsl reads it, as floats, kDeformedVertexFloats a vertex (frame.glsl). Tightly packed,

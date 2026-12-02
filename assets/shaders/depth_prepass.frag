@@ -9,8 +9,9 @@
 // shape. Its multisampled targets are read at sample zero, as the depth is, rather than resolved.
 layout(location = 0) in vec3 fragViewNormal;
 layout(location = 1) flat in uint fragObject;
-// How far the draw has faded in, which leaves out the pixels the opaque pass will (fade_in.glsl).
-layout(location = 14) flat in float fragFadeIn;
+// The share of the dither's range the draw draws, which leaves out the pixels the opaque pass will
+// (fade_in.glsl).
+layout(location = 14) flat in vec2 fragFade;
 
 // A2B10G10R10: the unit normal from [-1, 1] to [0, 1].
 layout(location = 0) out vec4 outNormal;
@@ -26,6 +27,6 @@ void main()
 		normal = -normal;
 	outNormal = vec4(normal * 0.5 + 0.5, 1.0);
 	outObject = float(fragObject);
-	if (FadedOut(fragFadeIn))
+	if (FadedOut(fragFade))
 		discard;
 }

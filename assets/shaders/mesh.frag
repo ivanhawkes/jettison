@@ -109,8 +109,8 @@ layout(location = 4) in vec3 fragObjectPosition;
 layout(location = 5) in vec3 fragObjectNormal;
 #endif
 layout(location = 9) flat in vec4 fragEmissiveScale;
-// How far the draw has faded in (fade_in.glsl).
-layout(location = 14) flat in float fragFadeIn;
+// The share of the dither's range the draw draws (fade_in.glsl).
+layout(location = 14) flat in vec2 fragFade;
 
 layout(location = 0) out vec4 outColor;
 #ifndef TRIPLANAR
@@ -384,7 +384,7 @@ void main()
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
-	if (FadedOut(fragFadeIn))
+	if (FadedOut(fragFade))
 		discard;
 #ifndef TRIPLANAR
 	// The wrinkles' debug view shows their weights in place of the light, through the outputs a blended

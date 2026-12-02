@@ -67,6 +67,10 @@ asteroid-far --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|400|astero
 # out the same pixels the opaque pass does (docs/rendering.md, "Fading in what loads late").
 fade-in --scene $CONTENT/scene/fade-in.yaml --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
 fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
+# The level-of-detail bench drawn indexed, its threshold raised at 0.2 s so the asteroid takes a much
+# coarser level, caught 0.3 s into a fade of 1 s: the new level drawn at the dither's lowest 30% of
+# pixels and the one it left at the rest, with the depth prepass, and no pixel of neither.
+level-fade --scene $CONTENT/scene/asteroid.yaml --no-meshlets --depth-prepass --run fade_in|1 --run @0.2s|lod_threshold|40
 # The authored levels' bench (scene/figure-levels.yaml): three of the generated figure of authored
 # levels at 3, 7 and 14 m, each drawing the one level its distance picks, 0, 1 and 2, skinned and
 # morphed (ModelTests.cpp's authored-levels case checks the levels picked and the hysteresis).

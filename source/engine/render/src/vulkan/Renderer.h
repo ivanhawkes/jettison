@@ -836,9 +836,10 @@ class Renderer
 
 	// Each draw's key (its entity and part, DrawKey), the level it wanted and when it was first drawn,
 	// this frame and last, by the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps
-	// its level inside the hysteresis band (SelectLod) and fades in from its first frame (FadeIn); and
-	// last frame's sorted by key, made only when the draws moved. Cleared with a replaced scene, whose
-	// entities are others.
+	// its level inside the hysteresis band (SelectLod) and fades in from its first frame (FadeIn); the
+	// level it drew, and the one it is cross-fading from and since when, so a change of level fades
+	// too; and last frame's sorted by key, made only when the draws moved. Cleared with a replaced
+	// scene, whose entities are others.
 	static constexpr std::uint32_t kNoLevel = std::numeric_limits<std::uint32_t>::max();
 	static constexpr double kNotShown = std::numeric_limits<double>::quiet_NaN();
 	struct EntityLod
@@ -851,6 +852,9 @@ class Renderer
 		const Model *model{};
 		std::uint32_t level{kNoLevel};
 		double shown{kShownWhole};
+		std::uint32_t drawn{kNoLevel};
+		std::uint32_t from{kNoLevel};
+		double changed{kShownWhole};
 	};
 	std::vector<EntityLod> m_entityLods;
 	std::vector<EntityLod> m_lastEntityLods;
@@ -861,16 +865,21 @@ class Renderer
 	std::vector<GroupLevel> m_groupLevels;
 	std::vector<GroupLevel> m_lastGroupLevels;
 
-	// Each draw's level last frame, kNoLevel where it was not drawn or is found by key, when it was
-	// first drawn, NaN where it was not drawn last frame, and whether it is found by key: SelectLods'
-	// own, kept so the workers rather than the caller first write them.
-	std::vector<std::uint32_t> m_previousLods;
-	std::vector<double> m_previousShown;
+	// Each draw's entry last frame, its level kNoLevel and when it was first drawn NaN where it was not
+	// drawn or is found by key, and whether it is found by key: SelectLods' own, kept so the workers
+	// rather than the caller first write them.
+	std::vector<EntityLod> m_previousLods;
 	std::vector<std::uint8_t> m_lodsMoved;
 
 	// How far each draw has faded in this frame (FadeIn), in draw order; whether a draw first drawn
 	// this frame is whole (Render); and the screen fade of the frame before.
 	std::vector<float> m_drawFades;
+
+	// The level each draw drawn indexed is cross-fading from, kNoLevel for none, and how far its new
+	// level has faded in over it (FadeIn): the new level draws the dither's values below that, and the
+	// old one the rest.
+	std::vector<std::uint32_t> m_drawFromLods;
+	std::vector<float> m_drawLevelFades;
 	bool m_frameShowsWhole{false};
 	float m_lastFade{0.0f};
 

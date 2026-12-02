@@ -90,10 +90,10 @@ layout(location = 8) flat out uint fragBody PER_VERTEX;
 layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
 #endif
 #ifndef SHADOW_DEPTH
-// How far the instance has faded in, which the prepass and the opaque programs dither it by
-// (fade_in.glsl). The shadow pass has no fragment stage, so a model's shadow is whole from its first
-// frame.
-layout(location = 14) flat out float fragFadeIn PER_VERTEX;
+// The share of the dither's range the instance draws, from x to y, which the prepass and the opaque
+// programs leave the rest of out (fade_in.glsl). The shadow pass has no fragment stage, so a model's
+// shadow is whole from its first frame.
+layout(location = 14) flat out vec2 fragFade PER_VERTEX;
 #endif
 
 // The outputs of one vertex of the instance: its position, normal and tangent in object space as it is
@@ -143,7 +143,7 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;
 #endif
 #ifndef SHADOW_DEPTH
-	VERTEX_OUT(fragFadeIn) = instance.fadeIn;
+	VERTEX_OUT(fragFade) = vec2(instance.fadeFrom, instance.fadeIn);
 #endif
 #ifdef DEPTH_PREPASS
 	VERTEX_OUT(fragViewNormal) =

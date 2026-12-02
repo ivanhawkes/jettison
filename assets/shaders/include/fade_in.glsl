@@ -1,8 +1,9 @@
-// A model drawn for the first time after its scene is shown fades in from nothing to whole
-// (docs/rendering.md, "Fading in what loads late"): an opaque draw leaves out a share of its pixels,
-// by a pattern fixed on the screen, rather than blending, so it needs no sorting and its depth stays
-// right. The depth prepass and the opaque programs leave out the same pixels, since the opaque pass
-// tests its depth against the prepass's for equality.
+// A model drawn for the first time after its scene is shown fades in from nothing to whole, and a
+// level of detail it changes to cross-fades from the last (docs/rendering.md, "Fading in what loads
+// late"): an opaque draw leaves out a share of its pixels, by a pattern fixed on the screen, rather
+// than blending, so it needs no sorting and its depth stays right. The depth prepass and the opaque
+// programs leave out the same pixels, since the opaque pass draws only at the prepass's depth or
+// nearer.
 
 #ifndef JETTISON_FADE_IN_GLSL
 #define JETTISON_FADE_IN_GLSL
@@ -22,11 +23,16 @@ float FadeInNoise(uvec2 pixel)
 	return float((pixel.x * kFadeInStepX + pixel.y * kFadeInStepY) >> 8u) * kFadeInUnit;
 }
 
-// Whether this fragment of a draw faded in this far is left out: none at 1, every one at 0. The
-// pixel's centre is a half past its integer, which a float holds exactly, so its conversion is exact.
-bool FadedOut(float fadeIn)
+// Whether this fragment of a draw that draws the dither's values from fade.x to fade.y is left out:
+// none from 0 to 1. Two draws given ranges that meet, as a level and the one it changes from are,
+// draw each pixel once between them. The pixel's centre is a half past its integer, which a float
+// holds exactly, so its conversion is exact.
+bool FadedOut(vec2 fade)
 {
-	return fadeIn < 1.0 && FadeInNoise(uvec2(gl_FragCoord.xy)) >= fadeIn;
+	if (fade.x <= 0.0 && fade.y >= 1.0)
+		return false;
+	float noise = FadeInNoise(uvec2(gl_FragCoord.xy));
+	return noise < fade.x || noise >= fade.y;
 }
 
 #endif

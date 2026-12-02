@@ -82,6 +82,10 @@ static_assert(offsetof(MeshletPushConstants, view) == 36);
 // view and a cascade, is 40 million.
 constexpr uint32_t kMeshletCheckMaxBits = uint32_t{1} << 28;
 constexpr uint32_t kMeshletUnchecked = 0xffff'ffffu;
+
+// Set in an instance's draw index (Renderer::m_instanceDraws) for the level a draw is cross-fading
+// from, which no frame's count of draws reaches.
+constexpr uint32_t kOutgoingLevel = uint32_t{1} << 31;
 constexpr uint32_t kWordBits = 32;
 
 // The most instances a frame's instance buffer holds: what one storage binding holds on every device.
@@ -1871,21 +1875,22 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	m_drawLods.resize(draws.size());
 	m_drawWants.resize(draws.size());
 	m_drawFades.resize(draws.size());
+	m_drawFromLods.resize(draws.size());
+	m_drawLevelFades.resize(draws.size());
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
 	m_entityLods.resize(draws.size());
 	const auto drawn = [&](std::size_t drawIndex)
 	{ return draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty(); };
 
-	// Last frame's level of each draw, which may be another model's when the mesh changed model:
-	// SelectLod keeps it only where it is within the band for this one; and when it was first drawn.
-	// A scene that has not changed draws its meshes in the same order, so these are at the draw's own
-	// place; one that has finds the rest by key, in last frame's levels sorted, only then.
-	std::vector<std::uint32_t> &previous = m_previousLods;
-	std::vector<double> &previousShown = m_previousShown;
+	// Last frame's entry of each draw: the level it wanted, which SelectLod keeps only where it is
+	// within the band, when it was first drawn, and the level it drew and was cross-fading from. A
+	// scene that has not changed draws its meshes in the same order, so these are at the draw's own
+	// place; one that has finds the rest by key, in last frame's entries sorted, only then.
+	std::vector<EntityLod> &previous = m_previousLods;
 	std::vector<std::uint8_t> &moved = m_lodsMoved;
+	const EntityLod notDrawn{.level = kNoLevel, .shown = kNotShown};
 	previous.resize(draws.size());
-	previousShown.resize(draws.size());
 	moved.resize(draws.size());
 	m_workers.ParallelFor(
 	    draws.size(), kDrawsAChunk,
@@ -1893,8 +1898,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	    {
 		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
 		    {
-			    previous[drawIndex] = kNoLevel;
-			    previousShown[drawIndex] = kNotShown;
+			    previous[drawIndex] = notDrawn;
 			    moved[drawIndex] = 0;
 			    if (!drawn(drawIndex))
 			    {
@@ -1908,10 +1912,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    m_entityLods[drawIndex].model = model;
 			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key &&
 			        m_lastEntityLods[drawIndex].model == model)
-			    {
-				    previous[drawIndex] = m_lastEntityLods[drawIndex].level;
-				    previousShown[drawIndex] = m_lastEntityLods[drawIndex].shown;
-			    }
+				    previous[drawIndex] = m_lastEntityLods[drawIndex];
 			    else
 				    moved[drawIndex] = 1;
 		    }
@@ -1932,10 +1933,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			const auto found = std::ranges::lower_bound(m_sortedLastLods, key, {}, byKey);
 			if (found != m_sortedLastLods.end() && found->key == key &&
 			    found->model == m_entityLods[drawIndex].model)
-			{
-				previous[drawIndex] = found->level;
-				previousShown[drawIndex] = found->shown;
-			}
+				previous[drawIndex] = *found;
 		}
 	}
 
@@ -1955,32 +1953,61 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				    m_drawLods[drawIndex] = 0;
 				    m_drawWants[drawIndex] = 0;
 				    m_drawFades[drawIndex] = 1.0f;
+				    m_drawFromLods[drawIndex] = kNoLevel;
+				    m_drawLevelFades[drawIndex] = 1.0f;
 				    continue;
 			    }
 			    const SceneDrawCommand &draw = draws[drawIndex];
+			    const EntityLod &last = previous[drawIndex];
+			    EntityLod &entry = m_entityLods[drawIndex];
 
 			    // The level kept for the hysteresis is the one wanted, so a draw takes the level its
 			    // model's levels all loaded would give it once they are.
 			    const std::uint32_t wanted = SelectLod(
 			        draw.model->m_lods, draw.scale, draw.bounds, m_frameLods,
-			        previous[drawIndex] != kNoLevel ? std::optional{previous[drawIndex]}
-			                                        : std::nullopt);
-			    m_entityLods[drawIndex].level = wanted;
-			    const double shown =
-			        std::isnan(previousShown[drawIndex]) ? newlyShown : previousShown[drawIndex];
+			        last.level != kNoLevel ? std::optional{last.level} : std::nullopt);
+			    entry.level = wanted;
+			    const double shown = std::isnan(last.shown) ? newlyShown : last.shown;
 			    m_drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
 
 			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
 			    // what is already drawn.
-			    m_entityLods[drawIndex].shown = m_drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
-			    m_drawLods[drawIndex] = std::max(wanted, draw.model->FinestLoaded());
-			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
+			    entry.shown = m_drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
+			    const std::uint32_t level = std::max(wanted, draw.model->FinestLoaded());
+			    m_drawLods[drawIndex] = level;
+			    entry.drawn = level;
+
+			    // A level that changes, by distance or as a finer one loads, cross-fades from the one
+			    // drawn last frame, which stays loaded till it is done. A deformed draw does not: the
+			    // deform pass poses its one level.
+			    entry.from = last.from;
+			    entry.changed = last.changed;
+			    if (last.drawn != kNoLevel && last.drawn != level)
+			    {
+				    entry.from = last.drawn;
+				    entry.changed = newlyShown;
+			    }
+			    float levelFade = entry.from == kNoLevel
+			                          ? 1.0f
+			                          : FadeIn(entry.changed, m_presentationTime, m_fadeInSeconds);
+			    if (levelFade >= 1.0f || entry.from == level || entry.from < draw.model->FinestLoaded() ||
+			        draw.Deformed())
+			    {
+				    entry.from = kNoLevel;
+				    entry.changed = kShownWhole;
+				    levelFade = 1.0f;
+			    }
+			    m_drawFromLods[drawIndex] = entry.from;
+			    m_drawLevelFades[drawIndex] = levelFade;
+			    const std::uint32_t finest = std::min(wanted, entry.from);
+			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - finest;
 		    }
 	    });
 
 	// A draw with a material whose program does not leave out the faded pixels is whole at once, or
-	// its colour pass would draw where the prepass left a hole (ProgramDefinition::fades). Only draws
-	// fading in are looked at, so the materials are read for those alone.
+	// its colour pass would draw where the prepass left a hole (ProgramDefinition::fades), and so is
+	// a change of its level, which also needs both levels' primitives opaque, since a transparent one
+	// is not dithered. Only draws fading are looked at, so the materials are read for those alone.
 	const auto fades = [&](std::size_t drawIndex)
 	{
 		if (m_drawMaterials[drawIndex] != nullptr)
@@ -1993,12 +2020,35 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				return false;
 		return true;
 	};
+	const auto opaque = [&](std::size_t drawIndex, std::uint32_t level)
+	{
+		if (m_drawMaterials[drawIndex] != nullptr)
+			return !m_drawMaterials[drawIndex]->transparent;
+		const Model &model = *draws[drawIndex].model;
+		const ModelLod &lod = model.m_lods[level];
+		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+			if (m_pMaterials->Ensure(model, model.MaterialPrimitive(lod.firstPrimitive + index))
+			        .transparent)
+				return false;
+		return true;
+	};
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
-		if (m_drawFades[drawIndex] < 1.0f && !fades(drawIndex))
+	{
+		const std::uint32_t from = m_drawFromLods[drawIndex];
+		if ((m_drawFades[drawIndex] < 1.0f || from != kNoLevel) && !fades(drawIndex))
 		{
 			m_drawFades[drawIndex] = 1.0f;
 			m_entityLods[drawIndex].shown = kShownWhole;
 		}
+		else if (
+		    from == kNoLevel ||
+		    (opaque(drawIndex, from) && opaque(drawIndex, m_drawLods[drawIndex])))
+			continue;
+		m_drawFromLods[drawIndex] = kNoLevel;
+		m_drawLevelFades[drawIndex] = 1.0f;
+		m_entityLods[drawIndex].from = kNoLevel;
+		m_entityLods[drawIndex].changed = kShownWhole;
+	}
 
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
@@ -2245,6 +2295,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
+
+			// The level a draw drawn indexed is changing from draws the rest of the dither's range,
+			// in the view alone: the shadow is the new level's from the change.
+			if (m_drawFromLods[drawIndex] != kNoLevel && !m_drawMeshlets[drawIndex])
+				inputs.push_back(
+				    {{draw.model, m_drawFromLods[drawIndex], material, stencil, BatchPrimitives::All,
+				      false},
+				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
+				     nearest(draw.bounds)});
 		}
 		BuildBatches(inputs, m_viewBatches, m_listInstances[0]);
 	};
@@ -2373,10 +2432,18 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	    {
 		    for (std::size_t instance = begin; instance < end; ++instance)
 		    {
-			    const std::uint32_t drawIndex = m_instanceDraws[instance];
-			    m_instanceScratch[instance] = PackInstance(
+			    // A level a draw is changing from draws the dither's values its new one leaves, and
+			    // either no more of them than the draw has faded in.
+			    const std::uint32_t drawIndex = m_instanceDraws[instance] & ~kOutgoingLevel;
+			    const bool outgoing = (m_instanceDraws[instance] & kOutgoingLevel) != 0;
+			    const float fade = m_drawFades[drawIndex];
+			    const float level = m_drawLevelFades[drawIndex];
+			    GpuInstance &packed = m_instanceScratch[instance];
+			    packed = PackInstance(
 			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), m_drawFades[drawIndex]);
+			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), outgoing ? fade : std::min(fade, level));
+			    if (outgoing)
+				    packed.fadeFrom = level;
 		    }
 	    });
 	PlanMeshletCheck(frame);
@@ -2704,14 +2771,20 @@ void Renderer::SetFadeInSeconds(float seconds)
 	if (!(seconds >= 0.0f) || !std::isfinite(seconds))
 		throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
 
-	// Each draw fading in is placed back in time so it is as far in at the new length; at 0 it is
-	// whole. One already whole is latched (SelectLods), and one not yet drawn has no time.
+	// Each draw fading in, and each change of level cross-fading, is placed back in time so it is as
+	// far in at the new length; at 0 it is whole. One already whole is latched (SelectLods), and one
+	// not yet drawn has no time.
+	const auto retime = [&](double &since)
+	{
+		if (!std::isfinite(since))
+			return;
+		const double progress = FadeIn(since, m_presentationTime, m_fadeInSeconds);
+		since = seconds > 0.0f ? m_presentationTime - progress * double{seconds} : kShownWhole;
+	};
 	for (EntityLod &entry : m_entityLods)
 	{
-		if (!std::isfinite(entry.shown))
-			continue;
-		const double progress = FadeIn(entry.shown, m_presentationTime, m_fadeInSeconds);
-		entry.shown = seconds > 0.0f ? m_presentationTime - progress * double{seconds} : kShownWhole;
+		retime(entry.shown);
+		retime(entry.changed);
 	}
 	m_fadeInSeconds = seconds;
 }
