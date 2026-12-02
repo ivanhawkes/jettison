@@ -166,6 +166,16 @@ class MaterialCache
 	// its address may be the next one's.
 	void Forget(const Model &model);
 
+	// Reads again each program whose descriptor changed on the disk, and returns how many were. A
+	// program is replaced where it is, which the default program's pointer and every holder's
+	// reference stay valid through, and the named materials resolve again on their next use, as do
+	// the models' own, which take the default program's as it is each frame. A descriptor that is
+	// refused leaves the program as it was, logged once, naming the file, and is tried again when it
+	// changes again. Nothing a frame in flight reads is destroyed: the pipelines are the pipeline
+	// cache's, and the textures a material lets go of wait in the retired queue. Between frames only,
+	// before BeginFrame.
+	std::size_t ReloadChangedPrograms();
+
 	// Releases every named material this frame did not resolve: after a scene reload, the ones the
 	// new scene does not draw. What they bound waits out the frames in flight.
 	void ReleaseUnresolved();
@@ -212,6 +222,7 @@ class MaterialCache
 
 		// What the resolution was built from; a revision that moves rebuilds it.
 		std::uint32_t definitionRevision{0};
+		std::uint32_t programsRevision{0};
 		std::array<Resource::ResourceHandle<TextureResource>, kMaterialTextureSlots> textures{};
 		ResolvedMaterial resolved;
 		PipelineRef pipeline;
@@ -257,9 +268,13 @@ class MaterialCache
 	// The named material at the path, asked for on first use, marked resolved this frame.
 	NamedMaterial &Named(const std::string &virtualPath);
 
-	// The program's descriptor and pipeline, read and built once; throws for a program that is not
-	// in the asset tree.
+	// The program's descriptor and pipeline, read and built once (ReloadChangedPrograms reads it
+	// again); throws for a program that is not in the asset tree.
 	const Program &GetProgram(const std::string &name);
+
+	// The program as its descriptor and SPIR-V are now; throws as GetProgram does, and for a
+	// descriptor that is refused.
+	Program MakeProgram(const std::string &name);
 
 	// The pipelines of a program built with a set of its variants, made the first time they are
 	// asked for: what a binding binds but its block.
@@ -293,9 +308,11 @@ class MaterialCache
 	void ForgetAll();
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
-	const Vfs::FileSystem &m_assets;
 	Resource::ResourceManager &m_resources;
 	PipelineCache &m_pipelines;
+
+	// The programs' descriptors as they were read (ReloadChangedPrograms).
+	ProgramFiles m_descriptors;
 	const std::uint32_t m_framesInFlight;
 	TranscodeTarget m_transcodeTarget{TranscodeTarget::Rgba8};
 
@@ -316,6 +333,9 @@ class MaterialCache
 	std::array<Image, 3> m_fallbackImages{};
 	std::array<VkImageView, 3> m_fallbackViews{};
 
+	// A program's descriptor read again moves it, so a named material built against the one before
+	// resolves again.
+	std::uint32_t m_programsRevision{0};
 	std::map<std::string, Program> m_programs;
 	const Program *m_pDefaultProgram{nullptr};
 	std::unordered_map<std::string, NamedMaterial> m_named;

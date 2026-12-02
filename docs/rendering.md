@@ -434,7 +434,13 @@ slot, so the passes, the materials, the overlay and the environment's bakes bind
 from that frame on. Behind that, a file that is not SPIR-V, is cut short in an instruction or has no
 `main` for its stage, or a pipeline that does not build, leaves the program's pipelines as they
 were, logged once, naming the file, and is tried again when it changes again. A program's descriptor
-and the dev tools' own shader (`imgui.frag`) are not read again.
+(`shaders/<name>.program.yaml`) is read again as its SPIR-V is: `ProgramFiles` records it, a change
+is given once it has settled, and `MaterialCache` replaces the program's definition, defaults and
+pipelines where they are, so every named material and model material that draws with it resolves
+again on its next use (`MaterialCache::ReloadChangedPrograms`). A descriptor that is refused leaves
+the program as it was, logged once, naming the file; a material the new one cannot draw, a parameter
+gone or out of the new range, falls back as a material that fails to load does, logged once. The dev
+tools' own shader (`imgui.frag`) is not read again.
 
 `MaterialCache` loads materials and their textures through the resource manager, and takes a
 texture's new element into the material's block when it reloads. A material that cannot be drawn (its program missing,

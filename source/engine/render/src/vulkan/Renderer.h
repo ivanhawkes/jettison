@@ -197,10 +197,7 @@ class Renderer
 	}
 
 	// IRenderer::ReloadChangedPrograms.
-	std::size_t ReloadChangedPrograms()
-	{
-		return m_pPipelines->ReloadChanged();
-	}
+	std::size_t ReloadChangedPrograms();
 
 	// What the UI is drawn into: the swapchain's format, single-sampled.
 	VkFormat GetOutputFormat() const

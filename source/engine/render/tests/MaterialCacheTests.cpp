@@ -210,6 +210,75 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 }
 
 
+TEST_CASE("MaterialCache: a program's descriptor is read again, and its materials resolve again")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-program-reload-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	const std::filesystem::path program = root / "shaders" / "mesh.program.yaml";
+	WriteText(root / kMaterial, Material("textures/debug/floor-grid/floor-grid-color.ktx2", "1"));
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	// A model with no sets, which the material's texture reads none of.
+	const Model model;
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	const auto drawn = [&]
+	{
+		for (int attempt = 0; attempt < 100; ++attempt)
+		{
+			materials.BeginFrame(++frame, parameters);
+			manager.Update();
+			if (materials.Prefetch(kMaterial))
+				break;
+		}
+		return materials.Resolve(kMaterial, model, 0.0, parameters) != nullptr;
+	};
+
+	// A change is read once it has settled, which is the second look.
+	const auto reload = [&](const std::string &text)
+	{
+		WriteText(program, text);
+		const std::size_t first = materials.ReloadChangedPrograms();
+		CHECK(first == 0);
+		return first + materials.ReloadChangedPrograms();
+	};
+	REQUIRE(drawn());
+
+	// A descriptor that is refused changes nothing.
+	CHECK(reload("parameters: [") == 0);
+	CHECK(drawn());
+
+	// One without the variant the material takes: it cannot be drawn, and falls back.
+	CHECK(reload("version: 1\ntextures:\n  - name: baseColor\n    fallback: White\n") == 1);
+	CHECK_FALSE(drawn());
+
+	// And one with it again draws it.
+	CHECK(reload(kProgram) == 1);
+	CHECK(drawn());
+
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("ModelCache: models binding a library material are drawn once its texture is in, or failed")
 {
 	const TestDevice device;

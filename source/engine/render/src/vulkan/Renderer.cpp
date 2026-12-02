@@ -2803,6 +2803,12 @@ bool Renderer::Streaming() const
 }
 
 
+std::size_t Renderer::ReloadChangedPrograms()
+{
+	return m_pPipelines->ReloadChanged() + m_pMaterials->ReloadChangedPrograms();
+}
+
+
 void Renderer::SetFadeInSeconds(float seconds)
 {
 	if (!(seconds >= 0.0f) || !std::isfinite(seconds))

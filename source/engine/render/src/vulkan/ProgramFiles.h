@@ -24,9 +24,13 @@ enum class ShaderStage
 // shaders/<program>.<stage>.spv, the stage's file of a program in the asset tree.
 std::string ProgramFilePath(const std::string &program, ShaderStage stage);
 
-// The SPIR-V a program's pipelines are built from, read through the asset tree, and each file as it
-// was when it was read, so a file changed on the disk names the program to build again
-// (PipelineCache::ReloadChanged). Main thread only.
+// shaders/<program>.program.yaml, the program's descriptor.
+std::string ProgramDescriptorPath(const std::string &program);
+
+// The files a program is made from, read through the asset tree, and each as it was when it was read,
+// so a file changed on the disk names the program to make again: the SPIR-V its pipelines are built
+// from (PipelineCache::ReloadChanged) or its descriptor (MaterialCache::ReloadChangedPrograms), each
+// kept in a ProgramFiles of its own, so TakeChanged gives one kind alone. Main thread only.
 class ProgramFiles
 {
   public:
@@ -36,6 +40,11 @@ class ProgramFiles
 	// stage. Throws naming the file when no mount has it or it is not; either way the file is recorded
 	// as it was, so a broken one is not tried again until it changes.
 	std::vector<std::byte> Read(const std::string &program, ShaderStage stage);
+
+	// The program's descriptor (ProgramDescriptorPath), its text for ReadProgram, recorded as the
+	// SPIR-V is. Throws naming the file when no mount has it, and then it too is not tried again until
+	// it changes; whether the text is a program is the reader's to say.
+	std::vector<std::byte> ReadDescriptor(const std::string &program);
 
 	// Whether some mount has the stage's file: a program has a meshlet variant only where its mesh
 	// stage was built.
@@ -49,6 +58,9 @@ class ProgramFiles
 	std::map<std::string, std::string> TakeChanged();
 
   private:
+	// The file at the path as one of the program's, recorded before it is read.
+	std::vector<std::byte> Record(const std::string &program, const std::string &path);
+
 	struct File
 	{
 		std::string program;

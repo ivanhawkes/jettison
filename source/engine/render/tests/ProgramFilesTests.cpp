@@ -112,6 +112,30 @@ TEST_CASE("Program files: a changed file names its program alone, once")
 }
 
 
+TEST_CASE("Program files: a descriptor is recorded as read, and given once it has settled")
+{
+	Scratch scratch;
+	const auto put = [&](const std::string &mount, const std::string &text)
+	{ std::ofstream{scratch.root / mount / "shaders" / "lamp.program.yaml", std::ios::trunc} << text; };
+	put("base", "version: 1\n");
+	ProgramFiles descriptors{scratch.files};
+	CHECK(descriptors.ReadDescriptor("lamp").size() == 11);
+	CHECK(descriptors.TakeChanged().empty());
+
+	put("base", "version: 1\nparameters: []\n");
+	CHECK(descriptors.TakeChanged().empty());
+	CHECK(descriptors.TakeChanged().at("lamp") == ProgramDescriptorPath("lamp"));
+	CHECK(descriptors.TakeChanged().empty());
+
+	// A mod's descriptor over the base's counts, and a missing one is refused, once.
+	put("mod", "version: 1\n");
+	CHECK(descriptors.TakeChanged().empty());
+	CHECK(descriptors.TakeChanged().count("lamp") == 1);
+	CHECK_THROWS_AS(descriptors.ReadDescriptor("hull"), std::runtime_error);
+	CHECK(descriptors.TakeChanged().empty());
+}
+
+
 TEST_CASE("Program files: a file is given only once it has settled")
 {
 	Scratch scratch;

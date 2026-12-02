@@ -192,9 +192,10 @@ class IRenderer
 	// its screenshot waits for them.
 	virtual bool Streaming() const = 0;
 
-	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and returns how
-	// many programs were; one that does not build keeps its pipelines, logged once, naming the file
-	// (docs/rendering.md, "Programs reloaded"). Between frames: the shell calls it where the
+	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and reads again
+	// each whose descriptor did, and returns how many of either were; one that does not build, or is
+	// refused, stays as it was, logged once, naming the file (docs/rendering.md, "Programs
+	// reloaded"). Between frames: the shell calls it where the
 	// resources hot-reload, before the frame is drawn.
 	virtual std::size_t ReloadChangedPrograms() = 0;
 

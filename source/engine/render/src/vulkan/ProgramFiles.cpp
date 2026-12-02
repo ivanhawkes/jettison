@@ -95,6 +95,12 @@ std::string ProgramFilePath(const std::string &program, ShaderStage stage)
 }
 
 
+std::string ProgramDescriptorPath(const std::string &program)
+{
+	return "shaders/" + program + ".program.yaml";
+}
+
+
 ProgramFiles::ProgramFiles(const Vfs::FileSystem &assets) : m_assets{assets}
 {
 }
@@ -103,7 +109,20 @@ ProgramFiles::ProgramFiles(const Vfs::FileSystem &assets) : m_assets{assets}
 std::vector<std::byte> ProgramFiles::Read(const std::string &program, ShaderStage stage)
 {
 	const std::string path = ProgramFilePath(program, stage);
+	std::vector<std::byte> code = Record(program, path);
+	CheckSpirv(code, stage, path);
+	return code;
+}
 
+
+std::vector<std::byte> ProgramFiles::ReadDescriptor(const std::string &program)
+{
+	return Record(program, ProgramDescriptorPath(program));
+}
+
+
+std::vector<std::byte> ProgramFiles::Record(const std::string &program, const std::string &path)
+{
 	// Recorded before it is read: a file written between the two is newer than what was recorded,
 	// and is read again on the next look.
 	File &file = m_files[path];
@@ -116,7 +135,6 @@ std::vector<std::byte> ProgramFiles::Read(const std::string &program, ShaderStag
 	auto code = m_assets.Read(path);
 	if (!code)
 		throw std::runtime_error("failed to open file: " + path + " (no asset mount has it)");
-	CheckSpirv(*code, stage, path);
 	return std::move(*code);
 }
 

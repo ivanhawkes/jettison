@@ -56,8 +56,8 @@ std::string_view AsText(std::span<const std::byte> bytes)
 MaterialCache::MaterialCache(
     std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets,
     Resource::ResourceManager &resources, PipelineCache &pipelines, std::uint32_t framesInFlight)
-    : m_pDeviceContext{std::move(pDeviceContext)}, m_assets{assets}, m_resources{resources},
-      m_pipelines{pipelines}, m_framesInFlight{framesInFlight}
+    : m_pDeviceContext{std::move(pDeviceContext)}, m_resources{resources}, m_pipelines{pipelines},
+      m_descriptors{assets}, m_framesInFlight{framesInFlight}
 {
 }
 
@@ -285,17 +285,50 @@ const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 {
 	if (const auto found = m_programs.find(name); found != m_programs.end())
 		return found->second;
-	const std::string path = "shaders/" + name + ".program.yaml";
-	const auto bytes = m_assets.Read(path);
-	if (!bytes)
-		throw std::runtime_error("failed to open file: " + path + " (no asset mount has it)");
+	return m_programs.emplace(name, MakeProgram(name)).first->second;
+}
+
+
+MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
+{
+	const std::vector<std::byte> bytes = m_descriptors.ReadDescriptor(name);
 	Program program;
-	program.definition = ReadProgram(AsText(*bytes), path);
+	program.definition = ReadProgram(AsText(bytes), ProgramDescriptorPath(name));
 	program.defaults = ResolveDefaults(program.definition);
 	const Binding pipelines = Pipelines(name, program.definition, 0);
 	program.pipeline = pipelines.pipeline;
 	program.meshletPipeline = pipelines.meshletPipeline;
-	return m_programs.emplace(name, std::move(program)).first->second;
+	return program;
+}
+
+
+std::size_t MaterialCache::ReloadChangedPrograms()
+{
+	std::size_t reloaded = 0;
+	for (const auto &[name, path] : m_descriptors.TakeChanged())
+	{
+		// Only a program asked for is recorded, but Destroy forgets them while the records stay.
+		const auto found = m_programs.find(name);
+		if (found == m_programs.end())
+			continue;
+		try
+		{
+			found->second = MakeProgram(name);
+		}
+		catch (const std::exception &error)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "'{}' changed, and program '{}' cannot be read again ({}); it keeps its descriptor",
+			    path, name, error.what());
+			continue;
+		}
+		++m_programsRevision;
+		++reloaded;
+		Core::Log(
+		    Core::Severity::Info, kRender, "'{}' changed, and program '{}' was read again", path, name);
+	}
+	return reloaded;
 }
 
 
@@ -386,9 +419,10 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 		return false;
 
 	const std::uint32_t revision = m_resources.RevisionOf(material.definition);
-	if (revision != material.definitionRevision)
+	if (revision != material.definitionRevision || m_programsRevision != material.programsRevision)
 	{
 		material.definitionRevision = revision;
+		material.programsRevision = m_programsRevision;
 		material.failed = false;
 		try
 		{
