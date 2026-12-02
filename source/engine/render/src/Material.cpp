@@ -112,9 +112,9 @@ bool Admits(const ProgramParameter &parameter, const glm::vec4 &value)
 		const float given = value[component];
 		if (given == parameter.defaultValue[component])
 			continue;
-		const bool outside =
-		    parameter.range && component < static_cast<glm::length_t>(parameter.components) &&
-		    (given < parameter.range->x || given > parameter.range->y);
+		const bool outside = parameter.range &&
+		                     component < static_cast<glm::length_t>(parameter.components) &&
+		                     (given < parameter.range->x || given > parameter.range->y);
 		if (!std::isfinite(given) || outside)
 			return false;
 	}
@@ -163,11 +163,15 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 			    "parameter '" + parameter.name + "' has a range that is not finite or not ordered");
 		for (glm::length_t component = 0; component < static_cast<glm::length_t>(parameter.components);
 		     ++component)
-			if (!(parameter.defaultValue[component] >= parameter.range->x &&
-			      parameter.defaultValue[component] <= parameter.range->y))
+		{
+			// Written so a NaN default is outside.
+			const float given = parameter.defaultValue[component];
+			const bool inside = given >= parameter.range->x && given <= parameter.range->y;
+			if (!inside)
 				Refuse(
 				    "Program", name,
 				    "parameter '" + parameter.name + "' has a default outside its range");
+		}
 	}
 	if (program.variants.size() > kMaxProgramVariants)
 		Refuse("Program", name, "has more than " + std::to_string(kMaxProgramVariants) + " variants");

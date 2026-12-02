@@ -2,9 +2,10 @@
 #
 # Headless smoke test: renders the scene through Vulkan, walks the shell's headless sequence
 # (resizes, a reload, flight, a pick and a save: app/src/SmokeSequence.cpp) and shuts down with
-# validation layers enabled, on a virtual X display and a software driver: two of the test content's
+# validation layers enabled, on a virtual X display and a software driver: the test content's three
 # scenes in the render test, the shell with no game, then the ground sample, which drives the flight
-# and the pick, in its own executable (source/samples/ground).
+# and the pick, in its own executable (source/samples/ground), then the transmission bench, which
+# makes the opaque copy late.
 #
 # The project builds GLFW Wayland-only by default, so a headless run needs the
 # 'clang-headless' preset, which turns on GLFW's X11 backend, and a Vulkan implementation
@@ -341,7 +342,8 @@ fi
 # from 0 and --run's from 1, so that frame is the renderer's refraction_frame - 1.
 if [ -n "${refraction_log:-}" ] && [ -f "${refraction_log:-}" ]; then
 	made=$(grep -c 'the opaque copy is made' "$app_log" || true)
-	made_at=$(grep -oE 'the opaque copy is made at frame [0-9]+' "$refraction_log" | grep -oE '[0-9]+$' | head -n 1 || true)
+	made_at=$(grep -oE 'the opaque copy is made at frame [0-9]+' "$refraction_log" |
+		grep -oE '[0-9]+$' | head -n 1 || true)
 	if [ "${made:-0}" -ne 1 ] || [ -z "$made_at" ] || [ "$made_at" -lt $((refraction_frame - 1)) ]; then
 		echo "smoke-test: FAIL (the opaque copy was made $made times in the runs, not once by the transmission bench at its frame $((refraction_frame - 1)) or later${made_at:+; first at frame $made_at})" >&2
 		grep 'the opaque copy is made' "$app_log" | head -5 >&2
