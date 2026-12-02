@@ -44,6 +44,8 @@ struct ShotRecord
 	glm::dvec3 lookAt{0.0};
 	std::vector<float> fov;
 	std::vector<float> roll;
+	float aperture{};
+	std::vector<float> focus;
 };
 
 struct TagRecord
@@ -105,7 +107,9 @@ void RegisterTypes()
 		    .Field<&ShotRecord::look>("look", Attribute::Saved)
 		    .Field<&ShotRecord::lookAt>("lookAt", Attribute::Saved)
 		    .Field<&ShotRecord::fov>("fov", Attribute::Saved)
-		    .Field<&ShotRecord::roll>("roll", Attribute::Saved);
+		    .Field<&ShotRecord::roll>("roll", Attribute::Saved)
+		    .Field<&ShotRecord::aperture>("aperture", Attribute::Saved)
+		    .Field<&ShotRecord::focus>("focus", Attribute::Saved);
 		RegisterType<TagRecord>("Scene.SequenceTag")
 		    .Field<&TagRecord::role>("role", Attribute::Saved)
 		    .Field<&TagRecord::tag>("tag", Attribute::Saved)
@@ -208,6 +212,14 @@ SequenceShot ToShot(
 	    std::ranges::any_of(
 	        record.roll, [](float roll) { return !(std::abs(roll) <= kHalfTurnDegrees); }))
 		Refuse(file, where + " has a roll of other than one or two angles from -180 to 180 degrees");
+	if (!std::isfinite(record.aperture) || record.aperture < 0.0f)
+		Refuse(file, where + " has an aperture that is not an f-number above 0");
+	if (record.focus.size() > 2 ||
+	    std::ranges::any_of(
+	        record.focus, [](float focus) { return !std::isfinite(focus) || !(focus > 0.0f); }))
+		Refuse(file, where + " has a focus of other than one or two distances above 0 metres");
+	if (!record.focus.empty() && record.aperture == 0.0f)
+		Refuse(file, where + " has a focus but no aperture: a depth of field is an f-number's");
 
 	SequenceShot shot;
 	shot.duration = record.duration;
@@ -226,6 +238,12 @@ SequenceShot ToShot(
 	{
 		shot.rollFrom = record.roll.front();
 		shot.rollTo = record.roll.back();
+	}
+	shot.fNumber = record.aperture;
+	if (!record.focus.empty())
+	{
+		shot.focusFrom = record.focus.front();
+		shot.focusTo = record.focus.back();
 	}
 
 	// The length along the spline at each sample, which RailPoint walks to fly it evenly.
@@ -276,6 +294,11 @@ struct ShotPose
 	// along the blended view.
 	glm::dvec3 up{0.0, 1.0, 0.0};
 	double roll{0.0};
+
+	// The lens: its focus in metres, its f-number, and how much of its depth of field is shown.
+	float focus{0.0f};
+	float fNumber{0.0f};
+	float depthOfField{0.0f};
 };
 
 
@@ -302,7 +325,16 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 
 	const double roll = glm::radians(
 	    static_cast<double>(shot.rollFrom + (shot.rollTo - shot.rollFrom) * static_cast<float>(share)));
-	return {{position, Aimed(target - position, up, roll)}, target, fov, up, roll};
+	ShotPose pose{{position, Aimed(target - position, up, roll)}, target, fov, up, roll};
+	if (shot.fNumber > 0.0f)
+	{
+		pose.fNumber = shot.fNumber;
+		pose.depthOfField = 1.0f;
+		pose.focus = shot.focusFrom > 0.0f
+		                 ? shot.focusFrom + (shot.focusTo - shot.focusFrom) * static_cast<float>(share)
+		                 : static_cast<float>(glm::length(target - position));
+	}
+	return pose;
 }
 
 
@@ -325,12 +357,28 @@ ShotPose Blend(const ShotPose &from, const ShotPose &to, double share)
 	const glm::dvec3 target = from.target + (to.target - from.target) * share;
 	const glm::dvec3 up = from.up + (to.up - from.up) * share;
 	const double roll = from.roll + (to.roll - from.roll) * share;
-	return {
+	ShotPose blended{
 	    {position, Aimed(target - position, up, roll)},
 	    target,
 	    from.fov + (to.fov - from.fov) * static_cast<float>(share),
 	    up,
 	    roll};
+
+	// A lens blends to a lens; to or from none, the one there is, its blur shown by its share.
+	const auto lensShare = static_cast<float>(share);
+	blended.depthOfField = from.depthOfField + (to.depthOfField - from.depthOfField) * lensShare;
+	if (from.depthOfField > 0.0f && to.depthOfField > 0.0f)
+	{
+		blended.focus = from.focus + (to.focus - from.focus) * lensShare;
+		blended.fNumber = from.fNumber + (to.fNumber - from.fNumber) * lensShare;
+	}
+	else
+	{
+		const ShotPose &lens = to.depthOfField > 0.0f ? to : from;
+		blended.focus = lens.focus;
+		blended.fNumber = lens.fNumber;
+	}
+	return blended;
 }
 
 
@@ -492,6 +540,9 @@ SequenceView SampleSequence(
 	view.verticalFovDegrees = pose.fov;
 	view.weight = static_cast<float>(weight);
 	view.letterbox = sequence.letterbox * view.weight;
+	view.focus = pose.focus;
+	view.fNumber = pose.fNumber;
+	view.depthOfField = pose.depthOfField;
 	return view;
 }
 

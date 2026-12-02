@@ -253,6 +253,81 @@ TEST_CASE("Sequence: its own grade is read, checked, and blended in and out with
 }
 
 
+TEST_CASE(
+    "Sequence: a shot's depth of field is read, checked, and focused and blended as the camera is")
+{
+	const std::string rail = "duration: 2\n    rail: [[0, 0, 10]]";
+	Sequence sequence = ReadSequence(OneShot(rail + "\n    aperture: 2.8\n    focus: [12, 4]"), "lens");
+	CHECK(sequence.shots[0].fNumber == 2.8f);
+	CHECK(sequence.shots[0].focusFrom == 12.0f);
+	CHECK(sequence.shots[0].focusTo == 4.0f);
+	sequence = ReadSequence(OneShot(rail + "\n    aperture: 4"), "lens");
+	CHECK(sequence.shots[0].focusFrom == 0.0f);
+	CHECK(ReadSequence(kDock, "dock").shots[0].fNumber == 0.0f);
+
+	CHECK(
+	    Refusal(OneShot(rail + "\n    aperture: -1")).find("an aperture that is not") !=
+	    std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail + "\n    aperture: 2\n    focus: [1, 2, 3]")).find("a focus of other") !=
+	    std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail + "\n    aperture: 2\n    focus: [0]")).find("a focus of other") !=
+	    std::string::npos);
+	CHECK(
+	    Refusal(OneShot(rail + "\n    focus: [5]")).find("a focus but no aperture") !=
+	    std::string::npos);
+
+	// The game's camera has none; a shot with one blends it in as the camera, and out over the blend
+	// out. The focus runs from the shot's first distance to its second, as the field of view does.
+	const CameraPose game{{0.0, 0.0, 50.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	const Sequence focused = ReadSequence(
+	    OneShot(
+	        "duration: 4\n    blend: 1\n    rail: [[0, 0, 10]]\n    easing: linear\n    aperture: 2\n"
+	        "    focus: [10, 2]",
+	        "blendOut: 1\n"),
+	    "focused");
+	SequenceView view = SampleSequence(focused, 0.0, {}, game, 45.0f);
+	CHECK(view.depthOfField == 0.0f);
+	view = SampleSequence(focused, 0.5, {}, game, 45.0f);
+	CHECK(view.depthOfField == doctest::Approx(view.weight));
+	CHECK(view.depthOfField == doctest::Approx(0.5f));
+	CHECK(view.fNumber == 2.0f);
+	view = SampleSequence(focused, 2.0, {}, game, 45.0f);
+	CHECK(view.depthOfField == 1.0f);
+	CHECK(view.focus == doctest::Approx(6.0f));
+	view = SampleSequence(focused, 3.5, {}, game, 45.0f);
+	CHECK(view.depthOfField == doctest::Approx(0.5f));
+	CHECK(view.focus == doctest::Approx(3.0f));
+	CHECK(SampleSequence(focused, 4.0, {}, game, 45.0f).depthOfField == 0.0f);
+
+	// Left out, the focus is the distance to what the shot looks at.
+	const Sequence looking = ReadSequence(
+	    OneShot("duration: 2\n    rail: [[0, 3, 4]]\n    lookAt: [0, 0, 0]\n    aperture: 1.4"),
+	    "looking");
+	view = SampleSequence(looking, 1.0, {}, game, 45.0f);
+	CHECK(view.focus == doctest::Approx(5.0f));
+	CHECK(view.fNumber == 1.4f);
+
+	// Between a shot with none and one with a lens, that lens, shown by the share of the blend; between
+	// two lenses, the mix of the two.
+	const Sequence pulled = ReadSequence(
+	    "version: 1\nshots:\n"
+	    "  - duration: 1\n    rail: [[0, 0, 10]]\n"
+	    "  - duration: 2\n    blend: 1\n    rail: [[0, 0, 10]]\n    aperture: 2\n    focus: [8]\n"
+	    "  - duration: 2\n    blend: 1\n    rail: [[0, 0, 10]]\n    aperture: 4\n    focus: [4]\n",
+	    "pulled");
+	view = SampleSequence(pulled, 1.5, {}, game, 45.0f);
+	CHECK(view.depthOfField == doctest::Approx(0.5f));
+	CHECK(view.focus == 8.0f);
+	CHECK(view.fNumber == 2.0f);
+	view = SampleSequence(pulled, 3.5, {}, game, 45.0f);
+	CHECK(view.depthOfField == 1.0f);
+	CHECK(view.focus == doctest::Approx(6.0f));
+	CHECK(view.fNumber == doctest::Approx(3.0f));
+}
+
+
 TEST_CASE("Sequence: a rail is flown at an even speed through its points")
 {
 	// Three points on a line, unevenly spaced: the middle is a quarter of the way along. Between its

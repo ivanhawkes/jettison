@@ -101,5 +101,19 @@ float GlowFalloff(float distance, float width);
 std::uint32_t ObjectOutline(float objectId);
 
 glm::vec3 LutCoordinate(glm::vec3 encoded, float size);
+
+int DofSamples();
+
+float DofMaxRadius();
+
+float DofInfinityRadius(float fNumber, float focus, float verticalScale, float viewportHeight);
+
+float DofRadius(float depth, float nearPlane, float focus, float infinityRadius);
+
+glm::vec2 DofDiscSample(int index);
+
+float DofTapWeight(float tapRadius, float distance);
+
+float DofBlend(float radius);
 } // namespace Post
 } // namespace Jettison::Render

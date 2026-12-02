@@ -233,6 +233,15 @@ class Renderer
 		m_sequenceGradeWeight = std::clamp(weight, 0.0f, 1.0f);
 	}
 
+	// A cinematic's depth of field (IRenderer::SetDepthOfField); a lens with no focus or f-number
+	// shows none.
+	void SetDepthOfField(float focus, float fNumber, float amount)
+	{
+		m_focus = focus;
+		m_fNumber = fNumber;
+		m_depthOfField = focus > 0.0f && fNumber > 0.0f ? std::clamp(amount, 0.0f, 1.0f) : 0.0f;
+	}
+
 	void SetDebugView(DebugView view)
 	{
 		m_debugView = view;
@@ -453,6 +462,7 @@ class Renderer
 		kPostFloodFromFirst,
 		kPostFloodFromSecond,
 		kPostOutlines,
+		kPostDepthOfField,
 		kPostOutput,
 		kPostSetCount
 	};
@@ -488,12 +498,19 @@ class Renderer
 		VkImageView resolvedView{VK_NULL_HANDLE};
 		VkImageView resolvedStencilView{VK_NULL_HANDLE};
 
+		// Its depth alone, which depth of field reads.
+		VkImageView resolvedDepthView{VK_NULL_HANDLE};
+
 		// Ambient access, before and after its blur.
 		Target access;
 		Target accessBlurred;
 		std::array<Target, kBloomLevelCount> bloom{};
 		std::array<VkExtent2D, kBloomLevelCount> bloomExtents{};
 		std::array<Target, 2> flood{};
+
+		// Depth of field's blur, at half the frame's size.
+		Target depthOfField;
+		VkExtent2D depthOfFieldExtent{0, 0};
 	};
 
 	void CreateLayouts();
@@ -719,6 +736,8 @@ class Renderer
 
 	void RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
+	void RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
 	// The outlines of the draws the view keeps, each draw's index among them, and their list into the
 	// slot's outline buffer.
 	void WriteOutlines(FrameData &frame);
@@ -811,7 +830,7 @@ class Renderer
 	VkShaderStageFlags m_drawStages{0};
 	bool m_meshlets{false};
 
-	// The post programs and the output: the frame set, a post set, and two vec4s of push constants.
+	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
 	VkPipelineLayout m_postLayout{VK_NULL_HANDLE};
 	VkPipelineLayout m_lineLayout{VK_NULL_HANDLE};
 	VkPipelineLayout m_clusterLayout{VK_NULL_HANDLE};
@@ -838,6 +857,7 @@ class Renderer
 	PipelineRef m_outlineSeedPipeline;
 	PipelineRef m_outlineFloodPipeline;
 	PipelineRef m_outlinesPipeline;
+	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;
 
 	// The bodies' air and rings over the sky, after it (atmosphere.frag).
@@ -1069,6 +1089,7 @@ class Renderer
 	PassResource m_accessBlurredResource;
 	std::array<PassResource, kBloomLevelCount> m_bloomResources{};
 	std::array<PassResource, 2> m_floodResources{};
+	PassResource m_depthOfFieldResource;
 	PassResource m_hdrResource;
 	PassResource m_swapchainResource;
 	PassResource m_clusterBoundsResource;
@@ -1095,6 +1116,7 @@ class Renderer
 	uint32_t m_outlineSeedPass{0};
 	std::array<uint32_t, kFloodStepCount> m_floodPasses{};
 	uint32_t m_outlinesPass{0};
+	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_outputPass{0};
 	uint32_t m_clusterReadbackPass{0};
 
@@ -1111,6 +1133,12 @@ class Renderer
 	glm::vec3 m_fadeColor{0.0f};
 	float m_fade{0.0f};
 	float m_letterbox{0.0f};
+
+	// A cinematic's depth of field: the focus in metres, the f-number, and how much of it is shown,
+	// 0 for none, when its pass records nothing.
+	float m_focus{0.0f};
+	float m_fNumber{0.0f};
+	float m_depthOfField{0.0f};
 
 	std::array<FrameData, kFramesInFlight> m_frames{};
 	uint32_t m_currentFrame{0};

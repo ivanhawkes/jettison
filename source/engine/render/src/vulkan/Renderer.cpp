@@ -91,19 +91,23 @@ constexpr uint32_t kWordBits = 32;
 // The most instances a frame's instance buffer holds: what one storage binding holds on every device.
 constexpr std::size_t kMaxFrameInstances = kMinStorageBufferRange / sizeof(GpuInstance);
 
-// Every post program's push constants, and the output's: three vec4s, which each program reads as its
-// own (ssao.frag's parameters, output.frag's fade, settings and frame, and so on).
+// Every post program's push constants, and the output's: four vec4s, which each program reads as its
+// own (ssao.frag's parameters, output.frag's fade, settings, frame and lens, and so on).
 struct PostPushConstants
 {
 	glm::vec4 first{0.0f};
 	glm::vec4 second{0.0f};
 	glm::vec4 third{0.0f};
+	glm::vec4 fourth{0.0f};
 };
-static_assert(sizeof(PostPushConstants) == 48);
-constexpr std::uint32_t kPostBindings = 5;
+static_assert(sizeof(PostPushConstants) == 64);
+constexpr std::uint32_t kPostBindings = 7;
 
 // The output pass's grade tables in its set: the grade blended from, and the one it blends to.
 constexpr std::uint32_t kPostGradeFromBinding = 3;
+
+// The output pass's depth of field in its set: the gathered blur, and the resolved depth.
+constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
 
 constexpr Core::Category kRender{"render"};
 
@@ -371,6 +375,7 @@ void Renderer::Destroy()
 	m_outlineSeedPipeline = VK_NULL_HANDLE;
 	m_outlineFloodPipeline = VK_NULL_HANDLE;
 	m_outlinesPipeline = VK_NULL_HANDLE;
+	m_depthOfFieldPipeline = VK_NULL_HANDLE;
 	m_skyPipeline = VK_NULL_HANDLE;
 	m_atmospherePipeline = VK_NULL_HANDLE;
 	m_linePipeline = VK_NULL_HANDLE;
@@ -656,6 +661,7 @@ void Renderer::CreatePassList()
 		m_bloomResources[level] = m_passes.AddImage("bloom-" + std::to_string(level + 1));
 	m_floodResources[0] = m_passes.AddImage("flood-a");
 	m_floodResources[1] = m_passes.AddImage("flood-b");
+	m_depthOfFieldResource = m_passes.AddImage("depth-of-field");
 	m_swapchainResource = m_passes.AddImage("swapchain");
 	m_clusterBoundsResource = m_passes.AddBuffer("cluster-bounds");
 	m_clusterGridResource = m_passes.AddBuffer("cluster-grid");
@@ -791,11 +797,22 @@ void Renderer::CreatePassList()
 	     {m_objectIdsResource, Usage::SampledFragment},
 	     {m_resolvedStencilResource, Usage::StencilRead},
 	     {m_hdrResource, Usage::ColorAttachment}});
+
+	// A cinematic's depth of field: the finished frame gathered at half its size over each pixel's
+	// circle of confusion, from the resolved depth, which the output pass mixes in. Recorded in a
+	// frame a sequence shows one in.
+	m_depthOfFieldPass = m_passes.AddPass(
+	    "depth-of-field", PassKind::Graphics,
+	    {{m_hdrResource, Usage::SampledFragment},
+	     {m_resolvedDepthResource, Usage::SampledFragment},
+	     {m_depthOfFieldResource, Usage::ColorAttachment}});
 	m_outputPass = m_passes.AddPass(
 	    "output", PassKind::Graphics,
 	    {{m_hdrResource, Usage::SampledFragment},
 	     {m_bloomResources[0], Usage::SampledFragment},
 	     {m_resolvedStencilResource, Usage::StencilRead},
+	     {m_depthOfFieldResource, Usage::SampledFragment},
+	     {m_resolvedDepthResource, Usage::SampledFragment},
 	     {m_swapchainResource, Usage::ColorAttachment}});
 
 	// The cluster check's copy. It is in every frame's plan, checked or not, and records its copies
@@ -882,6 +899,9 @@ void Renderer::CreateTargets()
 	m_targets.resolvedStencilView = m_pDeviceContext->CreateImageView(
 	    m_targets.resolved.handle, m_depthFormat, VK_IMAGE_ASPECT_STENCIL_BIT, 1);
 	m_pDeviceContext->SetDebugName(m_targets.resolvedStencilView, "resolved-stencil-view");
+	m_targets.resolvedDepthView = m_pDeviceContext->CreateImageView(
+	    m_targets.resolved.handle, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+	m_pDeviceContext->SetDebugName(m_targets.resolvedDepthView, "resolved-depth-sample-view");
 
 	m_targets.access =
 	    target(extent, VK_SAMPLE_COUNT_1_BIT, kAccessFormat, kRenderedAndRead, "ambient-access");
@@ -899,6 +919,10 @@ void Renderer::CreateTargets()
 		m_targets.flood[index] = target(
 		    extent, VK_SAMPLE_COUNT_1_BIT, kSeedFormat, kRenderedAndRead,
 		    index == 0 ? "flood-a" : "flood-b");
+	m_targets.depthOfFieldExtent = {std::max(extent.width / 2, 1u), std::max(extent.height / 2, 1u)};
+	m_targets.depthOfField = target(
+	    m_targets.depthOfFieldExtent, VK_SAMPLE_COUNT_1_BIT, kHdrFormat, kRenderedAndRead,
+	    "depth-of-field");
 }
 
 
@@ -953,6 +977,7 @@ void Renderer::DestroyTargets()
 	vkDestroyImageView(device, m_targets.opaqueCopyView, nullptr);
 	vkDestroyImageView(device, m_targets.resolvedView, nullptr);
 	vkDestroyImageView(device, m_targets.resolvedStencilView, nullptr);
+	vkDestroyImageView(device, m_targets.resolvedDepthView, nullptr);
 	m_pDeviceContext->DestroyImage(m_targets.hdr);
 	m_pDeviceContext->DestroyImage(m_targets.depth);
 	m_pDeviceContext->DestroyImage(m_targets.hdrMsaa);
@@ -966,6 +991,7 @@ void Renderer::DestroyTargets()
 		destroy(level);
 	for (Target &flood : m_targets.flood)
 		destroy(flood);
+	destroy(m_targets.depthOfField);
 	m_targets = {};
 }
 
@@ -1260,6 +1286,10 @@ void Renderer::WritePostSets()
 	     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
 	    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
 	    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
+	    {kPostOutput, kPostDepthOfFieldBinding, m_targets.depthOfField.view, true},
+	    {kPostOutput, kPostDepthOfFieldBinding + 1, m_targets.resolvedDepthView, false},
+	    {kPostDepthOfField, 0, m_targets.hdrView, true},
+	    {kPostDepthOfField, 1, m_targets.resolvedDepthView, false},
 	};
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 	{
@@ -1434,6 +1464,8 @@ void Renderer::CreatePipelines()
 	outlines.stencilCompareMask = kStencilEngineBits;
 	outlines.blend = BlendMode::Premultiplied;
 	m_outlinesPipeline = m_pPipelines->Get({"outlines", outlines, m_postLayout});
+	post.colorFormat = kHdrFormat;
+	m_depthOfFieldPipeline = m_pPipelines->Get({"depth_of_field", post, m_postLayout});
 
 	RenderState output = post;
 	output.colorFormat = m_pSwapchain->GetImageFormat();
@@ -3268,6 +3300,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 	for (std::uint32_t index = 0; index < 2; ++index)
 		bound[m_floodResources[index].index] = {
 		    m_targets.flood[index].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_depthOfFieldResource.index] = {
+	    m_targets.depthOfField.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_hdrResource.index] = {m_targets.hdr.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
@@ -3333,6 +3367,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 			    static_cast<std::uint32_t>(std::distance(m_floodPasses.begin(), flood)));
 		else if (planned.pass == m_outlinesPass)
 			RecordOutlines(frame, commandBuffer);
+		else if (planned.pass == m_depthOfFieldPass)
+			RecordDepthOfField(frame, commandBuffer);
 		else if (planned.pass == m_outputPass)
 			RecordOutput(frame, commandBuffer, imageIndex, imguiRenderer);
 		else if (planned.pass == m_clusterReadbackPass)
@@ -4027,7 +4063,8 @@ void Renderer::RecordOutput(
 	const PostPushConstants output{
 	    glm::vec4{m_fadeColor, m_fade},
 	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_gradeStrength},
-	    glm::vec4{m_letterbox, m_gradeFromStrength, m_gradeMix, 0.0f}};
+	    glm::vec4{m_letterbox, m_gradeFromStrength, m_gradeMix, 0.0f},
+	    glm::vec4{m_focus, m_fNumber, m_depthOfField, 0.0f}};
 	vkCmdPushConstants(
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
@@ -4151,6 +4188,20 @@ void Renderer::RecordFlood(
 	pass.pipeline = m_outlineFloodPipeline;
 	pass.set = step % 2 == 0 ? kPostFloodFromFirst : kPostFloodFromSecond;
 	pass.first = {static_cast<float>(Post::FloodStride(static_cast<int>(step))), 0.0f, 0.0f, 0.0f};
+	RecordFullscreen(frame, commandBuffer, pass);
+}
+
+
+void Renderer::RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (m_depthOfField <= 0.0f)
+		return;
+	FullscreenPass pass;
+	pass.target = m_targets.depthOfField.view;
+	pass.extent = m_targets.depthOfFieldExtent;
+	pass.pipeline = m_depthOfFieldPipeline;
+	pass.set = kPostDepthOfField;
+	pass.first = {m_focus, m_fNumber, 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 

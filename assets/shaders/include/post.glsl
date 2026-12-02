@@ -1,7 +1,8 @@
 // The post passes' arithmetic (docs/rendering-effects.md, "Post-processing" and "Outlines"): a pixel's
 // view-space position from the reversed, infinite depth; the ambient obscurance one sample of the
-// neighbourhood adds; the bloom chain's filters; the jump flood's choice of the nearer seed; and an
-// outline's glow over its width. The passes sample their images and call these with what they read.
+// neighbourhood adds; the bloom chain's filters; the jump flood's choice of the nearer seed; an
+// outline's glow over its width; and depth of field's circle of confusion. The passes sample their
+// images and call these with what they read.
 //
 // It is written in the subset of GLSL that GLM also compiles as C++, as clusters.glsl is: no
 // swizzles, no out parameters, no struct constructors, float literals with an f suffix. The render
@@ -208,6 +209,70 @@ float GlowFalloff(float distance, float width)
 uint ObjectOutline(float objectId)
 {
 	return (uint(objectId) >> 16u) & 255u;
+}
+
+// Depth of field (a cinematic's, docs/rendering-effects.md, "Depth of field"): a thin lens's circle of
+// confusion, the disc a point off the focus blurs to, from the resolved depth. A pass at half the
+// frame's size gathers the frame over each pixel's circle, and the output pass mixes that over the
+// frame by each pixel's own. The lens is a camera's with a full-frame sensor whose focal length gives
+// the projection's vertical field of view, stopped down to an f-number, as a cinematographer sets it.
+
+// The sensor's height in metres: a full-frame still camera's, 36 x 24 mm, so an f-number blurs a field
+// of view as it does on one.
+const float kDofSensorHeight = 0.024f;
+// The widest circle gathered, as a radius in pixels of the frame: a point further off the focus is
+// drawn with it.
+const float kDofMaxRadius = 16.0f;
+// The taps a half-size pixel gathers, on Vogel's spiral over its circle, a golden angle apart.
+const int kDofSamples = 32;
+const float kDofGoldenAngle = 2.39996323f;
+// The radii in pixels over which a pixel turns from the frame's own to the gathered blur: a circle
+// within a pixel is the pixel.
+const float kDofSharpRadius = 0.5f;
+const float kDofBlurredRadius = 1.5f;
+// The least a focus is past the focal length, in metres: nothing nearer can be focused.
+const float kDofLeastFocus = 0.0001f;
+
+// The radius in pixels of the circle a point at infinity blurs to, focused at focus metres: the thin
+// lens's f^2 / (N (focus - f)) on the sensor, over the sensor's height in pixels. The focal length f
+// is the sensor's half-height times the projection's vertical scale.
+float DofInfinityRadius(float fNumber, float focus, float verticalScale, float viewportHeight)
+{
+	float focal = 0.5f * kDofSensorHeight * abs(verticalScale);
+	float diameter = focal * focal / (fNumber * max(focus - focal, kDofLeastFocus));
+	return 0.5f * diameter / kDofSensorHeight * viewportHeight;
+}
+
+// The radius in pixels of a pixel's circle from its reversed depth, near / view depth: none at the
+// focus, towards the infinity radius behind it, and growing before it, to kDofMaxRadius. The sky,
+// at depth 0, is at infinity.
+float DofRadius(float depth, float nearPlane, float focus, float infinityRadius)
+{
+	return min(infinityRadius * abs(1.0f - focus * depth / nearPlane), kDofMaxRadius);
+}
+
+// The i-th tap of the gather, an offset in the unit disc: at the square root of its share of the
+// taps, so they cover the disc evenly.
+vec2 DofDiscSample(int index)
+{
+	float along = sqrt((float(index) + 0.5f) / float(kDofSamples));
+	float turn = float(index) * kDofGoldenAngle;
+	return vec2(cos(turn) * along, sin(turn) * along);
+}
+
+// How much a tap counts towards the pixel it lies a distance from, in pixels: as far as its own
+// circle reaches the pixel, softened over a pixel. A sharp surface before a blurred one is not
+// smeared over it.
+float DofTapWeight(float tapRadius, float distance)
+{
+	return clamp(tapRadius - distance + 1.0f, 0.0f, 1.0f);
+}
+
+// The share of the gathered blur in a pixel of the frame with a circle of this radius.
+float DofBlend(float radius)
+{
+	return clamp(
+	    (radius - kDofSharpRadius) / (kDofBlurredRadius - kDofSharpRadius), 0.0f, 1.0f);
 }
 
 // A grade's table is a 3D texture of its entries (render/ColourGrade.h), sampled with the colour on

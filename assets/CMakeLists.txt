@@ -30,6 +30,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/cluster_bounds.comp
 	shaders/cluster_lights.comp
 	shaders/deform.comp
+	shaders/depth_of_field.frag
 	shaders/outline_flood.frag
 	shaders/outline_seed.frag
 	shaders/outlines.frag
@@ -82,7 +83,8 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/prefilter.frag OUTPUT shaders/prefilter_irradiance.frag)
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
-		prefilter_irradiance ssao ssao_blur bloom_down bloom_up outline_seed outline_flood outlines)
+		prefilter_irradiance ssao ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
+		depth_of_field)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

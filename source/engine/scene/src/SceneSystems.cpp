@@ -698,6 +698,9 @@ void SequenceSystem::Update(
 		player.weight = view.weight;
 		player.gradeLut = sequence.gradeLut;
 		player.gradeStrength = sequence.gradeStrength;
+		player.focus = view.focus;
+		player.fNumber = view.fNumber;
+		player.depthOfField = view.depthOfField;
 		for (const SequenceTag &tag : sequence.tags)
 			if (player.time >= tag.start && player.time < tag.end)
 			{

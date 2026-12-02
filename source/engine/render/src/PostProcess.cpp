@@ -177,5 +177,47 @@ glm::vec3 LutCoordinate(glm::vec3 encoded, float size)
 {
 	return Glsl::LutCoordinate(encoded, size);
 }
+
+
+int DofSamples()
+{
+	return Glsl::kDofSamples;
+}
+
+
+float DofMaxRadius()
+{
+	return Glsl::kDofMaxRadius;
+}
+
+
+float DofInfinityRadius(float fNumber, float focus, float verticalScale, float viewportHeight)
+{
+	return Glsl::DofInfinityRadius(fNumber, focus, verticalScale, viewportHeight);
+}
+
+
+float DofRadius(float depth, float nearPlane, float focus, float infinityRadius)
+{
+	return Glsl::DofRadius(depth, nearPlane, focus, infinityRadius);
+}
+
+
+glm::vec2 DofDiscSample(int index)
+{
+	return Glsl::DofDiscSample(index);
+}
+
+
+float DofTapWeight(float tapRadius, float distance)
+{
+	return Glsl::DofTapWeight(tapRadius, distance);
+}
+
+
+float DofBlend(float radius)
+{
+	return Glsl::DofBlend(radius);
+}
 } // namespace Post
 } // namespace Jettison::Render

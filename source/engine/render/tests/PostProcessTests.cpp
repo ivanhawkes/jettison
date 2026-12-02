@@ -259,3 +259,58 @@ TEST_CASE("Post: stencil bits, object IDs and the bloom levels")
 	CHECK(extents.back() == glm::uvec2{20, 15});
 	CHECK(BloomExtents({40, 3}).back() == glm::uvec2{1, 1});
 }
+
+
+TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its gather a disc's")
+{
+	// A 50 mm lens on the 24 mm sensor is a vertical scale of 50 / 12, at f/2 focused at 5 m: at
+	// infinity a circle f^2 / (N (s - f)) = 0.0025 / 9.9 m across, over 24 mm of 1080 lines.
+	const float scale = 50.0f / 12.0f;
+	const float infinity = Post::DofInfinityRadius(2.0f, 5.0f, scale, 1080.0f);
+	CHECK(infinity == doctest::Approx(0.5f * 0.0025f / 9.9f / 0.024f * 1080.0f).epsilon(1e-4));
+
+	// The same, flipped as the projection's y is.
+	CHECK(Post::DofInfinityRadius(2.0f, 5.0f, -scale, 1080.0f) == doctest::Approx(infinity));
+
+	// Stopped down twice as far, half the circle.
+	CHECK(Post::DofInfinityRadius(4.0f, 5.0f, scale, 1080.0f) == doctest::Approx(infinity * 0.5f));
+
+	// By the reversed depth, near / view depth: none at the focus, half the infinity's at twice it,
+	// all of it in the sky, and before the focus as large as a point as far before it is behind,
+	// clamped to the widest the gather takes.
+	const float nearPlane = 0.1f;
+	const auto depthAt = [&](float viewDepth) { return nearPlane / viewDepth; };
+	CHECK(Post::DofRadius(depthAt(5.0f), nearPlane, 5.0f, infinity) == doctest::Approx(0.0f));
+	CHECK(
+	    Post::DofRadius(depthAt(10.0f), nearPlane, 5.0f, infinity) == doctest::Approx(infinity * 0.5f));
+	CHECK(Post::DofRadius(0.0f, nearPlane, 5.0f, infinity) == doctest::Approx(infinity));
+	CHECK(
+	    Post::DofRadius(depthAt(2.5f), nearPlane, 5.0f, infinity) ==
+	    doctest::Approx(infinity).epsilon(1e-4));
+	CHECK(Post::DofRadius(depthAt(0.2f), nearPlane, 5.0f, infinity) == Post::DofMaxRadius());
+
+	// A sharp pixel is the frame's own, a pixel of two or more the blur alone.
+	CHECK(Post::DofBlend(0.0f) == 0.0f);
+	CHECK(Post::DofBlend(0.5f) == 0.0f);
+	CHECK(Post::DofBlend(1.0f) == doctest::Approx(0.5f));
+	CHECK(Post::DofBlend(2.0f) == 1.0f);
+
+	// A tap counts as far as its own circle reaches the pixel.
+	CHECK(Post::DofTapWeight(4.0f, 2.0f) == 1.0f);
+	CHECK(Post::DofTapWeight(0.0f, 3.0f) == 0.0f);
+	CHECK(Post::DofTapWeight(2.5f, 3.0f) == doctest::Approx(0.5f));
+
+	// The taps fill the unit disc evenly: each inside it, the outermost near its edge, and their mean
+	// at its centre, as a gather over a flat image keeps it.
+	glm::vec2 sum{0.0f};
+	float outermost = 0.0f;
+	for (int index = 0; index < Post::DofSamples(); ++index)
+	{
+		const glm::vec2 tap = Post::DofDiscSample(index);
+		CHECK(glm::length(tap) <= 1.0f);
+		outermost = std::max(outermost, glm::length(tap));
+		sum += tap;
+	}
+	CHECK(outermost > 0.95f);
+	CHECK(glm::length(sum / static_cast<float>(Post::DofSamples())) < 0.05f);
+}

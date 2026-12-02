@@ -168,6 +168,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetDepthOfField(float focus, float fNumber, float amount) override
+	{
+		m_pRenderer->SetDepthOfField(focus, fNumber, amount);
+	}
+
+
 	void SetDebugView(DebugView view) override
 	{
 		m_pRenderer->SetDebugView(view);

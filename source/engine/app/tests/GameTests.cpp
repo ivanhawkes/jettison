@@ -394,6 +394,11 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	void SetDepthOfField(float /*focus*/, float /*fNumber*/, float /*amount*/) override
+	{
+	}
+
+
 	void SetDebugView(Render::DebugView /*view*/) override
 	{
 	}

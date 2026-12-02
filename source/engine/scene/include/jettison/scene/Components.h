@@ -576,6 +576,12 @@ struct SequencePlayerComponent
 	std::string gradeLut;
 	float gradeStrength{1.0f};
 
+	// The shot's depth of field (SequenceView): its focus in metres, its f-number, and how much of it
+	// is shown, 0 for none.
+	float focus{0.0f};
+	float fNumber{0.0f};
+	float depthOfField{0.0f};
+
 	// Runtime: whether the update has shown its first frame, from which its time runs.
 	bool started{false};
 };

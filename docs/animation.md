@@ -275,6 +275,13 @@ With no `fov` it is the camera's own. The sequence writes the field of view to
 `CameraPoseComponent::verticalFovDegrees`, which the renderer reads in place of
 `CameraComponent`'s.
 
+**Depth of field.** A shot with an `aperture`, an f-number, is drawn as a lens of that field of view
+draws it, sharp at its `focus` and blurred before and behind
+([depth of field](rendering-effects.md#depth-of-field)). The focus is in metres, from the shot's
+first value to its second, eased as the rail is; with none it is the distance from the camera to the
+point it looks at. A shot with no aperture is sharp throughout. The blur comes in and goes as the
+camera does, and between two shots with a lens their focus and f-number are blended.
+
 **Blends.** This diagram shows one sequence's timeline.
 
 ```mermaid
@@ -340,8 +347,9 @@ authored one). It writes the camera's `CameraPoseComponent`, and
 writes the fade, the bars, the weight and its grade into the player for the game to show. A problem
 is logged once and the player removed, which leaves the camera to its rigs.
 
-The shell shows the fade, the bars and the grade of the first player it finds, through
-`IRenderer::SetFade`, `IRenderer::SetLetterbox` and `IRenderer::SetSequenceGrade`. A game's own fade,
+The shell shows the fade, the bars, the grade and the depth of field of the first player it finds,
+through `IRenderer::SetFade`, `IRenderer::SetLetterbox`, `IRenderer::SetSequenceGrade` and
+`IRenderer::SetDepthOfField`. A game's own fade,
 set later in the frame, wins over the sequence's. The output pass draws both after the tonemap and the colour grade
 ([effects](rendering-effects.md#post-processing)). The shell starts a sequence three ways:
 
@@ -520,10 +528,11 @@ shots:
     fov: [40]
 ```
 
-The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`) are shown in the
-example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, and a shot's `roll`,
+`aperture` and `focus`) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
-180 degrees, a roll outside -180 to 180 degrees, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
+180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
+distances above 0 or one with no aperture, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):
@@ -555,7 +564,8 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A shot has no depth of field; a blend cannot steer round an obstacle: [J22](roadmap.md#j22).
+- A blend cannot steer round an obstacle: [J22](roadmap.md#j22). A blurred surface before a shot's
+  focus does not spread over a sharp one behind it ([depth of field](rendering-effects.md#depth-of-field)).
 - No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 

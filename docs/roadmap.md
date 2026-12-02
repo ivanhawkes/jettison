@@ -227,13 +227,12 @@ crossfading from one piece to the next and from a playlist's pieces in turn, and
 
 **What remains.**
 
-- A shot's depth of field.
 - A camera blend that steers round an object rather than along a line; a rail is drawn to avoid it.
 
 **What exists.** Sequences of shots, fades, letterbox bars and named events
 (`source/engine/scene/include/jettison/scene/Sequence.h`); a colour grade as a 3D lookup table
 (`render/ColourGrade.h`), blended between two tables for a scene's change of one and a sequence's own
-look.
+look; a shot's depth of field, an f-number and a focus drawn at half size in the post chain.
 
 **Feature doc:** [animation and cinematics](animation.md); grading in [transparency, particles and
 post-processing](rendering-effects.md).

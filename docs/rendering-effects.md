@@ -3,8 +3,8 @@
 The renderer draws most of a frame as opaque surfaces, each pixel the nearest surface shaded once.
 This document covers what is drawn after or over them: transparent surfaces such as glass, which
 show what is behind them; particles, many small sprites such as smoke, sparks and an engine's
-plume; and post-processing of the finished image: ambient occlusion, bloom, outlines and a colour
-grade. All of it is in the `render` module, within the frame [Rendering](rendering.md) describes.
+plume; and post-processing of the finished image: ambient occlusion, bloom, outlines, a
+cinematic's depth of field and a colour grade. All of it is in the `render` module, within the frame [Rendering](rendering.md) describes.
 Every effect is [presentation](glossary.md#presentation): nothing the
 [simulation](glossary.md#simulation) decides waits on one, and none is saved with the world.
 
@@ -22,6 +22,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 | Stencil mask | One byte per pixel in the depth target's stencil, written by every opaque draw: which pixels are the cockpit, outlined, left alone by post-processing, or marked by the game (`Scene::MaskComponent`). |
 | Object ID | A number per pixel, written by the depth prepass, naming the draw and the outline on it (`Render::ObjectId`, `render/PostProcess.h`). |
 | Outline | A line or a glow drawn on the screen round a mesh and everything under it (`Scene::OutlineComponent`). |
+| Depth of field | A sequence's shot drawn as a lens draws: sharp at its focus, blurred before and behind it by a thin lens's circle of confusion (`SequenceShot::fNumber`, `post.glsl`'s `DofRadius`). |
 | Colour grade | A 3D lookup table, read from a `.cube` file, that maps each displayed colour to a graded one (`Render::ColourLut`, `Scene::ColourGradeComponent`). |
 
 ## How it works
@@ -42,8 +43,9 @@ flowchart LR
     transparent["transparent<br/>(a refracting frame)"]
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
-    output["output<br/>bloom mix, tonemap,<br/>grade, fade, bars, UI"]
-    prepass --> particles --> ao --> opaque --> bloom --> outlines --> output
+    dof["depth-of-field<br/>(half size, a shot's lens)"]
+    output["output<br/>depth of field and bloom mix,<br/>tonemap, grade, fade, bars, UI"]
+    prepass --> particles --> ao --> opaque --> bloom --> outlines --> dof --> output
     opaque -.-> copy -.-> transparent -.-> bloom
 ```
 
@@ -236,9 +238,11 @@ on the single-sampled targets the opaque pass resolves as it ends.
 All their arithmetic is one file, `assets/shaders/include/post.glsl`, in the GLM-compatible subset
 of GLSL, which the render suite runs as C++ through `Render::Post` (`render/PostProcess.h`). It
 checks the view position recovered from reversed depth, the occlusion of a flat surface and a
-corner, the bloom filters, and the jump flood against a search of every seed.
+corner, the bloom filters, the jump flood against a search of every seed, and depth of field's
+circle of confusion.
 
-The colour grade and a cinematic's letterbox bars belong to the output pass, after the tonemap.
+A cinematic's depth of field is mixed in by the output pass before the tonemap; the colour grade and
+its letterbox bars belong to the output pass after it.
 
 ### Ambient occlusion
 
@@ -336,6 +340,40 @@ lavapipe has none.
 The shell outlines what the player picks (`Application::MarkScene`). It is selected by default, and
 targeted when the game's `PickIn` says it is targeting (`app/Game.h`). The cockpit and unprocessed
 marks are the game's to set.
+
+### Depth of field
+
+A [sequence](animation.md#sequences)'s shot may draw as a camera's lens does: sharp at a distance,
+blurred before and behind it. A shot names its lens as a cinematographer sets one: an `aperture`,
+the f-number, and a `focus` in metres, or, left out, the distance to what it looks at. The lens is a
+camera's with a full-frame sensor, 24 mm high (`kDofSensorHeight`), whose focal length gives the
+frame's vertical field of view: 33 mm at 40 degrees. So f/2.8 focused at 5 m blurs a point at
+infinity to a circle 3.5 pixels across on 1080 lines, as such a camera does; a narrower field of
+view, a wider aperture or a nearer focus blurs more.
+
+The circle is a thin lens's. A point at view depth *d*, with the lens of focal length *f* focused
+at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / d|` across on the sensor
+(`DofInfinityRadius` and `DofRadius` in `post.glsl`); the resolved depth's reversed z gives
+*s / d* as *s* × depth / near. There is none at the focus; behind it the circle grows towards the
+one at infinity, which the sky has, and before it without bound, to a radius of 16 pixels
+(`kDofMaxRadius`). Two passes draw it:
+
+- **`depth-of-field`**, at half the frame's size, after the outlines: each pixel gathers the HDR
+  frame over its own circle, 32 taps on Vogel's spiral, a golden angle apart at the square root of
+  their share, each counted as far as its own circle reaches the pixel (`DofTapWeight`). A sharp
+  surface before a blurred one is not smeared over it.
+- **`output`** mixes the blur over the frame by each full-size pixel's own circle, from none at a
+  radius of half a pixel to the blur alone at one and a half (`DofBlend`), before bloom is added.
+  An edge in focus keeps the frame's own pixels. A pixel the stencil marks as unprocessed is left
+  sharp.
+
+The shell gives the renderer the playing sequence's lens each frame (`IRenderer::SetDepthOfField`):
+its focus, its f-number and how much of its blur is shown. That amount is blended as the camera is:
+in over the first shot's blend, out over the blend out, and between a shot with a lens and one
+without, the share of the blend that is the shot with one; between two lenses the focus and the
+f-number are blended. Outside a sequence the amount is 0, the pass records nothing and the output
+pass reads none of it, so the frame is the same to the bit. The render suite holds the arithmetic to
+a 50 mm lens at f/2 worked by hand.
 
 ### Colour grading
 
@@ -544,6 +582,10 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
   is, not from where the light leaves the volume: [refraction](#refraction).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
   not under a mask; ambient occlusion has no cheaper half-size mode: [J25](roadmap.md#j25).
+- Depth of field gathers over each pixel's own circle, so a blurred surface before the focus does
+  not spread over a sharp one behind it, and its silhouette stays hard; a transparent draw is blurred
+  as the opaque surface behind it is, whose depth it has; bloom is taken from the frame before its
+  blur: [depth of field](#depth-of-field).
 - The UI's clip masks and filters, which want the stencil and post targets in the output pass:
   [J23](roadmap.md#j23).
 - Rendering items not yet placed: [J27](roadmap.md#j27). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
@@ -564,8 +606,8 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/Particles.h` | `ParticlePool`, and `particles.glsl` as C++ |
 | `source/engine/render/include/jettison/render/PostProcess.h` | Stencil bits, `ObjectId`, `BloomExtents`, and `post.glsl` as C++ (`Render::Post`) |
 | `source/engine/render/include/jettison/render/ColourGrade.h` | `ColourLut`, `ReadCubeLut`, `SampleLut`, the loader |
-| `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `RendererOptions` |
+| `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl` |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests` |

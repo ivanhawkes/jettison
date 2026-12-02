@@ -99,10 +99,11 @@ flowchart TD
     copy["opaque-copy, transparent<br/>(a refracting frame)"]
     bloom["bloom-down, bloom-up"]
     outlines["outline-seeds, -flood, outlines"]
+    dof["depth-of-field<br/>(a sequence's lens)"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
     cpu --> deform --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
-    opaque --> bloom --> outlines --> output --> readback
+    opaque --> bloom --> outlines --> dof --> output --> readback
     opaque -.-> copy -.-> bloom
 ```
 
@@ -134,10 +135,13 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 11. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 12. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
     has read the frame, so outlines do not bloom.
-13. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with bloom
-    added where the stencil allows; then the colour grade, the fade and a cinematic's letterbox;
-    then the game UI's overlay and the dev tools over it.
-14. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
+13. **`depth-of-field`** (graphics). At half the frame's size, a cinematic's blur gathered over each
+    pixel's circle of confusion, from the resolved depth; recorded only while a sequence shows a lens
+    ([depth of field](rendering-effects.md#depth-of-field)).
+14. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with the depth
+    of field's blur mixed in and bloom added where the stencil allows; then the colour grade, the
+    fade and a cinematic's letterbox; then the game UI's overlay and the dev tools over it.
+15. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
     **`screenshot`** (transfer) copies the swapchain image as the output pass left it, UI included,
     when one is asked for. It is written as a PNG through stb once that frame's fence is waited on,
     or as the renderer is destroyed, so a run can end on the next frame.

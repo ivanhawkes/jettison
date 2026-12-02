@@ -51,6 +51,9 @@ namespace Jettison::Scene
 //       fov: [40, 30]         # degrees, from the shot's start to its end; none for the camera's own
 //       roll: [0, -15]        # degrees the camera is turned anticlockwise about its view, as it
 //                             # sees it, from the shot's start to its end; none for 0
+//       aperture: 2.8         # the lens's f-number, for a depth of field; none for everything sharp
+//       focus: [12, 4]        # metres the lens is focused at, from the shot's start to its end;
+//                             # none for the distance to what it looks at
 //   events:                   # names for the game, heard as the timeline crosses them
 //     - {time: 2.5, name: dock.closing}
 //   tags:                     # a tag the role's entity holds from start until end, seconds
@@ -86,6 +89,12 @@ struct SequenceShot
 	// Degrees at the start and the end, anticlockwise about the view as the camera sees it.
 	float rollFrom{0.0f};
 	float rollTo{0.0f};
+
+	// The depth of field's f-number, 0 for none, and its focus in metres at the start and the end, 0
+	// for the distance to the point looked at.
+	float fNumber{0.0f};
+	float focusFrom{0.0f};
+	float focusTo{0.0f};
 };
 
 struct SequenceFadeKey
@@ -127,7 +136,8 @@ struct Sequence
 
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
 // longer than it, a rail of at least one point and no two in a row the same, a field of view from 0
-// to 180 degrees, a roll of one or two angles from -180 to 180 degrees; the blend out no longer than
+// to 180 degrees, a roll of one or two angles from -180 to 180 degrees, an aperture of an f-number
+// above 0 and a focus of one or two distances above 0 with it; the blend out no longer than
 // the sequence, the bars under half the frame, a grade naming a table and a strength from 0 to 1, the
 // fade's times rising within the sequence and its
 // amounts from 0 to 1, each event named and in the sequence, each tag track's tag a tag on a role and
@@ -141,9 +151,10 @@ glm::dvec3 RailPoint(const SequenceShot &shot, double share);
 
 // Where the sequence has the camera, and what it shows over it, at a time: the game's camera blended
 // in over the first shot's blend and out over the blend out, by weight; each shot from the one before
-// over its own blend; the bars and the sequence's colour grade by the same weight. A blend moves the
-// camera along a line and the point it looks at along another, so a shot's subject stays in view: the
-// game camera's point is along its view, as far as the shot's subject is from the shot's camera.
+// over its own blend; the bars and the sequence's colour grade by the same weight, and a shot's depth
+// of field by the share of it that is that shot's. A blend moves the camera along a line and the point
+// it looks at along another, so a shot's subject stays in view: the game camera's point is along its
+// view, as far as the shot's subject is from the shot's camera.
 struct SequenceView
 {
 	CameraPose pose;
@@ -155,6 +166,13 @@ struct SequenceView
 	float weight{0.0f};
 	float fade{0.0f};
 	float letterbox{0.0f};
+
+	// The depth of field: the focus in metres and the f-number of the shot's lens, mixed between two
+	// shots with one, and how much of it is shown, from 0 (the game's camera, or a shot with none) to
+	// 1, blended as the camera is.
+	float focus{0.0f};
+	float fNumber{0.0f};
+	float depthOfField{0.0f};
 };
 
 // The roles' frames are their entities' world transforms, by index into Sequence::roles; their scale

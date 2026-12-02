@@ -219,6 +219,11 @@ class IRenderer
 	// (docs/rendering-effects.md, "Colour grading").
 	virtual void SetSequenceGrade(std::string_view lut, float strength, float weight) = 0;
 
+	// A cinematic's depth of field (scene/Sequence.h): a lens focused at a distance in metres and
+	// stopped down to an f-number, its blur shown by an amount from 0 (none, when nothing is drawn
+	// for it) to 1. Set each frame it plays (docs/rendering-effects.md, "Depth of field").
+	virtual void SetDepthOfField(float focus, float fNumber, float amount) = 0;
+
 	virtual void SetDebugView(DebugView view) = 0;
 
 	virtual DebugView GetDebugView() const = 0;
