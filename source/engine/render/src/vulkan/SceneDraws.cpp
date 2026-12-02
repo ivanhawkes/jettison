@@ -431,8 +431,17 @@ std::uint64_t GrownCapacity(std::uint64_t current, std::uint64_t bytes)
 }
 
 
+float FadeIn(double shown, double now, float seconds)
+{
+	if (seconds <= 0.0f)
+		return 1.0f;
+	return static_cast<float>(std::clamp((now - shown) / double{seconds}, 0.0, 1.0));
+}
+
+
 GpuInstance PackInstance(
-    const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body, std::uint32_t objectId)
+    const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body, std::uint32_t objectId,
+    float fadeIn)
 {
 	return {
 	    draw.renderTransform,
@@ -441,6 +450,7 @@ GpuInstance PackInstance(
 	    glm::vec4{
 	        static_cast<float>(draw.scale), MeshletConeSign(glm::dmat4{draw.renderTransform}), 0.0f,
 	        0.0f},
-	    glm::uvec4{deform.wrinkles, 0u, 0u, 0u}};
+	    deform.wrinkles,
+	    fadeIn};
 }
 } // namespace Jettison::Render

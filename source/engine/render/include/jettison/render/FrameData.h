@@ -168,15 +168,22 @@ struct GpuInstance
 	// renderer sets where the check is on (Renderer::PlanMeshletCheck).
 	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 
-	// x: one more than the skin palette's matrix that holds its wrinkle regions' weights, sixteen
-	// floats, 0 for none (docs/characters.md, "Wrinkle maps"); y to w unused.
-	glm::uvec4 wrinkles{0u};
+	// One more than the skin palette's matrix that holds its wrinkle regions' weights, sixteen floats,
+	// 0 for none (docs/characters.md, "Wrinkle maps").
+	std::uint32_t wrinkles{0u};
+
+	// How far it has faded in since it was first drawn, 0 to 1 (docs/rendering.md, "Fading in what
+	// loads late").
+	float fadeIn{1.0f};
+
+	glm::uvec2 unused{0u};
 };
 static_assert(sizeof(GpuInstance) == 128);
 static_assert(offsetof(GpuInstance, skin) == 64);
 static_assert(offsetof(GpuInstance, emissiveScale) == 80);
 static_assert(offsetof(GpuInstance, meshlet) == 96);
 static_assert(offsetof(GpuInstance, wrinkles) == 112);
+static_assert(offsetof(GpuInstance, fadeIn) == 116);
 
 // One vertex of the frame's deformed vertices, in its model's space: deform.comp writes it and
 // mesh_vertex.glsl reads it, as floats, kDeformedVertexFloats a vertex (frame.glsl). Tightly packed,

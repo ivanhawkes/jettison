@@ -289,12 +289,14 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `screenshot <file.png>` | Writes the next frame, UI and all, without ending the run |
 | `view <name>` | Shows the shaded scene or a debug view by name, the names F3 steps through ([the views](rendering.md#the-debug-views)) |
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
+| `fade_in [seconds]` | Sets how long a model first drawn after its scene is shown takes to fade in, 0 for none, or says it ([fading in what loads late](rendering.md#fading-in-what-loads-late)) |
 | `orbit <yaw> <pitch> <distance> [target]` | Places the orbit camera at once, in radians and metres, about a target or a scene entity's id |
 | `shape <entity> <name> <weight>`, `shape <entity> <name> off` | Sets a shape's weight by its name on the scene entity of that id, over its clip's, or gives it back ([a glTF model's rig](animation.md#a-gltf-models-rig)) |
 | `tag <entity> <tag>`, `tag <entity> <tag> off` | Holds an animation tag on the scene entity of that id, which its control file reads, or lets one hold go ([tags and the control file](animation.md#tags-and-the-control-file)) |
 | `locomotion <entity> <x> <y> <z>`, `locomotion <entity> off` | Sets the velocity, on its model's axes, the blend spaces of the scene entity of that id play by, or takes it away ([blend spaces](animation.md#blend-spaces)) |
 | `sequence <name> [seconds]`, `sequence stop` | Plays a cinematic from `cinematics/` on the active camera, or stops it |
 | `grade <name> [strength]`, `grade off` | Grades the frame by a `.cube` table in `grades/` |
+| `layer <environment, traffic or effects> [on or off]` | Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is drawn |
 | `bodies [on or off]` | Draws the physics bodies as Jolt has their shapes, as the Scene panel's Physics bodies does ([physics](physics.md#seeing-the-bodies)) |
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
 | `script_bindings <directory>` | Writes the C and Rust bindings for this build's types |

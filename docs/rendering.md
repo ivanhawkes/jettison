@@ -711,6 +711,33 @@ has loaded or failed, `App::kPrefetchSeconds` (5 s) at most, so the first frame 
 past it, the scene is shown as it stands and the wait is logged. A game can wait on the same
 (`Shell::SceneReady`), holding its own effect over a change of scene.
 
+#### Fading in what loads late
+
+A draw first drawn after its scene is shown fades in from nothing to whole over
+`Render::kDefaultFadeInSeconds` (0.3 s), set by `IRenderer::SetFadeInSeconds` and the console's
+`fade_in [seconds]`, 0 for none: a model that loads past the prefetch's wait, an entity a game adds,
+or one shown again after it was hidden (a layer, `HiddenComponent`). A draw is known by its entity and
+part (`DrawKey`), as its level of detail's hysteresis is (`Renderer::SelectLods`), and fades from the
+first frame it is drawn, by presentation time, so a fade looks the same at any frame rate; one culled
+by the view stays drawn, so turning back to it does not fade it again. What is drawn on its scene's
+first frame, or under a whole screen fade (`SetFade` at 1, as the shell holds a scene's first loads),
+is whole from its first frame.
+
+An opaque draw fades by a dither: each pixel past the share it has faded in is left out
+(`assets/shaders/include/fade_in.glsl`, interleaved gradient noise on the pixel), so it needs no sorting
+and its depth stays right. The depth prepass and the opaque programs leave out the same pixels, since
+the opaque pass tests its depth against the prepass's for equality; the fragment is demoted to a helper
+once its colour is made (`shaderDemoteToHelperInvocation`, required of every 1.3 device), so the
+derivatives its quad takes are whole. The fade rides in the instance (`GpuInstance::fadeIn`), so
+instances of one batch fade apart, by meshlets and by the indexed path alike. The shadow pass has no
+fragment stage, so a fading draw's shadow is whole from its first frame. A temporal resolve
+([J49](roadmap.md#j49)) will smooth the dither once it exists.
+
+The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
+the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on to catch the
+generated asteroid half faded in (`scene/fade-in.yaml`). A finer level arriving and a material's
+textures arriving are not yet faded ([J71](roadmap.md#j71)).
+
 Textures decode on the I/O worker with no device (`render/Texture.h`):
 
 - **KTX 2** files transcode from Basis Universal to BC7, or to RGBA8 on a device without block

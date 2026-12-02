@@ -12,7 +12,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
@@ -250,6 +249,21 @@ class Renderer
 	float GetLodThreshold() const
 	{
 		return m_lodThreshold;
+	}
+
+	// How long a draw first drawn after its scene is shown takes to fade in, in seconds, 0 for none
+	// (docs/rendering.md, "Fading in what loads late"). Throws std::invalid_argument for a value that is
+	// negative or not finite.
+	void SetFadeInSeconds(float seconds)
+	{
+		if (!(seconds >= 0.0f) || !std::isfinite(seconds))
+			throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
+		m_fadeInSeconds = seconds;
+	}
+
+	float GetFadeInSeconds() const
+	{
+		return m_fadeInSeconds;
 	}
 
 	// Whether the opaque surfaces' depth is laid down before they are shaded, so each pixel is shaded
@@ -824,19 +838,34 @@ class Renderer
 	// Whether each draw is drawn by meshlets this frame (WriteInstances).
 	std::vector<bool> m_drawMeshlets;
 
-	// Each draw's key (its entity and part, DrawKey) and the level it wanted, this frame and last, by
-	// the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps its level inside the
-	// hysteresis band (SelectLod); and last frame's sorted by key, made only when the draws moved.
-	// Cleared with a replaced scene, whose entities are others.
+	// Each draw's key (its entity and part, DrawKey), the level it wanted and when it was first drawn,
+	// this frame and last, by the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps
+	// its level inside the hysteresis band (SelectLod) and fades in from its first frame (FadeIn); and
+	// last frame's sorted by key, made only when the draws moved. Cleared with a replaced scene, whose
+	// entities are others.
 	static constexpr std::uint32_t kNoLevel = std::numeric_limits<std::uint32_t>::max();
-	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_entityLods;
-	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_lastEntityLods;
-	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_sortedLastLods;
+	static constexpr double kNotShown = std::numeric_limits<double>::quiet_NaN();
+	struct EntityLod
+	{
+		std::uint64_t key{};
+		std::uint32_t level{kNoLevel};
+		double shown{kShownWhole};
+	};
+	std::vector<EntityLod> m_entityLods;
+	std::vector<EntityLod> m_lastEntityLods;
+	std::vector<EntityLod> m_sortedLastLods;
 
-	// Each draw's level last frame, kNoLevel where it was not drawn or is found by key, and whether it
-	// is found by key: SelectLods' own, kept so the workers rather than the caller first write them.
+	// Each draw's level last frame, kNoLevel where it was not drawn or is found by key, when it was
+	// first drawn, NaN where it was not drawn last frame, and whether it is found by key: SelectLods'
+	// own, kept so the workers rather than the caller first write them.
 	std::vector<std::uint32_t> m_previousLods;
+	std::vector<double> m_previousShown;
 	std::vector<std::uint8_t> m_lodsMoved;
+
+	// How far each draw has faded in this frame (FadeIn), in draw order; and whether this frame is its
+	// scene's first, whose draws are all whole.
+	std::vector<float> m_drawFades;
+	bool m_frameNewScene{false};
 
 	// Each draw's share of the deform pass this frame, in draw order.
 	std::vector<DeformRange> m_deformRanges;
@@ -854,6 +883,7 @@ class Renderer
 	std::vector<SortedBatch> m_transparentBatches;
 	std::vector<GpuInstance> m_instanceScratch;
 	float m_lodThreshold{kDefaultLodThreshold};
+	float m_fadeInSeconds{kDefaultFadeInSeconds};
 	bool m_depthPrepass{false};
 	bool m_drawEveryFrame{false};
 	std::uint32_t m_meshletPoolSlots{0};

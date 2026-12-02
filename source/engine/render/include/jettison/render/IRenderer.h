@@ -83,6 +83,11 @@ constexpr DebugView NextDebugView(DebugView view)
 	return DebugView::Shaded;
 }
 
+// How long a model drawn for the first time after its scene is shown takes to fade in, in seconds
+// (docs/rendering.md, "Fading in what loads late"): long enough to read as the world settling, short
+// enough not to be seen as an effect.
+inline constexpr float kDefaultFadeInSeconds = 0.3f;
+
 // What a renderer is made with, before its device exists.
 struct RendererOptions
 {
@@ -233,6 +238,14 @@ class IRenderer
 	virtual void SetLodThreshold(float pixels) = 0;
 
 	virtual float GetLodThreshold() const = 0;
+
+	// How long a draw first drawn after its scene is shown takes to fade in, Render::
+	// kDefaultFadeInSeconds unless set, 0 for none, as a reference frame has it (docs/rendering.md,
+	// "Fading in what loads late"). Throws std::invalid_argument for a value that is negative or not
+	// finite.
+	virtual void SetFadeInSeconds(float seconds) = 0;
+
+	virtual float GetFadeInSeconds() const = 0;
 
 	// The last frame's counts, and the GPU's time in each declared pass.
 	virtual const FrameStats &GetFrameStats() const = 0;

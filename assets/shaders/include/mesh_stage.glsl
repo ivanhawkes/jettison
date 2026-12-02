@@ -58,7 +58,7 @@ layout(location = 3) out vec3 fragRenderPosition PER_VERTEX;
 #if !defined(UNLIT) && !defined(DEPTH_ONLY) && !defined(PLANET) && !defined(TRIPLANAR) && !defined(GLASS)
 #define TANGENT_FRAME
 layout(location = 6) out vec4 fragTangent PER_VERTEX;
-// Where the instance's wrinkle regions' weights are (Instance's wrinkles.x), for mesh's WRINKLES
+// Where the instance's wrinkle regions' weights are (Instance's wrinkles), for mesh's WRINKLES
 // variant (wrinkles.glsl).
 layout(location = 7) flat out uint fragWrinkles PER_VERTEX;
 #endif
@@ -88,6 +88,12 @@ layout(location = 8) flat out uint fragBody PER_VERTEX;
 // The instance's scale on its material's glow, which every program drawn with this stage takes at
 // this location and multiplies its emissive parameter by.
 layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
+#endif
+#ifndef SHADOW_DEPTH
+// How far the instance has faded in, which the prepass and the opaque programs dither it by
+// (fade_in.glsl). The shadow pass has no fragment stage, so a model's shadow is whole from its first
+// frame.
+layout(location = 14) flat out float fragFadeIn PER_VERTEX;
 #endif
 
 // The outputs of one vertex of the instance: its position, normal and tangent in object space as it is
@@ -131,10 +137,13 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	float mirrored = determinant(mat3(instance.model)) < 0.0 ? -1.0 : 1.0;
 	VERTEX_OUT(fragTangent) =
 	    vec4(dot(tangent, tangent) == 0.0 ? vec3(0.0) : normalize(tangent), localTangent.w * mirrored);
-	VERTEX_OUT(fragWrinkles) = instance.wrinkles.x;
+	VERTEX_OUT(fragWrinkles) = instance.wrinkles;
 #endif
 #ifndef DEPTH_ONLY
 	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;
+#endif
+#ifndef SHADOW_DEPTH
+	VERTEX_OUT(fragFadeIn) = instance.fadeIn;
 #endif
 #ifdef DEPTH_PREPASS
 	VERTEX_OUT(fragViewNormal) =

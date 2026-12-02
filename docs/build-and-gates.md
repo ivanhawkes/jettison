@@ -669,7 +669,9 @@ stages is stopped by the 120-second watchdog.
 A [reference frame](glossary.md#reference-frame-image) is a committed PNG of a view that the gate
 compares a fresh capture with, so a change that alters a picture fails until it is meant to.
 `scripts/capture.sh` captures `render_test` frames, or the ground sample's, from inside the frame
-loop, on lavapipe under Xvfb: on one machine the same to the byte every run, whatever the load.
+loop, on lavapipe under Xvfb: on one machine the same to the byte every run, whatever the load. A
+capture runs `fade_in 0` before its first frame, so nothing [fades in](rendering.md#fading-in-what-loads-late)
+unless a view's own `--run` sets a fade after it.
 
 ```bash
 ./scripts/capture.sh out.png --scene $PWD/build/clang-headless/source/test/content/scene/orbit.yaml \

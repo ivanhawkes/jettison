@@ -93,6 +93,9 @@ within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300
 needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
+Placed by the user on 2026-12-02, each in its own lane: what loads late fades in, [J71](#j71), its
+first step done ([J71a](history.md#j71a)), and authored levels of detail, [J77](#j77).
+
 **Next.** Placed by the user on 2026-12-01, as one group: the CPU's share of the frame, [J72](history.md#j72),
 done on 2026-12-02: 2,000 entities with a mesh and a body, half asleep, in 1.17 to 1.20 ms of CPU a
 frame, the world stepped beside the frame and Jolt on several threads; and why the
@@ -440,28 +443,26 @@ palette](ui.md)). `em` draws in Roboto Italic.
 
 **What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
 fades in over a few frames rather than appearing at once, so pop-in distracts less. Placed by the
-user the same day right after [J43](history.md#j43): streaming is what makes late arrivals common, a
-texture's finer mips only arrive late once they stream, and after [J40](history.md#j40) the model fade is
-written once, for the mesh-shader path and its fallback.
+user the same day right after [J43](history.md#j43), and taken up on 2026-12-02 with J77. Its first
+step, [J71a](history.md#j71a), is done: a draw first drawn after its scene is shown fades in by a
+dither, by meshlets and indexed, over a time, off in the reference frames
+([fading in what loads late](rendering.md#fading-in-what-loads-late)). Left:
 
-- **Models.** A model drawn for the first time after the scene is shown (one past the prefetch's
-  wait, one a game adds later, a streamed page's finer level, which [J43](history.md#j43) streams) fades from
-  nothing to whole. An opaque draw fades by a dither in its depth and colour passes, so it needs no
-  sorting and its depth stays right; [J49](#j49)'s temporal AA smooths the dither once it exists.
-- **Textures.** A texture that replaces its placeholder, or a finer mip level that arrives, blends
-  from what was drawn to the new image, so a material sharpens rather than snaps.
-- **Its length** is a time, not a count of frames, so it looks the same at any frame rate. A
-  [reference frame](build-and-gates.md#reference-frames) and a capture can turn it off, so they
-  stay the same to the byte.
+- **J71b, finer levels.** A streamed page's finer level ([J43](history.md#j43)), and an indexed
+  level that loads, cross-faded from the coarser one by complementary dithers, rather than swapped
+  in one frame: today the meshlets' cut takes a page the frame it is placed, for every instance.
+- **J71c, textures.** A material whose textures arrive after its draw is shown, drawn till then as
+  its model's own ([the material library](rendering.md#the-material-library)), cross-faded to it, so a
+  material sharpens rather than snaps; a finer mip level that arrives, once [J79](#j79) streams them.
 
 **Why.** A model or texture that appears in one frame draws the eye to it, away from what the
 player is doing; a short fade reads as the world settling. The prefetch's full fade hides the
 scene's first load ([models and textures](rendering.md#models-and-textures)), but not what loads
 after it.
 
-**What exists.** The shell holds a scene behind a full fade until its models load; nothing fades a
-single model or texture in. [J70](history.md#j70) loads a model's library materials with it, so a
-fade has a whole model to show.
+**What exists.** The shell holds a scene behind a full fade until its models load, and a draw first
+drawn after that fades in ([J71a](history.md#j71a)). [J70](history.md#j70) loads a model's library
+materials with it, so a fade has a whole model to show.
 
 **Feature doc:** [rendering](rendering.md#models-and-textures).
 

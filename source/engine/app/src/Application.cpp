@@ -583,6 +583,43 @@ Application::Application(
 		    console.Print(std::format("{:.2f}", m_pRenderer->GetLodThreshold()));
 	    });
 	m_console.RegisterCommand(
+	    "fade_in",
+	    "Sets how many seconds a model first drawn after its scene is shown takes to fade in, 0 for "
+	    "none, or says what it is: fade_in [seconds]",
+	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+		    {
+			    float seconds = 0.0f;
+			    const std::string &text = arguments[0];
+			    const auto [end, error] =
+			        std::from_chars(text.data(), text.data() + text.size(), seconds);
+			    if (error != std::errc{} || end != text.data() + text.size())
+				    throw std::invalid_argument{std::format("'{}' is not a number of seconds", text)};
+			    m_pRenderer->SetFadeInSeconds(seconds);
+		    }
+		    console.Print(std::format("{:.2f}", m_pRenderer->GetFadeInSeconds()));
+	    });
+	m_console.RegisterCommand(
+	    "layer",
+	    "Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is "
+	    "drawn: layer <environment|traffic|effects> [on|off]",
+	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    {
+		    constexpr std::array<std::pair<Scene::Layer, std::string_view>, Scene::kLayerCount> kNames{
+		        {{Scene::Layer::Environment, "environment"},
+		         {Scene::Layer::Traffic, "traffic"},
+		         {Scene::Layer::Effects, "effects"}}};
+		    const auto found = std::ranges::find_if(
+		        kNames, [&](const auto &name) { return !arguments.empty() && name.second == arguments[0]; });
+		    if (found == kNames.end() || arguments.size() > 2 ||
+		        (arguments.size() == 2 && arguments[1] != "on" && arguments[1] != "off"))
+			    throw std::invalid_argument{"takes environment, traffic or effects, and on or off"};
+		    if (arguments.size() == 2)
+			    m_pScene->SetLayerVisible(found->first, arguments[1] == "on");
+		    console.Print(m_pScene->IsLayerVisible(found->first) ? "on" : "off");
+	    });
+	m_console.RegisterCommand(
 	    "bodies",
 	    "Draws the physics bodies of the frame the game picks in as Jolt has their shapes, as the "
 	    "Scene panel's Physics bodies does, or stops: bodies [on|off]",

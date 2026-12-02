@@ -1869,6 +1869,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	// stays in the cache of the core whose block holds it, frame after frame (Jobs::WorkerPool).
 	m_drawLods.resize(draws.size());
 	m_drawWants.resize(draws.size());
+	m_drawFades.resize(draws.size());
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
 	m_entityLods.resize(draws.size());
@@ -1876,12 +1877,14 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	{ return draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty(); };
 
 	// Last frame's level of each draw, which may be another model's when the mesh changed model:
-	// SelectLod keeps it only where it is within the band for this one. A scene that has not changed
-	// draws its meshes in the same order, so the level is at the draw's own place; one that has
-	// finds the rest by key, in last frame's levels sorted, only then.
+	// SelectLod keeps it only where it is within the band for this one; and when it was first drawn.
+	// A scene that has not changed draws its meshes in the same order, so these are at the draw's own
+	// place; one that has finds the rest by key, in last frame's levels sorted, only then.
 	std::vector<std::uint32_t> &previous = m_previousLods;
+	std::vector<double> &previousShown = m_previousShown;
 	std::vector<std::uint8_t> &moved = m_lodsMoved;
 	previous.resize(draws.size());
+	previousShown.resize(draws.size());
 	moved.resize(draws.size());
 	m_workers.ParallelFor(
 	    draws.size(), kDrawsAChunk,
@@ -1890,39 +1893,50 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		    for (std::size_t drawIndex = begin; drawIndex < end; ++drawIndex)
 		    {
 			    previous[drawIndex] = kNoLevel;
+			    previousShown[drawIndex] = kNotShown;
 			    moved[drawIndex] = 0;
 			    if (!drawn(drawIndex))
 			    {
-				    m_entityLods[drawIndex] = {0, kNoLevel};
+				    m_entityLods[drawIndex] = {};
 				    continue;
 			    }
 			    const std::uint64_t key = DrawKey(draws[drawIndex]);
-			    m_entityLods[drawIndex].first = key;
-			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].first == key)
-				    previous[drawIndex] = m_lastEntityLods[drawIndex].second;
+			    m_entityLods[drawIndex].key = key;
+			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key)
+			    {
+				    previous[drawIndex] = m_lastEntityLods[drawIndex].level;
+				    previousShown[drawIndex] = m_lastEntityLods[drawIndex].shown;
+			    }
 			    else
 				    moved[drawIndex] = 1;
 		    }
 	    });
 	if (std::ranges::any_of(moved, [](std::uint8_t value) { return value != 0; }))
 	{
-		const auto byKey = [](const std::pair<std::uint64_t, std::uint32_t> &entry)
-		{ return entry.first; };
+		const auto byKey = [](const EntityLod &entry) { return entry.key; };
 		m_sortedLastLods.clear();
-		for (const auto &entry : m_lastEntityLods)
-			if (entry.second != kNoLevel)
+		for (const EntityLod &entry : m_lastEntityLods)
+			if (entry.level != kNoLevel)
 				m_sortedLastLods.push_back(entry);
 		std::ranges::sort(m_sortedLastLods, {}, byKey);
 		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		{
 			if (moved[drawIndex] == 0)
 				continue;
-			const std::uint64_t key = m_entityLods[drawIndex].first;
+			const std::uint64_t key = m_entityLods[drawIndex].key;
 			const auto found = std::ranges::lower_bound(m_sortedLastLods, key, {}, byKey);
-			if (found != m_sortedLastLods.end() && found->first == key)
-				previous[drawIndex] = found->second;
+			if (found != m_sortedLastLods.end() && found->key == key)
+			{
+				previous[drawIndex] = found->level;
+				previousShown[drawIndex] = found->shown;
+			}
 		}
 	}
+
+	// A draw not drawn last frame fades in from now, unless nothing it appears over has been seen:
+	// the first frame of a scene, or one under a whole screen fade, which holds a scene's first
+	// loads (docs/rendering.md, "Fading in what loads late").
+	const double newlyShown = m_frameNewScene || m_fade >= 1.0f ? kShownWhole : m_presentationTime;
 
 	// Each draw's level on the workers, which write only the draw's own.
 	m_workers.ParallelFor(
@@ -1935,6 +1949,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    {
 				    m_drawLods[drawIndex] = 0;
 				    m_drawWants[drawIndex] = 0;
+				    m_drawFades[drawIndex] = 1.0f;
 				    continue;
 			    }
 			    const SceneDrawCommand &draw = draws[drawIndex];
@@ -1945,7 +1960,11 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			        draw.model->m_lods, draw.scale, draw.bounds, m_frameLods,
 			        previous[drawIndex] != kNoLevel ? std::optional{previous[drawIndex]}
 			                                        : std::nullopt);
-			    m_entityLods[drawIndex].second = wanted;
+			    m_entityLods[drawIndex].level = wanted;
+			    const double shown =
+			        std::isnan(previousShown[drawIndex]) ? newlyShown : previousShown[drawIndex];
+			    m_entityLods[drawIndex].shown = shown;
+			    m_drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
 			    m_drawLods[drawIndex] = std::max(wanted, draw.model->FinestLoaded());
 			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - wanted;
 		    }
@@ -2316,7 +2335,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    const std::uint32_t drawIndex = m_instanceDraws[instance];
 			    m_instanceScratch[instance] = PackInstance(
 			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-			        ObjectId(drawIndex, m_drawOutlines[drawIndex]));
+			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), m_drawFades[drawIndex]);
 		    }
 	    });
 	PlanMeshletCheck(frame);
@@ -2738,6 +2757,7 @@ bool Renderer::Render(
 	// the new contents' own, into queues that wait out the frames in flight. As the scene runs, a
 	// model nothing resolves stays until memory needs its room (ModelCache::EvictIdle).
 	const bool sceneReplaced = m_sceneGeneration && *m_sceneGeneration != scene.Generation();
+	m_frameNewScene = !m_sceneGeneration || sceneReplaced;
 	m_sceneGeneration = scene.Generation();
 
 	// A replaced scene's emitters are other emitters, whatever their entities are numbered.

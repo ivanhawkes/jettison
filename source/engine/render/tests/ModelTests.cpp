@@ -836,7 +836,7 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 		{
 			CHECK(range.vertices == 0);
 			CHECK(range.model == nullptr);
-			CHECK(PackInstance(draws[part], range, 0, 0).skin.y == 0u);
+			CHECK(PackInstance(draws[part], range, 0, 0, 1.0f).skin.y == 0u);
 			continue;
 		}
 		CHECK(range.model == draws[part].model);
@@ -844,7 +844,7 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 		CHECK(range.firstVertex == vertex);
 		CHECK(range.vertices == draws[part].model->m_vertexCount);
 		CHECK(palette[range.firstJoint] == poses[part].jointMatrices[0]);
-		const GpuInstance instance = PackInstance(draws[part], range, 0, 0);
+		const GpuInstance instance = PackInstance(draws[part], range, 0, 0, 1.0f);
 		CHECK(instance.skin.x == vertex);
 		CHECK(instance.skin.y == 1u);
 		joint += static_cast<std::uint32_t>(poses[part].jointMatrices.size());

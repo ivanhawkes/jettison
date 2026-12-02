@@ -436,6 +436,17 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	void SetFadeInSeconds(float /*seconds*/) override
+	{
+	}
+
+
+	float GetFadeInSeconds() const override
+	{
+		return 0.0f;
+	}
+
+
 	const Render::FrameStats &GetFrameStats() const override
 	{
 		return stats;

@@ -3,6 +3,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #include "draw.glsl"
+#include "fade_in.glsl"
 #include "material.glsl"
 #include "mesh_tex_coords.glsl"
 
@@ -17,6 +18,8 @@ const uint kColor = 0u;
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 9) flat in vec4 fragEmissiveScale;
+// How far the draw has faded in (fade_in.glsl).
+layout(location = 14) flat in float fragFadeIn;
 
 layout(location = 0) out vec4 outColor;
 
@@ -26,4 +29,7 @@ void main()
 	vec4 color = MaterialParameter(kColor) * fragEmissiveScale;
 	vec4 texel = MaterialTexture(kColorTexture, MaterialTexCoord(kColorTexture));
 	outColor = vec4(texel.rgb * fragColor.rgb * color.rgb * color.a, texel.a);
+	// Last, so every derivative above is taken with the whole quad.
+	if (FadedOut(fragFadeIn))
+		discard;
 }

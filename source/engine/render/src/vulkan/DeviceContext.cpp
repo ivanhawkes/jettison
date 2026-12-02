@@ -607,6 +607,10 @@ void DeviceContext::CreateLogicalDevice()
 	// are, which glslang writes as LocalSizeId.
 	features13.maintenance4 = VK_TRUE;
 
+	// Required of every 1.3 device too: a fragment a fading draw leaves out (fade_in.glsl), which
+	// glslang writes as a demotion to a helper, so its quad's derivatives stay whole.
+	features13.shaderDemoteToHelperInvocation = VK_TRUE;
+
 	// The depth target's stencil is tested by the post passes while its depth is in another layout,
 	// or untouched (docs/rendering-effects.md, "Masks").
 	VkPhysicalDeviceVulkan12Features features12{};

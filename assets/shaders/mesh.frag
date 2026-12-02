@@ -4,6 +4,7 @@
 
 #include "draw.glsl"
 #include "eye.glsl"
+#include "fade_in.glsl"
 #include "frame.glsl"
 #include "lighting.glsl"
 #include "material.glsl"
@@ -108,6 +109,8 @@ layout(location = 4) in vec3 fragObjectPosition;
 layout(location = 5) in vec3 fragObjectNormal;
 #endif
 layout(location = 9) flat in vec4 fragEmissiveScale;
+// How far the draw has faded in (fade_in.glsl).
+layout(location = 14) flat in float fragFadeIn;
 
 layout(location = 0) out vec4 outColor;
 #ifndef TRIPLANAR
@@ -380,6 +383,9 @@ void main()
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
+	// Once the colour is made, so every derivative it took was taken with the whole quad.
+	if (FadedOut(fragFadeIn))
+		discard;
 #ifndef TRIPLANAR
 	// The wrinkles' debug view shows their weights in place of the light, through the outputs a blended
 	// surface writes too, so it covers what is behind it as its shading would.

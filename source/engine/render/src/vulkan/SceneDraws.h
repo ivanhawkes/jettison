@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -241,10 +242,18 @@ inline constexpr std::uint32_t kWeightsPerPaletteMatrix = sizeof(glm::mat4) / si
 void RecordDeformDispatches(
     VkCommandBuffer commandBuffer, VkPipelineLayout layout, const std::vector<DeformRange> &ranges);
 
+// When a draw that is whole from its first frame was first drawn: long enough ago for any fade.
+inline constexpr double kShownWhole = -std::numeric_limits<double>::infinity();
+
+// How far a draw first drawn at shown has faded in at now, both in seconds of presentation time, over
+// a fade of seconds (docs/rendering.md, "Fading in what loads late"): 0 at its first frame, rising
+// evenly to 1 once seconds have passed, and 1 always for a fade of 0.
+float FadeIn(double shown, double now, float seconds);
+
 // The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
-// start, its body's place in the frame's list of them (0 for none), its object ID and where its wrinkle
-// regions' weights are.
+// start, its body's place in the frame's list of them (0 for none), its object ID, where its wrinkle
+// regions' weights are and how far it has faded in.
 GpuInstance PackInstance(
     const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body,
-    std::uint32_t objectId);
+    std::uint32_t objectId, float fadeIn);
 } // namespace Jettison::Render

@@ -179,11 +179,30 @@ TEST_CASE("Draw batches: draws of one model at different glows are one draw, eac
 
 	std::array<SceneDrawCommand, 2> draws{};
 	draws[1].emissiveScale = {1.0f, 0.5f, 0.25f, 0.1f};
-	const GpuInstance near = PackInstance(draws[instances[0]], {}, 0, 7);
-	const GpuInstance far = PackInstance(draws[instances[1]], {}, 0, 8);
+	const GpuInstance near = PackInstance(draws[instances[0]], {}, 0, 7, 1.0f);
+	const GpuInstance far = PackInstance(draws[instances[1]], {}, 0, 8, 1.0f);
 	CHECK(near.emissiveScale == glm::vec4{1.0f});
 	CHECK(far.emissiveScale == glm::vec4{1.0f, 0.5f, 0.25f, 0.1f});
 	CHECK(far.skin.w == 8u);
+}
+
+
+TEST_CASE("Draw batches: a draw fades in evenly from its first frame, each instance by its own")
+{
+	CHECK(FadeIn(2.0, 2.0, 0.5f) == 0.0f);
+	CHECK(FadeIn(2.0, 2.25, 0.5f) == doctest::Approx(0.5f));
+	CHECK(FadeIn(2.0, 2.5, 0.5f) == 1.0f);
+	CHECK(FadeIn(2.0, 9.0, 0.5f) == 1.0f);
+	// A clock that stepped back holds it at nothing rather than below.
+	CHECK(FadeIn(2.0, 1.0, 0.5f) == 0.0f);
+	// Whole from its first frame, or with no fade at all.
+	CHECK(FadeIn(kShownWhole, 0.0, 0.5f) == 1.0f);
+	CHECK(FadeIn(2.0, 2.0, 0.0f) == 1.0f);
+
+	// Instances of one batch carry their own.
+	const std::array<SceneDrawCommand, 2> draws{};
+	CHECK(PackInstance(draws[0], {}, 0, 7, 0.25f).fadeIn == 0.25f);
+	CHECK(PackInstance(draws[1], {}, 0, 8, 1.0f).fadeIn == 1.0f);
 }
 
 
@@ -217,10 +236,10 @@ TEST_CASE(
 	PlanDeforms({draws.begin(), draws.end()}, lods, 0, ranges, palette);
 	REQUIRE(ranges.size() == 2);
 	REQUIRE(palette.size() == 2);
-	const GpuInstance near = PackInstance(draws[instances[0]], ranges[instances[0]], 0, 7);
-	const GpuInstance far = PackInstance(draws[instances[1]], ranges[instances[1]], 0, 8);
-	CHECK(near.wrinkles.x == 1u);
-	CHECK(far.wrinkles.x == 2u);
+	const GpuInstance near = PackInstance(draws[instances[0]], ranges[instances[0]], 0, 7, 1.0f);
+	const GpuInstance far = PackInstance(draws[instances[1]], ranges[instances[1]], 0, 8, 1.0f);
+	CHECK(near.wrinkles == 1u);
+	CHECK(far.wrinkles == 2u);
 	CHECK(palette[0][0] == glm::vec4{1.0f, 0.0f, 0.0f, 0.0f});
 	CHECK(palette[1][0] == glm::vec4{0.25f, 0.75f, 0.0f, 0.0f});
 

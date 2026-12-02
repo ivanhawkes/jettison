@@ -88,9 +88,10 @@ capture() {
 	local user status=0
 	user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-capture-user.XXXXXX")"
 	# llvmpipe's vector width pinned to what it picks here, so a runner with wider vectors compiles
-	# the same shaders.
+	# the same shaders. Nothing fades in (docs/rendering.md, "Fading in what loads late"), unless a
+	# view's own --run sets a fade after this one.
 	env DISPLAY="$HEADLESS_DISPLAY" LP_NATIVE_VECTOR_WIDTH=256 "$program" --window "$window" --no-sound --user-dir "$user" \
-		--frame-step 0.0166666666666667 --after-frames "$frames" --screenshot "$out" "$@" \
+		--frame-step 0.0166666666666667 --after-frames "$frames" --screenshot "$out" --run "fade_in 0" "$@" \
 		>"$log" 2>&1 || status=$?
 	rm -rf "$user"
 	return "$status"

@@ -222,6 +222,18 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetFadeInSeconds(float seconds) override
+	{
+		m_pRenderer->SetFadeInSeconds(seconds);
+	}
+
+
+	float GetFadeInSeconds() const override
+	{
+		return m_pRenderer->GetFadeInSeconds();
+	}
+
+
 	const FrameStats &GetFrameStats() const override
 	{
 		return m_pRenderer->GetFrameStats();
