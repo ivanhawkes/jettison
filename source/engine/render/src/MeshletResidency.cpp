@@ -1,6 +1,7 @@
 #include <jettison/render/MeshletResidency.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <functional>
 #include <numeric>
@@ -125,15 +126,64 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 	std::vector<Request> requests;
 	m_unmet = false;
 	m_full = false;
+
+	// The pages a wanted group waits on that are not in or being read: all of them or none, since a
+	// group read in part draws nothing finer, and its pages would be evicted for the next. Those it
+	// waits on that are in, unused, are held as used while the rest are read, or they would be the
+	// next evicted for them.
+	struct Waits
+	{
+		std::vector<std::uint32_t> missing;
+		std::vector<std::uint32_t> held;
+		bool failed{false};
+	};
+	const auto waits = [&](const Model &model, std::uint32_t wanted)
+	{
+		Waits found;
+		std::vector<bool> visited(model.all->groups.size());
+		std::vector<std::uint32_t> stack{wanted};
+		while (!stack.empty() && !found.failed)
+		{
+			const std::uint32_t group = stack.back();
+			stack.pop_back();
+			if (visited[group] || model.tables->groups[group].error.y != 0.0f)
+				continue;
+			visited[group] = true;
+			for (const std::uint32_t pageIndex : model.groupPages[group])
+			{
+				const Page &page = model.pages[pageIndex];
+				found.failed = found.failed || page.failed;
+				if (page.slot == kNoSlot && !page.reading && !page.failed &&
+				    std::ranges::find(found.missing, pageIndex) == found.missing.end())
+					found.missing.push_back(pageIndex);
+				if (CanEvict(page) && std::ranges::find(found.held, pageIndex) == found.held.end())
+					found.held.push_back(pageIndex);
+			}
+			stack.insert(stack.end(), model.coarser[group].begin(), model.coarser[group].end());
+		}
+		return found;
+	};
+
+	// A group whose pages are all in or being read waits to be marked, as the pages placed while its
+	// model fades do, or for the rest: its pages in are held first, every model's, so the room counted
+	// next is not given to a read that a later model's hold would leave no slot for.
+	for (auto &[id, model] : m_models)
+	{
+		if (model.wanted.empty())
+			continue;
+		Mark(model);
+		for (const std::uint32_t wanted : model.wanted)
+			if (Waits found = waits(model, wanted); !found.failed && found.missing.empty())
+				for (const std::uint32_t pageIndex : found.held)
+					model.pages[pageIndex].lastUse = m_lastFeedback;
+	}
+
 	const std::size_t capacity = m_free.size() + Evictable();
 	std::size_t room = capacity > m_reading ? capacity - m_reading : 0;
 	for (auto &[id, model] : m_models)
 	{
 		if (model.wanted.empty())
 			continue;
-		Mark(model);
-		const auto resident = [&](std::uint32_t group)
-		{ return model.tables->groups[group].error.y != 0.0f; };
 
 		// The coarsest wanted first, as the closest to drawing.
 		std::vector<std::uint32_t> order = model.wanted;
@@ -147,50 +197,15 @@ std::vector<MeshletResidency::Request> MeshletResidency::Requests(std::size_t li
 		    });
 		for (const std::uint32_t wanted : order)
 		{
-			// The pages the group waits on that are not in or being read: all of them or none, since
-			// a group read in part draws nothing finer, and its pages would be evicted for the next.
-			// Those it waits on that are in, unused, are held as used while the rest are read, or
-			// they would be the next evicted for them.
-			std::vector<std::uint32_t> missing;
-			std::vector<std::uint32_t> held;
-			std::vector<bool> visited(model.all->groups.size());
-			bool failed = false;
-			std::vector<std::uint32_t> stack{wanted};
-			while (!stack.empty() && !failed)
-			{
-				const std::uint32_t group = stack.back();
-				stack.pop_back();
-				if (visited[group] || resident(group))
-					continue;
-				visited[group] = true;
-				for (const std::uint32_t pageIndex : model.groupPages[group])
-				{
-					const Page &page = model.pages[pageIndex];
-					failed = failed || page.failed;
-					if (page.slot == kNoSlot && !page.reading && !page.failed &&
-					    std::ranges::find(missing, pageIndex) == missing.end())
-						missing.push_back(pageIndex);
-					if (CanEvict(page) && std::ranges::find(held, pageIndex) == held.end())
-						held.push_back(pageIndex);
-				}
-				stack.insert(stack.end(), model.coarser[group].begin(), model.coarser[group].end());
-			}
+			auto [missing, held, failed] = waits(model, wanted);
 			const auto hold = [&]
 			{
 				for (const std::uint32_t pageIndex : held)
 					model.pages[pageIndex].lastUse = m_lastFeedback;
 				room -= std::min(room, held.size());
 			};
-			if (failed)
+			if (failed || missing.empty())
 				continue;
-
-			// All in or being read: those in wait to be marked, as the pages placed while the model
-			// fades do, or for the rest.
-			if (missing.empty())
-			{
-				hold();
-				continue;
-			}
 			if (missing.size() + held.size() > room)
 			{
 				m_full = true;
@@ -286,8 +301,27 @@ void MeshletResidency::Settle(ModelId id)
 		return;
 	Model &model = found->second;
 	model.fading = false;
+	model.fadeBegan = std::numeric_limits<double>::quiet_NaN();
 	model.before = model.shown;
 	model.stale = true;
+}
+
+
+double MeshletResidency::FadeBegan(ModelId id, double now)
+{
+	const auto found = m_models.find(id);
+	if (found == m_models.end() || !found->second.fading)
+		return std::numeric_limits<double>::quiet_NaN();
+	if (std::isnan(found->second.fadeBegan))
+		found->second.fadeBegan = now;
+	return found->second.fadeBegan;
+}
+
+
+void MeshletResidency::Retime(ModelId id, double began)
+{
+	if (const auto found = m_models.find(id); found != m_models.end() && found->second.fading)
+		found->second.fadeBegan = began;
 }
 
 

@@ -844,7 +844,6 @@ class Renderer
 	// level it drew, and the one it is cross-fading from and since when, so a change of level fades
 	// too; and last frame's sorted by key, made only when the draws moved. Cleared with a replaced
 	// scene, whose entities are others.
-	static constexpr std::uint32_t kNoLevel = std::numeric_limits<std::uint32_t>::max();
 	static constexpr double kNotShown = std::numeric_limits<double>::quiet_NaN();
 	struct EntityLod
 	{
@@ -856,9 +855,11 @@ class Renderer
 		const Model *model{};
 		std::uint32_t level{kNoLevel};
 		double shown{kShownWhole};
-		std::uint32_t drawn{kNoLevel};
-		std::uint32_t from{kNoLevel};
-		double changed{kShownWhole};
+
+		// The level drawn, the one cross-faded from, and the model whose levels they are, which a
+		// level group's draw changes as its level does.
+		LevelChange change{};
+		const Model *drawnModel{};
 	};
 	std::vector<EntityLod> m_entityLods;
 	std::vector<EntityLod> m_lastEntityLods;

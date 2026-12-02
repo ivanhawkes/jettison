@@ -4,8 +4,10 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <jettison/render/DrawBatches.h>
@@ -203,6 +205,69 @@ TEST_CASE("Draw batches: a draw fades in evenly from its first frame, each insta
 	const std::array<SceneDrawCommand, 2> draws{};
 	CHECK(PackInstance(draws[0], {}, 0, 7, 0.25f).fadeIn == 0.25f);
 	CHECK(PackInstance(draws[1], {}, 0, 8, 1.0f).fadeIn == 1.0f);
+}
+
+
+TEST_CASE("Draw batches: a fade retimed to another length is as far in, and whole at 0")
+{
+	// Half way through 1 s at 3.5 is a quarter in at 2 s.
+	CHECK(RetimeFade(3.0, 3.5, 1.0f, 2.0f) == doctest::Approx(2.5));
+	CHECK(FadeIn(RetimeFade(3.0, 3.5, 1.0f, 2.0f), 3.5, 2.0f) == doctest::Approx(0.5f));
+	CHECK(FadeIn(RetimeFade(3.0, 3.5, 1.0f, 0.25f), 3.5, 0.25f) == doctest::Approx(0.5f));
+	CHECK(RetimeFade(3.0, 3.5, 1.0f, 0.0f) == kShownWhole);
+	CHECK(RetimeFade(kShownWhole, 3.5, 1.0f, 2.0f) == kShownWhole);
+	CHECK(std::isnan(RetimeFade(std::numeric_limits<double>::quiet_NaN(), 3.5, 1.0f, 2.0f)));
+}
+
+
+TEST_CASE("Draw batches: a level that changes cross-fades, goes back as far in, and a third waits")
+{
+	constexpr float kSeconds = 1.0f;
+	const auto change = [](const LevelChange &last, std::uint32_t level, double now)
+	{ return ChangeLevel(last, level, 0, now, now, kSeconds, false); };
+
+	// Level 2 to 1 at 10 s: 1 draws the share come in, 2 the rest.
+	LevelChange steady{2};
+	CHECK(change(steady, 2, 10.0).from == kNoLevel);
+	LevelChange toFiner = change(steady, 1, 10.0);
+	CHECK(toFiner.drawn == 1);
+	CHECK(toFiner.from == 2);
+	CHECK(toFiner.fade == 0.0f);
+	toFiner = change(toFiner, 1, 10.3);
+	CHECK(toFiner.fade == doctest::Approx(0.3f));
+
+	// Back to 2 at 10.3: 2 keeps the 70% it drew, and 1 its 30%.
+	const LevelChange back = change(toFiner, 2, 10.3);
+	CHECK(back.drawn == 2);
+	CHECK(back.from == 1);
+	CHECK(back.fade == doctest::Approx(0.7f));
+
+	// A third level, 0, waits while 2 and 1 are drawn, then cross-fades from 1 once that is done.
+	LevelChange third = change(toFiner, 0, 10.5);
+	CHECK(third.drawn == 1);
+	CHECK(third.from == 2);
+	CHECK(third.fade == doctest::Approx(0.5f));
+	third = change(third, 0, 11.0);
+	CHECK(third.drawn == 1);
+	CHECK(third.from == kNoLevel);
+	third = change(third, 0, 11.0);
+	CHECK(third.drawn == 0);
+	CHECK(third.from == 1);
+	CHECK(third.fade == 0.0f);
+
+	// Unless the level drawn is no longer loaded: then the third is drawn at once, from it, which is
+	// gone too, so whole.
+	const LevelChange unloaded = ChangeLevel(toFiner, 3, 3, 10.5, 10.5, kSeconds, false);
+	CHECK(unloaded.drawn == 3);
+	CHECK(unloaded.from == kNoLevel);
+
+	// Deformed, or begun on a frame shown whole, or with no fade, it changes at once.
+	CHECK(ChangeLevel(steady, 1, 0, 10.0, 10.0, kSeconds, true).from == kNoLevel);
+	CHECK(ChangeLevel(steady, 1, 0, 10.0, kShownWhole, kSeconds, false).from == kNoLevel);
+	CHECK(ChangeLevel(steady, 1, 0, 10.0, 10.0, 0.0f, false).from == kNoLevel);
+
+	// A draw new, or whose levels are another model's, starts from none.
+	CHECK(change({}, 1, 10.0).from == kNoLevel);
 }
 
 

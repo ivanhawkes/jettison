@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -114,6 +115,15 @@ class MeshletResidency
 	// placed meanwhile, which may start the next.
 	void Settle(ModelId id);
 
+	// When the model's cross-fade began, in the caller's seconds: now for one first asked of since it
+	// began, so a fade that Settle's marking starts is timed from the frame it is drawn; NaN for a
+	// model not fading.
+	double FadeBegan(ModelId id, double now);
+
+	// The model's cross-fade, if it is fading, taken to have begun at began, as one placed back in
+	// time for a fade of another length is.
+	void Retime(ModelId id, double began);
+
 	// Whether pages are being read, the last Requests left wanted ones for its limit, or no feedback
 	// has been read yet from a frame drawn with the last pages placed or the last model added, which
 	// may want more: what a capture waits on. Wanted pages the pool has no room for are not waited on,
@@ -181,6 +191,7 @@ class MeshletResidency
 		std::vector<bool> shown;
 		std::vector<bool> before;
 		bool fading{false};
+		double fadeBegan{std::numeric_limits<double>::quiet_NaN()};
 
 		// The pages' residency changed since the tables were marked, and since they were taken.
 		bool stale{false};

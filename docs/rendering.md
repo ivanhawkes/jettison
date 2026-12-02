@@ -768,10 +768,18 @@ the indexed one cross-fading its finer levels as they load.
 A draw on the indexed path whose level changes, by its distance or as a finer level loads,
 cross-fades from the level it drew last frame over the same time (`Renderer::SelectLods`,
 `EntityLod::from`): its new level draws the dither's values below the share it has come in, and the
-old one, an instance of its own in the view, the rest, so each pixel is drawn once between them,
-in the prepass as in the opaque pass, and the old level is wanted, so kept loaded, till it is done. A
-change during a cross-fade starts another from the level drawn last; one on a frame drawn whole
-(above) does not fade. Both instances carry the draw's object ID, so an outline sees one shape;
+old one, an instance of its own in the view, the rest, so each pixel both levels cover is drawn once
+between them, in the prepass as in the opaque pass, and the old level is wanted, so kept loaded, till
+it is done. Where their silhouettes differ, a pixel only one covers is drawn at that one's share
+alone, so the background shows through the rest of it till the change is done: a dither cannot draw
+a level where it has no surface. A change back to the level being faded from keeps the pixels each
+draws, and a change to a third level waits, the pair drawn on, till the change under way is done
+(`ChangeLevel`), unless the level drawn is no longer loaded; one on a frame drawn whole (above) does
+not fade. A level group's draw whose level is another model's does not cross-fade, as their levels
+are not one model's. A draw by meshlets takes no indexed cross-fade, though its model's levels may
+have one under way for an instance drawn indexed; a frame past the instance cap that keeps only one
+of a change's two instances draws that one whole; and the horizon culling takes the coarser of the
+two levels' silhouettes till it is done. Both instances carry the draw's object ID, so an outline sees one shape;
 the shadow is the new level's from the change. A deformed draw, which the deform pass poses at one
 level, a draw whose materials do not fade, and one with a transparent primitive at either level,
 which is not dithered, change level at once. The `level-fade` view raises the level-of-detail
@@ -781,7 +789,8 @@ A model file's meshes are not drawn until the library materials its primitives b
 textures, have loaded or failed (`ModelCache::Resolve`), as the prefetch waits for them, so a model
 that loads late fades in whole rather than showing its own materials and then snapping to the
 library's; it is held once, so a reload that binds other materials draws its own for a primitive
-until they load.
+until they load. The prefetch looks at what its models bind every time it is asked
+(`ModelCache::Prefetch`), so a scene shown again waits for a material's texture changed since.
 
 A draw by meshlets whose model's cut changes as its pages come cross-fades the same way, a model at a
 time (`MeshletResidency`, `MeshletStreamer::Stream`): its group table marks each group's residency
@@ -790,10 +799,14 @@ the camera's view and hands on which (`MeshletVisibleCuts`), and the mesh stage 
 the new cut alone the dither's values below the share come in (`GpuInstance::cutFade`,
 `Model::m_meshletFade`), one of the old cut alone the rest, and one in both the whole. The pages
 placed during a fade wait out of the group table, held from eviction while they are wanted, and start
-the next fade when it ends, so a model refining in several steps takes the fade's time more a step.
+the next fade when it ends, timed from the frame that draws it (`MeshletResidency::FadeBegan`), so a
+model refining in several steps takes the fade's time more a step; they are held before the pool's
+room is counted, so no page is asked for that they would leave no slot for. A change of `fade_in`
+places a cut's fade back in time as it does a draw's (`RetimeFade`).
 A page evicted leaves both cuts at once, its slot another's; a shadow cascade draws the new cut
 alone, the shadow pass having no fragment stage to dither; a draw whose materials do not fade takes
-the new cut whole. A fade is not waited on as streaming is (below), as a fixed-step run's clock holds
+the new cut whole, its task stage keeping no meshlet of the old cut alone (`cutFade` 1). The
+silhouettes of the two cuts differ as two levels' do (above). A fade is not waited on as streaming is (below), as a fixed-step run's clock holds
 while it streams. A finer mip once [J79](roadmap.md#j79) streams them is not yet faded
 ([J71](roadmap.md#j71)).
 

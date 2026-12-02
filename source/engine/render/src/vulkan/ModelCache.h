@@ -98,6 +98,10 @@ class ModelCache
 	// changes cross-fading over fadeSeconds.
 	void Stream(double now, float fadeSeconds);
 
+	// Each cut's cross-fade under way placed back in time for a fade of to seconds in place of from
+	// (MeshletStreamer::RetimeFades).
+	void RetimeFades(double now, float from, float to);
+
 	void RecordUploads(VkCommandBuffer commandBuffer) const;
 
 	void RecordFeedback(VkCommandBuffer commandBuffer);
@@ -170,8 +174,13 @@ class ModelCache
 		std::vector<std::uint32_t> meshletSlots{};
 	};
 
-	// The file's models, once its library materials have settled (Prefetch), else null.
+	// The file's models, once its library materials have settled (Prefetch), else null: held until
+	// then, once.
 	const ModelSet *Settled(FileModel &file);
+
+	// Whether the library materials the set's primitives bind, and their textures, have loaded or
+	// failed (MaterialCache::Prefetch), asking for them where they have not.
+	bool MaterialsIn(const ModelSet &set);
 
 	// The models' buffers and own materials into the queues, as of this frame.
 	void Retire(ModelSet &models);

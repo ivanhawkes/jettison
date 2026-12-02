@@ -47,9 +47,12 @@ void main()
 		MeshletView view = frame.meshletViews[draw.view];
 
 		// The camera's view, which the prepass and the opaque pass draw, dithers from the cut before
-		// the model's last pages came to the one now; a cascade's draws the one now.
+		// the model's last pages came to the one now; a cascade's draws the one now, and so does a
+		// draw whose materials do not dither (cutFade 1), whose colour pass might not leave the old
+		// cut out where the prepass does.
 		cuts = MeshletVisibleCuts(entry, group, refined, instance.model, instance.meshlet.x,
-		                          instance.meshlet.y, view, draw.view == 0u, 0.0);
+		                          instance.meshlet.y, view, draw.view == 0u && instance.cutFade < 1.0,
+		                          0.0);
 
 		// What the streaming reads back: the page in use where the group refines within the view,
 		// and the group simplified from wanted where it is not resident and this meshlet is too

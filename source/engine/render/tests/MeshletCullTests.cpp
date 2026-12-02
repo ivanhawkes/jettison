@@ -423,11 +423,19 @@ TEST_CASE("Meshlet streaming: a cut that changes cross-fades from the one before
 	CHECK(streamed.tables == fading);
 	CHECK(residency.UsedSlots() > used);
 
-	// Settled, the cut now is the one before, and the pages placed meanwhile start the next fade.
+	// Its fade is timed from the first frame that asks, and keeps that time.
+	CHECK(residency.FadeBegan(streamed.id, 10.0) == 10.0);
+	CHECK(residency.FadeBegan(streamed.id, 10.5) == 10.0);
+	residency.Retime(streamed.id, 9.0);
+	CHECK(residency.FadeBegan(streamed.id, 10.5) == 9.0);
+
+	// Settled, the cut now is the one before, and the pages placed meanwhile start the next fade,
+	// timed afresh from the frame that asks next, not from the last fade's start.
 	residency.Settle(streamed.id);
 	const std::shared_ptr<const MeshletCullTables> next = residency.TakeTables(streamed.id);
 	REQUIRE(next);
 	CHECK(residency.Fading(streamed.id));
+	CHECK(residency.FadeBegan(streamed.id, 11.0) == 11.0);
 	for (std::size_t group = 0; group < next->groups.size(); ++group)
 		CHECK(next->groups[group].error.z == fading->groups[group].error.y);
 
@@ -440,6 +448,63 @@ TEST_CASE("Meshlet streaming: a cut that changes cross-fades from the one before
 	CHECK_FALSE(residency.Fading(streamed.id));
 	CHECK(oneCut(*streamed.tables));
 	CHECK(streamed.Frame(view, instance) == CullMeshlets(view, instance, rock.tables));
+}
+
+
+TEST_CASE("Meshlet streaming: a full pool asks for no page that a page held for a fade leaves no room for")
+{
+	// Three groups, each one meshlet on its own page, each refining the one before: page 0 pinned.
+	auto chain = std::make_shared<MeshletCullTables>();
+	chain->groups.resize(3);
+	chain->groups[0].error.x = 3.4e38f;
+	chain->groups[1].error.x = 2.0f;
+	chain->groups[2].error.x = 1.0f;
+	chain->meshlets.resize(3);
+	for (std::uint32_t meshlet = 0; meshlet < 3; ++meshlet)
+	{
+		chain->meshlets[meshlet].group = meshlet;
+		chain->meshlets[meshlet].refined = meshlet == 2 ? kMeshletNoGroup : meshlet + 1;
+	}
+	const MeshletPageMap map{chain, {0, 1, 2}, {true, false, false}};
+
+	// Two models in four slots, the later one taking the other two, its last placed while it fades.
+	MeshletResidency residency{4};
+	const auto earlier = residency.Add(map, 0);
+	const auto later = residency.Add(map, 0);
+	REQUIRE(earlier);
+	REQUIRE(later);
+	const auto feed = [&](MeshletResidency::ModelId id, std::uint32_t stamp, std::uint32_t used,
+	                      std::uint32_t wanted)
+	{
+		std::array<std::uint32_t, 6> words{};
+		for (std::uint32_t page = 0; page < used; ++page)
+			words[page] = stamp;
+		if (wanted != 0)
+			words[3 + wanted] = stamp;
+		residency.Feedback(id, words, stamp, stamp);
+	};
+	for (std::uint32_t stamp = 1; stamp <= 2; ++stamp)
+	{
+		feed(earlier->id, stamp, 1, 0);
+		feed(later->id, stamp, stamp, stamp);
+		const auto requests = residency.Requests(64);
+		REQUIRE(requests.size() == 1);
+		CHECK(requests[0].id == later->id);
+		REQUIRE(residency.Place(later->id, stamp, stamp));
+		static_cast<void>(residency.TakeTables(later->id));
+	}
+	REQUIRE(residency.Fading(later->id));
+
+	// The earlier model wants a page while the later one's page waits on its fade, wanted: no slot
+	// is free of a page in use, so nothing is asked for, frame after frame, and the pool is full.
+	for (std::uint32_t stamp = 3; stamp <= 7; ++stamp)
+	{
+		feed(earlier->id, stamp, 1, 1);
+		feed(later->id, stamp, 2, 2);
+		CHECK(residency.Requests(64).empty());
+		CHECK(residency.Full());
+		CHECK(residency.Reading() == 0);
+	}
 }
 
 

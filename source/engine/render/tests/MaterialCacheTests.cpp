@@ -9,11 +9,15 @@
 #include <string>
 #include <unistd.h>
 
+#include <jettison/animation/RigLoader.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
+#include "vulkan/ModelCache.h"
 #include "vulkan/PipelineCache.h"
 
 using namespace Jettison;
@@ -58,6 +62,86 @@ std::string Material(const std::string &texture, const std::string &probe = {})
 		text += "parameters:\n  - name: probe\n    value: [" + probe + ", 0, 0, 0]\n";
 	return text;
 }
+
+// A mount of the test's own at root, made afresh: the probe program, its stages the debug lines'.
+void WriteProbe(const std::filesystem::path &root)
+{
+	std::filesystem::remove_all(root);
+	const std::filesystem::path shaders = root / "shaders";
+	WriteText(shaders / "mesh.program.yaml", kProgram);
+	const std::filesystem::path engineShaders =
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders";
+	std::filesystem::copy_file(engineShaders / "debug_line.vert.spv", shaders / "mesh.vert.spv");
+	std::filesystem::copy_file(engineShaders / "debug_line.frag.spv", shaders / "mesh.frag.spv");
+}
+
+
+// The layouts the probe program's pipelines build in: the frame's first binding and the texture
+// table; and the material cache made ready with them.
+struct ProbeLayouts
+{
+	VkDevice handle{VK_NULL_HANDLE};
+	VkDescriptorSetLayout frameLayout{VK_NULL_HANDLE};
+	VkDescriptorSetLayout textureLayout{VK_NULL_HANDLE};
+	VkPipelineLayout layout{VK_NULL_HANDLE};
+
+	explicit ProbeLayouts(const TestDevice &device) : handle{device.context->GetLogicalDevice()}
+	{
+		const VkDescriptorSetLayoutBinding frameBinding{
+		    0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+		VkDescriptorSetLayoutCreateInfo frameInfo{};
+		frameInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+		frameInfo.bindingCount = 1;
+		frameInfo.pBindings = &frameBinding;
+		REQUIRE(vkCreateDescriptorSetLayout(handle, &frameInfo, nullptr, &frameLayout) == VK_SUCCESS);
+		const std::array<VkDescriptorSetLayoutBinding, 2> textureBindings{{
+		    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize,
+		     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+		    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+		}};
+		const std::array<VkDescriptorBindingFlags, 2> textureFlags{
+		    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, 0};
+		VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
+		flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
+		flagsInfo.bindingCount = static_cast<std::uint32_t>(textureFlags.size());
+		flagsInfo.pBindingFlags = textureFlags.data();
+		VkDescriptorSetLayoutCreateInfo textureInfo{};
+		textureInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+		textureInfo.pNext = &flagsInfo;
+		textureInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+		textureInfo.bindingCount = static_cast<std::uint32_t>(textureBindings.size());
+		textureInfo.pBindings = textureBindings.data();
+		REQUIRE(vkCreateDescriptorSetLayout(handle, &textureInfo, nullptr, &textureLayout) == VK_SUCCESS);
+		const std::array<VkDescriptorSetLayout, 2> sets{frameLayout, textureLayout};
+		VkPipelineLayoutCreateInfo layoutInfo{};
+		layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		layoutInfo.setLayoutCount = static_cast<std::uint32_t>(sets.size());
+		layoutInfo.pSetLayouts = sets.data();
+		REQUIRE(vkCreatePipelineLayout(handle, &layoutInfo, nullptr, &layout) == VK_SUCCESS);
+	}
+
+	ProbeLayouts(const ProbeLayouts &) = delete;
+	ProbeLayouts &operator=(const ProbeLayouts &) = delete;
+
+	~ProbeLayouts()
+	{
+		vkDestroyPipelineLayout(handle, layout, nullptr);
+		vkDestroyDescriptorSetLayout(handle, textureLayout, nullptr);
+		vkDestroyDescriptorSetLayout(handle, frameLayout, nullptr);
+	}
+
+	void Init(MaterialCache &materials) const
+	{
+		RenderState state;
+		state.vertices = VertexLayout::Line;
+		state.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+		state.cullMode = VK_CULL_MODE_NONE;
+		state.depthTest = false;
+		state.depthWrite = false;
+		state.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
+		materials.Init(textureLayout, layout, state, state, state, false);
+	}
+};
 } // namespace
 
 
@@ -71,13 +155,10 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 	}
 	const std::filesystem::path root = std::filesystem::temp_directory_path() /
 	                                   ("jettison-material-cache-" + std::to_string(::getpid()));
-	std::filesystem::remove_all(root);
+	WriteProbe(root);
 	const std::filesystem::path shaders = root / "shaders";
-	WriteText(shaders / "mesh.program.yaml", kProgram);
 	const std::filesystem::path engineShaders =
 	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders";
-	std::filesystem::copy_file(engineShaders / "debug_line.vert.spv", shaders / "mesh.vert.spv");
-	std::filesystem::copy_file(engineShaders / "debug_line.frag.spv", shaders / "mesh.frag.spv");
 	const std::string first = "textures/debug/floor-grid/floor-grid-color.ktx2";
 	const std::string second =
 	    "textures/planets/habitable-earthlike-a/habitable-earthlike-a-color.ktx2";
@@ -92,50 +173,8 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 	PipelineCache pipelines{device.context, files};
 	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
 
-	const VkDevice handle = device.context->GetLogicalDevice();
-	const VkDescriptorSetLayoutBinding frameBinding{
-	    0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
-	VkDescriptorSetLayoutCreateInfo frameInfo{};
-	frameInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	frameInfo.bindingCount = 1;
-	frameInfo.pBindings = &frameBinding;
-	VkDescriptorSetLayout frameLayout = VK_NULL_HANDLE;
-	REQUIRE(vkCreateDescriptorSetLayout(handle, &frameInfo, nullptr, &frameLayout) == VK_SUCCESS);
-	const std::array<VkDescriptorSetLayoutBinding, 2> textureBindings{{
-	    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize,
-	     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	}};
-	const std::array<VkDescriptorBindingFlags, 2> textureFlags{
-	    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, 0};
-	VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
-	flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
-	flagsInfo.bindingCount = static_cast<std::uint32_t>(textureFlags.size());
-	flagsInfo.pBindingFlags = textureFlags.data();
-	VkDescriptorSetLayoutCreateInfo textureInfo{};
-	textureInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	textureInfo.pNext = &flagsInfo;
-	textureInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
-	textureInfo.bindingCount = static_cast<std::uint32_t>(textureBindings.size());
-	textureInfo.pBindings = textureBindings.data();
-	VkDescriptorSetLayout textureLayout = VK_NULL_HANDLE;
-	REQUIRE(vkCreateDescriptorSetLayout(handle, &textureInfo, nullptr, &textureLayout) == VK_SUCCESS);
-	const std::array<VkDescriptorSetLayout, 2> sets{frameLayout, textureLayout};
-	VkPipelineLayoutCreateInfo layoutInfo{};
-	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	layoutInfo.setLayoutCount = static_cast<std::uint32_t>(sets.size());
-	layoutInfo.pSetLayouts = sets.data();
-	VkPipelineLayout layout = VK_NULL_HANDLE;
-	REQUIRE(vkCreatePipelineLayout(handle, &layoutInfo, nullptr, &layout) == VK_SUCCESS);
-
-	RenderState state;
-	state.vertices = VertexLayout::Line;
-	state.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-	state.cullMode = VK_CULL_MODE_NONE;
-	state.depthTest = false;
-	state.depthWrite = false;
-	state.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
-	materials.Init(textureLayout, layout, state, state, state, false);
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
 
 	// Settled once the material and its texture have loaded and it resolves.
 	const auto settle = [&]
@@ -166,8 +205,102 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 
 	CHECK_NOTHROW(materials.Destroy());
 	pipelines.Destroy();
-	vkDestroyPipelineLayout(handle, layout, nullptr);
-	vkDestroyDescriptorSetLayout(handle, textureLayout, nullptr);
-	vkDestroyDescriptorSetLayout(handle, frameLayout, nullptr);
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("ModelCache: models binding a library material are drawn once its texture is in, or failed")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-model-materials-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	const ProbeLayouts layouts{device};
+
+	// Two model files binding one library material, the cooked material ball and a copy of it, the
+	// material the probe program's in the test's mount, which shadows the content's.
+	constexpr const char *kLibrary = "materials/debug/lobe-plain.material.yaml";
+	const std::filesystem::path content{JETTISON_COOKED_CONTENT_DIR};
+	std::filesystem::create_directories(root / "models/probe");
+	std::filesystem::copy_file(
+	    content / "models/props/material-ball.glb", root / "models/probe/ball-copy.glb");
+	std::array<Scene::MeshComponent, 2> meshes;
+	meshes[0].model = "models/props/material-ball.glb";
+	meshes[1].model = "models/probe/ball-copy.glb";
+	const std::array<const Scene::MeshComponent *, 2> drawn{&meshes[0], &meshes[1]};
+
+	for (const bool textureIn : {true, false})
+	{
+		CAPTURE(textureIn);
+		WriteText(
+		    root / kLibrary, Material(
+		                         textureIn ? "textures/debug/floor-grid/floor-grid-color.ktx2"
+		                                   : "textures/probe/none.ktx2"));
+		Vfs::FileSystem files;
+		files.AddMount({"base", content, false});
+		files.AddMount({"probe", root, false});
+		Jobs::IoWorker worker;
+		Resource::ResourceManager manager{
+		    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+		Animation::RegisterRigLoader(manager);
+		PipelineCache pipelines{device.context, files};
+		MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+		materials.RegisterLoaders();
+		layouts.Init(materials);
+		ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+		cache.Init(false);
+		Jobs::WorkerPool workers{2};
+
+		// Each update settles what the last asked for: the models, then the material, then its
+		// texture. Both are held while anything they wait on loads, the texture last, then drawn
+		// together.
+		std::array<const ModelSet *, 2> sets{};
+		bool heldLoading = false;
+		bool shown = false;
+		for (std::uint64_t frame = 1; frame <= 100 && !shown; ++frame)
+		{
+			cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+			manager.Update();
+			cache.ResolveAll(drawn, sets, workers);
+			CHECK((sets[0] == nullptr) == (sets[1] == nullptr));
+			shown = sets[0] != nullptr;
+			if (shown)
+			{
+				CHECK(heldLoading);
+				CHECK(manager.Loading() == 0);
+			}
+			else
+				heldLoading = manager.Loading() > 0;
+		}
+		CHECK(shown);
+
+		// A scene showing them again waits for what has changed since: the material now binds
+		// another texture, which the prefetch waits on though the models were drawn before.
+		if (textureIn)
+		{
+			WriteText(
+			    root / kLibrary,
+			    Material("textures/planets/habitable-earthlike-a/habitable-earthlike-a-color.ktx2"));
+			manager.CheckForChanges();
+			bool waited = false;
+			bool ready = false;
+			for (int update = 0; update < 100 && !ready; ++update)
+			{
+				manager.Update();
+				ready = cache.Prefetch(meshes[0]);
+				waited = waited || !ready;
+			}
+			CHECK(waited);
+			CHECK(ready);
+		}
+		cache.Destroy();
+		materials.Destroy();
+		pipelines.Destroy();
+	}
 	std::filesystem::remove_all(root);
 }

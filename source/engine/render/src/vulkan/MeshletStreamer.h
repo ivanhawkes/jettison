@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -87,6 +86,10 @@ class MeshletStreamer
 	// in its Model::m_meshletFade, and its next change waits till it is done (MeshletResidency).
 	void Stream(double now, float fadeSeconds);
 
+	// Each cross-fade under way placed back in time, at now, so it is as far in over a fade of to
+	// seconds as it is over one of from (RetimeFade).
+	void RetimeFades(double now, float from, float to);
+
 	// The frame's copies, before anything that draws.
 	void RecordUploads(VkCommandBuffer commandBuffer) const;
 
@@ -130,9 +133,6 @@ class MeshletStreamer
 		VkBuffer buffer{VK_NULL_HANDLE};
 		GpuMeshletHeader header{};
 		std::uint32_t groupCount{0};
-
-		// When its cross-fade began, in seconds of presentation time: NaN while it is not fading.
-		double fadeBegan{std::numeric_limits<double>::quiet_NaN()};
 	};
 
 	// A page read on the worker: its slot's bytes, or why it could not be read.

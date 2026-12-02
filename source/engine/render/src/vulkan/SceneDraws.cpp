@@ -511,6 +511,46 @@ float FadeIn(double shown, double now, float seconds)
 }
 
 
+double RetimeFade(double since, double now, float from, float to)
+{
+	if (!std::isfinite(since))
+		return since;
+	return to > 0.0f ? now - (FadeIn(since, now, from) * double{to}) : kShownWhole;
+}
+
+
+LevelChange ChangeLevel(
+    const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now,
+    double begins, float seconds, bool deformed)
+{
+	LevelChange next{level, last.from, last.changed};
+	if (last.drawn != kNoLevel && last.drawn != level)
+	{
+		const bool fading = last.from != kNoLevel && last.from >= finestLoaded;
+		if (fading && level == last.from)
+		{
+			next.from = last.drawn;
+			next.changed = begins - ((1.0 - double{FadeIn(last.changed, now, seconds)}) * seconds);
+		}
+		else if (fading && last.drawn >= finestLoaded)
+			next.drawn = last.drawn;
+		else
+		{
+			next.from = last.drawn;
+			next.changed = begins;
+		}
+	}
+	next.fade = next.from == kNoLevel ? 1.0f : FadeIn(next.changed, now, seconds);
+	if (next.fade >= 1.0f || next.from == next.drawn || next.from < finestLoaded || deformed)
+	{
+		next.from = kNoLevel;
+		next.changed = kShownWhole;
+		next.fade = 1.0f;
+	}
+	return next;
+}
+
+
 GpuInstance PackInstance(
     const SceneDrawCommand &draw, const DeformRange &deform, std::uint32_t body, std::uint32_t objectId,
     float fadeIn)

@@ -1973,33 +1973,19 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
 			    // what is already drawn.
 			    entry.shown = m_drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
-			    const std::uint32_t level = std::max(wanted, draw.model->FinestLoaded());
-			    m_drawLods[drawIndex] = level;
-			    entry.drawn = level;
-
 			    // A level that changes, by distance or as a finer one loads, cross-fades from the one
-			    // drawn last frame, which stays loaded till it is done. A deformed draw does not: the
-			    // deform pass poses its one level.
-			    entry.from = last.from;
-			    entry.changed = last.changed;
-			    if (last.drawn != kNoLevel && last.drawn != level)
-			    {
-				    entry.from = last.drawn;
-				    entry.changed = newlyShown;
-			    }
-			    float levelFade = entry.from == kNoLevel
-			                          ? 1.0f
-			                          : FadeIn(entry.changed, m_presentationTime, m_fadeInSeconds);
-			    if (levelFade >= 1.0f || entry.from == level ||
-			        entry.from < draw.model->FinestLoaded() || draw.Deformed())
-			    {
-				    entry.from = kNoLevel;
-				    entry.changed = kShownWhole;
-				    levelFade = 1.0f;
-			    }
-			    m_drawFromLods[drawIndex] = entry.from;
-			    m_drawLevelFades[drawIndex] = levelFade;
-			    const std::uint32_t finest = std::min(wanted, entry.from);
+			    // drawn last frame, which stays loaded till it is done (ChangeLevel). A deformed draw
+			    // does not: the deform pass poses its one level. Nor does a level group's draw whose
+			    // level is another model's, whose levels are not this one's.
+			    entry.drawnModel = draw.model;
+			    entry.change = ChangeLevel(
+			        last.drawnModel == draw.model ? last.change : LevelChange{},
+			        std::max(wanted, draw.model->FinestLoaded()), draw.model->FinestLoaded(),
+			        m_presentationTime, newlyShown, m_fadeInSeconds, draw.Deformed());
+			    m_drawLods[drawIndex] = entry.change.drawn;
+			    m_drawFromLods[drawIndex] = entry.change.from;
+			    m_drawLevelFades[drawIndex] = entry.change.fade;
+			    const std::uint32_t finest = std::min(wanted, entry.change.from);
 			    m_drawWants[drawIndex] = static_cast<std::uint32_t>(draw.model->m_lods.size()) - finest;
 		    }
 	    });
@@ -2033,8 +2019,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			continue;
 		m_drawFromLods[drawIndex] = kNoLevel;
 		m_drawLevelFades[drawIndex] = 1.0f;
-		m_entityLods[drawIndex].from = kNoLevel;
-		m_entityLods[drawIndex].changed = kShownWhole;
+		m_entityLods[drawIndex].change = {m_drawLods[drawIndex]};
 	}
 
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -2048,7 +2033,11 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		// that hides nothing the mesh does not is that much smaller; and a millionth smaller again, for
 		// the bounds' centre, which is the box around the float vertices' and a planet's radius from
 		// its true centre is a metre in float.
-		const auto error = double{draw.model->m_lods[m_drawLods[drawIndex]].error};
+		// A level cross-fading from another still draws that one's silhouette, so the larger error.
+		const std::uint32_t from = m_drawFromLods[drawIndex];
+		const auto error = double{std::max(
+		    draw.model->m_lods[m_drawLods[drawIndex]].error,
+		    from != kNoLevel ? draw.model->m_lods[from].error : 0.0f)};
 		m_occluders.push_back({{draw.bounds.center, draw.occluderRadius * (1.0 - error - 1e-6)}});
 	}
 }
@@ -2207,9 +2196,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
 
 		// A draw by meshlets cross-fades its model's cut as pages come, where its materials dither.
+		// Its indexed levels' cross-fade, which a model drawn both ways may have under way, is not its.
 		const float cutFade = meshlets[drawIndex] != 0 ? draws[drawIndex].model->m_meshletFade : 1.0f;
 		if (cutFade < 1.0f && DrawFades(draws, drawIndex))
 			m_drawCutFades[drawIndex] = cutFade;
+		if (meshlets[drawIndex] != 0)
+		{
+			m_drawFromLods[drawIndex] = kNoLevel;
+			m_drawLevelFades[drawIndex] = 1.0f;
+		}
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
 		if (meshlets[drawIndex] == 0 && (seen[drawIndex] == Seen::Visible || casts[drawIndex] != 0))
@@ -2402,6 +2397,23 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		std::erase_if(
 		    m_transparentBatches,
 		    [&](const SortedBatch &sorted) { return !sorted.particles && past(sorted.batch); });
+
+		// A change of level whose other half is past them draws the half left whole: the new level
+		// all the dither's values the draw has come in, or the old one all of them from 0.
+		constexpr std::uint8_t kIncomingKept = 1;
+		constexpr std::uint8_t kOutgoingKept = 2;
+		std::vector<std::uint8_t> kept(draws.size());
+		for (const DrawBatch &batch : m_viewBatches)
+			for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
+			{
+				const std::uint32_t instance = m_instanceDraws[batch.firstInstance + index];
+				kept[instance & ~kOutgoingLevel] |=
+				    (instance & kOutgoingLevel) != 0 ? kOutgoingKept : kIncomingKept;
+			}
+		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+			if (m_drawFromLods[drawIndex] != kNoLevel &&
+			    kept[drawIndex] != (kIncomingKept | kOutgoingKept))
+				m_drawLevelFades[drawIndex] = (kept[drawIndex] & kIncomingKept) != 0 ? 1.0f : 0.0f;
 		if (!std::exchange(m_instancesCapped, true))
 			Core::Log(
 			    Core::Severity::Warning, kRender,
@@ -2605,7 +2617,8 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 				instance.meshlet.z = std::bit_cast<float>(bits);
 				frame.meshletCheckInstances.push_back(
 				    {tables,
-				     {instance.model, instance.meshlet.x, instance.meshlet.y, 0, count, view == 0},
+				     {instance.model, instance.meshlet.x, instance.meshlet.y, 0, count,
+				      view == 0 && instance.cutFade < 1.0f},
 				     view,
 				     bits});
 				bits += count;
@@ -2779,21 +2792,16 @@ void Renderer::SetFadeInSeconds(float seconds)
 	if (!(seconds >= 0.0f) || !std::isfinite(seconds))
 		throw std::invalid_argument{"A fade-in is a number of seconds, 0 or more"};
 
-	// Each draw fading in, and each change of level cross-fading, is placed back in time so it is as
-	// far in at the new length; at 0 it is whole. One already whole is latched (SelectLods), and one
+	// Each draw fading in, each change of level and each meshlet cut cross-fading, is placed back in
+	// time so it is as far in at the new length; at 0 it is whole. One already whole is latched (SelectLods), and one
 	// not yet drawn has no time.
-	const auto retime = [&](double &since)
-	{
-		if (!std::isfinite(since))
-			return;
-		const double progress = FadeIn(since, m_presentationTime, m_fadeInSeconds);
-		since = seconds > 0.0f ? m_presentationTime - progress * double{seconds} : kShownWhole;
-	};
 	for (EntityLod &entry : m_entityLods)
 	{
-		retime(entry.shown);
-		retime(entry.changed);
+		entry.shown = RetimeFade(entry.shown, m_presentationTime, m_fadeInSeconds, seconds);
+		entry.change.changed =
+		    RetimeFade(entry.change.changed, m_presentationTime, m_fadeInSeconds, seconds);
 	}
+	m_pModels->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_fadeInSeconds = seconds;
 }
 

@@ -265,6 +265,9 @@ inline constexpr std::uint32_t kWeightsPerPaletteMatrix = sizeof(glm::mat4) / si
 void RecordDeformDispatches(
     VkCommandBuffer commandBuffer, VkPipelineLayout layout, const std::vector<DeformRange> &ranges);
 
+// A level of a model's that is none: of a draw not drawn, or not cross-fading from one.
+inline constexpr std::uint32_t kNoLevel = std::numeric_limits<std::uint32_t>::max();
+
 // When a draw that is whole from its first frame was first drawn: long enough ago for any fade.
 inline constexpr double kShownWhole = -std::numeric_limits<double>::infinity();
 
@@ -272,6 +275,32 @@ inline constexpr double kShownWhole = -std::numeric_limits<double>::infinity();
 // a fade of seconds (docs/rendering.md, "Fading in what loads late"): 0 at its first frame, rising
 // evenly to 1 once seconds have passed, and 1 always for a fade of 0.
 float FadeIn(double shown, double now, float seconds);
+
+// When a fade begun at since must have begun, at now, to be as far in over a fade of to seconds as it
+// is over one of from: kShownWhole for a fade of 0, and since itself where it is not finite (one
+// whole, or not begun).
+double RetimeFade(double since, double now, float from, float to);
+
+// A draw's change of level of detail (docs/rendering.md, "Fading in what loads late"): the level it
+// draws, the one it is cross-fading from, kNoLevel for none, when that began, and how far the level
+// drawn has come in, 1 for whole.
+struct LevelChange
+{
+	std::uint32_t drawn{kNoLevel};
+	std::uint32_t from{kNoLevel};
+	double changed{kShownWhole};
+	float fade{1.0f};
+};
+
+// The draw's change this frame, given last frame's (a default one for a draw new, or whose levels are
+// another model's), the level it would draw now, the finest its model has loaded, now, when a change
+// begun now begins (now, or kShownWhole where it shows whole at once), the fade's seconds, and whether
+// it is deformed, which changes at once. A level that changes cross-fades from the one drawn; one
+// that goes back to the level being faded from keeps the pixels each draws; and a third waits, the
+// pair drawn on, till the change under way is done, unless the level drawn is no longer loaded.
+LevelChange ChangeLevel(
+    const LevelChange &last, std::uint32_t level, std::uint32_t finestLoaded, double now,
+    double begins, float seconds, bool deformed);
 
 // The draw's entry in the frame's instance buffer: its transform and glow, where its deformed vertices
 // start, its body's place in the frame's list of them (0 for none), its object ID, where its wrinkle

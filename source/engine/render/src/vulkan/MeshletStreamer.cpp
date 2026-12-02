@@ -1,7 +1,6 @@
 #include "vulkan/MeshletStreamer.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -292,7 +291,7 @@ void MeshletStreamer::Stream(double now, float fadeSeconds)
 	// the CPU for the meshlet check and on the device for the cull.
 	for (auto &[id, model] : m_models)
 	{
-		if (m_residency.Fading(id) && FadeIn(model.fadeBegan, now, fadeSeconds) >= 1.0f)
+		if (m_residency.Fading(id) && FadeIn(m_residency.FadeBegan(id, now), now, fadeSeconds) >= 1.0f)
 			m_residency.Settle(id);
 		if (std::shared_ptr<const MeshletCullTables> pTables = m_residency.TakeTables(id))
 		{
@@ -301,12 +300,8 @@ void MeshletStreamer::Stream(double now, float fadeSeconds)
 			    {model.buffer, {stage(pTables->groups.data(), size), model.header.groupOffset, size}});
 			model.pModel->m_meshletTables = std::move(pTables);
 		}
-		if (!m_residency.Fading(id))
-			model.fadeBegan = std::numeric_limits<double>::quiet_NaN();
-		else if (std::isnan(model.fadeBegan))
-			model.fadeBegan = now;
 		model.pModel->m_meshletFade =
-		    m_residency.Fading(id) ? FadeIn(model.fadeBegan, now, fadeSeconds) : 1.0f;
+		    m_residency.Fading(id) ? FadeIn(m_residency.FadeBegan(id, now), now, fadeSeconds) : 1.0f;
 	}
 	if (staged.empty())
 		return;
@@ -314,6 +309,14 @@ void MeshletStreamer::Stream(double now, float fadeSeconds)
 	    *m_pDeviceContext, frame.staging, staged.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 	    MemoryUse::Upload, "meshlet-staging-" + std::to_string(m_slot));
 	m_pDeviceContext->WriteBuffer(frame.staging, staged.data(), staged.size());
+}
+
+
+void MeshletStreamer::RetimeFades(double now, float from, float to)
+{
+	for (const auto &[id, model] : m_models)
+		if (m_residency.Fading(id))
+			m_residency.Retime(id, RetimeFade(m_residency.FadeBegan(id, now), now, from, to));
 }
 
 

@@ -226,19 +226,25 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 }
 
 
+bool ModelCache::MaterialsIn(const ModelSet &set)
+{
+	bool in = true;
+	for (const std::unique_ptr<Model> &pModel : set.meshes)
+		if (pModel)
+			for (const ModelPrimitive &primitive : pModel->m_primitives)
+				if (!primitive.material.empty())
+					in = m_materials.Prefetch(primitive.material) && in;
+	return in;
+}
+
+
 const ModelSet *ModelCache::Settled(FileModel &file)
 {
 	const ModelSet *pSet = m_resources.TryGet(file.handle);
 	if (pSet == nullptr || file.materialsSettled)
 		return pSet;
-	bool settled = true;
-	for (const std::unique_ptr<Model> &pModel : pSet->meshes)
-		if (pModel)
-			for (const ModelPrimitive &primitive : pModel->m_primitives)
-				if (!primitive.material.empty())
-					settled = m_materials.Prefetch(primitive.material) && settled;
-	file.materialsSettled = settled;
-	return settled ? pSet : nullptr;
+	file.materialsSettled = MaterialsIn(*pSet);
+	return file.materialsSettled ? pSet : nullptr;
 }
 
 
@@ -294,7 +300,13 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 	const Resource::Status status = m_resources.StatusOf(found->second.handle);
 	if (status != Resource::Status::Ready)
 		return status == Resource::Status::Failed;
-	return Settled(found->second) != nullptr;
+
+	// The materials its primitives bind now, every time: the hold Settled latches is the first
+	// drawing's, and a scene shown again waits for what has changed since.
+	const ModelSet *pSet = m_resources.TryGet(found->second.handle);
+	const bool in = pSet != nullptr && MaterialsIn(*pSet);
+	found->second.materialsSettled = found->second.materialsSettled || in;
+	return in;
 }
 
 
@@ -367,6 +379,13 @@ void ModelCache::Stream(double now, float fadeSeconds)
 	if (m_pStreamer->Full())
 		EvictIdle();
 	m_pStreamer->Stream(now, fadeSeconds);
+}
+
+
+void ModelCache::RetimeFades(double now, float from, float to)
+{
+	if (m_pStreamer)
+		m_pStreamer->RetimeFades(now, from, to);
 }
 
 
