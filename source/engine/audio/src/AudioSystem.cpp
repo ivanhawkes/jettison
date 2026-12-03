@@ -15,6 +15,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Jettison::Audio
@@ -141,6 +142,14 @@ class OpenFile
 	}
 
 
+	// Whether this is the file's first failed read: the decoder asks again after one, and a file that
+	// failed is one problem.
+	bool FirstFailure()
+	{
+		return !std::exchange(m_failed, true);
+	}
+
+
 	// Where miniaudio reads next.
 	std::uint64_t Cursor() const
 	{
@@ -160,6 +169,7 @@ class OpenFile
 	std::vector<std::byte> m_buffer;
 	std::uint64_t m_bufferAt{0};
 	std::uint64_t m_cursor{0};
+	bool m_failed{false};
 };
 
 // miniaudio's VFS is a pointer to a struct whose first member is its callbacks.
@@ -167,6 +177,9 @@ struct VfsBridge
 {
 	ma_vfs_callbacks callbacks{};
 	const Vfs::FileSystem *pFiles{nullptr};
+
+	// A read that fails as a sound plays is counted here, on whichever thread decodes it.
+	std::atomic<std::size_t> *pProblems{nullptr};
 };
 
 
@@ -364,7 +377,7 @@ ma_result OnClose(ma_vfs * /*unused*/, ma_vfs_file file)
 }
 
 
-ma_result OnRead(ma_vfs * /*unused*/, ma_vfs_file file, void *pDestination, size_t size, size_t *pRead)
+ma_result OnRead(ma_vfs *pVfs, ma_vfs_file file, void *pDestination, size_t size, size_t *pRead)
 {
 	OpenFile &open = FileOf(file);
 	const auto count =
@@ -386,6 +399,8 @@ ma_result OnRead(ma_vfs * /*unused*/, ma_vfs_file file, void *pDestination, size
 	{
 		Core::Log(
 		    Core::Severity::Warning, kAudio, "'{}' cannot be read: {}", open.Path(), error.what());
+		if (open.FirstFailure())
+			static_cast<VfsBridge *>(pVfs)->pProblems->fetch_add(1, std::memory_order_relaxed);
 		result = MA_IO_ERROR;
 	}
 	if (pRead != nullptr)
@@ -456,6 +471,7 @@ class AudioState
 	AudioState(const Vfs::FileSystem &files, const AudioOptions &options)
 	{
 		m_vfs.pFiles = &files;
+		m_vfs.pProblems = &m_problems;
 		m_vfs.callbacks = {OnOpen, OnOpenWide, OnClose, OnRead, OnWrite, OnSeek, OnTell, OnInfo};
 
 		Check(ma_log_init(nullptr, &m_log), "the log");

@@ -222,8 +222,6 @@ vehicle, on its box or its collision shape (`Dock::Docks::FindClampGrips`, [dock
 
 - Doppler, once something reports velocities to presentation.
 - A vehicle's own sounds, and occlusion by what is in the way.
-- A sound file's read that fails mid-stream counted in `AudioSystem::Problems()`, so the smoke test
-  sees it; it is only logged today.
 
 **What exists.** Sound files read from their mount a range at a time, music decoded as it plays,
 crossfading from one piece to the next and from a playlist's pieces in turn, and a voice bus with nothing on it ([audio](audio.md), `source/engine/audio/include/jettison/audio/AudioSystem.h`).

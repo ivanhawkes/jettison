@@ -755,6 +755,27 @@ TEST_CASE("Audio: music whose file changes as it streams ends there, the failed 
 	CHECK_FALSE(audio.IsPlaying(music));
 	const std::string failed = "'changing.flac' cannot be read: 'changing.flac' changed as it was read";
 	CHECK(std::ranges::find(said, failed) != said.end());
+	CHECK(audio.Problems() == 1);
+}
+
+
+TEST_CASE("Audio: music whose file is removed as it streams is counted as a problem")
+{
+	Scratch scratch;
+	std::ifstream in{
+	    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic, std::ios::binary};
+	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	scratch.Put("vanishing.flac", whole);
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle music = audio.PlayMusic("vanishing.flac", false);
+	REQUIRE(music != Audio::SourceHandle{});
+	CHECK(MixPeaks(audio, 2.0).Both() > 0.05f);
+	CHECK(audio.Problems() == 0);
+
+	std::filesystem::remove(scratch.Path("vanishing.flac"));
+	MixPeaks(audio, 34.0);
+	CHECK_FALSE(audio.IsPlaying(music));
+	CHECK(audio.Problems() == 1);
 }
 
 
