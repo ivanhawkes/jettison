@@ -266,28 +266,29 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 	// A 50 mm lens on the 24 mm sensor is a vertical scale of 50 / 12, at f/2 focused at 5 m: at
 	// infinity a circle f^2 / (N (s - f)) = 0.0025 / 9.9 m across, over 24 mm of 1080 lines.
 	const float scale = 50.0f / 12.0f;
-	const float infinity = Post::DofInfinityRadius(2.0f, 5.0f, scale, 1080.0f);
+	const float nearPlane = 0.1f;
+	const glm::vec3 lens = Post::DofLens(2.0f, 5.0f, scale, 1080.0f);
+	const float infinity = Post::DofRadius(0.0f, nearPlane, lens);
 	CHECK(infinity == doctest::Approx(0.5f * 0.0025f / 9.9f / 0.024f * 1080.0f).epsilon(1e-4));
 
 	// The same, flipped as the projection's y is.
-	CHECK(Post::DofInfinityRadius(2.0f, 5.0f, -scale, 1080.0f) == doctest::Approx(infinity));
+	CHECK(
+	    Post::DofRadius(0.0f, nearPlane, Post::DofLens(2.0f, 5.0f, -scale, 1080.0f)) ==
+	    doctest::Approx(infinity));
 
 	// Stopped down twice as far, half the circle.
-	CHECK(Post::DofInfinityRadius(4.0f, 5.0f, scale, 1080.0f) == doctest::Approx(infinity * 0.5f));
+	CHECK(
+	    Post::DofRadius(0.0f, nearPlane, Post::DofLens(4.0f, 5.0f, scale, 1080.0f)) ==
+	    doctest::Approx(infinity * 0.5f));
 
 	// By the reversed depth, near / view depth: none at the focus, half the infinity's at twice it,
-	// all of it in the sky, and before the focus as large as a point as far before it is behind,
-	// clamped to the widest the gather takes.
-	const float nearPlane = 0.1f;
+	// and before the focus as large as a point as far before it is behind, clamped to the widest the
+	// gather takes.
 	const auto depthAt = [&](float viewDepth) { return nearPlane / viewDepth; };
-	CHECK(Post::DofRadius(depthAt(5.0f), nearPlane, 5.0f, infinity) == doctest::Approx(0.0f));
-	CHECK(
-	    Post::DofRadius(depthAt(10.0f), nearPlane, 5.0f, infinity) == doctest::Approx(infinity * 0.5f));
-	CHECK(Post::DofRadius(0.0f, nearPlane, 5.0f, infinity) == doctest::Approx(infinity));
-	CHECK(
-	    Post::DofRadius(depthAt(2.5f), nearPlane, 5.0f, infinity) ==
-	    doctest::Approx(infinity).epsilon(1e-4));
-	CHECK(Post::DofRadius(depthAt(0.2f), nearPlane, 5.0f, infinity) == Post::DofMaxRadius());
+	CHECK(Post::DofRadius(depthAt(5.0f), nearPlane, lens) == doctest::Approx(0.0f));
+	CHECK(Post::DofRadius(depthAt(10.0f), nearPlane, lens) == doctest::Approx(infinity * 0.5f));
+	CHECK(Post::DofRadius(depthAt(2.5f), nearPlane, lens) == doctest::Approx(infinity).epsilon(1e-4));
+	CHECK(Post::DofRadius(depthAt(0.2f), nearPlane, lens) == Post::DofMaxRadius());
 
 	// A sharp pixel is the frame's own, a pixel of two or more the blur alone.
 	CHECK(Post::DofBlend(0.0f) == 0.0f);
@@ -316,21 +317,28 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 }
 
 
-TEST_CASE("Post: a lens's circle is never NaN, at its focus or where a factor overflows")
+TEST_CASE("Post: a lens's circle is finite and the thin lens's for any lens a sequence accepts")
 {
-	// At f/1e-38 the infinity's circle overflows: none at the focus, the widest everywhere else.
+	// At f/1e-38 the lens's scale overflows: none at the focus, the widest everywhere else.
 	const float nearPlane = 0.125f;
 	const float scale = 2.0f;
-	const float fast = Post::DofInfinityRadius(1.0e-38f, 1.0f, scale, 1080.0f);
-	CHECK(std::isinf(fast));
-	CHECK(Post::DofRadius(nearPlane, nearPlane, 1.0f, fast) == 0.0f);
-	CHECK(Post::DofRadius(1.0f, nearPlane, 1.0f, fast) == Post::DofMaxRadius());
-	CHECK(Post::DofRadius(0.0f, nearPlane, 1.0f, fast) == Post::DofMaxRadius());
+	const glm::vec3 fast = Post::DofLens(1.0e-38f, 1.0f, scale, 1080.0f);
+	CHECK(std::isinf(fast.x));
+	CHECK(Post::DofRadius(nearPlane, nearPlane, fast) == 0.0f);
+	CHECK(Post::DofRadius(1.0f, nearPlane, fast) == Post::DofMaxRadius());
+	CHECK(Post::DofRadius(0.0f, nearPlane, fast) == Post::DofMaxRadius());
 
-	// At f/1e30 focused at 1e38 m the infinity's circle is 0 and the depths' ratio overflows: a
-	// pinhole, sharp throughout.
-	const float pinhole = Post::DofInfinityRadius(1.0e30f, 1.0e38f, scale, 1080.0f);
-	CHECK(pinhole == 0.0f);
-	CHECK(Post::DofRadius(1.0f, nearPlane, 1.0e38f, pinhole) == 0.0f);
-	CHECK(Post::DofRadius(0.0f, nearPlane, 1.0e38f, pinhole) == 0.0f);
+	// At f/1e30 focused at 1e38 m: a pinhole, sharp throughout.
+	const glm::vec3 pinhole = Post::DofLens(1.0e30f, 1.0e38f, scale, 1080.0f);
+	CHECK(Post::DofBlend(Post::DofRadius(1.0f, nearPlane, pinhole)) == 0.0f);
+	CHECK(Post::DofRadius(0.0f, nearPlane, pinhole) == 0.0f);
+
+	// At f/10 focused at 1e38 m, 1080 lines at a vertical scale of 2 (a focal length of 24 mm), a
+	// point on a near plane of 0.1 m blurs to f^2 / (N (s - f)) × (s / 0.1 - 1), 12.96 pixels worked
+	// in double precision, though s / d alone overflows a float. Nothing is in focus, the sky is all
+	// but sharp, and the focus plane, a point at 1e38 m, has none.
+	const glm::vec3 far = Post::DofLens(10.0f, 1.0e38f, scale, 1080.0f);
+	CHECK(Post::DofRadius(1.0f, 0.1f, far) == doctest::Approx(12.96f).epsilon(1e-4));
+	CHECK(Post::DofRadius(0.0f, 0.1f, far) < 1.0e-30f);
+	CHECK(Post::DofRadius(1.0e-39f, 0.1f, far) == doctest::Approx(0.0f));
 }

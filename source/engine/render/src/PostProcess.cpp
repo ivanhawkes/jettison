@@ -191,15 +191,15 @@ float DofMaxRadius()
 }
 
 
-float DofInfinityRadius(float fNumber, float focus, float verticalScale, float viewportHeight)
+glm::vec3 DofLens(float fNumber, float focus, float verticalScale, float viewportHeight)
 {
-	return Glsl::DofInfinityRadius(fNumber, focus, verticalScale, viewportHeight);
+	return Glsl::DofLens(fNumber, focus, verticalScale, viewportHeight);
 }
 
 
-float DofRadius(float depth, float nearPlane, float focus, float infinityRadius)
+float DofRadius(float depth, float nearPlane, glm::vec3 lens)
 {
-	return Glsl::DofRadius(depth, nearPlane, focus, infinityRadius);
+	return Glsl::DofRadius(depth, nearPlane, lens);
 }
 
 

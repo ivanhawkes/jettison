@@ -106,9 +106,9 @@ int DofSamples();
 
 float DofMaxRadius();
 
-float DofInfinityRadius(float fNumber, float focus, float verticalScale, float viewportHeight);
+glm::vec3 DofLens(float fNumber, float focus, float verticalScale, float viewportHeight);
 
-float DofRadius(float depth, float nearPlane, float focus, float infinityRadius);
+float DofRadius(float depth, float nearPlane, glm::vec3 lens);
 
 glm::vec2 DofDiscSample(int index);
 

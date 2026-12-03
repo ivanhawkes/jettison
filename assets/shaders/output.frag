@@ -50,11 +50,10 @@ void main()
 		// The blur by this pixel's own circle, so an edge in focus is as sharp as the frame's.
 		if (lensShown > 0.0)
 		{
-			float focus = outputSettings.lens.x;
-			float infinityRadius = DofInfinityRadius(
-			    outputSettings.lens.y, focus, frame.projection[1][1], frame.clusterTile.w);
-			float radius = DofRadius(
-			    texelFetch(sceneDepth, pixel, 0).r, frame.clusterDepth.x, focus, infinityRadius);
+			float verticalScale = frame.projection[1][1];
+			vec3 lens = DofLens(
+			    outputSettings.lens.y, outputSettings.lens.x, verticalScale, frame.clusterTile.w);
+			float radius = DofRadius(texelFetch(sceneDepth, pixel, 0).r, frame.clusterDepth.x, lens);
 			scene = mix(scene, texture(depthOfField, fragUv).rgb, DofBlend(radius) * lensShown);
 		}
 		if (strength > 0.0)

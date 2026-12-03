@@ -233,24 +233,28 @@ const float kDofBlurredRadius = 1.5f;
 // The least a focus is past the focal length, in metres: nothing nearer can be focused.
 const float kDofLeastFocus = 0.0001f;
 
-// The radius in pixels of the circle a point at infinity blurs to, focused at focus metres: the thin
-// lens's f^2 / (N (focus - f)) on the sensor, over the sensor's height in pixels. The focal length f
-// is the sensor's half-height times the projection's vertical scale.
-float DofInfinityRadius(float fNumber, float focus, float verticalScale, float viewportHeight)
+// A lens focused at focus metres, as DofRadius takes it. The thin lens's circle for a point at view
+// depth d, f^2 |s - d| / (N (s - f) d) on the sensor, is split into factors that stay finite for any
+// focus: x, f^2 / N over the sensor's height in pixels; y, 1 / (s - f); z, s / (s - f). Multiplied
+// out instead, a focus of 1e38 m overflows s / d and underflows the circle at infinity, losing the
+// finite 13 pixels a near point has at f/10. The focal length f is the sensor's half-height times
+// the projection's vertical scale.
+vec3 DofLens(float fNumber, float focus, float verticalScale, float viewportHeight)
 {
 	float focal = 0.5f * kDofSensorHeight * abs(verticalScale);
-	float diameter = focal * focal / (fNumber * max(focus - focal, kDofLeastFocus));
-	return 0.5f * diameter / kDofSensorHeight * viewportHeight;
+	float beyond = max(focus - focal, kDofLeastFocus);
+	float scale = 0.5f * focal * focal / fNumber / kDofSensorHeight * viewportHeight;
+	return vec3(scale, 1.0f / beyond, focus / beyond);
 }
 
-// The radius in pixels of a pixel's circle from its reversed depth, near / view depth: none at the
-// focus, towards the infinity radius behind it, and growing before it, to kDofMaxRadius. The sky,
-// at depth 0, is at infinity. Either factor of none is none, even where the other overflowed (a lens
-// of f/1e-38), so no product of 0 and infinity is NaN.
-float DofRadius(float depth, float nearPlane, float focus, float infinityRadius)
+// The radius in pixels of a pixel's circle from its reversed depth, near / view depth, through the
+// lens: none at the focus, the lens's x times y at infinity, which the sky has at depth 0, and growing
+// before the focus, to kDofMaxRadius. Either factor of none is none, even where the other overflowed
+// (a lens of f/1e-38), so no product of 0 and infinity is NaN.
+float DofRadius(float depth, float nearPlane, vec3 lens)
 {
-	float circle = abs(1.0f - focus * depth / nearPlane);
-	return circle > 0.0f && infinityRadius > 0.0f ? min(infinityRadius * circle, kDofMaxRadius) : 0.0f;
+	float circle = abs(lens.y - lens.z * (depth / nearPlane));
+	return circle > 0.0f && lens.x > 0.0f ? min(lens.x * circle, kDofMaxRadius) : 0.0f;
 }
 
 // The i-th tap of the gather, an offset in the unit disc: at the square root of its share of the

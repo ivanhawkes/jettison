@@ -354,10 +354,13 @@ view, a wider aperture or a nearer focus blurs more.
 
 The circle is a thin lens's. A point at view depth *d*, with the lens of focal length *f* focused
 at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / d|` across on the sensor
-(`DofInfinityRadius` and `DofRadius` in `post.glsl`); the resolved depth's reversed z gives
-*s / d* as *s* × depth / near. There is none at the focus; behind it the circle grows towards the
-one at infinity, which the sky has, and before it without bound, to a radius of 16 pixels
-(`kDofMaxRadius`). Two passes draw it:
+(`DofLens` and `DofRadius` in `post.glsl`); the resolved depth's reversed z gives *s / d* as
+*s* × depth / near. The lens is kept as three factors, `f² / N`, `1 / (s − f)` and
+`s / (s − f)`, multiplied by the depth's term last, so every focus and f-number a sequence accepts
+gives a finite circle: at f/10 focused at 10³⁸ m, where *s / d* alone overflows a float, a point on
+a near plane of 0.1 m still blurs to 13 pixels at 1080 lines. There is none at the focus; behind it
+the circle grows towards the one at infinity, which the sky has, and before it without bound, to a
+radius of 16 pixels (`kDofMaxRadius`). Two passes draw it:
 
 - **`depth-of-field`**, at half the frame's size, after the outlines: each pixel gathers the HDR
   frame over its own circle, 32 taps on Vogel's spiral, a golden angle apart at the square root of

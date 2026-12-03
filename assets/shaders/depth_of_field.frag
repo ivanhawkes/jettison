@@ -25,25 +25,23 @@ layout(push_constant) uniform Post
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
 
-float RadiusAt(vec2 uv, float infinityRadius)
+float RadiusAt(vec2 uv, vec3 lens)
 {
-	return DofRadius(
-	    texture(sceneDepth, uv).r, frame.clusterDepth.x, post.parameters.x, infinityRadius);
+	return DofRadius(texture(sceneDepth, uv).r, frame.clusterDepth.x, lens);
 }
 
 void main()
 {
 	vec2 viewport = frame.clusterTile.zw;
-	float infinityRadius = DofInfinityRadius(
-	    post.parameters.y, post.parameters.x, frame.projection[1][1], viewport.y);
-	float radius = RadiusAt(fragUv, infinityRadius);
+	vec3 lens = DofLens(post.parameters.y, post.parameters.x, frame.projection[1][1], viewport.y);
+	float radius = RadiusAt(fragUv, lens);
 	vec3 sum = texture(hdrColor, fragUv).rgb;
 	float weights = 1.0;
 	for (int index = 0; index < kDofSamples; ++index)
 	{
 		vec2 offset = DofDiscSample(index) * radius;
 		vec2 uv = fragUv + offset / viewport;
-		float weight = DofTapWeight(RadiusAt(uv, infinityRadius), length(offset));
+		float weight = DofTapWeight(RadiusAt(uv, lens), length(offset));
 		sum += texture(hdrColor, uv).rgb * weight;
 		weights += weight;
 	}
