@@ -32,11 +32,24 @@ void Validate(std::string_view virtualPath)
 }
 
 
+// The file clock holds about 292 years either side of its epoch (2174 in libstdc++), a narrower span
+// than a file system's times: one past either end is held at that end, rather than refusing a file
+// that reads for its time alone. A loose file's identity does not rest on it: the inode's change
+// time is the kernel's own clock.
 std::filesystem::file_time_type TimeOf(const timespec &time)
 {
-	return std::chrono::file_clock::from_sys(
-	    std::chrono::sys_seconds{std::chrono::seconds{time.tv_sec}} +
-	    std::chrono::nanoseconds{time.tv_nsec});
+	using std::chrono::seconds;
+	using Time = std::filesystem::file_time_type;
+
+	// In seconds until the epochs are shifted: as nanoseconds from 1970, a time past 2262 overflows.
+	const seconds since =
+	    std::chrono::file_clock::from_sys(std::chrono::sys_seconds{seconds{time.tv_sec}})
+	        .time_since_epoch();
+	if (since >= std::chrono::floor<seconds>(Time::max().time_since_epoch()))
+		return Time::max();
+	if (since <= std::chrono::ceil<seconds>(Time::min().time_since_epoch()))
+		return Time::min();
+	return Time{since + std::chrono::nanoseconds{time.tv_nsec}};
 }
 
 

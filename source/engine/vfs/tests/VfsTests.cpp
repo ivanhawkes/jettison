@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -269,6 +270,42 @@ TEST_CASE("Vfs: a loose file found that has become a FIFO is refused, not waited
 	CHECK_FALSE(fileSystem.ReadRangeOf(*found, "song.bin", 0, 4));
 	CHECK_FALSE(fileSystem.ReadRange("song.bin", 0, 4));
 	CHECK_FALSE(fileSystem.Find("song.bin"));
+}
+
+
+TEST_CASE(
+    "Vfs: a loose file's time past 2262 is found, and one past the file clock's range held at its end")
+{
+	using namespace std::chrono;
+	const Scratch scratch;
+	scratch.Put("base/far.bin", "far");
+	const FileSystem fileSystem = scratch.Mounted();
+	const std::filesystem::path path = scratch.Path("base/far.bin");
+	const auto stamped = [&](sys_seconds time)
+	{
+		const timespec times[2]{{0, UTIME_OMIT}, {time.time_since_epoch().count(), 0}};
+		REQUIRE(::utimensat(AT_FDCWD, path.c_str(), times, 0) == 0);
+		struct stat status{};
+		REQUIRE(::stat(path.c_str(), &status) == 0);
+		return status.st_mtim.tv_sec == time.time_since_epoch().count();
+	};
+
+	// 2400: past what nanoseconds from 1970 hold, within what the file clock does.
+	REQUIRE(stamped(sys_days{2400y / January / 1}));
+	const std::optional<Jettison::Vfs::FileInfo> found = fileSystem.Find("far.bin");
+	REQUIRE(found);
+	CHECK(file_clock::to_sys(time_point_cast<seconds>(found->time)) == sys_days{2400y / January / 1});
+
+	// Past either end of the file clock, where the file system holds such a time (tmpfs does, ext4
+	// does not): its end.
+	if (stamped(sys_days{2500y / January / 1}))
+		CHECK(fileSystem.Find("far.bin")->time == std::filesystem::file_time_type::max());
+	else
+		MESSAGE("this file system holds no time past 2466");
+	if (stamped(sys_days{1800y / January / 1}))
+		CHECK(fileSystem.Find("far.bin")->time == std::filesystem::file_time_type::min());
+	else
+		MESSAGE("this file system holds no time before 1882");
 }
 
 
