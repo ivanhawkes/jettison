@@ -184,8 +184,7 @@ void CheckRig(const dna::BinaryStreamReader &reader, const std::string &path)
 	{
 		const auto controls = reader.getRBFSolverRawControlIndices(solver);
 		const auto solverPoses = reader.getRBFSolverPoseIndices(solver);
-		if (controls.size() == 0 || controls.size() % kQuaternionControls != 0 ||
-		    !Within(controls, raw) || !Within(solverPoses, poses) ||
+		if (!Within(solverPoses, poses) ||
 		    reader.getRBFSolverRawControlValues(solver).size() !=
 		        controls.size() * solverPoses.size() ||
 		    !Known(reader.getRBFSolverType(solver), kLastSolverType) ||
@@ -204,24 +203,23 @@ void CheckRig(const dna::BinaryStreamReader &reader, const std::string &path)
 			throw refuse(std::format("RBF pose {}'s controls", pose));
 	}
 
-	const auto checkTwist = [&](dna::ConstArrayView<std::uint16_t> in,
-	                            dna::ConstArrayView<std::uint16_t> out, std::size_t weights,
+	// The quaternion inputs' counts and indices are the shared check's, run first.
+	if (const auto problem = QuaternionInputsProblem(reader))
+		throw refuse(*problem);
+	const auto checkTwist = [&](dna::ConstArrayView<std::uint16_t> out, std::size_t weights,
 	                            dna::TwistAxis axis, std::string_view what)
 	{
-		if (in.size() != kQuaternionControls || !Within(in, raw) || !Within(out, joints) ||
-		    weights != out.size() || !Known(axis, kLastTwistAxis))
+		if (!Within(out, joints) || weights != out.size() || !Known(axis, kLastTwistAxis))
 			throw refuse(what);
 	};
 	for (std::uint16_t twist = 0; twist < reader.getTwistCount(); ++twist)
 		checkTwist(
-		    reader.getTwistInputControlIndices(twist), reader.getTwistOutputJointIndices(twist),
-		    reader.getTwistBlendWeights(twist).size(), reader.getTwistSetupTwistAxis(twist),
-		    std::format("twist {}'s inputs or joints", twist));
+		    reader.getTwistOutputJointIndices(twist), reader.getTwistBlendWeights(twist).size(),
+		    reader.getTwistSetupTwistAxis(twist), std::format("twist {}'s inputs or joints", twist));
 	for (std::uint16_t swing = 0; swing < reader.getSwingCount(); ++swing)
 		checkTwist(
-		    reader.getSwingInputControlIndices(swing), reader.getSwingOutputJointIndices(swing),
-		    reader.getSwingBlendWeights(swing).size(), reader.getSwingSetupTwistAxis(swing),
-		    std::format("swing {}'s inputs or joints", swing));
+		    reader.getSwingOutputJointIndices(swing), reader.getSwingBlendWeights(swing).size(),
+		    reader.getSwingSetupTwistAxis(swing), std::format("swing {}'s inputs or joints", swing));
 }
 
 
@@ -246,6 +244,32 @@ glm::quat Quaternion(const float *pValues)
 	return {pValues[kQuaternionW], pValues[0], pValues[1], pValues[2]};
 }
 } // namespace
+
+
+std::optional<std::string> QuaternionInputsProblem(const dna::Reader &reader)
+{
+	const std::size_t raw = reader.getRawControlCount();
+	for (std::uint16_t solver = 0; solver < reader.getRBFSolverCount(); ++solver)
+	{
+		const auto controls = reader.getRBFSolverRawControlIndices(solver);
+		if (controls.size() == 0 || controls.size() % kQuaternionControls != 0 ||
+		    !Within(controls, raw))
+			return std::format("RBF solver {}'s inputs are not quaternions of raw controls", solver);
+	}
+	for (std::uint16_t twist = 0; twist < reader.getTwistCount(); ++twist)
+	{
+		const auto in = reader.getTwistInputControlIndices(twist);
+		if (in.size() != kQuaternionControls || !Within(in, raw))
+			return std::format("twist {}'s inputs are not a quaternion of raw controls", twist);
+	}
+	for (std::uint16_t swing = 0; swing < reader.getSwingCount(); ++swing)
+	{
+		const auto in = reader.getSwingInputControlIndices(swing);
+		if (in.size() != kQuaternionControls || !Within(in, raw))
+			return std::format("swing {}'s inputs are not a quaternion of raw controls", swing);
+	}
+	return std::nullopt;
+}
 
 
 std::vector<std::size_t> QuaternionWControls(const dna::Reader &reader)

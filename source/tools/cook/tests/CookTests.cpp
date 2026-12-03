@@ -1971,13 +1971,13 @@ void WriteJawRig(dna::BinaryStreamWriter &writer)
 
 
 // WriteJawRig and a twist of j1 over the controls j1.qx to j1.qw, as Unreal's quaternion inputs are
-// named, which a rig starts at the identity.
-void WriteTwistRig(dna::BinaryStreamWriter &writer)
+// named, which a rig starts at the identity; the first count of them, four being whole.
+void WriteTwistRigInputs(dna::BinaryStreamWriter &writer, std::size_t count)
 {
 	WriteJawRig(writer);
 	constexpr std::array kNames{"j1.qx", "j1.qy", "j1.qz", "j1.qw"};
 	std::uint16_t inputs[kNames.size()]{};
-	for (std::size_t at = 0; at < kNames.size(); ++at)
+	for (std::size_t at = 0; at < count; ++at)
 	{
 		inputs[at] = static_cast<std::uint16_t>(at + 1);
 		writer.setRawControlName(inputs[at], kNames[at]);
@@ -1985,9 +1985,15 @@ void WriteTwistRig(dna::BinaryStreamWriter &writer)
 	const std::uint16_t joints[] = {1};
 	const float blend[] = {1.0f};
 	writer.setTwistSetupTwistAxis(0, dna::TwistAxis::X);
-	writer.setTwistInputControlIndices(0, inputs, static_cast<std::uint16_t>(kNames.size()));
+	writer.setTwistInputControlIndices(0, inputs, static_cast<std::uint16_t>(count));
 	writer.setTwistOutputJointIndices(0, joints, 1);
 	writer.setTwistBlendWeights(0, blend, 1);
+}
+
+
+void WriteTwistRig(dna::BinaryStreamWriter &writer)
+{
+	WriteTwistRigInputs(writer, 4);
 }
 
 
@@ -2440,6 +2446,19 @@ TEST_CASE(
 	CHECK(
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml") ==
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml"));
+}
+
+
+TEST_CASE(
+    "A MetaHuman's DNA with a twist of fewer than four inputs is refused, naming it, even with no "
+    "clips")
+{
+	const Fixture fixture{"metahuman-short-twist"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(person, "", [](dna::BinaryStreamWriter &writer) { WriteTwistRigInputs(writer, 3); });
+	const Cook::CookReport report = fixture.Run();
+	CHECK(Mentions(report.refusals, "person-head.dna"));
+	CHECK(Mentions(report.refusals, "twist 0's inputs are not a quaternion"));
 }
 
 

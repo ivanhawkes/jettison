@@ -1026,6 +1026,12 @@ std::vector<std::byte> MetaHumanGlb(
 {
 	const Dna body{directory / source.body, source.body, kModelLayers};
 	const Dna head{directory / source.head, source.head, kModelLayers};
+
+	// The quaternion inputs are checked as the engine's rig reader checks them, before the clips' w
+	// controls index them, so a DNA with a short twist input is refused here, by name.
+	for (const Dna *pFile : {&body, &head})
+		if (const auto problem = Animation::QuaternionInputsProblem(**pFile))
+			throw Error(path, std::format("{}: {}", pFile->Name(), *problem));
 	Builder builder{path};
 
 	// Materials in name order, as the cook lists the model's.

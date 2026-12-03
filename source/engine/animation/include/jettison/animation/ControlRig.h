@@ -92,6 +92,12 @@ class ControlRig
 	std::unique_ptr<Impl> m_pImpl;
 };
 
+// What is wrong with a DNA's quaternion inputs, or nothing: a solver's raw controls not whole
+// quaternions, a twist's or swing's not four, any past the raw controls. ControlRig::Read refuses a
+// rig for it, and QuaternionWControls, which indexes them, is called only after it finds none (the
+// cook's, before it reads a model's DNA).
+std::optional<std::string> QuaternionInputsProblem(const dna::Reader &reader);
+
 // A DNA's raw controls, by index, that are a quaternion input's w, which ControlRigState starts at 1
 // where the rest start at 0: those of its solvers' poses' inputs, twists and swings. Read the DNA to
 // RBFBehavior and TwistSwingBehavior at least; the cook gives a clip's absent controls these.
