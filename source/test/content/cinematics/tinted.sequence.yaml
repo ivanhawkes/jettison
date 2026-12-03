@@ -1,0 +1,12 @@
+# The grade-mix reference frame's sequence, over the post bench (scene/post.yaml): a grade of its
+# own, verdant, blended in over the scene's with the camera, over the shot's two seconds of blend. The
+# shot holds the camera about where the bench's opens, so the blend hardly moves it.
+version: 1
+grade:
+  lut: grades/verdant.cube
+shots:
+  - duration: 10
+    blend: 2
+    rail: [[2, 3, 8]]
+    lookAt: [0, 0, 0]
+    fov: [50]

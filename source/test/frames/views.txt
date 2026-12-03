@@ -33,6 +33,15 @@ graded --scene $CONTENT/scene/orbit.yaml --run grade|cold-light
 # the blend to the first shot (an ease in and out), the clamps rising, and the letterbox's bars as
 # far drawn.
 dock-sequence --scene $CONTENT/scene/orbit.yaml --run orbit|3.14|0.15|30|ship --run sequence|dock|1
+# The focus sequence's one shot (cinematics/focus.sequence.yaml): a 15-degree lens at f/1.4 on the
+# docked shuttle, focused by the distance to it, so the hull is sharp and the station's windows and
+# Ostra behind it are blurred by the depth of field's passes.
+depth-of-field --scene $CONTENT/scene/orbit.yaml --run sequence|focus
+# Three grades mixed over the post bench 1 s into the changes (docs/rendering-effects.md, "Colour
+# grading"): the scene's cold-light half way through its 2 s cross-fade to ember, and the tinted
+# sequence's verdant over both at about half its weight, half way through its 2 s blend in. Its warm
+# lamps and glows show through the green.
+grade-mix --scene $CONTENT/scene/post.yaml --run grade|cold-light --run @1s|grade|ember|1|2 --run @1s|sequence|tinted --after-frames 60
 # The texture table's bench: the sixteen-slot fixture program on a board, each slot in a cell of a four
 # by four grid from the bottom left, seven textures past the eighth slot and four fallbacks among them.
 slots --scene $CONTENT/scene/slots.yaml

@@ -1,0 +1,15 @@
+# The test content's green monochrome, a night scope's: each colour's luminance, tinted green,
+# the grade-mix view's sequence grade. Two entries a side, since the map is linear.
+TITLE "Verdant"
+LUT_3D_SIZE 2
+DOMAIN_MIN 0 0 0
+DOMAIN_MAX 1 1 1
+
+0.00000 0.00000 0.00000
+0.07441 0.21260 0.09567
+0.25032 0.71520 0.32184
+0.32473 0.92780 0.41751
+0.02527 0.07220 0.03249
+0.09968 0.28480 0.12816
+0.27559 0.78740 0.35433
+0.35000 1.00000 0.45000

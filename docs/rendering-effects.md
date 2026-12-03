@@ -388,7 +388,9 @@ in over the first shot's blend, out over the blend out, and between a shot with 
 without, the share of the blend that is the shot with one; between two lenses the focus and the
 f-number are blended. Outside a sequence the amount is 0, the pass records nothing and the output
 pass reads none of it, so the frame is the same to the bit. The render suite holds the arithmetic to
-a 50 mm lens at f/2 worked by hand.
+a 50 mm lens at f/2 worked by hand, and the `depth-of-field` reference frame draws both passes: the
+test content's focus sequence, a 15-degree lens at f/1.4 on the orbit scene's shuttle, sharp, with
+the station and Ostra behind it blurred.
 
 ### Colour grading
 
@@ -437,7 +439,9 @@ cases. A "from" strength or a weight of 0 reads no table.
   change while the sequence shows is blended to over the scene's blend, and when the weight is 0
   again the scene's grade is shown where its fade has got to, with no upload and no wait. The
   renderer's `GradeBlend` (`source/engine/render/src/GradeBlend.h`) holds these rules, which the
-  render suite steps through frame by frame.
+  render suite steps through frame by frame. The `grade-mix` reference frame draws all three tables
+  at once: the post bench's scene grade half way from `cold-light` to `ember`, under the test
+  content's `tinted` sequence's `verdant` at about half its weight.
 
 ## Using it
 

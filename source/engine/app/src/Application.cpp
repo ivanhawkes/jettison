@@ -679,8 +679,9 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "grade",
-	    "Grades the frame by a .cube's table in grades/, by a strength from 0 to 1, or stops grading "
-	    "it: grade <name> [strength] | off",
+	    "Grades the frame by a .cube's table in grades/, by a strength from 0 to 1, cross-faded from "
+	    "the grade before over a blend in seconds, or stops grading it: grade <name> [strength] "
+	    "[blend] | off",
 	    [this](DevTools::Console &, std::span<const std::string> arguments) { SetGrade(arguments); });
 	m_console.RegisterCommand(
 	    "orbit",
@@ -2291,8 +2292,8 @@ void Application::SetLanguage(DevTools::Console &console, std::span<const std::s
 
 void Application::SetGrade(std::span<const std::string> arguments)
 {
-	if (arguments.empty() || arguments.size() > 2)
-		throw std::invalid_argument{"takes a table's name and a strength, or off"};
+	if (arguments.empty() || arguments.size() > 3)
+		throw std::invalid_argument{"takes a table's name, a strength and a blend, or off"};
 	entt::registry &registry = m_pScene->Registry();
 	const auto graded = registry.view<Scene::ColourGradeComponent>();
 	if (arguments[0] == "off")
@@ -2301,7 +2302,7 @@ void Application::SetGrade(std::span<const std::string> arguments)
 		return;
 	}
 	float strength = 1.0f;
-	if (arguments.size() == 2)
+	if (arguments.size() >= 2)
 	{
 		const std::string &text = arguments[1];
 		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), strength);
@@ -2309,11 +2310,21 @@ void Application::SetGrade(std::span<const std::string> arguments)
 		    !(strength <= 1.0f))
 			throw std::invalid_argument{std::format("'{}' is not a strength from 0 to 1", text)};
 	}
+	float blend = 0.0f;
+	if (arguments.size() == 3)
+	{
+		const std::string &text = arguments[2];
+		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), blend);
+		if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(blend) ||
+		    !(blend >= 0.0f))
+			throw std::invalid_argument{std::format("'{}' is not a blend of 0 seconds or more", text)};
+	}
 
 	// A name is a table in grades/; a path is taken as it is.
 	const std::string &name = arguments[0];
 	Scene::ColourGradeComponent grade{
-	    name.find('/') != std::string::npos ? name : std::format("grades/{}.cube", name), strength};
+	    name.find('/') != std::string::npos ? name : std::format("grades/{}.cube", name), strength,
+	    blend};
 	if (!graded.empty())
 	{
 		registry.replace<Scene::ColourGradeComponent>(graded.front(), std::move(grade));

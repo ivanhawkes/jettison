@@ -1,0 +1,13 @@
+# The depth of field's bench (the depth-of-field reference frame) over the orbit scene: a long lens
+# wide open on the docked shuttle, focused on it by the distance to the point looked at, so its hull
+# is sharp and what is nearer or farther blurred. Roles: the pad the ship is clamped to, and the
+# ship, as the docking sequence's.
+version: 1
+shots:
+  - duration: 10
+    frame: pad
+    rail: [[10, 2.5, -14]]
+    look: ship
+    lookAt: [0, 1, 0]
+    fov: [15]
+    aperture: 1.4
