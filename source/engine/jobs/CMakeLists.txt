@@ -10,6 +10,7 @@ jettison_add_module(jobs
 	SOURCES
 		src/IoWorker.cpp
 		src/WorkerPool.cpp
+		src/WorkerPoolSeams.h
 	TESTS
 		tests/JobsTests.cpp
 	PRIVATE_LIBRARIES

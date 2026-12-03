@@ -170,9 +170,9 @@ void CollectDraws(
 	if (pWalked != nullptr)
 		entities.assign(pWalked->begin(), pWalked->end());
 
-	// The per-mesh vectors are sized here and written whole on the workers, so the caller does not
-	// pull them into its own cache first, and an item is often in the cache of the core whose block
-	// held it last frame, while the meshes' count holds (Jobs::WorkerPool).
+	// The meshes are resized, not cleared and filled, and written on the workers; the caller writes
+	// only the entries the vector grows by, which resize value-initialises, and then compacts it in
+	// order to the meshes kept (Jobs::WorkerPool).
 	meshes.resize(entities.size());
 	workers.ParallelFor(
 	    entities.size(), kMeshesAChunk,

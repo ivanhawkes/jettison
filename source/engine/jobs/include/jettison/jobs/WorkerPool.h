@@ -36,19 +36,16 @@ class WorkerPool
 	// Starts the thread of the worker numbered worker, running serve.
 	using Start = std::function<std::jthread(std::size_t worker, Serve serve)>;
 
-	// Told on a worker's thread, each time it wakes for a pass, whether it was let in.
-	using Admitted = std::function<void(std::size_t worker, bool admitted)>;
-
 	// threads workers beside the caller: by default one fewer than the cores, so with the caller each
 	// core has one (DefaultThreads). With none, ParallelFor runs every item on the caller. Fewer
 	// workers than the other cores are pinned to them; more are left to the scheduler.
 	explicit WorkerPool(std::size_t threads = DefaultThreads());
 
-	// As above, each worker's thread started by start, and admitted, if given, told of each wake: a
-	// test's way to fail a start, as a system out of threads does, to hold a worker back, and to see
-	// it turned away. When start throws, the workers already started are stopped and joined, and one
-	// it started itself stops when its thread is destroyed; the constructor throws what start threw.
-	WorkerPool(std::size_t threads, const Start &start, Admitted admitted = {});
+	// As above, each worker's thread started by start: a test's way to fail a start, as a system out
+	// of threads does, or to hold a worker back. When start throws, the workers already started are
+	// stopped and joined, and one it started itself stops when its thread is destroyed; the
+	// constructor throws what start threw.
+	WorkerPool(std::size_t threads, const Start &start);
 
 	// Stops and joins the workers, which wait between loops.
 	~WorkerPool();
@@ -68,6 +65,7 @@ class WorkerPool
 	static std::size_t DefaultThreads();
 
   private:
+	friend struct WorkerPoolSeams;
 	struct State;
 	std::unique_ptr<State> m_pState;
 };

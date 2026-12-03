@@ -1,5 +1,7 @@
 #include <jettison/jobs/WorkerPool.h>
 
+#include "WorkerPoolSeams.h"
+
 #include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 
@@ -87,18 +89,40 @@ struct WorkerPool::State
 	std::unique_ptr<Seat[]> seats;
 	std::atomic<bool> failed{false};
 	std::exception_ptr error;
-	Admitted admitted;
 
-	// Declared last, so they are joined first: they use everything above. A jthread's destructor
-	// requests its stop, which wakes its worker (Serve), so a pool done with, or one whose constructor
-	// failed part-way, stops and joins every worker it started.
+	// The jobs suite's observer of admissions (WorkerPoolSeams), null outside it.
+	std::atomic<WorkerPoolSeams::AdmissionSeen> admissionSeen{nullptr};
+
+	// Declared last, so they are joined first: they use everything above. A stop request wakes its
+	// worker (Serve).
 	std::vector<std::jthread> threads;
 
 
-	State(std::size_t workers, Admitted told)
-	    : seats{std::make_unique<Seat[]>(workers + 1)}, admitted{std::move(told)}
+	explicit State(std::size_t workers) : seats{std::make_unique<Seat[]>(workers + 1)}
 	{
 	}
+
+
+	// Every worker started is asked to stop before any is joined, as the jthreads are after this, so
+	// none waits in its join on a peer not yet asked: whether the pool is done with or its constructor
+	// failed part-way.
+	~State()
+	{
+		for (std::jthread &thread : threads)
+			thread.request_stop();
+	}
+
+
+	State(const State &) = delete;
+
+
+	State &operator=(const State &) = delete;
+
+
+	State(State &&) = delete;
+
+
+	State &operator=(State &&) = delete;
 
 
 	// Wakes a seat's worker for the pass just opened, unless it is woken already or stopped. Release
@@ -216,8 +240,9 @@ struct WorkerPool::State
 					++inside;
 				}
 			}
-			if (admitted)
-				admitted(seat - 1, admit);
+			if (const WorkerPoolSeams::AdmissionSeen seen =
+			        admissionSeen.load(std::memory_order_acquire))
+				seen(seat - 1, admit);
 			if (!admit)
 				continue;
 			Work(work, seat);
@@ -270,8 +295,8 @@ WorkerPool::WorkerPool(std::size_t threads)
 }
 
 
-WorkerPool::WorkerPool(std::size_t threads, const Start &start, Admitted admitted)
-    : m_pState{std::make_unique<State>(threads, std::move(admitted))}
+WorkerPool::WorkerPool(std::size_t threads, const Start &start)
+    : m_pState{std::make_unique<State>(threads)}
 {
 	State &state = *m_pState;
 
@@ -293,6 +318,12 @@ WorkerPool::WorkerPool(std::size_t threads, const Start &start, Admitted admitte
 
 
 WorkerPool::~WorkerPool() = default;
+
+
+void WorkerPoolSeams::SeeAdmissions(WorkerPool &pool, AdmissionSeen seen)
+{
+	pool.m_pState->admissionSeen.store(seen, std::memory_order_release);
+}
 
 
 void WorkerPool::ParallelFor(std::size_t count, std::size_t grain, const Body &body)

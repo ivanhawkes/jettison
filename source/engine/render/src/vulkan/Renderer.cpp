@@ -2071,9 +2071,9 @@ void Renderer::WriteEmitters(
 
 void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 {
-	// The per-draw vectors are sized here, not filled: the workers write every draw's entry, so the
-	// caller does not pull them into its own cache first, and an entry is often in the cache of the
-	// core whose block held it last frame, while the draws' count holds (Jobs::WorkerPool).
+	// The per-draw vectors are resized, not cleared and filled: the workers write every draw's entry,
+	// and the caller writes only the entries a vector grows by, which resize value-initialises
+	// (Jobs::WorkerPool).
 	m_drawLods.resize(draws.size());
 	m_drawWants.resize(draws.size());
 	m_drawFades.resize(draws.size());

@@ -1,12 +1,16 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 
+#include "WorkerPoolSeams.h"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <future>
@@ -16,17 +20,69 @@
 #include <semaphore>
 #include <set>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 using Jettison::Jobs::IoWorker;
 using Jettison::Jobs::WorkerPool;
+using Jettison::Jobs::WorkerPoolSeams;
 
 namespace
 {
+// Holds a worker's thread before it serves until opened, or until the thread is asked to stop, so a
+// pool whose constructor fails, or that is destroyed, never waits in a join on a worker held here.
+class Gate
+{
+  public:
+	void Open()
+	{
+		{
+			const std::scoped_lock lock{m_mutex};
+			m_open = true;
+		}
+		m_opened.notify_all();
+	}
+
+
+	void Pass(const std::stop_token &stop)
+	{
+		std::unique_lock lock{m_mutex};
+		m_opened.wait(lock, stop, [this] { return m_open; });
+	}
+
+  private:
+	std::mutex m_mutex;
+	std::condition_variable_any m_opened;
+	bool m_open{false};
+};
+
+
+// A starter that holds worker n on gate n before it serves. A worker let through by its stop serves
+// with the stop already requested, which ends it at once. The starter and its threads share the
+// gates, so they outlive whatever case made them.
+template <std::size_t Workers>
+WorkerPool::Start HeldOn(std::shared_ptr<std::array<Gate, Workers>> gates)
+{
+	return [gates](std::size_t worker, WorkerPool::Serve serve)
+	{
+		return std::jthread{[gates, worker, serve = std::move(serve)](std::stop_token stop)
+		                    {
+			                    gates->at(worker).Pass(stop);
+			                    serve(std::move(stop));
+		                    }};
+	};
+}
+
+
+// Whether the second worker was let into the pass it first woke for: -1 until it is told.
+std::atomic<int> g_secondLetIn{-1};
+
+
 // Runs work on a thread that owns it outright, for a case that must not hang: the case waits on the
 // result with a deadline, and a thread that outlives a failed case touches nothing the case freed.
 std::future<bool> Detached(std::function<bool()> work)
@@ -171,7 +227,7 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 	WorkerPool pool{4};
 	CHECK(pool.Threads() == 4);
 	constexpr std::size_t kItems = 10007;
-	std::vector<int> runs(kItems, 0);
+	std::vector<std::atomic<int>> runs(kItems);
 	std::mutex mutex;
 	std::set<std::thread::id> threads;
 	for (int loop = 0; loop < 50; ++loop)
@@ -180,11 +236,11 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 		    [&](std::size_t begin, std::size_t end)
 		    {
 			    for (std::size_t item = begin; item < end; ++item)
-				    ++runs[item];
+				    runs[item].fetch_add(1);
 			    const std::scoped_lock lock{mutex};
 			    threads.insert(std::this_thread::get_id());
 		    });
-	CHECK(std::ranges::all_of(runs, [](int count) { return count == 50; }));
+	CHECK(std::ranges::all_of(runs, [](const std::atomic<int> &count) { return count.load() == 50; }));
 	CHECK(threads.size() > 1);
 
 	// A loop of no items, or of one chunk, runs on the caller.
@@ -294,30 +350,29 @@ TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop wi
 	// Both workers are held before they first wait, through 100 loops of three chunks, which the
 	// caller runs alone. Then, in a loop of two, whose seats are the caller's and the first worker's,
 	// the second is let go, and the caller holds chunk 0 until the second has been told whether it was
-	// let in: its wakes from the loops it missed are one, and admit it to nothing.
-	std::binary_semaphore firstGo{0};
-	std::binary_semaphore secondGo{0};
-	std::atomic<int> secondLetIn{-1};
-	const WorkerPool::Start start = [&](std::size_t worker, WorkerPool::Serve serve)
-	{
-		return std::jthread{[&, worker, serve = std::move(serve)](std::stop_token stop)
-		                    {
-			                    (worker == 0 ? firstGo : secondGo).acquire();
-			                    serve(std::move(stop));
-		                    }};
-	};
-	const WorkerPool::Admitted admitted = [&](std::size_t worker, bool letIn)
-	{
-		if (worker == 1 && secondLetIn.load() == -1)
-			secondLetIn = letIn ? 1 : 0;
-	};
-	WorkerPool pool{2, start, admitted};
+	// let in: its wakes from the loops it missed are one, and admit it to nothing. The first is never
+	// let go: the pool's stop ends it.
+	// The observer runs where nothing catches, so its type takes no callable that may throw.
+	static_assert(!std::is_convertible_v<void (*)(std::size_t, bool), WorkerPoolSeams::AdmissionSeen>);
+	auto gates = std::make_shared<std::array<Gate, 2>>();
+	g_secondLetIn = -1;
+	WorkerPool pool{2, HeldOn(gates)};
+	WorkerPoolSeams::SeeAdmissions(
+	    pool,
+	    [](std::size_t worker, bool letIn) noexcept
+	    {
+		    int unseen = -1;
+		    if (worker == 1)
+			    g_secondLetIn.compare_exchange_strong(unseen, letIn ? 1 : 0);
+	    });
 	std::atomic<std::size_t> items{0};
 	for (int loop = 0; loop < 100; ++loop)
 		pool.ParallelFor(3, 1, [&](std::size_t begin, std::size_t end) { items += end - begin; });
 	CHECK(items == 300);
 
+	// Chunk 1's thread is recorded by its first run alone, so a second run is counted, not raced.
 	const std::thread::id caller = std::this_thread::get_id();
+	std::atomic<int> secondRuns{0};
 	std::thread::id ranSecond;
 	bool timedOut = false;
 	pool.ParallelFor(
@@ -326,12 +381,13 @@ TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop wi
 	    {
 		    if (begin != 0)
 		    {
-			    ranSecond = std::this_thread::get_id();
+			    if (secondRuns.fetch_add(1) == 0)
+				    ranSecond = std::this_thread::get_id();
 			    return;
 		    }
-		    secondGo.release();
+		    gates->at(1).Open();
 		    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
-		    while (secondLetIn.load() == -1)
+		    while (g_secondLetIn.load() == -1)
 			    if (std::chrono::steady_clock::now() > deadline)
 			    {
 				    timedOut = true;
@@ -340,12 +396,66 @@ TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop wi
 			    else
 				    std::this_thread::yield();
 	    });
-
-	// Let go before anything here can end the case, so the pool's destructor can join it.
-	firstGo.release();
 	CHECK_FALSE(timedOut);
-	CHECK(secondLetIn == 0);
+	CHECK(g_secondLetIn == 0);
+	CHECK(secondRuns == 1);
 	CHECK(ranSecond == caller);
+}
+
+
+TEST_CASE("Jobs: a worker pool whose held workers cannot all start throws, its first stopped")
+{
+	// Worker 0 is held before it serves, as the case above holds it, and worker 1 fails to start: the
+	// constructor stops worker 0 where it is held, joins it, and throws.
+	std::future<bool> threw = Detached(
+	    []
+	    {
+		    const WorkerPool::Start held = HeldOn(std::make_shared<std::array<Gate, 2>>());
+		    try
+		    {
+			    const WorkerPool pool{
+			        2, [held](std::size_t worker, WorkerPool::Serve serve)
+			        {
+				        if (worker == 1)
+					        throw std::system_error{
+					            std::make_error_code(std::errc::resource_unavailable_try_again)};
+				        return held(worker, std::move(serve));
+			        }};
+			    return false;
+		    }
+		    catch (const std::system_error &)
+		    {
+			    return true;
+		    }
+	    });
+	REQUIRE(threw.wait_for(std::chrono::seconds{10}) == std::future_status::ready);
+	CHECK(threw.get());
+}
+
+
+TEST_CASE("Jobs: a worker pool asks every worker to stop before it joins any")
+{
+	// Each worker meets the other once it has stopped serving: joined one at a time, each asked only
+	// as it is joined, the first would wait for a second never asked.
+	std::future<bool> joined = Detached(
+	    []
+	    {
+		    auto met = std::make_shared<std::barrier<>>(2);
+		    {
+			    const WorkerPool pool{
+			        2, [met](std::size_t, WorkerPool::Serve serve)
+			        {
+				        return std::jthread{[met, serve = std::move(serve)](std::stop_token stop)
+				                            {
+					                            serve(std::move(stop));
+					                            met->arrive_and_wait();
+				                            }};
+			        }};
+		    }
+		    return true;
+	    });
+	REQUIRE(joined.wait_for(std::chrono::seconds{10}) == std::future_status::ready);
+	CHECK(joined.get());
 }
 
 
@@ -391,30 +501,15 @@ TEST_CASE("Jobs: a worker pool whose second worker cannot start stops the first 
 TEST_CASE("Jobs: a worker pool stopped while a worker is held back with a wake pending ends")
 {
 	// The worker is held before it first waits through three loops, so a wake is pending for it, and
-	// is let go only once the pool is being destroyed: the stop requested before it ever waited must
-	// still end it.
+	// its gate is let go by the pool's stop alone: it enters Serve with the stop already requested,
+	// which must still end it.
 	std::future<bool> ended = Detached(
 	    []
 	    {
-		    auto go = std::make_shared<std::binary_semaphore>(0);
 		    {
-			    WorkerPool pool{
-			        1, [go](std::size_t, WorkerPool::Serve serve)
-			        {
-				        return std::jthread{[go, serve = std::move(serve)](std::stop_token stop)
-				                            {
-					                            go->acquire();
-					                            serve(std::move(stop));
-				                            }};
-			        }};
+			    WorkerPool pool{1, HeldOn(std::make_shared<std::array<Gate, 1>>())};
 			    for (int loop = 0; loop < 3; ++loop)
 				    pool.ParallelFor(3, 1, [](std::size_t, std::size_t) {});
-			    std::thread{[go]
-			                {
-				                std::this_thread::sleep_for(std::chrono::milliseconds{50});
-				                go->release();
-			                }}
-			        .detach();
 		    }
 		    return true;
 	    });
@@ -456,13 +551,16 @@ TEST_CASE("Jobs: work that outlives its case's deadline finishes on what it owns
 {
 	// The guard the cases above share: the wait times out, and the work, owning everything it
 	// touches, finishes afterwards with nothing of the case's freed under it.
+	// The work is held until the case has seen the wait time out.
+	auto go = std::make_shared<std::binary_semaphore>(0);
 	std::future<bool> slow = Detached(
-	    []
+	    [go]
 	    {
-		    std::this_thread::sleep_for(std::chrono::milliseconds{200});
+		    go->acquire();
 		    return true;
 	    });
 	CHECK(slow.wait_for(std::chrono::milliseconds{1}) == std::future_status::timeout);
+	go->release();
 	CHECK(slow.get());
 }
 

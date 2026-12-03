@@ -38,8 +38,10 @@ std::optional<unsigned> LowestInList(std::string_view list, unsigned member);
 // its index. A processor whose cache directory is absent is a cache of its own. Empty, so nothing is
 // pinned, on any description it cannot trust: an attribute unreadable, of more than one line or
 // malformed; a list that leaves out its own processor; a cache of no known type; a directory that
-// cannot be listed to its end; or processors that disagree, one's list naming another that names a
-// different group, or two siblings naming different caches.
+// cannot be listed to its end; two caches of one level and type, or a data and a unified one at the
+// last level, that disagree; or processors that disagree, one's list naming another that has no such
+// list at the same level and type or names a different group, or two siblings naming different
+// caches. The directory's order changes nothing.
 std::vector<Processor> ReadProcessors(const std::filesystem::path &cpus, std::span<const unsigned> ids);
 
 // The processors the calling thread may run on (its own affinity mask, sampled now, which a thread
