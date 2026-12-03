@@ -44,13 +44,19 @@ if [[ $# -ne 2 ]]; then
 	sed -n '2,41p' "$0" >&2
 	exit 2
 fi
-export_dir=$(realpath "$1")
-source_dir=$(realpath -m "$2")
-manifest="$export_dir/ExportManifest.json"
 fail() {
 	echo "import-metahuman: $1" >&2
 	exit 1
 }
+# Both directories read NUL-delimited, so their exact names are kept: a command substitution would
+# strip a trailing newline, and the sibling without it would be the one imported from or into.
+export_dir=
+IFS= read -r -d '' export_dir < <(realpath -z -- "$1" 2>/dev/null) || true
+[[ -n $export_dir ]] || fail "$1 does not exist"
+source_dir=
+IFS= read -r -d '' source_dir < <(realpath -mz -- "$2" 2>/dev/null) || true
+[[ -n $source_dir ]] || fail "$2 cannot be resolved"
+manifest="$export_dir/ExportManifest.json"
 [[ -f $manifest ]] || fail "$manifest is missing"
 
 # The manifest read whole before anything is written: its name kebab-case, its folders and its DNA's
@@ -90,9 +96,16 @@ sidecar_schema='{"version": "version",
 	"head": {"srmfAlpha": "string"}}'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
+# The largest finite 32-bit float: the material's parameters are read at that width, and refuse a value
+# past it.
+float_max=3.4028234663852886e38
 if [[ -f $sidecar ]]; then
 	sidecar_error() { fail "$sidecar: $1"; }
 	sidecar_json=$(yq -o=json -I=0 '.' "$sidecar" 2>&1) || sidecar_error "it is not YAML: $sidecar_json"
+	# A key given twice in one map, at any depth: JSON keeps the last of them, so the one before would
+	# go unchecked, whatever it held.
+	duplicated=$(yq '[.. | select(tag == "!!map") | keys | length != (unique | length)] | any' "$sidecar")
+	[[ $duplicated == false ]] || sidecar_error "a map gives a key twice"
 
 	# Each value it gives is checked as the kind it is, on its own and whatever else is given: a colour is
 	# an array of three numbers from 0 to 1, a distance a number above 0, a scale a number, a name a string.
@@ -125,7 +138,9 @@ if [[ -f $sidecar ]]; then
 		# Unreal's mean free path, its colour times its distance (typed in metres, converted from
 		# Unreal's centimetres by hand), is the radius Blender's subsurface gives the skin
 		# (docs/rendering.md, "Skin").
-		skin_radius=$(jq -r --argjson d "$distance" 'map(. * $d * 1e7 | round / 1e7) | join(", ")' <<<"$color")
+		skin_radius=$(jq -r --argjson d "$distance" --argjson max "$float_max" '
+			map(. * $d * 1e7 | round / 1e7) | if all(.[]; . <= $max) then join(", ") else empty end' <<<"$color")
+		[[ -n $skin_radius ]] || sidecar_error "its scattering radii do not fit a 32-bit float"
 		echo "import-metahuman: the skin's scattering radii from $sidecar: [$skin_radius] m"
 	fi
 fi

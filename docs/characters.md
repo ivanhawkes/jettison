@@ -496,7 +496,9 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   component, whatever it resolves to, and each folder, map, mask and DNA it leads to, which must be a
   file, or a folder, inside the export once symlinks are followed (a link out is refused), the path
   it resolves to read whole, a newline ending a link's target included, so the file checked is the
-  file copied; a refused export leaves the source tree as it was.
+  file copied, and the export and source directories' own names read so too, so a name ending in a
+  newline is not another's; a refused export leaves the source tree as it was.
+  `scripts/test-import-metahuman.sh` checks these and the sidecar's refusals on a fixture export.
 - **Unreal's values beside an export.** What Unreal keeps in `.uasset` files and its export leaves
   out is typed by hand into `<name>.unreal.yaml` beside `ExportManifest.json` (version 1), which the
   import reads if it is there. A value left empty (`~`) is not given, and the import keeps its default;
@@ -504,7 +506,9 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   in it is not the nested one, and so is a value of the wrong kind, a map where a value belongs
   included (`asset` and `srmfAlpha` a string; `meanFreePathColor`, `surfaceAlbedo` and
   `transmissionTintColor` an array of three numbers from 0 to 1; `meanFreePathDistance` a number above 0;
-  `worldUnitScale` a number), each checked on its own whether or not the others are given. `subsurfaceProfile` is the head material's
+  `worldUnitScale` a number), each checked on its own whether or not the others are given. A key
+  given twice in one map, at any depth, is refused, as the last would hide the first from the checks,
+  and so is a distance whose radii no 32-bit float holds, which the material loader would refuse. `subsurfaceProfile` is the head material's
   Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
   (`[r, g, b]`, linear, 0 to 1) and `meanFreePathDistance` (in metres: Unreal shows centimetres, and the value is converted
   as it is typed, like every length in the file), whose product is the skin's
