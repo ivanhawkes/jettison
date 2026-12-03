@@ -242,7 +242,7 @@ class PackSource final : public Detail::Source
 		const Entry *entry = Lookup(virtualPath);
 		if (!entry)
 			return std::nullopt;
-		return FileInfo{0, m_time, entry->size, m_revision};
+		return FileInfo{0, m_time, entry->size, m_revision, entry->method == Method::Zstd};
 	}
 
 

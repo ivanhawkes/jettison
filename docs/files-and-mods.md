@@ -41,7 +41,7 @@ whether a mount is a directory or a pack.
 | Call | What it does |
 | --- | --- |
 | `AddMount` | Adds a mount on top. A regular file is mounted as a pack. Names must be unique |
-| `Exists`, `Find` | Whether a file is there; `Find` also gives its mount index, time and size |
+| `Exists`, `Find` | Whether a file is there; `Find` also gives its mount index, time and size, and whether its pack holds it compressed |
 | `Read` | The topmost file's bytes, or none |
 | `ReadRange` | A range of the topmost file's bytes, from an offset, for a size, without reading the rest ([packs](#packs)); a range past the file's end is refused, naming it |
 | `ReadInMount` | The file's bytes in one mount alone, absent though another mount has it: for a file used only with another from the same mount, as a model's [meshlet page file](rendering.md#the-meshlet-page-file) is with its GLB |

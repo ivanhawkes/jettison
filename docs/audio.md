@@ -207,11 +207,13 @@ file a range at a time ([`ReadRangeOf`](files-and-mods.md#the-file-system)) into
 page at a time, and a short sound as it is decoded whole, neither copied whole first. For streamed
 music the callbacks run on miniaudio's job thread, which the file system's reads allow beside the
 main thread's. A pack stores sound files as they are (`PackOptions::storedSuffixes`), so a range of
-one is read in place rather than cut from the whole file. Every read is of the file found as the
-sound opened, in its mount, never one put in its place or a mount's copy below it: a file whose size
-or time has changed since it was opened, or whose pack has been opened again, or that is gone, fails
-to read, with a warning naming it: music then ends where its read-ahead ends, rather than a decoder reading bytes
-the checks never saw. A path that is not a valid virtual path (`../outside.wav`) is refused.
+one is read in place rather than cut from the whole file. One a pack holds compressed, as an older
+pack or one packed with other suffixes does, is read whole once as it opens (`FileInfo::compressed`),
+rather than decompressed whole for every read-ahead. Every read is of the file found as the sound
+opened, in its mount, never one put in its place or a mount's copy below it: a file whose size or
+time has changed since it was opened, or whose pack has been opened again, or that is gone, fails to
+read, with a warning naming it. Music then ends where its read-ahead ends, rather than a decoder
+reading bytes the checks never saw. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
 miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off, because each is a
 system library found on one machine and not another ([build and gates](build-and-gates.md)). A file

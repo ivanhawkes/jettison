@@ -125,17 +125,24 @@ class OpenFile
 
 
 	// The count bytes at the offset, which lie within Size(), count at most kReadAheadBytes; valid
-	// until the next call. Throws std::runtime_error for a file changed or gone, and as ReadRange does.
+	// until the next call. A file compressed in its pack, as an older pack or one with other
+	// storedSuffixes holds a sound, would be decompressed whole for every read-ahead, so it is read
+	// whole once, at most kMaxSoundBytes, which SoundProblem checks before it reads. Throws
+	// std::runtime_error for a file changed or gone, and as ReadRange does.
 	std::span<const std::byte> Bytes(std::uint64_t at, std::size_t count)
 	{
 		if (at < m_bufferAt || at + count > m_bufferAt + m_buffer.size())
 		{
-			std::optional<std::vector<std::byte>> bytes = m_pFiles->ReadRangeOf(
-			    m_info, m_path, at, std::min<std::uint64_t>(kReadAheadBytes, m_info.size - at));
+			const std::uint64_t from = m_info.compressed ? 0 : at;
+			const std::uint64_t size = m_info.compressed
+			                               ? m_info.size
+			                               : std::min<std::uint64_t>(kReadAheadBytes, m_info.size - at);
+			std::optional<std::vector<std::byte>> bytes =
+			    m_pFiles->ReadRangeOf(m_info, m_path, from, size);
 			if (!bytes)
 				throw std::runtime_error(std::format("'{}' changed as it was read", m_path));
 			m_buffer = std::move(*bytes);
-			m_bufferAt = at;
+			m_bufferAt = from;
 		}
 		return std::span<const std::byte>{m_buffer}.subspan(
 		    static_cast<std::size_t>(at - m_bufferAt), count);

@@ -32,6 +32,10 @@ struct FileInfo
 	std::uintmax_t size{0};
 	std::uint64_t revision{0};
 
+	// Held compressed in its pack, so any range of it is cut from the whole file decompressed
+	// (ReadRange): a reader that would read it a range at a time reads it whole once instead.
+	bool compressed{false};
+
 	bool operator==(const FileInfo &) const = default;
 };
 

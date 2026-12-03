@@ -831,6 +831,35 @@ TEST_CASE("Audio: a log sink that throws as a file fails loses the line, not the
 }
 
 
+TEST_CASE("Audio: a sound compressed in an older pack is read whole once, not inflated per refill")
+{
+	// Five seconds of silent 16-bit stereo at 48 kHz, which compresses to almost nothing: packed with
+	// no stored suffixes, as an older pack was, it is compressed.
+	Scratch scratch;
+	constexpr std::uint32_t kData = 48000 * 4 * 5;
+	const std::string wav = "RIFF" + LittleEndian(36 + kData, 4) + "WAVE" + "fmt " +
+	                        LittleEndian(16, 4) + LittleEndian(1, 2) + LittleEndian(2, 2) +
+	                        LittleEndian(48000, 4) + LittleEndian(48000 * 4, 4) + LittleEndian(4, 2) +
+	                        LittleEndian(16, 2) + "data" + LittleEndian(kData, 4) +
+	                        std::string(kData, '\0');
+	scratch.Put("older/quiet.wav", wav);
+	Vfs::PackOptions options;
+	options.storedSuffixes.clear();
+	REQUIRE(Vfs::WritePack(scratch.Path("older"), scratch.Path("older.pack"), options).compressed == 1);
+	Vfs::FileSystem packed;
+	packed.AddMount({"older", scratch.Path("older.pack"), false});
+
+	AudioSystem audio(packed, NoDevice());
+	const std::uint64_t before = packed.BytesRead();
+	REQUIRE(audio.PlayMusic("quiet.wav", false) != Audio::SourceHandle{});
+	MixPeaks(audio, 0.1);
+	CHECK(packed.BytesRead() - before == wav.size());
+	MixPeaks(audio, 5.5);
+	CHECK(packed.BytesRead() - before == wav.size());
+	CHECK(audio.Problems() == 0);
+}
+
+
 TEST_CASE("Audio: a sound plays from a pack as it does from a directory")
 {
 	Scratch scratch;

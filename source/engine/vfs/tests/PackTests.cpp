@@ -222,6 +222,10 @@ TEST_CASE("Pack: a file is compressed where that pays and stored where it does n
 	// The text alone: the noise does not shrink, and the small files are too small to.
 	CHECK(summary.compressed == 1);
 	CHECK(summary.packedBytes < summary.bytes);
+	FileSystem packed;
+	packed.AddMount({"base", scratch.Path("base.pack")});
+	CHECK(packed.Find("defs/goods/beer.yaml")->compressed);
+	CHECK_FALSE(packed.Find("textures/noise.ktx2")->compressed);
 
 	// The same files give the same bytes.
 	WritePack(scratch.Path("assets"), scratch.Path("again.pack"));
