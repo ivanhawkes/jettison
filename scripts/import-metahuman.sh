@@ -73,10 +73,11 @@ if [[ -f $sidecar ]]; then
 	color=$(yq -o=json -I=0 '.subsurfaceProfile.meanFreePathColor' "$sidecar")
 	distance=$(yq '.subsurfaceProfile.meanFreePathDistance' "$sidecar")
 	if [[ $color != null && $distance != null ]]; then
-		# Unreal's mean free path, its colour times its distance in centimetres, is the radius
-		# Blender's subsurface gives the skin (docs/rendering.md, "Skin"), in metres.
+		# Unreal's mean free path, its colour times its distance (typed in metres, converted from
+		# Unreal's centimetres by hand), is the radius Blender's subsurface gives the skin
+		# (docs/rendering.md, "Skin").
 		skin_radius=$(jq -r --argjson d "$distance" 'if (length == 3 and all(type == "number" and . >= 0 and . <= 1))
-			and ($d | type == "number" and . > 0) then map(. * $d / 100 * 1e7 | round / 1e7) | join(", ")
+			and ($d | type == "number" and . > 0) then map(. * $d * 1e7 | round / 1e7) | join(", ")
 			else error("meanFreePathColor wants three numbers from 0 to 1, meanFreePathDistance one above 0") end' \
 			<<<"$color" 2>&1) || sidecar_error "$skin_radius"
 		echo "import-metahuman: the skin's scattering radii from $sidecar: [$skin_radius] m"

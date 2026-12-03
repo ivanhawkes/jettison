@@ -494,12 +494,13 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   import reads if it is there. A value left empty (`~`) is not given, and the import keeps its default;
   a key it does not know is refused, so a typo is not lost. `subsurfaceProfile` is the head material's
   Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
-  (`[r, g, b]`, linear, 0 to 1) and `meanFreePathDistance` (centimetres), whose product is the skin's
+  (`[r, g, b]`, linear, 0 to 1) and `meanFreePathDistance` (in metres: Unreal shows centimetres, and the value is converted
+  as it is typed, like every length in the file), whose product is the skin's
   scattering radius by colour (`skin`, in metres, as Blender's subsurface radius gives it,
   [skin](rendering.md#skin)), for the head and the body; `worldUnitScale`, `surfaceAlbedo` and
   `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
   comparison and not yet read. `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
-  alpha (read here as fuzz). Taking the distance in centimetres as the world's, `worldUnitScale` aside,
+  alpha (read here as fuzz). Taking the distance as the world's, `worldUnitScale` aside,
   is to be checked by that comparison.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
