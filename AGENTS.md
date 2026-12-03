@@ -123,7 +123,7 @@ The per-copy peaks and the arithmetic are in
 
 After the gate, Codex reviews the change adversarially with `scripts/cross-review.sh` (a
 background task, about ten minutes a round, no edits while it runs); answer each finding with a
-fix or evidence, in one round only (the user's, 2026-11-30, for its token cost), then the user settles what is open
+fix or evidence, in up to three rounds (the user's, 2026-12-03), then the user settles what is open
 ([build and gates](docs/build-and-gates.md#cross-review)).
 
 Presets: `clang-debug` (Wayland), `clang-release`, `clang-headless` (X11 GLFW, for Xvfb),

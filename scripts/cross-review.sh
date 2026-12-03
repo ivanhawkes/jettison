@@ -27,7 +27,7 @@
 #                   pi's own configuration for pi)
 #  --effort LEVEL   The reviewer's reasoning effort, pi's thinking level (default: medium for Codex;
 #                   pi's own configuration for pi). Escalate to high for a targeted deep round
-#  --max-rounds N   Refuse a round past N (default: 1, the user's since 2026-11-30); past it the user settles what is open
+#  --max-rounds N   Refuse a round past N (default: 3, the user's since 2026-12-03); past it the user settles what is open
 #  --no-post        Do not post the summary to Discord
 #  --new            Discard this branch's earlier rounds and start again
 #
@@ -53,7 +53,7 @@ effort=""
 scope=""
 paths=()
 full=0
-max_rounds=1
+max_rounds=3
 post=1
 fresh=0
 
