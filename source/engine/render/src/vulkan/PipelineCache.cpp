@@ -151,8 +151,18 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	}
 
 	// A stage that declares no such constant ignores it.
-	const VkSpecializationMapEntry variantsEntry{kVariantsConstant, 0, sizeof(key.variants)};
-	const VkSpecializationInfo specialisation{1, &variantsEntry, sizeof(key.variants), &key.variants};
+	struct Constants
+	{
+		std::uint32_t variants;
+		float anisotropy;
+	};
+	const Constants constants{key.variants, m_pDeviceContext->MaterialAnisotropy()};
+	const std::array<VkSpecializationMapEntry, 2> entries{{
+	    {kVariantsConstant, offsetof(Constants, variants), sizeof(Constants::variants)},
+	    {kAnisotropyConstant, offsetof(Constants, anisotropy), sizeof(Constants::anisotropy)},
+	}};
+	const VkSpecializationInfo specialisation{
+	    static_cast<std::uint32_t>(entries.size()), entries.data(), sizeof(constants), &constants};
 	std::vector<VkPipelineShaderStageCreateInfo> stages;
 	for (const auto &[stage, module] : modules)
 	{

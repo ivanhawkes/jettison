@@ -32,6 +32,10 @@ enum class VertexLayout
 // The specialisation constant a program's stages read their variants from: constant_id 0, a uint.
 inline constexpr std::uint32_t kVariantsConstant = 0;
 
+// The specialisation constant the material programs read the material sampler's anisotropy from
+// (DeviceContext::MaterialAnisotropy, material.glsl's kMaterialAnisotropy): constant_id 1, a float.
+inline constexpr std::uint32_t kAnisotropyConstant = 1;
+
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
 

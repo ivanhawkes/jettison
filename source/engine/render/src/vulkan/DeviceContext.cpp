@@ -13,6 +13,7 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/render/Texture.h>
 
 #include "vulkan/DeviceChoice.h"
 
@@ -82,6 +83,12 @@ void DeviceContext::Destroy()
 	m_pfnCmdBeginDebugLabel = nullptr;
 	m_pfnCmdEndDebugLabel = nullptr;
 	m_debugUtilsActive = false;
+}
+
+
+float DeviceContext::MaterialAnisotropy() const
+{
+	return m_cpu ? 1.0f : kMaterialAnisotropy;
 }
 
 

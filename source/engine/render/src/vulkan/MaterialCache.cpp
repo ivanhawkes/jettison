@@ -175,7 +175,7 @@ void MaterialCache::Init(
 	// grazing angles from 1.5 km, took the orbit scene's opaque pass from 22 ms to 59 ms at 16x and
 	// back to 22 ms without it (9d). A hardware device filters at 16x.
 	samplerInfo.anisotropyEnable = m_pDeviceContext->IsCpu() ? VK_FALSE : VK_TRUE;
-	samplerInfo.maxAnisotropy = m_pDeviceContext->IsCpu() ? 1.0f : kMaterialAnisotropy;
+	samplerInfo.maxAnisotropy = m_pDeviceContext->MaterialAnisotropy();
 	samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
 	samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
 	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;

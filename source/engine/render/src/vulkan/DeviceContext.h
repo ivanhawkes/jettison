@@ -265,11 +265,16 @@ class DeviceContext
 	}
 
 	// Whether the device is a CPU (lavapipe), which filters in software: the material sampler takes
-	// no anisotropy on one (MaterialCache).
+	// no anisotropy on one (MaterialAnisotropy).
 	inline bool IsCpu() const
 	{
 		return m_cpu;
 	}
+
+	// The most anisotropy the material sampler filters with (MaterialCache), which the material
+	// programs read to take its level for derivatives of their own (material.glsl):
+	// kMaterialAnisotropy, or 1 on a CPU, which takes each anisotropic tap in software.
+	float MaterialAnisotropy() const;
 
 	// What the chosen device offers, read once and logged when it was chosen, and which optional
 	// paths that and the player's settings leave on; the device is made with what an enabled path

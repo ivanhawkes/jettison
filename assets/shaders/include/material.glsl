@@ -5,6 +5,7 @@
 // draw and needs no nonuniformEXT.
 
 #include "material_block.glsl"
+#include "texture_lod.glsl"
 
 // The texture table: every material texture, at the index its resource took when it finished, and
 // the one sampler they are read with. Elements no texture holds are unbound.
@@ -25,9 +26,9 @@ const uint kWhiteTexture = 0u;
 // mask or colour map (wrinkles.glsl).
 const uint kBlackTexture = 1u;
 
-// The most anisotropy the material sampler filters with (Render::kMaterialAnisotropy): a level taken
-// for it is no coarser than the device's, whatever the sampler's own.
-const float kMaterialAnisotropy = 16.0;
+// The most anisotropy the material sampler filters with: Render::kMaterialAnisotropy, or none on a CPU
+// (DeviceContext::MaterialAnisotropy), which the pipeline sets (PipelineCache's kAnisotropyConstant).
+layout(constant_id = 1) const float kMaterialAnisotropy = 16.0;
 
 // A texture's element sampled no finer than minLod, at derivatives the device takes the level lod
 // for: the derivatives stretched by the levels between, which raises the device's level by as many,
@@ -46,22 +47,25 @@ vec4 SampleNoFinerThan(uint index, vec2 uv, vec2 uvDx, vec2 uvDy, float lod, flo
 
 // A texture whose finer levels are fading in is sampled no finer than its slot's level
 // (MaterialTextureMinLod), from the level the device would take (textureQueryLod), so the filtering
-// is the device's own. Every other draws as it always has.
+// is the device's own. Every other draws as it always has. The clamp is the draw's, from its material's
+// block, so the branch on it is the whole quad's; the derivatives and the device's level are taken
+// before any pixel's own level decides anything, and the sample after them is explicit, so a quad whose
+// pixels lie either side of the clamp samples as one, and one whose level passes the clamp samples at
+// the derivatives the device would have taken.
 vec4 MaterialTexture(uint slot, vec2 uv)
 {
 	uint index = MaterialTextureIndex(slot);
 	float minLod = MaterialTextureMinLod(slot);
 	if (minLod <= 0.0)
 		return texture(sampler2D(materialTextures[index], materialSampler), uv);
+	vec2 uvDx = dFdx(uv);
+	vec2 uvDy = dFdy(uv);
 	float lod = textureQueryLod(sampler2D(materialTextures[index], materialSampler), uv).y;
-	if (lod >= minLod)
-		return texture(sampler2D(materialTextures[index], materialSampler), uv);
-	return SampleNoFinerThan(index, uv, dFdx(uv), dFdy(uv), lod, minLod);
+	return SampleNoFinerThan(index, uv, uvDx, uvDy, lod, minLod);
 }
 
-// As MaterialTexture, the derivatives given: the level a device filtering with the most anisotropy
-// takes for them (the Vulkan specification's level-of-detail operation), which no device's is finer
-// than.
+// As MaterialTexture, the derivatives given: the level the material sampler takes for them, at its
+// anisotropy.
 vec4 MaterialTextureGrad(uint slot, vec2 uv, vec2 uvDx, vec2 uvDy)
 {
 	uint index = MaterialTextureIndex(slot);
@@ -69,9 +73,6 @@ vec4 MaterialTextureGrad(uint slot, vec2 uv, vec2 uvDx, vec2 uvDy)
 	if (minLod <= 0.0)
 		return textureGrad(sampler2D(materialTextures[index], materialSampler), uv, uvDx, uvDy);
 	vec2 size = vec2(textureSize(sampler2D(materialTextures[index], materialSampler), 0));
-	float alongX = length(uvDx * size);
-	float alongY = length(uvDy * size);
-	float longer = max(alongX, alongY);
-	float lod = log2(longer / min(longer / min(alongX, alongY), kMaterialAnisotropy));
+	float lod = FootprintLod(uvDx * size, uvDy * size, kMaterialAnisotropy);
 	return SampleNoFinerThan(index, uv, uvDx, uvDy, lod, minLod);
 }
