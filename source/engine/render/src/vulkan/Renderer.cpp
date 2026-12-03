@@ -1878,7 +1878,6 @@ void Renderer::WriteFrame(
 		frame.checkLights = m_lightScratch;
 	}
 
-	m_frameShadows = false;
 	if (const SunView sun = FindSun(sceneRegistry, camera.position); sun.present)
 	{
 		constants.sunDirection = glm::vec4(glm::vec3{sun.direction}, 1.0f);
@@ -1887,15 +1886,14 @@ void Renderer::WriteFrame(
 		constants.sunDisc = glm::vec4(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
 		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
-
-		m_frameCascades = FitSunShadows(
-		    camera, viewport.x / std::max(viewport.y, 1.0f), sun.direction, m_shadowSettings);
+	}
+	if (m_frameShadows)
+	{
 		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
 			constants.shadowMatrices[cascade] = m_frameCascades.cascades[cascade].matrix;
 		constants.shadowSplits = m_frameCascades.Splits();
 		constants.shadowTexels = m_frameCascades.TexelSizes();
 		constants.counts.z = 1u;
-		m_frameShadows = true;
 		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
 			constants.meshletViews.at(1 + cascade) =
 			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
@@ -2988,6 +2986,19 @@ uint32_t Renderer::WriteLines(FrameData &frame, const DebugDraw &debugDraw, cons
 }
 
 
+void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView &camera)
+{
+	const SunView sun = FindSun(sceneRegistry, camera.position);
+	m_frameShadows = sun.present;
+	if (!sun.present)
+		return;
+	const VkExtent2D extent = m_pSwapchain->GetExtents();
+	m_frameCascades = FitSunShadows(
+	    camera, static_cast<float>(extent.width) / std::max(static_cast<float>(extent.height), 1.0f),
+	    sun.direction, m_shadowSettings);
+}
+
+
 void Renderer::WriteMaterials(
     FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time)
 {
@@ -3002,8 +3013,14 @@ void Renderer::WriteMaterials(
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.model == nullptr)
 			continue;
-		const TexelPixels pixels =
-		    TexelPixelsOf(texelView, draw.bounds, glm::dmat4{draw.renderTransform});
+		const glm::dmat4 transform{draw.renderTransform};
+		TexelPixels pixels{TexelPixelsOf(texelView, draw.bounds, transform), 0.0};
+
+		// The cascades it casts into, as the shadow pass picks them (WriteInstances).
+		if (m_frameShadows)
+			for (const ShadowCascade &cascade : m_frameCascades.cascades)
+				if (draw.Skinned() || CastsInto(cascade, draw.bounds))
+					pixels.cast = std::max(pixels.cast, CascadeTexelPixels(cascade, transform));
 		if (draw.material != nullptr && !draw.material->empty())
 			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
 			    *draw.material, *draw.model, time, m_materialParameters, pixels.view, pixels.cast);
@@ -3225,7 +3242,9 @@ bool Renderer::Render(
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry(), seconds);
 
-	// The materials first: a draw's batch is keyed on the one it resolved to.
+	// The materials first: a draw's batch is keyed on the one it resolved to; and the cascades before
+	// them, which a masked material's shadow samples its base colour in.
+	FitShadows(scene.Registry(), camera);
 	{
 		JETTISON_PROFILE_ZONE("render.materials");
 		m_pMaterials->SetFadeClock(

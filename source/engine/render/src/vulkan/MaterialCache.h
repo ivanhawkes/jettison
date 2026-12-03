@@ -220,8 +220,8 @@ class MaterialCache
 	// want the levels a draw that covers at most pixelsPerUnit pixels a unit of the model's length
 	// samples (docs/rendering.md, "Streaming textures"), planned by PlanTextures and read by a later
 	// BeginFrame; none at 0, for a draw out of the view. A masked material's want castPixelsPerUnit
-	// too, where a cascade may draw it out of the view (TexelPixels::cast), as its shadow samples its
-	// base colour.
+	// too where finer, as the finest cascade its draw casts into draws it (TexelPixels::cast), since
+	// its shadow samples its base colour.
 	const Binding *Resolve(
 	    const std::string &virtualPath, const Model &model, double time,
 	    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit = 0.0);

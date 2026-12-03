@@ -647,6 +647,9 @@ class Renderer
 	    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
 	    const std::vector<SceneDrawCommand> &draws, double seconds);
 
+	// The frame's cascades (m_frameCascades), where the scene has a sun (m_frameShadows).
+	void FitShadows(const entt::registry &sceneRegistry, const CameraView &camera);
+
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
 	void WriteMaterials(

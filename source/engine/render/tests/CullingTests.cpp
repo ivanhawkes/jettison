@@ -19,6 +19,7 @@
 #include <jettison/render/Camera.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/Shadows.h>
+#include <jettison/render/Texture.h>
 
 using namespace Jettison::Render;
 
@@ -357,7 +358,7 @@ TEST_CASE("Culling: bounds through a transform keep every vertex inside")
 }
 
 
-TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and out of view by distance")
+TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and by its finest cascade")
 {
 	CameraView camera;
 	camera.verticalFov = glm::radians(60.0f);
@@ -368,16 +369,26 @@ TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and o
 	// at a scale of 1 does, where its smallest scale took it for the same.
 	const BoundingSphere ahead{{0.0, 0.0, -10.0}, 1.0};
 	const glm::dmat4 unit{1.0};
-	const TexelPixels plain = TexelPixelsOf(view, ahead, unit);
-	const TexelPixels wide = TexelPixelsOf(view, ahead, glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0}));
-	CHECK(plain.view > 0.0);
-	CHECK(plain.cast == 0.0);
-	CHECK(wide.view == doctest::Approx(64.0 * plain.view));
+	const double plain = TexelPixelsOf(view, ahead, unit);
+	CHECK(plain > 0.0);
+	CHECK(
+	    TexelPixelsOf(view, ahead, glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0})) ==
+	    doctest::Approx(64.0 * plain));
 
-	// Behind the camera the view draws none of it, and a cascade may: as ahead, by its distance.
-	const TexelPixels behind = TexelPixelsOf(view, {{0.0, 0.0, 10.0}, 1.0}, unit);
-	CHECK(behind.view == 0.0);
-	CHECK(behind.cast == doctest::Approx(plain.view));
+	// A card 10 km sunwards, behind the camera with the sun behind it: the view draws none of it, and
+	// the first cascade, which keeps it, draws it at its own texels, as finely as one beside the
+	// camera. Coordinates 0.05 a metre over a 2048 texture sample level 1.29 there, which the want
+	// covers; the want by the camera's distance was level 4.
+	const SunShadows shadows = FitSunShadows(
+	    camera, static_cast<float>(1920.0 / 1080.0), glm::dvec3{0.0, 0.0, 1.0}, ShadowSettings{});
+	const ShadowCascade &first = shadows.cascades[0];
+	const BoundingSphere card{{0.0, 0.0, 1.0e4}, 1.0};
+	CHECK(TexelPixelsOf(view, card, unit) == 0.0);
+	REQUIRE(CastsInto(first, card));
+	const double cast = CascadeTexelPixels(first, unit);
+	CHECK(cast == doctest::Approx(1.0 / first.texelSize));
+	CHECK(CascadeTexelPixels(first, glm::scale(unit, glm::dvec3{2.0})) == doctest::Approx(2.0 * cast));
+	CHECK(WantedTextureLevel(cast / 0.05, 2048, 2048, 12) <= 1);
 }
 
 

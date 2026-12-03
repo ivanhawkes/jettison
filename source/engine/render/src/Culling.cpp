@@ -201,13 +201,20 @@ TexelView MakeTexelView(const CameraView &camera, double width, double height)
 }
 
 
-TexelPixels TexelPixelsOf(
+double TexelPixelsOf(
     const TexelView &view, const BoundingSphere &bounds, const glm::dmat4 &renderTransform)
 {
-	const auto at = [&](double depth)
-	{ return view.pixelsAtMetre * MaxScale(renderTransform) / std::max(depth, view.nearPlane); };
-	if (Intersects(view.frustum, bounds))
-		return {at(-(view.rotation * bounds.center).z - bounds.radius), 0.0};
-	return {0.0, at(glm::length(bounds.center) - bounds.radius)};
+	if (!Intersects(view.frustum, bounds))
+		return 0.0;
+	const double depth = -(view.rotation * bounds.center).z - bounds.radius;
+	return view.pixelsAtMetre * MaxScale(renderTransform) / std::max(depth, view.nearPlane);
+}
+
+
+double CascadeTexelPixels(const ShadowCascade &cascade, const glm::dmat4 &renderTransform)
+{
+	if (!(cascade.texelSize > 0.0f))
+		return 0.0;
+	return MaxScale(renderTransform) / double{cascade.texelSize};
 }
 } // namespace Jettison::Render

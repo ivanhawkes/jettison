@@ -913,9 +913,11 @@ says which level of each streamed texture it samples at its finest (`MaterialCac
 `WantLevels`): the most pixels a unit of the model covers anywhere in its bounds, at their nearest
 depth, no nearer than the near plane, stretched as the frustum's corners stretch a surface square to
 the ray, by the transform's largest scale, so a unit along its most stretched axis is counted at its
-most (`Render::TexelPixelsOf`); a draw of a masked material outside the view says so too, by its
-bounds' nearest distance from the camera, as a cascade may draw its shadow, which samples its base
-colour, into the view; over the fewest texture
+most (`Render::TexelPixelsOf`); a draw of a masked material, in the view or out of it, wants the
+finer of that and what the finest cascade it casts into draws, whose shadow samples its base colour:
+the cascade's texels a metre, by the same scale (`Render::CascadeTexelPixels`), at any distance
+sunwards, since a cascade is orthographic and keeps a caster however far towards the sun it is
+(`CastsInto`), the cascades fitted before the materials resolve (`Renderer::FitShadows`); over the fewest texture
 coordinates a unit of the model's surface spans, as a device's level of detail reads them, for the
 set the slot reads (`Model::m_texCoordDensity`: over the triangles at rest, the shorter axis of the
 map from a triangle's plane to its coordinates, or the longer over the material sampler's 16x
