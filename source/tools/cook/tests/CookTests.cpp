@@ -1970,6 +1970,27 @@ void WriteJawRig(dna::BinaryStreamWriter &writer)
 }
 
 
+// WriteJawRig and a twist of j1 over the controls j1.qx to j1.qw, as Unreal's quaternion inputs are
+// named, which a rig starts at the identity.
+void WriteTwistRig(dna::BinaryStreamWriter &writer)
+{
+	WriteJawRig(writer);
+	constexpr std::array kNames{"j1.qx", "j1.qy", "j1.qz", "j1.qw"};
+	std::uint16_t inputs[kNames.size()]{};
+	for (std::uint16_t at = 0; at < kNames.size(); ++at)
+	{
+		inputs[at] = static_cast<std::uint16_t>(at + 1);
+		writer.setRawControlName(inputs[at], kNames[at]);
+	}
+	const std::uint16_t joints[] = {1};
+	const float blend[] = {1.0f};
+	writer.setTwistSetupTwistAxis(0, dna::TwistAxis::X);
+	writer.setTwistInputControlIndices(0, inputs, static_cast<std::uint16_t>(kNames.size()));
+	writer.setTwistOutputJointIndices(0, joints, 1);
+	writer.setTwistBlendWeights(0, blend, 1);
+}
+
+
 // A body of two joints, the root turned as Unreal's is, -90 degrees about X, and the pelvis a metre
 // along the root's Z turned back, so it stands a metre up, unturned; its mesh a quad under the pelvis,
 // one corner weighed to both. A head whose root is the pelvis again, as a MetaHuman's head DNA repeats
@@ -2278,6 +2299,18 @@ TEST_CASE(
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - tracks: []\n");
 	CHECK(Mentions(fixture.Run().refusals, "its clips are not each a name and a list of tracks"));
 
+	// A clip with no track is refused, alone and beside a clip with one.
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: empty\n    tracks: []\n");
+	CHECK(Mentions(fixture.Run().refusals, "its clips have empty, which keys no control"));
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: talk\n    tracks:\n"
+	    "      - {control: CTRL_expressions.jawOpen, times: [0, 1], values: [0, 1]}\n"
+	    "  - name: empty\n    tracks: []\n");
+	CHECK(Mentions(fixture.Run().refusals, "its clips have empty, which keys no control"));
+
 	// Wrinkle regions for a mesh neither DNA has, or named for a map neither has, are refused.
 	WriteText(
 	    person / "person.metahuman.yaml",
@@ -2291,6 +2324,42 @@ TEST_CASE(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  head: x\n");
 	CHECK(Mentions(fixture.Run().refusals, "wrinkleRegions are not a map of mesh names to lists"));
+}
+
+
+TEST_CASE("A clip that does not key a quaternion's w leaves it at 1, where the rig starts it")
+{
+	const Fixture fixture{"metahuman-clips-identity"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(
+	    person,
+	    "clips:\n  - name: tilt\n    tracks:\n"
+	    "      - {control: j1.qw, times: [0, 1], values: [0.5, 0.5]}\n"
+	    "  - name: talk\n    tracks:\n"
+	    "      - {control: CTRL_expressions.jawOpen, times: [0, 1], values: [0, 1]}\n",
+	    WriteTwistRig);
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.empty());
+	const Animation::Rig rig = Animation::ReadGltfRig(*Animation::ModelFile::Parse(
+	    Read(fixture.output / "models" / "person" / "person.glb"), "person.glb"));
+	const auto head = std::ranges::find_if(
+	    rig.meshes, [](const Animation::RigMesh &mesh) { return !mesh.shapes.empty(); });
+	REQUIRE(head != rig.meshes.end());
+	const auto shape =
+	    static_cast<std::size_t>(std::ranges::find(head->shapes, "ctrl.j1.qw") - head->shapes.begin());
+	REQUIRE(shape < head->shapes.size());
+	const Animation::Clip *pTalk = Animation::FindClip(rig.clips, "talk");
+	const Animation::Clip *pTilt = Animation::FindClip(rig.clips, "tilt");
+	REQUIRE(pTalk != nullptr);
+	REQUIRE(pTilt != nullptr);
+	const auto weight = [&](const Animation::Clip &clip)
+	{
+		const auto track = std::ranges::find(clip.tracks, shape, &Animation::Track::shape);
+		REQUIRE(track != clip.tracks.end());
+		return track->values.front().x;
+	};
+	CHECK(weight(*pTalk) == doctest::Approx(1.0f));
+	CHECK(weight(*pTilt) == doctest::Approx(0.5f));
 }
 
 

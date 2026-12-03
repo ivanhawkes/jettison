@@ -63,6 +63,11 @@ constexpr std::size_t kTranslationAttributes = 3;
 const dna::DataLayer kRigLayers = dna::DataLayer::RBFBehavior | dna::DataLayer::TwistSwingBehavior |
                                   dna::DataLayer::JointBehaviorMetadata;
 
+// What the model's cook reads of a DNA: its geometry, and the twists' and solvers' quaternion inputs,
+// whose controls a clip that does not key them leaves at the identity (Builder::AddClips).
+const dna::DataLayer kModelLayers =
+    dna::DataLayer::Geometry | dna::DataLayer::RBFBehavior | dna::DataLayer::TwistSwingBehavior;
+
 // Every view starts on a word, the alignment of every component type written here.
 constexpr std::size_t kWordBytes = 4;
 
@@ -169,6 +174,10 @@ std::vector<MetaHumanClip> ReadClips(const YAML::Node &node, const std::string &
 				    std::format(
 				        "have {}, whose times are not a value each, not negative and rising", where));
 		}
+
+		// A clip keys no time without a track, so one with none has no length to cook.
+		if (clip.tracks.empty())
+			throw refuse(std::format("have {}, which keys no control", clip.name));
 	}
 	return clips;
 }
@@ -476,7 +485,9 @@ class Builder
 	// The controls the clips key as channels on the mesh, ctrl.<control>, targets with no view after
 	// its shapes, in name order, and each clip as a weights channel on its node, which is the mesh's
 	// own index as the mesh nodes come first (MetaHumanGlb).
-	void AddClips(std::size_t mesh, const std::vector<MetaHumanClip> &clips)
+	void AddClips(
+	    std::size_t mesh, const std::vector<MetaHumanClip> &clips,
+	    const std::set<std::string, std::less<>> &quaternionWs)
 	{
 		std::set<std::string, std::less<>> controls;
 		for (const MetaHumanClip &clip : clips)
@@ -500,6 +511,16 @@ class Builder
 			primitive.targets.push_back({{"POSITION", m_asset.accessors.size() - 1}});
 			names.push_back(std::string{Geometry::kControlShapePrefix} + control);
 		}
+
+		// What a clip that does not key a control holds it at: where the rig starts it, 1 for a
+		// quaternion's w and 0 for the rest (Animation::ControlRigState::ResetControls), as the
+		// playback drives every control a clip's channel covers.
+		std::vector<float> rest(names.size(), 0.0f);
+		for (const std::string &control : controls)
+			if (quaternionWs.contains(control))
+				rest
+				    [shapes + static_cast<std::size_t>(
+				                  std::distance(controls.begin(), controls.find(control)))] = 1.0f;
 		for (const MetaHumanClip &clip : clips)
 		{
 			std::vector<float> times;
@@ -508,7 +529,10 @@ class Builder
 			std::ranges::sort(times);
 			const auto [first, last] = std::ranges::unique(times);
 			times.erase(first, last);
-			std::vector<float> weights(times.size() * names.size(), 0.0f);
+			std::vector<float> weights;
+			weights.reserve(times.size() * names.size());
+			for (std::size_t key = 0; key < times.size(); ++key)
+				weights.insert(weights.end(), rest.begin(), rest.end());
 			for (const MetaHumanTrack &track : clip.tracks)
 			{
 				const auto target = shapes + static_cast<std::size_t>(std::distance(
@@ -1000,8 +1024,8 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 std::vector<std::byte> MetaHumanGlb(
     const MetaHumanSource &source, const fs::path &directory, const std::string &path)
 {
-	const Dna body{directory / source.body, source.body, dna::DataLayer::Geometry};
-	const Dna head{directory / source.head, source.head, dna::DataLayer::Geometry};
+	const Dna body{directory / source.body, source.body, kModelLayers};
+	const Dna head{directory / source.head, source.head, kModelLayers};
 	Builder builder{path};
 
 	// Materials in name order, as the cook lists the model's.
@@ -1052,9 +1076,15 @@ std::vector<std::byte> MetaHumanGlb(
 
 	// The clips' controls are the DNAs' raw controls, on the head's first mesh, its finest.
 	std::set<std::string, std::less<>> controls;
+	std::set<std::string, std::less<>> quaternionWs;
 	for (const Dna *pFile : {&body, &head})
+	{
 		for (std::uint16_t control = 0; control < (*pFile)->getRawControlCount(); ++control)
 			controls.emplace(Text((*pFile)->getRawControlName(control)));
+		for (const std::size_t control : Animation::QuaternionWControls(**pFile))
+			quaternionWs.emplace(
+			    Text((*pFile)->getRawControlName(static_cast<std::uint16_t>(control))));
+	}
 	for (const MetaHumanClip &clip : source.clips)
 		for (const MetaHumanTrack &track : clip.tracks)
 			if (!controls.contains(track.control))
@@ -1064,7 +1094,7 @@ std::vector<std::byte> MetaHumanGlb(
 				        "its clip {} keys {}, a control neither DNA has", clip.name, track.control));
 	if (!source.clips.empty() && headMesh == builder.MeshCount())
 		throw Error(path, std::format("its clips key a head with no mesh: {}", source.head));
-	builder.AddClips(headMesh, source.clips);
+	builder.AddClips(headMesh, source.clips, quaternionWs);
 	return builder.Export(
 	    fs::path{path}.filename().string().substr(
 	        0, fs::path{path}.filename().string().size() - kMetaHumanExtension.size()));

@@ -12,6 +12,11 @@
 #include <string_view>
 #include <vector>
 
+namespace dna
+{
+class Reader;
+}
+
 namespace Jettison::Resource
 {
 class ResourceManager;
@@ -86,6 +91,11 @@ class ControlRig
 
 	std::unique_ptr<Impl> m_pImpl;
 };
+
+// A DNA's raw controls, by index, that are a quaternion input's w, which ControlRigState starts at 1
+// where the rest start at 0: those of its solvers' poses' inputs, twists and swings. Read the DNA to
+// RBFBehavior and TwistSwingBehavior at least; the cook gives a clip's absent controls these.
+std::vector<std::size_t> QuaternionWControls(const dna::Reader &reader);
 
 // One character's controls on a control rig, at a level, and what they last evaluated to. Every
 // control starts at 0, but for a quaternion a solver or a twist reads (a joint's rotation from its

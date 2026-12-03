@@ -403,7 +403,9 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   `head_lod0_mesh`, `eyeLeft`, `teeth`, `body`); a mesh it does not name binds none. Its clips,
   until a MetaHuman's controls are keyed in Blender, key its rigs' raw controls by name, each a value
   at each of its times, linearly between ([J81b](#riglogic-in-the-engine)): each control they key is a
-  channel, `ctrl.<control>`, on the head's finest mesh, and each clip a weights track on it. The DNA
+  channel, `ctrl.<control>`, on the head's finest mesh, and each clip a weights track on it, a control
+  the clip does not key held where the rig starts it (0, a quaternion input's w 1); a clip with no
+  track is refused. The DNA
   files are its references, in its cook key, with no outputs of their own; it cooks to `<name>.glb`,
   and from there on as any model does (`Cook::MetaHumanGlb`).
 

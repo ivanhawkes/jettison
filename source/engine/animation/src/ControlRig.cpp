@@ -248,6 +248,23 @@ glm::quat Quaternion(const float *pValues)
 } // namespace
 
 
+std::vector<std::size_t> QuaternionWControls(const dna::Reader &reader)
+{
+	std::vector<std::size_t> controlWs;
+	for (std::uint16_t solver = 0; solver < reader.getRBFSolverCount(); ++solver)
+	{
+		const auto controls = reader.getRBFSolverRawControlIndices(solver);
+		for (std::size_t at = kQuaternionW; at < controls.size(); at += kQuaternionControls)
+			controlWs.push_back(controls[at]);
+	}
+	for (std::uint16_t twist = 0; twist < reader.getTwistCount(); ++twist)
+		controlWs.push_back(reader.getTwistInputControlIndices(twist)[kQuaternionW]);
+	for (std::uint16_t swing = 0; swing < reader.getSwingCount(); ++swing)
+		controlWs.push_back(reader.getSwingInputControlIndices(swing)[kQuaternionW]);
+	return controlWs;
+}
+
+
 struct ControlRig::Impl
 {
 	pma::ScopedPtr<rl4::RigLogic> pRigLogic;
@@ -325,16 +342,7 @@ std::shared_ptr<const ControlRig> ControlRig::Read(
 		pImpl->drivenJoints.push_back(std::move(driven));
 	}
 
-	for (std::uint16_t solver = 0; solver < reader.getRBFSolverCount(); ++solver)
-	{
-		const auto controls = reader.getRBFSolverRawControlIndices(solver);
-		for (std::size_t at = kQuaternionW; at < controls.size(); at += kQuaternionControls)
-			pImpl->quaternionWs.push_back(controls[at]);
-	}
-	for (std::uint16_t twist = 0; twist < reader.getTwistCount(); ++twist)
-		pImpl->quaternionWs.push_back(reader.getTwistInputControlIndices(twist)[kQuaternionW]);
-	for (std::uint16_t swing = 0; swing < reader.getSwingCount(); ++swing)
-		pImpl->quaternionWs.push_back(reader.getSwingInputControlIndices(swing)[kQuaternionW]);
+	pImpl->quaternionWs = QuaternionWControls(reader);
 	return std::shared_ptr<const ControlRig>{new ControlRig{std::move(pImpl)}};
 }
 

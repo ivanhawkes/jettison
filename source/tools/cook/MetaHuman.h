@@ -68,7 +68,7 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // but the name; and its clips, each control they key a channel on the head's first
 // mesh, ctrl.<control> (Geometry::kControlShapePrefix), a target with no view after its shapes, in
 // name order, and each clip a weights channel on that mesh's node keying every target at every time
-// one of its tracks keys, linearly, its shapes at 0 and a control it does not key at 0. The DNA's axes
+// one of its tracks keys, linearly, its shapes at 0 and a control it does not key where the rig starts it (0, a quaternion's w 1). The DNA's axes
 // are converted to glTF's by the DNA library and its centimetres to metres. The same files give the
 // same bytes.
 //
