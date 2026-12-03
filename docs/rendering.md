@@ -944,9 +944,12 @@ presentation time. A frame shown whole begins it whole, a change of `fade_in` re
 stands, and a texture given fewer levels takes them at once. The clamp rides in the slot's word of
 the material's block, above the element, in 256ths of a level (`MaterialCache::SlotWord`,
 `material_block.glsl`'s `MaterialTextureMinLod`), so it needs no binding of its own:
-`MaterialTexture` raises the level the device would take to it by a bias (`textureQueryLod`), so the
-filtering is the device's own, anisotropy and all, and `MaterialTextureGrad` stretches its
-derivatives to it. A slot with no clamp samples as it always has. A draw wants a level finer than it
+`MaterialTexture` raises the level the device would take (`textureQueryLod`) to it by stretching the
+derivatives by the levels between (`textureGrad`), so the filtering is the device's own, anisotropy
+and all; `MaterialTextureGrad` stretches its own from the level a device filtering at 16x would take,
+which none takes finer. A bias would be held to `maxSamplerLodBias` (15 on the RTX 5060 Ti and 5070
+Ti, 16 on lavapipe), short of what a strong magnification needs, and a footprint of none (constant
+coordinates) has no level to raise, so it is sampled at the clamp itself (`textureLod`). A slot with no clamp samples as it always has. A draw wants a level finer than it
 samples (`kStreamedLevelMargin`), so the clamp passes what most of its pixels sample before the fade
 ends, and a material sharpens in the fade's earlier part. A fade is not streaming: a fixed-step run's
 clock runs through it.
