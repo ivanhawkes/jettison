@@ -24,7 +24,7 @@ if(JETTISON_BUILD_TESTS)
 	target_compile_definitions(jettison_cook_tests PRIVATE
 		JETTISON_COOK_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 	target_link_libraries(jettison_cook_tests PRIVATE
-		jettison_cook_tree Jettison::Physics Jettison::Core fastgltf glm ktx openriglogic_dna stb
+		jettison_cook_tree Jettison::Animation Jettison::Physics Jettison::Core fastgltf glm ktx openriglogic_dna stb
 		yaml-cpp::yaml-cpp doctest::doctest_with_main jettison_warnings)
 	set_target_properties(jettison_cook_tests PROPERTIES FOLDER "Test")
 	add_test(NAME cook COMMAND jettison_cook_tests)

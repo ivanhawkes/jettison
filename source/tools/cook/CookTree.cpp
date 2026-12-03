@@ -60,6 +60,11 @@ constexpr std::string_view kTextureOutputExtension = ".ktx2";
 
 constexpr std::string_view kMeshletsOutputExtension = ".meshlets";
 
+// A MetaHuman's outputs after its model's three (MetaHumanRig).
+constexpr std::size_t kHeadRigOutput = 3;
+
+constexpr std::size_t kBodyRigOutput = 4;
+
 // A model's collision file is at its path with collision/ for models/ and this extension
 // (docs/physics.md, "A model's collision shape"); one outside models/ is under collision/ whole.
 constexpr std::string_view kCollisionExtension = ".collision";
@@ -918,6 +923,10 @@ class TreeCook
 				    Kind::Model,
 				    {WithExtension(model, kModelOutputExtension), CollisionPath(model),
 				     WithExtension(model, kMeshletsOutputExtension)}};
+				if (IsMetaHuman(path))
+					source.outputs.insert(
+					    source.outputs.end(), {WithExtension(model, kHeadRigExtension),
+					                           WithExtension(model, kBodyRigExtension)});
 			}
 			else if (HasExtension(path, kImageExtensions))
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
@@ -1133,19 +1142,29 @@ class TreeCook
 	};
 
 
-	// The model's collision and meshlet files are written before its GLB, which names the cook key the
-	// meshlet file repeats, so a reader that finds the GLB finds the others whole
-	// (docs/dense-geometry-and-ray-tracing.md, "The pair").
+	// The model's collision and meshlet files, and a MetaHuman's rigs, are written before its GLB,
+	// which names the cook key the meshlet file repeats, so a reader that finds the GLB finds the
+	// others whole (docs/dense-geometry-and-ray-tracing.md, "The pair").
 	ModelOutputs CookModel(
 	    const Source &source, const Bytes &bytes, std::span<const SettingsLayer> layers,
 	    const std::string &key) const
 	{
 		const Settings settings = ReadSettings(layers);
 		const fs::path directory = (m_source / source.path).parent_path();
-		const Bytes converted =
-		    IsMetaHuman(source.path)
-		        ? MetaHumanGlb(ReadMetaHumanSource(AsText(bytes), source.path), directory, source.path)
-		        : Bytes{};
+		const std::optional<MetaHumanSource> metaHuman =
+		    IsMetaHuman(source.path) ? std::optional{ReadMetaHumanSource(AsText(bytes), source.path)}
+		                             : std::nullopt;
+		const Bytes converted = metaHuman ? MetaHumanGlb(*metaHuman, directory, source.path) : Bytes{};
+		std::vector<std::pair<std::string, Bytes>> rigs;
+		if (metaHuman)
+		{
+			rigs.emplace_back(
+			    source.outputs[kHeadRigOutput],
+			    MetaHumanRig(directory / metaHuman->head, metaHuman->head, source.path));
+			rigs.emplace_back(
+			    source.outputs[kBodyRigOutput],
+			    MetaHumanRig(directory / metaHuman->body, metaHuman->body, source.path));
+		}
 
 		// A MetaHuman's glTF is read by its GLB's name, which the reader takes by its extension.
 		const auto pFile = IsMetaHuman(source.path)
@@ -1217,6 +1236,8 @@ class TreeCook
 		Core::WriteFileDurably(
 		    m_output / collision, Physics::WriteCollisionFile(Bake::CollisionShape(*pFile), collision));
 		Core::WriteFileDurably(m_output / meshlets, meshletFile);
+		for (const auto &[path, rig] : rigs)
+			Core::WriteFileDurably(m_output / path, rig);
 		for (const auto &[path, material] : filledMaterials)
 			Core::WriteFileDurably(m_output / path, CookedMaterial(material));
 		Core::WriteFileDurably(m_output / source.outputs[0], model);

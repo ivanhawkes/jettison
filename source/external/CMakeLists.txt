@@ -276,7 +276,7 @@ FetchContent_MakeAvailable(fastgltf)
 # MetaHuman's DNA, behind the cook's MetaHuman.cpp (J76, docs/characters.md): Epic's OpenRigLogic, MIT
 # (its LICENSE, read 2026-12-02), the reader of the format Epic wrote, which knows every version of it
 # (2.1 to 2.8 on this branch; a MetaHuman from Unreal 5.9's beta writes 2.5 for the head, 2.8 for the
-# body) and converts its axes; RigLogic itself joins it with J81. The 5.8 branch, which Epic calls
+# body) and converts its axes; RigLogic itself, below, joined it with J81a. The 5.8 branch, which Epic calls
 # production-ready (main is experimental), at its newest commit. Its own CMake writes headers into its
 # source tree and adds install, uninstall and packaging targets, so the DNA library and the four it
 # stands on (pma, trio, status, and terse and tdm, header-only) are built from its sources here instead.
@@ -295,6 +295,19 @@ file(GLOB_RECURSE openriglogic_dna_sources CONFIGURE_DEPENDS
 add_library(openriglogic_dna STATIC EXCLUDE_FROM_ALL ${openriglogic_dna_sources})
 target_include_directories(openriglogic_dna SYSTEM PUBLIC "${openriglogic_SOURCE_DIR}/include")
 target_include_directories(openriglogic_dna PRIVATE "${openriglogic_SOURCE_DIR}/src")
+
+# RigLogic itself, behind animation's ControlRig.cpp (J81, docs/characters.md): a MetaHuman's controls
+# into joints, shapes and wrinkle-map weights, from the same checkout. Scalar alone, as its own build is
+# without RL_BUILD_WITH_SSE or _AVX, so its results do not hang on the CPU it runs on; a vectorised
+# build is J81's to measure. Every rotation order its own build defaults to, so a DNA of any order
+# evaluates; the cook converts a MetaHuman's to xyz.
+file(GLOB_RECURSE openriglogic_sources CONFIGURE_DEPENDS "${openriglogic_SOURCE_DIR}/src/riglogic/*.cpp")
+add_library(openriglogic STATIC EXCLUDE_FROM_ALL ${openriglogic_sources})
+target_include_directories(openriglogic PRIVATE "${openriglogic_SOURCE_DIR}/src")
+target_compile_definitions(openriglogic PRIVATE
+	RL_BUILD_WITH_XYZ_ROTATION_ORDER RL_BUILD_WITH_XZY_ROTATION_ORDER RL_BUILD_WITH_YXZ_ROTATION_ORDER
+	RL_BUILD_WITH_YZX_ROTATION_ORDER RL_BUILD_WITH_ZXY_ROTATION_ORDER RL_BUILD_WITH_ZYX_ROTATION_ORDER)
+target_link_libraries(openriglogic PUBLIC openriglogic_dna)
 
 # Unit tests: every engine module's suite links doctest_with_main, and the dependency probe links
 # doctest. Fetched in every tree, planned dependencies or not, because the headless trees run the

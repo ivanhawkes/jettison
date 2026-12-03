@@ -1,6 +1,7 @@
 #include "MetaHuman.h"
 
 #include <dna/BinaryStreamReader.h>
+#include <dna/BinaryStreamWriter.h>
 #include <dna/Reader.h>
 #include <fastgltf/core.hpp>
 #include <glm/glm.hpp>
@@ -23,6 +24,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/animation/ControlRig.h>
 #include <jettison/core/Log.h>
 #include <jettison/geometry/MaterialValues.h>
 
@@ -47,6 +49,16 @@ constexpr std::string_view kLevelMark = "_lod";
 // A joint of the DNA that a level's skin does not hold; a skin holds at most the DNA's joints, which
 // its 16-bit indices number below this, so no skin's own index is this.
 constexpr std::uint16_t kNotInSkin = std::numeric_limits<std::uint16_t>::max();
+
+// A joint's attributes in a DNA's joint groups, its translation's three first.
+constexpr std::size_t kDnaJointAttributes = 9;
+
+constexpr std::size_t kTranslationAttributes = 3;
+
+// What the engine evaluates of a DNA (Animation::ControlRig): its behaviour, its correctives' solvers
+// and twists, and each joint's representations. The machine-learned behaviour is read to be refused.
+const dna::DataLayer kRigLayers = dna::DataLayer::RBFBehavior | dna::DataLayer::TwistSwingBehavior |
+                                  dna::DataLayer::JointBehaviorMetadata;
 
 // Every view starts on a word, the alignment of every component type written here.
 constexpr std::size_t kWordBytes = 4;
@@ -80,11 +92,11 @@ bool Finite(const glm::vec3 &value)
 }
 
 
-// The DNA, read to every level's geometry in glTF's axes and rotation order, closed with it.
+// The DNA, read to the layer given in glTF's axes and rotation order, closed with it.
 class Dna
 {
   public:
-	Dna(const fs::path &file, std::string name) : m_name{std::move(name)}
+	Dna(const fs::path &file, std::string name, dna::DataLayer layer) : m_name{std::move(name)}
 	{
 		// The library asserts, rather than refuse, on a file it cannot open (OpenRigLogic 5.8, its
 		// status registry, found 2026-12-02), so one it cannot is refused first.
@@ -96,7 +108,7 @@ class Dna
 		    file.string().c_str(), dna::FileStream::AccessMode::Read,
 		    dna::FileStream::OpenMode::Binary);
 		dna::Configuration config;
-		config.layer = dna::DataLayer::Geometry;
+		config.layer = layer;
 		config.coordinateSystemTransformPolicy = dna::CoordinateSystemTransformPolicy::Transform;
 		config.coordinateSystem = {dna::Direction::left, dna::Direction::up, dna::Direction::front};
 		config.rotationSequence = dna::RotationSequence::xyz;
@@ -124,6 +136,12 @@ class Dna
 	const std::string &Name() const
 	{
 		return m_name;
+	}
+
+
+	const dna::BinaryStreamReader &Binary() const
+	{
+		return *m_pReader;
 	}
 
   private:
@@ -752,8 +770,8 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 std::vector<std::byte> MetaHumanGlb(
     const MetaHumanSource &source, const fs::path &directory, const std::string &path)
 {
-	const Dna body{directory / source.body, source.body};
-	const Dna head{directory / source.head, source.head};
+	const Dna body{directory / source.body, source.body, dna::DataLayer::Geometry};
+	const Dna head{directory / source.head, source.head, dna::DataLayer::Geometry};
 	Builder builder{path};
 
 	// Materials in name order, as the cook lists the model's.
@@ -783,5 +801,69 @@ std::vector<std::byte> MetaHumanGlb(
 	return builder.Export(
 	    fs::path{path}.filename().string().substr(
 	        0, fs::path{path}.filename().string().size() - kMetaHumanExtension.size()));
+}
+
+
+std::vector<std::byte> MetaHumanRig(
+    const fs::path &file, const std::string &name, const std::string &path)
+{
+	const auto refuse = [&](std::string_view what)
+	{ return Error(path, std::format("{}: {}", name, what)); };
+	const Dna source{file, name, kRigLayers | dna::DataLayer::MachineLearnedBehavior};
+	const dna::Reader &reader = *source;
+	if (reader.getMLControlCount() != 0 || reader.getNeuralNetworkCount() != 0)
+		throw refuse("it has machine-learned behaviour, which the engine does not evaluate");
+
+	auto pStream = pma::makeScoped<trio::MemoryStream>();
+	{
+		auto pWriter = pma::makeScoped<dna::BinaryStreamWriter>(pStream.get());
+		pWriter->setFrom(&source.Binary(), kRigLayers);
+		if (reader.getTranslationUnit() == dna::TranslationUnit::cm)
+		{
+			const auto xs = reader.getNeutralJointTranslationXs();
+			const auto ys = reader.getNeutralJointTranslationYs();
+			const auto zs = reader.getNeutralJointTranslationZs();
+			if (ys.size() != xs.size() || zs.size() != xs.size() || xs.size() != reader.getJointCount())
+				throw refuse("its neutral pose is not one a joint");
+			std::vector<dna::Vector3> translations;
+			translations.reserve(xs.size());
+			for (std::size_t joint = 0; joint < xs.size(); ++joint)
+				translations.push_back(
+				    {xs[joint] * kMetresPerCentimetre, ys[joint] * kMetresPerCentimetre,
+				     zs[joint] * kMetresPerCentimetre});
+			pWriter->setNeutralJointTranslations(
+			    translations.data(), static_cast<std::uint16_t>(translations.size()));
+
+			// A group's values are a row an output, a column an input.
+			for (std::uint16_t group = 0; group < reader.getJointGroupCount(); ++group)
+			{
+				const auto rows = reader.getJointGroupOutputIndices(group);
+				const std::size_t columns = reader.getJointGroupInputIndices(group).size();
+				const auto groupValues = reader.getJointGroupValues(group);
+				if (groupValues.size() != rows.size() * columns)
+					throw refuse(
+					    std::format(
+					        "joint group {}'s values are not its rows times its columns", group));
+				std::vector<float> values(groupValues.begin(), groupValues.end());
+				for (std::size_t row = 0; row < rows.size(); ++row)
+					if (rows[row] % kDnaJointAttributes < kTranslationAttributes)
+						for (std::size_t column = 0; column < columns; ++column)
+							values[row * columns + column] *= kMetresPerCentimetre;
+				pWriter->setJointGroupValues(
+				    group, values.data(), static_cast<std::uint32_t>(values.size()));
+			}
+			pWriter->setTranslationUnit(dna::TranslationUnit::m);
+		}
+		pWriter->write();
+	}
+	if (!dna::Status::isOk())
+		throw refuse(std::format("its rig was not written: {}", dna::Status::get().message));
+	std::vector<std::byte> bytes(pStream->size());
+	pStream->open();
+	pStream->read(reinterpret_cast<char *>(bytes.data()), bytes.size());
+
+	// One rule, the engine's: a rig it would refuse is refused here.
+	Animation::ControlRig::Read(bytes, std::format("{}: {}", path, name));
+	return bytes;
 }
 } // namespace Jettison::Cook

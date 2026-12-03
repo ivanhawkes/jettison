@@ -83,6 +83,7 @@ had been going to replay only what Blender baked.
 | Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](history.md#j54)) | `animation/Clip.h`, `animation/Rig.h` |
 | Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](history.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
 | Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
+| Control rigs | A MetaHuman's rig, cooked beside its model and evaluated by Epic's RigLogic into joints, shape weights and wrinkle-map weights; nothing drives one in the frame yet ([J81a](history.md#j81a)) | `animation/ControlRig.h`, [RigLogic in the engine](#riglogic-in-the-engine) |
 
 ## Facts checked
 
@@ -437,6 +438,46 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, and its face with `jaw_open` weighed, on
   lavapipe; nothing of it is committed.
+
+### RigLogic in the engine
+
+Built in [J81a](#j81-riglogic-and-dna-in-the-engine) on 2026-12-03: a MetaHuman's rig cooked beside
+its model, read and evaluated in `animation`. What drives it each frame is J81b's.
+
+- **What the cook keeps.** For each of its DNA files, `<name>.head.rig` and `<name>.body.rig` beside
+  `<name>.glb`, written before it (`Cook::MetaHumanRig`): the DNA's definition, behaviour, RBF
+  solvers, twists and swings and its joints' representations, in Epic's binary DNA format, which is
+  what RigLogic reads; a format of the engine's own would only copy it. Its axes are converted to
+  glTF's by the DNA library as the model's are (joint deltas, the RBF poses' quaternions, twist
+  axes), and its translations from centimetres to metres (the neutral pose and the joint groups'
+  translation rows); its rotations stay in degrees, which RigLogic reads by the file's unit. Its
+  joints and shape channels are named as the model's, from the same file. A DNA with machine-learned
+  behaviour is refused, since the engine does not load it (Betty's have none). The RBF poses' joint
+  outputs, which RigLogic does not read and the library writes no setter for, are kept in centimetres.
+- **What the engine reads.** `Animation::ControlRig::Read` checks what RigLogic would follow
+  ([what a loader checks](files-and-mods.md#what-a-loader-checks)) and makes one RigLogic, shared by
+  the characters it drives, each with a `ControlRigState`: raw controls by name
+  (`CTRL_expressions.jawOpen`, and a solver's input quaternion as `neck_01.qx` to `.qw`), a level,
+  and `Evaluate`, which gives the joints the rig drives at that level as local transforms (the
+  neutral plus the delta, the rotation the neutral's times the delta's, as Epic's example composes
+  them), the shape channels' weights and the animated maps' weights, by name. The cook reads each rig
+  it writes with the same reader, so a rig the engine would refuse is not cooked.
+- **Choices.** RigLogic scalar and in floats, so a result does not hang on the CPU; the same bits
+  whatever order or thread characters evaluate in. Rotations asked as quaternions, so no Euler order
+  is applied twice. Every raw control starts at 0, but the w of each solver's and twist's input
+  quaternion at 1: the input is a joint's rotation from its neutral, as both of Betty's DNAs give
+  their RBF poses' `default` as the identity (read 2026-12-03). The face board's GUI controls are
+  not mapped: a clip keys raw controls, as Unreal's animation curves do.
+- **Measured on Betty** (2026-12-03, a Debug build): the head has 263 raw controls (251 expressions
+  and the 12 quaternion inputs of its one RBF solver, the neck's, of 38 poses), 545 correctives
+  (PSD), 870 joints of which 840 are driven at the finest level, 782 shape channels, 82 animated
+  maps and 8 levels; its rig is 4.2 MB, read in 70 ms. The body has 176 raw controls, all the
+  quaternion inputs of 72 RBF solvers (215 poses), 8 twists and 8 swings, and 342 joints, 258 driven
+  at the finest level, and no shapes or maps; its rig is 82 KB. `jawOpen` at 1 moves 668 of the
+  head's joints, up to 6 cm (under the chin) and 25.6 degrees (the jaw line), and weighs `jaw_open`
+  and two maps, `head_wm1_normal.head_wm1_jawOpen` and `head_cm1_color.head_wm1_jawOpen`. An
+  evaluation takes 0.29 ms for the head and 0.02 ms for the body on one thread, RigLogic unoptimised;
+  a Release build's is J81b's to record.
 
 ### The deform pass
 
@@ -825,6 +866,34 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 ### J81. RigLogic and DNA in the engine
 
+- **Progress.** 2026-12-03: J81a done ([history](history.md#j81a)). Left: J81b to J81e.
+- **Steps**, planned 2026-12-03, each useful and complete on its own:
+  - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
+    RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
+    glTF's axes and metres; `Animation::ControlRig` evaluating controls into joints, shape weights
+    and wrinkle-map weights. *Exit criterion, met:* the animation suite evaluates a DNA it writes
+    (two controls, a corrective, two levels) into the joints, shapes and maps expected, to the same
+    bits in either order and on two threads, and refuses one with an index past its joints; the cook
+    suite cooks a MetaHuman's rigs, in metres, and evaluates them; Betty's cook and evaluate outside
+    the gate.
+  - **J81b. A character driven by its controls.** A MetaHuman's rigs loaded with its model, by its
+    name; its controls in clips as `ctrl.<name>` channels and set by name from code, the console,
+    tags and lip sync; each frame, per character on the worker pool and at the level drawn, the
+    driven joints written onto the pose by name, the shapes' weights onto the mesh nodes' and the
+    maps' weights onto the wrinkle regions, and the solvers' and twists' input quaternions taken from
+    the pose. *Exit criterion:* the animation and scene suites drive a generated rig from a clip;
+    Betty driven by a clip of controls in `scripts/metahuman-check.sh`, a frame captured, which
+    closes [J76](#j76-a-metahuman-through-the-pipeline); the CPU time a head a frame recorded on the
+    3900X, Release, for one head and for many on the workers.
+  - **J81c. The deform pass reading only what is weighed.** J76's finding: one weighed shape costs
+    what all 737 of Betty's head's do, as the pass reads every delta of a vertex. *Exit criterion:*
+    Betty's deform cost with RigLogic's few dozen shapes weighed recorded beside J76's 0.72 ms; the
+    reference views unchanged.
+  - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
+    outside the gate; it needs values the user exports from Unreal ([waiting on
+    you](roadmap.md#waiting-on-you)).
+  - **J81e. A model edited in Blender checked against its DNA.** Its joint, shape and wrinkle-map
+    names against the DNA's rig, a mismatch refused by name.
 - **Delivers.**
   - Epic's OpenRigLogic (MIT, its `5.8` branch, no third-party dependency) through `source/external`: its DNA library came in with J76, RigLogic joins it; its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
   - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name.

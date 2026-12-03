@@ -9,6 +9,7 @@
 
 #include <dna/BinaryStreamReader.h>
 #include <dna/BinaryStreamWriter.h>
+#include <riglogic/RigLogic.h>
 
 #include <GLFW/glfw3.h>
 #include <enet/enet.h>
@@ -127,11 +128,13 @@ TEST_CASE("fastgltf and its simdjson")
 }
 
 
-TEST_CASE("OpenRigLogic's DNA library writes and reads a DNA in memory")
+TEST_CASE("OpenRigLogic's DNA library writes and reads a DNA in memory, and RigLogic evaluates it")
 {
 	auto stream = dna::makeScoped<dna::MemoryStream>();
 	{
 		auto writer = dna::makeScoped<dna::BinaryStreamWriter>(stream.get());
+		writer->setLODCount(1);
+		writer->setRawControlName(0, "jawOpen");
 		writer->setJointName(0, "root");
 		writer->write();
 	}
@@ -142,6 +145,13 @@ TEST_CASE("OpenRigLogic's DNA library writes and reads a DNA in memory")
 	REQUIRE(dna::Status::isOk());
 	REQUIRE(reader->getJointCount() == 1);
 	CHECK(std::string_view{reader->getJointName(0).c_str()} == "root");
+
+	auto rigLogic = rl4::makeScoped<rl4::RigLogic>(reader.get());
+	REQUIRE(rigLogic);
+	auto instance = rl4::makeScoped<rl4::RigInstance>(rigLogic.get());
+	instance->setRawControl(0, 1.0f);
+	rigLogic->calculate(instance.get());
+	CHECK(instance->getRawControl(0) == 1.0f);
 }
 
 

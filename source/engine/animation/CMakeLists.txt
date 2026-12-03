@@ -14,6 +14,7 @@ jettison_add_module(animation
 		include/jettison/animation/ClipFile.h
 		include/jettison/animation/Components.h
 		include/jettison/animation/ControlFile.h
+		include/jettison/animation/ControlRig.h
 		include/jettison/animation/ModelFile.h
 		include/jettison/animation/Playback.h
 		include/jettison/animation/Pose.h
@@ -24,20 +25,25 @@ jettison_add_module(animation
 		src/Clip.cpp
 		src/ClipFile.cpp
 		src/ControlFile.cpp
+		src/ControlRig.cpp
 		src/Playback.cpp
 		src/Pose.cpp
 		src/Rig.cpp
 		src/RigLoader.cpp
 	TESTS
 		tests/AnimationTests.cpp
+		tests/ControlRigTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 	PRIVATE_LIBRARIES
 		fastgltf
+		openriglogic
 )
 
-# The rig loader's test reads the test content's models (source/test/content).
+# The rig loader's test reads the test content's models (source/test/content), and the control rig's
+# writes its DNA with Epic's DNA library.
 if(TARGET jettison_animation_tests)
 	target_compile_definitions(jettison_animation_tests PRIVATE
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
+	target_link_libraries(jettison_animation_tests PRIVATE openriglogic_dna)
 endif()

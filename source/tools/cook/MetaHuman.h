@@ -13,6 +13,12 @@ namespace Jettison::Cook
 // MetaHuman from its DNA"), cooked as a model is, to <name>.glb.
 inline constexpr std::string_view kMetaHumanExtension = ".metahuman.yaml";
 
+// Its head's and its body's rigs (MetaHumanRig), written beside its model, <name>.head.rig and
+// <name>.body.rig, which the engine finds by the model's name.
+inline constexpr std::string_view kHeadRigExtension = ".head.rig";
+
+inline constexpr std::string_view kBodyRigExtension = ".body.rig";
+
 // What a MetaHuman's source file names: its body's and its head's DNA, by paths relative to it, and the
 // material each of its meshes binds, by the mesh's name in the DNA less its level (head for
 // head_lod0_mesh, eyeLeft, teeth, body), a mesh it does not name binding none.
@@ -53,4 +59,17 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // finite, a normal of no length, and a material its source names for a mesh neither DNA has.
 std::vector<std::byte> MetaHumanGlb(
     const MetaHumanSource &source, const std::filesystem::path &directory, const std::string &path);
+
+// A MetaHuman DNA's rig, as the engine evaluates it with RigLogic (Animation::ControlRig): the DNA's
+// definition, behaviour, RBF solvers, twists and swings and joints' representations, in Epic's binary
+// DNA format, its axes converted to glTF's by the DNA library as MetaHumanGlb's are, and its
+// translations (the joints' neutral pose and its joint groups' translation rows) from centimetres to
+// metres; its rotations stay in the DNA's unit, which RigLogic reads. Its joints and shape channels
+// are named as MetaHumanGlb names the model's. The same file gives the same bytes.
+//
+// Throws std::runtime_error naming path and the DNA (name) for a DNA the library does not read, one
+// with machine-learned behaviour, which the engine does not evaluate, and one whose rig
+// Animation::ControlRig::Read refuses.
+std::vector<std::byte> MetaHumanRig(
+    const std::filesystem::path &file, const std::string &name, const std::string &path);
 } // namespace Jettison::Cook

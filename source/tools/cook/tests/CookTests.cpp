@@ -5,6 +5,7 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <ktx.h>
 #include <unistd.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -34,6 +36,7 @@
 #include "MetaHuman.h"
 #include "Texture.h"
 #include "Watch.h"
+#include <jettison/animation/ControlRig.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
@@ -1776,7 +1779,8 @@ struct DnaMesh
 // The levels are as many as the joint lists.
 void WriteDna(
     const fs::path &path, const std::vector<DnaJoint> &joints, const std::vector<DnaMesh> &meshes,
-    const std::vector<std::vector<std::uint16_t>> &levelJoints)
+    const std::vector<std::vector<std::uint16_t>> &levelJoints,
+    const std::function<void(dna::BinaryStreamWriter &)> &behaviour = {})
 {
 	fs::create_directories(path.parent_path());
 	auto stream = dna::makeScoped<dna::FileStream>(
@@ -1873,17 +1877,45 @@ void WriteDna(
 			writer->setLODBlendShapeChannelMapping(level, level);
 		}
 	}
+	if (behaviour)
+		behaviour(*writer);
 	writer->write();
 	REQUIRE(dna::Status::isOk());
 }
 
 
 // A DNA of one level, every joint listed.
-void WriteDna(const fs::path &path, const std::vector<DnaJoint> &joints, const DnaMesh &mesh)
+void WriteDna(
+    const fs::path &path, const std::vector<DnaJoint> &joints, const DnaMesh &mesh,
+    const std::function<void(dna::BinaryStreamWriter &)> &behaviour = {})
 {
 	std::vector<std::uint16_t> all(joints.size());
 	std::iota(all.begin(), all.end(), std::uint16_t{0});
-	WriteDna(path, joints, {mesh}, {all});
+	WriteDna(path, joints, {mesh}, {all}, behaviour);
+}
+
+
+// A head's behaviour as Unreal writes one, in centimetres and degrees: jawOpen lowers j1, the head's
+// second joint, 2 cm and turns it 10 degrees about X a unit, and weighs jaw_open, its one shape.
+void WriteJawRig(dna::BinaryStreamWriter &writer)
+{
+	writer.setRawControlName(0, "CTRL_expressions.jawOpen");
+	writer.setJointRowCount(90);
+	writer.setJointColumnCount(1);
+	const std::uint16_t in[] = {0};
+	const std::uint16_t out[] = {10, 12};
+	const float values[] = {-2, 10};
+	const std::uint16_t lods[] = {2};
+	const std::uint16_t joints[] = {1};
+	writer.setJointGroupInputIndices(0, in, 1);
+	writer.setJointGroupOutputIndices(0, out, 2);
+	writer.setJointGroupValues(0, values, 2);
+	writer.setJointGroupLODs(0, lods, 1);
+	writer.setJointGroupJointIndices(0, joints, 1);
+	const std::uint16_t shapeLods[] = {1};
+	writer.setBlendShapeChannelInputIndices(in, 1);
+	writer.setBlendShapeChannelOutputIndices(in, 1);
+	writer.setBlendShapeChannelLODs(shapeLods, 1);
 }
 
 
@@ -1893,7 +1925,9 @@ void WriteDna(const fs::path &path, const std::vector<DnaJoint> &joints, const D
 // the body's spine, and nine joints of its own, its triangle's first corner weighed to all ten, a
 // tenth each from 0.19 down to 0.01, and jaw_open moving its third corner a centimetre forward; a
 // fourth corner off its plane gives the collision bake a hull.
-void WriteMetaHuman(const fs::path &directory, const std::string &materials = "")
+void WriteMetaHuman(
+    const fs::path &directory, const std::string &materials = "",
+    const std::function<void(dna::BinaryStreamWriter &)> &headBehaviour = {})
 {
 	WriteDna(
 	    directory / "person-body.dna",
@@ -1920,7 +1954,8 @@ void WriteMetaHuman(const fs::path &directory, const std::string &materials = ""
 	     {ten, {{1, 1.0f}}, {{2, 1.0f}}, {{3, 1.0f}}},
 	     "jaw_open",
 	     {2},
-	     {{0, 0, 1}}});
+	     {{0, 0, 1}}},
+	    headBehaviour);
 	WriteText(
 	    directory / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\n" + materials);
@@ -2091,6 +2126,43 @@ TEST_CASE("A MetaHuman's body and head DNA cook to one model, its joints merged 
 	CHECK(!body.materialIndex);
 }
 
+
+TEST_CASE(
+    "A MetaHuman's head and body rigs cook beside its model, in metres, as the engine evaluates them")
+{
+	const Fixture fixture{"metahuman-rig"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(person, "", WriteJawRig);
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.empty());
+	const fs::path output = fixture.output / "models" / "person";
+	const auto pHead = Animation::ControlRig::Read(Read(output / "person.head.rig"), "person.head.rig");
+	const auto pBody = Animation::ControlRig::Read(Read(output / "person.body.rig"), "person.body.rig");
+	CHECK(pHead->Controls() == std::vector<std::string>{"CTRL_expressions.jawOpen"});
+	CHECK(pHead->Shapes() == std::vector<std::string>{"jaw_open"});
+	CHECK(pHead->Joints().size() == 10);
+	CHECK(pBody->Controls().empty());
+	CHECK(pBody->Joints() == std::vector<std::string>{"root", "pelvis"});
+
+	// j1 stands 5 cm over the pelvis and jawOpen lowers it 2 cm a unit; in metres, and turned about X.
+	Animation::ControlRigState state{pHead};
+	state.SetControl(0, 1.0f);
+	state.Evaluate();
+	REQUIRE(state.Joints().size() == 1);
+	CHECK(state.Joints()[0].joint == 1);
+	CHECK(state.Joints()[0].translation.y == doctest::Approx(0.03f));
+	CHECK(
+	    std::abs(
+	        glm::dot(
+	            state.Joints()[0].rotation, glm::angleAxis(glm::radians(10.0f), glm::vec3{1, 0, 0}))) ==
+	    doctest::Approx(1.0f));
+	CHECK(state.ShapeWeights()[0] == doctest::Approx(1.0f));
+
+	// The same DNA gives the same bytes.
+	CHECK(
+	    Cook::MetaHumanRig(person / "person-head.dna", "person-head.dna", "person.metahuman.yaml") ==
+	    Read(output / "person.head.rig"));
+}
 
 TEST_CASE(
     "A MetaHuman's levels cook to a group of nodes each, with a skin of the joints its level lists")

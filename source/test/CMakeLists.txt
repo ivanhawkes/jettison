@@ -145,7 +145,7 @@ if(JETTISON_PLANNED_DEPENDENCIES)
 		wamr
 		enet
 		sodium
-		openriglogic_dna
+		openriglogic
 		jettison_warnings
 	)
 	set_property(TARGET dependency_probe PROPERTY FOLDER "Test")

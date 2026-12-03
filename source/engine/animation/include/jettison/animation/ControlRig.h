@@ -1,0 +1,125 @@
+#pragma once
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Jettison::Animation
+{
+// A joint a control rig drives at its state's level, by its place in ControlRig::Joints, as its local
+// transform: its neutral pose with the rig's delta over it, the translation and scale added and the
+// rotation the neutral's turned by the delta's (neutral * delta).
+struct DrivenJoint
+{
+	std::size_t joint{};
+	glm::vec3 translation{0.0f};
+	glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+	glm::vec3 scale{1.0f};
+};
+
+// A MetaHuman's rig as Epic's RigLogic evaluates it (docs/characters.md, "RigLogic in the engine"):
+// the behaviour of one of its DNA files, as the cook writes it beside the model it makes of them
+// (Cook::MetaHumanRig), in glTF's axes and metres, turning its controls into joints, blend shape
+// weights and animated maps' (wrinkle maps') weights. Read once and shared by the characters it
+// drives, each with a ControlRigState of its own; nothing in it changes after Read, so states
+// evaluate on any threads at once.
+class ControlRig
+{
+  public:
+	// The rig in a DNA's bytes. Throws std::runtime_error naming path for bytes the DNA library does
+	// not read, and for what RigLogic would follow out of its arrays or assert on: an index past what
+	// the DNA has (a control, a joint's attribute, a shape, a map, a solver, a pose), arrays of one
+	// mapping that differ in length, a joint group's values not its inputs times its outputs, a level's
+	// row count past its rows or levels other than the DNA's in number, a quaternion input not of four
+	// controls, an enumeration value RigLogic does not know, a DNA of no level, and machine-learned
+	// behaviour, which the engine does not load.
+	static std::shared_ptr<const ControlRig> Read(
+	    std::span<const std::byte> bytes, const std::string &path);
+
+	ControlRig(const ControlRig &) = delete;
+
+	ControlRig &operator=(const ControlRig &) = delete;
+
+	~ControlRig();
+
+	// The DNA's raw controls (CTRL_expressions.jawOpen; neck_01.qx for a solver's input), its joints,
+	// its blend shape channels and its animated maps, each in the DNA's order.
+	const std::vector<std::string> &Controls() const;
+
+	const std::vector<std::string> &Joints() const;
+
+	const std::vector<std::string> &Shapes() const;
+
+	const std::vector<std::string> &Maps() const;
+
+	// Its levels of detail, at least one; level 0 the finest.
+	std::uint16_t LevelCount() const;
+
+	std::optional<std::size_t> FindControl(std::string_view name) const;
+
+  private:
+	friend class ControlRigState;
+
+	struct Impl;
+
+	explicit ControlRig(std::unique_ptr<Impl> pImpl);
+
+	std::unique_ptr<Impl> m_pImpl;
+};
+
+// One character's controls on a control rig, at a level, and what they last evaluated to. Every
+// control starts at 0, but for a quaternion a solver or a twist reads (a joint's rotation from its
+// neutral, MetaHuman's RBF poses' "default" being the identity), whose w starts at 1. Not for two
+// threads at once.
+class ControlRigState
+{
+  public:
+	explicit ControlRigState(std::shared_ptr<const ControlRig> pRig);
+
+	ControlRigState(const ControlRigState &) = delete;
+
+	ControlRigState &operator=(const ControlRigState &) = delete;
+
+	~ControlRigState();
+
+	const ControlRig &Rig() const;
+
+	// Not past ControlRig::Controls.
+	void SetControl(std::size_t control, float value);
+
+	float Control(std::size_t control) const;
+
+	// Clamped to the rig's coarsest level.
+	void SetLevel(std::uint16_t level);
+
+	std::uint16_t Level() const;
+
+	// Evaluates the controls at the level into the joints, shape weights and map weights below, which
+	// are the same to the bit for the same controls and level whatever other states evaluate, and
+	// when. Allocates nothing.
+	void Evaluate();
+
+	// The joints the rig drives at the level, in joint order; at their neutral before the first
+	// Evaluate.
+	std::span<const DrivenJoint> Joints() const;
+
+	// By ControlRig::Shapes and ControlRig::Maps, 0 for one not evaluated at the level; a map's weight
+	// is from 0 to 1.
+	std::span<const float> ShapeWeights() const;
+
+	std::span<const float> MapWeights() const;
+
+  private:
+	struct Impl;
+
+	std::unique_ptr<Impl> m_pImpl;
+};
+} // namespace Jettison::Animation

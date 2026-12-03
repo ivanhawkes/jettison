@@ -47,6 +47,9 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **A MetaHuman's controls keyed in Blender.** An add-on that evaluates its rig there (Poly Hammer's
   DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
+- **Unreal's values for J81d.** Betty's joints' local transforms and shape weights as Unreal evaluates
+  them at a few settings of her controls, exported, so the engine's RigLogic is checked against them
+  ([J81](characters.md#j81-riglogic-and-dna-in-the-engine)).
 - **Whether to cross-review the batches of 2026-12-03**: J21's sound ranges, J22's grade blend and
   depth of field, and J23's clip masks, gated and pushed without one.
 
@@ -393,7 +396,7 @@ MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbe
 | <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives; for characters that are not MetaHumans, whose correctives J81 evaluates. | [J53](history.md#j53), J76 | — |
 | <a id="j79"></a>J79. Texture streaming | Done 2026-12-03 in three steps ([J79a](history.md#j79a), [J79b](history.md#j79b), [J79c](history.md#j79c)): the coarsest levels loaded first, the finer read by range as draws near, within a texture budget, and faded in as they arrive. **Left:** two of J79a's costs unmeasured, a level placed by waiting on the queue (a hitch when many land at once) and the texture-coordinate density's load time on a MetaHuman-sized mesh. | [J43](history.md#j43) | [J71](history.md#j71)'s texture fade |
 | <a id="j80"></a>J80. Screen-space subsurface, if skin asks | A separable subsurface pass for faces close up, built only if J58's skin falls short beside MetaHuman's. | [J58a](history.md#j58a) | — |
-| <a id="j81"></a>J81. RigLogic and DNA in the engine | Epic's OpenRigLogic (MIT): a MetaHuman's head and body DNA cooked beside its glTF, its controls in clips, evaluated a frame per character into joints, shapes and wrinkle weights. | J76, [J52b](history.md#j52b) | Feeds [J52](#j52)'s shapes and wrinkles; takes J78's MetaHuman share |
+| <a id="j81"></a>J81. RigLogic and DNA in the engine | Epic's OpenRigLogic (MIT): a MetaHuman's head and body DNA cooked beside its glTF, its controls in clips, evaluated a frame per character into joints, shapes and wrinkle weights. **2026-12-03:** J81a, RigLogic built and a MetaHuman's rigs cooked beside her model in glTF's axes and metres, evaluated by `Animation::ControlRig` ([history](history.md#j81a)). **Left:** J81b, driving a character from a clip of controls each frame (closes J76); J81c, the deform pass reading only weighed shapes; J81d, the check against Unreal; J81e, a Blender-edited model's names checked ([J81](characters.md#j81-riglogic-and-dna-in-the-engine)). | J76, [J52b](history.md#j52b) | Feeds [J52](#j52)'s shapes and wrinkles; takes J78's MetaHuman share |
 
 **Feature doc:** [characters](characters.md).
 
