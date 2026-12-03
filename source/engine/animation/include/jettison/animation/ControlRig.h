@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -42,6 +43,16 @@ struct DrivenJoint
 	glm::vec3 scale{1.0f};
 };
 
+// A quaternion a control rig's solvers, twists or swings read: its raw controls, x, y, z and w, and the
+// joint whose rotation from its neutral it is, by its place in ControlRig::Joints, with that neutral
+// rotation, in glTF's axes as the cook writes it.
+struct QuaternionInput
+{
+	std::array<std::size_t, 4> controls{};
+	std::size_t joint{};
+	glm::quat neutral{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
 // A MetaHuman's rig as Epic's RigLogic evaluates it (docs/characters.md, "RigLogic in the engine"):
 // the behaviour of one of its DNA files, as the cook writes it beside the model it makes of them
 // (Cook::MetaHumanRig), in glTF's axes and metres, turning its controls into joints, blend shape
@@ -56,7 +67,8 @@ class ControlRig
 	// the DNA has (a control, a joint's attribute, a shape, a map, a solver, a pose), arrays of one
 	// mapping that differ in length, a joint group's values not its inputs times its outputs, a level's
 	// row count past its rows or levels other than the DNA's in number, a quaternion input not of four
-	// controls, an enumeration value RigLogic does not know, a DNA of no level, and machine-learned
+	// controls or whose controls do not name a joint of the DNA's as <joint>.qx to <joint>.qw (naming
+	// the control), an enumeration value RigLogic does not know, a DNA of no level, and machine-learned
 	// behaviour, which the engine does not load.
 	static std::shared_ptr<const ControlRig> Read(
 	    std::span<const std::byte> bytes, const std::string &path);
@@ -81,6 +93,11 @@ class ControlRig
 	std::uint16_t LevelCount() const;
 
 	std::optional<std::size_t> FindControl(std::string_view name) const;
+
+	// Each quaternion its solvers, twists and swings read, once, in the order they are first read, its
+	// controls naming a joint of the DNA's as MetaHuman's do, <joint>.qx to <joint>.qw in that order
+	// (neck_01.qx), as Read refuses a rig whose do not.
+	const std::vector<QuaternionInput> &QuaternionInputs() const;
 
   private:
 	friend class ControlRigState;

@@ -83,7 +83,7 @@ had been going to replay only what Blender baked.
 | Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](history.md#j54)) | `animation/Clip.h`, `animation/Rig.h` |
 | Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](history.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
 | Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
-| Control rigs | A MetaHuman's rigs, cooked beside its model, loaded with it and driven each frame by Epic's RigLogic from the controls its clips key and the game sets, into its joints, shape weights and wrinkle regions ([J81a](history.md#j81a), [J81b](history.md#j81b)) | `animation/ControlRig.h`, `animation/Playback.h` (`PoseRig`), [RigLogic in the engine](#riglogic-in-the-engine) |
+| Control rigs | A MetaHuman's rigs, cooked beside its model, loaded with it and driven each frame by Epic's RigLogic from the controls its clips key, its tags' rules and the game set, and its joints' rotations, at the level drawn, into its joints, shape weights and wrinkle regions ([J81a](history.md#j81a), [J81b](history.md#j81b), [J81f](history.md#j81f)) | `animation/ControlRig.h`, `animation/Playback.h` (`PoseRig`), [RigLogic in the engine](#riglogic-in-the-engine) |
 
 ## Facts checked
 
@@ -302,8 +302,10 @@ game's code can still drive a layer directly.
     rule holds fades its clip out over the last rule's fade. A shape's value moves likewise and how
     much the control holds it rises to 1 or falls to 0 over the fade.
   - *Laid* by `PoseRig`: the control's layers over the entity's player and under the game's
-    `AnimationLayersComponent`, its shapes mixed over them by how much it holds each, its wrinkle
-    regions added to what `ShapeWeightsComponent` sets, whose shapes override all.
+    `AnimationLayersComponent`, its shapes mixed over them by how much it holds each, and covered as
+    much, so a control rig's channel a rule sets, `ctrl.<control>`, moves that control as a clip's
+    does (since [J81f](#j81-riglogic-and-dna-in-the-engine)); its wrinkle regions added to what
+    `ShapeWeightsComponent` sets, whose shapes override all.
   - *Named* by a scene entity's `control`; reloaded with its file, the control built again and its
     first choice cut. A rule's clip the rig lacks plays as the rest.
   - *Set* from code, from the console (`tag <entity> <tag> [off]`) and by a sequence's tag track
@@ -588,8 +590,9 @@ controls.
   name, each map to the wrinkle regions named for it; what either lacks is left out. Each frame, on the
   workers with the rest of the pose and after the player's, the control file's and the game's layers
   (`Animation::PoseRig`), each rig in turn sets each control from its channel where the pose's clips
-  cover it and where it starts elsewhere, the game's set controls over those, evaluates at the
-  component's level, and sets its joints on the pose, its shapes' weights on the mesh nodes' and adds
+  or a control file's rules cover it and where it starts elsewhere, then each quaternion input from
+  the pose (below), the game's set controls over those, evaluates at the component's level (below),
+  and sets its joints on the pose, its shapes' weights on the mesh nodes' and adds
   its maps' weights to their regions as a set value is; the game's shape weights then go over all
   ([wrinkle maps](#wrinkle-maps)). A character is the same to the bit whatever other characters do and
   on whatever worker. A new revision of the model or a rig binds it again, keeping its level; until it does, a binding made
@@ -600,12 +603,43 @@ controls.
   region's channel. The game sets one as a shape weight of the same name (`ShapeWeightsComponent`), as
   the console's `shape <entity> ctrl.CTRL_expressions.jawOpen 1` does, and lets it go to its channel.
   A MetaHuman's source keys its clips by control until they are keyed in Blender
-  ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)).
+  ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)). A control file's rule sets one by the same
+  name, `ctrl.<control>` in its `shapes`, while its tags hold ([tag-based control](#tag-based-control)).
+- **The level drawn** ([J81f](#j81-riglogic-and-dna-in-the-engine)). A DNA's level N is its meshes named
+  `_lod<N>`, cooked as the members of level groups, of which the renderer draws one a group by
+  distance, with hysteresis ([J77](#j77-authored-levels-of-detail)). After each frame's draw the shell
+  (`shell.levels`, [the frame](app-shell.md#the-frame)) sets each character's `ControlRigComponent::level`
+  to the finest level of its groups the renderer drew (`Render::IRenderer::DrawnLevel`,
+  `FinestDrawnLevels`), so its rigs evaluate there the next frame. Last frame's choice, not the same
+  function of distance worked out again in the scene's update: posing runs before the draw, and the
+  draw's choice rests on its camera, its view's height, its threshold, its hysteresis and which levels
+  have loaded, which a second reckoning would have to copy and could part from; one frame late, within
+  the hysteresis band, is the price. The finest of the groups', so no member drawn is posed by a
+  coarser level than its own. Where none is drawn (a model of no groups, or no renderer) the level is
+  kept, 0 at first; the game no longer sets it, and the renderer's level threshold
+  (`IRenderer::SetLodThreshold`) is the way to draw and evaluate finer.
+- **Quaternion inputs from the pose** ([J81f](#j81-riglogic-and-dna-in-the-engine)). Each quaternion a
+  rig's RBF solvers, twists and swings read is found once, as the rig is read
+  (`ControlRig::QuaternionInputs`), by its controls' names, `<joint>.qx` to `<joint>.qw` in that
+  order as MetaHuman's are (`neck_01.qx`), with the joint's neutral rotation; the joint's node is the
+  one the binding found for it. Each frame it is set to the joint's rotation from its neutral as the
+  pose has it after the layers, the control file and the earlier rigs (the body's turns joints the
+  head's reads): `conjugate(neutral) * rotation`, the delta on the side RigLogic composes its own
+  outputs (`neutral * delta`, Epic's example), so a twist's axis is the joint's own. The cook converts
+  the poses' quaternions to glTF's axes as it does the joints' (OpenRigLogic's
+  `convertRBFSolverRawControlValues`, read 2026-12-03), so the delta in glTF's axes is the one they
+  are compared with. Its sign is the pose's, as RigLogic's twist angle tells a turn past half a
+  revolution by it. **Which wins:** the pose over a channel that keys the control, whether a clip's or
+  a rule's, as a keyed quaternion that is not the joint drawn would give correctives for a pose not
+  shown; the game's set value over both, as for every control. A quaternion whose joint the model
+  lacks holds where it starts, the identity; a rig whose input's controls are named otherwise, or name
+  no joint of the DNA's, is refused by `ControlRig::Read`, naming the control, as it would hold so
+  whatever the pose ([what a loader checks](files-and-mods.md#what-a-loader-checks)).
 - **Choices.** RigLogic scalar and in floats, so a result does not hang on the CPU; the same bits
   whatever order or thread characters evaluate in. Rotations asked as quaternions, so no Euler order
   is applied twice. Every raw control starts at 0, but the w of each solver's and twist's input
-  quaternion at 1: the input is a joint's rotation from its neutral, as both of Betty's DNAs give
-  their RBF poses' `default` as the identity (read 2026-12-03). The face board's GUI controls are
+  quaternion at 1, which the pose then sets (above): the input is a joint's rotation from its
+  neutral, as both of Betty's DNAs give their RBF poses' `default` as the identity (read 2026-12-03). The face board's GUI controls are
   not mapped: a clip keys raw controls, as Unreal's animation curves do.
 - **Measured on Betty** (2026-12-03, a Debug build): the head has 263 raw controls (251 expressions
   and the 12 quaternion inputs of its one RBF solver, the neck's, of 38 poses), 545 correctives
@@ -991,7 +1025,9 @@ Done on 2026-12-03 ([history](history.md#j59a)).
   hysteresis of a model's own levels ([models and textures](rendering.md#models-and-textures)); the
   `figure-levels` reference view draws the figure at 3, 7 and 14 m, levels 0, 1 and 2. Exit
   criterion met. **Left:** the rig still poses every member each frame, a cost on the CPU a
-  MetaHuman's eight head levels make felt; a clip's weight track moves the node it is keyed on alone
+  MetaHuman's eight head levels make felt (J81f left it: posing only the member drawn needs the
+  member a level change fades from as well, and the level chosen in time for the posing, a frame
+  before the draw that changes it); a clip's weight track moves the node it is keyed on alone
   (Blender exports a level's shape keys with its object), where weights set by name move every
   level; the geometry budget keeps every level of a group loaded; and the deform pass rests a member
   past its cap rather than taking a coarser one.
@@ -1047,9 +1083,9 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 ### J81. RigLogic and DNA in the engine
 
-- **Progress.** 2026-12-03: J81a, J81b, J81c, J81e and J81g done ([J81a](history.md#j81a),
-  [J81b](history.md#j81b), [J81c](history.md#j81c), [J81e](history.md#j81e), [J81g](history.md#j81g)),
-  J81b split as below. Left: J81d and J81f.
+- **Progress.** 2026-12-03: J81a, J81b, J81c, J81e, J81f and J81g done ([J81a](history.md#j81a),
+  [J81b](history.md#j81b), [J81c](history.md#j81c), [J81e](history.md#j81e), [J81f](history.md#j81f),
+  [J81g](history.md#j81g)), J81b split as below. Left: J81d, and J81f's lip sync, which waits on J52c.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -1103,13 +1139,21 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     (a renamed mesh that drops a level included), and refuses a joint, a shape, a control, a wrinkle
     region and a level's mesh named otherwise, each by name, a model with its own materials,
     wrinkleRegions or clips beside it named and an absent one; Betty's edited model is outside the gate.
-  - **J81f. The rig's inputs from the frame.** Each character evaluated at the level the renderer draws
-    (with [J77](#j77-authored-levels-of-detail)'s rig posing only the member drawn), where the game
-    sets it today; the solvers' and twists' input quaternions taken from the pose, each a joint's
-    rotation from its neutral, where they hold at the identity today; and controls set by a control
-    file's tags and by lip sync ([J52c](#j52c-lip-sync-replayed-with-the-voice)). *Exit criterion:* the
-    animation suite evaluates a generated rig at the level a draw picks and its corrective from a
-    turned joint; a tag moves a control.
+  - **J81f. The rig's inputs from the frame.** Done 2026-12-03, but for lip sync
+    ([RigLogic in the engine](#riglogic-in-the-engine)): each character's rigs evaluated at the finest
+    level the renderer drew of its level groups last frame, which the shell hands over after the draw,
+    where the game set it; the solvers', twists' and swings' input quaternions taken from the pose, each
+    a joint's rotation from its neutral after the layers and the earlier rigs, mapped to its joint as
+    the rig is read, where they held at the identity; a control file's rule moving a control by its
+    channel, `ctrl.<control>`, which it had set without covering, so the rigs never read it. Left:
+    controls set by lip sync, which waits on [J52c](#j52c-lip-sync-replayed-with-the-voice); and
+    [J77](#j77-authored-levels-of-detail)'s rig posing only the member drawn, which stays in J77's
+    Left. *Exit criterion, met:* the render suite takes the level a draw of the generated figure picks,
+    the finest of two groups', and the app suite hands it to a character's rigs, the animation suite
+    evaluating a generated rig at a level as before; the animation suite drives a generated head's
+    corrective from a neck its body's rig turned, whole at the solver's pose, half at half the turn and
+    none at the neutral, which the other side of the neutral does not give, a set value over the pose
+    and the pose over a rule's channel; a tag moves a control, through a rule, that turns the neck.
 - **Delivers.**
   - Epic's OpenRigLogic (MIT, its `5.8` branch, no third-party dependency) through `source/external`: its DNA library came in with J76, RigLogic joins it; its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
   - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name ([J81e](history.md#j81e)).

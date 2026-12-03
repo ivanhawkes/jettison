@@ -145,6 +145,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const override
+	{
+		return m_pRenderer->DrawnLevel(entity);
+	}
+
+
 	std::size_t ReloadChangedPrograms() override
 	{
 		return m_pRenderer->ReloadChangedPrograms();

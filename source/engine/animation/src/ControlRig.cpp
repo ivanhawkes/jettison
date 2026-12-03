@@ -4,6 +4,7 @@
 #include <riglogic/RigLogic.h>
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <stdexcept>
 #include <utility>
@@ -243,6 +244,62 @@ glm::quat Quaternion(const float *pValues)
 {
 	return {pValues[kQuaternionW], pValues[0], pValues[1], pValues[2]};
 }
+
+
+// ControlRig::QuaternionInputs, from the DNA, its names and RigLogic's neutral joint values. Throws
+// naming path and the control for an input whose controls do not name a joint of the rig, which would
+// otherwise hold at the identity whatever the pose.
+std::vector<QuaternionInput> QuaternionInputsOf(
+    const dna::Reader &reader, const std::vector<std::string> &controlNames,
+    const std::vector<std::string> &joints, rl4::ConstArrayView<float> neutral, const std::string &path)
+{
+	std::vector<std::array<std::size_t, kQuaternionControls>> read;
+	const auto add = [&](dna::ConstArrayView<std::uint16_t> controls)
+	{
+		for (std::size_t at = 0; at + kQuaternionControls <= controls.size(); at += kQuaternionControls)
+		{
+			const std::array<std::size_t, kQuaternionControls> input{
+			    controls[at], controls[at + 1], controls[at + 2], controls[at + 3]};
+			if (std::ranges::find(read, input) == read.end())
+				read.push_back(input);
+		}
+	};
+	for (std::uint16_t solver = 0; solver < reader.getRBFSolverCount(); ++solver)
+		add(reader.getRBFSolverRawControlIndices(solver));
+	for (std::uint16_t twist = 0; twist < reader.getTwistCount(); ++twist)
+		add(reader.getTwistInputControlIndices(twist));
+	for (std::uint16_t swing = 0; swing < reader.getSwingCount(); ++swing)
+		add(reader.getSwingInputControlIndices(swing));
+
+	constexpr std::array<std::string_view, kQuaternionControls> kComponents{".qx", ".qy", ".qz", ".qw"};
+	std::vector<QuaternionInput> inputs;
+	for (const auto &controls : read)
+	{
+		const std::string_view first = controlNames[controls[0]];
+		const std::string_view joint = first.substr(0, first.rfind('.'));
+		std::string_view unnamed;
+		for (std::size_t component = 0; component < kQuaternionControls && unnamed.empty(); ++component)
+		{
+			const std::string_view name = controlNames[controls[component]];
+			if (!name.starts_with(joint) || name.substr(joint.size()) != kComponents[component])
+				unnamed = name;
+		}
+		const auto found = std::ranges::find(joints, joint);
+		if (unnamed.empty() && found == joints.end())
+			unnamed = first;
+		if (!unnamed.empty())
+			throw std::runtime_error(
+			    std::format(
+			        "{}: it is not a rig RigLogic can evaluate: the quaternion input {} does not name "
+			        "a "
+			        "joint of the rig as <joint>.qx to <joint>.qw",
+			        path, unnamed));
+		const auto index = static_cast<std::size_t>(found - joints.begin());
+		inputs.push_back(
+		    {controls, index, Quaternion(neutral.data() + index * kJointValues + kRotationAt)});
+	}
+	return inputs;
+}
 } // namespace
 
 
@@ -302,6 +359,8 @@ struct ControlRig::Impl
 
 	// The raw controls that are a quaternion input's w, which start at 1.
 	std::vector<std::size_t> quaternionWs;
+
+	std::vector<QuaternionInput> quaternionInputs;
 };
 
 
@@ -367,6 +426,8 @@ std::shared_ptr<const ControlRig> ControlRig::Read(
 	}
 
 	pImpl->quaternionWs = QuaternionWControls(reader);
+	pImpl->quaternionInputs = QuaternionInputsOf(
+	    reader, pImpl->controls, pImpl->joints, rigLogic.getNeutralJointValues(), path);
 	return std::shared_ptr<const ControlRig>{new ControlRig{std::move(pImpl)}};
 }
 
@@ -406,6 +467,12 @@ const std::vector<std::string> &ControlRig::Maps() const
 std::uint16_t ControlRig::LevelCount() const
 {
 	return m_pImpl->pRigLogic->getLODCount();
+}
+
+
+const std::vector<QuaternionInput> &ControlRig::QuaternionInputs() const
+{
+	return m_pImpl->quaternionInputs;
 }
 
 

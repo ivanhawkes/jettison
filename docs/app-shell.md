@@ -162,6 +162,7 @@ flowchart LR
     subgraph Render
         r1["render"] --> r2["shell.smoke"]
         r1 --> r3["shell.benchmark"]
+        r1 --> r4["shell.levels"]
     end
     Input --> Commands --> Simulation --> Sync --> Presentation --> Render
 ```
@@ -184,6 +185,7 @@ flowchart LR
 | `shell.ui`, `shell.marks`, `ui.update` | The dev tools and the pick's marker (where it hit, the surface's normal, and an overlay naming it and its distance); the outline on what is picked; the game UI: a document whose files changed read again, where resources hot-reload, then `Game::UpdateUi` ([reloading](ui.md#reloading-and-the-debugger)) |
 | `render` | Draws the scene, the debug lines and the UI overlay |
 | `shell.smoke`, `shell.benchmark` | Advance the render test's sequence and the benchmark, when asked for |
+| `shell.levels` | Sets each character's control rigs' level to the finest of its authored levels the frame drew, for the next frame's posing ([the level drawn](characters.md#riglogic-in-the-engine)) |
 
 A game's system names its place. The ground sample's camera runs after `camera.rig` and before
 `camera.sequence`, so a cinematic still wins over it:

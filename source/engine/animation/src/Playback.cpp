@@ -232,6 +232,24 @@ void DriveControlRig(
 	for (const ControlRigShape &channel : bound.channels)
 		if (pose.weightCover[channel.mesh][channel.shape] > 0.0f)
 			state.SetControl(channel.index, pose.weights[channel.mesh][channel.shape]);
+
+	// A solver's or a twist's quaternion is its joint's rotation from its neutral as the pose has it so
+	// far, earlier control rigs included, over any channel's, so a corrective follows the joint drawn.
+	// It is the delta on the side RigLogic composes its own (neutral * delta), so a twist's axis is the
+	// joint's own. Its sign is the pose's, not made w's positive: a twist angle RBF solver tells a turn
+	// past half a revolution by it.
+	for (const QuaternionInput &input : state.Rig().QuaternionInputs())
+	{
+		const std::size_t node = bound.nodes[input.joint];
+		if (node == kNoNode)
+			continue;
+		const glm::quat delta = glm::conjugate(input.neutral) * pose.nodes[node].rotation;
+		const auto &[x, y, z, w] = input.controls;
+		state.SetControl(x, delta.x);
+		state.SetControl(y, delta.y);
+		state.SetControl(z, delta.z);
+		state.SetControl(w, delta.w);
+	}
 	if (pShapeWeights != nullptr)
 		for (const auto &[name, weight] : pShapeWeights->weights)
 			if (name.starts_with(Geometry::kControlShapePrefix))
@@ -648,9 +666,14 @@ void PoseRig(
 				if (const auto found = std::ranges::find(rig.meshes[mesh].shapes, shape.name);
 				    found != rig.meshes[mesh].shapes.end())
 				{
-					float &weight = skeleton.pose.weights[mesh][static_cast<std::size_t>(
-					    found - rig.meshes[mesh].shapes.begin())];
+					const auto at = static_cast<std::size_t>(found - rig.meshes[mesh].shapes.begin());
+					float &weight = skeleton.pose.weights[mesh][at];
 					weight = amount >= 1.0f ? value : glm::mix(weight, value, amount);
+
+					// Covered as a layer covers what it moves, so a control's channel the rule sets,
+					// ctrl.<control>, is read by the control rigs (DriveControlRig) as a clip's is.
+					float &cover = skeleton.pose.weightCover[mesh][at];
+					cover = glm::mix(cover, 1.0f, std::min(amount, 1.0f));
 				}
 		}
 	if (pControlRigs != nullptr)

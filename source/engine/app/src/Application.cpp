@@ -1042,6 +1042,21 @@ void Application::RegisterFrameSystems()
 		         *m_pScene, m_debugDraw, m_pUi ? m_pUi->Overlay() : kNoOverlay, presentationTime);
 	     }});
 
+	// The level each character's control rigs evaluate at, the finest the renderer drew of its
+	// authored levels: posing runs before the draw, so the draw's last choice, its hysteresis and what
+	// had loaded included, is taken rather than worked out again beside it, which could differ.
+	m_frame.Register(
+	    {"shell.levels",
+	     TickPhase::Render,
+	     Access::Of<>().Writing<Animation::ControlRigComponent>(),
+	     {"render"},
+	     [this](entt::registry &registry, double)
+	     {
+		     for (auto &&[entity, controlRigs] : registry.view<Animation::ControlRigComponent>().each())
+			     if (const auto level = m_pRenderer->DrawnLevel(entity))
+				     controlRigs.level = static_cast<std::uint16_t>(*level);
+	     }});
+
 	// After the render, so the frame it judges is the one just submitted; its reload stage
 	// replaces the scene, which nothing after it in the frame reads.
 	m_frame.Register(

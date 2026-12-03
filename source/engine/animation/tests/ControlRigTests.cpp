@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <stdexcept>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
@@ -230,4 +232,138 @@ TEST_CASE("A control rig binds to a model by name and drives its joints, shapes 
 	CheckNear(skeleton.pose.nodes[2].rotation, glm::quat{1, 0, 0, 0});
 	CheckNear(skeleton.pose.nodes[3].rotation, glm::quat{1, 0, 0, 0});
 	CHECK(skeleton.pose.nodes[3].translation.y == 0.2f);
+}
+
+
+TEST_CASE("A control rig reads each solver's quaternion from the joint its controls name")
+{
+	const auto pHead =
+	    Animation::ControlRig::Read(Animation::Fixture::WriteNeckRig(true), "neck.head.rig");
+	REQUIRE(pHead->QuaternionInputs().size() == 1);
+	const Animation::QuaternionInput &input = pHead->QuaternionInputs()[0];
+	CHECK(input.controls == std::array<std::size_t, 4>{0, 1, 2, 3});
+	CHECK(input.joint == 0);
+	CheckNear(input.neutral, Turn(30, {0, 1, 0}));
+	CHECK(
+	    Animation::ControlRig::Read(Animation::Fixture::WriteControlRig(), "face.head.rig")
+	        ->QuaternionInputs()
+	        .empty());
+}
+
+
+TEST_CASE("A control rig is refused, naming the control, for a quaternion input that names no joint")
+{
+	CHECK_THROWS_WITH_AS(
+	    Animation::ControlRig::Read(
+	        Animation::Fixture::WriteNeckRig(true, {"neck.qx", "neck.qy", "neck.qz", "neck.w"}),
+	        "misnamed.head.rig"),
+	    doctest::Contains(
+	        "misnamed.head.rig: it is not a rig RigLogic can evaluate: the quaternion "
+	        "input neck.w does not name a joint"),
+	    std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    Animation::ControlRig::Read(
+	        Animation::Fixture::WriteNeckRig(true, {"chin.qx", "chin.qy", "chin.qz", "chin.qw"}),
+	        "jointless.head.rig"),
+	    doctest::Contains("the quaternion input chin.qx does not name a joint"), std::runtime_error);
+}
+
+
+namespace
+{
+// The neck's model with its body's rig and then its head's bound to it.
+struct Neck
+{
+	Animation::Rig rig;
+	Animation::ControlRigComponent controlRigs;
+
+	Neck()
+	{
+		const std::string text = Animation::Fixture::NeckModel();
+		rig = Animation::ReadGltfRig(
+		    *Animation::ModelFile::Parse(std::as_bytes(std::span{text}), "models/neck.gltf"));
+		for (const bool head : {false, true})
+			controlRigs.rigs.push_back(
+			    Animation::BindControlRig(
+			        rig,
+			        Animation::ControlRig::Read(
+			            Animation::Fixture::WriteNeckRig(head),
+			            head ? "neck.head.rig" : "neck.body.rig"),
+			        1));
+	}
+
+	// The corrective's weight once posed, with the neck's rotation.
+	float Pose(
+	    const Animation::ShapeWeightsComponent *pShapes, Animation::AnimationControlComponent *pControl,
+	    Animation::SkeletonComponent &skeleton)
+	{
+		Animation::PoseRig(
+		    rig, nullptr, pControl, nullptr, pShapes, 0.0f, skeleton, nullptr, &controlRigs);
+		return skeleton.meshes[0].weights[0];
+	}
+};
+
+constexpr std::size_t kNeckNode = 1;
+} // namespace
+
+
+TEST_CASE("A control rig's corrective is driven from a joint an earlier control rig turned")
+{
+	Neck neck;
+	REQUIRE(neck.controlRigs.rigs[0].nodes == std::vector<std::size_t>{kNeckNode});
+	Animation::SkeletonComponent skeleton;
+	Animation::ShapeWeightsComponent shapes;
+
+	// The body's rig turns the neck from its neutral, and the head's reads the turn: its corrective
+	// whole at the solver's turned pose, half way at half the turn, none at the neutral. Read from the
+	// other side of the neutral (rotation * neutral^-1), the turn would be about another axis, which
+	// the solver would weigh less.
+	shapes.weights["ctrl.CTRL_neck.turn"] = 1.0f;
+	CHECK(neck.Pose(&shapes, nullptr, skeleton) == doctest::Approx(1.0f).epsilon(0.01));
+	CheckNear(skeleton.pose.nodes[kNeckNode].rotation, Turn(30, {0, 1, 0}) * Turn(40, {1, 0, 0}));
+	shapes.weights["ctrl.CTRL_neck.turn"] = 0.5f;
+	CHECK(neck.Pose(&shapes, nullptr, skeleton) == doctest::Approx(0.5f).epsilon(0.01));
+	shapes.weights["ctrl.CTRL_neck.turn"] = 0.0f;
+	CHECK(neck.Pose(&shapes, nullptr, skeleton) == doctest::Approx(0.0f).epsilon(0.01));
+
+	// A value the game sets wins over the pose: the neck turned, its quaternion set to the neutral.
+	shapes.weights["ctrl.CTRL_neck.turn"] = 1.0f;
+	shapes.weights["ctrl.neck.qx"] = 0.0f;
+	shapes.weights["ctrl.neck.qy"] = 0.0f;
+	shapes.weights["ctrl.neck.qz"] = 0.0f;
+	shapes.weights["ctrl.neck.qw"] = 1.0f;
+	CHECK(neck.Pose(&shapes, nullptr, skeleton) == doctest::Approx(0.0f).epsilon(0.01));
+}
+
+
+TEST_CASE("A tag moves a control through its control file's rule, and the pose wins over a channel")
+{
+	Neck neck;
+	Animation::ControlFile file;
+	file.shapes = {"ctrl.CTRL_neck.turn", "ctrl.neck.qw"};
+	Animation::ControlRule turn;
+	turn.all = {Core::StringId{"head.turn"}};
+	turn.shapes = {{0, 1.0f}};
+	turn.fade = 0.0f;
+	Animation::ControlRule channel;
+	channel.all = {Core::StringId{"head.still"}};
+	channel.shapes = {{1, 0.0f}};
+	channel.fade = 0.0f;
+	file.rules = {turn, channel};
+	Animation::AnimationTagsComponent tags;
+	Animation::AnimationControlComponent control;
+	Animation::SkeletonComponent skeleton;
+
+	// No tag held, the neck at its neutral; the tag held, the rule's control turns it.
+	Animation::RunControl(file, 1, &tags, control, 0.0f);
+	CHECK(neck.Pose(nullptr, &control, skeleton) == doctest::Approx(0.0f).epsilon(0.01));
+	Animation::HoldTag(tags, "head.turn");
+	Animation::RunControl(file, 1, &tags, control, 0.0f);
+	CHECK(neck.Pose(nullptr, &control, skeleton) == doctest::Approx(1.0f).epsilon(0.01));
+	CheckNear(skeleton.pose.nodes[kNeckNode].rotation, Turn(30, {0, 1, 0}) * Turn(40, {1, 0, 0}));
+
+	// A rule's channel of the quaternion, as a clip's would be, is not the joint drawn: the pose wins.
+	Animation::HoldTag(tags, "head.still");
+	Animation::RunControl(file, 1, &tags, control, 0.0f);
+	CHECK(neck.Pose(nullptr, &control, skeleton) == doctest::Approx(1.0f).epsilon(0.01));
 }

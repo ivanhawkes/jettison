@@ -1,5 +1,6 @@
 #pragma once
 
+#include <entt/entity/fwd.hpp>
 #include <glm/vec3.hpp>
 
 #include <array>
@@ -196,6 +197,11 @@ class IRenderer
 	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"): the shell counts them
 	// as loading, so a fixed-step run's clocks hold and its screenshot waits for them.
 	virtual bool Streaming() const = 0;
+
+	// The finest of the entity's authored levels of detail (docs/rendering.md, "Models and textures")
+	// the last frame drew, none for an entity it drew none of: the level the shell has its control
+	// rigs evaluate at next (docs/characters.md, "RigLogic in the engine").
+	virtual std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const = 0;
 
 	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and reads again
 	// each whose descriptor did, and returns how many of either were; one that does not build, or is

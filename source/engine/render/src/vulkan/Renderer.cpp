@@ -3077,6 +3077,17 @@ bool Renderer::Streaming() const
 }
 
 
+std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
+{
+	const auto found = std::ranges::lower_bound(
+	    m_drawnLevels, entt::to_integral(entity), {},
+	    [](const EntityLevel &entry) { return entt::to_integral(entry.entity); });
+	if (found == m_drawnLevels.end() || found->entity != entity)
+		return std::nullopt;
+	return found->level;
+}
+
+
 std::size_t Renderer::ReloadChangedPrograms()
 {
 	return m_pPipelines->ReloadChanged() + m_pMaterials->ReloadChangedPrograms();
@@ -3249,6 +3260,7 @@ bool Renderer::Render(
 	    camera, double{static_cast<float>(m_pSwapchain->GetExtents().height)}, double{m_lodThreshold});
 	m_lastGroupLevels.swap(m_groupLevels);
 	SelectAuthoredLevels(m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels);
+	FinestDrawnLevels(m_drawCollection.draws, m_drawnLevels);
 	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry(), seconds);

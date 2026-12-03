@@ -78,7 +78,8 @@ struct SkeletonComponent
 // mesh without the name ignores it. A wrinkle region's name with Geometry::kWrinkleShapePrefix before
 // it (wrinkle.forehead) is added to that region's weight instead, over its own channel's, and a
 // control's with Geometry::kControlShapePrefix before it (ctrl.CTRL_expressions.jawOpen) sets that
-// control of the entity's control rigs (ControlRigComponent) over its channel's. While it is set, the
+// control of the entity's control rigs (ControlRigComponent) over its channel's and over a quaternion
+// input the pose gives (ControlRig::QuaternionInputs). While it is set, the
 // rig is posed every frame. Presentation's, set by the game each run: no scene file holds it.
 struct ShapeWeightsComponent
 {
@@ -271,7 +272,10 @@ struct ControlRigComponent
 
 	std::vector<BoundControlRig> rigs;
 
-	// The level of detail they evaluate at, 0 the finest; the game's to set.
+	// The level of detail they evaluate at, 0 the finest: the finest of the entity's authored levels
+	// (a DNA's level N is its meshes named _lod<N>) the renderer drew last frame, which the shell sets
+	// after each frame's draw (Render::IRenderer::DrawnLevel), as posing runs before it. Kept while
+	// none is drawn, 0 until one is.
 	std::uint16_t level{0};
 
 	// The scene's: the model and the revision of its rig they were bound to.

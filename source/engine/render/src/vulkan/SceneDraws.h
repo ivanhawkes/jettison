@@ -169,6 +169,19 @@ void SelectAuthoredLevels(
     std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
     std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen);
 
+// An entity's level of its authored levels (FinestDrawnLevels).
+struct EntityLevel
+{
+	entt::entity entity{entt::null};
+	std::uint32_t level{};
+};
+
+// For each entity with a level group's draw that SelectAuthoredLevels left, the finest level of those
+// draws, sorted by entity: the level its control rigs evaluate at next frame, a DNA's level N being its
+// meshes named _lod<N> (docs/characters.md, "RigLogic in the engine"). The finest, so no member drawn
+// is posed by a coarser level than its own.
+void FinestDrawnLevels(std::span<const SceneDrawCommand> draws, std::vector<EntityLevel> &levels);
+
 // What every Vulkan device gives at least (the specification's required limits): groups in one
 // dispatch along X (maxComputeWorkGroupCount[0]), and the bytes one storage buffer binding reaches
 // (maxStorageBufferRange). The deform pass dispatches each draw along X and binds the frame's deformed

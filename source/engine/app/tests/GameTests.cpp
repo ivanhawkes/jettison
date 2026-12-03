@@ -21,6 +21,7 @@
 #include <tuple>
 #include <vector>
 
+#include <jettison/animation/Components.h>
 #include <jettison/core/Log.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
@@ -112,6 +113,12 @@ struct ApplicationProbe
 	static void SetRenderer(Application &shell, std::unique_ptr<Render::IRenderer> renderer)
 	{
 		shell.m_pRenderer = std::move(renderer);
+	}
+
+
+	static void RenderPhase(Application &shell)
+	{
+		shell.m_frame.Run(Ecs::TickPhase::Render, shell.m_pScene->Registry(), 0.0);
 	}
 
 
@@ -378,6 +385,12 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	std::optional<std::uint32_t> DrawnLevel(entt::entity /*entity*/) const override
+	{
+		return drawnLevel;
+	}
+
+
 	std::size_t ReloadChangedPrograms() override
 	{
 		return 0;
@@ -529,6 +542,9 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 	float fade{-1.0f};
+
+	// What DrawnLevel gives every entity.
+	std::optional<std::uint32_t> drawnLevel;
 	Render::FrameStats stats;
 	std::vector<Render::PassTiming> timings;
 	Render::ClusterCheckTotals checks;
@@ -914,6 +930,35 @@ TEST_CASE("Game: a sequence's fade is cleared once it is over, and left alone ot
 		renderer.fade = -1.0f;
 		App::ApplicationProbe::ShowSequence(shell);
 		CHECK(renderer.fade == -1.0f);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a character's control rigs take the level the renderer last drew it at")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-levels-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::Application shell{WindowlessArguments(user), "Levels"};
+		App::ApplicationProbe::Start(shell);
+		auto owned = std::make_unique<FadeRenderer>();
+		FadeRenderer &renderer = *owned;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
+		const entt::entity character = scene.create();
+		scene.emplace<Animation::ControlRigComponent>(character);
+
+		renderer.drawnLevel = 3;
+		App::ApplicationProbe::RenderPhase(shell);
+		CHECK(scene.get<Animation::ControlRigComponent>(character).level == 3);
+
+		// Drawn at no level of its own, it keeps the last.
+		renderer.drawnLevel.reset();
+		App::ApplicationProbe::RenderPhase(shell);
+		CHECK(scene.get<Animation::ControlRigComponent>(character).level == 3);
 	}
 	std::filesystem::remove_all(user, error);
 }

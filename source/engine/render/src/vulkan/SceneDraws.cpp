@@ -371,6 +371,26 @@ void SelectAuthoredLevels(
 }
 
 
+void FinestDrawnLevels(std::span<const SceneDrawCommand> draws, std::vector<EntityLevel> &levels)
+{
+	levels.clear();
+
+	// One entity's draws are next to one another, as CollectDraws makes them.
+	for (const SceneDrawCommand &draw : draws)
+	{
+		if ((draw.part & kLevelGroupPart) == 0 || draw.model == nullptr)
+			continue;
+		const std::uint32_t level = draw.model->m_groupLevel;
+		if (!levels.empty() && levels.back().entity == draw.entity)
+			levels.back().level = std::min(levels.back().level, level);
+		else
+			levels.push_back({draw.entity, level});
+	}
+	std::ranges::sort(
+	    levels, {}, [](const EntityLevel &entry) { return entt::to_integral(entry.entity); });
+}
+
+
 float MorphedRadius(const Model &model, std::span<const float> weights)
 {
 	float radius = model.m_bounds.radius;

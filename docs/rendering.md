@@ -758,7 +758,9 @@ kept in the hysteresis band of the level it wanted last frame, before anything e
 where that level's draw is missing, the nearest finer level drawn is kept, or where none is, the
 finest drawn; the others are neither deformed, drawn nor
 shadowed. The draw left is keyed by its group, not its node (`kLevelGroupPart`), so a change of
-level is one draw changing model. Each member is a model of one level, so the geometry budget keeps
+level is one draw changing model. The finest level an entity's groups are drawn at
+(`FinestDrawnLevels`, `IRenderer::DrawnLevel`) is what its control rigs evaluate at the next frame
+([the level drawn](characters.md#riglogic-in-the-engine)). Each member is a model of one level, so the geometry budget keeps
 every level of a group loaded, and the deform pass rests a member past its cap rather than taking it
 coarser. A file that was not cooked is one level, exact, and is
 logged as a warning naming `jettison_cook`. A model's own base-colour image, which a primitive that

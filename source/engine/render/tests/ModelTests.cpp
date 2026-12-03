@@ -1061,6 +1061,32 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	CHECK(chosen[0].level == 1);
 	CHECK(without(second * 1.1, 2) == 1);
 	CHECK(without(first * 0.9, 0) == 1);
+
+	// The level its control rigs take is the one drawn: here the group's, which is level 1.
+	std::vector<SceneDrawCommand> drawn = drawsAt(first * 1.1);
+	SelectAuthoredLevels(drawn, selection, {}, chosen);
+	std::vector<EntityLevel> levels;
+	FinestDrawnLevels(drawn, levels);
+	REQUIRE(levels.size() == 1);
+	CHECK(levels[0].entity == entt::entity{1});
+	CHECK(levels[0].level == 1);
+
+	// With two groups drawn, the finer's; by entity, the draws of a lower-numbered one coming later.
+	std::vector<SceneDrawCommand> groups = drawsAt(first);
+	std::erase_if(groups, [](const SceneDrawCommand &draw) { return draw.model == nullptr; });
+	std::ranges::sort(
+	    groups, {}, [](const SceneDrawCommand &draw) { return draw.model->m_groupLevel; });
+	REQUIRE(groups.size() == 3);
+	for (SceneDrawCommand &draw : groups)
+		draw.part |= kLevelGroupPart;
+	groups[0] = groups[2];
+	groups[2].entity = entt::entity{0};
+	FinestDrawnLevels(groups, levels);
+	REQUIRE(levels.size() == 2);
+	CHECK(levels[0].entity == entt::entity{0});
+	CHECK(levels[0].level == 2);
+	CHECK(levels[1].entity == entt::entity{1});
+	CHECK(levels[1].level == 1);
 }
 
 

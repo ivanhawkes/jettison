@@ -374,7 +374,7 @@ void SceneUpdateSystem::Update(
 		// Each rigged model's control rigs loaded as it is first seen and looked for again when its rig
 		// has a new revision, and an entity's bound to its rig here once they and the rig are all in,
 		// as adding a component is not safe beside the workers; bound again for a new revision of any
-		// of them, keeping the level the game set, and let go when the model has none beside it now.
+		// of them, keeping the level drawn, and let go when the model has none beside it now.
 		auto &controlRigs = registry.storage<Animation::ControlRigComponent>();
 		const auto bindControlRigs = [&](entt::entity entity)
 		{
@@ -437,7 +437,7 @@ void SceneUpdateSystem::Update(
 			        files, [&](const auto &handle) { return m_pResources->TryGet(handle) != nullptr; }))
 			{
 				// A rig of a sidecar the model has no longer stops posing at once, not when its
-				// replacement loads, which may be never; the binding keeps the level the game set.
+				// replacement loads, which may be never; the binding keeps the level drawn.
 				if (pBound != nullptr)
 					std::erase_if(
 					    pBound->rigs,
@@ -501,7 +501,7 @@ void SceneUpdateSystem::Update(
 			    shapeWeights.contains(entity) ? &shapeWeights.get(entity) : nullptr;
 			// A binding made against an earlier revision of the model's rig indexes that rig's joints
 			// and shapes, not this one's, so it poses nothing until it is bound again, while the new
-			// sidecars load; it keeps the level the game set.
+			// sidecars load; it keeps the level drawn.
 			Animation::ControlRigComponent *pControlRigs =
 			    controlRigs.contains(entity) && controlRigs.get(entity).revision == revision
 			        ? &controlRigs.get(entity)

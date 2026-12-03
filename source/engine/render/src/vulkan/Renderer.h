@@ -187,6 +187,9 @@ class Renderer
 	// IRenderer::Streaming.
 	bool Streaming() const;
 
+	// IRenderer::DrawnLevel.
+	std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const;
+
 	// RendererOptions::meshletPoolSlots, geometryBudget and textureBudget, before Init.
 	void SetMeshletPoolSlots(std::uint32_t slots)
 	{
@@ -955,6 +958,9 @@ class Renderer
 	// its level inside the hysteresis band (SelectAuthoredLevels). Cleared with a replaced scene.
 	std::vector<GroupLevel> m_groupLevels;
 	std::vector<GroupLevel> m_lastGroupLevels;
+
+	// The finest level each entity's level groups were drawn at this frame (FinestDrawnLevels).
+	std::vector<EntityLevel> m_drawnLevels;
 
 	// Each draw's entry last frame, its level kNoLevel and when it was first drawn NaN where it was not
 	// drawn or is found by key, and whether it is found by key: SelectLods' own, kept so the workers
