@@ -639,9 +639,10 @@ parts, all in the lit pass:
   vertex's by its radius over the widest, red's the vertex's own, so a normal map's and the wrinkles'
   detail shows least in the colour that scatters furthest.
 
-The specular lobe, the environment and the shadows are as they were: a light past the terminator is
-not looked up in the cascades, so the light the skin carries round is not shadowed there; thin parts in
-backlight, ears, show no light through ([characters](characters.md#expected-issues)). The curvature is
+The specular lobe and the environment are as they were. The sun past the terminator, which skin carries
+round, is shadowed by what blocks it there, looked up in the cascades by the normal mirrored to face
+the sun (`lighting.glsl`), so a crease in a face's own shadow (an eyelid, a lip, an ear's folds) stays
+dark; a local light casts no shadow. Thin parts in backlight, ears, show no light through ([characters](characters.md#expected-issues)). The curvature is
 constant across a triangle, so it steps from one to the next on a coarse mesh; on the generated face,
 48 segments round, the steps do not show. The `skin` and `skin-backlight` reference views draw three
 of the generated face, without skin and at 2 mm and 8 mm in red (`scene/skin.yaml`,
