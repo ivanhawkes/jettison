@@ -222,6 +222,58 @@ TEST_CASE("Texture: a KTX 2 file's levels decode from their range alone as from 
 }
 
 
+TEST_CASE("Texture: a run of one RGBA8 level cut from a partial chain is that level, not a new chain")
+{
+	// A 256 file of two levels, RGBA8: its 128 level is the one loaded first and the run's only level,
+	// which the whole file's decode keeps as one level too, with no chain built under it.
+	constexpr std::uint64_t kCoarse = 128 * 128 * 4;
+	constexpr std::uint64_t kFine = 256 * 256 * 4;
+	constexpr std::uint64_t kData = 220;
+	std::vector<std::byte> bytes;
+	const auto put = [&bytes](std::uint64_t value, int width)
+	{
+		for (int byte = 0; byte < width; ++byte)
+			bytes.push_back(static_cast<std::byte>(value >> (8 * byte)));
+	};
+	for (const int value : {0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a})
+		bytes.push_back(static_cast<std::byte>(value));
+	for (const std::uint32_t value : {37u, 1u, 256u, 256u, 0u, 0u, 1u, 2u, 0u, 128u, 92u, 0u, 0u})
+		put(value, 4);
+	put(0, 8);
+	put(0, 8);
+	for (const std::uint64_t value : {kData + kCoarse, kFine, kFine, kData, kCoarse, kCoarse})
+		put(value, 8);
+	for (const std::uint32_t value : {92u, 0u, 2u | (88u << 16), 0x010101u, 0u, 4u, 0u})
+		put(value, 4);
+	for (const std::uint32_t channel : {0u, 1u, 2u, 15u})
+	{
+		const std::uint32_t offset = (channel == 15u ? 3u : channel) * 8;
+		put(offset | (7u << 16) | (channel << 24), 4);
+		put(0, 4);
+		put(0, 4);
+		put(255, 4);
+	}
+	REQUIRE(bytes.size() == kData);
+	bytes.resize(kData + kCoarse + kFine, std::byte{0x80});
+
+	const std::span<const std::byte> file{bytes};
+	const TextureData whole = DecodeKtx2(bytes, TranscodeTarget::Rgba8, "two-level.ktx2");
+	CHECK(whole.levels.size() == 2);
+	const std::optional<Ktx2Levels> levels = ReadKtx2Levels(
+	    file.first(Ktx2HeadBytes(file.first(kKtx2HeaderBytes), bytes.size(), "two-level.ktx2")),
+	    bytes.size(), "two-level.ktx2");
+	REQUIRE(levels);
+	REQUIRE(levels->loadedFirst == 1);
+	const auto [offset, size] = Ktx2LevelRange(*levels, 1);
+	const TextureData tail = DecodeKtx2Levels(
+	    *levels, 1, file.subspan(offset, size), TranscodeTarget::Rgba8, "two-level.ktx2");
+	REQUIRE(tail.levels.size() == 1);
+	CHECK(tail.width == 128);
+	CHECK(tail.bytes.size() == kCoarse);
+	CHECK(tail.bytes.size() == whole.levels[1].size);
+}
+
+
 TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels, is read whole")
 {
 	const std::vector<std::byte> emissive = ReadBytes(Sample("panels-emissive.ktx2"));

@@ -237,7 +237,14 @@ std::uint64_t TextureLevelBytes(TextureFormat format, std::uint32_t width, std::
 }
 
 
-TextureData DecodeKtx2(std::span<const std::byte> bytes, TranscodeTarget target, std::string_view name)
+namespace
+{
+// A KTX 2 file's levels as it holds them, given the chain a single RGBA8 level lacks when
+// completeChain: a file's own single level is its whole texture, where a run of a file's levels
+// (DecodeKtx2Levels) that is one long stands for the coarsest of the file's, whose bytes the budget
+// counts as one level (MaterialCache's LoadTexture).
+TextureData ReadKtx2(
+    std::span<const std::byte> bytes, TranscodeTarget target, std::string_view name, bool completeChain)
 {
 	ProbeSize(bytes, name);
 	ktxTexture2 *pRaw = nullptr;
@@ -310,9 +317,16 @@ TextureData DecodeKtx2(std::span<const std::byte> bytes, TranscodeTarget target,
 		texture.bytes.insert(texture.bytes.end(), pLevel, pLevel + size);
 		texture.levels.push_back(entry);
 	}
-	if (texture.levels.size() == 1 && !IsBlockCompressed(texture.format))
+	if (completeChain && texture.levels.size() == 1 && !IsBlockCompressed(texture.format))
 		BuildMipChain(texture);
 	return texture;
+}
+} // namespace
+
+
+TextureData DecodeKtx2(std::span<const std::byte> bytes, TranscodeTarget target, std::string_view name)
+{
+	return ReadKtx2(bytes, target, name, true);
 }
 
 
@@ -456,7 +470,7 @@ TextureData DecodeKtx2Levels(
 		PutLittleEndian(file, at + 2 * kU64, entry.uncompressed, kU64);
 		copy(entry.offset - start, entry.length, offsets[level], range);
 	}
-	return DecodeKtx2(file, target, name);
+	return ReadKtx2(file, target, name, false);
 }
 
 

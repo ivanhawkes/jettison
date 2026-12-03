@@ -896,7 +896,8 @@ its header, then its index, data format descriptor and key/value data, then its 
 and smaller, one range, as the file holds the smallest first (`Render::Ktx2HeadBytes`,
 `ReadKtx2Levels`, `Ktx2LevelRange`). Those levels are a KTX 2 file of their own to libktx, its
 header and index rewritten for them (`DecodeKtx2Levels`), so they decode to the bytes the whole
-file's same levels do. A file read whole instead: BasisLZ (ETC1S), whose levels share one global
+file's same levels do, and to no more: a run of one RGBA8 level is given no chain of its own, as a
+whole file of one level is, so it takes the bytes the budget counts for it. A file read whole instead: BasisLZ (ETC1S), whose levels share one global
 table; one whose levels are not laid out smallest first; one no larger than 128; and one whose level
 of 128 is not its largest halved exactly, since a device samples a smaller base image at other
 weights. PNG and JPEG are read whole, as are a model's own embedded images.
