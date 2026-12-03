@@ -237,6 +237,10 @@ class ResourceManager
 	// read: a mod that shadows a base file counts. Update calls it; tests call it directly.
 	void CheckForChanges();
 
+	// How many times CheckForChanges has run: what a system that looks at files no handle holds, as
+	// a model's control rigs beside it, looks again on, once per poll rather than once per frame.
+	std::uint64_t ChangeChecks() const;
+
 	// Starts a reload of every resource, changed or not: a developer's "reload everything", and
 	// the render test's way through the reload path without writing to the asset tree.
 	void ReloadAll();

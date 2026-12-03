@@ -1295,6 +1295,146 @@ entities:
 }
 
 
+TEST_CASE("Scene: a control rig added or removed on its own is found at the next resource poll")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-control-rig-poll-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "models");
+	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"test", root});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlRigLoader(resources);
+	Scene scene{&resources};
+	scene.LoadText(R"(version: 3
+entities:
+  - id: a
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+)");
+	const SceneUpdateSystem update{&resources};
+	auto &registry = scene.Registry();
+
+	// The frames of a run with hot reload on, a poll each: no handle holds the sidecar's file and the
+	// model's rig is not reloaded, which is all that finds it.
+	const auto settle = [&]
+	{
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			update.Update(registry, 0.1f);
+			worker.WaitIdle();
+			resources.Update();
+			resources.CheckForChanges();
+		}
+	};
+	settle();
+	CHECK(registry.view<Animation::ControlRigComponent>().empty());
+	const std::filesystem::path sidecar = root / "models/face.head.rig";
+	{
+		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
+		std::ofstream{sidecar, std::ios::binary}.write(
+		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
+	}
+	settle();
+	CHECK(registry.view<Animation::ControlRigComponent>().size() == 1);
+	std::filesystem::remove(sidecar);
+	settle();
+	CHECK(registry.view<Animation::ControlRigComponent>().empty());
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("Scene: a model reloaded with a control rig still loading is not posed by the old binding")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-control-rig-stale-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "models");
+	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
+	const auto write = [&](const char *name)
+	{
+		std::ofstream{root / "models" / name, std::ios::binary}.write(
+		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
+	};
+	write("face.head.rig");
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"test", root});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlRigLoader(resources);
+	Scene scene{&resources};
+	scene.LoadText(R"(version: 3
+entities:
+  - id: a
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+)");
+	const SceneUpdateSystem update{&resources};
+	auto &registry = scene.Registry();
+	const entt::entity actor = Find(registry, "a");
+	for (int frame = 0; frame < 4; ++frame)
+	{
+		update.Update(registry, 0.1f);
+		worker.WaitIdle();
+		resources.Update();
+	}
+	REQUIRE(registry.all_of<Animation::ControlRigComponent>(actor));
+	const auto jawY = [&](std::size_t node)
+	{ return registry.get<Animation::SkeletonComponent>(actor).pose.nodes[node].translation.y; };
+	CHECK(jawY(2) < 0.1f);
+
+	// The model recooked with a node ahead of the others, so every node after it moves up one, and a
+	// body rig beside it. The frame its rig is in and the new sidecar is not loaded yet, the old
+	// binding's node 2 is the new model's root, which the jaw's pose must not reach.
+	std::string shifted = Animation::Fixture::ControlRigModel();
+	const auto replace = [&](std::string_view from, std::string_view to)
+	{
+		const std::size_t at = shifted.find(from);
+		REQUIRE(at != std::string::npos);
+		shifted.replace(at, from.size(), to);
+	};
+	replace(
+	    R"("nodes":[{"mesh":0,"name":"face"},{"name":"root","children":[2,3]},)",
+	    R"("nodes":[{"name":"pad"},{"mesh":0,"name":"face"},{"name":"root","children":[3,4]},)");
+	replace(R"("scenes":[{"nodes":[0,1]}])", R"("scenes":[{"nodes":[0,1,2]}])");
+	replace(R"("target":{"node":0,)", R"("target":{"node":1,)");
+	std::ofstream{root / "models/face.gltf"} << shifted;
+	write("face.body.rig");
+	resources.ReloadAll();
+	worker.WaitIdle();
+	resources.Update();
+	update.Update(registry, 0.1f);
+	const auto &binding = registry.get<Animation::ControlRigComponent>(actor);
+	REQUIRE(binding.rigs.size() == 1);
+	REQUIRE(binding.revision < resources.RevisionOf(registry.get<RigComponent>(actor).rig));
+	REQUIRE(registry.get<Animation::SkeletonComponent>(actor).pose.nodes.size() == 5);
+	CHECK(jawY(2) == 0.0f);
+
+	// Bound again once the sidecar is in, to the new node order: the jaw, now node 3, is posed.
+	for (int frame = 0; frame < 4; ++frame)
+	{
+		update.Update(registry, 0.1f);
+		worker.WaitIdle();
+		resources.Update();
+	}
+	CHECK(registry.get<Animation::ControlRigComponent>(actor).rigs.size() == 2);
+	CHECK(jawY(2) == 0.0f);
+	CHECK(jawY(3) < 0.1f);
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("Scene: a model's control rig beside it is driven by its clip, alike on the workers and off")
 {
 	namespace Animation = Jettison::Animation;

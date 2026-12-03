@@ -381,26 +381,48 @@ void SceneUpdateSystem::Update(
 			const std::string &model = meshes.get(entity).model;
 			const Animation::Rig *rig = m_pResources->TryGet(rigs.get(entity).rig);
 			const std::uint32_t revision = m_pResources->RevisionOf(rigs.get(entity).rig);
+			// The sidecars beside the model now, by path.
+			const auto sidecars = [&]
+			{
+				std::vector<std::string> paths;
+				const std::string stem = model.substr(0, model.rfind('.'));
+				for (const std::string_view extension :
+				     {Animation::kBodyRigExtension, Animation::kHeadRigExtension})
+					if (std::string path = stem + std::string{extension}; m_pResources->Exists(path))
+						paths.push_back(std::move(path));
+				return paths;
+			};
 			auto found = m_controlRigs.find(model);
-			if (found == m_controlRigs.end() || found->second.revision != revision)
+			const std::uint64_t checks = m_pResources->ChangeChecks();
+			std::vector<std::string> paths;
+			bool look = found == m_controlRigs.end() || found->second.revision != revision;
+			if (look)
+				paths = sidecars();
+			else if (found->second.checks != checks)
+			{
+				// A sidecar added or removed on its own changes no handle's file or the model's rig,
+				// so it is looked for at each poll.
+				paths = sidecars();
+				look = paths != found->second.paths;
+			}
+			if (look)
 			{
 				if (found == m_controlRigs.end())
 					found = m_controlRigs.emplace(model, ControlRigFiles{}).first;
-				found->second.revision = revision;
 
 				// The new handles are loaded before the old are let go, so a rig both have is not
 				// dropped.
 				std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
-				const std::string stem = model.substr(0, model.rfind('.'));
-				for (const std::string_view extension :
-				     {Animation::kBodyRigExtension, Animation::kHeadRigExtension})
-					if (const std::string path = stem + std::string{extension};
-					    m_pResources->Exists(path))
-						files.push_back(m_pResources->Load<Animation::ControlRigFile>(path));
+				for (const std::string &path : paths)
+					files.push_back(m_pResources->Load<Animation::ControlRigFile>(path));
 				for (const auto &handle : found->second.files)
 					m_pResources->Release(handle);
+				found->second.revision = revision;
+				found->second.paths = std::move(paths);
 				found->second.files = std::move(files);
 			}
+			if (found != m_controlRigs.end())
+				found->second.checks = checks;
 			const auto &files = found->second.files;
 			if (files.empty())
 			{
@@ -456,8 +478,13 @@ void SceneUpdateSystem::Update(
 			    layers.contains(entity) ? &layers.get(entity) : nullptr;
 			const Animation::ShapeWeightsComponent *pShapes =
 			    shapeWeights.contains(entity) ? &shapeWeights.get(entity) : nullptr;
+			// A binding made against an earlier revision of the model's rig indexes that rig's joints
+			// and shapes, not this one's, so it poses nothing until it is bound again, while the new
+			// sidecars load; it keeps the level the game set.
 			Animation::ControlRigComponent *pControlRigs =
-			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
+			    controlRigs.contains(entity) && controlRigs.get(entity).revision == revision
+			        ? &controlRigs.get(entity)
+			        : nullptr;
 
 			// A control whose file is not in yet, or did not load, plays nothing.
 			Animation::AnimationControlComponent *pControl = nullptr;

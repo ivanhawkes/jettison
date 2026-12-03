@@ -131,6 +131,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		return found != pools.end() ? &found->second : nullptr;
 	}
 	std::chrono::steady_clock::time_point lastPoll{std::chrono::steady_clock::now()};
+	std::uint64_t changeChecks{0};
 
 
 	Pool &PoolFor(std::type_index type)
@@ -619,8 +620,15 @@ void ResourceManager::ReloadAll()
 }
 
 
+std::uint64_t ResourceManager::ChangeChecks() const
+{
+	return m_pState->changeChecks;
+}
+
+
 void ResourceManager::CheckForChanges()
 {
+	++m_pState->changeChecks;
 	// A pack rewritten on the disk is opened again first, so the stamps below are the new one's.
 	m_pState->fileSystem.Refresh();
 	for (auto &[type, pool] : m_pState->pools)

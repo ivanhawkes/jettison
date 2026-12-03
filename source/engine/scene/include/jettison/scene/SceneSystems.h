@@ -104,10 +104,14 @@ class SceneUpdateSystem
 
 	// A rigged model's control rigs: its body's and then its head's, those of the two beside it
 	// (Animation::kBodyRigExtension), none for most models; and the revision of the model's rig they
-	// were looked for at, as a recook may add or remove one.
+	// were looked for at, as a recook may add or remove one. A file added or removed on its own, which
+	// no handle sees, is found by looking again, at the paths that exist, once per resource poll
+	// (ResourceManager::ChangeChecks).
 	struct ControlRigFiles
 	{
 		std::uint32_t revision{0};
+		std::uint64_t checks{0};
+		std::vector<std::string> paths;
 		std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
 	};
 
