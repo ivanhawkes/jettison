@@ -490,11 +490,17 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   scattering, and the eye's iris is 0.15 of its map. The export has no maps for the eye's overlays,
   which Unreal shades procedurally: the test content's `eye-occlusion`, painted for its own eye's
   texture coordinates, covered Betty's eyes black, so the shell takes a uniform fifth of black, and
-  the eye edge keeps `eye-tear-line`.
+  the eye edge keeps `eye-tear-line`. Everything is checked before anything is written: the manifest's
+  types, the maps and masks it must list (names compared whole, a newline in one is part of it), and
+  each folder, map, mask and DNA it leads to, which must be a file, or a folder, inside the export
+  once symlinks are followed (a `..` or a link out is refused), so a refused export leaves the source
+  tree as it was.
 - **Unreal's values beside an export.** What Unreal keeps in `.uasset` files and its export leaves
   out is typed by hand into `<name>.unreal.yaml` beside `ExportManifest.json` (version 1), which the
   import reads if it is there. A value left empty (`~`) is not given, and the import keeps its default;
-  a key it does not know is refused, so a typo is not lost. `subsurfaceProfile` is the head material's
+  a key it does not know is refused, so a typo is not lost, and so is a value of the wrong type (a colour
+  is an array of three numbers, a distance a number above 0), each checked on its own whether or
+  not the other is given. `subsurfaceProfile` is the head material's
   Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
   (`[r, g, b]`, linear, 0 to 1) and `meanFreePathDistance` (in metres: Unreal shows centimetres, and the value is converted
   as it is typed, like every length in the file), whose product is the skin's

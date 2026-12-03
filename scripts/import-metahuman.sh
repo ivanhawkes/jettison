@@ -47,15 +47,32 @@ fi
 export_dir=$(realpath "$1")
 source_dir=$(realpath -m "$2")
 manifest="$export_dir/ExportManifest.json"
-[[ -f $manifest ]] || { echo "import-metahuman: $manifest is missing" >&2; exit 1; }
-
-name=$(jq -r '.metaHumanName | ascii_downcase' "$manifest")
-if [[ ! $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-	echo "import-metahuman: the name '$name' is not kebab-case" >&2
+fail() {
+	echo "import-metahuman: $1" >&2
 	exit 1
-fi
-maps_dir="$export_dir/$(jq -r '.folders.maps' "$manifest")"
-listed=$(jq -r '.files.maps[]' "$manifest")
+}
+[[ -f $manifest ]] || fail "$manifest is missing"
+
+# The manifest read whole before anything is written: its name kebab-case, its folders and its DNA's
+# paths names, its lists lists of names. jq compares whole strings, so a name with a space or a newline
+# is one name, not two (reading its lines would split it).
+problems=$(jq -r '
+	def at($path): try getpath($path) catch null;
+	def text: type == "string" and length > 0;
+	def names: type == "array" and all(.[]; type == "string");
+	if type != "object" then "it is not a JSON object" else
+		[(if (at(["metaHumanName"]) | strings | ascii_downcase | test("\\A[a-z0-9]+(-[a-z0-9]+)*\\z")) // false
+			then empty else "metaHumanName is not kebab-case" end),
+		 (at(["folders", "maps"]) | if text then empty else "folders.maps is not a name" end),
+		 (at(["folders", "masks"]) | if text then empty else "folders.masks is not a name" end),
+		 (at(["dna", "body"]) | if text then empty else "dna.body is not a name" end),
+		 (at(["dna", "head"]) | if text then empty else "dna.head is not a name" end),
+		 (at(["files", "maps"]) | if names then empty else "files.maps is not a list of names" end),
+		 (at(["files", "masks"]) | if names then empty else "files.masks is not a list of names" end)]
+		| join("; ")
+	end' "$manifest" 2>&1) || fail "$manifest: $problems"
+[[ -z $problems ]] || fail "$manifest: $problems"
+name=$(jq -r '.metaHumanName | ascii_downcase' "$manifest")
 
 # What Unreal keeps in .uasset files and the export leaves out, typed by hand into <name>.unreal.yaml
 # beside the manifest (docs/characters.md, "Unreal's values beside an export"). Optional; an empty value
@@ -65,21 +82,37 @@ known_keys='["version","subsurfaceProfile","head","subsurfaceProfile.asset","sub
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
 if [[ -f $sidecar ]]; then
-	sidecar_error() { echo "import-metahuman: $sidecar: $1" >&2; exit 1; }
-	[[ $(yq '.version' "$sidecar") == 1 ]] || sidecar_error "its version is not 1"
-	unknown=$(yq -o=json '.' "$sidecar" | jq -r --argjson known "$known_keys" \
-		'[paths | select(length <= 2) | map(tostring) | join(".")] - $known | .[]')
-	[[ -z $unknown ]] || sidecar_error "keys it does not know: $(tr '\n' ' ' <<<"$unknown")"
-	color=$(yq -o=json -I=0 '.subsurfaceProfile.meanFreePathColor' "$sidecar")
-	distance=$(yq '.subsurfaceProfile.meanFreePathDistance' "$sidecar")
+	sidecar_error() { fail "$sidecar: $1"; }
+	sidecar_json=$(yq -o=json -I=0 '.' "$sidecar" 2>&1) || sidecar_error "it is not YAML: $sidecar_json"
+
+	# Each value it gives is checked as the type it is, on its own: a colour is an array of three numbers
+	# from 0 to 1 and a distance a number above 0, whether or not the other is given.
+	problems=$(jq -r --argjson known "$known_keys" '
+		def unit: type == "number" and . >= 0 and . <= 1;
+		def section($key): .[$key] | if . == null or type == "object" then empty else "\($key) is not a map" end;
+		if type != "object" then "it is not a map"
+		elif .version != 1 then "its version is not 1"
+		else
+			([paths | select(length <= 2) | map(tostring) | join(".")] - $known) as $unknown
+			| ((.subsurfaceProfile | objects) // {}) as $profile
+			| [(if $unknown == [] then empty else "keys it does not know: \($unknown | join(" "))" end),
+			   section("subsurfaceProfile"), section("head"),
+			   ($profile.meanFreePathColor | select(. != null)
+			    | if type == "array" and length == 3 and all(.[]; unit) then empty
+			      else "meanFreePathColor wants three numbers from 0 to 1" end),
+			   ($profile.meanFreePathDistance | select(. != null)
+			    | if type == "number" and . > 0 then empty
+			      else "meanFreePathDistance wants one number above 0" end)]
+			| join("; ")
+		end' <<<"${sidecar_json:-null}" 2>&1) || sidecar_error "$problems"
+	[[ -z $problems ]] || sidecar_error "$problems"
+	color=$(jq -c '.subsurfaceProfile.meanFreePathColor' <<<"$sidecar_json")
+	distance=$(jq -c '.subsurfaceProfile.meanFreePathDistance' <<<"$sidecar_json")
 	if [[ $color != null && $distance != null ]]; then
 		# Unreal's mean free path, its colour times its distance (typed in metres, converted from
 		# Unreal's centimetres by hand), is the radius Blender's subsurface gives the skin
 		# (docs/rendering.md, "Skin").
-		skin_radius=$(jq -r --argjson d "$distance" 'if (length == 3 and all(type == "number" and . >= 0 and . <= 1))
-			and ($d | type == "number" and . > 0) then map(. * $d * 1e7 | round / 1e7) | join(", ")
-			else error("meanFreePathColor wants three numbers from 0 to 1, meanFreePathDistance one above 0") end' \
-			<<<"$color" 2>&1) || sidecar_error "$skin_radius"
+		skin_radius=$(jq -r --argjson d "$distance" 'map(. * $d * 1e7 | round / 1e7) | join(", ")' <<<"$color")
 		echo "import-metahuman: the skin's scattering radii from $sidecar: [$skin_radius] m"
 	fi
 fi
@@ -135,43 +168,80 @@ regions=(
 	"$wm3.head_wm13_lips_DL" "$wm3.head_wm13_lips_DR" "$wm3.head_wm13_lips_UL" "$wm3.head_wm13_lips_UR"
 )
 
+# Every input resolved under the export before anything is written: the manifest lists the maps and
+# the masks the tables below need, and each file it leads to, and each folder and DNA it names, exists
+# as that kind and, symlinks followed, lies inside the export, so a path with a ".." or a link out is
+# refused, and an export the importer does not know leaves the source tree as it was.
+resolve() {
+	resolved=$(realpath -e -- "$export_dir/$1" 2>/dev/null) || fail "the manifest names $1, which does not exist"
+	[[ $resolved == "$export_dir"/* ]] || fail "the manifest names $1, which is outside the export"
+	case $2 in
+	file) [[ -f $resolved ]] || fail "the manifest names $1, which is not a file" ;;
+	dir) [[ -d $resolved ]] || fail "the manifest names $1, which is not a folder" ;;
+	esac
+}
+needed_maps=()
+for row in "${table[@]}"; do
+	read -r unreal _ <<<"$row"
+	needed_maps+=("$unreal")
+done
+needed_masks=()
+for slot in "${!masks[@]}"; do
+	needed_masks+=("head_${masks[$slot]}.tga")
+done
+missing=$(jq -r --argjson maps "$(jq -nc '$ARGS.positional' --args "${needed_maps[@]}")" \
+	--argjson masks "$(jq -nc '$ARGS.positional' --args "${needed_masks[@]}")" '
+	def lacks($need; $have): [$need[] | select(. as $n | $have | any(. == $n) | not)];
+	[(lacks($maps; .files.maps) | map("no " + .)), (lacks($masks; .files.masks) | map("no mask " + .))]
+	| flatten | join(", ")' "$manifest")
+[[ -z $missing ]] || fail "the manifest lists $missing"
+maps_folder=$(jq -r '.folders.maps' "$manifest")
+masks_folder=$(jq -r '.folders.masks' "$manifest")
+resolve "$maps_folder" dir
+resolve "$masks_folder" dir
+declare -A input
+for unreal in "${needed_maps[@]}"; do
+	resolve "$maps_folder/$unreal" file
+	input[$unreal]=$resolved
+done
+for unreal in "${needed_masks[@]}"; do
+	resolve "$masks_folder/$unreal" file
+	input[$unreal]=$resolved
+done
+resolve "$(jq -r '.dna.body' "$manifest")" file
+body_dna=$resolved
+resolve "$(jq -r '.dna.head' "$manifest")" file
+head_dna=$resolved
+
 models="$source_dir/models/characters/$name"
 textures="$source_dir/textures/characters/$name"
 materials="$source_dir/materials/characters/$name"
 mkdir -p "$models" "$textures" "$materials"
-cp "$export_dir/$(jq -r '.dna.body' "$manifest")" "$models/$name-body.dna"
-cp "$export_dir/$(jq -r '.dna.head' "$manifest")" "$models/$name-head.dna"
+cp -- "$body_dna" "$models/$name-body.dna"
+cp -- "$head_dna" "$models/$name-head.dna"
 
-mapped=()
 for row in "${table[@]}"; do
 	read -r unreal ours how <<<"$row"
-	grep -qxF "$unreal" <<<"$listed" ||
-		{ echo "import-metahuman: the manifest lists no $unreal" >&2; exit 1; }
-	in="$maps_dir/$unreal"
+	in=${input[$unreal]}
 	out="$textures/$name-$ours.png"
 	case $how in
-	copy) cp "$in" "$out" ;;
+	copy) cp -- "$in" "$out" ;;
 	flip-green) magick "$in" -alpha off -channel G -negate +channel "$out" ;;
 	orm) magick "$in" -alpha off -channel R -evaluate set 100% +channel "$out" ;;
 	esac
-	mapped+=("$unreal")
 done
-masks_dir="$export_dir/$(jq -r '.folders.masks' "$manifest")"
-listed_masks=$(jq -r '.files.masks[]' "$manifest")
 mask_slots=""
 for slot in "${!masks[@]}"; do
-	unreal="head_${masks[$slot]}.tga"
-	grep -qxF "$unreal" <<<"$listed_masks" ||
-		{ echo "import-metahuman: the manifest lists no mask $unreal" >&2; exit 1; }
+	unreal=${needed_masks[$slot]}
 	ours=$(sed -E 's/^(wm[0-9]+)_msk_0*([0-9]+)$/head-\1-\2-mask/' <<<"${masks[$slot]}")
-	magick "$masks_dir/$unreal" "$textures/$name-$ours.png"
+	magick "${input[$unreal]}" "$textures/$name-$ours.png"
 	mask_slots+="$(printf '  - slot: wrinkleMask%s\n    path: textures/characters/%s/%s-%s.png' \
 		"$slot" "$name" "$name" "$ours")"$'\n'
-	mapped+=("$unreal")
 done
-skipped=$(jq -r '.files.maps[], .files.masks[]' "$manifest" | grep -vxF -f <(printf '%s\n' "${mapped[@]}") || true)
+skipped=$(jq -r --argjson mapped "$(jq -nc '$ARGS.positional' --args "${needed_maps[@]}" "${needed_masks[@]}")" \
+	'(.files.maps + .files.masks) - $mapped | join(" ")' "$manifest")
 if [[ -n $skipped ]]; then
-	echo "import-metahuman: not imported, the table naming none: $(tr '\n' ' ' <<<"$skipped")"
+	echo "import-metahuman: not imported, the table naming none: $skipped"
 fi
 
 # A material file: its name less <name>-, then its parameters and textures as YAML list items.
