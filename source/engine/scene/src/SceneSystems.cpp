@@ -413,6 +413,7 @@ void SceneUpdateSystem::Update(
 				// The new handles are loaded before the old are let go, so a rig both have is not
 				// dropped.
 				std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
+				files.reserve(paths.size());
 				for (const std::string &path : paths)
 					files.push_back(m_pResources->Load<Animation::ControlRigFile>(path));
 				for (const auto &handle : found->second.files)

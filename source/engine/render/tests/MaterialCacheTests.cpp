@@ -551,6 +551,7 @@ TEST_CASE("MaterialCache: a texture grows into the room another's coarser read m
 	const std::uint64_t budget = fixed + chain(0) + chain(kCoarsest);
 	materials.SetTextureBudget(budget);
 	std::vector<Resource::ResourceHandle<TextureResource>> textures;
+	textures.reserve(kHeads);
 	for (std::size_t head = 0; head < kHeads; ++head)
 		textures.push_back(
 		    manager.Load<TextureResource>("textures/head-" + std::to_string(head) + ".ktx2"));
