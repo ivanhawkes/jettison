@@ -54,21 +54,24 @@ fail() {
 [[ -f $manifest ]] || fail "$manifest is missing"
 
 # The manifest read whole before anything is written: its name kebab-case, its folders and its DNA's
-# paths names, its lists lists of names. jq compares whole strings, so a name with a space or a newline
-# is one name, not two (reading its lines would split it).
+# paths relative paths, its lists lists of names. A path or name is refused if it has a control character
+# (a trailing newline would be stripped by the command substitutions that read it, so the importer would
+# copy another file from the one named), a ".." component, or is absolute: checked here, on the
+# manifest's own text, before realpath normalises anything away.
 problems=$(jq -r '
 	def at($path): try getpath($path) catch null;
-	def text: type == "string" and length > 0;
-	def names: type == "array" and all(.[]; type == "string");
+	def text: type == "string" and length > 0 and (test("[[:cntrl:]]") | not);
+	def relative: text and (startswith("/") | not) and (split("/") | all(. != ".."));
+	def names: type == "array" and all(.[]; relative);
 	if type != "object" then "it is not a JSON object" else
 		[(if (at(["metaHumanName"]) | strings | ascii_downcase | test("\\A[a-z0-9]+(-[a-z0-9]+)*\\z")) // false
 			then empty else "metaHumanName is not kebab-case" end),
-		 (at(["folders", "maps"]) | if text then empty else "folders.maps is not a name" end),
-		 (at(["folders", "masks"]) | if text then empty else "folders.masks is not a name" end),
-		 (at(["dna", "body"]) | if text then empty else "dna.body is not a name" end),
-		 (at(["dna", "head"]) | if text then empty else "dna.head is not a name" end),
-		 (at(["files", "maps"]) | if names then empty else "files.maps is not a list of names" end),
-		 (at(["files", "masks"]) | if names then empty else "files.masks is not a list of names" end)]
+		 (at(["folders", "maps"]) | if relative then empty else "folders.maps is not a relative path" end),
+		 (at(["folders", "masks"]) | if relative then empty else "folders.masks is not a relative path" end),
+		 (at(["dna", "body"]) | if relative then empty else "dna.body is not a relative path" end),
+		 (at(["dna", "head"]) | if relative then empty else "dna.head is not a relative path" end),
+		 (at(["files", "maps"]) | if names then empty else "files.maps is not a list of relative paths" end),
+		 (at(["files", "masks"]) | if names then empty else "files.masks is not a list of relative paths" end)]
 		| join("; ")
 	end' "$manifest" 2>&1) || fail "$manifest: $problems"
 [[ -z $problems ]] || fail "$manifest: $problems"
@@ -78,7 +81,8 @@ name=$(jq -r '.metaHumanName | ascii_downcase' "$manifest")
 # beside the manifest (docs/characters.md, "Unreal's values beside an export"). Optional; an empty value
 # is not given. Read with yq; a key it does not know is refused, so a typo is not silently ignored.
 sidecar="$export_dir/$name.unreal.yaml"
-known_keys='["version","subsurfaceProfile","head","subsurfaceProfile.asset","subsurfaceProfile.meanFreePathColor","subsurfaceProfile.meanFreePathDistance","subsurfaceProfile.worldUnitScale","subsurfaceProfile.surfaceAlbedo","subsurfaceProfile.transmissionTintColor","head.srmfAlpha"]'
+# Each key as its path of key names, so a literal key with a dot in it is not the nested one.
+known_keys='[["version"],["subsurfaceProfile"],["head"],["subsurfaceProfile","asset"],["subsurfaceProfile","meanFreePathColor"],["subsurfaceProfile","meanFreePathDistance"],["subsurfaceProfile","worldUnitScale"],["subsurfaceProfile","surfaceAlbedo"],["subsurfaceProfile","transmissionTintColor"],["head","srmfAlpha"]]'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
 if [[ -f $sidecar ]]; then
@@ -93,7 +97,7 @@ if [[ -f $sidecar ]]; then
 		if type != "object" then "it is not a map"
 		elif .version != 1 then "its version is not 1"
 		else
-			([paths | select(length <= 2) | map(tostring) | join(".")] - $known) as $unknown
+			([paths | select(length <= 2)] - $known | map(map(@json) | join("."))) as $unknown
 			| ((.subsurfaceProfile | objects) // {}) as $profile
 			| [(if $unknown == [] then empty else "keys it does not know: \($unknown | join(" "))" end),
 			   section("subsurfaceProfile"), section("head"),
@@ -139,7 +143,7 @@ table=(
 )
 
 # The masks in the head material's slots, wrinkleMask0 to wrinkleMask9: wrinkle map 0 reads slots 0
-# to 3 and 9, map 1 slots 4 to 6, map 2 slots 7 to 9 (wrinkleMasks' bits, below).
+# to 3 and 9, map 1 slots 4 to 6, map 2 slots 7 to 9 (wrinkleMapMasks' bits, below).
 masks=(wm1_msk_01 wm1_msk_02 wm1_msk_03 wm1_msk_04 wm2_msk_01 wm2_msk_02 wm2_msk_03 wm3_msk_01
 	wm3_msk_02 wm13_msk_01)
 mask_bits="[527, 112, 896, 0]"
@@ -268,7 +272,7 @@ skin_parameters="  - name: metallicRoughness
     value: [$skin_radius, 1]"
 material body "$skin_parameters" "$(slot baseColor body-color; slot normal body-normal; slot orm body-orm)"
 material head "$skin_parameters
-  - name: wrinkleMasks
+  - name: wrinkleMapMasks
     value: $mask_bits" "$(slot baseColor head-color; slot normal head-normal; slot orm head-orm
 	for n in 1 2 3; do
 		slot "wrinkle$((n - 1))" "head-wrinkle$n-normal"
