@@ -416,6 +416,7 @@ TEST_CASE(
 	materials.SetTextureBudget(budget);
 
 	std::vector<Resource::ResourceHandle<TextureResource>> textures;
+	textures.reserve(kHeads);
 	for (std::size_t head = 0; head < kHeads; ++head)
 		textures.push_back(
 		    manager.Load<TextureResource>("textures/head-" + std::to_string(head) + ".ktx2"));

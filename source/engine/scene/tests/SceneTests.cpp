@@ -7,7 +7,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -1317,7 +1316,10 @@ entities:
 		REQUIRE(one.nodes.size() == other.nodes.size());
 		for (std::size_t node = 0; node < one.nodes.size(); ++node)
 		{
-			CHECK(std::memcmp(&one.nodes[node], &other.nodes[node], sizeof(one.nodes[node])) == 0);
+			CHECK(one.nodes[node].parent == other.nodes[node].parent);
+			CHECK(one.nodes[node].translation == other.nodes[node].translation);
+			CHECK(one.nodes[node].rotation == other.nodes[node].rotation);
+			CHECK(one.nodes[node].scale == other.nodes[node].scale);
 		}
 		CHECK(alone[index].meshes[0].weights == shared[index].meshes[0].weights);
 		CHECK(alone[index].meshes[0].regions == shared[index].meshes[0].regions);

@@ -1347,7 +1347,9 @@ void Application::InitRenderer()
 	{
 		const double mebibytes =
 		    flagged > 0.0 ? flagged : m_settings->Values().GetNumber(key).value_or(0.0);
-		if (!(mebibytes > 0.0 && mebibytes < kMaxBudgetMiB))
+		// Written so NaN is out of range too.
+		const bool inRange = mebibytes > 0.0 && mebibytes < kMaxBudgetMiB;
+		if (!inRange)
 			return 0;
 		return std::max<std::uint64_t>(
 		    static_cast<std::uint64_t>(mebibytes * static_cast<double>(kMebibyte)), 1);
