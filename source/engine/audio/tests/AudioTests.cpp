@@ -792,6 +792,27 @@ TEST_CASE("Audio: music whose file is removed as it streams is counted as a prob
 }
 
 
+TEST_CASE("Audio: music from a pack removed as it streams plays on, as the file system reads it still")
+{
+	Scratch scratch;
+	Vfs::WritePack(
+	    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio", scratch.Path("sounds.pack"));
+	Vfs::FileSystem packed;
+	packed.AddMount({"sounds", scratch.Path("sounds.pack"), false});
+	AudioSystem audio(packed, NoDevice());
+	const Audio::SourceHandle music = audio.PlayMusic(kMusic, false);
+	REQUIRE(music != Audio::SourceHandle{});
+	CHECK(MixPeaks(audio, 2.0).Both() > 0.05f);
+
+	// The pack's file stays open, and Refresh keeps it: a removal is no change to the files.
+	std::filesystem::remove(scratch.Path("sounds.pack"));
+	packed.Refresh();
+	CHECK(MixPeaks(audio, 10.0).Both() > 0.05f);
+	CHECK(audio.IsPlaying(music));
+	CHECK(audio.Problems() == 0);
+}
+
+
 TEST_CASE("Audio: a log sink that throws as a file fails loses the line, not the count or the mix")
 {
 	Scratch scratch;

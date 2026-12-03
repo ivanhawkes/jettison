@@ -235,6 +235,8 @@ copy half written or a damaged one, keeps the old pack and logs a warning, once,
 when the file changes again. That holds for a pack replaced by a new file, as `WritePack` writes
 one, renamed over the old: the old file is still open, and read. A pack written over in place has no
 old file left to read, so its files fail to read until it is whole again, and the warning says so.
+A pack removed from the disk is no change: the file still open is read, as it was, until a pack is
+put back.
 A file's info in a pack carries how many times the pack has been opened again, so even a pack
 written to keep its time and its files' sizes counts as changed. With no `Refresh`, as in a shipped
 build, a pack stays as mounted.

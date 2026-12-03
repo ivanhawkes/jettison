@@ -213,7 +213,9 @@ rather than decompressed whole for every read-ahead. Every read is of the file f
 opened, in its mount, never one put in its place or a mount's copy below it: a file whose size or
 time has changed since it was opened, or whose pack has been opened again, or that is gone, fails to
 read, with a warning naming it. Music then ends where its read-ahead ends, rather than a decoder
-reading bytes the checks never saw. A path that is not a valid virtual path (`../outside.wav`) is refused.
+reading bytes the checks never saw. A pack removed from the disk is not gone: the file system reads
+the pack it holds open until a new one opens ([packs](files-and-mods.md#packs)), so its music plays
+on, as every other reader of the pack still finds its files. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
 miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off, because each is a
 system library found on one machine and not another ([build and gates](build-and-gates.md)). A file

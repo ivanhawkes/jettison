@@ -154,7 +154,8 @@ class FileSystem
 	// or inode), so that the calls above read the new pack: a pack is otherwise read as it was
 	// mounted. Meant for development, the resource manager's hot reload calls it before each check. A
 	// pack that cannot be opened, as one half written cannot, keeps the old one, is logged, and is
-	// tried again when the file changes again. Safe from any thread, as the calls above are.
+	// tried again when the file changes again; a pack removed from the disk keeps the old one too,
+	// still open. Safe from any thread, as the calls above are.
 	void Refresh() const;
 
 	// Writes to the writable mount, replacing any file there whole, through Core::WriteFileDurably:
