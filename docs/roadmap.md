@@ -56,10 +56,6 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **Betty's grooms as cards, for J59b.** Exported by `source/tools/unreal/export_grooms.py` into
   `~/projects/characters/betty/Grooms` ([J59b](characters.md#j59b-a-metahumans-card-hair)); her
   export holds none, so J59b waits on them.
-- **Whether the `depth-of-field` reference view stays in the gate.** It differed from its reference
-  by 3 pixels once, on the first full run after it was captured, and matched in every one of the 19
-  runs since; no cause was found. Watching it means keeping that run's frame, diff and log when it
-  recurs.
 
 ## The backlog
 
@@ -119,6 +115,38 @@ watchdog, the worker pool, Jolt's pool) (`source/engine/platform/src/Crash.cpp`)
 release's debug files by build ID.
 
 **Feature doc:** [runtime](runtime.md).
+
+<a id="j84"></a>
+### J84. Linux-only code, for the Windows port
+
+**What remains.** What a Windows build must replace, recorded as found (the user's, 2026-12-03), so
+the port near the phase's end starts from a list ([decisions](decisions.md#build-and-platform)):
+
+- **`platform`, Linux by design:** crash handling (`Crash.cpp`: signals on an alternate stack,
+  `backtrace`, `/proc/self/maps` and `/proc/self/cmdline`, the symboliser by `fork`/`execv`), the
+  user's directories by XDG and the executable by `/proc/self/exe` (`Paths.cpp`), core pinning
+  (`Cores.cpp`, `pthread`), the CPU's description (`Cpu.cpp`) and the directory watcher (inotify,
+  `DirectoryWatcher.cpp`).
+- **Outside `platform`:**
+  - the VFS's files (`vfs/src/FileSystem.cpp`, `Pack.cpp`): POSIX `open`/`fstat`, `O_NONBLOCK` to
+    refuse a FIFO, and a file's identity by device, inode and change time in `Vfs::FileInfo`
+    (Windows has a volume serial and file ID, and no inode change time);
+  - `core`: atomic writes and their partial files (`File.cpp`, `getpid`, signals), the file lock
+    (`FileLock.cpp`, `flock`, glibc's `program_invocation_short_name`), `Log.cpp`, and the
+    assertion's debugger check by `/proc/self/status` (`Assert.cpp`; `IsDebuggerPresent` there);
+  - the default asset path by `/proc/self/exe` (`app/src/AppArguments.cpp`, behind `__linux__`,
+    falling back to `argv[0]`);
+  - the cook's signal handling (`source/tools/cook/main.cpp`).
+- **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
+  `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable
+  paths under `/proc`.
+- **Tools:** the gate, captures and reference frames run in bash under Xvfb on lavapipe
+  ([build and gates](build-and-gates.md)).
+
+**Why.** Windows is built near the end of this phase, with no compromise for it before; each entry
+is kept current as Linux-only code lands, so nothing is found late.
+
+**Feature doc:** [build and gates](build-and-gates.md).
 
 <a id="j15"></a>
 ### J15. Localisation
@@ -241,8 +269,10 @@ crossfading from one piece to the next and from a playlist's pieces in turn, and
 - Depth of field's near field: a blurred surface before the focus spread over a sharp one behind it
   (the `shortcut:` in `assets/shaders/depth_of_field.frag`); a transparent draw blurred by its own
   depth; bloom taken from the blurred frame ([depth of field](rendering-effects.md#depth-of-field)).
-- A reference view with a sequence playing, so its grade and depth of field are drawn by the gate;
-  one capture covers them today.
+- What made the `depth-of-field` reference view differ from its reference by 3 pixels once, on the
+  first full run after it was captured (2026-12-03); it matched in the 19 runs since. It stays in the
+  gate so the next difference can be caught: keep that run's frame, diff and log
+  (`build/clang-headless/frames/`), which the next run overwrites.
 
 **What exists.** Sequences of shots, fades, letterbox bars and named events
 (`source/engine/scene/include/jettison/scene/Sequence.h`); a colour grade as a 3D lookup table
