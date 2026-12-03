@@ -71,7 +71,9 @@ void Transition(
 } // namespace
 
 
-TEST_CASE("OverlayRenderer: a frame of empty mask clears alone clears the stencil on a fresh slot")
+TEST_CASE(
+    "OverlayRenderer: an empty mask clear alone clears the stencil on a fresh slot, Set to 0 and "
+    "SetInverse to the inside")
 {
 	TestDevice device;
 	if (!device.context)
@@ -84,7 +86,8 @@ TEST_CASE("OverlayRenderer: a frame of empty mask clears alone clears the stenci
 	assets.AddMount({"base", JETTISON_ENGINE_ASSET_DIR, false});
 	PipelineCache pipelines{device.context, assets};
 	const VkFormat stencilFormat = context.FindStencilFormat();
-	OverlayRenderer renderer{device.context, pipelines, kColorFormat, stencilFormat, false, 1};
+	// One slot for each operation, so each is its slot's first frame.
+	OverlayRenderer renderer{device.context, pipelines, kColorFormat, stencilFormat, false, 2};
 	Image color = context.CreateImage(
 	    kExtent.width, kExtent.height, 1, VK_SAMPLE_COUNT_1_BIT, kColorFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "overlay-test-color");
@@ -115,65 +118,75 @@ TEST_CASE("OverlayRenderer: a frame of empty mask clears alone clears the stenci
 	                      }};
 	renderer.Init();
 
-	// Set clears the stencil to 0 and SetInverse to the inside's value; neither has a triangle, so the
-	// slot's first frame has no vertices or indices to upload.
-	Overlay overlay;
-	overlay.DrawClipMask(OverlayMask::Set, {}, {}, {0.0f, 0.0f});
-	overlay.DrawClipMask(OverlayMask::SetInverse, {}, {}, {0.0f, 0.0f});
-	REQUIRE(overlay.Draws().size() == 2);
-	REQUIRE_NOTHROW(renderer.Prepare(0, overlay));
+	// One empty mask clear on a fresh slot, over a stencil cleared to initial as the rendering begins;
+	// with no triangle the slot's first frame has no vertices or indices to upload.
+	const auto stencilAfter = [&](std::uint32_t slot, OverlayMask mask, std::uint8_t initial)
+	{
+		Overlay overlay;
+		overlay.DrawClipMask(mask, {}, {}, {0.0f, 0.0f});
+		REQUIRE(overlay.Draws().size() == 1);
+		REQUIRE_NOTHROW(renderer.Prepare(slot, overlay));
 
-	const VkCommandBuffer commands = context.BeginSingleTimeCommands();
-	Transition(
-	    commands, color.handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-	    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-	    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-	Transition(
-	    commands, stencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-	    VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-	    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-	    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+		const VkCommandBuffer commands = context.BeginSingleTimeCommands();
+		Transition(
+		    commands, color.handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+		    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+		    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+		Transition(
+		    commands, stencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+		    VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+		    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+		    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+		        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 
-	VkRenderingAttachmentInfo colorAttachment{};
-	colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	colorAttachment.imageView = colorView;
-	colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	VkRenderingAttachmentInfo stencilAttachment{};
-	stencilAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	stencilAttachment.imageView = stencilView;
-	stencilAttachment.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
-	stencilAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-	stencilAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-	VkRenderingInfo rendering{};
-	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-	rendering.renderArea = {{0, 0}, kExtent};
-	rendering.layerCount = 1;
-	rendering.colorAttachmentCount = 1;
-	rendering.pColorAttachments = &colorAttachment;
-	rendering.pStencilAttachment = &stencilAttachment;
-	vkCmdBeginRendering(commands, &rendering);
-	const VkViewport viewport{
-	    0.0f, 0.0f, static_cast<float>(kExtent.width), static_cast<float>(kExtent.height), 0.0f, 1.0f};
-	vkCmdSetViewport(commands, 0, 1, &viewport);
-	renderer.Record(commands, 0, kExtent);
-	vkCmdEndRendering(commands);
+		VkRenderingAttachmentInfo colorAttachment{};
+		colorAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+		colorAttachment.imageView = colorView;
+		colorAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+		colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		VkRenderingAttachmentInfo stencilAttachment{};
+		stencilAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+		stencilAttachment.imageView = stencilView;
+		stencilAttachment.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
+		stencilAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		stencilAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		stencilAttachment.clearValue.depthStencil.stencil = initial;
+		VkRenderingInfo rendering{};
+		rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+		rendering.renderArea = {{0, 0}, kExtent};
+		rendering.layerCount = 1;
+		rendering.colorAttachmentCount = 1;
+		rendering.pColorAttachments = &colorAttachment;
+		rendering.pStencilAttachment = &stencilAttachment;
+		vkCmdBeginRendering(commands, &rendering);
+		const VkViewport viewport{
+		    0.0f, 0.0f, static_cast<float>(kExtent.width), static_cast<float>(kExtent.height),
+		    0.0f, 1.0f};
+		vkCmdSetViewport(commands, 0, 1, &viewport);
+		renderer.Record(commands, slot, kExtent);
+		vkCmdEndRendering(commands);
 
-	Transition(
-	    commands, stencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT,
-	    VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-	    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-	    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-	VkBufferImageCopy copy{};
-	copy.imageSubresource = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
-	copy.imageExtent = {kExtent.width, kExtent.height, 1};
-	vkCmdCopyImageToBuffer(
-	    commands, stencil.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.handle, 1, &copy);
-	context.EndSingleTimeCommands(commands);
+		Transition(
+		    commands, stencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT,
+		    VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+		    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		VkBufferImageCopy copy{};
+		copy.imageSubresource = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
+		copy.imageExtent = {kExtent.width, kExtent.height, 1};
+		vkCmdCopyImageToBuffer(
+		    commands, stencil.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.handle, 1, &copy);
+		context.EndSingleTimeCommands(commands);
 
-	std::vector<std::uint8_t> values(std::size_t{kExtent.width} * kExtent.height);
-	context.ReadBuffer(readback, values.data(), values.size());
-	for (const std::uint8_t value : values)
+		std::vector<std::uint8_t> values(std::size_t{kExtent.width} * kExtent.height);
+		context.ReadBuffer(readback, values.data(), values.size());
+		return values;
+	};
+
+	// Each starts from the opposite of what it should leave, so a clear skipped leaves it wrong.
+	for (const std::uint8_t value : stencilAfter(0, OverlayMask::Set, kOverlayMaskInside))
+		CHECK(value == 0);
+	for (const std::uint8_t value : stencilAfter(1, OverlayMask::SetInverse, 0))
 		CHECK(value == kOverlayMaskInside);
 }
