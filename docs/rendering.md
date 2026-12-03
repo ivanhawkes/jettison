@@ -906,12 +906,16 @@ Each frame, every draw in the view of a named material, or of a library material
 says which level of each streamed texture it samples at its finest (`MaterialCache::Resolve`,
 `WantLevels`): the most pixels a unit of the model covers anywhere in its bounds, at their nearest
 depth, no nearer than the near plane, stretched as the frustum's corners stretch a surface square to
-the ray, by the transform's smallest scale (`Renderer::WriteMaterials`); over the fewest texture
+the ray, by the transform's largest scale, so a unit along its most stretched axis is counted at its
+most (`Render::TexelPixelsOf`); a draw of a masked material outside the view says so too, by its
+bounds' nearest distance from the camera, as a cascade may draw its shadow, which samples its base
+colour, into the view; over the fewest texture
 coordinates a unit of the model's surface spans, as a device's level of detail reads them, for the
 set the slot reads (`Model::m_texCoordDensity`: over the triangles at rest, the shorter axis of the
 map from a triangle's plane to its coordinates, or the longer over the material sampler's 16x
 anisotropy times the root of two, whichever is more; 0, the finest, where a triangle's coordinates
-meet at a point); then one level finer than that bound (`kStreamedLevelMargin`,
+meet at a point), times the texture's shorter side, along which a unit of coordinates spans the
+fewest texels; then one level finer than that bound (`kStreamedLevelMargin`,
 `WantedTextureLevel`), for a device's own arithmetic and a shape weighed past its rest. A program
 whose fragment stage reads a slot through another coordinate, projected (`mesh_triplanar`), by
 longitude and latitude (`planet`) or moved further than a level, has every level wanted for any

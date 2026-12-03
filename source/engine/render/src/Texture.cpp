@@ -474,9 +474,10 @@ TextureData DecodeKtx2Levels(
 }
 
 
-std::uint32_t WantedTextureLevel(double pixelsPerCoordinate, std::uint32_t size, std::uint32_t levels)
+std::uint32_t WantedTextureLevel(
+    double pixelsPerCoordinate, std::uint32_t width, std::uint32_t height, std::uint32_t levels)
 {
-	const double texelsPerPixel = static_cast<double>(size) / pixelsPerCoordinate;
+	const double texelsPerPixel = static_cast<double>(std::min(width, height)) / pixelsPerCoordinate;
 	if (!(texelsPerPixel >= 1.0) || !std::isfinite(texelsPerPixel) || levels == 0)
 		return 0;
 	const std::int64_t level =

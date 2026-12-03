@@ -357,6 +357,31 @@ TEST_CASE("Culling: bounds through a transform keep every vertex inside")
 }
 
 
+TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and out of view by distance")
+{
+	CameraView camera;
+	camera.verticalFov = glm::radians(60.0f);
+	camera.nearPlane = 0.1f;
+	const TexelView view = MakeTexelView(camera, 1920.0, 1080.0);
+
+	// A plane ahead scaled 64 across and 1 through: a unit along it covers 64 times the pixels one
+	// at a scale of 1 does, where its smallest scale took it for the same.
+	const BoundingSphere ahead{{0.0, 0.0, -10.0}, 1.0};
+	const glm::dmat4 unit{1.0};
+	const TexelPixels plain = TexelPixelsOf(view, ahead, unit);
+	const TexelPixels wide =
+	    TexelPixelsOf(view, ahead, glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0}));
+	CHECK(plain.view > 0.0);
+	CHECK(plain.cast == 0.0);
+	CHECK(wide.view == doctest::Approx(64.0 * plain.view));
+
+	// Behind the camera the view draws none of it, and a cascade may: as ahead, by its distance.
+	const TexelPixels behind = TexelPixelsOf(view, {{0.0, 0.0, 10.0}, 1.0}, unit);
+	CHECK(behind.view == 0.0);
+	CHECK(behind.cast == doctest::Approx(plain.view));
+}
+
+
 TEST_CASE("Culling: a draw narrower than a pixel in two of its directions is too small to see")
 {
 	CameraView camera;

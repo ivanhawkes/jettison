@@ -2991,27 +2991,10 @@ uint32_t Renderer::WriteLines(FrameData &frame, const DebugDraw &debugDraw, cons
 void Renderer::WriteMaterials(
     FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time)
 {
-	// The most pixels a unit of a draw's model covers anywhere in its bounds, which a streamed
-	// texture's levels are wanted by (docs/rendering.md, "Streaming textures"): at the bounds' nearest
-	// depth, not nearer than the near plane, stretched as the frustum's corners stretch a surface
-	// square to the ray, by the transform's smallest scale; none for a draw outside the view, which
-	// samples no texture.
-	const double height = std::max(m_pSwapchain->GetExtents().height, 1u);
-	const double aspect = static_cast<double>(m_pSwapchain->GetExtents().width) / height;
-	const double tangent = std::tan(0.5 * double{camera.verticalFov});
-	const double focal = 0.5 * height / tangent;
-	const double stretch = std::sqrt(1.0 + tangent * tangent * (1.0 + aspect * aspect));
-	const glm::dmat3 view{glm::mat3{RenderViewMatrix(camera)}};
-	const Frustum frustum = ViewFrustum(camera, aspect);
-	const auto pixelsPerUnit = [&](const SceneDrawCommand &draw)
-	{
-		if (!Intersects(frustum, draw.bounds))
-			return 0.0;
-		const double depth = -(view * draw.bounds.center).z - draw.bounds.radius;
-		return focal * stretch * MinScale(glm::dmat4{draw.renderTransform}) /
-		       std::max(depth, double{camera.nearPlane});
-	};
-
+	// What each draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures").
+	const TexelView texelView = MakeTexelView(
+	    camera, static_cast<double>(m_pSwapchain->GetExtents().width),
+	    static_cast<double>(m_pSwapchain->GetExtents().height));
 	m_drawMaterials.assign(draws.size(), nullptr);
 	m_modelPixels.clear();
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -3019,14 +3002,16 @@ void Renderer::WriteMaterials(
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.model == nullptr)
 			continue;
-		const double pixels = pixelsPerUnit(draw);
+		const TexelPixels pixels =
+		    TexelPixelsOf(texelView, draw.bounds, glm::dmat4{draw.renderTransform});
 		if (draw.material != nullptr && !draw.material->empty())
-			m_drawMaterials[drawIndex] =
-			    m_pMaterials->Resolve(*draw.material, *draw.model, time, m_materialParameters, pixels);
+			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
+			    *draw.material, *draw.model, time, m_materialParameters, pixels.view, pixels.cast);
 		if (m_drawMaterials[drawIndex] == nullptr)
 		{
-			double &most = m_modelPixels[draw.model];
-			most = std::max(most, pixels);
+			TexelPixels &most = m_modelPixels[draw.model];
+			most.view = std::max(most.view, pixels.view);
+			most.cast = std::max(most.cast, pixels.cast);
 		}
 	}
 
@@ -3043,7 +3028,8 @@ void Renderer::WriteMaterials(
 		    placed[(std::bit_cast<std::uintptr_t>(model) / alignof(Model)) % kPlacedModels];
 		if (slot == model)
 			continue;
-		m_pMaterials->EnsureModel(*model, time, m_materialParameters, m_modelPixels[model]);
+		const TexelPixels &pixels = m_modelPixels[model];
+		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
 		slot = model;
 	}
 	m_pMaterials->PlanTextures();

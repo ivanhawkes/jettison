@@ -496,7 +496,7 @@ bool MaterialCache::Prefetch(const std::string &virtualPath)
 
 const MaterialCache::Binding *MaterialCache::Resolve(
     const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters,
-    double pixelsPerUnit)
+    double pixelsPerUnit, double castPixelsPerUnit)
 {
 	NamedMaterial &material = Named(virtualPath);
 	if (!Refresh(virtualPath, material))
@@ -523,7 +523,7 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	}
 	if (bound.failed)
 		return nullptr;
-	WantLevels(material, bound.sets, model, pixelsPerUnit);
+	WantLevels(material, bound.sets, model, pixelsPerUnit, castPixelsPerUnit);
 	if (bound.parameterFrame != m_frame)
 	{
 		bound.binding = material.binding;
@@ -576,6 +576,8 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.bound.clear();
 			material.pipelines = pipelines;
 			material.streams = program.definition.streams;
+			material.masked =
+			    BlendOf(program.definition, material.resolved.variants) == ProgramBlend::Masked;
 		}
 		catch (const std::exception &error)
 		{
@@ -623,7 +625,8 @@ void MaterialCache::ReleaseNamed(NamedMaterial &material)
 
 
 void MaterialCache::EnsureModel(
-    const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit)
+    const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit,
+    double castPixelsPerUnit)
 {
 	ModelMaterials &materials = m_models[&model];
 	if (materials.parameterFrame == m_frame)
@@ -658,7 +661,8 @@ void MaterialCache::EnsureModel(
 	{
 		ModelMaterial &material = materials.primitives[primitive];
 		if (const std::string &library = model.m_primitives[primitive].material; !library.empty())
-			if (const Binding *pBound = Resolve(library, model, time, parameters, pixelsPerUnit);
+			if (const Binding *pBound =
+			        Resolve(library, model, time, parameters, pixelsPerUnit, castPixelsPerUnit);
 			    pBound != nullptr)
 			{
 				material.binding = *pBound;
@@ -824,8 +828,10 @@ void MaterialCache::Free(Retired &retired)
 
 void MaterialCache::WantLevels(
     const NamedMaterial &material, const MaterialSets &sets, const Model &model,
-    double pixelsPerUnit) const
+    double pixelsPerUnit, double castPixelsPerUnit) const
 {
+	if (material.masked)
+		pixelsPerUnit = std::max(pixelsPerUnit, castPixelsPerUnit);
 	if (!(pixelsPerUnit > 0.0))
 		return;
 	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
@@ -844,7 +850,7 @@ void MaterialCache::WantLevels(
 		std::uint32_t wanted = 0;
 		if (material.streams && set < model.m_texCoordDensity.size())
 			wanted = WantedTextureLevel(
-			    pixelsPerUnit / model.m_texCoordDensity[set], std::max(levels.width, levels.height),
+			    pixelsPerUnit / model.m_texCoordDensity[set], levels.width, levels.height,
 			    static_cast<std::uint32_t>(levels.levels.size()));
 		stream.wanted = stream.lastWant == m_frame ? std::min(stream.wanted, wanted) : wanted;
 		stream.lastWant = m_frame;

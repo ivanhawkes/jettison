@@ -295,18 +295,24 @@ TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels
 TEST_CASE("Texture: the level a streamed texture keeps is the finest sampled, less a level's margin")
 {
 	// A 2048 texture drawn a texel a pixel or nearer keeps its finest level.
-	CHECK(WantedTextureLevel(2048.0, 2048, 12) == 0);
-	CHECK(WantedTextureLevel(1e9, 2048, 12) == 0);
+	CHECK(WantedTextureLevel(2048.0, 2048, 2048, 12) == 0);
+	CHECK(WantedTextureLevel(1e9, 2048, 2048, 12) == 0);
 
 	// At 16 pixels a unit of its coordinates it is sampled at level 7, and keeps level 6 too.
-	CHECK(WantedTextureLevel(16.0, 2048, 12) == 6);
-	CHECK(WantedTextureLevel(15.9, 2048, 12) == 6);
-	CHECK(WantedTextureLevel(15.9 / 2.0, 2048, 12) == 7);
+	CHECK(WantedTextureLevel(16.0, 2048, 2048, 12) == 6);
+	CHECK(WantedTextureLevel(15.9, 2048, 2048, 12) == 6);
+	CHECK(WantedTextureLevel(15.9 / 2.0, 2048, 2048, 12) == 7);
 
 	// Down to its coarsest; and with no size known, its finest.
-	CHECK(WantedTextureLevel(1e-9, 2048, 12) == 11);
-	CHECK(WantedTextureLevel(0.0, 2048, 12) == 0);
-	CHECK(WantedTextureLevel(std::numeric_limits<double>::quiet_NaN(), 2048, 12) == 0);
+	CHECK(WantedTextureLevel(1e-9, 2048, 2048, 12) == 11);
+	CHECK(WantedTextureLevel(0.0, 2048, 2048, 12) == 0);
+	CHECK(WantedTextureLevel(std::numeric_limits<double>::quiet_NaN(), 2048, 2048, 12) == 0);
+
+	// A texture longer than it is high is taken by its shorter side, along which a unit of its
+	// coordinates spans the fewest texels: at 16 pixels a unit a 2048 by 512 texture is sampled at
+	// level 5 along its height, and keeps level 4.
+	CHECK(WantedTextureLevel(16.0, 2048, 512, 12) == 4);
+	CHECK(WantedTextureLevel(16.0, 512, 2048, 12) == 4);
 }
 
 

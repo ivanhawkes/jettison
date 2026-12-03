@@ -87,6 +87,35 @@ LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, d
 // the near plane for a camera inside it.
 double ProjectedError(double error, const BoundingSphere &sphere, const LodSelection &selection);
 
+// What a draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures"): the most
+// pixels a unit of its model covers anywhere in its bounds as the view draws it, 0 outside the view;
+// and as a cascade may, for a draw outside it, whose shadow the view can still see: at the bounds'
+// nearest distance from the camera, as though in view, which a masked material's shadow samples its
+// base colour by (shadow_depth_masked.frag).
+struct TexelPixels
+{
+	double view{0.0};
+	double cast{0.0};
+};
+
+// The view's terms for TexelPixelsOf, made once a frame: its frustum and rotation, and the pixels a
+// metre covers at a metre's depth, stretched as the frustum's corners stretch a surface square to the
+// ray, the most anywhere in the view.
+struct TexelView
+{
+	Frustum frustum;
+	glm::dmat3 rotation{1.0};
+	double pixelsAtMetre{0.0};
+	double nearPlane{0.0};
+};
+
+TexelView MakeTexelView(const CameraView &camera, double width, double height);
+
+// At the bounds' nearest depth (or distance, outside the view), not nearer than the near plane, by the
+// transform's largest scale, so a unit along the axis it stretches most is counted at its most.
+TexelPixels TexelPixelsOf(
+    const TexelView &view, const BoundingSphere &bounds, const glm::dmat4 &renderTransform);
+
 // Whether a draw is too small to see: its breadth (a model's radius times its transform's middle
 // scale, so a long thin stroke is as narrow as it is wide and a flat plate as wide as it is long),
 // projected at the sphere's nearest point, covers less than the pixels. Something narrower than a

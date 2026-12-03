@@ -219,10 +219,12 @@ class MaterialCache
 	// the material and the model), when the draw falls back to the model's own. Its streamed textures
 	// want the levels a draw that covers at most pixelsPerUnit pixels a unit of the model's length
 	// samples (docs/rendering.md, "Streaming textures"), planned by PlanTextures and read by a later
-	// BeginFrame; none at 0, for a draw out of the view.
+	// BeginFrame; none at 0, for a draw out of the view. A masked material's want castPixelsPerUnit
+	// too, where a cascade may draw it out of the view (TexelPixels::cast), as its shadow samples its
+	// base colour.
 	const Binding *Resolve(
 	    const std::string &virtualPath, const Model &model, double time,
-	    std::vector<glm::vec4> &parameters, double pixelsPerUnit);
+	    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit = 0.0);
 
 	// Asks for a named material and its textures now, as Resolve does, without drawing it, and says
 	// whether it is settled: loaded with its textures, or failed (logged, or the resource manager's to
@@ -236,7 +238,8 @@ class MaterialCache
 	// program at its defaults. Its library materials' textures want the levels Resolve's do, for the
 	// most pixels a unit any draw of the model covers.
 	void EnsureModel(
-	    const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit);
+	    const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit,
+	    double castPixelsPerUnit = 0.0);
 
 	// Whether a streamed texture's finer levels are being read, or wanted and not yet asked for
 	// (docs/rendering.md, "Streaming textures"): the shell counts them as loading, as it does meshlet
@@ -357,6 +360,9 @@ class MaterialCache
 		// Its program's ProgramDefinition::streams.
 		bool streams{false};
 
+		// Its blend is ProgramBlend::Masked, so its shadow samples its base colour.
+		bool masked{false};
+
 		// Each slot's element of the texture table, as its texture is now: a reload's new one, or the
 		// fallback for a slot that is empty or whose texture failed.
 		TextureSlots slots{};
@@ -432,10 +438,10 @@ class MaterialCache
 	std::uint32_t SlotWord(const TextureResource &texture);
 
 	// The levels a draw of the material on the model's sets wants of its streamed textures, at most
-	// pixelsPerUnit pixels a unit of the model.
+	// pixelsPerUnit pixels a unit of the model, or castPixelsPerUnit for a masked material where more.
 	void WantLevels(
 	    const NamedMaterial &material, const MaterialSets &sets, const Model &model,
-	    double pixelsPerUnit) const;
+	    double pixelsPerUnit, double castPixelsPerUnit) const;
 
 	// Places the levels read, then asks for those wanted (BeginFrame).
 	void StreamTextures();

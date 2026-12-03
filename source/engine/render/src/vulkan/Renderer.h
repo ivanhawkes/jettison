@@ -1087,8 +1087,9 @@ class Renderer
 	std::vector<glm::vec4> m_materialParameters;
 	std::vector<const MaterialBinding *> m_drawMaterials;
 
-	// The most pixels a unit of each model drawn with its own materials covers in the frame's draws.
-	std::unordered_map<const Model *, double> m_modelPixels;
+	// The most pixels a unit of each model drawn with its own materials covers in the frame's draws, as
+	// the view draws it and as the cascades may.
+	std::unordered_map<const Model *, TexelPixels> m_modelPixels;
 
 	PassList m_passes;
 

@@ -184,4 +184,30 @@ std::uint32_t SelectLod(
 			return static_cast<std::uint32_t>(level);
 	return 0;
 }
+
+
+TexelView MakeTexelView(const CameraView &camera, double width, double height)
+{
+	const double rows = std::max(height, 1.0);
+	const double aspect = width / rows;
+	const double tangent = std::tan(0.5 * double{camera.verticalFov});
+	TexelView view;
+	view.frustum = ViewFrustum(camera, aspect);
+	view.rotation = glm::dmat3{glm::mat3{RenderViewMatrix(camera)}};
+	view.pixelsAtMetre =
+	    0.5 * rows / tangent * std::sqrt(1.0 + tangent * tangent * (1.0 + aspect * aspect));
+	view.nearPlane = camera.nearPlane;
+	return view;
+}
+
+
+TexelPixels TexelPixelsOf(
+    const TexelView &view, const BoundingSphere &bounds, const glm::dmat4 &renderTransform)
+{
+	const auto at = [&](double depth)
+	{ return view.pixelsAtMetre * MaxScale(renderTransform) / std::max(depth, view.nearPlane); };
+	if (Intersects(view.frustum, bounds))
+		return {at(-(view.rotation * bounds.center).z - bounds.radius), 0.0};
+	return {0.0, at(glm::length(bounds.center) - bounds.radius)};
+}
 } // namespace Jettison::Render

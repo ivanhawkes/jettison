@@ -157,10 +157,14 @@ inline constexpr std::uint64_t kDefaultTextureBudget = std::uint64_t{2} << 30;
 // one divided by this, whichever is coarser.
 inline constexpr float kMaterialAnisotropy = 16.0f;
 
-// The finest level of a texture size texels on its longer side, with levels of them, that a surface
-// samples where a unit of its texture coordinates covers at most pixelsPerCoordinate pixels, less
-// kStreamedLevelMargin: 0 for one that covers more than the texture has texels, or for none known.
-std::uint32_t WantedTextureLevel(double pixelsPerCoordinate, std::uint32_t size, std::uint32_t levels);
+// The finest level of a texture width by height texels, with levels of them, that a surface samples
+// where a unit of its texture coordinates covers at most pixelsPerCoordinate pixels, less
+// kStreamedLevelMargin: 0 for one that covers more than the texture has texels, or for none known. A
+// unit of the coordinates spans the width along one axis and the height along the other, and either
+// may be the one a pixel's footprint is shortest along, so it is taken over the shorter side, which
+// the device samples no finer than.
+std::uint32_t WantedTextureLevel(
+    double pixelsPerCoordinate, std::uint32_t width, std::uint32_t height, std::uint32_t levels);
 
 // A 1x1 texture of one colour: the stand-in for a texture slot a material leaves empty.
 TextureData SolidTexture(

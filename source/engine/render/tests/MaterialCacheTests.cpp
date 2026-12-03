@@ -411,7 +411,7 @@ TEST_CASE(
 	const std::array<double, kHeads> nearest{4096.0, 512.0, 256.0, 128.0};
 	std::uint64_t budget = fixed;
 	for (std::size_t head = 0; head < kHeads; ++head)
-		budget += chain(WantedTextureLevel(nearest[head], 2048, 12));
+		budget += chain(WantedTextureLevel(nearest[head], 2048, 2048, 12));
 	REQUIRE(budget < fixed + kHeads * whole.bytes.size());
 	materials.SetTextureBudget(budget);
 
@@ -459,13 +459,109 @@ TEST_CASE(
 	for (std::size_t head = 0; head < kHeads; ++head)
 	{
 		CAPTURE(head);
-		CHECK(stream(head).first == WantedTextureLevel(nearest[head], 2048, 12));
+		CHECK(stream(head).first == WantedTextureLevel(nearest[head], 2048, 2048, 12));
 	}
 	CHECK(stream(0).first == 0);
 	CHECK(materials.TextureBytes() == budget);
 
 	for (const auto &texture : textures)
 		manager.Release(texture);
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("MaterialCache: a masked material out of the view wants its levels for a cascade's draw")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-texture-cast-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	WriteText(root / "shaders" / "mesh.program.yaml", std::string{kProgram} + "streams: true\n");
+
+	// A masked program laid out as mesh is, its stages and the masked depth programs' the debug lines'.
+	std::string cards = "version: 1\nblend: Masked\nstreams: true\nparameters:\n";
+	cards += "  - name: baseColor\n    default: [1, 1, 1, 1]\n";
+	for (int parameter = 1; parameter < 19; ++parameter)
+		cards += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
+	cards += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
+	cards += "textures:\n  - name: baseColor\n    fallback: White\n";
+	const std::filesystem::path shaders = root / "shaders";
+	WriteText(shaders / "cards.program.yaml", cards);
+	const std::filesystem::path engineShaders =
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders";
+	for (const char *program : {"cards", "depth_prepass_masked", "shadow_depth_masked"})
+		for (const char *stage : {"vert", "frag"})
+			std::filesystem::copy_file(
+			    engineShaders / (std::string{"debug_line."} + stage + ".spv"),
+			    shaders / (std::string{program} + "." + stage + ".spv"));
+
+	// Two copies of the 2048 floor grid, one a material of each program.
+	const std::filesystem::path grid = std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
+	                                   "textures/debug/floor-grid/floor-grid-color.ktx2";
+	for (const char *name : {"opaque", "masked"})
+	{
+		const std::string texture = std::string{"textures/"} + name + ".ktx2";
+		std::filesystem::create_directories((root / texture).parent_path());
+		std::filesystem::copy_file(grid, root / texture);
+	}
+	const std::string opaque = "materials/opaque.material.yaml";
+	const std::string masked = "materials/masked.material.yaml";
+	WriteText(root / opaque, Material("textures/opaque.ktx2"));
+	WriteText(
+	    root / masked, "version: 1\nprogram: cards\nparameters:\n  - name: alphaTest\n"
+	                   "    value: [0.5, 0, 0, 0]\ntextures:\n  - slot: baseColor\n"
+	                   "    path: textures/masked.ktx2\n");
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	const auto at = [](float x, float y)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, 0.0f};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f)};
+	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
+	levels[0].indices = {0, 1, 2};
+	const auto model = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
+	const auto settled = [&] { return materials.Prefetch(opaque) && materials.Prefetch(masked); };
+	for (int attempt = 0; attempt < 100 && !settled(); ++attempt)
+		manager.Update();
+	REQUIRE(settled());
+
+	// Out of the view, near: the opaque one's draw samples nothing, and wants nothing; the masked
+	// one's shadow samples its base colour as near, and wants its finer levels.
+	std::vector<glm::vec4> parameters;
+	REQUIRE(materials.Resolve(opaque, *model, 0.0, parameters, 0.0, 4096.0) != nullptr);
+	materials.PlanTextures();
+	CHECK_FALSE(materials.Streaming());
+	REQUIRE(materials.Resolve(masked, *model, 0.0, parameters, 0.0, 4096.0) != nullptr);
+	materials.PlanTextures();
+	CHECK(materials.Streaming());
+
+	for (std::uint64_t frame = 1; frame <= 100 && materials.Streaming(); ++frame)
+	{
+		worker.WaitIdle();
+		manager.Update();
+		materials.BeginFrame(frame, parameters);
+	}
 	CHECK_NOTHROW(materials.Destroy());
 	pipelines.Destroy();
 	std::filesystem::remove_all(root);
