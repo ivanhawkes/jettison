@@ -219,9 +219,9 @@ class MaterialCache
 	// the material and the model), when the draw falls back to the model's own. Its streamed textures
 	// want the levels a draw that covers at most pixelsPerUnit pixels a unit of the model's length
 	// samples (docs/rendering.md, "Streaming textures"), planned by PlanTextures and read by a later
-	// BeginFrame; none at 0, for a draw out of the view. A masked material's want castPixelsPerUnit
-	// too where finer, as the finest cascade its draw casts into draws it (TexelPixels::cast), since
-	// its shadow samples its base colour.
+	// BeginFrame; none at 0, for a draw out of the view. A masked material's base colour wants
+	// castPixelsPerUnit too where finer, as the finest cascade its draw casts into draws it
+	// (TexelPixels::cast), since its shadow samples that map and no other.
 	const Binding *Resolve(
 	    const std::string &virtualPath, const Model &model, double time,
 	    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit = 0.0);
@@ -438,7 +438,8 @@ class MaterialCache
 	std::uint32_t SlotWord(const TextureResource &texture);
 
 	// The levels a draw of the material on the model's sets wants of its streamed textures, at most
-	// pixelsPerUnit pixels a unit of the model, or castPixelsPerUnit for a masked material where more.
+	// pixelsPerUnit pixels a unit of the model, or castPixelsPerUnit for a masked material's base
+	// colour where more.
 	void WantLevels(
 	    const NamedMaterial &material, const MaterialSets &sets, const Model &model,
 	    double pixelsPerUnit, double castPixelsPerUnit) const;

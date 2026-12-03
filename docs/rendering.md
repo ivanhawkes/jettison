@@ -918,8 +918,9 @@ says which level of each streamed texture it samples at its finest (`MaterialCac
 `WantLevels`): the most pixels a unit of the model covers anywhere in its bounds, at their nearest
 depth, no nearer than the near plane, stretched as the frustum's corners stretch a surface square to
 the ray, by the transform's largest scale, so a unit along its most stretched axis is counted at its
-most (`Render::TexelPixelsOf`); a draw of a masked material, in the view or out of it, wants the
-finer of that and what the finest cascade it casts into draws, whose shadow samples its base colour:
+most (`Render::TexelPixelsOf`); a draw of a masked material, in the view or out of it, wants for its
+base colour, the one map its shadow samples, the finer of that and what the finest cascade it casts
+into draws:
 the cascade's texels a metre, by the same scale (`Render::CascadeTexelPixels`), at any distance
 sunwards, since a cascade is orthographic and keeps a caster however far towards the sun it is
 (`CastsInto`), the cascades fitted before the materials resolve (`Renderer::FitShadows`); over the fewest texture
@@ -1010,7 +1011,10 @@ levels' sizes in the format it is given (`TextureLevelBytes`, `TextureSource::by
   before the reads that take the room it makes, and a texture given finer levels is read only once the
   budget holds them beside what the textures hold now and what the finer reads in flight will add: the
   room a coarser read makes is spent once it has landed, since one that fails keeps the levels it has,
-  and the texture waiting on it waits for the next plan, which plans around them. A texture being read, or whose read failed, holds its
+  and the texture waiting on it waits for the next plan, which plans around them. Finer levels that
+  land where the budget no longer holds them beside what the textures hold, a new texture's coarsest
+  levels having arrived while they were read, are let go, and the texture's next plan starts from what
+  it has: a new texture's coarsest levels come first. A texture being read, or whose read failed, holds its
   levels as they are: a plan neither takes any of them nor gives it more (`LevelUse::fixed`), so the
   others make room around it, and it keeps its share until its read lands; the image it replaces waits out the frames in flight uncounted, so the textures can pass the
   budget by a replaced image for those frames, as geometry can, and the most the run's last line

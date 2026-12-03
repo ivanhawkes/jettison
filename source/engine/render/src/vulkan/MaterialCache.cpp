@@ -29,6 +29,15 @@ constexpr Core::Category kRender{"render"};
 // The program every draw without a material of its own uses.
 constexpr const char *kDefaultProgram = "mesh";
 
+// The shaders' own source, as C++: the slot a masked material's shadow samples (alpha_test.glsl).
+namespace Glsl
+{
+using namespace glm;
+#define JETTISON_ALPHA_TEST_LAYOUT
+#include "alpha_test.glsl"
+#undef JETTISON_ALPHA_TEST_LAYOUT
+} // namespace Glsl
+
 // A material block's slot indices go four to a vec4 (assets/shaders/include/material_block.glsl).
 constexpr std::size_t kSlotsPerVector = 4;
 static_assert(kMaterialTextureSlots % kSlotsPerVector == 0);
@@ -845,13 +854,13 @@ void MaterialCache::WantLevels(
     const NamedMaterial &material, const MaterialSets &sets, const Model &model, double pixelsPerUnit,
     double castPixelsPerUnit) const
 {
-	if (material.masked)
-		pixelsPerUnit = std::max(pixelsPerUnit, castPixelsPerUnit);
-	if (!(pixelsPerUnit > 0.0))
-		return;
 	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
 	{
-		if (material.textures[slot].IsNull())
+		// A masked material's shadow samples its base colour alone (shadow_depth_masked.frag).
+		const double pixels = material.masked && slot == Glsl::kAlphaTestBaseColorTexture
+		                          ? std::max(pixelsPerUnit, castPixelsPerUnit)
+		                          : pixelsPerUnit;
+		if (material.textures[slot].IsNull() || !(pixels > 0.0))
 			continue;
 		const TextureResource *pTexture = m_resources.TryGet(material.textures[slot]);
 		if (pTexture == nullptr || !pTexture->pStream)
@@ -865,7 +874,7 @@ void MaterialCache::WantLevels(
 		std::uint32_t wanted = 0;
 		if (material.streams && set < model.m_texCoordDensity.size())
 			wanted = WantedTextureLevel(
-			    pixelsPerUnit / model.m_texCoordDensity[set], levels.width, levels.height,
+			    pixels / model.m_texCoordDensity[set], levels.width, levels.height,
 			    static_cast<std::uint32_t>(levels.levels.size()));
 		stream.wanted = stream.lastWant == m_frame ? std::min(stream.wanted, wanted) : wanted;
 		stream.lastWant = m_frame;
@@ -950,6 +959,18 @@ void MaterialCache::StreamTextures()
 			continue;
 		pStream->reading = false;
 		const std::string &path = pStream->pSource->path;
+
+		// Finer levels are installed only where the budget still holds them beside what the textures
+		// hold now: a texture that finished loading since they were asked for took its coarsest levels
+		// first, as every new one does. Their read is let go, and the next plan asks again from the
+		// levels the texture has.
+		const std::uint64_t had = pStream->texture != kNoTexture ? m_elementBytes[pStream->texture] : 0;
+		if (read.error.empty() && read.first < pStream->first &&
+		    LiveTextureBytes() - had + StreamBytes(*pStream, read.first) > m_textureBudget)
+		{
+			pStream->planned = pStream->first;
+			continue;
+		}
 		if (read.error.empty() && read.first != pStream->first)
 			try
 			{

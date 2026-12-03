@@ -609,6 +609,146 @@ TEST_CASE("MaterialCache: a texture grows into the room another's coarser read m
 }
 
 
+TEST_CASE("MaterialCache: finer levels read as another texture loads are let go once it leaves no room")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-texture-overtaken-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	WriteText(root / "shaders" / "mesh.program.yaml", std::string{kProgram} + "streams: true\n");
+
+	// Two heads and a newcomer, each its own copy of the 2048 floor grid.
+	const std::filesystem::path grid = std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
+	                                   "textures/debug/floor-grid/floor-grid-color.ktx2";
+	constexpr std::size_t kHeads = 2;
+	std::array<std::string, kHeads> heads;
+	for (std::size_t head = 0; head < kHeads; ++head)
+	{
+		const std::string texture = "textures/head-" + std::to_string(head) + ".ktx2";
+		std::filesystem::create_directories((root / texture).parent_path());
+		std::filesystem::copy_file(grid, root / texture);
+		heads[head] = "materials/head-" + std::to_string(head) + ".material.yaml";
+		WriteText(root / heads[head], Material(texture));
+	}
+	const std::string newcomer = "textures/newcomer.ktx2";
+	std::filesystem::copy_file(grid, root / newcomer);
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	const auto at = [](float x, float y)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, 0.0f};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f)};
+	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
+	levels[0].indices = {0, 1, 2};
+	const auto model = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
+
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	const auto settled = [&]
+	{
+		return std::ranges::all_of(
+		    heads, [&](const std::string &head) { return materials.Prefetch(head); });
+	};
+	for (int attempt = 0; attempt < 100 && !settled(); ++attempt)
+		manager.Update();
+	REQUIRE(settled());
+
+	const std::vector<std::byte> bytes = files.Read("textures/head-0.ktx2").value();
+	const TextureData whole = DecodeKtx2(
+	    bytes, device.context->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8,
+	    "head");
+	const auto chain = [&](std::size_t first)
+	{
+		std::uint64_t total = 0;
+		for (std::size_t level = first; level < whole.levels.size(); ++level)
+			total += whole.levels[level].size;
+		return total;
+	};
+	constexpr std::uint32_t kCoarsest = 4;
+	const std::uint64_t fixed = materials.TextureBytes() - kHeads * chain(kCoarsest);
+
+	// Room for one head whole and the other at its coarsest, and no more.
+	const std::uint64_t budget = fixed + chain(0) + chain(kCoarsest);
+	materials.SetTextureBudget(budget);
+	std::vector<Resource::ResourceHandle<TextureResource>> textures;
+	textures.reserve(kHeads);
+	for (std::size_t head = 0; head < kHeads; ++head)
+		textures.push_back(
+		    manager.Load<TextureResource>("textures/head-" + std::to_string(head) + ".ktx2"));
+	const auto stream = [&](std::size_t head) -> const TextureStream &
+	{
+		const TextureResource *pTexture = manager.TryGet(textures[head]);
+		REQUIRE(pTexture != nullptr);
+		REQUIRE(pTexture->pStream);
+		return *pTexture->pStream;
+	};
+
+	// The first head's whole chain is read, fitting when asked for; the newcomer's coarsest levels
+	// land before it does, as a new texture's always may, and leave it no room.
+	materials.BeginFrame(++frame, parameters);
+	REQUIRE(materials.Resolve(heads[0], *model, 0.0, parameters, 4096.0) != nullptr);
+	materials.PlanTextures();
+	materials.BeginFrame(++frame, parameters);
+	REQUIRE(stream(0).reading);
+	REQUIRE(stream(0).planned == 0);
+	const auto late = manager.Load<TextureResource>(newcomer);
+	worker.WaitIdle();
+	manager.Update();
+	REQUIRE(manager.TryGet(late) != nullptr);
+	CHECK(materials.TextureBytes() == fixed + 3 * chain(kCoarsest));
+	materials.BeginFrame(++frame, parameters);
+	CHECK(stream(0).first == kCoarsest);
+	for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)
+		materials.BeginFrame(++frame, parameters);
+	CHECK(materials.TextureBytes() <= budget);
+
+	// Drawn on, the head is planned again into the room the newcomer leaves, and what the textures
+	// hold once the frames in flight let the replaced images go is within the budget.
+	for (int attempt = 0; attempt < 100; ++attempt)
+	{
+		materials.BeginFrame(++frame, parameters);
+		REQUIRE(materials.Resolve(heads[0], *model, 0.0, parameters, 4096.0) != nullptr);
+		materials.PlanTextures();
+		if (!materials.Streaming())
+			break;
+		worker.WaitIdle();
+		manager.Update();
+	}
+	CHECK_FALSE(materials.Streaming());
+	for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)
+		materials.BeginFrame(++frame, parameters);
+	CHECK(stream(0).first > 0);
+	CHECK(stream(0).first < kCoarsest);
+	CHECK(materials.TextureBytes() <= budget);
+
+	manager.Release(late);
+	for (const auto &texture : textures)
+		manager.Release(texture);
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for a cascade's draw")
 {
 	const TestDevice device;
@@ -627,7 +767,8 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	for (int parameter = 1; parameter < 19; ++parameter)
 		layout += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
 	layout += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
-	layout += "textures:\n  - name: baseColor\n    fallback: White\n";
+	layout += "textures:\n  - name: baseColor\n    fallback: White\n  - name: normal\n    fallback: "
+	          "FlatNormal\n";
 	const std::filesystem::path shaders = root / "shaders";
 	WriteText(
 	    shaders / "mesh.program.yaml",
@@ -643,10 +784,11 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 			    engineShaders / (std::string{"debug_line."} + stage + ".spv"),
 			    shaders / (std::string{program} + "." + stage + ".spv"));
 
-	// Two copies of the 2048 floor grid, one a material of each program.
+	// Copies of the 2048 floor grid: the opaque material's, and the masked one's base colour and
+	// normal map.
 	const std::filesystem::path grid = std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
 	                                   "textures/debug/floor-grid/floor-grid-color.ktx2";
-	for (const char *name : {"opaque", "masked"})
+	for (const char *name : {"opaque", "masked", "masked-normal"})
 	{
 		const std::string texture = std::string{"textures/"} + name + ".ktx2";
 		std::filesystem::create_directories((root / texture).parent_path());
@@ -658,7 +800,8 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	const std::string cards = "materials/cards.material.yaml";
 	WriteText(root / opaque, Material("textures/opaque.ktx2"));
 	const std::string cutOut = "parameters:\n  - name: alphaTest\n    value: [0.5, 0, 0, 0]\n";
-	const std::string texture = "textures:\n  - slot: baseColor\n    path: textures/masked.ktx2\n";
+	const std::string texture = "textures:\n  - slot: baseColor\n    path: textures/masked.ktx2\n"
+	                            "  - slot: normal\n    path: textures/masked-normal.ktx2\n";
 	WriteText(root / masked, "version: 1\nprogram: mesh\n" + cutOut + texture);
 	WriteText(
 	    root / refractive,
@@ -715,8 +858,25 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	CHECK(materials.Resolve(cards, *model, 0.0, parameters, 1.0) == nullptr);
 	materials.BeginFrame(1, parameters);
 
+	// A budget that holds the masked one's base colour whole beside the others' coarsest levels.
+	const std::vector<std::byte> bytes = files.Read("textures/masked.ktx2").value();
+	const TextureData whole = DecodeKtx2(
+	    bytes, device.context->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8,
+	    "masked");
+	const auto chain = [&](std::size_t first)
+	{
+		std::uint64_t total = 0;
+		for (std::size_t level = first; level < whole.levels.size(); ++level)
+			total += whole.levels[level].size;
+		return total;
+	};
+	constexpr std::uint32_t kCoarsest = 4;
+	REQUIRE(materials.TextureBytes() > 3 * chain(kCoarsest));
+	materials.SetTextureBudget(materials.TextureBytes() - chain(kCoarsest) + chain(0));
+
 	// Out of the view, near: the opaque one's draw samples nothing, and wants nothing; the masked
-	// one's shadow samples its base colour as near, and wants its finer levels.
+	// one's shadow samples its base colour as near, and wants its finer levels: all of them, and none of
+	// the normal map's, which the shadow does not sample.
 	REQUIRE(materials.Resolve(opaque, *model, 0.0, parameters, 0.0, 4096.0) != nullptr);
 	materials.PlanTextures();
 	CHECK_FALSE(materials.Streaming());
@@ -724,12 +884,29 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	materials.PlanTextures();
 	CHECK(materials.Streaming());
 
-	for (std::uint64_t frame = 2; frame <= 100 && materials.Streaming(); ++frame)
+	for (std::uint64_t frame = 2; frame <= 100; ++frame)
 	{
+		materials.BeginFrame(frame, parameters);
+		REQUIRE(materials.Resolve(masked, *model, 0.0, parameters, 0.0, 4096.0) != nullptr);
+		materials.PlanTextures();
+		if (!materials.Streaming())
+			break;
 		worker.WaitIdle();
 		manager.Update();
-		materials.BeginFrame(frame, parameters);
 	}
+	CHECK_FALSE(materials.Streaming());
+	const auto first = [&](const std::string &path)
+	{
+		const auto handle = manager.Load<TextureResource>(path);
+		const TextureResource *pTexture = manager.TryGet(handle);
+		REQUIRE(pTexture != nullptr);
+		REQUIRE(pTexture->pStream);
+		const std::uint32_t level = pTexture->pStream->first;
+		manager.Release(handle);
+		return level;
+	};
+	CHECK(first("textures/masked.ktx2") == 0);
+	CHECK(first("textures/masked-normal.ktx2") == kCoarsest);
 	CHECK_NOTHROW(materials.Destroy());
 	pipelines.Destroy();
 	std::filesystem::remove_all(root);
