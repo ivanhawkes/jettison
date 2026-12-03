@@ -602,7 +602,7 @@ class Builder
 				extras += "]";
 			}
 			if (!extras.empty())
-				extras = "{" + extras + "}";
+				extras = std::format("{{{}}}", extras);
 		}
 
 		fastgltf::Exporter exporter;
