@@ -25,6 +25,8 @@ std::string Describe(const std::source_location &location)
 
 // Linux reports the tracing process in /proc/self/status; 0 is none. Read on the failure path
 // only, so its cost does not matter.
+// shortcut: Linux only (elsewhere the file is missing and the answer is "no debugger"), so a
+// Windows build never breaks into its debugger; at the Windows port, IsDebuggerPresent there.
 bool IsDebuggerAttached() noexcept
 {
 	try

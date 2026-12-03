@@ -31,6 +31,8 @@ int main()
 	ImGui::Render();
 	ImGui::DestroyContext(context);
 
+	// shortcut: Linux only; elsewhere the file is missing and the check passes without looking. At the
+	// Windows port, list the loaded modules there instead.
 	std::ifstream maps{"/proc/self/maps"};
 	for (std::string line; std::getline(maps, line);)
 	{
