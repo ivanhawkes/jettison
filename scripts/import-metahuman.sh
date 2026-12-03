@@ -81,34 +81,43 @@ name=$(jq -r '.metaHumanName | ascii_downcase' "$manifest")
 # beside the manifest (docs/characters.md, "Unreal's values beside an export"). Optional; an empty value
 # is not given. Read with yq; a key it does not know is refused, so a typo is not silently ignored.
 sidecar="$export_dir/$name.unreal.yaml"
-# Each key as its path of key names, so a literal key with a dot in it is not the nested one.
-known_keys='[["version"],["subsurfaceProfile"],["head"],["subsurfaceProfile","asset"],["subsurfaceProfile","meanFreePathColor"],["subsurfaceProfile","meanFreePathDistance"],["subsurfaceProfile","worldUnitScale"],["subsurfaceProfile","surfaceAlbedo"],["subsurfaceProfile","transmissionTintColor"],["head","srmfAlpha"]]'
+# Each key it may have, at each depth, and the kind of value it takes: a key not here is refused, and a
+# map where a leaf belongs, or a leaf where a map does. A key is an exact name, so one with a dot in it
+# is not the nested one.
+sidecar_schema='{"version": "version",
+	"subsurfaceProfile": {"asset": "string", "meanFreePathColor": "color", "meanFreePathDistance": "distance",
+		"worldUnitScale": "number", "surfaceAlbedo": "color", "transmissionTintColor": "color"},
+	"head": {"srmfAlpha": "string"}}'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
 if [[ -f $sidecar ]]; then
 	sidecar_error() { fail "$sidecar: $1"; }
 	sidecar_json=$(yq -o=json -I=0 '.' "$sidecar" 2>&1) || sidecar_error "it is not YAML: $sidecar_json"
 
-	# Each value it gives is checked as the type it is, on its own: a colour is an array of three numbers
-	# from 0 to 1 and a distance a number above 0, whether or not the other is given.
-	problems=$(jq -r --argjson known "$known_keys" '
+	# Each value it gives is checked as the kind it is, on its own and whatever else is given: a colour is
+	# an array of three numbers from 0 to 1, a distance a number above 0, a scale a number, a name a string.
+	problems=$(jq -r --argjson schema "$sidecar_schema" '
 		def unit: type == "number" and . >= 0 and . <= 1;
-		def section($key): .[$key] | if . == null or type == "object" then empty else "\($key) is not a map" end;
+		def wants: {string: "a string", color: "three numbers from 0 to 1",
+			distance: "one number above 0", number: "a number"};
+		def fits($kind):
+			if $kind == "string" then type == "string"
+			elif $kind == "color" then type == "array" and length == 3 and all(.[]; unit)
+			elif $kind == "distance" then type == "number" and . > 0
+			elif $kind == "number" then type == "number"
+			else . == 1 end;
+		def problems($schema; $path):
+			if . == null then empty
+			elif ($schema | type) == "string" then
+				if fits($schema) then empty else "\($path | join(".")) wants \(wants[$schema])" end
+			elif type != "object" then "\($path | join(".")) is not a map"
+			else to_entries[] | .key as $key
+				| if $schema | has($key) then .value | problems($schema[$key]; $path + [$key])
+				  else "key it does not know: \(($path + [$key]) | map(@json) | join("."))" end
+			end;
 		if type != "object" then "it is not a map"
 		elif .version != 1 then "its version is not 1"
-		else
-			([paths | select(length <= 2)] - $known | map(map(@json) | join("."))) as $unknown
-			| ((.subsurfaceProfile | objects) // {}) as $profile
-			| [(if $unknown == [] then empty else "keys it does not know: \($unknown | join(" "))" end),
-			   section("subsurfaceProfile"), section("head"),
-			   ($profile.meanFreePathColor | select(. != null)
-			    | if type == "array" and length == 3 and all(.[]; unit) then empty
-			      else "meanFreePathColor wants three numbers from 0 to 1" end),
-			   ($profile.meanFreePathDistance | select(. != null)
-			    | if type == "number" and . > 0 then empty
-			      else "meanFreePathDistance wants one number above 0" end)]
-			| join("; ")
-		end' <<<"${sidecar_json:-null}" 2>&1) || sidecar_error "$problems"
+		else [problems($schema; [])] | join("; ") end' <<<"${sidecar_json:-null}" 2>&1) || sidecar_error "$problems"
 	[[ -z $problems ]] || sidecar_error "$problems"
 	color=$(jq -c '.subsurfaceProfile.meanFreePathColor' <<<"$sidecar_json")
 	distance=$(jq -c '.subsurfaceProfile.meanFreePathDistance' <<<"$sidecar_json")
@@ -177,7 +186,11 @@ regions=(
 # as that kind and, symlinks followed, lies inside the export, so a path with a ".." or a link out is
 # refused, and an export the importer does not know leaves the source tree as it was.
 resolve() {
-	resolved=$(realpath -e -- "$export_dir/$1" 2>/dev/null) || fail "the manifest names $1, which does not exist"
+	# NUL-delimited, so the exact path is kept: a command substitution would strip the newline from a
+	# link's target, and the file checked and copied would be another's.
+	resolved=
+	IFS= read -r -d '' resolved < <(realpath -ez -- "$export_dir/$1" 2>/dev/null) || true
+	[[ -n $resolved ]] || fail "the manifest names $1, which does not exist"
 	[[ $resolved == "$export_dir"/* ]] || fail "the manifest names $1, which is outside the export"
 	case $2 in
 	file) [[ -f $resolved ]] || fail "the manifest names $1, which is not a file" ;;
