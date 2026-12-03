@@ -31,6 +31,11 @@ constexpr unsigned kThreadsACore = 2;
 // A cache line on the machines the engine is built for, so no two seats share one.
 constexpr std::size_t kCacheLine = 64;
 
+// A seat's wake: idle, woken for a pass (wakes missed fold into one), or stopped, which is final.
+constexpr std::uint32_t kIdle = 0;
+constexpr std::uint32_t kWoken = 1;
+constexpr std::uint32_t kStopped = 2;
+
 
 // A seat's chunks not yet taken, [front, back), in one word, so taking one is one exchange.
 constexpr std::uint64_t PackRange(std::uint64_t front, std::uint64_t back)
@@ -67,10 +72,9 @@ struct WorkerPool::State
 	{
 		std::atomic<std::uint64_t> range{0};
 
-		// Raised for a pass with this seat, or to stop its worker, which waits for it to change: wakes
-		// it missed fold into one, so none is counted up, and admission is decided by the pass open
-		// when it looks.
-		std::atomic<std::uint32_t> signal{0};
+		// Its worker waits while this is kIdle. Admission is decided by the pass open when the worker
+		// looks, so a wake it took late admits it to nothing it has no seat in.
+		std::atomic<std::uint32_t> wake{kIdle};
 	};
 
 	std::mutex mutex;
@@ -83,45 +87,28 @@ struct WorkerPool::State
 	std::unique_ptr<Seat[]> seats;
 	std::atomic<bool> failed{false};
 	std::exception_ptr error;
+	Admitted admitted;
 
-	// Declared last, so they are joined first: they use everything above.
+	// Declared last, so they are joined first: they use everything above. A jthread's destructor
+	// requests its stop, which wakes its worker (Serve), so a pool done with, or one whose constructor
+	// failed part-way, stops and joins every worker it started.
 	std::vector<std::jthread> threads;
 
 
-	explicit State(std::size_t workers) : seats{std::make_unique<Seat[]>(workers + 1)}
+	State(std::size_t workers, Admitted told)
+	    : seats{std::make_unique<Seat[]>(workers + 1)}, admitted{std::move(told)}
 	{
 	}
 
 
-	// Stops the workers started, whether the pool is done with or its constructor failed part-way.
-	~State()
+	// Wakes a seat's worker for the pass just opened, unless it is woken already or stopped. Release
+	// pairs with the worker's acquire; the pass itself it reads under the mutex.
+	void Wake(std::size_t seat)
 	{
-		for (std::size_t worker = 0; worker < threads.size(); ++worker)
-		{
-			threads[worker].request_stop();
-			Signal(worker + 1);
-		}
-	}
-
-
-	State(const State &) = delete;
-
-
-	State &operator=(const State &) = delete;
-
-
-	State(State &&) = delete;
-
-
-	State &operator=(State &&) = delete;
-
-
-	void Signal(std::size_t seat)
-	{
-		// Release: what was done before (a pass opened, a stop requested) is seen by the worker whose
-		// acquiring load reads this value.
-		seats[seat].signal.fetch_add(1, std::memory_order_release);
-		seats[seat].signal.notify_one();
+		std::uint32_t idle = kIdle;
+		if (seats[seat].wake.compare_exchange_strong(
+		        idle, kWoken, std::memory_order_release, std::memory_order_relaxed))
+			seats[seat].wake.notify_one();
 	}
 
 
@@ -171,10 +158,11 @@ struct WorkerPool::State
 
 
 	// Runs the seat's own chunks, then the others', the next seats first: their threads are on the
-	// cores beside this one. Returns once every chunk of the pass is taken.
+	// cores beside this one. Returns once every chunk of the pass is taken, or once one has thrown:
+	// the rest are not claimed, so a cancelled pass of billions of chunks ends at once.
 	void Work(const Loop &work, std::size_t seat)
 	{
-		for (;;)
+		while (!failed.load(std::memory_order_relaxed))
 		{
 			std::size_t chunk = 0;
 			bool took = seat < work.seats && Take(seats[seat], true, chunk);
@@ -194,26 +182,44 @@ struct WorkerPool::State
 		// A refused pin leaves the worker where the scheduler puts it.
 		if (core)
 			Platform::PinThread(*core);
-		std::uint32_t heard = 0;
+
+		// Whoever stops this worker wakes it, the pool or a starter that threw after starting it: a
+		// stop is a state of its own, which no wake overwrites, so none is lost.
+		std::atomic<std::uint32_t> &wake = seats[seat].wake;
+		const std::stop_callback onStop{
+		    stop, [&wake]
+		    {
+			    wake.store(kStopped, std::memory_order_release);
+			    wake.notify_one();
+		    }};
 		std::uint64_t served = 0;
 		for (;;)
 		{
-			seats[seat].signal.wait(heard, std::memory_order_acquire);
-			heard = seats[seat].signal.load(std::memory_order_acquire);
-			if (stop.stop_requested())
+			wake.wait(kIdle, std::memory_order_acquire);
+
+			// Back to idle before the pass is read, so a pass opened after this wakes it again.
+			std::uint32_t woken = kWoken;
+			if (!wake.compare_exchange_strong(woken, kIdle, std::memory_order_acquire))
 				return;
 
-			// A signal can outlive its pass: one that has closed, one this worker has served, or a
-			// later one with fewer seats than this worker's.
+			// A wake can outlive its pass: one that has closed, one this worker has served, or a later
+			// one with fewer seats than this worker's.
 			Loop work;
+			bool admit = false;
 			{
 				const std::scoped_lock lock{mutex};
-				if (!loop.open || loop.generation == served || seat >= loop.seats)
-					continue;
-				served = loop.generation;
-				work = loop;
-				++inside;
+				admit = loop.open && loop.generation != served && seat < loop.seats;
+				if (admit)
+				{
+					served = loop.generation;
+					work = loop;
+					++inside;
+				}
 			}
+			if (admitted)
+				admitted(seat - 1, admit);
+			if (!admit)
+				continue;
 			Work(work, seat);
 			const std::scoped_lock lock{mutex};
 			if (--inside == 0)
@@ -244,12 +250,13 @@ struct WorkerPool::State
 			}
 		}
 		for (std::size_t seat = 1; seat < work.seats; ++seat)
-			Signal(seat);
+			Wake(seat);
 		Run(work, 0);
 		Work(work, 0);
 
-		// Every chunk is taken. The pass closes, so a worker still on its way takes nothing, and ends
-		// once the workers inside it have left, their chunks run, so none reads its body after.
+		// Every chunk is taken, or one has thrown. The pass closes, so a worker still on its way takes
+		// nothing, and ends once the workers inside it have left, their chunks run, so none reads its
+		// body after.
 		std::unique_lock lock{mutex};
 		loop.open = false;
 		left.wait(lock, [&] { return inside == 0; });
@@ -263,14 +270,15 @@ WorkerPool::WorkerPool(std::size_t threads)
 }
 
 
-WorkerPool::WorkerPool(std::size_t threads, const Start &start)
-    : m_pState{std::make_unique<State>(threads)}
+WorkerPool::WorkerPool(std::size_t threads, const Start &start, Admitted admitted)
+    : m_pState{std::make_unique<State>(threads, std::move(admitted))}
 {
 	State &state = *m_pState;
 
-	// One worker a core, from the core this thread is on now outwards, its own cache's cores first.
-	// The caller is not pinned: it is the game's thread, whose placement is the game's. With as many
-	// workers as cores or more, none is pinned: two pinned to one core would take turns on it.
+	// One worker a core, from the core this thread is on now outwards, its own cache's cores first,
+	// among the processors this thread may run on, whose mask the workers inherit. The caller is not
+	// pinned: it is the game's thread, whose placement is the game's. With as many workers as cores
+	// or more, none is pinned: two pinned to one core would take turns on it.
 	const std::vector<unsigned> cores = Platform::CoresByCache(Platform::CurrentProcessor());
 	const bool pin = threads < cores.size();
 	state.threads.reserve(threads);

@@ -2071,8 +2071,9 @@ void Renderer::WriteEmitters(
 
 void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 {
-	// The per-draw vectors are sized here, not filled: the workers write every draw's entry, so each
-	// stays in the cache of the core whose block holds it, frame after frame (Jobs::WorkerPool).
+	// The per-draw vectors are sized here, not filled: the workers write every draw's entry, so the
+	// caller does not pull them into its own cache first, and an entry is often in the cache of the
+	// core whose block held it last frame, while the draws' count holds (Jobs::WorkerPool).
 	m_drawLods.resize(draws.size());
 	m_drawWants.resize(draws.size());
 	m_drawFades.resize(draws.size());
@@ -2175,6 +2176,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
 			    // what is already drawn.
 			    entry.shown = m_drawFades[drawIndex] >= 1.0f ? kShownWhole : shown;
+
 			    // A level that changes, by distance or as a finer one loads, cross-fades from the one
 			    // drawn last frame, which stays loaded till it is done (ChangeLevel). A deformed draw
 			    // does not: the deform pass poses its one level. Nor does a level group's draw whose
@@ -2191,6 +2193,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			    m_drawLods[drawIndex] = entry.change.drawn;
 			    m_drawFromLods[drawIndex] = entry.change.from;
 			    m_drawLevelFades[drawIndex] = entry.change.fade;
+
 			    // Both levels drawn stay wanted, so loaded, while the change is under way, the one
 			    // drawn included where a third waits on it.
 			    const std::uint32_t finest = std::min({wanted, entry.change.drawn, entry.change.from});
@@ -2225,6 +2228,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		else if (
 		    from == kNoLevel || (opaque(drawIndex, from) && opaque(drawIndex, m_drawLods[drawIndex])))
 			continue;
+
 		// Changed at once, to the level it would draw: a third waiting on the change cut short too.
 		const Model &model = *draws[drawIndex].model;
 		const std::uint32_t chosen = std::max(m_entityLods[drawIndex].level, model.FinestLoaded());
@@ -2239,6 +2243,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
+
 		// A body fading in hides nothing yet: what is behind it shows through what it leaves out.
 		if (!drawn(drawIndex) || draw.occluderRadius <= 0.0 || m_drawFades[drawIndex] < 1.0f)
 			continue;
@@ -2366,6 +2371,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				return true;
 		return false;
 	};
+
 	// What each draw is, found on the workers, which only read: its passes (a model's own materials
 	// are looked up a primitive at a time), whether it goes by meshlets, what the view makes of it, and
 	// the cascades it casts into, a bit each. The lists below are then built from them in draw order.
@@ -2473,6 +2479,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		         glow ? 1.0f : 0.0f, std::clamp(draw.outline->width, 1.0f, Scene::kMaxOutlineWidth),
 		         0.0f, 0.0f}});
 	};
+
 	// The view's list and each cascade's are made at once, on the workers, each into its own inputs
 	// and instances, which are then joined in that order, the view's first, as one list made them.
 	const auto viewList = [&]
@@ -2501,6 +2508,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				++m_frameStats.detailCulled;
 				continue;
 			}
+
 			// What is transparent goes back to front with the other transparent draws, by the draw's
 			// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
 			// shape.
@@ -3614,6 +3622,7 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 		{
 			vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 			vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+
 			// The shadow program reads the frame set: the cascades' matrices, the instances and the
 			// skin palette; an alpha-tested material's reads its base colour through the texture table
 			// too.

@@ -10,8 +10,8 @@ namespace Jettison::Platform
 {
 // The machine's cores, for pinning one thread to each: the work a thread does on a core leaves its
 // data in that core's caches, and in the last-level cache its core shares with others (on a Ryzen
-// 3900X, four caches of three cores each), so a thread kept on one core finds its own data there
-// next frame (docs/architecture.md, "Threading").
+// 3900X, four caches of three cores each), so a thread kept on one core is likely to find the data it
+// wrote there next frame, if it works on the same items again (docs/architecture.md, "Threading").
 
 // A logical processor as the operating system numbers it, with the lowest-numbered processor of its
 // physical core and of the last-level cache it shares.
@@ -23,8 +23,8 @@ struct Processor
 };
 
 // One processor a physical core, the lowest-numbered of each, those sharing a last-level cache
-// together: near's cache first, near's core first in it, then the others' by number. near is a
-// processor id; an unknown one, or none, orders the caches by number.
+// together: near's core first, then the rest of near's cache, then the other caches by number. near
+// is a processor id; an unknown one, or none, orders the caches by number.
 std::vector<unsigned> OrderCores(std::span<const Processor> processors, std::optional<unsigned> near);
 
 // The lowest processor of a list as Linux writes one in sysfs ("0-2,12-14", a newline after it),
@@ -35,14 +35,18 @@ std::optional<unsigned> LowestInList(std::string_view list, unsigned member);
 // The processors ids, read from a directory laid out as Linux's /sys/devices/system/cpu: a core by
 // the lowest of its thread siblings, a last-level cache by the lowest sharing the highest-level data
 // or unified cache the processor's cache directory describes, by each one's level and type, whatever
-// its index. A processor whose caches are not described is a cache of its own. Empty when a list
-// cannot be read, is malformed or leaves out its own processor, or a cache lacks its level or type.
+// its index. A processor whose cache directory is absent is a cache of its own. Empty, so nothing is
+// pinned, on any description it cannot trust: an attribute unreadable, of more than one line or
+// malformed; a list that leaves out its own processor; a cache of no known type; a directory that
+// cannot be listed to its end; or processors that disagree, one's list naming another that names a
+// different group, or two siblings naming different caches.
 std::vector<Processor> ReadProcessors(const std::filesystem::path &cpus, std::span<const unsigned> ids);
 
-// The processors this process may run on (its affinity mask, sampled now), ordered by OrderCores
-// around near; empty where the platform does not say or its description is refused
-// (ReadProcessors). shortcut: Linux's sysfs only; Windows' GetLogicalProcessorInformationEx when the
-// Windows build comes.
+// The processors the calling thread may run on (its own affinity mask, sampled now, which a thread
+// it starts inherits), ordered by OrderCores around near; empty where the platform does not say, the
+// mask cannot be read, or the description is refused (ReadProcessors). A thread pinned to one
+// processor sees that processor alone. shortcut: Linux's sysfs only; Windows'
+// GetLogicalProcessorInformationEx when the Windows build comes.
 std::vector<unsigned> CoresByCache(std::optional<unsigned> near);
 
 // The processor the calling thread runs on now, or nothing where the platform does not say.

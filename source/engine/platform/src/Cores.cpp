@@ -33,11 +33,13 @@ std::vector<unsigned> OrderCores(std::span<const Processor> processors, std::opt
 			found->second = std::min(found->second, processor.id);
 		cacheOfCore[processor.core] = processor.cache;
 	}
+
+	// near's core first whatever its cache's number, so no worker is put on it.
 	struct Entry
 	{
+		bool otherCore;
 		bool otherCache;
 		unsigned cache;
-		bool otherCore;
 		unsigned id;
 		auto operator<=>(const Entry &) const = default;
 	};
@@ -46,7 +48,7 @@ std::vector<unsigned> OrderCores(std::span<const Processor> processors, std::opt
 	{
 		const unsigned cache = cacheOfCore[core];
 		entries.push_back(
-		    {nearest && cache != nearest->cache, cache, !nearest || core != nearest->core, id});
+		    {!nearest || core != nearest->core, nearest && cache != nearest->cache, cache, id});
 	}
 	std::ranges::sort(entries);
 	std::vector<unsigned> ordered;
@@ -96,13 +98,29 @@ std::optional<unsigned> LowestInList(std::string_view list, unsigned member)
 
 namespace
 {
-std::optional<std::string> FirstLine(const std::filesystem::path &path)
+// The most bytes a sysfs attribute is read for: the kernel writes one within a page.
+constexpr std::size_t kAttributeBytes = 4096;
+
+
+// A sysfs attribute's text without its closing newline; nothing when it cannot be read, is longer
+// than a page, or holds more than one line.
+std::optional<std::string> Attribute(const std::filesystem::path &path)
 {
-	std::ifstream file{path};
-	std::string line;
-	if (!std::getline(file, line))
+	std::ifstream file{path, std::ios::binary};
+	if (!file)
 		return std::nullopt;
-	return line;
+	std::string text(kAttributeBytes + 1, '\0');
+	file.read(text.data(), static_cast<std::streamsize>(text.size()));
+	if (file.bad())
+		return std::nullopt;
+	text.resize(static_cast<std::size_t>(file.gcount()));
+	if (text.size() > kAttributeBytes)
+		return std::nullopt;
+	if (text.ends_with('\n'))
+		text.pop_back();
+	if (text.find('\n') != std::string::npos)
+		return std::nullopt;
+	return text;
 }
 
 
@@ -113,51 +131,113 @@ bool Whole(std::string_view text, unsigned &value)
 }
 
 
-std::optional<unsigned> LowestIn(const std::filesystem::path &path, unsigned member)
+// A list of processors read, each with its own lowest: a core's siblings, or a cache's sharers.
+struct Listed
 {
-	const std::optional<std::string> line = FirstLine(path);
-	return line ? LowestInList(*line, member) : std::nullopt;
+	std::string list;
+	unsigned lowest{0};
+};
+
+
+// Whether the processors read agree on the groups their lists make: those given one lowest wrote
+// the same list, and every processor read that a list names was given that list's lowest. A list one
+// sibling writes and another contradicts would otherwise merge two cores, or split one.
+bool Agree(std::span<const unsigned> ids, std::span<const Listed> listed)
+{
+	std::map<unsigned, std::size_t> firstOfGroup;
+	for (std::size_t index = 0; index < ids.size(); ++index)
+	{
+		const auto [found, added] = firstOfGroup.try_emplace(listed[index].lowest, index);
+		if (!added)
+		{
+			if (listed[found->second].list != listed[index].list)
+				return false;
+			continue;
+		}
+		for (std::size_t other = 0; other < ids.size(); ++other)
+			if (LowestInList(listed[index].list, ids[other]) &&
+			    listed[other].lowest != listed[index].lowest)
+				return false;
+	}
+	return true;
+}
+
+
+// The processor's last-level cache: the highest-level data or unified one its cache directory
+// describes, whatever its index (index3 on most machines; another where the second level is the
+// last, or the indices are numbered otherwise), its list empty when none is described. Every entry
+// is checked, whatever its type or level, so a malformed one is refused in any order the directory
+// lists them; nothing when one is, when two at the highest level disagree, or when the directory
+// cannot be listed to its end.
+std::optional<Listed> LastLevelCache(const std::filesystem::path &base, unsigned id, unsigned core)
+{
+	Listed chosen{.list = {}, .lowest = core};
+	unsigned chosenLevel = 0;
+	std::error_code error;
+	std::filesystem::directory_iterator entries{base / "cache", error};
+	if (error == std::errc::no_such_file_or_directory)
+		return chosen;
+	for (; !error && entries != std::filesystem::directory_iterator{}; entries.increment(error))
+	{
+		const std::filesystem::path &entry = entries->path();
+		if (!entry.filename().string().starts_with("index"))
+			continue;
+		const std::optional<std::string> levelText = Attribute(entry / "level");
+		const std::optional<std::string> type = Attribute(entry / "type");
+		const std::optional<std::string> shared = Attribute(entry / "shared_cpu_list");
+		unsigned level = 0;
+		if (!levelText || !type || !shared || !Whole(*levelText, level) ||
+		    (*type != "Data" && *type != "Unified" && *type != "Instruction"))
+			return std::nullopt;
+		const std::optional<unsigned> lowest = LowestInList(*shared, id);
+		if (!lowest)
+			return std::nullopt;
+		if (*type == "Instruction" || level < chosenLevel)
+			continue;
+		if (level == chosenLevel && *shared != chosen.list)
+			return std::nullopt;
+		chosen = {.list = *shared, .lowest = *lowest};
+		chosenLevel = level;
+	}
+	if (error)
+		return std::nullopt;
+	return chosen;
 }
 } // namespace
 
 
 std::vector<Processor> ReadProcessors(const std::filesystem::path &cpus, std::span<const unsigned> ids)
 {
-	std::vector<Processor> processors;
-	processors.reserve(ids.size());
+	std::vector<Listed> siblings;
+	std::vector<Listed> caches;
+	siblings.reserve(ids.size());
+	caches.reserve(ids.size());
 	for (const unsigned id : ids)
 	{
 		const std::filesystem::path base = cpus / ("cpu" + std::to_string(id));
-		const std::optional<unsigned> core = LowestIn(base / "topology" / "thread_siblings_list", id);
+		const std::optional<std::string> list = Attribute(base / "topology" / "thread_siblings_list");
+		const std::optional<unsigned> core = list ? LowestInList(*list, id) : std::nullopt;
 		if (!core)
 			return {};
+		const std::optional<Listed> cache = LastLevelCache(base, id, *core);
+		if (!cache)
+			return {};
+		siblings.push_back({*list, *core});
+		caches.push_back(*cache);
+	}
+	if (!Agree(ids, siblings) || !Agree(ids, caches))
+		return {};
 
-		// The last-level cache is the highest data or unified one, whatever its index: index3 on most
-		// machines, another where the second level is the last or the indices are numbered otherwise.
-		// A directory that cannot be listed describes no cache.
-		unsigned cache = *core;
-		unsigned cacheLevel = 0;
-		std::error_code error;
-		for (const std::filesystem::directory_entry &cacheEntry :
-		     std::filesystem::directory_iterator{base / "cache", error})
-		{
-			const std::filesystem::path &entry = cacheEntry.path();
-			if (!entry.filename().string().starts_with("index"))
-				continue;
-			const std::optional<std::string> levelText = FirstLine(entry / "level");
-			const std::optional<std::string> type = FirstLine(entry / "type");
-			unsigned level = 0;
-			if (!levelText || !type || !Whole(*levelText, level))
-				return {};
-			if ((*type != "Data" && *type != "Unified") || level <= cacheLevel)
-				continue;
-			const std::optional<unsigned> shared = LowestIn(entry / "shared_cpu_list", id);
-			if (!shared)
-				return {};
-			cache = *shared;
-			cacheLevel = level;
-		}
-		processors.push_back({id, *core, cache});
+	// A core's processors share its caches: siblings that name different ones contradict each other.
+	std::map<unsigned, unsigned> cacheOfCore;
+	std::vector<Processor> processors;
+	processors.reserve(ids.size());
+	for (std::size_t index = 0; index < ids.size(); ++index)
+	{
+		if (cacheOfCore.try_emplace(siblings[index].lowest, caches[index].lowest).first->second !=
+		    caches[index].lowest)
+			return {};
+		processors.push_back({ids[index], siblings[index].lowest, caches[index].lowest});
 	}
 	return processors;
 }

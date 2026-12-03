@@ -17,9 +17,12 @@ namespace Jettison::Jobs
 // Each thread has a home block of a loop's chunks, the same block in every loop of the same count
 // and grain, and takes from the end of the others' once its own is done. Each worker is kept on a
 // core of its own where the platform allows, those sharing a cache with the core the constructing
-// thread was on as the pool was made first; the caller is not pinned, and the scheduler may move it
-// onto a worker's core. So an item's data is often, not always, in the cache of the core that wrote
-// it last frame: which thread steals which chunks differs from loop to loop.
+// thread was on as the pool was made first, among the processors that thread may run on (its own
+// affinity mask, which the workers inherit: a thread pinned to one processor before making the pool
+// confines its workers to it too). The caller is not pinned, and the scheduler may move it onto a
+// worker's core. So an item's data is often, not always, in the cache of the core that wrote it last
+// frame: which thread steals which chunks differs from loop to loop, and a loop of another count or
+// grain has other blocks.
 //
 // One caller at a time, and a body does not call ParallelFor.
 class WorkerPool
@@ -33,15 +36,19 @@ class WorkerPool
 	// Starts the thread of the worker numbered worker, running serve.
 	using Start = std::function<std::jthread(std::size_t worker, Serve serve)>;
 
+	// Told on a worker's thread, each time it wakes for a pass, whether it was let in.
+	using Admitted = std::function<void(std::size_t worker, bool admitted)>;
+
 	// threads workers beside the caller: by default one fewer than the cores, so with the caller each
 	// core has one (DefaultThreads). With none, ParallelFor runs every item on the caller. Fewer
 	// workers than the other cores are pinned to them; more are left to the scheduler.
 	explicit WorkerPool(std::size_t threads = DefaultThreads());
 
-	// As above, each worker's thread started by start: a test's way to fail a start, as a system out
-	// of threads does, or to hold a worker back. When start throws, the workers already started are
-	// stopped and joined and the constructor throws what start threw.
-	WorkerPool(std::size_t threads, const Start &start);
+	// As above, each worker's thread started by start, and admitted, if given, told of each wake: a
+	// test's way to fail a start, as a system out of threads does, to hold a worker back, and to see
+	// it turned away. When start throws, the workers already started are stopped and joined, and one
+	// it started itself stops when its thread is destroyed; the constructor throws what start threw.
+	WorkerPool(std::size_t threads, const Start &start, Admitted admitted = {});
 
 	// Stops and joins the workers, which wait between loops.
 	~WorkerPool();

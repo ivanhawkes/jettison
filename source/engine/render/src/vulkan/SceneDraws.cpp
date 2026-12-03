@@ -28,6 +28,7 @@ namespace
 // The palette floats a weighed shape takes: its target, as bits, and its weight.
 constexpr std::size_t kWeighedShapeFloats = 2;
 
+
 // The shapes a pose weighs: those of a weight not 0.
 std::uint32_t WeighedShapes(std::span<const float> weights)
 {
@@ -45,6 +46,7 @@ std::size_t WeightMatrices(std::uint32_t weighed)
 
 
 template <typename Component> using StorageOf = entt::registry::storage_for_type<Component>;
+
 
 // An entity's component from its storage, or null: a pass over the draws finds the storage once
 // rather than through the registry a draw at a time, and a const registry has none for a type
@@ -167,8 +169,10 @@ void CollectDraws(
 	entities.clear();
 	if (pWalked != nullptr)
 		entities.assign(pWalked->begin(), pWalked->end());
-	// The per-mesh vectors are sized here and written whole on the workers, so each item stays in the
-	// cache of the core whose block holds it, frame after frame (Jobs::WorkerPool).
+
+	// The per-mesh vectors are sized here and written whole on the workers, so the caller does not
+	// pull them into its own cache first, and an item is often in the cache of the core whose block
+	// held it last frame, while the meshes' count holds (Jobs::WorkerPool).
 	meshes.resize(entities.size());
 	workers.ParallelFor(
 	    entities.size(), kMeshesAChunk,
@@ -309,6 +313,7 @@ void SelectAuthoredLevels(
 		std::size_t end = begin + 1;
 		while (end < draws.size() && draws[end].entity == draws[begin].entity)
 			++end;
+
 		// For each of its groups, the member whose level it is drawn at.
 		picked.clear();
 		for (std::size_t index = begin; index < end; ++index)

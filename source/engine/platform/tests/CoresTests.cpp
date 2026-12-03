@@ -12,11 +12,43 @@
 #include <vector>
 
 #if defined(__linux__)
+#include <atomic>
+#include <cerrno>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <sched.h>
+#include <sstream>
 #include <unistd.h>
 #endif
 
 using namespace Jettison::Platform;
+
+#if defined(__linux__)
+namespace
+{
+// While set, a directory read fails with EIO once it has given an entry: a cache directory that
+// cannot be listed to its end.
+std::atomic<bool> g_failAfterEntry{false};
+std::atomic<bool> g_entryGiven{false};
+} // namespace
+
+
+// Stands in for the C library's, which it calls, so a directory listing can fail part-way.
+extern "C" dirent *readdir(DIR *directory)
+{
+	using Readdir = dirent *(*)(DIR *);
+	static const auto real = reinterpret_cast<Readdir>(dlsym(RTLD_NEXT, "readdir"));
+	if (g_failAfterEntry && g_entryGiven)
+	{
+		errno = EIO;
+		return nullptr;
+	}
+	dirent *entry = real(directory);
+	if (g_failAfterEntry && entry != nullptr && entry->d_name[0] != '.')
+		g_entryGiven = true;
+	return entry;
+}
+#endif
 
 namespace
 {
@@ -129,7 +161,115 @@ TEST_CASE("Cores: sysfs gives a core by its siblings and a cache by its level an
 }
 
 
-TEST_CASE("Cores: one processor a core, the caller's cache first and its core first in it")
+TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to its end pins nothing")
+{
+	const std::vector<unsigned> two{0, 1};
+	const auto refused = [](const std::filesystem::path &cpus, const std::vector<unsigned> &ids)
+	{ return ReadProcessors(cpus, ids).empty(); };
+
+	// An attribute of more than one line.
+	CHECK(refused(
+	    Sysfs(
+	        "trailing-line", {{"cpu0/topology/thread_siblings_list", "0\nextra"},
+	                          {"cpu1/topology/thread_siblings_list", "1"}}),
+	    two));
+
+	// Siblings that disagree: 1 names 0 as its sibling, which 0 does not.
+	CHECK(refused(
+	    Sysfs(
+	        "one-way-siblings", {{"cpu0/topology/thread_siblings_list", "0"},
+	                             {"cpu1/topology/thread_siblings_list", "0-1"}}),
+	    two));
+
+	// Cache metadata on 2 but not on its sibling 3: core 2 would be given two caches. With it on both,
+	// core 2 shares 0's cache, and comes first around 2.
+	std::vector<std::pair<std::string, std::string>> partial{
+	    {"cpu0/topology/thread_siblings_list", "0"},
+	    {"cpu2/topology/thread_siblings_list", "2-3"},
+	    {"cpu3/topology/thread_siblings_list", "2-3"}};
+	for (const char *cpu : {"cpu0", "cpu2"})
+	{
+		partial.emplace_back(std::string{cpu} + "/cache/index2/level", "3");
+		partial.emplace_back(std::string{cpu} + "/cache/index2/type", "Unified");
+		partial.emplace_back(std::string{cpu} + "/cache/index2/shared_cpu_list", "0,2-3");
+	}
+	const std::vector<unsigned> three{0, 2, 3};
+	CHECK(refused(Sysfs("partial-cache", partial), three));
+	partial.emplace_back("cpu3/cache/index2/level", "3");
+	partial.emplace_back("cpu3/cache/index2/type", "Unified");
+	partial.emplace_back("cpu3/cache/index2/shared_cpu_list", "0,2-3");
+	CHECK(
+	    OrderCores(ReadProcessors(Sysfs("whole-cache", partial), three), 2u) ==
+	    std::vector<unsigned>{2, 0});
+
+	// Siblings that agree, and caches whose lists agree, but 2 and its sibling 3 name different caches.
+	CHECK(refused(
+	    Sysfs(
+	        "sibling-caches", {{"cpu0/topology/thread_siblings_list", "0"},
+	                           {"cpu0/cache/index3/level", "3"},
+	                           {"cpu0/cache/index3/type", "Unified"},
+	                           {"cpu0/cache/index3/shared_cpu_list", "0,2"},
+	                           {"cpu2/topology/thread_siblings_list", "2-3"},
+	                           {"cpu2/cache/index3/level", "3"},
+	                           {"cpu2/cache/index3/type", "Unified"},
+	                           {"cpu2/cache/index3/shared_cpu_list", "0,2"},
+	                           {"cpu3/topology/thread_siblings_list", "2-3"},
+	                           {"cpu3/cache/index3/level", "3"},
+	                           {"cpu3/cache/index3/type", "Unified"},
+	                           {"cpu3/cache/index3/shared_cpu_list", "3"}}),
+	    three));
+
+	// A cache of no known type.
+	CHECK(refused(
+	    Sysfs(
+	        "bad-type", {{"cpu0/topology/thread_siblings_list", "0"},
+	                     {"cpu0/cache/index0/level", "3"},
+	                     {"cpu0/cache/index0/type", "Unifi"},
+	                     {"cpu0/cache/index0/shared_cpu_list", "0"}}),
+	    std::vector<unsigned>{0}));
+
+	// A malformed list at the lower level, whichever index holds it, so in either order the directory
+	// lists them.
+	for (const auto &[lower, higher] : {std::pair{"index0", "index1"}, std::pair{"index1", "index0"}})
+	{
+		std::vector<std::pair<std::string, std::string>> files;
+		for (const std::string cpu : {"0", "1"})
+		{
+			files.emplace_back("cpu" + cpu + "/topology/thread_siblings_list", cpu);
+			const std::string cache = "cpu" + cpu + "/cache/";
+			files.emplace_back(cache + lower + "/level", "1");
+			files.emplace_back(cache + lower + "/type", "Unified");
+			files.emplace_back(cache + lower + "/shared_cpu_list", cpu + ",");
+			files.emplace_back(cache + higher + "/level", "2");
+			files.emplace_back(cache + higher + "/type", "Unified");
+			files.emplace_back(cache + higher + "/shared_cpu_list", "0-1");
+		}
+		CHECK(refused(Sysfs(std::string{"lower-"} + lower, files), two));
+	}
+
+#if defined(__linux__)
+	// A cache directory whose listing fails after its first entry.
+	const std::filesystem::path failing = Sysfs(
+	    "listing-fails", {{"cpu0/topology/thread_siblings_list", "0"},
+	                      {"cpu0/cache/index0/level", "1"},
+	                      {"cpu0/cache/index0/type", "Data"},
+	                      {"cpu0/cache/index0/shared_cpu_list", "0"},
+	                      {"cpu0/cache/index1/level", "2"},
+	                      {"cpu0/cache/index1/type", "Unified"},
+	                      {"cpu0/cache/index1/shared_cpu_list", "0"}});
+	g_entryGiven = false;
+	g_failAfterEntry = true;
+	std::vector<Processor> listed{{}};
+	CHECK_NOTHROW(listed = ReadProcessors(failing, std::vector<unsigned>{0}));
+	g_failAfterEntry = false;
+	CHECK(g_entryGiven);
+	CHECK(listed.empty());
+	std::filesystem::remove_all(failing.parent_path());
+#endif
+}
+
+
+TEST_CASE("Cores: one processor a core, the caller's core first, then the rest of its cache")
 {
 	const std::vector<Processor> processors = Ryzen3900X();
 	CHECK(
@@ -146,6 +286,10 @@ TEST_CASE("Cores: one processor a core, the caller's cache first and its core fi
 	    [](const Processor &processor) { return processor.id % 12 >= 4; });
 	CHECK(OrderCores(some, 4u) == std::vector<unsigned>{4, 5, 6, 7, 8, 9, 10, 11});
 	CHECK(OrderCores(some, 99u) == std::vector<unsigned>{4, 5, 6, 7, 8, 9, 10, 11});
+
+	// near's core first even where its processors name different caches.
+	const std::vector<Processor> split{{0, 0, 0}, {2, 2, 0}, {3, 2, 3}};
+	CHECK(OrderCores(split, 2u).front() == 2u);
 }
 
 
@@ -154,26 +298,51 @@ TEST_CASE("Cores: this machine's cores are distinct processors it may run on, a 
 	const std::vector<unsigned> cores = CoresByCache(CurrentProcessor());
 	CHECK(std::set<unsigned>(cores.begin(), cores.end()).size() == cores.size());
 #if defined(__linux__)
+	CHECK_FALSE(PinThread(CPU_SETSIZE));
+
+	// A mask the platform will not give is no topology: nothing is pinned.
 	cpu_set_t allowed;
 	CPU_ZERO(&allowed);
-	REQUIRE(sched_getaffinity(0, sizeof(allowed), &allowed) == 0);
+	if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0)
+	{
+		CHECK(cores.empty());
+		return;
+	}
 	for (const unsigned core : cores)
 		CHECK(CPU_ISSET(core, &allowed) != 0);
 	if (cores.empty())
 		return;
 
+	// The processor past the highest this machine could ever have, if a set can name it: a pin to it
+	// is refused by the system.
+	std::optional<unsigned> absent;
+	std::ifstream possibleFile{"/sys/devices/system/cpu/possible"};
+	std::string possible;
+	if (std::getline(possibleFile, possible))
+	{
+		std::ranges::replace(possible, '-', ' ');
+		std::ranges::replace(possible, ',', ' ');
+		std::istringstream numbers{possible};
+		unsigned highest = 0;
+		for (unsigned number = 0; numbers >> number;)
+			highest = std::max(highest, number);
+		if (highest + 1 < CPU_SETSIZE)
+			absent = highest + 1;
+	}
+
 	// On a thread of its own, so the suite's thread stays free to run anywhere. The platform may refuse
 	// a pin to a processor the process may run on, so where the pin is placed is checked only where it
-	// took; a pin to a processor this machine lacks is refused, and the thread runs on.
+	// took; the thread runs on after either refusal, where it was.
 	bool pinned = false;
 	bool placed = false;
-	bool refused = false;
+	bool refused = true;
 	bool ranOn = false;
 	std::thread{[&]
 	            {
 		            pinned = PinThread(cores.front());
 		            placed = !pinned || CurrentProcessor() == cores.front();
-		            refused = !PinThread(CPU_SETSIZE - 1);
+		            if (absent)
+			            refused = !PinThread(*absent);
 		            ranOn = !pinned || CurrentProcessor() == cores.front();
 	            }}
 	    .join();
