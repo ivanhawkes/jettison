@@ -314,3 +314,23 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 	CHECK(outermost > 0.95f);
 	CHECK(glm::length(sum / static_cast<float>(Post::DofSamples())) < 0.05f);
 }
+
+
+TEST_CASE("Post: a lens's circle is never NaN, at its focus or where a factor overflows")
+{
+	// At f/1e-38 the infinity's circle overflows: none at the focus, the widest everywhere else.
+	const float nearPlane = 0.125f;
+	const float scale = 2.0f;
+	const float fast = Post::DofInfinityRadius(1.0e-38f, 1.0f, scale, 1080.0f);
+	CHECK(std::isinf(fast));
+	CHECK(Post::DofRadius(nearPlane, nearPlane, 1.0f, fast) == 0.0f);
+	CHECK(Post::DofRadius(1.0f, nearPlane, 1.0f, fast) == Post::DofMaxRadius());
+	CHECK(Post::DofRadius(0.0f, nearPlane, 1.0f, fast) == Post::DofMaxRadius());
+
+	// At f/1e30 focused at 1e38 m the infinity's circle is 0 and the depths' ratio overflows: a
+	// pinhole, sharp throughout.
+	const float pinhole = Post::DofInfinityRadius(1.0e30f, 1.0e38f, scale, 1080.0f);
+	CHECK(pinhole == 0.0f);
+	CHECK(Post::DofRadius(1.0f, nearPlane, 1.0e38f, pinhole) == 0.0f);
+	CHECK(Post::DofRadius(0.0f, nearPlane, 1.0e38f, pinhole) == 0.0f);
+}

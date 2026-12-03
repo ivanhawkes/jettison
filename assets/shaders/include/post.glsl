@@ -245,10 +245,12 @@ float DofInfinityRadius(float fNumber, float focus, float verticalScale, float v
 
 // The radius in pixels of a pixel's circle from its reversed depth, near / view depth: none at the
 // focus, towards the infinity radius behind it, and growing before it, to kDofMaxRadius. The sky,
-// at depth 0, is at infinity.
+// at depth 0, is at infinity. Either factor of none is none, even where the other overflowed (a lens
+// of f/1e-38), so no product of 0 and infinity is NaN.
 float DofRadius(float depth, float nearPlane, float focus, float infinityRadius)
 {
-	return min(infinityRadius * abs(1.0f - focus * depth / nearPlane), kDofMaxRadius);
+	float circle = abs(1.0f - focus * depth / nearPlane);
+	return circle > 0.0f && infinityRadius > 0.0f ? min(infinityRadius * circle, kDofMaxRadius) : 0.0f;
 }
 
 // The i-th tap of the gather, an offset in the unit disc: at the square root of its share of the
