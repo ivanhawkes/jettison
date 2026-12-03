@@ -156,7 +156,11 @@ class Cursor
 };
 
 // What tells one pack file from another on the disk: a pack written in place changes its time or
-// size, and one renamed over it, as WritePack does, its inode.
+// size, and one renamed over it, as WritePack does, its inode. Its change time is left out: unlinking
+// the file, as a pack renamed over it is, changes that, and such a pack is still the one read.
+// shortcut: a pack written over in place at the same size with its modification time put back passes
+// as the same pack, until such an edit must be caught: then check what each read returns against a
+// hash the index records (docs/files-and-mods.md, "Packs").
 struct Signature
 {
 	std::uint64_t device{0};
@@ -190,7 +194,9 @@ class PackSource final : public Detail::Source
 	explicit PackSource(const std::filesystem::path &pack, std::uint64_t revision = 0)
 	    : m_name{pack.string()}, m_revision{revision}
 	{
-		m_descriptor = ::open(pack.c_str(), O_RDONLY | O_CLOEXEC);
+		// Not blocking, so a path that has become a FIFO or a device is refused at once rather than
+		// waited on.
+		m_descriptor = ::open(pack.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (m_descriptor < 0)
 			throw std::runtime_error{std::format(
 			    "the pack {} could not be opened: {}", m_name, std::generic_category().message(errno))};
@@ -199,6 +205,8 @@ class PackSource final : public Detail::Source
 			struct stat status{};
 			if (::fstat(m_descriptor, &status) != 0)
 				Fail(std::format("it could not be read: {}", std::generic_category().message(errno)));
+			if (!S_ISREG(status.st_mode))
+				Fail("it is not a regular file");
 			m_fileSize = static_cast<std::uint64_t>(status.st_size);
 			m_signature = SignatureOf(status);
 			std::error_code error;
@@ -292,20 +300,15 @@ class PackSource final : public Detail::Source
 	}
 
 
-	// The open file checked after its bytes are read, so a pack written over in place before or as
-	// they were read is not taken for the one found. Its change time is not compared: unlinking the
-	// file, as a pack renamed over it is, changes that, and such a pack is still the one this reads.
+	// Nothing once the pack is written over in place; ReadRange throws if that happens as the range
+	// is read.
 	std::optional<std::vector<std::byte>> ReadRangeOf(
 	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const override
 	{
-		if (Find(virtualPath) != info)
+		if (Find(virtualPath) != info || !Intact())
 			return std::nullopt;
-		std::optional<std::vector<std::byte>> bytes = ReadRange(virtualPath, offset, size);
-		struct stat status{};
-		if (::fstat(m_descriptor, &status) != 0 || SignatureOf(status) != m_signature)
-			return std::nullopt;
-		return bytes;
+		return ReadRange(virtualPath, offset, size);
 	}
 
 
@@ -337,10 +340,26 @@ class PackSource final : public Detail::Source
 	}
 
 
+	// Whether the open file is still the one opened, its index read from it.
+	bool Intact() const
+	{
+		struct stat status{};
+		return ::fstat(m_descriptor, &status) == 0 && SignatureOf(status) == m_signature;
+	}
+
+
+	// Every read of the pack's bytes, checked after they are read, so a pack written over in place
+	// before or as they were read is not read at the old index's offsets.
 	std::vector<std::byte> ReadAt(std::uint64_t offset, std::uint64_t size, std::string_view what) const
 	{
-		return Detail::ReadAt(
-		    m_descriptor, offset, size, std::format("{} in the pack {}", what, m_name));
+		std::vector<std::byte> bytes =
+		    Detail::ReadAt(m_descriptor, offset, size, std::format("{} in the pack {}", what, m_name));
+		if (!Intact())
+			throw std::runtime_error{std::format(
+			    "Vfs: {} in the pack {} cannot be read: the pack was written over in place after "
+			    "it was opened",
+			    what, m_name)};
+		return bytes;
 	}
 
 
@@ -594,7 +613,7 @@ void AppendSignature(
 	crypto_sign_state state{};
 	crypto_sign_init(&state);
 	{
-		const int descriptor = ::open(pack.c_str(), O_RDONLY | O_CLOEXEC);
+		const int descriptor = ::open(pack.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (descriptor < 0)
 			throw std::runtime_error{std::format(
 			    "Vfs: {} could not be read to sign it: {}", pack.string(),
@@ -609,6 +628,10 @@ void AppendSignature(
 				::close(descriptor);
 			}
 		} closer{descriptor};
+		struct stat status{};
+		if (::fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode))
+			throw std::runtime_error{std::format(
+			    "Vfs: {} could not be read to sign it: it is not a regular file", pack.string())};
 		Digest(descriptor, size, state, pack.string());
 	}
 

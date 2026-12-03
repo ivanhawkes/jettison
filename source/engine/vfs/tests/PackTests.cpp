@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -550,6 +552,71 @@ TEST_CASE("Pack: a range of the file found is not read from its pack written ove
 		file.seekp(static_cast<std::streamoff>(bytes.find("old!")));
 		file << "new!";
 	}
+	CHECK_FALSE(edited.ReadRangeOf(*before, "note.txt", 0, 4));
+}
+
+
+TEST_CASE("Pack: a mounted pack's path become a FIFO is refused as it is opened again, not waited on")
+{
+	const Scratch scratch;
+	scratch.Put("assets/note.txt", "kept");
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+
+	// No writer ever opens it: a blocking open would wait for one for ever, holding the lock reads
+	// take.
+	std::filesystem::remove(scratch.Path("base.pack"));
+	REQUIRE(::mkfifo(scratch.Path("base.pack").c_str(), S_IRUSR | S_IWUSR) == 0);
+	files.Refresh();
+	CHECK(Text(files.Read("note.txt")) == "kept");
+}
+
+
+TEST_CASE("Pack: a pack written over in place fails every read, and one replaced is read as it was")
+{
+	const Scratch scratch;
+	scratch.Put("assets/note.txt", "old!");
+	PackOptions options;
+	options.signer = MakePackSigningKey();
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"), options);
+	const std::string bytes = scratch.Contents("base.pack");
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+	const auto found = files.Find("note.txt");
+	REQUIRE(found);
+
+	// Replaced by a pack its signer did not sign: refused, and the old file, still open, read.
+	scratch.Put("assets/note.txt", "bad!");
+	PackOptions forged;
+	forged.signer = MakePackSigningKey();
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"), forged);
+	files.Refresh();
+	CHECK(Text(files.Read("note.txt")) == "old!");
+	CHECK(Text(files.ReadRange("note.txt", 0, 4)) == "old!");
+	CHECK(Text(files.ReadRangeOf(*found, "note.txt", 0, 4)) == "old!");
+
+	// Written over in place, which breaks its signature, so Refresh refuses it: the index read as it
+	// was mounted no longer describes the file, so no read returns its bytes. The time is moved on
+	// as a later write's is, which a coarse file system clock may not have done yet.
+	scratch.Put("base.pack", bytes);
+	FileSystem edited;
+	edited.AddMount({"base", scratch.Path("base.pack")});
+	const auto before = edited.Find("note.txt");
+	REQUIRE(before);
+	const auto time = std::filesystem::last_write_time(scratch.Path("base.pack"));
+	{
+		std::fstream file{scratch.Path("base.pack"), std::ios::in | std::ios::out | std::ios::binary};
+		file.seekp(static_cast<std::streamoff>(bytes.find("old!")));
+		file << "new!";
+	}
+	std::filesystem::last_write_time(scratch.Path("base.pack"), time + std::chrono::seconds{1});
+	edited.Refresh();
+	CHECK_THROWS_WITH_AS(
+	    (void)edited.Read("note.txt"), doctest::Contains("written over in place"), std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    (void)edited.ReadRange("note.txt", 0, 4), doctest::Contains("written over in place"),
+	    std::runtime_error);
 	CHECK_FALSE(edited.ReadRangeOf(*before, "note.txt", 0, 4));
 }
 

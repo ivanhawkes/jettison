@@ -232,10 +232,15 @@ or inode is no longer the open pack's, and reads from the new pack from then on,
 already begun finishes on the old one. The resource manager calls it before each hot-reload check
 ([resources](#resources)), so a development run sees a rebuilt mod without a restart; every file
 in a rewritten pack counts as changed, since a pack has one time. A pack that does not open, a
-copy half written or a damaged one, keeps the old pack and logs a warning, once, and is tried again
-when the file changes again. That holds for a pack replaced by a new file, as `WritePack` writes
-one, renamed over the old: the old file is still open, and read. A pack written over in place has no
-old file left to read, so its files fail to read until it is whole again, and the warning says so.
+copy half written, a damaged one or no regular file at all (a FIFO is refused, not waited on) keeps
+the old pack and logs a warning, once, and is tried again when the file changes again. That holds
+for a pack replaced by a new file, as `WritePack` writes one, renamed over the old: the old file is
+still open, and read. A pack written over in place has no old file left to read, so its files fail
+to read until it is whole again, and the warning says so: every read checks the open file's device,
+inode, size and modification time against the pack opened, after its bytes are read, so `Read` and
+`ReadRange` throw and `ReadRangeOf` gives none. A known limit: a pack written over in place at the
+same size, its modification time put back, passes that check, since the change time, which
+unlinking a pack also moves, is left out.
 A pack removed from the disk is no change: the file still open is read, as it was, until a pack is
 put back.
 A file's info in a pack carries how many times the pack has been opened again, so even a pack

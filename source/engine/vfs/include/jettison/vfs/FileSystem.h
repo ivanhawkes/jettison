@@ -112,7 +112,7 @@ class FileSystem
 	std::optional<FileInfo> Find(std::string_view virtualPath) const;
 
 	// The topmost file's bytes. Throws std::runtime_error if the file is there and cannot be read,
-	// or is damaged in its pack.
+	// or is damaged in its pack, or its pack was written over in place after it was opened.
 	std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const;
 
 	// The size bytes from the offset of the topmost file at the path, without reading the rest: a
