@@ -186,6 +186,47 @@ void Check(KTX_error_code result, std::string_view name, std::string_view step)
 		    std::format(
 		        "Cannot encode {} as KTX 2: {} failed ({})", name, step, ktxErrorString(result)));
 }
+
+// libktx starts Basis Universal's encoder on its first compression behind a static flag with no lock
+// (lib/basis_encode.cpp), so that compression runs alone: a blank image of one block, so the maps that
+// follow encode side by side rather than all waiting on the first. One that throws leaves the next call
+// to start it.
+void StartEncoder()
+{
+	static std::once_flag started;
+	std::call_once(
+	    started,
+	    []
+	    {
+		    constexpr std::string_view kName = "the encoder's first image";
+		    ktxTextureCreateInfo info{};
+		    info.vkFormat = kR8G8B8A8Unorm;
+		    info.baseWidth = kBasisuSideMultiple;
+		    info.baseHeight = kBasisuSideMultiple;
+		    info.baseDepth = 1;
+		    info.numDimensions = 2;
+		    info.numLevels = 1;
+		    info.numLayers = 1;
+		    info.numFaces = 1;
+		    ktxTexture2 *pCreated = nullptr;
+		    Check(
+		        ktxTexture2_Create(&info, KTX_TEXTURE_CREATE_ALLOC_STORAGE, &pCreated), kName,
+		        "creating it");
+		    const std::unique_ptr<ktxTexture2, TextureDeleter> pTexture{pCreated};
+		    std::array<
+		        std::uint8_t, std::size_t{kBasisuSideMultiple} * kBasisuSideMultiple * kRgbaChannels>
+		        pixels{};
+		    Check(
+		        ktxTexture_SetImageFromMemory(
+		            ktxTexture(pTexture.get()), 0, 0, 0, pixels.data(), pixels.size()),
+		        kName, "setting its level");
+		    ktxBasisParams params{};
+		    params.structSize = sizeof params;
+		    params.uastc = KTX_TRUE;
+		    params.threadCount = 1;
+		    Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), kName, "UASTC encoding");
+	    });
+}
 } // namespace
 
 
@@ -279,19 +320,8 @@ std::vector<std::byte> EncodeTexture(
 	params.uastcRDO = settings.rdo ? KTX_TRUE : KTX_FALSE;
 	params.uastcRDONoMultithreading = KTX_TRUE;
 
-	// libktx starts Basis Universal's encoder on its first compression behind a static flag with no
-	// lock (lib/basis_encode.cpp), so that one runs alone; one that throws leaves the next to start it.
-	static std::once_flag started;
-	bool compressed = false;
-	std::call_once(
-	    started,
-	    [&]
-	    {
-		    Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), name, "UASTC encoding");
-		    compressed = true;
-	    });
-	if (!compressed)
-		Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), name, "UASTC encoding");
+	StartEncoder();
+	Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), name, "UASTC encoding");
 	Check(ktxTexture2_DeflateZstd(pTexture.get(), settings.zstdLevel), name, "zstd");
 
 	ktx_uint8_t *pBytes = nullptr;
