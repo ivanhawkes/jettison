@@ -585,10 +585,10 @@ TEST_CASE("Ui: an element clipped by a rounded border, or rotated, clips its chi
 	ui.Update(0.0);
 	CHECK(ui.Problems() == 0);
 
-	// The rounded element's mask, set, and its fill drawn under it, and scissored to it too. Then the
-	// rotated element's, set when its child is drawn, which has no background, and for the fill the
-	// nested element's rounded mask intersected with the rotated square: no scissor, since the
-	// rotated element's is projected elsewhere, and every draw moved by the rotation.
+	// The rounded element's mask, set over the whole frame, and its fill drawn under it and scissored
+	// to it too. Then the rotated element's, set when its child is drawn, which has no background, and
+	// for the fill the nested element's rounded mask intersected with the rotated square: no scissor,
+	// since the rotated element's is projected elsewhere, and every draw moved by the rotation.
 	using Render::OverlayMask;
 	const std::vector<Render::OverlayDraw> &draws = ui.Overlay().Draws();
 	const std::array<std::pair<OverlayMask, int>, 6> expected{{
@@ -605,7 +605,7 @@ TEST_CASE("Ui: an element clipped by a rounded border, or rotated, clips its chi
 		CAPTURE(index);
 		CHECK(draws[index].mask == expected[index].first);
 		CHECK(draws[index].maskReference == expected[index].second);
-		CHECK(draws[index].scissor.has_value() == (index < 2));
+		CHECK(draws[index].scissor.has_value() == (index == 1));
 		CHECK(draws[index].transform.has_value() == (index >= 2));
 	}
 }

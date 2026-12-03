@@ -6,14 +6,17 @@
 	     intersected. Each fill is larger than its clip, so what is not clipped shows past its edge.
 	     RmlUi clips a transformed element by a mask only when content in its flow overflows it, as
 	     the nested clip does; an absolute element alone would not make it clip. The nested clip is
-	     positioned, so it is drawn over the backdrop, which is. -->
+	     positioned, so it is drawn over the backdrop, which is. The third is a rounded clip whose
+	     first child clips by a narrower scissor and holds a rounded clip of its own, so RmlUi sets the
+	     outer mask again under that scissor; the sibling after it reuses the mask under the outer
+	     scissor, and is drawn below the narrow child as far as the rounded border. -->
 	<style>
 		div { display: block; }
 		#panel {
 			position: absolute;
 			left: 40dp;
 			top: 40dp;
-			width: 600dp;
+			width: 880dp;
 			height: 320dp;
 			background-color: #202028;
 		}
@@ -57,6 +60,38 @@
 			background-color: #e08020;
 		}
 		#nested .fill { background-color: #30b050; }
+		#sibling {
+			position: absolute;
+			left: 640dp;
+			top: 60dp;
+			border-radius: 40dp;
+		}
+		#narrow {
+			overflow: hidden;
+			width: 100dp;
+			height: 60dp;
+		}
+		#seed {
+			overflow: hidden;
+			width: 50dp;
+			height: 30dp;
+			border-radius: 12dp;
+		}
+		#seed-fill {
+			width: 80dp;
+			height: 50dp;
+			background-color: #e08020;
+		}
+		#narrow-fill {
+			width: 160dp;
+			height: 100dp;
+			background-color: #9090c0;
+		}
+		#later {
+			width: 260dp;
+			height: 160dp;
+			background-color: #30b050;
+		}
 	</style>
 </head>
 <body>
@@ -65,6 +100,13 @@
 		<div id="rotated" class="clip">
 			<div id="backdrop"></div>
 			<div id="nested" class="clip"><div class="fill"></div></div>
+		</div>
+		<div id="sibling" class="clip">
+			<div id="narrow">
+				<div id="seed"><div id="seed-fill"></div></div>
+				<div id="narrow-fill"></div>
+			</div>
+			<div id="later"></div>
 		</div>
 	</div>
 </body>

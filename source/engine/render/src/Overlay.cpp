@@ -110,10 +110,15 @@ void Overlay::Append(
 			    std::format("Overlay: index {} is past the {} vertices drawn", index, vertices.size()));
 	if (indices.empty() && mask != OverlayMask::Set && mask != OverlayMask::SetInverse)
 		return;
+
+	// A mask keeps no scissor: RmlUi draws it again only when the mask changes, not the scissor, so one
+	// written through a narrow scissor would clip a later draw under a wider one to the narrow one.
+	const bool writesMask =
+	    mask == OverlayMask::Set || mask == OverlayMask::SetInverse || mask == OverlayMask::Intersect;
 	m_draws.push_back(
 	    {static_cast<std::uint32_t>(m_indices.size()), static_cast<std::uint32_t>(indices.size()),
-	     static_cast<std::int32_t>(m_vertices.size()), translation, texture, m_scissor, m_transform,
-	     mask, maskReference});
+	     static_cast<std::int32_t>(m_vertices.size()), translation, texture,
+	     writesMask ? std::nullopt : m_scissor, m_transform, mask, maskReference});
 	m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
 	m_indices.insert(m_indices.end(), indices.begin(), indices.end());
 }

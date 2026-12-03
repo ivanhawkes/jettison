@@ -82,6 +82,32 @@ TEST_CASE("Overlay: a draw keeps the scissor and the transform in force when it 
 }
 
 
+TEST_CASE("Overlay: a mask is written over the whole frame, and the draw under it is scissored")
+{
+	// RmlUi sets a mask under a narrow scissor, then draws a sibling under a wider one through the
+	// same mask without setting it again.
+	Overlay overlay;
+	overlay.EnableClipMask(true);
+	overlay.SetScissor(OverlayRect{40, 40, 70, 50});
+	overlay.DrawClipMask(OverlayMask::Set, kQuad, kQuadIndices, {});
+	overlay.DrawClipMask(OverlayMask::Intersect, kQuad, kQuadIndices, {});
+	overlay.DrawClipMask(OverlayMask::SetInverse, kQuad, {}, {});
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+	overlay.SetScissor(OverlayRect{40, 40, 180, 160});
+	overlay.Draw(kQuad, kQuadIndices, {}, kNoOverlayTexture);
+
+	const auto &draws = overlay.Draws();
+	REQUIRE(draws.size() == 5);
+	for (std::size_t index = 0; index < 3; ++index)
+	{
+		CAPTURE(index);
+		CHECK_FALSE(draws[index].scissor.has_value());
+	}
+	CHECK(draws[3].scissor == OverlayRect{40, 40, 70, 50});
+	CHECK(draws[4].scissor == OverlayRect{40, 40, 180, 160});
+}
+
+
 TEST_CASE("Overlay: the clip mask's draws set, invert and narrow it, and the draws under it test it")
 {
 	Overlay overlay;

@@ -129,9 +129,11 @@ class Overlay
 	}
 
 	// Appends a draw of the geometry into the clip mask, by Set, SetInverse or Intersect, under the
-	// scissor and transform in force. Throws std::invalid_argument for another operation, and as
-	// Draw does. A Set or SetInverse of no triangles is kept, since it still clears the mask. Past
-	// 255 intersections in a row the deeper ones clip as the 255th does: the stencil has 8 bits.
+	// transform in force and over the whole frame, whatever the scissor: RmlUi keeps a mask across a
+	// change of scissor, and the draws under it are scissored themselves. Throws std::invalid_argument
+	// for another operation, and as Draw does. A Set or SetInverse of no triangles is kept, since it
+	// still clears the mask. Past 255 intersections in a row the deeper ones clip as the 255th does:
+	// the stencil has 8 bits.
 	void DrawClipMask(
 	    OverlayMask operation, std::span<const OverlayVertex> vertices,
 	    std::span<const std::uint32_t> indices, const glm::vec2 &translation);

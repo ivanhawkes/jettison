@@ -194,7 +194,9 @@ begins. A mask draw (`Render::OverlayMask`) writes the stencil and no colour: `S
 writes 1 inside its geometry, `SetInverse` clears it to 1 and writes 0, and `Intersect` raises by
 one what holds the current value inside its geometry, so each nested clip is a value higher. A draw
 under the mask is drawn where the stencil holds the value the last mask draw left, and the scissor
-still applies. The dev tools are drawn after the overlay in the same rendering, since a second one
+still applies. The mask itself is written over the whole frame, not through the scissor: RmlUi keeps
+a mask while the scissor changes, so a sibling under a wider scissor reuses one written under a
+narrower one. The dev tools are drawn after the overlay in the same rendering, since a second one
 loading what the first stored would need a barrier between them; ImGui's pipelines declare the
 stencil and do not test it. The test content's `ui/clip-masks.rml`, shown with the console's
 `document`, is the `clip-masks` reference view.
