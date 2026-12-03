@@ -16,7 +16,6 @@ static_assert(Glsl::kNoSeed == 0xffffu);
 static_assert(Glsl::kBloomLevels == int{kBloomLevels});
 static_assert(Glsl::kFloodSteps == int{kFloodSteps});
 
-
 std::uint8_t StencilBits(const Scene::MaskComponent *mask, bool outlined)
 {
 	std::uint32_t bits = outlined ? kStencilOutlined : 0u;
@@ -195,7 +194,7 @@ bool LensSupported(float fNumber, float focus, float verticalScale)
 	const float focal = Glsl::DofFocalLength(verticalScale);
 	return fNumber >= Scene::kLeastFNumber && fNumber <= Scene::kMostFNumber &&
 	       focal >= Scene::kShortestFocalLength && focal <= Scene::kLongestFocalLength &&
-	       focus >= Scene::kNearestFocusFocalLengths * focal && focus <= Scene::kFarthestFocus;
+	       focus >= Scene::kNearestFocusFocalLengths * focal;
 }
 
 

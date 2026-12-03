@@ -85,7 +85,8 @@ inline constexpr float kNearestFocusFocalLengths = 2.0f;
 // The nearest focus of any of them, in metres, the shortest lens's.
 inline constexpr float kNearestFocus = kNearestFocusFocalLengths * kShortestFocalLength;
 // The farthest focus in metres, a million kilometres: past it, the circle at infinity is under a
-// thousandth of a pixel for any of these lenses on 4320 lines, focused at infinity to the eye.
+// thousandth of a pixel for any of these lenses on 4320 lines, focused at infinity to the eye. A
+// shot's own focus past it is refused; a focus on what it looks at, further, is drawn as this one.
 inline constexpr float kFarthestFocus = 1.0e9f;
 
 struct SequenceShot

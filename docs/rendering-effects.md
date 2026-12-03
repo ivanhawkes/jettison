@@ -361,7 +361,8 @@ pixel on 4320 lines (`Scene::kLeastFNumber` and the rest, in `scene/Sequence.h`)
 loader refuses a shot's aperture or focus outside them. The field of view, and a focus left as the
 distance to what the shot looks at, are known only as the frame is drawn, so the renderer checks
 the whole lens then (`Post::LensSupported`): a frame whose lens is outside them is drawn sharp, and
-the log says why as it is first refused. Within them every factor of the circle is finite, and the
+the log says why as it is first refused. A focus on a target past 10⁹ m is no error: it is drawn
+as 10⁹ m (`kDofFarthestFocus` in `post.glsl`), which is focused at infinity to the eye. Within them every factor of the circle is finite, and the
 render suite holds the circle at the range's corners to a double-precision thin lens's, within a
 hundredth of a pixel or 10⁻⁴ of it, the focus itself under a hundredth.
 

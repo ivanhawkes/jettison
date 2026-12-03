@@ -230,6 +230,10 @@ const float kDofGoldenAngle = 2.39996323f;
 // within a pixel is the pixel.
 const float kDofSharpRadius = 0.5f;
 const float kDofBlurredRadius = 1.5f;
+// The farthest focus in metres, Scene::kFarthestFocus, which the render suite holds it to: a focus
+// past it, the distance to a far target, is drawn as it, whose circle at infinity is infinity's to
+// well under a pixel.
+const float kDofFarthestFocus = 1.0e9f;
 // The focal length in metres of the projection's vertical scale: the sensor's half-height times it.
 float DofFocalLength(float verticalScale)
 {
@@ -243,9 +247,10 @@ float DofFocalLength(float verticalScale)
 vec3 DofLens(float fNumber, float focus, float verticalScale, float viewportHeight)
 {
 	float focal = DofFocalLength(verticalScale);
-	float beyond = focus - focal;
+	float drawn = min(focus, kDofFarthestFocus);
+	float beyond = drawn - focal;
 	float scale = 0.5f * focal * focal / fNumber / kDofSensorHeight * viewportHeight;
-	return vec3(scale, 1.0f / beyond, focus / beyond);
+	return vec3(scale, 1.0f / beyond, drawn / beyond);
 }
 
 // The radius in pixels of a pixel's circle from its reversed depth, near / view depth, through the

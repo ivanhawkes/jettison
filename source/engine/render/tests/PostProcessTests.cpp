@@ -361,11 +361,25 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 	CHECK_FALSE(Post::LensSupported(2.0e-38f, 3.0e38f, scale));
 	CHECK_FALSE(Post::LensSupported(0.69f, 5.0f, scale));
 	CHECK_FALSE(Post::LensSupported(65.0f, 5.0f, scale));
-	CHECK_FALSE(Post::LensSupported(2.0f, 2.0e9f, scale));
 	CHECK_FALSE(Post::LensSupported(2.0f, 0.047f, scale));
 	CHECK_FALSE(Post::LensSupported(2.0f, 5.0f, 0.7f));
 	CHECK_FALSE(Post::LensSupported(2.0f, 5.0f, 101.0f));
 	CHECK_FALSE(Post::LensSupported(std::numeric_limits<float>::quiet_NaN(), 5.0f, scale));
-	CHECK_FALSE(Post::LensSupported(2.0f, std::numeric_limits<float>::infinity(), scale));
 	CHECK(Post::LensSupported(2.0f, 0.048f, scale));
+
+	// A focus past the farthest, the distance to a far target, is drawn as the farthest's, which is
+	// infinity's to within the tolerance above: f/1.4 on 1080 lines at 2e9 m, 3e38 m and infinity.
+	const glm::vec3 farthest = Post::DofLens(1.4f, Scene::kFarthestFocus, scale, 1080.0f);
+	for (const float focus : {2.0e9f, 3.0e38f, std::numeric_limits<float>::infinity()})
+	{
+		CAPTURE(focus);
+		CHECK(Post::LensSupported(1.4f, focus, scale));
+		const glm::vec3 lens = Post::DofLens(1.4f, focus, scale, 1080.0f);
+		for (const float depth : {0.0f, 1.0e-9f, 0.01f, 1.0f})
+		{
+			CHECK(Post::DofRadius(depth, 0.1f, lens) == Post::DofRadius(depth, 0.1f, farthest));
+			CHECK(std::isfinite(Post::DofRadius(depth, 0.1f, lens)));
+		}
+		CHECK(Post::DofRadius(0.0f, 0.1f, lens) < 0.01f);
+	}
 }

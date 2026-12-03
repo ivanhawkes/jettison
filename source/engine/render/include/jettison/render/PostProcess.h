@@ -108,7 +108,8 @@ float DofMaxRadius();
 
 // Whether a lens is one a real camera has (Scene::kLeastFNumber and the rest), which the depth of
 // field draws: an f-number, a focus in metres and the focal length the projection's vertical scale
-// gives. The renderer draws no depth of field for another.
+// gives. The renderer draws no depth of field for another. A focus past Scene::kFarthestFocus is
+// taken, and DofLens draws it, as that one.
 bool LensSupported(float fNumber, float focus, float verticalScale);
 
 glm::vec3 DofLens(float fNumber, float focus, float verticalScale, float viewportHeight);
