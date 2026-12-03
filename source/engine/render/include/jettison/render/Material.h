@@ -120,6 +120,12 @@ struct ProgramDefinition
 	// Its surfaces' back faces are drawn, as glass's are, so a canopy is seen from inside; otherwise a
 	// material's are culled unless a variant it uses is double-sided (DoubleSided).
 	bool doubleSided{false};
+
+	// Its stages take the material sampler's anisotropy as specialisation constant 1, a float
+	// (material.glsl's kMaterialAnisotropy), for the levels they take from derivatives of their own
+	// (MaterialTextureGrad). Asked for here rather than read from the SPIR-V's names, which an
+	// optimiser may strip; a program that does not ask keeps any constant 1 of its own.
+	bool materialAnisotropy{false};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
 	std::vector<ProgramVariant> variants;

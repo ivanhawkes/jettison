@@ -6,7 +6,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <jettison/vfs/FileSystem.h>
@@ -30,10 +29,10 @@ std::string ProgramFilePath(const std::string &program, ShaderStage stage);
 // shaders/<program>.program.yaml, the program's descriptor.
 std::string ProgramDescriptorPath(const std::string &program);
 
-// Whether a stage's SPIR-V declares a 32-bit float specialisation constant of this id and name, as
-// the engine's own includes declare the constants its pipelines set: a stage that declares the id
-// otherwise is a game's own, and keeps its default. False for a module that is not whole SPIR-V.
-bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id, std::string_view name);
+// Whether a stage's SPIR-V declares a 32-bit float specialisation constant of this id, by its SpecId
+// and type alone: an optimiser may strip the debug names (OpName) and keep both. False for a module
+// that is not whole SPIR-V.
+bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id);
 
 // The files a program is made from, read through the asset tree, and each as it was when it was read,
 // so a file changed on the disk names the program to make again: the SPIR-V its pipelines are built

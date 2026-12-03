@@ -114,7 +114,7 @@ PipelineCache::Module PipelineCache::LoadModule(const std::string &program, Shad
 	const std::string path = ProgramFilePath(program, stage);
 	const VkShaderModule module = m_pDeviceContext->CreateShaderModule(code, path);
 	m_pDeviceContext->SetDebugName(module, path);
-	return {module, DeclaresFloatConstant(code, kAnisotropyConstant, kAnisotropyConstantName)};
+	return {module, DeclaresFloatConstant(code, kAnisotropyConstant)};
 }
 
 
@@ -150,8 +150,8 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 		throw;
 	}
 
-	// A stage that declares no variants ignores them; the anisotropy is given only to the stages that
-	// declare it as the engine does, the first entry alone to the others.
+	// A stage that declares no variants ignores them; the anisotropy is given only to the stages of a
+	// program that takes it which declare it as the engine does, the first entry alone to the others.
 	struct Constants
 	{
 		std::uint32_t variants;
@@ -175,7 +175,8 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 		info.stage = stage;
 		info.module = module.handle;
 		info.pName = "main";
-		info.pSpecializationInfo = module.anisotropy ? &specialisation : &variantsOnly;
+		info.pSpecializationInfo =
+		    key.materialAnisotropy && module.anisotropy ? &specialisation : &variantsOnly;
 	}
 
 	VkPipelineVertexInputStateCreateInfo vertexInput{};

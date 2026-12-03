@@ -467,7 +467,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	if (binding.doubleSided)
 		state.cullMode = VK_CULL_MODE_NONE;
 	state.alphaToCoverage = AlphaToCoverage(definition, variants);
-	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
+	binding.pipeline =
+	    m_pipelines.Get({name, state, m_sceneLayout, variants, definition.materialAnisotropy});
 	if (binding.transparent)
 		return binding;
 	RenderState prepass = m_prepassState;
@@ -488,7 +489,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	{
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
-		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, variants});
+		binding.meshletPipeline =
+		    m_pipelines.Get({name, meshlets, m_sceneLayout, variants, definition.materialAnisotropy});
 		if (binding.doubleSided)
 		{
 			prepass.vertices = VertexLayout::Meshlets;

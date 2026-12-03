@@ -27,14 +27,12 @@ constexpr std::uint32_t kExecutionModelMeshExt = 5365;
 constexpr std::size_t kEntryPointNameWord = 3;
 
 // The instructions and decoration a specialisation constant is declared by, with their word counts:
-// OpName's id before its string, OpDecorate's id, decoration and SpecId, OpTypeFloat's result and
-// width, and OpSpecConstant's type, result and one word of value.
-constexpr std::uint32_t kOpName = 5;
+// OpDecorate's id, decoration and SpecId, OpTypeFloat's result and width, and OpSpecConstant's type,
+// result and one word of value.
 constexpr std::uint32_t kOpTypeFloat = 22;
 constexpr std::uint32_t kOpSpecConstant = 50;
 constexpr std::uint32_t kOpDecorate = 71;
 constexpr std::uint32_t kDecorationSpecId = 1;
-constexpr std::size_t kNameStringWord = 2;
 constexpr std::uint32_t kDecorateSpecIdWords = 4;
 constexpr std::uint32_t kTypeFloatWords = 3;
 constexpr std::uint32_t kSpecConstantWords = 4;
@@ -96,7 +94,7 @@ void CheckSpirv(std::span<const std::byte> code, ShaderStage stage, const std::s
 } // namespace
 
 
-bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id, std::string_view name)
+bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id)
 {
 	const std::size_t words = code.size() / sizeof(std::uint32_t);
 	const auto word = [&](std::size_t index)
@@ -107,7 +105,6 @@ bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id, st
 	};
 	if (code.size() % sizeof(std::uint32_t) != 0 || words < kSpirvHeaderWords || word(0) != kSpirvMagic)
 		return false;
-	std::vector<std::uint32_t> named;
 	std::vector<std::uint32_t> decorated;
 	std::vector<std::uint32_t> floats;
 	std::vector<std::pair<std::uint32_t, std::uint32_t>> constants;
@@ -117,18 +114,7 @@ bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id, st
 		if (count == 0 || index + count > words)
 			return false;
 		const std::uint32_t opcode = word(index) & kOpcodeMask;
-		const std::size_t nameBytes =
-		    count > kNameStringWord ? (count - kNameStringWord) * sizeof(std::uint32_t) : 0;
-		const auto nameIs = [&]
-		{
-			const std::byte *pName = code.data() + (index + kNameStringWord) * sizeof(std::uint32_t);
-			return std::memcmp(pName, name.data(), name.size()) == 0 &&
-			       pName[name.size()] == std::byte{0};
-		};
-		if (opcode == kOpName && nameBytes > name.size() && nameIs())
-			named.push_back(word(index + 1));
-		else if (
-		    opcode == kOpDecorate && count == kDecorateSpecIdWords &&
+		if (opcode == kOpDecorate && count == kDecorateSpecIdWords &&
 		    word(index + 2) == kDecorationSpecId && word(index + 3) == id)
 			decorated.push_back(word(index + 1));
 		else if (opcode == kOpTypeFloat && count >= kTypeFloatWords && word(index + 2) == kFloatBits)
@@ -140,12 +126,8 @@ bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id, st
 	const auto has = [](const std::vector<std::uint32_t> &ids, std::uint32_t found)
 	{ return std::ranges::find(ids, found) != ids.end(); };
 	return std::ranges::any_of(
-	    constants,
-	    [&](const std::pair<std::uint32_t, std::uint32_t> &constant)
-	    {
-		    return has(named, constant.first) && has(decorated, constant.first) &&
-		           has(floats, constant.second);
-	    });
+	    constants, [&](const std::pair<std::uint32_t, std::uint32_t> &constant)
+	    { return has(decorated, constant.first) && has(floats, constant.second); });
 }
 
 

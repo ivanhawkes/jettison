@@ -9,6 +9,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <vector>
 
@@ -25,6 +26,39 @@ std::vector<std::uint32_t> Module(std::uint32_t executionModel, int nops = 0)
 	words.insert(words.end(), {(5u << 16) | 15u, executionModel, 1, 0x6e69616d, 0});
 	words.insert(words.end(), static_cast<std::size_t>(nops), 1u << 16);
 	return words;
+}
+
+
+// An engine stage as the build wrote it (assets/shaders).
+std::vector<std::byte> ReadEngineShader(const char *name)
+{
+	std::ifstream file{
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / name, std::ios::binary};
+	const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, {}};
+	std::vector<std::byte> code(bytes.size());
+	std::memcpy(code.data(), bytes.data(), bytes.size());
+	return code;
+}
+
+
+// A module without its debug instructions, as spirv-opt --strip-debug leaves it: OpSourceContinued
+// to OpLine (2 to 8), OpNoLine (317) and OpModuleProcessed (330).
+std::vector<std::byte> StripDebug(const std::vector<std::byte> &code)
+{
+	std::vector<std::uint32_t> words(code.size() / sizeof(std::uint32_t));
+	std::memcpy(words.data(), code.data(), words.size() * sizeof(std::uint32_t));
+	std::vector<std::uint32_t> kept(words.data(), words.data() + 5);
+	for (std::size_t index = 5; index < words.size();)
+	{
+		const std::uint32_t count = words[index] >> 16;
+		const std::uint32_t opcode = words[index] & 0xffff;
+		if (!((opcode >= 2 && opcode <= 8) || opcode == 317 || opcode == 330))
+			kept.insert(kept.end(), words.data() + index, words.data() + index + count);
+		index += count;
+	}
+	std::vector<std::byte> stripped(kept.size() * sizeof(std::uint32_t));
+	std::memcpy(stripped.data(), kept.data(), stripped.size());
+	return stripped;
 }
 
 
@@ -197,17 +231,12 @@ TEST_CASE("Program files: a file that is not SPIR-V for its stage is refused, na
 }
 
 
-TEST_CASE("Program files: a stage declares the material anisotropy only as material.glsl does")
+TEST_CASE("Program files: a stage declares the material anisotropy by its id and type alone")
 {
-	// A module of one specialisation constant at an id, named, of a 32-bit float (22) or int (21).
-	const auto constant = [](std::uint32_t id, const std::string &name, std::uint32_t typeOpcode)
+	// A module of one specialisation constant at an id, of a 32-bit float (22) or int (21), unnamed.
+	const auto constant = [](std::uint32_t id, std::uint32_t typeOpcode)
 	{
 		std::vector<std::uint32_t> words = Module(4);
-		std::vector<std::uint32_t> text((name.size() + sizeof(std::uint32_t)) / sizeof(std::uint32_t));
-		std::memcpy(text.data(), name.data(), name.size());
-		words.push_back(static_cast<std::uint32_t>((2 + text.size()) << 16) | 5u);
-		words.push_back(10);
-		words.insert(words.end(), text.begin(), text.end());
 		words.insert(words.end(), {(4u << 16) | 71u, 10, 1, id});
 		if (typeOpcode == 22)
 			words.insert(words.end(), {(3u << 16) | 22u, 2, 32});
@@ -218,31 +247,28 @@ TEST_CASE("Program files: a stage declares the material anisotropy only as mater
 		std::memcpy(code.data(), words.data(), code.size());
 		return code;
 	};
-	CHECK(DeclaresFloatConstant(constant(1, "kMaterialAnisotropy", 22), 1, "kMaterialAnisotropy"));
+	CHECK(DeclaresFloatConstant(constant(1, 22), 1));
 
-	// A game's own constant at the id: an int, a float of another name, or at another id.
-	CHECK_FALSE(
-	    DeclaresFloatConstant(constant(1, "kMaterialAnisotropy", 21), 1, "kMaterialAnisotropy"));
-	CHECK_FALSE(DeclaresFloatConstant(constant(1, "kGlowSteps", 22), 1, "kMaterialAnisotropy"));
-	CHECK_FALSE(
-	    DeclaresFloatConstant(constant(1, "kMaterialAnisotropyX", 22), 1, "kMaterialAnisotropy"));
-	CHECK_FALSE(
-	    DeclaresFloatConstant(constant(2, "kMaterialAnisotropy", 22), 1, "kMaterialAnisotropy"));
-	std::vector<std::byte> cut = constant(1, "kMaterialAnisotropy", 22);
+	// A game's own constant at the id, an int, or a float at another id.
+	CHECK_FALSE(DeclaresFloatConstant(constant(1, 21), 1));
+	CHECK_FALSE(DeclaresFloatConstant(constant(2, 22), 1));
+	std::vector<std::byte> cut = constant(1, 22);
 	cut.resize(cut.size() - sizeof(std::uint32_t));
-	CHECK_FALSE(DeclaresFloatConstant(cut, 1, "kMaterialAnisotropy"));
+	CHECK_FALSE(DeclaresFloatConstant(cut, 1));
 
-	// The engine's: mesh's fragment stage reads it, the debug lines' does not.
-	const auto read = [](const char *name)
+	// The engine's: planet's fragment stage reads it, with its debug names or stripped of them as an
+	// optimiser strips them (glslc -O, spirv-opt --strip-debug); the debug lines' does not.
+	const std::vector<std::byte> planet = ReadEngineShader("planet.frag.spv");
+	const std::vector<std::byte> stripped = StripDebug(planet);
+	const std::string_view name = "kMaterialAnisotropy";
+	const auto names = [&](const std::vector<std::byte> &code)
 	{
-		std::ifstream file{
-		    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / name, std::ios::binary};
-		const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, {}};
-		std::vector<std::byte> code(bytes.size());
-		std::memcpy(code.data(), bytes.data(), bytes.size());
-		return code;
+		const std::string_view text{reinterpret_cast<const char *>(code.data()), code.size()};
+		return text.find(name) != std::string_view::npos;
 	};
-	CHECK(DeclaresFloatConstant(read("mesh.frag.spv"), 1, "kMaterialAnisotropy"));
-	CHECK(DeclaresFloatConstant(read("shadow_depth_masked.frag.spv"), 1, "kMaterialAnisotropy"));
-	CHECK_FALSE(DeclaresFloatConstant(read("debug_line.frag.spv"), 1, "kMaterialAnisotropy"));
+	REQUIRE(names(planet));
+	REQUIRE_FALSE(names(stripped));
+	CHECK(DeclaresFloatConstant(planet, 1));
+	CHECK(DeclaresFloatConstant(stripped, 1));
+	CHECK_FALSE(DeclaresFloatConstant(ReadEngineShader("debug_line.frag.spv"), 1));
 }

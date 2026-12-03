@@ -8,7 +8,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "vulkan/ProgramFiles.h"
@@ -33,12 +32,12 @@ enum class VertexLayout
 // The specialisation constant a program's stages read their variants from: constant_id 0, a uint.
 inline constexpr std::uint32_t kVariantsConstant = 0;
 
-// The specialisation constant the material programs read the material sampler's anisotropy from
-// (DeviceContext::MaterialAnisotropy, material.glsl's kMaterialAnisotropy): constant_id 1, a float,
-// by that name. Only a stage that declares it so is given it (DeclaresFloatConstant): a game's shader
-// may hold a constant of its own at that id.
+// The specialisation constant a material program reads the material sampler's anisotropy from
+// (DeviceContext::MaterialAnisotropy, material.glsl's kMaterialAnisotropy): constant_id 1, a float.
+// Only a program whose descriptor asks for it (ProgramDefinition::materialAnisotropy, PipelineKey's)
+// is given it, and of its stages only those that declare it a float (DeclaresFloatConstant): a game's
+// shader may hold a constant of its own at that id.
 inline constexpr std::uint32_t kAnisotropyConstant = 1;
-inline constexpr std::string_view kAnisotropyConstantName = "kMaterialAnisotropy";
 
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
@@ -125,6 +124,10 @@ struct PipelineKey
 	// constant kVariantsConstant, so each set of them is a pipeline of its own.
 	std::uint32_t variants{0};
 
+	// The program takes the material sampler's anisotropy (kAnisotropyConstant), as its descriptor
+	// says, not as its SPIR-V's names do, which an optimiser may strip.
+	bool materialAnisotropy{false};
+
 	friend auto operator<=>(const PipelineKey &, const PipelineKey &) = default;
 };
 
@@ -192,7 +195,7 @@ class PipelineCache
 	void Destroy();
 
   private:
-	// A stage's module, and whether it reads the material sampler's anisotropy (kAnisotropyConstant).
+	// A stage's module, and whether it declares kAnisotropyConstant a float, as material.glsl does.
 	struct Module
 	{
 		VkShaderModule handle{VK_NULL_HANDLE};
