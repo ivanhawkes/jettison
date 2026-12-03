@@ -136,6 +136,7 @@ jettison_add_module(render
 		tests/MeshletCullTests.cpp
 		tests/ModelTests.cpp
 		tests/ModelUploadTests.cpp
+		tests/OverlayRendererTests.cpp
 		tests/OverlayTests.cpp
 		tests/ParticleTests.cpp
 		tests/PassListTests.cpp

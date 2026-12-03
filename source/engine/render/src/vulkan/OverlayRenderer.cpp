@@ -374,7 +374,9 @@ void OverlayRenderer::Free(DeviceTexture &texture)
 void OverlayRenderer::EnsureCapacity(
     Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name)
 {
-	if (bytes <= buffer.size)
+	// Made on a slot's first frame even for no bytes: a frame whose only draws are empty mask clears
+	// still binds the buffers and draws no indices from them.
+	if (buffer.handle != VK_NULL_HANDLE && bytes <= buffer.size)
 		return;
 
 	// The slot's fence has been waited on, so no submission in flight reads the buffer.
