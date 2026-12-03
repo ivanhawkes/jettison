@@ -27,6 +27,10 @@ struct LevelUse
 	// How many of its coarsest levels the frame's draws wanted, and the last frame any draw wanted it.
 	std::uint32_t wanted{0};
 	std::uint64_t lastWant{0};
+
+	// Its levels cannot change under this plan, as a texture's with a read in flight or one that
+	// failed cannot: the plan neither takes them nor gives it more, and counts its bytes as they are.
+	bool fixed{false};
 };
 
 // Which models a plan serves first and which give way first, once the levels nobody wanted have.
@@ -57,7 +61,8 @@ struct LevelPlan
 // is unloaded for a level that still would not fit. Over the budget, levels nobody wanted that frame
 // are unloaded until it holds, and then, where that is not enough, the wanted ones, a level at a time
 // in the order's turn (from the model with the most loaded for FewestLoaded). A model's coarsest level
-// is never unloaded. Busy when a level was loaded, as its draws may want the next.
+// is never unloaded, nor a fixed model's any. Busy when a level was loaded, as its draws may want the
+// next.
 LevelPlan PlanLevels(
     std::span<const LevelUse> models, std::uint64_t budget, std::uint64_t used, std::uint64_t frame,
     LevelOrder order = LevelOrder::FewestLoaded);

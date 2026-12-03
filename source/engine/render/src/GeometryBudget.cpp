@@ -13,6 +13,8 @@ namespace
 // did not want it, and down to its want when it is finer than that.
 std::uint32_t KeepLevels(const LevelUse &model, std::uint64_t frame)
 {
+	if (model.fixed)
+		return std::max(model.loaded, 1u);
 	return model.lastWant == frame ? std::max(model.wanted, 1u) : 1u;
 }
 
@@ -96,7 +98,8 @@ LevelPlan PlanLevels(
 	{
 		std::size_t most = models.size();
 		for (std::size_t index = 0; index < models.size(); ++index)
-			if (plan.loaded[index] > 1 && (most == models.size() || givesWayBefore(index, most)))
+			if (plan.loaded[index] > 1 && !models[index].fixed &&
+			    (most == models.size() || givesWayBefore(index, most)))
 				most = index;
 		if (most == models.size())
 			break;
@@ -106,8 +109,8 @@ LevelPlan PlanLevels(
 
 	std::vector<std::size_t> growers;
 	for (std::size_t index = 0; index < models.size(); ++index)
-		if (models[index].lastWant == frame && models[index].wanted > plan.loaded[index] &&
-		    plan.loaded[index] < models[index].bytes.size())
+		if (!models[index].fixed && models[index].lastWant == frame &&
+		    models[index].wanted > plan.loaded[index] && plan.loaded[index] < models[index].bytes.size())
 			growers.push_back(index);
 	std::ranges::stable_sort(
 	    growers,

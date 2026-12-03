@@ -149,3 +149,32 @@ TEST_CASE(
 	CHECK(plan.loaded == std::vector<std::uint32_t>{3, 3, 2});
 	CHECK(Used(settling, plan) == 2'300);
 }
+
+
+TEST_CASE("Texture budget: a texture whose levels cannot change keeps them, and the others make room")
+{
+	// The first has a read in flight or failed one, holding its two levels' 5 bytes; the second wants
+	// its second level. Over the budget, the fixed one gives none up on paper, so the second is not
+	// grown into bytes the first still holds.
+	LevelUse fixed{{1, 5}, 2, 2, 7, true};
+	const LevelUse growing{{1, 3}, 1, 2, 7};
+	LevelPlan plan = PlanLevels(std::vector{fixed, growing}, 5, 6, 7, LevelOrder::MostShort);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{2, 1});
+	CHECK_FALSE(plan.busy);
+
+	// The wanted give way around it: the second, at its want, comes down to its coarsest.
+	const LevelUse held{{1, 3}, 2, 2, 7};
+	plan = PlanLevels(std::vector{fixed, held}, 6, 8, 7, LevelOrder::MostShort);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{2, 1});
+
+	// Wanted finer than it holds, or not wanted at all, it is neither grown nor taken down.
+	fixed.wanted = 0;
+	fixed.lastWant = 3;
+	plan = PlanLevels(std::vector{fixed}, 1, 5, 7, LevelOrder::MostShort);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{2});
+	fixed.loaded = 1;
+	fixed.wanted = 2;
+	fixed.lastWant = 7;
+	plan = PlanLevels(std::vector{fixed}, 100, 1, 7, LevelOrder::MostShort);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{1});
+}

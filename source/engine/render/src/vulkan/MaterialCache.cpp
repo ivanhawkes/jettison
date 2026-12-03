@@ -878,15 +878,10 @@ void MaterialCache::PlanTextures()
 		const std::uint32_t coarsest = pStream->pSource->levels.loadedFirst;
 		const auto count = [&](std::uint32_t level)
 		{ return level <= coarsest ? coarsest - level + 1 : 1u; };
-		LevelUse &use = uses.emplace_back(
+		const LevelUse &use = uses.emplace_back(
 		    LevelUse{
 		        pStream->pSource->bytes, count(pStream->planned), count(pStream->wanted),
-		        pStream->lastWant});
-		if (pStream->reading || pStream->failed)
-		{
-			use.wanted = use.loaded;
-			use.lastWant = m_frame;
-		}
+		        pStream->lastWant, pStream->reading || pStream->failed});
 		used = used + use.bytes[use.loaded - 1] - m_elementBytes[pStream->texture];
 		mostLevels = std::max(mostLevels, use.bytes.size());
 	}
