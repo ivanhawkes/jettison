@@ -48,8 +48,8 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   DNA add-on is built on OpenRigLogic), or MetaHuman Animator in Unreal, edited in Blender ([characters from
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
 - **Unreal's values for J81d.** Betty's joints' local transforms and shape weights as Unreal evaluates
-  them at a few settings of her controls, exported, so the engine's RigLogic is checked against them
-  ([J81](characters.md#j81-riglogic-and-dna-in-the-engine)).
+  them at a few settings of her controls, exported, so the engine's RigLogic is checked against them;
+  how, with the dump script, is in [J81d](characters.md#j81-riglogic-and-dna-in-the-engine).
 - **Betty's skin in Unreal, for J80.** Her Subsurface Profile's values and what her `Head_SRMF` map's
   alpha holds (J76 read it as fuzz; it may be the scatter mask), typed into
   `~/projects/characters/betty/betty.unreal.yaml` ([Unreal's values beside an

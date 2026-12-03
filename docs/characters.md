@@ -1053,7 +1053,14 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     and flushed as her colour maps hold.
   - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
     outside the gate; it needs values the user exports from Unreal ([waiting on
-    you](roadmap.md#waiting-on-you)).
+    you](roadmap.md#waiting-on-you)). *The export:* in a Level Sequence, Betty's face control board
+    keyed one held setting a frame, the settings of `scripts/metahuman-check.sh`'s clip (neutral;
+    `jawOpen` 0.5; `browRaiseInL` and `R` 1; `mouthCornerUpL` and `R` 1; `eyeBlinkL` 1; then
+    all of them), the Face track baked (Bake Animation Sequence), and the baked sequence dumped to
+    JSON by `source/tools/unreal/dump_rig_evaluation.py`, run in Unreal's Python console: each
+    frame's joints relative to their parents and every float curve, in Unreal's units. It warns where
+    the bake holds the controls alone and not RigLogic's joints and shapes, which would leave the
+    face to be read as it plays instead. Its Unreal calls are untried.
   - **J81e. A model edited in Blender checked against its DNA.** Its joint, shape and wrinkle-map
     names against the DNA's rig, a mismatch refused by name.
   - **J81f. The rig's inputs from the frame.** Each character evaluated at the level the renderer draws
