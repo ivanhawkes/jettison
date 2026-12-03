@@ -6,7 +6,7 @@ program: mesh
 parameters:
   - name: baseColor
     value: [1, 1, 1, 0.5]
-  - name: wrinkleMasks
+  - name: wrinkleMapMasks
     value: [3, 2, 0, 0]
   - name: alphaBlend
     value: [1, 0, 0, 0]

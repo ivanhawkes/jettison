@@ -419,7 +419,7 @@ in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it
 may be `doubleSided`, which makes the material so (`Render::DoubleSided`).
 `mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)), then its wrinkles
 (`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
-parameter `wrinkleMasks` and sixteen slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
+parameter `wrinkleMapMasks` and sixteen slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
 `wrinkleMask9`, `wrinkleColor0` to `wrinkleColor2`, the last of the block's 32) a face's material fills, then its skin (`skin`, `brdf.glsl`'s `kLobeSkin`,
 [skin](#skin)), a lobe again, so a face's material takes wrinkles and skin together, then the eye
 (`eye`, `kVariantEye`, [eyes](#eyes)), glTF's `BLEND` (`alphaBlend`, `kVariantAlphaBlend`,

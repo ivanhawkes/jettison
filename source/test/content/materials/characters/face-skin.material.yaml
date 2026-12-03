@@ -2,12 +2,12 @@
 # the figure's skin, the default program at its defaults, with the face's wrinkles (scene/wrinkles.yaml),
 # mesh's WRINKLES variant. The maps and masks are scripts/make-sample-textures.py's: wrinkle0 reads
 # wrinkleMask0 (forehead, squintLeft, squintRight, nose) and wrinkleMask1 (its green the blush, for
-# wrinkleColor0), and wrinkle1 reads wrinkleMask1 (its red the frown), as wrinkleMasks' bits say, as a
+# wrinkleColor0), and wrinkle1 reads wrinkleMask1 (its red the frown), as wrinkleMapMasks' bits say, as a
 # MetaHuman's lips' mask is read by two maps; the face's regions follow that order.
 version: 1
 program: mesh
 parameters:
-  - name: wrinkleMasks
+  - name: wrinkleMapMasks
     value: [3, 2, 0, 0]
 textures:
   - slot: wrinkle0

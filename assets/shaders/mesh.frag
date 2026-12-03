@@ -63,7 +63,7 @@ const uint kVolume = 12u;
 // The opaque surfaces as the opaque pass resolved them, with their mips (Renderer::RecordOpaqueCopy),
 // which the transmission variant, drawn refractive, reads what it lets through from.
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
-// The masks each wrinkle map reads, as bits, by map: the wrinkleMasks parameter.
+// The masks each wrinkle map reads, as bits, by map: the wrinkleMapMasks parameter.
 const uint kWrinkleMapMasks = 14u;
 // Pre-integrated skin's: rgb the scattering radius by colour in metres, a the share that scatters.
 const uint kSkin = 15u;

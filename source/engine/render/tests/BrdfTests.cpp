@@ -23,6 +23,7 @@
 #include <utility>
 
 #include <jettison/render/Material.h>
+#include <jettison/serialise/Archive.h>
 
 namespace Glsl
 {
@@ -439,7 +440,15 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.textures.at(28).name == "wrinkleMask9");
 	CHECK(program.textures.at(29).name == "wrinkleColor0");
 	CHECK(program.textures.size() == 32);
-	CHECK(program.parameters.at(14).name == "wrinkleMasks");
+	CHECK(program.parameters.at(14).name == "wrinkleMapMasks");
+
+	// The field's meaning changed (masks to maps, to mask bits to a map), so its old name is no longer
+	// the program's: a material still giving it is refused rather than read as the new encoding.
+	Jettison::Render::MaterialDefinition oldKey;
+	oldKey.program = "mesh";
+	oldKey.parameters.push_back({"wrinkleMasks", glm::vec4{1.0f}});
+	using Jettison::Serialise::FormatError;
+	CHECK_THROWS_AS(Jettison::Render::ResolveMaterial(program, oldKey, "old-key"), FormatError);
 
 	// Then pre-integrated skin, a lobe again, by mesh.frag's kSkin parameter.
 	CHECK(program.variants[6].name == "skin");

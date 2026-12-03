@@ -73,7 +73,7 @@ parameters:
   # (wrinkleMask0 to wrinkleMask9) whose four regions fade in wrinkle map 0 to 2 (wrinkle0 to wrinkle2,
   # with wrinkleColor0 to wrinkleColor2), as bits, wrinkleMask0's 1 and wrinkleMask9's 512; w unused.
   # The mesh's regions are four a mask so read, in the maps' order and each map's masks'.
-  - name: wrinkleMasks
+  - name: wrinkleMapMasks
     default: [0, 0, 0, 0]
   # Pre-integrated skin (docs/rendering.md, "Skin"), the SKIN variant's, Blender's Principled BSDF's
   # subsurface as the cook reads it: rgb the scattering radius by colour in metres (its Subsurface Radius
@@ -168,7 +168,7 @@ textures:
     fallback: FlatNormal
   - name: wrinkle2
     fallback: FlatNormal
-  # The region masks, linear, a region a channel, read by the maps wrinkleMasks names (its regions'
+  # The region masks, linear, a region a channel, read by the maps wrinkleMapMasks names (its regions'
   # order is the mesh's extras' wrinkleRegions').
   - name: wrinkleMask0
     fallback: Black
@@ -223,7 +223,7 @@ variants:
     blend: Refractive
 # The wrinkles, which a face's material uses, mesh.frag's kVariantWrinkles.
   - name: wrinkles
-    parameters: [wrinkleMasks]
+    parameters: [wrinkleMapMasks]
     textures: [wrinkle0, wrinkle1, wrinkle2, wrinkleMask0, wrinkleMask1, wrinkleMask2, wrinkleMask3,
                wrinkleMask4, wrinkleMask5, wrinkleMask6, wrinkleMask7, wrinkleMask8, wrinkleMask9,
                wrinkleColor0, wrinkleColor1, wrinkleColor2]
