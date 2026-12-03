@@ -64,7 +64,8 @@ struct AppArguments;
 struct SmokeActions;
 
 // The longest the shell holds a scene just loaded behind its fade for its models (Shell::SceneReady),
-// in seconds; past it, the scene is shown as it stands and the wait logged.
+// in seconds; past it, the scene is shown as it stands and the wait logged. A run with --frame-step
+// counts it in its own frames, so a slow machine shows the same frame as a fast one.
 inline constexpr double kPrefetchSeconds = 5.0;
 
 // The player the shell's controls are for, in the first slot, which Shell::Player returns: whom a

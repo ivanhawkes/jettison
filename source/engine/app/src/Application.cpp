@@ -2919,6 +2919,7 @@ void Application::BeginPrefetch()
 		return;
 	m_prefetching = true;
 	m_prefetchStart = std::chrono::steady_clock::now();
+	m_prefetchFrames = 0;
 	HoldForModels();
 }
 
@@ -2928,8 +2929,12 @@ void Application::HoldForModels()
 	if (!m_prefetching || !m_pRenderer)
 		return;
 	const bool settled = m_pRenderer->PrefetchScene(*m_pScene);
-	const bool late = std::chrono::steady_clock::now() - m_prefetchStart >
-	                  std::chrono::duration<double>{kPrefetchSeconds};
+	++m_prefetchFrames;
+	const bool late =
+	    m_arguments.frameStep > 0.0
+	        ? static_cast<double>(m_prefetchFrames) * m_arguments.frameStep > kPrefetchSeconds
+	        : std::chrono::steady_clock::now() - m_prefetchStart >
+	              std::chrono::duration<double>{kPrefetchSeconds};
 	if (!settled && !late)
 	{
 		m_pRenderer->SetFade(glm::vec3{0.0f}, 1.0f);

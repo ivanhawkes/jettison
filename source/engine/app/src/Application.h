@@ -256,7 +256,8 @@ class Application final : private Shell
 	void BeginPrefetch();
 
 	// Asks for the loaded scene's models and keeps it behind a full fade until they are in, or
-	// kPrefetchSeconds have passed, then puts back the fade a game set.
+	// kPrefetchSeconds have passed (of the run's frames, with --frame-step), then puts back the fade
+	// a game set.
 	void HoldForModels();
 
 	// Picking (docs/physics.md): a left click casts a ray from the camera through the cursor against
@@ -433,6 +434,8 @@ class Application final : private Shell
 	// game or sequence set, put back once they are.
 	bool m_prefetching{false};
 	std::chrono::steady_clock::time_point m_prefetchStart{};
+	// The holds asked for since the hold began, a frame's each but the first, the load's.
+	std::uint64_t m_prefetchFrames{0};
 	glm::vec3 m_fadeColour{0.0f};
 	float m_fadeAmount{0.0f};
 

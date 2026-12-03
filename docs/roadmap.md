@@ -59,9 +59,7 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **Whether the `depth-of-field` reference view stays in the gate.** It differed from its reference
   by 3 pixels once, on the first full run after it was captured, and matched in every one of the 19
   runs since; no cause was found. Watching it means keeping that run's frame, diff and log when it
-  recurs. A related gap: the scene prefetch before a capture gives up after 5 s of wall time
-  (`kPrefetchSeconds`), so a loaded machine can capture a view with models still missing; counting
-  frames under `--frame-step` would close it.
+  recurs.
 
 ## The backlog
 

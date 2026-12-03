@@ -152,6 +152,14 @@ struct ApplicationProbe
 	{
 		return shell.SceneReady();
 	}
+
+
+	// The scene's hold begun, as if long ago by the wall clock.
+	static void BeginPrefetchLongAgo(Application &shell)
+	{
+		shell.BeginPrefetch();
+		shell.m_prefetchStart -= std::chrono::hours{1};
+	}
 };
 } // namespace Jettison::App
 
@@ -375,7 +383,7 @@ class FadeRenderer final : public Render::IRenderer
 
 	bool PrefetchScene(const Scene::Scene & /*scene*/) override
 	{
-		return true;
+		return settled;
 	}
 
 
@@ -542,6 +550,8 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 	float fade{-1.0f};
+	// What PrefetchScene answers: whether the scene's models are in.
+	bool settled{true};
 
 	// What DrawnLevel gives every entity.
 	std::optional<std::uint32_t> drawnLevel;
@@ -930,6 +940,49 @@ TEST_CASE("Game: a sequence's fade is cleared once it is over, and left alone ot
 		renderer.fade = -1.0f;
 		App::ApplicationProbe::ShowSequence(shell);
 		CHECK(renderer.fade == -1.0f);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE(
+    "Game: a scene's hold for its models lasts the run's frames with a frame step, not the wall's")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-hold-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	for (const double frameStep : {0.0, 1.0 / 60.0})
+	{
+		CAPTURE(frameStep);
+		App::AppArguments arguments = WindowlessArguments(user);
+		arguments.frameStep = frameStep;
+		App::Application shell{arguments, "Hold"};
+		App::ApplicationProbe::Start(shell);
+		auto owned = std::make_unique<FadeRenderer>();
+		FadeRenderer &renderer = *owned;
+		renderer.settled = false;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+
+		// Begun an hour ago by the wall clock: past the wait at once without a frame step, and
+		// nowhere near it, a frame in, with one.
+		App::ApplicationProbe::BeginPrefetchLongAgo(shell);
+		App::ApplicationProbe::RenderPhase(shell);
+		if (frameStep == 0.0)
+		{
+			CHECK(App::ApplicationProbe::SceneReady(shell));
+			continue;
+		}
+		CHECK_FALSE(App::ApplicationProbe::SceneReady(shell));
+		CHECK(renderer.fade == 1.0f);
+
+		// Held for kPrefetchSeconds of its frames, the load's hold and 299 frames', and shown on the
+		// next.
+		for (int frame = 2; frame < 300; ++frame)
+			App::ApplicationProbe::RenderPhase(shell);
+		CHECK_FALSE(App::ApplicationProbe::SceneReady(shell));
+		App::ApplicationProbe::RenderPhase(shell);
+		CHECK(App::ApplicationProbe::SceneReady(shell));
 	}
 	std::filesystem::remove_all(user, error);
 }
