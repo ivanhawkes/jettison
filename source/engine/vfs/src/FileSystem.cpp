@@ -1,12 +1,16 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <fcntl.h>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <ranges>
 #include <stdexcept>
+#include <sys/stat.h>
 #include <system_error>
+#include <unistd.h>
 #include <utility>
 
 #include <jettison/core/File.h>
@@ -27,6 +31,51 @@ void Validate(std::string_view virtualPath)
 		throw std::invalid_argument{std::format("Vfs: '{}' is not a valid virtual path", virtualPath)};
 }
 
+
+std::filesystem::file_time_type TimeOf(const timespec &time)
+{
+	return std::chrono::file_clock::from_sys(
+	    std::chrono::sys_seconds{std::chrono::seconds{time.tv_sec}} +
+	    std::chrono::nanoseconds{time.tv_nsec});
+}
+
+
+// A loose file's info, from stat or from fstat of the descriptor read.
+FileInfo InfoOf(const struct stat &status)
+{
+	FileInfo info;
+	info.time = TimeOf(status.st_mtim);
+	info.size = static_cast<std::uintmax_t>(status.st_size);
+	info.device = static_cast<std::uint64_t>(status.st_dev);
+	info.inode = static_cast<std::uint64_t>(status.st_ino);
+	info.changed = TimeOf(status.st_ctim);
+	return info;
+}
+
+// A descriptor, closed when this goes.
+struct Descriptor
+{
+	int value{-1};
+
+
+	explicit Descriptor(int descriptor) : value{descriptor}
+	{
+	}
+
+
+	~Descriptor()
+	{
+		if (value >= 0)
+			::close(value);
+	}
+
+
+	Descriptor(const Descriptor &) = delete;
+
+
+	Descriptor &operator=(const Descriptor &) = delete;
+};
+
 class DirectorySource final : public Detail::Source
 {
   public:
@@ -37,14 +86,10 @@ class DirectorySource final : public Detail::Source
 
 	std::optional<FileInfo> Find(std::string_view virtualPath) const override
 	{
-		const std::filesystem::path path = m_root / virtualPath;
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error))
+		struct stat status{};
+		if (::stat((m_root / virtualPath).c_str(), &status) != 0 || !S_ISREG(status.st_mode))
 			return std::nullopt;
-		FileInfo info;
-		info.time = std::filesystem::last_write_time(path, error);
-		info.size = std::filesystem::file_size(path, error);
-		return info;
+		return InfoOf(status);
 	}
 
 
@@ -61,12 +106,7 @@ class DirectorySource final : public Detail::Source
 	std::optional<std::vector<std::byte>> ReadRange(
 	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
 	{
-		const std::filesystem::path path = m_root / virtualPath;
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error))
-			return std::nullopt;
-		std::ifstream file{path, std::ios::binary | std::ios::ate};
-		return Cut(file, path, offset, size);
+		return ReadRangeIf(nullptr, virtualPath, offset, size);
 	}
 
 
@@ -74,13 +114,7 @@ class DirectorySource final : public Detail::Source
 	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const override
 	{
-		// Opened before it is compared: a file put in its place after the comparison is not what is
-		// read, and one put there before it fails the comparison.
-		const std::filesystem::path path = m_root / virtualPath;
-		std::ifstream file{path, std::ios::binary | std::ios::ate};
-		if (Find(virtualPath) != info)
-			return std::nullopt;
-		return Cut(file, path, offset, size);
+		return ReadRangeIf(&info, virtualPath, offset, size);
 	}
 
 
@@ -109,19 +143,39 @@ class DirectorySource final : public Detail::Source
 	}
 
   private:
-	static std::vector<std::byte> Cut(
-	    std::ifstream &file, const std::filesystem::path &path, std::uint64_t offset,
-	    std::uint64_t size)
+	// Opened without blocking, so a path that has become a FIFO or a device is refused at once rather
+	// than waited on, and checked by fstat of the descriptor read, never by the path, which may name
+	// another file by then. A file found is checked after its bytes are read too, so one written in
+	// place as they were read fails as well.
+	std::optional<std::vector<std::byte>> ReadRangeIf(
+	    const FileInfo *pFound, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const
 	{
-		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
-		if (end < 0)
-			throw std::runtime_error{std::format("Vfs: {} could not be opened", path.string())};
-		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(end));
-		std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-		file.seekg(static_cast<std::streamoff>(offset));
-		file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(size));
-		if (file.gcount() != static_cast<std::streamsize>(size))
-			throw std::runtime_error{std::format("Vfs: {} could not be read", path.string())};
+		const std::filesystem::path path = m_root / virtualPath;
+		const Descriptor file{::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
+		if (file.value < 0)
+		{
+			if (errno == ENOENT || errno == ENOTDIR)
+				return std::nullopt;
+			throw std::runtime_error{std::format(
+			    "Vfs: {} could not be opened: {}", path.string(),
+			    std::generic_category().message(errno))};
+		}
+		struct stat status{};
+		const auto other = [&]
+		{
+			if (::fstat(file.value, &status) != 0)
+				throw std::runtime_error{std::format(
+				    "Vfs: {} could not be read: {}", path.string(),
+				    std::generic_category().message(errno))};
+			return !S_ISREG(status.st_mode) || (pFound && InfoOf(status) != *pFound);
+		};
+		if (other())
+			return std::nullopt;
+		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(status.st_size));
+		std::vector<std::byte> bytes = Detail::ReadAt(file.value, offset, size, path.string());
+		if (pFound && other())
+			return std::nullopt;
 		return bytes;
 	}
 
@@ -211,6 +265,27 @@ void Detail::CheckRange(
 		throw std::runtime_error{std::format(
 		    "Vfs: {} holds {} bytes, and {} from byte {} are not within them", what, fileSize, size,
 		    offset)};
+}
+
+
+std::vector<std::byte> Detail::ReadAt(
+    int descriptor, std::uint64_t offset, std::uint64_t size, std::string_view what)
+{
+	std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+	std::size_t done = 0;
+	while (done < bytes.size())
+	{
+		const ssize_t count = ::pread(
+		    descriptor, bytes.data() + done, bytes.size() - done, static_cast<off_t>(offset + done));
+		if (count < 0 && errno == EINTR)
+			continue;
+		if (count <= 0)
+			throw std::runtime_error{std::format(
+			    "Vfs: {} could not be read: {}", what,
+			    count < 0 ? std::generic_category().message(errno) : "it is short")};
+		done += static_cast<std::size_t>(count);
+	}
+	return bytes;
 }
 
 

@@ -210,9 +210,8 @@ main thread's. A pack stores sound files as they are (`PackOptions::storedSuffix
 one is read in place rather than cut from the whole file. One a pack holds compressed, as an older
 pack or one packed with other suffixes does, is read whole once as it opens (`FileInfo::compressed`),
 rather than decompressed whole for every read-ahead. Every read is of the file found as the sound
-opened, in its mount, never one put in its place or a mount's copy below it: a file whose size or
-time has changed since it was opened, or whose pack has been opened again, or that is gone, fails to
-read, with a warning naming it. Music then ends where its read-ahead ends, rather than a decoder
+opened, in its mount, never one put in its place or a mount's copy below it: a file changed since it was opened, as
+[`ReadRangeOf`](files-and-mods.md#the-file-system) tells, or that is gone, fails to read, with a warning naming it. Music then ends where its read-ahead ends, rather than a decoder
 reading bytes the checks never saw. A pack removed from the disk is not gone: the file system reads
 the pack it holds open until a new one opens ([packs](files-and-mods.md#packs)), so its music plays
 on, as every other reader of the pack still finds its files. A path that is not a valid virtual path (`../outside.wav`) is refused.

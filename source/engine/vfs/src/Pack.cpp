@@ -290,14 +290,20 @@ class PackSource final : public Detail::Source
 	}
 
 
-	// A pack open does not change, so its file is the one found as long as it is found the same.
+	// The open file checked after its bytes are read, so a pack written over in place before or as
+	// they were read is not taken for the one found. Its change time is not compared: unlinking the
+	// file, as a pack renamed over it is, changes that, and such a pack is still the one this reads.
 	std::optional<std::vector<std::byte>> ReadRangeOf(
 	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const override
 	{
 		if (Find(virtualPath) != info)
 			return std::nullopt;
-		return ReadRange(virtualPath, offset, size);
+		std::optional<std::vector<std::byte>> bytes = ReadRange(virtualPath, offset, size);
+		struct stat status{};
+		if (::fstat(m_descriptor, &status) != 0 || SignatureOf(status) != m_signature)
+			return std::nullopt;
+		return bytes;
 	}
 
 
@@ -331,22 +337,8 @@ class PackSource final : public Detail::Source
 
 	std::vector<std::byte> ReadAt(std::uint64_t offset, std::uint64_t size, std::string_view what) const
 	{
-		std::vector<std::byte> bytes(size);
-		std::size_t done = 0;
-		while (done < bytes.size())
-		{
-			const ssize_t count = ::pread(
-			    m_descriptor, bytes.data() + done, bytes.size() - done,
-			    static_cast<off_t>(offset + done));
-			if (count < 0 && errno == EINTR)
-				continue;
-			if (count <= 0)
-				throw std::runtime_error{std::format(
-				    "Vfs: {} in the pack {} could not be read: {}", what, m_name,
-				    count < 0 ? std::generic_category().message(errno) : "the pack is short")};
-			done += static_cast<std::size_t>(count);
-		}
-		return bytes;
+		return Detail::ReadAt(
+		    m_descriptor, offset, size, std::format("{} in the pack {}", what, m_name));
 	}
 
 

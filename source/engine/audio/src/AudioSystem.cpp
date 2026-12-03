@@ -101,8 +101,8 @@ std::size_t BusIndex(Bus bus)
 // decoders ask. miniaudio calls on its job thread for a streamed sound while the main thread opens
 // others: Find and ReadRangeOf are safe from any thread, a pack opened again by Refresh included
 // (Vfs::FileSystem). Every read is of the file found as it was opened, in its mount: one changed
-// since (its size, its time, its pack opened again) or gone fails to read, rather than a decoder
-// reading bytes the checks never saw.
+// since (Vfs::FileSystem::ReadRangeOf) or gone fails to read, rather than a decoder reading bytes
+// the checks never saw.
 class OpenFile
 {
   public:

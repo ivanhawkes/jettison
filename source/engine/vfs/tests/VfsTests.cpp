@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -227,6 +228,47 @@ TEST_CASE("Vfs: a range of the file found is read from it alone, or not at all o
 	Jettison::Vfs::FileInfo nowhere = *replaced;
 	nowhere.mount = fileSystem.Mounts().size();
 	CHECK_THROWS_AS((void)fileSystem.ReadRangeOf(nowhere, "song.bin", 0, 1), std::out_of_range);
+}
+
+
+TEST_CASE("Vfs: a loose file put in the place of the one found is not read, at its size and time")
+{
+	const Scratch scratch;
+	scratch.Put("base/song.bin", "old!");
+	const FileSystem fileSystem = scratch.Mounted();
+	const std::optional<Jettison::Vfs::FileInfo> found = fileSystem.Find("song.bin");
+	REQUIRE(found);
+
+	// Renamed over it, as an editor saves: another inode.
+	scratch.Put("new.bin", "new!");
+	std::filesystem::last_write_time(scratch.Path("new.bin"), found->time);
+	std::filesystem::rename(scratch.Path("new.bin"), scratch.Path("base/song.bin"));
+	CHECK_FALSE(fileSystem.ReadRangeOf(*found, "song.bin", 0, 4));
+
+	// Written in place and given its time back: the same inode, changed later.
+	const std::optional<Jettison::Vfs::FileInfo> renamed = fileSystem.Find("song.bin");
+	REQUIRE(renamed);
+	CHECK(Text(fileSystem.ReadRangeOf(*renamed, "song.bin", 0, 4)) == "new!");
+	scratch.Put("base/song.bin", "now!");
+	std::filesystem::last_write_time(scratch.Path("base/song.bin"), renamed->time);
+	CHECK_FALSE(fileSystem.ReadRangeOf(*renamed, "song.bin", 0, 4));
+}
+
+
+TEST_CASE("Vfs: a loose file found that has become a FIFO is refused, not waited on")
+{
+	const Scratch scratch;
+	scratch.Put("base/song.bin", "old!");
+	const FileSystem fileSystem = scratch.Mounted();
+	const std::optional<Jettison::Vfs::FileInfo> found = fileSystem.Find("song.bin");
+	REQUIRE(found);
+
+	// No writer ever opens it: a blocking open would wait for one for ever.
+	std::filesystem::remove(scratch.Path("base/song.bin"));
+	REQUIRE(::mkfifo(scratch.Path("base/song.bin").c_str(), S_IRUSR | S_IWUSR) == 0);
+	CHECK_FALSE(fileSystem.ReadRangeOf(*found, "song.bin", 0, 4));
+	CHECK_FALSE(fileSystem.ReadRange("song.bin", 0, 4));
+	CHECK_FALSE(fileSystem.Find("song.bin"));
 }
 
 

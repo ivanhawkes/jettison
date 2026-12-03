@@ -59,6 +59,12 @@ std::shared_ptr<const Source> MakePackSource(const std::filesystem::path &pack);
 void CheckRange(
     std::string_view what, std::uint64_t offset, std::uint64_t size, std::uint64_t fileSize);
 
+// The size bytes at the offset of an open file, read with pread, which keeps no file position, so
+// threads read one descriptor at once. Throws std::runtime_error naming what for a read that fails
+// or a file shorter than the range.
+std::vector<std::byte> ReadAt(
+    int descriptor, std::uint64_t offset, std::uint64_t size, std::string_view what);
+
 // A file on the disk, whole. Throws std::runtime_error naming it if it cannot be opened or read.
 std::vector<std::byte> ReadWhole(const std::filesystem::path &path);
 } // namespace Jettison::Vfs::Detail

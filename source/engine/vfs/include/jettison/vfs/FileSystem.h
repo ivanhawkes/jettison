@@ -36,6 +36,13 @@ struct FileInfo
 	// (ReadRange): a reader that would read it a range at a time reads it whole once instead.
 	bool compressed{false};
 
+	// A loose file's identity on the disk and the time its inode last changed, none for a file in a
+	// pack: a file put in its place at the same size and time is another inode, and one written in
+	// place and given its old time back has a later change time.
+	std::uint64_t device{0};
+	std::uint64_t inode{0};
+	std::filesystem::file_time_type changed{};
+
 	bool operator==(const FileInfo &) const = default;
 };
 
@@ -133,7 +140,9 @@ class FileSystem
 	    std::uint64_t size) const;
 
 	// ReadRange of the file Find gave the info of, in the info's mount, from that file alone: nullopt
-	// once the path there names another file (another size or time, its pack opened again) or none.
+	// once the path there names another file or none, or the file has changed: a loose file whose
+	// info, read from the descriptor read, differs, or which is no regular file (a FIFO is refused,
+	// not waited on); a pack opened again since, or written over in place as the range was read.
 	// What was checked of a file and the bytes read are of the same file, as they need not be when
 	// Find and ReadRange are called in turn and the file is replaced, or a mount's copy removed,
 	// between the two. Throws std::out_of_range for a mount past Mounts(), and as ReadRange does.

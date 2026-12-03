@@ -498,6 +498,37 @@ TEST_CASE("Pack: a range of the file found is not read from the pack opened agai
 }
 
 
+TEST_CASE("Pack: a range of the file found is not read from its pack written over in place")
+{
+	const Scratch scratch;
+	scratch.Put("assets/note.txt", "old!");
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+	const auto found = files.Find("note.txt");
+	REQUIRE(found);
+
+	// Removed from the disk, it is the same pack, still open and read.
+	const std::string bytes = scratch.Contents("base.pack");
+	std::filesystem::remove(scratch.Path("base.pack"));
+	files.Refresh();
+	CHECK(Text(files.ReadRangeOf(*found, "note.txt", 0, 4)) == "old!");
+
+	// Put back and remounted, then its stored bytes changed at the same size and in place.
+	scratch.Put("base.pack", bytes);
+	FileSystem edited;
+	edited.AddMount({"base", scratch.Path("base.pack")});
+	const auto before = edited.Find("note.txt");
+	REQUIRE(before);
+	{
+		std::fstream file{scratch.Path("base.pack"), std::ios::in | std::ios::out | std::ios::binary};
+		file.seekp(static_cast<std::streamoff>(bytes.find("old!")));
+		file << "new!";
+	}
+	CHECK_FALSE(edited.ReadRangeOf(*before, "note.txt", 0, 4));
+}
+
+
 TEST_CASE("Pack: a pack that changes and does not open keeps the old one until it changes again")
 {
 	const Scratch scratch;
