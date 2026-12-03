@@ -213,7 +213,8 @@ and takes four bytes at the least, so a size past 32,768 times the stored bytes 
 A compressed file's frame checksum and size are checked as it is read; a stored file is not checked.
 `ReadRange` reads a stored file's range in place, from the pack's file, and a loose file's from the
 disk. A compressed file's frame cannot be entered part-way, so its range is cut from the whole
-file, decompressed: no cheaper than `Read`. So the packer stores a file read in ranges as it is,
+file, decompressed: no cheaper than `Read`, and the whole file's range is `Read`'s buffer itself, not a
+copy of it. So the packer stores a file read in ranges as it is,
 however well it would compress (`PackOptions::storedSuffixes`: the cook's meshlet page files,
 whose pages are read one at a time, and sound files, `.wav`, `.flac` and `.mp3`, read a
 read-ahead at a time as they play, [audio](audio.md#files-and-formats)), and its ranges are read in

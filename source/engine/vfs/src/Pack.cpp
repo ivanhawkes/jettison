@@ -281,6 +281,8 @@ class PackSource final : public Detail::Source
 		    std::format("{} in the pack {}", entry->path, m_name), offset, size, entry->size);
 		if (entry->method == Method::Stored)
 			return ReadAt(entry->offset + offset, size, entry->path);
+		if (offset == 0 && size == entry->size)
+			return Read(virtualPath);
 
 		// shortcut: a compressed file is decompressed whole to cut its range; zstd's streaming decoder
 		// would stop at the range's end, when something reads compressed files in ranges.

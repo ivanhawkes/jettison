@@ -83,6 +83,31 @@ std::string Text(const std::optional<std::vector<std::byte>> &bytes)
 }
 
 
+// A field of /proc/self/status, in KiB.
+std::int64_t StatusKib(std::string_view field)
+{
+	std::ifstream status{"/proc/self/status"};
+	for (std::string line; std::getline(status, line);)
+	{
+		if (line.starts_with(field))
+			return std::stoll(line.substr(field.size()));
+	}
+	FAIL("no ", field, " in /proc/self/status");
+	return 0;
+}
+
+
+// How far the process's resident size rose above where it was as the read began, at its peak: what
+// a read holds at once (proc(5): writing 5 to clear_refs resets VmHWM, the peak).
+template <typename Read> std::int64_t PeakGrowthKib(Read read)
+{
+	std::ofstream{"/proc/self/clear_refs"} << "5";
+	const std::int64_t before = StatusKib("VmRSS:");
+	read();
+	return StatusKib("VmHWM:") - before;
+}
+
+
 // Text that compresses, and bytes that do not: a generator's output, the same every run.
 std::string Repetitive(std::size_t size)
 {
@@ -526,6 +551,36 @@ TEST_CASE("Pack: a range of the file found is not read from its pack written ove
 		file << "new!";
 	}
 	CHECK_FALSE(edited.ReadRangeOf(*before, "note.txt", 0, 4));
+}
+
+
+TEST_CASE("Pack: a compressed file's whole range is the one buffer it is decompressed into")
+{
+	const Scratch scratch;
+	constexpr std::size_t size = std::size_t{32} << 20;
+	scratch.Put("assets/sound.raw", std::string(size, 'a'));
+	PackOptions options;
+	options.storedSuffixes.clear();
+	options.level = 1;
+	REQUIRE(WritePack(scratch.Path("assets"), scratch.Path("old.pack"), options).compressed == 1);
+	FileSystem files;
+	files.AddMount({"old", scratch.Path("old.pack")});
+	const auto found = files.Find("sound.raw");
+	REQUIRE(found);
+
+	// An older pack's sound, read whole once as it opens: one buffer of its size, as Read makes, not
+	// a second copied from it. A sanitiser's shadow memory grows both alike.
+	std::optional<std::vector<std::byte>> bytes;
+	const std::int64_t whole = PeakGrowthKib([&] { bytes = files.Read("sound.raw"); });
+	bytes.reset();
+	const std::int64_t ranged =
+	    PeakGrowthKib([&] { bytes = files.ReadRangeOf(*found, "sound.raw", 0, size); });
+	CHECK(whole >= std::int64_t{size / 1024});
+	CHECK(ranged < whole * 3 / 2);
+	REQUIRE(bytes);
+	CHECK(bytes->size() == size);
+	CHECK(Text(bytes).find_first_not_of('a') == std::string::npos);
+	CHECK(Text(files.ReadRange("sound.raw", 1, 3)) == "aaa");
 }
 
 
