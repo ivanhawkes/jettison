@@ -1224,12 +1224,13 @@ fastgltf::Mesh CookMesh(
 		primitives.push_back(std::move(read));
 	}
 
-	// A wrinkle region's own channel moves no vertex: its target keeps its place, for the weights the
-	// mesh and its clips give it, and none of its deltas.
+	// A wrinkle region's own channel and a control rig's control move no vertex: each target keeps its
+	// place, for the weights the mesh and its clips give it, and none of its deltas.
 	const std::vector<std::string> &targetNames = source.TargetNames(meshIndex);
 	for (Primitive &read : primitives)
 		for (std::size_t target = 0; target < read.targets.size(); ++target)
-			if (targetNames[target].starts_with(kWrinkleShapePrefix))
+			if (targetNames[target].starts_with(kWrinkleShapePrefix) ||
+			    targetNames[target].starts_with(kControlShapePrefix))
 				read.targets[target].clear();
 	AddNormals(primitives, FirstSharing(mesh));
 	for (Primitive &read : primitives)

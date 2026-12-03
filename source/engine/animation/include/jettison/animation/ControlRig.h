@@ -12,8 +12,20 @@
 #include <string_view>
 #include <vector>
 
+namespace Jettison::Resource
+{
+class ResourceManager;
+}
+
 namespace Jettison::Animation
 {
+// A MetaHuman's rigs beside its model, <name>.head.rig and <name>.body.rig for <name>.glb, as the cook
+// writes them (Cook::MetaHumanRig) and the scene loads them with the model, by its name
+// (docs/characters.md, "RigLogic in the engine").
+inline constexpr std::string_view kHeadRigExtension = ".head.rig";
+
+inline constexpr std::string_view kBodyRigExtension = ".body.rig";
+
 // A joint a control rig drives at its state's level, by its place in ControlRig::Joints, as its local
 // transform: its neutral pose with the rig's delta over it, the translation and scale added and the
 // rotation the neutral's turned by the delta's (neutral * delta).
@@ -88,6 +100,10 @@ class ControlRigState
 
 	ControlRigState &operator=(const ControlRigState &) = delete;
 
+	ControlRigState(ControlRigState &&) noexcept;
+
+	ControlRigState &operator=(ControlRigState &&) noexcept;
+
 	~ControlRigState();
 
 	const ControlRig &Rig() const;
@@ -96,6 +112,9 @@ class ControlRigState
 	void SetControl(std::size_t control, float value);
 
 	float Control(std::size_t control) const;
+
+	// Every control back to where it starts, a quaternion's w at 1 and the rest at 0.
+	void ResetControls();
 
 	// Clamped to the rig's coarsest level.
 	void SetLevel(std::uint16_t level);
@@ -122,4 +141,15 @@ class ControlRigState
 
 	std::unique_ptr<Impl> m_pImpl;
 };
+
+// A rig file as the resource manager holds it: the rig, shared with the states made from it, so a
+// reload leaves them on the rig they were made for until they are made again.
+struct ControlRigFile
+{
+	std::shared_ptr<const ControlRig> pRig;
+};
+
+// Registers the loader of ControlRigFile, read by ControlRig::Read on the I/O worker, with the resource
+// manager. Once per manager.
+void RegisterControlRigLoader(Resource::ResourceManager &resources);
 } // namespace Jettison::Animation

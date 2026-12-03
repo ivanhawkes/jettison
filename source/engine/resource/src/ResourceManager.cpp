@@ -451,6 +451,12 @@ void ResourceManager::RegisterRaw(std::type_index type, RawLoader loader)
 }
 
 
+bool ResourceManager::Exists(std::string_view virtualPath) const
+{
+	return m_pState->fileSystem.Exists(virtualPath);
+}
+
+
 ResourceManager::RawHandle ResourceManager::LoadRaw(std::type_index type, std::string_view virtualPath)
 {
 	State::Pool &pool = m_pState->PoolFor(type);

@@ -31,8 +31,10 @@ namespace
 {
 constexpr Core::Category kScene{"scene"};
 
-// Rigged entities a worker poses at a time: a pose is a walk over its rig's nodes.
-constexpr std::size_t kRigsAChunk = 64;
+// Rigged entities a worker poses at a time: one, as a pose is a walk over its rig's nodes, microseconds
+// beside a chunk's handing out, and a MetaHuman's rigs cost 0.3 ms more (docs/characters.md, "RigLogic
+// in the engine"), so eight of them spread over eight threads, not two.
+constexpr std::size_t kRigsAChunk = 1;
 
 
 // Where an entity is in a frame's walk of the transforms, by its index: not reached yet, being
@@ -311,6 +313,9 @@ SceneUpdateSystem::~SceneUpdateSystem()
 		m_pResources->Release(handle);
 	for (const auto &[path, handle] : m_blendSpaces)
 		m_pResources->Release(handle);
+	for (const auto &[path, handles] : m_controlRigs)
+		for (const auto &handle : handles)
+			m_pResources->Release(handle);
 }
 
 
@@ -365,6 +370,54 @@ void SceneUpdateSystem::Update(
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
 		m_rigsLeft.resize(m_rigged.size());
+
+		// Each rigged model's control rigs loaded as it is first seen, and an entity's bound to its rig
+		// here once they and the rig are all in, as adding a component is not safe beside the workers;
+		// bound again for a new revision of any of them, keeping the level the game set.
+		auto &controlRigs = registry.storage<Animation::ControlRigComponent>();
+		const auto bindControlRigs = [&](entt::entity entity)
+		{
+			const std::string &model = meshes.get(entity).model;
+			auto found = m_controlRigs.find(model);
+			if (found == m_controlRigs.end())
+			{
+				std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
+				const std::string stem = model.substr(0, model.rfind('.'));
+				for (const std::string_view extension :
+				     {Animation::kBodyRigExtension, Animation::kHeadRigExtension})
+					if (const std::string path = stem + std::string{extension};
+					    m_pResources->Exists(path))
+						files.push_back(m_pResources->Load<Animation::ControlRigFile>(path));
+				found = m_controlRigs.emplace(model, std::move(files)).first;
+			}
+			const auto &files = found->second;
+			const Animation::Rig *rig = m_pResources->TryGet(rigs.get(entity).rig);
+			if (files.empty() || rig == nullptr ||
+			    !std::ranges::all_of(
+			        files, [&](const auto &handle) { return m_pResources->TryGet(handle) != nullptr; }))
+				return;
+			const std::uint32_t revision = m_pResources->RevisionOf(rigs.get(entity).rig);
+			Animation::ControlRigComponent *pBound =
+			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
+			bool current = pBound != nullptr && pBound->model == model &&
+			               pBound->revision == revision && pBound->rigs.size() == files.size();
+			for (std::size_t index = 0; current && index < files.size(); ++index)
+				current = pBound->rigs[index].revision == m_pResources->RevisionOf(files[index]);
+			if (current)
+				return;
+			Animation::ControlRigComponent bound;
+			bound.level = pBound != nullptr ? pBound->level : std::uint16_t{0};
+			bound.model = model;
+			bound.revision = revision;
+			for (const auto &handle : files)
+				bound.rigs.push_back(
+				    Animation::BindControlRig(
+				        *rig, m_pResources->TryGet(handle)->pRig, m_pResources->RevisionOf(handle)));
+			registry.emplace_or_replace<Animation::ControlRigComponent>(entity, std::move(bound));
+		};
+		for (const entt::entity entity : m_rigged)
+			if (meshes.contains(entity))
+				bindControlRigs(entity);
 		const auto pose = [&](entt::entity entity, bool alone)
 		{
 			if (!meshes.contains(entity))
@@ -389,6 +442,8 @@ void SceneUpdateSystem::Update(
 			    layers.contains(entity) ? &layers.get(entity) : nullptr;
 			const Animation::ShapeWeightsComponent *pShapes =
 			    shapeWeights.contains(entity) ? &shapeWeights.get(entity) : nullptr;
+			Animation::ControlRigComponent *pControlRigs =
+			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
 
 			// A control whose file is not in yet, or did not load, plays nothing.
 			Animation::AnimationControlComponent *pControl = nullptr;
@@ -405,13 +460,15 @@ void SceneUpdateSystem::Update(
 				}
 			}
 			const bool still = (pPlayer == nullptr || Animation::AtRest(*pPlayer)) &&
-			                   pControl == nullptr && pLayers == nullptr && pShapes == nullptr;
+			                   pControl == nullptr && pLayers == nullptr && pShapes == nullptr &&
+			                   pControlRigs == nullptr;
 			if (still && skeleton.restRevision == revision)
 				return true;
 			const Animation::BlendInputs blends{
 			    findBlend,
 			    locomotion.contains(entity) ? locomotion.get(entity).velocity : glm::vec3{0.0f}};
-			Animation::PoseRig(*rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton, &blends);
+			Animation::PoseRig(
+			    *rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton, &blends, pControlRigs);
 			skeleton.restRevision = still ? revision : 0;
 			return true;
 		};

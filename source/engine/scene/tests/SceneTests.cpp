@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -14,6 +15,7 @@
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
+#include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/jobs/IoWorker.h>
@@ -21,6 +23,8 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
+
+#include "ControlRigFixture.h"
 
 using namespace Jettison::Scene;
 
@@ -1231,6 +1235,92 @@ entities:
 		CHECK(player.clipName == "Sit");
 		CHECK(player.blendSpace.empty());
 		CHECK(glm::length(hips() - standing) > 0.3f);
+	}
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("Scene: a model's control rig beside it is driven by its clip, alike on the workers and off")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-control-rig-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "models");
+	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	{
+		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
+		std::ofstream{root / "models/face.head.rig", std::ios::binary}.write(
+		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
+	}
+	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers)
+	{
+		Jettison::Vfs::FileSystem assets;
+		assets.AddMount({"test", root});
+		Jettison::Jobs::IoWorker worker;
+		Jettison::Resource::ResourceManager resources{
+		    assets, worker, {.hotReload = false, .pollInterval = {}}};
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterControlRigLoader(resources);
+		Scene scene{&resources};
+		scene.LoadText(R"(version: 3
+entities:
+  - id: a
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+  - id: b
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+      speed: 0.5
+)");
+		const SceneUpdateSystem update{&resources, pWorkers};
+		auto &registry = scene.Registry();
+		update.Update(registry, 0.0f);
+		worker.WaitIdle();
+		resources.Update();
+		update.Update(registry, 0.0f);
+		worker.WaitIdle();
+		resources.Update();
+
+		// b's mouthSmileL set by name, as the console's shape command sets it.
+		const entt::entity b = Find(registry, "b");
+		registry.emplace<Animation::ShapeWeightsComponent>(b)
+		    .weights["ctrl.CTRL_expressions.mouthSmileL"] = 0.8f;
+		for (int frame = 0; frame < 5; ++frame)
+			update.Update(registry, 0.1f);
+		std::vector<Animation::SkeletonComponent> skeletons;
+		for (const entt::entity entity : {Find(registry, "a"), b})
+		{
+			REQUIRE(registry.all_of<Animation::ControlRigComponent>(entity));
+			skeletons.push_back(registry.get<Animation::SkeletonComponent>(entity));
+		}
+		return skeletons;
+	};
+	Jettison::Jobs::WorkerPool pool{4};
+	const auto alone = run(nullptr);
+	const auto shared = run(&pool);
+
+	// Half a second in, a's jawOpen at 0.5: its jaw 5 mm down; b's at 0.25 with the corrective, 0.2.
+	REQUIRE(alone.size() == 2);
+	CHECK(alone[0].pose.nodes[2].translation.y == doctest::Approx(0.095f));
+	CHECK(alone[0].meshes[0].weights[0] == doctest::Approx(0.5f));
+	CHECK(alone[0].meshes[0].weights[1] == 0.0f);
+	CHECK(alone[1].pose.nodes[2].translation.y == doctest::Approx(0.0975f));
+	CHECK(alone[1].meshes[0].weights[1] == doctest::Approx(0.2f));
+	for (std::size_t index = 0; index < alone.size(); ++index)
+	{
+		const auto &one = alone[index].pose;
+		const auto &other = shared[index].pose;
+		REQUIRE(one.nodes.size() == other.nodes.size());
+		for (std::size_t node = 0; node < one.nodes.size(); ++node)
+		{
+			CHECK(std::memcmp(&one.nodes[node], &other.nodes[node], sizeof(one.nodes[node])) == 0);
+		}
+		CHECK(alone[index].meshes[0].weights == shared[index].meshes[0].weights);
+		CHECK(alone[index].meshes[0].regions == shared[index].meshes[0].regions);
 	}
 	std::filesystem::remove_all(root);
 }

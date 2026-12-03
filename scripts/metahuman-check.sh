@@ -3,8 +3,9 @@
 # J76's check of a MetaHuman, outside the gate (docs/characters.md, "A MetaHuman from its DNA"): Unreal's
 # MetaHuman export, from outside the repository, imported by scripts/import-metahuman.sh into a copy of
 # the test content, cooked by jettison_cook and drawn by render_test on lavapipe under Xvfb
-# (scripts/capture.sh): whole at rest, its face at rest, and its face with a shape weighed. No MetaHuman
-# is committed; the frames and the cook's log go to the output directory.
+# (scripts/capture.sh): whole at rest, its face at rest, its face with a shape weighed, and its face
+# driven by a clip of its rig's controls (J81, "RigLogic in the engine"). No MetaHuman is committed; the
+# frames and the cook's log go to the output directory.
 #
 #   scripts/metahuman-check.sh [--no-build] <export-dir> <out-dir>
 set -euo pipefail
@@ -37,6 +38,21 @@ rsync -a --delete "$build_dir/source/test/content/" "$work/content/"
 scripts/import-metahuman.sh "$export_dir" "$work/source"
 name="$(jq -r '.metaHumanName | ascii_downcase' "$export_dir/ExportManifest.json")"
 model="models/characters/$name/$name.glb"
+
+# A clip of controls, keyed here as Blender would key them: the jaw half open, the brows raised, the
+# mouth's corners up and the left eye shut, each from rest over a quarter of a second, then held to the
+# clip's end at a second, past the half second capture.sh draws at (a clip loops).
+cat >>"$work/source/models/characters/$name/$name.metahuman.yaml" <<'EOF'
+clips:
+  - name: talk
+    tracks:
+      - {control: CTRL_expressions.jawOpen, times: [0, 0.25, 1], values: [0, 0.5, 0.5]}
+      - {control: CTRL_expressions.browRaiseInL, times: [0, 0.25, 1], values: [0, 1, 1]}
+      - {control: CTRL_expressions.browRaiseInR, times: [0, 0.25, 1], values: [0, 1, 1]}
+      - {control: CTRL_expressions.mouthCornerUpL, times: [0, 0.25, 1], values: [0, 1, 1]}
+      - {control: CTRL_expressions.mouthCornerUpR, times: [0, 0.25, 1], values: [0, 1, 1]}
+      - {control: CTRL_expressions.eyeBlinkL, times: [0, 0.25, 1], values: [0, 1, 1]}
+EOF
 sed "s|MODEL|$model|" >"$work/source/scene/metahuman.yaml" <<'EOF'
 version: 3
 entities:
@@ -67,6 +83,9 @@ entities:
         pitch: 0.05
         minDistance: 0.2
 EOF
+# The same, the MetaHuman playing the clip.
+sed 's|^      model: .*|&\n    animation:\n      clip: talk|' "$work/source/scene/metahuman.yaml" \
+	>"$work/source/scene/metahuman-clip.yaml"
 start="$(date +%s.%N)"
 "$build_dir/source/tools/cook/jettison_cook" "$work/source" "$work/content" >"$out/cook.log" 2>&1 ||
 	{ tail -n 20 "$out/cook.log" >&2; echo "metahuman-check: the cook refused it (log: $out/cook.log)" >&2; exit 1; }
@@ -75,6 +94,7 @@ grep -E 'warning|metahuman' "$out/cook.log" || true
 echo "metahuman-check: cooked in $(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }') s, $(du -h "$work/content/$model" | cut -f1) GLB"
 
 scene="$work/content/scene/metahuman.yaml"
+clip_scene="$work/content/scene/metahuman-clip.yaml"
 scripts/capture.sh --no-build "$out/whole.png" --content "$work/content" --scene "$scene" \
 	--run "orbit 0.4 0.05 3.2 middle"
 scripts/capture.sh --no-build "$out/face.png" --content "$work/content" --scene "$scene"
@@ -84,3 +104,6 @@ scripts/capture.sh --no-build "$out/face-shape.png" --content "$work/content" --
 	--run "shape metahuman jaw_open 1"
 echo "metahuman-check: jaw_open changes $(magick compare -metric AE "$out/face.png" "$out/face-shape.png" \
 	/dev/null 2>&1 | cut -d' ' -f1) pixels of the face"
+scripts/capture.sh --no-build "$out/face-clip.png" --content "$work/content" --scene "$clip_scene"
+echo "metahuman-check: the clip of controls changes $(magick compare -metric AE "$out/face.png" \
+	"$out/face-clip.png" /dev/null 2>&1 | cut -d' ' -f1) pixels of the face"

@@ -61,6 +61,11 @@ inline constexpr std::size_t kMaxWrinkleRegions = 16;
 // with no deltas the artist keys on Blender's timeline, whose weight track glTF exports.
 inline constexpr std::string_view kWrinkleShapePrefix = "wrinkle.";
 
+// The prefix of a morph target that is a control rig's control, ctrl.<control>
+// (CTRL_expressions.jawOpen): a shape key with no deltas, as a wrinkle region's channel is, whose
+// weight track carries the control in a clip (docs/characters.md, "RigLogic in the engine").
+inline constexpr std::string_view kControlShapePrefix = "ctrl.";
+
 // A shape that drives a wrinkle region: its name among its mesh's targets, and its weight's gain.
 struct WrinkleDriver
 {

@@ -17,6 +17,8 @@
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -26,6 +28,7 @@
 
 #include <jettison/animation/ControlRig.h>
 #include <jettison/core/Log.h>
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 
 namespace Jettison::Cook
@@ -89,6 +92,85 @@ std::string JsonString(std::string_view text)
 bool Finite(const glm::vec3 &value)
 {
 	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+
+// A track's value at time seconds: held before its first key and after its last, linear between.
+float Sample(const MetaHumanTrack &track, float time)
+{
+	const auto after = std::ranges::upper_bound(track.times, time);
+	if (after == track.times.begin())
+		return track.values.front();
+	if (after == track.times.end())
+		return track.values.back();
+	const auto key = static_cast<std::size_t>(after - track.times.begin());
+	const float span = track.times[key] - track.times[key - 1];
+	return glm::mix(track.values[key - 1], track.values[key], (time - track.times[key - 1]) / span);
+}
+
+
+// A source's clips (MetaHumanSource::clips), checked as ReadMetaHumanSource says.
+std::vector<MetaHumanClip> ReadClips(const YAML::Node &node, const std::string &path)
+{
+	const auto refuse = [&](std::string_view what)
+	{ return Error(path, std::format("its clips {}", what)); };
+	if (!node.IsSequence())
+		throw refuse("are not a list");
+	const auto numbers = [&](const YAML::Node &list, const std::string &where)
+	{
+		std::vector<float> values;
+		if (!list.IsSequence())
+			throw refuse(std::format("have {}, which is not a list of numbers", where));
+		for (const YAML::Node &value : list)
+		{
+			try
+			{
+				values.push_back(value.as<float>());
+			}
+			catch (const YAML::Exception &)
+			{
+				throw refuse(std::format("have {}, which is not a list of numbers", where));
+			}
+			if (!std::isfinite(values.back()))
+				throw refuse(std::format("have {}, which holds a number that is not finite", where));
+		}
+		return values;
+	};
+	std::vector<MetaHumanClip> clips;
+	for (const YAML::Node &entry : node)
+	{
+		if (!entry.IsMap() || entry.size() != 2 || !entry["name"].IsScalar() ||
+		    !entry["tracks"].IsSequence())
+			throw refuse("are not each a name and a list of tracks");
+		MetaHumanClip &clip = clips.emplace_back();
+		clip.name = entry["name"].as<std::string>();
+		if (clip.name.empty() || std::ranges::count(clips, clip.name, &MetaHumanClip::name) > 1)
+			throw refuse(std::format("name '{}' twice, or a clip with no name", clip.name));
+		for (const YAML::Node &item : entry["tracks"])
+		{
+			if (!item.IsMap() || item.size() != 3 || !item["control"].IsScalar())
+				throw refuse(
+				    std::format(
+				        "have a track in {} that is not a control, its times and its values",
+				        clip.name));
+			MetaHumanTrack &track = clip.tracks.emplace_back();
+			track.control = item["control"].as<std::string>();
+			const std::string where = std::format("{}'s track of '{}'", clip.name, track.control);
+			if (track.control.empty() ||
+			    std::ranges::count(clip.tracks, track.control, &MetaHumanTrack::control) > 1)
+				throw refuse(
+				    std::format("key '{}' twice in {}, or no control", track.control, clip.name));
+			track.times = numbers(item["times"], where + "'s times");
+			track.values = numbers(item["values"], where + "'s values");
+			if (track.times.empty() || track.values.size() != track.times.size() ||
+			    track.times.front() < 0.0f ||
+			    std::ranges::adjacent_find(track.times, std::greater_equal{}) != track.times.end())
+				throw refuse(
+				    std::format(
+				        "have {}, whose times are not a value each, not negative and rising", where));
+		}
+	}
+	return clips;
 }
 
 
@@ -364,6 +446,78 @@ class Builder
 	}
 
 
+	std::size_t MeshCount() const
+	{
+		return m_asset.meshes.size();
+	}
+
+
+	// The controls the clips key as channels on the mesh, ctrl.<control>, targets with no view after
+	// its shapes, in name order, and each clip as a weights channel on its node, which is the mesh's
+	// own index as the mesh nodes come first (MetaHumanGlb).
+	void AddClips(std::size_t mesh, const std::vector<MetaHumanClip> &clips)
+	{
+		std::set<std::string, std::less<>> controls;
+		for (const MetaHumanClip &clip : clips)
+			for (const MetaHumanTrack &track : clip.tracks)
+				controls.insert(track.control);
+		if (controls.empty())
+			return;
+		fastgltf::Primitive &primitive = m_asset.meshes[mesh].primitives.front();
+		const std::size_t vertices =
+		    m_asset.accessors[primitive.findAttribute("POSITION")->accessorIndex].count;
+		std::vector<std::string> &names = m_targetNames[mesh];
+		const std::size_t shapes = names.size();
+		for (const std::string &control : controls)
+		{
+			fastgltf::Accessor accessor{};
+			accessor.count = vertices;
+			accessor.type = fastgltf::AccessorType::Vec3;
+			accessor.componentType = fastgltf::ComponentType::Float;
+			m_asset.accessors.push_back(std::move(accessor));
+			Bound(m_asset.accessors.size() - 1, glm::vec3{0.0f}, glm::vec3{0.0f});
+			primitive.targets.push_back({{"POSITION", m_asset.accessors.size() - 1}});
+			names.push_back(std::string{Geometry::kControlShapePrefix} + control);
+		}
+		for (const MetaHumanClip &clip : clips)
+		{
+			std::vector<float> times;
+			for (const MetaHumanTrack &track : clip.tracks)
+				times.insert(times.end(), track.times.begin(), track.times.end());
+			std::ranges::sort(times);
+			const auto [first, last] = std::ranges::unique(times);
+			times.erase(first, last);
+			std::vector<float> weights(times.size() * names.size(), 0.0f);
+			for (const MetaHumanTrack &track : clip.tracks)
+			{
+				const auto target = shapes + static_cast<std::size_t>(std::distance(
+				                                 controls.begin(), controls.find(track.control)));
+				for (std::size_t key = 0; key < times.size(); ++key)
+					weights[(key * names.size()) + target] = Sample(track, times[key]);
+			}
+
+			// glTF requires an animation's input's bounds.
+			const std::size_t input =
+			    Add(std::span<const float>{times}, fastgltf::AccessorType::Scalar,
+			        fastgltf::ComponentType::Float);
+			auto min = fastgltf::AccessorBoundsArray::ForType<double>(1);
+			auto max = fastgltf::AccessorBoundsArray::ForType<double>(1);
+			min.data<double>()[0] = double{times.front()};
+			max.data<double>()[0] = double{times.back()};
+			m_asset.accessors[input].min = std::move(min);
+			m_asset.accessors[input].max = std::move(max);
+			const std::size_t output =
+			    Add(std::span<const float>{weights}, fastgltf::AccessorType::Scalar,
+			        fastgltf::ComponentType::Float);
+			fastgltf::Animation animation{};
+			animation.name = clip.name;
+			animation.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
+			animation.channels.push_back({0, mesh, fastgltf::AnimationPath::Weights});
+			m_asset.animations.push_back(std::move(animation));
+		}
+	}
+
+
 	std::vector<std::byte> Export(const std::string &name)
 	{
 		const std::size_t meshNodes = m_asset.nodes.size();
@@ -404,6 +558,17 @@ class Builder
 		m_asset.buffers.push_back(std::move(buffer));
 		m_asset.scenes.push_back({{m_asset.nodes.size() - 1}, name});
 		m_asset.defaultScene = 0;
+
+		// Each mesh's targets' names in its extras.
+		for (const std::vector<std::string> &names : m_targetNames)
+		{
+			std::string &extras = m_meshExtras.emplace_back();
+			for (const std::string &target : names)
+				extras += std::format(
+				    "{}{}", extras.empty() ? "{\"targetNames\":[" : ",", JsonString(target));
+			if (!extras.empty())
+				extras += "]}";
+		}
 
 		fastgltf::Exporter exporter;
 		exporter.setUserPointer(&m_meshExtras);
@@ -604,14 +769,14 @@ class Builder
 			bound.insert(key);
 		}
 
-		std::string extras;
-		AddTargets(file, mesh, scale, positionOf, primitive, extras, refuse);
+		std::vector<std::string> targetNames;
+		AddTargets(file, mesh, scale, positionOf, primitive, targetNames, refuse);
 
 		fastgltf::Mesh gltfMesh{};
 		gltfMesh.name = name;
 		gltfMesh.primitives.push_back(std::move(primitive));
 		m_asset.meshes.push_back(std::move(gltfMesh));
-		m_meshExtras.push_back(std::move(extras));
+		m_targetNames.push_back(std::move(targetNames));
 
 		fastgltf::Node node{};
 		node.name = name;
@@ -622,11 +787,11 @@ class Builder
 
 
 	// Each blend shape as a sparse target over the layouts, a position's delta moving every layout on
-	// it, and the targets' names in extras.
+	// it, and the targets' names.
 	template <typename Refuse>
 	void AddTargets(
 	    const Dna &file, std::uint16_t mesh, float scale, dna::ConstArrayView<std::uint32_t> positionOf,
-	    fastgltf::Primitive &primitive, std::string &extras, const Refuse &refuse)
+	    fastgltf::Primitive &primitive, std::vector<std::string> &names, const Refuse &refuse)
 	{
 		const dna::Reader &reader = *file;
 		const std::uint16_t targetCount = reader.getBlendShapeTargetCount(mesh);
@@ -647,7 +812,6 @@ class Builder
 				layouts[filled[positionOf[layout]]++] = layout;
 		}
 
-		extras = "{\"targetNames\":[";
 		const std::uint16_t channelCount = reader.getBlendShapeChannelCount();
 		for (std::uint16_t target = 0; target < targetCount; ++target)
 		{
@@ -655,7 +819,7 @@ class Builder
 			if (channel >= channelCount)
 				throw refuse(std::format("blend shape {} names a channel it lacks", target));
 			const std::string name{Text(reader.getBlendShapeChannelName(channel))};
-			extras += std::format("{}{}", target == 0 ? "" : ",", JsonString(name));
+			names.push_back(name);
 
 			const auto vertices = reader.getBlendShapeTargetVertexIndices(mesh, target);
 			const auto xs = reader.getBlendShapeTargetDeltaXs(mesh, target);
@@ -709,12 +873,12 @@ class Builder
 			Bound(m_asset.accessors.size() - 1, low, high);
 			primitive.targets.push_back({{"POSITION", m_asset.accessors.size() - 1}});
 		}
-		extras += "]}";
 	}
 
 	std::string m_path;
 	fastgltf::Asset m_asset;
 	std::vector<std::byte> m_bytes;
+	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::string> m_meshExtras;
 	std::vector<Joint> m_joints;
 	std::map<std::string, std::size_t, std::less<>> m_jointNodes;
@@ -734,7 +898,7 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 		throw Error(path, std::format("it is not YAML ({})", error.what()));
 	}
 	if (!root.IsMap())
-		throw Error(path, "it is not a map of body, head and materials");
+		throw Error(path, "it is not a map of body, head, materials and clips");
 	MetaHumanSource source;
 	const auto string = [&](const YAML::Node &node, std::string_view what)
 	{
@@ -757,9 +921,21 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 				source.materials[string(material.first, "material's mesh")] =
 				    string(material.second, "material's name");
 		}
+		else if (key == "clips")
+		{
+			// A key a clip or a track lacks reads as a node yaml-cpp throws for.
+			try
+			{
+				source.clips = ReadClips(entry.second, path);
+			}
+			catch (const YAML::Exception &)
+			{
+				throw Error(path, "its clips are not each a name and a list of tracks");
+			}
+		}
 		else
 			throw Error(
-			    path, std::format("it has a key {}, which is not body, head or materials", key));
+			    path, std::format("it has a key {}, which is not body, head, materials or clips", key));
 	}
 	if (source.body.empty() || source.head.empty())
 		throw Error(path, "it names no body or no head");
@@ -789,15 +965,33 @@ std::vector<std::byte> MetaHumanGlb(
 		meshMaterials.emplace(mesh, materialIndices.at(material));
 
 	std::set<std::string> bound;
+	std::size_t headMesh = 0;
 	for (const Dna *pFile : {&body, &head})
 	{
 		const float scale =
 		    (*pFile)->getTranslationUnit() == dna::TranslationUnit::cm ? kMetresPerCentimetre : 1.0f;
+		headMesh = builder.MeshCount();
 		builder.AddMeshes(*pFile, builder.AddJoints(*pFile, scale), scale, meshMaterials, bound);
 	}
 	for (const auto &[mesh, material] : source.materials)
 		if (!bound.contains(mesh))
 			throw Error(path, std::format("it binds {} to {}, a mesh neither DNA has", material, mesh));
+
+	// The clips' controls are the DNAs' raw controls, on the head's first mesh, its finest.
+	std::set<std::string, std::less<>> controls;
+	for (const Dna *pFile : {&body, &head})
+		for (std::uint16_t control = 0; control < (*pFile)->getRawControlCount(); ++control)
+			controls.emplace(Text((*pFile)->getRawControlName(control)));
+	for (const MetaHumanClip &clip : source.clips)
+		for (const MetaHumanTrack &track : clip.tracks)
+			if (!controls.contains(track.control))
+				throw Error(
+				    path,
+				    std::format(
+				        "its clip {} keys {}, a control neither DNA has", clip.name, track.control));
+	if (!source.clips.empty() && headMesh == builder.MeshCount())
+		throw Error(path, std::format("its clips key a head with no mesh: {}", source.head));
+	builder.AddClips(headMesh, source.clips);
 	return builder.Export(
 	    fs::path{path}.filename().string().substr(
 	        0, fs::path{path}.filename().string().size() - kMetaHumanExtension.size()));

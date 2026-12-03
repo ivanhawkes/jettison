@@ -8,8 +8,10 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Pose.h>
 
 namespace Jettison::Animation
@@ -74,8 +76,10 @@ struct SkeletonComponent
 // Shape weights the game's code sets by name (a morph target's, Geometry::GltfFile::TargetNames), over
 // what the rig's clip or its rest gives, on every mesh node of the rig with a shape of that name; a
 // mesh without the name ignores it. A wrinkle region's name with Geometry::kWrinkleShapePrefix before
-// it (wrinkle.forehead) is added to that region's weight instead, over its own channel's. While it is
-// set, the rig is posed every frame. Presentation's, set by the game each run: no scene file holds it.
+// it (wrinkle.forehead) is added to that region's weight instead, over its own channel's, and a
+// control's with Geometry::kControlShapePrefix before it (ctrl.CTRL_expressions.jawOpen) sets that
+// control of the entity's control rigs (ControlRigComponent) over its channel's. While it is set, the
+// rig is posed every frame. Presentation's, set by the game each run: no scene file holds it.
 struct ShapeWeightsComponent
 {
 	std::map<std::string, float, std::less<>> weights;
@@ -205,5 +209,70 @@ struct AnimationControlComponent
 	bool started{false};
 	std::vector<ControlLayer> layers;
 	std::vector<ControlShape> shapes;
+};
+
+// A rig's control rig's value, mesh node and shape: what a control's channel or a shape of the control
+// rig is on the rig it drives, by their places (BoundControlRig).
+struct ControlRigShape
+{
+	std::size_t index{};
+	std::size_t mesh{};
+	std::size_t shape{};
+};
+
+// A rig's node no joint of a control rig names.
+inline constexpr std::size_t kNoNode = std::numeric_limits<std::size_t>::max();
+
+// One of a character's control rigs (docs/characters.md, "RigLogic in the engine"): its state, and
+// where on the rig it drives its controls are keyed and its joints, shapes and maps go, by name
+// (Animation::BindControlRig).
+struct BoundControlRig
+{
+	ControlRigState state;
+
+	// The revision of the rig file the state was made from, by the resource manager's count.
+	std::uint32_t revision{0};
+
+	// Each control with a channel, the shape ctrl.<control> (Geometry::kControlShapePrefix), on the
+	// first mesh node that has one: the control, the mesh node and the shape.
+	std::vector<ControlRigShape> channels;
+
+	// For each of its joints (ControlRig::Joints), the rig's node of its name, or kNoNode.
+	std::vector<std::size_t> nodes;
+
+	// Each of its shapes on each mesh node with a shape of its name.
+	std::vector<ControlRigShape> shapes;
+
+	// Each of its maps a mesh node's wrinkle region is named for, and the region as a set value names
+	// it, wrinkle.<region> (ShapeWeightsComponent).
+	std::vector<std::pair<std::size_t, std::string>> regions;
+};
+
+// A character's control rigs, evaluated in order each frame after its layers (Animation::PoseRig): a
+// MetaHuman's body's and then its head's. Presentation's, made by the scene's update once its model's
+// rigs are in; no scene file holds it.
+struct ControlRigComponent
+{
+	// Moved, not copied, as its states are; said so, since a vector of them looks copyable.
+	ControlRigComponent() = default;
+
+	ControlRigComponent(const ControlRigComponent &) = delete;
+
+	ControlRigComponent &operator=(const ControlRigComponent &) = delete;
+
+	ControlRigComponent(ControlRigComponent &&) noexcept = default;
+
+	ControlRigComponent &operator=(ControlRigComponent &&) noexcept = default;
+
+	~ControlRigComponent() = default;
+
+	std::vector<BoundControlRig> rigs;
+
+	// The level of detail they evaluate at, 0 the finest; the game's to set.
+	std::uint16_t level{0};
+
+	// The scene's: the model and the revision of its rig they were bound to.
+	std::string model;
+	std::uint32_t revision{0};
 };
 } // namespace Jettison::Animation

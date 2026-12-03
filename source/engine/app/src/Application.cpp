@@ -33,6 +33,7 @@
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
+#include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Assert.h>
@@ -690,7 +691,8 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "shape",
 	    "Sets a shape's weight by its name on the scene's entity of that id, over what its clip gives, "
-	    "or gives it back to the clip: shape <entity> <name> <weight> | off",
+	    "or gives it back to the clip, a control rig's control as ctrl.<control>: "
+	    "shape <entity> <name> <weight> | off",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
 	    { SetShapeWeight(arguments); });
 	m_console.RegisterCommand(
@@ -848,8 +850,9 @@ void Application::RegisterFrameSystems()
 	     Access::Of<TransformComponent, ParentComponent, MeshComponent>()
 	         .Writing<
 	             RotationAnimationComponent, AnimationPlayerComponent,
-	             Animation::AnimationLayersComponent, RigComponent, SkeletonComponent,
-	             Scene::ClipPlayerComponent, Scene::NodePoseComponent, WorldTransformComponent>(),
+	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
+	             SkeletonComponent, Scene::ClipPlayerComponent, Scene::NodePoseComponent,
+	             WorldTransformComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -1274,6 +1277,7 @@ void Application::InitResources()
 	Animation::RegisterClipFileLoader(*m_pResources);
 	Animation::RegisterControlFileLoader(*m_pResources);
 	Animation::RegisterBlendSpaceLoader(*m_pResources);
+	Animation::RegisterControlRigLoader(*m_pResources);
 
 	// Its failure is a Host::StartupError, which names the phase and the source it was reading.
 	// The session runs the mods' scripts, as the game's server does.

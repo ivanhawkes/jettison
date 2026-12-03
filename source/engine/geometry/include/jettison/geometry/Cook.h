@@ -71,7 +71,8 @@ struct LibraryMaterial
 // targets' positions, normals and tangents remapped with the vertices, read whole where the source's
 // are sparse, on every level, with tangent deltas by MikkTSpace for a target with none where the mesh
 // has tangents, and its weights and target names (GltfFile::TargetNames) kept, but that a wrinkle
-// region's own channel (kWrinkleShapePrefix) keeps none of its deltas, its target zeros with no view;
+// region's own channel (kWrinkleShapePrefix) and a control (kControlShapePrefix) keep none of their
+// deltas, each target zeros with no view;
 // its wrinkle regions (GltfFile::WrinkleRegions) kept; each clip's events and velocity
 // (GltfFile::Marks) kept, or clips' in their place; its sets by role, each
 // texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips, materials, textures

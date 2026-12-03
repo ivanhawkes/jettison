@@ -36,7 +36,10 @@
 #include "MetaHuman.h"
 #include "Texture.h"
 #include "Watch.h"
+#include <jettison/animation/Components.h>
 #include <jettison/animation/ControlRig.h>
+#include <jettison/animation/Playback.h>
+#include <jettison/animation/RigLoader.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
@@ -2164,6 +2167,62 @@ TEST_CASE(
 	    Read(output / "person.head.rig"));
 }
 
+TEST_CASE("A MetaHuman's clips of controls cook to channels on its head, which drive its rig")
+{
+	const Fixture fixture{"metahuman-clips"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(
+	    person,
+	    "clips:\n  - name: talk\n    tracks:\n      - control: CTRL_expressions.jawOpen\n"
+	    "        times: [0, 1]\n        values: [0, 1]\n",
+	    WriteJawRig);
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.empty());
+	const fs::path output = fixture.output / "models" / "person";
+	const Animation::Rig rig =
+	    Animation::ReadGltfRig(*Animation::ModelFile::Parse(Read(output / "person.glb"), "person.glb"));
+	const auto named = [&](std::string_view name)
+	{
+		return static_cast<std::size_t>(std::ranges::find(rig.nodeNames, name) - rig.nodeNames.begin());
+	};
+	const auto head =
+	    std::ranges::find(rig.meshes, named("head_lod0_mesh"), &Animation::RigMesh::nodeIndex);
+	REQUIRE(head != rig.meshes.end());
+	CHECK(head->shapes == std::vector<std::string>{"jaw_open", "ctrl.CTRL_expressions.jawOpen"});
+	REQUIRE(Animation::FindClip(rig.clips, "talk") != nullptr);
+
+	// Halfway through talk, jawOpen at 0.5 lowers j1 a centimetre from its 5 cm over the pelvis, and
+	// weighs jaw_open half.
+	Animation::ControlRigComponent controlRigs;
+	controlRigs.rigs.push_back(
+	    Animation::BindControlRig(
+	        rig, Animation::ControlRig::Read(Read(output / "person.head.rig"), "person.head.rig"), 1));
+	Animation::AnimationPlayerComponent player;
+	player.clipName = "talk";
+	Animation::SkeletonComponent skeleton;
+	Animation::PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.5f, skeleton, nullptr, &controlRigs);
+	CHECK(skeleton.pose.nodes[named("j1")].translation.y == doctest::Approx(0.04f));
+	const auto mesh = static_cast<std::size_t>(head - rig.meshes.begin());
+	CHECK(skeleton.meshes[mesh].weights[0] == doctest::Approx(0.5f));
+
+	// A control neither DNA has, and a track whose times fall back, are refused.
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: talk\n    tracks:\n"
+	    "      - {control: CTRL_expressions.wink, times: [0], values: [1]}\n");
+	CHECK(Mentions(fixture.Run().refusals, "keys CTRL_expressions.wink, a control neither DNA has"));
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: talk\n    tracks:\n"
+	    "      - {control: CTRL_expressions.jawOpen, times: [1, 0], values: [0, 1]}\n");
+	CHECK(Mentions(fixture.Run().refusals, "not negative and rising"));
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - tracks: []\n");
+	CHECK(Mentions(fixture.Run().refusals, "its clips are not each a name and a list of tracks"));
+}
+
+
 TEST_CASE(
     "A MetaHuman's levels cook to a group of nodes each, with a skin of the joints its level lists")
 {
@@ -2236,7 +2295,7 @@ TEST_CASE(
 	CHECK(weights[at][3] == 0.0f);
 
 	// The same files give the same bytes.
-	const Cook::MetaHumanSource source{"person-body.dna", "person-head.dna", {{"head", "panel"}}};
+	const Cook::MetaHumanSource source{"person-body.dna", "person-head.dna", {{"head", "panel"}}, {}};
 	CHECK(
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml") ==
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml"));

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <jettison/core/Assert.h>
+#include <jettison/resource/ResourceManager.h>
 
 namespace Jettison::Animation
 {
@@ -86,9 +87,10 @@ void CheckRig(const dna::BinaryStreamReader &reader, const std::string &path)
 		return std::runtime_error(
 		    std::format("{}: it is not a rig RigLogic can evaluate: {}", path, what));
 	};
-	const std::size_t levels = reader.getLODCount();
+	// The library's own counts, so the loops over them count in the same type.
+	const std::uint16_t levels = reader.getLODCount();
 	const std::size_t raw = reader.getRawControlCount();
-	const std::size_t joints = reader.getJointCount();
+	const std::uint16_t joints = reader.getJointCount();
 	const std::size_t poseControls = reader.getRBFPoseControlCount();
 	const std::size_t inputs = raw + reader.getPSDCount() + poseControls;
 	if (levels == 0)
@@ -173,8 +175,8 @@ void CheckRig(const dna::BinaryStreamReader &reader, const std::string &path)
 		throw refuse("its animated maps' mapping");
 	checkLevels(reader.getAnimatedMapLODs(), mapsIn.size(), "animated maps", true);
 
-	const std::size_t poses = reader.getRBFPoseCount();
-	const std::size_t solvers = reader.getRBFSolverCount();
+	const std::uint16_t poses = reader.getRBFPoseCount();
+	const std::uint16_t solvers = reader.getRBFSolverCount();
 	for (std::uint16_t level = 0; level < levels && solvers > 0; ++level)
 		if (!Within(reader.getRBFSolverIndicesForLOD(level), solvers))
 			throw refuse(std::format("level {}'s RBF solvers", level));
@@ -403,10 +405,15 @@ ControlRigState::ControlRigState(std::shared_ptr<const ControlRig> pRig)
 	const ControlRig::Impl &rig = *m_pImpl->pRig->m_pImpl;
 	m_pImpl->pInstance = pma::makeScoped<rl4::RigInstance>(rig.pRigLogic.get());
 	m_pImpl->zeros.assign(std::max(rig.shapes.size(), rig.maps.size()), 0.0f);
-	for (const std::size_t control : rig.quaternionWs)
-		m_pImpl->pInstance->setRawControl(static_cast<std::uint16_t>(control), 1.0f);
+	ResetControls();
 	SetLevel(0);
 }
+
+
+ControlRigState::ControlRigState(ControlRigState &&) noexcept = default;
+
+
+ControlRigState &ControlRigState::operator=(ControlRigState &&) noexcept = default;
 
 
 ControlRigState::~ControlRigState() = default;
@@ -429,6 +436,16 @@ float ControlRigState::Control(std::size_t control) const
 {
 	JETTISON_ASSERT(control < m_pImpl->pRig->Controls().size());
 	return m_pImpl->pInstance->getRawControl(static_cast<std::uint16_t>(control));
+}
+
+
+void ControlRigState::ResetControls()
+{
+	const ControlRig::Impl &rig = *m_pImpl->pRig->m_pImpl;
+	for (std::size_t control = 0; control < rig.controls.size(); ++control)
+		m_pImpl->pInstance->setRawControl(static_cast<std::uint16_t>(control), 0.0f);
+	for (const std::size_t control : rig.quaternionWs)
+		m_pImpl->pInstance->setRawControl(static_cast<std::uint16_t>(control), 1.0f);
 }
 
 
@@ -498,5 +515,16 @@ std::span<const float> ControlRigState::MapWeights() const
 	if (weights.size() != maps)
 		return {m_pImpl->zeros.data(), maps};
 	return {weights.data(), weights.size()};
+}
+
+
+void RegisterControlRigLoader(Resource::ResourceManager &resources)
+{
+	resources.RegisterLoader(
+	    Resource::Loader<ControlRigFile>{
+	        [](std::span<const std::byte> bytes, std::string_view path)
+	        { return std::make_unique<ControlRigFile>(ControlRig::Read(bytes, std::string{path})); },
+	        {},
+	        {}});
 }
 } // namespace Jettison::Animation

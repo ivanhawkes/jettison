@@ -102,6 +102,12 @@ jettison_use_content(belt_benchmark jettison_test_content)
 set_property(TARGET belt_benchmark PROPERTY FOLDER "Test")
 target_link_libraries(belt_benchmark PRIVATE Jettison::App Jettison::Physics jettison_warnings)
 
+# The control rig benchmark (J81): a MetaHuman's rig, read from outside the repository, evaluated a
+# frame for one head and for many on the worker pool.
+add_executable(control_rig_benchmark control_rig_benchmark.cpp)
+set_property(TARGET control_rig_benchmark PROPERTY FOLDER "Test")
+target_link_libraries(control_rig_benchmark PRIVATE Jettison::Animation Jettison::Jobs jettison_warnings)
+
 # Devtools alone, as Manifest's terminal tool links it: no Vulkan loader or GLFW among its NEEDED,
 # and it runs with neither mapped (Manifest's runtime distribution contract, R06).
 add_executable(devtools_alone devtools_alone.cpp)

@@ -12,6 +12,7 @@
 #include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ControlFile.h>
+#include <jettison/animation/ControlRig.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/Sequence.h>
 
@@ -42,8 +43,11 @@ struct ClipEventFired
 // SkeletonComponent, and the renderer does not draw it, since the rig is what places the mesh within
 // its file. A clip the rig does not have is reported once, and the model is posed at rest. A blend
 // space a model's player, layer or control file names is loaded likewise and played at the entity's
-// Animation::LocomotionComponent, a still one for none, the rest until it is in. A model's
-// clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
+// Animation::LocomotionComponent, a still one for none, the rest until it is in. A model with
+// control rigs beside it, <name>.body.rig and <name>.head.rig for <name>.glb (Animation::ControlRig),
+// loads them likewise, and once they and its rig are in each entity drawing it has them bound to its
+// rig (Animation::ControlRigComponent) and driven each frame on the workers, after its layers. A
+// model's clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
 // (Animation::kHoldTagEvent), which its control reads the next frame. Last, each entity of a layer
 // the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
 class SceneUpdateSystem
@@ -97,6 +101,12 @@ class SceneUpdateSystem
 	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
 	mutable std::map<std::string, Resource::ResourceHandle<Animation::BlendSpace>, std::less<>>
 	    m_blendSpaces;
+
+	// Each rigged model's control rigs, by the model's path: its body's and then its head's, those of
+	// the two beside it (Animation::kBodyRigExtension), none for most models; held likewise.
+	mutable std::map<
+	    std::string, std::vector<Resource::ResourceHandle<Animation::ControlRigFile>>, std::less<>>
+	    m_controlRigs;
 };
 
 // The presentation phase's camera rigs: each OrbitCameraComponent follows its target's world

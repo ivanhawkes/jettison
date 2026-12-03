@@ -24,6 +24,7 @@
 #include "MetaHuman.h"
 #include "Settings.h"
 #include "Texture.h"
+#include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
@@ -925,8 +926,8 @@ class TreeCook
 				     WithExtension(model, kMeshletsOutputExtension)}};
 				if (IsMetaHuman(path))
 					source.outputs.insert(
-					    source.outputs.end(), {WithExtension(model, kHeadRigExtension),
-					                           WithExtension(model, kBodyRigExtension)});
+					    source.outputs.end(), {WithExtension(model, Animation::kHeadRigExtension),
+					                           WithExtension(model, Animation::kBodyRigExtension)});
 			}
 			else if (HasExtension(path, kImageExtensions))
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};

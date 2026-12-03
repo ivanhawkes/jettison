@@ -216,6 +216,10 @@ class ResourceManager
 		ReleaseRaw(typeid(T), Raw(handle));
 	}
 
+	// Whether a mount has a file at the virtual path: for a file that may stand beside another or not,
+	// as a model's control rigs do.
+	bool Exists(std::string_view virtualPath) const;
+
 	// Resources of every type that are loading for the first time: neither ready nor failed yet. A
 	// reload in flight is not counted, since the resource still has its last value to show. What a
 	// game waits on before a scene it changes to is shown.

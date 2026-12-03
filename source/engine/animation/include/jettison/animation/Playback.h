@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -130,13 +131,29 @@ void RunControl(
 // The rig's pose this frame (docs/characters.md, "Poses, cross-fades and layers"): the player's,
 // when there is one, laid over the rest, then the control's layers' over that in order, then the
 // game's layers' (ApplyLayer), each player advanced by frameTime (PosePlayer), and the control's
-// shapes mixed over them by how much it holds each, into skeleton.pose; and from it the mesh poses
-// (Rig::MeshPoses), shapeWeights' over the layers', the control's wrinkle regions added to them. The
+// shapes mixed over them by how much it holds each, into skeleton.pose; then the control rigs', if
+// given (below); and from it the mesh poses (Rig::MeshPoses), shapeWeights' over the layers', the
+// control's and the control rigs' wrinkle regions added to them. The
 // events its players crossed are skeleton.events, in the order played: the player's, then each
 // layer's, a layer of no weight's none. Its players' blend spaces are played by blends, if given, and
 // as not loaded if not. Throws as MeshPoses does.
+//
+// Each control rig (docs/characters.md, "RigLogic in the engine"), in order, at controlRigs' level:
+// its controls from their channels where the pose covers them and where they start elsewhere, with
+// shapeWeights' ctrl.<control> over them, evaluated (ControlRigState::Evaluate); the joints it drives
+// set on the pose, its shapes' weights on the mesh nodes' of their names, each covered, and its maps'
+// weights added to the wrinkle regions named for them as a set value is (wrinkle.<region>). The same to
+// the bit for the same pose and controls, whatever other characters do and on whatever thread.
 void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
-    SkeletonComponent &skeleton, const BlendInputs *pBlends = nullptr);
+    SkeletonComponent &skeleton, const BlendInputs *pBlends = nullptr,
+    ControlRigComponent *pControlRigs = nullptr);
+
+// The control rig on the rig it drives, by name (docs/characters.md, "RigLogic in the engine"): each
+// control's channel, ctrl.<control>, the first mesh node's with one; each joint's node of its name;
+// each shape on every mesh node with one of its name; and each map a wrinkle region of a mesh node is
+// named for. What either has that the other lacks is left out. revision is the rig file's.
+BoundControlRig BindControlRig(
+    const Rig &rig, std::shared_ptr<const ControlRig> pControlRig, std::uint32_t revision);
 } // namespace Jettison::Animation

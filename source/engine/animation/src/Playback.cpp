@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
 
 #include <glm/gtc/constants.hpp>
 
@@ -216,6 +219,49 @@ void Start(ControlFade &fade, float to, float length)
 void Advance(ControlFade &fade, float frameTime)
 {
 	fade.left = std::max(fade.left - frameTime, 0.0f);
+}
+
+
+// One control rig driven over the pose (PoseRig).
+void DriveControlRig(
+    BoundControlRig &bound, std::uint16_t level, const ShapeWeightsComponent *pShapeWeights, Pose &pose,
+    const auto &addRegion)
+{
+	ControlRigState &state = bound.state;
+	state.ResetControls();
+	for (const ControlRigShape &channel : bound.channels)
+		if (pose.weightCover[channel.mesh][channel.shape] > 0.0f)
+			state.SetControl(channel.index, pose.weights[channel.mesh][channel.shape]);
+	if (pShapeWeights != nullptr)
+		for (const auto &[name, weight] : pShapeWeights->weights)
+			if (name.starts_with(Geometry::kControlShapePrefix))
+				if (const auto control = state.Rig().FindControl(
+				        std::string_view{name}.substr(Geometry::kControlShapePrefix.size())))
+					state.SetControl(*control, weight);
+	if (state.Level() != level)
+		state.SetLevel(level);
+	state.Evaluate();
+
+	for (const DrivenJoint &joint : state.Joints())
+	{
+		const std::size_t node = bound.nodes[joint.joint];
+		if (node == kNoNode)
+			continue;
+		RigNode &posed = pose.nodes[node];
+		posed.translation = joint.translation;
+		posed.rotation = joint.rotation;
+		posed.scale = joint.scale;
+		pose.nodeCover[node] = 1.0f;
+	}
+	const std::span<const float> shapes = state.ShapeWeights();
+	for (const ControlRigShape &shape : bound.shapes)
+	{
+		pose.weights[shape.mesh][shape.shape] = shapes[shape.index];
+		pose.weightCover[shape.mesh][shape.shape] = 1.0f;
+	}
+	const std::span<const float> maps = state.MapWeights();
+	for (const auto &[map, region] : bound.regions)
+		addRegion(region, maps[map]);
 }
 } // namespace
 
@@ -549,7 +595,7 @@ void RunControl(
 void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
-    SkeletonComponent &skeleton, const BlendInputs *pBlends)
+    SkeletonComponent &skeleton, const BlendInputs *pBlends, ControlRigComponent *pControlRigs)
 {
 	rig.RestPose(skeleton.pose);
 	skeleton.events.clear();
@@ -574,39 +620,93 @@ void PoseRig(
 	if (pLayers != nullptr)
 		for (AnimationLayer &layer : pLayers->layers)
 			lay(layer);
-	if (pControl == nullptr)
-	{
-		rig.MeshPoses(skeleton.pose, skeleton.meshes, pShapeWeights);
-		return;
-	}
 
-	// A wrinkle region's set value is added to its weight as MeshPoses weighs it, so the control's go
-	// in with the game's; a shape's is mixed into the pose, under the game's.
+	// A wrinkle region's set value is added to its weight as MeshPoses weighs it, so the control's and
+	// the control rigs' go in with the game's; a shape's is mixed into the pose, under the game's.
 	ShapeWeightsComponent withRegions;
 	bool regions = false;
-	for (const ControlShape &shape : pControl->shapes)
+	const auto addRegion = [&](const std::string &name, float weight)
 	{
-		const float amount = Value(shape.amount);
-		if (!(amount > 0.0f))
-			continue;
-		const float value = Value(shape.value);
-		if (shape.name.starts_with(Geometry::kWrinkleShapePrefix))
+		if (!regions && pShapeWeights != nullptr)
+			withRegions = *pShapeWeights;
+		regions = true;
+		withRegions.weights[name] += weight;
+	};
+	if (pControl != nullptr)
+		for (const ControlShape &shape : pControl->shapes)
 		{
-			if (!regions && pShapeWeights != nullptr)
-				withRegions = *pShapeWeights;
-			regions = true;
-			withRegions.weights[shape.name] += value * amount;
-			continue;
-		}
-		for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
-			if (const auto found = std::ranges::find(rig.meshes[mesh].shapes, shape.name);
-			    found != rig.meshes[mesh].shapes.end())
+			const float amount = Value(shape.amount);
+			if (!(amount > 0.0f))
+				continue;
+			const float value = Value(shape.value);
+			if (shape.name.starts_with(Geometry::kWrinkleShapePrefix))
 			{
-				float &weight = skeleton.pose.weights[mesh][static_cast<std::size_t>(
-				    found - rig.meshes[mesh].shapes.begin())];
-				weight = amount >= 1.0f ? value : glm::mix(weight, value, amount);
+				addRegion(shape.name, value * amount);
+				continue;
 			}
-	}
+			for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
+				if (const auto found = std::ranges::find(rig.meshes[mesh].shapes, shape.name);
+				    found != rig.meshes[mesh].shapes.end())
+				{
+					float &weight = skeleton.pose.weights[mesh][static_cast<std::size_t>(
+					    found - rig.meshes[mesh].shapes.begin())];
+					weight = amount >= 1.0f ? value : glm::mix(weight, value, amount);
+				}
+		}
+	if (pControlRigs != nullptr)
+		for (BoundControlRig &bound : pControlRigs->rigs)
+			DriveControlRig(bound, pControlRigs->level, pShapeWeights, skeleton.pose, addRegion);
 	rig.MeshPoses(skeleton.pose, skeleton.meshes, regions ? &withRegions : pShapeWeights);
+}
+
+
+BoundControlRig BindControlRig(
+    const Rig &rig, std::shared_ptr<const ControlRig> pControlRig, std::uint32_t revision)
+{
+	const ControlRig &controlRig = *pControlRig;
+	BoundControlRig bound{ControlRigState{std::move(pControlRig)}, revision, {}, {}, {}, {}};
+
+	// Every mesh node's shapes by name, in the meshes' order.
+	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> shapes;
+	for (std::size_t mesh = 0; mesh < rig.meshes.size(); ++mesh)
+		for (std::size_t shape = 0; shape < rig.meshes[mesh].shapes.size(); ++shape)
+			shapes[rig.meshes[mesh].shapes[shape]].emplace_back(mesh, shape);
+	std::string channel{Geometry::kControlShapePrefix};
+	for (std::size_t control = 0; control < controlRig.Controls().size(); ++control)
+	{
+		channel.resize(Geometry::kControlShapePrefix.size());
+		channel += controlRig.Controls()[control];
+		if (const auto found = shapes.find(channel); found != shapes.end())
+			bound.channels.push_back(
+			    {control, found->second.front().first, found->second.front().second});
+	}
+	for (std::size_t shape = 0; shape < controlRig.Shapes().size(); ++shape)
+		if (const auto found = shapes.find(controlRig.Shapes()[shape]); found != shapes.end())
+			for (const auto &[mesh, at] : found->second)
+				bound.shapes.push_back({shape, mesh, at});
+
+	std::unordered_map<std::string_view, std::size_t> nodes;
+	for (std::size_t node = 0; node < rig.nodeNames.size(); ++node)
+		if (!rig.nodeNames[node].empty())
+			nodes.try_emplace(rig.nodeNames[node], node);
+	for (const std::string &joint : controlRig.Joints())
+	{
+		const auto found = nodes.find(joint);
+		bound.nodes.push_back(found != nodes.end() ? found->second : kNoNode);
+	}
+
+	for (std::size_t map = 0; map < controlRig.Maps().size(); ++map)
+	{
+		const std::string &name = controlRig.Maps()[map];
+		if (std::ranges::any_of(
+		        rig.meshes,
+		        [&](const RigMesh &mesh)
+		        {
+			        return std::ranges::find(mesh.regions, name, &RigRegion::name) !=
+			               mesh.regions.end();
+		        }))
+			bound.regions.emplace_back(map, std::string{Geometry::kWrinkleShapePrefix} + name);
+	}
+	return bound;
 }
 } // namespace Jettison::Animation

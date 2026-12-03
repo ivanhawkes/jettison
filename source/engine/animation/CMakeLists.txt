@@ -32,6 +32,7 @@ jettison_add_module(animation
 		src/RigLoader.cpp
 	TESTS
 		tests/AnimationTests.cpp
+		tests/ControlRigFixture.h
 		tests/ControlRigTests.cpp
 	PUBLIC_LIBRARIES
 		glm

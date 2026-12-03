@@ -13,25 +13,39 @@ namespace Jettison::Cook
 // MetaHuman from its DNA"), cooked as a model is, to <name>.glb.
 inline constexpr std::string_view kMetaHumanExtension = ".metahuman.yaml";
 
-// Its head's and its body's rigs (MetaHumanRig), written beside its model, <name>.head.rig and
-// <name>.body.rig, which the engine finds by the model's name.
-inline constexpr std::string_view kHeadRigExtension = ".head.rig";
+// A control a MetaHuman's clip keys, by its raw control's name (CTRL_expressions.jawOpen): its times in
+// seconds and its value at each, between which it moves linearly.
+struct MetaHumanTrack
+{
+	std::string control;
+	std::vector<float> times;
+	std::vector<float> values;
+};
 
-inline constexpr std::string_view kBodyRigExtension = ".body.rig";
+struct MetaHumanClip
+{
+	std::string name;
+	std::vector<MetaHumanTrack> tracks;
+};
 
 // What a MetaHuman's source file names: its body's and its head's DNA, by paths relative to it, and the
 // material each of its meshes binds, by the mesh's name in the DNA less its level (head for
-// head_lod0_mesh, eyeLeft, teeth, body), a mesh it does not name binding none.
+// head_lod0_mesh, eyeLeft, teeth, body), a mesh it does not name binding none; and its clips of
+// controls, keyed by hand until the controls are keyed in Blender (docs/characters.md, "RigLogic in
+// the engine").
 struct MetaHumanSource
 {
 	std::string body;
 	std::string head;
 	std::map<std::string, std::string, std::less<>> materials;
+	std::vector<MetaHumanClip> clips;
 };
 
-// Throws std::runtime_error naming path for text that is not YAML, a key other than body, head and
-// materials, a body or head that is missing or not a string, or materials that are not a map of
-// strings to strings.
+// Throws std::runtime_error naming path for text that is not YAML, a key other than body, head,
+// materials and clips, a body or head that is missing or not a string, materials that are not a map of
+// strings to strings, and clips that are not a list of clips each named once, whose tracks each name a
+// control once in the clip and give a value for each of its times, finite, the times not negative and
+// rising.
 MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &path);
 
 // The MetaHuman as a glTF binary, which the cook then takes as it takes any model: every level of
@@ -46,8 +60,12 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // influences, renormalised, a warning naming the mesh counting the vertices that had more (the cooked
 // vertex holds eight); its blend shapes, the mesh's own, as sparse morph targets, named in the mesh's
 // extras' targetNames by their DNA channels; a material a name its source binds, in name order,
-// carrying nothing but the name. The DNA's axes are converted to glTF's by the DNA library and its
-// centimetres to metres. The same files give the same bytes.
+// carrying nothing but the name; and its clips, each control they key a channel on the head's first
+// mesh, ctrl.<control> (Geometry::kControlShapePrefix), a target with no view after its shapes, in
+// name order, and each clip a weights channel on that mesh's node keying every target at every time
+// one of its tracks keys, linearly, its shapes at 0 and a control it does not key at 0. The DNA's axes
+// are converted to glTF's by the DNA library and its centimetres to metres. The same files give the
+// same bytes.
 //
 // Throws std::runtime_error naming path and the DNA for a DNA the library does not read (a version it
 // does not know among them), and for what the cook would read past or guess at: a joint named twice,
@@ -56,15 +74,17 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // coordinate or normal, a face's layout, an influence's joint, a blend shape's channel or vertex), a
 // face of fewer than three corners, a vertex with no influence or whose influences weigh nothing,
 // arrays of one vertex that differ in length, a shape that names a vertex twice, a value that is not
-// finite, a normal of no length, and a material its source names for a mesh neither DNA has.
+// finite, a normal of no length, a material its source names for a mesh neither DNA has, and a control
+// a clip keys that neither DNA has.
 std::vector<std::byte> MetaHumanGlb(
     const MetaHumanSource &source, const std::filesystem::path &directory, const std::string &path);
 
-// A MetaHuman DNA's rig, as the engine evaluates it with RigLogic (Animation::ControlRig): the DNA's
-// definition, behaviour, RBF solvers, twists and swings and joints' representations, in Epic's binary
-// DNA format, its axes converted to glTF's by the DNA library as MetaHumanGlb's are, and its
-// translations (the joints' neutral pose and its joint groups' translation rows) from centimetres to
-// metres; its rotations stay in the DNA's unit, which RigLogic reads. Its joints and shape channels
+// A MetaHuman DNA's rig, written beside its model as <name>.head.rig or <name>.body.rig
+// (Animation::kHeadRigExtension), as the engine evaluates it with RigLogic (Animation::ControlRig):
+// the DNA's definition, behaviour, RBF solvers, twists and swings and joints' representations, in
+// Epic's binary DNA format, its axes converted to glTF's by the DNA library as MetaHumanGlb's are, and
+// its translations (the joints' neutral pose and its joint groups' translation rows) from centimetres
+// to metres; its rotations stay in the DNA's unit, which RigLogic reads. Its joints and shape channels
 // are named as MetaHumanGlb names the model's. The same file gives the same bytes.
 //
 // Throws std::runtime_error naming path and the DNA (name) for a DNA the library does not read, one

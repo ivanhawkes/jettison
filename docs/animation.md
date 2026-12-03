@@ -117,6 +117,11 @@ their shapes' places, with their gains, in shape order, and its own channel, the
 `wrinkle.<region>`, if the mesh has one. A name under `wrinkle.` given to
 `ShapeWeightsComponent` is added to its region's weight rather than set over the channel's.
 
+**Control rigs** ([RigLogic in the engine](characters.md#riglogic-in-the-engine), J81b). A model with
+rigs beside it (a MetaHuman's) has them bound to each entity drawing it
+(`Animation::ControlRigComponent`), and `PoseRig` drives them after the layers. A name under `ctrl.`
+given to `ShapeWeightsComponent` sets that control over the clip's channel of the same name.
+
 Each frame, the update calls `Animation::PoseRig`, on the worker pool, each rig on one thread. It
 advances the entity's `AnimationPlayerComponent`, wrapping a looping clip and holding one that does
 not loop at its end, and samples its clip to a local pose, faded from the pose the player was in when
