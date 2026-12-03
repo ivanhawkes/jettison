@@ -810,6 +810,8 @@ void *operator new(std::size_t size)
 {
 	if (size >= gCountFrom.load(std::memory_order_relaxed))
 		gCounted.fetch_add(1, std::memory_order_relaxed);
+	// A replacement operator new can only be built on malloc, and owns what it returns.
+	// NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 	if (void *pMemory = std::malloc(size == 0 ? 1 : size))
 		return pMemory;
 	throw std::bad_alloc{};
@@ -818,12 +820,14 @@ void *operator new(std::size_t size)
 
 void operator delete(void *pMemory) noexcept
 {
+	// NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): new's malloc.
 	std::free(pMemory);
 }
 
 
-void operator delete(void *pMemory, std::size_t) noexcept
+void operator delete(void *pMemory, std::size_t /*size*/) noexcept
 {
+	// NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): new's malloc.
 	std::free(pMemory);
 }
 #endif
