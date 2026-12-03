@@ -911,8 +911,8 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 ### J81. RigLogic and DNA in the engine
 
-- **Progress.** 2026-12-03: J81a and J81b done ([J81a](history.md#j81a), [J81b](history.md#j81b)),
-  J81b split as below. Left: J81c to J81f.
+- **Progress.** 2026-12-03: J81a, J81b and J81c done ([J81a](history.md#j81a), [J81b](history.md#j81b),
+  [J81c](history.md#j81c)), J81b split as below. Left: J81d to J81f.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -934,9 +934,10 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     in `scripts/metahuman-check.sh`, a frame captured, which closes
     [J76](#j76-a-metahuman-through-the-pipeline); the CPU time a head a frame recorded on the 3900X,
     Release, for one head and for many on the workers.
-  - **J81c. The deform pass reading only what is weighed.** J76's finding: one weighed shape costs
-    what all 737 of Betty's head's do, as the pass reads every delta of a vertex. *Exit criterion:*
-    Betty's deform cost with RigLogic's few dozen shapes weighed recorded beside J76's 0.72 ms; the
+  - **J81c. The deform pass reading only what is weighed.** Done ([history](history.md#j81c)): the
+    morph deltas laid out by shape on the device and a draw's weighed shapes alone read. J76's finding:
+    one weighed shape cost what all 737 of Betty's head's do, as the pass read every delta of a vertex.
+    *Exit criterion, met ([its deform cost](#a-metahuman-from-its-dna)):* Betty's deform cost with RigLogic's few dozen shapes weighed recorded beside J76's 0.72 ms; the
     reference views unchanged.
   - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
     outside the gate; it needs values the user exports from Unreal ([waiting on
