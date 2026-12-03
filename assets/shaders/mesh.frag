@@ -33,9 +33,10 @@ const uint kSheenRoughnessTexture = 10u;
 const uint kAnisotropyTexture = 11u;
 const uint kTransmissionTexture = 12u;
 const uint kThicknessTexture = 13u;
-// The WRINKLES variant's maps and masks, each the first of its run (wrinkles.glsl).
+// The WRINKLES variant's maps, masks and colour maps, each the first of its run (wrinkles.glsl).
 const uint kWrinkleMapTexture = 16u;
 const uint kWrinkleMaskTexture = 19u;
+const uint kWrinkleColourTexture = 29u;
 #endif
 
 // The parameters, in the descriptor's order.
@@ -62,8 +63,8 @@ const uint kVolume = 12u;
 // The opaque surfaces as the opaque pass resolved them, with their mips (Renderer::RecordOpaqueCopy),
 // which the transmission variant, drawn refractive, reads what it lets through from.
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
-// The wrinkle map each wrinkle mask's regions crease, by mask: the wrinkleMasks parameter.
-const uint kWrinkleMaskMaps = 14u;
+// The masks each wrinkle map reads, as bits, by map: the wrinkleMasks parameter.
+const uint kWrinkleMapMasks = 14u;
 // Pre-integrated skin's: rgb the scattering radius by colour in metres, a the share that scatters.
 const uint kSkin = 15u;
 // The eye's (eye.glsl): x the iris's radius in texture coordinates, y in metres, z the cornea's
@@ -332,7 +333,8 @@ void main()
 		    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
 		    MaterialParameter(kNormalScale).x);
 
-	// The wrinkles of an instance that weighs any of its regions, their slopes over the base map's.
+	// The wrinkles of an instance that weighs any of its regions, their slopes and colours over the
+	// base maps'.
 	Wrinkles wrinkles = Wrinkles(vec3(0.0), normal, 0.0);
 	showWrinkles = (kVariants & kVariantWrinkles) != 0u && frame.counts.y == kDebugViewWrinkles;
 	if ((kVariants & kVariantWrinkles) != 0u && fragWrinkles != 0u &&
@@ -344,9 +346,10 @@ void main()
 			    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
 			    MaterialParameter(kNormalScale).x);
 		wrinkles = ReadWrinkles(
-		    fragWrinkles, kWrinkleMapTexture, kWrinkleMaskTexture, MaterialParameter(kWrinkleMaskMaps),
-		    fragNormal, fragTangent, baseSlope);
+		    fragWrinkles, kWrinkleMapTexture, kWrinkleMaskTexture, MaterialParameter(kWrinkleMapMasks),
+		    fragNormal, fragTangent, baseSlope, MaterialParameter(kNormalScale).x);
 		normal = wrinkles.normal;
+		baseTexel.rgb = WrinkleColour(wrinkles.weights, kWrinkleColourTexture, baseTexel.rgb);
 	}
 #endif
 	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * fragColor;

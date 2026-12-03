@@ -53,9 +53,10 @@ inline constexpr std::string_view kCollisionNodePrefix = "collision-";
 
 inline constexpr std::string_view kSocketNodePrefix = "socket-";
 
-// The most wrinkle regions a mesh has: a channel each of four masks (docs/characters.md, "Wrinkle
-// maps").
-inline constexpr std::size_t kMaxWrinkleRegions = 16;
+// The most wrinkle regions a mesh has: four, a mask's channels, for each mask a wrinkle map reads, at
+// most twelve such (docs/characters.md, "Wrinkle maps"). A MetaHuman's head has eleven, ten masks of
+// which one creases two maps (measured on Betty's, 2026-12-03); twelve are three palette matrices.
+inline constexpr std::size_t kMaxWrinkleRegions = 48;
 
 // The prefix of a morph target that is a wrinkle region's own channel, wrinkle.<region>: a shape key
 // with no deltas the artist keys on Blender's timeline, whose weight track glTF exports.
@@ -178,25 +179,25 @@ class GltfFile
 	// attribute whose count is not its primitive's, a mesh whose primitives have different numbers of
 	// targets, a mesh's or node's weights that are not one a target, target names (TargetNames) that
 	// are not strings, one a target, wrinkle regions (WrinkleRegions) more than kMaxWrinkleRegions,
-	// unnamed or named twice, whose drivers name a shape twice, a shape the mesh lacks or a wrinkle
-	// region's, or whose gains are not floats, a wrinkle.<region> target naming a region the mesh
-	// lacks, primitives that give the readers more than kMaxReadVertices vertices or kMaxReadIndices
-	// indices together, clips whose channels give the rig reader more than 16,777,216 keys together
-	// (each channel's sampler's times and values), any index naming what the file lacks, nodes that are
-	// not trees, a primitive whose attributes differ in count, and levels that are empty, whose finest
-	// error is not 0, that have an error past a float's range or less than the finer level's, or do not
-	// cover their mesh's primitives, and a level group (FindLevelGroups) that skips a level, repeats
-	// one, whose nodes differ in transform, or whose mesh another node draws, and a cooked file's
-	// groups (LevelGroups) that are not each at least two nodes in range, in no other group, each
-	// drawing a mesh of one level, with as many errors as nodes, the first 0, each within a float's
-	// range and none less than the one before, or that are not the groups its node names make, and a
-	// material's extras whose library material is not a string or is empty, or whose subsurface
-	// (Subsurface) has a weight outside 0 to 1, or a radius that is not three numbers, or a radius or
-	// scale that is negative or past a float's range, and a clip's extras whose events (Marks) are not
-	// each a name, not empty, to a time or a list of times, each finite, not negative and within a
-	// float's range, or whose velocity is not three finite numbers within a float's range. A file it
-	// returns can be read by fastgltf's accessor tools, as the type its use allows and at any index it
-	// holds, without reading outside its buffers.
+	// named twice, unnamed with drivers, whose drivers name a shape twice, a shape the mesh lacks or a
+	// wrinkle region's, or whose gains are not floats, a wrinkle.<region> target naming a region the
+	// mesh lacks, primitives that give the readers more than kMaxReadVertices vertices or
+	// kMaxReadIndices indices together, clips whose channels give the rig reader more than 16,777,216
+	// keys together (each channel's sampler's times and values), any index naming what the file lacks,
+	// nodes that are not trees, a primitive whose attributes differ in count, and levels that are
+	// empty, whose finest error is not 0, that have an error past a float's range or less than the
+	// finer level's, or do not cover their mesh's primitives, and a level group (FindLevelGroups) that
+	// skips a level, repeats one, whose nodes differ in transform, or whose mesh another node draws,
+	// and a cooked file's groups (LevelGroups) that are not each at least two nodes in range, in no
+	// other group, each drawing a mesh of one level, with as many errors as nodes, the first 0, each
+	// within a float's range and none less than the one before, or that are not the groups its node
+	// names make, and a material's extras whose library material is not a string or is empty, or whose
+	// subsurface (Subsurface) has a weight outside 0 to 1, or a radius that is not three numbers, or a
+	// radius or scale that is negative or past a float's range, and a clip's extras whose events
+	// (Marks) are not each a name, not empty, to a time or a list of times, each finite, not negative
+	// and within a float's range, or whose velocity is not three finite numbers within a float's range.
+	// A file it returns can be read by fastgltf's accessor tools, as the type its use allows and at any
+	// index it holds, without reading outside its buffers.
 	static std::unique_ptr<GltfFile> Parse(
 	    std::span<const std::byte> bytes, std::string_view name,
 	    const std::filesystem::path &directory = {});
@@ -251,8 +252,9 @@ class GltfFile
 		return m_targetNames.at(mesh);
 	}
 
-	// A mesh's wrinkle regions, as its extras give them, in the order of the masks' channels; none for
-	// a mesh whose extras give none.
+	// A mesh's wrinkle regions, as its extras give them, four a mask a wrinkle map reads, in the maps'
+	// order and each map's masks' (docs/characters.md, "Wrinkle maps"); an unnamed one is a channel no
+	// region uses. None for a mesh whose extras give none.
 	const std::vector<WrinkleRegion> &WrinkleRegions(std::size_t mesh) const
 	{
 		return m_wrinkleRegions.at(mesh);

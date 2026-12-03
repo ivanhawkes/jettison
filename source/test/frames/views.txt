@@ -148,6 +148,10 @@ transmission --scene $CONTENT/scene/transmission.yaml
 # wrinkle map's weight as red and green where mesh's WRINKLES variant draws, the faces without it shaded.
 wrinkles --scene $CONTENT/scene/wrinkles.yaml
 wrinkles-weights --scene $CONTENT/scene/wrinkles.yaml --run view|wrinkles
+# The same, the raised brow's face blushing (J81g): its blush, a region of the frown's mask that wrinkle
+# map a reads as b does, set from the console, flushes its cheeks with a's colour map, the faces beside
+# it at rest there.
+wrinkles-blush --scene $CONTENT/scene/wrinkles.yaml --run shape|raise|wrinkle.blush|1
 # Tag-based control's bench (scene/tags.yaml, J52d) 0.75 s in: three of the generated face played by
 # one control file from their tags. On the left none, at rest; in the middle angry, held by the tags
 # sequence's track (the brows down, the eyes narrowed with their crow's feet, the mouth's corners down

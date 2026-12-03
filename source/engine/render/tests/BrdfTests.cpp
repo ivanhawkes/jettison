@@ -436,7 +436,9 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.variants[5].name == "wrinkles");
 	CHECK(program.textures.at(16).name == "wrinkle0");
 	CHECK(program.textures.at(19).name == "wrinkleMask0");
-	CHECK(program.textures.size() == 23);
+	CHECK(program.textures.at(28).name == "wrinkleMask9");
+	CHECK(program.textures.at(29).name == "wrinkleColor0");
+	CHECK(program.textures.size() == 32);
 	CHECK(program.parameters.at(14).name == "wrinkleMasks");
 
 	// Then pre-integrated skin, a lobe again, by mesh.frag's kSkin parameter.

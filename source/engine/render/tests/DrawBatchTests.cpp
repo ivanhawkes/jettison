@@ -359,13 +359,13 @@ TEST_CASE(
 	std::vector<glm::mat4> palette;
 	PlanDeforms({draws.begin(), draws.end()}, lods, 0, ranges, palette);
 	REQUIRE(ranges.size() == 2);
-	REQUIRE(palette.size() == 2);
+	REQUIRE(palette.size() == 2 * kWrinkleMatrices);
 	const GpuInstance near = PackInstance(draws[instances[0]], ranges[instances[0]], 0, 7, 1.0f);
 	const GpuInstance far = PackInstance(draws[instances[1]], ranges[instances[1]], 0, 8, 1.0f);
 	CHECK(near.wrinkles == 1u);
-	CHECK(far.wrinkles == 2u);
+	CHECK(far.wrinkles == 1u + kWrinkleMatrices);
 	CHECK(palette[0][0] == glm::vec4{1.0f, 0.0f, 0.0f, 0.0f});
-	CHECK(palette[1][0] == glm::vec4{0.25f, 0.75f, 0.0f, 0.0f});
+	CHECK(palette[kWrinkleMatrices][0] == glm::vec4{0.25f, 0.75f, 0.0f, 0.0f});
 
 	// A pose whose regions are all at rest takes no place, and draws without its wrinkles.
 	poses[0].regions = {0.0f, 0.0f};
@@ -373,4 +373,17 @@ TEST_CASE(
 	PlanDeforms({draws.begin(), draws.end()}, lods, 0, ranges, palette);
 	CHECK(ranges[0].wrinkles == 0u);
 	CHECK(ranges[1].wrinkles == 1u);
+
+	// A MetaHuman's 44 regions run on over three matrices, region r in matrix r / 16, column r % 16 /
+	// 4, component r % 4, as wrinkles.glsl reads them; a region past the most is not held.
+	poses[1].regions.assign(Jettison::Geometry::kMaxWrinkleRegions + 1, 0.0f);
+	poses[1].regions[21] = 0.5f;
+	poses[1].regions[43] = 0.125f;
+	poses[1].regions.back() = 1.0f;
+	palette.clear();
+	PlanDeforms({draws.begin(), draws.end()}, lods, 0, ranges, palette);
+	REQUIRE(palette.size() == kWrinkleMatrices);
+	CHECK(palette[1][1] == glm::vec4{0.0f, 0.5f, 0.0f, 0.0f});
+	CHECK(palette[2][2] == glm::vec4{0.0f, 0.0f, 0.0f, 0.125f});
+	CHECK(palette[2][3] == glm::vec4{0.0f});
 }

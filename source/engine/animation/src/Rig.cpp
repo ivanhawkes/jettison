@@ -99,7 +99,7 @@ void RegionWeights(const RigMesh &mesh, const ShapeWeightsComponent *pShapeWeigh
 			weight += pose.weights[shape] * gain;
 		if (region.channel)
 			weight += pose.weights[*region.channel];
-		if (pShapeWeights != nullptr)
+		if (pShapeWeights != nullptr && !region.name.empty())
 		{
 			setName.assign(Geometry::kWrinkleShapePrefix);
 			setName += region.name;

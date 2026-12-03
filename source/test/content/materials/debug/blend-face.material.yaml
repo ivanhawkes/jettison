@@ -1,12 +1,13 @@
-# The blended surfaces' face (scene/blend.yaml): face-skin's wrinkles, blended at half its alpha, so in
-# the wrinkles debug view its weights cover half of what is behind it as its shading does.
+# The blended surfaces' face (scene/blend.yaml): face-skin's wrinkles, its masks read as face-skin reads
+# them, blended at half its alpha, so in the wrinkles debug view its weights cover half of what is
+# behind it as its shading does.
 version: 1
 program: mesh
 parameters:
   - name: baseColor
     value: [1, 1, 1, 0.5]
   - name: wrinkleMasks
-    value: [0, 1, 0, 0]
+    value: [3, 2, 0, 0]
   - name: alphaBlend
     value: [1, 0, 0, 0]
 textures:

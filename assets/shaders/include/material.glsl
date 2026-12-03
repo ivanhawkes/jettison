@@ -22,7 +22,7 @@ const uint kFlatNormalTexture = 2u;
 const uint kWhiteTexture = 0u;
 
 // The element of the black an empty slot whose fallback is Black holds, the second: an empty wrinkle
-// mask (wrinkles.glsl).
+// mask or colour map (wrinkles.glsl).
 const uint kBlackTexture = 1u;
 
 // A texture whose finer levels are fading in is sampled no finer than its slot's level

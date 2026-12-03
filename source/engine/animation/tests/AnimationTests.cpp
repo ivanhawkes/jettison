@@ -900,9 +900,9 @@ TEST_CASE("Rig: a weights channel is a track a shape, over the node's weights or
 namespace
 {
 // A mesh of three targets, browInnerUp, eyeSquintLeft and wrinkle.forehead, the last zeros with no
-// view, and two wrinkle regions: forehead, driven by both shapes at gains 0.5 and 0.25, its drivers
-// listed in either order, and crows, by eyeSquintLeft alone. Its clip, furrow, keys forehead's own
-// channel from 0 to 1 over a second.
+// view, and three wrinkle regions: forehead, driven by both shapes at gains 0.5 and 0.25, its drivers
+// listed in either order, crows, by eyeSquintLeft alone, and an unnamed one, a mask's channel no
+// region uses. Its clip, furrow, keys forehead's own channel from 0 to 1 over a second.
 std::unique_ptr<Jettison::Geometry::GltfFile> MakeWrinkles(bool reversed)
 {
 	const std::string drivers = reversed ? R"({"eyeSquintLeft":0.25,"browInnerUp":0.5})"
@@ -920,7 +920,7 @@ std::unique_ptr<Jettison::Geometry::GltfFile> MakeWrinkles(bool reversed)
 	    R"("extras":{"targetNames":["browInnerUp","eyeSquintLeft","wrinkle.forehead"],)"
 	    R"("wrinkleRegions":[{"name":"forehead","drivers":)" +
 	    drivers +
-	    R"(},{"name":"crows","drivers":{"eyeSquintLeft":1}}]}}],)"
+	    R"(},{"name":"crows","drivers":{"eyeSquintLeft":1}},{"name":"","drivers":{}}]}}],)"
 	    R"("nodes":[{"mesh":0,"name":"face"}],"scenes":[{"nodes":[0]}],"scene":0,"animations":[)"
 	    R"({"name":"furrow","samplers":[{"input":1,"output":2}],)"
 	    R"("channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}]}]})";
@@ -940,18 +940,19 @@ TEST_CASE(
 		const Rig rig = ReadGltfRig(*MakeWrinkles(reversed));
 		REQUIRE(rig.meshes.size() == 1);
 		const RigMesh &mesh = rig.meshes[0];
-		REQUIRE(mesh.regions.size() == 2);
+		REQUIRE(mesh.regions.size() == 3);
 		CHECK(mesh.regions[0].name == "forehead");
 		CHECK(
 		    mesh.regions[0].drivers ==
 		    std::vector<std::pair<std::size_t, float>>{{0, 0.5f}, {1, 0.25f}});
 		CHECK(mesh.regions[0].channel == std::optional<std::size_t>{2});
 		CHECK(!mesh.regions[1].channel.has_value());
+		CHECK(!mesh.regions[2].channel.has_value());
 
 		std::vector<std::vector<float>> results;
 		std::vector<MeshPose> poses;
 		rig.EvaluatePose("", 0.0f, poses);
-		CHECK(poses[0].regions == std::vector<float>{0.0f, 0.0f});
+		CHECK(poses[0].regions == std::vector<float>{0.0f, 0.0f, 0.0f});
 
 		// Halfway through furrow, its channel at 0.5: 0.4 x 0.5 + 0.8 x 0.25 + 0.5, and 0.8 x 1. The
 		// channel's own weight is 0 in the pose, since it moves no vertex.
@@ -964,12 +965,14 @@ TEST_CASE(
 		results.push_back(poses[0].regions);
 
 		// A set value is added over the channel, not in its place, and the sum clamped: past 1, and
-		// below 0.
+		// below 0. The unnamed region takes none, its name's being no region's.
 		shapes.weights["wrinkle.forehead"] = 0.3f;
 		shapes.weights["wrinkle.crows"] = 0.1f;
+		shapes.weights["wrinkle."] = 1.0f;
 		rig.EvaluatePose("furrow", 0.5f, poses, &shapes);
 		CHECK(poses[0].regions[0] == 1.0f);
 		CHECK(poses[0].regions[1] == doctest::Approx(0.9f));
+		CHECK(poses[0].regions[2] == 0.0f);
 		results.push_back(poses[0].regions);
 		shapes.weights["wrinkle.forehead"] = -2.0f;
 		rig.EvaluatePose("furrow", 0.5f, poses, &shapes);

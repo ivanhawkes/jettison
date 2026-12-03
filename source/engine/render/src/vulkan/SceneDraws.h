@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
@@ -202,7 +203,8 @@ enum class DeformGiveWay : std::uint8_t
 // bits and its weight, in target order, eight to a matrix's place; and where its deformed vertices
 // start in the frame's and how many there are, those of the level it is drawn at
 // (Model::DrawnVertices). No vertices for a draw at rest. And, for any draw whose pose weighs any of
-// its wrinkle regions, deformed or not, one more than the palette's matrix that holds those weights.
+// its wrinkle regions, deformed or not, one more than the first of the palette's matrices that hold
+// those weights (kWrinkleMatrices).
 struct DeformRange
 {
 	// The model whose vertices it deforms, null for a draw at rest.
@@ -221,16 +223,17 @@ struct DeformRange
 // Each deformed draw's range (SceneDrawCommand::Deformed), in draw order, its joint matrices appended
 // to the palette and then its weighed shapes, those of a weight not 0, eight a matrix; every other
 // draw's is empty. A draw that weighs no shape is not morphed. A morphed draw whose pose has not a
-// weight for each of its model's targets (a pose of the rig before a reload) is not morphed, and drawn at rest if it is not skinned. Returns the
-// deformed vertices of every draw together, at most maxVertices and kMaxDeformedVertices. Each draw
-// deforms the level lods gives it; past the most, the draws give way farthest first, by the distance of
-// their bounds' centre from the origin, the camera's in render space: each to coarser levels, down to
-// its coarsest, its level in lods made coarser with it, then, farthest first again, to rest. A skinned
-// draw is left at rest, its giveWay None, whose pose has fewer joints than its model's vertices name (a
-// pose of the rig before a reload, for the frame until the new rig's), or which would take the draw or
-// the frame past what every device takes (kMaxDeformDrawVertices, kMaxPaletteJoints). Then each draw's
-// wrinkle regions' weights (Animation::MeshPose::regions), a matrix's place each, for every draw that
-// weighs any, while the palette has room; a draw past it is drawn without its wrinkles.
+// weight for each of its model's targets (a pose of the rig before a reload) is not morphed, and drawn
+// at rest if it is not skinned. Returns the deformed vertices of every draw together, at most
+// maxVertices and kMaxDeformedVertices. Each draw deforms the level lods gives it; past the most, the
+// draws give way farthest first, by the distance of their bounds' centre from the origin, the camera's
+// in render space: each to coarser levels, down to its coarsest, its level in lods made coarser with
+// it, then, farthest first again, to rest. A skinned draw is left at rest, its giveWay None, whose pose
+// has fewer joints than its model's vertices name (a pose of the rig before a reload, for the frame
+// until the new rig's), or which would take the draw or the frame past what every device takes
+// (kMaxDeformDrawVertices, kMaxPaletteJoints). Then each draw's wrinkle regions' weights
+// (Animation::MeshPose::regions), kWrinkleMatrices matrices' places each, for every draw that weighs
+// any, while the palette has room; a draw past it is drawn without its wrinkles.
 std::uint32_t PlanDeforms(
     const std::vector<SceneDrawCommand> &draws, std::span<std::uint32_t> lods,
     std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette);
@@ -263,6 +266,11 @@ inline constexpr std::uint32_t kDeformPushBytes =
 
 // The floats a palette matrix's place holds (DeformRange::firstWeight).
 inline constexpr std::uint32_t kWeightsPerPaletteMatrix = sizeof(glm::mat4) / sizeof(float);
+
+// The palette matrices a wrinkled draw's region weights take, every draw alike, so wrinkles.glsl reads
+// the most regions a material's masks name without reading past the draw's (DeformRange::wrinkles).
+inline constexpr std::size_t kWrinkleMatrices = Geometry::kMaxWrinkleRegions / kWeightsPerPaletteMatrix;
+static_assert(kWrinkleMatrices * kWeightsPerPaletteMatrix == Geometry::kMaxWrinkleRegions);
 
 // A dispatch for each range that deforms, with the deform pipeline and its descriptor set already bound
 // (the frame's, or a test's of the same two buffers). Each draw writes its own share of the deformed

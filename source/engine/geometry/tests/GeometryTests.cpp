@@ -2590,21 +2590,25 @@ TEST_CASE(
 		        names + R"(,"wrinkleRegions":)" + regions +
 		        R"(}}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0)");
 	};
-	const std::string text =
-	    model(R"([{"name":"forehead","drivers":{"browInnerUp":0.5}},{"name":"crows","drivers":{}}])");
+	// Two unnamed regions, mask channels no region uses, are no region named twice.
+	const std::string text = model(
+	    R"([{"name":"forehead","drivers":{"browInnerUp":0.5}},{"name":"","drivers":{}},)"
+	    R"({"name":"crows","drivers":{}},{"name":"","drivers":{}}])");
 	const auto source = Geometry::GltfFile::Parse(AsBytes(text), "wrinkles.gltf");
 	const auto cooked =
 	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "wrinkles.glb");
 	for (const auto *pFile : {source.get(), cooked.get()})
 	{
 		const auto &regions = pFile->WrinkleRegions(0);
-		REQUIRE(regions.size() == 2);
+		REQUIRE(regions.size() == 4);
 		CHECK(regions[0].name == "forehead");
 		REQUIRE(regions[0].drivers.size() == 1);
 		CHECK(regions[0].drivers[0].shape == "browInnerUp");
 		CHECK(regions[0].drivers[0].gain == 0.5f);
-		CHECK(regions[1].name == "crows");
-		CHECK(regions[1].drivers.empty());
+		CHECK(regions[1].name.empty());
+		CHECK(regions[2].name == "crows");
+		CHECK(regions[2].drivers.empty());
+		CHECK(regions[3].name.empty());
 	}
 	CHECK(cooked->TargetNames(0) == source->TargetNames(0));
 
@@ -2619,15 +2623,21 @@ TEST_CASE(
 	CHECK(!asset.accessors[finest.targets[1][0].accessorIndex].bufferViewIndex.has_value());
 	CHECK(Vec3s(asset, finest.targets[1][0].accessorIndex) == std::vector<glm::vec3>(3));
 
-	std::string seventeen = "[";
-	for (int region = 0; region < 17; ++region)
-		seventeen +=
-		    std::format(R"({}{{"name":"r{}","drivers":{{}}}})", region == 0 ? "" : ",", region);
+	// The most a mesh has, a MetaHuman's 44 and four more, are read; one more is refused.
+	std::string most = "[";
+	for (int region = 0; region < 48; ++region)
+		most += std::format(R"({}{{"name":"r{}","drivers":{{}}}})", region == 0 ? "" : ",", region);
+	CHECK(
+	    Geometry::GltfFile::Parse(
+	        AsBytes(model(most + "]", R"(["browInnerUp","wrinkle.r0"])")), "wrinkles.gltf")
+	        ->WrinkleRegions(0)
+	        .size() == 48);
 	const std::pair<std::string, const char *> cases[] = {
-	    {model(seventeen + "]"), "extras are malformed"},
+	    {model(most + R"(,{"name":"r48","drivers":{}}])"), "extras are malformed"},
 	    {model(R"([{"name":"forehead","drivers":{"browInnerUp":"high"}}])"), "extras are malformed"},
 	    {model(R"([{"name":"forehead"}])"), "extras are malformed"},
-	    {model(R"([{"name":"","drivers":{}},{"name":"forehead","drivers":{}}])"), "with no name"},
+	    {model(R"([{"name":"","drivers":{"browInnerUp":1}},{"name":"forehead","drivers":{}}])"),
+	     "with no name and drivers"},
 	    {model(R"([{"name":"forehead","drivers":{}},{"name":"forehead","drivers":{}}])"),
 	     "named twice, 'forehead'"},
 	    {model(R"([{"name":"forehead","drivers":{"jawOpen":1}}])"),

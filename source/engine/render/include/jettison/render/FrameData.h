@@ -168,8 +168,8 @@ struct GpuInstance
 	// renderer sets where the check is on (Renderer::PlanMeshletCheck).
 	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 
-	// One more than the skin palette's matrix that holds its wrinkle regions' weights, sixteen floats,
-	// 0 for none (docs/characters.md, "Wrinkle maps").
+	// One more than the first of the skin palette's matrices that hold its wrinkle regions' weights,
+	// Geometry::kMaxWrinkleRegions floats, 0 for none (docs/characters.md, "Wrinkle maps").
 	std::uint32_t wrinkles{0u};
 
 	// The share of its pixels it draws, by the dither's value at each (fade_in.glsl): from fadeFrom

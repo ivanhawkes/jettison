@@ -1234,9 +1234,9 @@ void CheckBounds(const fastgltf::Asset &asset, const std::string &name)
 }
 
 
-// A mesh's wrinkle regions against its targets' names: each region named once, each driver a target
-// that is not a region's own channel, named once in its region, and each wrinkle.<region> target a
-// region the mesh has.
+// A mesh's wrinkle regions against its targets' names: each region named once, or unnamed with no
+// drivers, a mask's channel no region uses; each driver a target that is not a region's own channel,
+// named once in its region; and each wrinkle.<region> target a region the mesh has.
 void CheckWrinkleRegions(
     const std::vector<WrinkleRegion> &regions, const std::vector<std::string> &targets,
     std::size_t mesh, const std::string &name)
@@ -1247,13 +1247,16 @@ void CheckWrinkleRegions(
 		    std::format("glTF model's mesh {} has a wrinkle region {}: {}", mesh, what, name));
 	};
 	const auto isRegion = [&](std::string_view region)
-	{ return std::ranges::find(regions, region, &WrinkleRegion::name) != regions.end(); };
+	{
+		return !region.empty() &&
+		       std::ranges::find(regions, region, &WrinkleRegion::name) != regions.end();
+	};
 	for (std::size_t index = 0; index < regions.size(); ++index)
 	{
 		const WrinkleRegion &region = regions[index];
-		if (region.name.empty())
-			refuse("with no name");
-		for (std::size_t earlier = 0; earlier < index; ++earlier)
+		if (region.name.empty() && !region.drivers.empty())
+			refuse("with no name and drivers");
+		for (std::size_t earlier = 0; earlier < index && !region.name.empty(); ++earlier)
 			if (regions[earlier].name == region.name)
 				refuse(std::format("named twice, '{}'", region.name));
 		for (std::size_t driver = 0; driver < region.drivers.size(); ++driver)

@@ -452,6 +452,27 @@ class Builder
 	}
 
 
+	// Each mesh's wrinkle regions, by its name less its level, as its source names them; returns the
+	// names that named a mesh.
+	std::set<std::string> SetWrinkleRegions(
+	    const std::map<std::string, std::vector<std::string>, std::less<>> &regions)
+	{
+		std::set<std::string> bound;
+		m_wrinkleRegions.resize(m_asset.meshes.size());
+		for (std::size_t mesh = 0; mesh < m_asset.meshes.size(); ++mesh)
+		{
+			const std::string_view name{m_asset.meshes[mesh].name};
+			const std::string key{name.substr(0, name.find(kLevelMark))};
+			if (const auto found = regions.find(key); found != regions.end())
+			{
+				m_wrinkleRegions[mesh] = found->second;
+				bound.insert(key);
+			}
+		}
+		return bound;
+	}
+
+
 	// The controls the clips key as channels on the mesh, ctrl.<control>, targets with no view after
 	// its shapes, in name order, and each clip as a weights channel on its node, which is the mesh's
 	// own index as the mesh nodes come first (MetaHumanGlb).
@@ -559,15 +580,29 @@ class Builder
 		m_asset.scenes.push_back({{m_asset.nodes.size() - 1}, name});
 		m_asset.defaultScene = 0;
 
-		// Each mesh's targets' names in its extras.
-		for (const std::vector<std::string> &names : m_targetNames)
+		// Each mesh's targets' names in its extras, and its wrinkle regions, with no drivers: its rigs'
+		// animated maps weigh them by name.
+		m_wrinkleRegions.resize(m_targetNames.size());
+		for (std::size_t mesh = 0; mesh < m_targetNames.size(); ++mesh)
 		{
 			std::string &extras = m_meshExtras.emplace_back();
-			for (const std::string &target : names)
-				extras += std::format(
-				    "{}{}", extras.empty() ? "{\"targetNames\":[" : ",", JsonString(target));
+			for (const std::string &target : m_targetNames[mesh])
+				extras +=
+				    std::format("{}{}", extras.empty() ? "\"targetNames\":[" : ",", JsonString(target));
 			if (!extras.empty())
-				extras += "]}";
+				extras += "]";
+			const std::vector<std::string> &regions = m_wrinkleRegions[mesh];
+			if (!regions.empty())
+			{
+				extras += std::format("{}\"wrinkleRegions\":[", extras.empty() ? "" : ",");
+				for (std::size_t region = 0; region < regions.size(); ++region)
+					extras += std::format(
+					    "{}{{\"name\":{},\"drivers\":{{}}}}", region == 0 ? "" : ",",
+					    JsonString(regions[region]));
+				extras += "]";
+			}
+			if (!extras.empty())
+				extras = "{" + extras + "}";
 		}
 
 		fastgltf::Exporter exporter;
@@ -879,6 +914,7 @@ class Builder
 	fastgltf::Asset m_asset;
 	std::vector<std::byte> m_bytes;
 	std::vector<std::vector<std::string>> m_targetNames;
+	std::vector<std::vector<std::string>> m_wrinkleRegions;
 	std::vector<std::string> m_meshExtras;
 	std::vector<Joint> m_joints;
 	std::map<std::string, std::size_t, std::less<>> m_jointNodes;
@@ -898,7 +934,7 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 		throw Error(path, std::format("it is not YAML ({})", error.what()));
 	}
 	if (!root.IsMap())
-		throw Error(path, "it is not a map of body, head, materials and clips");
+		throw Error(path, "it is not a map of body, head, materials, wrinkleRegions and clips");
 	MetaHumanSource source;
 	const auto string = [&](const YAML::Node &node, std::string_view what)
 	{
@@ -921,6 +957,21 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 				source.materials[string(material.first, "material's mesh")] =
 				    string(material.second, "material's name");
 		}
+		else if (key == "wrinkleRegions")
+		{
+			if (!entry.second.IsMap())
+				throw Error(path, "its wrinkleRegions are not a map of mesh names to lists of regions");
+			for (const auto &mesh : entry.second)
+			{
+				if (!mesh.second.IsSequence())
+					throw Error(
+					    path, "its wrinkleRegions are not a map of mesh names to lists of regions");
+				std::vector<std::string> &regions =
+				    source.wrinkleRegions[string(mesh.first, "wrinkle regions' mesh")];
+				for (const auto &region : mesh.second)
+					regions.push_back(string(region, "wrinkle region"));
+			}
+		}
 		else if (key == "clips")
 		{
 			// A key a clip or a track lacks reads as a node yaml-cpp throws for.
@@ -935,7 +986,10 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 		}
 		else
 			throw Error(
-			    path, std::format("it has a key {}, which is not body, head, materials or clips", key));
+			    path,
+			    std::format(
+			        "it has a key {}, which is not body, head, materials, wrinkleRegions or clips",
+			        key));
 	}
 	if (source.body.empty() || source.head.empty())
 		throw Error(path, "it names no body or no head");
@@ -976,6 +1030,25 @@ std::vector<std::byte> MetaHumanGlb(
 	for (const auto &[mesh, material] : source.materials)
 		if (!bound.contains(mesh))
 			throw Error(path, std::format("it binds {} to {}, a mesh neither DNA has", material, mesh));
+
+	// The wrinkle regions name the DNAs' animated maps, or none.
+	std::set<std::string, std::less<>> maps{""};
+	for (const Dna *pFile : {&body, &head})
+		for (std::uint16_t map = 0; map < (*pFile)->getAnimatedMapCount(); ++map)
+			maps.emplace(Text((*pFile)->getAnimatedMapName(map)));
+	const std::set<std::string> regionsBound = builder.SetWrinkleRegions(source.wrinkleRegions);
+	for (const auto &[mesh, regions] : source.wrinkleRegions)
+	{
+		if (!regionsBound.contains(mesh))
+			throw Error(
+			    path, std::format("it names wrinkle regions for {}, a mesh neither DNA has", mesh));
+		for (const std::string &region : regions)
+			if (!maps.contains(region))
+				throw Error(
+				    path,
+				    std::format(
+				        "its wrinkle region {} of {} is no animated map either DNA has", region, mesh));
+	}
 
 	// The clips' controls are the DNAs' raw controls, on the head's first mesh, its finest.
 	std::set<std::string, std::less<>> controls;

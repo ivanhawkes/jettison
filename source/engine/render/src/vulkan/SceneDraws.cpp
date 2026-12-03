@@ -464,8 +464,8 @@ std::uint32_t PlanDeforms(
 			{
 				glm::mat4 &matrix = palette[first + (at / kWeightsPerPaletteMatrix)];
 				const std::size_t inMatrix = at++ % kWeightsPerPaletteMatrix;
-				matrix[static_cast<glm::length_t>(inMatrix / 4)][static_cast<glm::length_t>(inMatrix % 4)] =
-				    value;
+				matrix[static_cast<glm::length_t>(inMatrix / 4)]
+				      [static_cast<glm::length_t>(inMatrix % 4)] = value;
 			};
 			for (std::uint32_t target = 0; target < pose.weights.size(); ++target)
 				if (pose.weights[target] != 0.0f)
@@ -477,19 +477,19 @@ std::uint32_t PlanDeforms(
 		vertices += range.vertices;
 	}
 
-	static_assert(Geometry::kMaxWrinkleRegions <= kWeightsPerPaletteMatrix);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const Animation::MeshPose *pPose = draws[drawIndex].pose;
 		if (draws[drawIndex].model == nullptr || pPose == nullptr ||
-		    palette.size() >= kMaxPaletteJoints ||
+		    palette.size() + kWrinkleMatrices > kMaxPaletteJoints ||
 		    std::ranges::none_of(pPose->regions, [](float weight) { return weight != 0.0f; }))
 			continue;
 		ranges[drawIndex].wrinkles = static_cast<std::uint32_t>(palette.size()) + 1;
-		glm::mat4 &weights = palette.emplace_back(0.0f);
+		const std::size_t first = palette.size();
+		palette.resize(first + kWrinkleMatrices, glm::mat4{0.0f});
 		std::memcpy(
-		    glm::value_ptr(weights), pPose->regions.data(),
-		    std::min<std::size_t>(pPose->regions.size(), kWeightsPerPaletteMatrix) * sizeof(float));
+		    glm::value_ptr(palette[first]), pPose->regions.data(),
+		    std::min(pPose->regions.size(), Geometry::kMaxWrinkleRegions) * sizeof(float));
 	}
 	return vertices;
 }

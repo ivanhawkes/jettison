@@ -668,8 +668,20 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   material, and deformed draws are instanced like any other, each instance reading its own pose, so
   faces of one material posed apart are one draw. The block's slots went from 16 to 32
   (`kMaterialTextureSlots`) for the variant's seven, `mesh` having filled all sixteen; a mask's
-  four regions crease one map, as MetaHuman's masks are a map's. [Wrinkle
-  maps](characters.md#wrinkle-maps)
+  four regions crease one map, as MetaHuman's masks are a map's (since J81g a mask may be read by
+  several maps, below). [Wrinkle maps](characters.md#wrinkle-maps)
+- **A MetaHuman's animated maps on the wrinkle scheme, not a scheme of their own** (2026-12-03, J81g).
+  Its three wrinkle maps, three blood-flow colour maps and ten masks draw through `mesh`'s wrinkles
+  variant, changed as little as draws them: a mask may be read by several maps, each with its own four
+  regions (the lips' mask is read by maps 1 and 3 with different weights), which keeps the masks at
+  ten and the block's slots at 32 where a mask a map would take eleven; up to 48 regions, in three
+  palette matrices a wrinkled draw; the maps whole, faded in over the base's rather than added, as
+  MetaHuman's are, the same for the generated face, whose base has no normal map; and a colour map a
+  map, weighed by its normal map's regions, since Betty's DNA gives each of the 41 colour outputs its
+  normal output's conditions. Unreal's order of blending where two maps overlap is not knowable
+  without its source; the engine's sum is the same in any order. The head's regions are listed by the
+  import script, from the masks' channels read on Betty's (each family in its names' order), not
+  guessed by the cook. [Wrinkle maps](characters.md#wrinkle-maps)
 - **Skin is a variant of `mesh`, its curvature from screen-space derivatives** (2026-12-01, J58a).
   Pre-integrated skin is `mesh`'s `skin` variant, a lobe as the principled BSDF's are, rather than a
   program of its own, so a face's material takes the wrinkles, the normal map and the lobes with it

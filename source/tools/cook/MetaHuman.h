@@ -30,20 +30,24 @@ struct MetaHumanClip
 
 // What a MetaHuman's source file names: its body's and its head's DNA, by paths relative to it, and the
 // material each of its meshes binds, by the mesh's name in the DNA less its level (head for
-// head_lod0_mesh, eyeLeft, teeth, body), a mesh it does not name binding none; and its clips of
-// controls, keyed by hand until the controls are keyed in Blender (docs/characters.md, "RigLogic in
-// the engine").
+// head_lod0_mesh, eyeLeft, teeth, body), a mesh it does not name binding none; the wrinkle regions of
+// each mesh it names, by the same name, each a DNA's animated map or empty, a mask's channel no region
+// uses, in the order the mesh's material reads its masks (docs/characters.md, "Wrinkle maps"); and its
+// clips of controls, keyed by hand until the controls are keyed in Blender (docs/characters.md,
+// "RigLogic in the engine").
 struct MetaHumanSource
 {
 	std::string body;
 	std::string head;
 	std::map<std::string, std::string, std::less<>> materials;
+	std::map<std::string, std::vector<std::string>, std::less<>> wrinkleRegions;
 	std::vector<MetaHumanClip> clips;
 };
 
 // Throws std::runtime_error naming path for text that is not YAML, a key other than body, head,
-// materials and clips, a body or head that is missing or not a string, materials that are not a map of
-// strings to strings, and clips that are not a list of clips each named once, whose tracks each name a
+// materials, wrinkleRegions and clips, a body or head that is missing or not a string, materials that
+// are not a map of strings to strings, wrinkleRegions that are not a map of strings to lists of
+// strings, and clips that are not a list of clips each named once, whose tracks each name a
 // control once in the clip and give a value for each of its times, finite, the times not negative and
 // rising.
 MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &path);
@@ -59,8 +63,9 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // follows the body's joints it shares as Unreal's face follows the body; each vertex's eight heaviest
 // influences, renormalised, a warning naming the mesh counting the vertices that had more (the cooked
 // vertex holds eight); its blend shapes, the mesh's own, as sparse morph targets, named in the mesh's
-// extras' targetNames by their DNA channels; a material a name its source binds, in name order,
-// carrying nothing but the name; and its clips, each control they key a channel on the head's first
+// extras' targetNames by their DNA channels, and its source's wrinkle regions as its extras'
+// wrinkleRegions, with no drivers; a material a name its source binds, in name order, carrying nothing
+// but the name; and its clips, each control they key a channel on the head's first
 // mesh, ctrl.<control> (Geometry::kControlShapePrefix), a target with no view after its shapes, in
 // name order, and each clip a weights channel on that mesh's node keying every target at every time
 // one of its tracks keys, linearly, its shapes at 0 and a control it does not key at 0. The DNA's axes
@@ -74,8 +79,9 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // coordinate or normal, a face's layout, an influence's joint, a blend shape's channel or vertex), a
 // face of fewer than three corners, a vertex with no influence or whose influences weigh nothing,
 // arrays of one vertex that differ in length, a shape that names a vertex twice, a value that is not
-// finite, a normal of no length, a material its source names for a mesh neither DNA has, and a control
-// a clip keys that neither DNA has.
+// finite, a normal of no length, a material or wrinkle regions its source names for a mesh neither DNA
+// has, a wrinkle region named for an animated map neither DNA has, and a control a clip keys that
+// neither DNA has.
 std::vector<std::byte> MetaHumanGlb(
     const MetaHumanSource &source, const std::filesystem::path &directory, const std::string &path);
 

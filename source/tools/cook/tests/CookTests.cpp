@@ -1918,7 +1918,8 @@ void WriteDna(
 
 
 // A head's behaviour as Unreal writes one, in centimetres and degrees: jawOpen lowers j1, the head's
-// second joint, 2 cm and turns it 10 degrees about X a unit, and weighs jaw_open, its one shape.
+// second joint, 2 cm and turns it 10 degrees about X a unit, and weighs jaw_open, its one shape, and
+// head_wm1_normal.head_wm1_jawOpen, its one animated map, as it is.
 void WriteJawRig(dna::BinaryStreamWriter &writer)
 {
 	writer.setRawControlName(0, "CTRL_expressions.jawOpen");
@@ -1938,6 +1939,20 @@ void WriteJawRig(dna::BinaryStreamWriter &writer)
 	writer.setBlendShapeChannelInputIndices(in, 1);
 	writer.setBlendShapeChannelOutputIndices(in, 1);
 	writer.setBlendShapeChannelLODs(shapeLods, 1);
+	writer.setAnimatedMapName(0, "head_wm1_normal.head_wm1_jawOpen");
+	writer.setAnimatedMapIndices(0, in, 1);
+	writer.setLODAnimatedMapMapping(0, 0);
+	const float from[] = {0};
+	const float to[] = {1};
+	const float slope[] = {1};
+	const float cut[] = {0};
+	writer.setAnimatedMapInputIndices(in, 1);
+	writer.setAnimatedMapOutputIndices(in, 1);
+	writer.setAnimatedMapLODs(shapeLods, 1);
+	writer.setAnimatedMapFromValues(from, 1);
+	writer.setAnimatedMapToValues(to, 1);
+	writer.setAnimatedMapSlopeValues(slope, 1);
+	writer.setAnimatedMapCutValues(cut, 1);
 }
 
 
@@ -2186,14 +2201,17 @@ TEST_CASE(
 	    Read(output / "person.head.rig"));
 }
 
-TEST_CASE("A MetaHuman's clips of controls cook to channels on its head, which drive its rig")
+TEST_CASE(
+    "A MetaHuman's clips of controls cook to channels on its head, which drive its rig and its wrinkle "
+    "regions")
 {
 	const Fixture fixture{"metahuman-clips"};
 	const fs::path person = fixture.source / "models" / "person";
 	WriteMetaHuman(
 	    person,
 	    "clips:\n  - name: talk\n    tracks:\n      - control: CTRL_expressions.jawOpen\n"
-	    "        times: [0, 1]\n        values: [0, 1]\n",
+	    "        times: [0, 1]\n        values: [0, 1]\n"
+	    "wrinkleRegions:\n  head: ['', head_wm1_normal.head_wm1_jawOpen]\n",
 	    WriteJawRig);
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
@@ -2224,6 +2242,12 @@ TEST_CASE("A MetaHuman's clips of controls cook to channels on its head, which d
 	const auto mesh = static_cast<std::size_t>(head - rig.meshes.begin());
 	CHECK(skeleton.meshes[mesh].weights[0] == doctest::Approx(0.5f));
 
+	// Its wrinkle regions as its source names them, the second weighed by its map, as jawOpen is.
+	REQUIRE(head->regions.size() == 2);
+	CHECK(head->regions[0].name.empty());
+	CHECK(head->regions[1].name == "head_wm1_normal.head_wm1_jawOpen");
+	CHECK(skeleton.meshes[mesh].regions == std::vector<float>{0.0f, 0.5f});
+
 	// A control neither DNA has, and a track whose times fall back, are refused.
 	WriteText(
 	    person / "person.metahuman.yaml",
@@ -2239,6 +2263,20 @@ TEST_CASE("A MetaHuman's clips of controls cook to channels on its head, which d
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - tracks: []\n");
 	CHECK(Mentions(fixture.Run().refusals, "its clips are not each a name and a list of tracks"));
+
+	// Wrinkle regions for a mesh neither DNA has, or named for a map neither has, are refused.
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  tail: ['']\n");
+	CHECK(Mentions(fixture.Run().refusals, "wrinkle regions for tail, a mesh neither DNA has"));
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  head: [head_cm1_color]\n");
+	CHECK(Mentions(fixture.Run().refusals, "head_cm1_color of head is no animated map either DNA has"));
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  head: x\n");
+	CHECK(Mentions(fixture.Run().refusals, "wrinkleRegions are not a map of mesh names to lists"));
 }
 
 
@@ -2314,7 +2352,8 @@ TEST_CASE(
 	CHECK(weights[at][3] == 0.0f);
 
 	// The same files give the same bytes.
-	const Cook::MetaHumanSource source{"person-body.dna", "person-head.dna", {{"head", "panel"}}, {}};
+	const Cook::MetaHumanSource source{
+	    "person-body.dna", "person-head.dna", {{"head", "panel"}}, {}, {}};
 	CHECK(
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml") ==
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml"));

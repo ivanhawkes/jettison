@@ -33,7 +33,7 @@ struct SkinJoint
 // A wrinkle region of a mesh node's (Geometry::GltfFile::WrinkleRegions, docs/characters.md, "Wrinkle
 // maps"): the shapes that drive it, by their place in RigMesh::shapes, with their gains, in that order
 // whatever order the file gives them, so its weight is summed alike; and its own channel, the shape
-// wrinkle.<name>, when the mesh has one.
+// wrinkle.<name>, when the mesh has one. An unnamed one, a mask's channel no region uses, weighs 0.
 struct RigRegion
 {
 	std::string name;

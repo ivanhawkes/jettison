@@ -1792,13 +1792,17 @@ constexpr std::string_view kForeheadChannel = "wrinkle.forehead";
 
 constexpr std::array kTalkForehead{0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
 
-// The regions, in the masks' channels' order (scripts/make-sample-textures.py), the shapes that drive
-// each and their gains.
+// The regions, the shapes that drive each and their gains, in the order face-skin's maps read the
+// masks' channels (scripts/make-sample-textures.py): wrinkle map a's, the first mask's four and the
+// second's, whose red, the frown's, a does not use and whose green is the blush, set by name alone;
+// then b's, the second mask's red, the frown.
 constexpr std::string_view kFaceRegions =
     R"([{"name":"forehead","drivers":{"browInnerUp":1,"browOuterUpLeft":0.5,"browOuterUpRight":0.5}},)"
     R"({"name":"squintLeft","drivers":{"eyeSquintLeft":1,"cheekSquintLeft":0.5}},)"
     R"({"name":"squintRight","drivers":{"eyeSquintRight":1,"cheekSquintRight":0.5}},)"
     R"({"name":"nose","drivers":{"noseSneerLeft":0.5,"noseSneerRight":0.5}},)"
+    R"({"name":"","drivers":{}},{"name":"blush","drivers":{}},{"name":"","drivers":{}},)"
+    R"({"name":"","drivers":{}},)"
     R"({"name":"frown","drivers":{"browDownLeft":0.5,"browDownRight":0.5}}])";
 
 // The expressions the wrinkles reference view holds, each a clip of one key: the shapes it weighs 1.

@@ -118,8 +118,11 @@ png('panels-normal.png', relief)
 # it, its front at u = 0.5. Two wrinkle maps, 512x512, normal maps of crease depths as the panels' is:
 # a, the forehead's lines, the crow's feet at the eyes' outer corners and the nose's bunching; b, the
 # frown's two lines between the brows. And two region masks at a quarter of their size, linear, a
-# region a channel in the face's wrinkleRegions' order: mask, forehead, squintLeft, squintRight and
-# nose; mask-b, frown. They are kept as PNGs, the cook encoding them:
+# region a channel: mask, forehead, squintLeft, squintRight and nose, which wrinkle map a reads; mask-b,
+# the frown, which b reads, and the cheeks, which a reads too, for its blush (face-skin.material.yaml).
+# And a's colour map, 256x256: the face's white, as its base colour map is, with the blush over the
+# cheeks, kept clear of the other regions' masks so only the blush region flushes. They are kept as
+# PNGs, the cook encoding them:
 #   cp face-wrinkles-*.png source/test/content/textures/characters/face/
 WRINKLE_SIZE, MASK_SIZE = 512, 128
 CREASE_DEPTH, CREASE_WIDTH, CREASE_SLOPE = 3.0, 0.004, 1.5
@@ -190,9 +193,19 @@ png('face-wrinkles-mask.png', mask([
     lambda u, v: box(u, v, 0.5 + CORNER_U, 0.5 + CORNER_U + 0.04, EYE_V - 0.03, EYE_V + 0.03),
     lambda u, v: box(u, v, 0.5 - CORNER_U - 0.04, 0.5 - CORNER_U, EYE_V - 0.03, EYE_V + 0.03),
     lambda u, v: box(u, v, 0.48, 0.52, 0.45, 0.51)]))
+CHEEK_U0, CHEEK_U1, CHEEK_V0, CHEEK_V1 = 0.07, 0.15, 0.46, 0.54
+def cheeks(u, v, margin=0.02):
+    return max(box(u, v, 0.5 + CHEEK_U0, 0.5 + CHEEK_U1, CHEEK_V0, CHEEK_V1, margin),
+               box(u, v, 0.5 - CHEEK_U1, 0.5 - CHEEK_U0, CHEEK_V0, CHEEK_V1, margin))
+
 png('face-wrinkles-mask-b.png', mask([
     lambda u, v: box(u, v, 0.48, 0.52, 0.25, 0.34),
-    lambda u, v: 0.0, lambda u, v: 0.0, lambda u, v: 0.0]))
+    cheeks, lambda u, v: 0.0, lambda u, v: 0.0]))
+
+BLUSH, COLOR_SIZE = (255, 175, 165), 256
+png('face-wrinkles-a-color.png', [
+    [tuple(int(round(255 + (b - 255) * cheeks((x + 0.5) / COLOR_SIZE, (y + 0.5) / COLOR_SIZE)))
+           for b in BLUSH) for x in range(COLOR_SIZE)] for y in range(COLOR_SIZE)])
 
 # The generated eye's maps (source/test/test_meshes.cpp's eye; docs/rendering.md, "Eyes"), over the
 # texture coordinates of its front, u = 0.5 + x / 24 mm and v = 0.5 - y / 24 mm, as MetaHuman paints an

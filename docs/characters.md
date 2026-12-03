@@ -181,15 +181,16 @@ on its own.
   2. **The wrinkle maps** as two-channel normal textures (BC5, the third component rebuilt), each
      stored as a partial-derivative (slope) map, so blending is a weighted sum before one normalise,
      the same in any order. Bound through the texture table, a slot each.
-  3. **The region masks**: one to four RGBA masks, a region a channel (up to sixteen), linear, at a
-     lower resolution than the normal maps.
-  4. **The weights by instance**: up to sixteen floats a face, read by instance index from the frame's
-     buffer, never a material parameter, which would split the batch.
+  3. **The region masks**: one to ten RGBA masks, a region a channel, linear, at a lower resolution
+     than the normal maps (up to sixteen until [J81g](#j81-riglogic-and-dna-in-the-engine)).
+  4. **The weights by instance**: up to 48 floats a face (sixteen until J81g), read by instance index
+     from the frame's buffer, never a material parameter, which would split the batch.
   5. **The blend**: for each wrinkle map, its weight at the pixel is the masks' regions times their
      weights, summed and clamped; the wrinkle slopes, so weighted, are added to the base map's
      slopes and the sum normalised, then the detail normal applied in the tangent frame.
   6. **Optional colour and cavity**: a wrinkle albedo or cavity term darkening the creases and a
-     small roughness change with the same weights, as MetaHuman's wrinkle albedo does.
+     small roughness change with the same weights, as MetaHuman's wrinkle albedo does (its colour
+     built in J81g).
   7. **Specular anti-aliasing**: animated creases shimmer under a sharp highlight, so the roughness
      is widened by the blended normal's variance (Toksvig, or the slope maps' own mip variance).
   8. **Every pass that shades normals reads them**: the opaque pass, and the prepass where it writes
@@ -215,14 +216,50 @@ on its own.
     file's rule by tag ([tag-based control](#tag-based-control)).
   - *Drawn.* The weights of a draw that weighs any go in the frame's skin palette, a matrix's place
     ([the deform pass](rendering.md#the-deform-pass)), and a deformed draw is instanced as any other.
-    Each mask is assigned a map whole (`wrinkleMasks`, a map for each mask, as MetaHuman has masks
-    for each map), so a mask's four regions crease one map. The maps are read as the base map is
+    Each mask was assigned a map whole, so a mask's four regions creased one map (J81g, below, lets
+    several maps read a mask). The maps are read as the base map is
     stored (UASTC, transcoded to BC7), two channels with z rebuilt; a BC5 path is not built. The
     specular anti-aliasing is Tokuyoshi and Kaplanyan's (2019): the screen-space variance of the
     wrinkles' added slope widens alpha squared, so only creases widen it. The prepass writes the
     vertex's normal for ambient occlusion, as it does with a base normal map, so only the opaque pass
     reads the wrinkles. A draw whose regions weigh nothing skips them, and draws as without the
-    variant. The optional wrinkle colour and cavity (6) are not built.
+    variant. The optional wrinkle colour and cavity (6) were not built.
+- **As built (J81g), for a MetaHuman's animated maps.**
+  - *What MetaHuman ships* (Betty's export and head DNA, read 2026-12-03): three wrinkle normal maps
+    (`WM1` to `WM3`) and three blood-flow colour maps (`CM1` to `CM3`), each the head's whole map
+    at an expression, the same as the base's outside its creases and flush (a median of 1 level of
+    255 apart); ten 256-square masks, four of `wm1`, three of `wm2`, two of `wm3` and one of
+    `wm13`, whose 37 used channels are the regions; and RigLogic's 82 animated maps, a map's weight of
+    a region each, `head_wm<n>_normal.head_wm<f>_<region>` and `head_cm<n>_color.head_wm<f>_<region>`.
+    `wm13`'s regions, the lips' four, are weighed apart for maps 1 and 3 (purse and tighten for 1,
+    stretch and corner pull for 3), so that mask is read by two maps. Each colour map's 41 outputs have
+    their normal map's conditions, control for control, so a colour map takes its normal map's
+    weights. Which channel is which region is not named in the export: read from the channels'
+    centroids, each family's regions fill its masks in their names' order from the first mask's red,
+    `_L` before `_R` (`blink_L`, `blink_R`, `browsRaiseInner_L`, ...), its unused channels last.
+  - *The scheme.* `wrinkleMasks`' x to z are the masks each map reads, as bits, a mask readable by
+    several maps; a mesh's regions are four for each mask a map reads, in the maps' order and each
+    map's masks' (`Geometry::GltfFile::WrinkleRegions`), at most 48 (`kMaxWrinkleRegions`), an
+    unnamed region (no drivers) a channel none uses. Ten mask slots and three colour slots
+    (`wrinkleColor0` to `2`) fill the material block's 32. A wrinkled draw's weights take three
+    palette matrices (`Render::kWrinkleMatrices`), so the shader reads as many as a material names
+    without reading past them. The maps are whole: each map's weight, its masks' channels times their
+    regions' weights summed and clamped, and all three scaled to sum to 1 where they come to more,
+    fades the base's slope towards the map's (`base + Σ w (map − base)`), the same in any order; the
+    colour maps fade the base colour map's texel alike. With no base normal map, as the generated
+    face's, that is the sum J52b drew, so its views did not move. How Unreal's material orders its
+    blends where two maps' regions overlap is not knowable without its source; the sum differs from a
+    chain of lerps only there.
+  - *A MetaHuman's.* Its source's `wrinkleRegions` name each mesh's regions by the mesh's name less
+    its level, an animated map of either DNA's or empty, a name neither DNA has refused
+    (`Cook::MetaHumanSource`); the cook writes them into every level's extras with no drivers, and
+    its rig's maps weigh them by name ([RigLogic in the engine](#riglogic-in-the-engine)). The import
+    script lists the head's 44, for maps 0 (`wm1`, then `wm13`), 1 (`wm2`) and 2 (`wm3`, then
+    `wm13`), and binds the six maps and ten masks to the head's material
+    ([importing an export](#a-metahuman-from-its-dna)).
+  - *Test content.* The generated face's frown mask holds a blush on its green, read by map a as well
+    as map b, with a colour map for a that flushes the cheeks; the face's regions gain the blush and
+    the three channels no region uses, and the `wrinkles-blush` reference view sets it.
 
 ### Tag-based control
 
@@ -403,9 +440,9 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   a debug build.
 - **Her textures**, from Unreal 5.8.4's MetaHuman export (2026-12-03), beside a new export of her DNA
   (4.5 and 53 MB; 8,418 of the body's vertices past 8 influences): seventeen 2048-square PNG maps
-  (Teeth_Color 1024) and ten 256-square TGA wrinkle masks, 82 MB. Eleven are imported,
-  as importing an export below has it, and cook to 25 MB of UASTC in 8 minutes on the
-  cook's threads, her model in 57 s, her GLB 80 MB. Every normal map but the eyes' is green-down,
+  (Teeth_Color 1024) and ten 256-square TGA wrinkle masks, 82 MB. Eleven were imported at
+  first, and cooked to 25 MB of UASTC in 8 minutes on the cook's threads, her model in 57 s, her GLB
+  80 MB; since J81g all seventeen and the masks, 41 MB, her whole cook 654 s. Every normal map but the eyes' is green-down,
   found by the sign of each map's curl; `SRMF` is specular, roughness, metallic and fuzz.
 - **Its deform cost** on the RTX 5060 Ti at 1920 × 1080, Release, at its finest level (2026-12-02):
   skinned alone, 0.038 ms for one and 0.131 ms for four; with a shape weighed (`jaw_open` at 1),
@@ -444,9 +481,10 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   names: its DNA as `<name>-body.dna` and `<name>-head.dna` beside `<name>.metahuman.yaml`, its maps
   as `textures/characters/<name>/<name>-<part>-<map>.png` and a material a part. Its header holds the
   table of which Unreal file becomes which: base colours as they are, normal maps' green flipped up,
-  `SRMF`'s roughness and metallic into an `orm` with white occlusion. Not imported, and named as it
-  runs: the wrinkle maps, the blood-flow colour maps and the wrinkle masks, which want RigLogic's
-  wrinkle weights (J81), and `SRMF`'s specular and fuzz. The skin takes the test content's
+  `SRMF`'s roughness and metallic into an `orm` with white occlusion; since J81g the wrinkle maps
+  (green flipped too), the blood-flow colour maps and the masks, as PNGs, bound to the head's material
+  with its `wrinkleMasks`, and the head's 44 wrinkle regions in the `.metahuman.yaml`
+  ([wrinkle maps](#wrinkle-maps)). Not read: `SRMF`'s specular and fuzz. The skin takes the test content's
   scattering, and the eye's iris is 0.15 of its map. The export has no maps for the eye's overlays,
   which Unreal shades procedurally: the test content's `eye-occlusion`, painted for its own eye's
   texture coordinates, covered Betty's eyes black, so the shell takes a uniform fifth of black, and
@@ -939,8 +977,9 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 ### J81. RigLogic and DNA in the engine
 
-- **Progress.** 2026-12-03: J81a, J81b and J81c done ([J81a](history.md#j81a), [J81b](history.md#j81b),
-  [J81c](history.md#j81c)), J81b split as below. Left: J81d to J81f.
+- **Progress.** 2026-12-03: J81a, J81b, J81c and J81g done ([J81a](history.md#j81a),
+  [J81b](history.md#j81b), [J81c](history.md#j81c), [J81g](history.md#j81g)), J81b split as below.
+  Left: J81d to J81f.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -967,6 +1006,14 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     one weighed shape cost what all 737 of Betty's head's do, as the pass read every delta of a vertex.
     *Exit criterion, met ([its deform cost](#a-metahuman-from-its-dna)):* Betty's deform cost with RigLogic's few dozen shapes weighed recorded beside J76's 0.72 ms; the
     reference views unchanged.
+  - **J81g. A MetaHuman's animated maps.** Done ([wrinkle maps](#wrinkle-maps)), added 2026-12-03, as
+    J81b left open how her 82 maps meet sixteen regions: her wrinkle maps and blood-flow colour maps
+    imported with her ten masks and weighed by RigLogic's animated maps, a mask read by several maps,
+    up to 48 regions, the maps faded in whole. *Exit criterion, met:* the geometry, animation, render
+    and cook suites read, weigh, lay out and cook the regions, unnamed ones and the most included; a
+    reference view of the generated face blushing by a region of a mask two maps read; Betty's
+    clip-driven face in `scripts/metahuman-check.sh` creased at the brows, as her rest frame is not,
+    and flushed as her colour maps hold.
   - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
     outside the gate; it needs values the user exports from Unreal ([waiting on
     you](roadmap.md#waiting-on-you)).

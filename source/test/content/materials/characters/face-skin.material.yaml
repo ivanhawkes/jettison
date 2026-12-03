@@ -1,16 +1,19 @@
 # The generated face (source/test/test_meshes.cpp names its material so), bound by name in the cook:
 # the figure's skin, the default program at its defaults, with the face's wrinkles (scene/wrinkles.yaml),
-# mesh's WRINKLES variant. The maps and masks are scripts/make-sample-textures.py's: wrinkleMask's
-# regions (forehead, squintLeft, squintRight, nose) crease wrinkle0, and wrinkleMask1's (frown)
-# wrinkle1, as wrinkleMasks says.
+# mesh's WRINKLES variant. The maps and masks are scripts/make-sample-textures.py's: wrinkle0 reads
+# wrinkleMask0 (forehead, squintLeft, squintRight, nose) and wrinkleMask1 (its green the blush, for
+# wrinkleColor0), and wrinkle1 reads wrinkleMask1 (its red the frown), as wrinkleMasks' bits say, as a
+# MetaHuman's lips' mask is read by two maps; the face's regions follow that order.
 version: 1
 program: mesh
 parameters:
   - name: wrinkleMasks
-    value: [0, 1, 0, 0]
+    value: [3, 2, 0, 0]
 textures:
   - slot: wrinkle0
     path: textures/characters/face/face-wrinkles-a-normal.png
+  - slot: wrinkleColor0
+    path: textures/characters/face/face-wrinkles-a-color.png
   - slot: wrinkle1
     path: textures/characters/face/face-wrinkles-b-normal.png
   - slot: wrinkleMask0

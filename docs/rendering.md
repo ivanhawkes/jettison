@@ -419,8 +419,8 @@ in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it
 may be `doubleSided`, which makes the material so (`Render::DoubleSided`).
 `mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)), then its wrinkles
 (`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
-parameter `wrinkleMasks` and seven slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
-`wrinkleMask3`) a face's material fills, then its skin (`skin`, `brdf.glsl`'s `kLobeSkin`,
+parameter `wrinkleMasks` and sixteen slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
+`wrinkleMask9`, `wrinkleColor0` to `wrinkleColor2`, the last of the block's 32) a face's material fills, then its skin (`skin`, `brdf.glsl`'s `kLobeSkin`,
 [skin](#skin)), a lobe again, so a face's material takes wrinkles and skin together, then the eye
 (`eye`, `kVariantEye`, [eyes](#eyes)), glTF's `BLEND` (`alphaBlend`, `kVariantAlphaBlend`,
 whose blend is transparent, [transparency](rendering-effects.md#transparency)), its `MASK`
@@ -1069,9 +1069,9 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   which the vertex stages normalise. Weights below 0 or past 1 are taken as they are. A wrinkle region's own channel
   (`wrinkle.<region>`) has no deltas and its pose's weight is 0, so it deforms nothing.
 - **Wrinkles' weights** ([J52b](characters.md#wrinkle-maps)). After the deformed draws', the palette
-  holds, a matrix's place each, the wrinkle region weights (`Animation::MeshPose::regions`) of every
-  draw, deformed or not, that weighs any (`DeformRange::wrinkles`, one more than the matrix, 0 for
-  none, in `GpuInstance::wrinkles`); the palette is bound to the fragment stage too, which reads them
+  holds, three matrices' places each (`kWrinkleMatrices`, 48 floats since J81g), the wrinkle region
+  weights (`Animation::MeshPose::regions`) of every draw, deformed or not, that weighs any
+  (`DeformRange::wrinkles`, one more than the first matrix, 0 for none, in `GpuInstance::wrinkles`); the palette is bound to the fragment stage too, which reads them
   by the instance (`wrinkles.glsl`), never by the material, so faces of one material stay one draw.
   A draw past the palette's limit draws without its wrinkles.
 - **What it writes.** Each deformed draw's share of the frame's deformed vertices
