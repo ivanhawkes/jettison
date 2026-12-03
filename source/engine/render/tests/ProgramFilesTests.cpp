@@ -105,7 +105,8 @@ std::vector<std::byte> StripDebug(const std::vector<std::byte> &code)
 	{
 		const std::uint32_t count = words[index] >> 16;
 		const std::uint32_t opcode = words[index] & 0xffff;
-		if (!((opcode >= 2 && opcode <= 8) || opcode == 317 || opcode == 330))
+		const bool debug = (opcode >= 2 && opcode <= 8) || opcode == 317 || opcode == 330;
+		if (!debug)
 			kept.insert(kept.end(), words.data() + index, words.data() + index + count);
 		index += count;
 	}

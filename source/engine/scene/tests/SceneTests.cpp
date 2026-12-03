@@ -1437,8 +1437,9 @@ entities:
 TEST_CASE("Scene: a control rig whose sidecar is removed stops posing while its replacement fails")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-control-rig-failed-tests-" + std::to_string(getpid()));
+	const std::filesystem::path root =
+	    std::filesystem::temp_directory_path() /
+	    ("jettison-control-rig-failed-tests-" + std::to_string(getpid()));
 	std::filesystem::create_directories(root / "models");
 	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
 	constexpr float kHeadDrop = 0.01f;

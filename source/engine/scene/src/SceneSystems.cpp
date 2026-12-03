@@ -442,7 +442,10 @@ void SceneUpdateSystem::Update(
 					std::erase_if(
 					    pBound->rigs,
 					    [&](const Animation::BoundControlRig &held)
-					    { return std::ranges::find(found->second.paths, held.file) == found->second.paths.end(); });
+					    {
+						    return std::ranges::find(found->second.paths, held.file) ==
+						           found->second.paths.end();
+					    });
 				return;
 			}
 			bool current = pBound != nullptr && pBound->model == model &&
