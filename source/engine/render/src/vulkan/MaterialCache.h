@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -35,16 +36,56 @@ class Model;
 // An element of the texture table no texture holds.
 constexpr std::uint32_t kNoTexture = ~std::uint32_t{0};
 
+// Where a streamed texture's levels are read from (docs/rendering.md, "Streaming textures"): the
+// mount its coarsest levels were read from, whatever a mount above it holds now. Read by the reads on
+// the I/O worker, so it does not change once made.
+struct TextureSource
+{
+	const Vfs::FileSystem *pFiles{nullptr};
+	std::size_t mount{0};
+	std::string path;
+	Ktx2Levels levels;
+	TranscodeTarget target{TranscodeTarget::Rgba8};
+};
+
+// A texture whose finer levels stay in its file until a draw is near enough to show them: which are
+// on the device, as its image and element, and which a draw has wanted. Main thread only; a read in
+// flight holds it weakly, so a texture released before its read lands takes nothing from it.
+struct TextureStream
+{
+	std::shared_ptr<const TextureSource> pSource;
+
+	// The finest level on the device, and the finest any draw has wanted since the texture loaded.
+	std::uint32_t first{0};
+	std::uint32_t wanted{~std::uint32_t{0}};
+	bool reading{false};
+
+	// A read failed (logged): it keeps the levels it has until it reloads.
+	bool failed{false};
+	Image image{};
+	VkImageView view{VK_NULL_HANDLE};
+	std::uint32_t texture{kNoTexture};
+};
+
 // A texture as a resource: decoded on the I/O worker (TextureData), uploaded on the main thread by
 // the loader's finish, which frees the CPU copy and gives it its element of the texture table. A
 // reload or the last release hands the image and the element to the material cache's deferred
-// release, because a frame in flight may still sample it.
+// release, because a frame in flight may still sample it. A cooked KTX 2 file large enough is loaded
+// with its coarsest levels alone and streamed (pStream), which holds its image and element in place
+// of these, as its finer levels replace them.
 struct TextureResource
 {
 	TextureData data;
 	Image image{};
 	VkImageView view{VK_NULL_HANDLE};
 	std::uint32_t texture{kNoTexture};
+	std::shared_ptr<TextureStream> pStream;
+
+	// Its element of the texture table as it is now.
+	std::uint32_t Element() const
+	{
+		return pStream ? pStream->texture : texture;
+	}
 };
 
 // What a draw binds for its material.
@@ -134,18 +175,23 @@ class MaterialCache
 	void Destroy();
 
 	// The frame's start, after its slot's fence: what was retired kFramesInFlight frames before is
-	// no longer read by any submission, and is freed. Starts the frame's material blocks with the
-	// default program's, at offset 0.
+	// no longer read by any submission, and is freed. Places the streamed textures' levels read since
+	// the last, each texture's image and element replaced, waited on, by one with them, and asks the
+	// I/O worker for the levels draws want that are not yet read. Starts the frame's material blocks
+	// with the default program's, at offset 0.
 	void BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4> &parameters);
 
 	// A named material for this frame, bound to a model's sets: its roles found among the model's
 	// (ResolveSets), its block appended once a frame for each set of roles it is drawn on, its
 	// parameters evaluated at the presentation time. Null while it or one of its textures is loading
 	// for the first time, and after it failed or reads a role the model lacks (logged once, naming
-	// the material and the model), when the draw falls back to the model's own.
+	// the material and the model), when the draw falls back to the model's own. Its streamed textures
+	// want the levels a draw that covers at most pixelsPerUnit pixels a unit of the model's length
+	// samples (docs/rendering.md, "Streaming textures"), each read by a later BeginFrame; none at 0,
+	// for a draw out of the view.
 	const Binding *Resolve(
 	    const std::string &virtualPath, const Model &model, double time,
-	    std::vector<glm::vec4> &parameters);
+	    std::vector<glm::vec4> &parameters, double pixelsPerUnit);
 
 	// Asks for a named material and its textures now, as Resolve does, without drawing it, and says
 	// whether it is settled: loaded with its textures, or failed (logged, or the resource manager's to
@@ -156,8 +202,22 @@ class MaterialCache
 	// appended once a frame: for a draw with no named material, before its primitives are recorded. A
 	// primitive that binds a library material (ModelPrimitive::material) draws it, resolved as a named
 	// one at the presentation time, transparent or not, and while it is loading, or failed, the default
-	// program at its defaults.
-	void EnsureModel(const Model &model, double time, std::vector<glm::vec4> &parameters);
+	// program at its defaults. Its library materials' textures want the levels Resolve's do, for the
+	// most pixels a unit any draw of the model covers.
+	void EnsureModel(
+	    const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit);
+
+	// Whether a streamed texture's finer levels are being read, or wanted and not yet asked for
+	// (docs/rendering.md, "Streaming textures"): the shell counts them as loading, as it does meshlet
+	// pages.
+	bool Streaming() const;
+
+	// What the texture table's textures hold on the device: every level of each, the fallbacks and the
+	// models' own included.
+	std::uint64_t TextureBytes() const
+	{
+		return m_textureBytes;
+	}
 
 	// A model's own material for one primitive, which EnsureModel made and placed this frame.
 	Binding Ensure(const Model &model, std::size_t primitiveIndex) const;
@@ -231,6 +291,9 @@ class MaterialCache
 		bool refractive{false};
 		bool fades{false};
 
+		// Its program's ProgramDefinition::streams.
+		bool streams{false};
+
 		// Each slot's element of the texture table, as its texture is now: a reload's new one, or the
 		// fallback for a slot that is empty or whose texture failed.
 		TextureSlots slots{};
@@ -300,6 +363,15 @@ class MaterialCache
 
 	static TextureSlots FallbackSlots(const ResolvedMaterial &material);
 
+	// The levels a draw of the material on the model's sets wants of its streamed textures, at most
+	// pixelsPerUnit pixels a unit of the model.
+	void WantLevels(
+	    const NamedMaterial &material, const MaterialSets &sets, const Model &model,
+	    double pixelsPerUnit) const;
+
+	// Places the levels read, then asks for those wanted (BeginFrame).
+	void StreamTextures();
+
 	void Retire(Retired retired);
 
 	void Free(Retired &retired);
@@ -343,5 +415,28 @@ class MaterialCache
 	std::vector<Retired> m_retired;
 	std::uint64_t m_frame{0};
 	bool m_loadersRegistered{false};
+
+	// What each element of the table holds on the device, and all of them together; and the most they
+	// came to, which Destroy logs.
+	std::vector<std::uint64_t> m_elementBytes;
+	std::uint64_t m_textureBytes{0};
+	std::uint64_t m_mostTextureBytes{0};
+
+	// Levels read on the worker: the texture's, from first, decoded, or why they could not be.
+	struct ReadLevels
+	{
+		std::weak_ptr<TextureStream> pStream;
+		std::uint32_t first{0};
+		TextureData data;
+		std::string error;
+	};
+
+	// The streamed textures, held weakly, so a texture released drops out; the reads in flight; and
+	// what the worker's completions read, shared, so a read that completes after the cache is gone has
+	// somewhere to go.
+	std::vector<std::weak_ptr<TextureStream>> m_streams;
+	std::uint32_t m_reading{0};
+	std::shared_ptr<std::deque<ReadLevels>> m_pRead{std::make_shared<std::deque<ReadLevels>>()};
+	std::uint64_t m_streamedReads{0};
 };
 } // namespace Jettison::Render

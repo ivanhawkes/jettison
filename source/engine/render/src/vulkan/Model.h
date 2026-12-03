@@ -441,6 +441,12 @@ class Model
 
 	// The roles of its sets, in set order (Geometry::MeshSets), which a material's are found among.
 	std::vector<std::string> m_texCoordRoles;
+
+	// Each texture coordinate set's fewest texture coordinates a unit of the mesh's surface spans as a
+	// device's level of detail reads them, over its triangles at rest, 0 where one's meet at a point:
+	// what a texture read through the set is sampled at, at its finest, drawn at a size (MaterialCache,
+	// docs/rendering.md, "Streaming textures").
+	std::vector<float> m_texCoordDensity;
 	std::vector<std::string> m_colorRoles;
 
 	// The meshlet pages its upload places in the pool for good: none once uploaded.

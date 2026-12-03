@@ -13,6 +13,7 @@
 #include "vulkan/Model.h"
 #include "vulkan/TextureUpload.h"
 #include <jettison/core/Log.h>
+#include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -50,6 +51,54 @@ std::string_view AsText(std::span<const std::byte> bytes)
 {
 	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
+
+
+constexpr double kMebibyte = 1024.0 * 1024.0;
+
+// The streamed textures' reads in flight at once: each is a texture's levels, up to a whole 4K
+// texture's in a read, so a few keep the worker busy without queueing a scene's worth of them before a
+// model's file.
+constexpr std::uint32_t kMaxTextureReads = 4;
+
+
+// A texture read on the I/O worker from the mount it is found in: a cooked KTX 2 file that streams
+// (ReadKtx2Levels) by range, its header, then its coarsest levels, which it is uploaded with; any other
+// whole. Null for a file in no mount.
+std::unique_ptr<TextureResource> LoadTexture(
+    const Vfs::FileSystem &files, std::string_view path, TranscodeTarget target)
+{
+	const std::optional<Vfs::FileInfo> info = files.Find(path);
+	if (!info)
+		return nullptr;
+	const auto read = [&](std::uint64_t offset, std::uint64_t size)
+	{
+		std::optional<std::vector<std::byte>> bytes =
+		    files.ReadRangeInMount(info->mount, path, offset, size);
+		if (!bytes)
+			throw std::runtime_error(std::format("'{}' left its mount as it was read", path));
+		return std::move(*bytes);
+	};
+	auto pTexture = std::make_unique<TextureResource>();
+	if (path.ends_with(".ktx2") && info->size >= kKtx2HeaderBytes)
+	{
+		const std::vector<std::byte> header = read(0, kKtx2HeaderBytes);
+		const std::vector<std::byte> head = read(0, Ktx2HeadBytes(header, info->size, path));
+		if (std::optional<Ktx2Levels> levels = ReadKtx2Levels(head, info->size, path))
+		{
+			const std::uint32_t first = levels->loadedFirst;
+			const auto [offset, size] = Ktx2LevelRange(*levels, first);
+			pTexture->data = DecodeKtx2Levels(*levels, first, read(offset, size), target, path);
+			auto pStream = std::make_shared<TextureStream>();
+			pStream->pSource = std::make_shared<const TextureSource>(
+			    TextureSource{&files, info->mount, std::string{path}, std::move(*levels), target});
+			pStream->first = first;
+			pTexture->pStream = std::move(pStream);
+			return pTexture;
+		}
+	}
+	pTexture->data = DecodeTexture(read(0, info->size), path, target);
+	return pTexture;
+}
 } // namespace
 
 
@@ -57,7 +106,8 @@ MaterialCache::MaterialCache(
     std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets,
     Resource::ResourceManager &resources, PipelineCache &pipelines, std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_resources{resources}, m_pipelines{pipelines},
-      m_descriptors{assets}, m_framesInFlight{framesInFlight}
+      m_descriptors{assets}, m_framesInFlight{framesInFlight},
+      m_elementBytes(DeviceContext::kTextureTableSize)
 {
 }
 
@@ -91,7 +141,7 @@ void MaterialCache::Init(
 	// grazing angles from 1.5 km, took the orbit scene's opaque pass from 22 ms to 59 ms at 16x and
 	// back to 22 ms without it (9d). A hardware device filters at 16x.
 	samplerInfo.anisotropyEnable = m_pDeviceContext->IsCpu() ? VK_FALSE : VK_TRUE;
-	samplerInfo.maxAnisotropy = m_pDeviceContext->IsCpu() ? 1.0f : 16.0f;
+	samplerInfo.maxAnisotropy = m_pDeviceContext->IsCpu() ? 1.0f : kMaterialAnisotropy;
 	samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
 	samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
 	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
@@ -154,27 +204,39 @@ void MaterialCache::RegisterLoaders()
 	const TranscodeTarget target = m_transcodeTarget;
 	m_resources.RegisterLoader(
 	    Resource::Loader<TextureResource>{
-	        [target](std::span<const std::byte> bytes, std::string_view path)
+	        .decode = {},
+	        .finish =
+	            [this](TextureResource &texture, std::string_view path)
 	        {
-		        auto pTexture = std::make_unique<TextureResource>();
-		        pTexture->data = DecodeTexture(bytes, path, target);
-		        return pTexture;
-	        },
-	        [this](TextureResource &texture, std::string_view path)
-	        {
-		        texture.texture =
-		            Upload(texture.data, "texture-" + std::string{path}, texture.image, texture.view);
+		        TextureStream *pStream = texture.pStream.get();
+		        const std::uint32_t element = Upload(
+		            texture.data, "texture-" + std::string{path},
+		            pStream ? pStream->image : texture.image, pStream ? pStream->view : texture.view);
+		        (pStream ? pStream->texture : texture.texture) = element;
+		        if (pStream)
+			        m_streams.push_back(texture.pStream);
 
 		        // The device has its copy; the CPU one is a texture's worth of memory for nothing.
 		        std::vector<std::byte>{}.swap(texture.data.bytes);
 	        },
-	        [this](TextureResource &texture)
+	        .retire =
+	            [this](TextureResource &texture)
 	        {
 		        Retire({m_frame, texture.image, texture.view, texture.texture});
 		        texture.image = {};
 		        texture.view = VK_NULL_HANDLE;
 		        texture.texture = kNoTexture;
-	        }});
+		        if (TextureStream *pStream = texture.pStream.get())
+		        {
+			        Retire({m_frame, pStream->image, pStream->view, pStream->texture});
+			        pStream->image = {};
+			        pStream->view = VK_NULL_HANDLE;
+			        pStream->texture = kNoTexture;
+		        }
+	        },
+	        .keep = true,
+	        .load = [target](const Vfs::FileSystem &files, std::string_view path)
+	        { return LoadTexture(files, path, target); }});
 	m_resources.RegisterLoader(
 	    Resource::Loader<MaterialDefinition>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
@@ -187,6 +249,11 @@ void MaterialCache::RegisterLoaders()
 
 void MaterialCache::Destroy()
 {
+	Core::Log(
+	    Core::Severity::Info, kRender,
+	    "Texture streaming: {} reads of finer levels placed; textures held {:.1f} MiB on the device at "
+	    "most",
+	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / kMebibyte);
 	ForgetAll();
 	for (auto &[path, material] : m_named)
 	{
@@ -272,6 +339,7 @@ void MaterialCache::BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4>
 	for (auto item = done; item != m_retired.end(); ++item)
 		Free(*item);
 	m_retired.erase(done, m_retired.end());
+	StreamTextures();
 
 	parameters.clear();
 	if (m_pDefaultProgram != nullptr)
@@ -374,7 +442,8 @@ bool MaterialCache::Prefetch(const std::string &virtualPath)
 
 
 const MaterialCache::Binding *MaterialCache::Resolve(
-    const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters)
+    const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters,
+    double pixelsPerUnit)
 {
 	NamedMaterial &material = Named(virtualPath);
 	if (!Refresh(virtualPath, material))
@@ -401,6 +470,7 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	}
 	if (bound.failed)
 		return nullptr;
+	WantLevels(material, bound.sets, model, pixelsPerUnit);
 	if (bound.parameterFrame != m_frame)
 	{
 		bound.binding = material.binding;
@@ -456,6 +526,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.transparent = pipelines.transparent;
 			material.refractive = pipelines.refractive;
 			material.fades = pipelines.fades;
+			material.streams = program.definition.streams;
 		}
 		catch (const std::exception &error)
 		{
@@ -483,7 +554,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 		// A texture that failed (the resource manager said why) draws as its slot's fallback until a
 		// reload fixes it.
 		if (status == Resource::Status::Ready)
-			slots[slot] = m_resources.TryGet(texture)->texture;
+			slots[slot] = m_resources.TryGet(texture)->Element();
 	}
 	material.slots = slots;
 	material.binding.pipeline = material.pipeline;
@@ -506,7 +577,8 @@ void MaterialCache::ReleaseNamed(NamedMaterial &material)
 }
 
 
-void MaterialCache::EnsureModel(const Model &model, double time, std::vector<glm::vec4> &parameters)
+void MaterialCache::EnsureModel(
+    const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit)
 {
 	ModelMaterials &materials = m_models[&model];
 	if (materials.parameterFrame == m_frame)
@@ -541,7 +613,8 @@ void MaterialCache::EnsureModel(const Model &model, double time, std::vector<glm
 	{
 		ModelMaterial &material = materials.primitives[primitive];
 		if (const std::string &library = model.m_primitives[primitive].material; !library.empty())
-			if (const Binding *pBound = Resolve(library, model, time, parameters); pBound != nullptr)
+			if (const Binding *pBound = Resolve(library, model, time, parameters, pixelsPerUnit);
+			    pBound != nullptr)
 			{
 				material.binding = *pBound;
 				continue;
@@ -615,6 +688,9 @@ std::uint32_t MaterialCache::Upload(
 	write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	write.pImageInfo = &info;
 	vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+	m_elementBytes[texture] = data.bytes.size();
+	m_textureBytes += data.bytes.size();
+	m_mostTextureBytes = std::max(m_mostTextureBytes, m_textureBytes);
 	return texture;
 }
 
@@ -668,7 +744,133 @@ void MaterialCache::Free(Retired &retired)
 	vkDestroyImageView(device, retired.view, nullptr);
 	m_pDeviceContext->DestroyImage(retired.image);
 	if (retired.texture != kNoTexture)
+	{
 		m_freeTextures.push_back(retired.texture);
+		m_textureBytes -= std::exchange(m_elementBytes[retired.texture], 0);
+	}
 	retired = {};
+}
+
+
+void MaterialCache::WantLevels(
+    const NamedMaterial &material, const MaterialSets &sets, const Model &model,
+    double pixelsPerUnit) const
+{
+	if (!(pixelsPerUnit > 0.0))
+		return;
+	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	{
+		if (material.textures[slot].IsNull())
+			continue;
+		const TextureResource *pTexture = m_resources.TryGet(material.textures[slot]);
+		if (pTexture == nullptr || !pTexture->pStream)
+			continue;
+		TextureStream &stream = *pTexture->pStream;
+		const Ktx2Levels &levels = stream.pSource->levels;
+
+		// A program that does not read the set as it is, or a slot that reads none, samples what it
+		// will: every level.
+		const std::uint8_t set = sets.slotSets[slot];
+		std::uint32_t wanted = 0;
+		if (material.streams && set < model.m_texCoordDensity.size())
+			wanted = WantedTextureLevel(
+			    pixelsPerUnit / model.m_texCoordDensity[set], std::max(levels.width, levels.height),
+			    static_cast<std::uint32_t>(levels.levels.size()));
+		stream.wanted = std::min(stream.wanted, wanted);
+	}
+}
+
+
+void MaterialCache::StreamTextures()
+{
+	while (!m_pRead->empty())
+	{
+		ReadLevels read = std::move(m_pRead->front());
+		m_pRead->pop_front();
+		--m_reading;
+		const std::shared_ptr<TextureStream> pStream = read.pStream.lock();
+		if (!pStream)
+			continue;
+		pStream->reading = false;
+		const std::string &path = pStream->pSource->path;
+		if (read.error.empty() && read.first < pStream->first)
+			try
+			{
+				Image image{};
+				VkImageView view{VK_NULL_HANDLE};
+				const std::uint32_t texture = Upload(read.data, "texture-" + path, image, view);
+				Retire({m_frame, pStream->image, pStream->view, pStream->texture});
+				pStream->image = image;
+				pStream->view = view;
+				pStream->texture = texture;
+				pStream->first = read.first;
+				++m_streamedReads;
+			}
+			catch (const std::exception &error)
+			{
+				read.error = error.what();
+			}
+		if (!read.error.empty())
+		{
+			pStream->failed = true;
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "texture '{}' keeps its levels from {} on, as its finer ones cannot be read: {}", path,
+			    pStream->first, read.error);
+		}
+	}
+
+	std::erase_if(
+	    m_streams, [](const std::weak_ptr<TextureStream> &pStream) { return pStream.expired(); });
+	for (const std::weak_ptr<TextureStream> &pWeak : m_streams)
+	{
+		const std::shared_ptr<TextureStream> pStream = pWeak.lock();
+		if (m_reading >= kMaxTextureReads)
+			break;
+		if (pStream->reading || pStream->failed || pStream->wanted >= pStream->first)
+			continue;
+		pStream->reading = true;
+		++m_reading;
+		auto pResult = std::make_shared<ReadLevels>();
+		pResult->pStream = pStream;
+		pResult->first = pStream->wanted;
+
+		// shortcut: a file rewritten in place since its coarsest levels were read is read as it now
+		// is, until the resource reloads, which its changed stamp brings; a level that no longer
+		// decodes is logged and the texture keeps what it has.
+		m_resources.Worker().Enqueue(
+		    [pSource = pStream->pSource, pResult]
+		    {
+			    try
+			    {
+				    const auto [offset, size] = Ktx2LevelRange(pSource->levels, pResult->first);
+				    const std::optional<std::vector<std::byte>> bytes =
+				        pSource->pFiles->ReadRangeInMount(pSource->mount, pSource->path, offset, size);
+				    if (!bytes)
+					    throw std::runtime_error("it is no longer in the mount it was read from");
+				    pResult->data = DecodeKtx2Levels(
+				        pSource->levels, pResult->first, *bytes, pSource->target, pSource->path);
+			    }
+			    catch (const std::exception &error)
+			    {
+				    pResult->error = error.what();
+			    }
+		    },
+		    [pRead = m_pRead, pResult] { pRead->push_back(std::move(*pResult)); });
+	}
+}
+
+
+bool MaterialCache::Streaming() const
+{
+	if (m_reading != 0)
+		return true;
+	return std::ranges::any_of(
+	    m_streams,
+	    [](const std::weak_ptr<TextureStream> &pWeak)
+	    {
+		    const std::shared_ptr<TextureStream> pStream = pWeak.lock();
+		    return pStream && !pStream->failed && pStream->wanted < pStream->first;
+	    });
 }
 } // namespace Jettison::Render

@@ -8,12 +8,16 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -150,6 +154,101 @@ TEST_CASE("Texture: the test content's KTX 2 files transcode from UASTC and ETC1
 		CHECK(rgba.levels.size() == 9);
 		CheckChain(rgba, 4, 1);
 	}
+}
+
+
+TEST_CASE("Texture: a KTX 2 file's levels decode from their range alone as from the whole file")
+{
+	struct Case
+	{
+		std::filesystem::path path;
+		std::uint32_t loadedFirst;
+	};
+	const std::filesystem::path content{JETTISON_TEST_CONTENT_DIR};
+	for (const Case &sample :
+	     {Case{Sample("panels-color.ktx2"), 1},
+	      Case{content / "textures/debug/floor-grid/floor-grid-color.ktx2", 4}})
+	{
+		CAPTURE(sample.path);
+		const std::vector<std::byte> bytes = ReadBytes(sample.path);
+		const std::span<const std::byte> file{bytes};
+		const std::uint64_t headBytes =
+		    Ktx2HeadBytes(file.first(kKtx2HeaderBytes), bytes.size(), "sample");
+		const std::optional<Ktx2Levels> levels =
+		    ReadKtx2Levels(file.first(headBytes), bytes.size(), "sample");
+		REQUIRE(levels);
+		CHECK(levels->loadedFirst == sample.loadedFirst);
+		CHECK((std::max(levels->width, levels->height) >> levels->loadedFirst) == kStreamedLevelTexels);
+		for (const TranscodeTarget target : {TranscodeTarget::Bc7, TranscodeTarget::Rgba8})
+		{
+			const TextureData whole = DecodeKtx2(bytes, target, "sample");
+			for (const std::uint32_t first : {levels->loadedFirst, levels->loadedFirst - 1, 0u})
+			{
+				CAPTURE(first);
+				const auto [offset, size] = Ktx2LevelRange(*levels, first);
+				const TextureData part =
+				    DecodeKtx2Levels(*levels, first, file.subspan(offset, size), target, "sample");
+				CHECK(part.format == whole.format);
+				CHECK(part.width == whole.levels[first].width);
+				CHECK(part.height == whole.levels[first].height);
+				REQUIRE(part.levels.size() == whole.levels.size() - first);
+				for (std::size_t level = 0; level < part.levels.size(); ++level)
+				{
+					const TextureLevel &mine = part.levels[level];
+					const TextureLevel &theirs = whole.levels[first + level];
+					CHECK(mine.width == theirs.width);
+					REQUIRE(mine.size == theirs.size);
+					CHECK(
+					    std::equal(
+					        part.bytes.begin() + static_cast<std::ptrdiff_t>(mine.offset),
+					        part.bytes.begin() + static_cast<std::ptrdiff_t>(mine.offset + mine.size),
+					        whole.bytes.begin() + static_cast<std::ptrdiff_t>(theirs.offset)));
+				}
+			}
+
+			// Bytes that are not the range's are refused, naming the file.
+			const auto [offset, size] = Ktx2LevelRange(*levels, 0);
+			CHECK_THROWS_WITH_AS(
+			    DecodeKtx2Levels(*levels, 0, file.subspan(offset, size - 1), target, "short.ktx2"),
+			    doctest::Contains("short.ktx2"), std::runtime_error);
+		}
+	}
+}
+
+
+TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels, is read whole")
+{
+	const std::vector<std::byte> emissive = ReadBytes(Sample("panels-emissive.ktx2"));
+	CHECK_FALSE(ReadKtx2Levels(
+	    std::span<const std::byte>{emissive}.first(Ktx2HeadBytes(
+	        std::span<const std::byte>{emissive}.first(kKtx2HeaderBytes), emissive.size(), "e")),
+	    emissive.size(), "e"));
+	const std::vector<std::byte> small = Rgba8Ktx2(kStreamedLevelTexels, kStreamedLevelTexels);
+	CHECK_FALSE(ReadKtx2Levels(small, small.size(), "small"));
+
+	// A header naming data past the file's end is refused before anything past it is read.
+	const std::vector<std::byte> panels = ReadBytes(Sample("panels-color.ktx2"));
+	CHECK_THROWS_WITH_AS(
+	    Ktx2HeadBytes(std::span<const std::byte>{panels}.first(kKtx2HeaderBytes), 200, "cut.ktx2"),
+	    doctest::Contains("cut.ktx2"), std::runtime_error);
+}
+
+
+TEST_CASE("Texture: the level a streamed texture keeps is the finest sampled, less a level's margin")
+{
+	// A 2048 texture drawn a texel a pixel or nearer keeps its finest level.
+	CHECK(WantedTextureLevel(2048.0, 2048, 12) == 0);
+	CHECK(WantedTextureLevel(1e9, 2048, 12) == 0);
+
+	// At 16 pixels a unit of its coordinates it is sampled at level 7, and keeps level 6 too.
+	CHECK(WantedTextureLevel(16.0, 2048, 12) == 6);
+	CHECK(WantedTextureLevel(15.9, 2048, 12) == 6);
+	CHECK(WantedTextureLevel(15.9 / 2.0, 2048, 12) == 7);
+
+	// Down to its coarsest; and with no size known, its finest.
+	CHECK(WantedTextureLevel(1e-9, 2048, 12) == 11);
+	CHECK(WantedTextureLevel(0.0, 2048, 12) == 0);
+	CHECK(WantedTextureLevel(std::numeric_limits<double>::quiet_NaN(), 2048, 12) == 0);
 }
 
 

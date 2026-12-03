@@ -1793,6 +1793,7 @@ void Application::DrawRendererPanel()
 		ImGui::Text(
 		    "Over the geometry budget by %.2f MiB: the log names what",
 		    mebibytes(geometry - stats.geometryBudget));
+	ImGui::Text("Textures: %.1f MiB", mebibytes(stats.textureBytes));
 	bool prepass = m_pRenderer->GetDepthPrepass();
 	if (ImGui::Checkbox("Depth prepass", &prepass))
 		m_pRenderer->SetDepthPrepass(prepass);
@@ -1872,7 +1873,8 @@ void Application::ReportBenchmark() const
 	    "Outlines {}\n"
 	    "Deformed: {} draws, {} vertices, {} bytes; for the budget {} coarser, {} at rest\n"
 	    "Geometry budget {} bytes: page pool {} bytes, {} of {} slots; meshlet buffers {} bytes; "
-	    "levels {} bytes; deformed {} bytes",
+	    "levels {} bytes; deformed {} bytes\n"
+	    "Textures {} bytes",
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
@@ -1886,7 +1888,7 @@ void Application::ReportBenchmark() const
 	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
 	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser,
 	    stats.deformedAtRest, stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots,
-	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes);
+	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.textureBytes);
 }
 
 

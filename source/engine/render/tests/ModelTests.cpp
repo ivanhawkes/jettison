@@ -563,6 +563,44 @@ TEST_CASE("Model: its levels laid out coarsest first, each count of them a run f
 }
 
 
+TEST_CASE("Model: a set's density is the fewest coordinates a unit spans as a device reads them")
+{
+	const auto at = [](float x, float y)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, 0.0f};
+		return vertex;
+	};
+
+	// A 2 by 1 quad its coordinates span 0 to 1 each way: half a coordinate a unit along x, one along
+	// y, read by the half. Then a sliver, which says nothing of the surface.
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = {at(0.0f, 0.0f), at(2.0f, 0.0f), at(2.0f, 1.0f), at(0.0f, 1.0f),
+	                      at(0.0f, 0.0f), at(4.0f, 0.0f), at(2.0f, 1e-7f)};
+	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f},  {0.0f, 1.0f},
+	                       {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.001f}};
+	levels[0].indices = {0, 1, 2, 0, 2, 3, 4, 5, 6};
+	const auto quad = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "quad");
+	REQUIRE(quad->m_texCoordDensity.size() == 1);
+	CHECK(quad->m_texCoordDensity[0] == doctest::Approx(0.5f));
+
+	// Coordinates squashed to a line are read by its length over the anisotropy; and ones that meet at
+	// a point by the finest level.
+	const auto single = [&](std::vector<glm::vec2> texCoords)
+	{
+		std::vector<Model::MeshLevel> one(1);
+		one[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(0.0f, 1.0f)};
+		one[0].texCoords = std::move(texCoords);
+		one[0].indices = {0, 1, 2};
+		return Model::FromMeshes(std::move(one), glm::vec3{1.0f}, "triangle")->m_texCoordDensity[0];
+	};
+	CHECK(
+	    single({{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 0.0f}}) ==
+	    doctest::Approx(1.0f / (std::sqrt(2.0f) * kMaterialAnisotropy)));
+	CHECK(single({{0.5f, 0.5f}, {0.5f, 0.5f}, {0.5f, 0.5f}}) == 0.0f);
+}
+
+
 TEST_CASE("PlanDeforms: past the most, the farthest deform coarser levels, then are drawn at rest")
 {
 	// A shape of two levels, laid out coarsest first: its finest level names all seven vertices, its

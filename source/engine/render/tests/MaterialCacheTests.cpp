@@ -210,6 +210,98 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 }
 
 
+TEST_CASE("MaterialCache: a texture loads its coarsest levels, and its finer ones as a draw nears it")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-texture-streaming-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	WriteText(root / "shaders" / "mesh.program.yaml", std::string{kProgram} + "streams: true\n");
+	const std::string texture = "textures/debug/floor-grid/floor-grid-color.ktx2";
+	WriteText(root / kMaterial, Material(texture));
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	// A unit square its coordinates span once: a coordinate a unit.
+	const auto at = [](float x, float y)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, 0.0f};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f)};
+	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
+	levels[0].indices = {0, 1, 2};
+	const auto model = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
+
+	const auto handle = manager.Load<TextureResource>(texture);
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	for (int attempt = 0; attempt < 100 && !materials.Prefetch(kMaterial); ++attempt)
+		manager.Update();
+	REQUIRE(materials.Prefetch(kMaterial));
+	const auto stream = [&]() -> const TextureStream &
+	{
+		const TextureResource *pTexture = manager.TryGet(handle);
+		REQUIRE(pTexture != nullptr);
+		REQUIRE(pTexture->pStream);
+		return *pTexture->pStream;
+	};
+
+	// The 2048 texture is loaded from level 4, 128 a side, down.
+	const std::vector<std::byte> bytes = files.Read(texture).value();
+	const TextureData whole = DecodeKtx2(
+	    bytes, device.context->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8,
+	    texture);
+	std::uint64_t coarsest = 0;
+	for (std::size_t level = 4; level < whole.levels.size(); ++level)
+		coarsest += whole.levels[level].size;
+	CHECK(stream().first == 4);
+	const std::uint64_t loaded = materials.TextureBytes();
+
+	// Drawn at 16 pixels a unit it samples level 7 at its finest, which it has: nothing is read.
+	REQUIRE(materials.Resolve(kMaterial, *model, 0.0, parameters, 16.0) != nullptr);
+	CHECK_FALSE(materials.Streaming());
+
+	// At 4096 it samples level 0: the frames that follow read and place every level.
+	REQUIRE(materials.Resolve(kMaterial, *model, 0.0, parameters, 4096.0) != nullptr);
+	CHECK(materials.Streaming());
+	for (int attempt = 0; attempt < 100 && materials.Streaming(); ++attempt)
+	{
+		materials.BeginFrame(++frame, parameters);
+		worker.WaitIdle();
+		manager.Update();
+	}
+	CHECK_FALSE(materials.Streaming());
+	CHECK(stream().first == 0);
+
+	// Once the frames in flight are done with the coarse image, the textures hold the whole chain.
+	for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)
+		materials.BeginFrame(++frame, parameters);
+	CHECK(materials.TextureBytes() == loaded - coarsest + whole.bytes.size());
+
+	manager.Release(handle);
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("MaterialCache: a program's descriptor is read again, and its materials resolve again")
 {
 	const TestDevice device;
@@ -248,7 +340,7 @@ TEST_CASE("MaterialCache: a program's descriptor is read again, and its material
 			if (materials.Prefetch(kMaterial))
 				break;
 		}
-		return materials.Resolve(kMaterial, model, 0.0, parameters) != nullptr;
+		return materials.Resolve(kMaterial, model, 0.0, parameters, 0.0) != nullptr;
 	};
 
 	// A change is read once it has settled, which is the second look.

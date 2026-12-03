@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
@@ -643,7 +644,9 @@ class Renderer
 
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
-	void WriteMaterials(FrameData &frame, const std::vector<SceneDrawCommand> &draws, double time);
+	void WriteMaterials(
+	    FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera,
+	    double time);
 
 	void Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer &imguiRenderer);
 
@@ -1072,6 +1075,9 @@ class Renderer
 	// This frame's material parameters, and each draw's named material (null for the model's own).
 	std::vector<glm::vec4> m_materialParameters;
 	std::vector<const MaterialBinding *> m_drawMaterials;
+
+	// The most pixels a unit of each model drawn with its own materials covers in the frame's draws.
+	std::unordered_map<const Model *, double> m_modelPixels;
 
 	PassList m_passes;
 

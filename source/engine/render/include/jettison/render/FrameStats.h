@@ -73,5 +73,9 @@ struct FrameStats
 	std::uint32_t poolUsedSlots{0};
 	std::uint64_t meshletBytes{0};
 	std::uint64_t levelBytes{0};
+
+	// What the material textures hold on the device as the frame was prepared, every level each has
+	// (docs/rendering.md, "Streaming textures").
+	std::uint64_t textureBytes{0};
 };
 } // namespace Jettison::Render

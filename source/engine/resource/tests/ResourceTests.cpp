@@ -14,6 +14,7 @@
 #include <fstream>
 #include <future>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -752,4 +753,41 @@ TEST_CASE("Resource: a type made from one with no loader, or from a made type, i
 	CHECK_THROWS_AS((void)manager.Load<Echo>("a.txt"), std::logic_error);
 	CHECK_THROWS_AS(manager.RegisterLoader(Resource::DerivedLoader<Shout, Text>{}), std::logic_error);
 	CHECK(manager.Loading() == 0);
+}
+
+
+TEST_CASE("Resource: a loader that reads its file itself is given the file system, not the bytes")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	scratch.Put("mod/greeting.txt", "howdy");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+
+	// The first two bytes of the file from the mount it is found in, the topmost.
+	manager.RegisterLoader(
+	    Resource::Loader<Text>{
+	        .decode = {},
+	        .finish = {},
+	        .retire = {},
+	        .keep = true,
+	        .load = [](const Vfs::FileSystem &files, std::string_view path) -> std::unique_ptr<Text>
+	        {
+		        const std::optional<Vfs::FileInfo> info = files.Find(path);
+		        if (!info)
+			        return nullptr;
+		        const std::vector<std::byte> bytes =
+		            files.ReadRangeInMount(info->mount, path, 0, 2).value();
+		        return std::make_unique<Text>(
+		            Text{std::string{reinterpret_cast<const char *>(bytes.data()), bytes.size()}});
+	        }});
+	const auto greeting = manager.Load<Text>("greeting.txt");
+	const auto missing = manager.Load<Text>("missing.txt");
+	Settle(worker, manager);
+	REQUIRE(manager.StatusOf(greeting) == Status::Ready);
+	CHECK(manager.TryGet(greeting)->contents == "ho");
+	CHECK(manager.StatusOf(missing) == Status::Failed);
+	CHECK(manager.ErrorOf(missing).find("not in any mount") != std::string_view::npos);
+	manager.Release(greeting);
+	manager.Release(missing);
 }

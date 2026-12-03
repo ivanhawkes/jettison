@@ -174,15 +174,27 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 			    result.stamp = StampOf(files, path);
 			    try
 			    {
-				    const std::optional<std::vector<std::byte>> bytes = files.Read(path);
-				    if (!bytes)
+				    if (loader->load)
 				    {
-					    result.error = std::format("'{}' is not in any mount", path);
-					    return;
+					    result.value = loader->load(files, path);
+					    if (!result.value)
+					    {
+						    result.error = std::format("'{}' is not in any mount", path);
+						    return;
+					    }
 				    }
-				    result.value = loader->decode(*bytes, path);
-				    if (!result.value)
-					    result.error = std::format("'{}' decoded to nothing", path);
+				    else
+				    {
+					    const std::optional<std::vector<std::byte>> bytes = files.Read(path);
+					    if (!bytes)
+					    {
+						    result.error = std::format("'{}' is not in any mount", path);
+						    return;
+					    }
+					    result.value = loader->decode(*bytes, path);
+					    if (!result.value)
+						    result.error = std::format("'{}' decoded to nothing", path);
+				    }
 			    }
 			    catch (const std::exception &error)
 			    {

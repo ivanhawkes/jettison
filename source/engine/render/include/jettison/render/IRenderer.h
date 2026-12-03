@@ -187,9 +187,9 @@ class IRenderer
 	// true (App::Shell::SceneReady).
 	virtual bool PrefetchScene(const Scene::Scene &scene) = 0;
 
-	// Whether meshlet pages the view wants are being read, or wait to be asked for (docs/rendering.md,
-	// "Streaming meshlets"): the shell counts them as loading, so a fixed-step run's clocks hold and
-	// its screenshot waits for them.
+	// Whether meshlet pages or a texture's finer levels the view wants are being read, or wait to be
+	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"): the shell counts them as
+	// loading, so a fixed-step run's clocks hold and its screenshot waits for them.
 	virtual bool Streaming() const = 0;
 
 	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and reads again

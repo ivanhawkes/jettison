@@ -100,6 +100,13 @@ struct ProgramDefinition
 	// FadedOut, docs/rendering.md, "Fading in what loads late"). A draw with a material whose program
 	// does not is whole from its first frame, so the two passes draw the same pixels.
 	bool fades{false};
+
+	// Its fragment stage reads each texture through the mesh's texture coordinate set its slot names,
+	// as they are, so a draw's size says which of a texture's levels it samples, and a texture's finer
+	// levels are read only once a draw is near enough to show them (docs/rendering.md, "Streaming
+	// textures"). A program that does not, one that projects its textures or moves the coordinates
+	// further than a level, has its textures' every level read for any draw.
+	bool streams{false};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
 	std::vector<ProgramVariant> variants;

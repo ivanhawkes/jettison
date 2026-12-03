@@ -123,7 +123,6 @@ void ProbeSize(std::span<const std::byte> bytes, std::string_view name)
 // level count is at 40, its index of the data format descriptor's, the key/value data's and the
 // supercompression global data's offsets and lengths from 48, then a level index of 24 bytes a level,
 // each its offset, length and uncompressed length.
-constexpr std::size_t kKtx2HeaderBytes = 80;
 constexpr std::size_t kKtx2LevelCountAt = 40;
 constexpr std::size_t kKtx2DfdAt = 48;
 constexpr std::size_t kKtx2KvdAt = 56;
@@ -169,6 +168,34 @@ void CheckKtx2Layout(std::span<const std::byte> bytes, std::string_view name)
 		if (!within(LittleEndian(bytes, at, kU64), LittleEndian(bytes, at + kU64, kU64)))
 			Refuse(name, std::format("its level {} lies past the end of the file", level));
 	}
+}
+
+
+// Where a KTX 2 header keeps the base level's size and its supercompression scheme, and the scheme
+// BasisLZ is, whose levels share the global data (KTX 2.0, sections 3.1 and 3.12).
+constexpr std::size_t kKtx2WidthAt = 20;
+constexpr std::size_t kKtx2HeightAt = 24;
+constexpr std::size_t kKtx2SchemeAt = 44;
+constexpr std::uint64_t kKtx2BasisLz = 1;
+
+// The alignment a level is placed at in a file made of some of another's levels: the least common
+// multiple of 4 and every block size a KTX 2 file of these formats has (16 for UASTC and BC7), which
+// a level of a file that is not supercompressed needs (KTX 2.0, section 3.9.7).
+constexpr std::uint64_t kKtx2LevelAlignment = 16;
+constexpr std::uint64_t kKtx2DescriptorAlignment = 4;
+
+
+std::uint64_t AlignUp(std::uint64_t value, std::uint64_t alignment)
+{
+	return (value + alignment - 1) / alignment * alignment;
+}
+
+
+void PutLittleEndian(
+    std::vector<std::byte> &bytes, std::size_t at, std::uint64_t value, std::size_t width)
+{
+	for (std::size_t index = 0; index < width; ++index)
+		bytes[at + index] = std::byte{static_cast<std::uint8_t>(value >> (kBitsPerByte * index))};
 }
 
 
@@ -272,6 +299,161 @@ TextureData DecodeKtx2(std::span<const std::byte> bytes, TranscodeTarget target,
 	if (texture.levels.size() == 1 && !IsBlockCompressed(texture.format))
 		BuildMipChain(texture);
 	return texture;
+}
+
+
+std::uint64_t Ktx2HeadBytes(
+    std::span<const std::byte> header, std::uint64_t fileSize, std::string_view name)
+{
+	if (header.size() < kKtx2HeaderBytes || fileSize < kKtx2HeaderBytes)
+		Refuse(name, "not a KTX 2 file it can read: shorter than a KTX 2 header");
+	const std::uint64_t levels =
+	    std::max<std::uint64_t>(LittleEndian(header, kKtx2LevelCountAt, kU32), 1);
+	if (levels > (fileSize - kKtx2HeaderBytes) / kKtx2LevelBytes)
+		Refuse(name, std::format("its {} levels' index does not fit in the file", levels));
+	std::uint64_t end = kKtx2HeaderBytes + levels * kKtx2LevelBytes;
+	const auto region = [&](std::size_t at, std::size_t width)
+	{
+		const std::uint64_t offset = LittleEndian(header, at, width);
+		const std::uint64_t length = LittleEndian(header, at + width, width);
+		if (offset > fileSize || length > fileSize - offset)
+			Refuse(name, "its index names data past the end of the file");
+		end = std::max(end, offset + length);
+	};
+	region(kKtx2DfdAt, kU32);
+	region(kKtx2KvdAt, kU32);
+	region(kKtx2SgdAt, kU64);
+	return end;
+}
+
+
+std::optional<Ktx2Levels> ReadKtx2Levels(
+    std::span<const std::byte> head, std::uint64_t fileSize, std::string_view name)
+{
+	if (head.size() < kKtx2HeaderBytes || Ktx2HeadBytes(head, fileSize, name) > head.size())
+		Refuse(name, "the start of the file read is shorter than its header names");
+	if (LittleEndian(head, kKtx2SchemeAt, kU32) == kKtx2BasisLz)
+		return std::nullopt;
+
+	Ktx2Levels levels;
+	levels.width = static_cast<std::uint32_t>(LittleEndian(head, kKtx2WidthAt, kU32));
+	levels.height = static_cast<std::uint32_t>(LittleEndian(head, kKtx2HeightAt, kU32));
+	CheckDimensions(levels.width, levels.height, name);
+	const std::uint64_t count = std::max<std::uint64_t>(LittleEndian(head, kKtx2LevelCountAt, kU32), 1);
+	for (std::uint64_t level = 0; level < count; ++level)
+	{
+		const std::size_t at = kKtx2HeaderBytes + static_cast<std::size_t>(level) * kKtx2LevelBytes;
+		const Ktx2Levels::Level entry{
+		    LittleEndian(head, at, kU64), LittleEndian(head, at + kU64, kU64),
+		    LittleEndian(head, at + 2 * kU64, kU64)};
+		if (entry.offset > fileSize || entry.length > fileSize - entry.offset)
+			Refuse(name, std::format("its level {} lies past the end of the file", level));
+		if (entry.uncompressed > kMaxTextureBytes)
+			Refuse(
+			    name, std::format("its level {} claims more bytes than a texture inflates to", level));
+
+		// Each level ends at or before the finer one starts, so levels first and coarser are a run.
+		if (!levels.levels.empty() && entry.offset + entry.length > levels.levels.back().offset)
+			return std::nullopt;
+		levels.levels.push_back(entry);
+	}
+
+	// The coarsest level that is the largest halved exactly, so a device samples it at the weights
+	// the whole chain's would have.
+	std::uint32_t first = 0;
+	while (first + 1 < count &&
+	       std::max(levels.width >> first, levels.height >> first) > kStreamedLevelTexels)
+		++first;
+	const std::uint32_t exact = (1u << first) - 1;
+	if (first == 0 || (levels.width & exact) != 0 || (levels.height & exact) != 0)
+		return std::nullopt;
+	levels.loadedFirst = first;
+	const auto dfdEnd =
+	    LittleEndian(head, kKtx2DfdAt, kU32) + LittleEndian(head, kKtx2DfdAt + kU32, kU32);
+	const auto kvdEnd =
+	    LittleEndian(head, kKtx2KvdAt, kU32) + LittleEndian(head, kKtx2KvdAt + kU32, kU32);
+	levels.head.assign(
+	    head.begin(),
+	    head.begin() + static_cast<std::ptrdiff_t>(std::max({kKtx2HeaderBytes, dfdEnd, kvdEnd})));
+	return levels;
+}
+
+
+std::pair<std::uint64_t, std::uint64_t> Ktx2LevelRange(const Ktx2Levels &levels, std::uint32_t first)
+{
+	const Ktx2Levels::Level &coarsest = levels.levels.back();
+	const Ktx2Levels::Level &finest = levels.levels.at(first);
+	return {coarsest.offset, finest.offset + finest.length - coarsest.offset};
+}
+
+
+TextureData DecodeKtx2Levels(
+    const Ktx2Levels &levels, std::uint32_t first, std::span<const std::byte> range,
+    TranscodeTarget target, std::string_view name)
+{
+	const auto [start, size] = Ktx2LevelRange(levels, first);
+	if (range.size() != size)
+		Refuse(
+		    name,
+		    std::format("{} bytes read of levels {} on, which take {}", range.size(), first, size));
+
+	// A file of levels first and coarser alone: the header's size and level count theirs, the level
+	// index theirs, the descriptor and key/value data as they were, then the levels, smallest first,
+	// each where the file's alignment puts it.
+	const auto count = static_cast<std::uint32_t>(levels.levels.size()) - first;
+	const std::uint64_t dfdOffset = LittleEndian(levels.head, kKtx2DfdAt, kU32);
+	const std::uint64_t dfdLength = LittleEndian(levels.head, kKtx2DfdAt + kU32, kU32);
+	const std::uint64_t kvdOffset = LittleEndian(levels.head, kKtx2KvdAt, kU32);
+	const std::uint64_t kvdLength = LittleEndian(levels.head, kKtx2KvdAt + kU32, kU32);
+	const std::uint64_t newDfd = kKtx2HeaderBytes + std::uint64_t{count} * kKtx2LevelBytes;
+	const std::uint64_t newKvd =
+	    kvdLength == 0 ? 0 : AlignUp(newDfd + dfdLength, kKtx2DescriptorAlignment);
+	std::uint64_t end = AlignUp(std::max(newDfd + dfdLength, newKvd + kvdLength), kKtx2LevelAlignment);
+	std::vector<std::uint64_t> offsets(count);
+	for (std::uint32_t level = count; level-- > 0;)
+	{
+		offsets[level] = end;
+		end = AlignUp(end + levels.levels[first + level].length, kKtx2LevelAlignment);
+	}
+	std::vector<std::byte> file(end);
+	std::copy_n(levels.head.begin(), kKtx2HeaderBytes, file.begin());
+	PutLittleEndian(file, kKtx2WidthAt, levels.width >> first, kU32);
+	PutLittleEndian(file, kKtx2HeightAt, levels.height >> first, kU32);
+	PutLittleEndian(file, kKtx2LevelCountAt, count, kU32);
+	PutLittleEndian(file, kKtx2DfdAt, newDfd, kU32);
+	PutLittleEndian(file, kKtx2KvdAt, newKvd, kU32);
+	PutLittleEndian(file, kKtx2SgdAt, 0, kU64);
+	PutLittleEndian(file, kKtx2SgdAt + kU64, 0, kU64);
+	const auto copy = [&](std::uint64_t from, std::uint64_t length, std::uint64_t to,
+	                      std::span<const std::byte> source)
+	{
+		std::copy_n(
+		    source.begin() + static_cast<std::ptrdiff_t>(from), length,
+		    file.begin() + static_cast<std::ptrdiff_t>(to));
+	};
+	copy(dfdOffset, dfdLength, newDfd, levels.head);
+	copy(kvdOffset, kvdLength, newKvd, levels.head);
+	for (std::uint32_t level = 0; level < count; ++level)
+	{
+		const Ktx2Levels::Level &entry = levels.levels[first + level];
+		const std::size_t at = kKtx2HeaderBytes + std::size_t{level} * kKtx2LevelBytes;
+		PutLittleEndian(file, at, offsets[level], kU64);
+		PutLittleEndian(file, at + kU64, entry.length, kU64);
+		PutLittleEndian(file, at + 2 * kU64, entry.uncompressed, kU64);
+		copy(entry.offset - start, entry.length, offsets[level], range);
+	}
+	return DecodeKtx2(file, target, name);
+}
+
+
+std::uint32_t WantedTextureLevel(double pixelsPerCoordinate, std::uint32_t size, std::uint32_t levels)
+{
+	const double texelsPerPixel = static_cast<double>(size) / pixelsPerCoordinate;
+	if (!(texelsPerPixel >= 1.0) || !std::isfinite(texelsPerPixel) || levels == 0)
+		return 0;
+	const std::int64_t level =
+	    static_cast<std::int64_t>(std::floor(std::log2(texelsPerPixel))) - kStreamedLevelMargin;
+	return static_cast<std::uint32_t>(std::clamp<std::int64_t>(level, 0, std::int64_t{levels} - 1));
 }
 
 

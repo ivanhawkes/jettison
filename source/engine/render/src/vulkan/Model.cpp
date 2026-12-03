@@ -40,6 +40,67 @@ std::size_t AlignUp(std::size_t value, std::size_t alignment)
 }
 
 
+// A triangle's area against its edges' squared lengths below which it is a sliver of no width, whose
+// texture coordinates say nothing of how they spread over a surface.
+constexpr float kSliverArea = 1e-6f;
+
+
+// The fewest texture coordinates of the set a unit of length spans as a device's level of detail reads
+// them, over the triangles: on each, along the map from its plane to its coordinates' shorter axis,
+// or its longer one over the most anisotropy a pixel is filtered with (kMaterialAnisotropy), whichever
+// is more, which a draw that covers a unit with at most so many pixels samples no finer than. A
+// triangle whose coordinates meet at a point is sampled at the finest level, and gives 0.
+float FewestCoordinatesPerUnit(
+    const std::vector<Vertex> &vertices, const std::vector<uint32_t> &indices,
+    const VertexSetStream &set)
+{
+	if (set.components < 2)
+		return 0.0f;
+	const auto coordinate = [&set](std::uint32_t vertex)
+	{
+		const std::size_t at = std::size_t{vertex} * set.components;
+		return glm::vec2{set.dequant.x, set.dequant.y} +
+		       glm::vec2{set.dequant.z, set.dequant.w} *
+		           glm::vec2{set.values.at(at), set.values.at(at + 1)};
+	};
+
+	// A pixel's footprint along any two square screen axes is at least the longer axis over the root
+	// of two.
+	const float longest = std::sqrt(2.0f) * kMaterialAnisotropy;
+	float fewest = std::numeric_limits<float>::infinity();
+	for (std::size_t first = 0; first + 2 < indices.size(); first += 3)
+	{
+		const glm::vec3 p0 = vertices.at(indices[first]).pos;
+		const glm::vec3 edge1 = vertices.at(indices[first + 1]).pos - p0;
+		const glm::vec3 edge2 = vertices.at(indices[first + 2]).pos - p0;
+		const float length1 = glm::length(edge1);
+		const float area = glm::length(glm::cross(edge1, edge2));
+		if (!(area > kSliverArea * (glm::dot(edge1, edge1) + glm::dot(edge2, edge2))))
+			continue;
+
+		// The edges in the plane's own axes, the first along x, and the map from the plane to the
+		// coordinates that takes them to the coordinates' edges, by its singular values.
+		const float along = glm::dot(edge2, edge1) / length1;
+		const float across = area / length1;
+		const glm::vec2 uv0 = coordinate(indices[first]);
+		const glm::vec2 du1 = coordinate(indices[first + 1]) - uv0;
+		const glm::vec2 du2 = coordinate(indices[first + 2]) - uv0;
+		const glm::vec2 column1 = du1 / length1;
+		const glm::vec2 column2 = (du2 - du1 * (along / length1)) / across;
+		const float frobenius = glm::dot(column1, column1) + glm::dot(column2, column2);
+		const float determinant = column1.x * column2.y - column1.y * column2.x;
+		const float spread =
+		    std::sqrt(std::max(frobenius * frobenius - 4.0f * determinant * determinant, 0.0f));
+		const float longer = std::sqrt(0.5f * (frobenius + spread));
+		const float shorter = std::sqrt(std::max(0.5f * (frobenius - spread), 0.0f));
+		const float read = std::max(shorter, longer / longest);
+		if (std::isfinite(read))
+			fewest = std::min(fewest, read);
+	}
+	return std::isfinite(fewest) ? fewest : 0.0f;
+}
+
+
 // The stream table, then each set's values as its entry says, in set order.
 std::vector<std::byte> PackStreams(
     const std::vector<VertexSetStream> &texCoords, const std::vector<VertexSetStream> &colors,
@@ -528,6 +589,9 @@ void Model::Finish()
 		m_morph = std::move(reordered);
 	}
 	MeasureLevels();
+	m_texCoordDensity.clear();
+	for (const VertexSetStream &set : m_texCoordSets)
+		m_texCoordDensity.push_back(FewestCoordinatesPerUnit(m_vertices, m_indices, set));
 	if (m_vertices.empty())
 	{
 		m_bounds = {};

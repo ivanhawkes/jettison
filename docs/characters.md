@@ -793,6 +793,23 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 - **Exit criterion.**
   - Four heads' textures held within a budget smaller than their whole, the nearest head's finest mips resident.
   - The reference frames unchanged with the budget unbounded.
+- **Steps** (planned 2026-12-03):
+  - **J79a. The coarsest levels first, the finer as draws near.** Done 2026-12-03
+    ([history](history.md#j79a)). A cooked KTX 2 texture loaded by ranged reads with its levels of
+    128 a side and smaller; its finer levels read by range on the I/O worker as a draw wants them, by
+    the most pixels a unit of its model covers over the fewest texture coordinates a unit spans, for
+    a program that reads its textures through the mesh's sets (`streams: true`), every level for
+    any other; the textures' bytes in `GetFrameStats`. Nothing is given up: there is no budget yet.
+    Exit criterion: the render suite decodes a file's levels from their range alone to the whole
+    file's bytes, and on a device loads the 2048 floor grid from level 4 and reads the rest as a draw
+    nears it; the reference frames unchanged ([streaming textures](rendering.md#streaming-textures)).
+  - **J79b. The texture budget.** A budget for the textures' finer levels (`--texture-budget`, a
+    setting), in `GetFrameStats`, the Renderer panel and `--benchmark`: reads held within it, the
+    draws wanting the most pixels a texel served first, and the finer levels of textures no draw
+    has wanted for a while, or wanted least, given up for them. Exit criterion: the stage's two.
+  - **J79c. The finer levels faded in.** A finer level that arrives cross-fades from the coarser over
+    the fade-in time, [J71](roadmap.md#j71)'s mips. Exit criterion: a reference view caught half way
+    through a texture's sharpening.
 
 ### J80. Screen-space subsurface, if skin asks
 

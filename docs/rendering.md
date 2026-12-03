@@ -828,8 +828,8 @@ A page evicted leaves both cuts at once, its slot another's; a shadow cascade dr
 alone, the shadow pass having no fragment stage to dither; a draw whose materials do not fade takes
 the new cut whole, its task stage keeping no meshlet of the old cut alone (`cutFade` 1). The
 silhouettes of the two cuts differ as two levels' do (above). A fade is not waited on as streaming is (below), as a fixed-step run's clock holds
-while it streams. A finer mip once [J79](roadmap.md#j79) streams them is not yet faded
-([J71](roadmap.md#j71)).
+while it streams. A texture's finer levels, as they stream in ([streaming textures](#streaming-textures)),
+are not yet faded ([J79](characters.md#j79-texture-streaming)'s J79c, [J71](roadmap.md#j71)).
 
 Textures decode on the I/O worker with no device (`render/Texture.h`):
 
@@ -852,6 +852,50 @@ opaque pass's cost (measured 2026-11-11 and 2026-11-12, [decided](decisions.md#r
 
 Nothing a frame in flight may read is freed on the spot. A model, or a texture and its element of
 the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
+
+#### Streaming textures
+
+A material texture's finer levels stay in its file until a draw is near enough to show them
+([J79](characters.md#j79-texture-streaming)). A cooked KTX 2 file larger than
+`kStreamedLevelTexels` (128) a side is read by range from the mount it is found in
+(`Resource::Loader::load`, which reads a file itself in place of the resource manager's whole read):
+its header, then its index, data format descriptor and key/value data, then its levels of 128 a side
+and smaller, one range, as the file holds the smallest first (`Render::Ktx2HeadBytes`,
+`ReadKtx2Levels`, `Ktx2LevelRange`). Those levels are a KTX 2 file of their own to libktx, its
+header and index rewritten for them (`DecodeKtx2Levels`), so they decode to the bytes the whole
+file's same levels do. A file read whole instead: BasisLZ (ETC1S), whose levels share one global
+table; one whose levels are not laid out smallest first; one no larger than 128; and one whose level
+of 128 is not its largest halved exactly, since a device samples a smaller base image at other
+weights. PNG and JPEG are read whole, as are a model's own embedded images.
+
+Each frame, every draw in the view of a named material, or of a library material its model binds,
+says which level of each streamed texture it samples at its finest (`MaterialCache::Resolve`,
+`WantLevels`): the most pixels a unit of the model covers anywhere in its bounds, at their nearest
+depth, no nearer than the near plane, stretched as the frustum's corners stretch a surface square to
+the ray, by the transform's smallest scale (`Renderer::WriteMaterials`); over the fewest texture
+coordinates a unit of the model's surface spans, as a device's level of detail reads them, for the
+set the slot reads (`Model::m_texCoordDensity`: over the triangles at rest, the shorter axis of the
+map from a triangle's plane to its coordinates, or the longer over the material sampler's 16x
+anisotropy times the root of two, whichever is more; 0, the finest, where a triangle's coordinates
+meet at a point); then one level finer than that bound (`kStreamedLevelMargin`,
+`WantedTextureLevel`), for a device's own arithmetic and a shape weighed past its rest. A program
+whose fragment stage reads a slot through another coordinate, projected (`mesh_triplanar`), by
+longitude and latitude (`planet`) or moved further than a level, has every level wanted for any
+draw; one that reads each slot through its set as it is says so with `streams: true`
+(`ProgramDefinition::streams`), as `mesh`, `unlit` and `glass` do. A texture keeps the finest
+level any draw has wanted since it loaded: nothing is given up yet (J79b's budget).
+
+`MaterialCache::BeginFrame` asks the I/O worker for each texture's wanted levels and all coarser,
+four textures at once, by one ranged read of the mount it was loaded from, decoded there; the next
+frame after a read lands makes the texture an image with them, waited on as any texture's upload is,
+gives it a new element of the table, so a frame in flight reads the old one, and retires the old
+image. A read that fails is logged, and the texture keeps what it has until it reloads. While a
+texture's levels are being read or wanted, the renderer is streaming (`IRenderer::Streaming`), so a
+fixed-step run's clocks hold and its screenshot waits for them, as for meshlet pages. `GetFrameStats`
+gives what the material textures hold on the device, every level (`FrameStats::textureBytes`), as do
+the Renderer panel and `--benchmark`; the run's last line from the material cache gives the reads
+placed and the most the textures held. The reference frames are drawn with every level a view
+samples streamed in, so they are the same to the pixel as with every texture read whole.
 
 ### Texture coordinate sets
 

@@ -43,6 +43,7 @@ void RegisterTypes()
 		RegisterType<ProgramDefinition>("Render.ProgramDefinition")
 		    .Field<&ProgramDefinition::blend>("blend", Attribute::Saved)
 		    .Field<&ProgramDefinition::fades>("fades", Attribute::Saved)
+		    .Field<&ProgramDefinition::streams>("streams", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
 		    .Field<&ProgramDefinition::variants>("variants", Attribute::Saved);

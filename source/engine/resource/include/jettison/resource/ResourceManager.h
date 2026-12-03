@@ -35,6 +35,7 @@ template <typename T> struct Loader
 	std::function<std::unique_ptr<T>(std::span<const std::byte> bytes, std::string_view virtualPath)>
 	    decode;
 
+
 	// On the main thread, optional: what has to happen there before the value is visible, such as
 	// a GPU upload. Throws like decode.
 	std::function<void(T &value, std::string_view virtualPath)> finish;
@@ -51,6 +52,13 @@ template <typename T> struct Loader
 	// dropped once they have it, so it holds no memory past their making, and TryGet gives null for
 	// it. A type made from it that is asked for after that reads the file again.
 	bool keep{true};
+
+	// On the I/O worker, in place of decode, which it is given instead: reads what it needs of the file
+	// itself and makes the value, for a type that keeps most of a large file to read later by range
+	// (Vfs::FileSystem::ReadRangeInMount), as a texture's finer levels are (docs/rendering.md,
+	// "Streaming textures"). Null for a file in no mount; throws as decode does.
+	std::function<std::unique_ptr<T>(const Vfs::FileSystem &files, std::string_view virtualPath)>
+	    load{};
 };
 
 // How a resource type is made from another type's value of the same path rather than from the file,
@@ -123,19 +131,28 @@ class ResourceManager
 	// Throws std::logic_error for a loader with no decode, or a type registered twice.
 	template <typename T> void RegisterLoader(Loader<T> loader)
 	{
-		// Checked here: the wrapper below is never empty, whatever it wraps.
-		if (!loader.decode)
+		// Checked here: the wrappers below are never empty, whatever they wrap.
+		if (!loader.decode && !loader.load)
 			ThrowNoDecode(typeid(T));
+		DecodeRaw decode;
+		if (loader.decode)
+			decode = [decode = std::move(loader.decode)](
+			             std::span<const std::byte> bytes,
+			             std::string_view path) -> std::shared_ptr<void>
+			{ return std::shared_ptr<T>{decode(bytes, path)}; };
+		ReadDecodeRaw load;
+		if (loader.load)
+			load = [load = std::move(loader.load)](
+			           const Vfs::FileSystem &files, std::string_view path) -> std::shared_ptr<void>
+			{ return std::shared_ptr<T>{load(files, path)}; };
 		RegisterRaw(
-		    typeid(T),
-		    {[decode = std::move(loader.decode)](
-		         std::span<const std::byte> bytes, std::string_view path) -> std::shared_ptr<void>
-		     { return std::shared_ptr<T>{decode(bytes, path)}; },
-		     WrapFinish(std::move(loader.finish)),
-		     WrapRetire(std::move(loader.retire)),
-		     std::nullopt,
-		     {},
-		     loader.keep});
+		    typeid(T), {std::move(decode),
+		                WrapFinish(std::move(loader.finish)),
+		                WrapRetire(std::move(loader.retire)),
+		                std::nullopt,
+		                {},
+		                loader.keep,
+		                std::move(load)});
 	}
 
 	// Throws as the other: for a loader with no derive, or a type registered twice. The source's
@@ -153,7 +170,8 @@ class ResourceManager
 		     [derive = std::move(loader.derive)](
 		         const void *source, std::string_view path) -> std::shared_ptr<void>
 		     { return std::shared_ptr<T>{derive(*static_cast<const Source *>(source), path)}; },
-		     true});
+		     true,
+		     {}});
 	}
 
 	// Returns at once with a handle; the resource becomes available after a later Update().
@@ -226,6 +244,8 @@ class ResourceManager
 	using FinishRaw = std::function<void(void *, std::string_view)>;
 	using RetireRaw = std::function<void(void *)>;
 	using DeriveRaw = std::function<std::shared_ptr<void>(const void *, std::string_view)>;
+	using ReadDecodeRaw =
+	    std::function<std::shared_ptr<void>(const Vfs::FileSystem &, std::string_view)>;
 	struct RawLoader
 	{
 		DecodeRaw decode;
@@ -236,6 +256,9 @@ class ResourceManager
 		std::optional<std::type_index> source;
 		DeriveRaw derive;
 		bool keep{true};
+
+		// Set for a Loader with a load, which reads the file itself in place of decode.
+		ReadDecodeRaw load{};
 	};
 
 	template <typename T> static FinishRaw WrapFinish(std::function<void(T &, std::string_view)> finish)

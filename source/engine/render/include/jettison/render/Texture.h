@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Jettison::Render
@@ -74,6 +76,82 @@ TextureData DecodeTexture(
 // into the texel beside it, so every texel of a level is weighed once. Throws std::logic_error for
 // a block-compressed texture or one that already has a chain.
 void BuildMipChain(TextureData &texture);
+
+// A KTX 2 file's levels as its index places them, and what a decode of some of them needs from the
+// rest of the file, for a texture whose finer levels are read by range as draws want them
+// (docs/rendering.md, "Streaming textures"). Read by ReadKtx2Levels from the start of the file.
+struct Ktx2Levels
+{
+	struct Level
+	{
+		std::uint64_t offset{0};
+		std::uint64_t length{0};
+		std::uint64_t uncompressed{0};
+	};
+
+	std::uint32_t width{0};
+	std::uint32_t height{0};
+
+	// The file's header, its data format descriptor and its key/value data, from its start.
+	std::vector<std::byte> head;
+
+	// Level 0, the largest, first.
+	std::vector<Level> levels;
+
+	// The finest level a texture of it is loaded with: the first no more than kStreamedLevelTexels a
+	// side.
+	std::uint32_t loadedFirst{0};
+};
+
+// A KTX 2 file's header, which a file is read from the start of (KTX 2.0, section 3.1).
+inline constexpr std::size_t kKtx2HeaderBytes = 80;
+
+// The bytes from the start of a KTX 2 file ReadKtx2Levels needs, from its first 80, its header:
+// through its level index, data format descriptor, key/value data and supercompression global data.
+// Throws std::runtime_error naming the file for a header whose regions do not lie within fileSize.
+std::uint64_t Ktx2HeadBytes(
+    std::span<const std::byte> header, std::uint64_t fileSize, std::string_view name);
+
+// A KTX 2 file's levels from its first Ktx2HeadBytes bytes, each checked to lie within fileSize.
+// Nullopt for a file whose finer levels are not read apart from its coarser ones: one of BasisLZ,
+// whose levels share its global data, one whose levels are not laid out smallest first, one no larger
+// than kStreamedLevelTexels a side, or one whose first level that small is not its largest halved
+// exactly, which a device would sample at other weights. Throws std::runtime_error naming the file as
+// DecodeKtx2 does.
+std::optional<Ktx2Levels> ReadKtx2Levels(
+    std::span<const std::byte> head, std::uint64_t fileSize, std::string_view name);
+
+// The largest a texture's coarsest levels, which it is loaded with, are a side: its finer ones are
+// read once a draw is near enough to show them. A level of a few KiB, and a material's worth of them
+// a fraction of a megabyte, so a scene's textures load at once.
+inline constexpr std::uint32_t kStreamedLevelTexels = 128;
+
+// The bytes of the file levels first and coarser take, as an offset and a size: one range, as the
+// file holds the smallest first.
+std::pair<std::uint64_t, std::uint64_t> Ktx2LevelRange(const Ktx2Levels &levels, std::uint32_t first);
+
+// Levels first and coarser of a KTX 2 file, from the bytes of their range (Ktx2LevelRange), decoded as
+// DecodeKtx2 decodes the whole file: the same bytes level for level, level first the texture's
+// largest. Throws std::runtime_error naming the file for bytes that are not the range's or do not
+// decode.
+TextureData DecodeKtx2Levels(
+    const Ktx2Levels &levels, std::uint32_t first, std::span<const std::byte> range,
+    TranscodeTarget target, std::string_view name);
+
+// The levels past the finest a surface samples that a streamed texture keeps besides, for what a
+// device's level-of-detail arithmetic and anisotropic filtering take finer than the bound on the
+// texture's texels a pixel says: a level, twice the texels.
+inline constexpr std::uint32_t kStreamedLevelMargin = 1;
+
+// The anisotropy the material textures are filtered at, at most (MaterialCache's sampler): a device
+// samples a level as fine as the surface's texels a pixel along its shorter axis, or along its longer
+// one divided by this, whichever is coarser.
+inline constexpr float kMaterialAnisotropy = 16.0f;
+
+// The finest level of a texture size texels on its longer side, with levels of them, that a surface
+// samples where a unit of its texture coordinates covers at most pixelsPerCoordinate pixels, less
+// kStreamedLevelMargin: 0 for one that covers more than the texture has texels, or for none known.
+std::uint32_t WantedTextureLevel(double pixelsPerCoordinate, std::uint32_t size, std::uint32_t levels);
 
 // A 1x1 texture of one colour: the stand-in for a texture slot a material leaves empty.
 TextureData SolidTexture(
