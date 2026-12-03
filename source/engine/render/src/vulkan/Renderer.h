@@ -216,6 +216,12 @@ class Renderer : private GradeTables
 		return m_pSwapchain->GetImageFormat();
 	}
 
+	// The game UI's stencil, which the output pass's rendering holds while the dev tools draw too.
+	VkFormat GetUiStencilFormat() const
+	{
+		return m_uiStencilFormat;
+	}
+
 	// The linear scale applied to the HDR target on its way to the display, before tonemapping.
 	void SetExposure(float exposure)
 	{

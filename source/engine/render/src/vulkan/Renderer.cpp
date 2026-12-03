@@ -4136,13 +4136,10 @@ void Renderer::RecordOutput(
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
 
 	// The UI goes over the scene after exposure, single-sampled, in the swapchain's format: the game's
-	// overlay, then the dev tools over it, in a rendering of their own without the stencil, which
-	// ImGui's pipelines do not declare.
+	// overlay, then the dev tools over it. One rendering holds both: a second one loading what the
+	// first stored would need a barrier between them, which the pass list does not place inside a
+	// pass. ImGui's pipelines declare the stencil and leave it untested.
 	m_pOverlay->Record(commandBuffer, m_currentFrame, m_targets.extent);
-	vkCmdEndRendering(commandBuffer);
-	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-	rendering.pStencilAttachment = nullptr;
-	vkCmdBeginRendering(commandBuffer, &rendering);
 	imguiRenderer.RenderDrawData(commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }

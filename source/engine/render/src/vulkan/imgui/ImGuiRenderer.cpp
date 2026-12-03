@@ -30,7 +30,8 @@ constexpr const char *kDecodingShader = "shaders/imgui.frag.spv";
 } // namespace
 
 
-void ImGuiRenderer::Init(GLFWwindow *window, VkFormat colorFormat, uint32_t frameCount)
+void ImGuiRenderer::Init(
+    GLFWwindow *window, VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount)
 {
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
@@ -49,11 +50,11 @@ void ImGuiRenderer::Init(GLFWwindow *window, VkFormat colorFormat, uint32_t fram
 	m_glfwBackendInitialized = true;
 
 	CreateDescriptorPool();
-	InitVulkanBackend(colorFormat, frameCount);
+	InitVulkanBackend(colorFormat, stencilFormat, frameCount);
 }
 
 
-void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, uint32_t frameCount)
+void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount)
 {
 	ImGui_ImplVulkan_InitInfo initInfo{};
 	initInfo.ApiVersion = DeviceContext::kApiVersion;
@@ -73,6 +74,7 @@ void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, uint32_t frameCount)
 	rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
 	rendering.colorAttachmentCount = 1;
 	rendering.pColorAttachmentFormats = &colorFormat;
+	rendering.stencilAttachmentFormat = stencilFormat;
 	initInfo.CheckVkResultFn = check_vk_result;
 
 	// The style hands ImGui the palette's own bytes (devtools/Theme.h), and ImGui packs a vertex

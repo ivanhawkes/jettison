@@ -69,7 +69,8 @@ class VulkanRenderer final : public IRenderer
 
 		m_pImGuiRenderer = std::make_unique<ImGuiRenderer>(m_pDeviceContext, m_assets);
 		m_pImGuiRenderer->Init(
-		    m_pWindow->GetGLFWWindow(), m_pRenderer->GetOutputFormat(), Renderer::kFramesInFlight);
+		    m_pWindow->GetGLFWWindow(), m_pRenderer->GetOutputFormat(),
+		    m_pRenderer->GetUiStencilFormat(), Renderer::kFramesInFlight);
 	}
 
 

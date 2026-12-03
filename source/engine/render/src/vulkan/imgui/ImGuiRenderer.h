@@ -35,11 +35,12 @@ class ImGuiRenderer
 
 	ImGuiRenderer &operator=(const ImGuiRenderer &) = delete;
 
-	// The UI is drawn with dynamic rendering into one single-sampled attachment of colorFormat,
-	// which is the output pass's: nothing about it depends on the swapchain's size or image count,
-	// so a resize leaves the backend alone. frameCount is how many frames may be in flight, which
-	// is how many sets of vertex buffers the backend cycles through.
-	void Init(GLFWwindow *window, VkFormat colorFormat, uint32_t frameCount);
+	// The UI is drawn with dynamic rendering into the output pass's attachments: one single-sampled
+	// colour attachment of colorFormat, and the game UI's stencil of stencilFormat, which the
+	// pipeline declares and does not test. Nothing about it depends on the swapchain's size or image
+	// count, so a resize leaves the backend alone. frameCount is how many frames may be in flight,
+	// which is how many sets of vertex buffers the backend cycles through.
+	void Init(GLFWwindow *window, VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount);
 
 	// The size the UI's fonts are rasterised at, and the size the theme's spacing and radii are set
 	// against: the two have to agree, so one number is stated here and Theme.cpp says why 16 px.
@@ -58,7 +59,7 @@ class ImGuiRenderer
   private:
 	void CreateDescriptorPool();
 
-	void InitVulkanBackend(VkFormat colorFormat, uint32_t frameCount);
+	void InitVulkanBackend(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	const Vfs::FileSystem *m_pAssets{nullptr};
