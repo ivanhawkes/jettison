@@ -608,7 +608,7 @@ TEST_CASE("MaterialCache: a texture grows into the room another's coarser read m
 }
 
 
-TEST_CASE("MaterialCache: a masked material out of the view wants its levels for a cascade's draw")
+TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for a cascade's draw")
 {
 	const TestDevice device;
 	if (!device.context)
@@ -619,17 +619,21 @@ TEST_CASE("MaterialCache: a masked material out of the view wants its levels for
 	const std::filesystem::path root = std::filesystem::temp_directory_path() /
 	                                   ("jettison-texture-cast-" + std::to_string(::getpid()));
 	WriteProbe(root);
-	WriteText(root / "shaders" / "mesh.program.yaml", std::string{kProgram} + "streams: true\n");
 
-	// A masked program laid out as mesh is, its stages and the masked depth programs' the debug lines'.
-	std::string cards = "version: 1\nblend: Masked\nstreams: true\nparameters:\n";
-	cards += "  - name: baseColor\n    default: [1, 1, 1, 1]\n";
+	// A mesh laid out as the masked depth programs read it, its alphaTest variant masked and another
+	// refractive, its stages and theirs the debug lines'; and a program of another name masked.
+	std::string layout = "streams: true\nparameters:\n  - name: baseColor\n    default: [1, 1, 1, 1]\n";
 	for (int parameter = 1; parameter < 19; ++parameter)
-		cards += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
-	cards += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
-	cards += "textures:\n  - name: baseColor\n    fallback: White\n";
+		layout += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
+	layout += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
+	layout += "textures:\n  - name: baseColor\n    fallback: White\n";
 	const std::filesystem::path shaders = root / "shaders";
-	WriteText(shaders / "cards.program.yaml", cards);
+	WriteText(
+	    shaders / "mesh.program.yaml",
+	    "version: 1\n" + layout +
+	        "variants:\n  - name: alphaTest\n    parameters: [alphaTest]\n    blend: Masked\n"
+	        "  - name: refracts\n    parameters: [unused1]\n    blend: Refractive\n");
+	WriteText(shaders / "cards.program.yaml", "version: 1\nblend: Masked\n" + layout);
 	const std::filesystem::path engineShaders =
 	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders";
 	for (const char *program : {"cards", "depth_prepass_masked", "shadow_depth_masked"})
@@ -649,11 +653,16 @@ TEST_CASE("MaterialCache: a masked material out of the view wants its levels for
 	}
 	const std::string opaque = "materials/opaque.material.yaml";
 	const std::string masked = "materials/masked.material.yaml";
+	const std::string refractive = "materials/refractive.material.yaml";
+	const std::string cards = "materials/cards.material.yaml";
 	WriteText(root / opaque, Material("textures/opaque.ktx2"));
+	const std::string cutOut = "parameters:\n  - name: alphaTest\n    value: [0.5, 0, 0, 0]\n";
+	const std::string texture = "textures:\n  - slot: baseColor\n    path: textures/masked.ktx2\n";
+	WriteText(root / masked, "version: 1\nprogram: mesh\n" + cutOut + texture);
 	WriteText(
-	    root / masked, "version: 1\nprogram: cards\nparameters:\n  - name: alphaTest\n"
-	                   "    value: [0.5, 0, 0, 0]\ntextures:\n  - slot: baseColor\n"
-	                   "    path: textures/masked.ktx2\n");
+	    root / refractive,
+	    "version: 1\nprogram: mesh\n" + cutOut + "  - name: unused1\n    value: [1, 0, 0, 0]\n");
+	WriteText(root / cards, "version: 1\nprogram: cards\n" + cutOut);
 
 	Vfs::FileSystem files;
 	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
@@ -677,14 +686,36 @@ TEST_CASE("MaterialCache: a masked material out of the view wants its levels for
 	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
 	levels[0].indices = {0, 1, 2};
 	const auto model = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
-	const auto settled = [&] { return materials.Prefetch(opaque) && materials.Prefetch(masked); };
+	const auto settled = [&]
+	{
+		return materials.Prefetch(opaque) && materials.Prefetch(masked) &&
+		       materials.Prefetch(refractive) && materials.Prefetch(cards);
+	};
 	for (int attempt = 0; attempt < 100 && !settled(); ++attempt)
 		manager.Update();
 	REQUIRE(settled());
 
+	// Masked, mesh's material is cut out in the depth prepass and the cascades by their own programs,
+	// which compute its fragment stage's coverage; masked and refractive, it is drawn in the refractive
+	// pass alone, and neither has it. A masked program of another name is refused: no other fragment
+	// stage is held to their coverage.
+	std::vector<glm::vec4> parameters;
+	const MaterialCache::Binding *pMasked = materials.Resolve(masked, *model, 0.0, parameters, 1.0);
+	REQUIRE(pMasked != nullptr);
+	CHECK_FALSE(pMasked->transparent);
+	CHECK(VkPipeline{pMasked->prepassPipeline} != VK_NULL_HANDLE);
+	CHECK(VkPipeline{pMasked->shadowPipeline} != VK_NULL_HANDLE);
+	const MaterialCache::Binding *pRefractive =
+	    materials.Resolve(refractive, *model, 0.0, parameters, 1.0);
+	REQUIRE(pRefractive != nullptr);
+	CHECK(pRefractive->transparent);
+	CHECK(VkPipeline{pRefractive->prepassPipeline} == VK_NULL_HANDLE);
+	CHECK(VkPipeline{pRefractive->shadowPipeline} == VK_NULL_HANDLE);
+	CHECK(materials.Resolve(cards, *model, 0.0, parameters, 1.0) == nullptr);
+	materials.BeginFrame(1, parameters);
+
 	// Out of the view, near: the opaque one's draw samples nothing, and wants nothing; the masked
 	// one's shadow samples its base colour as near, and wants its finer levels.
-	std::vector<glm::vec4> parameters;
 	REQUIRE(materials.Resolve(opaque, *model, 0.0, parameters, 0.0, 4096.0) != nullptr);
 	materials.PlanTextures();
 	CHECK_FALSE(materials.Streaming());
@@ -692,7 +723,7 @@ TEST_CASE("MaterialCache: a masked material out of the view wants its levels for
 	materials.PlanTextures();
 	CHECK(materials.Streaming());
 
-	for (std::uint64_t frame = 1; frame <= 100 && materials.Streaming(); ++frame)
+	for (std::uint64_t frame = 2; frame <= 100 && materials.Streaming(); ++frame)
 	{
 		worker.WaitIdle();
 		manager.Update();

@@ -397,6 +397,13 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 	const std::vector<std::byte> bytes = m_descriptors.ReadDescriptor(name);
 	Program program;
 	program.definition = ReadProgram(AsText(bytes), ProgramDescriptorPath(name));
+	if (CanBeMasked(program.definition) && name != kMaskedProgram)
+		throw std::runtime_error(
+		    std::format(
+		        "program '{}' is masked, and only '{}' may be: the masked depth programs cut out as "
+		        "its "
+		        "fragment stage does, which no other's is held to",
+		        name, kMaskedProgram));
 	program.defaults = ResolveDefaults(program.definition);
 	const Binding pipelines = Pipelines(name, program.definition, 0);
 	program.pipeline = pipelines.pipeline;

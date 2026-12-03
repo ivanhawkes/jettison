@@ -209,10 +209,9 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 	}
 
 	// The masked depth programs, depth_prepass_masked and shadow_depth_masked, read a masked material's
-	// base colour and cutoff where mesh lays them out, whatever its program; a program laid out
-	// otherwise would be cut out in its own pass by one alpha and in theirs by another.
-	const auto masked = [](ProgramBlend blend) { return blend == ProgramBlend::Masked; };
-	if (masked(program.blend) || std::ranges::any_of(program.variants, masked, &ProgramVariant::blend))
+	// base colour and cutoff where mesh lays them out; laid out otherwise, it would be cut out in its
+	// own pass by one alpha and in theirs by another.
+	if (CanBeMasked(program))
 	{
 		const auto at = [](const auto &items, std::size_t index, std::string_view wanted)
 		{ return index < items.size() && items[index].name == wanted; };
@@ -384,6 +383,14 @@ bool AlphaToCoverage(const ProgramDefinition &program, std::uint32_t variants)
 		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend == ProgramBlend::Masked)
 			return true;
 	return false;
+}
+
+
+bool CanBeMasked(const ProgramDefinition &program)
+{
+	const auto masked = [](ProgramBlend blend) { return blend == ProgramBlend::Masked; };
+	return masked(program.blend) ||
+	       std::ranges::any_of(program.variants, masked, &ProgramVariant::blend);
 }
 
 

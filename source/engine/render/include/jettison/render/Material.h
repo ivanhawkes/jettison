@@ -72,8 +72,9 @@ struct ProgramTexture
 // A masked one (glTF's MASK) is opaque where its alpha passes a test and absent elsewhere: drawn with
 // the opaque surfaces, its fragment stage's alpha their coverage of the pixel's samples (alpha to
 // coverage), and drawn in the depth prepass and the cascades by programs of their own that test it
-// (docs/rendering.md, "Alpha-tested materials"). Those read mesh's layout, so a program that can be
-// masked lays out its base colour and alphaTest as mesh does, or ReadProgram refuses it.
+// (docs/rendering.md, "Alpha-tested materials"). Those compute mesh.frag's coverage from mesh's
+// layout, so only mesh can be masked (kMaskedProgram), and it lays out its base colour and alphaTest
+// as they read them, or ReadProgram refuses it.
 enum class ProgramBlend : std::uint8_t
 {
 	Opaque,
@@ -198,6 +199,15 @@ ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants);
 // a variant it uses, is Masked, and its blend is not Transparent, whose alpha blends it instead. A
 // refractive one is cut out as an opaque one is, as glTF has MASK and transmission together.
 bool AlphaToCoverage(const ProgramDefinition &program, std::uint32_t variants);
+
+// The one program a material can be masked by: the masked depth programs compute its fragment stage's
+// coverage (alpha_test.glsl's MaskedCoverage, of the texel they read), which no other's is held to, so
+// another's material could be cut out by one alpha in its colour and by another in its depth. The
+// material cache refuses a masked program of another name.
+inline constexpr std::string_view kMaskedProgram = "mesh";
+
+// Whether a material of the program can be masked: its blend, or a variant's, is Masked.
+bool CanBeMasked(const ProgramDefinition &program);
 
 // Whether a material's back faces are drawn, lit from their own side (glTF's doubleSided): its program
 // is double-sided, or a variant it uses is. A refractive material's never are (ProgramBlend).
