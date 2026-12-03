@@ -101,6 +101,10 @@ struct PostPushConstants
 	glm::vec4 fourth{0.0f};
 };
 static_assert(sizeof(PostPushConstants) == 64);
+static_assert(offsetof(PostPushConstants, first) == 0);
+static_assert(offsetof(PostPushConstants, second) == 16);
+static_assert(offsetof(PostPushConstants, third) == 32);
+static_assert(offsetof(PostPushConstants, fourth) == 48);
 constexpr std::uint32_t kPostBindings = 7;
 
 // The output pass's grade tables in its set: the grade blended from, and the one it blends to.
