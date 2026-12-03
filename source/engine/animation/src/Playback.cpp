@@ -664,7 +664,7 @@ BoundControlRig BindControlRig(
     const Rig &rig, std::shared_ptr<const ControlRig> pControlRig, std::uint32_t revision)
 {
 	const ControlRig &controlRig = *pControlRig;
-	BoundControlRig bound{ControlRigState{std::move(pControlRig)}, revision, {}, {}, {}, {}};
+	BoundControlRig bound{ControlRigState{std::move(pControlRig)}, revision, {}, {}, {}, {}, {}};
 
 	// Every mesh node's shapes by name, in the meshes' order.
 	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> shapes;

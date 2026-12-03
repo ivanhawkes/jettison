@@ -15,8 +15,9 @@ namespace Jettison::Animation::Fixture
 // and their product as a corrective (PSD); a jaw that opens (down 1 cm and 20 degrees about X a unit
 // of jawOpen) at both levels and turns only at the finest, and a head turned by the corrective about Z,
 // at the finest alone; a shape for each, the corrective's at the finest alone; and a wrinkle map
-// weighed at twice jawOpen. outputPastJoints names a joint's attribute the DNA lacks.
-inline std::vector<std::byte> WriteControlRig(bool outputPastJoints = false)
+// weighed at twice jawOpen. outputPastJoints names a joint's attribute the DNA lacks; jawOpenDrop is
+// the jaw's descent a unit of jawOpen, in metres, which tells two such rigs' poses apart.
+inline std::vector<std::byte> WriteControlRig(bool outputPastJoints = false, float jawOpenDrop = 0.01f)
 {
 	auto stream = dna::makeScoped<dna::MemoryStream>();
 	{
@@ -64,7 +65,7 @@ inline std::vector<std::byte> WriteControlRig(bool outputPastJoints = false)
 		writer->setJointColumnCount(3);
 		const std::uint16_t jawIn[] = {0};
 		const std::uint16_t jawOut[] = {10, static_cast<std::uint16_t>(outputPastJoints ? 27 : 12)};
-		const float jawValues[] = {-0.01f, 20};
+		const float jawValues[] = {-jawOpenDrop, 20};
 		const std::uint16_t jawLods[] = {2, 1};
 		const std::uint16_t jaw[] = {1};
 		writer->setJointGroupInputIndices(0, jawIn, 1);

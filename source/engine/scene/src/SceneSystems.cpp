@@ -430,12 +430,21 @@ void SceneUpdateSystem::Update(
 				registry.remove<Animation::ControlRigComponent>(entity);
 				return;
 			}
+			Animation::ControlRigComponent *pBound =
+			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
 			if (rig == nullptr ||
 			    !std::ranges::all_of(
 			        files, [&](const auto &handle) { return m_pResources->TryGet(handle) != nullptr; }))
+			{
+				// A rig of a sidecar the model has no longer stops posing at once, not when its
+				// replacement loads, which may be never; the binding keeps the level the game set.
+				if (pBound != nullptr)
+					std::erase_if(
+					    pBound->rigs,
+					    [&](const Animation::BoundControlRig &held)
+					    { return std::ranges::find(found->second.paths, held.file) == found->second.paths.end(); });
 				return;
-			Animation::ControlRigComponent *pBound =
-			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
+			}
 			bool current = pBound != nullptr && pBound->model == model &&
 			               pBound->revision == revision && pBound->rigs.size() == files.size();
 			// Which file each was bound from is the rig it holds: two sidecars at the same revision
@@ -450,10 +459,14 @@ void SceneUpdateSystem::Update(
 			bound.level = pBound != nullptr ? pBound->level : std::uint16_t{0};
 			bound.model = model;
 			bound.revision = revision;
-			for (const auto &handle : files)
+			for (std::size_t index = 0; index < files.size(); ++index)
+			{
 				bound.rigs.push_back(
 				    Animation::BindControlRig(
-				        *rig, m_pResources->TryGet(handle)->pRig, m_pResources->RevisionOf(handle)));
+				        *rig, m_pResources->TryGet(files[index])->pRig,
+				        m_pResources->RevisionOf(files[index])));
+				bound.rigs.back().file = found->second.paths[index];
+			}
 			registry.emplace_or_replace<Animation::ControlRigComponent>(entity, std::move(bound));
 		};
 		for (const entt::entity entity : m_rigged)

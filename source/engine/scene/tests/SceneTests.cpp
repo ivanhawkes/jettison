@@ -1357,13 +1357,16 @@ TEST_CASE("Scene: a control rig swapped for another in one poll drives the pose,
 	                                   ("jettison-control-rig-swap-tests-" + std::to_string(getpid()));
 	std::filesystem::create_directories(root / "models");
 	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
-	const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
-	const auto write = [&](const char *name)
+	// The two sidecars' jaws drop by different amounts, so a pose says which of them made it.
+	constexpr float kHeadDrop = 0.01f;
+	constexpr float kBodyDrop = 0.03f;
+	const auto write = [&](const char *name, float drop)
 	{
+		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig(false, drop);
 		std::ofstream{root / "models" / name, std::ios::binary}.write(
 		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
 	};
-	write("face.head.rig");
+	write("face.head.rig", kHeadDrop);
 	Jettison::Vfs::FileSystem assets;
 	assets.AddMount({"test", root});
 	Jettison::Jobs::IoWorker worker;
@@ -1395,13 +1398,25 @@ entities:
 	settle();
 	const entt::entity actor = Find(registry, "a");
 	REQUIRE(registry.all_of<Animation::ControlRigComponent>(actor));
-	constexpr std::uint16_t kLevel = 2;
+	// The fixture's two levels, 0 the finest: level 1 drops the jaw without turning it, level 0 turns
+	// it too, so the pose tells the level it was evaluated at.
+	constexpr std::uint16_t kLevel = 1;
 	registry.get<Animation::ControlRigComponent>(actor).level = kLevel;
+	constexpr std::size_t kJawNode = 2;
+	constexpr float kJawRest = 0.1f;
+	constexpr std::size_t kJawOpenShape = 2;
+	const auto &pose = [&]() -> const Animation::Pose &
+	{ return registry.get<Animation::SkeletonComponent>(actor).pose; };
+	const auto jawDrop = [&] { return kJawRest - pose().nodes[kJawNode].translation.y; };
+	const auto jawOpen = [&] { return pose().weights[0][kJawOpenShape]; };
+	update.Update(registry, 0.1f);
+	REQUIRE(jawOpen() > 0.0f);
+	CHECK(jawDrop() == doctest::Approx(kHeadDrop * jawOpen()));
 
 	// The head sidecar gone and a body one in its place, both at the first revision of their files
 	// and one sidecar still: the count and the revisions are the same, the rig is not.
 	std::filesystem::remove(root / "models/face.head.rig");
-	write("face.body.rig");
+	write("face.body.rig", kBodyDrop);
 	settle();
 	const auto bodyHandle = resources.Load<Animation::ControlRigFile>("models/face.body.rig");
 	const Animation::ControlRigFile *pBody = resources.TryGet(bodyHandle);
@@ -1411,6 +1426,88 @@ entities:
 	REQUIRE(binding.rigs.size() == 1);
 	CHECK(&binding.rigs[0].state.Rig() == pBody->pRig.get());
 	CHECK(binding.level == kLevel);
+	// The body rig's jaw, at the level set: dropped by its amount, not turned.
+	REQUIRE(jawOpen() > 0.0f);
+	CHECK(jawDrop() == doctest::Approx(kBodyDrop * jawOpen()));
+	CHECK(pose().nodes[kJawNode].rotation.x == doctest::Approx(0.0f));
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("Scene: a control rig whose sidecar is removed stops posing while its replacement fails")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-control-rig-failed-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "models");
+	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	constexpr float kHeadDrop = 0.01f;
+	constexpr float kBodyDrop = 0.03f;
+	const auto write = [&](const char *name, float drop)
+	{
+		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig(false, drop);
+		std::ofstream{root / "models" / name, std::ios::binary}.write(
+		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
+	};
+	write("face.head.rig", kHeadDrop);
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"test", root});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlRigLoader(resources);
+	Scene scene{&resources};
+	scene.LoadText(R"(version: 3
+entities:
+  - id: a
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+)");
+	const SceneUpdateSystem update{&resources};
+	auto &registry = scene.Registry();
+	const auto settle = [&]
+	{
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			update.Update(registry, 0.1f);
+			worker.WaitIdle();
+			resources.Update();
+			resources.CheckForChanges();
+		}
+	};
+	settle();
+	const entt::entity actor = Find(registry, "a");
+	REQUIRE(registry.all_of<Animation::ControlRigComponent>(actor));
+	constexpr std::uint16_t kLevel = 1;
+	registry.get<Animation::ControlRigComponent>(actor).level = kLevel;
+	constexpr std::size_t kJawNode = 2;
+	const auto &pose = [&]() -> const Animation::Pose &
+	{ return registry.get<Animation::SkeletonComponent>(actor).pose; };
+	update.Update(registry, 0.1f);
+	REQUIRE(pose().nodeCover[kJawNode] > 0.0f);
+
+	// The head sidecar gone and a body one in its place that does not load: nothing the removed rig
+	// drove is posed, the level kept.
+	std::filesystem::remove(root / "models/face.head.rig");
+	std::ofstream{root / "models/face.body.rig"} << "unfinished sidecar";
+	settle();
+	const auto failed = resources.Load<Animation::ControlRigFile>("models/face.body.rig");
+	REQUIRE(resources.StatusOf(failed) == Jettison::Resource::Status::Failed);
+	CHECK(pose().nodeCover[kJawNode] == 0.0f);
+	CHECK(registry.get<Animation::ControlRigComponent>(actor).level == kLevel);
+
+	// Written whole, it is bound in place of the removed one, at the level kept.
+	write("face.body.rig", kBodyDrop);
+	settle();
+	const auto &binding = registry.get<Animation::ControlRigComponent>(actor);
+	REQUIRE(resources.StatusOf(failed) == Jettison::Resource::Status::Ready);
+	REQUIRE(binding.rigs.size() == 1);
+	CHECK(&binding.rigs[0].state.Rig() == resources.TryGet(failed)->pRig.get());
+	CHECK(binding.level == kLevel);
+	CHECK(pose().nodeCover[kJawNode] > 0.0f);
 	std::filesystem::remove_all(root);
 }
 

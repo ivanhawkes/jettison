@@ -233,6 +233,9 @@ struct BoundControlRig
 	// The revision of the rig file the state was made from, by the resource manager's count.
 	std::uint32_t revision{0};
 
+	// The sidecar's path, which the scene system binds it from and drops it with.
+	std::string file;
+
 	// Each control with a channel, the shape ctrl.<control> (Geometry::kControlShapePrefix), on the
 	// first mesh node that has one: the control, the mesh node and the shape.
 	std::vector<ControlRigShape> channels;

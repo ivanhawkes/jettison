@@ -555,7 +555,9 @@ controls.
   the model's rig shows; and once they and the model's rig are in, binds them by name
   to the rig of each entity drawing it (`Animation::BindControlRig`, `ControlRigComponent`), again when a
   rig file has a new revision or another file's rig stands where a bound one was, a sidecar swapped for
-  another in one poll having the same count and, at a first load, the same revision, and keeping the level: each
+  another in one poll having the same count and, at a first load, the same revision, and keeping the level (a
+  rig whose sidecar is gone stops posing at once, each rig remembering the path it was bound from, though
+  its replacement has not loaded or fails to): each
   control to its channel, each joint to the node of its name, each shape to every mesh node's of its
   name, each map to the wrinkle regions named for it; what either lacks is left out. Each frame, on the
   workers with the rest of the pose and after the player's, the control file's and the game's layers
