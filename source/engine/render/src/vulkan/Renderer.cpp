@@ -91,24 +91,29 @@ constexpr uint32_t kWordBits = 32;
 // The most instances a frame's instance buffer holds: what one storage binding holds on every device.
 constexpr std::size_t kMaxFrameInstances = kMinStorageBufferRange / sizeof(GpuInstance);
 
-// Every post program's push constants, and the output's: four vec4s, which each program reads as its
-// own (ssao.frag's parameters, output.frag's fade, settings, frame and lens, and so on).
+// Every post program's push constants, and the output's: five vec4s, which each program reads as its
+// own (ssao.frag's parameters, output.frag's fade, settings, frame, lens and sequence grade, and so
+// on).
 struct PostPushConstants
 {
 	glm::vec4 first{0.0f};
 	glm::vec4 second{0.0f};
 	glm::vec4 third{0.0f};
 	glm::vec4 fourth{0.0f};
+	glm::vec4 fifth{0.0f};
 };
-static_assert(sizeof(PostPushConstants) == 64);
+static_assert(sizeof(PostPushConstants) == 80);
 static_assert(offsetof(PostPushConstants, first) == 0);
 static_assert(offsetof(PostPushConstants, second) == 16);
 static_assert(offsetof(PostPushConstants, third) == 32);
 static_assert(offsetof(PostPushConstants, fourth) == 48);
-constexpr std::uint32_t kPostBindings = 7;
+static_assert(offsetof(PostPushConstants, fifth) == 64);
+constexpr std::uint32_t kPostBindings = 8;
 
-// The output pass's grade tables in its set: the grade blended from, and the one it blends to.
+// The output pass's grade tables in its set: the scene's grade blended from, the one it blends to,
+// and the sequence's own.
 constexpr std::uint32_t kPostGradeFromBinding = 3;
+constexpr std::uint32_t kPostGradeSequenceBinding = 7;
 
 // The output pass's depth of field in its set: the gathered blur, and the resolved depth.
 constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
@@ -281,10 +286,11 @@ void Renderer::Init()
 	m_pEnvironment->Init();
 	CreateFrames();
 
-	// The output set's grades are the identity's until a scene names one, so the set is whole: the
-	// first goes to "to", the second moves it to "from" and puts a table of its own there.
+	// The output set's grades are the identity's until a scene or a sequence names one, so the set is
+	// whole: the first goes to "to", the second moves it to "from" and puts a table of its own there.
 	Replace(IdentityLut(kMinLutSize), "identity", false);
 	Replace(IdentityLut(kMinLutSize), "identity", true);
+	ReplaceSequence(IdentityLut(kMinLutSize), "identity");
 	WritePostSets();
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
@@ -333,7 +339,7 @@ void Renderer::Destroy()
 	m_lastPresentationTime.reset();
 	DestroyShadowMap();
 	DestroyTargets();
-	for (GradeTable *table : {&m_gradeFrom, &m_gradeTo})
+	for (GradeTable *table : {&m_gradeFrom, &m_gradeTo, &m_gradeSequence})
 	{
 		vkDestroyImageView(device, table->view, nullptr);
 		table->view = VK_NULL_HANDLE;
@@ -1299,6 +1305,7 @@ void Renderer::WritePostSets()
 	     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
 	    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
 	    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
+	    {kPostOutput, kPostGradeSequenceBinding, m_gradeSequence.view, true},
 	    {kPostOutput, kPostDepthOfFieldBinding, m_targets.depthOfField.view, true},
 	    {kPostOutput, kPostDepthOfFieldBinding + 1, m_targets.resolvedDepthView, false},
 	    {kPostDepthOfField, 0, m_targets.hdrView, true},
@@ -1642,10 +1649,15 @@ void Renderer::Replace(const ColourLut &lut, std::string_view name, bool keepAsF
 }
 
 
-void Renderer::Swap()
+void Renderer::ReplaceSequence(const ColourLut &lut, std::string_view name)
 {
-	check_vk_result(m_pDeviceContext->WaitIdle());
-	std::swap(m_gradeFrom, m_gradeTo);
+	GradeTable table;
+	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
+
+	// After the upload's wait for the queue, as in Replace.
+	vkDestroyImageView(m_pDeviceContext->GetLogicalDevice(), m_gradeSequence.view, nullptr);
+	m_pDeviceContext->DestroyImage(m_gradeSequence.image);
+	m_gradeSequence = table;
 	WriteGradeSet();
 }
 
@@ -1653,19 +1665,22 @@ void Renderer::Swap()
 void Renderer::WriteGradeSet()
 {
 	VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	const std::array<VkDescriptorImageInfo, 2> infos{
+	const std::array<std::uint32_t, 3> bindings{
+	    kPostGradeFromBinding, kPostGradeFromBinding + 1, kPostGradeSequenceBinding};
+	const std::array<VkDescriptorImageInfo, 3> infos{
 	    {{m_linearSampler, m_gradeFrom.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-	     {m_linearSampler, m_gradeTo.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}}};
+	     {m_linearSampler, m_gradeTo.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+	     {m_linearSampler, m_gradeSequence.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}}};
 	std::vector<VkWriteDescriptorSet> writes;
-	for (std::uint32_t index = 0; index < infos.size(); ++index)
+	for (std::size_t index = 0; index < infos.size(); ++index)
 	{
-		// The first table is made before there is a "from" to name.
+		// The first tables are made before the others are there to name.
 		if (infos[index].imageView == VK_NULL_HANDLE)
 			continue;
 		VkWriteDescriptorSet &write = writes.emplace_back();
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		write.dstSet = m_postSets[kPostOutput];
-		write.dstBinding = kPostGradeFromBinding + index;
+		write.dstBinding = bindings[index];
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		write.pImageInfo = &infos[index];
@@ -4130,7 +4145,8 @@ void Renderer::RecordOutput(
 	    glm::vec4{m_fadeColor, m_fade},
 	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
 	    glm::vec4{m_letterbox, m_grade.FromStrength(), m_grade.Mix(), 0.0f},
-	    glm::vec4{m_focus, m_fNumber, m_depthOfField, 0.0f}};
+	    glm::vec4{m_focus, m_fNumber, m_depthOfField, 0.0f},
+	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
 	vkCmdPushConstants(
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);

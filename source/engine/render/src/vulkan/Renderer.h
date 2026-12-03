@@ -574,11 +574,11 @@ class Renderer : private GradeTables
 	// what of them the output pass shows (GradeBlend). seconds is the frame's time.
 	void UpdateGrade(const entt::registry &sceneRegistry, double seconds);
 
-	// The output pass's grade tables: a table uploaded, and the two traded, each after waiting for
-	// the queue, so no submission in flight reads a table destroyed or a set rewritten.
+	// The output pass's grade tables: a table uploaded, which waits for the queue, so no submission in
+	// flight reads a table destroyed or a set rewritten.
 	void Replace(const ColourLut &lut, std::string_view name, bool keepAsFrom) override;
 
-	void Swap() override;
+	void ReplaceSequence(const ColourLut &lut, std::string_view name) override;
 
 	void WriteGradeSet();
 
@@ -801,10 +801,11 @@ class Renderer : private GradeTables
 	};
 
 	// The output pass shows mix(grade of "from", grade of "to", the mix), each graded by its strength,
-	// as m_grade has them: "to" is the grade the frame has, "from" what it blends from, which a
-	// strength of 0 leaves out.
+	// as m_grade has them: "to" is the scene's grade, "from" what it blends from, which a strength of 0
+	// leaves out. The sequence's own grade is mixed over that by the sequence's weight.
 	GradeTable m_gradeFrom;
 	GradeTable m_gradeTo;
+	GradeTable m_gradeSequence;
 	GradeBlend m_grade;
 
 	// The table the scene names.

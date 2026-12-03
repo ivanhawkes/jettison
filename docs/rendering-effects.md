@@ -400,12 +400,14 @@ no frame in flight still reads the table it replaces and the output pass's descr
 the new one at once. Until the table is in, and without one, the grade's strength is 0 and the frame
 is shown as tonemapped. A table that fails to load is logged once as a warning.
 
-**Blending two grades.** The output pass holds two tables, "from" (descriptor binding 3) and "to"
-(binding 4), and shows `mix(grade_from(c), grade_to(c), t)`, each `grade_X(c)` being the colour mixed
-with the table's lookup by that table's strength; with `t` of 1 and no "from" it is the grade above,
-to the bit. The strengths and `t` ride the push constants (`output.frag`'s `settings.w`, `frame.y`,
-`frame.z`); `Render::BlendGrades` is the same arithmetic on the CPU, which the render suite holds to
-the cases. A "from" strength of 0 reads no table.
+**Blending grades.** The output pass holds three tables: the scene's "from" (descriptor binding 3)
+and "to" (binding 4), and the sequence's own (binding 7). It shows `mix(scene(c), grade_seq(c), w)`,
+where `scene(c)` is `mix(grade_from(c), grade_to(c), t)`, each `grade_X(c)` being the colour mixed
+with the table's lookup by that table's strength, and `w` is the sequence's weight; with `t` of 1,
+no "from" and no sequence it is the grade above, to the bit. The strengths, `t` and `w` ride the
+push constants (`output.frag`'s `settings.w`, `frame.y`, `frame.z` and `sequenceGrade`);
+`Render::BlendGrades` is the scene's arithmetic on the CPU, which the render suite holds to the
+cases. A "from" strength or a weight of 0 reads no table.
 
 - **A scene's change of grade.** When the scene's table or strength changes and its `blend` is above
   0, the renderer moves the table shown to "from", uploads the new one as "to" (the same table again
@@ -416,15 +418,15 @@ the cases. A "from" strength of 0 reads no table.
   changed again part-way through a blend blends from the one it was heading to, which cuts the
   first short.
 - **A sequence's own look.** A [sequence](animation.md#sequences) may name a grade; the shell gives
-  it to the renderer each frame with the sequence's weight (`IRenderer::SetSequenceGrade`). Once the
-  table is in and the weight is above 0, the scene's table is "from", the sequence's "to", and `t`
-  the weight: in over the first shot's blend, out over the blend out, as the camera is. Another
-  sequence's grade that takes over replaces "to" alone, so the scene's stays under it. When the
-  weight is 0 again the two tables trade places, and the scene's grade is shown as it was, with no
-  upload, while a table that replaces it loads. A scene's grade that changes while a sequence's is
-  shown waits for it to end, and is then blended to over its own blend. The renderer's
-  `GradeBlend` (`source/engine/render/src/GradeBlend.h`) holds these rules, which the render suite
-  steps through frame by frame.
+  it to the renderer each frame with the sequence's weight (`IRenderer::SetSequenceGrade`). The
+  table is uploaded to the sequence's binding once it is in, and from a weight above 0 it is mixed
+  over the scene's grade by the weight: in over the first shot's blend, out over the blend out, as
+  the camera is. Another sequence's grade that takes over replaces that table alone. The scene's
+  grade goes on under it: a cross-fade under way when the sequence arrives keeps its own time, a
+  change while the sequence shows is blended to over the scene's blend, and when the weight is 0
+  again the scene's grade is shown where its fade has got to, with no upload and no wait. The
+  renderer's `GradeBlend` (`source/engine/render/src/GradeBlend.h`) holds these rules, which the
+  render suite steps through frame by frame.
 
 ## Using it
 

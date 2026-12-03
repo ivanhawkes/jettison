@@ -25,24 +25,25 @@ struct GradeOffer
 	float strength{0.0f};
 };
 
-// The output pass's two grade tables as GradeBlend moves them: the renderer's images, or a test's.
+// The output pass's grade tables as GradeBlend fills them: the renderer's images, or a test's.
 class GradeTables
 {
   public:
 	virtual ~GradeTables() = default;
 
-	// The table made "to", in place of the one before, which keepAsFrom makes "from" and which is
-	// otherwise dropped.
+	// The scene's table made "to", in place of the one before, which keepAsFrom makes "from" and which
+	// is otherwise dropped.
 	virtual void Replace(const ColourLut &lut, std::string_view name, bool keepAsFrom) = 0;
 
-	// "from" and "to" trade places.
-	virtual void Swap() = 0;
+	// The sequence's table, in place of the one before.
+	virtual void ReplaceSequence(const ColourLut &lut, std::string_view name) = 0;
 };
 
 // The colour grade from frame to frame (docs/rendering-effects.md, "Colour grading"): which tables
-// the output pass holds as "from" and "to", their strengths, and the mix between them. The scene's
-// grade cross-fades to a change of its table or strength over its blend, and a sequence's own is
-// mixed over the scene's by the sequence's weight.
+// the output pass holds as the scene's "from" and "to" and as the sequence's, their strengths, and
+// the mixes between them. The scene's grade cross-fades to a change of its table or strength over its
+// blend, and a sequence's own is mixed over the scene's by the sequence's weight, the scene's going
+// on under it.
 class GradeBlend
 {
   public:
@@ -59,7 +60,8 @@ class GradeBlend
 	    GradeTables &tables, const GradeOffer &scene, std::optional<float> sceneBlend,
 	    const GradeOffer &sequence, float sequenceWeight, float seconds);
 
-	// The output pass's push constants: "from"'s strength, "to"'s, and the share of "to" in the mix.
+	// The output pass's push constants: the scene's "from"'s strength, "to"'s, and the share of "to" in
+	// their mix; the sequence's table's strength, and its weight over the scene's.
 	float FromStrength() const
 	{
 		return m_fromStrength;
@@ -75,11 +77,17 @@ class GradeBlend
 		return m_mix;
 	}
 
+	float SequenceStrength() const
+	{
+		return m_sequenceStrength;
+	}
+
+	float SequenceWeight() const
+	{
+		return m_sequenceWeight;
+	}
+
   private:
-	void UpdateSequence(GradeTables &tables, const GradeOffer &sequence, float weight);
-
-	void HideSequence(GradeTables &tables);
-
 	float m_fromStrength{0.0f};
 	float m_strength{0.0f};
 	float m_mix{1.0f};
@@ -91,9 +99,10 @@ class GradeBlend
 	// The revision of the scene's table uploaded, 0 for none.
 	std::uint32_t m_sceneRevision{0};
 
-	// The revision of the sequence's table uploaded, and whether it is "to" now, the scene's "from".
+	// The revision of the sequence's table uploaded, 0 for none.
 	std::uint32_t m_sequenceRevision{0};
-	bool m_sequenceShown{false};
+	float m_sequenceStrength{0.0f};
+	float m_sequenceWeight{0.0f};
 
 	// The scene's grade's blend, kept when it is taken away, so it fades out over it.
 	float m_sceneBlend{0.0f};

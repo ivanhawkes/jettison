@@ -22,10 +22,18 @@ bool GradeBlend::Update(
     GradeTables &tables, const GradeOffer &scene, std::optional<float> sceneBlend,
     const GradeOffer &sequence, float sequenceWeight, float seconds)
 {
-	UpdateSequence(tables, sequence, sequenceWeight);
+	// The sequence's table goes up as soon as it is in, so the first frame it is weighed in has it.
+	if (sequence.pLut != nullptr && sequence.revision != m_sequenceRevision)
+	{
+		tables.ReplaceSequence(*sequence.pLut, sequence.name);
+		m_sequenceRevision = sequence.revision;
+	}
+	const bool sequenceShown = sequence.pLut != nullptr && sequenceWeight > 0.0f;
+	m_sequenceStrength = sequenceShown ? sequence.strength : 0.0f;
+	m_sequenceWeight = sequenceShown ? sequenceWeight : 0.0f;
 
-	// A blend under way moves on by the frame's time, unless the sequence's weight mixes instead.
-	if (!m_sequenceShown && m_mix < 1.0f)
+	// The scene's blend moves on by the frame's time, under a sequence's grade as without one.
+	if (m_mix < 1.0f)
 	{
 		m_blendElapsed += seconds;
 		m_mix = std::min(m_blendElapsed / m_blendSeconds, 1.0f);
@@ -34,11 +42,6 @@ bool GradeBlend::Update(
 	}
 	if (sceneBlend.has_value())
 		m_sceneBlend = std::max(*sceneBlend, 0.0f);
-
-	// shortcut: a scene's grade that changes while a sequence's own is shown waits for the sequence
-	// to end, and is blended to then; upgrade when a game changes it over a cinematic.
-	if (m_sequenceShown)
-		return false;
 
 	// A grade that blends keeps showing the one before until the new table is in.
 	if (scene.loading && m_sceneBlend > 0.0f)
@@ -79,42 +82,5 @@ bool GradeBlend::Update(
 	if (upload)
 		m_sceneRevision = scene.revision;
 	return upload;
-}
-
-
-void GradeBlend::UpdateSequence(GradeTables &tables, const GradeOffer &sequence, float weight)
-{
-	if (sequence.pLut == nullptr || weight <= 0.0f)
-	{
-		if (m_sequenceShown)
-			HideSequence(tables);
-		return;
-	}
-	if (!m_sequenceShown)
-	{
-		// The scene's table stays where it is, as "from", at the strength the frame had it.
-		tables.Replace(*sequence.pLut, sequence.name, true);
-		m_fromStrength = m_strength;
-		m_sequenceShown = true;
-	}
-
-	// Another sequence's table, or a reload, replaces the one shown; the scene's stays "from".
-	else if (sequence.revision != m_sequenceRevision)
-		tables.Replace(*sequence.pLut, sequence.name, false);
-	m_sequenceRevision = sequence.revision;
-	m_strength = sequence.strength;
-	m_mix = weight;
-}
-
-
-void GradeBlend::HideSequence(GradeTables &tables)
-{
-	// The scene's table, held as "from" while the sequence's showed, is "to" again as it was, so it
-	// shows while a table that replaces it loads, and is not uploaded again.
-	tables.Swap();
-	m_sequenceShown = false;
-	m_strength = m_fromStrength;
-	m_fromStrength = 0.0f;
-	m_mix = 1.0f;
 }
 } // namespace Jettison::Render

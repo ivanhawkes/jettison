@@ -9,8 +9,8 @@
 // The resolved HDR target, linear light; the bloom chain's top level, which holds every level's
 // light (post.glsl's ApplyBloom); the stencil, where post-processing leaves a pixel alone; and the
 // colour grade's tables, from the display's encoded colours to the graded ones (render/ColourGrade.h):
-// the grade blended from, and the one it blends to; depth of field's blur, at half size
-// (depth_of_field.frag), and the resolved depth it is mixed in by.
+// the scene's grade blended from, and the one it blends to; depth of field's blur, at half size
+// (depth_of_field.frag), and the resolved depth it is mixed in by; and a sequence's own grade.
 layout(set = 1, binding = 0) uniform sampler2D hdrColor;
 layout(set = 1, binding = 1) uniform sampler2D bloom;
 layout(set = 1, binding = 2) uniform usampler2D stencil;
@@ -18,6 +18,7 @@ layout(set = 1, binding = 3) uniform sampler3D gradeFrom;
 layout(set = 1, binding = 4) uniform sampler3D grade;
 layout(set = 1, binding = 5) uniform sampler2D depthOfField;
 layout(set = 1, binding = 6) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 7) uniform sampler3D sequenceGrade;
 
 layout(push_constant) uniform Output
 {
@@ -31,6 +32,8 @@ layout(push_constant) uniform Output
 	vec4 frame;
 	// Depth of field: x the focus in metres, y the f-number, z how much of it is shown, 0 for none.
 	vec4 lens;
+	// A sequence's own grade: x its strength, y its weight over the scene's, 0 for none.
+	vec4 sequenceGrade;
 } outputSettings;
 
 layout(location = 0) in vec2 fragUv;
@@ -65,7 +68,9 @@ void main()
 	float gradeStrength = outputSettings.settings.w;
 	float gradeFromStrength = outputSettings.frame.y;
 	float gradeMix = outputSettings.frame.z;
-	if (gradeStrength > 0.0 || gradeFromStrength > 0.0)
+	float sequenceStrength = outputSettings.sequenceGrade.x;
+	float sequenceWeight = outputSettings.sequenceGrade.y;
+	if (gradeStrength > 0.0 || gradeFromStrength > 0.0 || sequenceWeight > 0.0)
 	{
 		vec3 encoded = LinearToSrgb(display);
 		vec3 shown = encoded;
@@ -84,6 +89,18 @@ void main()
 				    texture(gradeFrom, LutCoordinate(encoded, float(textureSize(gradeFrom, 0).x))).rgb,
 				    gradeFromStrength);
 			shown = mix(from, shown, gradeMix);
+		}
+
+		// A sequence's grade over the scene's, which goes on blending under it.
+		if (sequenceWeight > 0.0)
+		{
+			vec3 own = encoded;
+			float sequenceSize = float(textureSize(sequenceGrade, 0).x);
+			if (sequenceStrength > 0.0)
+				own = mix(
+				    encoded, texture(sequenceGrade, LutCoordinate(encoded, sequenceSize)).rgb,
+				    sequenceStrength);
+			shown = mix(shown, own, sequenceWeight);
 		}
 		display = SrgbToLinear(clamp(shown, 0.0, 1.0));
 	}
