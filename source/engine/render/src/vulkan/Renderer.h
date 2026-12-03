@@ -187,7 +187,7 @@ class Renderer
 	// IRenderer::Streaming.
 	bool Streaming() const;
 
-	// RendererOptions::meshletPoolSlots and geometryBudget, before Init.
+	// RendererOptions::meshletPoolSlots, geometryBudget and textureBudget, before Init.
 	void SetMeshletPoolSlots(std::uint32_t slots)
 	{
 		m_meshletPoolSlots = slots;
@@ -196,6 +196,11 @@ class Renderer
 	void SetGeometryBudget(std::uint64_t bytes)
 	{
 		m_geometryBudget = bytes;
+	}
+
+	void SetTextureBudget(std::uint64_t bytes)
+	{
+		m_textureBudget = bytes;
 	}
 
 	// IRenderer::ReloadChangedPrograms.
@@ -986,6 +991,7 @@ class Renderer
 	bool m_drawEveryFrame{false};
 	std::uint32_t m_meshletPoolSlots{0};
 	std::uint64_t m_geometryBudget{0};
+	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
 	float m_bloom{kDefaultBloom};
 

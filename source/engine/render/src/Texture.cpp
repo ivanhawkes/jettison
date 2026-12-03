@@ -44,6 +44,10 @@ constexpr std::uint32_t kMaxImageDimension = 4096;
 // RGBA8's, the widest texel a texture is read as.
 constexpr std::uint64_t kTexelBytes = 4;
 
+// A BC7 block: 4 x 4 texels in 16 bytes.
+constexpr std::uint32_t kBc7BlockTexels = 4;
+constexpr std::uint64_t kBc7BlockBytes = 16;
+
 // The most a texture's image data inflates to: a chain of RGBA8 levels at the largest size, its mips
 // a third of its first level more.
 constexpr std::uint64_t kMaxTextureBytes =
@@ -220,6 +224,16 @@ bool IsSrgb(TextureFormat format)
 bool IsBlockCompressed(TextureFormat format)
 {
 	return format == TextureFormat::Bc7Unorm || format == TextureFormat::Bc7Srgb;
+}
+
+
+std::uint64_t TextureLevelBytes(TextureFormat format, std::uint32_t width, std::uint32_t height)
+{
+	if (!IsBlockCompressed(format))
+		return std::uint64_t{width} * height * kTexelBytes;
+	const auto blocks = [](std::uint32_t texels)
+	{ return std::uint64_t{(texels + kBc7BlockTexels - 1) / kBc7BlockTexels}; };
+	return blocks(width) * blocks(height) * kBc7BlockBytes;
 }
 
 

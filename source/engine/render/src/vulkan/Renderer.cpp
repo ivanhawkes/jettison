@@ -1374,6 +1374,7 @@ void Renderer::CreatePipelines()
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws.
 	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, refractive, m_meshlets);
+	m_pMaterials->SetTextureBudget(m_textureBudget);
 	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
@@ -1855,6 +1856,7 @@ void Renderer::WriteFrame(
 	m_frameStats = {};
 	m_pModels->ReportShares(m_frameStats);
 	m_frameStats.textureBytes = m_pMaterials->TextureBytes();
+	m_frameStats.textureBudget = m_pMaterials->TextureBudget();
 	m_frameFrustum = ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
 	{
 		JETTISON_PROFILE_ZONE("render.lods");
@@ -3017,6 +3019,7 @@ void Renderer::WriteMaterials(
 		m_pMaterials->EnsureModel(*model, time, m_materialParameters, m_modelPixels[model]);
 		slot = model;
 	}
+	m_pMaterials->PlanTextures();
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
 	const VkDeviceSize bytes = m_materialParameters.size() * sizeof(glm::vec4);

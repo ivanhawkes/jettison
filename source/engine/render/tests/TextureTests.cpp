@@ -192,18 +192,24 @@ TEST_CASE("Texture: a KTX 2 file's levels decode from their range alone as from 
 				CHECK(part.width == whole.levels[first].width);
 				CHECK(part.height == whole.levels[first].height);
 				REQUIRE(part.levels.size() == whole.levels.size() - first);
+				std::uint64_t counted = 0;
 				for (std::size_t level = 0; level < part.levels.size(); ++level)
 				{
 					const TextureLevel &mine = part.levels[level];
 					const TextureLevel &theirs = whole.levels[first + level];
 					CHECK(mine.width == theirs.width);
 					REQUIRE(mine.size == theirs.size);
+					CHECK(TextureLevelBytes(part.format, mine.width, mine.height) == mine.size);
+					counted += mine.size;
 					CHECK(
 					    std::equal(
 					        part.bytes.begin() + static_cast<std::ptrdiff_t>(mine.offset),
 					        part.bytes.begin() + static_cast<std::ptrdiff_t>(mine.offset + mine.size),
 					        whole.bytes.begin() + static_cast<std::ptrdiff_t>(theirs.offset)));
 				}
+
+				// What the texture budget counts for the levels is what they take.
+				CHECK(counted == part.bytes.size());
 			}
 
 			// Bytes that are not the range's are refused, naming the file.

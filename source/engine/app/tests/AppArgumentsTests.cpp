@@ -114,12 +114,15 @@ TEST_CASE("a frame count or a step that is not a positive number is not understo
 }
 
 
-TEST_CASE("a geometry budget is taken in MiB, fractions too, below its bound")
+TEST_CASE("a geometry or texture budget is taken in MiB, fractions too, below its bound")
 {
 	CHECK(Parse({"--geometry-budget", "0.5"})->geometryBudgetMiB == 0.5);
 	CHECK(Parse({"--geometry-budget", "4194303"})->geometryBudgetMiB == 4194303.0);
 	CHECK_FALSE(Parse({"--geometry-budget", "4194304"}));
 	CHECK_FALSE(Parse({"--geometry-budget", "0"}));
+	CHECK(Parse({"--texture-budget", "96.5"})->textureBudgetMiB == 96.5);
+	CHECK_FALSE(Parse({"--texture-budget", "4194304"}));
+	CHECK_FALSE(Parse({"--texture-budget", "0"}));
 }
 
 

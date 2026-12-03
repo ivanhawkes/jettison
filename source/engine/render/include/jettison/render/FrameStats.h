@@ -75,7 +75,8 @@ struct FrameStats
 	std::uint64_t levelBytes{0};
 
 	// What the material textures hold on the device as the frame was prepared, every level each has
-	// (docs/rendering.md, "Streaming textures").
+	// (docs/rendering.md, "Streaming textures"), and the texture budget ("The texture budget").
 	std::uint64_t textureBytes{0};
+	std::uint64_t textureBudget{0};
 };
 } // namespace Jettison::Render

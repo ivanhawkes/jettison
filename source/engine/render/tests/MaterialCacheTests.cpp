@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -276,10 +277,12 @@ TEST_CASE("MaterialCache: a texture loads its coarsest levels, and its finer one
 
 	// Drawn at 16 pixels a unit it samples level 7 at its finest, which it has: nothing is read.
 	REQUIRE(materials.Resolve(kMaterial, *model, 0.0, parameters, 16.0) != nullptr);
+	materials.PlanTextures();
 	CHECK_FALSE(materials.Streaming());
 
 	// At 4096 it samples level 0: the frames that follow read and place every level.
 	REQUIRE(materials.Resolve(kMaterial, *model, 0.0, parameters, 4096.0) != nullptr);
+	materials.PlanTextures();
 	CHECK(materials.Streaming());
 	for (int attempt = 0; attempt < 100 && materials.Streaming(); ++attempt)
 	{
@@ -296,6 +299,149 @@ TEST_CASE("MaterialCache: a texture loads its coarsest levels, and its finer one
 	CHECK(materials.TextureBytes() == loaded - coarsest + whole.bytes.size());
 
 	manager.Release(handle);
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE(
+    "MaterialCache: four textures held within a budget smaller than their whole, the nearest finest")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-texture-budget-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	WriteText(root / "shaders" / "mesh.program.yaml", std::string{kProgram} + "streams: true\n");
+
+	// Four heads, each its own copy of the 2048 floor grid.
+	const std::filesystem::path grid = std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
+	                                   "textures/debug/floor-grid/floor-grid-color.ktx2";
+	constexpr std::size_t kHeads = 4;
+	std::array<std::string, kHeads> heads;
+	for (std::size_t head = 0; head < kHeads; ++head)
+	{
+		const std::string texture = "textures/head-" + std::to_string(head) + ".ktx2";
+		std::filesystem::create_directories((root / texture).parent_path());
+		std::filesystem::copy_file(grid, root / texture);
+		heads[head] = "materials/head-" + std::to_string(head) + ".material.yaml";
+		WriteText(root / heads[head], Material(texture));
+	}
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	// A unit square its coordinates span once: a coordinate a unit.
+	const auto at = [](float x, float y)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, 0.0f};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f)};
+	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
+	levels[0].indices = {0, 1, 2};
+	const auto model = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
+
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	const auto settled = [&]
+	{
+		return std::ranges::all_of(
+		    heads, [&](const std::string &head) { return materials.Prefetch(head); });
+	};
+	for (int attempt = 0; attempt < 100 && !settled(); ++attempt)
+		manager.Update();
+	REQUIRE(settled());
+
+	// What each count of the file's levels takes, from level 4, 128 a side, the coarsest loaded.
+	const std::vector<std::byte> bytes = files.Read("textures/head-0.ktx2").value();
+	const TextureData whole = DecodeKtx2(
+	    bytes, device.context->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8,
+	    "head");
+	const auto chain = [&](std::size_t first)
+	{
+		std::uint64_t total = 0;
+		for (std::size_t level = first; level < whole.levels.size(); ++level)
+			total += whole.levels[level].size;
+		return total;
+	};
+	constexpr std::uint32_t kCoarsest = 4;
+	const std::uint64_t fixed = materials.TextureBytes() - kHeads * chain(kCoarsest);
+
+	// Drawn at these pixels a unit, the heads want levels 0, 1, 2 and 3; the budget holds those and
+	// no more, far less than the four whole.
+	const std::array<double, kHeads> nearest{4096.0, 512.0, 256.0, 128.0};
+	std::uint64_t budget = fixed;
+	for (std::size_t head = 0; head < kHeads; ++head)
+		budget += chain(WantedTextureLevel(nearest[head], 2048, 12));
+	REQUIRE(budget < fixed + kHeads * whole.bytes.size());
+	materials.SetTextureBudget(budget);
+
+	std::vector<Resource::ResourceHandle<TextureResource>> textures;
+	for (std::size_t head = 0; head < kHeads; ++head)
+		textures.push_back(
+		    manager.Load<TextureResource>("textures/head-" + std::to_string(head) + ".ktx2"));
+	const auto stream = [&](std::size_t head) -> const TextureStream &
+	{
+		const TextureResource *pTexture = manager.TryGet(textures[head]);
+		REQUIRE(pTexture != nullptr);
+		REQUIRE(pTexture->pStream);
+		return *pTexture->pStream;
+	};
+	const auto draw = [&](const std::array<double, kHeads> &pixels)
+	{
+		for (int attempt = 0; attempt < 100; ++attempt)
+		{
+			materials.BeginFrame(++frame, parameters);
+			for (std::size_t head = 0; head < kHeads; ++head)
+				REQUIRE(
+				    materials.Resolve(heads[head], *model, 0.0, parameters, pixels[head]) != nullptr);
+			materials.PlanTextures();
+			if (!materials.Streaming())
+				break;
+			worker.WaitIdle();
+			manager.Update();
+		}
+		CHECK_FALSE(materials.Streaming());
+
+		// Once the frames in flight are done with the images replaced, what the textures hold.
+		for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)
+			materials.BeginFrame(++frame, parameters);
+		CHECK(materials.TextureBytes() <= budget);
+	};
+
+	// All four near: none has room for its finest, and each is given the same.
+	draw({4096.0, 4096.0, 4096.0, 4096.0});
+	for (std::size_t head = 0; head < kHeads; ++head)
+		CHECK(stream(head).first == 1);
+
+	// Spread out: the farther give up their finer levels, and the nearest takes its finest.
+	draw(nearest);
+	for (std::size_t head = 0; head < kHeads; ++head)
+	{
+		CAPTURE(head);
+		CHECK(stream(head).first == WantedTextureLevel(nearest[head], 2048, 12));
+	}
+	CHECK(stream(0).first == 0);
+	CHECK(materials.TextureBytes() == budget);
+
+	for (const auto &texture : textures)
+		manager.Release(texture);
 	CHECK_NOTHROW(materials.Destroy());
 	pipelines.Destroy();
 	std::filesystem::remove_all(root);

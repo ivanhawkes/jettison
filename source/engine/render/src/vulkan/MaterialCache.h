@@ -46,18 +46,27 @@ struct TextureSource
 	std::string path;
 	Ktx2Levels levels;
 	TranscodeTarget target{TranscodeTarget::Rgba8};
+
+	// What the texture takes on the device with its coarsest n levels, at n - 1, from its loaded levels
+	// alone to every level: as the texture budget counts it (LevelUse::bytes).
+	std::vector<std::uint64_t> bytes;
 };
 
 // A texture whose finer levels stay in its file until a draw is near enough to show them: which are
-// on the device, as its image and element, and which a draw has wanted. Main thread only; a read in
-// flight holds it weakly, so a texture released before its read lands takes nothing from it.
+// on the device, as its image and element, which the draws want, and which the texture budget gives
+// it. Main thread only; a read in flight holds it weakly, so a texture released before its read lands
+// takes nothing from it.
 struct TextureStream
 {
 	std::shared_ptr<const TextureSource> pSource;
 
-	// The finest level on the device, and the finest any draw has wanted since the texture loaded.
+	// The finest level on the device; the finest the draws of the last frame that drew it wanted, and
+	// that frame; and the finest the budget gives it (MaterialCache::PlanTextures), which a read in
+	// flight is reading.
 	std::uint32_t first{0};
 	std::uint32_t wanted{~std::uint32_t{0}};
+	std::uint64_t lastWant{0};
+	std::uint32_t planned{0};
 	bool reading{false};
 
 	// A read failed (logged): it keeps the levels it has until it reloads.
@@ -187,8 +196,8 @@ class MaterialCache
 	// for the first time, and after it failed or reads a role the model lacks (logged once, naming
 	// the material and the model), when the draw falls back to the model's own. Its streamed textures
 	// want the levels a draw that covers at most pixelsPerUnit pixels a unit of the model's length
-	// samples (docs/rendering.md, "Streaming textures"), each read by a later BeginFrame; none at 0,
-	// for a draw out of the view.
+	// samples (docs/rendering.md, "Streaming textures"), planned by PlanTextures and read by a later
+	// BeginFrame; none at 0, for a draw out of the view.
 	const Binding *Resolve(
 	    const std::string &virtualPath, const Model &model, double time,
 	    std::vector<glm::vec4> &parameters, double pixelsPerUnit);
@@ -218,6 +227,24 @@ class MaterialCache
 	{
 		return m_textureBytes;
 	}
+
+	// The most the textures hold on the device (RendererOptions::textureBudget), 0 for
+	// kDefaultTextureBudget (docs/rendering.md, "The texture budget").
+	void SetTextureBudget(std::uint64_t bytes)
+	{
+		m_textureBudget = bytes != 0 ? bytes : kDefaultTextureBudget;
+	}
+
+	std::uint64_t TextureBudget() const
+	{
+		return m_textureBudget;
+	}
+
+	// Plans each streamed texture's levels for the budget from the frame's wants, once its draws have
+	// resolved their materials (docs/rendering.md, "The texture budget"): the next BeginFrame reads
+	// what the plan gives that a texture lacks, finer or coarser. Planned in the order of the
+	// textures' paths, so the same wants give the same levels.
+	void PlanTextures();
 
 	// A model's own material for one primitive, which EnsureModel made and placed this frame.
 	Binding Ensure(const Model &model, std::size_t primitiveIndex) const;
@@ -421,6 +448,7 @@ class MaterialCache
 	std::vector<std::uint64_t> m_elementBytes;
 	std::uint64_t m_textureBytes{0};
 	std::uint64_t m_mostTextureBytes{0};
+	std::uint64_t m_textureBudget{kDefaultTextureBudget};
 
 	// Levels read on the worker: the texture's, from first, decoded, or why they could not be.
 	struct ReadLevels

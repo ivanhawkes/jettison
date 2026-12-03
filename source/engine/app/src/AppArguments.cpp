@@ -100,7 +100,7 @@ void PrintUsage(const char *argv0)
 	             " [--depth-prepass] [--[no-]ambient-occlusion] [--bloom <strength>]"
 	             " [--user-dir <directory>]"
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
-	             "[--geometry-budget <MiB>] [--no-ray-tracing] "
+	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--no-mega-geometry]"
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
@@ -162,15 +162,17 @@ std::optional<AppArguments> ParseAppArguments(
 			}
 			arguments.meshletPoolSlots = *slots;
 		}
-		else if (argument == "--geometry-budget" && index + 1 < argc)
+		else if (
+		    (argument == "--geometry-budget" || argument == "--texture-budget") && index + 1 < argc)
 		{
 			const auto mebibytes = ParsePositive(argv[++index]);
-			if (!mebibytes || *mebibytes >= kMaxGeometryBudgetMiB)
+			if (!mebibytes || *mebibytes >= kMaxBudgetMiB)
 			{
 				PrintUsage(argv[0]);
 				return std::nullopt;
 			}
-			arguments.geometryBudgetMiB = *mebibytes;
+			(argument == "--geometry-budget" ? arguments.geometryBudgetMiB
+			                                 : arguments.textureBudgetMiB) = *mebibytes;
 		}
 		else if (argument == "--no-ray-tracing")
 			arguments.noRayTracing = true;

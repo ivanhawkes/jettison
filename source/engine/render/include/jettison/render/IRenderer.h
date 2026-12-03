@@ -137,6 +137,11 @@ struct RendererOptions
 	// the page pool, the models' meshlet buffers and indexed levels, and the deformed vertices.
 	std::uint64_t geometryBudget{0};
 
+	// The bytes the material textures hold on the device at most (--texture-budget, the setting
+	// render.textureBudget), 0 for kDefaultTextureBudget (docs/rendering.md, "The texture budget"): a
+	// streamed texture's finer levels give way to it, the rest held whatever it says.
+	std::uint64_t textureBudget{0};
+
 	// Drawn into images of the renderer's own, with no surface, no swapchain and no display (GLFW's
 	// null platform): a run on a GPU that cannot present where it runs, as no NVIDIA card can under
 	// Xvfb. The screenshot reads the image as it would the swapchain's.
@@ -188,8 +193,8 @@ class IRenderer
 	virtual bool PrefetchScene(const Scene::Scene &scene) = 0;
 
 	// Whether meshlet pages or a texture's finer levels the view wants are being read, or wait to be
-	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"): the shell counts them as
-	// loading, so a fixed-step run's clocks hold and its screenshot waits for them.
+	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"): the shell counts them
+	// as loading, so a fixed-step run's clocks hold and its screenshot waits for them.
 	virtual bool Streaming() const = 0;
 
 	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and reads again

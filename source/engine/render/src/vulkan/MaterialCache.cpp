@@ -14,6 +14,7 @@
 #include "vulkan/TextureUpload.h"
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -88,10 +89,23 @@ std::unique_ptr<TextureResource> LoadTexture(
 			const std::uint32_t first = levels->loadedFirst;
 			const auto [offset, size] = Ktx2LevelRange(*levels, first);
 			pTexture->data = DecodeKtx2Levels(*levels, first, read(offset, size), target, path);
+
+			// Its bytes with its coarsest n levels, counted from the smallest level up.
+			std::vector<std::uint64_t> bytes;
+			std::uint64_t total = 0;
+			for (auto level = static_cast<std::uint32_t>(levels->levels.size()); level-- > 0;)
+			{
+				total += TextureLevelBytes(
+				    pTexture->data.format, std::max(levels->width >> level, 1u),
+				    std::max(levels->height >> level, 1u));
+				if (level <= first)
+					bytes.push_back(total);
+			}
 			auto pStream = std::make_shared<TextureStream>();
-			pStream->pSource = std::make_shared<const TextureSource>(
-			    TextureSource{&files, info->mount, std::string{path}, std::move(*levels), target});
+			pStream->pSource = std::make_shared<const TextureSource>(TextureSource{
+			    &files, info->mount, std::string{path}, std::move(*levels), target, std::move(bytes)});
 			pStream->first = first;
+			pStream->planned = first;
 			pTexture->pStream = std::move(pStream);
 			return pTexture;
 		}
@@ -251,9 +265,10 @@ void MaterialCache::Destroy()
 {
 	Core::Log(
 	    Core::Severity::Info, kRender,
-	    "Texture streaming: {} reads of finer levels placed; textures held {:.1f} MiB on the device at "
-	    "most",
-	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / kMebibyte);
+	    "Texture streaming: {} reads of levels placed; textures held {:.1f} MiB on the device at most, "
+	    "in a budget of {:.1f} MiB",
+	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / kMebibyte,
+	    static_cast<double>(m_textureBudget) / kMebibyte);
 	ForgetAll();
 	for (auto &[path, material] : m_named)
 	{
@@ -776,8 +791,72 @@ void MaterialCache::WantLevels(
 			wanted = WantedTextureLevel(
 			    pixelsPerUnit / model.m_texCoordDensity[set], std::max(levels.width, levels.height),
 			    static_cast<std::uint32_t>(levels.levels.size()));
-		stream.wanted = std::min(stream.wanted, wanted);
+		stream.wanted = stream.lastWant == m_frame ? std::min(stream.wanted, wanted) : wanted;
+		stream.lastWant = m_frame;
 	}
+}
+
+
+void MaterialCache::PlanTextures()
+{
+	std::vector<std::shared_ptr<TextureStream>> streams;
+	streams.reserve(m_streams.size());
+	for (const std::weak_ptr<TextureStream> &pWeak : m_streams)
+		if (std::shared_ptr<TextureStream> pStream = pWeak.lock();
+		    pStream && pStream->texture != kNoTexture)
+			streams.push_back(std::move(pStream));
+	std::ranges::sort(
+	    streams, {}, [](const std::shared_ptr<TextureStream> &pStream) -> const std::string &
+	    { return pStream->pSource->path; });
+
+	// What the textures hold, less what waits out the frames in flight, with each streamed texture
+	// counted by the levels it plans from: a read in flight's and a failed texture's held as they are.
+	std::uint64_t used = m_textureBytes;
+	for (const Retired &retired : m_retired)
+		if (retired.texture != kNoTexture)
+			used -= m_elementBytes[retired.texture];
+	std::vector<LevelUse> uses;
+	uses.reserve(streams.size());
+	std::size_t mostLevels = 0;
+	for (const std::shared_ptr<TextureStream> &pStream : streams)
+	{
+		const std::uint32_t coarsest = pStream->pSource->levels.loadedFirst;
+		const auto count = [&](std::uint32_t level)
+		{ return level <= coarsest ? coarsest - level + 1 : 1u; };
+		LevelUse &use = uses.emplace_back(
+		    LevelUse{
+		        pStream->pSource->bytes, count(pStream->planned), count(pStream->wanted),
+		        pStream->lastWant});
+		if (pStream->reading || pStream->failed)
+		{
+			use.wanted = use.loaded;
+			use.lastWant = m_frame;
+		}
+		used = used + use.bytes[use.loaded - 1] - m_elementBytes[pStream->texture];
+		mostLevels = std::max(mostLevels, use.bytes.size());
+	}
+
+	// A level a texture a plan, planned again until nothing grows, so each read goes to the levels it
+	// settles at: as many plans as a texture has levels, which a texture short of its want by them
+	// all takes, at most.
+	for (std::size_t pass = 0; pass < mostLevels; ++pass)
+	{
+		const LevelPlan plan = PlanLevels(uses, m_textureBudget, used, m_frame, LevelOrder::MostShort);
+		for (std::size_t index = 0; index < uses.size(); ++index)
+		{
+			if (streams[index]->reading || streams[index]->failed)
+				continue;
+			LevelUse &use = uses[index];
+			used = used + use.bytes[plan.loaded[index] - 1] - use.bytes[use.loaded - 1];
+			use.loaded = plan.loaded[index];
+		}
+		if (!plan.busy)
+			break;
+	}
+	for (std::size_t index = 0; index < streams.size(); ++index)
+		if (!streams[index]->reading && !streams[index]->failed)
+			streams[index]->planned =
+			    streams[index]->pSource->levels.loadedFirst - (uses[index].loaded - 1);
 }
 
 
@@ -793,7 +872,7 @@ void MaterialCache::StreamTextures()
 			continue;
 		pStream->reading = false;
 		const std::string &path = pStream->pSource->path;
-		if (read.error.empty() && read.first < pStream->first)
+		if (read.error.empty() && read.first != pStream->first)
 			try
 			{
 				Image image{};
@@ -813,6 +892,7 @@ void MaterialCache::StreamTextures()
 		if (!read.error.empty())
 		{
 			pStream->failed = true;
+			pStream->planned = pStream->first;
 			Core::Log(
 			    Core::Severity::Warning, kRender,
 			    "texture '{}' keeps its levels from {} on, as its finer ones cannot be read: {}", path,
@@ -822,18 +902,26 @@ void MaterialCache::StreamTextures()
 
 	std::erase_if(
 	    m_streams, [](const std::weak_ptr<TextureStream> &pStream) { return pStream.expired(); });
+
+	// The textures the budget gives other levels, those given coarser first, so the room they make is
+	// made before the levels that take it.
+	std::vector<std::shared_ptr<TextureStream>> moving;
 	for (const std::weak_ptr<TextureStream> &pWeak : m_streams)
+		if (std::shared_ptr<TextureStream> pStream = pWeak.lock();
+		    !pStream->reading && !pStream->failed && pStream->planned != pStream->first)
+			moving.push_back(std::move(pStream));
+	std::ranges::stable_partition(
+	    moving, [](const std::shared_ptr<TextureStream> &pStream)
+	    { return pStream->planned > pStream->first; });
+	for (const std::shared_ptr<TextureStream> &pStream : moving)
 	{
-		const std::shared_ptr<TextureStream> pStream = pWeak.lock();
 		if (m_reading >= kMaxTextureReads)
 			break;
-		if (pStream->reading || pStream->failed || pStream->wanted >= pStream->first)
-			continue;
 		pStream->reading = true;
 		++m_reading;
 		auto pResult = std::make_shared<ReadLevels>();
 		pResult->pStream = pStream;
-		pResult->first = pStream->wanted;
+		pResult->first = pStream->planned;
 
 		// shortcut: a file rewritten in place since its coarsest levels were read is read as it now
 		// is, until the resource reloads, which its changed stamp brings; a level that no longer
@@ -870,7 +958,7 @@ bool MaterialCache::Streaming() const
 	    [](const std::weak_ptr<TextureStream> &pWeak)
 	    {
 		    const std::shared_ptr<TextureStream> pStream = pWeak.lock();
-		    return pStream && !pStream->failed && pStream->wanted < pStream->first;
+		    return pStream && !pStream->failed && pStream->planned != pStream->first;
 	    });
 }
 } // namespace Jettison::Render

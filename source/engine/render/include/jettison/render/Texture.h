@@ -54,6 +54,9 @@ bool IsSrgb(TextureFormat format);
 
 bool IsBlockCompressed(TextureFormat format);
 
+// The bytes a level of width by height texels takes in the format, as a decode lays it out.
+std::uint64_t TextureLevelBytes(TextureFormat format, std::uint32_t width, std::uint32_t height);
+
 // A KTX 2 file: Basis Universal (ETC1S or UASTC, either supercompression) is transcoded to the
 // target; an uncompressed RGBA8 or a BC7 file is taken as it is. The colour space is the file's,
 // from its data format descriptor. A file of one RGBA8 level gets its mip chain built here; a
@@ -142,6 +145,12 @@ TextureData DecodeKtx2Levels(
 // device's level-of-detail arithmetic and anisotropic filtering take finer than the bound on the
 // texture's texels a pixel says: a level, twice the texels.
 inline constexpr std::uint32_t kStreamedLevelMargin = 1;
+
+// What the material textures hold on the device unless the renderer is given another budget
+// (RendererOptions::textureBudget), a best guess until a game's scenes measure it (docs/rendering.md,
+// "The texture budget"): an eighth of the 16 GiB of the smallest card measured, about twenty heads
+// of MetaHuman maps at 2048 a side, every level.
+inline constexpr std::uint64_t kDefaultTextureBudget = std::uint64_t{2} << 30;
 
 // The anisotropy the material textures are filtered at, at most (MaterialCache's sampler): a device
 // samples a level as fine as the surface's texels a pixel along its shorter axis, or along its longer

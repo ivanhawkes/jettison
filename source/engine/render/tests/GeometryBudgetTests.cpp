@@ -111,3 +111,41 @@ TEST_CASE("Geometry budget: over it, levels nobody wanted go first, then wanted 
 	plan = PlanLevels(odd, 10'000, 500, 7);
 	CHECK(plan.loaded == std::vector<std::uint32_t>{1, 1, 2});
 }
+
+
+TEST_CASE(
+    "Texture budget: the furthest short of its want served first, the least short giving way first")
+{
+	// Four levels: 100 bytes with the coarsest, then 300, 1,000 and 3,000.
+	const auto texture = [](std::uint32_t loaded, std::uint32_t wanted)
+	{ return LevelUse{{100, 300, 1'000, 3'000}, loaded, wanted, 7}; };
+
+	// Room for 700 more: the first, two short, takes its 700 before the second, one short, its 200;
+	// the geometry budget's order serves the fewest loaded, the second, first.
+	const std::vector<LevelUse> growing{texture(2, 4), texture(1, 2)};
+	LevelPlan plan = PlanLevels(growing, 1'100, 400, 7, LevelOrder::MostShort);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{3, 1});
+	plan = PlanLevels(growing, 1'100, 400, 7);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{2, 2});
+
+	// Over the budget with both wanted: the second, at its want, gives way first; the geometry budget's
+	// order takes the first, the most loaded.
+	const std::vector<LevelUse> over{texture(3, 4), texture(2, 2)};
+	plan = PlanLevels(over, 1'200, 1'300, 7, LevelOrder::MostShort);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{3, 1});
+	plan = PlanLevels(over, 1'200, 1'300, 7);
+	CHECK(plan.loaded == std::vector<std::uint32_t>{2, 2});
+
+	// Planned again until nothing grows: the shortfalls even out, a level a turn, within the budget.
+	std::vector<LevelUse> settling{texture(1, 4), texture(1, 3), texture(1, 2)};
+	std::uint64_t used = 300;
+	for (plan = PlanLevels(settling, 2'300, used, 7, LevelOrder::MostShort); plan.busy;
+	     plan = PlanLevels(settling, 2'300, used, 7, LevelOrder::MostShort))
+	{
+		for (std::size_t index = 0; index < settling.size(); ++index)
+			settling[index].loaded = plan.loaded[index];
+		used = Used(settling, plan);
+	}
+	CHECK(plan.loaded == std::vector<std::uint32_t>{3, 3, 2});
+	CHECK(Used(settling, plan) == 2'300);
+}

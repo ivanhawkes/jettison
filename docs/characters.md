@@ -803,10 +803,12 @@ Done on 2026-12-01 ([history](history.md#j58b)).
     Exit criterion: the render suite decodes a file's levels from their range alone to the whole
     file's bytes, and on a device loads the 2048 floor grid from level 4 and reads the rest as a draw
     nears it; the reference frames unchanged ([streaming textures](rendering.md#streaming-textures)).
-  - **J79b. The texture budget.** A budget for the textures' finer levels (`--texture-budget`, a
-    setting), in `GetFrameStats`, the Renderer panel and `--benchmark`: reads held within it, the
-    draws wanting the most pixels a texel served first, and the finer levels of textures no draw
-    has wanted for a while, or wanted least, given up for them. Exit criterion: the stage's two.
+  - **J79b. The texture budget.** Done 2026-12-03 ([history](history.md#j79b)). A budget for the
+    textures' finer levels (`--texture-budget`, `render.textureBudget`, 2 GiB by default), in
+    `GetFrameStats`, the Renderer panel and `--benchmark`, planned by the geometry budget's planner:
+    the textures furthest short of their want served first, and the finer levels of textures no draw
+    wanted, or wanted least, given up for them ([the texture budget](rendering.md#the-texture-budget)).
+    Exit criterion: the stage's two.
   - **J79c. The finer levels faded in.** A finer level that arrives cross-fades from the coarser over
     the fade-in time, [J71](roadmap.md#j71)'s mips. Exit criterion: a reference view caught half way
     through a texture's sharpening.

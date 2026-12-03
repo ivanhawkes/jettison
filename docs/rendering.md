@@ -883,20 +883,58 @@ meet at a point); then one level finer than that bound (`kStreamedLevelMargin`,
 whose fragment stage reads a slot through another coordinate, projected (`mesh_triplanar`), by
 longitude and latitude (`planet`) or moved further than a level, has every level wanted for any
 draw; one that reads each slot through its set as it is says so with `streams: true`
-(`ProgramDefinition::streams`), as `mesh`, `unlit` and `glass` do. A texture keeps the finest
-level any draw has wanted since it loaded: nothing is given up yet (J79b's budget).
+(`ProgramDefinition::streams`), as `mesh`, `unlit` and `glass` do. A texture's want is
+its draws' finest in the last frame that drew it; what it is given is the
+[texture budget](#the-texture-budget)'s.
 
-`MaterialCache::BeginFrame` asks the I/O worker for each texture's wanted levels and all coarser,
+`MaterialCache::BeginFrame` asks the I/O worker for the levels the budget gives each texture and all coarser,
 four textures at once, by one ranged read of the mount it was loaded from, decoded there; the next
 frame after a read lands makes the texture an image with them, waited on as any texture's upload is,
 gives it a new element of the table, so a frame in flight reads the old one, and retires the old
 image. A read that fails is logged, and the texture keeps what it has until it reloads. While a
-texture's levels are being read or wanted, the renderer is streaming (`IRenderer::Streaming`), so a
+texture's levels are being read, or given and not yet asked for, the renderer is streaming (`IRenderer::Streaming`), so a
 fixed-step run's clocks hold and its screenshot waits for them, as for meshlet pages. `GetFrameStats`
 gives what the material textures hold on the device, every level (`FrameStats::textureBytes`), as do
 the Renderer panel and `--benchmark`; the run's last line from the material cache gives the reads
-placed and the most the textures held. The reference frames are drawn with every level a view
-samples streamed in, so they are the same to the pixel as with every texture read whole.
+placed, the most the textures held and the budget. The reference frames are drawn with every level
+a view samples streamed in, within the default budget, so they are the same to the pixel as with every
+texture read whole.
+
+#### The texture budget
+
+What the material textures hold on the device is bounded by one budget
+(`RendererOptions::textureBudget`, `--texture-budget <MiB>` or the setting `render.textureBudget`,
+in MiB, fractions too; 2 GiB, `kDefaultTextureBudget`, a best guess: an eighth of the 16 GiB of the
+smallest card measured, about twenty MetaHuman heads at 2048 a side, every level), in
+`GetFrameStats` (`FrameStats::textureBudget`), the Renderer panel and `--benchmark`. It is planned
+as [the geometry budget](#the-geometry-budget) is, by the same planner (`PlanLevels`), a streamed
+texture's levels counted from its coarsest loaded as a model's are, its bytes for each count from its
+levels' sizes in the format it is given (`TextureLevelBytes`, `TextureSource::bytes`):
+
+- **Fixed share.** What is not streamed (a texture read whole, a model's embedded images, the
+  fallbacks) and each streamed texture's levels of 128 and smaller are held whatever the budget says;
+  the finer levels give way to them, and the Renderer panel says by how much they pass it.
+- **Order.** Once a frame's draws have resolved their materials (`MaterialCache::PlanTextures`), the
+  textures are planned in the order of their paths, so the same wants give the same levels. A
+  texture its draws want finer than it is given gains a level a plan, the one furthest short of its
+  want first, which is the one whose draws see the most pixels a texel (`LevelOrder::MostShort`);
+  planned again until nothing gains, the shortfalls even out a level at a time, and each texture is
+  read once, to where it settles. Room is made from the finer levels of textures no draw wanted that
+  frame, the least recently wanted first, and of those wanted coarser than they hold, down to their
+  want, only where that makes room enough. Over the budget, those go first, then the wanted, a level
+  at a time from the one least short of its want, so a farther head's give way before the nearest's.
+  Screen area is not weighed: a texture's shortfall counts the same on a face close up as on one
+  far off.
+- **Reading.** A texture given coarser levels is read again from its file, its coarser levels alone,
+  before the reads that take the room it makes. A texture being read keeps its share until its read
+  lands; the image it replaces waits out the frames in flight uncounted, so the textures can pass the
+  budget by a replaced image for those frames, as geometry can, and the most the run's last line
+  gives includes them.
+
+Four copies of the MetaHuman Betty, at 0.6, 2, 5 and 10 m on the RTX 5060 Ti (2026-12-03), hold
+141.9 MiB of the 219.8 MiB their textures take whole: in a budget of 142 MiB the frame is the same
+to the pixel as unbounded, in 100 MiB 7 pixels differ, the farther heads' finer levels given up, and
+in 60 MiB the nearest gives way too (1,347 pixels).
 
 ### Texture coordinate sets
 

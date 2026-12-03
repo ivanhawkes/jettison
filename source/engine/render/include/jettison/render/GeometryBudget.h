@@ -29,6 +29,18 @@ struct LevelUse
 	std::uint64_t lastWant{0};
 };
 
+// Which models a plan serves first and which give way first, once the levels nobody wanted have.
+enum class LevelOrder : std::uint8_t
+{
+	// The geometry budget's: the fewest loaded served first, the most loaded giving way first.
+	FewestLoaded,
+
+	// The texture budget's (docs/rendering.md, "The texture budget"): the furthest short of its want
+	// served first, which is the draw with the most pixels a texel, and the least short giving way
+	// first; each tie by the geometry budget's order.
+	MostShort,
+};
+
 // The levels each model is to have, and whether more were loaded or are still to load.
 struct LevelPlan
 {
@@ -38,14 +50,15 @@ struct LevelPlan
 
 // Plans the models' levels for the budget, given what geometry holds now, every level loaded
 // included, and the frame the wants are of. A model wanted at that frame finer than it has loads one
-// level more, those with the fewest loaded first, while the budget holds: so every model is drawn at
-// a level as near its want as its neighbours' before any is finer than it. Room is made by unloading
-// the finer levels a model was not wanted at that frame, down to its coarsest, the least recently
-// wanted first, but only where that makes enough room for the level: none is unloaded for a level
-// that still would not fit. Over the budget, levels nobody wanted that frame are unloaded until it
-// holds, and then, where that is not enough, the wanted ones, a level at a time from the model with
-// the most loaded. A model's coarsest level is never unloaded. Busy when a level was loaded, as its
-// draws may want the next.
+// level more, in the order's turn (the fewest loaded first for FewestLoaded), while the budget holds:
+// so every model is drawn at a level as near its want as its neighbours' before any is finer than it.
+// Room is made by unloading the finer levels a model was not wanted at that frame, down to its
+// coarsest, the least recently wanted first, but only where that makes enough room for the level: none
+// is unloaded for a level that still would not fit. Over the budget, levels nobody wanted that frame
+// are unloaded until it holds, and then, where that is not enough, the wanted ones, a level at a time
+// in the order's turn (from the model with the most loaded for FewestLoaded). A model's coarsest level
+// is never unloaded. Busy when a level was loaded, as its draws may want the next.
 LevelPlan PlanLevels(
-    std::span<const LevelUse> models, std::uint64_t budget, std::uint64_t used, std::uint64_t frame);
+    std::span<const LevelUse> models, std::uint64_t budget, std::uint64_t used, std::uint64_t frame,
+    LevelOrder order = LevelOrder::FewestLoaded);
 } // namespace Jettison::Render

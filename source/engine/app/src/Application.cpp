@@ -228,6 +228,9 @@ constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 
 // The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
 constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
+
+// The texture budget in MiB (RendererOptions::textureBudget), in the settings.
+constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
 constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20;
 
 
@@ -1336,12 +1339,17 @@ void Application::InitRenderer()
 	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
 
 	// MiB, more than none and less than 4 TiB; anything else in the settings is the renderer's default.
-	const double budget = m_arguments.geometryBudgetMiB > 0.0
-	                          ? m_arguments.geometryBudgetMiB
-	                          : m_settings->Values().GetNumber(kGeometryBudgetKey).value_or(0.0);
-	if (budget > 0.0 && budget < kMaxGeometryBudgetMiB)
-		options.geometryBudget = std::max<std::uint64_t>(
-		    static_cast<std::uint64_t>(budget * static_cast<double>(kMebibyte)), 1);
+	const auto budget = [this](double flagged, std::string_view key) -> std::uint64_t
+	{
+		const double mebibytes =
+		    flagged > 0.0 ? flagged : m_settings->Values().GetNumber(key).value_or(0.0);
+		if (!(mebibytes > 0.0 && mebibytes < kMaxBudgetMiB))
+			return 0;
+		return std::max<std::uint64_t>(
+		    static_cast<std::uint64_t>(mebibytes * static_cast<double>(kMebibyte)), 1);
+	};
+	options.geometryBudget = budget(m_arguments.geometryBudgetMiB, kGeometryBudgetKey);
+	options.textureBudget = budget(m_arguments.textureBudgetMiB, kTextureBudgetKey);
 	options.offscreen = m_arguments.offscreen;
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
@@ -1793,7 +1801,12 @@ void Application::DrawRendererPanel()
 		ImGui::Text(
 		    "Over the geometry budget by %.2f MiB: the log names what",
 		    mebibytes(geometry - stats.geometryBudget));
-	ImGui::Text("Textures: %.1f MiB", mebibytes(stats.textureBytes));
+	ImGui::Text(
+	    "Textures: %.1f of %.1f MiB", mebibytes(stats.textureBytes), mebibytes(stats.textureBudget));
+	if (stats.textureBytes > stats.textureBudget)
+		ImGui::Text(
+		    "Over the texture budget by %.2f MiB: what is not streamed, and textures' coarsest levels",
+		    mebibytes(stats.textureBytes - stats.textureBudget));
 	bool prepass = m_pRenderer->GetDepthPrepass();
 	if (ImGui::Checkbox("Depth prepass", &prepass))
 		m_pRenderer->SetDepthPrepass(prepass);
@@ -1874,7 +1887,7 @@ void Application::ReportBenchmark() const
 	    "Deformed: {} draws, {} vertices, {} bytes; for the budget {} coarser, {} at rest\n"
 	    "Geometry budget {} bytes: page pool {} bytes, {} of {} slots; meshlet buffers {} bytes; "
 	    "levels {} bytes; deformed {} bytes\n"
-	    "Textures {} bytes",
+	    "Textures {} bytes of a budget of {}",
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
@@ -1888,7 +1901,8 @@ void Application::ReportBenchmark() const
 	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
 	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser,
 	    stats.deformedAtRest, stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots,
-	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.textureBytes);
+	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.textureBytes,
+	    stats.textureBudget);
 }
 
 
