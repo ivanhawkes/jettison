@@ -83,9 +83,9 @@ core, and the CPU's frame went from 1.84 ms to 1.56 ms; the principled BSDF Blen
 [J74](../history.md#j74), done the same day in seven steps, from normal mapping, which the faces'
 wrinkle maps and skin stand on ([J74a](../history.md#j74a)), to Blender-made material balls drawn within
 the tolerance of Cycles' render ([J74g](../history.md#j74g)); J74's cross-review ran at its close and
-its findings are answered, but J75's did not run: Codex's safety filter refused its brief, which
-asks it to measure the frame and look for speed, so it waits for a reworded brief or a pi review
-with the local AI up; and the
+its findings are answered, and J75's, first refused by Codex's safety filter, ran four rounds on
+2026-12-03 (`gpt-6.2-sol` at high effort), the first three's findings fixed in `7732fda9`,
+`41d8df75` and `4a712416`; and the
 characters track's blend shapes, [J52](../roadmap.md#j52), four steps around animation authored in Blender and
 replayed under tag-based control, J52a, J52b and J52d done ([J52a](../history.md#j52a),
 [J52b](../history.md#j52b), [J52d](../history.md#j52d)). J75 and

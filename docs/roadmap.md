@@ -34,9 +34,6 @@ record is in the [history](history.md).
 
 - **J52c.** Lip sync authored in Blender and replayed with the voice, the last of [J52](#j52)'s four
   steps; it wants a MetaHuman's controls keyed in Blender ([waiting on you](#waiting-on-you)).
-- **J75's cross-review.** It did not run: Codex's safety filter refused its brief, which asks it to
-  measure the frame and look for speed, so it waits for a reworded brief or a pi review with the
-  local AI up ([J75](history.md#j75)).
 
 Manifest's queue starts at [L01](../../manifest/docs/delivery-order.md#l01).
 
