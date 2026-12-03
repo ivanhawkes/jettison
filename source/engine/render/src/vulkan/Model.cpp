@@ -164,9 +164,9 @@ std::uint64_t StreamBytes(
 
 
 // The morph targets' words for the first vertexCount vertices as the deform pass reads them, by target
-// (deform.comp's Morph), so a draw reads only the deltas of the shapes it weighs: where the deltas start,
-// in words from the first; each target's run's start, and one past the last; then the deltas, each
-// target's rising by vertex, the vertex in the place MorphTargets gives the target.
+// (deform.comp's Morph), so a draw reads only the deltas of the shapes it weighs: where the deltas
+// start, in words from the first; each target's run's start, and one past the last; then the deltas,
+// each target's rising by vertex, the vertex in the place MorphTargets gives the target.
 std::vector<std::byte> PackMorph(const MorphTargets &morph, std::size_t vertexCount)
 {
 	const auto start = static_cast<std::uint32_t>(1 + morph.targets + 1);
@@ -189,7 +189,8 @@ std::vector<std::byte> PackMorph(const MorphTargets &morph, std::size_t vertexCo
 	std::memcpy(bytes.data(), &start, sizeof start);
 	std::memcpy(bytes.data() + sizeof start, first.data(), first.size() * sizeof start);
 	std::memcpy(
-	    bytes.data() + (std::size_t{start} * sizeof start), byTarget.data(), deltas * sizeof(MorphDelta));
+	    bytes.data() + (std::size_t{start} * sizeof start), byTarget.data(),
+	    deltas * sizeof(MorphDelta));
 	return bytes;
 }
 
