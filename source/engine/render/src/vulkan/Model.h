@@ -192,8 +192,9 @@ inline constexpr std::size_t kMeshletSlotBytes =
 static_assert(kMeshletSlotBytes % kStreamTableAlignment == 0);
 
 // One morph target's deltas at one vertex, as the deform pass reads them (assets/shaders/deform.comp's
-// kDelta* offsets, which the asserts below hold to this): the target, by its place in the mesh's, and
-// what it adds at a weight of 1 to the vertex's position, normal and tangent.
+// kDelta* offsets, which the asserts below hold to this): the target, by its place in the mesh's (on
+// the device, laid out by target, the vertex), and what it adds at a weight of 1 to the vertex's
+// position, normal and tangent.
 struct MorphDelta
 {
 	std::uint32_t target{};
@@ -207,9 +208,9 @@ static_assert(offsetof(MorphDelta, normal) == 16);
 static_assert(offsetof(MorphDelta, tangent) == 28);
 
 // A model's morph targets by vertex (docs/characters.md, "Blend shapes"): the deltas of vertex v are
-// deltas[first[v]] up to deltas[first[v + 1]], in target order, a vertex no target moves having none,
-// so the deform pass does no work for it and needs no atomics. Its stream buffer holds them after its
-// sets: a word saying where the deltas start, in words from there, then first, then the deltas.
+// deltas[first[v]] up to deltas[first[v + 1]], in target order, a vertex no target moves having none.
+// Its stream buffer holds them after its sets by target instead (PackMorph in Model.cpp), so the deform
+// pass reads only the deltas of the shapes a draw weighs.
 struct MorphTargets
 {
 	std::uint32_t targets{0};

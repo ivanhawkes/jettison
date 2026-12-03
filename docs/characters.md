@@ -149,7 +149,7 @@ A model may have several mesh nodes, each with its own skin or none, sharing one
 
 - **Read.** The cooked reader takes each primitive's targets (positions, normals, tangents), sparse or not, the default weights and `targetNames`. A node's own `weights` override its mesh's, so two nodes sharing one mesh keep their own authored shapes; weights are held per mesh node, and an animation's weights channel moves its own node's. A model whose targets have no names gets `0`, `1` and so on, with a warning.
 - **Cooked.** The cook remaps the targets with the vertices whenever it reorders them (vertex cache and fetch optimisation), keeps them on every level of detail (`meshopt_simplify` keeps a subset of the original vertices, so their deltas carry over), quantises them as `KHR_mesh_quantization` allows, and makes tangent deltas by running MikkTSpace on each target's shape and subtracting the base's, both over the base's vertices as they are, a vertex MikkTSpace would split on the shape alone taking the first. As built (J52a): position deltas stay float, since 16 bits would need a dequantising scale only a node's transform carries, which a skinned mesh's glTF ignores; normal and tangent deltas are 16 bits where every one is within [-1, 1], float otherwise ([the cooked model](rendering.md#the-cooked-model)).
-- **Stored by vertex, sparse.** Shapes touch few vertices (a blink, a jaw). The model's deltas are laid out by vertex: for each vertex, the list of shapes that move it and their deltas. The deform pass reads a vertex's own list and multiplies each delta by its shape's weight. That needs no atomics and does no work for vertices no shape moves. As built (J52a), they follow the model's sets in its stream buffer, and a draw's weights ride in the frame's skin palette after its joints, sixteen to a matrix's place, so the pass binds nothing new ([the deform pass](rendering.md#the-deform-pass)).
+- **Stored sparse, read by the shapes weighed.** Shapes touch few vertices (a blink, a jaw). As built in J52a, the model's deltas were laid out by vertex, each vertex's list read whole, so a draw cost every delta whatever it weighed. Since [J81c](history.md#j81c) they are laid out by shape on the device, each shape's sorted by vertex, and a draw's weighed shapes, those of a weight not 0, ride in the frame's skin palette after its joints, so the pass reads only their deltas and binds nothing new; a workgroup adds them to its vertices in shared memory a shape at a time, in shape order, so it needs no atomics and its sums are the same every run ([the deform pass](rendering.md#the-deform-pass)).
 - **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override the layers' value for that name while set ([J53](history.md#j53)), and the console's `shape` line sets one ([animation](animation.md#a-gltf-models-rig)).
 - **Bounds.** A skinned draw is never culled, as today. A morphed draw that is not skinned has its bounds made each frame from its current weights: the rest bounds widened by each shape's longest position delta times the absolute value of its weight. That holds for any weight, negative or above one, which glTF does not forbid and cubic tracks overshoot to. As built (J52a), the longest delta is measured from the deltas as the model reads them, not taken from the min and max glTF requires of a `POSITION` target, which a file need not have right.
 
@@ -411,13 +411,22 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   skinned alone, 0.038 ms for one and 0.131 ms for four; with a shape weighed (`jaw_open` at 1),
   0.717 ms for one and 2.290 ms for four, the frame 1.61 ms and 3.92 ms. The model holds 116 MB on the
   GPU, its vertices and its 2.2 million deltas, once for every instance; each instance's deformed
-  vertices hold 10 MiB (two frames in flight).
+  vertices hold 10 MiB (two frames in flight). Since [J81c](history.md#j81c) the pass reads only the
+  weighed shapes' deltas; measured again on 2026-12-03, the camera nearer (`render_test --offscreen
+  --gpu 5060 --window 1920x1080 --benchmark 300`; four Bettys 0.4 m apart, 257,174 vertices
+  deformed), before and after:
+
+  | Shapes weighed | One, before | One, after | Four, before | Four, after |
+  | --- | --- | --- | --- | --- |
+  | None | 0.039 ms | 0.029 ms | 0.130 ms | 0.088 ms |
+  | One (`jaw_open`) | 0.828 ms | 0.036 ms | 2.746 ms | 0.102 ms |
+  | Forty (the head's first forty) | 0.827 ms | 0.053 ms | 2.743 ms | 0.137 ms |
 - **What it found.**
-  - The shapes' cost is their deltas', not their weights': the pass reads every delta of a vertex
-    (`Render::MorphTargets`, by vertex) to weigh it, so one shape weighed costs what all 737 do,
+  - The shapes' cost was their deltas', not their weights': the pass read every delta of a vertex
+    (`Render::MorphTargets`, by vertex) to weigh it, so one shape weighed cost what all 737 do,
     0.68 ms a head, where skinning costs 0.04 ms. A MetaHuman under RigLogic weighs a few dozen at
-    once; a layout that reads only the weighed targets' deltas is J76's input to
-    [J81](#j81-riglogic-and-dna-in-the-engine).
+    once, so [J81c](history.md#j81c) laid the deltas out by target on the device and reads the weighed
+    ones alone: 0.053 ms a head for forty shapes.
   - Dense, the head's targets would hold 54 million deltas in the cooked file (positions and the
     tangents the cook makes), past the reader's limit; a cooked target is sparse where that holds less,
     and counted by what it holds ([the cooked model](rendering.md#the-cooked-model)).

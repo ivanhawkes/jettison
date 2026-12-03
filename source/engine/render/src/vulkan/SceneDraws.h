@@ -197,9 +197,10 @@ enum class DeformGiveWay : std::uint8_t
 };
 
 // A draw's share of the deform pass (docs/characters.md, "The deform pass"): where its joint matrices
-// start in the frame's skin palette, none for a draw without a skin; where its shape weights start in
-// the palette, in floats, sixteen to a matrix's place after its joints, for a morphed draw; and where
-// its deformed vertices start in the frame's and how many there are, those of the level it is drawn at
+// start in the frame's skin palette, none for a draw without a skin; for a morphed draw, the shapes it
+// weighs and where they start in the palette, in floats after its joints, each its target's index as
+// bits and its weight, in target order, eight to a matrix's place; and where its deformed vertices
+// start in the frame's and how many there are, those of the level it is drawn at
 // (Model::DrawnVertices). No vertices for a draw at rest. And, for any draw whose pose weighs any of
 // its wrinkle regions, deformed or not, one more than the palette's matrix that holds those weights.
 struct DeformRange
@@ -207,7 +208,8 @@ struct DeformRange
 	// The model whose vertices it deforms, null for a draw at rest.
 	const Model *model{};
 	bool skinned{false};
-	bool morphed{false};
+	// The shapes it weighs, none for a draw not morphed.
+	std::uint32_t weighed{0};
 	std::uint32_t firstJoint{0};
 	std::uint32_t firstWeight{0};
 	std::uint32_t firstVertex{0};
@@ -217,9 +219,9 @@ struct DeformRange
 };
 
 // Each deformed draw's range (SceneDrawCommand::Deformed), in draw order, its joint matrices appended
-// to the palette and then its weights, as many matrices as hold one a target, sixteen a matrix; every
-// other draw's is empty. A morphed draw whose pose has not a weight for each of its model's targets (a
-// pose of the rig before a reload) is not morphed, and drawn at rest if it is not skinned. Returns the
+// to the palette and then its weighed shapes, those of a weight not 0, eight a matrix; every other
+// draw's is empty. A draw that weighs no shape is not morphed. A morphed draw whose pose has not a
+// weight for each of its model's targets (a pose of the rig before a reload) is not morphed, and drawn at rest if it is not skinned. Returns the
 // deformed vertices of every draw together, at most maxVertices and kMaxDeformedVertices. Each draw
 // deforms the level lods gives it; past the most, the draws give way farthest first, by the distance of
 // their bounds' centre from the origin, the camera's in render space: each to coarser levels, down to
@@ -234,7 +236,8 @@ std::uint32_t PlanDeforms(
     std::uint32_t maxVertices, std::vector<DeformRange> &ranges, std::vector<glm::mat4> &palette);
 
 // deform.comp's push constants: a deformed draw's model's vertices, its morph targets (0 for a draw
-// not morphed: Model::m_morphAddress) and its ranges (DeformRange), and whether it is skinned.
+// not morphed: Model::m_morphAddress) and its ranges (DeformRange), whether it is skinned, and the
+// shapes it weighs.
 struct DeformPushConstants
 {
 	VkDeviceAddress vertices{0};
@@ -244,6 +247,7 @@ struct DeformPushConstants
 	std::uint32_t firstVertex{0};
 	std::uint32_t firstWeight{0};
 	std::uint32_t skinned{0};
+	std::uint32_t weighed{0};
 };
 static_assert(sizeof(DeformPushConstants) == 40);
 static_assert(offsetof(DeformPushConstants, morph) == 8);
@@ -251,12 +255,13 @@ static_assert(offsetof(DeformPushConstants, vertexCount) == 16);
 static_assert(offsetof(DeformPushConstants, firstVertex) == 24);
 static_assert(offsetof(DeformPushConstants, firstWeight) == 28);
 static_assert(offsetof(DeformPushConstants, skinned) == 32);
+static_assert(offsetof(DeformPushConstants, weighed) == 36);
 
 // The push constant block's bytes, which end at its last member, before the struct's tail.
 inline constexpr std::uint32_t kDeformPushBytes =
-    offsetof(DeformPushConstants, skinned) + sizeof(std::uint32_t);
+    offsetof(DeformPushConstants, weighed) + sizeof(std::uint32_t);
 
-// The shape weights a palette matrix's place holds (DeformRange::firstWeight).
+// The floats a palette matrix's place holds (DeformRange::firstWeight).
 inline constexpr std::uint32_t kWeightsPerPaletteMatrix = sizeof(glm::mat4) / sizeof(float);
 
 // A dispatch for each range that deforms, with the deform pipeline and its descriptor set already bound

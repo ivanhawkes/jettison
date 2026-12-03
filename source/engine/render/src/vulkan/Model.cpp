@@ -163,18 +163,33 @@ std::uint64_t StreamBytes(
 }
 
 
-// The morph targets' words for the first vertexCount vertices, as MorphTargets lays them out after the
-// sets: where the deltas start, in words from the first, the runs' starts, then the deltas.
+// The morph targets' words for the first vertexCount vertices as the deform pass reads them, by target
+// (deform.comp's Morph), so a draw reads only the deltas of the shapes it weighs: where the deltas start,
+// in words from the first; each target's run's start, and one past the last; then the deltas, each
+// target's rising by vertex, the vertex in the place MorphTargets gives the target.
 std::vector<std::byte> PackMorph(const MorphTargets &morph, std::size_t vertexCount)
 {
-	const auto start = static_cast<std::uint32_t>(1 + vertexCount + 1);
+	const auto start = static_cast<std::uint32_t>(1 + morph.targets + 1);
 	const std::size_t deltas = morph.first.at(vertexCount);
+	std::vector<std::uint32_t> first(std::size_t{morph.targets} + 1, 0);
+	for (std::size_t delta = 0; delta < deltas; ++delta)
+		++first[morph.deltas[delta].target + 1];
+	for (std::size_t target = 0; target < morph.targets; ++target)
+		first[target + 1] += first[target];
+	std::vector<MorphDelta> byTarget(deltas);
+	std::vector<std::uint32_t> next(first.begin(), first.end() - 1);
+	for (std::uint32_t vertex = 0; vertex < vertexCount; ++vertex)
+		for (std::uint32_t delta = morph.first[vertex]; delta < morph.first[vertex + 1]; ++delta)
+		{
+			MorphDelta &placed = byTarget[next[morph.deltas[delta].target]++];
+			placed = morph.deltas[delta];
+			placed.target = vertex;
+		}
 	std::vector<std::byte> bytes((std::size_t{start} * sizeof start) + (deltas * sizeof(MorphDelta)));
 	std::memcpy(bytes.data(), &start, sizeof start);
-	std::memcpy(bytes.data() + sizeof start, morph.first.data(), (vertexCount + 1) * sizeof start);
+	std::memcpy(bytes.data() + sizeof start, first.data(), first.size() * sizeof start);
 	std::memcpy(
-	    bytes.data() + (std::size_t{start} * sizeof start), morph.deltas.data(),
-	    deltas * sizeof(MorphDelta));
+	    bytes.data() + (std::size_t{start} * sizeof start), byTarget.data(), deltas * sizeof(MorphDelta));
 	return bytes;
 }
 
@@ -192,7 +207,7 @@ std::uint64_t MorphBytes(const MorphTargets &morph, std::size_t vertexCount)
 {
 	if (morph.targets == 0)
 		return 0;
-	return ((vertexCount + 2) * sizeof(std::uint32_t)) +
+	return ((std::uint64_t{morph.targets} + 2) * sizeof(std::uint32_t)) +
 	       (std::uint64_t{morph.first.at(vertexCount)} * sizeof(MorphDelta));
 }
 

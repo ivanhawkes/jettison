@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -585,20 +586,25 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 		device.context->DestroyBuffer(buffer);
 	REQUIRE(models[0]->DrawnVertices(0) == faceVertices.size());
 
-	// The face morphed alone, its weights below 0 and past 1; the skinned model morphed then posed;
-	// and the face again, its pose of no weight, at rest.
+	// The face morphed alone, its weights below 0 and past 1, every third of them 0 so its deltas are
+	// not read; the skinned model morphed by two of its shapes, then posed; and the face again, its
+	// pose of no weight, at rest.
 	std::array<Animation::MeshPose, 3> poses;
+	std::uint32_t faceWeighed = 0;
 	for (std::size_t target = 0; target < models[0]->m_targetCount; ++target)
-		poses[0].weights.push_back(values.Next(-0.5f, 1.5f));
+	{
+		poses[0].weights.push_back(target % 3 == 1 ? 0.0f : values.Next(-0.5f, 1.5f));
+		faceWeighed += poses[0].weights.back() != 0.0f ? 1 : 0;
+	}
 	poses[1].jointMatrices = Pose(skin.joints, values);
-	poses[1].weights = {values.Next(-1.0f, 2.0f), values.Next(-1.0f, 2.0f), values.Next(-1.0f, 2.0f)};
+	poses[1].weights = {values.Next(-1.0f, 2.0f), 0.0f, values.Next(-1.0f, 2.0f)};
 	poses[2].weights.assign(models[0]->m_targetCount, 0.0f);
 	std::vector<SceneDrawCommand> draws(3);
 	for (std::size_t index = 0; index < draws.size(); ++index)
 	{
 		draws[index].model = models[index == 1 ? 1 : 0].get();
 		draws[index].pose = &poses[index];
-		draws[index].morphed = index != 2;
+		draws[index].morphed = true;
 	}
 	std::vector<DeformRange> ranges;
 	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
@@ -606,13 +612,19 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 	const std::uint32_t vertices = PlanDeforms(draws, lods, kMaxDeformedVertices, ranges, palette);
 	REQUIRE(vertices == faceVertices.size() + skin.vertices);
 	CHECK_FALSE(ranges[0].skinned);
-	CHECK(ranges[0].morphed);
+	CHECK(ranges[0].weighed == faceWeighed);
 	CHECK(ranges[0].firstWeight == kWeightsPerPaletteMatrix);
+	// Each weighed shape its target and its weight, eight to a matrix.
+	const std::uint32_t faceMatrices =
+	    ((faceWeighed * 2) + kWeightsPerPaletteMatrix - 1) / kWeightsPerPaletteMatrix;
+	CHECK(std::bit_cast<std::uint32_t>(palette[1][0][2]) == 2);
+	CHECK(palette[1][0][3] == poses[0].weights[2]);
 	CHECK(ranges[1].skinned);
-	CHECK(ranges[1].firstJoint == 1 + 4);
-	CHECK(ranges[1].firstWeight == (1 + 4 + skin.joints) * kWeightsPerPaletteMatrix);
+	CHECK(ranges[1].weighed == 2);
+	CHECK(ranges[1].firstJoint == 1 + faceMatrices);
+	CHECK(ranges[1].firstWeight == (1 + faceMatrices + skin.joints) * kWeightsPerPaletteMatrix);
 	CHECK(ranges[2].vertices == 0);
-	CHECK(palette.size() == 1 + 4 + skin.joints + 1);
+	CHECK(palette.size() == 1 + faceMatrices + skin.joints + 1);
 
 	const std::vector<GpuDeformedVertex> written = RunDeform(device, ranges, palette, vertices);
 	std::uint32_t wrong = 0;

@@ -1020,14 +1020,20 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
 - **Shapes** ([J52a](characters.md#j52a-blend-shapes)). A draw whose pose weighs any of its model's
   morph targets (`SceneDrawCommand::morphed`) is morphed before it is skinned, as glTF has it, and
   one with no skin is deformed for its shapes alone, placed by its node as before. Its model's targets
-  are held by vertex (`Render::MorphTargets`): for each vertex, the deltas of the targets that move it,
-  in target order, so a vertex no shape moves costs nothing and no atomics are needed. They follow its
-  sets in its stream buffer, a word saying where the deltas start, each vertex's run's start, then the
-  deltas (`Render::MorphDelta`, a target and its position, normal and tangent deltas, ten words); a
-  level's buffer holds its own vertices' runs. The draw's weights ride in the frame's skin palette after
-  its joints, sixteen to a matrix's place (`DeformRange::firstWeight`), so the pass binds nothing new.
-  Each delta is added at its weight to the position, the normal and the tangent's xyz, which the vertex
-  stages normalise. Weights below 0 or past 1 are taken as they are. A wrinkle region's own channel
+  are read by vertex (`Render::MorphTargets`) and laid out on the device by target
+  ([J81c](history.md#j81c), `PackMorph`), after its sets in its stream buffer: a word saying where the
+  deltas start, each target's run's start and one past the last, then the deltas
+  (`Render::MorphDelta`, a vertex and its position, normal and tangent deltas, ten words), each
+  target's rising by vertex; a level's buffer holds its own vertices' deltas. The draw's weighed
+  shapes, those of a weight not 0, ride in the frame's skin palette after its joints, each its target
+  as bits and its weight, eight to a matrix's place (`DeformRange::weighed`, `firstWeight`), so the
+  pass binds nothing new and reads no delta of a shape not weighed. Each invocation of a workgroup
+  finds one weighed shape's first delta for the group's 64 vertices by a binary search, and the group
+  adds each shape's deltas for its vertices in shared memory, a shape at a time in target order with a
+  barrier between, a vertex at most once a shape: no atomics, and each vertex's sum in the order the
+  pass summed by vertex before. A draw that weighs no shape is not morphed, so it costs what its
+  skinning does. Each delta is added at its weight to the position, the normal and the tangent's xyz,
+  which the vertex stages normalise. Weights below 0 or past 1 are taken as they are. A wrinkle region's own channel
   (`wrinkle.<region>`) has no deltas and its pose's weight is 0, so it deforms nothing.
 - **Wrinkles' weights** ([J52b](characters.md#wrinkle-maps)). After the deformed draws', the palette
   holds, a matrix's place each, the wrinkle region weights (`Animation::MeshPose::regions`) of every
@@ -1080,7 +1086,8 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   deformed vertices hold, every frame in flight's buffer together, which the dev tools' Renderer
   panel and `--benchmark` print. Ten of the generated figure (`scene/figures.yaml`: 20 skinned draws
   of 86,440 vertices) take 0.028 ms on the RTX 5060 Ti at 1920 × 1080, and hold 6 MiB, 3 MiB a frame
-  in flight (2026-11-29). Deforming a coarser level, and drawing the farthest at rest, are the
+  in flight (2026-11-29). A MetaHuman's head of 737 shapes deforms in 0.029 ms with none weighed and
+  0.053 ms with forty ([its deform cost](characters.md#a-metahuman-from-its-dna)). Deforming a coarser level, and drawing the farthest at rest, are the
   geometry budget's steps ([memory](dense-geometry-and-ray-tracing.md#memory)), from
   [J43](history.md#j43).
 

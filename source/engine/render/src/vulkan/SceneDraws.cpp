@@ -3,6 +3,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -24,10 +25,22 @@ namespace Jettison::Render
 {
 namespace
 {
-// The palette matrices a draw's weights take, sixteen to each.
-std::size_t WeightMatrices(std::uint32_t targets)
+// The palette floats a weighed shape takes: its target, as bits, and its weight.
+constexpr std::size_t kWeighedShapeFloats = 2;
+
+// The shapes a pose weighs: those of a weight not 0.
+std::uint32_t WeighedShapes(std::span<const float> weights)
 {
-	return (std::size_t{targets} + kWeightsPerPaletteMatrix - 1) / kWeightsPerPaletteMatrix;
+	return static_cast<std::uint32_t>(
+	    std::ranges::count_if(weights, [](float weight) { return weight != 0.0f; }));
+}
+
+
+// The palette matrices a draw's weighed shapes take, eight to each.
+std::size_t WeightMatrices(std::uint32_t weighed)
+{
+	return ((std::size_t{weighed} * kWeighedShapeFloats) + kWeightsPerPaletteMatrix - 1) /
+	       kWeightsPerPaletteMatrix;
 }
 
 
@@ -378,17 +391,17 @@ std::uint32_t PlanDeforms(
 			continue;
 		const std::uint32_t count = draw.model->DrawnVertices(lods[drawIndex]);
 		const bool skinned = draw.Skinned();
-		const bool morphed = draw.morphed && draw.pose->weights.size() == draw.model->m_targetCount &&
+		const std::uint32_t weighed = draw.morphed ? WeighedShapes(draw.pose->weights) : 0;
+		const bool morphed = weighed != 0 && draw.pose->weights.size() == draw.model->m_targetCount &&
 		                     draw.model->m_morphAddress != 0;
 		const std::size_t poseJoints = skinned ? draw.pose->jointMatrices.size() : 0;
-		const std::size_t taken =
-		    poseJoints + (morphed ? WeightMatrices(draw.model->m_targetCount) : 0);
+		const std::size_t taken = poseJoints + (morphed ? WeightMatrices(weighed) : 0);
 		if ((!skinned && !morphed) || (skinned && poseJoints < draw.model->m_skinJoints) ||
 		    count > kMaxDeformDrawVertices || joints + taken > kMaxPaletteJoints)
 			continue;
 		ranges[drawIndex].vertices = count;
 		ranges[drawIndex].skinned = skinned;
-		ranges[drawIndex].morphed = morphed;
+		ranges[drawIndex].weighed = morphed ? weighed : 0;
 		total += count;
 		joints += taken;
 		deforming.push_back(drawIndex);
@@ -441,14 +454,25 @@ std::uint32_t PlanDeforms(
 		range.firstVertex = vertices;
 		if (range.skinned)
 			palette.insert(palette.end(), pose.jointMatrices.begin(), pose.jointMatrices.end());
-		if (range.morphed)
+		if (range.weighed != 0)
 		{
 			range.firstWeight = static_cast<std::uint32_t>(palette.size()) * kWeightsPerPaletteMatrix;
 			const std::size_t first = palette.size();
-			palette.resize(first + WeightMatrices(range.model->m_targetCount), glm::mat4{0.0f});
-			std::memcpy(
-			    glm::value_ptr(palette[first]), pose.weights.data(),
-			    pose.weights.size() * sizeof(float));
+			palette.resize(first + WeightMatrices(range.weighed), glm::mat4{0.0f});
+			std::size_t at = 0;
+			const auto put = [&](float value)
+			{
+				glm::mat4 &matrix = palette[first + (at / kWeightsPerPaletteMatrix)];
+				const std::size_t inMatrix = at++ % kWeightsPerPaletteMatrix;
+				matrix[static_cast<glm::length_t>(inMatrix / 4)][static_cast<glm::length_t>(inMatrix % 4)] =
+				    value;
+			};
+			for (std::uint32_t target = 0; target < pose.weights.size(); ++target)
+				if (pose.weights[target] != 0.0f)
+				{
+					put(std::bit_cast<float>(target));
+					put(pose.weights[target]);
+				}
 		}
 		vertices += range.vertices;
 	}
@@ -480,12 +504,13 @@ void RecordDeformDispatches(
 			continue;
 		const DeformPushConstants pushConstants{
 		    range.model->m_vertexAddress,
-		    range.morphed ? range.model->m_morphAddress : 0,
+		    range.weighed != 0 ? range.model->m_morphAddress : 0,
 		    range.vertices,
 		    range.firstJoint,
 		    range.firstVertex,
 		    range.firstWeight,
-		    range.skinned ? 1u : 0u};
+		    range.skinned ? 1u : 0u,
+		    range.weighed};
 		vkCmdPushConstants(
 		    commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes, &pushConstants);
 		vkCmdDispatch(commandBuffer, (range.vertices + kDeformGroupSize - 1) / kDeformGroupSize, 1, 1);

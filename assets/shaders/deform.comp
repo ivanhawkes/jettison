@@ -4,29 +4,32 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 
 // The deform pass (docs/characters.md, "The deform pass"): one dispatch a deformed draw, one
-// invocation a vertex of its model, morphed by its shapes' deltas at their weights, then posed by its
-// skin's joints, up to eight, into the draw's share of the frame's deformed vertices, which every pass that draws it reads in place of the model's own
-// (mesh_vertex.glsl). The position, normal and tangent are in the model's space, as the vertex stage made
+// invocation a vertex of its model, morphed by its weighed shapes' deltas at their weights, then posed
+// by its skin's joints, up to eight, into the draw's share of the frame's deformed vertices, which
+// every pass that draws it reads in place of the model's own (mesh_vertex.glsl). The position, normal and tangent are in the model's space, as the vertex stage made
 // them when it skinned, so the passes after it place them by the instance's transform as before.
 
 #include "frame.glsl"
 
-layout(local_size_x = 64) in;
+// Render::kDeformGroupSize.
+const uint kGroupSize = 64u;
+layout(local_size_x = kGroupSize) in;
 
 layout(push_constant) uniform DeformDispatch
 {
-	// The device addresses of the model's vertices (Render::Vertex) and of its morph targets by vertex
-	// (Render::MorphTargets, zero for a draw not morphed), low word first.
+	// The device addresses of the model's vertices (Render::Vertex) and of its morph targets by target
+	// (Render::PackMorph, zero for a draw not morphed), low word first.
 	uvec2 vertices;
 	uvec2 morph;
 	uint vertexCount;
 	// Where the draw's joint matrices start in the skin palette, its vertices in the frame's deformed
-	// vertices, and its shape weights in the palette as floats (Render::DeformRange); and whether it has
-	// a skin.
+	// vertices, and its weighed shapes in the palette as floats, each a target and its weight
+	// (Render::DeformRange); whether it has a skin; and how many shapes it weighs.
 	uint firstJoint;
 	uint firstVertex;
 	uint firstWeight;
 	uint skinned;
+	uint weighed;
 } deform;
 
 layout(std430, set = 0, binding = 1) readonly buffer JointPalette
@@ -55,6 +58,8 @@ const uint kDeltaPosition = 1u;
 const uint kDeltaNormal = 4u;
 const uint kDeltaTangent = 7u;
 const uint kWeightsPerMatrix = 16u;
+// A weighed shape's floats in the palette: its target, as bits, and its weight.
+const uint kWeighedFloats = 2u;
 
 // Render::Vertex in words, which render/Mesh.h asserts the offsets of.
 const uint kVertexWords = 26u;
@@ -81,43 +86,107 @@ vec3 Delta(MorphWords morph, uint at)
 	return uintBitsToFloat(uvec3(morph.words[at], morph.words[at + 1u], morph.words[at + 2u]));
 }
 
-// A shape's weight, sixteen to a palette matrix's place after the draw's joints.
-float ShapeWeight(uint index)
+// A float of the palette, sixteen to a matrix's place: the draw's weighed shapes after its joints.
+float PaletteFloat(uint index)
 {
 	mat4 weights = jointMatrices[index / kWeightsPerMatrix];
 	uint inMatrix = index % kWeightsPerMatrix;
 	return weights[inMatrix / 4u][inMatrix % 4u];
 }
 
+// The workgroup's vertices as the shapes move them, and, for a batch of the weighed shapes, where
+// each one's deltas for the workgroup's vertices begin, where its run ends, and its weight.
+shared vec3 movedPosition[kGroupSize];
+shared vec3 movedNormal[kGroupSize];
+shared vec3 movedTangent[kGroupSize];
+shared uint shapeStart[kGroupSize];
+shared uint shapeEnd[kGroupSize];
+shared float shapeWeight[kGroupSize];
+
+// The workgroup's vertices moved by the draw's weighed shapes alone, in target order, so the deltas of
+// shapes not weighed are never read. A target's run of deltas rises by vertex: each invocation finds
+// one weighed shape's first delta for the group's first vertex, then the group walks each shape's
+// deltas for its vertices together, a vertex at most once a shape, so no two invocations add to one
+// vertex at once and no atomics are needed. Called by the whole workgroup.
+void Morph(uint local, inout vec3 position, inout vec3 normal, inout vec3 tangent)
+{
+	MorphWords morph = MorphWords(deform.morph);
+	uint deltas = morph.words[0];
+	uint groupFirst = gl_WorkGroupID.x * kGroupSize;
+	movedPosition[local] = position;
+	movedNormal[local] = normal;
+	movedTangent[local] = tangent;
+	for (uint batch = 0u; batch < deform.weighed; batch += kGroupSize)
+	{
+		uint shape = batch + local;
+		if (shape < deform.weighed)
+		{
+			uint at = deform.firstWeight + (shape * kWeighedFloats);
+			uint target = floatBitsToUint(PaletteFloat(at));
+			uint low = morph.words[1u + target];
+			uint high = morph.words[2u + target];
+			shapeEnd[local] = high;
+			shapeWeight[local] = PaletteFloat(at + 1u);
+			while (low < high)
+			{
+				uint middle = (low + high) / 2u;
+				if (morph.words[deltas + (middle * kDeltaWords)] < groupFirst)
+					low = middle + 1u;
+				else
+					high = middle;
+			}
+			shapeStart[local] = low;
+		}
+		barrier();
+		uint shapes = min(kGroupSize, deform.weighed - batch);
+		for (uint inBatch = 0u; inBatch < shapes; ++inBatch)
+		{
+			uint delta = shapeStart[inBatch] + local;
+			if (delta < shapeEnd[inBatch])
+			{
+				uint word = deltas + (delta * kDeltaWords);
+				uint moved = morph.words[word] - groupFirst;
+				if (moved < kGroupSize)
+				{
+					float weight = shapeWeight[inBatch];
+					movedPosition[moved] += weight * Delta(morph, word + kDeltaPosition);
+					movedNormal[moved] += weight * Delta(morph, word + kDeltaNormal);
+					movedTangent[moved] += weight * Delta(morph, word + kDeltaTangent);
+				}
+			}
+			barrier();
+		}
+	}
+	position = movedPosition[local];
+	normal = movedNormal[local];
+	tangent = movedTangent[local];
+}
+
 void main()
 {
 	uint vertex = gl_GlobalInvocationID.x;
-	if (vertex >= deform.vertexCount)
-		return;
+	bool drawn = vertex < deform.vertexCount;
 	ModelVertices model = ModelVertices(deform.vertices);
 	uint at = vertex * kVertexWords;
-	vec3 position = uintBitsToFloat(uvec3(model.words[at], model.words[at + 1u], model.words[at + 2u]));
-	vec3 normal = uintBitsToFloat(uvec3(
-	    model.words[at + kVertexNormal], model.words[at + kVertexNormal + 1u],
-	    model.words[at + kVertexNormal + 2u]));
-	vec4 tangent = Floats(model, at + kVertexTangent);
-
-	// The vertex's own run of deltas, in target order, each at its shape's weight; glTF morphs before it
-	// skins. A unit normal or tangent is not made again here: the vertex stages normalise them.
-	if (any(notEqual(deform.morph, uvec2(0u))))
+	vec3 position = vec3(0.0);
+	vec3 normal = vec3(0.0);
+	vec4 tangent = vec4(0.0);
+	if (drawn)
 	{
-		MorphWords morph = MorphWords(deform.morph);
-		uint deltas = morph.words[0];
-		uint last = morph.words[2u + vertex];
-		for (uint delta = morph.words[1u + vertex]; delta < last; ++delta)
-		{
-			uint word = deltas + (delta * kDeltaWords);
-			float weight = ShapeWeight(deform.firstWeight + morph.words[word]);
-			position += weight * Delta(morph, word + kDeltaPosition);
-			normal += weight * Delta(morph, word + kDeltaNormal);
-			tangent.xyz += weight * Delta(morph, word + kDeltaTangent);
-		}
+		position = uintBitsToFloat(uvec3(model.words[at], model.words[at + 1u], model.words[at + 2u]));
+		normal = uintBitsToFloat(uvec3(
+		    model.words[at + kVertexNormal], model.words[at + kVertexNormal + 1u],
+		    model.words[at + kVertexNormal + 2u]));
+		tangent = Floats(model, at + kVertexTangent);
 	}
+
+	// Each weighed shape's delta at its weight, in target order; glTF morphs before it skins. A unit
+	// normal or tangent is not made again here: the vertex stages normalise them. The same for every
+	// invocation of the dispatch, so the whole workgroup takes it.
+	if (deform.weighed != 0u)
+		Morph(gl_LocalInvocationID.x, position, normal, tangent.xyz);
+	if (!drawn)
+		return;
 
 	uint written = (deform.firstVertex + vertex) * kDeformedVertexFloats;
 	if (deform.skinned == 0u)
