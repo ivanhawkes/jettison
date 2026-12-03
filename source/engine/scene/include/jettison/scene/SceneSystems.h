@@ -102,11 +102,17 @@ class SceneUpdateSystem
 	mutable std::map<std::string, Resource::ResourceHandle<Animation::BlendSpace>, std::less<>>
 	    m_blendSpaces;
 
-	// Each rigged model's control rigs, by the model's path: its body's and then its head's, those of
-	// the two beside it (Animation::kBodyRigExtension), none for most models; held likewise.
-	mutable std::map<
-	    std::string, std::vector<Resource::ResourceHandle<Animation::ControlRigFile>>, std::less<>>
-	    m_controlRigs;
+	// A rigged model's control rigs: its body's and then its head's, those of the two beside it
+	// (Animation::kBodyRigExtension), none for most models; and the revision of the model's rig they
+	// were looked for at, as a recook may add or remove one.
+	struct ControlRigFiles
+	{
+		std::uint32_t revision{0};
+		std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
+	};
+
+	// Each rigged model's, by the model's path; held likewise.
+	mutable std::map<std::string, ControlRigFiles, std::less<>> m_controlRigs;
 };
 
 // The presentation phase's camera rigs: each OrbitCameraComponent follows its target's world

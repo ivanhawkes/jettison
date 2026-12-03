@@ -1239,6 +1239,62 @@ entities:
 }
 
 
+TEST_CASE("Scene: a control rig added beside a model, or removed, is found when the model reloads")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-control-rig-late-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "models");
+	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"test", root});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlRigLoader(resources);
+	Scene scene{&resources};
+	scene.LoadText(R"(version: 3
+entities:
+  - id: a
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+)");
+	const SceneUpdateSystem update{&resources};
+	auto &registry = scene.Registry();
+	const auto settle = [&](bool reload)
+	{
+		if (reload)
+			resources.ReloadAll();
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			update.Update(registry, 0.1f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+	};
+	settle(false);
+	CHECK(registry.view<Animation::ControlRigComponent>().empty());
+
+	// The sidecar a recook writes after the updater first saw the model is bound; it is let go when
+	// the recook leaves it out.
+	const std::filesystem::path sidecar = root / "models/face.head.rig";
+	{
+		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
+		std::ofstream{sidecar, std::ios::binary}.write(
+		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
+	}
+	settle(true);
+	CHECK(registry.view<Animation::ControlRigComponent>().size() == 1);
+	std::filesystem::remove(sidecar);
+	settle(true);
+	CHECK(registry.view<Animation::ControlRigComponent>().empty());
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("Scene: a model's control rig beside it is driven by its clip, alike on the workers and off")
 {
 	namespace Animation = Jettison::Animation;

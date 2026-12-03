@@ -535,7 +535,8 @@ controls.
   it writes with the same reader, so a rig the engine would refuse is not cooked.
 - **Driven each frame.** The scene's update loads a rigged model's rigs by its name, `<name>.body.rig`
   and then `<name>.head.rig` for `<name>.glb`, those of the two its mount has
-  (`Resource::ResourceManager::Exists`), and once they and the model's rig are in, binds them by name
+  (`Resource::ResourceManager::Exists`), looking again when the model's rig has a new revision, as a recook
+  may add a rig or drop one (a model left with none is let go of its binding), and once they and the model's rig are in, binds them by name
   to the rig of each entity drawing it (`Animation::BindControlRig`, `ControlRigComponent`): each
   control to its channel, each joint to the node of its name, each shape to every mesh node's of its
   name, each map to the wrinkle regions named for it; what either lacks is left out. Each frame, on the

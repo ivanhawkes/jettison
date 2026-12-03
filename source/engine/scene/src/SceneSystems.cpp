@@ -313,8 +313,8 @@ SceneUpdateSystem::~SceneUpdateSystem()
 		m_pResources->Release(handle);
 	for (const auto &[path, handle] : m_blendSpaces)
 		m_pResources->Release(handle);
-	for (const auto &[path, handles] : m_controlRigs)
-		for (const auto &handle : handles)
+	for (const auto &[path, found] : m_controlRigs)
+		for (const auto &handle : found.files)
 			m_pResources->Release(handle);
 }
 
@@ -371,16 +371,25 @@ void SceneUpdateSystem::Update(
 		m_rigged.assign(rigged.begin(), rigged.end());
 		m_rigsLeft.resize(m_rigged.size());
 
-		// Each rigged model's control rigs loaded as it is first seen, and an entity's bound to its rig
-		// here once they and the rig are all in, as adding a component is not safe beside the workers;
-		// bound again for a new revision of any of them, keeping the level the game set.
+		// Each rigged model's control rigs loaded as it is first seen and looked for again when its rig
+		// has a new revision, and an entity's bound to its rig here once they and the rig are all in,
+		// as adding a component is not safe beside the workers; bound again for a new revision of any
+		// of them, keeping the level the game set, and let go when the model has none beside it now.
 		auto &controlRigs = registry.storage<Animation::ControlRigComponent>();
 		const auto bindControlRigs = [&](entt::entity entity)
 		{
 			const std::string &model = meshes.get(entity).model;
+			const Animation::Rig *rig = m_pResources->TryGet(rigs.get(entity).rig);
+			const std::uint32_t revision = m_pResources->RevisionOf(rigs.get(entity).rig);
 			auto found = m_controlRigs.find(model);
-			if (found == m_controlRigs.end())
+			if (found == m_controlRigs.end() || found->second.revision != revision)
 			{
+				if (found == m_controlRigs.end())
+					found = m_controlRigs.emplace(model, ControlRigFiles{}).first;
+				found->second.revision = revision;
+
+				// The new handles are loaded before the old are let go, so a rig both have is not
+				// dropped.
 				std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
 				const std::string stem = model.substr(0, model.rfind('.'));
 				for (const std::string_view extension :
@@ -388,15 +397,20 @@ void SceneUpdateSystem::Update(
 					if (const std::string path = stem + std::string{extension};
 					    m_pResources->Exists(path))
 						files.push_back(m_pResources->Load<Animation::ControlRigFile>(path));
-				found = m_controlRigs.emplace(model, std::move(files)).first;
+				for (const auto &handle : found->second.files)
+					m_pResources->Release(handle);
+				found->second.files = std::move(files);
 			}
-			const auto &files = found->second;
-			const Animation::Rig *rig = m_pResources->TryGet(rigs.get(entity).rig);
-			if (files.empty() || rig == nullptr ||
+			const auto &files = found->second.files;
+			if (files.empty())
+			{
+				registry.remove<Animation::ControlRigComponent>(entity);
+				return;
+			}
+			if (rig == nullptr ||
 			    !std::ranges::all_of(
 			        files, [&](const auto &handle) { return m_pResources->TryGet(handle) != nullptr; }))
 				return;
-			const std::uint32_t revision = m_pResources->RevisionOf(rigs.get(entity).rig);
 			Animation::ControlRigComponent *pBound =
 			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
 			bool current = pBound != nullptr && pBound->model == model &&
