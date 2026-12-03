@@ -3,10 +3,18 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <set>
+#include <string>
 #include <thread>
 #include <vector>
+
+#if defined(__linux__)
+#include <sched.h>
+#include <unistd.h>
+#endif
 
 using namespace Jettison::Platform;
 
@@ -24,18 +32,100 @@ std::vector<Processor> Ryzen3900X()
 	}
 	return processors;
 }
+
+
+// A sysfs cpu directory of its own for a case, its files written as given (a path and its text).
+std::filesystem::path Sysfs(
+    const std::string &name, const std::vector<std::pair<std::string, std::string>> &files)
+{
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-cores-tests-" + std::to_string(getpid())) / name;
+	std::filesystem::remove_all(root);
+	for (const auto &[path, text] : files)
+	{
+		std::filesystem::create_directories((root / path).parent_path());
+		std::ofstream{root / path} << text << '\n';
+	}
+	return root;
+}
 } // namespace
 
 
-TEST_CASE("Cores: a sysfs list reads as its processors, ranges and single ones")
+TEST_CASE("Cores: a sysfs list gives its lowest processor when it is whole and names its own")
 {
-	CHECK(ParseProcessorList("0-2,12-14\n") == std::vector<unsigned>{0, 1, 2, 12, 13, 14});
-	CHECK(ParseProcessorList("5") == std::vector<unsigned>{5});
-	CHECK(ParseProcessorList("").empty());
+	CHECK(LowestInList("0-2,12-14\n", 13) == 0u);
+	CHECK(LowestInList("12-14,3", 3) == 3u);
+	CHECK(LowestInList("5", 5) == 5u);
 
-	// A fault keeps what came before it.
-	CHECK(ParseProcessorList("3,x") == std::vector<unsigned>{3});
-	CHECK(ParseProcessorList("4-2").empty());
+	// The highest number and the widest range are read without expanding them.
+	CHECK(LowestInList("4294967295", 4294967295u) == 4294967295u);
+	CHECK(LowestInList("0-4294967295\n", 7) == 0u);
+
+	// Truncated, malformed, overflowing or leaving out its own processor: refused.
+	CHECK_FALSE(LowestInList("0,", 0));
+	CHECK_FALSE(LowestInList("0-", 0));
+	CHECK_FALSE(LowestInList("0", 1));
+	CHECK_FALSE(LowestInList("", 0));
+	CHECK_FALSE(LowestInList("3,x", 3));
+	CHECK_FALSE(LowestInList("4-2", 3));
+	CHECK_FALSE(LowestInList("4294967296", 0));
+	CHECK_FALSE(LowestInList("1 ", 1));
+}
+
+
+TEST_CASE("Cores: sysfs gives a core by its siblings and a cache by its level and type, any index")
+{
+	// Three cores, 1 and 2 sharing their second-level cache, the last level here, at index 2; an
+	// instruction cache at a higher level is not the one the data shares.
+	const std::filesystem::path shared = Sysfs(
+	    "shared-l2", {{"cpu0/topology/thread_siblings_list", "0"},
+	                  {"cpu0/cache/index0/level", "1"},
+	                  {"cpu0/cache/index0/type", "Data"},
+	                  {"cpu0/cache/index0/shared_cpu_list", "0"},
+	                  {"cpu0/cache/index1/level", "3"},
+	                  {"cpu0/cache/index1/type", "Instruction"},
+	                  {"cpu0/cache/index1/shared_cpu_list", "0-2"},
+	                  {"cpu0/cache/index2/level", "2"},
+	                  {"cpu0/cache/index2/type", "Unified"},
+	                  {"cpu0/cache/index2/shared_cpu_list", "0"},
+	                  {"cpu1/topology/thread_siblings_list", "1"},
+	                  {"cpu1/cache/index2/level", "2"},
+	                  {"cpu1/cache/index2/type", "Unified"},
+	                  {"cpu1/cache/index2/shared_cpu_list", "1-2"},
+	                  {"cpu2/topology/thread_siblings_list", "2"},
+	                  {"cpu2/cache/index2/level", "2"},
+	                  {"cpu2/cache/index2/type", "Unified"},
+	                  {"cpu2/cache/index2/shared_cpu_list", "1-2"}});
+	const std::vector<unsigned> ids{0, 1, 2};
+	CHECK(OrderCores(ReadProcessors(shared, ids), 2u) == std::vector<unsigned>{2, 1, 0});
+
+	// No cache described: each core is a cache of its own.
+	const std::filesystem::path bare = Sysfs(
+	    "no-caches", {{"cpu0/topology/thread_siblings_list", "0"},
+	                  {"cpu1/topology/thread_siblings_list", "1"},
+	                  {"cpu2/topology/thread_siblings_list", "2"}});
+	CHECK(OrderCores(ReadProcessors(bare, ids), 2u) == std::vector<unsigned>{2, 0, 1});
+
+	// A sibling list truncated, or one leaving out its own processor, refuses the whole: two cores
+	// would otherwise be taken for one.
+	for (const std::string siblings : {"0,", "0"})
+		CHECK(ReadProcessors(
+		          Sysfs(
+		              "truncated", {{"cpu0/topology/thread_siblings_list", "0"},
+		                            {"cpu1/topology/thread_siblings_list", siblings},
+		                            {"cpu2/topology/thread_siblings_list", "2"}}),
+		          ids)
+		          .empty());
+
+	// A cache without its type is refused too, rather than guessed at.
+	CHECK(ReadProcessors(
+	          Sysfs(
+	              "untyped", {{"cpu0/topology/thread_siblings_list", "0"},
+	                          {"cpu0/cache/index0/level", "2"},
+	                          {"cpu0/cache/index0/shared_cpu_list", "0"}}),
+	          std::vector<unsigned>{0})
+	          .empty());
+	std::filesystem::remove_all(shared.parent_path());
 }
 
 
@@ -59,16 +149,36 @@ TEST_CASE("Cores: one processor a core, the caller's cache first and its core fi
 }
 
 
-TEST_CASE("Cores: this machine's cores are distinct processors it may run on")
+TEST_CASE("Cores: this machine's cores are distinct processors it may run on, a pin kept or refused")
 {
 	const std::vector<unsigned> cores = CoresByCache(CurrentProcessor());
 	CHECK(std::set<unsigned>(cores.begin(), cores.end()).size() == cores.size());
+#if defined(__linux__)
+	cpu_set_t allowed;
+	CPU_ZERO(&allowed);
+	REQUIRE(sched_getaffinity(0, sizeof(allowed), &allowed) == 0);
+	for (const unsigned core : cores)
+		CHECK(CPU_ISSET(core, &allowed) != 0);
 	if (cores.empty())
 		return;
 
-	// On a thread of its own, so the suite's thread stays free to run anywhere.
+	// On a thread of its own, so the suite's thread stays free to run anywhere. The platform may refuse
+	// a pin to a processor the process may run on, so where the pin is placed is checked only where it
+	// took; a pin to a processor this machine lacks is refused, and the thread runs on.
 	bool pinned = false;
-	std::thread{[&] { pinned = PinThread(cores.front()) && CurrentProcessor() == cores.front(); }}
+	bool placed = false;
+	bool refused = false;
+	bool ranOn = false;
+	std::thread{[&]
+	            {
+		            pinned = PinThread(cores.front());
+		            placed = !pinned || CurrentProcessor() == cores.front();
+		            refused = !PinThread(CPU_SETSIZE - 1);
+		            ranOn = !pinned || CurrentProcessor() == cores.front();
+	            }}
 	    .join();
-	CHECK(pinned);
+	CHECK(placed);
+	CHECK(refused);
+	CHECK(ranOn);
+#endif
 }

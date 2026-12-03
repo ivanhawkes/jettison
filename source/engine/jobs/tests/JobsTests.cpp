@@ -4,15 +4,20 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <future>
+#include <limits>
 #include <mutex>
+#include <semaphore>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using Jettison::Jobs::IoWorker;
@@ -193,37 +198,185 @@ TEST_CASE("Jobs: a worker pool rethrows a chunk's exception, and runs the next l
 }
 
 
-TEST_CASE("Jobs: a worker pool's threads take the chunks of a thread held up in its own")
+TEST_CASE("Jobs: a worker pool's owner takes its block from the front and another from the back")
 {
-	// Seat 1's first chunk waits for every other chunk, its own seat's included: the loop ends only if
-	// the other threads take the rest of seat 1's block from its end.
+	// One worker: the caller's block is chunks 0 and 1, the worker's 2 to 4. The caller holds chunk 0
+	// until the worker is in chunk 2, the front of its block, and the worker holds chunk 2 until the
+	// caller, done with its own, is in chunk 4, the back of the worker's: then both reach for chunk 3,
+	// and one of them runs it.
+	WorkerPool pool{1};
+	constexpr std::size_t kChunks = 5;
+	const std::thread::id caller = std::this_thread::get_id();
+	for (int loop = 0; loop < 100; ++loop)
+	{
+		std::array<std::atomic<int>, kChunks> runs{};
+		std::array<std::thread::id, kChunks> ranOn{};
+		std::atomic<bool> ownerIn{false};
+		std::atomic<bool> contenderIn{false};
+		std::atomic<bool> timedOut{false};
+		const auto await = [&](const std::atomic<bool> &flag)
+		{
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+			while (!flag.load())
+				if (std::chrono::steady_clock::now() > deadline)
+				{
+					timedOut = true;
+					return;
+				}
+				else
+					std::this_thread::yield();
+		};
+		pool.ParallelFor(
+		    kChunks, 1,
+		    [&](std::size_t chunk, std::size_t)
+		    {
+			    ++runs.at(chunk);
+			    ranOn.at(chunk) = std::this_thread::get_id();
+			    if (chunk == 0)
+				    await(ownerIn);
+			    else if (chunk == 2)
+			    {
+				    ownerIn = true;
+				    await(contenderIn);
+			    }
+			    else if (chunk == 4)
+				    contenderIn = true;
+		    });
+		REQUIRE_FALSE(timedOut);
+		CHECK(ranOn[0] == caller);
+		CHECK(ranOn[1] == caller);
+		CHECK(ranOn[2] != caller);
+		CHECK(ranOn[4] == caller);
+		for (const std::atomic<int> &ran : runs)
+			CHECK(ran == 1);
+	}
+}
+
+
+TEST_CASE("Jobs: a worker pool's caller runs each loop's first chunk")
+{
+	// A worker done with its own chunk would otherwise take the caller's first, which it can reach
+	// before the caller does: it did in 544 of 30,000 such loops (round 1 of J75's review).
 	WorkerPool pool{4};
-	constexpr std::size_t kChunks = 50;
-	constexpr std::size_t kHeld = kChunks * 1 / 5;
-	std::atomic<std::size_t> others{0};
-	std::atomic<bool> timedOut{false};
+	const std::thread::id caller = std::this_thread::get_id();
+	std::atomic<int> elsewhere{0};
+	for (int loop = 0; loop < 10000; ++loop)
+		pool.ParallelFor(
+		    2, 1,
+		    [&](std::size_t begin, std::size_t)
+		    {
+			    if (begin == 0 && std::this_thread::get_id() != caller)
+				    ++elsewhere;
+		    });
+	CHECK(elsewhere == 0);
+}
+
+
+TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop with none for it")
+{
+	// Both workers are held before they first wait, through 100 loops of three chunks, which the
+	// caller runs alone. Then, in a loop of two, whose seats are the caller's and the first worker's,
+	// the second is let go: its wakes from the loops it missed are one, and admit it to nothing.
+	std::binary_semaphore firstGo{0};
+	std::binary_semaphore secondGo{0};
+	const WorkerPool::Start start = [&](std::size_t worker, WorkerPool::Serve serve)
+	{
+		return std::jthread{[&, worker, serve = std::move(serve)](std::stop_token stop)
+		                    {
+			                    (worker == 0 ? firstGo : secondGo).acquire();
+			                    serve(std::move(stop));
+		                    }};
+	};
+	WorkerPool pool{2, start};
+	std::atomic<std::size_t> items{0};
+	for (int loop = 0; loop < 100; ++loop)
+		pool.ParallelFor(3, 1, [&](std::size_t begin, std::size_t end) { items += end - begin; });
+	CHECK(items == 300);
+
+	// Let in, the second worker would take chunk 1 well within the 200 ms the caller waits in chunk 0.
+	const std::thread::id caller = std::this_thread::get_id();
+	std::atomic<bool> secondRan{false};
+	std::thread::id ranSecond;
 	pool.ParallelFor(
-	    kChunks, 1,
+	    2, 1,
 	    [&](std::size_t begin, std::size_t)
 	    {
-		    if (begin != kHeld)
+		    if (begin == 0)
 		    {
-			    ++others;
+			    secondGo.release();
+			    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{200};
+			    while (!secondRan.load() && std::chrono::steady_clock::now() < deadline)
+				    std::this_thread::yield();
 			    return;
 		    }
-		    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
-		    while (others.load() != kChunks - 1)
-		    {
-			    if (std::chrono::steady_clock::now() > deadline)
-			    {
-				    timedOut = true;
-				    return;
-			    }
-			    std::this_thread::yield();
-		    }
+		    ranSecond = std::this_thread::get_id();
+		    secondRan = true;
 	    });
-	CHECK_FALSE(timedOut);
-	CHECK(others == kChunks - 1);
+	firstGo.release();
+	CHECK(ranSecond == caller);
+}
+
+
+TEST_CASE("Jobs: a worker pool whose second worker cannot start stops the first and throws")
+{
+	const WorkerPool::Start start = [](std::size_t worker, WorkerPool::Serve serve)
+	{
+		if (worker == 1)
+			throw std::system_error{std::make_error_code(std::errc::resource_unavailable_try_again)};
+		return std::jthread{std::move(serve)};
+	};
+
+	// On a thread of its own, so a constructor that hangs joining its first worker fails the case
+	// rather than the suite.
+	std::promise<bool> outcome;
+	std::future<bool> threw = outcome.get_future();
+	std::thread constructing{[&]
+	                         {
+		                         try
+		                         {
+			                         const WorkerPool pool{2, start};
+			                         outcome.set_value(false);
+		                         }
+		                         catch (const std::system_error &)
+		                         {
+			                         outcome.set_value(true);
+		                         }
+	                         }};
+	if (threw.wait_for(std::chrono::seconds{10}) != std::future_status::ready)
+	{
+		constructing.detach();
+		FAIL("the constructor hung, joining the worker it had started");
+	}
+	constructing.join();
+	CHECK(threw.get());
+}
+
+
+TEST_CASE("Jobs: a worker pool's chunks cover a range whose ends near SIZE_MAX")
+{
+	// Two and three chunks whose count, grain and ends would overflow reckoned as count + grain - 1
+	// and begin + grain; the body allocates nothing, so a range it cannot hold is no matter.
+	WorkerPool pool{2};
+	constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+	std::mutex mutex;
+	std::vector<std::pair<std::size_t, std::size_t>> chunks;
+	chunks.reserve(4);
+	const auto record = [&](std::size_t begin, std::size_t end)
+	{
+		const std::scoped_lock lock{mutex};
+		chunks.emplace_back(begin, end);
+	};
+	pool.ParallelFor(kMax, kMax - 1, record);
+	std::ranges::sort(chunks);
+	CHECK(chunks == std::vector<std::pair<std::size_t, std::size_t>>{{0, kMax - 1}, {kMax - 1, kMax}});
+
+	chunks.clear();
+	constexpr std::size_t kHalf = kMax / 2;
+	pool.ParallelFor(kMax, kHalf, record);
+	std::ranges::sort(chunks);
+	CHECK(
+	    chunks == std::vector<std::pair<std::size_t, std::size_t>>{
+	                  {0, kHalf}, {kHalf, 2 * kHalf}, {2 * kHalf, kMax}});
 }
 
 

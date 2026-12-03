@@ -1035,9 +1035,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A worker keeps its items and its core** (2026-12-01, J75). On a CPU of several last-level
   caches, a chunk handed to whichever thread comes first finds its data in another cache each frame;
   so each thread has a home block of a loop's chunks, the same every frame, and each worker is pinned
-  to a core, the caller's cache's first, stealing from the end of another's block once its own is
-  done. The benchmark's CPU frame went from 1.84 ms to 1.56 ms. Pinning on its own terms: a worker
-  cannot move off a core another program keeps busy, which a game shares with little else.
+  to a core, the constructing thread's cache's first, stealing from the end of another's block once
+  its own is done. The benchmark's CPU frame went from 1.84 ms to 1.56 ms. Pinning on its own terms: a
+  worker cannot move off a core another program keeps busy, which a game shares with little else.
+  The caller is not pinned (2026-12-03, J75's review): it is the game's thread, whose placement the
+  pool does not own, so the workers are placed around the core it was on as the pool was made, a
+  preference the scheduler may undo by moving it; a game that wants it kept apart pins it with
+  `Platform::PinThread`.
   [Architecture](architecture.md#threading)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
