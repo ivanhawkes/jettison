@@ -197,8 +197,9 @@ OpenFile &FileOf(ma_vfs_file file)
 
 
 // Logs from inside a callback miniaudio makes, which is C: an exception from the formatting or a sink
-// would unwind through its frames and leave its locks held, so the line is lost instead. What the line
-// reports is counted before it is logged.
+// would unwind through its frames and leave its locks held, so the line is lost instead. A problem
+// counted inside a callback (OnRead, OnLog) is counted before its line is logged; an open refused is
+// counted by Start, after OnOpen logs it.
 template <typename... Args>
 void LogInCallback(
     Core::Severity severity, Core::LogFormat<std::type_identity_t<Args>...> format,
