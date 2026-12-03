@@ -969,8 +969,9 @@ device's level are taken before any pixel's own level decides anything, the samp
 explicit: Vulkan leaves derivatives undefined where a quad's pixels part, as they would either side of
 the clamp. `mesh.frag` likewise reads every map before a pixel's own values decide anything: the
 wrinkles and the anisotropy's direction map before the interpolated tangent, which can cancel at one
-pixel of a quad, decides whether they are used, and the lighting before whether the surface only
-darkens. `MaterialTextureGrad` stretches its own from the level the material sampler takes for
+pixel of a quad, decides whether they are used. The lighting takes no derivatives at all, its
+single-level irradiance and lookup table read at that level (`textureLod`), so a pixel whose blended
+surface only darkens skips it on its own. `MaterialTextureGrad` stretches its own from the level the material sampler takes for
 them (`texture_lod.glsl`'s `FootprintLod`) at the anisotropy it filters with, 16x, or none on a
 CPU (`DeviceContext::MaterialAnisotropy`, specialisation constant 1, `PipelineCache`'s
 `kAnisotropyConstant`, given only to a program whose descriptor asks for it, `materialAnisotropy:

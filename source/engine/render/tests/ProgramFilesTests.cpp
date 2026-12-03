@@ -7,6 +7,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -38,6 +41,56 @@ std::vector<std::byte> ReadEngineShader(const char *name)
 	std::vector<std::byte> code(bytes.size());
 	std::memcpy(code.data(), bytes.data(), bytes.size());
 	return code;
+}
+
+
+// Whether a module's functions whose debug names begin with the name given, or any function they call,
+// take a derivative: an implicit level's sample (OpImageSample*ImplicitLod, OpImageSparseSample*
+// ImplicitLod) or query (OpImageQueryLod), or OpDPdx to OpFwidthCoarse. None when no function has the
+// name.
+std::optional<bool> TakesDerivatives(const std::vector<std::byte> &code, std::string_view name)
+{
+	std::vector<std::uint32_t> words(code.size() / sizeof(std::uint32_t));
+	std::memcpy(words.data(), code.data(), words.size() * sizeof(std::uint32_t));
+	std::set<std::uint32_t> named;
+	std::map<std::uint32_t, std::pair<std::size_t, std::size_t>> bodies;
+	std::uint32_t function = 0;
+	for (std::size_t index = 5; index < words.size(); index += words[index] >> 16)
+	{
+		const std::uint32_t opcode = words[index] & 0xffff;
+		const std::string_view text{
+		    reinterpret_cast<const char *>(words.data() + index + 2),
+		    ((words[index] >> 16) - 2) * sizeof(std::uint32_t)};
+		if (opcode == 5 && text.starts_with(name))
+			named.insert(words[index + 1]);
+		else if (opcode == 54)
+			bodies[function = words[index + 2]].first = index;
+		else if (opcode == 56)
+			bodies[function].second = index;
+	}
+	if (named.empty())
+		return std::nullopt;
+	const std::set<std::uint32_t> derivatives{87,  89,  91,  93,  105, 207, 208, 209,
+	                                          210, 211, 212, 213, 214, 215, 305, 307};
+	std::set<std::uint32_t> seen;
+	std::vector<std::uint32_t> pending(named.begin(), named.end());
+	while (!pending.empty())
+	{
+		const std::uint32_t id = pending.back();
+		pending.pop_back();
+		if (!seen.insert(id).second)
+			continue;
+		const auto [begin, end] = bodies.at(id);
+		for (std::size_t index = begin; index < end; index += words[index] >> 16)
+		{
+			const std::uint32_t opcode = words[index] & 0xffff;
+			if (derivatives.contains(opcode))
+				return true;
+			if (opcode == 57)
+				pending.push_back(words[index + 3]);
+		}
+	}
+	return false;
 }
 
 
@@ -271,4 +324,18 @@ TEST_CASE("Program files: a stage declares the material anisotropy by its id and
 	CHECK(DeclaresFloatConstant(planet, 1));
 	CHECK(DeclaresFloatConstant(stripped, 1));
 	CHECK_FALSE(DeclaresFloatConstant(ReadEngineShader("debug_line.frag.spv"), 1));
+}
+
+
+TEST_CASE("Program files: mesh's lighting takes no derivatives, so a pixel may skip it on its own")
+{
+	// mesh.frag skips ShadeSurfaceSunlit where a surface only darkens, which varies by pixel, and
+	// Vulkan leaves derivatives undefined where a quad's pixels part.
+	const std::vector<std::byte> mesh = ReadEngineShader("mesh.frag.spv");
+	const std::optional<bool> lighting = TakesDerivatives(mesh, "ShadeSurfaceSunlit(");
+	REQUIRE(lighting.has_value());
+	CHECK_FALSE(*lighting);
+
+	// The check finds one where there is: a material texture's sample at the device's level.
+	CHECK(TakesDerivatives(mesh, "MaterialTexture(") == true);
 }

@@ -418,14 +418,12 @@ void main()
 	              surface.metallic == 0.0 && lobes.dielectricF90 == 0.0 &&
 	              (lobes.mask & ~kLobeSpecular) == 0u;
 #endif
-	// Shaded whether it darkens only or not, which varies by pixel, so the lighting's lookups take their
-	// derivatives with the whole quad; the debug view's choice is the frame's.
+	// Whether it darkens only varies by pixel, and the lighting takes no derivatives (lighting.glsl's
+	// lookups are explicit), so a pixel may skip it on its own; the debug view's choice is the frame's.
 	vec3 lit = vec3(0.0);
-	if (!showWrinkles)
+	if (!showWrinkles && !darkensOnly)
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
-	if (darkensOnly)
-		lit = vec3(0.0);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
 	if (FadedOut(fragFade))

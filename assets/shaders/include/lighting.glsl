@@ -40,7 +40,9 @@ layout(std430, set = 0, binding = 9) readonly buffer LightIndexList
 
 // The star system's environment (Render::Environment): the sky's radiance prefiltered for GGX at
 // one roughness per level, its cosine-weighted irradiance over pi, and the lookup table by n.v and
-// roughness: the split sum's scale and bias, and the sheen's albedo (brdf_lut.frag).
+// roughness: the split sum's scale and bias, and the sheen's albedo (brdf_lut.frag). The irradiance and
+// the table have one level each, read at it explicitly (textureLod), so the lighting takes no
+// derivatives and a pixel may skip it on its own, as mesh.frag's surface that only darkens does.
 layout(set = 0, binding = 4) uniform samplerCube environmentSpecular;
 layout(set = 0, binding = 5) uniform samplerCube environmentIrradiance;
 layout(set = 0, binding = 6) uniform sampler2D brdfLut;
@@ -82,14 +84,14 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 		    -toViewer, AnisotropicBentNormal(
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
-	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
+	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
 	vec3 radiance = EnvironmentBase(
-	    surface, lobes, texture(environmentIrradiance, normal).rgb,
+	    surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb,
 	    PrefilteredRadiance(reflected, surface.roughness), scaleBias, access,
 	    SpecularAccess(nDotV, access, surface.roughness));
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
-		float albedo = texture(brdfLut, vec2(nDotV, lobes.sheenRoughness)).b;
+		float albedo = textureLod(brdfLut, vec2(nDotV, lobes.sheenRoughness), 0.0).b;
 		radiance = radiance * lobes.sheenScaling +
 		           PrefilteredRadiance(reflect(-toViewer, normal), lobes.sheenRoughness) *
 		               lobes.sheenColor * (albedo * access);
@@ -100,7 +102,7 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 		float coatDotV = clamp(dot(coatNormal, toViewer), 0.0001, 1.0);
 		float coatWeight =
 		    lobes.clearcoat * (kDielectricF0 + (1.0 - kDielectricF0) * FresnelWeight(coatDotV));
-		vec2 coatScaleBias = texture(brdfLut, vec2(coatDotV, lobes.clearcoatRoughness)).rg;
+		vec2 coatScaleBias = textureLod(brdfLut, vec2(coatDotV, lobes.clearcoatRoughness), 0.0).rg;
 		vec3 coat = PrefilteredRadiance(reflect(-toViewer, coatNormal), lobes.clearcoatRoughness) *
 		            ((coatScaleBias.x + coatScaleBias.y) *
 		             SpecularAccess(coatDotV, access, lobes.clearcoatRoughness));
@@ -299,12 +301,12 @@ vec3 ShadeSurfaceSunlit(
 	// What every light's evaluation shares, looked up once: the specular lobe's compensation for
 	// multiple scattering, and what the sheen leaves the base.
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
-	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
+	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
 	lobes.energyCompensation =
 	    EnergyCompensation(SpecularF0(surface, lobes), scaleBias.x + scaleBias.y);
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
-		float albedo = texture(brdfLut, vec2(nDotV, lobes.sheenRoughness)).b;
+		float albedo = textureLod(brdfLut, vec2(nDotV, lobes.sheenRoughness), 0.0).b;
 		lobes.sheenScaling = 1.0 - max(max(lobes.sheenColor.r, lobes.sheenColor.g),
 		                               lobes.sheenColor.b) * albedo;
 	}
@@ -374,7 +376,7 @@ vec3 SpecularReflectance(Surface surface, vec3 normal, vec3 renderPosition)
 	vec3 toViewer = normalize(-renderPosition);
 	normal = FacingNormal(normal, toViewer);
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
-	vec2 scaleBias = texture(brdfLut, vec2(nDotV, surface.roughness)).rg;
+	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
 	vec3 f0 = SpecularColor(surface);
 	return (f0 * scaleBias.x + scaleBias.y) * EnergyCompensation(f0, scaleBias.x + scaleBias.y);
 }
@@ -415,7 +417,7 @@ vec3 ShadeVolume(vec3 renderPosition)
 			             LambertSpherePhase(dot(lightDirection, toViewer)) / kPi);
 		}
 	}
-	return radiance + texture(environmentIrradiance, toViewer).rgb;
+	return radiance + textureLod(environmentIrradiance, toViewer, 0.0).rgb;
 }
 
 #endif
