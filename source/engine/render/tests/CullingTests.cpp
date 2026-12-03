@@ -369,8 +369,7 @@ TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and o
 	const BoundingSphere ahead{{0.0, 0.0, -10.0}, 1.0};
 	const glm::dmat4 unit{1.0};
 	const TexelPixels plain = TexelPixelsOf(view, ahead, unit);
-	const TexelPixels wide =
-	    TexelPixelsOf(view, ahead, glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0}));
+	const TexelPixels wide = TexelPixelsOf(view, ahead, glm::scale(unit, glm::dvec3{64.0, 64.0, 1.0}));
 	CHECK(plain.view > 0.0);
 	CHECK(plain.cast == 0.0);
 	CHECK(wide.view == doctest::Approx(64.0 * plain.view));

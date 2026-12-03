@@ -110,7 +110,8 @@ LevelPlan PlanLevels(
 	std::vector<std::size_t> growers;
 	for (std::size_t index = 0; index < models.size(); ++index)
 		if (!models[index].fixed && models[index].lastWant == frame &&
-		    models[index].wanted > plan.loaded[index] && plan.loaded[index] < models[index].bytes.size())
+		    models[index].wanted > plan.loaded[index] &&
+		    plan.loaded[index] < models[index].bytes.size())
 			growers.push_back(index);
 	std::ranges::stable_sort(
 	    growers,

@@ -225,7 +225,8 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 			        "is masked, so it lays out its texture slot {} as 'baseColor', its parameter {} as "
 			        "'baseColor' and its parameter {} as 'alphaTest', as mesh does, which the masked "
 			        "depth programs read (alpha_test.glsl)",
-			        Glsl::kAlphaTestBaseColorTexture, Glsl::kAlphaTestBaseColor, Glsl::kAlphaTestCutoff));
+			        Glsl::kAlphaTestBaseColorTexture, Glsl::kAlphaTestBaseColor,
+			        Glsl::kAlphaTestCutoff));
 	}
 	return program;
 }

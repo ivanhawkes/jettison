@@ -827,8 +827,8 @@ void MaterialCache::Free(Retired &retired)
 
 
 void MaterialCache::WantLevels(
-    const NamedMaterial &material, const MaterialSets &sets, const Model &model,
-    double pixelsPerUnit, double castPixelsPerUnit) const
+    const NamedMaterial &material, const MaterialSets &sets, const Model &model, double pixelsPerUnit,
+    double castPixelsPerUnit) const
 {
 	if (material.masked)
 		pixelsPerUnit = std::max(pixelsPerUnit, castPixelsPerUnit);
