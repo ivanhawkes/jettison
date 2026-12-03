@@ -23,8 +23,10 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -197,6 +199,23 @@ Audio::SoundComponent SoundOf(const char *sound)
 Sim::SimEvent EventOf(auto event)
 {
 	return {1, entt::meta_any{std::move(event)}};
+}
+
+
+// A little-endian integer of that many bytes, as a WAV's header has its fields.
+std::string LittleEndian(std::uint32_t value, int bytes)
+{
+	std::string text;
+	for (int index = 0; index < bytes; ++index)
+		text.push_back(static_cast<char>((value >> (8 * index)) & 0xffu));
+	return text;
+}
+
+
+std::string Contents(const std::filesystem::path &path)
+{
+	std::ifstream in{path, std::ios::binary};
+	return {std::istreambuf_iterator<char>{in}, {}};
 }
 } // namespace
 
@@ -636,13 +655,7 @@ TEST_CASE("Audio: a sound that cannot be played is reported and counted, not thr
 TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused before it is decoded")
 {
 	using namespace std::string_literals;
-	const auto le32 = [](std::uint32_t value)
-	{
-		std::string bytes;
-		for (int index = 0; index < 4; ++index)
-			bytes.push_back(static_cast<char>((value >> (8 * index)) & 0xffu));
-		return bytes;
-	};
+	const auto le32 = [](std::uint32_t value) { return LittleEndian(value, 4); };
 	const std::string format = "fmt "s + le32(16) + std::string(16, '\x01');
 	const auto wave = [&](const std::string &chunks)
 	{ return "RIFF"s + le32(static_cast<std::uint32_t>(4 + chunks.size())) + "WAVE" + chunks; };
@@ -776,6 +789,45 @@ TEST_CASE("Audio: music whose file is removed as it streams is counted as a prob
 	MixPeaks(audio, 34.0);
 	CHECK_FALSE(audio.IsPlaying(music));
 	CHECK(audio.Problems() == 1);
+}
+
+
+TEST_CASE("Audio: a log sink that throws as a file fails loses the line, not the count or the mix")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "vanishing.flac",
+	    Contents(std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic));
+	scratch.Put("text.wav", "not a sound");
+	std::optional<AudioSystem> audio{std::in_place, scratch.Files(), NoDevice()};
+	const Audio::SourceHandle music = audio->PlayMusic("vanishing.flac", false);
+	REQUIRE(music != Audio::SourceHandle{});
+	CHECK(MixPeaks(*audio, 2.0).Both() > 0.05f);
+
+	// The sink throws for the read that fails and for the file refused as it opens.
+	int thrown = 0;
+	const Core::LogCallbackId throwing = Core::AddLogCallback(
+	    [&thrown](const Core::LogRecord &record)
+	    {
+		    if (record.message.find("cannot be read") != std::string_view::npos ||
+		        record.message.find("is refused") != std::string_view::npos)
+		    {
+			    ++thrown;
+			    throw std::runtime_error("a sink that throws");
+		    }
+	    });
+	std::filesystem::remove(scratch.Path("vanishing.flac"));
+	CHECK_NOTHROW(MixPeaks(*audio, 34.0));
+	CHECK_NOTHROW(CHECK(audio->PlayFlat("text.wav", Bus::Ui) == Audio::SourceHandle{}));
+	CHECK_FALSE(audio->IsPlaying(music));
+
+	// The read is one problem, and its warning one line, whatever miniaudio's retries; the refusal is
+	// a sound that failed, and miniaudio's warning that it did not load.
+	CHECK(thrown == 2);
+	CHECK(audio->Counters().failed == 1);
+	CHECK(audio->Problems() == 3);
+	CHECK_NOTHROW(audio.reset());
+	Core::RemoveLogCallback(throwing);
 }
 
 

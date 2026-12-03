@@ -224,7 +224,9 @@ it, and counted as a sound that could not be played.
 miniaudio's messages go to the engine's log under the `audio` category: a device's details at
 debug, and one line at info saying which backend plays at what rate. `Problems` counts the
 warnings and errors among them, every sound that could not be played and every sound whose file
-changed or went as it streamed, once; the smoke test fails
+changed or went as it streamed, once, with one warning. Each is counted before its line is logged,
+and a log sink that throws inside miniaudio's callbacks loses the line, never the count or the mix.
+The smoke test fails
 when it is not zero, since each is a sound the player would not hear.
 `AudioCounters` (`Counters`) counts the sounds started on each bus and the sounds that failed.
 

@@ -15,6 +15,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -143,7 +144,7 @@ class OpenFile
 
 
 	// Whether this is the file's first failed read: the decoder asks again after one, and a file that
-	// failed is one problem.
+	// failed is one problem and one warning.
 	bool FirstFailure()
 	{
 		return !std::exchange(m_failed, true);
@@ -186,6 +187,24 @@ struct VfsBridge
 OpenFile &FileOf(ma_vfs_file file)
 {
 	return *static_cast<OpenFile *>(file);
+}
+
+
+// Logs from inside a callback miniaudio makes, which is C: an exception from the formatting or a sink
+// would unwind through its frames and leave its locks held, so the line is lost instead. What the line
+// reports is counted before it is logged.
+template <typename... Args>
+void LogInCallback(
+    Core::Severity severity, Core::LogFormat<std::type_identity_t<Args>...> format,
+    Args &&...args) noexcept
+{
+	try
+	{
+		Core::Log(severity, kAudio, format, std::forward<Args>(args)...);
+	}
+	catch (...) // NOLINT(bugprone-empty-catch): the line has nowhere else to go from inside miniaudio.
+	{
+	}
 }
 
 
@@ -347,7 +366,7 @@ ma_result OnOpen(ma_vfs *pVfs, const char *pPath, ma_uint32 openMode, ma_vfs_fil
 		auto pOpen = std::make_unique<OpenFile>(*bridge.pFiles, pPath, *info);
 		if (const std::optional<std::string> problem = SoundProblem(*pOpen))
 		{
-			Core::Log(Core::Severity::Warning, kAudio, "'{}' is refused: {}", pPath, *problem);
+			LogInCallback(Core::Severity::Warning, "'{}' is refused: {}", pPath, *problem);
 			return MA_INVALID_FILE;
 		}
 
@@ -357,7 +376,7 @@ ma_result OnOpen(ma_vfs *pVfs, const char *pPath, ma_uint32 openMode, ma_vfs_fil
 	}
 	catch (const std::exception &error)
 	{
-		Core::Log(Core::Severity::Warning, kAudio, "'{}' cannot be read: {}", pPath, error.what());
+		LogInCallback(Core::Severity::Warning, "'{}' cannot be read: {}", pPath, error.what());
 		return MA_IO_ERROR;
 	}
 }
@@ -397,10 +416,12 @@ ma_result OnRead(ma_vfs *pVfs, ma_vfs_file file, void *pDestination, size_t size
 	}
 	catch (const std::exception &error)
 	{
-		Core::Log(
-		    Core::Severity::Warning, kAudio, "'{}' cannot be read: {}", open.Path(), error.what());
 		if (open.FirstFailure())
+		{
 			static_cast<VfsBridge *>(pVfs)->pProblems->fetch_add(1, std::memory_order_relaxed);
+			LogInCallback(
+			    Core::Severity::Warning, "'{}' cannot be read: {}", open.Path(), error.what());
+		}
 		result = MA_IO_ERROR;
 	}
 	if (pRead != nullptr)
@@ -758,7 +779,7 @@ class AudioState
 			severity = Core::Severity::Warning;
 		if (severity >= Core::Severity::Warning)
 			state.m_problems.fetch_add(1, std::memory_order_relaxed);
-		Core::Log(severity, kAudio, "{}", message);
+		LogInCallback(severity, "{}", message);
 	}
 
 	VfsBridge m_vfs;
