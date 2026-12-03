@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -15,6 +16,8 @@
 #include <string_view>
 #include <unistd.h>
 #include <vector>
+
+#include <jettison/render/Material.h>
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -260,6 +263,38 @@ TEST_CASE("Program files: a file that is not SPIR-V for its stage is refused, na
 	CHECK(programs.TakeChanged().empty());
 	CHECK(programs.TakeChanged().count("lamp") == 1);
 	CHECK(ErrorOf(programs, "lamp", ShaderStage::Fragment).empty());
+}
+
+
+TEST_CASE("Program files: mesh's fragment stage declares the bit of its descriptor's masked variant")
+{
+	// Specialisation constant 2 (kAlphaTestVariantConstant), a uint: mesh.frag's default is the bit of
+	// mesh.program.yaml's alphaTest, the one variant it masks; a signed int or none is no bit.
+	std::ifstream file{
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / "mesh.program.yaml",
+	    std::ios::binary};
+	const std::string text{std::istreambuf_iterator<char>{file}, {}};
+	const ProgramDefinition program = ReadProgram(text, "mesh.program.yaml");
+	const auto masked =
+	    std::ranges::find(program.variants, ProgramBlend::Masked, &ProgramVariant::blend);
+	REQUIRE(masked != program.variants.end());
+	CHECK(masked->name == "alphaTest");
+	const auto bit = static_cast<std::uint32_t>(masked - program.variants.begin());
+	CHECK(UintConstant(ReadEngineShader("mesh.frag.spv"), 2) == bit);
+	CHECK_FALSE(UintConstant(ReadEngineShader("debug_line.frag.spv"), 2));
+	std::vector<std::uint32_t> words = Module(4);
+	words.insert(
+	    words.end(),
+	    {(4u << 16) | 71u, 10, 1, 2, (4u << 16) | 21u, 2, 32, 1, (4u << 16) | 50u, 2, 10, 9});
+	std::vector<std::byte> signedConstant(words.size() * sizeof(std::uint32_t));
+	std::memcpy(signedConstant.data(), words.data(), signedConstant.size());
+	CHECK_FALSE(UintConstant(signedConstant, 2));
+	words[words.size() - 5] = 0;
+	std::memcpy(signedConstant.data(), words.data(), signedConstant.size());
+	CHECK(UintConstant(signedConstant, 2) == 9u);
+	CHECK_FALSE(UintConstant(signedConstant, 1));
+	signedConstant.resize(signedConstant.size() - sizeof(std::uint32_t));
+	CHECK_FALSE(UintConstant(signedConstant, 2));
 }
 
 

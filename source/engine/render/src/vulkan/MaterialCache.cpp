@@ -6,10 +6,12 @@
 #include <cstdint>
 #include <exception>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "vulkan/Model.h"
 #include "vulkan/SceneDraws.h"
@@ -28,6 +30,10 @@ constexpr Core::Category kRender{"render"};
 
 // The program every draw without a material of its own uses.
 constexpr const char *kDefaultProgram = "mesh";
+
+// The programs a masked material is drawn by in the depth prepass and the cascades (alpha_test.glsl).
+constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
+constexpr const char *kShadowMaskedProgram = "shadow_depth_masked";
 
 // The shaders' own source, as C++: the slot a masked material's shadow samples (alpha_test.glsl).
 namespace Glsl
@@ -146,7 +152,7 @@ MaterialCache::MaterialCache(
     std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets,
     Resource::ResourceManager &resources, PipelineCache &pipelines, std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_resources{resources}, m_pipelines{pipelines},
-      m_descriptors{assets}, m_framesInFlight{framesInFlight},
+      m_assets{assets}, m_descriptors{assets}, m_framesInFlight{framesInFlight},
       m_elementBytes(DeviceContext::kTextureTableSize)
 {
 }
@@ -413,11 +419,72 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 		        "its "
 		        "fragment stage does, which no other's is held to",
 		        name, kMaskedProgram));
+	if (CanBeMasked(program.definition))
+		if (const std::optional<std::string> unpaired = UnpairedCoverage(name, program.definition))
+		{
+			// Drawn whole, its materials cover what their depth does.
+			Core::Log(
+			    Core::Severity::Warning, kRender, "program '{}' draws its masked materials opaque: {}",
+			    name, *unpaired);
+			if (program.definition.blend == ProgramBlend::Masked)
+				program.definition.blend = ProgramBlend::Opaque;
+			for (ProgramVariant &variant : program.definition.variants)
+				if (variant.blend == ProgramBlend::Masked)
+					variant.blend = ProgramBlend::Opaque;
+		}
 	program.defaults = ResolveDefaults(program.definition);
 	const Binding pipelines = Pipelines(name, program.definition, 0);
 	program.pipeline = pipelines.pipeline;
 	program.meshletPipeline = pipelines.meshletPipeline;
 	return program;
+}
+
+
+std::optional<std::string> MaterialCache::UnpairedCoverage(
+    const std::string &name, const ProgramDefinition &definition)
+{
+	// One mount's files are taken as one build's, whose fragment stage computes the coverage the masked
+	// depth programs do; a mount that replaces some of them alone is not.
+	const std::string descriptor = ProgramDescriptorPath(name);
+	const std::string fragment = ProgramFilePath(name, ShaderStage::Fragment);
+	const std::vector<std::byte> code = m_descriptors.Read(name, ShaderStage::Fragment);
+	std::vector<std::pair<std::string, std::optional<Vfs::FileInfo>>> files{
+	    {descriptor, m_descriptors.Recorded(descriptor)}, {fragment, m_descriptors.Recorded(fragment)}};
+	for (const std::string &path :
+	     {ProgramFilePath(name, ShaderStage::Vertex),
+	      ProgramFilePath(kPrepassMaskedProgram, ShaderStage::Vertex),
+	      ProgramFilePath(kPrepassMaskedProgram, ShaderStage::Fragment),
+	      ProgramFilePath(kShadowMaskedProgram, ShaderStage::Vertex),
+	      ProgramFilePath(kShadowMaskedProgram, ShaderStage::Fragment)})
+		files.emplace_back(path, m_descriptors.Locate(name, path));
+	const auto mountName = [&](std::size_t mount) { return m_assets.Mounts().at(mount).name; };
+	const std::optional<Vfs::FileInfo> &own = files.front().second;
+	for (const auto &[path, info] : files)
+	{
+		// The descriptor's is first, so own is checked before it is compared with.
+		if (!info)
+			return std::format("no mount has '{}'", path);
+		if (info->mount != own->mount)
+			return std::format(
+			    "'{}' is mount '{}''s and '{}' mount '{}''s", descriptor, mountName(own->mount), path,
+			    mountName(info->mount));
+	}
+
+	// The bit the fragment stage tests for coverage is the descriptor's masked variant's.
+	const std::optional<std::uint32_t> bit = UintConstant(code, kAlphaTestVariantConstant);
+	if (!bit)
+		return std::format(
+		    "'{}' declares no masked variant's bit (specialisation constant {})", fragment,
+		    kAlphaTestVariantConstant);
+	if (definition.blend == ProgramBlend::Masked)
+		return std::format(
+		    "'{}' masks it whole, and '{}' tests bit {} alone", descriptor, fragment, *bit);
+	for (std::size_t variant = 0; variant < definition.variants.size(); ++variant)
+		if (definition.variants[variant].blend == ProgramBlend::Masked && variant != *bit)
+			return std::format(
+			    "'{}' masks variant '{}', bit {}, and '{}' tests bit {}", descriptor,
+			    definition.variants[variant].name, variant, fragment, *bit);
+	return std::nullopt;
 }
 
 
@@ -478,8 +545,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	if (masked)
 	{
 		prepass.alphaToCoverage = true;
-		binding.prepassPipeline = m_pipelines.Get({"depth_prepass_masked", prepass, m_sceneLayout});
-		binding.shadowPipeline = m_pipelines.Get({"shadow_depth_masked", m_shadowState, m_sceneLayout});
+		binding.prepassPipeline = m_pipelines.Get({kPrepassMaskedProgram, prepass, m_sceneLayout});
+		binding.shadowPipeline = m_pipelines.Get({kShadowMaskedProgram, m_shadowState, m_sceneLayout});
 		return binding;
 	}
 	if (binding.doubleSided)

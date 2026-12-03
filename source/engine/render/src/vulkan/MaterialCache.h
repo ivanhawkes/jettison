@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -408,6 +409,14 @@ class MaterialCache
 	// descriptor that is refused.
 	Program MakeProgram(const std::string &name);
 
+	// Why a program that can be masked cannot be paired with the masked depth programs, whose coverage
+	// its fragment stage must compute: its descriptor, its stages and theirs are not one mount's, or
+	// its fragment stage does not test its masked variant's bit (kAlphaTestVariantConstant); nothing
+	// when it can be. Records the files, so a change to one makes the program again. Throws as
+	// ProgramFiles::Read does for its fragment stage.
+	std::optional<std::string> UnpairedCoverage(
+	    const std::string &name, const ProgramDefinition &definition);
+
 	// The pipelines of a program built with a set of its variants, made the first time they are
 	// asked for: what a binding binds but its block.
 	Binding Pipelines(
@@ -462,7 +471,11 @@ class MaterialCache
 	Resource::ResourceManager &m_resources;
 	PipelineCache &m_pipelines;
 
-	// The programs' descriptors as they were read (ReloadChangedPrograms).
+	// The mounts a warning names.
+	const Vfs::FileSystem &m_assets;
+
+	// The programs' descriptors as they were read (ReloadChangedPrograms), and the files a masked
+	// program is paired with the masked depth programs by (UnpairedCoverage).
 	ProgramFiles m_descriptors;
 	const std::uint32_t m_framesInFlight;
 	TranscodeTarget m_transcodeTarget{TranscodeTarget::Rgba8};

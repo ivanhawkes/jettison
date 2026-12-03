@@ -78,6 +78,60 @@ void WriteProbe(const std::filesystem::path &root)
 }
 
 
+// A program's parameters and textures laid out as the masked depth programs read mesh's
+// (alpha_test.glsl), without its version or variants.
+std::string MaskedLayout()
+{
+	std::string layout = "streams: true\nparameters:\n  - name: baseColor\n    default: [1, 1, 1, 1]\n";
+	for (int parameter = 1; parameter < 19; ++parameter)
+		layout += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
+	layout += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
+	layout += "textures:\n  - name: baseColor\n    fallback: White\n  - name: normal\n    fallback: "
+	          "FlatNormal\n";
+	return layout;
+}
+
+
+// A masked mesh in a mount of its own at root, over what is there: the descriptor, the debug lines'
+// vertex stage and the masked probe's fragment stage (masked_probe.frag), which tests the masked
+// variant at bit 0, and the masked depth programs' stages, the debug lines'.
+void WriteMaskedMesh(const std::filesystem::path &root, const std::string &descriptor)
+{
+	const std::filesystem::path shaders = root / "shaders";
+	WriteText(shaders / "mesh.program.yaml", descriptor);
+	const std::filesystem::path engineShaders =
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders";
+	const auto overwrite = std::filesystem::copy_options::overwrite_existing;
+	std::filesystem::copy_file(
+	    engineShaders / "debug_line.vert.spv", shaders / "mesh.vert.spv", overwrite);
+	std::filesystem::copy_file(
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "shaders" / "masked_probe.frag.spv",
+	    shaders / "mesh.frag.spv", overwrite);
+	for (const char *program : {"depth_prepass_masked", "shadow_depth_masked"})
+		for (const char *stage : {"vert", "frag"})
+			std::filesystem::copy_file(
+			    engineShaders / (std::string{"debug_line."} + stage + ".spv"),
+			    shaders / (std::string{program} + "." + stage + ".spv"), overwrite);
+}
+
+
+// One triangle with texture coordinates, a model for the materials to resolve against.
+auto Triangle()
+{
+	const auto at = [](float x, float y)
+	{
+		Vertex vertex{};
+		vertex.pos = {x, y, 0.0f};
+		return vertex;
+	};
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f)};
+	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
+	levels[0].indices = {0, 1, 2};
+	return Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
+}
+
+
 // The layouts the probe program's pipelines build in: the frame's first binding and the texture
 // table; and the material cache made ready with them.
 struct ProbeLayouts
@@ -761,28 +815,21 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	                                   ("jettison-texture-cast-" + std::to_string(::getpid()));
 	WriteProbe(root);
 
-	// A mesh laid out as the masked depth programs read it, its alphaTest variant masked and another
-	// refractive, its stages and theirs the debug lines'; and a program of another name masked.
-	std::string layout = "streams: true\nparameters:\n  - name: baseColor\n    default: [1, 1, 1, 1]\n";
-	for (int parameter = 1; parameter < 19; ++parameter)
-		layout += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
-	layout += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
-	layout += "textures:\n  - name: baseColor\n    fallback: White\n  - name: normal\n    fallback: "
-	          "FlatNormal\n";
+	// A masked mesh, its alphaTest variant masked and another refractive; and a program of another name
+	// masked, its stages the debug lines'.
+	const std::string layout = MaskedLayout();
 	const std::filesystem::path shaders = root / "shaders";
-	WriteText(
-	    shaders / "mesh.program.yaml",
-	    "version: 1\n" + layout +
-	        "variants:\n  - name: alphaTest\n    parameters: [alphaTest]\n    blend: Masked\n"
-	        "  - name: refracts\n    parameters: [unused1]\n    blend: Refractive\n");
+	WriteMaskedMesh(
+	    root, "version: 1\n" + layout +
+	              "variants:\n  - name: alphaTest\n    parameters: [alphaTest]\n    blend: Masked\n"
+	              "  - name: refracts\n    parameters: [unused1]\n    blend: Refractive\n");
 	WriteText(shaders / "cards.program.yaml", "version: 1\nblend: Masked\n" + layout);
 	const std::filesystem::path engineShaders =
 	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders";
-	for (const char *program : {"cards", "depth_prepass_masked", "shadow_depth_masked"})
-		for (const char *stage : {"vert", "frag"})
-			std::filesystem::copy_file(
-			    engineShaders / (std::string{"debug_line."} + stage + ".spv"),
-			    shaders / (std::string{program} + "." + stage + ".spv"));
+	for (const char *stage : {"vert", "frag"})
+		std::filesystem::copy_file(
+		    engineShaders / (std::string{"debug_line."} + stage + ".spv"),
+		    shaders / (std::string{"cards."} + stage + ".spv"));
 
 	// Copies of the 2048 floor grid: the opaque material's, and the masked one's base colour and
 	// normal map.
@@ -819,17 +866,7 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	const ProbeLayouts layouts{device};
 	layouts.Init(materials);
 
-	const auto at = [](float x, float y)
-	{
-		Vertex vertex{};
-		vertex.pos = {x, y, 0.0f};
-		return vertex;
-	};
-	std::vector<Model::MeshLevel> levels(1);
-	levels[0].vertices = {at(0.0f, 0.0f), at(1.0f, 0.0f), at(1.0f, 1.0f)};
-	levels[0].texCoords = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}};
-	levels[0].indices = {0, 1, 2};
-	const auto model = Model::FromMeshes(std::move(levels), glm::vec3{1.0f}, "square");
+	const auto model = Triangle();
 	const auto settled = [&]
 	{
 		return materials.Prefetch(opaque) && materials.Prefetch(masked) &&
@@ -907,6 +944,106 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	};
 	CHECK(first("textures/masked.ktx2") == 0);
 	CHECK(first("textures/masked-normal.ktx2") == kCoarsest);
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE(
+    "MaterialCache: a masked program is paired with the masked depth programs as one mount's build")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-masked-pairing-" + std::to_string(::getpid()));
+	std::filesystem::remove_all(root);
+	const std::filesystem::path engine = root / "engine";
+	const std::filesystem::path mod = root / "mod";
+	const std::string variant = "  - name: alphaTest\n    parameters: [alphaTest]\n    blend: Masked\n";
+	WriteMaskedMesh(engine, "version: 1\n" + MaskedLayout() + "variants:\n" + variant);
+	std::filesystem::create_directories(mod / "shaders");
+	const std::string masked = "materials/masked.material.yaml";
+	WriteText(
+	    engine / masked,
+	    "version: 1\nprogram: mesh\nparameters:\n  - name: alphaTest\n    value: [0.5, 0, 0, 0]\n");
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"engine", engine, false});
+	files.AddMount({"mod", mod, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+	const auto model = Triangle();
+	for (int attempt = 0; attempt < 100 && !materials.Prefetch(masked); ++attempt)
+		manager.Update();
+	REQUIRE(materials.Prefetch(masked));
+
+	// Whether the masked material is drawn in the depth prepass and the cascades by the masked depth
+	// programs; when not, it is opaque, drawn whole in every pass.
+	std::vector<glm::vec4> parameters;
+	const auto paired = [&]
+	{
+		const MaterialCache::Binding *pBinding =
+		    materials.Resolve(masked, *model, 0.0, parameters, 1.0);
+		REQUIRE(pBinding != nullptr);
+		CHECK_FALSE(pBinding->transparent);
+		const bool prepass = VkPipeline{pBinding->prepassPipeline} != VK_NULL_HANDLE;
+		CHECK(prepass == (VkPipeline{pBinding->shadowPipeline} != VK_NULL_HANDLE));
+		return prepass;
+	};
+
+	// A file put in place or taken away makes the program again once it has settled.
+	const auto reload = [&]
+	{
+		std::size_t reloaded = 0;
+		for (int poll = 0; poll < 3 && reloaded == 0; ++poll)
+			reloaded = materials.ReloadChangedPrograms();
+		return reloaded;
+	};
+	CHECK(paired());
+
+	// A mount over it with mesh's fragment stage alone, the same SPIR-V, or its descriptor alone, the
+	// same text, is not paired with the depth programs beneath, and is again once it is gone.
+	for (const char *name : {"mesh.frag.spv", "mesh.program.yaml"})
+	{
+		CAPTURE(name);
+		std::filesystem::copy_file(engine / "shaders" / name, mod / "shaders" / name);
+		REQUIRE(reload() == 1);
+		CHECK_FALSE(paired());
+		std::filesystem::remove(mod / "shaders" / name);
+		REQUIRE(reload() == 1);
+		CHECK(paired());
+	}
+
+	// In the one mount, the debug lines' fragment stage, which tests no bit, is not paired; nor is
+	// the masked probe's where the descriptor masks another bit than the one it tests.
+	const std::filesystem::path fragment = engine / "shaders" / "mesh.frag.spv";
+	const std::filesystem::path probe = root / "probe.frag.spv";
+	std::filesystem::copy_file(fragment, probe);
+	std::filesystem::copy_file(
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / "debug_line.frag.spv", fragment,
+	    std::filesystem::copy_options::overwrite_existing);
+	REQUIRE(reload() == 1);
+	CHECK_FALSE(paired());
+	std::filesystem::copy_file(probe, fragment, std::filesystem::copy_options::overwrite_existing);
+	REQUIRE(reload() == 1);
+	CHECK(paired());
+	WriteText(
+	    engine / "shaders" / "mesh.program.yaml",
+	    "version: 1\n" + MaskedLayout() + "variants:\n  - name: other\n    parameters: [unused1]\n" +
+	        variant);
+	REQUIRE(reload() == 1);
+	CHECK_FALSE(paired());
 	CHECK_NOTHROW(materials.Destroy());
 	pipelines.Destroy();
 	std::filesystem::remove_all(root);

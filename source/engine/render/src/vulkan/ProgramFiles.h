@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,6 +29,11 @@ std::string ProgramFilePath(const std::string &program, ShaderStage stage);
 // shaders/<program>.program.yaml, the program's descriptor.
 std::string ProgramDescriptorPath(const std::string &program);
 
+// The default of a 32-bit unsigned int specialisation constant of this id a stage's SPIR-V declares,
+// by its SpecId and type alone, as an optimiser may strip the debug names (OpName); nothing where it
+// declares none or is not whole SPIR-V.
+std::optional<std::uint32_t> UintConstant(std::span<const std::byte> code, std::uint32_t id);
+
 // The files a program is made from, read through the asset tree, and each as it was when it was read,
 // so a file changed on the disk names the program to make again: the SPIR-V its pipelines are built
 // from (PipelineCache::ReloadChanged) or its descriptor (MaterialCache::ReloadChangedPrograms), each
@@ -45,6 +52,15 @@ class ProgramFiles
 	// SPIR-V is. Throws naming the file when no mount has it, and then it too is not tried again until
 	// it changes; whether the text is a program is the reader's to say.
 	std::vector<std::byte> ReadDescriptor(const std::string &program);
+
+	// The file at the path, recorded as one of the program's as Read records it, but not read: a file
+	// whose mount alone is wanted, a change to which makes the program again. Nothing where no mount
+	// has it.
+	std::optional<Vfs::FileInfo> Locate(const std::string &program, const std::string &path);
+
+	// The file at the path as it was when it was last read or located; nothing where no mount had it,
+	// or it has not been.
+	std::optional<Vfs::FileInfo> Recorded(const std::string &path) const;
 
 	// Whether some mount has the stage's file: a program has a meshlet variant only where its mesh
 	// stage was built.

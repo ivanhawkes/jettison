@@ -203,7 +203,8 @@ bool AlphaToCoverage(const ProgramDefinition &program, std::uint32_t variants);
 // The one program a material can be masked by: the masked depth programs compute its fragment stage's
 // coverage (alpha_test.glsl's MaskedCoverage, of the texel they read), which no other's is held to, so
 // another's material could be cut out by one alpha in its colour and by another in its depth. The
-// material cache refuses a masked program of another name.
+// material cache refuses a masked program of another name, and draws mesh's masked materials opaque
+// where its files are not one build's (MaterialCache::UnpairedCoverage).
 inline constexpr std::string_view kMaskedProgram = "mesh";
 
 // Whether a material of the program can be masked: its blend, or a variant's, is Masked.

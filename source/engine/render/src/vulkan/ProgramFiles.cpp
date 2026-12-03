@@ -1,10 +1,14 @@
 #include "vulkan/ProgramFiles.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace Jettison::Render
 {
@@ -24,6 +28,18 @@ constexpr std::uint32_t kExecutionModelMeshExt = 5365;
 
 // An entry point's operands before its name: the execution model and the function's id.
 constexpr std::size_t kEntryPointNameWord = 3;
+
+// The instructions and decoration a specialisation constant is declared by, with their word counts:
+// OpDecorate's id, decoration and SpecId, OpTypeInt's result, width and signedness, and
+// OpSpecConstant's type, result and one word of value.
+constexpr std::uint32_t kOpTypeInt = 21;
+constexpr std::uint32_t kOpSpecConstant = 50;
+constexpr std::uint32_t kOpDecorate = 71;
+constexpr std::uint32_t kDecorationSpecId = 1;
+constexpr std::uint32_t kDecorateSpecIdWords = 4;
+constexpr std::uint32_t kTypeIntWords = 4;
+constexpr std::uint32_t kSpecConstantWords = 4;
+constexpr std::uint32_t kUintBits = 32;
 
 // The name the pipelines give every stage (PipelineCache's pName); compared with its terminator.
 constexpr char kEntryPoint[] = "main";
@@ -81,6 +97,46 @@ void CheckSpirv(std::span<const std::byte> code, ShaderStage stage, const std::s
 } // namespace
 
 
+std::optional<std::uint32_t> UintConstant(std::span<const std::byte> code, std::uint32_t id)
+{
+	const std::size_t words = code.size() / sizeof(std::uint32_t);
+	const auto word = [&](std::size_t index)
+	{
+		std::uint32_t value = 0;
+		std::memcpy(&value, code.data() + index * sizeof(std::uint32_t), sizeof(value));
+		return value;
+	};
+	if (code.size() % sizeof(std::uint32_t) != 0 || words < kSpirvHeaderWords || word(0) != kSpirvMagic)
+		return std::nullopt;
+	std::vector<std::uint32_t> decorated;
+	std::vector<std::uint32_t> uints;
+	// Each OpSpecConstant's type, result and default.
+	std::vector<std::array<std::uint32_t, 3>> constants;
+	for (std::size_t index = kSpirvHeaderWords; index < words;)
+	{
+		const std::uint32_t count = word(index) >> kWordCountShift;
+		if (count == 0 || index + count > words)
+			return std::nullopt;
+		const std::uint32_t opcode = word(index) & kOpcodeMask;
+		if (opcode == kOpDecorate && count == kDecorateSpecIdWords &&
+		    word(index + 2) == kDecorationSpecId && word(index + 3) == id)
+			decorated.push_back(word(index + 1));
+		else if (
+		    opcode == kOpTypeInt && count == kTypeIntWords && word(index + 2) == kUintBits &&
+		    word(index + 3) == 0)
+			uints.push_back(word(index + 1));
+		else if (opcode == kOpSpecConstant && count == kSpecConstantWords)
+			constants.push_back({word(index + 1), word(index + 2), word(index + 3)});
+		index += count;
+	}
+	for (const auto &[type, result, value] : constants)
+		if (std::ranges::find(uints, type) != uints.end() &&
+		    std::ranges::find(decorated, result) != decorated.end())
+			return value;
+	return std::nullopt;
+}
+
+
 std::string ProgramFilePath(const std::string &program, ShaderStage stage)
 {
 	switch (stage)
@@ -121,14 +177,28 @@ std::vector<std::byte> ProgramFiles::ReadDescriptor(const std::string &program)
 }
 
 
-std::vector<std::byte> ProgramFiles::Record(const std::string &program, const std::string &path)
+std::optional<Vfs::FileInfo> ProgramFiles::Locate(const std::string &program, const std::string &path)
 {
-	// Recorded before it is read: a file written between the two is newer than what was recorded,
-	// and is read again on the next look.
 	File &file = m_files[path];
 	file = {};
 	file.program = program;
 	file.info = m_assets.Find(path);
+	return file.info;
+}
+
+
+std::optional<Vfs::FileInfo> ProgramFiles::Recorded(const std::string &path) const
+{
+	const auto found = m_files.find(path);
+	return found == m_files.end() ? std::nullopt : found->second.info;
+}
+
+
+std::vector<std::byte> ProgramFiles::Record(const std::string &program, const std::string &path)
+{
+	// Recorded before it is read: a file written between the two is newer than what was recorded,
+	// and is read again on the next look.
+	Locate(program, path);
 
 	// The words "failed to open file" are what the render test's start-up check reads for: a run
 	// with no shaders has to stop here, before a frame, and say which file it wanted.

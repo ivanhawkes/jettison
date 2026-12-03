@@ -449,7 +449,13 @@ cascades by `shadow_depth_masked`, which draws where the coverage is at least a 
 can be masked (`Render::kMaskedProgram`: the material cache refuses a masked program of another
 name, whose fragment stage nothing holds to their coverage, and a material of it falls back), it
 must lay them out as they read them (`Render::ReadProgram` refuses it otherwise), and `mesh.frag` takes
-its coverage from the texel they read, where the eye's refracted coordinates would move it. Each
+its coverage from the texel they read, where the eye's refracted coordinates would move it. The pairing
+holds for one build: `mesh`'s descriptor, its vertex and fragment stages and the two depth programs'
+stages come from one asset mount, and `mesh.frag` declares the bit it tests as specialisation constant
+2 (`kAlphaTestVariant`, `kAlphaTestVariantConstant`), the bit of the descriptor's masked variant
+(`MaterialCache::UnpairedCoverage`). Otherwise, as for a mod that replaces `mesh.frag.spv` or
+`mesh.program.yaml` alone, `mesh`'s masked materials are drawn opaque, whole in every pass, and a
+warning names the files and their mounts; a change to any of the files makes the program again. Each
 material's own (`MaterialBinding`'s `prepassPipeline` and `shadowPipeline`) is bound for its
 primitives, the renderer's for the rest, the texture table bound in both passes. A masked material has
 no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or

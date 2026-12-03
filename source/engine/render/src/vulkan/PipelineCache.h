@@ -32,6 +32,11 @@ enum class VertexLayout
 // The specialisation constant a program's stages read their variants from: constant_id 0, a uint.
 inline constexpr std::uint32_t kVariantsConstant = 0;
 
+// The specialisation constant a masked program's fragment stage declares its masked variant's bit by
+// (mesh.frag's kAlphaTestVariant): constant_id 2, a uint, whose default the material cache reads from
+// the SPIR-V (UintConstant) and no pipeline sets.
+inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
+
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
 

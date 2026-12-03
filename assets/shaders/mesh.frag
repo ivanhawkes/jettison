@@ -93,7 +93,11 @@ layout(constant_id = 0) const uint kVariants = 0u;
 const uint kVariantWrinkles = 1u << 5u;
 const uint kVariantEye = 1u << 7u;
 const uint kVariantAlphaBlend = 1u << 8u;
-const uint kVariantAlphaTest = 1u << 9u;
+// glTF's MASK's bit, a specialisation constant the engine reads and never sets: the material cache
+// pairs this stage with the masked depth programs only where it is the bit of the descriptor's masked
+// variant (docs/rendering.md, "Alpha-tested materials").
+layout(constant_id = 2) const uint kAlphaTestVariant = 9u;
+const uint kVariantAlphaTest = 1u << kAlphaTestVariant;
 const uint kVariantDoubleSided = 1u << 10u;
 const uint kVariantsNotLobes =
     kVariantWrinkles | kVariantEye | kVariantAlphaBlend | kVariantAlphaTest | kVariantDoubleSided;

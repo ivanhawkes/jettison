@@ -828,6 +828,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   draw by meshlets culls none by their cones. [Alpha-tested
   materials](rendering.md#alpha-tested-materials)
 
+- **A masked program whose coverage files are not one build's draws its masked materials opaque**
+  (2026-12-03, J59, the batch's cross-review F10). `mesh` is paired with the masked depth programs
+  only where its descriptor, its stages and theirs come from one asset mount and its fragment stage
+  declares the bit of the descriptor's masked variant; otherwise its masked materials are drawn
+  whole in every pass, with a warning. Rejected: refusing the program, which for `mesh`, the
+  default, would stop the renderer for a mod that restyles its shading; and pairing by the
+  program's name alone, which let a mod's colour stage cut out other samples than the depth.
+  [Alpha-tested materials](rendering.md#alpha-tested-materials)
+
 - **Ambient occlusion is off on a CPU device by default** (2026-11-13). It runs the depth prepass,
   which on lavapipe took a test frame from 44.2 ms to 53 ms against a 50 ms budget; hardware has it
   on. The smoke test and the reference views therefore draw without it, except the post chain's

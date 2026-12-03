@@ -64,8 +64,9 @@ add_custom_target(jettison_test_content
 add_dependencies(jettison_test_content jettison_test_content_source jettison_cook)
 set_property(TARGET jettison_test_content PROPERTY JETTISON_ASSET_DIRECTORY "${content_cooked}")
 # The fixture programs, compiled into the cooked tree beside their descriptors, which the cook leaves
-# alone, as it does every file its record does not name.
-jettison_compile_shaders(jettison_test_content content/shaders/slots.frag)
+# alone, as it does every file its record does not name; masked_probe is a stage the render suite
+# installs under mesh's name, with no descriptor of its own.
+jettison_compile_shaders(jettison_test_content content/shaders/slots.frag content/shaders/masked_probe.frag)
 jettison_compile_shader_variant(jettison_test_content
 	SOURCE ../../assets/shaders/mesh.vert OUTPUT content/shaders/slots.vert DEFINES UNLIT)
 set_property(TARGET jettison_test_content PROPERTY FOLDER "Test")
