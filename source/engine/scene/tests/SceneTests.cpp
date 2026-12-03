@@ -1350,6 +1350,71 @@ entities:
 }
 
 
+TEST_CASE("Scene: a control rig swapped for another in one poll drives the pose, at the level set")
+{
+	namespace Animation = Jettison::Animation;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-control-rig-swap-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "models");
+	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
+	const auto write = [&](const char *name)
+	{
+		std::ofstream{root / "models" / name, std::ios::binary}.write(
+		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
+	};
+	write("face.head.rig");
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"test", root});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlRigLoader(resources);
+	Scene scene{&resources};
+	scene.LoadText(R"(version: 3
+entities:
+  - id: a
+    mesh:
+      model: models/face.gltf
+    animation:
+      clip: talk
+)");
+	const SceneUpdateSystem update{&resources};
+	auto &registry = scene.Registry();
+	const auto settle = [&]
+	{
+		for (int frame = 0; frame < 4; ++frame)
+		{
+			update.Update(registry, 0.1f);
+			worker.WaitIdle();
+			resources.Update();
+			resources.CheckForChanges();
+		}
+	};
+	settle();
+	const entt::entity actor = Find(registry, "a");
+	REQUIRE(registry.all_of<Animation::ControlRigComponent>(actor));
+	constexpr std::uint16_t kLevel = 2;
+	registry.get<Animation::ControlRigComponent>(actor).level = kLevel;
+
+	// The head sidecar gone and a body one in its place, both at the first revision of their files
+	// and one sidecar still: the count and the revisions are the same, the rig is not.
+	std::filesystem::remove(root / "models/face.head.rig");
+	write("face.body.rig");
+	settle();
+	const auto bodyHandle = resources.Load<Animation::ControlRigFile>("models/face.body.rig");
+	const Animation::ControlRigFile *pBody = resources.TryGet(bodyHandle);
+	REQUIRE(pBody != nullptr);
+	REQUIRE(registry.all_of<Animation::ControlRigComponent>(actor));
+	const auto &binding = registry.get<Animation::ControlRigComponent>(actor);
+	REQUIRE(binding.rigs.size() == 1);
+	CHECK(&binding.rigs[0].state.Rig() == pBody->pRig.get());
+	CHECK(binding.level == kLevel);
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("Scene: a model reloaded with a control rig still loading is not posed by the old binding")
 {
 	namespace Animation = Jettison::Animation;

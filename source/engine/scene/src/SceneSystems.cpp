@@ -438,8 +438,12 @@ void SceneUpdateSystem::Update(
 			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
 			bool current = pBound != nullptr && pBound->model == model &&
 			               pBound->revision == revision && pBound->rigs.size() == files.size();
+			// Which file each was bound from is the rig it holds: two sidecars at the same revision
+			// are not the same rig, and one swapped for another in a poll keeps the count.
 			for (std::size_t index = 0; current && index < files.size(); ++index)
-				current = pBound->rigs[index].revision == m_pResources->RevisionOf(files[index]);
+				current = pBound->rigs[index].revision == m_pResources->RevisionOf(files[index]) &&
+				          &pBound->rigs[index].state.Rig() ==
+				              m_pResources->TryGet(files[index])->pRig.get();
 			if (current)
 				return;
 			Animation::ControlRigComponent bound;
