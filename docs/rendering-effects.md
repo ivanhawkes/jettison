@@ -94,7 +94,8 @@ name), `surface` (x is the roughness) and `emissive`.
 **Blended surfaces.** A glTF material whose `alphaMode` is `BLEND` is drawn by `mesh`'s
 `alphaBlend` variant ([program variants](rendering.md#program-variants)), which the cook gives it
 ([the principled parameters](rendering.md#the-principled-parameters)) and which makes it
-transparent. It is shaded as any `mesh` material and covers its base colour's alpha, times its
+transparent, its back faces culled unless it is double-sided, as glTF's `doubleSided` makes it
+([alpha-tested materials and back faces](rendering.md#alpha-tested-materials)). It is shaded as any `mesh` material and covers its base colour's alpha, times its
 colour set's where it has one, of what is behind it, as glTF has it: its light times the alpha is *A*,
 and one less the alpha, in every colour, *T*. One that lets light through as well
 (`KHR_materials_transmission`) is blended, not refractive (`Render::BlendOf`: a blend over a

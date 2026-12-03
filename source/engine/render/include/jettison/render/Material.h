@@ -67,13 +67,18 @@ struct ProgramTexture
 // draws, tested against the depth and not writing it, and casts no shadow: its fragment stage writes
 // the light it adds and, as a second output, what it lets through of what is behind it, by colour.
 // A refractive one is drawn among the transparent draws, in their order and on their terms but for its
-// back faces, which it culls: it reads what it lets through from a copy of the opaque surfaces taken
-// before them, refracted, and covers what is behind it with its one output.
+// back faces, which it culls whatever its material says: it reads what it lets through from a copy of
+// the opaque surfaces taken before them, refracted, and covers what is behind it with its one output.
+// A masked one (glTF's MASK) is opaque where its alpha passes a test and absent elsewhere: drawn with
+// the opaque surfaces, its fragment stage's alpha their coverage of the pixel's samples (alpha to
+// coverage), and drawn in the depth prepass and the cascades by programs of their own that test it
+// (docs/rendering.md, "Alpha-tested materials"). Those read mesh's layout, so Masked is mesh's alone.
 enum class ProgramBlend : std::uint8_t
 {
 	Opaque,
 	Transparent,
 	Refractive,
+	Masked,
 };
 
 // A part of a program a material pays for only when it uses it, as mesh's principled lobes are
@@ -82,13 +87,15 @@ enum class ProgramBlend : std::uint8_t
 // gives any of its parameters a value other than the default, animates one, or fills any of its
 // texture slots. The parameters' defaults must therefore leave the part with nothing to do. A variant
 // whose blend is not Opaque gives a material that uses it its blend in place of the program's, as
-// mesh's transmission makes it refractive.
+// mesh's transmission makes it refractive; one that is double-sided makes the material so
+// (DoubleSided).
 struct ProgramVariant
 {
 	std::string name;
 	std::vector<std::string> parameters;
 	std::vector<std::string> textures;
 	ProgramBlend blend{ProgramBlend::Opaque};
+	bool doubleSided{false};
 };
 
 // shaders/<program>.program.yaml.
@@ -107,6 +114,10 @@ struct ProgramDefinition
 	// textures"). A program that does not, one that projects its textures or moves the coordinates
 	// further than a level, has its textures' every level read for any draw.
 	bool streams{false};
+
+	// Its surfaces' back faces are drawn, as glass's are, so a canopy is seen from inside; otherwise a
+	// material's are culled unless a variant it uses is double-sided (DoubleSided).
+	bool doubleSided{false};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
 	std::vector<ProgramVariant> variants;
@@ -178,8 +189,12 @@ std::string WriteMaterial(const MaterialDefinition &material);
 
 // A material's blend: its program's, or that of a variant it uses whose blend is not Opaque,
 // Transparent over Refractive, since a blended surface covers what is behind it with whatever light it
-// sends, refracted or not.
+// sends, refracted or not, and either over Masked, which a blended surface's alpha already covers.
 ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants);
+
+// Whether a material's back faces are drawn, lit from their own side (glTF's doubleSided): its program
+// is double-sided, or a variant it uses is. A refractive material's never are (ProgramBlend).
+bool DoubleSided(const ProgramDefinition &program, std::uint32_t variants);
 
 // Whether a material reads the copy of the opaque surfaces: its program's blend, or a variant's it
 // uses, is Refractive, whatever blend BlendOf gives it, so a blended surface that lets light through is

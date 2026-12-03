@@ -331,8 +331,9 @@ square) between two values. The time is reduced to the wave's cycle in double pr
 session hours long animates as smoothly as its first minute.
 
 A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its parameters (vec4s, with
-defaults), its texture slots (each with a fallback: white, black or a flat normal) and its blend,
-opaque or transparent. A material is checked against its program when it loads, not when it draws.
+defaults), its texture slots (each with a fallback: white, black or a flat normal), its blend,
+opaque or transparent, and whether its back faces are drawn (`doubleSided`, glass's; [alpha-tested
+materials](#alpha-tested-materials)). A material is checked against its program when it loads, not when it draws.
 A parameter may declare `range: [min, max]`, the least and greatest of each of its first
 `components` (1 to 4, default 4): a material's value, or an animated parameter's `from` or `to`,
 outside it, or any component not finite, is refused naming the material file and the parameter
@@ -414,14 +415,45 @@ made for each mask some material uses, the first time one does. A variant's para
 must therefore leave it nothing to do, as glTF's extensions' do. Unlike a define variant, it is one
 SPIR-V and one name, so it needs no build rule and no descriptor of its own, and a program's
 reload rebuilds every mask's pipelines. A variant may name a `blend`, which a material using it takes
-in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it refractive.
+in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it refractive, and
+may be `doubleSided`, which makes the material so (`Render::DoubleSided`).
 `mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)), then its wrinkles
 (`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
 parameter `wrinkleMasks` and seven slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
 `wrinkleMask3`) a face's material fills, then its skin (`skin`, `brdf.glsl`'s `kLobeSkin`,
 [skin](#skin)), a lobe again, so a face's material takes wrinkles and skin together, then the eye
-(`eye`, `kVariantEye`, [eyes](#eyes)) and glTF's `BLEND` (`alphaBlend`, `kVariantAlphaBlend`,
-whose blend is transparent, [transparency](rendering-effects.md#transparency)).
+(`eye`, `kVariantEye`, [eyes](#eyes)), glTF's `BLEND` (`alphaBlend`, `kVariantAlphaBlend`,
+whose blend is transparent, [transparency](rendering-effects.md#transparency)), its `MASK`
+(`alphaTest`, `kVariantAlphaTest`, whose blend is masked) and its `doubleSided` (`doubleSided`,
+`kVariantDoubleSided`), the last two under [alpha-tested materials](#alpha-tested-materials).
+
+<a id="alpha-tested-materials"></a>**Alpha-tested materials and back faces** ([J59a](characters.md#j59a-alpha-tested-materials-and-doublesided)).
+A material using `mesh`'s `alphaTest` (x the cutoff, glTF's `alphaCutoff`) is masked
+(`ProgramBlend::Masked`, under a transparent or refractive blend, whose alpha covers it already):
+opaque where its base colour's alpha, times the colour set's, reaches the cutoff, and absent
+elsewhere. It is drawn with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
+over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
+smooths, not a smear; until [J49](roadmap.md#j49) replaces MSAA with temporal AA, which takes a dither
+in its place. The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
+computes the same coverage, `precise`, so the two passes cover the same samples (the
+`hair-cards-prepass` view equals `hair-cards` to the byte, as it did on the 5060 Ti), and the
+cascades by `shadow_depth_masked`, which draws where the coverage is at least a half; both read
+`mesh`'s base colour slot and parameter and `alphaTest`, so a masked material is `mesh`'s. Each
+material's own (`MaterialBinding`'s `prepassPipeline` and `shadowPipeline`) is bound for its
+primitives, the renderer's for the rest, the texture table bound in both passes. A masked material has
+no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
+transparent, unless it is double-sided (`Render::DoubleSided`): its program says so (`glass`, so a
+canopy is seen from inside) or a variant it uses does (`mesh`'s `doubleSided`, glTF's), and then
+both faces are drawn in the opaque or transparent pass and the prepass, and `mesh.frag` turns a back
+face's normals over, the mapped one and the clear coat's and skin's alike, so it is lit from its own
+side. A refractive material's are culled whatever it says ([refraction](rendering-effects.md#refraction)).
+The cascades draw both faces of everything, as before. A double-sided draw by meshlets has a cone sign
+of none in its instance, so its meshlets are not culled by their cones. Blender's exporter writes
+`doubleSided` for a material whose Backface Culling is off, its default, so a model from it is
+double-sided unless its material turns culling on or its library file sets `doubleSided` to 0: the test
+content's crate, arm and material balls are, their frames changed by a pixel at most. The `hair-cards`
+and `hair-cards-back` reference views draw the generated tuft (`models/characters/hair-cards.glb`,
+`scene/hair-cards.yaml`), its cut-outs shadowed on a deck.
 
 <a id="programs-reloaded"></a>**Programs reloaded.** A developer who edits a shader rebuilds
 (`cmake --build` compiles the changed programs' SPIR-V into the build tree's `assets/shaders`, the
@@ -526,8 +558,9 @@ naming the file). A factor outside the range glTF's schema gives it is refused t
 ([what a loader checks](files-and-mods.md#what-a-loader-checks)). A weight above
 0 gives `skin`: the radius times the scale by colour, and the weight ([skin](#skin)). A material whose
 `alphaMode` is `BLEND` gives `alphaBlend`, so it is drawn blended
-([transparency](rendering-effects.md#transparency)); `MASK` gives nothing until alpha-tested
-materials ([J59](characters.md#j59-hair-cards-and-alpha-tested-materials)). It is skin's
+([transparency](rendering-effects.md#transparency)); `MASK` gives `alphaTest`, its `alphaCutoff`
+(glTF's 0.5 where none is given, 0 giving nothing, as `OPAQUE`; one past 1 is 1), and `doubleSided`
+gives `doubleSided` ([alpha-tested materials](#alpha-tested-materials)). It is skin's
 profile whatever the material, so it suits faces; general subsurface (wax, marble) is not drawn. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
 `emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
 and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and

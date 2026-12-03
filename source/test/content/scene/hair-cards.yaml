@@ -1,0 +1,37 @@
+# The hair cards (J59a, docs/rendering.md, "Alpha-tested materials"): the generated tuft
+# (models/characters/hair-cards.glb), its cards' strands cut out of their base colour's alpha (glTF's
+# MASK), both faces drawn (doubleSided), standing on a grey deck under a sun from the front left and
+# above, which casts the strands' cut-outs on the deck through the cascades.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-8.0e10, 5.0e10, 5.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: deck
+    transform:
+      translation: [0, -0.46, 0]
+      scale: [3, 0.05, 3]
+    mesh:
+      shape: box
+      color: [0.6, 0.6, 0.62]
+  - id: tuft
+    transform:
+      translation: [0, -0.45, 0]
+      scale: [3, 3, 3]
+    mesh:
+      model: models/characters/hair-cards.glb
+  - id: view
+  - id: camera
+    camera:
+      fov: 35
+      near: 0.01
+      active: true
+      orbit:
+        target: view
+        distance: 2.4
+        yaw: 0.3
+        pitch: 0.3
+        minDistance: 0.3

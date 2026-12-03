@@ -2,6 +2,8 @@
 
 #include <fastgltf/types.hpp>
 
+#include <algorithm>
+
 namespace Jettison::Geometry
 {
 namespace
@@ -22,6 +24,8 @@ constexpr std::string_view kVolume = "volume";
 constexpr std::string_view kDiffuseTransmission = "diffuseTransmission";
 constexpr std::string_view kSkin = "skin";
 constexpr std::string_view kAlphaBlend = "alphaBlend";
+constexpr std::string_view kAlphaTest = "alphaTest";
+constexpr std::string_view kDoubleSided = "doubleSided";
 constexpr std::string_view kBaseColor = "baseColor";
 constexpr std::string_view kMetallicRoughness = "metallicRoughness";
 constexpr std::string_view kEmissive = "emissive";
@@ -39,8 +43,13 @@ constexpr float kDefaultIor = 1.5f;
 // A vec4's unused channels.
 constexpr float kUnused = 0.0f;
 
-// alphaBlend's x for a material that blends.
+// alphaBlend's x for a material that blends, and doubleSided's for one whose back faces are drawn.
 constexpr float kBlends = 1.0f;
+constexpr float kBothFaces = 1.0f;
+
+// The most alphaTest's cutoff takes (mesh.program.yaml's range): glTF's has no upper bound, but no
+// alpha is above 1.
+constexpr float kMostCutoff = 1.0f;
 } // namespace
 
 
@@ -135,6 +144,16 @@ std::vector<MaterialValue> MaterialValues(
 		     {}});
 	if (material.alphaMode == fastgltf::AlphaMode::Blend)
 		values.push_back({kAlphaBlend, {kBlends, kUnused, kUnused, kUnused}, {}, {}});
+
+	// A cutoff of 0 passes every pixel, as OPAQUE does, which is the program's default.
+	if (material.alphaMode == fastgltf::AlphaMode::Mask && material.alphaCutoff != 0.0f)
+		values.push_back(
+		    {kAlphaTest,
+		     {std::min(material.alphaCutoff, kMostCutoff), kUnused, kUnused, kUnused},
+		     {},
+		     {}});
+	if (material.doubleSided)
+		values.push_back({kDoubleSided, {kBothFaces, kUnused, kUnused, kUnused}, {}, {}});
 	return values;
 }
 

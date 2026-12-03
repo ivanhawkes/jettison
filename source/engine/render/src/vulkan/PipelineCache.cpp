@@ -123,8 +123,9 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	const RenderState &state = key.state;
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 
-	// A depth-only pass writes no colour, and a program for it has no fragment stage to load. A
-	// meshlet program's task and mesh stages stand where the vertex stage would.
+	// A depth-only pass writes no colour, and a program for it has no fragment stage to load unless it
+	// tests what it draws, as an alpha-tested cascade's does. A meshlet program's task and mesh stages
+	// stand where the vertex stage would.
 	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
 	const bool meshlets = state.vertices == VertexLayout::Meshlets;
 	std::vector<std::pair<VkShaderStageFlagBits, VkShaderModule>> modules;
@@ -139,7 +140,7 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 		}
 		else
 			load(key.program, ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
-		if (!depthOnly)
+		if (!depthOnly || m_files.Has(key.program, ShaderStage::Fragment))
 			load(key.program, ShaderStage::Fragment, VK_SHADER_STAGE_FRAGMENT_BIT);
 	}
 	catch (...)
@@ -228,6 +229,7 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	VkPipelineMultisampleStateCreateInfo multisampling{};
 	multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
 	multisampling.rasterizationSamples = state.samples;
+	multisampling.alphaToCoverageEnable = state.alphaToCoverage ? VK_TRUE : VK_FALSE;
 
 	VkPipelineDepthStencilStateCreateInfo depthStencil{};
 	depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;

@@ -659,9 +659,10 @@ class Renderer
 
 	void RecordDepthPrepass(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
-	// The batches' vertex stages alone: the shadow cascades and the depth prepass, which bind no
-	// material, an indexed batch with the indexed pipeline and a meshlet batch with the meshlet one;
-	// culled against the view given (frame.glsl's meshletViews).
+	// The batches' depth: the shadow cascades and the depth prepass, an indexed batch with the indexed
+	// pipeline and a meshlet batch with the meshlet one, but a primitive whose material has its own
+	// (MaterialBinding's prepassPipeline, meshletPrepassPipeline and shadowPipeline); culled against
+	// the view given (frame.glsl's meshletViews), view 0 the camera's.
 	void RecordDepthBatches(
 	    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade,
 	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const;
@@ -915,6 +916,10 @@ class Renderer
 
 	// Whether each draw is drawn by meshlets this frame (WriteInstances).
 	std::vector<bool> m_drawMeshlets;
+
+	// Each draw by meshlets with a double-sided material, which culls none of its meshlets by their
+	// cones.
+	std::vector<bool> m_drawBothFaces;
 
 	// Each draw's key (its entity and part, DrawKey), the level it wanted and when it was first drawn,
 	// this frame and last, by the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps

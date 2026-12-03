@@ -137,13 +137,16 @@ MaterialCache::MaterialCache(
 
 void MaterialCache::Init(
     VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, const RenderState &sceneState,
-    const RenderState &transparentState, const RenderState &refractiveState, bool meshlets)
+    const RenderState &transparentState, const RenderState &refractiveState,
+    const RenderState &prepassState, const RenderState &shadowState, bool meshlets)
 {
 	m_sceneLayout = sceneLayout;
 	m_meshlets = meshlets;
 	m_sceneState = sceneState;
 	m_transparentState = transparentState;
 	m_refractiveState = refractiveState;
+	m_prepassState = prepassState;
+	m_shadowState = shadowState;
 	m_transcodeTarget =
 	    m_pDeviceContext->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8;
 	Core::Log(
@@ -428,19 +431,45 @@ MaterialCache::Binding MaterialCache::Pipelines(
     const std::string &name, const ProgramDefinition &definition, std::uint32_t variants)
 {
 	const ProgramBlend blend = BlendOf(definition, variants);
+	const bool masked = blend == ProgramBlend::Masked;
 	Binding binding;
-	binding.transparent = blend != ProgramBlend::Opaque;
+	binding.transparent = blend == ProgramBlend::Transparent || blend == ProgramBlend::Refractive;
 	binding.refractive = ReadsOpaqueCopy(definition, variants);
 	binding.fades = definition.fades;
-	const RenderState &state = blend == ProgramBlend::Refractive ? m_refractiveState
-	                           : binding.transparent             ? m_transparentState
-	                                                             : m_sceneState;
+	binding.doubleSided = DoubleSided(definition, variants);
+	RenderState state = blend == ProgramBlend::Refractive ? m_refractiveState
+	                    : binding.transparent             ? m_transparentState
+	                                                      : m_sceneState;
+	if (binding.doubleSided)
+		state.cullMode = VK_CULL_MODE_NONE;
+	state.alphaToCoverage = masked;
 	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
-	if (!binding.transparent && m_meshlets && m_pipelines.HasMeshStage(name))
+	if (binding.transparent)
+		return binding;
+	RenderState prepass = m_prepassState;
+	prepass.cullMode = state.cullMode;
+
+	// shortcut: an alpha-tested material is drawn indexed, its draws off the meshlet path; a meshlet
+	// variant of the masked programs would take foliage there (docs/characters.md, J59).
+	if (masked)
 	{
-		RenderState meshlets = m_sceneState;
+		prepass.alphaToCoverage = true;
+		binding.prepassPipeline = m_pipelines.Get({"depth_prepass_masked", prepass, m_sceneLayout});
+		binding.shadowPipeline = m_pipelines.Get({"shadow_depth_masked", m_shadowState, m_sceneLayout});
+		return binding;
+	}
+	if (binding.doubleSided)
+		binding.prepassPipeline = m_pipelines.Get({"depth_prepass", prepass, m_sceneLayout});
+	if (m_meshlets && m_pipelines.HasMeshStage(name))
+	{
+		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
 		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, variants});
+		if (binding.doubleSided)
+		{
+			prepass.vertices = VertexLayout::Meshlets;
+			binding.meshletPrepassPipeline = m_pipelines.Get({"depth_prepass", prepass, m_sceneLayout});
+		}
 	}
 	return binding;
 }
@@ -545,11 +574,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.textures = textures;
 			material.resolved = std::move(resolved);
 			material.bound.clear();
-			material.pipeline = pipelines.pipeline;
-			material.meshletPipeline = pipelines.meshletPipeline;
-			material.transparent = pipelines.transparent;
-			material.refractive = pipelines.refractive;
-			material.fades = pipelines.fades;
+			material.pipelines = pipelines;
 			material.streams = program.definition.streams;
 		}
 		catch (const std::exception &error)
@@ -581,11 +606,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			slots[slot] = SlotWord(*m_resources.TryGet(texture));
 	}
 	material.slots = slots;
-	material.binding.pipeline = material.pipeline;
-	material.binding.meshletPipeline = material.meshletPipeline;
-	material.binding.transparent = material.transparent;
-	material.binding.refractive = material.refractive;
-	material.binding.fades = material.fades;
+	material.binding = material.pipelines;
 	return true;
 }
 
@@ -655,9 +676,10 @@ void MaterialCache::EnsureModel(
 				primitiveSets.texCoordMask = 1u << texCoords;
 			}
 		}
-		material.binding = {
-		    m_pDefaultProgram->pipeline, static_cast<std::uint32_t>(parameters.size()), false,
-		    m_pDefaultProgram->meshletPipeline};
+		material.binding = {};
+		material.binding.pipeline = m_pDefaultProgram->pipeline;
+		material.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
+		material.binding.meshletPipeline = m_pDefaultProgram->meshletPipeline;
 		material.binding.fades = m_pDefaultProgram->definition.fades;
 		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}

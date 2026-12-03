@@ -1358,10 +1358,10 @@ void Renderer::CreatePipelines()
 
 	// What a transparent program draws with (ProgramBlend::Transparent), after the sky: tested
 	// against the opaque surfaces' depth and writing none, so what is behind it is still drawn and
-	// blended; both faces, so a canopy is seen from inside; and what it adds and what it lets through
-	// by colour (BlendMode::Transmissive).
+	// blended; its back faces culled, as an opaque surface's are, unless its material is double-sided
+	// (Render::DoubleSided), as glass is, so a canopy is seen from inside; and what it adds and what it
+	// lets through by colour (BlendMode::Transmissive).
 	RenderState transparent = base;
-	transparent.cullMode = VK_CULL_MODE_NONE;
 	transparent.depthWrite = false;
 	transparent.blend = BlendMode::Transmissive;
 
@@ -1370,12 +1370,6 @@ void Renderer::CreatePipelines()
 	// culled, so a closed shape is seen through its front alone.
 	RenderState refractive = base;
 	refractive.depthWrite = false;
-
-	// Every scene program is built against the mesh layout and one of these states, by the material
-	// cache: the default program here, the ones materials name when a material first draws.
-	m_pMaterials->Init(m_textureSetLayout, m_meshLayout, mesh, transparent, refractive, m_meshlets);
-	m_pMaterials->SetTextureBudget(m_textureBudget);
-	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
 
 	// The sky is drawn after the surfaces, at the far end of the reversed-Z range, where nothing
 	// covered the depth buffer's clear; it writes no depth, so the lines drawn after it are tested
@@ -1440,9 +1434,19 @@ void Renderer::CreatePipelines()
 		m_meshletPrepassPipeline = m_pPipelines->Get({"depth_prepass", meshletPrepass, m_meshLayout});
 	}
 
-	// The particles: their quads generated from the vertex index, on the transparent draws' terms.
+	// Every scene program is built against the mesh layout and one of these states, by the material
+	// cache: the default program here, the ones materials name when a material first draws; and an
+	// alpha-tested or double-sided material's own prepass and cascades against theirs.
+	m_pMaterials->Init(
+	    m_textureSetLayout, m_meshLayout, mesh, transparent, refractive, prepass, shadow, m_meshlets);
+	m_pMaterials->SetTextureBudget(m_textureBudget);
+	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
+
+	// The particles: their quads generated from the vertex index, on the transparent draws' terms but
+	// for their faces, which turn whichever way.
 	RenderState particle = transparent;
 	particle.vertices = VertexLayout::None;
+	particle.cullMode = VK_CULL_MODE_NONE;
 	m_particlePipeline = m_pPipelines->Get({"particle", particle, m_meshLayout});
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
@@ -2350,6 +2354,20 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				return false;
 		return true;
 	};
+
+	// Whether a draw by meshlets has a double-sided material, whose back faces its meshlets' cones
+	// would cull.
+	const auto bothFaces = [&](std::size_t drawIndex)
+	{
+		const SceneDrawCommand &draw = draws[drawIndex];
+		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+			return material->doubleSided;
+		const ModelLod &finest = draw.model->m_lods.front();
+		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			if (m_pMaterials->Ensure(*draw.model, draw.model->MaterialPrimitive(index)).doubleSided)
+				return true;
+		return false;
+	};
 	// What each draw is, found on the workers, which only read: its passes (a model's own materials
 	// are looked up a primitive at a time), whether it goes by meshlets, what the view makes of it, and
 	// the cascades it casts into, a bit each. The lists below are then built from them in draw order.
@@ -2363,6 +2381,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	};
 	std::vector<Passes> drawPasses(draws.size());
 	std::vector<std::uint8_t> meshlets(draws.size(), 0);
+	std::vector<std::uint8_t> twoSided(draws.size(), 0);
 	std::vector<Seen> seen(draws.size(), Seen::NotDrawn);
 	std::vector<std::uint8_t> casts(draws.size(), 0);
 	m_workers.ParallelFor(
@@ -2375,6 +2394,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    if (draw.model == nullptr || draw.model->m_lods.empty())
 				    continue;
 			    meshlets[drawIndex] = byMeshlets(drawIndex) ? 1 : 0;
+			    twoSided[drawIndex] = meshlets[drawIndex] != 0 && bothFaces(drawIndex) ? 1 : 0;
 			    const Passes passes = passesOf(drawIndex);
 			    drawPasses[drawIndex] = passes;
 
@@ -2402,10 +2422,12 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		    }
 	    });
 	m_drawMeshlets.assign(draws.size(), false);
+	m_drawBothFaces.assign(draws.size(), false);
 	m_drawCutFades.assign(draws.size(), 1.0f);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		m_drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
+		m_drawBothFaces[drawIndex] = twoSided[drawIndex] != 0;
 
 		// A draw by meshlets cross-fades its model's cut as pages come, where its materials dither.
 		// Its indexed levels' cross-fade, which a model drawn both ways may have under way, is not its.
@@ -2535,8 +2557,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const SceneDrawCommand &draw = draws[drawIndex];
 			const Passes passes = drawPasses[drawIndex];
 			inputs.push_back(
-			    {{draw.model, lodOf(drawIndex), nullptr, 0, split(passes, BatchPrimitives::Opaque),
-			      m_drawMeshlets[drawIndex]},
+			    {{draw.model, lodOf(drawIndex), m_drawMaterials[drawIndex], 0,
+			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
 		}
@@ -2679,6 +2701,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), range.to);
 			    packed.fadeFrom = range.from;
 			    packed.cutFade = m_drawCutFades[drawIndex];
+
+			    // A cone sign of none culls no meshlet by its cone, so a double-sided material's back
+			    // faces are drawn.
+			    if (m_drawBothFaces[drawIndex])
+				    packed.meshlet.y = 0.0f;
 		    }
 	    });
 	PlanMeshletCheck(frame);
@@ -3449,32 +3476,14 @@ void Renderer::RecordDepthBatches(
     VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade,
     VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const
 {
-	const DrawPushConstants pushConstants{0u, cascade};
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 	for (const DrawBatch &batch : batches)
 	{
 		const Model &model = *batch.key.model;
 		const ModelLod &lod = model.m_lods[batch.key.lod];
-		if (const VkPipeline pipeline = batch.key.meshlets ? meshlets : indexed;
-		    pipeline != boundPipeline)
-		{
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-			boundPipeline = pipeline;
-		}
-		if (batch.key.meshlets)
-		{
-			for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
-				if (Records(batch.key, lod.firstPrimitive + index))
-					RecordMeshlets(
-					    commandBuffer, batch, lod.firstPrimitive + index, 0, cascade, view, view != 0);
-			continue;
-		}
-
-		// A meshlet batch's push constants may have replaced the draw's.
-		vkCmdPushConstants(
-		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
-		if (&model != boundModel)
+		const auto *pNamed = static_cast<const MaterialBinding *>(batch.key.material);
+		if (&model != boundModel && !batch.key.meshlets)
 		{
 			const VkDeviceSize offset = 0;
 			vkCmdBindVertexBuffers(commandBuffer, 0, 1, &model.m_vertexBuffer.handle, &offset);
@@ -3483,9 +3492,42 @@ void Renderer::RecordDepthBatches(
 		}
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
-			if (!Records(batch.key, lod.firstPrimitive + index))
+			const std::uint32_t primitiveIndex = lod.firstPrimitive + index;
+			const MaterialBinding material =
+			    pNamed != nullptr
+			        ? *pNamed
+			        : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
+			if (batch.key.primitives != BatchPrimitives::All &&
+			    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
 				continue;
-			const ModelPrimitive &primitive = model.m_primitives[lod.firstPrimitive + index];
+
+			// The renderer's own, but for an alpha-tested or double-sided material's (MaterialBinding).
+			VkPipeline pipeline = view != 0            ? material.shadowPipeline
+			                      : batch.key.meshlets ? material.meshletPrepassPipeline
+			                                           : material.prepassPipeline;
+			if (pipeline == VK_NULL_HANDLE)
+				pipeline = batch.key.meshlets ? meshlets : indexed;
+			if (pipeline != boundPipeline)
+			{
+				vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+				boundPipeline = pipeline;
+			}
+			if (batch.key.meshlets)
+			{
+				RecordMeshlets(
+				    commandBuffer, batch, primitiveIndex, material.parameterOffset, cascade, view,
+				    view != 0);
+				continue;
+			}
+
+			// A meshlet batch's push constants may have replaced the draw's; an alpha-tested material's
+			// programs read its block and the model's sets.
+			const DrawPushConstants pushConstants{
+			    material.parameterOffset, cascade, model.m_streamAddress};
+			vkCmdPushConstants(
+			    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants),
+			    &pushConstants);
+			const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
 			vkCmdDrawIndexed(
 			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
 			    batch.firstInstance);
@@ -3567,12 +3609,14 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 		{
 			vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 			vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-			// The shadow program reads the frame set alone: the cascades' matrices, the instances and
-			// the skin palette. The texture table is not bound, since it has no fragment stage to read
-			// it.
+			// The shadow program reads the frame set: the cascades' matrices, the instances and the
+			// skin palette; an alpha-tested material's reads its base colour through the texture table
+			// too.
+			const std::array<VkDescriptorSet, 2> sceneSets{
+			    frame.frameSet, m_pMaterials->GetTextureSet()};
 			vkCmdBindDescriptorSets(
-			    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0, 1, &frame.frameSet, 0,
-			    nullptr);
+			    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+			    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 			RecordDepthBatches(
 			    commandBuffer, m_shadowBatches[cascade], cascade, m_shadowPipeline,
 			    m_meshletShadowPipeline, 1 + cascade);
@@ -3623,9 +3667,10 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 
 	vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
+	const std::array<VkDescriptorSet, 2> sceneSets{frame.frameSet, m_pMaterials->GetTextureSet()};
 	vkCmdBindDescriptorSets(
-	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0, 1, &frame.frameSet, 0,
-	    nullptr);
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 	RecordDepthBatches(commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0);
 	vkCmdEndRendering(commandBuffer);
 }

@@ -54,7 +54,7 @@ enum class BlendMode
 // rasteriser, the depth test, blending, and the attachments dynamic rendering will give it.
 // Viewport and scissor are dynamic state, so no pipeline depends on the window's size and a
 // resize rebuilds none of them. A state with no colour format is depth only, and its program is a
-// vertex stage alone.
+// vertex stage alone unless it has a fragment stage, as an alpha-tested cascade's has.
 struct RenderState
 {
 	VertexLayout vertices{VertexLayout::Mesh};
@@ -95,6 +95,10 @@ struct RenderState
 	// attached.
 	VkFormat stencilFormat{VK_FORMAT_UNDEFINED};
 	VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
+
+	// The fragment stage's first output's alpha is its coverage of the pixel's samples, as an
+	// alpha-tested surface's is (docs/rendering.md, "Alpha-tested materials").
+	bool alphaToCoverage{false};
 
 	friend auto operator<=>(const RenderState &, const RenderState &) = default;
 };

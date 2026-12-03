@@ -20,7 +20,9 @@
 // Built as shadow_depth with SHADOW_DEPTH, the sun's shadow pass: the same position, deformed the
 // same way, into the cascade the draw names, with no fragment stage. Built as depth_prepass with
 // DEPTH_PREPASS, the opaque depth prepass: the same position into the view, and for its fragment
-// stage (depth_prepass.frag) the view-space normal and the object's ID.
+// stage (depth_prepass.frag) the view-space normal and the object's ID. Each built with ALPHA_TEST too,
+// as shadow_depth_masked and depth_prepass_masked, for an alpha-tested material, whose fragment stage
+// reads its base colour's alpha through the sets and colour the lit stages are given.
 #if defined(SHADOW_DEPTH) || defined(DEPTH_PREPASS)
 #define DEPTH_ONLY
 #endif
@@ -41,7 +43,7 @@ invariant gl_Position;
 // colour is the material's colour set's with its alpha, white for none; the texture coordinate sets are the ones the
 // material's slots read, fetched from the model's streams, two to a vec4 and zeros for the rest
 // (mesh_tex_coords.glsl).
-#if !defined(DEPTH_ONLY) && !defined(PLANET)
+#if (!defined(DEPTH_ONLY) || defined(ALPHA_TEST)) && !defined(PLANET)
 #define PULLS_SETS
 layout(location = 0) out vec4 fragColor PER_VERTEX;
 layout(location = 10) out vec4 fragTexCoordSets PER_VERTEX[4];
@@ -71,7 +73,7 @@ layout(location = 4) out vec3 fragObjectPosition PER_VERTEX;
 layout(location = 5) out vec3 fragObjectNormal PER_VERTEX;
 #endif
 #ifdef DEPTH_PREPASS
-layout(location = 0) out vec3 fragViewNormal PER_VERTEX;
+layout(location = 2) out vec3 fragViewNormal PER_VERTEX;
 layout(location = 1) flat out uint fragObject PER_VERTEX;
 #endif
 #ifdef PLANET

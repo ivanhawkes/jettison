@@ -801,6 +801,21 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   would come to none: the eye's two overlays over a frame-wide eye cost 0.626 ms lit and 0.177 ms so
   on the 5060 Ti. [Transparency](rendering-effects.md#transparency)
 
+- **glTF's `MASK` is a masked blend by alpha to coverage; `doubleSided` is glTF's** (2026-12-03,
+  J59a). A masked material is `mesh`'s `alphaTest` variant, drawn with the opaque surfaces by alpha
+  to coverage while MSAA is on (a dither under temporal AA from J49), its alpha sharpened to the
+  cutoff over a pixel; the depth prepass and the cascades draw it by programs of their own that compute
+  the same coverage, rather than leaving it out of the prepass, so the ambient occlusion and the
+  outlines see the cards. Back faces are culled by material, opaque and blended alike, and drawn where
+  glTF's `doubleSided` says, as the specification has it, though Blender writes it for every material
+  whose Backface Culling is off, its default: such a model is double-sided unless its material or its
+  library file says otherwise (the conservative reading of the format, recorded for the user). Two
+  choices kept narrow: a refractive material's back faces stay culled whatever it says, since what it
+  lets through is read from the opaque copy; and a masked material is drawn indexed, off the meshlet
+  path, until foliage or the cost of a groom asks for masked meshlet programs (J59b). A double-sided
+  draw by meshlets culls none by their cones. [Alpha-tested
+  materials](rendering.md#alpha-tested-materials)
+
 - **Ambient occlusion is off on a CPU device by default** (2026-11-13). It runs the depth prepass,
   which on lavapipe took a test frame from 44.2 ms to 53 ms against a 50 ms budget; hardware has it
   on. The smoke test and the reference views therefore draw without it, except the post chain's

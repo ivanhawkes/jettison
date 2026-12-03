@@ -570,6 +570,7 @@ void CheckMaterials(const fastgltf::Asset &asset, const std::string &name)
 			check(
 			    "a normal map's scale", static_cast<float>(material.normalTexture->scale), -kAny, kAny);
 		check("emissiveStrength", material.emissiveStrength, 0.0f, kAny);
+		check("alphaCutoff", material.alphaCutoff, 0.0f, kAny);
 		if (material.ior != 0.0f)
 			check("ior", material.ior, kLeastIor, kAny);
 		if (const auto &specular = material.specular)

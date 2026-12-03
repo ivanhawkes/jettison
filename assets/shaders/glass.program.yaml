@@ -10,6 +10,8 @@ fades: true
 # ProgramDefinition::streams).
 streams: true
 blend: Transparent
+# Both faces, so a canopy is seen from inside.
+doubleSided: true
 parameters:
   # rgb: the share of the light behind it that it lets through at normal incidence, by colour, before
   # what its surface reflects; a: unused.

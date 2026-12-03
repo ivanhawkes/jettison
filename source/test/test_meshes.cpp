@@ -33,8 +33,8 @@
 // has a second set, its trim, which its cook settings name (station-panel.glb.yaml). Beside them, the
 // characters' jointed figure: three meshes, two skins and a clip, and a face of ARKit's 52 shapes and a
 // clip of their weights (docs/characters.md), a window of an opaque frame and a glass pane in one
-// mesh, the material balls' sphere, an eye with its lids and its blended overlays, and a blended sheet
-// whose colour set's alpha fades across it. The same
+// mesh, the material balls' sphere, an eye with its lids and its blended overlays, a blended sheet
+// whose colour set's alpha fades across it, and a tuft of alpha-tested hair cards. The same
 // bytes every run, in every build type: nothing random and nothing timed, and no contraction into FMAs
 // (source/test/CMakeLists.txt).
 
@@ -370,8 +370,11 @@ struct Surface
 	float metallic;
 	float roughness;
 
-	// Its alphaMode, which the cook carries into the library material (BLEND as alphaBlend).
+	// Its alphaMode, which the cook carries into the library material (BLEND as alphaBlend, MASK as
+	// alphaTest at the cutoff), and whether its back faces are drawn (doubleSided).
 	fastgltf::AlphaMode alphaMode{fastgltf::AlphaMode::Opaque};
+	float alphaCutoff{0.5f};
+	bool doubleSided{false};
 };
 
 constexpr Surface kRock{"asteroid-rock", {0.42f, 0.38f, 0.34f, 1.0f}, 0.0f, 0.9f};
@@ -493,6 +496,27 @@ constexpr std::string_view kFadePath = "models/props/fade-sheet.glb";
 constexpr float kFadeSize = 1.2f;
 
 constexpr Surface kFade{"blend-fade", {1.0f, 1.0f, 1.0f, 1.0f}, 0.0f, 0.5f, fastgltf::AlphaMode::Blend};
+
+// The hair cards (scene/hair-cards.yaml; docs/rendering.md, "Alpha-tested materials"): a tuft of cards
+// standing in a star about the vertical, each curving out as it rises, their strands painted in their
+// base colour's alpha (scripts/make-sample-textures.py), its material glTF's MASK at the default
+// cutoff and double-sided, as a groom's cards are. Metres; the texture's v runs from the root, at the
+// top of the image, to the tips.
+constexpr std::string_view kHairCardsPath = "models/characters/hair-cards.glb";
+
+constexpr int kHairCards = 6;
+
+constexpr float kHairCardWidth = 0.12f;
+
+constexpr float kHairCardHeight = 0.3f;
+
+// How far a card's tip curves out along its normal, the curve a parabola from the root.
+constexpr float kHairCardBend = 0.06f;
+
+constexpr int kHairCardRows = 8;
+
+constexpr Surface kHairCardSurface{
+    "hair-cards", {0.42f, 0.27f, 0.15f, 1.0f}, 0.0f, 0.5f, fastgltf::AlphaMode::Mask, 0.5f, true};
 
 struct Mesh
 {
@@ -1303,6 +1327,8 @@ struct GlbBuilder
 		material.pbrData.metallicFactor = surface.metallic;
 		material.pbrData.roughnessFactor = surface.roughness;
 		material.alphaMode = surface.alphaMode;
+		material.alphaCutoff = surface.alphaCutoff;
+		material.doubleSided = surface.doubleSided;
 		asset.materials.push_back(std::move(material));
 
 		fastgltf::Primitive primitive{};
@@ -1633,6 +1659,34 @@ std::vector<std::byte> WriteFadeSheet()
 	const std::size_t root = glb.AddNode("fade-sheet", glm::vec3{0.0f}, {});
 	glb.asset.nodes[root].meshIndex = 0;
 	return glb.Export(root, "fade-sheet");
+}
+
+
+std::vector<std::byte> WriteHairCards()
+{
+	GlbBuilder glb;
+	Mesh mesh;
+	for (int card = 0; card < kHairCards; ++card)
+	{
+		// Half a turn among them, so the cards, two-faced, make a star of twice as many fins.
+		const float yaw = kPi * static_cast<float>(card) / static_cast<float>(kHairCards);
+		const glm::vec3 across{std::cos(yaw), 0.0f, -std::sin(yaw)};
+		const glm::vec3 out{std::sin(yaw), 0.0f, std::cos(yaw)};
+		AddSheet(
+		    mesh, 1, kHairCardRows,
+		    [&](glm::vec2 at)
+		    {
+			    return across * ((at.x - 0.5f) * kHairCardWidth) +
+			           glm::vec3{0.0f, at.y * kHairCardHeight, 0.0f} +
+			           out * (kHairCardBend * at.y * at.y);
+		    });
+	}
+	const std::size_t texCoords =
+	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	glb.AddMesh(mesh, "hair-cards", kHairCardSurface).attributes.push_back({"TEXCOORD_0", texCoords});
+	const std::size_t root = glb.AddNode("hair-cards", glm::vec3{0.0f}, {});
+	glb.asset.nodes[root].meshIndex = 0;
+	return glb.Export(root, "hair-cards");
 }
 
 
@@ -2224,6 +2278,8 @@ int main(int argc, char **argv)
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kEyePath).string());
 		Core::WriteFileDurably(root / kFadePath, WriteFadeSheet());
 		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kFadePath).string());
+		Core::WriteFileDurably(root / kHairCardsPath, WriteHairCards());
+		Core::Log(Core::Severity::Info, kMeshes, "{}", (root / kHairCardsPath).string());
 	}
 	catch (const std::exception &error)
 	{

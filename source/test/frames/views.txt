@@ -171,6 +171,15 @@ skin-backlight --scene $CONTENT/scene/skin-backlight.yaml
 # painted, and the lids hide the eyeball's sides.
 eye --scene $CONTENT/scene/eye.yaml
 eye-angle --scene $CONTENT/scene/eye.yaml --run orbit|0.6|0.1|0.07|eye
+# The hair cards' bench (scene/hair-cards.yaml, J59a): the generated tuft's strands cut out of its
+# cards by their alpha (glTF's MASK) under alpha to coverage, lit by the sun from the front left, and
+# their cut-outs' shadow cast on the deck by the cascades. Then from behind, the cards' back faces
+# drawn and lit from their own side (doubleSided). Then the first view with the depth prepass, which
+# tests the alpha and covers the same samples: its reference is a copy of hair-cards.png, so the two
+# passes are held to the same cut-out to the byte.
+hair-cards --scene $CONTENT/scene/hair-cards.yaml
+hair-cards-back --scene $CONTENT/scene/hair-cards.yaml --run orbit|3.4|0.15|2.4|view
+hair-cards-prepass --scene $CONTENT/scene/hair-cards.yaml --depth-prepass
 # The principled BSDF's comparison bench (scene/principled.yaml): eight balls made in Blender, one a
 # lobe of its Principled BSDF, exported to glTF, under one sun and no sky, without bloom, which
 # Blender's render has none of. scripts/compare-principled.py compares this frame, ball by ball, with

@@ -258,3 +258,25 @@ def tear(u, v):
     taper = smooth(0.0, 0.15, u) * smooth(0.0, 0.15, 1 - u)
     return (1.0, 1.0, 1.0, 0.6 * taper * math.exp(-((v - 0.4) / 0.25) ** 2))
 png('eye-tear-line-color.png', painted(128, 32, tear))
+
+# The hair cards' base colour (source/test/test_meshes.cpp's hair cards; docs/rendering.md, "Alpha-tested
+# materials"), into source/test/content/textures/characters/hair-cards:
+#   cp hair-cards-color.png source/test/content/textures/characters/hair-cards/
+# Strands from their roots at the top of the image (v = 0) towards their tips, each waving, tapering and
+# ending at its own length; its alpha one inside it, falling to none across a texel at its edge, so the
+# cut-out's edge is the shader's to sharpen. The colour is darker at the roots.
+HAIR = 128
+random.seed(13)
+strands = [(random.uniform(0.08, 0.92), random.uniform(0.012, 0.03), random.uniform(0.7, 1.0),
+            random.uniform(0, 2 * math.pi), random.uniform(0.01, 0.03)) for _ in range(14)]
+def hair(u, v):
+    alpha = 0.0
+    for centre, width, length, phase, wave in strands:
+        if v > length:
+            continue
+        half = width * (1 - v / length)
+        distance = abs(u - centre - wave * math.sin(phase + 9 * v))
+        alpha = max(alpha, 1 - smooth(half - 0.5 / HAIR, half + 0.5 / HAIR, distance))
+    shade = 0.6 + 0.4 * v
+    return (0.42 * shade, 0.27 * shade, 0.15 * shade, alpha)
+png('hair-cards-color.png', painted(HAIR, HAIR, hair))

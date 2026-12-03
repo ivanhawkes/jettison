@@ -127,8 +127,11 @@ material eye '  - name: metallicRoughness
     value: [0.001, 0.0002, 0.0001, 1]' "$(slot baseColor eye-color; slot normal eye-normal)"
 material teeth '  - name: metallicRoughness
     value: [0, 0.3, 0, 0]' "$(slot baseColor teeth-color; slot normal teeth-normal)"
-# Blended until alpha-tested cards are built (J59).
-material eyelashes '  - name: alphaBlend
+# Cards cut out of the map's alpha (J59a), both faces drawn: a cutoff low enough to keep the lashes'
+# thinning tips, whose alpha falls well below a half.
+material eyelashes '  - name: alphaTest
+    value: [0.3, 0, 0, 0]
+  - name: doubleSided
     value: [1, 0, 0, 0]' "$(slot baseColor eyelashes-color)"
 # The eye's occlusion, a fifth of what is behind it covered in black, reflecting nothing: the test
 # content's eye-occlusion paints its alpha for its own eye's texture coordinates, which MetaHuman's

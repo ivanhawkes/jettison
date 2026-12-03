@@ -25,7 +25,8 @@ void RegisterTypes()
 		RegisterEnum<ProgramBlend>("Render.ProgramBlend")
 		    .Value<ProgramBlend::Opaque>("Opaque")
 		    .Value<ProgramBlend::Transparent>("Transparent")
-		    .Value<ProgramBlend::Refractive>("Refractive");
+		    .Value<ProgramBlend::Refractive>("Refractive")
+		    .Value<ProgramBlend::Masked>("Masked");
 		Scene::RegisterWave();
 		RegisterType<ProgramParameter>("Render.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
@@ -39,11 +40,13 @@ void RegisterTypes()
 		    .Field<&ProgramVariant::name>("name", Attribute::Saved)
 		    .Field<&ProgramVariant::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramVariant::textures>("textures", Attribute::Saved)
-		    .Field<&ProgramVariant::blend>("blend", Attribute::Saved);
+		    .Field<&ProgramVariant::blend>("blend", Attribute::Saved)
+		    .Field<&ProgramVariant::doubleSided>("doubleSided", Attribute::Saved);
 		RegisterType<ProgramDefinition>("Render.ProgramDefinition")
 		    .Field<&ProgramDefinition::blend>("blend", Attribute::Saved)
 		    .Field<&ProgramDefinition::fades>("fades", Attribute::Saved)
 		    .Field<&ProgramDefinition::streams>("streams", Attribute::Saved)
+		    .Field<&ProgramDefinition::doubleSided>("doubleSided", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
 		    .Field<&ProgramDefinition::variants>("variants", Attribute::Saved);
@@ -318,12 +321,36 @@ ResolvedMaterial ResolveMaterial(
 
 ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants)
 {
+	// Each blend's precedence: Transparent over Refractive over Masked over Opaque.
+	const auto rank = [](ProgramBlend blend)
+	{
+		switch (blend)
+		{
+			case ProgramBlend::Transparent: return 3;
+			case ProgramBlend::Refractive: return 2;
+			case ProgramBlend::Masked: return 1;
+			case ProgramBlend::Opaque: break;
+		}
+		return 0;
+	};
 	ProgramBlend blend = program.blend;
 	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
-		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend != ProgramBlend::Opaque &&
-		    blend != ProgramBlend::Transparent)
+		if ((variants & (1u << bit)) != 0 && rank(program.variants[bit].blend) > rank(blend))
 			blend = program.variants[bit].blend;
 	return blend;
+}
+
+
+bool DoubleSided(const ProgramDefinition &program, std::uint32_t variants)
+{
+	if (BlendOf(program, variants) == ProgramBlend::Refractive)
+		return false;
+	if (program.doubleSided)
+		return true;
+	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
+		if ((variants & (1u << bit)) != 0 && program.variants[bit].doubleSided)
+			return true;
+	return false;
 }
 
 

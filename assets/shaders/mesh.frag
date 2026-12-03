@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 
+#include "alpha_test.glsl"
 #include "draw.glsl"
 #include "eye.glsl"
 #include "fade_in.glsl"
@@ -85,12 +86,16 @@ const float kMinSkinFootprint = 1.0e-9;
 layout(constant_id = 0) const uint kVariants = 0u;
 
 // The variant after the opaque and transmissive lobes (mesh.program.yaml's sixth): the wrinkles, which
-// are no lobe; the skin after it is brdf.glsl's kLobeSkin. Then the eye and glTF's BLEND, no lobes
-// either.
+// are no lobe; the skin after it is brdf.glsl's kLobeSkin. Then the eye, glTF's BLEND, its MASK and its
+// doubleSided, no lobes either; the last is the pipeline's alone, since a back face is drawn only where
+// a material has it.
 const uint kVariantWrinkles = 1u << 5u;
 const uint kVariantEye = 1u << 7u;
 const uint kVariantAlphaBlend = 1u << 8u;
-const uint kVariantsNotLobes = kVariantWrinkles | kVariantEye | kVariantAlphaBlend;
+const uint kVariantAlphaTest = 1u << 9u;
+const uint kVariantDoubleSided = 1u << 10u;
+const uint kVariantsNotLobes =
+    kVariantWrinkles | kVariantEye | kVariantAlphaBlend | kVariantAlphaTest | kVariantDoubleSided;
 #endif
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
@@ -356,11 +361,26 @@ void main()
 		surface.roughness = sqrt(sqrt(min(alpha * alpha + wrinkles.kernel, 1.0)));
 	}
 #endif
+	// A back face, drawn where the material is double-sided (glTF's doubleSided), is lit from its own
+	// side: its normals turned over, the mapped one and the lobes' own alike.
+	if (!gl_FrontFacing)
+		normal = -normal;
 	Lobes lobes = NoLobes();
 #ifndef TRIPLANAR
 	lobes = PrincipledLobes(normal, surface.roughness);
 	lobes.skinWeight *= eye.sclera;
 	lobes.skinSoftening *= eye.sclera;
+	if (!gl_FrontFacing)
+	{
+		lobes.clearcoatNormal = -lobes.clearcoatNormal;
+		lobes.skinNormal = -lobes.skinNormal;
+	}
+
+	// glTF's MASK: the share of the samples the surface covers (alpha to coverage), taken with the
+	// whole quad, as the depth prepass takes it.
+	if ((kVariants & kVariantAlphaTest) != 0u)
+		albedo.a = MaskedCoverage(
+		    baseTexel, MaterialParameter(kBaseColor), fragColor, MaterialParameter(kAlphaTestCutoff).x);
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
 	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials"). A refractive or

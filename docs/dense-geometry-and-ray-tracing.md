@@ -514,8 +514,9 @@ flowchart TD
   level holds, the structure is refitted each frame. When it changes (a level-of-detail switch,
   damped by J37's hysteresis, or a budget step), the structure is rebuilt, since an update cannot
   change vertex or primitive counts. An instance drawn at rest uses its model's shared structure.
-- **Opaque rays, two kinds of query.** Transparent draws cast no shadow, and until hair cards
-  ([J59](roadmap.md#j59)) the engine has no alpha-tested geometry, so every ray is opaque. Hair's
+- **Opaque rays, two kinds of query.** Transparent draws cast no shadow, and the alpha-tested
+  materials of [J59a](rendering.md#alpha-tested-materials) are tested in the raster passes alone, so
+  every ray is opaque until J59's ray-query step ([J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries)). Their
   geometry is then flagged non-opaque, and the query loop tests a candidate's alpha before
   confirming it; ray queries need no any-hit shader for that. Shadow and occlusion
   rays ask only whether anything is hit, so they stop at the first

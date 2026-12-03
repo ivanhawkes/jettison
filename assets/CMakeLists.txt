@@ -38,6 +38,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/overlay.vert
 	shaders/overlay.frag
 	shaders/planet.frag
+	shaders/shadow_depth_masked.frag
 	shaders/sky.frag
 	shaders/skin_lut.frag
 	shaders/ssao.frag
@@ -63,6 +64,15 @@ jettison_compile_shader_variant(jettison_assets
 # for depth_prepass.frag.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass.vert DEFINES DEPTH_PREPASS)
+# The two for an alpha-tested material, which test its base colour's alpha (docs/rendering.md,
+# "Alpha-tested materials"): the vertex stage with the sets and colour, and the prepass's fragment stage
+# with the test; the cascade's fragment stage is shadow_depth_masked.frag.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth_masked.vert DEFINES SHADOW_DEPTH ALPHA_TEST)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_masked.vert DEFINES DEPTH_PREPASS ALPHA_TEST)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked.frag DEFINES ALPHA_TEST)
 # The meshlets' mesh stage, under each meshlet program's name with its vertex stage's variant
 # (meshlet.mesh); the task stage, meshlet.task, is every meshlet program's.
 jettison_compile_shader_variant(jettison_assets

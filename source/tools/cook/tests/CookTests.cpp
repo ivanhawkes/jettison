@@ -1501,10 +1501,29 @@ TEST_CASE("A glTF material's BLEND alpha mode is read into its library material 
 	    CookedLibrary{fixture.output / derived}.parameters.at("alphaBlend") ==
 	    std::vector<float>{1, 0, 0, 0});
 
-	// MASK is J59's, and gives nothing, as OPAQUE does: the material is the file's.
-	EditModel(fixture, R"("alphaMode":"BLEND",)", R"("alphaMode":"MASK",)");
+	// MASK gives alphaTest at its cutoff, glTF's 0.5 where none is given, and doubleSided gives
+	// doubleSided.
+	EditModel(fixture, R"("alphaMode":"BLEND",)", R"("alphaMode":"MASK","doubleSided":true,)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
+	const CookedLibrary masked{fixture.output / derived};
+	CHECK(masked.parameters.at("alphaTest") == std::vector<float>{0.5f, 0, 0, 0});
+	CHECK(masked.parameters.at("doubleSided") == std::vector<float>{1, 0, 0, 0});
+	CHECK_FALSE(masked.parameters.contains("alphaBlend"));
+	EditModel(fixture, R"("alphaMode":"MASK",)", R"("alphaMode":"MASK","alphaCutoff":0.25,)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(
+	    CookedLibrary{fixture.output / derived}.parameters.at("alphaTest") ==
+	    std::vector<float>{0.25f, 0, 0, 0});
+
+	// A cutoff of 0 passes everything, as OPAQUE does; one sided, the material is the file's.
+	EditModel(fixture, R"("alphaCutoff":0.25,"doubleSided":true,)", R"("alphaCutoff":0,)");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/panel.material.yaml");
+
+	// glTF's cutoff is not negative.
+	EditModel(fixture, R"("alphaCutoff":0,)", R"("alphaCutoff":-1,)");
+	CHECK_FALSE(fixture.Run().refusals.empty());
 }
 
 

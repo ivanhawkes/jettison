@@ -623,7 +623,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J56 | The character controller | | 2 to 3 weeks |
 | J58a | Skin | J37, J74's normal mapping | 1 week |
 | J58b | The eye material and its blended overlays | J58a | 1 to 2 weeks |
-| J59 | Hair cards and alpha-tested materials | J51 | 2 to 3 weeks |
+| J59 | Hair cards and alpha-tested materials (J59a done) | J51 | 2 to 3 weeks |
 | J60 | Two-bone IK and look-at, later | J53, J56 | 2 weeks |
 | J76 | A MetaHuman through the pipeline | J52a | 1 week |
 | J77 | Authored levels of detail | J76 | 1 to 2 weeks |
@@ -813,15 +813,43 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 ### J59. Hair cards and alpha-tested materials
 
-- **Delivers.**
-  - Alpha-tested variants of the prepass, opaque and cascade programs.
-  - Alpha to coverage under MSAA.
-  - Non-opaque geometry and the candidate test in the ray-query loop, when J42 has landed, or with it.
-  - The dither to replace alpha to coverage, built with [J49](roadmap.md#j49).
-- **Exit criterion.**
-  - Reference views of the generated hair cards, lit and shadowed by the cascades.
-  - With ray tracing on, their ray-traced shadow matching the cards' cut-outs.
-  - A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
+Four steps, planned on 2026-12-03; J59a is done. The approach is decided: alpha-tested cards with
+alpha to coverage while MSAA is on, a dither under temporal AA later; strands are out.
+
+#### J59a. Alpha-tested materials and doubleSided
+
+Done on 2026-12-03 ([history](history.md#j59a)).
+
+- **Delivers.** glTF's `MASK` and `alphaCutoff`, and its `doubleSided`, read by the cook into the
+  library material as `mesh`'s `alphaTest` and `doubleSided` variants; the alpha test in the
+  opaque pass by alpha to coverage, in the depth prepass covering the same samples, and in the
+  cascades; back faces culled by material for opaque and blended draws alike, a back face's normal
+  turned over; a double-sided draw by meshlets, and an alpha-tested one drawn indexed
+  ([alpha-tested materials](rendering.md#alpha-tested-materials)). Betty's lashes cut out
+  (`scripts/import-metahuman.sh`).
+- **Exit criterion.** Reference views of the generated hair cards, lit and shadowed by the cascades,
+  from the front and from behind, and with the depth prepass equal to the byte to the view without
+  it; the cook suite reads `MASK`, its cutoff and `doubleSided`; the render suite reads the variants
+  and the program's `doubleSided`; every other reference view unchanged or changed by the culling
+  alone.
+
+#### J59b. A MetaHuman's card hair
+
+- **Delivers.** A MetaHuman's groom as cards (its hair, brows and beard card meshes and their
+  textures, imported beside the head), drawn by J76's check; alpha-tested materials on the meshlet
+  path, if the cost of the cards drawn indexed asks for it; the cost on the 5060 Ti recorded.
+- **Exit criterion.** A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
+
+#### J59c. Alpha-tested geometry for ray queries
+
+- **Delivers.** Non-opaque geometry and the candidate test in the ray-query loop, when J42 has landed,
+  or with it.
+- **Exit criterion.** With ray tracing on, the cards' ray-traced shadow matching their cut-outs.
+
+#### J59d. The dither
+
+- **Delivers.** The dither to replace alpha to coverage, built with [J49](roadmap.md#j49).
+- **Exit criterion.** The hair cards' reference views under temporal AA, their edges stable in motion.
 
 ### J60. Two-bone IK and look-at, later
 
@@ -995,7 +1023,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 | [J43](history.md#j43) | J79 streams textures through its ranged reads, as J43 streams pages |
 | [J71](history.md#j71) | J79's finer mips arrive under its texture fade |
 | [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |
-| [Dense geometry](dense-geometry-and-ray-tracing.md) | Its "no alpha-tested geometry" holds until J59; its deforming meshes come from J51 |
+| [Dense geometry](dense-geometry-and-ray-tracing.md) | Its opaque rays hold until J59c; its deforming meshes come from J51 |
 
 ## Expected issues
 

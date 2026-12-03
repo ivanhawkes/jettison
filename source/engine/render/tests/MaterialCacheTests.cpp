@@ -142,7 +142,7 @@ struct ProbeLayouts
 		state.depthTest = false;
 		state.depthWrite = false;
 		state.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
-		materials.Init(textureLayout, layout, state, state, state, false);
+		materials.Init(textureLayout, layout, state, state, state, state, state, false);
 	}
 };
 } // namespace

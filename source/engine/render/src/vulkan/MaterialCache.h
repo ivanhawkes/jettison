@@ -130,6 +130,18 @@ struct MaterialBinding
 
 	// Its program fades (ProgramDefinition::fades).
 	bool fades{false};
+
+	// Its back faces are drawn (Render::DoubleSided), so a draw of it by meshlets culls none by their
+	// cones.
+	bool doubleSided{false};
+
+	// What the depth prepass and the cascades draw it with where it is not the renderer's own, which
+	// they are empty for: an alpha-tested material's programs, which test its alpha
+	// (depth_prepass_masked, shadow_depth_masked), and a double-sided one's prepass, both faces. An
+	// alpha-tested material has no meshlet variant, so its draws are indexed.
+	PipelineRef prepassPipeline;
+	PipelineRef meshletPrepassPipeline;
+	PipelineRef shadowPipeline;
 };
 
 // The materials on the device (docs/rendering.md): what a draw binds for its material, which is a
@@ -169,13 +181,15 @@ class MaterialCache
 	// The layouts and the render states are the renderer's: the opaque pass's for an opaque program,
 	// the transparent draws' for a transparent one and the refractive draws' for a refractive one
 	// (ProgramBlend), and the opaque pass's meshlet
-	// variant of an opaque one where the meshlet path is on (meshlets). Makes the texture
+	// variant of an opaque one where the meshlet path is on (meshlets); and the depth prepass's and
+	// the cascades', for an alpha-tested or double-sided material's own. Makes the texture
 	// table in the layout given. Registers the texture and material loaders, so a renderer is made
 	// once per resource manager. Reads the default program, which a missing asset tree fails here.
 	void Init(
 	    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout,
 	    const RenderState &sceneState, const RenderState &transparentState,
-	    const RenderState &refractiveState, bool meshlets);
+	    const RenderState &refractiveState, const RenderState &prepassState,
+	    const RenderState &shadowState, bool meshlets);
 
 	// Registers the texture and material loaders, as Init does, without its device objects or its
 	// programs: for a test of what loads through them, where a material's program does not build and
@@ -335,11 +349,10 @@ class MaterialCache
 		std::uint32_t programsRevision{0};
 		std::array<Resource::ResourceHandle<TextureResource>, kMaterialTextureSlots> textures{};
 		ResolvedMaterial resolved;
-		PipelineRef pipeline;
-		PipelineRef meshletPipeline;
-		bool transparent{false};
-		bool refractive{false};
-		bool fades{false};
+
+		// Its pipelines and what its program and variants make of it (Pipelines), which its binding
+		// takes once its textures are ready.
+		Binding pipelines;
 
 		// Its program's ProgramDefinition::streams.
 		bool streams{false};
@@ -454,6 +467,8 @@ class MaterialCache
 	RenderState m_sceneState;
 	RenderState m_transparentState;
 	RenderState m_refractiveState;
+	RenderState m_prepassState;
+	RenderState m_shadowState;
 	VkSampler m_sampler{VK_NULL_HANDLE};
 
 	// The empty-slot textures, by TextureFallback, which is also their element of the table.

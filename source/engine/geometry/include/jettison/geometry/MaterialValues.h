@@ -20,7 +20,8 @@ namespace Jettison::Geometry
 // the mesh program's defaults; its normalTexture and scale, and KHR_materials_emissive_strength, _ior,
 // _specular, _clearcoat, _sheen, _anisotropy, _transmission, _volume and _diffuse_transmission, and the
 // subsurface Blender's custom properties carry (GltfFile::Subsurface) as pre-integrated skin, and its
-// alphaMode BLEND as alphaBlend, as the parameters and texture slots of the mesh program
+// alphaMode BLEND as alphaBlend, MASK and its alphaCutoff as alphaTest, and doubleSided as doubleSided,
+// as the parameters and texture slots of the mesh program
 // (assets/shaders/mesh.program.yaml) and a material file (Render::MaterialDefinition) name them. Each
 // parameter is a vec4, its meaning listed with the program's descriptor; a value a material lacks is
 // the glTF specification's default, which is the program's too, so nothing is given for an extension
@@ -63,7 +64,8 @@ struct MaterialTextureUse
 // The parameters the material's core factors set where they are not the program's defaults, those its
 // extensions set, and its normal scale, in a fixed order; the skin its
 // subsurface sets, a radius by colour of Blender's radius times its scale and a share of its weight,
-// where its weight is above 0; and alphaBlend where its alphaMode is BLEND.
+// where its weight is above 0; alphaBlend where its alphaMode is BLEND; alphaTest, its cutoff, where it
+// is MASK; and doubleSided where it is.
 std::vector<MaterialValue> MaterialValues(
     const fastgltf::Material &material, const std::optional<MaterialSubsurface> &subsurface);
 

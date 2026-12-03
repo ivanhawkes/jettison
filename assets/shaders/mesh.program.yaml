@@ -94,6 +94,19 @@ parameters:
     default: [0, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # x: glTF's alphaCutoff for alphaMode MASK, the ALPHA_TEST variant's: the surface is opaque where the
+  # base colour's alpha reaches it and absent elsewhere. 0, the default, leaves every pixel, as glTF's
+  # OPAQUE does. The cook gives it from a glTF material's alphaMode and alphaCutoff.
+  - name: alphaTest
+    default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
+  # x: 1 for glTF's doubleSided, the DOUBLE_SIDED variant's: the back faces are drawn, lit from their
+  # own side. The cook gives it from a glTF material's doubleSided.
+  - name: doubleSided
+    default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White
@@ -200,3 +213,13 @@ variants:
   - name: alphaBlend
     parameters: [alphaBlend]
     blend: Transparent
+# glTF's MASK, mesh.frag's kVariantAlphaTest: drawn with the opaque surfaces where its alpha passes,
+# by alpha to coverage, and tested in the depth prepass and the cascades (docs/rendering.md,
+# "Alpha-tested materials").
+  - name: alphaTest
+    parameters: [alphaTest]
+    blend: Masked
+# glTF's doubleSided: the back faces drawn, which mesh.frag lights from their own side.
+  - name: doubleSided
+    parameters: [doubleSided]
+    doubleSided: true

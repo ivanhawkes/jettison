@@ -91,6 +91,15 @@ TEST_CASE("Material: a material and a program round-trip through the YAML archiv
 	CHECK(glass.blend == ProgramBlend::Transparent);
 	CHECK(ReadProgram(WriteProgram(glass), "again").blend == ProgramBlend::Transparent);
 	CHECK_THROWS_AS(ReadProgram(std::string{kProgram} + "blend: Murky\n", "murky"), FormatError);
+
+	// Left out, a program's back faces are culled; a double-sided one draws them, and keeps saying so.
+	CHECK_FALSE(program.doubleSided);
+	const ProgramDefinition canopy = ReadProgram(
+	    std::string{kProgram} + "blend: Transparent\ndoubleSided: true\n", "canopy.program.yaml");
+	CHECK(canopy.doubleSided);
+	CHECK(ReadProgram(WriteProgram(canopy), "again").doubleSided);
+	CHECK(DoubleSided(canopy, 0));
+	CHECK_FALSE(DoubleSided(program, 0));
 }
 
 
@@ -400,7 +409,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 19);
+	REQUIRE(defaults.parameters.size() == 21);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)

@@ -411,7 +411,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	contents << file.rdbuf();
 	const Jettison::Render::ProgramDefinition program =
 	    Jettison::Render::ReadProgram(contents.str(), "mesh");
-	REQUIRE(program.variants.size() == 9);
+	REQUIRE(program.variants.size() == 11);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -463,6 +463,26 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(ReadsOpaqueCopy(program, Glsl::kLobeTransmission));
 	CHECK_FALSE(ReadsOpaqueCopy(program, bit(8)));
 	CHECK_FALSE(ReadsOpaqueCopy(program, 0));
+
+	// Then glTF's MASK, mesh.frag's kVariantAlphaTest, by alpha_test.glsl's kAlphaTestCutoff, which
+	// makes a material masked, but under BLEND or transmission, whose alpha covers it already; and its
+	// doubleSided, kVariantDoubleSided, which draws the back faces, but a refractive material's.
+	CHECK(program.variants[9].name == "alphaTest");
+	CHECK(program.parameters.at(19).name == "alphaTest");
+	CHECK(program.parameters.at(0).name == "baseColor");
+	CHECK(program.textures.at(0).name == "baseColor");
+	CHECK(Jettison::Render::BlendOf(program, bit(9)) == ProgramBlend::Masked);
+	CHECK(Jettison::Render::BlendOf(program, bit(9) | bit(8)) == ProgramBlend::Transparent);
+	CHECK(
+	    Jettison::Render::BlendOf(program, bit(9) | Glsl::kLobeTransmission) ==
+	    ProgramBlend::Refractive);
+	using Jettison::Render::DoubleSided;
+	CHECK(program.variants[10].name == "doubleSided");
+	CHECK_FALSE(DoubleSided(program, 0));
+	CHECK_FALSE(DoubleSided(program, bit(8)));
+	CHECK(DoubleSided(program, bit(10)));
+	CHECK(DoubleSided(program, bit(10) | bit(8) | bit(9)));
+	CHECK_FALSE(DoubleSided(program, bit(10) | Glsl::kLobeTransmission));
 }
 
 
