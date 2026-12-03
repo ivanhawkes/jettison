@@ -237,7 +237,7 @@ on its own.
     weights. Which channel is which region is not named in the export: read from the channels'
     centroids, each family's regions fill its masks in their names' order from the first mask's red,
     `_L` before `_R` (`blink_L`, `blink_R`, `browsRaiseInner_L`, ...), its unused channels last.
-  - *The scheme.* `wrinkleMasks`' x to z are the masks each map reads, as bits, a mask readable by
+  - *The scheme.* `wrinkleMapMasks`' x to z are the masks each map reads, as bits, a mask readable by
     several maps; a mesh's regions are four for each mask a map reads, in the maps' order and each
     map's masks' (`Geometry::GltfFile::WrinkleRegions`), at most 48 (`kMaxWrinkleRegions`), an
     unnamed region (no drivers) a channel none uses. Ten mask slots and three colour slots
@@ -485,20 +485,22 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   table of which Unreal file becomes which: base colours as they are, normal maps' green flipped up,
   `SRMF`'s roughness and metallic into an `orm` with white occlusion; since J81g the wrinkle maps
   (green flipped too), the blood-flow colour maps and the masks, as PNGs, bound to the head's material
-  with its `wrinkleMasks`, and the head's 44 wrinkle regions in the `.metahuman.yaml`
+  with its `wrinkleMapMasks`, and the head's 44 wrinkle regions in the `.metahuman.yaml`
   ([wrinkle maps](#wrinkle-maps)). Not read: `SRMF`'s specular and fuzz. The skin takes the test content's
   scattering, and the eye's iris is 0.15 of its map. The export has no maps for the eye's overlays,
   which Unreal shades procedurally: the test content's `eye-occlusion`, painted for its own eye's
   texture coordinates, covered Betty's eyes black, so the shell takes a uniform fifth of black, and
   the eye edge keeps `eye-tear-line`. Everything is checked before anything is written: the manifest's
-  types, the maps and masks it must list (names compared whole, a newline in one is part of it), and
-  each folder, map, mask and DNA it leads to, which must be a file, or a folder, inside the export
-  once symlinks are followed (a `..` or a link out is refused), so a refused export leaves the source
-  tree as it was.
+  types, the maps and masks it must list (names compared whole), each path in it a relative one with
+  no control character, so a newline cannot be stripped from the name of the file copied, and no `..`
+  component, whatever it resolves to, and each folder, map, mask and DNA it leads to, which must be a
+  file, or a folder, inside the export once symlinks are followed (a link out is refused), so a
+  refused export leaves the source tree as it was.
 - **Unreal's values beside an export.** What Unreal keeps in `.uasset` files and its export leaves
   out is typed by hand into `<name>.unreal.yaml` beside `ExportManifest.json` (version 1), which the
   import reads if it is there. A value left empty (`~`) is not given, and the import keeps its default;
-  a key it does not know is refused, so a typo is not lost, and so is a value of the wrong type (a colour
+  a key it does not know is refused at each level of the map, so a typo is not lost and a key with a dot
+  in it is not the nested one, and so is a value of the wrong type (a colour
   is an array of three numbers, a distance a number above 0), each checked on its own whether or
   not the other is given. `subsurfaceProfile` is the head material's
   Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
@@ -542,7 +544,9 @@ controls.
 - **Driven each frame.** The scene's update loads a rigged model's rigs by its name, `<name>.body.rig`
   and then `<name>.head.rig` for `<name>.glb`, those of the two its mount has
   (`Resource::ResourceManager::Exists`), looking again when the model's rig has a new revision, as a recook
-  may add a rig or drop one (a model left with none is let go of its binding), and once they and the model's rig are in, binds them by name
+  may add a rig or drop one (a model left with none is let go of its binding), and at each resource
+  poll (`ResourceManager::ChangeChecks`), for a rig added or removed on its own, which no handle's file or
+  the model's rig shows; and once they and the model's rig are in, binds them by name
   to the rig of each entity drawing it (`Animation::BindControlRig`, `ControlRigComponent`): each
   control to its channel, each joint to the node of its name, each shape to every mesh node's of its
   name, each map to the wrinkle regions named for it; what either lacks is left out. Each frame, on the
@@ -552,7 +556,8 @@ controls.
   component's level, and sets its joints on the pose, its shapes' weights on the mesh nodes' and adds
   its maps' weights to their regions as a set value is; the game's shape weights then go over all
   ([wrinkle maps](#wrinkle-maps)). A character is the same to the bit whatever other characters do and
-  on whatever worker. A new revision of the model or a rig binds it again, keeping its level.
+  on whatever worker. A new revision of the model or a rig binds it again, keeping its level; until it does, a binding made
+  against the model's earlier revision, whose indices are that rig's, poses nothing.
 - **Controls in clips and from code.** A clip keys a control as a channel: a shape key named
   `ctrl.<control>` (`ctrl.CTRL_expressions.jawOpen`, `Geometry::kControlShapePrefix`) with no deltas,
   whose weight track glTF exports, and which the cook keeps without deltas as it does a wrinkle
