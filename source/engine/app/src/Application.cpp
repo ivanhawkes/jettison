@@ -1354,6 +1354,7 @@ void Application::InitRenderer()
 	options.meshlets = allowed(m_arguments.noMeshlets, kMeshletsKey);
 	options.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
 	options.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
+	options.uiStencil = m_arguments.uiStencil;
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
 	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
 

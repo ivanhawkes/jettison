@@ -327,9 +327,9 @@ class DeviceContext
 	// sun's shadow maps are. Throws when the device has none.
 	VkFormat FindShadowFormat();
 
-	// A format with a stencil to render into, the stencil alone where the device has it (S8_UINT),
-	// else one beside a depth. Throws when the device has none.
-	VkFormat FindStencilFormat();
+	// The UI stencil's format, as ChoosePaths chose it: the stencil alone where the device has it
+	// (S8_UINT), else one beside a depth, unless --ui-stencil forced another. After Init.
+	VkFormat FindStencilFormat() const;
 
 	// Every buffer and image the engine allocates goes through these, and through VMA: one
 	// allocator per device, sub-allocating from large blocks where vkAllocateMemory would make

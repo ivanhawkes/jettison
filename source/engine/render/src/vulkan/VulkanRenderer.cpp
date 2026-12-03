@@ -46,7 +46,8 @@ class VulkanRenderer final : public IRenderer
 		m_pDeviceContext->SetPathSettings(
 		    {.meshlets = m_options.meshlets,
 		     .rayTracing = m_options.rayTracing,
-		     .megaGeometry = m_options.megaGeometry});
+		     .megaGeometry = m_options.megaGeometry,
+		     .uiStencil = m_options.uiStencil});
 		m_pDeviceContext->Init();
 		if (m_options.requireDebugMessenger && !m_pDeviceContext->DebugUtilsActive())
 			throw std::runtime_error("Vulkan debug messenger is required for the smoke test");

@@ -10,6 +10,17 @@ struct VkPhysicalDevice_T;
 
 namespace Jettison::Render
 {
+// The formats a stencil attachment can have, in the order the UI's stencil prefers them: the stencil
+// alone, which is optional in Vulkan, then one beside a depth, of which the specification gives every
+// device at least one.
+enum class StencilFormat
+{
+	S8,
+	D24S8,
+	D32S8,
+};
+
+
 // What the device offers beyond what the engine requires of every device (DeviceContext::Unsuitable),
 // read once when the device is chosen, with no Vulkan type in it. Each optional path asks this
 // table and nothing else (docs/dense-geometry-and-ray-tracing.md, "Device capabilities and paths").
@@ -60,6 +71,12 @@ struct DeviceCapabilities
 	bool clusterAccelerationStructure{false};
 	std::uint32_t maxVerticesPerCluster{0};
 	std::uint32_t maxTrianglesPerCluster{0};
+
+	// Each StencilFormat as an attachment with optimal tiling: S8_UINT, D24_UNORM_S8_UINT and
+	// D32_SFLOAT_S8_UINT.
+	bool stencilS8{false};
+	bool stencilD24S8{false};
+	bool stencilD32S8{false};
 };
 
 // Asks the device what it offers. The device is at Vulkan 1.4, as the chosen one is.
@@ -73,6 +90,10 @@ struct PathSettings
 	bool meshlets{true};
 	bool rayTracing{true};
 	bool megaGeometry{true};
+
+	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
+	// device would not choose; empty for the first the device has.
+	std::string uiStencil{};
 };
 
 
@@ -96,9 +117,15 @@ struct DevicePaths
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain
 	// bottom-level structures without.
 	PathState megaGeometry;
+
+	// The game UI's clip mask's stencil, and why it is not the first StencilFormat, if it is not.
+	StencilFormat uiStencil{StencilFormat::S8};
+	std::string uiStencilWhy;
 };
 
-// Each path's state, from what the device offers and what the player allows.
+// Each path's state, from what the device offers and what the player allows. Throws
+// std::runtime_error for a forced UI stencil that names no format or one the device lacks, and for a
+// device with no stencil format, which the specification rules out.
 DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettings &settings);
 
 // The table and the paths as the lines the log carries at start-up, one fact or group to a line.

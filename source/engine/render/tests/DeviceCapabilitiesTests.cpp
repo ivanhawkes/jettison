@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,9 @@ DeviceCapabilities Lavapipe()
 	capabilities.taskShader = true;
 	capabilities.rayQuery = true;
 	capabilities.accelerationStructure = true;
+	capabilities.stencilS8 = true;
+	capabilities.stencilD24S8 = true;
+	capabilities.stencilD32S8 = true;
 	return capabilities;
 }
 
@@ -82,6 +86,36 @@ TEST_CASE("Device paths: a setting turns a path off that the device offers, and 
 }
 
 
+TEST_CASE("Device paths: the UI stencil is the stencil alone, else one beside a depth, unless forced")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	DevicePaths paths = ChoosePaths(capabilities, {});
+	CHECK(paths.uiStencil == StencilFormat::S8);
+	CHECK(paths.uiStencilWhy.empty());
+
+	capabilities.stencilS8 = false;
+	paths = ChoosePaths(capabilities, {});
+	CHECK(paths.uiStencil == StencilFormat::D24S8);
+	CHECK(paths.uiStencilWhy == "the device lacks S8_UINT");
+	capabilities.stencilD24S8 = false;
+	CHECK(ChoosePaths(capabilities, {}).uiStencil == StencilFormat::D32S8);
+
+	// A fallback forced on a device that would choose the stencil alone, so a run draws it.
+	paths = ChoosePaths(Lavapipe(), {.uiStencil = "d24"});
+	CHECK(paths.uiStencil == StencilFormat::D24S8);
+	CHECK(paths.uiStencilWhy == "forced (--ui-stencil d24)");
+	CHECK(ChoosePaths(Lavapipe(), {.uiStencil = "d32"}).uiStencil == StencilFormat::D32S8);
+
+	// A format the device lacks, or none, is refused rather than drawn with another.
+	CHECK_THROWS_WITH_AS(
+	    ChoosePaths(capabilities, {.uiStencil = "d24"}),
+	    "--ui-stencil d24: the device lacks D24_UNORM_S8_UINT as an attachment", std::runtime_error);
+	CHECK_THROWS_AS(ChoosePaths(Lavapipe(), {.uiStencil = "d16"}), std::runtime_error);
+	capabilities.stencilD32S8 = false;
+	CHECK_THROWS_AS(ChoosePaths(capabilities, {}), std::runtime_error);
+}
+
+
 TEST_CASE("Device capabilities: the log carries the version, the limits and each path")
 {
 	DeviceCapabilities capabilities = Lavapipe();
@@ -94,4 +128,10 @@ TEST_CASE("Device capabilities: the log carries the version, the limits and each
 	CHECK(Mentions(lines, "Path meshlets: on"));
 	CHECK(Mentions(lines, "Path ray tracing: off, turned off"));
 	CHECK(Mentions(lines, "Path mega geometry: off"));
+	CHECK(
+	    Mentions(lines, "Stencil formats: S8_UINT yes, D24_UNORM_S8_UINT yes, D32_SFLOAT_S8_UINT yes"));
+	CHECK(Mentions(lines, "UI stencil: S8_UINT"));
+	CHECK(Mentions(
+	    DescribeCapabilities(capabilities, ChoosePaths(capabilities, {.uiStencil = "d32"})),
+	    "UI stencil: D32_SFLOAT_S8_UINT, forced (--ui-stencil d32)"));
 }

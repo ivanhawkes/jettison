@@ -124,6 +124,10 @@ struct RendererOptions
 	bool rayTracing{true};
 	bool megaGeometry{true};
 
+	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
+	// device would not choose; empty for the first the device has. Init fails for one it lacks.
+	std::string uiStencil;
+
 	// A frame whose acquire finds the swapchain out of date is recreated until it draws, rather than
 	// retried once and skipped: for a fixed-step run, whose frames must not follow the display
 	// server's timing. Not for a window a user may be resizing, where it could keep recreating.

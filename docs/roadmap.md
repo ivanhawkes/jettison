@@ -263,7 +263,8 @@ post-processing](rendering-effects.md).
 Until then RmlUi's defaults draw nothing for them, and no screen uses them.
 
 - The UI stencil's `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` fallbacks tried on a device without
-  `S8_UINT`; only lavapipe, forced, has drawn them.
+  `S8_UINT`; lavapipe draws them forced (`--ui-stencil`), in the `clip-masks-d24` and `clip-masks-d32`
+  reference views.
 
 **What exists.** RmlUi's geometry, textures, scissor and transforms drawn through `Render::Overlay`;
 its clip masks, for overflow clipped by a rounded border or while transformed, through a stencil of

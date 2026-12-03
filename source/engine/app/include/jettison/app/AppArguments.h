@@ -77,6 +77,11 @@ struct AppArguments
 	bool noRayTracing{false};
 	bool noMegaGeometry{false};
 
+	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
+	// the device would not choose (Render::RendererOptions::uiStencil); empty for the renderer's
+	// choice.
+	std::string uiStencil;
+
 	// The meshlet page pool's slots (--meshlet-pool), 0 for the renderer's default: a small pool
 	// shows the streaming give way (Render::RendererOptions::meshletPoolSlots).
 	std::uint32_t meshletPoolSlots{0};

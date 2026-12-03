@@ -1673,7 +1673,10 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `bufferDeviceAddress`) and Mega Geometry (the cluster extension, and the ray tracing path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing` or `render.megaGeometry`
-  (`RendererOptions`). No path uses the table yet; the paths of
+  (`RendererOptions`). The table holds which stencil formats are attachments, and `ChoosePaths` gives
+  the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
+  has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
+  keep the fallbacks drawing. No other path uses the table yet; the paths of
   [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#device-capabilities-and-paths) will.
 - **`Swapchain`** prefers an sRGB format and owns its image views.
 - **`Renderer`** runs the pass list. The frame constants, skin palette, deformed vertices, light

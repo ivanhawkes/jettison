@@ -3,10 +3,12 @@
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <format>
 #include <initializer_list>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,6 +70,58 @@ std::string VersionText(std::uint32_t version)
 std::string PathText(std::string_view name, const PathState &state)
 {
 	return std::format("{}: {}", name, state.enabled ? "on" : "off, " + state.why);
+}
+
+
+// A stencil format as --ui-stencil names it, as Vulkan names it, and whether the device has it.
+struct StencilChoice
+{
+	StencilFormat format;
+	std::string_view flag;
+	std::string_view name;
+	bool offered;
+};
+
+
+// Every StencilFormat.
+constexpr std::size_t kStencilFormats = 3;
+
+
+// In StencilFormat's order of preference.
+std::array<StencilChoice, kStencilFormats> StencilChoices(const DeviceCapabilities &capabilities)
+{
+	return {{
+	    {StencilFormat::S8, "s8", "S8_UINT", capabilities.stencilS8},
+	    {StencilFormat::D24S8, "d24", "D24_UNORM_S8_UINT", capabilities.stencilD24S8},
+	    {StencilFormat::D32S8, "d32", "D32_SFLOAT_S8_UINT", capabilities.stencilD32S8},
+	}};
+}
+
+
+void ChooseUiStencil(
+    const DeviceCapabilities &capabilities, const std::string &forced, DevicePaths &paths)
+{
+	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(capabilities);
+	if (!forced.empty())
+	{
+		const auto found = std::ranges::find(choices, forced, &StencilChoice::flag);
+		if (found == choices.end())
+			throw std::runtime_error(
+			    std::format("--ui-stencil {}: not a stencil format (s8, d24 or d32)", forced));
+		if (!found->offered)
+			throw std::runtime_error(
+			    std::format(
+			        "--ui-stencil {}: the device lacks {} as an attachment", forced, found->name));
+		paths.uiStencil = found->format;
+		paths.uiStencilWhy = std::format("forced (--ui-stencil {})", forced);
+		return;
+	}
+	const auto found = std::ranges::find(choices, true, &StencilChoice::offered);
+	if (found == choices.end())
+		throw std::runtime_error("the device has no stencil format as an attachment");
+	paths.uiStencil = found->format;
+	if (found != choices.begin())
+		paths.uiStencilWhy = std::format("the device lacks {}", choices.front().name);
 }
 } // namespace
 
@@ -173,6 +227,16 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice_T *device)
 	capabilities.clusterAccelerationStructure = clusterFeatures.clusterAccelerationStructure == VK_TRUE;
 	capabilities.maxVerticesPerCluster = clusterProperties.maxVerticesPerCluster;
 	capabilities.maxTrianglesPerCluster = clusterProperties.maxTrianglesPerCluster;
+
+	const auto attachment = [device](VkFormat format)
+	{
+		VkFormatProperties properties{};
+		vkGetPhysicalDeviceFormatProperties(device, format, &properties);
+		return (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+	};
+	capabilities.stencilS8 = attachment(VK_FORMAT_S8_UINT);
+	capabilities.stencilD24S8 = attachment(VK_FORMAT_D24_UNORM_S8_UINT);
+	capabilities.stencilD32S8 = attachment(VK_FORMAT_D32_SFLOAT_S8_UINT);
 	return capabilities;
 }
 
@@ -200,6 +264,7 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    Lacking(
 	        {{"clusterAccelerationStructure", capabilities.clusterAccelerationStructure},
 	         {"the ray tracing path", paths.rayTracing.enabled}}));
+	ChooseUiStencil(capabilities, settings.uiStencil, paths);
 	return paths;
 }
 
@@ -246,6 +311,17 @@ std::vector<std::string> DescribeCapabilities(
 	lines.push_back("Path " + PathText("meshlets", paths.meshlets));
 	lines.push_back("Path " + PathText("ray tracing", paths.rayTracing));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
+
+	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);
+	lines.push_back(
+	    std::format(
+	        "Stencil formats: {} {}, {} {}, {} {}", choices[0].name, YesNo(choices[0].offered),
+	        choices[1].name, YesNo(choices[1].offered), choices[2].name, YesNo(choices[2].offered)));
+	const auto chosen = std::ranges::find(choices, paths.uiStencil, &StencilChoice::format);
+	lines.push_back(
+	    std::format(
+	        "UI stencil: {}{}", chosen->name,
+	        paths.uiStencilWhy.empty() ? "" : ", " + paths.uiStencilWhy));
 	return lines;
 }
 } // namespace Jettison::Render

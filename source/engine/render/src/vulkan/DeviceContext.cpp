@@ -833,13 +833,15 @@ VkFormat DeviceContext::FindShadowFormat()
 }
 
 
-VkFormat DeviceContext::FindStencilFormat()
+VkFormat DeviceContext::FindStencilFormat() const
 {
-	// S8_UINT is optional in Vulkan; the specification's required formats give every device one of
-	// the other two as an attachment.
-	return FindSupportedFormat(
-	    {VK_FORMAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT},
-	    VK_IMAGE_TILING_OPTIMAL, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+	switch (m_paths.uiStencil)
+	{
+		case StencilFormat::S8: return VK_FORMAT_S8_UINT;
+		case StencilFormat::D24S8: return VK_FORMAT_D24_UNORM_S8_UINT;
+		case StencilFormat::D32S8: return VK_FORMAT_D32_SFLOAT_S8_UINT;
+	}
+	return VK_FORMAT_UNDEFINED;
 }
 
 

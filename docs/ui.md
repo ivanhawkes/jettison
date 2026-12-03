@@ -189,9 +189,10 @@ clip mask where one cannot: an element with a rounded border, or a transformed o
 would be projected elsewhere. A transformed element is clipped by its mask only when content in its
 flow overflows it; an absolutely positioned child alone does not make it clip. The mask is a stencil
 the output pass holds for the UI alone (`ui-stencil`, single-sampled at the swapchain's size,
-`S8_UINT` where the device has it and a depth format's stencil where not), cleared to 0 as the pass
-begins. A mask draw (`Render::OverlayMask`) writes the stencil and no colour: `Set` clears it and
-writes 1 inside its geometry, `SetInverse` clears it to 1 and writes 0, and `Intersect` raises by
+`S8_UINT` where the device has it and a depth format's stencil where not, [chosen with the device's
+capabilities](rendering.md#the-device-and-its-capabilities)), cleared to 0 as the pass begins. A mask
+draw (`Render::OverlayMask`) writes the stencil and no colour: `Set` clears it and writes 1 inside
+its geometry, `SetInverse` clears it to 1 and writes 0, and `Intersect` raises by
 one what holds the current value inside its geometry, so each nested clip is a value higher. A draw
 under the mask is drawn where the stencil holds the value the last mask draw left, and the scissor
 still applies. The mask itself is written over the whole frame, not through the scissor: RmlUi keeps
