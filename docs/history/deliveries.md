@@ -87,8 +87,8 @@ its findings are answered, and J75's, first refused by Codex's safety filter, ra
 2026-12-03 (`gpt-6.2-sol` at high effort), their findings fixed in `7732fda9`, `41d8df75`,
 `4a712416` and `49882837`; J21, J22 and J23, pushed without a review, had one after: three rounds
 on 2026-12-03 (`gpt-6.2-sol` at medium effort), the first's findings fixed in `6a6fb69b` to `eaca2d45`,
-the second's in `54ce87a8` to `b04c1467`, and the third's seven left for the user to settle
-([waiting on you](../roadmap.md#waiting-on-you)); and the
+the second's in `54ce87a8` to `b04c1467`, and the third's settled by the user: six fixed in
+`e0e8efda` to `0cfc6a5f`, F4 (a pack edited in place with its time put back) recorded as a known limit; and the
 characters track's blend shapes, [J52](../roadmap.md#j52), four steps around animation authored in Blender and
 replayed under tag-based control, J52a, J52b and J52d done ([J52a](../history.md#j52a),
 [J52b](../history.md#j52b), [J52d](../history.md#j52d)). J75 and

@@ -56,14 +56,12 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **Betty's grooms as cards, for J59b.** Exported by `source/tools/unreal/export_grooms.py` into
   `~/projects/characters/betty/Grooms` ([J59b](characters.md#j59b-a-metahumans-card-hair)); her
   export holds none, so J59b waits on them.
-- **What J21–J23's cross-review left open** after its three rounds (2026-12-03,
-  `build/reviews/feature-base-j21-j23/round-3.md`): a pack edited in place with its time restored
-  still feeds a checked refill (F4), and its plain reads serve a pack Refresh refused (F22); a mounted
-  pack's path turned into a FIFO hangs Refresh (F21); a loose file's time past 2262 overflows its
-  conversion (F23); the circle of confusion is off at lenses far outside a camera's, f/1e-7 at exact
-  focus and f/2e-38 at infinity (F11); the compressed-sound memory test measures resident pages and
-  can fail with the right code (F24); and no gated frame draws depth of field or a sequence's grade
-  over a scene's fade (F25). Each to be fixed, or accepted as a known limit.
+- **Whether the `depth-of-field` reference view stays in the gate.** It differed from its reference
+  by 3 pixels once, on the first full run after it was captured, and matched in every one of the 19
+  runs since; no cause was found. Watching it means keeping that run's frame, diff and log when it
+  recurs. A related gap: the scene prefetch before a capture gives up after 5 s of wall time
+  (`kPrefetchSeconds`), so a loaded machine can capture a view with models still missing; counting
+  frames under `--frame-step` would close it.
 
 ## The backlog
 
