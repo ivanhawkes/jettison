@@ -59,7 +59,6 @@ void RegisterTypes()
 		    .Field<&ProgramDefinition::fades>("fades", Attribute::Saved)
 		    .Field<&ProgramDefinition::streams>("streams", Attribute::Saved)
 		    .Field<&ProgramDefinition::doubleSided>("doubleSided", Attribute::Saved)
-		    .Field<&ProgramDefinition::materialAnisotropy>("materialAnisotropy", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
 		    .Field<&ProgramDefinition::variants>("variants", Attribute::Saved);

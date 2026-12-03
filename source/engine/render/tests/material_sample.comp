@@ -1,0 +1,29 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+// The render suite's probe of how a material samples its textures (MaterialSampleTests.cpp): each
+// invocation samples the texture of the slot of its own index at the texture's centre, at the
+// derivatives given for it, through material.glsl, and writes what it read.
+
+#include "draw.glsl"
+#include "material.glsl"
+
+layout(local_size_x = 1) in;
+
+// Each slot's derivatives of the texture coordinates: along x in xy, along y in zw.
+layout(std430, set = 0, binding = 0) readonly buffer Derivatives
+{
+	vec4 derivatives[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer Samples
+{
+	vec4 samples[];
+};
+
+void main()
+{
+	uint slot = gl_GlobalInvocationID.x;
+	samples[slot] = MaterialTextureGrad(slot, vec2(0.5), derivatives[slot].xy, derivatives[slot].zw);
+}

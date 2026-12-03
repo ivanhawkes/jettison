@@ -271,9 +271,8 @@ class DeviceContext
 		return m_cpu;
 	}
 
-	// The most anisotropy the material sampler filters with (MaterialCache), which the material
-	// programs read to take its level for derivatives of their own (material.glsl):
-	// kMaterialAnisotropy, or 1 on a CPU, which takes each anisotropic tap in software.
+	// The most anisotropy the material sampler filters with (MaterialCache): kMaterialAnisotropy, or 1
+	// on a CPU, which takes each anisotropic tap in software.
 	float MaterialAnisotropy() const;
 
 	// What the chosen device offers, read once and logged when it was chosen, and which optional

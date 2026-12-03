@@ -94,28 +94,6 @@ std::optional<bool> TakesDerivatives(const std::vector<std::byte> &code, std::st
 }
 
 
-// A module without its debug instructions, as spirv-opt --strip-debug leaves it: OpSourceContinued
-// to OpLine (2 to 8), OpNoLine (317) and OpModuleProcessed (330).
-std::vector<std::byte> StripDebug(const std::vector<std::byte> &code)
-{
-	std::vector<std::uint32_t> words(code.size() / sizeof(std::uint32_t));
-	std::memcpy(words.data(), code.data(), words.size() * sizeof(std::uint32_t));
-	std::vector<std::uint32_t> kept(words.data(), words.data() + 5);
-	for (std::size_t index = 5; index < words.size();)
-	{
-		const std::uint32_t count = words[index] >> 16;
-		const std::uint32_t opcode = words[index] & 0xffff;
-		const bool debug = (opcode >= 2 && opcode <= 8) || opcode == 317 || opcode == 330;
-		if (!debug)
-			kept.insert(kept.end(), words.data() + index, words.data() + index + count);
-		index += count;
-	}
-	std::vector<std::byte> stripped(kept.size() * sizeof(std::uint32_t));
-	std::memcpy(stripped.data(), kept.data(), stripped.size());
-	return stripped;
-}
-
-
 struct Scratch
 {
 	Scratch()
@@ -282,49 +260,6 @@ TEST_CASE("Program files: a file that is not SPIR-V for its stage is refused, na
 	CHECK(programs.TakeChanged().empty());
 	CHECK(programs.TakeChanged().count("lamp") == 1);
 	CHECK(ErrorOf(programs, "lamp", ShaderStage::Fragment).empty());
-}
-
-
-TEST_CASE("Program files: a stage declares the material anisotropy by its id and type alone")
-{
-	// A module of one specialisation constant at an id, of a 32-bit float (22) or int (21), unnamed.
-	const auto constant = [](std::uint32_t id, std::uint32_t typeOpcode)
-	{
-		std::vector<std::uint32_t> words = Module(4);
-		words.insert(words.end(), {(4u << 16) | 71u, 10, 1, id});
-		if (typeOpcode == 22)
-			words.insert(words.end(), {(3u << 16) | 22u, 2, 32});
-		else
-			words.insert(words.end(), {(4u << 16) | 21u, 2, 32, 1});
-		words.insert(words.end(), {(4u << 16) | 50u, 2, 10, 7});
-		std::vector<std::byte> code(words.size() * sizeof(std::uint32_t));
-		std::memcpy(code.data(), words.data(), code.size());
-		return code;
-	};
-	CHECK(DeclaresFloatConstant(constant(1, 22), 1));
-
-	// A game's own constant at the id, an int, or a float at another id.
-	CHECK_FALSE(DeclaresFloatConstant(constant(1, 21), 1));
-	CHECK_FALSE(DeclaresFloatConstant(constant(2, 22), 1));
-	std::vector<std::byte> cut = constant(1, 22);
-	cut.resize(cut.size() - sizeof(std::uint32_t));
-	CHECK_FALSE(DeclaresFloatConstant(cut, 1));
-
-	// The engine's: planet's fragment stage reads it, with its debug names or stripped of them as an
-	// optimiser strips them (glslc -O, spirv-opt --strip-debug); the debug lines' does not.
-	const std::vector<std::byte> planet = ReadEngineShader("planet.frag.spv");
-	const std::vector<std::byte> stripped = StripDebug(planet);
-	const std::string_view name = "kMaterialAnisotropy";
-	const auto names = [&](const std::vector<std::byte> &code)
-	{
-		const std::string_view text{reinterpret_cast<const char *>(code.data()), code.size()};
-		return text.find(name) != std::string_view::npos;
-	};
-	REQUIRE(names(planet));
-	REQUIRE_FALSE(names(stripped));
-	CHECK(DeclaresFloatConstant(planet, 1));
-	CHECK(DeclaresFloatConstant(stripped, 1));
-	CHECK_FALSE(DeclaresFloatConstant(ReadEngineShader("debug_line.frag.spv"), 1));
 }
 
 

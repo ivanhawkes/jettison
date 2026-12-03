@@ -5,9 +5,6 @@
 version: 1
 # Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
 fades: true
-# Its fragment stage takes each texture's level from derivatives of its own (MaterialTextureGrad), at
-# the material sampler's anisotropy (Render::ProgramDefinition::materialAnisotropy).
-materialAnisotropy: true
 parameters:
   - name: baseColor
     default: [1, 1, 1, 1]

@@ -962,27 +962,18 @@ presentation time. A frame shown whole begins it whole, a change of `fade_in` re
 stands, and a texture given fewer levels takes them at once. The clamp rides in the slot's word of
 the material's block, above the element, in 256ths of a level (`MaterialCache::SlotWord`,
 `material_block.glsl`'s `MaterialTextureMinLod`), so it needs no binding of its own:
-`MaterialTexture` raises the level the device would take (`textureQueryLod`) to it by stretching the
-derivatives by the levels between (`textureGrad`), so the filtering is the device's own, anisotropy
-and all. The clamp is the draw's, so the branch on it is the whole quad's, and the derivatives and the
-device's level are taken before any pixel's own level decides anything, the sample after them
-explicit: Vulkan leaves derivatives undefined where a quad's pixels part, as they would either side of
-the clamp. `mesh.frag` likewise reads every map before a pixel's own values decide anything: the
-wrinkles and the anisotropy's direction map before the interpolated tangent, which can cancel at one
-pixel of a quad, decides whether they are used. The lighting takes no derivatives at all, its
-single-level irradiance and lookup table read at that level (`textureLod`), so a pixel whose blended
-surface only darkens skips it on its own. `MaterialTextureGrad` stretches its own from the level the material sampler takes for
-them (`texture_lod.glsl`'s `FootprintLod`) at the anisotropy it filters with, 16x, or none on a
-CPU (`DeviceContext::MaterialAnisotropy`, specialisation constant 1, `PipelineCache`'s
-`kAnisotropyConstant`, given only to a program whose descriptor asks for it, `materialAnisotropy:
-true`, as `planet`'s does, and of its stages to those that declare it a 32-bit float
-(`DeclaresFloatConstant`, by its id and type, not its name, which an optimiser may strip), so a
-game's shader keeps a constant 1 of its own), where 16x would take a footprint of 8 texels by half of
-one for level -1 and stretch lavapipe's level 3 four levels past the clamp. A bias would be held to `maxSamplerLodBias` (15 on the RTX 5060 Ti and 5070
-Ti, 16 on lavapipe), short of what a strong magnification needs, and a footprint of none (constant
-coordinates) has no level to raise, so it is sampled at the clamp itself (`textureLod`). A slot with no clamp samples as it always has. A draw wants a level finer than it
-samples (`kStreamedLevelMargin`), so the clamp passes what most of its pixels sample before the fade
-ends, and a material sharpens in the fade's earlier part. A fade is not streaming: a fixed-step run's
+`MaterialTexture` and `MaterialTextureGrad` give it to the sample as its least level of detail
+(`textureClampARB`, `textureGradClampARB`: SPIR-V's `MinLod` operand, the device's
+`shaderResourceMinLod`), so the level the sampler takes, anisotropy and all, is clamped where it is
+taken, on any device, however it rounds its anisotropic rate. The clamp is the draw's, so the branch
+on it is the whole quad's. Vulkan leaves derivatives undefined where a quad's pixels part, so
+`mesh.frag` reads every map before a pixel's own values decide anything: the wrinkles and the
+anisotropy's direction map before the interpolated tangent, which can cancel at one pixel of a
+quad, decides whether they are used. The lighting takes no derivatives at all, its single-level
+irradiance and lookup table read at that level (`textureLod`), so a pixel whose blended surface only
+darkens skips it on its own. A slot with no clamp samples as it always has. A draw wants a level
+finer than it samples (`kStreamedLevelMargin`), so the clamp passes what most of its pixels sample
+before the fade ends, and a material sharpens in the fade's earlier part. A fade is not streaming: a fixed-step run's
 clock runs through it.
 
 The reference frames are captured with `fade_in 0`, so they are unchanged; the `texture-fade` view
@@ -1654,8 +1645,10 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   validation in Debug builds), object names and the VMA allocator every buffer and image comes from.
 - **The device** must report Vulkan 1.4 (`DeviceContext::kApiVersion`; a device that reports 1.3 is
   ruled out with "it is Vulkan 1.3, and the engine needs 1.4") and offer anisotropic sampling, depth
-  clamp, dual-source blending, separate depth and stencil layouts, dynamic rendering and
-  synchronization2, and the descriptor indexing the [texture table](#the-texture-table) needs:
+  clamp, dual-source blending, a sample's least level of detail (`shaderResourceMinLod`, which
+  [the texture fade](#the-texture-fade) clamps by), separate depth and stencil layouts, dynamic
+  rendering and synchronization2, and the descriptor indexing the [texture table](#the-texture-table)
+  needs:
   `runtimeDescriptorArray`, `descriptorBindingPartiallyBound`,
   `descriptorBindingSampledImageUpdateAfterBind`, `descriptorBindingUpdateUnusedWhilePending`,
   `shaderSampledImageArrayDynamicIndexing` and `shaderSampledImageArrayNonUniformIndexing`, with

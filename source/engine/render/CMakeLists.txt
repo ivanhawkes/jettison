@@ -128,6 +128,7 @@ jettison_add_module(render
 		tests/EnvironmentTests.cpp
 		tests/LargeWorldTests.cpp
 		tests/MaterialCacheTests.cpp
+		tests/MaterialSampleTests.cpp
 		tests/MaterialTests.cpp
 		tests/MeshletCullTests.cpp
 		tests/ModelTests.cpp
@@ -164,9 +165,12 @@ target_include_directories(jettison_render PRIVATE "${PROJECT_SOURCE_DIR}/assets
 # (the program descriptors; the test content's KTX 2 texture and materials), not copies of them, and
 # the model tests the asteroid the test content's build generates and cooks; the BRDF tests compile
 # the shaders' own lighting includes as C++; the tests that run on a device (DeviceFixture.h) read the
-# engine's compiled shaders from where the build wrote them.
+# engine's compiled shaders from where the build wrote them, and the material sample test its own
+# probe of material.glsl.
 if(TARGET jettison_render_tests)
+	jettison_compile_shaders(jettison_render_tests tests/material_sample.comp)
 	target_compile_definitions(jettison_render_tests PRIVATE
+		JETTISON_RENDER_TEST_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/tests"
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
 		JETTISON_COOKED_CONTENT_DIR="$<TARGET_PROPERTY:jettison_test_content,JETTISON_ASSET_DIRECTORY>"

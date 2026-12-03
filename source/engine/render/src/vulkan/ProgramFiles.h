@@ -1,10 +1,8 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <map>
 #include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -28,11 +26,6 @@ std::string ProgramFilePath(const std::string &program, ShaderStage stage);
 
 // shaders/<program>.program.yaml, the program's descriptor.
 std::string ProgramDescriptorPath(const std::string &program);
-
-// Whether a stage's SPIR-V declares a 32-bit float specialisation constant of this id, by its SpecId
-// and type alone: an optimiser may strip the debug names (OpName) and keep both. False for a module
-// that is not whole SPIR-V.
-bool DeclaresFloatConstant(std::span<const std::byte> code, std::uint32_t id);
 
 // The files a program is made from, read through the asset tree, and each as it was when it was read,
 // so a file changed on the disk names the program to make again: the SPIR-V its pipelines are built

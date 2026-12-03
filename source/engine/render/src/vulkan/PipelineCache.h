@@ -32,13 +32,6 @@ enum class VertexLayout
 // The specialisation constant a program's stages read their variants from: constant_id 0, a uint.
 inline constexpr std::uint32_t kVariantsConstant = 0;
 
-// The specialisation constant a material program reads the material sampler's anisotropy from
-// (DeviceContext::MaterialAnisotropy, material.glsl's kMaterialAnisotropy): constant_id 1, a float.
-// Only a program whose descriptor asks for it (ProgramDefinition::materialAnisotropy, PipelineKey's)
-// is given it, and of its stages only those that declare it a float (DeclaresFloatConstant): a game's
-// shader may hold a constant of its own at that id.
-inline constexpr std::uint32_t kAnisotropyConstant = 1;
-
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
 
@@ -124,10 +117,6 @@ struct PipelineKey
 	// constant kVariantsConstant, so each set of them is a pipeline of its own.
 	std::uint32_t variants{0};
 
-	// The program takes the material sampler's anisotropy (kAnisotropyConstant), as its descriptor
-	// says, not as its SPIR-V's names do, which an optimiser may strip.
-	bool materialAnisotropy{false};
-
 	friend auto operator<=>(const PipelineKey &, const PipelineKey &) = default;
 };
 
@@ -195,14 +184,7 @@ class PipelineCache
 	void Destroy();
 
   private:
-	// A stage's module, and whether it declares kAnisotropyConstant a float, as material.glsl does.
-	struct Module
-	{
-		VkShaderModule handle{VK_NULL_HANDLE};
-		bool anisotropy{false};
-	};
-
-	Module LoadModule(const std::string &program, ShaderStage stage);
+	VkShaderModule LoadModule(const std::string &program, ShaderStage stage);
 
 	VkPipeline Create(const PipelineKey &key);
 

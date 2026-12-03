@@ -111,18 +111,6 @@ TEST_CASE("Material: a material and a program round-trip through the YAML archiv
 	CHECK(ReadProgram(WriteProgram(canopy), "again").doubleSided);
 	CHECK(DoubleSided(canopy, 0));
 	CHECK_FALSE(DoubleSided(program, 0));
-
-	// Left out, a program's stages keep any specialisation constant 1 of their own; one that takes the
-	// material sampler's anisotropy says so, and keeps saying so, as the engine's planet does.
-	CHECK_FALSE(program.materialAnisotropy);
-	const ProgramDefinition sampled =
-	    ReadProgram(std::string{kProgram} + "materialAnisotropy: true\n", "sampled.program.yaml");
-	CHECK(ReadProgram(WriteProgram(sampled), "again").materialAnisotropy);
-	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
-	CHECK(
-	    ReadProgram(ReadFile(assets / "shaders" / "planet.program.yaml"), "planet").materialAnisotropy);
-	CHECK_FALSE(
-	    ReadProgram(ReadFile(assets / "shaders" / "mesh.program.yaml"), "mesh").materialAnisotropy);
 }
 
 

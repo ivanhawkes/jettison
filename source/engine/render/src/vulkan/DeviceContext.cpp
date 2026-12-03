@@ -486,10 +486,12 @@ std::string DeviceContext::Unsuitable(VkPhysicalDevice device)
 	features.pNext = &features12;
 	vkGetPhysicalDeviceFeatures2(device, &features);
 	if (!features.features.samplerAnisotropy || !features.features.depthClamp ||
-	    !features.features.dualSrcBlend || !features12.separateDepthStencilLayouts ||
-	    !features12.bufferDeviceAddress || !features13.dynamicRendering || !features13.synchronization2)
-		return "it lacks anisotropic sampling, depth clamp, dual-source blending, separate depth and "
-		       "stencil layouts, buffer device addresses, dynamic rendering or synchronization2";
+	    !features.features.dualSrcBlend || !features.features.shaderResourceMinLod ||
+	    !features12.separateDepthStencilLayouts || !features12.bufferDeviceAddress ||
+	    !features13.dynamicRendering || !features13.synchronization2)
+		return "it lacks anisotropic sampling, depth clamp, dual-source blending, a sample's minimum "
+		       "level of detail, separate depth and stencil layouts, buffer device addresses, dynamic "
+		       "rendering or synchronization2";
 
 	VkPhysicalDeviceVulkan12Properties properties12{};
 	properties12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
@@ -648,6 +650,10 @@ void DeviceContext::CreateLogicalDevice()
 
 	// A material's slot indexes the texture table by a value from the material buffer.
 	deviceFeatures.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+
+	// A texture whose finer levels fade in is sampled no finer than its clamp (material.glsl, the
+	// MinLod operand).
+	deviceFeatures.features.shaderResourceMinLod = VK_TRUE;
 
 	// Block compression where the device has it in hardware, which is every desktop GPU: Basis
 	// Universal textures transcode to BC7 then, and to RGBA8, four times the memory, without it. A CPU

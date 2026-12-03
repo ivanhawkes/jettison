@@ -6,8 +6,6 @@
 
 #include <doctest/doctest.h>
 
-#include <glm/glm.hpp>
-
 #include <unistd.h>
 
 #include <algorithm>
@@ -26,13 +24,6 @@
 
 using namespace Jettison;
 using namespace Jettison::Render;
-
-// The shaders' own source, as C++: the level a material program takes for derivatives of its own.
-namespace Glsl
-{
-using namespace glm;
-#include "texture_lod.glsl"
-} // namespace Glsl
 
 namespace
 {
@@ -538,21 +529,4 @@ TEST_CASE("Texture: a texture changed on disk reloads through the resource manag
 	}
 	std::error_code error;
 	std::filesystem::remove_all(directory, error);
-}
-
-
-TEST_CASE("Texture: a footprint's level is the material sampler's, at the anisotropy it filters with")
-{
-	// 8 texels along one axis and half of one along the other: a sampler with no anisotropy, as a
-	// CPU's is, takes level 3 from the longer axis; one at 16x takes 8 taps along it, at level -1.
-	const glm::vec2 along{8.0f, 0.0f};
-	const glm::vec2 across{0.0f, 0.5f};
-	CHECK(Glsl::FootprintLod(along, across, 1.0f) == doctest::Approx(3.0));
-	CHECK(Glsl::FootprintLod(along, across, kMaterialAnisotropy) == doctest::Approx(-1.0));
-
-	// At 4x, four taps of 2 texels; a square footprint is the same at any anisotropy.
-	CHECK(Glsl::FootprintLod(along, across, 4.0f) == doctest::Approx(1.0));
-	const glm::vec2 square{0.0f, 8.0f};
-	CHECK(Glsl::FootprintLod(along, square, 1.0f) == doctest::Approx(3.0));
-	CHECK(Glsl::FootprintLod(along, square, kMaterialAnisotropy) == doctest::Approx(3.0));
 }
