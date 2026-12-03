@@ -1162,6 +1162,11 @@ class Renderer : private GradeTables
 	float m_fNumber{0.0f};
 	float m_depthOfField{0.0f};
 
+	// How much of it the frame shows: none when its lens, with the frame's field of view, is no real
+	// camera's (Post::LensSupported), which is logged as it is first refused.
+	float m_depthOfFieldShown{0.0f};
+	bool m_lensRefused{false};
+
 	std::array<FrameData, kFramesInFlight> m_frames{};
 	uint32_t m_currentFrame{0};
 

@@ -236,7 +236,8 @@ class IRenderer
 
 	// A cinematic's depth of field (scene/Sequence.h): a lens focused at a distance in metres and
 	// stopped down to an f-number, its blur shown by an amount from 0 (none, when nothing is drawn
-	// for it) to 1. Set each frame it plays (docs/rendering-effects.md, "Depth of field").
+	// for it) to 1. Set each frame it plays (docs/rendering-effects.md, "Depth of field"). A lens no
+	// real camera has, with the frame's field of view (Post::LensSupported), draws none, and is logged.
 	virtual void SetDepthOfField(float focus, float fNumber, float amount) = 0;
 
 	virtual void SetDebugView(DebugView view) = 0;

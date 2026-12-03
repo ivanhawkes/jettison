@@ -11,6 +11,7 @@
 #include <jettison/math/Random.h>
 #include <jettison/render/Camera.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Sequence.h>
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -317,28 +318,54 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 }
 
 
-TEST_CASE("Post: a lens's circle is finite and the thin lens's for any lens a sequence accepts")
+TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera has, and no other is")
 {
-	// At f/1e-38 the lens's scale overflows: none at the focus, the widest everywhere else.
-	const float nearPlane = 0.125f;
+	// At the range's corners, on 2160 lines with a near plane of 0.1 m, the circle is the thin lens's
+	// worked in double precision, f^2 / (N (s - f)) |1 - s / d|, to a hundredth of a pixel or 1e-4 of
+	// it; at the focus that is under a hundredth of a pixel, drawn sharp.
+	const float nearPlane = 0.1f;
+	const float lines = 2160.0f;
+	const double sensor = 0.024;
+	for (const float fNumber : {Scene::kLeastFNumber, Scene::kMostFNumber})
+		for (const float focal : {Scene::kShortestFocalLength, Scene::kLongestFocalLength})
+			for (const float focus : {Scene::kNearestFocusFocalLengths * focal, Scene::kFarthestFocus})
+			{
+				const float scale = 2.0f * focal / static_cast<float>(sensor);
+				REQUIRE(Post::LensSupported(fNumber, focus, scale));
+				const glm::vec3 lens = Post::DofLens(fNumber, focus, scale, lines);
+				const double f = 0.5 * sensor * double{scale};
+				const auto s = double{focus};
+				for (const double viewDepth : {s, 0.5 * s, 2.0 * s, 1.0, double{nearPlane}, 0.0})
+				{
+					const float depth =
+					    viewDepth > 0.0 ? static_cast<float>(nearPlane / viewDepth) : 0.0f;
+					const double sOverD = s * double{depth} / double{nearPlane};
+					const double thin = f * f / (double{fNumber} * (s - f)) * std::abs(1.0 - sOverD);
+					const double expected =
+					    std::min(0.5 * thin / sensor * double{lines}, double{Post::DofMaxRadius()});
+					const float radius = Post::DofRadius(depth, nearPlane, lens);
+					CAPTURE(fNumber);
+					CAPTURE(focal);
+					CAPTURE(focus);
+					CAPTURE(viewDepth);
+					CHECK(std::abs(double{radius} - expected) <= 0.01 + 1e-4 * expected);
+					if (viewDepth == s)
+						CHECK(radius < 0.01f);
+				}
+			}
+
+	// Every other lens is refused: the cross-review's f/1e-7 focused at 0.625 m and f/2e-38 at 3e38 m,
+	// and past each end of the range.
 	const float scale = 2.0f;
-	const glm::vec3 fast = Post::DofLens(1.0e-38f, 1.0f, scale, 1080.0f);
-	CHECK(std::isinf(fast.x));
-	CHECK(Post::DofRadius(nearPlane, nearPlane, fast) == 0.0f);
-	CHECK(Post::DofRadius(1.0f, nearPlane, fast) == Post::DofMaxRadius());
-	CHECK(Post::DofRadius(0.0f, nearPlane, fast) == Post::DofMaxRadius());
-
-	// At f/1e30 focused at 1e38 m: a pinhole, sharp throughout.
-	const glm::vec3 pinhole = Post::DofLens(1.0e30f, 1.0e38f, scale, 1080.0f);
-	CHECK(Post::DofBlend(Post::DofRadius(1.0f, nearPlane, pinhole)) == 0.0f);
-	CHECK(Post::DofRadius(0.0f, nearPlane, pinhole) == 0.0f);
-
-	// At f/10 focused at 1e38 m, 1080 lines at a vertical scale of 2 (a focal length of 24 mm), a
-	// point on a near plane of 0.1 m blurs to f^2 / (N (s - f)) × (s / 0.1 - 1), 12.96 pixels worked
-	// in double precision, though s / d alone overflows a float. Nothing is in focus, the sky is all
-	// but sharp, and the focus plane, a point at 1e38 m, has none.
-	const glm::vec3 far = Post::DofLens(10.0f, 1.0e38f, scale, 1080.0f);
-	CHECK(Post::DofRadius(1.0f, 0.1f, far) == doctest::Approx(12.96f).epsilon(1e-4));
-	CHECK(Post::DofRadius(0.0f, 0.1f, far) < 1.0e-30f);
-	CHECK(Post::DofRadius(1.0e-39f, 0.1f, far) == doctest::Approx(0.0f));
+	CHECK_FALSE(Post::LensSupported(1.0e-7f, 0.625f, scale));
+	CHECK_FALSE(Post::LensSupported(2.0e-38f, 3.0e38f, scale));
+	CHECK_FALSE(Post::LensSupported(0.69f, 5.0f, scale));
+	CHECK_FALSE(Post::LensSupported(65.0f, 5.0f, scale));
+	CHECK_FALSE(Post::LensSupported(2.0f, 2.0e9f, scale));
+	CHECK_FALSE(Post::LensSupported(2.0f, 0.047f, scale));
+	CHECK_FALSE(Post::LensSupported(2.0f, 5.0f, 0.7f));
+	CHECK_FALSE(Post::LensSupported(2.0f, 5.0f, 101.0f));
+	CHECK_FALSE(Post::LensSupported(std::numeric_limits<float>::quiet_NaN(), 5.0f, scale));
+	CHECK_FALSE(Post::LensSupported(2.0f, std::numeric_limits<float>::infinity(), scale));
+	CHECK(Post::LensSupported(2.0f, 0.048f, scale));
 }

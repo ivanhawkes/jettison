@@ -1783,6 +1783,18 @@ void Renderer::WriteFrame(
 	const float pixelAngle =
 	    2.0f * std::tan(camera.verticalFov * 0.5f) / static_cast<float>(std::max(extent.height, 1u));
 	constants.environment = glm::vec4(m_pEnvironment->GetMaxSpecularLevel(), pixelAngle, 0.0f, 0.0f);
+
+	// The lens is checked once the frame's field of view gives its focal length.
+	const bool lensRefused =
+	    m_depthOfField > 0.0f && !Post::LensSupported(m_fNumber, m_focus, constants.projection[1][1]);
+	if (lensRefused && !m_lensRefused)
+		Core::Log(
+		    Core::Severity::Warning, kRender,
+		    "Depth of field is not drawn: f/{} focused at {} m with a vertical field of view of {} "
+		    "degrees is no real camera's lens (docs/rendering-effects.md, \"Depth of field\")",
+		    m_fNumber, m_focus, glm::degrees(camera.verticalFov));
+	m_lensRefused = lensRefused;
+	m_depthOfFieldShown = lensRefused ? 0.0f : m_depthOfField;
 	if (const Scene::SkyComponent *pSky = FindSky(sceneRegistry))
 		constants.sky = PackSky(*pSky);
 
@@ -4145,7 +4157,7 @@ void Renderer::RecordOutput(
 	    glm::vec4{m_fadeColor, m_fade},
 	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
 	    glm::vec4{m_letterbox, m_grade.FromStrength(), m_grade.Mix(), 0.0f},
-	    glm::vec4{m_focus, m_fNumber, m_depthOfField, 0.0f},
+	    glm::vec4{m_focus, m_fNumber, m_depthOfFieldShown, 0.0f},
 	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
 	vkCmdPushConstants(
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
@@ -4278,7 +4290,7 @@ void Renderer::RecordFlood(
 
 void Renderer::RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const
 {
-	if (m_depthOfField <= 0.0f)
+	if (m_depthOfFieldShown <= 0.0f)
 		return;
 	FullscreenPass pass;
 	pass.target = m_targets.depthOfField.view;

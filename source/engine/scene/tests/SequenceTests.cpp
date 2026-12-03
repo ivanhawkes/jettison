@@ -278,6 +278,24 @@ TEST_CASE(
 	    Refusal(OneShot(rail + "\n    focus: [5]")).find("a focus but no aperture") !=
 	    std::string::npos);
 
+	// A lens no real camera has is refused, f/1e-7 focused at 0.625 m and f/2e-38 at 3e38 m among
+	// them, whose circles a float does not work out; the range's own ends are accepted.
+	const auto refusedFor = [&](const std::string &lens)
+	{ return Refusal(OneShot(rail + "\n    " + lens)); };
+	CHECK(
+	    refusedFor("aperture: 1e-7\n    focus: [0.625]").find("an aperture that is not") !=
+	    std::string::npos);
+	CHECK(
+	    refusedFor("aperture: 2e-38\n    focus: [3e38]").find("an aperture that is not") !=
+	    std::string::npos);
+	CHECK(refusedFor("aperture: 0.69").find("an aperture that is not") != std::string::npos);
+	CHECK(refusedFor("aperture: 65").find("an aperture that is not") != std::string::npos);
+	CHECK(refusedFor("aperture: 2\n    focus: [3e38]").find("a focus of other") != std::string::npos);
+	CHECK(refusedFor("aperture: 2\n    focus: [2e9]").find("a focus of other") != std::string::npos);
+	CHECK(refusedFor("aperture: 2\n    focus: [0.017]").find("a focus of other") != std::string::npos);
+	CHECK(refusedFor("aperture: 0.7\n    focus: [0.018, 1e9]").empty());
+	CHECK(refusedFor("aperture: 64").empty());
+
 	// The game's camera has none; a shot with one blends it in as the camera, and out over the blend
 	// out. The focus runs from the shot's first distance to its second, as the field of view does.
 	const CameraPose game{{0.0, 0.0, 50.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};

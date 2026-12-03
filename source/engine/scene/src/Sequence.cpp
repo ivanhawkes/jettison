@@ -212,12 +212,23 @@ SequenceShot ToShot(
 	    std::ranges::any_of(
 	        record.roll, [](float roll) { return !(std::abs(roll) <= kHalfTurnDegrees); }))
 		Refuse(file, where + " has a roll of other than one or two angles from -180 to 180 degrees");
-	if (!std::isfinite(record.aperture) || record.aperture < 0.0f)
-		Refuse(file, where + " has an aperture that is not an f-number above 0");
+	// An aperture of 0 is none.
+	if (record.aperture != 0.0f && (std::isnan(record.aperture) || record.aperture < kLeastFNumber ||
+	                                record.aperture > kMostFNumber))
+		Refuse(
+		    file, std::format(
+		              "{} has an aperture that is not a real lens's f-number, from f/{} to f/{}", where,
+		              kLeastFNumber, kMostFNumber));
 	if (record.focus.size() > 2 ||
 	    std::ranges::any_of(
-	        record.focus, [](float focus) { return !std::isfinite(focus) || !(focus > 0.0f); }))
-		Refuse(file, where + " has a focus of other than one or two distances above 0 metres");
+	        record.focus, [](float focus)
+	        { return std::isnan(focus) || focus < kNearestFocus || focus > kFarthestFocus; }))
+		Refuse(
+		    file,
+		    std::format(
+		        "{} has a focus of other than one or two distances a real lens focuses at, from {} "
+		        "to {} metres",
+		        where, kNearestFocus, kFarthestFocus));
 	if (!record.focus.empty() && record.aperture == 0.0f)
 		Refuse(file, where + " has a focus but no aperture: a depth of field is an f-number's");
 

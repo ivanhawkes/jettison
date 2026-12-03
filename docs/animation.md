@@ -283,7 +283,7 @@ With no `fov` it is the camera's own. The sequence writes the field of view to
 `CameraComponent`'s.
 
 **Depth of field.** A shot with an `aperture`, an f-number, is drawn as a lens of that field of view
-draws it, sharp at its `focus` and blurred before and behind
+draws it, sharp at its `focus` and blurred before and behind, if it is a lens a real camera has
 ([depth of field](rendering-effects.md#depth-of-field)). The focus is in metres, from the shot's
 first value to its second, eased as the rail is; with none it is the distance from the camera to the
 point it looks at. A shot with no aperture is sharp throughout. The blur comes in and goes as the

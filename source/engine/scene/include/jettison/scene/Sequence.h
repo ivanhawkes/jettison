@@ -66,6 +66,28 @@ inline constexpr std::size_t kNoRole = std::numeric_limits<std::size_t>::max();
 // Samples of a rail's spline a span, which its even speed is measured over.
 inline constexpr std::size_t kRailSamples = 32;
 
+// The lenses a depth of field is drawn for, a real camera's on the full-frame sensor it assumes
+// (docs/rendering-effects.md, "Depth of field"). The loader refuses a shot's f-number or focus outside
+// them, and the renderer draws no depth of field for a frame whose lens is outside them
+// (Render::Post::LensSupported), since its field of view and a focus on what is looked at are known
+// only then.
+// The fastest f-number: Zeiss's Planar 50 mm f/0.7, the fastest lens a film was shot through.
+inline constexpr float kLeastFNumber = 0.7f;
+// The slowest: f/64, the smallest stop of a large-format camera's lens.
+inline constexpr float kMostFNumber = 64.0f;
+// The shortest focal length in metres: 9 mm, the widest rectilinear lens made for full frame.
+inline constexpr float kShortestFocalLength = 0.009f;
+// The longest: 1200 mm, Canon's EF 1200 mm, the longest lens sold for a full-frame camera.
+inline constexpr float kLongestFocalLength = 1.2f;
+// The nearest focus, in focal lengths: two, a macro lens's at life size, the nearest a camera's lens
+// focuses.
+inline constexpr float kNearestFocusFocalLengths = 2.0f;
+// The nearest focus of any of them, in metres, the shortest lens's.
+inline constexpr float kNearestFocus = kNearestFocusFocalLengths * kShortestFocalLength;
+// The farthest focus in metres, a million kilometres: past it, the circle at infinity is under a
+// thousandth of a pixel for any of these lenses on 4320 lines, focused at infinity to the eye.
+inline constexpr float kFarthestFocus = 1.0e9f;
+
 struct SequenceShot
 {
 	double duration{0.0};
@@ -137,7 +159,8 @@ struct Sequence
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
 // longer than it, a rail of at least one point and no two in a row the same, a field of view from 0
 // to 180 degrees, a roll of one or two angles from -180 to 180 degrees, an aperture of an f-number
-// above 0 and a focus of one or two distances above 0 with it; the blend out no longer than
+// from kLeastFNumber to kMostFNumber and a focus of one or two distances from kNearestFocus to
+// kFarthestFocus with it; the blend out no longer than
 // the sequence, the bars under half the frame, a grade naming a table and a strength from 0 to 1, the
 // fade's times rising within the sequence and its
 // amounts from 0 to 1, each event named and in the sequence, each tag track's tag a tag on a role and

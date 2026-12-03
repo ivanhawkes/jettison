@@ -1,8 +1,7 @@
 #include <jettison/render/PostProcess.h>
 
-#include <algorithm>
-
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Sequence.h>
 
 namespace Jettison::Render
 {
@@ -188,6 +187,15 @@ int DofSamples()
 float DofMaxRadius()
 {
 	return Glsl::kDofMaxRadius;
+}
+
+
+bool LensSupported(float fNumber, float focus, float verticalScale)
+{
+	const float focal = Glsl::DofFocalLength(verticalScale);
+	return fNumber >= Scene::kLeastFNumber && fNumber <= Scene::kMostFNumber &&
+	       focal >= Scene::kShortestFocalLength && focal <= Scene::kLongestFocalLength &&
+	       focus >= Scene::kNearestFocusFocalLengths * focal && focus <= Scene::kFarthestFocus;
 }
 
 

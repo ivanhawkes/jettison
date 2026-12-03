@@ -352,13 +352,24 @@ frame's vertical field of view: 33 mm at 40 degrees. So f/2.8 focused at 5 m blu
 infinity to a circle 3.5 pixels across on 1080 lines, as such a camera does; a narrower field of
 view, a wider aperture or a nearer focus blurs more.
 
+The lens is one a real camera has, and no other is drawn. The f-number is from f/0.7, Zeiss's
+Planar 50 mm, the fastest lens a film was shot through, to f/64, a large-format lens's smallest
+stop; the focal length from 9 mm, the widest rectilinear full-frame lens, to 1200 mm, the longest
+sold, a vertical field of view from about 106 degrees to 1.15; the focus from two focal lengths, a
+macro lens's at life size, to 10⁹ m, past which the circle at infinity is under a thousandth of a
+pixel on 4320 lines (`Scene::kLeastFNumber` and the rest, in `scene/Sequence.h`). A sequence's
+loader refuses a shot's aperture or focus outside them. The field of view, and a focus left as the
+distance to what the shot looks at, are known only as the frame is drawn, so the renderer checks
+the whole lens then (`Post::LensSupported`): a frame whose lens is outside them is drawn sharp, and
+the log says why as it is first refused. Within them every factor of the circle is finite, and the
+render suite holds the circle at the range's corners to a double-precision thin lens's, within a
+hundredth of a pixel or 10⁻⁴ of it, the focus itself under a hundredth.
+
 The circle is a thin lens's. A point at view depth *d*, with the lens of focal length *f* focused
 at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / d|` across on the sensor
 (`DofLens` and `DofRadius` in `post.glsl`); the resolved depth's reversed z gives *s / d* as
 *s* × depth / near. The lens is kept as three factors, `f² / N`, `1 / (s − f)` and
-`s / (s − f)`, multiplied by the depth's term last, so every focus and f-number a sequence accepts
-gives a finite circle: at f/10 focused at 10³⁸ m, where *s / d* alone overflows a float, a point on
-a near plane of 0.1 m still blurs to 13 pixels at 1080 lines. There is none at the focus; behind it
+`s / (s − f)`, multiplied by the depth's term last. There is none at the focus; behind it
 the circle grows towards the one at infinity, which the sky has, and before it without bound, to a
 radius of 16 pixels (`kDofMaxRadius`). Two passes draw it:
 
