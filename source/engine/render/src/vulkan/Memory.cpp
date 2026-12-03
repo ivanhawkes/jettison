@@ -107,6 +107,9 @@ void DeviceContext::WriteBuffer(
 		throw std::logic_error("WriteBuffer: the buffer is not an upload buffer");
 	if (offset + size > buffer.size)
 		throw std::logic_error("WriteBuffer: the write runs past the end of the buffer");
+	// An empty vector's data() may be null, which memcpy may not take even for no bytes.
+	if (size == 0)
+		return;
 	std::memcpy(static_cast<std::byte *>(buffer.mapped) + offset, data, static_cast<std::size_t>(size));
 	if (vmaFlushAllocation(m_allocator, buffer.allocation, offset, size) != VK_SUCCESS)
 		throw std::runtime_error("failed to flush an upload buffer");
