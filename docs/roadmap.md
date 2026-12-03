@@ -56,8 +56,14 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **Betty's grooms as cards, for J59b.** Exported by `source/tools/unreal/export_grooms.py` into
   `~/projects/characters/betty/Grooms` ([J59b](characters.md#j59b-a-metahumans-card-hair)); her
   export holds none, so J59b waits on them.
-- **Whether to cross-review the batches of 2026-12-03**: J21's sound ranges, J22's grade blend and
-  depth of field, and J23's clip masks, gated and pushed without one.
+- **What J21–J23's cross-review left open** after its three rounds (2026-12-03,
+  `build/reviews/feature-base-j21-j23/round-3.md`): a pack edited in place with its time restored
+  still feeds a checked refill (F4), and its plain reads serve a pack Refresh refused (F22); a mounted
+  pack's path turned into a FIFO hangs Refresh (F21); a loose file's time past 2262 overflows its
+  conversion (F23); the circle of confusion is off at lenses far outside a camera's, f/1e-7 at exact
+  focus and f/2e-38 at infinity (F11); the compressed-sound memory test measures resident pages and
+  can fail with the right code (F24); and no gated frame draws depth of field or a sequence's grade
+  over a scene's fade (F25). Each to be fixed, or accepted as a known limit.
 
 ## The backlog
 

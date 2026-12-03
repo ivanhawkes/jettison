@@ -85,7 +85,10 @@ wrinkle maps and skin stand on ([J74a](../history.md#j74a)), to Blender-made mat
 the tolerance of Cycles' render ([J74g](../history.md#j74g)); J74's cross-review ran at its close and
 its findings are answered, and J75's, first refused by Codex's safety filter, ran four rounds on
 2026-12-03 (`gpt-6.2-sol` at high effort), their findings fixed in `7732fda9`, `41d8df75`,
-`4a712416` and `49882837`; and the
+`4a712416` and `49882837`; J21, J22 and J23, pushed without a review, had one after: three rounds
+on 2026-12-03 (`gpt-6.2-sol` at medium effort), the first's findings fixed in `6a6fb69b` to `eaca2d45`,
+the second's in `54ce87a8` to `b04c1467`, and the third's seven left for the user to settle
+([waiting on you](../roadmap.md#waiting-on-you)); and the
 characters track's blend shapes, [J52](../roadmap.md#j52), four steps around animation authored in Blender and
 replayed under tag-based control, J52a, J52b and J52d done ([J52a](../history.md#j52a),
 [J52b](../history.md#j52b), [J52d](../history.md#j52d)). J75 and
