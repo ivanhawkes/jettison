@@ -370,7 +370,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   body: betty-body.dna
   head: betty-head.dna
   materials:
-    head: face-skin
+    head: betty-head
   ```
 - **What the cook makes of it.** Epic's DNA library (OpenRigLogic, MIT) reads each file at every
   level and converts its axes to glTF's, and the cook its centimetres to metres. One node a joint: the
@@ -392,7 +392,13 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   7,982 of the body's vertices and 8,385 of the head's past 8; 737 shapes on the head, each moving
   3,015 of its 24,408 vertices on average, 2.2 million deltas, the deepest (`jaw_open`) 5 mm, with 41
   on the teeth, 76 on the cartilage and 2 on each eye. It cooks to a 64 MB GLB in 53 s at 0.66 GB, in
-  a debug build. Its textures are not yet measured: they were not exported.
+  a debug build.
+- **Her textures**, from Unreal 5.8.4's MetaHuman export (2026-12-03), beside a new export of her DNA
+  (4.5 and 53 MB; 8,418 of the body's vertices past 8 influences): seventeen 2048-square PNG maps
+  (Teeth_Color 1024) and ten 256-square TGA wrinkle masks, 82 MB. Eleven are imported,
+  as importing an export below has it, and cook to 25 MB of UASTC in 8 minutes on the
+  cook's threads, her model in 57 s, her GLB 80 MB. Every normal map but the eyes' is green-down,
+  found by the sign of each map's curl; `SRMF` is specular, roughness, metallic and fuzz.
 - **Its deform cost** on the RTX 5060 Ti at 1920 × 1080, Release, at its finest level (2026-12-02):
   skinned alone, 0.038 ms for one and 0.131 ms for four; with a shape weighed (`jaw_open` at 1),
   0.717 ms for one and 2.290 ms for four, the frame 1.61 ms and 3.92 ms. The model holds 116 MB on the
@@ -416,9 +422,21 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
     moves ([J81](#j81-riglogic-and-dna-in-the-engine)), so its face does not move without it.
   - Epic's DNA library asserts, rather than refuse, on a file it cannot open; the cook refuses one
     first.
-- **The check.** `scripts/metahuman-check.sh <body.dna> <head.dna> <out-dir>` cooks a MetaHuman into
-  a copy of the test content, binding the test content's skin and eye materials, and draws it whole,
-  its face, and its face with `jaw_open` weighed, on lavapipe; nothing of it is committed.
+- **Importing an export.** `scripts/import-metahuman.sh <export-dir> <source-dir>` reads Unreal's
+  `ExportManifest.json` and writes the MetaHuman into a cook source tree under this repository's
+  names: its DNA as `<name>-body.dna` and `<name>-head.dna` beside `<name>.metahuman.yaml`, its maps
+  as `textures/characters/<name>/<name>-<part>-<map>.png` and a material a part. Its header holds the
+  table of which Unreal file becomes which: base colours as they are, normal maps' green flipped up,
+  `SRMF`'s roughness and metallic into an `orm` with white occlusion. Not imported, and named as it
+  runs: the wrinkle maps, the blood-flow colour maps and the wrinkle masks, which want RigLogic's
+  wrinkle weights (J81), and `SRMF`'s specular and fuzz. The skin takes the test content's
+  scattering, and the eye's iris is 0.15 of its map. The export has no maps for the eye's overlays,
+  which Unreal shades procedurally: the test content's `eye-occlusion`, painted for its own eye's
+  texture coordinates, covered Betty's eyes black, so the shell takes a uniform fifth of black, and
+  the eye edge keeps `eye-tear-line`.
+- **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
+  of the test content and draws it whole, its face, and its face with `jaw_open` weighed, on
+  lavapipe; nothing of it is committed.
 
 ### The deform pass
 
@@ -732,8 +750,8 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 ### J76. A MetaHuman through the pipeline
 
 - **Progress.** 2026-12-02: cooked from its DNA and drawn skinned and morphed, its numbers and its
-  deform cost on the 5060 Ti recorded ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)). Left:
-  its textures and a clip.
+  deform cost on the 5060 Ti recorded ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)).
+  2026-12-03: her textures from Unreal's export imported and drawn. Left: a clip.
 - **Delivers.**
   - One MetaHuman exported from Unreal, cooked from its DNA (or through Blender to glTF) and drawn, animated by a clip; any reader limit it meets raised, or reported by name.
   - `scripts/metahuman-check.sh`, outside the gate, cooking and drawing it from a path outside the repository.

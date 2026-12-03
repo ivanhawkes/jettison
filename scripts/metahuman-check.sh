@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 #
-# J76's check of a MetaHuman, outside the gate (docs/characters.md, "A MetaHuman from its DNA"): its
-# body's and head's DNA, as Unreal exports them, from outside the repository, cooked by jettison_cook
-# into a copy of the test content and drawn by render_test on lavapipe under Xvfb (scripts/capture.sh):
-# whole at rest, its face at rest, and its face with a shape weighed. No MetaHuman is committed; the
-# frames and the cook's log go to the output directory.
+# J76's check of a MetaHuman, outside the gate (docs/characters.md, "A MetaHuman from its DNA"): Unreal's
+# MetaHuman export, from outside the repository, imported by scripts/import-metahuman.sh into a copy of
+# the test content, cooked by jettison_cook and drawn by render_test on lavapipe under Xvfb
+# (scripts/capture.sh): whole at rest, its face at rest, and its face with a shape weighed. No MetaHuman
+# is committed; the frames and the cook's log go to the output directory.
 #
-#   scripts/metahuman-check.sh [--no-build] <body.dna> <head.dna> <out-dir>
-#
-# It binds the test content's library materials by name, skin to the head and body and the eye's to
-# the eyes and their overlays, until a MetaHuman's own textures are exported with it.
+#   scripts/metahuman-check.sh [--no-build] <export-dir> <out-dir>
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -19,13 +16,12 @@ if [ "${1:-}" = "--no-build" ]; then
 	build=0
 	shift
 fi
-if [ "$#" -ne 3 ]; then
-	sed -n '2,13p' "$0" >&2
+if [ "$#" -ne 2 ]; then
+	sed -n '2,8p' "$0" >&2
 	exit 2
 fi
-body="$(realpath "$1")"
-head="$(realpath "$2")"
-out="$(realpath -m "$3")"
+export_dir="$(realpath "$1")"
+out="$(realpath -m "$2")"
 build_dir="build/$preset"
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" >/dev/null 2>&1
@@ -38,22 +34,10 @@ work="$out/work"
 mkdir -p "$work"
 rsync -a --delete "$build_dir/source/test/content-source/" "$work/source/"
 rsync -a --delete "$build_dir/source/test/content/" "$work/content/"
-character="$work/source/models/characters/metahuman"
-mkdir -p "$character"
-cp "$body" "$character/metahuman-body.dna"
-cp "$head" "$character/metahuman-head.dna"
-cat >"$character/metahuman.metahuman.yaml" <<'EOF'
-body: metahuman-body.dna
-head: metahuman-head.dna
-materials:
-  head: face-skin
-  body: face-skin
-  eyeLeft: eye
-  eyeRight: eye
-  eyeshell: eye-occlusion
-  eyeEdge: eye-tear-line
-EOF
-cat >"$work/source/scene/metahuman.yaml" <<'EOF'
+scripts/import-metahuman.sh "$export_dir" "$work/source"
+name="$(jq -r '.metaHumanName | ascii_downcase' "$export_dir/ExportManifest.json")"
+model="models/characters/$name/$name.glb"
+sed "s|MODEL|$model|" >"$work/source/scene/metahuman.yaml" <<'EOF'
 version: 3
 entities:
   - id: sun
@@ -64,7 +48,7 @@ entities:
       intensity: 3.4
   - id: metahuman
     mesh:
-      model: models/characters/metahuman/metahuman.glb
+      model: MODEL
   - id: face
     transform:
       translation: [0, 1.6, 0]
@@ -88,7 +72,7 @@ start="$(date +%s.%N)"
 	{ tail -n 20 "$out/cook.log" >&2; echo "metahuman-check: the cook refused it (log: $out/cook.log)" >&2; exit 1; }
 end="$(date +%s.%N)"
 grep -E 'warning|metahuman' "$out/cook.log" || true
-echo "metahuman-check: cooked in $(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }') s, $(du -h "$work/content/models/characters/metahuman/metahuman.glb" | cut -f1) GLB"
+echo "metahuman-check: cooked in $(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }') s, $(du -h "$work/content/$model" | cut -f1) GLB"
 
 scene="$work/content/scene/metahuman.yaml"
 scripts/capture.sh --no-build "$out/whole.png" --content "$work/content" --scene "$scene" \
