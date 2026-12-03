@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #if defined(__linux__)
@@ -324,6 +325,65 @@ TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to
 		oneWay.emplace_back(cache + "index1/shared_cpu_list", "0-1");
 	}
 	CHECK(refused(Sysfs("one-way-first", oneWay), two));
+
+	// The caches of a sysfs given as (level, type, list) by processor, each processor its own core
+	// unless siblings are given.
+	using Cache = std::tuple<std::string, std::string, std::string>;
+	const auto described = [](const std::string &name, const std::vector<std::string> &siblingLists,
+	                          const std::vector<std::vector<Cache>> &cachesOf)
+	{
+		std::vector<std::pair<std::string, std::string>> files;
+		for (std::size_t cpu = 0; cpu < cachesOf.size(); ++cpu)
+		{
+			const std::string base = "cpu" + std::to_string(cpu) + "/";
+			files.emplace_back(base + "topology/thread_siblings_list", siblingLists[cpu]);
+			for (std::size_t index = 0; index < cachesOf[cpu].size(); ++index)
+			{
+				const auto &[level, type, list] = cachesOf[cpu][index];
+				const std::string entry = base + "cache/index" + std::to_string(index) + "/";
+				files.emplace_back(entry + "level", level);
+				files.emplace_back(entry + "type", type);
+				files.emplace_back(entry + "shared_cpu_list", list);
+			}
+		}
+		return Sysfs(name, files);
+	};
+
+	// A private first-level data cache, a shared first-level unified one and a shared third level: the
+	// first level's two types differ, which is no matter below the last level, chosen as the third.
+	const std::filesystem::path lowerTypes = described(
+	    "lower-types", {"0", "1"},
+	    {{{"1", "Data", "0"}, {"1", "Unified", "0-1"}, {"3", "Unified", "0-1"}},
+	     {{"1", "Data", "1"}, {"1", "Unified", "0-1"}, {"3", "Unified", "0-1"}}});
+	const std::vector<Processor> lower = ReadProcessors(lowerTypes, two);
+	REQUIRE(lower.size() == 2);
+	CHECK(lower[0].cache == lower[1].cache);
+
+	// The same disagreement at the last level: refused.
+	CHECK(refused(
+	    described(
+	        "last-level-types", {"0", "1"},
+	        {{{"3", "Data", "0"}, {"3", "Unified", "0-1"}},
+	         {{"3", "Data", "1"}, {"3", "Unified", "0-1"}}}),
+	    two));
+
+	// Siblings, sharing their third level, whose first-level data caches are each their own.
+	CHECK(refused(
+	    described(
+	        "split-sibling-first", {"0-1", "0-1"},
+	        {{{"1", "Data", "0"}, {"3", "Unified", "0-1"}},
+	         {{"1", "Data", "1"}, {"3", "Unified", "0-1"}}}),
+	    two));
+
+	// A cache of level 0, alone or below a last level that is whole.
+	CHECK(refused(
+	    described("level-zero", {"0", "1"}, {{{"0", "Data", "0-1"}}, {{"0", "Data", "0-1"}}}), two));
+	CHECK(refused(
+	    described(
+	        "level-zero-below", {"0", "1"},
+	        {{{"0", "Data", "0"}, {"3", "Unified", "0-1"}},
+	         {{"0", "Data", "1"}, {"3", "Unified", "0-1"}}}),
+	    two));
 
 #if defined(__linux__)
 	// A cache directory whose listing fails after its first entry.

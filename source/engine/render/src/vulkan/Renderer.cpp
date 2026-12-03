@@ -2071,9 +2071,12 @@ void Renderer::WriteEmitters(
 
 void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 {
-	// The per-draw vectors are resized, not cleared and filled: the workers write every draw's entry,
-	// and the caller writes only the entries a vector grows by, which resize value-initialises
-	// (Jobs::WorkerPool).
+	// The per-draw vectors are resized, not cleared and filled, so the caller does not write every
+	// entry before the workers do: within a vector's capacity it writes only the entries it grows by,
+	// which resize value-initialises, and past it the reallocation moves the rest too. The workers then
+	// write every draw's entry, and the serial passes after them, on the caller, rewrite the fade and
+	// level of each draw that cannot fade or change its level by dithering, and read every draw's for
+	// the occluders (Jobs::WorkerPool).
 	m_drawLods.resize(draws.size());
 	m_drawWants.resize(draws.size());
 	m_drawFades.resize(draws.size());

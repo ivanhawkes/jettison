@@ -1,5 +1,7 @@
 #include <jettison/jobs/IoWorker.h>
 
+#include "IoWorkerSeams.h"
+
 #include <jettison/platform/Crash.h>
 
 #include <condition_variable>
@@ -91,6 +93,12 @@ IoWorker::IoWorker() : m_pState{std::make_unique<State>()}
 
 // The jthread requests stop and joins as State is destroyed; the wait above wakes on the request.
 IoWorker::~IoWorker() = default;
+
+
+std::stop_token IoWorkerSeams::Stopping(IoWorker &worker)
+{
+	return worker.m_pState->thread.get_stop_token();
+}
 
 
 void IoWorker::Enqueue(Work work, Completion completion)

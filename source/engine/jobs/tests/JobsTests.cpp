@@ -1,6 +1,7 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 
+#include "IoWorkerSeams.h"
 #include "WorkerPoolSeams.h"
 
 #include <doctest/doctest.h>
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <functional>
 #include <future>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -29,6 +31,7 @@
 #include <vector>
 
 using Jettison::Jobs::IoWorker;
+using Jettison::Jobs::IoWorkerSeams;
 using Jettison::Jobs::WorkerPool;
 using Jettison::Jobs::WorkerPoolSeams;
 
@@ -66,9 +69,9 @@ class Gate
 // with the stop already requested, which ends it at once. The starter and its threads share the
 // gates, so they outlive whatever case made them.
 template <std::size_t Workers>
-WorkerPool::Start HeldOn(std::shared_ptr<std::array<Gate, Workers>> gates)
+WorkerPoolSeams::Start HeldOn(std::shared_ptr<std::array<Gate, Workers>> gates)
 {
-	return [gates](std::size_t worker, WorkerPool::Serve serve)
+	return [gates](std::size_t worker, WorkerPoolSeams::Serve serve)
 	{
 		return std::jthread{[gates, worker, serve = std::move(serve)](std::stop_token stop)
 		                    {
@@ -189,33 +192,26 @@ TEST_CASE("Jobs: a completion can enqueue more work, which completes in the next
 
 TEST_CASE("Jobs: destruction finishes the item in progress and drops the rest")
 {
+	// The first item runs until the destructor asks the worker to stop, seen through the worker's own
+	// stop token: then it ends, and the ten behind it are dropped.
 	std::atomic<int> started{0};
-	std::promise<void> release;
-	const std::shared_future<void> released = release.get_future().share();
-	std::thread releaser;
+	std::binary_semaphore stopped{0};
 	{
 		IoWorker worker;
+		const std::stop_token stopping = IoWorkerSeams::Stopping(worker);
 		worker.Enqueue(
 		    [&]
 		    {
 			    ++started;
-			    released.wait();
+			    const std::stop_callback onStop{stopping, [&] { stopped.release(); }};
+			    stopped.acquire();
 		    },
 		    [] { FAIL("no completion runs after destruction"); });
 		for (int index = 0; index < 10; ++index)
 			worker.Enqueue([&] { ++started; }, [] { FAIL("no completion runs after destruction"); });
 		while (started.load() == 0)
 			std::this_thread::yield();
-
-		// The first item is running. It is let go 100 ms from now, by which time the destructor
-		// below has requested stop: the margin is for a loaded machine under the sanitisers.
-		releaser = std::thread{[&]
-		                       {
-			                       std::this_thread::sleep_for(std::chrono::milliseconds{100});
-			                       release.set_value();
-		                       }};
 	}
-	releaser.join();
 
 	// The destructor joined after the first item, before any of the other ten began.
 	CHECK(started.load() == 1);
@@ -230,7 +226,12 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 	std::vector<std::atomic<int>> runs(kItems);
 	std::mutex mutex;
 	std::set<std::thread::id> threads;
+
+	// Each loop's counts are checked and cleared after it, so a chunk run twice in one loop and not
+	// at all in the next does not pass as two runs over the two.
+	int loopsNotOnce = 0;
 	for (int loop = 0; loop < 50; ++loop)
+	{
 		pool.ParallelFor(
 		    kItems, 16,
 		    [&](std::size_t begin, std::size_t end)
@@ -240,7 +241,12 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 			    const std::scoped_lock lock{mutex};
 			    threads.insert(std::this_thread::get_id());
 		    });
-	CHECK(std::ranges::all_of(runs, [](const std::atomic<int> &count) { return count.load() == 50; }));
+		if (!std::ranges::all_of(runs, [](const std::atomic<int> &count) { return count.load() == 1; }))
+			++loopsNotOnce;
+		for (std::atomic<int> &count : runs)
+			count.store(0);
+	}
+	CHECK(loopsNotOnce == 0);
 	CHECK(threads.size() > 1);
 
 	// A loop of no items, or of one chunk, runs on the caller.
@@ -356,9 +362,9 @@ TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop wi
 	static_assert(!std::is_convertible_v<void (*)(std::size_t, bool), WorkerPoolSeams::AdmissionSeen>);
 	auto gates = std::make_shared<std::array<Gate, 2>>();
 	g_secondLetIn = -1;
-	WorkerPool pool{2, HeldOn(gates)};
+	const std::unique_ptr<WorkerPool> pool = WorkerPoolSeams::Started(2, HeldOn(gates));
 	WorkerPoolSeams::SeeAdmissions(
-	    pool,
+	    *pool,
 	    [](std::size_t worker, bool letIn) noexcept
 	    {
 		    int unseen = -1;
@@ -367,7 +373,7 @@ TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop wi
 	    });
 	std::atomic<std::size_t> items{0};
 	for (int loop = 0; loop < 100; ++loop)
-		pool.ParallelFor(3, 1, [&](std::size_t begin, std::size_t end) { items += end - begin; });
+		pool->ParallelFor(3, 1, [&](std::size_t begin, std::size_t end) { items += end - begin; });
 	CHECK(items == 300);
 
 	// Chunk 1's thread is recorded by its first run alone, so a second run is counted, not raced.
@@ -375,7 +381,7 @@ TEST_CASE("Jobs: a worker that missed its loops takes no seat in a later loop wi
 	std::atomic<int> secondRuns{0};
 	std::thread::id ranSecond;
 	bool timedOut = false;
-	pool.ParallelFor(
+	pool->ParallelFor(
 	    2, 1,
 	    [&](std::size_t begin, std::size_t)
 	    {
@@ -410,17 +416,18 @@ TEST_CASE("Jobs: a worker pool whose held workers cannot all start throws, its f
 	std::future<bool> threw = Detached(
 	    []
 	    {
-		    const WorkerPool::Start held = HeldOn(std::make_shared<std::array<Gate, 2>>());
+		    const WorkerPoolSeams::Start held = HeldOn(std::make_shared<std::array<Gate, 2>>());
 		    try
 		    {
-			    const WorkerPool pool{
-			        2, [held](std::size_t worker, WorkerPool::Serve serve)
+			    WorkerPoolSeams::Started(
+			        2,
+			        [held](std::size_t worker, WorkerPoolSeams::Serve serve)
 			        {
 				        if (worker == 1)
 					        throw std::system_error{
 					            std::make_error_code(std::errc::resource_unavailable_try_again)};
 				        return held(worker, std::move(serve));
-			        }};
+			        });
 			    return false;
 		    }
 		    catch (const std::system_error &)
@@ -442,15 +449,16 @@ TEST_CASE("Jobs: a worker pool asks every worker to stop before it joins any")
 	    {
 		    auto met = std::make_shared<std::barrier<>>(2);
 		    {
-			    const WorkerPool pool{
-			        2, [met](std::size_t, WorkerPool::Serve serve)
+			    const std::unique_ptr<WorkerPool> pool = WorkerPoolSeams::Started(
+			        2,
+			        [met](std::size_t, WorkerPoolSeams::Serve serve)
 			        {
 				        return std::jthread{[met, serve = std::move(serve)](std::stop_token stop)
 				                            {
 					                            serve(std::move(stop));
 					                            met->arrive_and_wait();
 				                            }};
-			        }};
+			        });
 		    }
 		    return true;
 	    });
@@ -459,32 +467,111 @@ TEST_CASE("Jobs: a worker pool asks every worker to stop before it joins any")
 }
 
 
+TEST_CASE("Jobs: a worker pool stops every worker before a stop callback waits on a peer")
+{
+	// Worker 0's thread has a stop callback that waits until worker 1 has ended: asked to stop one
+	// thread at a time, the pool would wait in worker 0's callback for a worker 1 not yet stopped.
+	struct Shared
+	{
+		std::latch callbackSet{1};
+		std::binary_semaphore secondEnded{0};
+	};
+	std::future<bool> joined = Detached(
+	    []
+	    {
+		    auto shared = std::make_shared<Shared>();
+		    {
+			    const std::unique_ptr<WorkerPool> pool = WorkerPoolSeams::Started(
+			        2,
+			        [shared](std::size_t worker, WorkerPoolSeams::Serve serve)
+			        {
+				        return std::jthread{
+				            [shared, worker, serve = std::move(serve)](std::stop_token stop)
+				            {
+					            if (worker == 1)
+					            {
+						            serve(std::move(stop));
+						            shared->secondEnded.release();
+						            return;
+					            }
+					            const std::stop_callback awaitSecond{
+					                stop, [&shared] { shared->secondEnded.acquire(); }};
+					            shared->callbackSet.count_down();
+					            serve(std::move(stop));
+				            }};
+			        });
+			    shared->callbackSet.wait();
+		    }
+		    return true;
+	    });
+	REQUIRE(joined.wait_for(std::chrono::seconds{10}) == std::future_status::ready);
+	CHECK(joined.get());
+}
+
+
+TEST_CASE(
+    "Jobs: a worker pool whose starter throws after starting a worker that waits on a peer throws")
+{
+	// Worker 1's starter starts its thread and throws before handing it over; that thread, ending as
+	// the starter unwinds, waits for worker 0, which the pool holds: its stop must stop worker 0 too.
+	std::future<bool> threw = Detached(
+	    []
+	    {
+		    auto met = std::make_shared<std::barrier<>>(2);
+		    try
+		    {
+			    WorkerPoolSeams::Started(
+			        2,
+			        [met](std::size_t worker, WorkerPoolSeams::Serve serve)
+			        {
+				        std::jthread started{[met, serve = std::move(serve)](std::stop_token stop)
+				                             {
+					                             serve(std::move(stop));
+					                             met->arrive_and_wait();
+				                             }};
+				        if (worker == 1)
+					        throw std::system_error{
+					            std::make_error_code(std::errc::resource_unavailable_try_again)};
+				        return started;
+			        });
+			    return false;
+		    }
+		    catch (const std::system_error &)
+		    {
+			    return true;
+		    }
+	    });
+	REQUIRE(threw.wait_for(std::chrono::seconds{10}) == std::future_status::ready);
+	CHECK(threw.get());
+}
+
+
 TEST_CASE("Jobs: a worker pool whose second worker cannot start stops the first and throws")
 {
 	// Worker 1 fails to start: worker 0, started and waiting, must be stopped and joined. Then a
 	// starter that starts worker 1's thread itself and throws before handing it over: that thread
 	// stops as it is destroyed, the pool never having had it to stop.
-	const WorkerPool::Start notStarted = [](std::size_t worker, WorkerPool::Serve serve)
+	const WorkerPoolSeams::Start notStarted = [](std::size_t worker, WorkerPoolSeams::Serve serve)
 	{
 		if (worker == 1)
 			throw std::system_error{std::make_error_code(std::errc::resource_unavailable_try_again)};
 		return std::jthread{std::move(serve)};
 	};
-	const WorkerPool::Start startedThenThrew = [](std::size_t worker, WorkerPool::Serve serve)
+	const WorkerPoolSeams::Start startedThenThrew = [](std::size_t worker, WorkerPoolSeams::Serve serve)
 	{
 		std::jthread started{std::move(serve)};
 		if (worker == 1)
 			throw std::system_error{std::make_error_code(std::errc::resource_unavailable_try_again)};
 		return started;
 	};
-	for (const WorkerPool::Start &start : {notStarted, startedThenThrew})
+	for (const WorkerPoolSeams::Start &start : {notStarted, startedThenThrew})
 	{
 		std::future<bool> threw = Detached(
 		    [start]
 		    {
 			    try
 			    {
-				    const WorkerPool pool{2, start};
+				    WorkerPoolSeams::Started(2, start);
 				    return false;
 			    }
 			    catch (const std::system_error &)
@@ -507,9 +594,10 @@ TEST_CASE("Jobs: a worker pool stopped while a worker is held back with a wake p
 	    []
 	    {
 		    {
-			    WorkerPool pool{1, HeldOn(std::make_shared<std::array<Gate, 1>>())};
+			    const std::unique_ptr<WorkerPool> pool =
+			        WorkerPoolSeams::Started(1, HeldOn(std::make_shared<std::array<Gate, 1>>()));
 			    for (int loop = 0; loop < 3; ++loop)
-				    pool.ParallelFor(3, 1, [](std::size_t, std::size_t) {});
+				    pool->ParallelFor(3, 1, [](std::size_t, std::size_t) {});
 		    }
 		    return true;
 	    });

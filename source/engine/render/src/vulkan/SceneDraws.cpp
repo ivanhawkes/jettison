@@ -170,9 +170,11 @@ void CollectDraws(
 	if (pWalked != nullptr)
 		entities.assign(pWalked->begin(), pWalked->end());
 
-	// The meshes are resized, not cleared and filled, and written on the workers; the caller writes
-	// only the entries the vector grows by, which resize value-initialises, and then compacts it in
-	// order to the meshes kept (Jobs::WorkerPool).
+	// The meshes are resized, not cleared and filled, so the caller does not write every entry before
+	// the workers do: within the vector's capacity it writes only the entries it grows by, which resize
+	// value-initialises, and past it the reallocation moves the rest too. The workers write every
+	// entry; then the caller reads them all and compacts the vector, in order, to the meshes kept
+	// (Jobs::WorkerPool).
 	meshes.resize(entities.size());
 	workers.ParallelFor(
 	    entities.size(), kMeshesAChunk,

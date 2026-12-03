@@ -3,8 +3,6 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
-#include <stop_token>
-#include <thread>
 
 namespace Jettison::Jobs
 {
@@ -30,22 +28,10 @@ class WorkerPool
   public:
 	using Body = std::function<void(std::size_t begin, std::size_t end)>;
 
-	// A worker's work, run on its thread until the stop token is requested.
-	using Serve = std::function<void(std::stop_token)>;
-
-	// Starts the thread of the worker numbered worker, running serve.
-	using Start = std::function<std::jthread(std::size_t worker, Serve serve)>;
-
 	// threads workers beside the caller: by default one fewer than the cores, so with the caller each
 	// core has one (DefaultThreads). With none, ParallelFor runs every item on the caller. Fewer
 	// workers than the other cores are pinned to them; more are left to the scheduler.
 	explicit WorkerPool(std::size_t threads = DefaultThreads());
-
-	// As above, each worker's thread started by start: a test's way to fail a start, as a system out
-	// of threads does, or to hold a worker back. When start throws, the workers already started are
-	// stopped and joined, and one it started itself stops when its thread is destroyed; the
-	// constructor throws what start threw.
-	WorkerPool(std::size_t threads, const Start &start);
 
 	// Stops and joins the workers, which wait between loops.
 	~WorkerPool();
@@ -67,6 +53,11 @@ class WorkerPool
   private:
 	friend struct WorkerPoolSeams;
 	struct State;
+	struct Starter;
+
+	// threads workers, each one's thread started by start (WorkerPoolSeams, the tests' alone).
+	WorkerPool(std::size_t threads, const Starter &start);
+
 	std::unique_ptr<State> m_pState;
 };
 } // namespace Jettison::Jobs

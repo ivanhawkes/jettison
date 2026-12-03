@@ -45,6 +45,7 @@ class IoWorker
 	void WaitIdle();
 
   private:
+	friend struct IoWorkerSeams;
 	struct State;
 	std::unique_ptr<State> m_pState;
 };

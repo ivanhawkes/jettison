@@ -137,6 +137,9 @@ struct Listed
 {
 	std::string list;
 	unsigned lowest{0};
+
+
+	bool operator==(const Listed &) const = default;
 };
 
 
@@ -191,7 +194,7 @@ std::optional<std::map<CacheKey, Listed>> Caches(const std::filesystem::path &ba
 		const std::optional<std::string> type = Attribute(entry / "type");
 		const std::optional<std::string> shared = Attribute(entry / "shared_cpu_list");
 		unsigned level = 0;
-		if (!levelText || !type || !shared || !Whole(*levelText, level) ||
+		if (!levelText || !type || !shared || !Whole(*levelText, level) || level == 0 ||
 		    (*type != "Data" && *type != "Unified" && *type != "Instruction"))
 			return std::nullopt;
 		const std::optional<unsigned> lowest = LowestInList(*shared, id);
@@ -210,22 +213,25 @@ std::optional<std::map<CacheKey, Listed>> Caches(const std::filesystem::path &ba
 // The last-level cache of those described: the highest-level data or unified one, whatever its
 // index (index3 on most machines; another where the second level is the last, or the indices are
 // numbered otherwise), a data and a unified one at that level agreeing; with none, the core's own.
+// Caches below that level may differ by type as they like.
 std::optional<Listed> LastLevel(const std::map<CacheKey, Listed> &caches, unsigned core)
 {
-	std::optional<std::pair<unsigned, Listed>> chosen;
+	const auto eligible = [](const CacheKey &key) { return key.second != "Instruction"; };
+	unsigned top = 0;
 	for (const auto &[key, listed] : caches)
-	{
-		if (key.second == "Instruction")
-			continue;
-		if (chosen && chosen->first == key.first)
+		if (eligible(key))
+			top = std::max(top, key.first);
+	if (top == 0)
+		return Listed{.list = {}, .lowest = core};
+	std::optional<Listed> chosen;
+	for (const auto &[key, listed] : caches)
+		if (eligible(key) && key.first == top)
 		{
-			if (chosen->second.list != listed.list)
+			if (chosen && *chosen != listed)
 				return std::nullopt;
-			continue;
+			chosen = listed;
 		}
-		chosen = {key.first, listed};
-	}
-	return chosen ? chosen->second : Listed{.list = {}, .lowest = core};
+	return chosen;
 }
 } // namespace
 
@@ -276,17 +282,17 @@ std::vector<Processor> ReadProcessors(const std::filesystem::path &cpus, std::sp
 			return {};
 	}
 
-	// A core's processors share its caches: siblings that name different ones contradict each other.
-	std::map<unsigned, unsigned> cacheOfCore;
+	// A core's processors share its caches, every level and type of them: siblings that describe
+	// different ones, at the last level or below it, contradict each other.
+	std::map<unsigned, std::size_t> firstOfCore;
 	std::vector<Processor> processors;
 	processors.reserve(ids.size());
 	for (std::size_t index = 0; index < ids.size(); ++index)
 	{
 		const unsigned core = siblings[index]->lowest;
-		const unsigned cache = lastLevels[index]->lowest;
-		if (cacheOfCore.try_emplace(core, cache).first->second != cache)
+		if (caches[firstOfCore.try_emplace(core, index).first->second] != caches[index])
 			return {};
-		processors.push_back({ids[index], core, cache});
+		processors.push_back({ids[index], core, lastLevels[index]->lowest});
 	}
 	return processors;
 }

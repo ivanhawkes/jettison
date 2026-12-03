@@ -87,6 +87,7 @@ struct WorkerPool::State
 	// pass's chunks with this one's body.
 	std::size_t inside{0};
 	std::unique_ptr<Seat[]> seats;
+	std::size_t workerCount{0};
 	std::atomic<bool> failed{false};
 	std::exception_ptr error;
 
@@ -98,16 +99,18 @@ struct WorkerPool::State
 	std::vector<std::jthread> threads;
 
 
-	explicit State(std::size_t workers) : seats{std::make_unique<Seat[]>(workers + 1)}
+	explicit State(std::size_t workers)
+	    : seats{std::make_unique<Seat[]>(workers + 1)}, workerCount{workers}
 	{
 	}
 
 
-	// Every worker started is asked to stop before any is joined, as the jthreads are after this, so
-	// none waits in its join on a peer not yet asked: whether the pool is done with or its constructor
-	// failed part-way.
+	// Every worker is stopped before any thread is asked to stop or joined, as the jthreads are after
+	// this: a stop callback, or a worker's thread, that waits on a peer's ending finds it ended or
+	// ending, whether the pool is done with or its constructor failed part-way.
 	~State()
 	{
+		StopAll();
 		for (std::jthread &thread : threads)
 			thread.request_stop();
 	}
@@ -123,6 +126,17 @@ struct WorkerPool::State
 
 
 	State &operator=(State &&) = delete;
+
+
+	// Each worker's seat stopped, then each woken: none waits on a stop that a peer's has to come
+	// first. Final, so nothing a pass's wake does undoes it.
+	void StopAll()
+	{
+		for (std::size_t seat = 1; seat <= workerCount; ++seat)
+			seats[seat].wake.store(kStopped, std::memory_order_release);
+		for (std::size_t seat = 1; seat <= workerCount; ++seat)
+			seats[seat].wake.notify_one();
+	}
 
 
 	// Wakes a seat's worker for the pass just opened, unless it is woken already or stopped. Release
@@ -207,15 +221,11 @@ struct WorkerPool::State
 		if (core)
 			Platform::PinThread(*core);
 
-		// Whoever stops this worker wakes it, the pool or a starter that threw after starting it: a
-		// stop is a state of its own, which no wake overwrites, so none is lost.
+		// Whoever stops this worker's thread stops every worker: the pool, or a starter that threw
+		// after starting it, whose thread may wait on a peer as it ends. A stop is a state of its own,
+		// which no wake overwrites, so none is lost.
 		std::atomic<std::uint32_t> &wake = seats[seat].wake;
-		const std::stop_callback onStop{
-		    stop, [&wake]
-		    {
-			    wake.store(kStopped, std::memory_order_release);
-			    wake.notify_one();
-		    }};
+		const std::stop_callback onStop{stop, [this] { StopAll(); }};
 		std::uint64_t served = 0;
 		for (;;)
 		{
@@ -290,12 +300,14 @@ struct WorkerPool::State
 
 
 WorkerPool::WorkerPool(std::size_t threads)
-    : WorkerPool{threads, [](std::size_t, Serve serve) { return std::jthread{std::move(serve)}; }}
+    : WorkerPool{
+          threads, Starter{[](std::size_t, WorkerPoolSeams::Serve serve)
+                           { return std::jthread{std::move(serve)}; }}}
 {
 }
 
 
-WorkerPool::WorkerPool(std::size_t threads, const Start &start)
+WorkerPool::WorkerPool(std::size_t threads, const Starter &start)
     : m_pState{std::make_unique<State>(threads)}
 {
 	State &state = *m_pState;
@@ -310,7 +322,7 @@ WorkerPool::WorkerPool(std::size_t threads, const Start &start)
 	for (std::size_t worker = 0; worker < threads; ++worker)
 	{
 		const std::optional<unsigned> core = pin ? std::optional{cores[worker + 1]} : std::nullopt;
-		state.threads.push_back(start(
+		state.threads.push_back(start.start(
 		    worker, [&state, worker, core](const std::stop_token &stop)
 		    { state.Serve(stop, worker + 1, core); }));
 	}
@@ -318,6 +330,12 @@ WorkerPool::WorkerPool(std::size_t threads, const Start &start)
 
 
 WorkerPool::~WorkerPool() = default;
+
+
+std::unique_ptr<WorkerPool> WorkerPoolSeams::Started(std::size_t threads, Start start)
+{
+	return std::unique_ptr<WorkerPool>{new WorkerPool{threads, WorkerPool::Starter{std::move(start)}}};
+}
 
 
 void WorkerPoolSeams::SeeAdmissions(WorkerPool &pool, AdmissionSeen seen)
