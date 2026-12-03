@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "vulkan/ProgramFiles.h"
@@ -33,8 +34,11 @@ enum class VertexLayout
 inline constexpr std::uint32_t kVariantsConstant = 0;
 
 // The specialisation constant the material programs read the material sampler's anisotropy from
-// (DeviceContext::MaterialAnisotropy, material.glsl's kMaterialAnisotropy): constant_id 1, a float.
+// (DeviceContext::MaterialAnisotropy, material.glsl's kMaterialAnisotropy): constant_id 1, a float,
+// by that name. Only a stage that declares it so is given it (DeclaresFloatConstant): a game's shader
+// may hold a constant of its own at that id.
 inline constexpr std::uint32_t kAnisotropyConstant = 1;
+inline constexpr std::string_view kAnisotropyConstantName = "kMaterialAnisotropy";
 
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
@@ -188,7 +192,14 @@ class PipelineCache
 	void Destroy();
 
   private:
-	VkShaderModule LoadModule(const std::string &program, ShaderStage stage);
+	// A stage's module, and whether it reads the material sampler's anisotropy (kAnisotropyConstant).
+	struct Module
+	{
+		VkShaderModule handle{VK_NULL_HANDLE};
+		bool anisotropy{false};
+	};
+
+	Module LoadModule(const std::string &program, ShaderStage stage);
 
 	VkPipeline Create(const PipelineKey &key);
 

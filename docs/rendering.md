@@ -969,8 +969,10 @@ device's level are taken before any pixel's own level decides anything, the samp
 explicit: Vulkan leaves derivatives undefined where a quad's pixels part, as they would either side of
 the clamp. `MaterialTextureGrad` stretches its own from the level the material sampler takes for
 them (`texture_lod.glsl`'s `FootprintLod`) at the anisotropy it filters with, 16x, or none on a
-CPU (`DeviceContext::MaterialAnisotropy`, specialisation constant 1 of every pipeline,
-`PipelineCache`'s `kAnisotropyConstant`), where 16x would take a footprint of 8 texels by half of
+CPU (`DeviceContext::MaterialAnisotropy`, specialisation constant 1, `PipelineCache`'s
+`kAnisotropyConstant`, given only to a stage that declares it as `material.glsl` does, a 32-bit float
+named `kMaterialAnisotropy` (`DeclaresFloatConstant`), so a game's shader keeps a constant 1 of its
+own), where 16x would take a footprint of 8 texels by half of
 one for level -1 and stretch lavapipe's level 3 four levels past the clamp. A bias would be held to `maxSamplerLodBias` (15 on the RTX 5060 Ti and 5070
 Ti, 16 on lavapipe), short of what a strong magnification needs, and a footprint of none (constant
 coordinates) has no level to raise, so it is sampled at the clamp itself (`textureLod`). A slot with no clamp samples as it always has. A draw wants a level finer than it

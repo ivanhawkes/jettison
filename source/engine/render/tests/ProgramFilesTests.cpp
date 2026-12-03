@@ -3,8 +3,10 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
@@ -192,4 +194,55 @@ TEST_CASE("Program files: a file that is not SPIR-V for its stage is refused, na
 	CHECK(programs.TakeChanged().empty());
 	CHECK(programs.TakeChanged().count("lamp") == 1);
 	CHECK(ErrorOf(programs, "lamp", ShaderStage::Fragment).empty());
+}
+
+
+TEST_CASE("Program files: a stage declares the material anisotropy only as material.glsl does")
+{
+	// A module of one specialisation constant at an id, named, of a 32-bit float (22) or int (21).
+	const auto constant = [](std::uint32_t id, const std::string &name, std::uint32_t typeOpcode)
+	{
+		std::vector<std::uint32_t> words = Module(4);
+		std::vector<std::uint32_t> text((name.size() + sizeof(std::uint32_t)) / sizeof(std::uint32_t));
+		std::memcpy(text.data(), name.data(), name.size());
+		words.push_back(static_cast<std::uint32_t>((2 + text.size()) << 16) | 5u);
+		words.push_back(10);
+		words.insert(words.end(), text.begin(), text.end());
+		words.insert(words.end(), {(4u << 16) | 71u, 10, 1, id});
+		if (typeOpcode == 22)
+			words.insert(words.end(), {(3u << 16) | 22u, 2, 32});
+		else
+			words.insert(words.end(), {(4u << 16) | 21u, 2, 32, 1});
+		words.insert(words.end(), {(4u << 16) | 50u, 2, 10, 7});
+		std::vector<std::byte> code(words.size() * sizeof(std::uint32_t));
+		std::memcpy(code.data(), words.data(), code.size());
+		return code;
+	};
+	CHECK(DeclaresFloatConstant(constant(1, "kMaterialAnisotropy", 22), 1, "kMaterialAnisotropy"));
+
+	// A game's own constant at the id: an int, a float of another name, or at another id.
+	CHECK_FALSE(
+	    DeclaresFloatConstant(constant(1, "kMaterialAnisotropy", 21), 1, "kMaterialAnisotropy"));
+	CHECK_FALSE(DeclaresFloatConstant(constant(1, "kGlowSteps", 22), 1, "kMaterialAnisotropy"));
+	CHECK_FALSE(
+	    DeclaresFloatConstant(constant(1, "kMaterialAnisotropyX", 22), 1, "kMaterialAnisotropy"));
+	CHECK_FALSE(
+	    DeclaresFloatConstant(constant(2, "kMaterialAnisotropy", 22), 1, "kMaterialAnisotropy"));
+	std::vector<std::byte> cut = constant(1, "kMaterialAnisotropy", 22);
+	cut.resize(cut.size() - sizeof(std::uint32_t));
+	CHECK_FALSE(DeclaresFloatConstant(cut, 1, "kMaterialAnisotropy"));
+
+	// The engine's: mesh's fragment stage reads it, the debug lines' does not.
+	const auto read = [](const char *name)
+	{
+		std::ifstream file{
+		    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / name, std::ios::binary};
+		const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, {}};
+		std::vector<std::byte> code(bytes.size());
+		std::memcpy(code.data(), bytes.data(), bytes.size());
+		return code;
+	};
+	CHECK(DeclaresFloatConstant(read("mesh.frag.spv"), 1, "kMaterialAnisotropy"));
+	CHECK(DeclaresFloatConstant(read("shadow_depth_masked.frag.spv"), 1, "kMaterialAnisotropy"));
+	CHECK_FALSE(DeclaresFloatConstant(read("debug_line.frag.spv"), 1, "kMaterialAnisotropy"));
 }

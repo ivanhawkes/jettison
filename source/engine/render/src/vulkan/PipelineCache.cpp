@@ -108,13 +108,13 @@ void PipelineCache::Destroy()
 }
 
 
-VkShaderModule PipelineCache::LoadModule(const std::string &program, ShaderStage stage)
+PipelineCache::Module PipelineCache::LoadModule(const std::string &program, ShaderStage stage)
 {
 	const auto code = m_files.Read(program, stage);
 	const std::string path = ProgramFilePath(program, stage);
 	const VkShaderModule module = m_pDeviceContext->CreateShaderModule(code, path);
 	m_pDeviceContext->SetDebugName(module, path);
-	return module;
+	return {module, DeclaresFloatConstant(code, kAnisotropyConstant, kAnisotropyConstantName)};
 }
 
 
@@ -128,7 +128,7 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	// stand where the vertex stage would.
 	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
 	const bool meshlets = state.vertices == VertexLayout::Meshlets;
-	std::vector<std::pair<VkShaderStageFlagBits, VkShaderModule>> modules;
+	std::vector<std::pair<VkShaderStageFlagBits, Module>> modules;
 	const auto load = [&](const std::string &program, ShaderStage stage, VkShaderStageFlagBits bit)
 	{ modules.emplace_back(bit, LoadModule(program, stage)); };
 	try
@@ -146,11 +146,12 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	catch (...)
 	{
 		for (const auto &[stage, module] : modules)
-			vkDestroyShaderModule(device, module, nullptr);
+			vkDestroyShaderModule(device, module.handle, nullptr);
 		throw;
 	}
 
-	// A stage that declares no such constant ignores it.
+	// A stage that declares no variants ignores them; the anisotropy is given only to the stages that
+	// declare it as the engine does, the first entry alone to the others.
 	struct Constants
 	{
 		std::uint32_t variants;
@@ -163,15 +164,18 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	}};
 	const VkSpecializationInfo specialisation{
 	    static_cast<std::uint32_t>(entries.size()), entries.data(), sizeof(constants), &constants};
+	constexpr std::uint32_t kVariantsEntries = 1;
+	const VkSpecializationInfo variantsOnly{
+	    kVariantsEntries, entries.data(), sizeof(constants), &constants};
 	std::vector<VkPipelineShaderStageCreateInfo> stages;
 	for (const auto &[stage, module] : modules)
 	{
 		VkPipelineShaderStageCreateInfo &info = stages.emplace_back();
 		info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 		info.stage = stage;
-		info.module = module;
+		info.module = module.handle;
 		info.pName = "main";
-		info.pSpecializationInfo = &specialisation;
+		info.pSpecializationInfo = module.anisotropy ? &specialisation : &variantsOnly;
 	}
 
 	VkPipelineVertexInputStateCreateInfo vertexInput{};
@@ -357,7 +361,7 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	const VkResult result =
 	    vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
 	for (const auto &[stage, module] : modules)
-		vkDestroyShaderModule(device, module, nullptr);
+		vkDestroyShaderModule(device, module.handle, nullptr);
 	if (result != VK_SUCCESS)
 		throw std::runtime_error("failed to create the pipeline for program '" + key.program + "'");
 	m_pDeviceContext->SetDebugName(pipeline, "pipeline-" + key.program);
@@ -368,7 +372,7 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 VkPipeline PipelineCache::CreateCompute(const std::string &program, VkPipelineLayout layout)
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	const VkShaderModule module = LoadModule(program, ShaderStage::Compute);
+	const VkShaderModule module = LoadModule(program, ShaderStage::Compute).handle;
 
 	VkComputePipelineCreateInfo pipelineInfo{};
 	pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
