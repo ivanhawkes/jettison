@@ -1977,7 +1977,7 @@ void WriteTwistRig(dna::BinaryStreamWriter &writer)
 	WriteJawRig(writer);
 	constexpr std::array kNames{"j1.qx", "j1.qy", "j1.qz", "j1.qw"};
 	std::uint16_t inputs[kNames.size()]{};
-	for (std::uint16_t at = 0; at < kNames.size(); ++at)
+	for (std::size_t at = 0; at < kNames.size(); ++at)
 	{
 		inputs[at] = static_cast<std::uint16_t>(at + 1);
 		writer.setRawControlName(inputs[at], kNames[at]);

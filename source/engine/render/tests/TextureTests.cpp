@@ -226,8 +226,8 @@ TEST_CASE("Texture: a run of one RGBA8 level cut from a partial chain is that le
 {
 	// A 256 file of two levels, RGBA8: its 128 level is the one loaded first and the run's only level,
 	// which the whole file's decode keeps as one level too, with no chain built under it.
-	constexpr std::uint64_t kCoarse = 128 * 128 * 4;
-	constexpr std::uint64_t kFine = 256 * 256 * 4;
+	constexpr std::uint64_t kCoarse = std::uint64_t{128} * 128 * 4;
+	constexpr std::uint64_t kFine = std::uint64_t{256} * 256 * 4;
 	constexpr std::uint64_t kData = 220;
 	std::vector<std::byte> bytes;
 	const auto put = [&bytes](std::uint64_t value, int width)
