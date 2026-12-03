@@ -940,6 +940,13 @@ Done on 2026-12-03 ([history](history.md#j59a)).
   textures, imported beside the head), drawn by J76's check; alpha-tested materials on the meshlet
   path, if the cost of the cards drawn indexed asks for it; the cost on the 5060 Ti recorded.
 - **Exit criterion.** A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
+- **The export** ([waiting on you](roadmap.md#waiting-on-you)): Betty's export holds no groom, so
+  her grooms' cards are exported by `source/tools/unreal/export_grooms.py`, run in Unreal's Python
+  console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset's card
+  meshes as glTF and their textures as TGA, and its material slots' parameters, the hair's melanin
+  colour among them, in `GroomManifest.json`, into `~/projects/characters/betty/Grooms`. A groom
+  with no cards is warned of; its cards are generated in its editor first. Its calls are checked
+  against 5.8's Python reference, not yet run.
 
 #### J59c. Alpha-tested geometry for ray queries
 
@@ -1086,7 +1093,8 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     JSON by `source/tools/unreal/dump_rig_evaluation.py`, run in Unreal's Python console: each
     frame's joints relative to their parents and every float curve, in Unreal's units. It warns where
     the bake holds the controls alone and not RigLogic's joints and shapes, which would leave the
-    face to be read as it plays instead. Its Unreal calls are untried.
+    face to be read as it plays instead. Written for Unreal 5.8; its calls are checked against 5.8's
+    Python reference, not yet run.
   - **J81e. A model edited in Blender checked against its DNA.** Done ([history](history.md#j81e),
     [a MetaHuman from its DNA](#a-metahuman-from-its-dna)), 2026-12-03: a MetaHuman's source takes an
     optional `model`, a glTF edited in Blender, and the cook checks its joint, shape and wrinkle-region

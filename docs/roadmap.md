@@ -53,6 +53,9 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   export](characters.md#a-metahuman-from-its-dna)), so her material takes them in place of the test
   content's radii; and her in Unreal close up, lit from the front left and from behind, beside the
   engine's frames of the same views, to decide whether [J80](#j80) is built.
+- **Betty's grooms as cards, for J59b.** Exported by `source/tools/unreal/export_grooms.py` into
+  `~/projects/characters/betty/Grooms` ([J59b](characters.md#j59b-a-metahumans-card-hair)); her
+  export holds none, so J59b waits on them.
 - **Whether to cross-review the batches of 2026-12-03**: J21's sound ranges, J22's grade blend and
   depth of field, and J23's clip masks, gated and pushed without one.
 

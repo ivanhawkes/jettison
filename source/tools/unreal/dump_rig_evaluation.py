@@ -2,7 +2,8 @@
 # against Unreal's (docs/characters.md, "J81d. Checked against Unreal"): each frame of an Animation
 # Sequence baked from the face's control-board track, its joints' transforms relative to their
 # parents and the value of every float curve on it, the controls (CTRL_expressions_*) and the shapes'
-# weights both. Run it in Unreal's Output Log with the console set to Python:
+# weights both. Written for Unreal Engine 5.8. Run it in Unreal's Output Log with the console set to
+# Python:
 #
 #   py "<checkout>/source/tools/unreal/dump_rig_evaluation.py" /Game/<path>/<baked sequence> <out.json>
 #
@@ -44,13 +45,6 @@ def moved(a, b):
     return any(abs(x - y) > MOVED for key in ('translation', 'rotation') for x, y in zip(a[key], b[key]))
 
 
-def key_count(library, sequence):
-    # UE 5 counts frames as intervals; its keys are one more.
-    if hasattr(library, 'get_num_keys'):
-        return library.get_num_keys(sequence)
-    return library.get_num_frames(sequence) + 1
-
-
 def main(argv):
     if len(argv) != 3:
         unreal.log_error('usage: dump_rig_evaluation.py <baked sequence asset path> <out.json>')
@@ -71,7 +65,7 @@ def main(argv):
         keys[name] = (list(times), list(values))
 
     frames = []
-    for frame in range(key_count(library, sequence)):
+    for frame in range(library.get_num_keys(sequence)):
         time = library.get_time_at_frame(sequence, frame)
         poses = library.get_bone_poses_for_frame(sequence, bones, frame, False)
         frames.append({
