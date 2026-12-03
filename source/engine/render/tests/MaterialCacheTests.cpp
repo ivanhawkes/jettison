@@ -875,8 +875,8 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	materials.SetTextureBudget(materials.TextureBytes() - chain(kCoarsest) + chain(0));
 
 	// Out of the view, near: the opaque one's draw samples nothing, and wants nothing; the masked
-	// one's shadow samples its base colour as near, and wants its finer levels: all of them, and none of
-	// the normal map's, which the shadow does not sample.
+	// one's shadow samples its base colour as near, and wants its finer levels: all of them, and none
+	// of the normal map's, which the shadow does not sample.
 	REQUIRE(materials.Resolve(opaque, *model, 0.0, parameters, 0.0, 4096.0) != nullptr);
 	materials.PlanTextures();
 	CHECK_FALSE(materials.Streaming());
