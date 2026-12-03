@@ -10,7 +10,7 @@ set -euo pipefail
 
 projects="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for repo in jettison manifest; do
-	for lane in "" .lane-b .lane-c; do
+	for lane in "" .lane-b .lane-c .lane-d; do
 		dir="$projects/$repo$lane"
 		[ -d "$dir" ] || continue
 		on="$(git -C "$dir" symbolic-ref --short -q HEAD ||

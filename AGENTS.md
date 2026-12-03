@@ -100,7 +100,7 @@ holds the whole text; `--full` prints everything, `--summary` the tally.
 
 Work happens in kept worktrees, the lanes: the primary checkout (`~/projects/jettison`, and
 Manifest's) stays on `feature-base` for merges and orchestration, and each task is written and
-checked in `jettison.lane-b` or `jettison.lane-c` (Manifest's likewise), cut from `feature-base` and
+checked in `jettison.lane-b`, `jettison.lane-c` or `jettison.lane-d` (Manifest's likewise), cut from `feature-base` and
 merged back by fast-forward. `scripts/lanes.sh` picks a free lane and shows what the other lanes
 change; a task's plan warns of any clash with them before the work begins. Builds and gates take
 turns through `scripts/heavy.sh`'s lock, which `scripts/ci.sh` takes itself

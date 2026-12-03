@@ -880,15 +880,16 @@ The shell's other profilers:
 
 ## Lanes
 
-Three worktrees of each repository, kept from task to task. The primary checkout is where work is
-merged and where the agent orchestrates from; the two lanes beside it hold the work, so one can wait
-on the gate or a cross-review while the next task starts in the other.
+Four worktrees of each repository, kept from task to task. The primary checkout is where work is
+merged and where the agent orchestrates from; the three lanes beside it hold the work, so one can wait
+on the gate or a cross-review while the next tasks start in the others.
 
 | Lane | Jettison | Manifest | Role |
 | --- | --- | --- | --- |
 | Primary | `~/projects/jettison` | `~/projects/manifest` | On `feature-base`, clean: merges, and the orchestration |
 | B | `~/projects/jettison.lane-b` | `~/projects/manifest.lane-b` | A task, written and checked there, gated with its batch |
 | C | `~/projects/jettison.lane-c` | `~/projects/manifest.lane-c` | A task, written and checked there, gated with its batch |
+| D | `~/projects/jettison.lane-d` | `~/projects/manifest.lane-d` | A task, written and checked there, gated with its batch (added 2026-12-03) |
 
 - **Starting a task.** `scripts/lanes.sh` lists every lane of both repositories: its branch, how
   far it is from `feature-base`, the files its work changes and its note. A task goes to a free lane
