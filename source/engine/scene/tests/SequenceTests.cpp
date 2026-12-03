@@ -328,6 +328,31 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Sequence: a long focus pull held at its end as the next shot blends in ends at its focus")
+{
+	// From 100,000 km to a metre, where from + (to - from) in a float gives 0, which is no lens.
+	const Sequence pulled = ReadSequence(
+	    "version: 1\nshots:\n"
+	    "  - duration: 1\n    rail: [[0, 0, 10]]\n    aperture: 2\n    focus: [100000000, 1]\n"
+	    "  - duration: 2\n    blend: 1\n    rail: [[0, 0, 10]]\n    aperture: 2\n    focus: [1, "
+	    "100000000]\n",
+	    "pulled");
+	const CameraPose game{};
+	SequenceView view = SampleSequence(pulled, 1.0, {}, game, 45.0f);
+	CHECK(view.focus == 1.0f);
+	CHECK(view.depthOfField == 1.0f);
+
+	// And a blend between two lenses at its end is the second's.
+	const Sequence blended = ReadSequence(
+	    "version: 1\nshots:\n"
+	    "  - duration: 1\n    rail: [[0, 0, 10]]\n    aperture: 2\n    focus: [100000000]\n"
+	    "  - duration: 2\n    blend: 1\n    rail: [[0, 0, 10]]\n    aperture: 2\n    focus: [1]\n",
+	    "blended");
+	view = SampleSequence(blended, 2.0 - 1.0e-9, {}, game, 45.0f);
+	CHECK(view.focus > 0.0f);
+}
+
+
 TEST_CASE("Sequence: a rail is flown at an even speed through its points")
 {
 	// Three points on a line, unevenly spaced: the middle is a quarter of the way along. Between its

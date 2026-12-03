@@ -330,8 +330,10 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 	{
 		pose.fNumber = shot.fNumber;
 		pose.depthOfField = 1.0f;
+
+		// std::lerp ends on the end's own value; from + (to - from) loses a near end after a far one.
 		pose.focus = shot.focusFrom > 0.0f
-		                 ? shot.focusFrom + (shot.focusTo - shot.focusFrom) * static_cast<float>(share)
+		                 ? std::lerp(shot.focusFrom, shot.focusTo, static_cast<float>(share))
 		                 : static_cast<float>(glm::length(target - position));
 	}
 	return pose;
@@ -369,8 +371,8 @@ ShotPose Blend(const ShotPose &from, const ShotPose &to, double share)
 	blended.depthOfField = from.depthOfField + (to.depthOfField - from.depthOfField) * lensShare;
 	if (from.depthOfField > 0.0f && to.depthOfField > 0.0f)
 	{
-		blended.focus = from.focus + (to.focus - from.focus) * lensShare;
-		blended.fNumber = from.fNumber + (to.fNumber - from.fNumber) * lensShare;
+		blended.focus = std::lerp(from.focus, to.focus, lensShare);
+		blended.fNumber = std::lerp(from.fNumber, to.fNumber, lensShare);
 	}
 	else
 	{
