@@ -70,7 +70,7 @@ within a scene once nothing has drawn it for `ModelCache::kModelIdleFrames` (300
 needs its room, and a page
 file's first read by range, its head and pinned pages alone, each in its own lane, done.
 
-Placed by the user on 2026-12-02, each in its own lane: what loads late fades in, [J71](../roadmap.md#j71), its
+Placed by the user on 2026-12-02, each in its own lane: what loads late fades in, [J71](../history.md#j71), its
 first step done ([J71a](../history.md#j71a)), its levels' and meshlet pages' ([J71b](../history.md#j71b),
 [J71b's meshlets](../history.md#j71b-meshlets)) and its textures' ([J71c](../history.md#j71c)), and authored levels of detail, [J77](../roadmap.md#j77), done in two steps
 ([J77a](../history.md#j77a), [J77b](../history.md#j77b)).

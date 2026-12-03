@@ -789,7 +789,10 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 
 ### J79. Texture streaming
 
-- **Delivers.** A texture's coarse mips loaded with its material and its finer ones read on demand, by the size it is drawn at, within a texture budget, through the VFS's ranged reads ([J43](history.md#j43-ranged-reads)); the finer mips fading in under [J71](roadmap.md#j71); the budget in `GetFrameStats`. It serves every scene, not characters alone.
+Done 2026-12-03 in three steps, its exit criteria met ([history](history.md#j79)); two of J79a's costs
+are unmeasured ([roadmap](roadmap.md#j79)).
+
+- **Delivers.** A texture's coarse mips loaded with its material and its finer ones read on demand, by the size it is drawn at, within a texture budget, through the VFS's ranged reads ([J43](history.md#j43-ranged-reads)); the finer mips fading in under [J71](history.md#j71); the budget in `GetFrameStats`. It serves every scene, not characters alone.
 - **Exit criterion.**
   - Four heads' textures held within a budget smaller than their whole, the nearest head's finest mips resident.
   - The reference frames unchanged with the budget unbounded.
@@ -809,9 +812,11 @@ Done on 2026-12-01 ([history](history.md#j58b)).
     the textures furthest short of their want served first, and the finer levels of textures no draw
     wanted, or wanted least, given up for them ([the texture budget](rendering.md#the-texture-budget)).
     Exit criterion: the stage's two.
-  - **J79c. The finer levels faded in.** A finer level that arrives cross-fades from the coarser over
-    the fade-in time, [J71](roadmap.md#j71)'s mips. Exit criterion: a reference view caught half way
-    through a texture's sharpening.
+  - **J79c. The finer levels faded in.** Done 2026-12-03 ([history](history.md#j79c)). A finer level
+    that arrives sharpens from the coarser over the fade-in time, [J71](history.md#j71)'s mips: the
+    level its draws sample no finer than eased from the old image's finest to the new one's
+    ([the texture fade](rendering.md#the-texture-fade)). Exit criterion: a reference view caught half
+    way through a texture's sharpening.
 
 ### J80. Screen-space subsurface, if skin asks
 
@@ -862,7 +867,7 @@ Done on 2026-12-01 ([history](history.md#j58b)).
 | [J22](roadmap.md#j22) | A sequence's tag tracks and keyed weights drive faces (J52d) |
 | [J24](roadmap.md#j24) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](history.md#j58b)) |
 | [J43](history.md#j43) | J79 streams textures through its ranged reads, as J43 streams pages |
-| [J71](roadmap.md#j71) | J79's finer mips arrive under its texture fade |
+| [J71](history.md#j71) | J79's finer mips arrive under its texture fade |
 | [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |
 | [Dense geometry](dense-geometry-and-ray-tracing.md) | Its "no alpha-tested geometry" holds until J59; its deforming meshes come from J51 |
 

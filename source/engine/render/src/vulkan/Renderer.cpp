@@ -3057,6 +3057,7 @@ void Renderer::SetFadeInSeconds(float seconds)
 		    RetimeFade(entry.change.changed, m_presentationTime, m_fadeInSeconds, seconds);
 	}
 	m_pModels->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
+	m_pMaterials->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_fadeInSeconds = seconds;
 }
 
@@ -3214,6 +3215,8 @@ bool Renderer::Render(
 	// The materials first: a draw's batch is keyed on the one it resolved to.
 	{
 		JETTISON_PROFILE_ZONE("render.materials");
+		m_pMaterials->SetFadeClock(
+		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 		WriteMaterials(frame, draws, camera, presentationTime);
 	}
 	if (sceneReplaced)

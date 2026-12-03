@@ -25,13 +25,32 @@ const uint kWhiteTexture = 0u;
 // mask (wrinkles.glsl).
 const uint kBlackTexture = 1u;
 
+// A texture whose finer levels are fading in is sampled no finer than its slot's level
+// (MaterialTextureMinLod): the level the device would take, raised to it by a bias, so the filtering
+// is the device's own, anisotropy and all. Every other draws as it always has.
 vec4 MaterialTexture(uint slot, vec2 uv)
 {
-	return texture(sampler2D(materialTextures[MaterialTextureIndex(slot)], materialSampler), uv);
+	uint index = MaterialTextureIndex(slot);
+	float minLod = MaterialTextureMinLod(slot);
+	if (minLod <= 0.0)
+		return texture(sampler2D(materialTextures[index], materialSampler), uv);
+	float lod = textureQueryLod(sampler2D(materialTextures[index], materialSampler), uv).y;
+	return texture(sampler2D(materialTextures[index], materialSampler), uv, max(minLod - lod, 0.0));
 }
 
+// As MaterialTexture, the derivatives given: a fading texture's are stretched to its slot's level,
+// the level taken from the longer as an isotropic device's is.
 vec4 MaterialTextureGrad(uint slot, vec2 uv, vec2 uvDx, vec2 uvDy)
 {
-	return textureGrad(
-	    sampler2D(materialTextures[MaterialTextureIndex(slot)], materialSampler), uv, uvDx, uvDy);
+	uint index = MaterialTextureIndex(slot);
+	float minLod = MaterialTextureMinLod(slot);
+	if (minLod > 0.0)
+	{
+		vec2 size = vec2(textureSize(sampler2D(materialTextures[index], materialSampler), 0));
+		float lod = 0.5 * log2(max(dot(uvDx * size, uvDx * size), dot(uvDy * size, uvDy * size)));
+		float stretch = exp2(max(minLod - lod, 0.0));
+		uvDx *= stretch;
+		uvDy *= stretch;
+	}
+	return textureGrad(sampler2D(materialTextures[index], materialSampler), uv, uvDx, uvDy);
 }

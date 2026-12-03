@@ -829,8 +829,7 @@ A page evicted leaves both cuts at once, its slot another's; a shadow cascade dr
 alone, the shadow pass having no fragment stage to dither; a draw whose materials do not fade takes
 the new cut whole, its task stage keeping no meshlet of the old cut alone (`cutFade` 1). The
 silhouettes of the two cuts differ as two levels' do (above). A fade is not waited on as streaming is (below), as a fixed-step run's clock holds
-while it streams. A texture's finer levels, as they stream in ([streaming textures](#streaming-textures)),
-are not yet faded ([J79](characters.md#j79-texture-streaming)'s J79c, [J71](roadmap.md#j71)).
+while it streams. A texture's finer levels fade in as they stream ([the texture fade](#the-texture-fade)).
 
 Textures decode on the I/O worker with no device (`render/Texture.h`):
 
@@ -899,6 +898,28 @@ the Renderer panel and `--benchmark`; the run's last line from the material cach
 placed, the most the textures held and the budget. The reference frames are drawn with every level
 a view samples streamed in, within the default budget, so they are the same to the pixel as with every
 texture read whole.
+
+#### The texture fade
+
+A finer level that arrives sharpens over `fade_in`'s time rather than snapping
+([fading in what loads late](#fading-in-what-loads-late)): the texture's draws sample it no finer
+than its old image's finest level, as a level of the new one, eased to the new one's finest
+(`TextureStream::lodFrom`, `lodClamp`), from the first frame that draws the new image, by
+presentation time. A frame shown whole begins it whole, a change of `fade_in` retimes it
+(`MaterialCache::RetimeFades`), a read that lands during a fade starts it again from where the clamp
+stands, and a texture given fewer levels takes them at once. The clamp rides in the slot's word of
+the material's block, above the element, in 256ths of a level (`MaterialCache::SlotWord`,
+`material_block.glsl`'s `MaterialTextureMinLod`), so it needs no binding of its own:
+`MaterialTexture` raises the level the device would take to it by a bias (`textureQueryLod`), so the
+filtering is the device's own, anisotropy and all, and `MaterialTextureGrad` stretches its
+derivatives to it. A slot with no clamp samples as it always has. A draw wants a level finer than it
+samples (`kStreamedLevelMargin`), so the clamp passes what most of its pixels sample before the fade
+ends, and a material sharpens in the fade's earlier part. A fade is not streaming: a fixed-step run's
+clock runs through it.
+
+The reference frames are captured with `fade_in 0`, so they are unchanged; the `texture-fade` view
+(`scene/texture-fade.yaml`, a box of one level, so nothing else changes as the camera nears it)
+catches a board's floor grid half way through its sharpening.
 
 #### The texture budget
 

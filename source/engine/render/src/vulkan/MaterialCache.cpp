@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <format>
@@ -11,6 +12,7 @@
 #include <utility>
 
 #include "vulkan/Model.h"
+#include "vulkan/SceneDraws.h"
 #include "vulkan/TextureUpload.h"
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
@@ -37,6 +39,13 @@ constexpr std::uint32_t kSetBitsPerSlot = 4;
 constexpr std::size_t kSlotSetsPerWord = 8;
 static_assert(kMaterialTextureSlots == kSlotsPerVector * kSlotSetsPerWord);
 static_assert(MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
+
+// A slot's word holds its texture's element of the table in its low bits and, above them, the level
+// the texture's draws sample no finer than, in steps of a 256th of a level
+// (material_block.glsl's kMaterialLodShift and kMaterialLodStep).
+constexpr std::uint32_t kSlotLodShift = 16;
+constexpr float kSlotLodSteps = 256.0f;
+static_assert(DeviceContext::kTextureTableSize <= (1u << kSlotLodShift));
 
 
 // The address of a Model is the key its materials live under, so it is the identifier a reader of
@@ -569,7 +578,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 		// A texture that failed (the resource manager said why) draws as its slot's fallback until a
 		// reload fixes it.
 		if (status == Resource::Status::Ready)
-			slots[slot] = m_resources.TryGet(texture)->Element();
+			slots[slot] = SlotWord(*m_resources.TryGet(texture));
 	}
 	material.slots = slots;
 	material.binding.pipeline = material.pipeline;
@@ -738,6 +747,30 @@ void MaterialCache::AppendBlock(
 }
 
 
+std::uint32_t MaterialCache::SlotWord(const TextureResource &texture)
+{
+	if (!texture.pStream || texture.pStream->lodFrom <= 0.0f)
+		return texture.Element();
+	TextureStream &stream = *texture.pStream;
+	if (std::isnan(stream.fadeBegan))
+		stream.fadeBegan = m_fadeBegins;
+	const float share = FadeIn(stream.fadeBegan, m_fadeNow, m_fadeSeconds);
+	stream.lodClamp = stream.lodFrom * (1.0f - share);
+	if (share >= 1.0f)
+		stream.lodFrom = 0.0f;
+	return stream.texture |
+	       (static_cast<std::uint32_t>(std::lround(stream.lodClamp * kSlotLodSteps)) << kSlotLodShift);
+}
+
+
+void MaterialCache::RetimeFades(double now, float from, float to)
+{
+	for (const std::weak_ptr<TextureStream> &pWeak : m_streams)
+		if (const std::shared_ptr<TextureStream> pStream = pWeak.lock())
+			pStream->fadeBegan = RetimeFade(pStream->fadeBegan, now, from, to);
+}
+
+
 MaterialCache::TextureSlots MaterialCache::FallbackSlots(const ResolvedMaterial &material)
 {
 	TextureSlots slots{};
@@ -879,6 +912,14 @@ void MaterialCache::StreamTextures()
 				VkImageView view{VK_NULL_HANDLE};
 				const std::uint32_t texture = Upload(read.data, "texture-" + path, image, view);
 				Retire({m_frame, pStream->image, pStream->view, pStream->texture});
+
+				// The image it had sampled from no finer than its level lodClamp, which is the new
+				// one's that many levels coarser: from there the finer levels fade in.
+				const float levels =
+				    static_cast<float>(pStream->first) - static_cast<float>(read.first);
+				pStream->lodFrom = std::max(pStream->lodClamp + levels, 0.0f);
+				pStream->lodClamp = pStream->lodFrom;
+				pStream->fadeBegan = std::numeric_limits<double>::quiet_NaN();
 				pStream->image = image;
 				pStream->view = view;
 				pStream->texture = texture;

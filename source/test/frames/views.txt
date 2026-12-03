@@ -74,6 +74,12 @@ fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --depth-prepas
 # the depth prepass, each pixel both cover drawn once (241 pixels from the old level's frame and 509
 # from the new one's, of the 727 they differ by, when it was recorded).
 level-fade --scene $CONTENT/scene/asteroid.yaml --no-meshlets --depth-prepass --run fade_in|1 --run @2s|lod_threshold|40 --after-frames 138
+# The texture fade's bench (scene/texture-fade.yaml): its board seen from 100 m, which wants none of
+# its floor grid's levels finer than the 128 loaded, then from 2 m at 0.2 s, whose finer levels are
+# read and fade in (docs/rendering.md, "The texture fade"), caught 0.55 s into a fade of 1 s, half
+# way through its sharpening: 2,245 pixels from the sharp frame and 2,243 from the coarse, of the
+# 4,353 they differ by, when it was recorded.
+texture-fade --scene $CONTENT/scene/texture-fade.yaml --run orbit|0.3|0.9|100|board --run fade_in|1 --run @0.2s|orbit|0.3|0.9|2|board --after-frames 32
 # The authored levels' bench (scene/figure-levels.yaml): three of the generated figure of authored
 # levels at 3, 7 and 14 m, each drawing the one level its distance picks, 0, 1 and 2, skinned and
 # morphed (ModelTests.cpp's authored-levels case checks the levels picked and the hysteresis).

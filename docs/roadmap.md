@@ -32,8 +32,6 @@ What the user has placed and is still open. How the deliveries up to 2026-12-02 
 closed, and the cross-review of 2026-11-30, are in [deliveries](history/deliveries.md); each item's
 record is in the [history](history.md).
 
-- **J71's mips.** A finer mip level cross-faded as it arrives, once [J79](#j79) streams them; the
-  rest of [J71](#j71) is done.
 - **J52c.** Lip sync authored in Blender and replayed with the voice, the last of [J52](#j52)'s four
   steps; it wants a MetaHuman's controls keyed in Blender ([waiting on you](#waiting-on-you)).
 - **J75's cross-review.** It did not run: Codex's safety filter refused its brief, which asks it to
@@ -329,29 +327,6 @@ palette](ui.md)). `em` draws in Roboto Italic.
 
 **Feature doc:** [rendering](rendering.md).
 
-<a id="j71"></a>
-### J71. What loads late fades in
-
-**What remains.** A goal, added by the user on 2026-11-29: what arrives after the scene is shown
-fades in rather than appearing at once, so pop-in distracts less. New draws, levels and meshlet cuts do
-([J71a](history.md#j71a), [J71b](history.md#j71b), [J71b's meshlets](history.md#j71b-meshlets)),
-and a model is held till its library materials' textures are in, so it fades in whole rather than
-its textures changing on it ([J71c](history.md#j71c)). Left:
-
-- **Mips.** A finer mip level that arrives, once [J79](#j79) streams them, cross-faded so a material
-  sharpens rather than snaps.
-
-**Why.** A model or texture that appears in one frame draws the eye to it, away from what the
-player is doing; a short fade reads as the world settling. The prefetch's full fade hides the
-scene's first load ([models and textures](rendering.md#models-and-textures)), but not what loads
-after it.
-
-**What exists.** The shell holds a scene behind a full fade until its models load, and a draw first
-drawn after that fades in ([J71a](history.md#j71a)). [J70](history.md#j70) loads a model's library
-materials with it, so a fade has a whole model to show.
-
-**Feature doc:** [rendering](rendering.md#models-and-textures).
-
 ## Tier 5: the engine's own samples
 
 Loose ends of the [samples](sample-game.md), for when a sample is next extended; none is an engine
@@ -398,7 +373,7 @@ Tracks A (J37 to J43, geometry) and B (J42, J44 to J47, ray tracing) can alterna
 
 Faces that talk and emote, people who walk, and the skin, eyes and hair to shade them: the plan
 agreed on 2026-11-25, for Manifest's portraits, interiors and pilots. Its stages built so far, J51, J53
-to J56, J58, J77 and three of J52's four steps, are in [history](history.md); J52 is placed
+to J56, J58, J77, J79 and three of J52's four steps, are in [history](history.md); J52 is placed
 ([current deliveries](#current-deliveries)), and the rest is scheduled apart from the
 backlog's tiers until the user places it, after [J37](history.md#j37) and before or beside [J42](#j42). Its design, decisions, risks and each stage's exit criterion are in
 [characters](characters.md#stages).
@@ -416,7 +391,7 @@ MetaHuman](characters.md#characters-from-metahuman)). J76 comes first: its numbe
 | <a id="j76"></a>J76. A MetaHuman through the pipeline | One MetaHuman from Unreal, cooked and drawn by a check outside the gate; its joints, influences, shapes, sizes and deform cost measured. **2026-12-02:** its DNA cooked directly (Epic's DNA library in `source/external`, `<name>.metahuman.yaml`, `scripts/metahuman-check.sh`), cooked morph targets sparse, Betty drawn skinned and morphed and her numbers recorded ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna)), her deform cost on the 5060 Ti among them: 0.04 ms a head skinned, 0.72 ms with any shape weighed, as the pass reads every delta. **2026-12-03:** her textures imported from Unreal's export (`scripts/import-metahuman.sh`) and drawn on J58's skin and eyes. Left: a clip. | J52a | Sizes J77 to J80 |
 | <a id="j77"></a>J77. Authored levels of detail | Done 2026-12-02 ([J77a](history.md#j77a), [J77b](history.md#j77b)). **Left:** the rig posing only the member drawn, a clip's weight track moving every level, the geometry budget shedding a group's finer levels, and the deform pass giving way to a coarser member ([J77](characters.md#j77-authored-levels-of-detail)). | J76 | The cook's levels ([J37](history.md#j37)) |
 | <a id="j78"></a>J78. Correctives driven by the pose | Shape weights from joint rotations by radial basis functions, so poses the engine makes keep their correctives; for characters that are not MetaHumans, whose correctives J81 evaluates. | [J53](history.md#j53), J76 | — |
-| <a id="j79"></a>J79. Texture streaming, in three steps planned on 2026-12-03 | A texture's finer mips read on demand within a budget; serves every scene. **J79a** and **J79b** are done ([J79a](history.md#j79a), [J79b](history.md#j79b)): the coarsest levels loaded first, the finer read by range as draws near, within a texture budget. **Left:** J79c, the finer levels faded in ([J79](characters.md#j79-texture-streaming)); and two of J79a's costs unmeasured, a level placed by waiting on the queue (a hitch when many land at once) and the texture-coordinate density's load time on a MetaHuman-sized mesh. | [J43](history.md#j43) | [J71](#j71)'s texture fade |
+| <a id="j79"></a>J79. Texture streaming | Done 2026-12-03 in three steps ([J79a](history.md#j79a), [J79b](history.md#j79b), [J79c](history.md#j79c)): the coarsest levels loaded first, the finer read by range as draws near, within a texture budget, and faded in as they arrive. **Left:** two of J79a's costs unmeasured, a level placed by waiting on the queue (a hitch when many land at once) and the texture-coordinate density's load time on a MetaHuman-sized mesh. | [J43](history.md#j43) | [J71](history.md#j71)'s texture fade |
 | <a id="j80"></a>J80. Screen-space subsurface, if skin asks | A separable subsurface pass for faces close up, built only if J58's skin falls short beside MetaHuman's. | [J58a](history.md#j58a) | — |
 | <a id="j81"></a>J81. RigLogic and DNA in the engine | Epic's OpenRigLogic (MIT): a MetaHuman's head and body DNA cooked beside its glTF, its controls in clips, evaluated a frame per character into joints, shapes and wrinkle weights. | J76, [J52b](history.md#j52b) | Feeds [J52](#j52)'s shapes and wrinkles; takes J78's MetaHuman share |
 

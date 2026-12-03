@@ -1,0 +1,7 @@
+# The floor grid alone, through the mesh's unique set: the texture fade's bench (scene/texture-fade.yaml),
+# its 2048 map streamed, its finer levels faded in as a draw nears it.
+version: 1
+program: mesh
+textures:
+  - slot: baseColor
+    path: textures/debug/floor-grid/floor-grid-color.ktx2

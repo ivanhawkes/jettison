@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -292,6 +293,28 @@ TEST_CASE("MaterialCache: a texture loads its coarsest levels, and its finer one
 	}
 	CHECK_FALSE(materials.Streaming());
 	CHECK(stream().first == 0);
+
+	// The finer levels fade in, from the frame that first draws them, over the fade's half second: the
+	// slot's word holds the level they are sampled no finer than above the element, from level 4 of the
+	// new image to 0, then the element alone. The fade is not streaming.
+	CHECK(stream().lodFrom == 4.0f);
+	const auto slotWord = [&](double now)
+	{
+		materials.BeginFrame(++frame, parameters);
+		materials.SetFadeClock(now, now, 0.5f);
+		const MaterialCache::Binding *pBinding =
+		    materials.Resolve(kMaterial, *model, now, parameters, 4096.0);
+		REQUIRE(pBinding != nullptr);
+		CHECK_FALSE(materials.Streaming());
+		return std::bit_cast<std::uint32_t>(parameters.at(pBinding->parameterOffset).x);
+	};
+	const std::uint32_t element = stream().texture;
+	CHECK(slotWord(1.0) == (element | (4u * 256u) << 16u));
+	CHECK(slotWord(1.25) == (element | (2u * 256u) << 16u));
+	CHECK(slotWord(1.375) == (element | (1u * 256u) << 16u));
+	CHECK(slotWord(1.5) == element);
+	CHECK(stream().lodFrom == 0.0f);
+	CHECK(slotWord(2.0) == element);
 
 	// Once the frames in flight are done with the coarse image, the textures hold the whole chain.
 	for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)

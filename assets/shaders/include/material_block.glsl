@@ -31,9 +31,27 @@ vec4 MaterialParameter(uint index)
 	    materialWords[draw.materialOffset + kMaterialSlotVectors + kMaterialSetVectors + index]);
 }
 
-uint MaterialTextureIndex(uint slot)
+// A slot's word: its texture's index into the table in the low kMaterialLodShift bits, and above
+// them the level the texture is sampled no finer than, in kMaterialLodStep steps, while its finer
+// levels fade in as they stream (docs/rendering.md, "The texture fade"); 0 for none, nearly always.
+// MaterialCache::SlotWord writes it.
+const uint kMaterialLodShift = 16u;
+const uint kMaterialIndexMask = (1u << kMaterialLodShift) - 1u;
+const float kMaterialLodStep = 1.0 / 256.0;
+
+uint MaterialTextureWord(uint slot)
 {
 	return materialWords[draw.materialOffset + slot / 4u][slot % 4u];
+}
+
+uint MaterialTextureIndex(uint slot)
+{
+	return MaterialTextureWord(slot) & kMaterialIndexMask;
+}
+
+float MaterialTextureMinLod(uint slot)
+{
+	return float(MaterialTextureWord(slot) >> kMaterialLodShift) * kMaterialLodStep;
 }
 
 // Render::MaterialSets: x, the sets the vertex stage fetches, a bit a set; y, one more than the colour

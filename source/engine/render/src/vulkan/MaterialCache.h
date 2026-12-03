@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -71,6 +72,13 @@ struct TextureStream
 
 	// A read failed (logged): it keeps the levels it has until it reloads.
 	bool failed{false};
+
+	// The finer levels that arrive fade in (docs/rendering.md, "The texture fade"): its draws
+	// sample no finer than lodClamp, a level of its image, eased to 0 from lodFrom over the fade from
+	// fadeBegan, the first frame that draws its new image (NaN until then).
+	float lodFrom{0.0f};
+	float lodClamp{0.0f};
+	double fadeBegan{std::numeric_limits<double>::quiet_NaN()};
 	Image image{};
 	VkImageView view{VK_NULL_HANDLE};
 	std::uint32_t texture{kNoTexture};
@@ -220,6 +228,21 @@ class MaterialCache
 	// (docs/rendering.md, "Streaming textures"): the shell counts them as loading, as it does meshlet
 	// pages.
 	bool Streaming() const;
+
+	// The clock a streamed texture's finer levels fade in by (docs/rendering.md, "The texture
+	// fade"): the frame's presentation time, when a fade begun this frame begins (kShownWhole for
+	// a frame shown whole), and the fade's seconds (IRenderer::SetFadeInSeconds). Set before the
+	// frame's draws resolve their materials.
+	void SetFadeClock(double now, double begins, float seconds)
+	{
+		m_fadeNow = now;
+		m_fadeBegins = begins;
+		m_fadeSeconds = seconds;
+	}
+
+	// Places each texture fade back in time so it is as far in over a fade of to seconds as it is
+	// over one of from (RetimeFade).
+	void RetimeFades(double now, float from, float to);
 
 	// What the texture table's textures hold on the device: every level of each, the fallbacks and the
 	// models' own included.
@@ -390,6 +413,11 @@ class MaterialCache
 
 	static TextureSlots FallbackSlots(const ResolvedMaterial &material);
 
+	// A slot's word in a material's block for the texture: its element of the table, and above it, for
+	// a streamed texture whose finer levels are fading in, the level its draws sample no finer than
+	// (material_block.glsl's MaterialTextureMinLod), the fade begun on its first frame drawn.
+	std::uint32_t SlotWord(const TextureResource &texture);
+
 	// The levels a draw of the material on the model's sets wants of its streamed textures, at most
 	// pixelsPerUnit pixels a unit of the model.
 	void WantLevels(
@@ -466,5 +494,10 @@ class MaterialCache
 	std::uint32_t m_reading{0};
 	std::shared_ptr<std::deque<ReadLevels>> m_pRead{std::make_shared<std::deque<ReadLevels>>()};
 	std::uint64_t m_streamedReads{0};
+
+	// The fade's clock (SetFadeClock).
+	double m_fadeNow{0.0};
+	double m_fadeBegins{0.0};
+	float m_fadeSeconds{0.0f};
 };
 } // namespace Jettison::Render

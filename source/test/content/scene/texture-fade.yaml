@@ -1,0 +1,30 @@
+# The texture fade's bench: a board of the floor grid, its 2048 map streamed (docs/rendering.md,
+# "Streaming textures"), a box of one level, so nothing but its texture changes as the camera nears
+# it; under the sun, from above.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: board
+    transform:
+      translation: [0, 0, 0]
+      scale: [3, 3, 0.05]
+    mesh:
+      shape: box
+      color: [1, 1, 1]
+      material: materials/debug/floor-grid.material.yaml
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: board
+        distance: 2
+        yaw: 0.3
+        pitch: 0.9
+        minDistance: 1
