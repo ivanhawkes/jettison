@@ -279,8 +279,8 @@ void Renderer::Init()
 
 	// The output set's grades are the identity's until a scene names one, so the set is whole: the
 	// first goes to "to", the second moves it to "from" and puts a table of its own there.
-	ReplaceGrade(IdentityLut(kMinLutSize), "identity", false);
-	ReplaceGrade(IdentityLut(kMinLutSize), "identity", true);
+	Replace(IdentityLut(kMinLutSize), "identity", false);
+	Replace(IdentityLut(kMinLutSize), "identity", true);
 	WritePostSets();
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
@@ -339,17 +339,11 @@ void Renderer::Destroy()
 		m_resources.Release(m_gradeHandle);
 	m_gradeHandle = {};
 	m_gradePath.clear();
-	m_gradeRevision = 0;
-	m_gradeStrength = 0.0f;
-	m_gradeFromStrength = 0.0f;
-	m_gradeMix = 1.0f;
-	m_gradeSnap = false;
+	m_grade = {};
 	if (!m_sequenceGradeHandle.IsNull())
 		m_resources.Release(m_sequenceGradeHandle);
 	m_sequenceGradeHandle = {};
 	m_sequenceGradePath.clear();
-	m_sequenceGradeRevision = 0;
-	m_sequenceGradeShown = false;
 	if (m_pProfiler)
 		m_pProfiler->Destroy();
 
@@ -1545,17 +1539,6 @@ void Renderer::RecreateSwapchain()
 
 void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 {
-	UpdateSequenceGrade();
-
-	// A blend under way moves on by the frame's time, unless the sequence's weight mixes instead.
-	if (!m_sequenceGradeShown && m_gradeMix < 1.0f)
-	{
-		m_gradeBlendElapsed += static_cast<float>(seconds);
-		m_gradeMix = std::min(m_gradeBlendElapsed / m_gradeBlendSeconds, 1.0f);
-		if (m_gradeMix >= 1.0f)
-			m_gradeFromStrength = 0.0f;
-	}
-
 	// The scene loader allows one.
 	const auto view = sceneRegistry.view<const Scene::ColourGradeComponent>();
 	const Scene::ColourGradeComponent *pGrade =
@@ -1568,25 +1551,17 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 		m_gradeHandle =
 		    path.empty() ? Resource::ResourceHandle<ColourLut>{} : m_resources.Load<ColourLut>(path);
 		m_gradePath = path;
-		m_gradeRevision = 0;
 		m_gradeReported = false;
+		m_grade.SceneTableChanged();
 	}
-
-	// shortcut: a scene's grade that changes while a sequence's own is shown waits for the sequence
-	// to end and then shows at once, not blended to; upgrade when a game changes it over a cinematic.
-	if (m_sequenceGradeShown)
-		return;
-
-	// The scene's grade as this frame has it: its table once it is in, and its strength, 0 for none.
-	const float blend = pGrade != nullptr ? std::max(pGrade->blend, 0.0f) : 0.0f;
-	const ColourLut *pLut = nullptr;
-	float strength = 0.0f;
+	GradeOffer scene{nullptr, m_gradePath};
 	if (!path.empty())
 		switch (m_resources.StatusOf(m_gradeHandle))
 		{
 			case Resource::Status::Ready:
-				pLut = m_resources.TryGet(m_gradeHandle);
-				strength = std::clamp(pGrade->strength, 0.0f, 1.0f);
+				scene.pLut = m_resources.TryGet(m_gradeHandle);
+				scene.revision = m_resources.RevisionOf(m_gradeHandle);
+				scene.strength = std::clamp(pGrade->strength, 0.0f, 1.0f);
 				m_gradeReported = false;
 				break;
 			case Resource::Status::Failed:
@@ -1596,122 +1571,53 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 					    m_resources.ErrorOf(m_gradeHandle));
 				m_gradeReported = true;
 				break;
-			default:
-				// A grade that blends keeps showing the one before until the new table is in.
-				if (blend > 0.0f)
-					return;
-				break;
+			default: scene.loading = true; break;
 		}
 
-	// A table not uploaded yet is a new one; a reload is a new revision, uploaded over the old.
-	const std::uint32_t revision = pLut != nullptr ? m_resources.RevisionOf(m_gradeHandle) : 0;
-	const bool newTable = pLut != nullptr && m_gradeRevision == 0;
-	const bool reload = pLut != nullptr && !newTable && revision != m_gradeRevision;
-	const bool changed = newTable || strength != m_gradeStrength;
-	if (!changed && !reload)
-		return;
-	const bool upload = newTable || reload;
-	if (changed && blend > 0.0f && !m_gradeSnap)
-	{
-		// What was shown, held as it is, mixes to the new grade. The table goes up again when only the
-		// strength changed, so "from" and "to" are two images.
-		ReplaceGrade(pLut != nullptr ? *pLut : IdentityLut(kMinLutSize), m_gradePath, true);
-
-		// shortcut: a grade changed again mid-blend blends from the one it was heading to, so the
-		// blend before it is cut short; upgrade with a third table if a game changes it that fast.
-		m_gradeFromStrength = m_gradeStrength;
-		m_gradeMix = 0.0f;
-		m_gradeBlendElapsed = 0.0f;
-		m_gradeBlendSeconds = blend;
-	}
-	else
-	{
-		if (upload)
-			ReplaceGrade(*pLut, m_gradePath, false);
-		if (changed)
-		{
-			m_gradeFromStrength = 0.0f;
-			m_gradeMix = 1.0f;
-		}
-	}
-	if (changed)
-		m_gradeSnap = false;
-	m_gradeStrength = strength;
-	if (upload)
-	{
-		m_gradeRevision = revision;
-		Core::Log(
-		    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side", m_gradePath,
-		    pLut->title.empty() ? "untitled" : pLut->title, pLut->size);
-	}
-}
-
-
-void Renderer::UpdateSequenceGrade()
-{
 	if (m_sequenceGradeWanted != m_sequenceGradePath)
 	{
-		if (m_sequenceGradeShown)
-			HideSequenceGrade();
 		if (!m_sequenceGradeHandle.IsNull())
 			m_resources.Release(m_sequenceGradeHandle);
 		m_sequenceGradeHandle = m_sequenceGradeWanted.empty()
 		                            ? Resource::ResourceHandle<ColourLut>{}
 		                            : m_resources.Load<ColourLut>(m_sequenceGradeWanted);
 		m_sequenceGradePath = m_sequenceGradeWanted;
-		m_sequenceGradeRevision = 0;
 		m_sequenceGradeReported = false;
+		m_grade.SequenceTableChanged();
 	}
-	if (m_sequenceGradePath.empty())
-		return;
-	const Resource::Status status = m_resources.StatusOf(m_sequenceGradeHandle);
-	if (status == Resource::Status::Failed && !m_sequenceGradeReported)
+	GradeOffer sequence{nullptr, m_sequenceGradePath};
+	if (!m_sequenceGradePath.empty())
 	{
+		const Resource::Status status = m_resources.StatusOf(m_sequenceGradeHandle);
+		if (status == Resource::Status::Failed && !m_sequenceGradeReported)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kRender, "The sequence's colour grade is not applied: {}",
+			    m_resources.ErrorOf(m_sequenceGradeHandle));
+			m_sequenceGradeReported = true;
+		}
+		if (status == Resource::Status::Ready)
+		{
+			sequence.pLut = m_resources.TryGet(m_sequenceGradeHandle);
+			sequence.revision = m_resources.RevisionOf(m_sequenceGradeHandle);
+			sequence.strength = m_sequenceGradeStrength;
+		}
+	}
+
+	const std::optional<float> blend =
+	    pGrade != nullptr ? std::optional<float>{pGrade->blend} : std::nullopt;
+	if (m_grade.Update(
+	        *this, scene, blend, sequence, m_sequenceGradeWeight, static_cast<float>(seconds)))
 		Core::Log(
-		    Core::Severity::Warning, kRender, "The sequence's colour grade is not applied: {}",
-		    m_resources.ErrorOf(m_sequenceGradeHandle));
-		m_sequenceGradeReported = true;
-	}
-	if (status != Resource::Status::Ready || m_sequenceGradeWeight <= 0.0f)
-	{
-		if (m_sequenceGradeShown)
-			HideSequenceGrade();
-		return;
-	}
-	const ColourLut &lut = *m_resources.TryGet(m_sequenceGradeHandle);
-	const std::uint32_t revision = m_resources.RevisionOf(m_sequenceGradeHandle);
-	if (!m_sequenceGradeShown)
-	{
-		// The scene's table stays where it is, as "from", at the strength the frame had it.
-		ReplaceGrade(lut, m_sequenceGradePath, true);
-		m_gradeFromStrength = m_gradeStrength;
-		m_sequenceGradeShown = true;
-	}
-	else if (revision != m_sequenceGradeRevision)
-		ReplaceGrade(lut, m_sequenceGradePath, false);
-	m_sequenceGradeRevision = revision;
-	m_gradeStrength = m_sequenceGradeStrength;
-	m_gradeMix = m_sequenceGradeWeight;
+		    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side", m_gradePath,
+		    scene.pLut->title.empty() ? "untitled" : scene.pLut->title, scene.pLut->size);
 }
 
 
-void Renderer::HideSequenceGrade()
-{
-	// The scene's table was moved to "from" and may have changed since, so it is uploaded again, at
-	// once, by UpdateGrade, and nothing is shown of the sequence's till then.
-	m_sequenceGradeShown = false;
-	m_gradeRevision = 0;
-	m_gradeStrength = 0.0f;
-	m_gradeFromStrength = 0.0f;
-	m_gradeMix = 1.0f;
-	m_gradeSnap = true;
-}
-
-
-void Renderer::ReplaceGrade(const ColourLut &lut, const std::string &name, bool keepAsFrom)
+void Renderer::Replace(const ColourLut &lut, std::string_view name, bool keepAsFrom)
 {
 	GradeTable table;
-	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + name, table.image, table.view);
+	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
 
 	// The upload waited for the queue, so no submission in flight reads the grades it replaces, and
 	// the output set may name the new ones.
@@ -1728,6 +1634,21 @@ void Renderer::ReplaceGrade(const ColourLut &lut, const std::string &name, bool 
 		m_pDeviceContext->DestroyImage(m_gradeTo.image);
 	}
 	m_gradeTo = table;
+	WriteGradeSet();
+}
+
+
+void Renderer::Swap()
+{
+	check_vk_result(m_pDeviceContext->WaitIdle());
+	std::swap(m_gradeFrom, m_gradeTo);
+	WriteGradeSet();
+}
+
+
+void Renderer::WriteGradeSet()
+{
+	VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const std::array<VkDescriptorImageInfo, 2> infos{
 	    {{m_linearSampler, m_gradeFrom.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
 	     {m_linearSampler, m_gradeTo.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}}};
@@ -4203,8 +4124,8 @@ void Renderer::RecordOutput(
 	    static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
 	const PostPushConstants output{
 	    glm::vec4{m_fadeColor, m_fade},
-	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_gradeStrength},
-	    glm::vec4{m_letterbox, m_gradeFromStrength, m_gradeMix, 0.0f},
+	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
+	    glm::vec4{m_letterbox, m_grade.FromStrength(), m_grade.Mix(), 0.0f},
 	    glm::vec4{m_focus, m_fNumber, m_depthOfField, 0.0f}};
 	vkCmdPushConstants(
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);

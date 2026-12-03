@@ -50,6 +50,8 @@ jettison_add_module(render
 		src/DrawBatches.cpp
 		src/FontFile.cpp
 		src/GeometryBudget.cpp
+		src/GradeBlend.cpp
+		src/GradeBlend.h
 		src/Material.cpp
 		src/MeshletCull.cpp
 		src/MeshletResidency.cpp
@@ -124,6 +126,7 @@ jettison_add_module(render
 		tests/DeviceFixture.h
 		tests/FontFacesTests.cpp
 		tests/GeometryBudgetTests.cpp
+		tests/GradeBlendTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
 		tests/LargeWorldTests.cpp

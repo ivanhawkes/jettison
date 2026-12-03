@@ -234,9 +234,10 @@ crossfading from one piece to the next and from a playlist's pieces in turn, and
 **What remains.**
 
 - A camera blend that steers round an object rather than along a line; a rail is drawn to avoid it.
-- The grade blend's two shortcuts (`Renderer.cpp`): a grade changed again mid-blend blends from the
+- The grade blend's two shortcuts (`GradeBlend.cpp`): a grade changed again mid-blend blends from the
   one it was heading to, and a scene's grade changed while a sequence's own is shown waits for the
-  sequence to end. Each change of table also stalls a frame on its upload.
+  sequence to end before it blends. Each change of table, and a sequence's grade going, also stalls
+  a frame on the queue.
 - Depth of field's near field: a blurred surface before the focus spread over a sharp one behind it
   (the `shortcut:` in `assets/shaders/depth_of_field.frag`); a transparent draw blurred by its own
   depth; bloom taken from the blurred frame ([depth of field](rendering-effects.md#depth-of-field)).

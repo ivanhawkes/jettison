@@ -409,14 +409,19 @@ the cases. A "from" strength of 0 reads no table.
   for a change of strength alone) and raises `t` from 0 to 1 over `blend` seconds of the frame's
   own time, linearly. The old grade keeps showing while the new table loads. A grade with no `blend`
   changes at once, and a reload of the same table is uploaded over it, never blended. A scene's
-  first grade, or one taken away, blends from or to no grade, and a grade changed again part-way
-  through a blend blends from the one it was heading to, which cuts the first short.
+  first grade blends from no grade, one taken away fades to none over the blend it had, and a grade
+  changed again part-way through a blend blends from the one it was heading to, which cuts the
+  first short.
 - **A sequence's own look.** A [sequence](animation.md#sequences) may name a grade; the shell gives
   it to the renderer each frame with the sequence's weight (`IRenderer::SetSequenceGrade`). Once the
   table is in and the weight is above 0, the scene's table is "from", the sequence's "to", and `t`
-  the weight: in over the first shot's blend, out over the blend out, as the camera is. When the weight
-  is 0 again the scene's table is uploaded back as "to". A scene's grade that changes while a
-  sequence's is shown shows once the sequence's is gone, at once.
+  the weight: in over the first shot's blend, out over the blend out, as the camera is. Another
+  sequence's grade that takes over replaces "to" alone, so the scene's stays under it. When the
+  weight is 0 again the two tables trade places, and the scene's grade is shown as it was, with no
+  upload, while a table that replaces it loads. A scene's grade that changes while a sequence's is
+  shown waits for it to end, and is then blended to over its own blend. The renderer's
+  `GradeBlend` (`source/engine/render/src/GradeBlend.h`) holds these rules, which the render suite
+  steps through frame by frame.
 
 ## Using it
 
@@ -610,4 +615,4 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
 | `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl` |
-| `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests` |
+| `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |
