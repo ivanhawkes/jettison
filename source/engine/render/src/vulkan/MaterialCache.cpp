@@ -71,6 +71,14 @@ constexpr double kMebibyte = 1024.0 * 1024.0;
 constexpr std::uint32_t kMaxTextureReads = 4;
 
 
+// What a streamed texture takes on the device with its levels from first on (TextureSource::bytes).
+std::uint64_t StreamBytes(const TextureStream &stream, std::uint32_t first)
+{
+	const std::uint32_t coarsest = stream.pSource->levels.loadedFirst;
+	return stream.pSource->bytes[first <= coarsest ? coarsest - first : 0];
+}
+
+
 // A texture read on the I/O worker from the mount it is found in: a cooked KTX 2 file that streams
 // (ReadKtx2Levels) by range, its header, then its coarsest levels, which it is uploaded with; any other
 // whole. Null for a file in no mount.
@@ -870,12 +878,9 @@ void MaterialCache::PlanTextures()
 	    streams, {}, [](const std::shared_ptr<TextureStream> &pStream) -> const std::string &
 	    { return pStream->pSource->path; });
 
-	// What the textures hold, less what waits out the frames in flight, with each streamed texture
-	// counted by the levels it plans from: a read in flight's and a failed texture's held as they are.
-	std::uint64_t used = m_textureBytes;
-	for (const Retired &retired : m_retired)
-		if (retired.texture != kNoTexture)
-			used -= m_elementBytes[retired.texture];
+	// What the textures hold, with each streamed texture counted by the levels it plans from: a read in
+	// flight's and a failed texture's held as they are.
+	std::uint64_t used = LiveTextureBytes();
 	std::vector<LevelUse> uses;
 	uses.reserve(streams.size());
 	std::size_t mostLevels = 0;
@@ -913,6 +918,16 @@ void MaterialCache::PlanTextures()
 		if (!streams[index]->reading && !streams[index]->failed)
 			streams[index]->planned =
 			    streams[index]->pSource->levels.loadedFirst - (uses[index].loaded - 1);
+}
+
+
+std::uint64_t MaterialCache::LiveTextureBytes() const
+{
+	std::uint64_t bytes = m_textureBytes;
+	for (const Retired &retired : m_retired)
+		if (retired.texture != kNoTexture)
+			bytes -= m_elementBytes[retired.texture];
+	return bytes;
 }
 
 
@@ -977,10 +992,27 @@ void MaterialCache::StreamTextures()
 	std::ranges::stable_partition(
 	    moving, [](const std::shared_ptr<TextureStream> &pStream)
 	    { return pStream->planned > pStream->first; });
+
+	// A texture given finer levels is read only once the budget holds them beside what the textures
+	// hold now and what the finer reads in flight will add: the room a coarser read makes is spent once
+	// it has landed, since one that fails keeps the levels it has, and the next plan plans around them.
+	const auto growth = [&](const TextureStream &stream) -> std::uint64_t
+	{
+		const std::uint64_t held = stream.texture != kNoTexture ? m_elementBytes[stream.texture] : 0;
+		return std::max(StreamBytes(stream, stream.planned), held) - held;
+	};
+	std::uint64_t held = LiveTextureBytes();
+	for (const std::weak_ptr<TextureStream> &pWeak : m_streams)
+		if (const std::shared_ptr<TextureStream> pStream = pWeak.lock(); pStream && pStream->reading)
+			held += growth(*pStream);
 	for (const std::shared_ptr<TextureStream> &pStream : moving)
 	{
 		if (m_reading >= kMaxTextureReads)
 			break;
+		const std::uint64_t grows = growth(*pStream);
+		if (grows > 0 && held + grows > m_textureBudget)
+			continue;
+		held += grows;
 		pStream->reading = true;
 		++m_reading;
 		auto pResult = std::make_shared<ReadLevels>();

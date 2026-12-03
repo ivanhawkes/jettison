@@ -446,6 +446,10 @@ class MaterialCache
 	// Places the levels read, then asks for those wanted (BeginFrame).
 	void StreamTextures();
 
+	// What the textures hold on the device, less the images retired, which wait out the frames in
+	// flight uncounted.
+	std::uint64_t LiveTextureBytes() const;
+
 	void Retire(Retired retired);
 
 	void Free(Retired &retired);

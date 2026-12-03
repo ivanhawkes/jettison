@@ -994,7 +994,10 @@ levels' sizes in the format it is given (`TextureLevelBytes`, `TextureSource::by
   Screen area is not weighed: a texture's shortfall counts the same on a face close up as on one
   far off.
 - **Reading.** A texture given coarser levels is read again from its file, its coarser levels alone,
-  before the reads that take the room it makes. A texture being read, or whose read failed, holds its
+  before the reads that take the room it makes, and a texture given finer levels is read only once the
+  budget holds them beside what the textures hold now and what the finer reads in flight will add: the
+  room a coarser read makes is spent once it has landed, since one that fails keeps the levels it has,
+  and the texture waiting on it waits for the next plan, which plans around them. A texture being read, or whose read failed, holds its
   levels as they are: a plan neither takes any of them nor gives it more (`LevelUse::fixed`), so the
   others make room around it, and it keeps its share until its read lands; the image it replaces waits out the frames in flight uncounted, so the textures can pass the
   budget by a replaced image for those frames, as geometry can, and the most the run's last line
