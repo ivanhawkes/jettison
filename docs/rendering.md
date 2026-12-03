@@ -967,7 +967,10 @@ derivatives by the levels between (`textureGrad`), so the filtering is the devic
 and all. The clamp is the draw's, so the branch on it is the whole quad's, and the derivatives and the
 device's level are taken before any pixel's own level decides anything, the sample after them
 explicit: Vulkan leaves derivatives undefined where a quad's pixels part, as they would either side of
-the clamp. `MaterialTextureGrad` stretches its own from the level the material sampler takes for
+the clamp. `mesh.frag` likewise reads every map before a pixel's own values decide anything: the
+wrinkles and the anisotropy's direction map before the interpolated tangent, which can cancel at one
+pixel of a quad, decides whether they are used, and the lighting before whether the surface only
+darkens. `MaterialTextureGrad` stretches its own from the level the material sampler takes for
 them (`texture_lod.glsl`'s `FootprintLod`) at the anisotropy it filters with, 16x, or none on a
 CPU (`DeviceContext::MaterialAnisotropy`, specialisation constant 1, `PipelineCache`'s
 `kAnisotropyConstant`, given only to a stage that declares it as `material.glsl` does, a 32-bit float

@@ -59,7 +59,9 @@ struct Wrinkles
 
 // The instance's wrinkles (one more than its first palette matrix, not 0), with the program's slots of
 // its three maps and ten masks, each from the first, the masks each map reads as bits (mask m bit m),
-// the surface's interpolated normal and tangent (not zero), and the base map's slope and scale. Each
+// the surface's interpolated normal and tangent, and the base map's slope and scale. A tangent of zero
+// gives the interpolated normal, which the caller does not use: it reads the wrinkles whatever the
+// tangent, so their derivatives are the whole quad's, and keeps them only where it is not zero. Each
 // map is the whole surface as it is at its full expression, the base's detail with its creases, as
 // MetaHuman's are, so its weight fades the base's slope to its own; where the maps' weights come to
 // more than 1 they share it, so the sum is the same in any order. A mask or map whose slot holds its

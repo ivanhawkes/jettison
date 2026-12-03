@@ -224,14 +224,10 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 	}
 
 	// The direction is the tangent's, turned by the rotation, or the map's in the tangent space;
-	// a vertex with no tangent has no direction, and draws isotropic.
+	// a vertex with no tangent has no direction, and draws isotropic. The map is read before the
+	// interpolated tangent decides anything, so its derivatives are taken with the whole quad.
 	if ((kVariants & kLobeAnisotropy) != 0u)
 	{
-		if (dot(fragTangent.xyz, fragTangent.xyz) == 0.0)
-		{
-			lobes.mask &= ~kLobeAnisotropy;
-			return lobes;
-		}
 		vec4 anisotropy = MaterialParameter(kAnisotropy);
 		vec2 direction = vec2(1.0, 0.0);
 		float strength = anisotropy.x;
@@ -240,6 +236,11 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 			vec3 texel = LobeTexture(kAnisotropyTexture).rgb;
 			direction = texel.rg * 2.0 - 1.0;
 			strength *= texel.b;
+		}
+		if (dot(fragTangent.xyz, fragTangent.xyz) == 0.0)
+		{
+			lobes.mask &= ~kLobeAnisotropy;
+			return lobes;
 		}
 		float c = cos(anisotropy.y);
 		float s = sin(anisotropy.y);
@@ -334,22 +335,28 @@ void main()
 		    MaterialParameter(kNormalScale).x);
 
 	// The wrinkles of an instance that weighs any of its regions, their slopes and colours over the
-	// base maps'.
+	// base maps'. They are read, derivatives and all, wherever the draw has them, before the
+	// interpolated tangent decides anything; a pixel where it has cancelled has no frame to turn their
+	// slopes in, and keeps the base's surface, as one with no wrinkles does.
 	Wrinkles wrinkles = Wrinkles(vec3(0.0), normal, 0.0);
 	showWrinkles = (kVariants & kVariantWrinkles) != 0u && frame.counts.y == kDebugViewWrinkles;
-	if ((kVariants & kVariantWrinkles) != 0u && fragWrinkles != 0u &&
-	    dot(fragTangent.xyz, fragTangent.xyz) != 0.0)
+	if ((kVariants & kVariantWrinkles) != 0u && fragWrinkles != 0u)
 	{
 		vec2 baseSlope = vec2(0.0);
 		if (MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture)
 			baseSlope = NormalSlope(
 			    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
 			    MaterialParameter(kNormalScale).x);
-		wrinkles = ReadWrinkles(
+		Wrinkles read = ReadWrinkles(
 		    fragWrinkles, kWrinkleMapTexture, kWrinkleMaskTexture, MaterialParameter(kWrinkleMapMasks),
 		    fragNormal, fragTangent, baseSlope, MaterialParameter(kNormalScale).x);
-		normal = wrinkles.normal;
-		baseTexel.rgb = WrinkleColour(wrinkles.weights, kWrinkleColourTexture, baseTexel.rgb);
+		vec3 wrinkledColour = WrinkleColour(read.weights, kWrinkleColourTexture, baseTexel.rgb);
+		if (dot(fragTangent.xyz, fragTangent.xyz) != 0.0)
+		{
+			wrinkles = read;
+			normal = wrinkles.normal;
+			baseTexel.rgb = wrinkledColour;
+		}
 	}
 #endif
 	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * fragColor;
@@ -411,10 +418,14 @@ void main()
 	              surface.metallic == 0.0 && lobes.dielectricF90 == 0.0 &&
 	              (lobes.mask & ~kLobeSpecular) == 0u;
 #endif
+	// Shaded whether it darkens only or not, which varies by pixel, so the lighting's lookups take their
+	// derivatives with the whole quad; the debug view's choice is the frame's.
 	vec3 lit = vec3(0.0);
-	if (!darkensOnly && !showWrinkles)
+	if (!showWrinkles)
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
+	if (darkensOnly)
+		lit = vec3(0.0);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
 	if (FadedOut(fragFade))
