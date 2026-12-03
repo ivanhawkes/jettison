@@ -50,10 +50,11 @@ What needs the user's answer or action and is not a backlog item. Each line goes
 - **Unreal's values for J81d.** Betty's joints' local transforms and shape weights as Unreal evaluates
   them at a few settings of her controls, exported, so the engine's RigLogic is checked against them
   ([J81](characters.md#j81-riglogic-and-dna-in-the-engine)).
-- **Betty's skin in Unreal, for J80.** Her Subsurface Profile's values (the mean free path's colour and
-  distance, and the transmission tint), which her export lacks, so her material takes them in place
-  of the test content's radii; what her `Head_SRMF` map's alpha holds (J76 read it as fuzz; it may be
-  the scatter mask); and her in Unreal close up, lit from the front left and from behind, beside the
+- **Betty's skin in Unreal, for J80.** Her Subsurface Profile's values and what her `Head_SRMF` map's
+  alpha holds (J76 read it as fuzz; it may be the scatter mask), typed into
+  `~/projects/characters/betty/betty.unreal.yaml` ([Unreal's values beside an
+  export](characters.md#a-metahuman-from-its-dna)), so her material takes them in place of the test
+  content's radii; and her in Unreal close up, lit from the front left and from behind, beside the
   engine's frames of the same views, to decide whether [J80](#j80) is built.
 - **Whether to cross-review the batches of 2026-12-03**: J21's sound ranges, J22's grade blend and
   depth of field, and J23's clip masks, gated and pushed without one.

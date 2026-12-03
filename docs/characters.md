@@ -489,6 +489,18 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   which Unreal shades procedurally: the test content's `eye-occlusion`, painted for its own eye's
   texture coordinates, covered Betty's eyes black, so the shell takes a uniform fifth of black, and
   the eye edge keeps `eye-tear-line`.
+- **Unreal's values beside an export.** What Unreal keeps in `.uasset` files and its export leaves
+  out is typed by hand into `<name>.unreal.yaml` beside `ExportManifest.json` (version 1), which the
+  import reads if it is there. A value left empty (`~`) is not given, and the import keeps its default;
+  a key it does not know is refused, so a typo is not lost. `subsurfaceProfile` is the head material's
+  Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
+  (`[r, g, b]`, linear, 0 to 1) and `meanFreePathDistance` (centimetres), whose product is the skin's
+  scattering radius by colour (`skin`, in metres, as Blender's subsurface radius gives it,
+  [skin](rendering.md#skin)), for the head and the body; `worldUnitScale`, `surfaceAlbedo` and
+  `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
+  comparison and not yet read. `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
+  alpha (read here as fuzz). Taking the distance in centimetres as the world's, `worldUnitScale` aside,
+  is to be checked by that comparison.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
   playing a clip of its controls (the jaw half open, the brows raised, the mouth's corners up and the

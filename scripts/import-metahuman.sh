@@ -57,6 +57,32 @@ fi
 maps_dir="$export_dir/$(jq -r '.folders.maps' "$manifest")"
 listed=$(jq -r '.files.maps[]' "$manifest")
 
+# What Unreal keeps in .uasset files and the export leaves out, typed by hand into <name>.unreal.yaml
+# beside the manifest (docs/characters.md, "Unreal's values beside an export"). Optional; an empty value
+# is not given. Read with yq; a key it does not know is refused, so a typo is not silently ignored.
+sidecar="$export_dir/$name.unreal.yaml"
+known_keys='["version","subsurfaceProfile","head","subsurfaceProfile.asset","subsurfaceProfile.meanFreePathColor","subsurfaceProfile.meanFreePathDistance","subsurfaceProfile.worldUnitScale","subsurfaceProfile.surfaceAlbedo","subsurfaceProfile.transmissionTintColor","head.srmfAlpha"]'
+# The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
+skin_radius="0.002, 0.0004, 0.0002"
+if [[ -f $sidecar ]]; then
+	sidecar_error() { echo "import-metahuman: $sidecar: $1" >&2; exit 1; }
+	[[ $(yq '.version' "$sidecar") == 1 ]] || sidecar_error "its version is not 1"
+	unknown=$(yq -o=json '.' "$sidecar" | jq -r --argjson known "$known_keys" \
+		'[paths | select(length <= 2) | map(tostring) | join(".")] - $known | .[]')
+	[[ -z $unknown ]] || sidecar_error "keys it does not know: $(tr '\n' ' ' <<<"$unknown")"
+	color=$(yq -o=json -I=0 '.subsurfaceProfile.meanFreePathColor' "$sidecar")
+	distance=$(yq '.subsurfaceProfile.meanFreePathDistance' "$sidecar")
+	if [[ $color != null && $distance != null ]]; then
+		# Unreal's mean free path, its colour times its distance in centimetres, is the radius
+		# Blender's subsurface gives the skin (docs/rendering.md, "Skin"), in metres.
+		skin_radius=$(jq -r --argjson d "$distance" 'if (length == 3 and all(type == "number" and . >= 0 and . <= 1))
+			and ($d | type == "number" and . > 0) then map(. * $d / 100 * 1e7 | round / 1e7) | join(", ")
+			else error("meanFreePathColor wants three numbers from 0 to 1, meanFreePathDistance one above 0") end' \
+			<<<"$color" 2>&1) || sidecar_error "$skin_radius"
+		echo "import-metahuman: the skin's scattering radii from $sidecar: [$skin_radius] m"
+	fi
+fi
+
 # Unreal's file, ours less <name>-, and how it is made.
 table=(
 	"Head_Basecolor.png head-color copy"
@@ -164,11 +190,11 @@ material() {
 }
 slot() { printf '  - slot: %s\n    path: textures/characters/%s/%s-%s.png\n' "$1" "$name" "$name" "$2"; }
 
-# Skin: the map's roughness as it is, and eye-lid's scattering (the test content's skin).
-skin_parameters='  - name: metallicRoughness
+# Skin: the map's roughness as it is, and the scattering the sidecar gives, else the test content's.
+skin_parameters="  - name: metallicRoughness
     value: [1, 1, 0, 0]
   - name: skin
-    value: [0.002, 0.0004, 0.0002, 1]'
+    value: [$skin_radius, 1]"
 material body "$skin_parameters" "$(slot baseColor body-color; slot normal body-normal; slot orm body-orm)"
 material head "$skin_parameters
   - name: wrinkleMasks
