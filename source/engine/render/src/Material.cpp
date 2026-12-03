@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <set>
 #include <stdexcept>
 
@@ -13,6 +14,17 @@ namespace Jettison::Render
 {
 namespace
 {
+// The shaders' own source, as C++: where alpha_test.glsl's masked depth programs read a masked
+// material's base colour and cutoff.
+namespace Glsl
+{
+using namespace glm;
+#define JETTISON_ALPHA_TEST_LAYOUT
+#include "alpha_test.glsl"
+#undef JETTISON_ALPHA_TEST_LAYOUT
+} // namespace Glsl
+
+
 void RegisterTypes()
 {
 	static const bool registered = []
@@ -195,6 +207,26 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 				    "Program", name,
 				    "variant '" + variant.name + "' names no texture slot of it, '" + texture + "'");
 	}
+
+	// The masked depth programs, depth_prepass_masked and shadow_depth_masked, read a masked material's
+	// base colour and cutoff where mesh lays them out, whatever its program; a program laid out
+	// otherwise would be cut out in its own pass by one alpha and in theirs by another.
+	const auto masked = [](ProgramBlend blend) { return blend == ProgramBlend::Masked; };
+	if (masked(program.blend) || std::ranges::any_of(program.variants, masked, &ProgramVariant::blend))
+	{
+		const auto at = [](const auto &items, std::size_t index, std::string_view wanted)
+		{ return index < items.size() && items[index].name == wanted; };
+		if (!at(program.textures, Glsl::kAlphaTestBaseColorTexture, "baseColor") ||
+		    !at(program.parameters, Glsl::kAlphaTestBaseColor, "baseColor") ||
+		    !at(program.parameters, Glsl::kAlphaTestCutoff, "alphaTest"))
+			Refuse(
+			    "Program", name,
+			    std::format(
+			        "is masked, so it lays out its texture slot {} as 'baseColor', its parameter {} as "
+			        "'baseColor' and its parameter {} as 'alphaTest', as mesh does, which the masked "
+			        "depth programs read (alpha_test.glsl)",
+			        Glsl::kAlphaTestBaseColorTexture, Glsl::kAlphaTestBaseColor, Glsl::kAlphaTestCutoff));
+	}
 	return program;
 }
 
@@ -338,6 +370,19 @@ ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants)
 		if ((variants & (1u << bit)) != 0 && rank(program.variants[bit].blend) > rank(blend))
 			blend = program.variants[bit].blend;
 	return blend;
+}
+
+
+bool AlphaToCoverage(const ProgramDefinition &program, std::uint32_t variants)
+{
+	if (BlendOf(program, variants) == ProgramBlend::Transparent)
+		return false;
+	if (program.blend == ProgramBlend::Masked)
+		return true;
+	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
+		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend == ProgramBlend::Masked)
+			return true;
+	return false;
 }
 
 

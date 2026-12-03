@@ -119,6 +119,18 @@ TEST_CASE("Material: reading refuses what the format alone would let through")
 	// A misspelt key is an error, not a field quietly left at its default.
 	CHECK_THROWS_AS(ReadMaterial("version: 1\nprogramme: mesh\n", "misspelt"), FormatError);
 
+	// A masked program, or one with a masked variant, lays out its base colour and cutoff as mesh
+	// does, which the masked depth programs read; kProgram has no alphaTest.
+	CHECK_THROWS_WITH_AS(
+	    ReadProgram(std::string{kProgram} + "blend: Masked\n", "cards.program.yaml"),
+	    doctest::Contains("'cards.program.yaml': is masked"), FormatError);
+	CHECK_THROWS_WITH_AS(
+	    ReadProgram(
+	        std::string{kProgram} + "variants:\n  - name: cut\n    parameters: [emissive]\n"
+	                                "    blend: Masked\n",
+	        "cut.program.yaml"),
+	    doctest::Contains("parameter 19 as 'alphaTest'"), FormatError);
+
 	std::string tooMany = "version: 1\ntextures:\n";
 	for (std::size_t slot = 0; slot <= kMaterialTextureSlots; ++slot)
 		tooMany += "  - name: t" + std::to_string(slot) + "\n";

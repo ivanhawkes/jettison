@@ -380,10 +380,20 @@ void main()
 	}
 
 	// glTF's MASK: the share of the samples the surface covers (alpha to coverage), taken with the
-	// whole quad, as the depth prepass takes it.
+	// whole quad, as the depth prepass and the cascades take it, from the texel they read: the eye's
+	// refracted coordinates move the colour alone, or its cut-out would cover other samples than its
+	// depth.
 	if ((kVariants & kVariantAlphaTest) != 0u)
+	{
+		vec4 coverageTexel = (kVariants & kVariantEye) != 0u
+		                         ? MaterialTexture(
+		                               kAlphaTestBaseColorTexture,
+		                               MaterialTexCoord(kAlphaTestBaseColorTexture))
+		                         : baseTexel;
 		albedo.a = MaskedCoverage(
-		    baseTexel, MaterialParameter(kBaseColor), fragColor, MaterialParameter(kAlphaTestCutoff).x);
+		    coverageTexel, MaterialParameter(kAlphaTestBaseColor), fragColor,
+		    MaterialParameter(kAlphaTestCutoff).x);
+	}
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
 	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials"). A refractive or

@@ -478,6 +478,14 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(
 	    Jettison::Render::BlendOf(program, bit(9) | Glsl::kLobeTransmission) ==
 	    ProgramBlend::Refractive);
+
+	// Refracting, it is still cut out by its coverage; blended, its alpha blends it instead.
+	using Jettison::Render::AlphaToCoverage;
+	CHECK(AlphaToCoverage(program, bit(9)));
+	CHECK(AlphaToCoverage(program, bit(9) | Glsl::kLobeTransmission));
+	CHECK_FALSE(AlphaToCoverage(program, bit(9) | bit(8)));
+	CHECK_FALSE(AlphaToCoverage(program, Glsl::kLobeTransmission));
+	CHECK_FALSE(AlphaToCoverage(program, 0));
 	using Jettison::Render::DoubleSided;
 	CHECK(program.variants[10].name == "doubleSided");
 	CHECK_FALSE(DoubleSided(program, 0));

@@ -1516,6 +1516,20 @@ TEST_CASE("A glTF material's BLEND alpha mode is read into its library material 
 	    CookedLibrary{fixture.output / derived}.parameters.at("alphaTest") ==
 	    std::vector<float>{0.25f, 0, 0, 0});
 
+	// One past 1, which no alpha reaches, draws nothing: it is not taken as 1, which an alpha of 1
+	// passes at half its coverage, but kept past 1, within mesh's alphaTest's range of 2.
+	EditModel(fixture, R"("alphaCutoff":0.25,)", R"("alphaCutoff":1.01,)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(
+	    CookedLibrary{fixture.output / derived}.parameters.at("alphaTest") ==
+	    std::vector<float>{1.01f, 0, 0, 0});
+	EditModel(fixture, R"("alphaCutoff":1.01,)", R"("alphaCutoff":5,)");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(
+	    CookedLibrary{fixture.output / derived}.parameters.at("alphaTest") ==
+	    std::vector<float>{2, 0, 0, 0});
+	EditModel(fixture, R"("alphaCutoff":5,)", R"("alphaCutoff":0.25,)");
+
 	// A cutoff of 0 passes everything, as OPAQUE does; one sided, the material is the file's.
 	EditModel(fixture, R"("alphaCutoff":0.25,"doubleSided":true,)", R"("alphaCutoff":0,)");
 	REQUIRE(fixture.Run().refusals.empty());

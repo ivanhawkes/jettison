@@ -47,9 +47,10 @@ constexpr float kUnused = 0.0f;
 constexpr float kBlends = 1.0f;
 constexpr float kBothFaces = 1.0f;
 
-// The most alphaTest's cutoff takes (mesh.program.yaml's range): glTF's has no upper bound, but no
-// alpha is above 1.
-constexpr float kMostCutoff = 1.0f;
+// The most alphaTest's cutoff takes (mesh.program.yaml's range): glTF's has no upper bound, and one
+// past 1, which no alpha reaches, draws nothing (alpha_test.glsl), so it is held past 1, at no more
+// than 2. Held to 1 it would draw an alpha of 1 at half its coverage and cast it a shadow.
+constexpr float kMostCutoff = 2.0f;
 } // namespace
 
 

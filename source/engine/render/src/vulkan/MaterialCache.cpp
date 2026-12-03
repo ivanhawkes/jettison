@@ -442,7 +442,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	                                                      : m_sceneState;
 	if (binding.doubleSided)
 		state.cullMode = VK_CULL_MODE_NONE;
-	state.alphaToCoverage = masked;
+	state.alphaToCoverage = AlphaToCoverage(definition, variants);
 	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
 	if (binding.transparent)
 		return binding;

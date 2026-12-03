@@ -429,16 +429,22 @@ whose blend is transparent, [transparency](rendering-effects.md#transparency)), 
 
 <a id="alpha-tested-materials"></a>**Alpha-tested materials and back faces** ([J59a](characters.md#j59a-alpha-tested-materials-and-doublesided)).
 A material using `mesh`'s `alphaTest` (x the cutoff, glTF's `alphaCutoff`) is masked
-(`ProgramBlend::Masked`, under a transparent or refractive blend, whose alpha covers it already):
-opaque where its base colour's alpha, times the colour set's, reaches the cutoff, and absent
-elsewhere. It is drawn with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
+(`ProgramBlend::Masked`, under a transparent blend, whose alpha blends it instead, and under a
+refractive one, which picks the pass but keeps the cut-out: a material with glTF's `MASK` and
+transmission refracts where it is covered and leaves what is behind its holes as it was,
+`Render::AlphaToCoverage`): opaque where its base colour's alpha, times the colour set's, reaches
+the cutoff, and absent elsewhere, everywhere for a cutoff past 1, which no alpha reaches (the cook
+keeps glTF's past 1, at most 2, rather than drawing an alpha of 1 at half its coverage). It is drawn
+with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
 over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
 smooths, not a smear; until [J49](roadmap.md#j49) replaces MSAA with temporal AA, which takes a dither
 in its place. The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes the same coverage, `precise`, so the two passes cover the same samples (the
 `hair-cards-prepass` view equals `hair-cards` to the byte, as it did on the 5060 Ti), and the
 cascades by `shadow_depth_masked`, which draws where the coverage is at least a half; both read
-`mesh`'s base colour slot and parameter and `alphaTest`, so a masked material is `mesh`'s. Each
+`mesh`'s base colour slot and parameter and `alphaTest`, so a program that can be masked must lay
+them out as `mesh` does (`Render::ReadProgram` refuses one that does not), and `mesh.frag` takes
+its coverage from the texel they read, where the eye's refracted coordinates would move it. Each
 material's own (`MaterialBinding`'s `prepassPipeline` and `shadowPipeline`) is bound for its
 primitives, the renderer's for the rest, the texture table bound in both passes. A masked material has
 no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
