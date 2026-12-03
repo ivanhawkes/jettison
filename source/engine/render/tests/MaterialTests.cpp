@@ -16,6 +16,17 @@
 using namespace Jettison::Render;
 using Jettison::Serialise::FormatError;
 
+// The shaders' own source, as C++: the coverage every masked pass computes.
+namespace Glsl
+{
+using namespace glm;
+
+// GLSL's qualifier, which C++ evaluates as written anyway.
+#define precise
+#include "alpha_test.glsl"
+#undef precise
+} // namespace Glsl
+
 namespace
 {
 std::string ReadFile(const std::filesystem::path &path)
@@ -557,4 +568,22 @@ TEST_CASE("Material: the default program's normal map is empty and flat, at a sc
 	const ResolvedMaterial resolved = ResolveDefaults(program);
 	CHECK(resolved.textures[kNormalSlot].empty());
 	CHECK(resolved.fallbacks[kNormalSlot] == TextureFallback::FlatNormal);
+}
+
+
+TEST_CASE("Material: a flat alpha at its cutoff is covered whole, and an edge sharpened over its pixel")
+{
+	// glTF's test is inclusive: an opaque card's alpha of 1 throughout, at a cutoff of 1, is covered
+	// whole in every pass (a cascade draws from a half), not at the sharpened edge's middle; past 1 it
+	// is not covered.
+	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.0f, 1.0f) == 1.0f);
+	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.0f, 1.01f) == 0.0f);
+	CHECK(Glsl::MaskedCoverageOf(0.5f, 0.0f, 0.5f) == 1.0f);
+	CHECK(Glsl::MaskedCoverageOf(0.4999f, 0.0f, 0.5f) == 0.0f);
+
+	// An alpha changing across the pixel is sharpened over its width, the cutoff at the edge's middle.
+	CHECK(Glsl::MaskedCoverageOf(0.5f, 0.2f, 0.5f) == doctest::Approx(0.5));
+	CHECK(Glsl::MaskedCoverageOf(0.45f, 0.2f, 0.5f) == doctest::Approx(0.25));
+	CHECK(Glsl::MaskedCoverageOf(0.6f, 0.2f, 0.5f) == 1.0f);
+	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.2f, 1.01f) == 0.0f);
 }

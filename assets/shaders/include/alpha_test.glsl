@@ -2,9 +2,12 @@
 // base colour's alpha against its cutoff, as a share of the pixel's samples that alpha to coverage
 // covers. The alpha is sharpened to the cutoff over the width of a pixel, so the edge is as wide as a
 // pixel and no wider, rather than the alpha's own blur across the texture: a cut-out under MSAA
-// rather than a smear. The opaque pass (mesh.frag) and the depth prepass (depth_prepass.frag) cover
-// the same samples only if they compute the same number, so it is `precise`: no stage may contract or
-// reorder it differently. A cascade, which has one sample, draws where it is at least a half.
+// rather than a smear. An alpha flat across the pixel has no edge to sharpen, and is covered whole
+// where it reaches the cutoff, as glTF's test has it, or not at all. The opaque pass (mesh.frag) and
+// the depth prepass (depth_prepass.frag) cover the same samples only if they compute the same number,
+// so it is `precise`: no stage may contract or reorder it differently. A cascade, which has one
+// sample, draws where it is at least a half. MaskedCoverageOf is in the subset of GLSL that GLM also
+// accepts, so the render suite runs it.
 
 #ifndef JETTISON_ALPHA_TEST_GLSL
 #define JETTISON_ALPHA_TEST_GLSL
@@ -18,22 +21,37 @@ const uint kAlphaTestCutoff = 19u;
 
 // The C++ that holds a masked program to the layout above (Render::ReadProgram) reads it alone.
 #ifndef JETTISON_ALPHA_TEST_LAYOUT
-// The least the alpha is taken to change across a pixel: a texture flat across one, or a surface
-// seen square on with no map, would divide by none.
-const float kMinAlphaWidth = 1.0e-4;
+// The least the alpha is taken to change across a pixel for an edge: less is a texture flat across
+// the pixel, or a surface seen square on with no map, which glTF's test covers whole or not at all.
+const float kMinAlphaWidth = 1.0e-4f;
 
 // The most an alpha is: a cutoff past it covers nothing, however the alpha changes across a pixel,
 // rather than the sharpened edge's share of a pixel whose alpha spans the cutoff's distance.
-const float kMostAlpha = 1.0;
+const float kMostAlpha = 1.0f;
 
+// The sharpened edge's share at the cutoff: the middle of the pixel's width.
+const float kEdgeMiddle = 0.5f;
+
+// The coverage of an alpha that changes by alphaWidth across the pixel (fwidth).
+float MaskedCoverageOf(float alpha, float alphaWidth, float cutoff)
+{
+	precise float edge = (alpha - cutoff) / max(alphaWidth, kMinAlphaWidth) + kEdgeMiddle;
+	if (cutoff > kMostAlpha)
+		return 0.0f;
+	if (alphaWidth < kMinAlphaWidth)
+		return alpha >= cutoff ? 1.0f : 0.0f;
+	return clamp(edge, 0.0f, 1.0f);
+}
+
+// fwidth is GLSL's alone.
+#ifndef __cplusplus
 float MaskedCoverage(vec4 texel, vec4 baseColor, vec4 vertexColor, float cutoff)
 {
-	if (cutoff > kMostAlpha)
-		return 0.0;
 	precise float alpha = texel.a * baseColor.a * vertexColor.a;
-	precise float coverage = (alpha - cutoff) / max(fwidth(alpha), kMinAlphaWidth) + 0.5;
-	return clamp(coverage, 0.0, 1.0);
+	precise float alphaWidth = fwidth(alpha);
+	return MaskedCoverageOf(alpha, alphaWidth, cutoff);
 }
+#endif
 #endif
 
 #endif

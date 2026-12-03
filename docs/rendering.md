@@ -438,7 +438,9 @@ the cutoff, and absent elsewhere, everywhere for a cutoff past 1, which no alpha
 keeps glTF's past 1, at most 2, rather than drawing an alpha of 1 at half its coverage). Unless refractive, it is drawn
 with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
 over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
-smooths, not a smear; until [J49](roadmap.md#j49) replaces MSAA with temporal AA, which takes a dither
+smooths, not a smear, and an alpha flat across the pixel covered whole where it reaches the cutoff
+and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
+cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](roadmap.md#j49) replaces MSAA with temporal AA, which takes a dither
 in its place. The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes the same coverage, `precise`, so the two passes cover the same samples (the
 `hair-cards-prepass` view equals `hair-cards` to the byte, as it did on the 5060 Ti), and the
