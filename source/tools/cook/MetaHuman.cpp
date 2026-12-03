@@ -68,6 +68,10 @@ const dna::DataLayer kRigLayers = dna::DataLayer::RBFBehavior | dna::DataLayer::
 const dna::DataLayer kModelLayers =
     dna::DataLayer::Geometry | dna::DataLayer::RBFBehavior | dna::DataLayer::TwistSwingBehavior;
 
+// The most wrong names CheckMetaHumanModel gives, so a model with no skin is refused in a line and
+// not a page; the rest are counted.
+constexpr std::size_t kMaxNamedProblems = 20;
+
 // Every view starts on a word, the alignment of every component type written here.
 constexpr std::size_t kWordBytes = 4;
 
@@ -958,7 +962,7 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 		throw Error(path, std::format("it is not YAML ({})", error.what()));
 	}
 	if (!root.IsMap())
-		throw Error(path, "it is not a map of body, head, materials, wrinkleRegions and clips");
+		throw Error(path, "it is not a map of body, head, model, materials, wrinkleRegions and clips");
 	MetaHumanSource source;
 	const auto string = [&](const YAML::Node &node, std::string_view what)
 	{
@@ -973,6 +977,12 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 			source.body = string(entry.second, "body");
 		else if (key == "head")
 			source.head = string(entry.second, "head");
+		else if (key == "model")
+		{
+			source.model = string(entry.second, "model");
+			if (source.model.empty())
+				throw Error(path, "its model is empty");
+		}
 		else if (key == "materials")
 		{
 			if (!entry.second.IsMap())
@@ -1012,11 +1022,20 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 			throw Error(
 			    path,
 			    std::format(
-			        "it has a key {}, which is not body, head, materials, wrinkleRegions or clips",
+			        "it has a key {}, which is not body, head, model, materials, wrinkleRegions or "
+			        "clips",
 			        key));
 	}
 	if (source.body.empty() || source.head.empty())
 		throw Error(path, "it names no body or no head");
+	if (!source.model.empty() &&
+	    (!source.materials.empty() || !source.wrinkleRegions.empty() || !source.clips.empty()))
+		throw Error(
+		    path,
+		    std::format(
+		        "it names a model, {}, which has its own materials, wrinkle regions and clips, so "
+		        "none are named beside it",
+		        source.model));
 	return source;
 }
 
@@ -1104,6 +1123,137 @@ std::vector<std::byte> MetaHumanGlb(
 	return builder.Export(
 	    fs::path{path}.filename().string().substr(
 	        0, fs::path{path}.filename().string().size() - kMetaHumanExtension.size()));
+}
+
+
+void CheckMetaHumanModel(
+    const MetaHumanSource &source, const fs::path &directory, const std::string &path,
+    const Geometry::GltfFile &model)
+{
+	const Dna body{directory / source.body, source.body, kModelLayers};
+	const Dna head{directory / source.head, source.head, kModelLayers};
+	const fastgltf::Asset &asset = model.Asset();
+	using Names = std::set<std::string, std::less<>>;
+
+	// The model's mesh nodes, and the joints of its skins.
+	Names modelMeshes;
+	for (const fastgltf::Node &node : asset.nodes)
+		if (node.meshIndex)
+			modelMeshes.emplace(node.name);
+	Names modelJoints;
+	for (const fastgltf::Skin &skin : asset.skins)
+		for (const std::size_t joint : skin.joints)
+			modelJoints.emplace(asset.nodes[joint].name);
+
+	// What the DNAs name. A level's joints are asked of the model only when it keeps a mesh the
+	// level is where MetaHumanGlb writes (the first level to list it), as the model's skin of that
+	// level is the one that holds them.
+	Names dnaJoints;
+	Names listedJoints;
+	Names controls;
+	Names maps;
+	std::map<std::string, Names, std::less<>> channels;
+	for (const Dna *pFile : {&body, &head})
+	{
+		const dna::Reader &reader = **pFile;
+		const auto refuse = [&](std::string_view what)
+		{ return Error(path, std::format("{}: {}", pFile->Name(), what)); };
+		const std::uint16_t jointCount = reader.getJointCount();
+		for (std::uint16_t joint = 0; joint < jointCount; ++joint)
+			dnaJoints.emplace(Text(reader.getJointName(joint)));
+		for (std::uint16_t control = 0; control < reader.getRawControlCount(); ++control)
+			controls.emplace(Text(reader.getRawControlName(control)));
+		for (std::uint16_t map = 0; map < reader.getAnimatedMapCount(); ++map)
+			maps.emplace(Text(reader.getAnimatedMapName(map)));
+		const std::uint16_t channelCount = reader.getBlendShapeChannelCount();
+		for (std::uint16_t mesh = 0; mesh < reader.getMeshCount(); ++mesh)
+		{
+			Names &own = channels[std::string{Text(reader.getMeshName(mesh))}];
+			for (std::uint16_t target = 0; target < reader.getBlendShapeTargetCount(mesh); ++target)
+			{
+				const std::uint16_t channel = reader.getBlendShapeChannelIndex(mesh, target);
+				if (channel >= channelCount)
+					throw refuse(
+					    std::format("mesh {}'s blend shape {} names a channel it lacks", mesh, target));
+				own.emplace(Text(reader.getBlendShapeChannelName(channel)));
+			}
+		}
+		std::set<std::uint16_t> written;
+		for (std::uint16_t level = 0; level < reader.getLODCount(); ++level)
+		{
+			bool kept = false;
+			for (const std::uint16_t mesh : reader.getMeshIndicesForLOD(level))
+			{
+				if (mesh >= reader.getMeshCount())
+					throw refuse(std::format("level {} lists a mesh it lacks", level));
+				kept |=
+				    written.insert(mesh).second && modelMeshes.contains(Text(reader.getMeshName(mesh)));
+			}
+			if (!kept)
+				continue;
+			for (const std::uint16_t joint : reader.getJointIndicesForLOD(level))
+			{
+				if (joint >= jointCount)
+					throw refuse(std::format("level {} lists a joint it lacks", level));
+				listedJoints.emplace(Text(reader.getJointName(joint)));
+			}
+		}
+	}
+
+	std::vector<std::string> problems;
+	for (const std::string &joint : listedJoints)
+		if (!modelJoints.contains(joint))
+			problems.push_back(std::format("its skins lack joint {}, which a DNA lists", joint));
+	for (const std::string &joint : modelJoints)
+		if (!dnaJoints.contains(joint))
+			problems.push_back(std::format("its skins have joint {}, which neither DNA names", joint));
+	for (const fastgltf::Node &node : asset.nodes)
+	{
+		if (!node.meshIndex)
+			continue;
+		const std::string name{node.name};
+		const auto own = channels.find(name);
+		if (own == channels.end())
+		{
+			if (name.find(kLevelMark) != std::string::npos)
+				problems.push_back(
+				    std::format("it has mesh {}, named as a level of a mesh neither DNA has", name));
+			continue;
+		}
+		const std::vector<std::string> &names = model.TargetNames(*node.meshIndex);
+		const Names targets{names.begin(), names.end()};
+		for (const std::string &channel : own->second)
+			if (!targets.contains(channel))
+				problems.push_back(
+				    std::format("mesh {} lacks shape {}, a channel of its DNA's mesh", name, channel));
+		for (const std::string &target : targets)
+		{
+			const bool wrinkle = target.starts_with(Geometry::kWrinkleShapePrefix);
+			const bool control = target.starts_with(Geometry::kControlShapePrefix) &&
+			                     controls.contains(target.substr(Geometry::kControlShapePrefix.size()));
+			if (!own->second.contains(target) && !wrinkle && !control)
+				problems.push_back(
+				    std::format(
+				        "mesh {} has shape {}, which is none of its DNA's channels, a control's or a "
+				        "wrinkle region's",
+				        name, target));
+		}
+		for (const Geometry::WrinkleRegion &region : model.WrinkleRegions(*node.meshIndex))
+			if (!region.name.empty() && !maps.contains(region.name))
+				problems.push_back(
+				    std::format(
+				        "mesh {} has wrinkle region {}, which is no animated map either DNA has", name,
+				        region.name));
+	}
+	if (problems.empty())
+		return;
+	const std::size_t named = std::min(problems.size(), kMaxNamedProblems);
+	std::string text;
+	for (std::size_t problem = 0; problem < named; ++problem)
+		text += std::format("{}{}", problem == 0 ? "" : "; ", problems[problem]);
+	if (problems.size() > named)
+		text += std::format("; and {} more", problems.size() - named);
+	throw Error(path, std::format("its model {} does not match its DNA: {}", model.Name(), text));
 }
 
 

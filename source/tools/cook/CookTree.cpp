@@ -353,25 +353,9 @@ bool IsMetaHuman(std::string_view path)
 }
 
 
-// A MetaHuman's references are its DNA files, and its materials the names it binds, in name order, as
-// MetaHumanGlb makes them.
-ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::string &path)
+// What a glTF names outside itself (ModelNames).
+ModelNames GltfNames(const Bytes &bytes, const fs::path &root, const std::string &path)
 {
-	const MetaHumanSource source = ReadMetaHumanSource(AsText(bytes), path);
-	std::set<std::string> references;
-	for (const std::string &dna : {source.body, source.head})
-		references.insert(ReferencePath(root, path, fastgltf::URI{dna}));
-	std::set<std::string> materials;
-	for (const auto &[mesh, material] : source.materials)
-		materials.insert(material);
-	return {{references.begin(), references.end()}, {materials.begin(), materials.end()}};
-}
-
-
-ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &path)
-{
-	if (IsMetaHuman(path))
-		return MetaHumanNames(bytes, root, path);
 	auto data = fastgltf::GltfDataBuffer::FromBytes(bytes.data(), bytes.size());
 	if (data.error() != fastgltf::Error::None)
 		throw std::runtime_error(std::format("{}: it is not a glTF model the cook can read", path));
@@ -396,6 +380,46 @@ ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &pa
 	for (const auto &material : parsed->materials)
 		names.materials.emplace_back(material.name);
 	return names;
+}
+
+
+// The source-relative path of the glTF a MetaHuman takes as its model, beside its source or below it.
+std::string MetaHumanModelPath(
+    const MetaHumanSource &source, const fs::path &root, const std::string &path)
+{
+	return ReferencePath(root, path, fastgltf::URI{source.model});
+}
+
+
+// A MetaHuman's references are its DNA files, and its materials the names it binds, in name order, as
+// MetaHumanGlb makes them; with a model of its own, that file and what it references, and its
+// materials' names.
+ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::string &path)
+{
+	const MetaHumanSource source = ReadMetaHumanSource(AsText(bytes), path);
+	std::set<std::string> references;
+	for (const std::string &dna : {source.body, source.head})
+		references.insert(ReferencePath(root, path, fastgltf::URI{dna}));
+	std::set<std::string> materials;
+	for (const auto &[mesh, material] : source.materials)
+		materials.insert(material);
+	ModelNames names{{}, {materials.begin(), materials.end()}};
+	if (!source.model.empty())
+	{
+		const std::string model = MetaHumanModelPath(source, root, path);
+		references.insert(model);
+		ModelNames own = GltfNames(ReadFile(root / model), root, model);
+		references.insert(own.references.begin(), own.references.end());
+		names.materials = std::move(own.materials);
+	}
+	names.references = {references.begin(), references.end()};
+	return names;
+}
+
+
+ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &path)
+{
+	return IsMetaHuman(path) ? MetaHumanNames(bytes, root, path) : GltfNames(bytes, root, path);
 }
 
 
@@ -765,8 +789,9 @@ class TreeCook
 		// A model goes first, since the files it references are not sources of their own, so the rest
 		// clash with the models' outputs and each other's once those are known.
 		std::vector<const Source *> models;
+		const std::set<std::string> claimed = MetaHumanModels(sources);
 		for (const Source &source : sources)
-			if (source.kind == Kind::Model)
+			if (source.kind == Kind::Model && !claimed.contains(source.path))
 				models.push_back(&source);
 		models = WithoutClashes(std::move(models), {});
 		std::set<std::string> referenced;
@@ -834,6 +859,36 @@ class TreeCook
 	}
 
   private:
+	// The glTF files MetaHumans take as their models, which are cooked as theirs and not as models of
+	// their own too.
+	std::set<std::string> MetaHumanModels(const std::vector<Source> &sources) const
+	{
+		std::set<std::string> claimed;
+		for (const Source &source : sources)
+			if (IsMetaHuman(source.path))
+				if (std::optional<std::string> model = MetaHumanModel(source.path))
+					claimed.insert(std::move(*model));
+		return claimed;
+	}
+
+
+	// A source that does not read, or names a model it may not, has none here: it is refused when it
+	// is cooked, with its reason.
+	std::optional<std::string> MetaHumanModel(const std::string &path) const
+	{
+		try
+		{
+			const MetaHumanSource source = ReadMetaHumanSource(AsText(ReadFile(m_source / path)), path);
+			return source.model.empty() ? std::nullopt
+			                            : std::optional{MetaHumanModelPath(source, m_source, path)};
+		}
+		catch (const std::exception &)
+		{
+			return std::nullopt;
+		}
+	}
+
+
 	void ReadRecord()
 	{
 		RegisterTypes();
@@ -1155,7 +1210,9 @@ class TreeCook
 		const std::optional<MetaHumanSource> metaHuman =
 		    IsMetaHuman(source.path) ? std::optional{ReadMetaHumanSource(AsText(bytes), source.path)}
 		                             : std::nullopt;
-		const Bytes converted = metaHuman ? MetaHumanGlb(*metaHuman, directory, source.path) : Bytes{};
+		const bool ownModel = metaHuman && !metaHuman->model.empty();
+		const Bytes converted =
+		    metaHuman && !ownModel ? MetaHumanGlb(*metaHuman, directory, source.path) : Bytes{};
 		std::vector<std::pair<std::string, Bytes>> rigs;
 		if (metaHuman)
 		{
@@ -1167,20 +1224,33 @@ class TreeCook
 			    MetaHumanRig(directory / metaHuman->body, metaHuman->body, source.path));
 		}
 
-		// A MetaHuman's glTF is read by its GLB's name, which the reader takes by its extension.
-		const auto pFile = IsMetaHuman(source.path)
-		                       ? Geometry::GltfFile::Parse(converted, source.outputs.front(), directory)
-		                       : Geometry::GltfFile::Parse(bytes, source.path, directory);
+		// A MetaHuman's glTF is read by its GLB's name, which the reader takes by its extension; one
+		// it takes of its own is read as a model at its path, whose files are beside it, and its
+		// names are checked against the DNAs.
+		const std::string modelPath =
+		    ownModel ? MetaHumanModelPath(*metaHuman, m_source, source.path) : source.path;
+		const Source reading{modelPath, source.kind, source.outputs};
+		const auto pFile = [&]
+		{
+			if (ownModel)
+				return Geometry::GltfFile::Parse(
+				    ReadFile(m_source / modelPath), modelPath, (m_source / modelPath).parent_path());
+			if (metaHuman)
+				return Geometry::GltfFile::Parse(converted, source.outputs.front(), directory);
+			return Geometry::GltfFile::Parse(bytes, source.path, directory);
+		}();
+		if (ownModel)
+			CheckMetaHumanModel(*metaHuman, directory, source.path, *pFile);
 		const fastgltf::Asset &asset = pFile->Asset();
-		RefuseMaterialExtensions(asset, source.path);
-		const std::vector<ColourSpace> spaces = ImageColourSpaces(asset, source.path);
+		RefuseMaterialExtensions(asset, modelPath);
+		const std::vector<ColourSpace> spaces = ImageColourSpaces(asset, modelPath);
 		std::vector<Bytes> images;
 		images.reserve(asset.images.size());
 		for (std::size_t index = 0; index < asset.images.size(); ++index)
 		{
-			const std::string name = std::format("{} image {}", source.path, index);
+			const std::string name = std::format("{} image {}", modelPath, index);
 			images.push_back(EncodeTexture(
-			    ImageBytes(asset, asset.images[index], m_source, source.path), name, spaces[index],
+			    ImageBytes(asset, asset.images[index], m_source, modelPath), name, spaces[index],
 			    settings.textures));
 			CheckModelImage(images.back(), name, spaces[index]);
 		}
@@ -1190,8 +1260,8 @@ class TreeCook
 		std::vector<std::pair<std::string, Bytes>> filledMaterials;
 		for (std::size_t index = 0; index < asset.materials.size(); ++index)
 		{
-			library.push_back(Bind(source.path, index, asset.materials[index].name));
-			if (std::optional<Filled> filled = Fill(source, *pFile, index, library.back(), settings))
+			library.push_back(Bind(modelPath, index, asset.materials[index].name));
+			if (std::optional<Filled> filled = Fill(reading, *pFile, index, library.back(), settings))
 			{
 				library.back().path = filled->path;
 				for (const FillTexture &texture : filled->textures)
@@ -1214,7 +1284,7 @@ class TreeCook
 						    std::format(
 						        "{}: two materials named '{}' give their library material different "
 						        "values; name them apart",
-						        source.path, asset.materials[index].name));
+						        modelPath, asset.materials[index].name));
 					continue;
 				}
 				outputs.materials.push_back(filled->path);

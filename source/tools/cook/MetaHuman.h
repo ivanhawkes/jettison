@@ -7,6 +7,11 @@
 #include <string_view>
 #include <vector>
 
+namespace Jettison::Geometry
+{
+class GltfFile;
+}
+
 namespace Jettison::Cook
 {
 // A MetaHuman's source file in the cook's tree, <name>.metahuman.yaml (docs/characters.md, "A
@@ -34,7 +39,9 @@ struct MetaHumanClip
 // each mesh it names, by the same name, each a DNA's animated map or empty, a mask's channel no region
 // uses, in the order the mesh's material reads its masks (docs/characters.md, "Wrinkle maps"); and its
 // clips of controls, keyed by hand until the controls are keyed in Blender (docs/characters.md,
-// "RigLogic in the engine").
+// "RigLogic in the engine"); and optionally a model, a glTF or glb by a path relative to it, edited in
+// Blender, which the cook takes in place of MetaHumanGlb's, its materials, wrinkle regions and clips
+// being its own, so none of the three beside it (CheckMetaHumanModel).
 struct MetaHumanSource
 {
 	std::string body;
@@ -42,10 +49,12 @@ struct MetaHumanSource
 	std::map<std::string, std::string, std::less<>> materials;
 	std::map<std::string, std::vector<std::string>, std::less<>> wrinkleRegions;
 	std::vector<MetaHumanClip> clips;
+	std::string model;
 };
 
-// Throws std::runtime_error naming path for text that is not YAML, a key other than body, head,
-// materials, wrinkleRegions and clips, a body or head that is missing or not a string, materials that
+// Throws std::runtime_error naming path for text that is not YAML, a key other than body, head, model,
+// materials, wrinkleRegions and clips, a body or head that is missing or not a string, a model that is
+// not a non-empty string or that has materials, wrinkleRegions or clips beside it, materials that
 // are not a map of strings to strings, wrinkleRegions that are not a map of strings to lists of
 // strings, and clips that are not a list of clips each named once, whose tracks each name a
 // control once in the clip and give a value for each of its times, finite, the times not negative and
@@ -84,6 +93,25 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 // neither DNA has.
 std::vector<std::byte> MetaHumanGlb(
     const MetaHumanSource &source, const std::filesystem::path &directory, const std::string &path);
+
+// A model edited in Blender checked against the two DNAs it came from, so the rigs cooked beside it
+// find their joints, shapes and wrinkle regions by name (Animation::BindControlRig). Names are read as
+// the engine reads them: a joint is a skin's node, a mesh a node that draws one, its shapes the mesh's
+// TargetNames and its regions its WrinkleRegions. Allowed: a mesh a DNA names that the model leaves
+// out (an edited model may drop levels, and with the meshes a level's joints are not asked for),
+// shapes named ctrl.<control>, of a control either DNA has, and wrinkle.<region>, a region that is
+// empty, and any mesh whose name is no level's (an added prop).
+//
+// Throws std::runtime_error naming path, the model and each name (to a limit, then counting the
+// rest) that is wrong: a joint either DNA lists, for a level whose meshes the model keeps, that no
+// skin of the model has; a skin joint neither DNA names; on a mesh node named as a DNA's mesh, a
+// channel of the DNA's mesh that its targets lack and a target that is none of the DNA's channels, a
+// control's or a wrinkle region's; a wrinkle region of such a mesh that is no animated map of either
+// DNA; and a mesh named as a level of a mesh (head_lod0_mesh) that neither DNA has. Also throws for a
+// DNA as MetaHumanGlb does.
+void CheckMetaHumanModel(
+    const MetaHumanSource &source, const std::filesystem::path &directory, const std::string &path,
+    const Geometry::GltfFile &model);
 
 // A MetaHuman DNA's rig, written beside its model as <name>.head.rig or <name>.body.rig
 // (Animation::kHeadRigExtension), as the engine evaluates it with RigLogic (Animation::ControlRig):

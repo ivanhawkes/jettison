@@ -408,6 +408,32 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   track is refused. The DNA
   files are its references, in its cook key, with no outputs of their own; it cooks to `<name>.glb`,
   and from there on as any model does (`Cook::MetaHumanGlb`).
+- **A model edited in Blender** ([J81e](#j81-riglogic-and-dna-in-the-engine)). The workflow: cook the
+  MetaHuman, import its glb into Blender, key its `ctrl.<control>` channels there (shape keys with no
+  deltas, as [J81b](#riglogic-in-the-engine) cooks them), edit, export a glb beside the source, and
+  name it with `model: <path>`, relative to the source as `body` and `head` are. The cook then takes
+  that file as the MetaHuman's model in place of `Cook::MetaHumanGlb`'s, as any model (its materials
+  from its own glTF materials, its clips from its own animations, its files beside it, settings as the
+  source's), the file one of the source's references, in its cook key, and not a model cooked of its own
+  too; it still writes both rigs, and before it does it checks the model's names against the two DNAs
+  (`Cook::CheckMetaHumanModel`), read as the engine reads them (a joint is a skin's node, a mesh a node
+  that draws one, its shapes the mesh's `targetNames` and its regions its `wrinkleRegions`). A
+  mismatch is refused, naming the source, the model and each name wrong (the first twenty, and a count
+  of the rest):
+  - **Joints.** A joint a DNA lists for a level whose meshes the model keeps that no skin of the model
+    has, and a skin joint neither DNA names.
+  - **Shapes.** On each mesh node named as a DNA's mesh (`head_lod0_mesh`), a channel of that DNA mesh
+    the model's targets lack, and a target that is none of the DNA mesh's channels, `ctrl.<a control
+    either DNA has>` or `wrinkle.<region>`.
+  - **Wrinkle regions.** A region of such a mesh, not empty, that is no animated map of either DNA.
+  - **Meshes.** A mesh the DNA names but the model leaves out is allowed, as an edited model may
+    drop levels (its level's joints are then not asked for); a mesh named as a level (`_lod<N>`)
+    that neither DNA has is refused, as Blender names a copy `head_lod0_mesh.001`. A mesh of any
+    other name, a prop, is the model's own and unchecked.
+
+  A `model` beside `materials`, `wrinkleRegions` or `clips` is refused, as the model has those of
+  its own: the source's are for the model the cook makes. A model that is not a file beside the source
+  or below it, or is empty, is refused as a DNA is.
 
   ```yaml
   body: betty-body.dna
@@ -1014,9 +1040,9 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 ### J81. RigLogic and DNA in the engine
 
-- **Progress.** 2026-12-03: J81a, J81b, J81c and J81g done ([J81a](history.md#j81a),
-  [J81b](history.md#j81b), [J81c](history.md#j81c), [J81g](history.md#j81g)), J81b split as below.
-  Left: J81d to J81f.
+- **Progress.** 2026-12-03: J81a, J81b, J81c, J81e and J81g done ([J81a](history.md#j81a),
+  [J81b](history.md#j81b), [J81c](history.md#j81c), [J81e](history.md#j81e), [J81g](history.md#j81g)),
+  J81b split as below. Left: J81d and J81f.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -1061,8 +1087,14 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     frame's joints relative to their parents and every float curve, in Unreal's units. It warns where
     the bake holds the controls alone and not RigLogic's joints and shapes, which would leave the
     face to be read as it plays instead. Its Unreal calls are untried.
-  - **J81e. A model edited in Blender checked against its DNA.** Its joint, shape and wrinkle-map
-    names against the DNA's rig, a mismatch refused by name.
+  - **J81e. A model edited in Blender checked against its DNA.** Done ([history](history.md#j81e),
+    [a MetaHuman from its DNA](#a-metahuman-from-its-dna)), 2026-12-03: a MetaHuman's source takes an
+    optional `model`, a glTF edited in Blender, and the cook checks its joint, shape and wrinkle-region
+    names against the two DNAs, a mismatch refused by name. *Exit criterion, met:* the cook suite cooks
+    a generated MetaHuman with its model exported as Blender would, its names as the DNAs'
+    (a renamed mesh that drops a level included), and refuses a joint, a shape, a control, a wrinkle
+    region and a level's mesh named otherwise, each by name, a model with its own materials,
+    wrinkleRegions or clips beside it named and an absent one; Betty's edited model is outside the gate.
   - **J81f. The rig's inputs from the frame.** Each character evaluated at the level the renderer draws
     (with [J77](#j77-authored-levels-of-detail)'s rig posing only the member drawn), where the game
     sets it today; the solvers' and twists' input quaternions taken from the pose, each a joint's
@@ -1072,7 +1104,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     turned joint; a tag moves a control.
 - **Delivers.**
   - Epic's OpenRigLogic (MIT, its `5.8` branch, no third-party dependency) through `source/external`: its DNA library came in with J76, RigLogic joins it; its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
-  - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name.
+  - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name ([J81e](history.md#j81e)).
   - The rig's controls in clips as `ctrl.<name>` channels with no deltas, as [wrinkle maps](#wrinkle-maps) keep a region's, and set by name from code, the console, tags and lip sync.
   - Each frame, per character on the worker pool: controls into RigLogic at the drawn level, its joint deltas onto the pose, its shape weights into the shapes', its wrinkle-map weights into the regions'. Unreal's frame and units converted to glTF's once, at the cook.
 - **Exit criterion.**
@@ -1130,7 +1162,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |
 | Animating a MetaHuman's face in Blender | Without the rig evaluated there, its controls cannot be seen while keyed | A rig add-on in Blender or MetaHuman Animator, the user's choice ([characters from MetaHuman](#characters-from-metahuman)) |
 | RigLogic's frame against glTF's | Unreal's centimetres and Z up against glTF's metres and Y up, about the DNA's neutral pose: a face's joints off | Converted once at the cook; J81's check against a frame Unreal evaluates |
-| Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name (J81) |
+| Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name ([J81e](history.md#j81e)) |
 | A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
 | Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
 

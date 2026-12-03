@@ -2442,7 +2442,7 @@ TEST_CASE(
 
 	// The same files give the same bytes.
 	const Cook::MetaHumanSource source{
-	    "person-body.dna", "person-head.dna", {{"head", "panel"}}, {}, {}};
+	    "person-body.dna", "person-head.dna", {{"head", "panel"}}, {}, {}, {}};
 	CHECK(
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml") ==
 	    Cook::MetaHumanGlb(source, person, "person.metahuman.yaml"));
@@ -2475,4 +2475,163 @@ TEST_CASE("A MetaHuman's source that names what its DNA lacks, or reads nothing,
 	CHECK(Mentions(fixture.Run().refusals, "absent.dna does not read"));
 	WriteText(person / "person.metahuman.yaml", "body: person-body.dna\nhead: ../person-head.dna\n");
 	CHECK(Mentions(fixture.Run().refusals, "which is not a file beside it or below it"));
+}
+
+
+namespace
+{
+// A glb with each text of its JSON chunk replaced by another, as an artist's rename in Blender is.
+std::vector<std::byte> Renamed(
+    const std::vector<std::byte> &glb, const std::vector<std::pair<std::string, std::string>> &names)
+{
+	constexpr std::size_t kHeader = 12;
+	constexpr std::size_t kChunkHeader = 8;
+	constexpr std::size_t kLengthAt = 8;
+	constexpr std::size_t kWord = 4;
+	std::uint32_t jsonLength{};
+	std::memcpy(&jsonLength, glb.data() + kHeader, sizeof jsonLength);
+	std::string json{reinterpret_cast<const char *>(glb.data() + kHeader + kChunkHeader), jsonLength};
+	for (const auto &[from, to] : names)
+	{
+		REQUIRE(json.find(from) != std::string::npos);
+		for (std::size_t at = json.find(from); at != std::string::npos;
+		     at = json.find(from, at + to.size()))
+			json.replace(at, from.size(), to);
+	}
+	json.append((kWord - (json.size() % kWord)) % kWord, ' ');
+	std::vector<std::byte> out(glb.begin(), glb.begin() + kHeader + kChunkHeader);
+	const auto length = static_cast<std::uint32_t>(json.size());
+	std::memcpy(out.data() + kHeader, &length, sizeof length);
+	const auto *pJson = reinterpret_cast<const std::byte *>(json.data());
+	out.insert(out.end(), pJson, pJson + json.size());
+	out.insert(out.end(), glb.begin() + kHeader + kChunkHeader + jsonLength, glb.end());
+	const auto total = static_cast<std::uint32_t>(out.size());
+	std::memcpy(out.data() + kLengthAt, &total, sizeof total);
+	return out;
+}
+
+
+// The model a MetaHuman's DNAs make, with a control keyed and a wrinkle region, as an artist exports it
+// from Blender: person-model.glb beside the DNAs, and the source naming it.
+std::vector<std::byte> WriteEditedModel(const fs::path &person)
+{
+	const Cook::MetaHumanSource source{
+	    "person-body.dna",
+	    "person-head.dna",
+	    {},
+	    {{"head", {"head_wm1_normal.head_wm1_jawOpen"}}},
+	    {{"talk", {{"CTRL_expressions.jawOpen", {0.0f, 1.0f}, {0.0f, 1.0f}}}}},
+	    {}};
+	return Cook::MetaHumanGlb(source, person, "person.metahuman.yaml");
+}
+
+
+void UseModel(const fs::path &person, const std::vector<std::byte> &glb)
+{
+	Write(person / "person-model.glb", glb.data(), glb.size());
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nmodel: person-model.glb\n");
+}
+} // namespace
+
+
+TEST_CASE("A MetaHuman's model edited in Blender is cooked as its model, its rigs beside it")
+{
+	const Fixture fixture{"metahuman-model"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(person, "", WriteJawRig);
+	const std::vector<std::byte> glb = WriteEditedModel(person);
+	UseModel(person, glb);
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.empty());
+	const fs::path output = fixture.output / "models" / "person";
+
+	// It is the MetaHuman's model, and no model of its own as well, and its rigs are written.
+	CHECK(
+	    std::ranges::find(report.cooked, "models/person/person.metahuman.yaml") != report.cooked.end());
+	CHECK(std::ranges::find(report.cooked, "models/person/person-model.glb") == report.cooked.end());
+	CHECK(!fs::exists(output / "person-model.glb"));
+	CHECK(fs::exists(output / "person.head.rig"));
+	CHECK(fs::exists(output / "person.body.rig"));
+	const auto file = Geometry::GltfFile::Parse(Read(output / "person.glb"), "person.glb");
+	const auto head = std::ranges::find(file->Asset().meshes, "head_lod0_mesh", &fastgltf::Mesh::name);
+	REQUIRE(head != file->Asset().meshes.end());
+	CHECK(
+	    file->TargetNames(static_cast<std::size_t>(head - file->Asset().meshes.begin())) ==
+	    std::vector<std::string>{"jaw_open", "ctrl.CTRL_expressions.jawOpen"});
+
+	// A model that drops the head's mesh, for a prop, is kept: an edited model may drop a level.
+	UseModel(person, Renamed(glb, {{"\"head_lod0_mesh\"", "\"wig\""}}));
+	REQUIRE(fixture.Run().refusals.empty());
+}
+
+
+TEST_CASE("A MetaHuman's model whose names depart from its DNA is refused, naming each")
+{
+	const Fixture fixture{"metahuman-model-refused"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(person, "", WriteJawRig);
+	const std::vector<std::byte> glb = WriteEditedModel(person);
+	const auto refusals = [&](const std::vector<std::pair<std::string, std::string>> &names)
+	{
+		UseModel(person, Renamed(glb, names));
+		return fixture.Run().refusals;
+	};
+	const std::string where =
+	    "models/person/person.metahuman.yaml: its model models/person/person-model.glb does not match";
+
+	// A joint renamed is missing under its name and extra under the new one.
+	auto refused = refusals({{"\"j2\"", "\"j2x\""}});
+	CHECK(Mentions(refused, where));
+	CHECK(Mentions(refused, "its skins lack joint j2, which a DNA lists"));
+	CHECK(Mentions(refused, "its skins have joint j2x, which neither DNA names"));
+
+	// A shape renamed, and a control a DNA lacks.
+	refused = refusals({{"\"jaw_open\"", "\"jaw_openx\""}});
+	CHECK(Mentions(refused, "mesh head_lod0_mesh lacks shape jaw_open, a channel of its DNA's mesh"));
+	CHECK(Mentions(refused, "mesh head_lod0_mesh has shape jaw_openx, which is none of its DNA's"));
+	refused = refusals({{"ctrl.CTRL_expressions.jawOpen", "ctrl.CTRL_expressions.wink"}});
+	CHECK(Mentions(refused, "mesh head_lod0_mesh has shape ctrl.CTRL_expressions.wink"));
+
+	// A wrinkle region that is no animated map of either DNA.
+	refused = refusals({{"head_wm1_normal.head_wm1_jawOpen", "head_cm1_color"}});
+	CHECK(Mentions(
+	    refused,
+	    "mesh head_lod0_mesh has wrinkle region head_cm1_color, which is no animated map either "
+	    "DNA has"));
+
+	// A mesh named as a level of a mesh the DNAs lack, as Blender names a copy.
+	refused = refusals({{"\"head_lod0_mesh\"", "\"head_lod0_mesh.001\""}});
+	CHECK(Mentions(
+	    refused, "it has mesh head_lod0_mesh.001, named as a level of a mesh neither DNA has"));
+
+	// Every joint renamed names the first twenty and counts the rest.
+	std::vector<std::pair<std::string, std::string>> all;
+	for (const char *joint : {"root", "pelvis", "j1", "j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9"})
+		all.emplace_back(std::format("\"{}\"", joint), std::format("\"{}x\"", joint));
+	refused = refusals(all);
+	CHECK(Mentions(refused, "its skins lack joint j1, which a DNA lists"));
+	CHECK(Mentions(refused, "; and 2 more"));
+
+	// A model that is not there, and one beside the materials, wrinkle regions or clips it has of its
+	// own.
+	WriteText(
+	    person / "person.metahuman.yaml",
+	    "body: person-body.dna\nhead: person-head.dna\nmodel: absent.glb\n");
+	CHECK(Mentions(fixture.Run().refusals, "absent.glb"));
+	for (const char *beside :
+	     {"materials:\n  head: panel\n", "wrinkleRegions:\n  head: ['']\n",
+	      "clips:\n  - name: x\n    tracks:\n      - {control: c, times: [0], values: [0]}\n"})
+	{
+		WriteText(
+		    person / "person.metahuman.yaml",
+		    std::string{"body: person-body.dna\nhead: person-head.dna\nmodel: person-model.glb\n"} +
+		        beside);
+		CHECK(
+		    Mentions(fixture.Run().refusals, "it names a model, person-model.glb, which has its own"));
+	}
+	WriteText(
+	    person / "person.metahuman.yaml", "body: person-body.dna\nhead: person-head.dna\nmodel: ''\n");
+	CHECK(Mentions(fixture.Run().refusals, "its model is empty"));
 }
