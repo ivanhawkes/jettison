@@ -66,16 +66,21 @@ class DirectorySource final : public Detail::Source
 		if (!std::filesystem::is_regular_file(path, error))
 			return std::nullopt;
 		std::ifstream file{path, std::ios::binary | std::ios::ate};
-		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
-		if (end < 0)
-			throw std::runtime_error{std::format("Vfs: {} could not be opened", path.string())};
-		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(end));
-		std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-		file.seekg(static_cast<std::streamoff>(offset));
-		file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(size));
-		if (file.gcount() != static_cast<std::streamsize>(size))
-			throw std::runtime_error{std::format("Vfs: {} could not be read", path.string())};
-		return bytes;
+		return Cut(file, path, offset, size);
+	}
+
+
+	std::optional<std::vector<std::byte>> ReadRangeOf(
+	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const override
+	{
+		// Opened before it is compared: a file put in its place after the comparison is not what is
+		// read, and one put there before it fails the comparison.
+		const std::filesystem::path path = m_root / virtualPath;
+		std::ifstream file{path, std::ios::binary | std::ios::ate};
+		if (Find(virtualPath) != info)
+			return std::nullopt;
+		return Cut(file, path, offset, size);
 	}
 
 
@@ -104,6 +109,22 @@ class DirectorySource final : public Detail::Source
 	}
 
   private:
+	static std::vector<std::byte> Cut(
+	    std::ifstream &file, const std::filesystem::path &path, std::uint64_t offset,
+	    std::uint64_t size)
+	{
+		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
+		if (end < 0)
+			throw std::runtime_error{std::format("Vfs: {} could not be opened", path.string())};
+		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(end));
+		std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+		file.seekg(static_cast<std::streamoff>(offset));
+		file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(size));
+		if (file.gcount() != static_cast<std::streamsize>(size))
+			throw std::runtime_error{std::format("Vfs: {} could not be read", path.string())};
+		return bytes;
+	}
+
 	std::filesystem::path m_root;
 };
 
@@ -135,6 +156,14 @@ class CountingSource final : public Detail::Source
 	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
 	{
 		return Counted(m_pSource->ReadRange(virtualPath, offset, size));
+	}
+
+
+	std::optional<std::vector<std::byte>> ReadRangeOf(
+	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const override
+	{
+		return Counted(m_pSource->ReadRangeOf(info, virtualPath, offset, size));
 	}
 
 
@@ -359,6 +388,21 @@ std::optional<std::vector<std::byte>> FileSystem::ReadRangeInMount(
 		    std::format(
 		        "no mount {} to read {} from: {} are mounted", mount, virtualPath, m_sources.size()));
 	return m_sources[mount]->ReadRange(virtualPath, offset, size);
+}
+
+
+std::optional<std::vector<std::byte>> FileSystem::ReadRangeOf(
+    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const
+{
+	Validate(virtualPath);
+	if (info.mount >= m_sources.size())
+		throw std::out_of_range(
+		    std::format(
+		        "no mount {} to read {} from: {} are mounted", info.mount, virtualPath,
+		        m_sources.size()));
+	FileInfo found = info;
+	found.mount = 0;
+	return m_sources[info.mount]->ReadRangeOf(found, virtualPath, offset, size);
 }
 
 

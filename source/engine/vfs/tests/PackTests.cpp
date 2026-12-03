@@ -472,6 +472,28 @@ TEST_CASE("Pack: a pack replaced on the disk is read as it was mounted until the
 }
 
 
+TEST_CASE("Pack: a range of the file found is not read from the pack opened again since")
+{
+	const Scratch scratch;
+	scratch.Put("assets/note.txt", "first");
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+	const auto found = files.Find("note.txt");
+	REQUIRE(found);
+	CHECK(Text(files.ReadRangeOf(*found, "note.txt", 1, 3)) == "irs");
+
+	// Opened again after the file was found, as between a reader's check and its next read:
+	// ReadRange reads the new pack, and the range of the file found is no longer there.
+	scratch.Put("assets/note.txt", "other");
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	files.Refresh();
+	CHECK(Text(files.ReadRange("note.txt", 1, 3)) == "the");
+	CHECK_FALSE(files.ReadRangeOf(*found, "note.txt", 1, 3));
+	CHECK(Text(files.ReadRangeOf(*files.Find("note.txt"), "note.txt", 1, 3)) == "the");
+}
+
+
 TEST_CASE("Pack: a pack that changes and does not open keeps the old one until it changes again")
 {
 	const Scratch scratch;

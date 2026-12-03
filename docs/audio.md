@@ -202,14 +202,15 @@ device. Everything else in `AudioSystem` is for the main thread only.
 
 miniaudio opens files through callbacks over `Vfs::FileSystem`, from a directory or a
 [pack](glossary.md#pack) alike ([files, packs and mods](files-and-mods.md)). The callbacks read a
-file a range at a time ([`ReadRange`](files-and-mods.md#the-file-system)) into a read-ahead of
+file a range at a time ([`ReadRangeOf`](files-and-mods.md#the-file-system)) into a read-ahead of
 64 KiB, refilled when a read passes its end or a seek leaves it: music is read as it is decoded, a
 page at a time, and a short sound as it is decoded whole, neither copied whole first. For streamed
 music the callbacks run on miniaudio's job thread, which the file system's reads allow beside the
 main thread's. A pack stores sound files as they are (`PackOptions::storedSuffixes`), so a range of
-one is read in place rather than cut from the whole file. A file whose size or time has changed
-since it was opened, or whose pack has been opened again, or that is gone, fails to read, with a
-warning naming it: music then ends where its read-ahead ends, rather than a decoder reading bytes
+one is read in place rather than cut from the whole file. Every read is of the file found as the
+sound opened, in its mount, never one put in its place or a mount's copy below it: a file whose size
+or time has changed since it was opened, or whose pack has been opened again, or that is gone, fails
+to read, with a warning naming it: music then ends where its read-ahead ends, rather than a decoder reading bytes
 the checks never saw. A path that is not a valid virtual path (`../outside.wav`) is refused.
 
 miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off, because each is a

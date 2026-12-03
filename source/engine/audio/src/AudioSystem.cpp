@@ -99,9 +99,10 @@ std::size_t BusIndex(Bus bus)
 
 // A sound file open, read a range at a time through its read-ahead as the checks and miniaudio's
 // decoders ask. miniaudio calls on its job thread for a streamed sound while the main thread opens
-// others: Find and ReadRange are safe from any thread, a pack opened again by Refresh included
-// (Vfs::FileSystem). A file changed since it was opened (its size, its time, its pack opened again)
-// fails to read, rather than a decoder reading bytes the checks never saw.
+// others: Find and ReadRangeOf are safe from any thread, a pack opened again by Refresh included
+// (Vfs::FileSystem). Every read is of the file found as it was opened, in its mount: one changed
+// since (its size, its time, its pack opened again) or gone fails to read, rather than a decoder
+// reading bytes the checks never saw.
 class OpenFile
 {
   public:
@@ -129,12 +130,10 @@ class OpenFile
 	{
 		if (at < m_bufferAt || at + count > m_bufferAt + m_buffer.size())
 		{
-			if (m_pFiles->Find(m_path) != m_info)
-				throw std::runtime_error(std::format("'{}' changed as it was read", m_path));
-			std::optional<std::vector<std::byte>> bytes = m_pFiles->ReadRange(
-			    m_path, at, std::min<std::uint64_t>(kReadAheadBytes, m_info.size - at));
+			std::optional<std::vector<std::byte>> bytes = m_pFiles->ReadRangeOf(
+			    m_info, m_path, at, std::min<std::uint64_t>(kReadAheadBytes, m_info.size - at));
 			if (!bytes)
-				throw std::runtime_error(std::format("'{}' is gone", m_path));
+				throw std::runtime_error(std::format("'{}' changed as it was read", m_path));
 			m_buffer = std::move(*bytes);
 			m_bufferAt = at;
 		}

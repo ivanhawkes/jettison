@@ -46,6 +46,7 @@ whether a mount is a directory or a pack.
 | `ReadRange` | A range of the topmost file's bytes, from an offset, for a size, without reading the rest ([packs](#packs)); a range past the file's end is refused, naming it |
 | `ReadInMount` | The file's bytes in one mount alone, absent though another mount has it: for a file used only with another from the same mount, as a model's [meshlet page file](rendering.md#the-meshlet-page-file) is with its GLB |
 | `FindInMount` | `Find` in one mount alone, as `ReadInMount` reads: the file's size there, for a ranged read of a file whose mount a model's GLB fixes |
+| `ReadRangeOf` | A range of the file `Find` gave the info of, from that file alone, in its mount: none once the path there names another file (another size or time, its pack opened again) or none, so what a reader checked and what it reads next are one file, as `Find` and then `ReadRange` need not be ([audio](audio.md#files-and-formats)) |
 | `BytesRead` | The bytes every read of every mount has returned so far, for a test or a profile to take the difference of |
 | `ReadLayers` | The file at the path in every mount that has one, the bottom mount's first |
 | `ReadPatched` | A file with its patches, by the layering rules below: the topmost whole file, then the patches over it in mount order |

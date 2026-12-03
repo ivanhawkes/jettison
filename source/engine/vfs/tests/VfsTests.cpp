@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -193,6 +194,39 @@ TEST_CASE("Vfs: a file is read from one mount alone, though another mount has it
 	CHECK_FALSE(fileSystem.ReadInMount(0, "models/rock.glb"));
 	CHECK_THROWS_AS((void)fileSystem.ReadInMount(3, "models/rock.glb"), std::out_of_range);
 	CHECK_THROWS_AS((void)fileSystem.ReadInMount(0, "../rock.glb"), std::invalid_argument);
+}
+
+
+TEST_CASE("Vfs: a range of the file found is read from it alone, or not at all once it is replaced")
+{
+	const Scratch scratch;
+	scratch.Put("base/song.bin", "base song!");
+	scratch.Put("mod/song.bin", "0123456789");
+	const FileSystem fileSystem = scratch.Mounted();
+	const std::optional<Jettison::Vfs::FileInfo> found = fileSystem.Find("song.bin");
+	REQUIRE(found);
+	CHECK(Text(fileSystem.ReadRangeOf(*found, "song.bin", 2, 3)) == "234");
+
+	// Replaced at the same size after it was found, as between a reader's check and its next read:
+	// ReadRange reads the replacement, and the range of the file found is no longer there.
+	scratch.Put("mod/song.bin", "abcdefghij");
+	std::filesystem::last_write_time(
+	    scratch.Path("mod/song.bin"), found->time + std::chrono::seconds{1});
+	CHECK(Text(fileSystem.ReadRange("song.bin", 2, 3)) == "cde");
+	CHECK_FALSE(fileSystem.ReadRangeOf(*found, "song.bin", 2, 3));
+
+	// Removed from the mount above: ReadRange falls through to the base's file, and the found one is
+	// gone.
+	const std::optional<Jettison::Vfs::FileInfo> replaced = fileSystem.Find("song.bin");
+	REQUIRE(replaced);
+	CHECK(Text(fileSystem.ReadRangeOf(*replaced, "song.bin", 0, 3)) == "abc");
+	std::filesystem::remove(scratch.Path("mod/song.bin"));
+	CHECK(Text(fileSystem.ReadRange("song.bin", 0, 4)) == "base");
+	CHECK_FALSE(fileSystem.ReadRangeOf(*replaced, "song.bin", 0, 4));
+
+	Jettison::Vfs::FileInfo nowhere = *replaced;
+	nowhere.mount = fileSystem.Mounts().size();
+	CHECK_THROWS_AS((void)fileSystem.ReadRangeOf(nowhere, "song.bin", 0, 1), std::out_of_range);
 }
 
 

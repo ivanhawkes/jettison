@@ -128,6 +128,15 @@ class FileSystem
 	    std::size_t mount, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const;
 
+	// ReadRange of the file Find gave the info of, in the info's mount, from that file alone: nullopt
+	// once the path there names another file (another size or time, its pack opened again) or none.
+	// What was checked of a file and the bytes read are of the same file, as they need not be when
+	// Find and ReadRange are called in turn and the file is replaced, or a mount's copy removed,
+	// between the two. Throws std::out_of_range for a mount past Mounts(), and as ReadRange does.
+	std::optional<std::vector<std::byte>> ReadRangeOf(
+	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const;
+
 	// The bytes the reads of every mount have returned so far (Read, ReadRange, the calls that read in
 	// a mount, and the layers and patches), a count a test or a profile takes the difference of to see
 	// what a load read: a file stored compressed in a pack counts what it returned, not its frame.

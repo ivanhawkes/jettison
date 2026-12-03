@@ -290,6 +290,17 @@ class PackSource final : public Detail::Source
 	}
 
 
+	// A pack open does not change, so its file is the one found as long as it is found the same.
+	std::optional<std::vector<std::byte>> ReadRangeOf(
+	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const override
+	{
+		if (Find(virtualPath) != info)
+			return std::nullopt;
+		return ReadRange(virtualPath, offset, size);
+	}
+
+
 	void List(std::string_view virtualDirectory, std::vector<std::string> &paths) const override
 	{
 		if (virtualDirectory.empty())
@@ -480,6 +491,15 @@ class ReopeningPackSource final : public Detail::Source
 	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const override
 	{
 		return Current()->ReadRange(virtualPath, offset, size);
+	}
+
+
+	// One pack compared and read: a Refresh between the two cannot swap it.
+	std::optional<std::vector<std::byte>> ReadRangeOf(
+	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const override
+	{
+		return Current()->ReadRangeOf(info, virtualPath, offset, size);
 	}
 
 

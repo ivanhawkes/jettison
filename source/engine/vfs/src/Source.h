@@ -28,6 +28,12 @@ class Source
 	virtual std::optional<std::vector<std::byte>> ReadRange(
 	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const = 0;
 
+	// ReadRange of the file Find gave the info of, with no mount set, from that file alone: nullopt
+	// once the path names another file or none.
+	virtual std::optional<std::vector<std::byte>> ReadRangeOf(
+	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
+	    std::uint64_t size) const = 0;
+
 	// Appends every file under the directory (a valid virtual path, or empty for the root).
 	virtual void List(std::string_view virtualDirectory, std::vector<std::string> &paths) const = 0;
 
