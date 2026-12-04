@@ -52,10 +52,14 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   `~/projects/characters/betty/betty.unreal.yaml` (2026-12-04; [Unreal's values beside an
   export](characters.md#a-metahuman-from-its-dna)), so her material can take them in place of the test
   content's radii now, and `head.srmfAlpha: fuzz` was read off her head material's graph, which
-  confirms J76's reading. Left: her in Unreal close up, lit from the front left and from behind, with
-  the camera's field of view and distance, so the engine's frames match the views, to decide whether [J80](#j80) is built. The three shots in `betty/Reference` (front,
-  three-quarter, profile) are under the editor's default preview lighting: a likeness and skin-tone
-  check, not the lit comparison.
+  confirms J76's reading. Left: two close-ups of her in Unreal from one camera (three-quarter, an ear in
+  frame), only the light moving: a key light in front of her and to her left, about 45° to the side
+  and a little above, then a backlight behind her head, facing the camera. One directional light,
+  the HDRI, sky and fog off, fixed exposure, her reference pose; recorded with each, the light's
+  angle, colour and intensity and the camera's field of view and distance from the head, so the
+  engine's frames match them, to decide whether [J80](#j80) is built. The three shots in
+  `betty/Reference` (front, three-quarter, profile) are under the editor's default preview lighting:
+  a likeness and skin-tone check, not the lit comparison.
 - **Betty's brows and lashes as cards, for J59b.** Her hair's cards are exported (2026-12-04),
   so J59b starts on the hair. Its exit criterion wants brows and lashes too: her export has no brow
   groom, and her lash groom, `Eyelashes_L_SlightCurl`, has no cards. Either a brow groom added and the
