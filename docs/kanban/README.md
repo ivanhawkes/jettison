@@ -23,9 +23,7 @@ status change and git's history of the file is its audit trail.
 | `03-done/` | Finished work, as it was recorded when it closed |
 
 Each stage holds one folder per [group](#groups). `scripts/kanban.py move <card> <stage>` moves a
-card, sets or clears its `completionDate`, and rewrites every link to it in this repository; it
-names the files of Manifest's that link it, to be changed there. `--priority N` renames it to
-another priority the same way.
+card ([how to work the kanban](#how-to-work-the-kanban)).
 
 ## Cards
 
@@ -60,7 +58,7 @@ crosses into and out of the [step](../glossary.md#step), comes first: each save 
 each player who sends [commands](../glossary.md#command), makes it dearer to change.
 
 [Manifest](../game-integration.md), the engine's first production game, sets what is needed next; its
-task queue is [its delivery order](../../../manifest/docs/delivery-order.md). A capability a Manifest
+task queue is [its delivery order](../../../manifest/docs/kanban/README.md). A capability a Manifest
 task needs and the engine lacks is provisioned here as a delivery, in Manifest's order, by the
 workflow in [game integration](../game-integration.md#provisioning-a-capability). Game rules, prices
 and content stay in Manifest. Work is done when the [gate](../glossary.md#gate-ci) covers it and its
@@ -80,7 +78,7 @@ A card's priority is its tier:
 
 Within a priority the cards are not ordered; what is wanted first is placed, p0. The cards done
 before the move to cards (2026-12-05) are p2, as the history did not record a tier. Manifest's
-queue starts at [L01](../../../manifest/docs/delivery-order.md#l01).
+queue starts at [L01](../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md).
 
 ## Groups
 
@@ -104,10 +102,38 @@ queue starts at [L01](../../../manifest/docs/delivery-order.md#l01).
 What needs the user's answer or action is a `## Waiting on the user` section in the card it holds
 up, taken out when it is settled; `rg -l '^## Waiting on the user' docs/kanban` lists them.
 
-## Workflow
+## How to work the kanban
 
-1. An item is a card in `01-to-do/<group>/`, numbered with the next J number.
-2. Placed by the user, it moves to `02-in-progress/` at p0; an item built in steps gets an epic and
-   a card a step.
-3. Done, it moves to `03-done/`, and its body records what was built, what was decided and its exit
-   criterion as met, in the same commit as the work.
+Every step below runs from the repository's root, in the devenv shell. `scripts/kanban.py` is the
+same file in Jettison and Manifest.
+
+1. **Find work.** The open cards are `docs/kanban/01-to-do/<group>/`, the lowest priority digit
+   first; `02-in-progress/` is what is being delivered. A card's `dependencies` name the cards to
+   be done first, and an epic's "Cards" lists its parts.
+2. **Add a card.** `scripts/kanban.py new <group> "<title>" "<description>" [--kind ft]
+   [--priority N] [--stage to-do] [--epic <card>]` writes
+   `docs/kanban/<stage>/<group>/p<N>-<kind>-<id>-<slug>.md` with the next free ID (a J number),
+   today's date and the front matter filled, and lists it under the epic's "Cards" when `--epic`
+   names one. The title is 40 characters at most and the description 50. Then write its body: a
+   paragraph before `<!--more-->`, and after it what remains, what exists, why, and its feature document; add
+   `dependencies` by the other cards' names. A group is a folder name; use one of the
+   [groups](#groups), or add a row there for a new one.
+3. **Build in steps.** Work in several parts gets an epic: `new <group> "<title>" "<description>"
+   --kind ep --stage epics`, then a card a part with `--epic` naming it. Parts of one item keep its
+   ID with a step's letter (`j81d`); rename a scaffolded card's ID by hand before it is committed.
+4. **Start it.** `scripts/kanban.py move <card> in-progress` (a card by its name, with or without
+   the priority and `.md`); `--priority 0` when the user places it ahead of the rest.
+5. **Finish it.** `scripts/kanban.py move <card> done` sets `completionDate`, ticks its epic's
+   box, and rewrites every link to it in this repository; it prints the other repository's files
+   that link it, to be changed there. Then rewrite the body as a record: what was built, what was
+   decided, and the exit criterion as met, with the commit's work, in the same commit. An epic
+   whose cards are all done gets its `completionDate` by hand.
+6. **Reorder.** `move <card> <same stage> --priority N` renames it, and every card naming it follows.
+7. **Wait on the user.** A `## Waiting on the user` section in the card it holds up; take it out
+   when settled.
+8. **Check.** `scripts/kanban.py check` and the link check (`lychee --offline --include-fragments`
+   over `git ls-files '*.md'`) run first in the gate; run them before a commit that touches cards.
+   Stage cards by path (`git add docs/kanban/...`); a `move` is a `git mv`, staged already.
+
+Never edit a card's file name by hand once it is linked: `move` renames and relinks together. A
+done card is a record: it is not rewritten as the code changes, though a link that breaks is fixed.

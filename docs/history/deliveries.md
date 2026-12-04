@@ -8,7 +8,7 @@ row in the [history](../history.md). Paths, commits and links are as they were t
 Manifest's Stage 5 closed on the engine's commit `dfb44d0` (2026-11-25). Manifest now builds against
 `8a45bd2`, the docs review's head; the four gaps its Stage 5 cross-review found were provisioned
 by `cefda11` and the commit before it ([history](../history.md)). The user plays its first loop in its
-graphical client ([its L15](../../../manifest/docs/delivery-order.md#l15)), not in the terminal UI,
+graphical client ([its L15](../../../manifest/docs/kanban/01-to-do/graphical-client/p3-ft-l15b-the-owners-screens.md)), not in the terminal UI,
 which is mainly for administration (decided 2026-11-27); the engine work L15 stands on, the shell
 started through a session, J30, is done. Encryption, J01, a script's sender,
 J02, and dock control a game decides, J35, are done ([history](../history.md)), and of the backlog
@@ -20,7 +20,7 @@ a file and the public half in its test builds' client configuration, is Manifest
 Deliveries placed by the user on 2026-11-27, each in its own lane: the server's pack, client-side
 mods and the content check, J63, the device's capabilities, J36, and bindless textures, J68, from
 the dense-geometry track, are done ([history](../history.md)). J63 serves Manifest's graphical client
-on a server ([its graphical client](../../../manifest/docs/roadmap.md#the-graphical-client)).
+on a server ([its graphical client](../../../manifest/docs/kanban/README.md#the-graphical-client)).
 
 Placed by the user on 2026-11-28: the geometry module, the cook and levels of detail for model
 files, [J37](../kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md), the dense-geometry track's stage that the rest of that track, the
@@ -48,7 +48,7 @@ streaming, [J43](../kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-
 read on demand ([J43b](../kanban/03-done/geometry-and-ray-tracing/p2-ft-j43b-meshlet-pages-read-on-demand.md)), geometry budget ([J43c](../kanban/03-done/geometry-and-ray-tracing/p2-ft-j43c-the-geometry-budget.md)), overflow order
 ([J43d](../kanban/03-done/geometry-and-ray-tracing/p2-ft-j43d-the-overflow-order.md)) and the default measured ([J43e](../kanban/03-done/geometry-and-ray-tracing/p2-ft-j43e-the-geometry-budgets-default-measured.md)), and its
 cross-review (one round, 18 findings, answered in `bf027e1`; what it left open is [J73](../kanban/03-done/geometry-and-ray-tracing/p2-ft-j73-a-cooked-models-cost-in-a-scene.md), done).
-Manifest's [L58](../../../manifest/docs/history/tasks.md#l58) pinned them (`57d2359`) and draws its own
+Manifest's [L58](../../../manifest/docs/kanban/03-done/graphical-client/p2-ft-l58-manifests-model-drawn-by-meshlets.md) pinned them (`57d2359`) and draws its own
 cooked model by meshlets, done and pushed on 2026-11-30. J40 was
 built in lane C in five steps, the last the benchmark and the meshlet size timed, merged to
 `feature-base` (`81c81e2`), gated and pushed on 2026-11-30, at the user's word before its
@@ -94,4 +94,4 @@ replayed under tag-based control, J52a, J52b and J52d done ([J52a](../kanban/03-
 [J52b](../kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md), [J52d](../kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)). J75 and
 J74a were taken
 up first, each in its own lane. Manifest's queue starts at
-[L01](../../../manifest/docs/delivery-order.md#l01).
+[L01](../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md).

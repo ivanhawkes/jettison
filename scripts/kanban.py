@@ -3,14 +3,17 @@
 
 Usage:
   scripts/kanban.py check
+  scripts/kanban.py new <group> <title> <description> [--kind K] [--priority N] [--stage S] [--epic CARD]
   scripts/kanban.py move <card> <stage> [--priority N]
 
 check holds every card to the front matter definition in docs/kanban/card-front-matter.yaml (the
 website's, copied), to its file name and folder, and to the cards its dependencies and references
-name. move takes a card by its file name, with or without the priority and ".md", to another stage
+name. new writes a card with the repository's next free ID (J numbers here, L numbers in Manifest),
+listed under its epic's Cards when --epic names one. move takes a card by its file name, with or without the priority and ".md", to another stage
 folder (00-epics to 03-done, or a short name: to-do, in-progress, done), setting completionDate on
 the way into 03-done and clearing it on the way out; --priority renames it. Every Markdown link to it
-in this repository and every card naming it follows, and Manifest's files that link it are named.
+in this repository and every card naming it follows, an epic's box for it is ticked once it is
+done, and the other repository's files that link it are named.
 """
 
 import argparse
@@ -30,7 +33,9 @@ STAGE_NAMES = {"epics": "00-epics", "to-do": "01-to-do", "todo": "01-to-do", "in
                "done": "03-done"}
 # The website's kinds (its technical specification's table).
 KINDS = ("ac", "dl", "dp", "ep", "ft", "id", "is", "rl", "sf", "sp", "ts", "us")
-CARD_NAME = re.compile(r"^p(\d)-([a-z]{2})-([a-z]{1,2}\d{2,}[a-z]?)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
+CARD_NAME = re.compile(r"^p(\d)-([a-z]{2})-([a-z]{1,2}\d+[a-z]?)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
+# Jettison numbers its items J01 on, Manifest its later tasks L01 on; each links the other.
+REPOSITORIES = {"jettison": ("j", "manifest"), "manifest": ("l", "jettison")}
 FRONT_MATTER = re.compile(r"^---\n(.*?)\n---\n", re.S)
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 
@@ -116,6 +121,58 @@ def resolve_card(root, given):
     return found[0]
 
 
+def repository(root):
+    """The repository's ID prefix and the other repository, by its checkout's name (lanes included)."""
+    name = os.path.basename(root).split(".")[0]
+    if name not in REPOSITORIES:
+        sys.exit(f"kanban: {root} is neither Jettison nor Manifest")
+    return REPOSITORIES[name]
+
+
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"['`’]", "", text.lower())).strip("-")
+
+
+def new(root, group, title, description, kind, priority, stage, epic):
+    stage = STAGE_NAMES.get(stage, stage)
+    if stage not in STAGES or (stage == "00-epics") != (kind == "ep"):
+        sys.exit("kanban: an epic goes in 00-epics, and anything else in a stage")
+    if kind not in KINDS or len(title) > 40 or len(description) > 50:
+        sys.exit("kanban: a kind of the website's, a title of 40 characters at most and a description of 50")
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", group):
+        sys.exit(f"kanban: group '{group}' is not a folder name")
+    prefix = repository(root)[0]
+    names = (CARD_NAME.match(os.path.basename(p)) for p in card_paths(root))
+    numbers = [int(m.group(1)) for n in names if n and (m := re.match(rf"{prefix}(\d+)[a-z]?$", n.group(3)))]
+    identity = f"{prefix}{max(numbers, default=0) + 1:02d}"
+    name = f"p{priority}-{kind}-{identity}-{slugify(title)}"
+    path = os.path.join(KANBAN, stage, group, name + ".md")
+    references = " null"
+    epic_path = None
+    if epic:
+        epic_path = resolve_card(root, epic)
+        references = f"\n        - {os.path.basename(epic_path)[:-3]}"
+    today = datetime.date.today().isoformat()
+    title_yaml, description_yaml = (text.replace("'", "''") for text in (title, description))
+    text = (f"---\ntitle: '{title_yaml}'\ndescription: '{description_yaml}'\ndate: '{today}'\n"
+            f"author: Ivan Hawkes\nparams:\n    completionDate: {repr(today) if stage == '03-done' else 'null'}\n"
+            f"    due: null\n    dependencies: null\n    references:{references}\n---\n\n{description}.\n\n"
+            "<!--more-->\n\n## What remains\n\n## Why\n")
+    os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+    with open(os.path.join(root, path), "x", encoding="utf-8") as f:
+        f.write(text)
+    if epic_path:
+        with open(os.path.join(root, epic_path), encoding="utf-8") as f:
+            epic_text = f.read().rstrip("\n")
+        if "\n## Cards\n" not in epic_text:
+            epic_text += "\n\n## Cards\n"
+        link = os.path.relpath(path, os.path.dirname(epic_path))
+        with open(os.path.join(root, epic_path), "w", encoding="utf-8") as f:
+            f.write(f"{epic_text}\n- [ ] [{title}]({link})\n")
+    print(path)
+    return path
+
+
 def tracked_markdown(root):
     out = subprocess.run(["git", "-C", root, "ls-files", "*.md"], check=True, capture_output=True, text=True)
     return [p for p in out.stdout.splitlines() if os.path.exists(os.path.join(root, p))]
@@ -171,17 +228,21 @@ def move(root, given, stage, priority):
             changed = relink(text_from_new, here, old, new)
         else:
             changed = relink(text, here, old, new)
+        if stage == "03-done" and path.startswith(KANBAN):  # an epic's box for it, ticked
+            link = re.escape(os.path.relpath(new, os.path.dirname(path)))
+            changed = re.sub(rf"^- \[ \] (\[[^\]]*\]\({link}\))", r"- [x] \1", changed, flags=re.M)
         if old_name != new_name and path.startswith(KANBAN):
             changed = re.sub(rf"^(        - ){re.escape(old_name)}$", rf"\g<1>{new_name}", changed, flags=re.M)
         if changed != text:
             with open(os.path.join(root, path), "w", encoding="utf-8") as f:
                 f.write(changed)
-    manifest = os.path.join(os.path.dirname(root), "manifest")
-    if os.path.isdir(os.path.join(manifest, ".git")):
-        hits = subprocess.run(["git", "-C", manifest, "grep", "-l", os.path.basename(old), "--", "*.md"],
+    other = repository(root)[1]
+    sibling = os.path.join(os.path.dirname(root), other)
+    if os.path.isdir(os.path.join(sibling, ".git")):
+        hits = subprocess.run(["git", "-C", sibling, "grep", "-l", os.path.basename(old), "--", "*.md"],
                               capture_output=True, text=True).stdout.split()
         for hit in hits:
-            print(f"manifest/{hit} links {os.path.basename(old)}: change it there to {new}")
+            print(f"{other}/{hit} links {os.path.basename(old)}: change it there to {new}")
     print(new)
 
 
@@ -202,6 +263,14 @@ def main():
     parser = argparse.ArgumentParser(description="The kanban's cards: check them, or move one.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
+    adding = sub.add_parser("new")
+    adding.add_argument("group")
+    adding.add_argument("title")
+    adding.add_argument("description")
+    adding.add_argument("--kind", default="ft", choices=KINDS)
+    adding.add_argument("--priority", type=int, default=2, choices=range(10))
+    adding.add_argument("--stage", default="to-do")
+    adding.add_argument("--epic")
     moving = sub.add_parser("move")
     moving.add_argument("card")
     moving.add_argument("stage")
@@ -214,6 +283,8 @@ def main():
         if problems:
             sys.exit(f"kanban: {len(problems)} problems in the cards")
         print(f"kanban: {len(card_paths(ROOT))} cards checked")
+    elif args.command == "new":
+        new(ROOT, args.group, args.title, args.description, args.kind, args.priority, args.stage, args.epic)
     else:
         move(ROOT, args.card, args.stage, args.priority)
 

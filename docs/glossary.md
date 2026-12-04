@@ -390,7 +390,7 @@ capabilities it builds on. See [game integration](game-integration.md).
 
 A row of Manifest's delivery order, a letter and a number such as `W05` or `M04`, naming one piece
 of Manifest's work. The engine's documents cite one only with a link to the row in [Manifest's
-delivery order](../../manifest/docs/delivery-order.md), which is the authority.
+delivery order](../../manifest/docs/kanban/README.md), which is the authority.
 
 ### Meshlet
 

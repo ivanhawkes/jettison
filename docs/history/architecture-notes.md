@@ -653,7 +653,7 @@ Follow [game integration](../game-integration.md) and inspect Manifest's current
 Provision their reusable engine capabilities here; production rules and content stay
 in Manifest. Retain the small space example as a separate automated-test consumer.
 
-Each row carries the Manifest task it is ([delivery order](../../../manifest/docs/delivery-order.md))
+Each row carries the Manifest task it is ([delivery order](../../../manifest/docs/kanban/README.md))
 and the Manifest stage it unblocks; work them in Manifest's order.
 
 | Delivery | Manifest task (stage) | Exit criterion |

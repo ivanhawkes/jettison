@@ -44,13 +44,21 @@ def kanban_of_three(root):
     })
 
 
+def jettison(tmp_path):
+    """A repository named as Jettison's checkout is, so its IDs are J numbers."""
+    root = tmp_path / "jettison"
+    root.mkdir()
+    return str(root)
+
+
 def test_a_sound_kanban_passes(tmp_path):
-    kanban_of_three(str(tmp_path))
-    assert kanban.check(str(tmp_path)) == []
+    root = jettison(tmp_path)
+    kanban_of_three(root)
+    assert kanban.check(root) == []
 
 
 def test_each_fault_is_named(tmp_path):
-    root = str(tmp_path)
+    root = jettison(tmp_path)
     kanban_of_three(root)
     make(root, {
         "docs/kanban/01-to-do/render/p3-ft-j03-long.md": card("A title much longer than forty characters in all"),
@@ -70,7 +78,7 @@ def test_each_fault_is_named(tmp_path):
 
 
 def test_a_move_carries_its_links(tmp_path):
-    root = str(tmp_path)
+    root = jettison(tmp_path)
     kanban_of_three(root)
     kanban.move(root, "ft-j01-first", "done", 2)
     moved = "docs/kanban/03-done/render/p2-ft-j01-first.md"
@@ -84,3 +92,18 @@ def test_a_move_carries_its_links(tmp_path):
     assert kanban.check(root) == []
     kanban.move(root, "p2-ft-j01-first", "to-do", None)
     assert "    completionDate: null" in read(root, "docs/kanban/01-to-do/render/p2-ft-j01-first.md")
+
+
+def test_a_new_card_takes_the_next_number_and_joins_its_epic(tmp_path):
+    root = jettison(tmp_path)
+    kanban_of_three(root)
+    make(root, {"docs/kanban/00-epics/render/p3-ep-j09-epic.md": card("Epic", body="\n## Cards\n")})
+    path = kanban.new(root, "render", "Third's title", "What it is", "ft", 4, "to-do", "ep-j09-epic")
+    assert path == "docs/kanban/01-to-do/render/p4-ft-j10-thirds-title.md"
+    assert "        - p3-ep-j09-epic\n" in read(root, path)
+    epic = "docs/kanban/00-epics/render/p3-ep-j09-epic.md"
+    assert "- [ ] [Third's title](../../01-to-do/render/p4-ft-j10-thirds-title.md)" in read(root, epic)
+    subprocess.run(["git", "-C", root, "add", "."], check=True)
+    assert kanban.check(root) == []
+    kanban.move(root, "ft-j10-thirds-title", "done", None)
+    assert "- [x] [Third's title](../../03-done/render/p4-ft-j10-thirds-title.md)" in read(root, epic)

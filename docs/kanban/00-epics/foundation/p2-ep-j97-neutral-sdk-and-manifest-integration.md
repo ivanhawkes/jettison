@@ -20,11 +20,11 @@ row was closed. The priority was approved 2026-11-15, and its rows closed from 2
 2026-11-25. They include the public host, the generic shell (G01) and the space extraction, done
 2026-11-23 ([space extraction](../../../history/space-extraction.md)). Each row names the Manifest
 task that needed it, from Manifest's [delivery
-order](../../../../../manifest/docs/delivery-order.md). Open work is in the
+order](../../../../../manifest/docs/kanban/README.md). Open work is in the
 [roadmap](../../README.md).
 
 The current priority's rows as they were closed (approved 2026-11-15), each the Manifest task it is
-([delivery order](../../../../../manifest/docs/delivery-order.md)) and the stage it unblocks.
+([delivery order](../../../../../manifest/docs/kanban/README.md)) and the stage it unblocks.
 
 The roadmap's status of this priority, as it was logged while the rows were worked:
 
@@ -64,20 +64,20 @@ resolved from its token by the verifier and its snapshot the actor's own view, a
 --serve` steps the world unattended on `Time::FixedStepAccumulator`; `manifest-token` issues and
 revokes tokens with `GenerateToken` and `DigestToken`, and the TUI's `connect` and `disconnect` play
 on the server through `Net::Client` ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#n02-the-dedicated-server-and-remote-tui--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-n02-the-dedicated-server-and-remote-tui.md)).
 
 Manifest's N03 (2026-11-20) needed no engine edit either, on the same pin: several clients at once,
 an actor in up to three sessions (Manifest's D-082, its fourth closed as `ServerFull` after
 admission, since a `Verifier` refuses only as `BadCredential`), a reconnect's retry under the same
 sequence, `InboundOverflow` past `maxInbound` and the world stepping with no session ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#n03-several-clients-reconnects-and-bounds--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-n03-several-clients-and-reconnects.md)).
 One session per actor, for a variant where two would both steer, would want a `Superseded` reason.
 
 Manifest's W03 (2026-11-20) needed no engine edit, on the same pin: its hosted order book settles on
 owner and venue accounts through `Sim::SimWorld`'s systems and Manifest's own command path, with
 each venue's broker quoting each turn, and its goods are counted in totes, an eighth of an IBC
 ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w03-the-hosted-book-on-owner-and-venue-accounts--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w03-the-hosted-book.md)).
 
 The movement order, provisioned ahead of Manifest's W05 (2026-11-20), the one gap its W02 named:
 
@@ -94,7 +94,7 @@ leaves a pad for a cruise, and the cruise by acceleration for its W17 (2026-11-2
 Manifest's W16 (2026-11-20) needed no engine edit, on the pin `54fb871`: a new player's starter ship
 is parked on a `Dock` pad of the scenario's neutral public spaceport, as provisioning parked it at a
 home venue before, with no home region or polity ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w16-onboarding-at-a-neutral-spaceport--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w16-onboarding-at-a-neutral-spaceport.md)).
 
 Manifest's W15 (2026-11-20), the vertical slice, needed no engine edit either, on the same pin: its
 console buys furs at Ore, sends the ship to Brine through the docks, the flight out and the cruise
@@ -102,35 +102,35 @@ by acceleration, and sells them there, stepping the 4.49 days, 23,298,304 steps,
 release build, about 25 µs a step; a server steps it in real time. A player's view of the journey
 and of the book is Manifest's, over `Host::Session` and `net`'s snapshots, which go out at most once
 an interval ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w15-the-vertical-slice-through-the-console--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w15-the-vertical-slice.md)).
 
 Manifest's W04 (2026-11-20), the regional economy, needed no engine edit, on the same pin: each
 region's employer works its batches in a Manifest system ordered between the expiry sweep and the
 brokers by the scheduler's declared edges, and on each turn pays wages, sells to its broker and its
 households buy and consume through the book; health, happiness, the batches and the pantries are
 Manifest's components, saved and hashed by the world like any ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w04-the-regional-economy--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w04-the-regional-economy.md)).
 
 Manifest's W06 (2026-11-20), station life support and resupply, needed no engine edit, on the same
 pin: a Manifest system ordered after its travel system connects a ship to its venue's life support
 as it docks, from the `Ship::dockedAt` travel sets on observing a `Dock` docking, and lets go as it
 leaves its pad, and off it draws the ship's own oxygen and cartridges each fixed step; refills and
 cartridges come from the ship's hold, Manifest's components, saved and hashed like any ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w06-station-life-support-and-resupply--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w06-station-life-support-and-resupply.md)).
 
 Manifest's W07 (2026-11-20), live and stale market observations, needed no engine edit, on the same
 pin: a Manifest system ordered after its travel system refreshes each player's reports of the venues
 their docked ships are at as the step ends, from its own book and its record of fills, and the
 reports, the fills and the starting grant are Manifest's components, saved and hashed like any. A
 player's snapshot is filtered by Manifest before `net` sends it ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w07-live-and-stale-market-observations--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w07-live-and-stale-market-observations.md)).
 
 Manifest's W08 (2026-11-20), company-funded cargo upgrades, needed no engine edit, on the same pin:
 a ship's purchased systems are a Manifest component, saved and hashed like any, and its hold is
 computed from them by Manifest's effects engine. A hull's authored mass is the `Physics::Body` mass
 a ship is spawned with, which Manifest's content holds to a float above 0 and to an inertia Jolt's
 float arithmetic holds ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w08-company-funded-cargo-upgrades--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w08-company-funded-cargo-upgrades.md)).
 
 The rails placed once a body, provisioned in Manifest's L26 (2026-11-20), the console's long step:
 
@@ -148,14 +148,14 @@ in flight and loaded, replayed from the engine's record of applied commands, fro
 the pack, reaches one world hash in Debug, Release, sanitised and the TUI off; a cruise the engine
 refuses, for a ship with no `CruiseDrive`, fails its journey with the ship and cargo where they are
 ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w09-the-complete-trading-fixture--2026-11-20)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w09-the-complete-trading-fixture.md)).
 
 Manifest's W10 (2026-11-21), standing trade policies, autopilot and NPC jobs, on pin `264a933`: each
 ship's job trades through the players' own commands sent from a system, its quiet passing over a
 blocked job's wait. Its zero-client run found a ship that circled the point above its pad until the
 pad lapsed; the docks now stop a ship out along its pad's normal first, a stopgap ([carried
 forward](../../README.md#stages)). Its L28 needed no engine edit ([Manifest's
-history](../../../../../manifest/docs/history/stage-4.md#w10-standing-trade-policies-autopilot-and-npc-jobs--2026-11-21)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-w10-standing-policies-autopilot-and-npcs.md)).
 
 Durable directories and a file lock, provisioned for Manifest's R02 (2026-11-24), and with them the
 message longer than a packet that its Stage 4 review booked for the next engine change:
@@ -168,7 +168,7 @@ message longer than a packet that its Stage 4 review booked for the next engine 
 Manifest's R02 is done on the pin `02c61a0` (2026-11-24): its world's directory made durably and
 held by one server on the two, its token file written durably, and its limit 192 KiB, a view of
 69,829 bytes reaching its client ([Manifest's
-history](../../../../../manifest/docs/history/stage-5.md#r02-durable-io-directories-and-the-world-lock--2026-11-24)).
+history](../../../../../manifest/docs/kanban/03-done/foundation/p2-ft-r02-durable-i-o-and-the-world-lock.md)).
 
 Manifest's R03 and R04 (2026-11-24), its journal and snapshots, needed no engine edit, on the same
 pin: its batches, snapshots and catalogue are `Core::WriteFileDurably`'s files under
