@@ -61,11 +61,12 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   `betty/Reference` (front, three-quarter, profile) are under the editor's default preview lighting:
   a likeness and skin-tone check, not the lit comparison.
 - **Betty's brows and lashes as cards, for J59b.** Her hair's cards are exported (2026-12-04),
-  so J59b starts on the hair. Its exit criterion wants brows and lashes too: her export has no brow
-  groom, and her lash groom, `Eyelashes_L_SlightCurl`, has no cards. Either a brow groom added and the
-  lashes' cards generated in Unreal, then `source/tools/unreal/export-grooms.py` run again, or the
-  criterion narrowed to the hair, with the lashes the head mesh's own section
-  (`Eyelashes_Color.png`); the user's choice ([J59b](characters.md#j59b-a-metahumans-card-hair)).
+  so J59b starts on the hair. Its exit criterion wants brows and lashes too: her brows are assigned but
+  were not exported, and her lash groom, `Eyelashes_L_SlightCurl`, has no cards. Since 2026-12-05
+  `source/tools/unreal/export-grooms.py` also exports the grooms her Blueprints use from outside her
+  folder; it is to be run again, after the lashes' cards are generated in Unreal, or the criterion
+  narrowed to the hair, with the lashes the head mesh's own section (`Eyelashes_Color.png`); the
+  user's choice ([J59b](characters.md#j59b-a-metahumans-card-hair)).
 
 ## The backlog
 

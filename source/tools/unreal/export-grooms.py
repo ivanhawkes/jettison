@@ -1,7 +1,8 @@
 # Exports a MetaHuman's grooms as cards, for J59b's card hair (docs/characters.md, "J59b. A
-# MetaHuman's card hair"): each Groom asset under the character's content folder, its card and helmet
-# meshes and their textures, and its materials' parameters, which hold the hair's colour (its melanin),
-# as no texture does. Written for Unreal Engine 5.8, with the glTF Exporter plugin enabled. Run it in
+# MetaHuman's card hair"): each Groom asset under the character's content folder or used by a Blueprint
+# there, wherever it lives (MetaHuman's brows and lashes can be shared assets outside it), its card
+# and helmet meshes and their textures, and its materials' parameters, which hold the hair's colour
+# (its melanin), as no texture does. Written for Unreal Engine 5.8, with the glTF Exporter plugin enabled. Run it in
 # Unreal's Output Log with the console set to Cmd:
 #
 #   py "G:/projects/metahuman/export-grooms.py" betty
@@ -22,7 +23,7 @@
 # place in the group's texture list with the group's texture layout (Unreal's reference does not say
 # what each place holds; the assets' names do), each material slot's parameters (MetaHuman's shared
 # defaults), and, as characterMaterials, the parameters of the character's own MI_WI_<groom>_* instances
-# beside the groom, which hold its actual hair colour. Paths in it are
+# beside the groom or in the character's folder, which hold its actual hair colour. Paths in it are
 # relative to the Grooms folder. Meshes are exported in the groom's own space; its binding to the head
 # is not applied. A groom with no cards is noted: generate them in its editor if it needs them.
 import json
@@ -37,6 +38,15 @@ METAHUMANS = '/Game/MetaHumans'
 GROOM_CLASS = unreal.TopLevelAssetPath('/Script/HairStrandsCore', 'GroomAsset')
 STATIC_MESH_CLASS = unreal.TopLevelAssetPath('/Script/Engine', 'StaticMesh')
 MATERIAL_INSTANCE_CLASS =unreal.TopLevelAssetPath('/Script/Engine', 'MaterialInstanceConstant')
+BLUEPRINT_CLASS = unreal.TopLevelAssetPath('/Script/Engine', 'Blueprint')
+GROOM = 'GroomAsset'
+
+# How many references deep a groom is looked for from the character's Blueprints: a component's groom is
+# one, a groom reached through a groom binding or a data asset two.
+GROOM_REFERENCE_DEPTH = 2
+
+# Packages that hold no groom, not followed.
+NO_GROOMS = ('/Script/', '/Engine/')
 
 # A parameter that says the material colours the hair by melanin, as MetaHuman's hair materials do.
 MELANIN = 'melanin'
@@ -115,7 +125,45 @@ def parameters(material):
     return scalars, vectors
 
 
-def export_groom(groom, out):
+def dependencies(registry, package):
+    """The packages a package references, hard or soft."""
+    options = unreal.AssetRegistryDependencyOptions(
+        include_soft_package_references=True, include_hard_package_references=True,
+        include_searchable_names=False, include_soft_management_references=False,
+        include_hard_management_references=False)
+    return [str(name) for name in registry.get_dependencies(package, options) or []
+            if not str(name).startswith(NO_GROOMS)]
+
+
+def asset_classes(registry, package):
+    return {str(data.asset_class_path.asset_name)
+            for data in registry.get_assets_by_package_name(package) or []}
+
+
+def used_grooms(registry, folder):
+    """The packages of the grooms the character's Blueprints use, wherever they live."""
+    frontier = {str(data.package_name) for data in registry.get_assets(unreal.ARFilter(
+        package_paths=[folder], recursive_paths=True, class_paths=[BLUEPRINT_CLASS])) or []}
+    if not frontier:
+        unreal.log_warning(f'export_grooms: no Blueprint under {folder}; '
+                           'only the grooms in it are exported')
+    seen, grooms = set(frontier), set()
+    for _ in range(GROOM_REFERENCE_DEPTH):
+        following = set()
+        for package in frontier:
+            for dependency in dependencies(registry, package):
+                if dependency in seen:
+                    continue
+                seen.add(dependency)
+                if GROOM in asset_classes(registry, dependency):
+                    grooms.add(dependency)
+                else:
+                    following.add(dependency)
+        frontier = following
+    return grooms
+
+
+def export_groom(groom, out, folder):
     name = groom.get_name()
     os.makedirs(os.path.join(out, name), exist_ok=True)
     written = {}
@@ -215,9 +263,14 @@ def export_groom(groom, out):
     # The groom's own slots hold MetaHuman's shared defaults; the character's colour is in the instances
     # assembled beside the groom (MI_WI_<groom>_Hair, _Hair_Cards, _Hair_Helmet), which its Blueprint's
     # groom components use. Read those too.
+    # A shared groom's instances are in the character's folder, not beside it.
     character = []
-    for data in registry.get_assets(unreal.ARFilter(
-            package_paths=[package], class_paths=[MATERIAL_INSTANCE_CLASS])) or []:
+    beside = registry.get_assets(unreal.ARFilter(
+        package_paths=[package], class_paths=[MATERIAL_INSTANCE_CLASS])) or []
+    in_folder = registry.get_assets(unreal.ARFilter(
+        package_paths=[folder], recursive_paths=True, class_paths=[MATERIAL_INSTANCE_CLASS])) or []
+    instances = list(beside) + list(in_folder)
+    for data in {(str(data.package_name), str(data.asset_name)): data for data in instances}.values():
         if name.lower() not in str(data.asset_name).lower():
             continue
         material = data.get_asset()
@@ -250,17 +303,21 @@ def main(argv):
 
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     registry.scan_paths_synchronous([folder], True)
-    found = registry.get_assets(unreal.ARFilter(
-        package_paths=[folder], recursive_paths=True, class_paths=[GROOM_CLASS])) or []
-    grooms = [groom for groom in (data.get_asset() for data in found) if groom is not None]
+    found = list(registry.get_assets(unreal.ARFilter(
+        package_paths=[folder], recursive_paths=True, class_paths=[GROOM_CLASS])) or [])
+    found += [data for package in used_grooms(registry, folder)
+              for data in registry.get_assets_by_package_name(package) or []
+              if str(data.asset_class_path.asset_name) == GROOM]
+    grooms = list({groom.get_path_name(): groom for groom in (data.get_asset() for data in found)
+                   if groom is not None}.values())
     if not grooms:
         unreal.log_error(f'export_grooms: no Groom asset under {folder} (from {argv[1]})')
         return 1
-    unreal.log(f'export_grooms: {len(grooms)} grooms under {folder}: '
-               + ', '.join(groom.get_name() for groom in grooms))
+    unreal.log(f'export_grooms: {len(grooms)} grooms in or used from {folder}: '
+               + ', '.join(groom.get_path_name() for groom in grooms))
 
     os.makedirs(out, exist_ok=True)
-    records = [export_groom(groom, out) for groom in grooms]
+    records = [export_groom(groom, out, folder) for groom in grooms]
     with open(os.path.join(out, 'GroomManifest.json'), 'w') as file:
         json.dump({
             'metaHumanName': name,

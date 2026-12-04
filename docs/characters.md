@@ -976,14 +976,15 @@ Done on 2026-12-03 ([history](history.md#j59a)).
 - **Exit criterion.** A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
 - **The export** ([waiting on you](roadmap.md#waiting-on-you)): Betty's export holds no groom, so
   her grooms' cards are exported by `source/tools/unreal/export-grooms.py`, run in Unreal's Python
-  console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset's card
+  console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset in it or
+  used by her Blueprints (to two references deep, through a binding), wherever it lives, its card
   meshes as glTF and their textures as TGA, and its material slots' parameters, the hair's melanin
   colour among them, in `GroomManifest.json`, into `~/projects/characters/betty/Grooms`. A groom
   with no cards is warned of; its cards are generated in its editor first.
 - **What the export holds** (run 2026-12-04 in 5.8.4): `Hair_S_UpdoBuns`, its cards at five levels
   (the groom references 1 and 3) and its helmets at levels 5 to 7, with their atlases, and the
   character's hair material instances (`hairMelanin` 0.8, `hairRedness` 0.25, no dye).
-  `Eyelashes_L_SlightCurl` has no cards and there is no brow groom ([waiting on
+  `Eyelashes_L_SlightCurl` has no cards and her brows were not found ([waiting on
   you](roadmap.md#waiting-on-you)). Read for the import: the meshes are in metres, Y up, at her head's
   height (Y 1.52 to 1.84 m), so they sit on the head as exported; their material is the placeholder
   `WorldGridMaterial` and their slot is empty, so the hair's shading is built from the manifest's
