@@ -5,7 +5,7 @@
 # weights both. Written for Unreal Engine 5.8. Run it in Unreal's Output Log with the console set to
 # Python:
 #
-#   py "<checkout>/source/tools/unreal/dump_rig_evaluation.py" /Game/<path>/<baked sequence> <out.json>
+#   py "<checkout>/source/tools/unreal/dump-rig-evaluation.py" /Game/<path>/<baked sequence> <out.json>
 #
 # Values are written as Unreal holds them (centimetres, Unreal's axes, quaternions x, y, z, w); the
 # check converts them, as the cook converts the DNA. The script ends by saying whether the bake holds

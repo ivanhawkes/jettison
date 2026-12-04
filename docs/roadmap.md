@@ -46,16 +46,22 @@ What needs the user's answer or action and is not a backlog item. Each line goes
   MetaHuman](characters.md#characters-from-metahuman)); wanted before J52c.
 - **Unreal's values for J81d.** Betty's joints' local transforms and shape weights as Unreal evaluates
   them at a few settings of her controls, exported, so the engine's RigLogic is checked against them;
-  how, with the dump script, is in [J81d](characters.md#j81-riglogic-and-dna-in-the-engine).
-- **Betty's skin in Unreal, for J80.** Her Subsurface Profile's values and what her `Head_SRMF` map's
-  alpha holds (J76 read it as fuzz; it may be the scatter mask), typed into
-  `~/projects/characters/betty/betty.unreal.yaml` ([Unreal's values beside an
-  export](characters.md#a-metahuman-from-its-dna)), so her material takes them in place of the test
-  content's radii; and her in Unreal close up, lit from the front left and from behind, beside the
-  engine's frames of the same views, to decide whether [J80](#j80) is built.
-- **Betty's grooms as cards, for J59b.** Exported by `source/tools/unreal/export_grooms.py` into
-  `~/projects/characters/betty/Grooms` ([J59b](characters.md#j59b-a-metahumans-card-hair)); her
-  export holds none, so J59b waits on them.
+  how, with the dump script, is in [J81d](characters.md#j81-riglogic-and-dna-in-the-engine). Not in
+  the 2026-12-04 delivery; J81d waits on it.
+- **Betty's skin in Unreal, for J80.** Her Subsurface Profile's values are in
+  `~/projects/characters/betty/betty.unreal.yaml` (2026-12-04; [Unreal's values beside an
+  export](characters.md#a-metahuman-from-its-dna)), so her material can take them in place of the test
+  content's radii now, and `head.srmfAlpha: fuzz` was read off her head material's graph, which
+  confirms J76's reading. Left: her in Unreal close up, lit from the front left and from behind, with
+  the camera's field of view and distance, so the engine's frames match the views, to decide whether [J80](#j80) is built. The three shots in `betty/Reference` (front,
+  three-quarter, profile) are under the editor's default preview lighting: a likeness and skin-tone
+  check, not the lit comparison.
+- **Betty's brows and lashes as cards, for J59b.** Her hair's cards are exported (2026-12-04),
+  so J59b starts on the hair. Its exit criterion wants brows and lashes too: her export has no brow
+  groom, and her lash groom, `Eyelashes_L_SlightCurl`, has no cards. Either a brow groom added and the
+  lashes' cards generated in Unreal, then `source/tools/unreal/export-grooms.py` run again, or the
+  criterion narrowed to the hair, with the lashes the head mesh's own section
+  (`Eyelashes_Color.png`); the user's choice ([J59b](characters.md#j59b-a-metahumans-card-hair)).
 
 ## The backlog
 

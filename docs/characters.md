@@ -544,7 +544,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   [skin](rendering.md#skin)), for the head and the body; `worldUnitScale`, `surfaceAlbedo` and
   `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
   comparison and not yet read. `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
-  alpha (read here as fuzz). Taking the distance as the world's, `worldUnitScale` aside,
+  alpha (fuzz, read off Betty's head material's graph on 2026-12-04). Taking the distance as the world's, `worldUnitScale` aside,
   is to be checked by that comparison.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
@@ -975,12 +975,21 @@ Done on 2026-12-03 ([history](history.md#j59a)).
   path, if the cost of the cards drawn indexed asks for it; the cost on the 5060 Ti recorded.
 - **Exit criterion.** A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
 - **The export** ([waiting on you](roadmap.md#waiting-on-you)): Betty's export holds no groom, so
-  her grooms' cards are exported by `source/tools/unreal/export_grooms.py`, run in Unreal's Python
+  her grooms' cards are exported by `source/tools/unreal/export-grooms.py`, run in Unreal's Python
   console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset's card
   meshes as glTF and their textures as TGA, and its material slots' parameters, the hair's melanin
   colour among them, in `GroomManifest.json`, into `~/projects/characters/betty/Grooms`. A groom
-  with no cards is warned of; its cards are generated in its editor first. Its calls are checked
-  against 5.8's Python reference, not yet run.
+  with no cards is warned of; its cards are generated in its editor first.
+- **What the export holds** (run 2026-12-04 in 5.8.4): `Hair_S_UpdoBuns`, its cards at five levels
+  (the groom references 1 and 3) and its helmets at levels 5 to 7, with their atlases, and the
+  character's hair material instances (`hairMelanin` 0.8, `hairRedness` 0.25, no dye).
+  `Eyelashes_L_SlightCurl` has no cards and there is no brow groom ([waiting on
+  you](roadmap.md#waiting-on-you)). Read for the import: the meshes are in metres, Y up, at her head's
+  height (Y 1.52 to 1.84 m), so they sit on the head as exported; their material is the placeholder
+  `WorldGridMaterial` and their slot is empty, so the hair's shading is built from the manifest's
+  parameters; the card `Attribute` atlas (2048², RGB) has no alpha and the `Tangent` atlas (512²,
+  RGBA) does, so the cut-out's coverage is likely `Tangent`'s alpha, checked by eye at the import;
+  each mesh carries two UV sets. Recommended model: Opus, medium effort, for the hair's shading.
 
 #### J59c. Alpha-tested geometry for ray queries
 
@@ -1126,7 +1135,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     keyed one held setting a frame, the settings of `scripts/metahuman-check.sh`'s clip (neutral;
     `jawOpen` 0.5; `browRaiseInL` and `R` 1; `mouthCornerUpL` and `R` 1; `eyeBlinkL` 1; then
     all of them), the Face track baked (Bake Animation Sequence), and the baked sequence dumped to
-    JSON by `source/tools/unreal/dump_rig_evaluation.py`, run in Unreal's Python console: each
+    JSON by `source/tools/unreal/dump-rig-evaluation.py`, run in Unreal's Python console: each
     frame's joints relative to their parents and every float curve, in Unreal's units. It warns where
     the bake holds the controls alone and not RigLogic's joints and shapes, which would leave the
     face to be read as it plays instead. Written for Unreal 5.8; its calls are checked against 5.8's
