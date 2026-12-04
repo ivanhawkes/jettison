@@ -1132,15 +1132,28 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     and flushed as her colour maps hold.
   - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
     outside the gate; it needs values the user exports from Unreal ([waiting on
-    you](roadmap.md#waiting-on-you)). *The export:* in a Level Sequence, Betty's face control board
-    keyed one held setting a frame, the settings of `scripts/metahuman-check.sh`'s clip (neutral;
-    `jawOpen` 0.5; `browRaiseInL` and `R` 1; `mouthCornerUpL` and `R` 1; `eyeBlinkL` 1; then
-    all of them), the Face track baked (Bake Animation Sequence), and the baked sequence dumped to
-    JSON by `source/tools/unreal/dump-rig-evaluation.py`, run in Unreal's Python console: each
-    frame's joints relative to their parents and every float curve, in Unreal's units. It warns where
-    the bake holds the controls alone and not RigLogic's joints and shapes, which would leave the
-    face to be read as it plays instead. Written for Unreal 5.8; its calls are checked against 5.8's
-    Python reference, not yet run.
+    you](roadmap.md#waiting-on-you)). *The export*, in Unreal 5.8 (menu names as in 5.x, 5.8's may
+    differ slightly):
+    1. *Key.* A new Level Sequence with `BP_betty` dragged in; its Face track carries
+       `Face_ControlBoard_CtrlRig` (else Face, + Track, Control Rig). One held setting a frame, the
+       settings of `scripts/metahuman-check.sh`'s clip: 0 neutral; 1 the jaw open 0.5; 2 the inner
+       brows raised, left and right, 1; 3 the mouth's corners up, left and right, 1; 4 the left eye
+       blinked 1; 5 all of them. Every control used keyed on every frame, 0 where off, and every key
+       set to Constant interpolation, so no frame carries another's value. The board's control names
+       differ from the clip's; the dump records the expression curves RigLogic is given
+       (`CTRL_expressions_*`), and the check is fed those.
+    2. *Bake.* Betty's Face binding, right-click, Bake Animation Sequence, saved beside her (say
+       `/Game/MetaHumans/betty/AS_betty_rigcheck`), with morph targets and attribute and material
+       curves on where the options offer them. `ABP_Face_PostProcess` stays enabled: it is what runs
+       RigLogic, controls into joints and shapes.
+    3. *Dump.* In the Output Log, the console set to Cmd:
+       `py "G:/projects/metahuman/dump-rig-evaluation.py" /Game/MetaHumans/betty/AS_betty_rigcheck
+       "G:/projects/characters/betty/betty.rig-evaluation.json"` (the script's path wherever it is
+       kept): each frame's joints relative to their parents and every float curve, in Unreal's units.
+       Its last lines say whether the bake holds RigLogic's joints and shapes or the controls alone;
+       the controls alone leave the face to be read as it plays instead.
+
+    Written for Unreal 5.8; its calls are checked against 5.8's Python reference, not yet run.
   - **J81e. A model edited in Blender checked against its DNA.** Done ([history](history.md#j81e),
     [a MetaHuman from its DNA](#a-metahuman-from-its-dna)), 2026-12-03: a MetaHuman's source takes an
     optional `model`, a glTF edited in Blender, and the cook checks its joint, shape and wrinkle-region

@@ -3,7 +3,7 @@
 # Sequence baked from the face's control-board track, its joints' transforms relative to their
 # parents and the value of every float curve on it, the controls (CTRL_expressions_*) and the shapes'
 # weights both. Written for Unreal Engine 5.8. Run it in Unreal's Output Log with the console set to
-# Python:
+# Cmd (with it set to Python, leave out the leading py); the steps are in J81d:
 #
 #   py "<checkout>/source/tools/unreal/dump-rig-evaluation.py" /Game/<path>/<baked sequence> <out.json>
 #
