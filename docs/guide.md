@@ -154,7 +154,7 @@ Sign it, so your players' games take your next release and no one else's: make a
 ### What is not there yet
 
 - No prebuilt SDK, so building the pack tool and a script needs the engine built from source:
-  [J18](roadmap.md#j18), [installing](build-and-gates.md#installing-not-yet-supported).
+  [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md), [installing](build-and-gates.md#installing-not-yet-supported).
 - A file stored uncompressed in a pack not signed is not checked as it is read.
 
 ## Composing a game on the engine

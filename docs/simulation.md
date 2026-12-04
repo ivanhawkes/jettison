@@ -458,7 +458,7 @@ CHECK(replay.StateHash() == session.StateHash());
 ## Limits and open work
 
 - Systems run on the main thread; a parallel scheduler is deferred until a profile shows the need:
-  [J31](roadmap.md#j31).
+  [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
 - `Time::Calendar` has no months until a game needs them.
 
 ## Decisions

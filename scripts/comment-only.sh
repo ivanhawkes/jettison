@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails, naming each line, if the diff against a revision (HEAD by default) changes anything but
-# comments and blank lines: the comment review's commits change no code (docs/roadmap.md).
+# comments and blank lines: the comment review's commits change no code (J98).
 # Usage: scripts/comment-only.sh [revision] [pathspec...]; Markdown is left out unless named.
 set -euo pipefail
 base=${1:-HEAD}

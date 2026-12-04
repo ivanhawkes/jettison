@@ -165,7 +165,7 @@ void RegisterImageLoader(Resource::ResourceManager &resources);
 // RmlUi's drawing, recorded into the overlay: geometry compiled once and kept here, appended to the
 // overlay each time it is drawn; textures held by the overlay, which the renderer uploads; clip masks
 // drawn into the overlay's stencil (Render::OverlayMask). Layers, filters and shaders are left at
-// RmlUi's defaults, which draw nothing for them (docs/roadmap.md, J23).
+// RmlUi's defaults, which draw nothing for them (J23).
 class RenderInterface final : public Rml::RenderInterface
 {
   public:

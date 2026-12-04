@@ -4,7 +4,7 @@ A C++20 3D game engine intended for multiple game types. Manifest is the first p
 consumer and owns its game rules and content. Jettison provides reusable capabilities,
 with optional space services and a small space-trading example for automated tests.
 Separating that example from the current engine app is planned work; see the
-[game integration contract](docs/game-integration.md) and [roadmap](docs/roadmap.md).
+[game integration contract](docs/game-integration.md) and [kanban](docs/kanban/README.md).
 
 The engine is assembled primarily from open source libraries, each selected for fitness for
 purpose. The criteria are:
@@ -57,7 +57,7 @@ Everything else is in [`docs/`](docs/README.md):
 - [Scope](docs/scope.md): what is in and out, and why
 - [Architecture](docs/architecture.md): layout, module dependencies, the simulation split,
   coordinate frames
-- [Roadmap](docs/roadmap.md): the phases and a brief for every system
+- [Kanban](docs/kanban/README.md): the work, open and done, a card per item
 - [Coding standards](docs/coding-standards.md)
 - [Build and gates](docs/build-and-gates.md)
-- [History](docs/history.md)
+- [History](docs/history.md): the records that are not tasks

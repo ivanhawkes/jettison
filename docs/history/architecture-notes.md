@@ -3,8 +3,8 @@
 When the reference documents were restructured on 2026-11-25 (one document per feature, a glossary,
 the backlog renumbered J01–J29), each writer moved the material that records how something came to
 be, or measurements no current choice rests on, here. It is kept as written, by the document it came
-from. Where an item repeats an entry in [phases](phases.md), [the catalogue](catalogue.md) or
-[after phase 13](after-phase-13.md), those are the fuller record.
+from. Where an item repeats an entry in [phases](../kanban/00-epics/foundation/p2-ep-ph00-the-first-plan-phases-0-to-13.md), [the catalogue](catalogue.md) or
+[after phase 13](../kanban/03-done/process/p2-ft-j98-the-comment-review.md), those are the fuller record.
 
 ## From ai
 
@@ -366,7 +366,7 @@ capability" workflow in game-integration.md. The text as it stood:
 
 #### Remaining gaps and extraction order
 
-Slices 1–3 below are done ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). What
+Slices 1–3 below are done ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). What
 remains of the boundary: the shell names two pieces of content by convention, each optional (the
 default scene and the music), and several engine suites read the test content as test data. Slice 4
 recurs with every Manifest stage.
@@ -393,7 +393,7 @@ exercise gameplay, but must use the same public interfaces as an external game.
 
 Approved direction, 2026-11-15. This document sets the boundary and the workflow. The
 extraction it describes (H02–H05, A01, W01) is done and is in Manifest's SDK pin; the
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration) records what each step built.
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md) records what each step built.
 
 #### The space-trading example (docs/game-integration.md, 2026-11-18 to 2026-11-22)
 
@@ -586,69 +586,69 @@ dropped, as is the closing paragraph on "discretionary expansion of the sample".
 #### Current priority: neutral SDK and Manifest integration
 
 Approved 2026-11-15. What is done, and what each Manifest task named of the engine, is in
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration). Manifest's Stages 1 to 3 are closed
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md). Manifest's Stages 1 to 3 are closed
 on the pin `30ea3f3`, Stage 3 (A02 to A07) with no engine gap. That stage's cross-review named
 one, a service loaded with the commands a save queues, provisioned in
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration). Its N01 (2026-11-20) settled the network
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md). Its N01 (2026-11-20) settled the network
 seam ([decided](../decisions.md)), and N02 is done in both (2026-11-20,
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration)): the engine's `net`, and Manifest's
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)): the engine's `net`, and Manifest's
 dedicated server and TUI client on it, on the pin `65846bb`. N03 is done in Manifest with no engine
-edit (2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). Its W02 is done in
+edit (2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). Its W02 is done in
 Manifest (2026-11-20), a planning task: its hosted step runs Jettison's movement systems at 1/60 s and
 names one engine gap, an order between `dock` and `lanes`, provisioned ahead of W05 (2026-11-20,
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). W03 is done in Manifest with no engine
-edit (2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). W05 is done in
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). W03 is done in Manifest with no engine
+edit (2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). W05 is done in
 Manifest (2026-11-20) on the pin `377bd8d`, its ships travelling through the docks, the cruise and
 the flight out of a station's reach, with two provisions here: `Space::ClearOf`, and a steered ship's
-controls let go with its destination ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)).
+controls let go with its destination ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)).
 W17 is done in Manifest (2026-11-20) on the pin `54fb871`, its mode cruising by acceleration,
 manned or unmanned by a hull's occupants, Astralis on the power law, with one provision here, the
-cruise by acceleration ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). W16, new
+cruise by acceleration ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). W16, new
 onboarding, is done in Manifest with no engine edit (2026-11-20,
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and so is W15, the vertical slice
-(2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and so is W04, local
-production, finite brokers and demand (2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)),
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and so is W15, the vertical slice
+(2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and so is W04, local
+production, finite brokers and demand (2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)),
 and so is W06, station life support and resupply (2026-11-20,
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and so is W07, live and stale market
-observations (2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and so is W08,
-company-funded cargo upgrades (2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). Its L26, the console's long
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and so is W07, live and stale market
+observations (2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and so is W08,
+company-funded cargo upgrades (2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). Its L26, the console's long
 step, is done in Manifest (2026-11-20), the step taken a slice at a time and stoppable, with one
 provision here, the rails placed once a body, which halved a cruising step
-([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). Its W09, the complete trading fixture, is
-done in Manifest with no engine edit (2026-11-20, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)).
+([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). Its W09, the complete trading fixture, is
+done in Manifest with no engine edit (2026-11-20, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)).
 Its L27, the fast-forward over quiet steps it asked for after L26, is done (2026-11-20), provisioned
-here ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)): Manifest's systems say when they
+here ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)): Manifest's systems say when they
 next run and its console and server pass over the steps between, Ore to Brine 2.4 s from 4 min 50 s.
 Its W10, standing trade policies and NPC jobs, is done in Manifest (2026-11-21) with one provision
 here, a stopgap for the way in to a pad, and its L28, a docked fleet's wait passed over, with no
-engine edit ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). Its W18, W11 and W19 are
+engine edit ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). Its W18, W11 and W19 are
 done in Manifest with no engine edit. Its W21, fuel burn, asked for a cruise's coast phase, a share
-of the time thrusting, provisioned (2026-11-22, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration));
+of the time thrusting, provisioned (2026-11-22, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md));
 and its slice 4 a station's reach measured where physics placed it (2026-11-22,
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration)); W21 is done in Manifest (2026-11-22).
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)); W21 is done in Manifest (2026-11-22).
 The station traffic lanes booked after it were measured and are parked ([carried
-forward](../roadmap.md#the-backlog), 2026-11-22). The space extraction they waited
-for is done (2026-11-23, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration),
+forward](../kanban/README.md#stages), 2026-11-22). The space extraction they waited
+for is done (2026-11-23, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md),
 [its plan](space-extraction.md)): the space setting is Manifest's, the space sample retired, and
 Manifest pinned to `3cdf679` with every pin held. Formats change in place until player testing
 ([decided](../decisions.md)). Manifest's W12, W13 and W14 are done with no engine edit (2026-11-23,
-[history](neutral-sdk.md#neutral-sdk-and-manifest-integration)): its Stage 4 is closed and cross-reviewed.
+[history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)): its Stage 4 is closed and cross-reviewed.
 Its R01, the save and compatibility contract, is done (2026-11-24), a planning task with no engine
-edit ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)); its R02, durable I/O and the world
+edit ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)); its R02, durable I/O and the world
 lock, is done in Manifest (2026-11-24) on the pin `02c61a0`, with two provisions here, directories
-made durably and a file lock ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and with
+made durably and a file lock ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and with
 them the message several datagrams long its Stage 4 review booked, which needed a limit set and no
 splitting of the engine's own. Its R03 and R04, the journal flushed every 30 s and its hourly snapshots, are done in Manifest with
-no engine edit (2026-11-24, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and so is
+no engine edit (2026-11-24, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and so is
 its R05, a clean stop, backups and restore (2026-11-24). Its R06, the runtime distribution contract, is done (2026-11-24), a planning task
-([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)): a standalone bundle for glibc 2.39 or
+([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)): a standalone bundle for glibc 2.39 or
 newer, with its TUI, and one engine gap, ImGui's backends out of `Devtools`, provisioned here before its R07
-(2026-11-24, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)). Its R07, the distribution
+(2026-11-24, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)). Its R07, the distribution
 built, staged and run in Ubuntu 24.04 and Debian 13, is done in Manifest with no further engine edit
-(2026-11-24, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration)), and so is its R08,
-persistent reconnect and recovery (2026-11-24, [history](neutral-sdk.md#neutral-sdk-and-manifest-integration));
+(2026-11-24, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)), and so is its R08,
+persistent reconnect and recovery (2026-11-24, [history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md));
 and so is its R09, the close of its Stage 5 (2026-11-25), with one provision here, a world listing the
-names its save holds ([history](neutral-sdk.md#neutral-sdk-and-manifest-integration)): its Stage 5 is closed. Its later workstreams wait until the user has played the first loop for a day or two.
+names its save holds ([history](../kanban/00-epics/foundation/p2-ep-j97-neutral-sdk-and-manifest-integration.md)): its Stage 5 is closed. Its later workstreams wait until the user has played the first loop for a day or two.
 Follow [game integration](../game-integration.md) and inspect Manifest's current development-stage/gameplay requirements before each task.
 Provision their reusable engine capabilities here; production rules and content stay
 in Manifest. Retain the small space example as a separate automated-test consumer.

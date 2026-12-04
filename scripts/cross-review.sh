@@ -10,7 +10,7 @@
 #                                [--model NAME] [--effort LEVEL] [--no-post]
 #        scripts/cross-review.sh --new ...
 #
-#  --brief FILE     Round 1: what the change is for, the roadmap row, what was measured and what
+#  --brief FILE     Round 1: what the change is for, its kanban card, what was measured and what
 #                   the author believes holds. The reviewer attacks these claims.
 #  --reply FILE     A later round: the author's answer to each finding of the last round (fixed,
 #                   with what proves it, or disputed, with the evidence).

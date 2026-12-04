@@ -231,7 +231,7 @@ Playback crosses each event once, in the order met (`Animation::AdvanceClip`):
 The update returns the events crossed in a frame as `Scene::ClipEventFired`: the entity whose player
 crossed it, and the event's name.
 
-**A glTF clip's events** ([J54](history.md#j54)) are authored in Blender as its action's custom
+**A glTF clip's events** ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md)) are authored in Blender as its action's custom
 property `events` (the Action editor's sidebar, Custom Properties, of the type Python): each event's
 name to its time in seconds, or to a list of its times, `{"step": [0.25, 0.75], "hold:body.stride":
 0.25}`. A time is the frame over the scene's frame rate, as the exporter writes the clip's keys, frame
@@ -571,7 +571,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A blend cannot steer round an obstacle: [J22](roadmap.md#j22). A blurred surface before a shot's
+- A blend cannot steer round an obstacle: [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md). A blurred surface before a shot's
   focus does not spread over a sharp one behind it ([depth of field](rendering-effects.md#depth-of-field)).
 - No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.

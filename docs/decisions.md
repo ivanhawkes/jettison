@@ -4,7 +4,7 @@ The engine's settled decisions, by the feature they shape. Each bullet gives the
 date it was settled, why, and the document where it applies. A later decision replaces an earlier
 one with its own date; one that no longer applies, its code moved to Manifest or superseded, is kept
 word for word in [retired decisions](history/retired-decisions.md). Open questions and work not yet
-done are in the [roadmap](roadmap.md). Every decision keeps the boundary in [game
+done are in the [roadmap](kanban/README.md). Every decision keeps the boundary in [game
 integration](game-integration.md): the engine is genre-neutral, and a game's rules and content are
 the game's ([Process](#process)).
 
@@ -67,7 +67,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   service: each body's record (what it was made from, its place, velocity and sleep) and the
   contacts as the engine sees them. Body identifiers are the engine's (the lowest free index, with a
   saved sequence number), because Jolt's free list is history a save does not hold. Jolt's job
-  system was single-threaded, as the simulation is; since 2026-12-02 ([J72](history.md#j72)) a game
+  system was single-threaded, as the simulation is; since 2026-12-02 ([J72](kanban/03-done/runtime-and-platform/p2-ft-j72-the-cpu-frame.md)) a game
   may give a world's step threads of Jolt's own (`PhysicsSettings::threads`), as Jolt's step is the
   same on any number of them. [Physics](physics.md)
 - **Saves hold no Jolt state** (2026-11-29, the user's, revising Jolt's state kept in saves of
@@ -354,7 +354,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   is committed. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 - **Device-free mesh work is the `geometry` module's** (2026-11-25, the user's). A CPU module in the
   data tier, so the cook, which builds without presentation, the renderer and later physics
-  ([J12](history.md#j12)) share one reader of a model's triangles. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
+  ([J12](kanban/03-done/simulation/p2-ft-j12-a-gltf-models-collision-mesh.md)) share one reader of a model's triangles. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 - **A package holds both sides, split by directory; the server's bundle leaves presentation out**
   (2026-11-27, the user's). The world is the server's alone and a client is not trusted, so what a
   server reads (`defs/`, `scripts/`, and cooked collision shapes) is the world's, and models,
@@ -439,10 +439,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A skinned draw's posed vertices are its share of one buffer a frame, a position and a normal
   of three floats each, at the model's vertex indices** (2026-11-29, J51). The deform pass writes,
   for every vertex of the draw's model, 24 bytes: the position first, so an acceleration
-  structure's build and refit ([J42](roadmap.md#j42)) read it at that stride as it is
+  structure's build and refit ([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) read it at that stride as it is
   (`VK_FORMAT_R32G32B32_SFLOAT`), and the normal beside it, so hit shading
-  ([J47](roadmap.md#j47)) and the raster fetch a vertex's two from one place. The indices are the
-  model's, so its index buffer and stream table ([J64](history.md#j64)) serve the deformed vertices
+  ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) and the raster fetch a vertex's two from one place. The indices are the
+  model's, so its index buffer and stream table ([J64](kanban/03-done/content-and-mods/p2-ft-j64-texture-coordinate-sets-by-role.md)) serve the deformed vertices
   unchanged and nothing of the sets is copied. The buffer is bound as a storage buffer, so the
   smoke test's synchronisation validation sees the pass's write and the draws' reads, and there is
   one a frame in flight, grown after its slot's fence as the instance buffer is. Rejected: positions
@@ -452,7 +452,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   growth would rewrite the descriptor sets of frames still in flight; the deformed vertices
   bound as a vertex buffer, which needs a draw for each instance and serves neither J47 nor a mesh
   shader. Mesh shaders
-  ([J40](history.md#j40)) leave skinned draws on the indexed path.
+  ([J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md)) leave skinned draws on the indexed path.
   [Rendering](rendering.md#the-deform-pass)
 - **A model file is a model for each mesh, drawn once for each node** (2026-11-29, J51). A file's
   geometry is a `Render::Model` for each glTF mesh a node draws (`Render::ModelSet`), and each
@@ -480,7 +480,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   it would hold every model file in memory beside its rig and its GPU copy. Rejected: the bytes read
   once and handed to two parses, which parses twice; one resource holding the rig and the CPU
   geometry, which would move the geometry's reader out of render and keep it resident; and a
-  `geometry` module now, which is [J37](history.md#j37)'s.
+  `geometry` module now, which is [J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)'s.
   [Rendering](rendering.md#models-and-textures)
 - **Programs are read again from their SPIR-V, whole, between frames** (2026-11-28). The engine
   takes no shader compiler for development alone (shaderc or glslang would be a dependency), so a
@@ -504,8 +504,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A meshlet's vertices in its page, as the GLB stores them** (2026-11-29, J39). A page holds each
   of its meshlets' vertices in every attribute of the primitive's, at the GLB's component types, so
   a streamed page is drawn without the GLB's streams resident and one fetch, by stream, serves both
-  ([J64](history.md#j64)). Indices into the GLB's vertices alone were rejected: the streams would
-  have to stay loaded whole, and they are the bulk of a model's memory, which [J43](history.md#j43)
+  ([J64](kanban/03-done/content-and-mods/p2-ft-j64-texture-coordinate-sets-by-role.md)). Indices into the GLB's vertices alone were rejected: the streams would
+  have to stay loaded whole, and they are the bulk of a model's memory, which [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)
   streams. The meshlet size, 128 vertices and 128 triangles, was chosen by the cooked meshlets'
   fill, 99% against 74 to 82% for the plan's other two, before a GPU drew them; J40 timed the
   three drawn and found none 15% faster, so it stands. [Rendering](rendering.md#the-meshlet-page-file)
@@ -521,7 +521,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   plan wanted from a prefix sum, with no compute pass, no visible list in memory and no draw by
   indirect count. The batch's draws are known on the CPU, so each is one `vkCmdDrawMeshTasksEXT`.
   Rejected for now: a compute cull writing a compacted list and indirect draws, which the two-pass
-  occlusion of [J41](roadmap.md#j41) needs, for last frame's visible list, and brings then. The
+  occlusion of [J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) needs, for last frame's visible list, and brings then. The
   meshlet check (J40d) reads back what the task stage kept. [Rendering](rendering.md#drawing-meshlets)
 - **A draw is culled whole on the CPU, its meshlets on the GPU** (2026-11-30, J40). The plan had the
   GPU cull instances too; the CPU already walks every draw to collect it and culls it in double
@@ -536,7 +536,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   groups a threshold refines are, and the one-by-one test stays whole with the flag in it. It is a
   word in the group table and a pass over the meshlets on the CPU when residency changes, where a
   walk would have replaced the task stage, its index order and the CPU reference. A walk may still
-  pay for its speed, which [J41](roadmap.md#j41) or [J72](history.md#j72) measures.
+  pay for its speed, which [J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) or [J72](kanban/03-done/runtime-and-platform/p2-ft-j72-the-cpu-frame.md) measures.
   [Rendering](rendering.md#culling-meshlets)
 - **A model's indexed levels are runs from the start of its buffers, loaded a level a frame**
   (2026-11-30, J43c). Laid out coarsest first, the levels a model has loaded are its buffers' first
@@ -581,8 +581,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   colour sets: a table of sixteen entries, each a stream's offset from the table, stride, components,
   type and, for texture coordinates, its range, then the streams as the cooked GLB stores them. A
   draw pushes the table's device address and the vertex stage fetches the sets its material's block
-  names, so the mesh shaders ([J40](history.md#j40)) read a page's streams through the same entries
-  at the page's address, and hit shading ([J47](roadmap.md#j47)) a geometry's table by its address,
+  names, so the mesh shaders ([J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md)) read a page's streams through the same entries
+  at the page's address, and hit shading ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) a geometry's table by its address,
   with one decoder for all three. A material's roles are matched to a model's on the CPU, once for
   each set of roles it is drawn on, and the sets written into its block, which hit shading reads as
   a draw does. Rejected: matching roles in the shader from a per-model table of role names, a lookup
@@ -591,7 +591,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   depth and shadow passes as they were; buffer device addresses become a device requirement, as
   descriptor indexing is. A set's range is in the mesh's extras rather than in
   `KHR_texture_transform` on each material's texture, as `KHR_mesh_quantization` suggests: a range
-  is the mesh's, the material library ([J65](history.md#j65)) replaces the glTF's materials, and the
+  is the mesh's, the material library ([J65](kanban/03-done/content-and-mods/p2-ft-j65-the-material-library.md)) replaces the glTF's materials, and the
   engine is the cooked GLB's reader; another viewer shows a set outside [0, 1] squeezed into it.
   [Rendering](rendering.md#texture-coordinate-sets)
 - **Texture coordinate sets by role, fetched by vertex pulling** (2026-11-27, the user's). A mesh
@@ -717,14 +717,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Manifest defines the art standards** (2026-11-27, the user's). Names, layout, scale and
   authoring rules are Manifest's [art standards](../../manifest/docs/art-standards.md); the engine
   supports the workflow and its test content follows them. [Roadmap J64 to
-  J67](roadmap.md#a-separate-track-the-art-standards-support)
+  J67](kanban/README.md#groups)
 - **Bindless textures, with descriptor indexing required** (2026-11-27, the user's). Every material
   texture is in one descriptor array, indexed by slot from the material buffer, so a program's slot
   count is not the descriptor layout's. Device choice refuses a device without descriptor indexing:
   of those today's 1.3 check accepts, that leaves out Intel's Broadwell on `hasvk`, and NVIDIA's own
   driver is unchecked ([devices](dense-geometry-and-ray-tracing.md#devices)); those limits are
   accepted. Raising the fixed slot count to sixteen, past the per-stage sampler minimum, was
-  rejected. [J68](history.md#j68)
+  rejected. [J68](kanban/03-done/geometry-and-ray-tracing/p2-ft-j68-bindless-textures.md)
 - **Clustered forward rendering** (2026-11-10). Lights are assigned to view-space clusters in
   compute, and every surface is shaded once in its own material program. There is no G-buffer:
   ambient occlusion reads the depth prepass's depth and normals instead. [Rendering](rendering.md)
@@ -1061,7 +1061,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A crash report stays on the machine until players outside development have the game**
   (2026-11-13). Each module's GNU build ID in the report, and an upload on the next start with the
   player's consent to an endpoint speaking Sentry's protocol, are the plan, not built
-  ([J11](roadmap.md#j11)). Crashpad and sentry-native are not used, since they would replace the
+  ([J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md)). Crashpad and sentry-native are not used, since they would replace the
   handler with minidumps, unless the frames and the log's tail prove not to be enough. [Runtime:
   core and platform](runtime.md)
 
@@ -1111,7 +1111,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   data), so the engine can ship with no editing tools if Blender covers what is needed. The engine
   reads, cooks, replays and controls what Blender exports; a need Blender cannot meet is raised before
   an engine tool is planned. [Characters](characters.md#authoring-in-blender),
-  [J74](history.md#j74)
+  [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)
 - **The engine is genre-neutral, and its examples are separate** (2026-11-15). Jettison provides
   capabilities for several kinds of game; a game's rules, content and policy are its own, and the
   engine's samples live in sample and test targets the engine cannot depend on. It supersedes older

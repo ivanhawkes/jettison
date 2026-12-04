@@ -424,8 +424,8 @@ for a frame of a game's world, such as its bodies with `--run "bodies on"`.
 
 - The shell gives scripts no sender: a game names its own through `Scripts().SendCommandsTo`
   ([scripts](scripts.md#who-a-scripts-commands-are-from)).
-- There is no prebuilt SDK, so a game builds the engine from source: [J18](roadmap.md#j18).
-- No reference view holds the ground sample's frames: [J28](history.md#j28).
+- There is no prebuilt SDK, so a game builds the engine from source: [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md).
+- No reference view holds the ground sample's frames: [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md).
 - The mods' scripts are the shell's, loaded beside the session's world, so a program that starts a
   session with no shell runs none of them.
 

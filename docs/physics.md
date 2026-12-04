@@ -133,7 +133,7 @@ shape (`DefineShape`). A mesh among its parts makes it a mesh, for static and ki
 
 `jettison_bake_collision <model> <collision file>` (`source/tools/collision`) bakes one from a glTF
 or GLB model, through the library function `Bake::CollisionShape`, which the cook
-([J37](history.md#j37)) calls for every model it cooks. It reads the model through `geometry`'s
+([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)) calls for every model it cooks. It reads the model through `geometry`'s
 reader (`Geometry::GltfFile`, [the cooked model](rendering.md#the-cooked-model)), so a buffer comes
 only from within the model's directory and every view and accessor is held to its buffer before it
 is read, and primitives that share their vertices read them once, as the reader counts them. It
@@ -797,7 +797,7 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 
 ## Limits and open work
 
-- Capacities tuned against real traffic: [J07](roadmap.md#j07).
+- Capacities tuned against real traffic: [J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md).
 - A drawn mesh node collides as one convex hull: the baker makes no convex decomposition, so a
   concave part needs `collision-` nodes ([a model's collision shape](#a-models-collision-shape)).
 - A sensor sees a character walking through it, the contact's speed the character's walk, and does

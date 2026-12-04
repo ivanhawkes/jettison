@@ -11,7 +11,7 @@ moves into Manifest, where future work builds a full game players can mod, and w
 space code. The space sample has served its purpose and is retired: what of it still tests something
 nothing else can (the reference frames, the smoke run, large-world precision, a few engine paths)
 is folded into neutral fixtures, and the rest goes, with whatever engine code only it used. The
-station traffic lanes wait for this ([roadmap](../roadmap.md#the-backlog)).
+station traffic lanes wait for this ([roadmap](../kanban/README.md#stages)).
 Done 2026-11-23, all eight slices; the inventory behind the plan was taken on Jettison `1a4ce2b` and
 Manifest `92c62a1`.
 

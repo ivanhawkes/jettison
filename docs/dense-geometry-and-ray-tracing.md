@@ -3,7 +3,7 @@
 The plan for meshlet levels of detail drawn by mesh shaders, an asset cook, geometry streaming and
 ray-traced shadows, ambient occlusion and reflections, with RTX Mega Geometry as an optional
 accelerator. Agreed with the user on 2026-11-25; J36 and J68 are built. Its stages are
-[J36 to J50 and J68](roadmap.md#a-separate-track-dense-geometry-and-ray-tracing) on the roadmap, a track
+[J36 to J50 and J68](kanban/README.md#groups) on the roadmap, a track
 scheduled apart from Manifest's queue until the user places it. The settled choices are also in
 [decisions](decisions.md#rendering), each linking back here; the research this plan replaces
 (the Nanite study of 2026-11-25) is folded into it.
@@ -45,7 +45,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Ray tracing (scope said Out) | In: ray queries on plain KHR acceleration structures, which lavapipe runs; Mega Geometry an accelerated path on NVIDIA |
 | Windows | Near the end of this development phase ([decisions](decisions.md#build-and-platform)); designed for Linux until then, every dependency chosen portable |
 | What justifies the work | Manifest content: ship and station kits, many instances, dense asteroid meshes (no terrain system) |
-| Anti-aliasing against a visibility buffer | Temporal AA, replacing MSAA in [J49](roadmap.md#j49) (decided 2026-11-25); the visibility buffer follows in J50 |
+| Anti-aliasing against a visibility buffer | Temporal AA, replacing MSAA in [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) (decided 2026-11-25); the visibility buffer follows in J50 |
 | Ray-traced effects | Sun shadows, local light shadows, ambient occlusion; reflections added at the art team's request |
 | Reflections | Sharp first, with no denoiser; glossy with a denoiser a later stage |
 | Devices without ray queries or mesh shaders | Keep today's paths as their fallback, kept under test |
@@ -68,19 +68,19 @@ devices before it was used ([what was checked](#facts-checked)).
 | Area | Today | What this plan changes |
 | --- | --- | --- |
 | Level-of-detail metric | `SelectLod` (`render/Culling.h`): a level is chosen when its error, projected, is within the threshold's pixels (`kDefaultLodThreshold = 1.0`, `IRenderer::SetLodThreshold`), kept across frames inside a hysteresis band ([rendering](rendering.md#collecting-and-culling)); the same rule Nanite applies per cluster | The same rule and threshold, per meshlet, on the GPU |
-| Levels of detail | Procedural shapes have five; a glTF model has its file's: a cooked file's levels, or one of error 0, with a warning naming the cook, for a file that was not cooked (`ModelGltf.cpp`) | The cook makes levels for every model ([J37](history.md#j37)) and a meshlet hierarchy ([J39](history.md#j39)) |
+| Levels of detail | Procedural shapes have five; a glTF model has its file's: a cooked file's levels, or one of error 0, with a warning naming the cook, for a file that was not cooked (`ModelGltf.cpp`) | The cook makes levels for every model ([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)) and a meshlet hierarchy ([J39](kanban/03-done/geometry-and-ray-tracing/p2-ft-j39-the-meshlet-hierarchy-and-page-file.md)) |
 | Model loading | glTF, cooked or not, read and parsed once at run time on the I/O worker by `geometry`'s `GltfFile` (`animation`'s `ModelFile`), and `render`'s geometry and `animation`'s rig made from that parse | The meshlet page file read beside the cooked GLB |
 | Vertex | One 108-byte `Vertex` for every mesh, with two joint and weight sets | Meshlet vertices in a compact static layout; skinned meshes keep the current vertex |
 | Culling | CPU, per draw, in double precision: frustum, horizon, `TooSmallToSee`, `CastsInto` per cascade | GPU culling per instance and per meshlet, camera-relative in float, which render space already is |
 | Drawing | `vkCmdDrawIndexed` per batch and primitive, front to back | Task and mesh shaders for meshlet models; the indexed path stays |
-| Occlusion | The horizon test against bodies only | Two-pass occlusion culling against a depth pyramid ([J41](roadmap.md#j41)) |
+| Occlusion | The horizon test against bodies only | Two-pass occlusion culling against a depth pyramid ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |
 | Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
-| Depth prepass | Kept and off by decision; on when ambient occlusion or outlines need it | Also on when a ray-traced effect is on, so rays are not traced for hidden fragments; measured in [J44](roadmap.md#j44) |
+| Depth prepass | Kept and off by decision; on when ambient occlusion or outlines need it | Also on when a ray-traced effect is on, so rays are not traced for hidden fragments; measured in [J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) |
 | Shadows | The sun's four 2048² cascades; no point or spot shadows | Ray-traced sun shadows and opt-in local shadows where the device has ray queries; cascades otherwise |
-| Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](roadmap.md#j46)) |
-| Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](roadmap.md#j47)); screen-space reflections stay out |
+| Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
+| Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
 | Assets | `jettison_pack` packs files as they are; textures made by import scripts (`scripts/import-planet-textures.sh`, `ktx create`) | `jettison_cook` cooks models and textures before packing |
-| Device | Vulkan 1.3, dynamic rendering and synchronization2 required; no optional features | Vulkan 1.4; one table of optional capabilities, each logged and overridable ([J36](history.md#j36)) |
+| Device | Vulkan 1.3, dynamic rendering and synchronization2 required; no optional features | Vulkan 1.4; one table of optional capabilities, each logged and overridable ([J36](kanban/03-done/geometry-and-ray-tracing/p2-ft-j36-vulkan-1-4-and-the-devices-features.md)) |
 | Shaders | `glslc --target-env=vulkan1.3`, with variants built by `jettison_compile_shader_variant` | Variants for mesh shaders and ray queries, from the same sources |
 
 ## Facts checked
@@ -101,7 +101,7 @@ Measured or read on 2026-11-25. Claims from the transcript that did not hold are
 The RTX 5070 Ti runs the user's local AI, and is drawn with only while that leaves it at least 40%
 of its memory (`scripts/lib/gpus.sh`). `vulkaninfo` does not print the
 cluster extension's properties, so the engine reads `maxVerticesPerCluster` and
-`maxTrianglesPerCluster` itself ([J36](history.md#j36)).
+`maxTrianglesPerCluster` itself ([J36](kanban/03-done/geometry-and-ray-tracing/p2-ft-j36-vulkan-1-4-and-the-devices-features.md)).
 
 No AMD device is at hand, so AMD's support is read from RADV's source (Mesa 26.3.1,
 `radv_physical_device.c` and `ac_gpu_info.c`, 2026-11-26), not a device. Mesh and task shaders
@@ -110,7 +110,7 @@ GFX10.3 too, and emulated on older chips only behind an experimental flag; 64-bi
 atomics are on every chip. An RX 5000 (RDNA 1) or older card therefore runs with neither meshlets
 nor ray tracing, as does an NVIDIA card before Turing.
 
-Descriptor indexing ([J68](history.md#j68)) is not among the core versions' required features: from
+Descriptor indexing ([J68](kanban/03-done/geometry-and-ray-tracing/p2-ft-j68-bindless-textures.md)) is not among the core versions' required features: from
 1.2 it is required only of a driver that also exposes `VK_EXT_descriptor_indexing` (the
 specification's feature requirements, read 2026-11-27). Mesa's drivers (main, 2026-11-27): RADV has
 it on every GCN and RDNA chip, NVK on every chip it gives 1.3 (Maxwell onwards), ANV on Skylake
@@ -145,7 +145,7 @@ NVIDIA's own driver is not checked: no source, and no device older than the 5060
   that extension is absent, and missing from the features 1.4 makes required.
   `shaderImageInt64Atomics` belongs to `VK_EXT_shader_image_atomic_int64`, promoted to no core
   version (the 1.4.363 headers; the specification's versions appendix). The 5060 Ti, lavapipe and
-  RADV have both, so the visibility buffer ([J50](roadmap.md#j50)) asks the capability table for
+  RADV have both, so the visibility buffer ([J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md)) asks the capability table for
   one, as any optional path does. Which form Unreal's Nanite needs was not checked: the transcript
   and a forum thread say the buffer form, unconfirmed in Epic's source.
 - **Vulkan 1.4** promotes push descriptors (required), `scalarBlockLayout` (required),
@@ -171,7 +171,7 @@ NVIDIA's own driver is not checked: no source, and no device older than the 5060
 | `nvpro_core2` | Apache-2.0 | The samples' framework; not a dependency |
 | NVIDIA RTX SDKs: NRD, RTXDI, RTXGI, RTXMG, Streamline | NVIDIA RTX SDKs licence | **Refused**: its section 4e forbids use that would put the SDK under an open-source licence. NRD is also HLSL only |
 | AMD FidelityFX SDK v2 | binary redistribution only | Refused: closed, Windows builds, no ray-tracing effects |
-| AMD FidelityFX SDK v1.1.4 | MIT | Shadow and reflection denoisers, SSSR and CACAO, with the GLSL its Vulkan backend compiles; the last v1 release. The denoisers are [J49](roadmap.md#j49)'s first candidate, as shader sources |
+| AMD FidelityFX SDK v1.1.4 | MIT | Shadow and reflection denoisers, SSSR and CACAO, with the GLSL its Vulkan backend compiles; the last v1 release. The denoisers are [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)'s first candidate, as shader sources |
 | AMD Capsaicin, HIP RT, DGF SDK | MIT or unclear | Not usable: DirectX 12 only, not Vulkan, and future hardware |
 
 NVIDIA's and FidelityFX 2's denoisers are refused for their licences. FidelityFX v1.1.4's are not:
@@ -208,7 +208,7 @@ names keep their own words where they are the API's: a CLAS is a cluster acceler
 
 `render` and `animation` sit above the Data tier, so each edge points down. The builder code
 (simplification, the hierarchy, compression) runs in the cook only; the runtime decodes. Physics
-reads the collision file the cook bakes ([J12](history.md#j12)), not `geometry`, so J12 asks nothing
+reads the collision file the cook bakes ([J12](kanban/03-done/simulation/p2-ft-j12-a-gltf-models-collision-mesh.md)), not `geometry`, so J12 asks nothing
 of `geometry`'s determinism. The cook links `ktx`, never `ktx_read` beside it
 (`source/external/CMakeLists.txt` says why).
 
@@ -275,14 +275,14 @@ flowchart LR
 - **The engine's own content** (`source/test/content`) is cooked by CMake into the build tree, as
   shaders are compiled, and the packs are made from that. The dense test meshes are generated at
   build time before the cook: displaced icospheres for asteroids and kit pieces for a station
-  ([J37](history.md#j37)).
+  ([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)).
 - **The engine and the game.** The tool, its formats and defaults are the engine's. The source
   tree's location, the game's `cook.yaml`, its content and how its source tree is versioned are the
   game's.
 
 **Built (J37c): one-shot mode.** `jettison_cook <source> <output>` (`source/tools/cook`, the
 library `Cook::CookTree`, `CookTree.h`, which documents the contract); the watch is
-below, the meshlet page file [J39](history.md#j39), the engine's own content cooked
+below, the meshlet page file [J39](kanban/03-done/geometry-and-ray-tracing/p2-ft-j39-the-meshlet-hierarchy-and-page-file.md), the engine's own content cooked
 at build time below. As built:
 
 - **Outputs.** A model (`.gltf`, `.glb`) becomes `.glb` through `Geometry::CookModel`, every one of
@@ -338,7 +338,7 @@ at build time below. As built:
 - **The record** is `cook-record.yaml` in the output, each source's key a 64-bit FNV-1a
   (`Core::Fnv1a64`, `HashCombine`) of its bytes, its references' paths and bytes, its settings
   layers' names and text, a model's material names with each library file a name finds under
-  `materials/` and its bytes ([J65](history.md#j65)), and `Cook::kCookVersion`. A copied file has
+  `materials/` and its bytes ([J65](kanban/03-done/content-and-mods/p2-ft-j65-the-material-library.md)), and `Cook::kCookVersion`. A copied file has
   no settings layers, so `cook.yaml` cooks again only what it applies to. A model whose bytes are
   unchanged is checked, without being parsed, against the files its record entry lists and the
   library files its material names, which the entry keeps as a list of its own, find now.
@@ -436,7 +436,7 @@ cook and holds none back. An editor's save, written to a temporary name and rena
 
 ### Device capabilities and paths
 
-[J36](history.md#j36) makes one table of what the device offers. Each optional path asks it, a
+[J36](kanban/03-done/geometry-and-ray-tracing/p2-ft-j36-vulkan-1-4-and-the-devices-features.md) makes one table of what the device offers. Each optional path asks it, a
 setting or flag can turn it off, and the log says why a path is off, as device choice logs a
 device's reasons now.
 
@@ -445,9 +445,9 @@ device's reasons now.
 | Meshlet drawing | `meshShader`, `taskShader`, `multiDrawIndirect`, `drawIndirectCount` | The indexed path with the cooked levels of detail |
 | Occlusion culling | The meshlet path, `samplerFilterMinmax` | Frustum and horizon culling |
 | Streaming | The meshlet path | The page file loaded whole |
-| Ray-traced effects | `accelerationStructure`, `rayQuery`, `bufferDeviceAddress` (descriptor indexing is required, [J68](history.md#j68)) | Cascades, no local shadows, screen-space AO, the environment cube |
+| Ray-traced effects | `accelerationStructure`, `rayQuery`, `bufferDeviceAddress` (descriptor indexing is required, [J68](kanban/03-done/geometry-and-ray-tracing/p2-ft-j68-bindless-textures.md)) | Cascades, no local shadows, screen-space AO, the environment cube |
 | Mega Geometry | `VK_NV_cluster_acceleration_structure` | Plain KHR bottom-level structures from one cooked level |
-| Visibility buffer and software raster | The meshlet path; `shaderBufferInt64Atomics` for a storage buffer, or `shaderImageInt64Atomics` for an R64 image, the form chosen in [J50](roadmap.md#j50) | The mesh shaders' hardware raster, as [J41](roadmap.md#j41) leaves it |
+| Visibility buffer and software raster | The meshlet path; `shaderBufferInt64Atomics` for a storage buffer, or `shaderImageInt64Atomics` for an R64 image, the form chosen in [J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md) | The mesh shaders' hardware raster, as [J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) leaves it |
 
 Lavapipe has every path but Mega Geometry, so the gate covers them. The fallback stays under test:
 reference views run with each path forced off. Older cards, the [devices](#devices) without mesh
@@ -494,7 +494,7 @@ flowchart TD
   read a frame in flight later, and stamps each page it used with the frame. The I/O worker reads
   the wanted pages, decodes them and uploads through a staging ring into a pool of fixed-size pages;
   the least recently used are evicted. Demand comes from every cut: the raster's, and with
-  [J48](roadmap.md#j48) the rays' as well, so geometry seen only in a reflection or a shadow is
+  [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md) the rays' as well, so geometry seen only in a reflection or a shadow is
   requested and kept like anything on screen. The coarsest levels are always loaded, so every model
   always draws something.
 
@@ -503,11 +503,11 @@ flowchart TD
 - **Acceleration structures.** A bottom-level structure per model, built once and compacted, from
   one of its cooked levels of detail: the coarsest within the cook's ray-tracing error. That level's
   vertices and indices stay loaded, for hit shading. It needs no meshlets, so ray tracing stands on
-  [J37](history.md#j37) alone. The
+  [J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md) alone. The
   TLAS is rebuilt every frame in render space, camera-relative, from instances within the
   ray-tracing range (off-screen casters included), as instance transforms already are. Bodies
   (planets) stay out of it: they are tested analytically, as spheres.
-- **Deforming meshes.** The characters track's deform pass ([J51](history.md#j51), [as built](rendering.md#the-deform-pass)) writes each
+- **Deforming meshes.** The characters track's deform pass ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md), [as built](rendering.md#the-deform-pass)) writes each
   animated instance's vertices, blend shapes then skinning, which the raster reads and its
   bottom-level structure is built from. An animated instance is ray traced at the level it is
   drawn at, not at its model's ray-tracing level, so one deformed buffer serves both. While that
@@ -522,23 +522,23 @@ flowchart TD
   rays ask only whether anything is hit, so they stop at the first
   (`gl_RayFlagsTerminateOnFirstHitEXT`). A reflection ray needs the nearest surface, which
   traversal order does not give, so it runs to the end and shades the committed hit. A transparent
-  surface's tinted shadow ([J24](roadmap.md#j24)) would bring the first any-hit work.
+  surface's tinted shadow ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md)) would bring the first any-hit work.
 - **Where rays are traced.** Inline ray queries in `lighting.glsl` and `shadows.glsl`, behind a
   `RAY_QUERY` variant, so the lit programs keep one lighting implementation. The ray-query code is
   kept out of the GLSL subset that builds as C++ for the render suite.
-- **Sun shadows** ([J44](roadmap.md#j44)): one ray towards the sun, hard-edged (the sun is small);
+- **Sun shadows** ([J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)): one ray towards the sun, hard-edged (the sun is small);
   a soft edge from its angular size waits for the denoiser. The cascades stay for devices without
   ray queries.
-- **Local shadows** ([J45](roadmap.md#j45)): a light's `castsShadows` opts it in, and at most
+- **Local shadows** ([J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)): a light's `castsShadows` opts it in, and at most
   `kShadowedLightsPerPixel` of a pixel's lights trace a ray, the nearest first, so the cost is
   bounded whatever a scene asks.
-- **Ambient occlusion** ([J46](roadmap.md#j46)): a few short rays a pixel, from the prepass's depth
+- **Ambient occlusion** ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)): a few short rays a pixel, from the prepass's depth
   and normals, in the existing pass, through its existing blur.
-- **Sharp reflections** ([J47](roadmap.md#j47)): one ray a pixel below a roughness cut-off. The hit
+- **Sharp reflections** ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)): one ray a pixel below a roughness cut-off. The hit
   is shaded from a bindless material table and the hit's vertices fetched by buffer address: the
   sun with a shadow ray, the environment and emission. Local lights at a hit are left out, because
   the light grid covers only the view. A miss, or a rougher surface, keeps the environment cube.
-- **Mega Geometry** ([J48](roadmap.md#j48)): a CLAS per loaded meshlet, built when its page arrives
+- **Mega Geometry** ([J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md)): a CLAS per loaded meshlet, built when its page arrives
   (CLAS cannot be cooked). A `meshlet-traverse` compute pass, ahead of the builds, walks each
   instance's hierarchy and writes two cuts: the raster's, which the task shaders then cull, and the
   rays', for every instance in the ray-tracing range with no frustum or occlusion test, since
@@ -550,10 +550,10 @@ flowchart TD
 
 ### Later, and conditional
 
-- **Temporal foundation** ([J49](roadmap.md#j49)): motion vectors, a frame history and a temporal
+- **Temporal foundation** ([J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)): motion vectors, a frame history and a temporal
   denoiser ([FidelityFX v1.1.4's](#libraries-samples-and-sdks) first), then glossy reflections and soft shadows on it. Temporal AA stands on the
   same history and replaces MSAA (decided 2026-11-25), so the engine keeps one anti-aliasing path.
-- **Visibility buffer and software raster** ([J50](roadmap.md#j50)), which temporal AA makes
+- **Visibility buffer and software raster** ([J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md)), which temporal AA makes
   possible: a 64-bit visibility buffer written by atomic max, which is order-independent, a
   material resolve, and a compute raster for triangles about a pixel across. A visibility buffer
   gives one sample a pixel, which is why it waits on the decision.
@@ -607,7 +607,7 @@ flowchart LR
 
 ### J36. Vulkan 1.4 and the device's capabilities
 
-Done 2026-11-27 ([history](history.md#j36)). The table is `Render::DeviceCapabilities` and the paths
+Done 2026-11-27 ([history](kanban/03-done/geometry-and-ray-tracing/p2-ft-j36-vulkan-1-4-and-the-devices-features.md)). The table is `Render::DeviceCapabilities` and the paths
 `Render::DevicePaths` (`render/src/vulkan/DeviceCapabilities.h`); the 5060 Ti's log was not checked.
 
 ### J37. The geometry module, the cook, and levels of detail for model files
@@ -634,7 +634,7 @@ Done 2026-11-27 ([history](history.md#j36)). The table is `Render::DeviceCapabil
 
 ### J39. The meshlet hierarchy, cooked, and its page file
 
-Done 2026-11-29 ([history](history.md#j39)), [the meshlet page file](rendering.md#the-meshlet-page-file)
+Done 2026-11-29 ([history](kanban/03-done/geometry-and-ray-tracing/p2-ft-j39-the-meshlet-hierarchy-and-page-file.md)), [the meshlet page file](rendering.md#the-meshlet-page-file)
 as built. The size, 128 vertices and 128 triangles, was chosen among the three by the cooked
 meshlets' fill on the CPU, since nothing draws them before J40, which times them.
 
@@ -648,7 +648,7 @@ meshlets' fill on the CPU, since nothing draws them before J40, which times them
 
 ### J40. GPU culling and mesh-shader drawing
 
-Done 2026-11-30 ([history](history.md#j40)), [culling meshlets](rendering.md#culling-meshlets) and
+Done 2026-11-30 ([history](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md)), [culling meshlets](rendering.md#culling-meshlets) and
 [drawing meshlets](rendering.md#drawing-meshlets) as built. The meshlet size, 128 vertices and 128
 triangles, stays: timed drawn, neither of the others was 15% faster
 ([the size](rendering.md#the-meshlet-page-file)).
@@ -697,7 +697,7 @@ triangles, stays: timed drawn, neither of the others was 15% faster
   stays within it, each share reported, and again with meshlets forced off; a scene whose fixed
   share passes the budget follows the [overflow order](#memory), each step logged; and many
   instances of the generated figure under a small budget deform coarser levels, then the farthest
-  draw at rest, each step logged and the total within the budget ([J51](history.md#j51)'s last
+  draw at rest, each step logged and the total within the budget ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)'s last
   criterion).
 
 ### J44. Ray-traced sun shadows
@@ -761,7 +761,7 @@ triangles, stays: timed drawn, neither of the others was 15% faster
 
 ### J68. Bindless textures
 
-Done 2026-11-27 ([history](history.md#j68)). The table is `MaterialCache`'s
+Done 2026-11-27 ([history](kanban/03-done/geometry-and-ray-tracing/p2-ft-j68-bindless-textures.md)). The table is `MaterialCache`'s
 ([rendering](rendering.md#the-texture-table)); the reason a device is refused is
 `DescriptorIndexingUnsuitable` (`render/src/vulkan/DeviceChoice.h`). No draw indexes it
 non-uniformly yet but the sixteen-slot fixture, `source/test/content/shaders/slots.frag`.
@@ -786,7 +786,7 @@ The benchmark prints them; the gate does not enforce them, as now.
 
 ### Memory
 
-One geometry budget, a setting ([J43](history.md#j43)), bounds what geometry holds on the GPU: the
+One geometry budget, a setting ([J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)), bounds what geometry holds on the GPU: the
 page pool, the loaded levels (indexed and ray-tracing), compacted bottom-level structures, CLAS,
 the TLAS and build scratch. `GetFrameStats` and the dev tools report each share. Its default, 1 GiB,
 is [measured](rendering.md#the-geometry-budget); the smoke test runs with a small one, so the gate
@@ -833,15 +833,15 @@ order, logging each step with the model's name:
 
 | Item | How |
 | --- | --- |
-| [J12](history.md#j12) | Built before it, with a baker of its own (`source/tools/collision`); the cook calls its library, `Bake::CollisionShape`, for every model, which reads the model through `geometry`'s reader. Physics reads only the baked file. |
-| [J13](history.md#j13) | Done: a scene's load waits on the model cache's prefetch, which streaming (J43) keeps when it changes the cache. |
-| [J18](roadmap.md#j18) | A new dependency and a new tool to install with the SDK. |
-| [J19](history.md#j19) | Cooked files are signed with the pack; nothing new. |
-| [J20](roadmap.md#j20) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
-| [J24](roadmap.md#j24) | Transparent draws stay out of the TLAS; its tinted shadow would be the first any-hit shader. |
-| [J25](roadmap.md#j25) | J46 changes how ambient occlusion samples, not whether it runs at half size. |
-| [J27](roadmap.md#j27) | Its level-of-detail row moves to J37. Point and spot shadows come with J45 on devices with ray queries; the fallback still has none. The cook's tangents unblock its normal-mapping row. The bodies' analytic shadow test is shared with its planets' shadows row. |
-| [J28](history.md#j28) | Its reference frames are recorded again as each path switches on. |
+| [J12](kanban/03-done/simulation/p2-ft-j12-a-gltf-models-collision-mesh.md) | Built before it, with a baker of its own (`source/tools/collision`); the cook calls its library, `Bake::CollisionShape`, for every model, which reads the model through `geometry`'s reader. Physics reads only the baked file. |
+| [J13](kanban/03-done/rendering/p2-ft-j13-a-scenes-models-asked-for-as-it-loads.md) | Done: a scene's load waits on the model cache's prefetch, which streaming (J43) keeps when it changes the cache. |
+| [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md) | A new dependency and a new tool to install with the SDK. |
+| [J19](kanban/03-done/content-and-mods/p2-ft-j19-a-pack-signed-as-a-whole.md) | Cooked files are signed with the pack; nothing new. |
+| [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
+| [J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stay out of the TLAS; its tinted shadow would be the first any-hit shader. |
+| [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changes how ambient occlusion samples, not whether it runs at half size. |
+| [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) | Its level-of-detail row moves to J37. Point and spot shadows come with J45 on devices with ray queries; the fallback still has none. The cook's tangents unblock its normal-mapping row. The bodies' analytic shadow test is shared with its planets' shadows row. |
+| [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its reference frames are recorded again as each path switches on. |
 | [Characters](characters.md) | J42 needs J51's deform pass; J59's hair is the first non-opaque ray-query geometry |
 
 ## Expected issues

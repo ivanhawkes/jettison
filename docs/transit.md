@@ -396,7 +396,7 @@ portals whose clearance is a slot, with components derived from `Transit::Slot` 
 - `Locate` must be a pure function of its arguments, the same every run: it is a definition, not
   state, and is not saved.
 - A passage with a carrier and no `Locate` throws when its step runs.
-- No roadmap item is open for transit.
+- No card is open for transit.
 
 ## Decisions
 
@@ -422,4 +422,4 @@ The settled choices are in [decisions](decisions.md#transit).
   saved. `Passages::Attach` and `Portals::Attach` call it.
 - Tests: `source/engine/transit/tests` (the `transit` suite).
 - History: the module came out of the space extraction, 2026-11-22; end speeds and the drift,
-  2026-11-28, for Manifest's L37 ([history](history.md)).
+  2026-11-28, for Manifest's L37 ([J89](kanban/03-done/simulation/p2-ft-j89-a-motion-profile-with-end-speeds.md))

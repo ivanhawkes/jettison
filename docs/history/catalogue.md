@@ -2,8 +2,8 @@
 
 The briefs the engine's systems were built to in phases 1 to 13 (2026-11-10 to 2026-11-14), each
 with what it became ("Filled in") and later notes dated where they were added. Entry numbers are the
-old roadmap's, which the [phases](phases.md) table, commits and older documents cite as "entry 3";
-the current backlog in the [roadmap](../roadmap.md) is numbered J01 to J29 instead. Each system's
+old roadmap's, which the [phases](../kanban/00-epics/foundation/p2-ep-ph00-the-first-plan-phases-0-to-13.md) table, commits and older documents cite as "entry 3";
+the current backlog in the [roadmap](../kanban/README.md) is numbered J01 to J29 instead. Each system's
 current design is in its feature document, listed in the [documentation index](../README.md).
 
 ## 1. Build, layout and packaging · phase 1
@@ -544,7 +544,7 @@ steps through a jump as through any frame; the stepper is not resynced, since th
 change.
 Left for later: the index kept from the simulation (9b), a jump in the simulation (9a), a jump's
 particles (10b), a destination prefetched before it is shown, and a body's look as data, all under
-[carried forward](../roadmap.md#the-backlog).
+[carried forward](../kanban/README.md#stages).
 
 ## 22. Physics · phase 7 · `engine/physics`
 
@@ -585,7 +585,7 @@ picks with the mouse.
 Left for later: overlap queries and casts that return every hit, compound shapes and a shape's
 offset in its body, collision filtering beyond static against moving, picking a paused world and
 picking under the cursor every frame, and docking as the engine's rather than the shell's, all under
-[carried forward](../roadmap.md#the-backlog).
+[carried forward](../kanban/README.md#stages).
 
 ## 23. UI · phase 8 · `engine/ui`
 
@@ -816,4 +816,4 @@ from the layout, with buggies carrying a docked ship's cargo across it in the si
 the ship until it has crossed (9e) ([architecture](../docks.md)). On 2026-11-21, for
 Manifest's W10, a ship flown in stops first at a point out along its pad's normal and flies straight
 down it from there, a stopgap for a ship that circled the point above its pad until the pad lapsed
-([carried forward](../roadmap.md#the-backlog)).
+([carried forward](../kanban/README.md#stages)).

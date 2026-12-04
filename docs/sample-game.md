@@ -152,7 +152,7 @@ integration](game-integration.md#checking-manifest-before-a-capability)).
 
 ## Limits and open work
 
-- The rover slides rather than grips: [J29](roadmap.md#j29).
+- The rover slides rather than grips: [J29](kanban/01-to-do/samples/p5-ft-j29-a-rover-that-grips.md).
 
 ## Source
 

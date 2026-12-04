@@ -474,7 +474,7 @@ the steps a frame ran:
 ## Limits and open work
 
 - Another thread's stack overflow goes unreported, and reports carry no build IDs, are sent nowhere
-  and have no minidump: [J11](roadmap.md#j11).
+  and have no minidump: [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md).
 - The shell fills only the user configuration layer. Defaults live in the code that reads each key;
   the console's variables are the devtools' ([console variables](ui.md#console-variables)).
 - `StringId` is used little so far; most of the engine still keys on strings.

@@ -1,0 +1,42 @@
+---
+title: 'Cinematics and grading leftovers'
+description: 'Camera blends, the grade shortcut, near field'
+date: '2026-11-25'
+author: Ivan Hawkes
+params:
+    completionDate: null
+    due: null
+    dependencies: null
+    references: null
+---
+
+What cinematics and grading still lack.
+
+<!--more-->
+
+## What remains
+
+- A camera blend that steers round an object rather than along a line; a rail is drawn to avoid it.
+- The grade blend's shortcut (`GradeBlend.cpp`): a scene's grade changed again mid-blend blends from
+  the one it was heading to. Each upload of a table also stalls a frame on the queue.
+- Depth of field's near field: a blurred surface before the focus spread over a sharp one behind it
+  (the `shortcut:` in `assets/shaders/depth_of_field.frag`); a transparent draw blurred by its own
+  depth; bloom taken from the blurred frame ([depth of
+  field](../../../rendering-effects.md#depth-of-field)).
+- What made the `depth-of-field` reference view differ from its reference by 3 pixels once, on the
+  first full run after it was captured (2026-12-03); it matched in the 19 runs since. It stays in
+  the
+  gate so the next difference can be caught: keep that run's frame, diff and log
+  (`build/clang-headless/frames/`), which the next run overwrites.
+
+## What exists
+
+Sequences of shots, fades, letterbox bars and named events
+(`source/engine/scene/include/jettison/scene/Sequence.h`); a colour grade as a 3D lookup table
+(`render/ColourGrade.h`), blended between two tables for a scene's change of one, with a sequence's
+own look mixed over them from a third; a shot's depth of field, an f-number and a focus drawn at
+half size in the post chain.
+
+**Feature doc:** [animation and cinematics](../../../animation.md); grading in [transparency,
+particles and
+post-processing](../../../rendering-effects.md).

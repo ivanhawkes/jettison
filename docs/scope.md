@@ -17,8 +17,8 @@ build every genre's features now: a capability marked Out is reassessed when a c
 
 | Verdict | Meaning | Example |
 | --- | --- | --- |
-| In | Built. Open work on it is a backlog item, linked | Physics, with shape offsets and compound shapes still open ([J07](roadmap.md#j07)) |
-| Open | Accepted but not built yet: a backlog item, linked | A shape offset in its body, and compound shapes ([J07](roadmap.md#j07)) |
+| In | Built. Open work on it is a backlog item, linked | Physics, with shape offsets and compound shapes still open ([J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md)) |
+| Open | Accepted but not built yet: a backlog item, linked | A shape offset in its body, and compound shapes ([J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md)) |
 | Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Pathfinding: A* over graphs, not over navigation meshes |
 | Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | A parallel scheduler of whole systems, until a profile shows a phase needs it |
 | Out | Not built | VR |
@@ -55,7 +55,7 @@ How: [scenes](scene.md).
 | Spatial queries | In | An octree per [frame](glossary.md#frame-coordinates) for nearest, in-range and in-volume queries, apart from Jolt's broadphase |
 | Frustum culling | In | Draws and lights outside the view are skipped |
 | Horizon culling | In | A large sphere hides what is behind it, and the test is cheap |
-| Occlusion culling | Open | Two passes against a depth pyramid, for station interiors and dense fields of instances ([J41](roadmap.md#j41)) |
+| Occlusion culling | Open | Two passes against a depth pyramid, for station interiors and dense fields of instances ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |
 | Orbit, chase and cockpit cameras | In | Camera rigs that follow their target exactly, in double precision |
 | Map camera | In | A logarithmic zoom over a reference plane, from close by to a whole system; the map screen is the game's |
 | Cinematic camera | In | A [sequence](animation.md) takes the camera from the rigs and hands it back |
@@ -83,13 +83,13 @@ How: [physics](physics.md).
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Rigid and static bodies | In | Jolt, in double precision and deterministic across builds |
-| Box, sphere, capsule, cylinder, convex hull, mesh | In | Shapes are definitions that bodies name, so a save holds no geometry; compound shapes are [J07](roadmap.md#j07) |
+| Box, sphere, capsule, cylinder, convex hull, mesh | In | Shapes are definitions that bodies name, so a save holds no geometry; compound shapes are [J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md) |
 | Contacts | In | Began and ended events, in entity order, for the simulation to read |
 | Sensors | In | Bodies that report overlaps and push nothing: zones, doors, gates |
 | Flight model | In | Thrust as accelerations, with an assist that holds a demanded velocity |
 | Rails and moving frames | In | The game's `FrameModel` moves a frame's bodies and gives its gravity |
 | Ray queries and picking | In | Jolt ray casts; picks against the snapshots, paused or not, and under the cursor each frame |
-| Character controller | In | Walking, steps, slopes and moving decks over Jolt's `CharacterVirtual`, in the simulation ([physics](physics.md#characters), [J56](history.md#j56)) |
+| Character controller | In | Walking, steps, slopes and moving decks over Jolt's `CharacterVirtual`, in the simulation ([physics](physics.md#characters), [J56](kanban/03-done/characters/p2-ft-j56-the-character-controller.md)) |
 | Ragdoll | Out | No consumer asks for characters that fall limp |
 | Water, wind | Out | No consumer has them; a game can apply its own forces |
 | Physical particles | Out | Particles are a render effect |
@@ -153,8 +153,8 @@ How: [files, packs and mods](files-and-mods.md).
 | [Packs](glossary.md#pack) | In | One file per package for shipping, each file its own zstd frame, so one is read alone |
 | [Mods](glossary.md#mod) | In | Mounts over the base that replace files by path and [patch](glossary.md#patch) definitions, scenes and stylesheets; a pack is hot-reloaded in development |
 | Resource manager | In | Typed handles, loads on the I/O worker, reference counts, hot reload in development builds |
-| Streaming | Reframed | Assets load when a scene is entered, behind a transition; not open-world streaming ([J13](history.md#j13)) |
-| Geometry streaming | In | A model's meshlet pages read as the view needs them, within a scene, under one geometry budget ([J43](history.md#j43)) |
+| Streaming | Reframed | Assets load when a scene is entered, behind a transition; not open-world streaming ([J13](kanban/03-done/rendering/p2-ft-j13-a-scenes-models-asked-for-as-it-loads.md)) |
+| Geometry streaming | In | A model's meshlet pages read as the view needs them, within a scene, under one geometry budget ([J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)) |
 | Zip archives | Reframed | Packs instead: a mod is a directory or a pack |
 | Signed packs | In | A pack signed as a whole and checked as it mounts, a mod's key pinned in the player's list ([signed packs](files-and-mods.md#signed-packs)) |
 | Storefront integration | Out | A game may integrate a storefront's SDK; the mounts stay storefront-agnostic so it can |
@@ -192,21 +192,21 @@ How: [rendering](rendering.md), and
 | --- | --- | --- |
 | Clustered forward on Vulkan | In | Material variety, lit transparency and MSAA without a G-buffer, on dynamic rendering and a declared pass list |
 | Deferred shading | Out | Clustered forward serves the same lights without a G-buffer |
-| Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, and subsurface as skin) as Blender exports them to glTF ([J74](history.md#j74)) |
+| Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, and subsurface as skin) as Blender exports them to glTF ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)) |
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
 | Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds |
 | Directional sun and its shadows | In | Cascaded shadow maps, stable under a moving camera |
-| Ray-traced shadows and ambient occlusion | Open | The sun's and opted-in local lights' shadows and ambient occlusion by ray queries where the device has them; cascades and screen-space occlusion stay the fallback ([J44](roadmap.md#j44) to [J46](roadmap.md#j46)) |
+| Ray-traced shadows and ambient occlusion | Open | The sun's and opted-in local lights' shadows and ambient occlusion by ray queries where the device has them; cascades and screen-space occlusion stay the fallback ([J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) to [J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
-| Reflections | In | Image-based lighting; ray-traced sharp reflections are open ([J47](roadmap.md#j47)); screen-space reflections are out, needing most of a G-buffer |
-| Anti-aliasing | In | MSAA on the HDR target today; temporal AA replaces it in [J49](roadmap.md#j49) ([decisions](decisions.md#rendering)) |
+| Reflections | In | Image-based lighting; ray-traced sharp reflections are open ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections are out, needing most of a G-buffer |
+| Anti-aliasing | In | MSAA on the HDR target today; temporal AA replaces it in [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) ([decisions](decisions.md#rendering)) |
 | Colour space | In | Linear workflow, HDR targets and an sRGB swapchain; expensive to retrofit |
 | Triplanar mapping | In | Surfaces without authored texture coordinates |
-| Textures | In | KTX 2 with Basis Universal or BC7 for shipping; stb_image for development; cube maps and arrays are [J27](roadmap.md#j27) |
+| Textures | In | KTX 2 with Basis Universal or BC7 for shipping; stb_image for development; cube maps and arrays are [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) |
 | Instancing and levels of detail | In | Draws that share a model, level and material become one instanced draw |
-| Meshlets and GPU-driven drawing | In | Models cooked into a meshlet hierarchy, culled on the GPU and drawn by mesh shaders, the indexed path the fallback ([J39](history.md#j39), [J40](history.md#j40)) |
-| Visibility buffer, software raster | Open | Temporal AA makes one sample a pixel enough ([J50](roadmap.md#j50)) |
+| Meshlets and GPU-driven drawing | In | Models cooked into a meshlet hierarchy, culled on the GPU and drawn by mesh shaders, the indexed path the fallback ([J39](kanban/03-done/geometry-and-ray-tracing/p2-ft-j39-the-meshlet-hierarchy-and-page-file.md), [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md)) |
+| Visibility buffer, software raster | Open | Temporal AA makes one sample a pixel enough ([J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md)) |
 | Virtual shadow maps | Out | Ray-traced sun shadows serve, with the cascades as the fallback |
 | Procedural geometry | In | Spheres, cubes and cube-spheres at levels of detail |
 | Debug draw | In | Lines, boxes and spheres in world space, for any system |
@@ -215,11 +215,11 @@ How: [rendering](rendering.md), and
 | Multiple texture coordinate sets | In | Up to eight a mesh, and eight colour sets, named by role and fetched by vertex pulling ([rendering](rendering.md#texture-coordinate-sets)) |
 | Surface types (sounds, decals) | Out | No consumer needs footsteps or decals |
 | Terrain, water | Out | No consumer has a walkable surface |
-| Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](history.md#j58b)) |
-| Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](roadmap.md#j59)); strands out |
+| Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
+| Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)); strands out |
 | Cloth | Out | No consumer asks for it |
 | Global illumination | Out | Image-based lighting and a sun serve the consumers' scenes |
-| Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run; RTX Mega Geometry on NVIDIA where present ([J42](roadmap.md#j42), [J48](roadmap.md#j48), [the plan](dense-geometry-and-ray-tracing.md)) |
+| Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run; RTX Mega Geometry on NVIDIA where present ([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
 | Video playback | Out | A screen in the world, if wanted, is a UI document drawn to a texture |
 | VR | Out | No consumer asks for it |
 
@@ -227,12 +227,12 @@ How: [rendering](rendering.md), and
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Transparency | In | Glass as thin tinted panes, sorted back to front; refraction waits for the frame behind ([J24](roadmap.md#j24)) |
+| Transparency | In | Glass as thin tinted panes, sorted back to front; refraction waits for the frame behind ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md)) |
 | Particles | In | Simulated and drawn on the GPU, with the transparent draws in the opaque pass |
-| Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](roadmap.md#j25) |
+| Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
 | Stencil masks, object IDs, outlines | In | Crisp outlines, and post-processing kept off masked areas |
-| Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](roadmap.md#j22)) |
+| Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 
 ## UI, input and localisation
 
@@ -240,11 +240,11 @@ How: [UI, input and localisation](ui.md).
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Game UI | In | RmlUi with data binding to presentation's snapshots, read through the VFS so a mod restyles it; its drawing is [J23](roadmap.md#j23) |
+| Game UI | In | RmlUi with data binding to presentation's snapshots, read through the VFS so a mod restyles it; its drawing is [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md) |
 | Dev tools and console | In | ImGui, with commands and console variables bound through reflection |
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads and joysticks named by device |
-| Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](roadmap.md#j15) |
-| Right-to-left and shaped scripts | Open | With the rest of localisation's open work ([J15](roadmap.md#j15)) |
+| Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |
+| Right-to-left and shaped scripts | Open | With the rest of localisation's open work ([J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md)) |
 | Screens, flows, the mod menu | Manifest | A game's |
 
 ## Audio
@@ -253,7 +253,7 @@ How: [audio](audio.md).
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision; more is [J21](roadmap.md#j21) |
+| Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision; more is [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) |
 | Sounds for simulation events | In | A game maps events to sounds as data |
 
 ## Animation and cinematics
@@ -266,20 +266,20 @@ How: [animation and cinematics](animation.md).
 | Skeletons | In | glTF skins for mechanical rigs |
 | Transform animation | In | Keyframed position, rotation and scale tracks on any scene entity |
 | Poses, forward kinematics | In | The hierarchy evaluation the sampler already does; not a public system |
-| Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](roadmap.md#j22)) |
-| ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; ozz's IK solvers are a reference for [J60](roadmap.md#j60) |
-| Tag-based animation control | In | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](history.md#j52d)) |
+| Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; ozz's IK solvers are a reference for [J60](kanban/01-to-do/characters/p6-ft-j60-two-bone-ik-and-look-at.md) |
+| Tag-based animation control | In | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) |
 | Animation authoring tools | Out | Shapes, rigs, clips, lip sync and wrinkle weights are made in Blender; the engine replays them (decided 2026-12-01) |
-| Blend shapes | In | glTF morph targets, driven by clips and by the game's code by name ([J52a](history.md#j52a)), and wrinkle maps weighted from them ([J52b](history.md#j52b)), and by tags ([J52d](history.md#j52d)); driven by lip sync still open ([J52](roadmap.md#j52), [characters](characters.md)) |
-| Cross-fades, layers | In | Local poses blended, a changed clip faded from the current pose, and layers by joint mask ([J53](history.md#j53)) |
-| Blend spaces | In | 1D and 2D blend spaces of the locomotion velocity, kept in step on sync markers at a rate matched to speed ([J54](history.md#j54), [J55](history.md#j55)) |
+| Blend shapes | In | glTF morph targets, driven by clips and by the game's code by name ([J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)), and wrinkle maps weighted from them ([J52b](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md)), and by tags ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)); driven by lip sync still open ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md), [characters](characters.md)) |
+| Cross-fades, layers | In | Local poses blended, a changed clip faded from the current pose, and layers by joint mask ([J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)) |
+| Blend spaces | In | 1D and 2D blend spaces of the locomotion velocity, kept in step on sync markers at a rate matched to speed ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md)) |
 | Root motion | Out | Animation never moves the simulation; locomotion plays in place, its rate matched to the controller's speed |
 | Animation state machines and graphs | Out | The game's code chooses what each layer plays |
-| Lip sync | Open | Authored in Blender as a clip of shape weights, replayed in step with the voice ([J52c](roadmap.md#j52)) |
-| Two-bone IK, look-at | Open | Later, after blend spaces ([J60](roadmap.md#j60)) |
+| Lip sync | Open | Authored in Blender as a clip of shape weights, replayed in step with the voice ([J52c](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)) |
+| Two-bone IK, look-at | Open | Later, after blend spaces ([J60](kanban/01-to-do/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Crowds of animated characters | Out | Each animated instance has its own vertices: dozens, not hundreds |
 
-More animation work is [J20](roadmap.md#j20).
+More animation work is [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md).
 
 ## Runtime: core and platform
 
@@ -292,13 +292,13 @@ How: [runtime: core and platform](runtime.md).
 | Core types | In | Generational handles, hashed string IDs, durable file writes, file locks, the engine's version |
 | Configuration | In | Layers of defaults, the user's file and the command line, by dotted key |
 | Paths | In | Saves, settings, logs and caches where the XDG specification puts them |
-| Crash handling | In | A report of the stack and the log's tail on a fatal signal; more is [J11](roadmap.md#j11) |
+| Crash handling | In | A report of the stack and the log's tail on a fatal signal; more is [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md) |
 | Linux | In | Wayland on the desktop, X11 for headless runs |
 | Windows | Deferred | Built near the end of this development phase (the user's, 2026-11-25); until then code is written for Linux with no design compromise made for Windows, and dependencies stay portable ([decisions](decisions.md#build-and-platform)) |
 | CPU baseline | In | x86-64 with AVX2, checked before any static initialiser runs ([decisions](decisions.md#build-and-platform)) |
 | Profiling | In | Tracy, compiled in on demand, with GPU zones per pass |
 | I/O worker | In | One thread reads and decodes assets, so loading does not stall the frame |
-| Work over threads | In part | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); whole systems side by side on their declared reads and writes wait for a profile ([J31](roadmap.md#j31)) |
+| Work over threads | In part | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); whole systems side by side on their declared reads and writes wait for a profile ([J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md)) |
 | Containers | Deferred | Standard containers until a profile names one |
 | Allocators | Deferred | Until a profile shows allocation in a hot path |
 | GPU memory | In | Vulkan Memory Allocator |
@@ -325,4 +325,4 @@ How: [build and gates](build-and-gates.md).
 | Unit tests | In | doctest with CTest, one suite per module |
 | Smoke test and reference frames | In | The render test on a GPU or lavapipe, judged on validation output and exit status; reference frames on lavapipe |
 | Engine package | In | A game builds the engine from source with `FetchContent` and links its CMake targets |
-| Prebuilt SDK | Open | An installed engine for `find_package` ([J18](roadmap.md#j18)) |
+| Prebuilt SDK | Open | An installed engine for `find_package` ([J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md)) |

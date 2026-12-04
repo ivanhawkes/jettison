@@ -112,7 +112,7 @@ and the generated face with its wrinkles at half its alpha. `blend-wrinkles` is 
 wrinkles debug view, whose weights a blended surface covers its alpha with as it does its light.
 
 A planet's air is not drawn over a transparent draw, as it is not over an opaque mesh
-([J27](roadmap.md#j27)).
+([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)).
 
 ### Refraction
 
@@ -601,20 +601,20 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
 ## Limits and open work
 
 - No soft particles, sorting within an emitter, or tinted transparent shadows:
-  [J24](roadmap.md#j24). Blended draws are sorted by their centres, not their surfaces, so two that
+  [J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md). Blended draws are sorted by their centres, not their surfaces, so two that
   interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency).
 - Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface
   is, not from where the light leaves the volume: [refraction](#refraction).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
-  not under a mask; ambient occlusion has no cheaper half-size mode: [J25](roadmap.md#j25).
+  not under a mask; ambient occlusion has no cheaper half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field gathers over each pixel's own circle, so a blurred surface before the focus does
   not spread over a sharp one behind it, and its silhouette stays hard; a transparent draw is blurred
   as the opaque surface behind it is, whose depth it has; bloom is taken from the frame before its
   blur: [depth of field](#depth-of-field).
-- The UI's filters, which want post targets in the output pass: [J23](roadmap.md#j23).
-- Rendering items not yet placed: [J27](roadmap.md#j27). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
+- The UI's filters, which want post targets in the output pass: [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
+- Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.
 
 ## Decisions

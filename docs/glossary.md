@@ -487,8 +487,9 @@ definition without copying it, and a patch may add to a list or take elements ou
 
 A label such as "9c": phase 9, lettered sub-phase c, one block of the engine's early development
 (phases 0 to 13, finished 2026-11-14). Code comments, commits and older documents use them. Each
-row, its work and its exit criterion are recorded in [history: phases](history/phases.md); a
-document links that row rather than citing the bare label.
+is a card, `ph09c` for "9c", with its work and its exit criterion, listed by [the first
+plan](kanban/00-epics/foundation/p2-ep-ph00-the-first-plan-phases-0-to-13.md); a document links
+that card rather than citing the bare label.
 
 ### Picking
 

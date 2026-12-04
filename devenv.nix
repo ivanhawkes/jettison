@@ -106,6 +106,8 @@
       ps.pillow
       ps.pytest
       ps.ipython
+      ps.jsonschema # scripts/kanban.py
+      ps.pyyaml # scripts/kanban.py
     ]);
   };
     

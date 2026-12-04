@@ -3,7 +3,7 @@
 The map of the engine: its layout, how its modules depend on each other, and the rules that are
 expensive to change later (the split between simulation and presentation, a frame's order, threads
 and lifetimes). Each feature has its own document ([Features](#features)). [Scope](scope.md) says
-what is in the engine, and the [roadmap](roadmap.md) what is still to build.
+what is in the engine, and the [roadmap](kanban/README.md) what is still to build.
 
 ## Responsibility boundary
 
@@ -360,7 +360,7 @@ module and touch no engine state:
 spreads its work over threads wherever a profile shows work done item by item (the user's, 2026-12-01:
 the development machine has many cores that are slow alone, and a game's CPU must not hold back a fast
 GPU). The workers serve loops inside a system; running whole systems side by side on their declared
-access is [J31](roadmap.md#j31).
+access is [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
 
 ## Lifetimes
 

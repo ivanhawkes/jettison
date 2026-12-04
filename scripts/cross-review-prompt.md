@@ -40,7 +40,7 @@ Read before judging:
 - `docs/coding-standards.md`, all of it. The simulation modules (`sim`, `spatial`, `physics`,
   `ai`, `transit`, `dock`, `script`, `math`) are deterministic: no wall clock, the engine's
   `Random`, no unordered iteration deciding an outcome, integer currency, `-ffp-contract=off`.
-- `docs/architecture.md`, and the roadmap row in `docs/roadmap.md` the change claims to serve.
+- `docs/architecture.md`, and the kanban card in `docs/kanban/` the change claims to serve.
 
 How to work:
 

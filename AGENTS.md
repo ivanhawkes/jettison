@@ -67,9 +67,11 @@ does not restate it.
 
 - **The index:** [docs/README.md](docs/README.md) lists every document with its purpose; terms
   are defined once, in the [glossary](docs/glossary.md).
-- **The work:** [roadmap](docs/roadmap.md): open work only, the current delivery and the backlog
-  in priority order, its items numbered from J01. Finished work moves to [history](docs/history.md) (an
-  index of `docs/history/`), and settled decisions are in [decisions](docs/decisions.md), by feature.
+- **The work:** the [kanban](docs/kanban/README.md): a card per item, numbered from J01, in stage
+  folders (`01-to-do`, `02-in-progress`, `03-done`, and `00-epics` for items built in steps) and a
+  folder per group of work; `scripts/kanban.py move` moves one. The records that are not tasks are
+  indexed in [history](docs/history.md), and settled decisions are in [decisions](docs/decisions.md),
+  by feature.
 - **The design:** [architecture](docs/architecture.md) for the overview (layout, module graph,
   simulation and presentation split, frame and tick order), then one document per feature
   (simulation, physics, rendering, ...; see the index), and [scope](docs/scope.md) (what is in and
@@ -172,6 +174,7 @@ nixpkgs#xorg.xwd nixpkgs#imagemagick nixpkgs#xdotool`.
 
 ## Writing
 
-- A phase or sub-phase updates its roadmap row (done, the date, what was built, the exit criterion
-  as met) and the documents it changed, in the same commit.
+- A piece of work moves its card to `03-done` with `scripts/kanban.py move`, records in it what was
+  built, what was decided and the exit criterion as met, and updates the documents it changed, in the
+  same commit.
 - Commit messages, comments and spelling follow the [coding standards](docs/coding-standards.md).

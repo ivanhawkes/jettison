@@ -1,0 +1,48 @@
+---
+title: 'Linux-only code for the Windows port'
+description: 'What a Windows build must replace'
+date: '2026-12-03'
+author: Ivan Hawkes
+params:
+    completionDate: null
+    due: null
+    dependencies: null
+    references: null
+---
+
+The Linux-only code a Windows build must replace, kept as a list as it lands.
+
+<!--more-->
+
+## What remains
+
+What a Windows build must replace, recorded as found (the user's, 2026-12-03), so the port near the
+phase's end starts from a list ([decisions](../../../decisions.md#build-and-platform)):
+
+- **`platform`, Linux by design:** crash handling (`Crash.cpp`: signals on an alternate stack,
+  `backtrace`, `/proc/self/maps` and `/proc/self/cmdline`, the symboliser by `fork`/`execv`), the
+  user's directories by XDG and the executable by `/proc/self/exe` (`Paths.cpp`), core pinning
+  (`Cores.cpp`, `pthread`), the CPU's description (`Cpu.cpp`) and the directory watcher (inotify,
+  `DirectoryWatcher.cpp`).
+- **Outside `platform`:**
+  - the VFS's files (`vfs/src/FileSystem.cpp`, `Pack.cpp`): POSIX `open`/`fstat`, `O_NONBLOCK` to
+    refuse a FIFO, and a file's identity by device, inode and change time in `Vfs::FileInfo`
+    (Windows has a volume serial and file ID, and no inode change time);
+  - `core`: atomic writes and their partial files (`File.cpp`, `getpid`, signals), the file lock
+    (`FileLock.cpp`, `flock`, glibc's `program_invocation_short_name`), `Log.cpp`, and the
+    assertion's debugger check by `/proc/self/status` (`Assert.cpp`; `IsDebuggerPresent` there);
+  - the default asset path by `/proc/self/exe` (`app/src/AppArguments.cpp`, behind `__linux__`,
+    falling back to `argv[0]`);
+  - the cook's signal handling (`source/tools/cook/main.cpp`).
+- **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
+  `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable
+  paths under `/proc`.
+- **Tools:** the gate, captures and reference frames run in bash under Xvfb on lavapipe
+  ([build and gates](../../../build-and-gates.md)).
+
+## Why
+
+Windows is built near the end of this phase, with no compromise for it before; each entry is kept
+current as Linux-only code lands, so nothing is found late.
+
+**Feature doc:** [build and gates](../../../build-and-gates.md).

@@ -108,8 +108,7 @@ struct RendererOptions
 
 	// Ambient occlusion, and bloom's strength (0 for none), until the dev tools change them. Without a
 	// word either way, ambient occlusion is on, except on a CPU device: it runs the depth prepass,
-	// which in the dressed orbit scene costs lavapipe 11 ms of a 50 ms budget (docs/history/phases.md,
-	// 10c).
+	// which in the dressed orbit scene costs lavapipe 11 ms of a 50 ms budget (phase 10c).
 	std::optional<bool> ambientOcclusion;
 	float bloom{0.04f};
 

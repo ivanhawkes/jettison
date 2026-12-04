@@ -321,7 +321,7 @@ without vertex tangents.
 
 A mesh in front of a body's air is not hazed by it, which is right for a structure in orbit and
 wrong for a vehicle in the air; and bodies are not sorted, which is wrong only where two bodies' air
-or rings overlap on screen ([J27](roadmap.md#j27)).
+or rings overlap on screen ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)).
 
 ### Materials and programs
 
@@ -440,7 +440,7 @@ with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
 over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
 smooths, not a smear, and an alpha flat across the pixel covered whole where it reaches the cutoff
 and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
-cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](roadmap.md#j49) replaces MSAA with temporal AA, which takes a dither
+cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
 in its place. The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes the same coverage, `precise`, so the two passes cover the same samples (the
 `hair-cards-prepass` view equals `hair-cards` to the byte, as it did on the 5060 Ti), and the
@@ -830,7 +830,7 @@ derivatives its quad takes are whole. The fade rides in the instance as the rang
 values it draws (`GpuInstance::fadeFrom` to `fadeIn`, [0, 1) whole), so instances of one batch fade
 apart, by meshlets and by the indexed path alike. The shadow pass has no
 fragment stage, so a fading draw's shadow is whole from its first frame. A temporal resolve
-([J49](roadmap.md#j49)) will smooth the dither once it exists.
+([J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)) will smooth the dither once it exists.
 
 The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
 the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on, with the depth
@@ -1084,8 +1084,8 @@ whose sets differ in number and order.
 The frame's first pass ([the frame](#the-frame)), in compute (`assets/shaders/deform.comp`), poses
 each skinned or morphed draw's vertices once for every pass after it, so the vertex stages do not skin: the
 cascades, the depth prepass and the opaque pass read one pose, and ray tracing's refits
-([J42](roadmap.md#j42)) will read it too. It is the characters track's
-([characters](characters.md#the-deform-pass)), where blend shapes join it ([J52](roadmap.md#j52)).
+([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) will read it too. It is the characters track's
+([characters](characters.md#the-deform-pass)), where blend shapes join it ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)).
 
 - **What it reads.** The draw's joint matrices, from the frame's skin palette, and its model's
   vertices (`Render::Vertex`) by their device address, `render/Mesh.h` asserting the offsets the
@@ -1095,7 +1095,7 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   morph targets (`SceneDrawCommand::morphed`) is morphed before it is skinned, as glTF has it, and
   one with no skin is deformed for its shapes alone, placed by its node as before. Its model's targets
   are read by vertex (`Render::MorphTargets`) and laid out on the device by target
-  ([J81c](history.md#j81c), `PackMorph`), after its sets in its stream buffer: a word saying where the
+  ([J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md), `PackMorph`), after its sets in its stream buffer: a word saying where the
   deltas start, each target's run's start and one past the last, then the deltas
   (`Render::MorphDelta`, a vertex and its position, normal and tangent deltas, ten words), each
   target's rising by vertex; a level's buffer holds its own vertices' deltas. The draw's weighed
@@ -1138,7 +1138,7 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   ignored as glTF has it, so a node scaled to nothing still draws what its joints place.
 - **Shaped for what reads it next.** A position is three floats at a 40-byte stride, which an
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
-  position, normal and tangent sit together, as hit shading ([J47](roadmap.md#j47)) fetches them; and nothing
+  position, normal and tangent sit together, as hit shading ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) fetches them; and nothing
   of the texture coordinate or colour sets is copied, since the indices are the model's
   ([decided](decisions.md#rendering)). Skinned and morphed draws stay on the indexed path ([drawing
   meshlets](#drawing-meshlets)).
@@ -1163,7 +1163,7 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   in flight (2026-11-29). A MetaHuman's head of 737 shapes deforms in 0.029 ms with none weighed and
   0.053 ms with forty ([its deform cost](characters.md#a-metahuman-from-its-dna)). Deforming a coarser level, and drawing the farthest at rest, are the
   geometry budget's steps ([memory](dense-geometry-and-ray-tracing.md#memory)), from
-  [J43](history.md#j43).
+  [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md).
 
 The `figures` reference view draws the ten, each a body and a head deformed by skins of their own
 and a visor its neck's node carries, at its own point in its clip.
@@ -1360,7 +1360,7 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   words), so one fetch serves a page and the GLB's streams alike ([texture coordinate
   sets](#texture-coordinate-sets)); its triangles are three local indices a byte each.
 - **Pages.** A part's meshlets fill pages in group order, a meshlet never split, each page decoding
-  to at most 128 KiB (`kMeshletPageBytes`), the pool page [J43](history.md#j43) streams into: for
+  to at most 128 KiB (`kMeshletPageBytes`), the pool page [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md) streams into: for
   each stream in turn, the page's vertices at its stride, then each meshlet's triangles, the whole
   padded to 4 bytes. Encoded, a page is a block for each stream (meshoptimizer's vertex codec) and a
   block for each meshlet's triangles (its meshlet codec), each after its size as a word and padded
@@ -1618,7 +1618,7 @@ came to.
   `--benchmark` count them (`FrameStats::deformedCoarser`, `deformedAtRest`). Where the fixed
   share passes the budget without the deformed vertices, every skinned draw is at rest, an error
   names what the share takes, logged as it comes to be, and the Renderer panel says by how much the
-  geometry is over. The order's ray-tracing steps come with [J42](roadmap.md#j42).
+  geometry is over. The order's ray-tracing steps come with [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md).
 
 **The default, measured** on the RTX 5060 Ti in Release (2026-11-30): the benchmark scene, the station
 kit in 10,000 rocks, holds at most 130.8 MiB of the 1 GiB, 128 of it the page pool reserved whole,
@@ -1943,18 +1943,18 @@ committed images.
 
 ## Limits and open work
 
-- Not yet placed, all in [J27](roadmap.md#j27): shadow tuning, and bodies' shadows past the shadow
+- Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): shadow tuning, and bodies' shadows past the shadow
   distance; a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
-- No spot or point light shadows; ray-traced ones are [J45](roadmap.md#j45), on devices with ray
+- No spot or point light shadows; ray-traced ones are [J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md), on devices with ray
   queries.
 - Meshlets, occlusion culling, streaming and ray tracing are planned in [dense geometry and ray
   tracing](dense-geometry-and-ray-tracing.md).
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
   `IRenderer` has no setter for them.
-- An acquire that finds the swapchain out of date twice has no test ([J16](roadmap.md#j16)).
-- Transparency and the post chain have their own open work ([J24](roadmap.md#j24),
-  [J25](roadmap.md#j25)).
+- An acquire that finds the swapchain out of date twice has no test ([J16](kanban/01-to-do/rendering/p3-ts-j16-a-test-of-an-acquire-out-of-date-twice.md)).
+- Transparency and the post chain have their own open work ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md),
+  [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md)).
 
 ## Decisions
 

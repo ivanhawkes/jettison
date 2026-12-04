@@ -27,7 +27,7 @@ relying on them after an upgrade.
 | Architectural decisions; a defect still open after a competent look | `gpt-6.2-astra` | medium to high |
 
 Prefer `gpt-6.2-sol` to `gpt-6.1-sol` unless the older model is wanted for a reason: a
-regression, or an independent opinion. Planning reviews (plans, roadmap tracks, design documents)
+regression, or an independent opinion. Planning reviews (plans, the kanban's tracks, design documents)
 run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo.
 
 - **Escalate on evidence.** Medium is the default, high a targeted round on a question medium could

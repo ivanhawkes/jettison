@@ -368,7 +368,7 @@ music off              # fades the music out over a second; "music on" fades it 
 
 ## Limits and open work
 
-- Doppler, a vehicle's own sounds and occlusion: [J21](roadmap.md#j21).
+- Doppler, a vehicle's own sounds and occlusion: [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md).
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - The voice bus has nothing on it yet.

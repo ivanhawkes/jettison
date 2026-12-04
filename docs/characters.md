@@ -7,7 +7,7 @@ The plan, agreed on 2026-11-25, for animated people:
 - skin, eyes and hair cards to shade them;
 - characters made with Epic's MetaHuman, animated in Blender, drawn as authored (added 2026-12-01, J76 to J81).
 
-It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, blend shapes' first, second and fourth steps, J52a, J52b and J52d, poses and layers, J53, and skin, J58a, are done ([J51](history.md#j51), [J56](history.md#j56), [J52a](history.md#j52a), [J52b](history.md#j52b), [J52d](history.md#j52d), [J53](history.md#j53), [J58a](history.md#j58a)); the rest is not started. The [roadmap](roadmap.md#a-separate-track-characters) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
+It is a track of its own, J51 to J60, scheduled apart from the backlog until the user places it. The deform pass with rigs of several meshes, J51, the character controller, J56, blend shapes' first, second and fourth steps, J52a, J52b and J52d, poses and layers, J53, and skin, J58a, are done ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md), [J56](kanban/03-done/characters/p2-ft-j56-the-character-controller.md), [J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md), [J52b](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md), [J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md), [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md), [J58a](kanban/03-done/characters/p2-ft-j58a-pre-integrated-skin.md)); the rest is not started. The [roadmap](kanban/README.md#groups) carries one row per stage. This document holds the decisions, the facts they rest on, the design, the stages and their exit criteria, and the risks.
 
 It began from a Gemini transcript. Every claim in it was checked against this repository, the glTF specification, the Blender exporter's source and the libraries' own repositories; [what was checked](#facts-checked) says which held.
 
@@ -23,7 +23,7 @@ It began from a Gemini transcript. Every claim in it was checked against this re
   - Two-bone IK and a look-at later.
 - **What it costs the core:**
   - No new runtime dependency, and no authoring tool: shapes, rigs, clips, lip sync and wrinkle data are made in Blender and replayed (decided 2026-12-01).
-  - One new compute pass, which [J42](roadmap.md#j42) was going to build anyway.
+  - One new compute pass, which [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) was going to build anyway.
   - The animation module's sampler grows from one clip to a blend of poses.
   - Physics gains a controller over Jolt's `CharacterVirtual`, which the pinned Jolt already ships.
 - **What stays as it is:**
@@ -55,7 +55,7 @@ The user's answers in the planning interview, 2026-11-25:
 | Shape-key names | ARKit's 52 names for faces |
 | Character controller | The engine's, in physics, in this track |
 | ozz-animation | Not adopted; the engine's sampler is extended |
-| When | After the cook ([J37](history.md#j37)), before or beside J42 |
+| When | After the cook ([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)), before or beside J42 |
 
 **Revised on 2026-12-01, the user's.** Animation is authored in Blender and the engine replays it:
 lip sync is a Blender-authored clip played with the voice, not something the cook makes, and the engine
@@ -63,7 +63,7 @@ builds no tool that makes animation. What plays is chosen by tags through a cont
 ([tag-based control](#tag-based-control)). Faces gain wrinkle maps ([wrinkle maps](#wrinkle-maps)). The
 planning for both is under J52, which is now four steps, and J57 is folded into it
 ([stages](#stages)). The engine also shades the principled BSDF Blender authors
-([J74](history.md#j74)), which skin and wrinkles stand on.
+([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)), which skin and wrinkles stand on.
 
 **Added later on 2026-12-01, the user's.** The engine aims for a MetaHuman-compatible path: people made
 with Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
@@ -75,15 +75,15 @@ had been going to replay only what Blender baked.
 
 | Part | Today | Where |
 | --- | --- | --- |
-| Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](history.md#j51)) | `animation/Rig.h`, `RigLoader.cpp` |
+| Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
-| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](history.md#j52a)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](history.md#j52b)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
-| Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint and shape mask (`AnimationLayersComponent`), blended as local poses ([J53](history.md#j53)); clips, layers and shapes chosen by tags through a control file ([J52d](history.md#j52d)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
-| Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](history.md#j51)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
-| Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](history.md#j54)) | `animation/Clip.h`, `animation/Rig.h` |
-| Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](history.md#j74)) and pre-integrated skin ([J58a](history.md#j58a)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
-| Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](history.md#j56)) | [physics](physics.md#characters), `physics/Character.h` |
-| Control rigs | A MetaHuman's rigs, cooked beside its model, loaded with it and driven each frame by Epic's RigLogic from the controls its clips key, its tags' rules and the game set, and its joints' rotations, at the level drawn, into its joints, shape weights and wrinkle regions ([J81a](history.md#j81a), [J81b](history.md#j81b), [J81f](history.md#j81f)) | `animation/ControlRig.h`, `animation/Playback.h` (`PoseRig`), [RigLogic in the engine](#riglogic-in-the-engine) |
+| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
+| Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint and shape mask (`AnimationLayersComponent`), blended as local poses ([J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)); clips, layers and shapes chosen by tags through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
+| Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
+| Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md)) | `animation/Clip.h`, `animation/Rig.h` |
+| Materials | glTF metallic-roughness and materials as data, the principled BSDF's lobes ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)) and pre-integrated skin ([J58a](kanban/03-done/characters/p2-ft-j58a-pre-integrated-skin.md)); no alpha test; transparent draws cast no shadow | [rendering](rendering.md) |
+| Characters in physics | A body of kind `Character`, walked over Jolt's `CharacterVirtual` ([J56](kanban/03-done/characters/p2-ft-j56-the-character-controller.md)) | [physics](physics.md#characters), `physics/Character.h` |
+| Control rigs | A MetaHuman's rigs, cooked beside its model, loaded with it and driven each frame by Epic's RigLogic from the controls its clips key, its tags' rules and the game set, and its joints' rotations, at the level drawn, into its joints, shape weights and wrinkle regions ([J81a](kanban/03-done/characters/p2-ft-j81a-riglogic-evaluates-a-cooked-rig.md), [J81b](kanban/03-done/characters/p2-ft-j81b-a-character-driven-by-its-controls.md), [J81f](kanban/03-done/characters/p2-ft-j81f-rig-inputs-from-the-frame.md)) | `animation/ControlRig.h`, `animation/Playback.h` (`PoseRig`), [RigLogic in the engine](#riglogic-in-the-engine) |
 
 ## Facts checked
 
@@ -143,14 +143,14 @@ flowchart LR
 
 ### Rigs with several meshes
 
-A model may have several mesh nodes, each with its own skin or none, sharing one node hierarchy and one set of clips. Shape weights are addressed by name across the model, so `eyeBlinkLeft` set once moves the face mesh and the eyelashes alike; a mesh without the name ignores it. Each mesh node is a draw of its own, placed by its node and posed by its own skin, and a mesh two nodes draw is one model they share (built in [J51](history.md#j51): [models](rendering.md#models-and-textures)).
+A model may have several mesh nodes, each with its own skin or none, sharing one node hierarchy and one set of clips. Shape weights are addressed by name across the model, so `eyeBlinkLeft` set once moves the face mesh and the eyelashes alike; a mesh without the name ignores it. Each mesh node is a draw of its own, placed by its node and posed by its own skin, and a mesh two nodes draw is one model they share (built in [J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md): [models](rendering.md#models-and-textures)).
 
 ### Blend shapes
 
 - **Read.** The cooked reader takes each primitive's targets (positions, normals, tangents), sparse or not, the default weights and `targetNames`. A node's own `weights` override its mesh's, so two nodes sharing one mesh keep their own authored shapes; weights are held per mesh node, and an animation's weights channel moves its own node's. A model whose targets have no names gets `0`, `1` and so on, with a warning.
 - **Cooked.** The cook remaps the targets with the vertices whenever it reorders them (vertex cache and fetch optimisation), keeps them on every level of detail (`meshopt_simplify` keeps a subset of the original vertices, so their deltas carry over), quantises them as `KHR_mesh_quantization` allows, and makes tangent deltas by running MikkTSpace on each target's shape and subtracting the base's, both over the base's vertices as they are, a vertex MikkTSpace would split on the shape alone taking the first. As built (J52a): position deltas stay float, since 16 bits would need a dequantising scale only a node's transform carries, which a skinned mesh's glTF ignores; normal and tangent deltas are 16 bits where every one is within [-1, 1], float otherwise ([the cooked model](rendering.md#the-cooked-model)).
-- **Stored sparse, read by the shapes weighed.** Shapes touch few vertices (a blink, a jaw). As built in J52a, the model's deltas were laid out by vertex, each vertex's list read whole, so a draw cost every delta whatever it weighed. Since [J81c](history.md#j81c) they are laid out by shape on the device, each shape's sorted by vertex, and a draw's weighed shapes, those of a weight not 0, ride in the frame's skin palette after its joints, so the pass reads only their deltas and binds nothing new; a workgroup adds them to its vertices in shared memory a shape at a time, in shape order, so it needs no atomics and its sums are the same every run ([the deform pass](rendering.md#the-deform-pass)).
-- **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override the layers' value for that name while set ([J53](history.md#j53)), and the console's `shape` line sets one ([animation](animation.md#a-gltf-models-rig)).
+- **Stored sparse, read by the shapes weighed.** Shapes touch few vertices (a blink, a jaw). As built in J52a, the model's deltas were laid out by vertex, each vertex's list read whole, so a draw cost every delta whatever it weighed. Since [J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md) they are laid out by shape on the device, each shape's sorted by vertex, and a draw's weighed shapes, those of a weight not 0, ride in the frame's skin palette after its joints, so the pass reads only their deltas and binds nothing new; a workgroup adds them to its vertices in shared memory a shape at a time, in shape order, so it needs no atomics and its sums are the same every run ([the deform pass](rendering.md#the-deform-pass)).
+- **Weights.** A weights channel becomes one scalar track per shape, so `Sample` serves it as it serves the others (a value in `x`). A clip, a lip-sync clip and the game's code all write weights. The game's, through a `ShapeWeightsComponent` keyed by name, override the layers' value for that name while set ([J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)), and the console's `shape` line sets one ([animation](animation.md#a-gltf-models-rig)).
 - **Bounds.** A skinned draw is never culled, as today. A morphed draw that is not skinned has its bounds made each frame from its current weights: the rest bounds widened by each shape's longest position delta times the absolute value of its weight. That holds for any weight, negative or above one, which glTF does not forbid and cubic tracks overshoot to. As built (J52a), the longest delta is measured from the deltas as the model reads them, not taken from the min and max glTF requires of a `POSITION` target, which a file need not have right.
 
 ### Wrinkle maps
@@ -175,7 +175,7 @@ on its own.
   by specialisation constant, as each lobe is, since the skin program is J58's, which is to take it
   over: [program variants](rendering.md#program-variants)):
   1. **Tangent-space normal mapping** in the lit programs, with the vertex's tangent and its sign
-     (built, [J74a](history.md#j74a), [normal maps](rendering.md#normal-maps)); the deform pass writes
+     (built, [J74a](kanban/03-done/rendering/p2-ft-j74a-normal-mapping-in-mesh.md), [normal maps](rendering.md#normal-maps)); the deform pass writes
      skinned tangents as it does normals and morphed ones too ([J52a](#j52-blend-shapes)'s tangent
      deltas).
   2. **The wrinkle maps** as two-channel normal textures (BC5, the third component rebuilt), each
@@ -195,7 +195,7 @@ on its own.
      is widened by the blended normal's variance (Toksvig, or the slope maps' own mip variance).
   8. **Every pass that shades normals reads them**: the opaque pass, and the prepass where it writes
      normals; the cascades do not. Faces are skinned and stay on the indexed path
-     ([J40](history.md#j40)), so no meshlet variant is needed.
+     ([J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md)), so no meshlet variant is needed.
   9. **Cost on faces alone**: two to three normal fetches and one to four mask fetches more a pixel,
      paid only by the `WRINKLES` variant.
   10. **Debug views**: the region weights and the blended wrinkle weight as colours.
@@ -271,7 +271,7 @@ game's code can still drive a layer directly.
 - **Tags.** An `AnimationTagsComponent` holds an entity's tags, dotted names held as string ids
   (`face.mood.angry`, `speech`, `body.seated`); a query for `face.mood` matches every tag under
   it. Game code sets them through the component, scripts through the script API, a sequence by a
-  track that holds a tag over a span ([J22](roadmap.md#j22)), a clip event for a time it names, and a
+  track that holds a tag over a span ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)), a clip event for a time it names, and a
   dialogue line while its voice plays (`speech` and the line's own tag).
 - **The control file** (`.control.yaml`, a resource, hot-reloaded) is a list of rules in order.
   Each has a condition (`all`, `any` and `none` of tags) and what it does while it holds: play a
@@ -312,7 +312,7 @@ game's code can still drive a layer directly.
     (`tags: [{role, tag, start, end}]`), held while the sequence's time is in the span and held again
     each frame, so a player removed by anything lets its tags go on the next update; and by a model's
     clip events, `hold:<tag>` and `release:<tag>` (J54, [clip events](animation.md#clip-events)).
-    Scripts and voices do not set tags yet ([roadmap](roadmap.md#j52)).
+    Scripts and voices do not set tags yet ([roadmap](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)).
 
 ### Authoring in Blender
 
@@ -363,11 +363,11 @@ body, skeleton, weights, face rig and its shapes; Blender is where it is animate
 Blender](#authoring-in-blender)); the engine reads the result and replays it, as it does any character.
 
 - **What already fits.** A MetaHuman is several meshes (body, face, teeth, eyes, lashes) on one
-  skeleton ([J51](history.md#j51)); its vertices take up to twelve joints, of which the cooked vertex
+  skeleton ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)); its vertices take up to twelve joints, of which the cooked vertex
   holds the eight heaviest ([a MetaHuman from its DNA](#a-metahuman-from-its-dna));
-  its corrective shapes are morph targets ([J52a](history.md#j52a)); its wrinkle maps and masks are what
+  its corrective shapes are morph targets ([J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); its wrinkle maps and masks are what
   [wrinkle maps](#wrinkle-maps) were modelled on; its skin, cavity and roughness maps are principled
-  BSDF inputs ([J74](history.md#j74)); its hair, brows and lashes come as cards at its lower levels,
+  BSDF inputs ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)); its hair, brows and lashes come as cards at its lower levels,
   which [J59](#j59-hair-cards-and-alpha-tested-materials) draws.
 - **RigLogic in the engine** ([J81](#j81-riglogic-and-dna-in-the-engine)). MetaHuman's rig, described
   by a head and a body DNA file, turns about 250 controls into joints, corrective shapes and wrinkle
@@ -390,7 +390,7 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
   the repository: Epic's terms allow a MetaHuman in another engine since UE 5.6, but the test content
   stays generated, so a MetaHuman is checked outside the gate, as Mega Geometry is.
-- **Open, the user's** ([waiting on you](roadmap.md#waiting-on-you)): how a MetaHuman's controls are
+- **Open, the user's** ([waiting on you](kanban/README.md#waiting-on-the-user)): how a MetaHuman's controls are
   keyed in Blender: an add-on that evaluates the rig there (Poly Hammer's DNA add-on is built on
   OpenRigLogic), or a performance captured with MetaHuman Animator in Unreal and edited in Blender. It decides where
   [J52c](#j52c-lip-sync-replayed-with-the-voice)'s lip sync is made.
@@ -478,7 +478,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   skinned alone, 0.038 ms for one and 0.131 ms for four; with a shape weighed (`jaw_open` at 1),
   0.717 ms for one and 2.290 ms for four, the frame 1.61 ms and 3.92 ms. The model holds 116 MB on the
   GPU, its vertices and its 2.2 million deltas, once for every instance; each instance's deformed
-  vertices hold 10 MiB (two frames in flight). Since [J81c](history.md#j81c) the pass reads only the
+  vertices hold 10 MiB (two frames in flight). Since [J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md) the pass reads only the
   weighed shapes' deltas; measured again on 2026-12-03, the camera nearer (`render_test --offscreen
   --gpu 5060 --window 1920x1080 --benchmark 300`; four Bettys 0.4 m apart, 257,174 vertices
   deformed), before and after:
@@ -492,7 +492,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   - The shapes' cost was their deltas', not their weights': the pass read every delta of a vertex
     (`Render::MorphTargets`, by vertex) to weigh it, so one shape weighed cost what all 737 do,
     0.68 ms a head, where skinning costs 0.04 ms. A MetaHuman under RigLogic weighs a few dozen at
-    once, so [J81c](history.md#j81c) laid the deltas out by target on the device and reads the weighed
+    once, so [J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md) laid the deltas out by target on the device and reads the weighed
     ones alone: 0.053 ms a head for forty shapes.
   - Dense, the head's targets would hold 54 million deltas in the cooked file (positions and the
     tangents the cook makes), past the reader's limit; a cooked target is sparse where that holds less,
@@ -659,11 +659,11 @@ controls.
 
 ### The deform pass
 
-One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](roadmap.md#j52)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](roadmap.md#j42) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. Both parts are built ([J51](history.md#j51), [J52a](history.md#j52a)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
+One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. Both parts are built ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md), [J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
 
 ### Poses, cross-fades and layers
 
-Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`.
+Built in [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md), in `animation/Pose.h` and `animation/Playback.h`.
 
 - **A pose** (`Animation::Pose`) is each node's local translation, rotation and scale, with the model's shape weights, and for each value a cover: 1 where the pose's clips move it, 0 where the rest holds. Sampling a clip writes a pose (`Rig::SampleClip`); joint matrices, shape weights and wrinkle region weights are made from the final pose once (`Rig::MeshPoses`), so the region weights follow the blended shapes and their channels.
 - **Blending** (`BlendPoses`) is a weighted sum, normalised. Each value is summed at its pose's weight times its cover, so a pose that does not move a value leaves it to the others. Rotations are summed after each is turned into the hemisphere of the rotation weighed heaviest there, then normalised. The poses are summed from the heaviest, an exact tie in weight going to the pose with the lower place in its list (a fade's: what it fades from first; a blend space's: its file's order), which is fixed. So the result is the same to the bit whatever order the poses are given in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, which nothing checks a blend space's samples for: its author keeps its clips' joints within it.
@@ -673,7 +673,7 @@ Built in [J53](history.md#j53), in `animation/Pose.h` and `animation/Playback.h`
 
 ### Sync markers and clip speed
 
-The markers and the velocity as built in [J54](history.md#j54); a blend's sync, rate and events as built in [J55](history.md#j55), in `Animation::PosePlayer` (`animation/Playback.h`).
+The markers and the velocity as built in [J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md); a blend's sync, rate and events as built in [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md), in `Animation::PosePlayer` (`animation/Playback.h`).
 
 - **Markers** are clip events of a kind the engine knows: `foot.left` and `foot.right` (`Animation::kLeftFootEvent`). Blender's exporter writes no marker, so the cook finds them (`Animation::FindStride`): it samples each clip 120 times a second as a cycle, its end its start, and follows the foot joints its settings name (`feet: {left, right}`, Blender's `foot.L` and `foot.R` by default). A foot is planted while it is within a tenth of its rise above its lowest, and lands as it is first planted; a foot that rises less than 2 cm does not step. The cook writes the landings as the clip's events in the cooked GLB's extras, beside those authored in Blender ([clip events](animation.md#clip-events)); a clip whose own events name a foot's marker keeps them, and is given none found for that foot.
 - **Velocity.** The cook measures each such clip's ground velocity on the model's axes: the planted feet's travel back over the middle half of each contact, where neither landing nor lifting moves it, plus how far each foot ends from where it began, over the clip's length, so a clip played in place and one that moves its root give the same; walking forward and strafing are different vectors at one speed. It writes it beside the markers, read as `Animation::Clip::velocity`; an action's own `velocity` custom property stands over it.
@@ -683,7 +683,7 @@ The markers and the velocity as built in [J54](history.md#j54); a blend's sync, 
 
 ### Blend spaces
 
-As built in [J55](history.md#j55), in `animation/BlendSpace.h` and `animation/Playback.h`; how one is played is in [sync markers and clip speed](#sync-markers-and-clip-speed), and why it takes this shape in [decisions](decisions.md#animation-and-cinematics).
+As built in [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md), in `animation/BlendSpace.h` and `animation/Playback.h`; how one is played is in [sync markers and clip speed](#sync-markers-and-clip-speed), and why it takes this shape in [decisions](decisions.md#animation-and-cinematics).
 
 - **A file**, `animations/<name>.blendspace.yaml` (`Animation::BlendSpace`, its format in `animation/BlendSpace.h`), read through the resource manager and reloaded as a control file is. It names one or two axes, each the locomotion velocity's `speed` or one of its parts, `x`, `y` and `z`, on the model's axes (forward +Z, as glTF faces), and samples, each a clip, by name on whatever rig plays it, at a point. Clips are placed at their own velocities, as the cook finds them, so the blend moves at the velocity asked.
 - **Played** by a player in place of its clip (`AnimationPlayerComponent::blendSpace`): the entity's own, a game's layer, or a control file's rule's (`blend`), each a change of it cross-fading as a clip's does. Its velocity is the entity's `Animation::LocomotionComponent`, presentation's, which the game sets each frame from the controller's locomotion velocity ([the character controller](#the-character-controller)) turned into the model's axes; the console's `locomotion <entity> <x> <y> <z> | off` sets it. The scene update loads each blend space named before the rigs are posed on the worker pool.
@@ -694,7 +694,7 @@ As built in [J55](history.md#j55), in `animation/BlendSpace.h` and `animation/Pl
 
 - **Authored in Blender** (decided 2026-12-01): a line's lip sync is a clip of ARKit-named shape weights, keyed by hand or baked from a tool the artist runs ([authoring in Blender](#authoring-in-blender)), exported with the face or as a clip file beside the line's audio. The engine makes none.
 - **Found.** A dialogue line names its audio and its lip-sync clip; a line with none plays its voice with the face at rest.
-- **Played** on the speech layer, masked to the mouth's shapes, through the control file's voice rule ([tag-based control](#tag-based-control)). The clip's time follows the voice's play position, which audio reports ([J21](roadmap.md#j21)), so a voice that starts late or stalls keeps the mouth with it.
+- **Played** on the speech layer, masked to the mouth's shapes, through the control file's voice rule ([tag-based control](#tag-based-control)). The clip's time follows the voice's play position, which audio reports ([J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md)), so a voice that starts late or stalls keeps the mouth with it.
 
 ### Skin, eyes and hair
 
@@ -702,9 +702,9 @@ As built in [J55](history.md#j55), in `animation/BlendSpace.h` and `animation/Pl
 - **Eyes** are `mesh`'s `eye` variant, built to MetaHuman's eyeball (J58b): the iris read through the cornea by parallax, its limbal ring, the sclera's skin and the wet specular; the eye occlusion and the tear line over it are glTF `BLEND` materials, drawn blended ([eyes](rendering.md#eyes)).
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
-  - alpha to coverage under MSAA until [J49](roadmap.md#j49) replaces MSAA, then a dither that temporal AA resolves;
+  - alpha to coverage under MSAA until [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) replaces MSAA, then a dither that temporal AA resolves;
   - for ray queries, hair's geometry is flagged non-opaque, and the query loop tests each candidate's alpha and confirms or skips it. No any-hit shader is needed with ray queries.
-- **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](history.md#j40) has it.
+- **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) has it.
 
 ### The character controller
 
@@ -716,7 +716,7 @@ As built in [J55](history.md#j55), in `animation/BlendSpace.h` and `animation/Pl
 - standing on a moving body, such as a ship's deck or a turning platform, carried by the ground's velocity, which Jolt reports at the contact (`GetGroundVelocity`); a [local frame](glossary.md#local-frame) translates and does not rotate, so rotation comes from the body.
 - a **locomotion velocity**: its velocity minus the ground's, in the character's frame, published in the snapshot. A passenger standing still on a turning deck has none, though it moves through the frame, so the blend space plays its idle.
 
-Its state is saved and replayed with the simulation's. The game decides what makes it move; the blend space reads its locomotion velocity and ground state. As built ([J56](history.md#j56)), the locomotion velocity is how it moved over the ground rather than what it was asked, so a character walking into a wall plays its idle too; the controller's design is in [physics](physics.md#characters).
+Its state is saved and replayed with the simulation's. The game decides what makes it move; the blend space reads its locomotion velocity and ground state. As built ([J56](kanban/03-done/characters/p2-ft-j56-the-character-controller.md)), the locomotion velocity is how it moved over the ground rather than what it was asked, so a character walking into a wall plays its idle too; the controller's design is in [physics](physics.md#characters).
 
 ### Later: two-bone IK and look-at
 
@@ -767,7 +767,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J80 | Screen-space subsurface, if skin asks | J58 | 2 to 3 weeks |
 | J81 | RigLogic and DNA in the engine | J76, J52b | 3 to 4 weeks |
 
-About 4 to 6 months in all, and 3 to 4 more for J76 to J81, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](roadmap.md#j42) now needs J51.
+About 4 to 6 months in all, and 3 to 4 more for J76 to J81, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) now needs J51.
 
 ```mermaid
 flowchart LR
@@ -798,7 +798,7 @@ flowchart LR
 
 ### J51. The deform pass and rigs with several meshes
 
-Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rendering.md#the-deform-pass). The last criterion, under the geometry budget, moved to [J43](dense-geometry-and-ray-tracing.md#j43-streaming), which delivers the budget.
+Done on 2026-11-29 ([history](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)); the pass is in [rendering](rendering.md#the-deform-pass). The last criterion, under the geometry budget, moved to [J43](dense-geometry-and-ray-tracing.md#j43-streaming), which delivers the budget.
 
 - **Delivers.**
   - The compute pass that skins each animated instance into its own vertex buffer, with every pass reading it; the vertex shaders' skinning removed.
@@ -809,7 +809,7 @@ Done on 2026-11-29 ([history](history.md#j51)); the pass is in [rendering](rende
   - A generated figure of several meshes, skinned, in a new view.
   - Synchronisation validation clean in the smoke test.
   - The pass's time for ten figures recorded on the 5060 Ti.
-  - Once the budget exists ([J43](history.md#j43)), many instances of one figure under a small budget deform coarser levels, then the farthest draw at rest, each step logged, and the total stays within the budget: met in [J43d](history.md#j43d).
+  - Once the budget exists ([J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)), many instances of one figure under a small budget deform coarser levels, then the farthest draw at rest, each step logged, and the total stays within the budget: met in [J43d](kanban/03-done/geometry-and-ray-tracing/p2-ft-j43d-the-overflow-order.md).
 
 ### J52. Blend shapes
 
@@ -817,7 +817,7 @@ Four steps, planned on 2026-12-01 around what Blender authors and the engine rep
 
 #### J52a. Blend shapes
 
-Done on 2026-12-01 ([history](history.md#j52a)).
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)).
 
 - **Delivers.**
   - Targets read, sparse included, with their names.
@@ -834,7 +834,7 @@ Done on 2026-12-01 ([history](history.md#j52a)).
 
 #### J52b. Wrinkle maps
 
-Done on 2026-12-01 ([history](history.md#j52b)).
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md)).
 
 - **Delivers.** The design in [wrinkle maps](#wrinkle-maps): the regions and their drivers read from the mesh's extras, `wrinkle.<region>` tracks kept as region tracks, the region weights by instance each frame, and the `WRINKLES` variant, of `mesh` until J58's skin program takes it, meeting the shader requirements listed there.
 - **Exit criterion.**
@@ -854,18 +854,18 @@ J57 folded in (2026-12-01): nothing is cooked from audio.
 
 #### J52d. Tag-based control
 
-Done on 2026-12-01 ([history](history.md#j52d)), but for the tags scripts and voices set, which
-are open ([roadmap](roadmap.md#j52)); the ground sample's walker sits by its tag since J55.
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)), but for the tags scripts and voices set, which
+are open ([roadmap](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)); the ground sample's walker sits by its tag since J55.
 
 - **Delivers.** The design in [tag-based control](#tag-based-control): `AnimationTagsComponent` with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
 - **Exit criterion.**
   - The animation suite picks the same rule for a tag set every run, ties by order, matches a parent tag, and cross-fades when the winner changes.
   - A sequence's tag track turns a face from neutral to angry and back in a reference sequence.
-  - The ground sample's walker sits when tagged `body.seated`, its face blinking on its own layer: it sits since [J55](history.md#j55); it has no face to blink.
+  - The ground sample's walker sits when tagged `body.seated`, its face blinking on its own layer: it sits since [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md); it has no face to blink.
 
 ### J53. Poses, cross-fades and layers
 
-Done on 2026-12-01 ([history](history.md#j53)).
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)).
 
 - **Delivers.**
   - Local poses and their blend.
@@ -880,7 +880,7 @@ Done on 2026-12-01 ([history](history.md#j53)).
 
 ### J54. Clip events from the cook, sync markers and clip speed
 
-Done on 2026-12-01 ([history](history.md#j54)); event delivery from blends moved to J55.
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md)); event delivery from blends moved to J55.
 
 - **Delivers.**
   - Events authored in Blender, as an action's custom property, read and kept in the cooked GLB (J20's other row), and fired as a model's clips play, through fades, loops, speed changes and layers, heard as clip-file events are ([clip events](animation.md#clip-events)).
@@ -894,7 +894,7 @@ Done on 2026-12-01 ([history](history.md#j54)); event delivery from blends moved
 
 ### J55. Blend spaces
 
-Done on 2026-12-01 ([history](history.md#j55)), but for what needs strafe clips or a view of the walker, which is open ([roadmap](roadmap.md#j55)).
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j55-blend-spaces.md)), but for what needs strafe clips or a view of the walker, which is open ([roadmap](kanban/01-to-do/characters/p6-ft-j55-blend-spaces-diagonal-and-views.md)).
 
 - **Delivers.**
   - The blend-space file and its reader ([blend spaces](#blend-spaces)).
@@ -912,7 +912,7 @@ Done on 2026-12-01 ([history](history.md#j55)), but for what needs strafe clips 
 
 ### J56. The character controller
 
-Done on 2026-11-29 ([history](history.md#j56)); how it works is in [physics](physics.md#characters).
+Done on 2026-11-29 ([history](kanban/03-done/characters/p2-ft-j56-the-character-controller.md)); how it works is in [physics](physics.md#characters).
 
 - **Delivers.**
   - `CharacterVirtual` behind the physics interface: walking, steps, slopes and ground state.
@@ -934,16 +934,16 @@ Two steps, split on 2026-12-01, both done that day. A MetaHuman's face and eyes 
 
 #### J58a. Skin
 
-Done on 2026-12-01 ([history](history.md#j58a)), with [J74e](history.md#j74e), Blender's subsurface mapped to it.
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j58a-pre-integrated-skin.md)), with [J74e](kanban/03-done/rendering/p2-ft-j74e-subsurface.md), Blender's subsurface mapped to it.
 
 - **Delivers.** The skin and its lookup table, made once; its curvature (from screen-space derivatives, [decided](decisions.md#rendering)); as `mesh`'s `skin` variant with its parameter, per [materials as data](rendering.md#materials-and-programs) ([skin](rendering.md#skin)).
 - **Exit criterion.** Reference views of the generated face under a key light and in backlight; `BrdfTests` checks the skin's GLSL against `scripts/brdf-reference.py`; a material without skin draws as before; the variant's frame cost on the 5060 Ti recorded.
 
 #### J58b. The eye material and its overlays
 
-Done on 2026-12-01 ([history](history.md#j58b)).
+Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)).
 
-- **Delivers.** The eye material, built to MetaHuman's eye meshes, as `mesh`'s `eye` variant with its parameters ([eyes](rendering.md#eyes)); their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives by `mesh`'s `alphaBlend` variant ([J24](roadmap.md#j24)'s row, taken here; [transparency](rendering-effects.md#transparency)).
+- **Delivers.** The eye material, built to MetaHuman's eye meshes, as `mesh`'s `eye` variant with its parameters ([eyes](rendering.md#eyes)); their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives by `mesh`'s `alphaBlend` variant ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md)'s row, taken here; [transparency](rendering-effects.md#transparency)).
 - **Exit criterion.** Reference views of the generated eye, with its occlusion and tear line, square on and at an angle, where the iris's refraction shows; `BrdfTests` checks the eye's GLSL against `scripts/brdf-reference.py`; every other reference view unchanged; the cost on the 5060 Ti recorded.
 
 ### J59. Hair cards and alpha-tested materials
@@ -953,7 +953,7 @@ alpha to coverage while MSAA is on, a dither under temporal AA later; strands ar
 
 #### J59a. Alpha-tested materials and doubleSided
 
-Done on 2026-12-03 ([history](history.md#j59a)).
+Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-materials.md)).
 
 - **Delivers.** glTF's `MASK` and `alphaCutoff`, and its `doubleSided`, read by the cook into the
   library material as `mesh`'s `alphaTest` and `doubleSided` variants; the alpha test in the
@@ -974,7 +974,7 @@ Done on 2026-12-03 ([history](history.md#j59a)).
   textures, imported beside the head), drawn by J76's check; alpha-tested materials on the meshlet
   path, if the cost of the cards drawn indexed asks for it; the cost on the 5060 Ti recorded.
 - **Exit criterion.** A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
-- **The export** ([waiting on you](roadmap.md#waiting-on-you)): Betty's export holds no groom, so
+- **The export** ([waiting on you](kanban/README.md#waiting-on-the-user)): Betty's export holds no groom, so
   her grooms' cards are exported by `source/tools/unreal/export-grooms.py`, run in Unreal's Python
   console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset in it or
   used by her Blueprints (to two references deep, through a binding), wherever it lives, its card
@@ -985,7 +985,7 @@ Done on 2026-12-03 ([history](history.md#j59a)).
   (the groom references 1 and 3) and its helmets at levels 5 to 7, with their atlases, and the
   character's hair material instances (`hairMelanin` 0.8, `hairRedness` 0.25, no dye).
   `Eyelashes_L_SlightCurl` has no cards and her brows were not found ([waiting on
-  you](roadmap.md#waiting-on-you)). Read for the import: the meshes are in metres, Y up, at her head's
+  you](kanban/README.md#waiting-on-the-user)). Read for the import: the meshes are in metres, Y up, at her head's
   height (Y 1.52 to 1.84 m), so they sit on the head as exported; their material is the placeholder
   `WorldGridMaterial` and their slot is empty, so the hair's shading is built from the manifest's
   parameters; the card `Attribute` atlas (2048², RGB) has no alpha and the `Tangent` atlas (512²,
@@ -1000,7 +1000,7 @@ Done on 2026-12-03 ([history](history.md#j59a)).
 
 #### J59d. The dither
 
-- **Delivers.** The dither to replace alpha to coverage, built with [J49](roadmap.md#j49).
+- **Delivers.** The dither to replace alpha to coverage, built with [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md).
 - **Exit criterion.** The hair cards' reference views under temporal AA, their edges stable in motion.
 
 ### J60. Two-bone IK and look-at, later
@@ -1013,7 +1013,7 @@ Done on 2026-12-03 ([history](history.md#j59a)).
 
 ### J76. A MetaHuman through the pipeline
 
-- **Progress.** Done 2026-12-03 ([history](history.md#j76)). 2026-12-02: cooked from its DNA and drawn
+- **Progress.** Done 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j76-a-metahuman-through-the-pipeline.md)). 2026-12-02: cooked from its DNA and drawn
   skinned and morphed, its numbers and its deform cost on the 5060 Ti recorded ([a MetaHuman from its
   DNA](#a-metahuman-from-its-dna)). 2026-12-03: her textures from Unreal's export imported and drawn,
   and her face driven by a clip of her rig's controls under RigLogic, a frame captured
@@ -1057,16 +1057,16 @@ Done on 2026-12-03 ([history](history.md#j59a)).
 
 ### J79. Texture streaming
 
-Done 2026-12-03 in three steps, its exit criteria met ([history](history.md#j79)); two of J79a's costs
-are unmeasured ([roadmap](roadmap.md#j79)).
+Done 2026-12-03 in three steps, its exit criteria met ([history](kanban/00-epics/characters/p6-ep-j79-texture-streaming.md)); two of J79a's costs
+are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming.md)).
 
-- **Delivers.** A texture's coarse mips loaded with its material and its finer ones read on demand, by the size it is drawn at, within a texture budget, through the VFS's ranged reads ([J43](history.md#j43-ranged-reads)); the finer mips fading in under [J71](history.md#j71); the budget in `GetFrameStats`. It serves every scene, not characters alone.
+- **Delivers.** A texture's coarse mips loaded with its material and its finer ones read on demand, by the size it is drawn at, within a texture budget, through the VFS's ranged reads ([J43](kanban/03-done/geometry-and-ray-tracing/p2-ft-j43-ranged-reads-in-the-vfs.md)); the finer mips fading in under [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md); the budget in `GetFrameStats`. It serves every scene, not characters alone.
 - **Exit criterion.**
   - Four heads' textures held within a budget smaller than their whole, the nearest head's finest mips resident.
   - The reference frames unchanged with the budget unbounded.
 - **Steps** (planned 2026-12-03):
   - **J79a. The coarsest levels first, the finer as draws near.** Done 2026-12-03
-    ([history](history.md#j79a)). A cooked KTX 2 texture loaded by ranged reads with its levels of
+    ([history](kanban/03-done/characters/p2-ft-j79a-a-textures-coarsest-levels-first.md)). A cooked KTX 2 texture loaded by ranged reads with its levels of
     128 a side and smaller; its finer levels read by range on the I/O worker as a draw wants them, by
     the most pixels a unit of its model covers over the fewest texture coordinates a unit spans, for
     a program that reads its textures through the mesh's sets (`streams: true`), every level for
@@ -1074,14 +1074,14 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     Exit criterion: the render suite decodes a file's levels from their range alone to the whole
     file's bytes, and on a device loads the 2048 floor grid from level 4 and reads the rest as a draw
     nears it; the reference frames unchanged ([streaming textures](rendering.md#streaming-textures)).
-  - **J79b. The texture budget.** Done 2026-12-03 ([history](history.md#j79b)). A budget for the
+  - **J79b. The texture budget.** Done 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j79b-the-texture-budget.md)). A budget for the
     textures' finer levels (`--texture-budget`, `render.textureBudget`, 2 GiB by default), in
     `GetFrameStats`, the Renderer panel and `--benchmark`, planned by the geometry budget's planner:
     the textures furthest short of their want served first, and the finer levels of textures no draw
     wanted, or wanted least, given up for them ([the texture budget](rendering.md#the-texture-budget)).
     Exit criterion: the stage's two.
-  - **J79c. The finer levels faded in.** Done 2026-12-03 ([history](history.md#j79c)). A finer level
-    that arrives sharpens from the coarser over the fade-in time, [J71](history.md#j71)'s mips: the
+  - **J79c. The finer levels faded in.** Done 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j79c-a-textures-finer-levels-faded-in.md)). A finer level
+    that arrives sharpens from the coarser over the fade-in time, [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md)'s mips: the
     level its draws sample no finer than eased from the old image's finest to the new one's
     ([the texture fade](rendering.md#the-texture-fade)). Exit criterion: a reference view caught half
     way through a texture's sharpening.
@@ -1093,9 +1093,9 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 ### J81. RigLogic and DNA in the engine
 
-- **Progress.** 2026-12-03: J81a, J81b, J81c, J81e, J81f and J81g done ([J81a](history.md#j81a),
-  [J81b](history.md#j81b), [J81c](history.md#j81c), [J81e](history.md#j81e), [J81f](history.md#j81f),
-  [J81g](history.md#j81g)), J81b split as below. Left: J81d, and J81f's lip sync, which waits on J52c.
+- **Progress.** 2026-12-03: J81a, J81b, J81c, J81e, J81f and J81g done ([J81a](kanban/03-done/characters/p2-ft-j81a-riglogic-evaluates-a-cooked-rig.md),
+  [J81b](kanban/03-done/characters/p2-ft-j81b-a-character-driven-by-its-controls.md), [J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md), [J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md), [J81f](kanban/03-done/characters/p2-ft-j81f-rig-inputs-from-the-frame.md),
+  [J81g](kanban/03-done/characters/p2-ft-j81g-a-metahumans-animated-maps.md)), J81b split as below. Left: J81d, and J81f's lip sync, which waits on J52c.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -1117,7 +1117,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     in `scripts/metahuman-check.sh`, a frame captured, which closes
     [J76](#j76-a-metahuman-through-the-pipeline); the CPU time a head a frame recorded on the 3900X,
     Release, for one head and for many on the workers.
-  - **J81c. The deform pass reading only what is weighed.** Done ([history](history.md#j81c)): the
+  - **J81c. The deform pass reading only what is weighed.** Done ([history](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md)): the
     morph deltas laid out by shape on the device and a draw's weighed shapes alone read. J76's finding:
     one weighed shape cost what all 737 of Betty's head's do, as the pass read every delta of a vertex.
     *Exit criterion, met ([its deform cost](#a-metahuman-from-its-dna)):* Betty's deform cost with RigLogic's few dozen shapes weighed recorded beside J76's 0.72 ms; the
@@ -1132,7 +1132,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     and flushed as her colour maps hold.
   - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
     outside the gate; it needs values the user exports from Unreal ([waiting on
-    you](roadmap.md#waiting-on-you)). *The export*, in Unreal 5.8 (menu names as in 5.x, 5.8's may
+    you](kanban/README.md#waiting-on-the-user)). *The export*, in Unreal 5.8 (menu names as in 5.x, 5.8's may
     differ slightly):
     1. *Key.* A new Level Sequence with `BP_betty` dragged in; its Face track carries
        `Face_ControlBoard_CtrlRig` (else Face, + Track, Control Rig). One held setting a frame, the
@@ -1154,7 +1154,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
        the controls alone leave the face to be read as it plays instead.
 
     Written for Unreal 5.8; its calls are checked against 5.8's Python reference, not yet run.
-  - **J81e. A model edited in Blender checked against its DNA.** Done ([history](history.md#j81e),
+  - **J81e. A model edited in Blender checked against its DNA.** Done ([history](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md),
     [a MetaHuman from its DNA](#a-metahuman-from-its-dna)), 2026-12-03: a MetaHuman's source takes an
     optional `model`, a glTF edited in Blender, and the cook checks its joint, shape and wrinkle-region
     names against the two DNAs, a mismatch refused by name. *Exit criterion, met:* the cook suite cooks
@@ -1179,7 +1179,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
     and the pose over a rule's channel; a tag moves a control, through a rule, that turns the neck.
 - **Delivers.**
   - Epic's OpenRigLogic (MIT, its `5.8` branch, no third-party dependency) through `source/external`: its DNA library came in with J76, RigLogic joins it; its own types kept inside `animation`'s sources and the cook's, behind one adapter each.
-  - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name ([J81e](history.md#j81e)).
+  - The cook keeping a MetaHuman's behaviour layers (with their RBF and twist-swing correctives) with the model it makes of its DNA ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)), whose names match by construction; a model edited in Blender has its joint, shape and wrinkle-map names checked against its DNA, a mismatch refused by name ([J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)).
   - The rig's controls in clips as `ctrl.<name>` channels with no deltas, as [wrinkle maps](#wrinkle-maps) keep a region's, and set by name from code, the console, tags and lip sync.
   - Each frame, per character on the worker pool: controls into RigLogic at the drawn level, its joint deltas onto the pose, its shape weights into the shapes', its wrinkle-map weights into the regions'. Unreal's frame and units converted to glTF's once, at the cook.
 - **Exit criterion.**
@@ -1208,19 +1208,19 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 
 | Item | How |
 | --- | --- |
-| [J20](roadmap.md#j20) | Its glTF-clip-events row moved to J54 and its cross-fade row to J53, both done ([J54](history.md#j54), [J53](history.md#j53)); its clamps and vehicle rigs stay |
-| [J37](history.md#j37) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
-| [J40](history.md#j40) | Skinned, morphed and hair draws stay on the indexed path |
-| [J42](roadmap.md#j42) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
-| [J44](roadmap.md#j44) | Hair's non-opaque geometry is the shadow rays' first candidate test |
-| [J49](roadmap.md#j49) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
-| [J21](roadmap.md#j21) | Lip sync needs a voice's play position from audio |
-| [J74](history.md#j74) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
-| [J22](roadmap.md#j22) | A sequence's tag tracks and keyed weights drive faces (J52d) |
-| [J24](roadmap.md#j24) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](history.md#j58b)) |
-| [J43](history.md#j43) | J79 streams textures through its ranged reads, as J43 streams pages |
-| [J71](history.md#j71) | J79's finer mips arrive under its texture fade |
-| [J28](history.md#j28) | Its skinned reference frame, `models`, held to the pixel through J51 |
+| [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Its glTF-clip-events row moved to J54 and its cross-fade row to J53, both done ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)); its clamps and vehicle rigs stay |
+| [J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
+| [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) | Skinned, morphed and hair draws stay on the indexed path |
+| [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
+| [J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
+| [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
+| [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync needs a voice's play position from audio |
+| [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
+| [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |
+| [J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
+| [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md) | J79 streams textures through its ranged reads, as J43 streams pages |
+| [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md) | J79's finer mips arrive under its texture fade |
+| [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its skinned reference frame, `models`, held to the pixel through J51 |
 | [Dense geometry](dense-geometry-and-ray-tracing.md) | Its opaque rays hold until J59c; its deforming meshes come from J51 |
 
 ## Expected issues
@@ -1237,7 +1237,7 @@ are unmeasured ([roadmap](roadmap.md#j79)).
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |
 | Animating a MetaHuman's face in Blender | Without the rig evaluated there, its controls cannot be seen while keyed | A rig add-on in Blender or MetaHuman Animator, the user's choice ([characters from MetaHuman](#characters-from-metahuman)) |
 | RigLogic's frame against glTF's | Unreal's centimetres and Z up against glTF's metres and Y up, about the DNA's neutral pose: a face's joints off | Converted once at the cook; J81's check against a frame Unreal evaluates |
-| Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name ([J81e](history.md#j81e)) |
+| Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name ([J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)) |
 | A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
 | Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
 

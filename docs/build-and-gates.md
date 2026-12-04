@@ -224,7 +224,7 @@ and `ui` where the definition says. Run it when that function or the assets' sta
 a target whose link interface names one outside the export set, and the modules link FetchContent
 dependencies (GLM, EnTT, GLFW, ImGui, yaml-cpp, fastgltf) that are not installed. The fix is to
 install each public dependency's export, or to vendor import targets in
-`cmake/JettisonConfig.cmake.in`; it is [J18](roadmap.md#j18), for when a game needs a prebuilt
+`cmake/JettisonConfig.cmake.in`; it is [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md), for when a game needs a prebuilt
 engine.
 
 ### Separation checks
@@ -277,7 +277,8 @@ The stages run in this order, and a stage that fails ends the run:
 
 ```mermaid
 flowchart TD
-    links["Markdown links (lychee, offline)"] --> cached{"Inputs those of a passed gate?"}
+    links["Markdown links (lychee, offline)"] --> cards["Kanban cards (scripts/kanban.py check)"]
+    cards --> cached{"Inputs those of a passed gate?"}
     cached -- "yes (no --force)" --> done0["exit 0 at once"]
     cached -- no --> format["Format check"]
     format --> debug["clang-debug: configure and build"]
@@ -292,9 +293,12 @@ flowchart TD
 ```
 
 - **Markdown links**: `lychee --offline --include-fragments` over every tracked `*.md`, checking
-  links between the repository's files and to their headings. As the one check of the Markdown, it
-  runs on every run, in under a second. The cache that follows is
+  links between the repository's files and to their headings. With the cards' check it runs on
+  every run, in under a second. The cache that follows is
   [below](#a-gate-that-passed-is-not-run-again).
+- **Kanban cards**: `scripts/kanban.py check` holds every card to the front matter's definition, its
+  file name and its folder, and the cards its `dependencies` and `references` name, and
+  `scripts/test_kanban.py` tests the check and `move` ([kanban](kanban/README.md)).
 - **clang-tidy** checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
   inlining, and the same source's diagnostics are not wanted twice.
 - **Release**: the simulation's state hashes are [pinned](glossary.md#pin) in the suites, so running
@@ -842,7 +846,7 @@ driver lowers its clocks a few seconds into a run (a performance state of P3, re
 third with it. Time it in runs of 300 frames, alternating what is compared and taking each one's
 median over several, and check that the state stayed P0. On the 5060 Ti, which draws the desktop
 too, 1920 x 1080 still wanders by a fifth from run to run; 640 x 360 holds to 1%, and so does the
-5070 Ti at full size. What J40 measured is in [history](history.md#j40).
+5070 Ti at full size. What J40 measured is in [history](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md).
 
 The frame budgets are in [rendering](rendering.md).
 
@@ -898,14 +902,14 @@ on the gate or a cross-review while the next tasks start in the others.
   and compares them with what `lanes.sh` lists for the other lane, the same repository's and the
   other repository's: the same file, the same module or a public header the other's work includes.
   Any overlap is told to the user before the work begins, with how it would be resolved (wait, take
-  the other lane's branch first, or merge by hand). The roadmap, the history and the decisions are
+  the other lane's branch first, or merge by hand). The kanban, the history and the decisions are
   edited by most tasks, so a clash there is expected and resolved at the merge.
 - **Merging.** In the primary checkout, `git merge --ff-only <task>`, then the branch is deleted and
   its lane parked with `git switch --detach feature-base`. A task cut before another merged is
   rebased onto `feature-base` in its lane, its suites run again, and then it merges. Only work merged
   and gated on `feature-base` is pushed, and only that is a candidate for `main`, which the user
   decides.
-- <a id="batches"></a>**Batches** (the user's, 2026-11-27). Asked to continue with the roadmap, the
+- <a id="batches"></a>**Batches** (the user's, 2026-11-27). Asked to continue with the kanban, the
   orchestrator reads `lanes.sh`: which lanes are free, and whether each one's work is committed and
   merged so its lane can be parked and used again. It picks two to four pieces that can be done at
   once with little risk of a clash (other modules and files, no public header in common), and they
@@ -940,7 +944,7 @@ A [cross-review](glossary.md#cross-review) is another model reviewing a change a
 the gate: Claude writes, Codex (the `codex` CLI) reviews, or with `--reviewer pi` the local model
 through the `pi` harness. The gate shows that the change builds and
 its tests pass; the review looks for what the tests miss, against `AGENTS.md`, the coding standards,
-the design documents and the change's roadmap row. Git is the medium, not a chat: the reviewer reads
+the design documents and the change's card. Git is the medium, not a chat: the reviewer reads
 the tree, builds, runs suites and writes reproductions.
 
 **When.** When a stage of work closes, over its commits, not after each task. Which model and
@@ -951,7 +955,7 @@ files and permissions, the documents against the code), which a review of one di
 
 **How a review runs:**
 
-1. Write a brief: what the change is for, its roadmap row, what was measured, and what you believe
+1. Write a brief: what the change is for, its card, what was measured, and what you believe
    holds. The reviewer attacks those claims.
 2. Run round 1 with `--brief`. Do not edit the tree while it runs (about ten minutes): the script
    compares the tree, uncommitted work included, before and after, and discards a review that
@@ -1059,6 +1063,7 @@ gh run watch <id> --interval 30 --exit-status
 | Script | What it does |
 |---|---|
 | `scripts/format-check.sh` | The format check ([formatting](#formatting)) |
+| `scripts/kanban.py check`, `move <card> <stage> [--priority N]` | Checks the cards, in the gate; moves one, with its `completionDate` and every link to it ([kanban](kanban/README.md#stages)) |
 | `scripts/comment-only.sh [revision] [pathspec...]` | Fails, naming each line, if the diff against a revision (default `HEAD`) changes anything but comments and blank lines. A comment-only change runs this and the format check instead of the gate. Markdown is left out unless named. |
 | `scripts/space-declarations.py` | [Declaration spacing](#declaration-spacing) |
 | `scripts/fuzz.sh <target> [seconds]` | Fuzzes one target for a while ([fuzzing](#fuzzing)) |

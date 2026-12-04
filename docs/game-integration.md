@@ -70,7 +70,7 @@ mechanic, the engine's reusable provision for it, and what stays Manifest's.
 | Travel between places | `transit`: [slots](glossary.md#slot) (one holder at a time, a queue behind it), [portals](glossary.md#portal) (leave a frame, come out at a named exit), [passages](glossary.md#passage) (carried along a path out of physics) and [motion profiles](glossary.md#motion-profile) ([transit](transit.md)) | Its lanes, gates, cruises and tolls, built on these |
 | Economic AI and scripts | Utility scoring, behaviour trees and steering ([AI](ai.md)); sandboxed WebAssembly scripts with grants and fuel ([scripts](scripts.md)) | The actions offered, the facts scored, trader policy and the capabilities granted |
 | Persistent worlds | World save, load and state hash, save sections and details, migrations ([persistence](persistence.md)); durable writes and a file lock (`core/File.h`, `core/FileLock.h`, [runtime](runtime.md)) | Content compatibility, the accepted-command journal, acknowledgement and retry |
-| Art assets | The cook, the cooked formats and the renderer's programs ([dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#the-cook)); texture-coordinate sets by role ([rendering](rendering.md#texture-coordinate-sets)) the material library ([rendering](rendering.md#the-material-library)), the map words, `orm` and role nodes the cook reads ([J66](history.md#j66)), and the test content laid out by them ([J67](history.md#j67)) | The [art standards](../../manifest/docs/art-standards.md), its assets, their budgets and the art repository |
+| Art assets | The cook, the cooked formats and the renderer's programs ([dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#the-cook)); texture-coordinate sets by role ([rendering](rendering.md#texture-coordinate-sets)) the material library ([rendering](rendering.md#the-material-library)), the map words, `orm` and role nodes the cook reads ([J66](kanban/03-done/content-and-mods/p2-ft-j66-the-standards-names-in-the-cook.md)), and the test content laid out by them ([J67](kanban/03-done/content-and-mods/p2-ft-j67-test-content-in-the-standards-layout.md)) | The [art standards](../../manifest/docs/art-standards.md), its assets, their budgets and the art repository |
 | A networked server | `net`: `Net::Server` and `Net::Client` on ENet over UDP; a hello naming the protocol and version; bearer tokens; each session's snapshot filtered on the server; message limits ([networking](networking.md)) | Its principals and their tokens, what each player may see, its messages and their handling |
 
 For each row the current task needs:
@@ -100,9 +100,9 @@ flowchart LR
 
 The diagram shows one provision's path. The engine's test needs no Manifest; the
 [gate](glossary.md#gate-ci) is green before the commit; Manifest's [pin](glossary.md#pin) moves
-with its matching development environment. The delivery is a
-[roadmap](roadmap.md#current-deliveries) row while it is open, and goes to the
-[history](history.md) once done.
+with its matching development environment. The delivery is a card in the
+[kanban](kanban/README.md#stages), in `02-in-progress` while it is open and in `03-done` once
+done.
 
 Keep dependency and ABI ownership where it is. Do not rewrite every subsystem at once, or add
 speculative support for every genre.
