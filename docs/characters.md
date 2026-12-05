@@ -1140,29 +1140,38 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
     clip-driven face in `scripts/metahuman-check.sh` creased at the brows, as her rest frame is not,
     and flushed as her colour maps hold.
   - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
-    outside the gate; it needs values the user exports from Unreal ([waiting on
-    you](kanban/README.md#waiting-on-the-user)). *The export*, in Unreal 5.8 (menu names as in 5.x, 5.8's may
+    outside the gate, against the joints and animated maps Unreal evaluates, exported below.
+    Betty's face mesh in Unreal (`SKM_betty_FaceMesh`, 5.8) has no morph targets, so her face moves
+    there by joints alone and no shape weight of Unreal's is compared; RigLogic's shapes come from the
+    same controls as its joints and maps, by its blend shapes' mapping alone. *The export*, in Unreal 5.8 (menu names as in 5.x, 5.8's may
     differ slightly):
-    1. *Key.* A new Level Sequence with `BP_betty` dragged in; its Face track carries
+    1. *Key.* A new Level Sequence with `BP_betty` dragged in, the only one in the level (a second
+       left in its place shows its closed mouth through hers); its Face track carries
        `Face_ControlBoard_CtrlRig` (else Face, + Track, Control Rig). One held setting a frame, the
        settings of `scripts/metahuman-check.sh`'s clip: 0 neutral; 1 the jaw open 0.5; 2 the inner
        brows raised, left and right, 1; 3 the mouth's corners up, left and right, 1; 4 the left eye
-       blinked 1; 5 all of them. Every control used keyed on every frame, 0 where off, and every key
+       blinked 1; 5 all of them; the playback range ending at 5. Every control used keyed on every frame, 0 where off, and every key
        set to Constant interpolation, so no frame carries another's value. The board's control names
        differ from the clip's; the dump records the expression curves RigLogic is given
        (`CTRL_expressions_*`), and the check is fed those.
-    2. *Bake.* Betty's Face binding, right-click, Bake Animation Sequence, saved beside her (say
+    2. *Bake.* Betty's Face binding, right-click, Bake Animation Sequence, a new Animation Sequence
+       (not the Level Sequence), saved beside her (say
        `/Game/MetaHumans/betty/AS_betty_rigcheck`), with morph targets and attribute and material
        curves on where the options offer them. `ABP_Face_PostProcess` stays enabled: it is what runs
        RigLogic, controls into joints and shapes.
     3. *Dump.* In the Output Log, the console set to Cmd:
-       `py "G:/projects/metahuman/dump-rig-evaluation.py" /Game/MetaHumans/betty/AS_betty_rigcheck
-       "G:/projects/characters/betty/betty.rig-evaluation.json"` (the script's path wherever it is
-       kept): each frame's joints relative to their parents and every float curve, in Unreal's units.
-       Its last lines say whether the bake holds RigLogic's joints and shapes or the controls alone;
-       the controls alone leave the face to be read as it plays instead.
+       `py "<checkout>/source/tools/unreal/dump-rig-evaluation.py" /Game/MetaHumans/betty/AS_betty_rigcheck
+       "G:/projects/characters/betty/betty.rig-evaluation.json"` (the sequence may also be named
+       alone, or by its Copy Reference): each frame's joints relative to their parents and every
+       float curve, in Unreal's units. Its last line counts the curves as controls, animated maps
+       and shapes, and warns if no joint moves (the controls alone, the face then read as it plays)
+       or no shape is weighed.
 
-    Written for Unreal 5.8; its calls are checked against 5.8's Python reference, not yet run.
+    *What the export holds* (run 2026-12-06 in 5.8.4, `betty.rig-evaluation.json` in the characters
+    project): 7 frames (0 to 5 and a neutral 6), 875 joints, 694 of them moving, and 16 curves: the 6
+    controls the clip sets (`CTRL_expressions_jawOpen` 0.5, `browRaiseInL`/`R`, `mouthCornerUpL`/`R`,
+    `eyeBlinkL`) and 10 animated maps' weights (`head_wm1_normal_head_wm1_jawOpen` 0.167 at the jaw
+    half open, `squintInner_L` 0.3 with the blink); no shape, as her face mesh has none.
   - **J81e. A model edited in Blender checked against its DNA.** Done ([history](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md),
     [a MetaHuman from its DNA](#a-metahuman-from-its-dna)), 2026-12-03: a MetaHuman's source takes an
     optional `model`, a glTF edited in Blender, and the cook checks its joint, shape and wrinkle-region
