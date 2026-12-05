@@ -45,12 +45,13 @@ For each engine integration task, read the local `../manifest` checkout, not Git
 Record its branch, its commit and any uncommitted requirements that bear on the task. Read its
 `AGENTS.md`, then:
 
-1. `docs/delivery-order.md`, the task queue and its status; then `docs/development-stages.md` and
-   the relevant `docs/stage-*-plan.md` for acceptance criteria.
-2. `docs/gameplay-and-server-plan.md`, `docs/architecture.md` and `docs/host-script-boundary.md`
-   for ownership, commands, simulation and scripting.
-3. `docs/engine-game-boundary-assessment.md`, the inventory of what crosses the boundary.
-4. `docs/market-prices.md`, `docs/model.md`, the public interfaces under `source/` and the
+1. `docs/kanban/README.md`, the task queue and its status, and the task's card for its acceptance
+   criteria; then the open plan for its area (`docs/*-plan.md`).
+2. `docs/architecture.md` and `docs/world.md` for ownership, commands and simulation, and
+   `docs/policy-scripts-plan.md` for scripting.
+3. `docs/history/engine-game-boundary-assessment.md`, the inventory of what crosses the boundary,
+   as it was assessed.
+4. `docs/pricing.md`, `docs/content.md`, the public interfaces under `source/` and the
    definitions under `data/`, when the mechanic depends on units, schemas or existing rules.
 
 Use Manifest's current, approved requirements, not old sample notes or assumptions about `main`.
