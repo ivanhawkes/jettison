@@ -23,7 +23,9 @@
 # place in the group's texture list with the group's texture layout (Unreal's reference does not say
 # what each place holds; the assets' names do), each material slot's parameters (MetaHuman's shared
 # defaults), and, as characterMaterials, the parameters of the character's own MI_WI_<groom>_* instances
-# beside the groom or in the character's folder, which hold its actual hair colour. Paths in it are
+# beside the groom or in the character's folder, and, as components, the groom components of the
+# character's Blueprints that use it, each with its materials (an override where the component sets one,
+# by slot index) and their parameters, which hold its actual hair colour. Paths in it are
 # relative to the Grooms folder. Meshes are exported in the groom's own space; its binding to the head
 # is not applied. A groom with no cards is noted: generate them in its editor if it needs them.
 import json
@@ -163,7 +165,76 @@ def used_grooms(registry, folder):
     return grooms
 
 
-def export_groom(groom, out, folder):
+def groom_components(registry, folder):
+    """The groom components of the character's Blueprints, by their groom's path: each with its
+    Blueprint, its name and its materials, an override where the component sets one (by slot index, the
+    groom's hair_groups_materials order) and the groom's own material where it does not."""
+    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    library = unreal.SubobjectDataBlueprintFunctionLibrary
+    found, seen = {}, set()
+    for data in registry.get_assets(unreal.ARFilter(
+            package_paths=[folder], recursive_paths=True, class_paths=[BLUEPRINT_CLASS])) or []:
+        blueprint = data.get_asset()
+        if blueprint is None:
+            continue
+        try:
+            handles = subsystem.k2_gather_subobject_data_for_blueprint(blueprint) or []
+        except Exception as error:
+            unreal.log_warning(f'export_grooms: could not read the components of '
+                               f'{blueprint.get_path_name()}: {error}')
+            continue
+        for handle in handles:
+            try:
+                subobject = subsystem.k2_find_subobject_data_from_handle(handle)
+                # get_object is deprecated for get_associated_object, which a Blueprint's components
+                # answer with their template, as wanted here.
+                if hasattr(library, 'get_associated_object'):
+                    component = library.get_associated_object(subobject)
+                else:
+                    component = library.get_object(subobject)
+                variable = str(library.get_variable_name(subobject))
+            except Exception:
+                continue
+            if not isinstance(component, unreal.GroomComponent):
+                continue
+            # The subsystem can hand back one component under more than one handle.
+            key = (blueprint.get_path_name(), variable)
+            if key in seen:
+                continue
+            seen.add(key)
+            groom = prop(component, 'groom_asset')
+            if groom is None:
+                continue
+            overrides = list(prop(component, 'override_materials') or [])
+            slots = prop(groom, 'hair_groups_materials') or []
+            materials = []
+            for index in range(max(len(overrides), len(slots))):
+                override = overrides[index] if index < len(overrides) else None
+                material = override or (prop(slots[index], 'material') if index < len(slots) else None)
+                scalars, vectors = parameters(material)
+                parent = prop(material, 'parent') if material is not None else None
+                materials.append({
+                    'slot': str(prop(slots[index], 'slot_name', '')) if index < len(slots) else None,
+                    'overridden': override is not None,
+                    'material': material.get_path_name() if material else None,
+                    'parent': parent.get_path_name() if parent else None,
+                    'scalars': scalars,
+                    'vectors': vectors,
+                })
+            melanin = {name: value for entry in materials for name, value in entry['scalars'].items()
+                       if name.lower() in ('hairmelanin', 'hairredness')}
+            unreal.log(f'export_grooms: {blueprint.get_name()}.{variable} uses {groom.get_name()}, '
+                       f'{sum(entry["overridden"] for entry in materials)} of {len(materials)} materials '
+                       f'overridden; {melanin}')
+            found.setdefault(groom.get_path_name(), []).append({
+                'blueprint': blueprint.get_path_name(),
+                'component': variable,
+                'materials': materials,
+            })
+    return found
+
+
+def export_groom(groom, out, folder, components):
     name = groom.get_name()
     os.makedirs(os.path.join(out, name), exist_ok=True)
     written = {}
@@ -222,7 +293,8 @@ def export_groom(groom, out, folder):
     # entry of the same kind and group, as the levels share one atlas.
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     package = groom.get_path_name().rsplit('/', 1)[0]
-    card_name = re.compile(re.escape(name) + r'_CardsMesh_Group(\d+)_LOD(\d+)$', re.IGNORECASE)
+    # Hair names them _CardsMesh_, brows _CardMesh_.
+    card_name = re.compile(re.escape(name) + r'_Cards?Mesh_Group(\d+)_LOD(\d+)$', re.IGNORECASE)
     helmet_name = re.compile(re.escape(name) + r'_Helmet(?:_Group(\d+))?_LOD(\d+)$', re.IGNORECASE)
     for data in registry.get_assets(unreal.ARFilter(
             package_paths=[package], class_paths=[STATIC_MESH_CLASS])) or []:
@@ -283,7 +355,8 @@ def export_groom(groom, out, folder):
             'vectors': vectors,
         })
     return {'asset': groom.get_path_name(), 'cards': cards, 'helmets': helmets, 'materials': materials,
-            'characterMaterials': character}
+            'characterMaterials': character,
+            'components': components.get(groom.get_path_name(), [])}
 
 
 def main(argv):
@@ -317,7 +390,8 @@ def main(argv):
                + ', '.join(groom.get_path_name() for groom in grooms))
 
     os.makedirs(out, exist_ok=True)
-    records = [export_groom(groom, out, folder) for groom in grooms]
+    components = groom_components(registry, folder)
+    records = [export_groom(groom, out, folder, components) for groom in grooms]
     with open(os.path.join(out, 'GroomManifest.json'), 'w') as file:
         json.dump({
             'metaHumanName': name,
@@ -336,6 +410,7 @@ def main(argv):
                        'its editor if the game needs it')
     if not any(MELANIN in parameter.lower() for record in records
                for material in record['materials'] + record['characterMaterials']
+               + [entry for component in record['components'] for entry in component['materials']]
                for parameter in material['scalars']):
         unreal.log_warning('export_grooms: no material read has a melanin parameter; type the hair '
                            f'colour into {name}.unreal.yaml by hand')
