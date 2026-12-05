@@ -19,13 +19,11 @@ meshlet programs if its cost asks
 
 <!--more-->
 
-## Waiting on the user
+## Decided
 
-**Betty's brows and lashes as cards, for J59b.** Her hair's cards are exported (2026-12-04),
-so J59b starts on the hair. Its exit criterion wants brows and lashes too: her brows are assigned
-but
-were not exported, and her lash groom, `Eyelashes_L_SlightCurl`, has no cards. Since 2026-12-05
-`source/tools/unreal/export-grooms.py` also exports the grooms her Blueprints use from outside her
-folder; it is to be run again, after the lashes' cards are generated in Unreal, or the criterion
-narrowed to the hair, with the lashes the head mesh's own section (`Eyelashes_Color.png`); the
-user's choice ([J59b](../../../characters.md#j59b-a-metahumans-card-hair)).
+**Betty's lashes are the head mesh's own, not cards** (the user's choice, 2026-12-05). Her lash
+groom, `Eyelashes_L_Curl`, has strands only, and generating its cards in Unreal waits; her lashes stay
+the head's `eyelashes` section, cut out of `Eyelashes_Color.png` as J59a imports them. Her hair's and
+brows' cards are exported (2026-12-05, `source/tools/unreal/export-grooms.py`), with their colours in
+`betty.unreal.yaml`, so J59b has what it needs
+([J59b](../../../characters.md#j59b-a-metahumans-card-hair)).

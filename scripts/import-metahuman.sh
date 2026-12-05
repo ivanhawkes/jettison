@@ -93,7 +93,8 @@ sidecar="$export_dir/$name.unreal.yaml"
 sidecar_schema='{"version": "version",
 	"subsurfaceProfile": {"asset": "string", "meanFreePathColor": "color", "meanFreePathDistance": "distance",
 		"worldUnitScale": "number", "surfaceAlbedo": "color", "transmissionTintColor": "color"},
-	"head": {"srmfAlpha": "string"}}'
+	"head": {"srmfAlpha": "string"},
+	"hair": {"melanin": "unit", "redness": "unit"}, "brows": {"melanin": "unit", "redness": "unit"}}'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
 # The largest finite 32-bit float: the material's parameters are read at that width, and refuse a value
@@ -108,16 +109,18 @@ if [[ -f $sidecar ]]; then
 	[[ $duplicated == false ]] || sidecar_error "a map gives a key twice"
 
 	# Each value it gives is checked as the kind it is, on its own and whatever else is given: a colour is
-	# an array of three numbers from 0 to 1, a distance a number above 0, a scale a number, a name a string.
+	# an array of three numbers from 0 to 1, a distance a number above 0, a scale a number, a name a string,
+	# a hair material's melanin or redness a number from 0 to 1.
 	problems=$(jq -r --argjson schema "$sidecar_schema" '
 		def unit: type == "number" and . >= 0 and . <= 1;
 		def wants: {string: "a string", color: "three numbers from 0 to 1",
-			distance: "one number above 0", number: "a number"};
+			distance: "one number above 0", number: "a number", unit: "a number from 0 to 1"};
 		def fits($kind):
 			if $kind == "string" then type == "string"
 			elif $kind == "color" then type == "array" and length == 3 and all(.[]; unit)
 			elif $kind == "distance" then type == "number" and . > 0
 			elif $kind == "number" then type == "number"
+			elif $kind == "unit" then unit
 			else . == 1 end;
 		def problems($schema; $path):
 			if . == null then empty

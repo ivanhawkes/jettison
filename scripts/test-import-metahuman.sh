@@ -63,13 +63,14 @@ check "a key twice in a section, a bad value first" refused \
 	$'version: 1\nsubsurfaceProfile:\n  asset: {typo: foo}\n  asset: valid\n'
 check "a radius past a 32-bit float" refused \
 	$'version: 1\nsubsurfaceProfile: {meanFreePathColor: [1, 0.5, 0.25], meanFreePathDistance: 1e40}\n'
+check "a melanin above 1" refused $'version: 1\nhair: {melanin: 1.5}\n'
 
 # An ordinary radius is written to a tenth of a micrometre.
 ordinary_radius() {
 	grep -A1 'name: skin' "$work/out-ordinary/materials/characters/test/test-head.material.yaml" |
 		grep -q 'value: \[0.002, 0.0004, 0.0002, 1\]'
 }
-printf 'version: 1\nsubsurfaceProfile: {meanFreePathColor: [1, 0.2, 0.1], meanFreePathDistance: 0.002}\n' \
+printf 'version: 1\nsubsurfaceProfile: {meanFreePathColor: [1, 0.2, 0.1], meanFreePathDistance: 0.002}\nhair: {melanin: 0.967, redness: 0.514}\n' \
 	>"$sidecar"
 run "$export_dir" "$work/out-ordinary"
 check "an ordinary radius is written" ordinary_radius

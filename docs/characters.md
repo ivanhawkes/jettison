@@ -534,7 +534,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   in it is not the nested one, and so is a value of the wrong kind, a map where a value belongs
   included (`asset` and `srmfAlpha` a string; `meanFreePathColor`, `surfaceAlbedo` and
   `transmissionTintColor` an array of three numbers from 0 to 1; `meanFreePathDistance` a number above 0;
-  `worldUnitScale` a number), each checked on its own whether or not the others are given. A key
+  `worldUnitScale` a number; `hair` and `brows`' `melanin` and `redness` a number from 0 to 1), each checked on its own whether or not the others are given. A key
   given twice in one map, at any depth, is refused, as the last would hide the first from the checks,
   and so is a distance whose radii no 32-bit float holds, which the material loader would refuse. `subsurfaceProfile` is the head material's
   Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
@@ -544,7 +544,10 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   [skin](rendering.md#skin)), for the head and the body; `worldUnitScale`, `surfaceAlbedo` and
   `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
   comparison and not yet read. `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
-  alpha (fuzz, read off Betty's head material's graph on 2026-12-04). Taking the distance as the world's, `worldUnitScale` aside,
+  alpha (fuzz, read off Betty's head material's graph on 2026-12-04). `hair` and `brows` give the
+  `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
+  components use, as `export-grooms.py` also reads them; recorded for
+  [J59b](#j59b-a-metahumans-card-hair)'s hair shading and not yet read. Taking the distance as the world's, `worldUnitScale` aside,
   is to be checked by that comparison.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
@@ -973,7 +976,9 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 - **Delivers.** A MetaHuman's groom as cards (its hair, brows and beard card meshes and their
   textures, imported beside the head), drawn by J76's check; alpha-tested materials on the meshlet
   path, if the cost of the cards drawn indexed asks for it; the cost on the 5060 Ti recorded.
-- **Exit criterion.** A MetaHuman's card hair, brows and lashes drawn by J76's check, outside the gate.
+- **Exit criterion.** A MetaHuman's card hair and brows drawn by J76's check, outside the gate, with
+  her lashes the head mesh's own section as J59a imports them: a lash groom with strands only has no
+  cards, and generating them in Unreal waits (the user's choice, 2026-12-05).
 - **The export** ([waiting on you](kanban/README.md#waiting-on-the-user)): Betty's export holds no groom, so
   her grooms' cards are exported by `source/tools/unreal/export-grooms.py`, run in Unreal's Python
   console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset in it or
@@ -983,9 +988,13 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
   with no cards is warned of; its cards are generated in its editor first.
 - **What the export holds** (run 2026-12-04 in 5.8.4): `Hair_S_UpdoBuns`, its cards at five levels
   (the groom references 1 and 3) and its helmets at levels 5 to 7, with their atlases, and the
-  character's hair material instances (`hairMelanin` 0.8, `hairRedness` 0.25, no dye).
-  `Eyelashes_L_SlightCurl` has no cards and her brows were not found ([waiting on
-  you](kanban/README.md#waiting-on-the-user)). Read for the import: the meshes are in metres, Y up, at her head's
+  character's hair material instances (`hairMelanin` 0.8, `hairRedness` 0.25, no dye: MetaHuman's
+  default, which she then had). A later run (2026-12-05) reads, beside them, the groom components of
+  her Blueprint and their material overrides: her hair is at melanin 0.967, redness 0.514, her brows
+  at 0.944, 0.302 and her lashes at the default, also typed into `betty.unreal.yaml`; her brows'
+  cards are found (levels 1 and 3 referenced, 0 to 4 exported), as her brows were not at first. Her
+  lashes, `Eyelashes_L_Curl`, have no cards, nor has `Eyelashes_L_SlightCurl`, which no component
+  uses; her lashes stay the head mesh's own section. Read for the import: the meshes are in metres, Y up, at her head's
   height (Y 1.52 to 1.84 m), so they sit on the head as exported; their material is the placeholder
   `WorldGridMaterial` and their slot is empty, so the hair's shading is built from the manifest's
   parameters; the card `Attribute` atlas (2048², RGB) has no alpha and the `Tangent` atlas (512²,
