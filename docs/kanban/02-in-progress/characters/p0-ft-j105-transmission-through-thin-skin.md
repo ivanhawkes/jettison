@@ -52,6 +52,17 @@ behind each vertex from the mesh at rest
 
 ## Left
 
+- **For the user: copy Unreal's shaders where Claude can read them.** Research (2026-12-06) found how
+  UE4 did it: thickness from the shadow map's depth, a table of light through each thickness up to a
+  limit, a transmission shadow of its own. It found nothing for 5.8 under virtual shadow maps, and
+  Epic's source is not public. An installed Unreal ships its shader source, so copy
+  `Engine/Shaders/Private/`'s `TransmissionCommon.ush`, `SubsurfaceProfileCommon.ush`,
+  `ShadingModels.ush`, `DeferredLightingCommon.ush`, `ShadowProjectionCommon.ush` and the
+  `VirtualShadowMaps/` folder from the 5.8.4 install into `~/projects/characters/unreal-shaders/`
+  (for reading only: Epic's licence, not to be copied into Jettison). Also note there
+  `r.SSProfiles.Transmission.UseLegacy`, `r.Shadow.Virtual.SubsurfaceShadowMode` and
+  `r.Shadow.Virtual.Enable` from the console, and whether her face's fill goes when the rear light's
+  Transmission is turned off.
 - Her face's faint fill under Unreal's backlight: the thickness baked over a cheek is the cheek's over
   the mouth, and the head behind it shadows it, so it stays dark. A thickness along the light, or
   [J80](../../01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)'s pass, would give
