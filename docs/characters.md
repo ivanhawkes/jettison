@@ -783,6 +783,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J79 | Texture streaming | J43 | 2 to 4 weeks |
 | J80 | Screen-space subsurface, if skin asks | J58 | 2 to 3 weeks |
 | J81 | RigLogic and DNA in the engine | J76, J52b | 3 to 4 weeks |
+| J105 | Transmission through thin skin | J58a | 1 to 2 weeks |
 
 About 4 to 6 months in all, and 3 to 4 more for J76 to J81, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) now needs J51.
 
@@ -809,6 +810,7 @@ flowchart LR
     J76 --> J78
     J43["J43 (dense track)"] --> J79
     J58 --> J80
+    J58 --> J105
     J76 --> J81
     J52b --> J81
 ```
@@ -1118,6 +1120,12 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 
 - **Delivers.** A separable screen-space subsurface pass (Jimenez et al., 2015) over skin's pixels for faces close up, pre-integrated skin kept at a distance and as the fallback. Built only if J58's skin, set beside MetaHuman's in Unreal at the same view, falls short; decided then.
 - **Exit criterion.** Reference views of a face close up in key light and backlight, the pass on and off, and its cost on the 5060 Ti recorded.
+- **Set beside Unreal** (2026-12-06): Betty's key light matches; her backlight asks for light through the flesh, which this pass cannot give, so [J105](#j105-transmission-through-thin-skin) is built first, and this pass only if J105 falls short ([J80](kanban/01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)).
+
+### J105. Transmission through thin skin
+
+- **Delivers.** A transmission term in skin: light from behind through the flesh's thickness along the light, read from the cascade's depth, attenuated by the skin's scattering radii and tinted by the Subsurface Profile's `transmissionTintColor` ([J105](kanban/01-to-do/characters/p6-ft-j105-transmission-through-thin-skin.md)).
+- **Exit criterion.** Betty under Unreal's backlight beside its frame, her ear rims, shoulders' edges and face's faint fill lit as Unreal lights them; the key-light frame unchanged; its cost on the 5060 Ti recorded.
 
 ### J81. RigLogic and DNA in the engine
 
@@ -1276,7 +1284,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | RigLogic's frame against glTF's | Unreal's centimetres and Z up against glTF's metres and Y up, about the DNA's neutral pose: a face's joints off | Converted once at the cook; J81's check against a frame Unreal evaluates |
 | Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name ([J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)) |
 | A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
-| Pre-integrated skin on thin parts | Ears too dark in backlight | Accepted; a transmission term if art asks |
+| Pre-integrated skin on thin parts | Ears too dark in backlight | Betty's backlit shot asks (2026-12-06): a transmission term, [J105](#j105-transmission-through-thin-skin) |
 
 ## Sources
 
