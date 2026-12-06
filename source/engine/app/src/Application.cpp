@@ -81,6 +81,13 @@ constexpr int kSmokeWindowHeight = 480;
 // builds on its first draw, the textures' uploads, and the driver's own warming up are not the frame it
 // is measuring.
 constexpr std::uint32_t kBenchmarkWarmUp = 60;
+
+// How long an offscreen frame pauses while content loads (J106). With nothing presenting, the loop
+// draws back to back, some 500 frames a second; on the card that drives the monitor, a load of seconds
+// so kept the compositor out until the driver killed the context (Xid 109, driver 615.78.08), where 2
+// ms a frame let it in every time. Nothing loading is shown, and a benchmark's timed frames are not
+// paused.
+constexpr std::chrono::milliseconds kOffscreenLoadingPause{2};
 constexpr Core::Category kShell{"shell"};
 
 
@@ -1685,6 +1692,8 @@ void Application::Tick()
 {
 	JETTISON_PROFILE_FUNCTION();
 	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
+	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)
+		std::this_thread::sleep_for(kOffscreenLoadingPause);
 	++m_frameIndex;
 	for (const std::string &line :
 	     TakeDueCommands(m_pendingCommands, m_frameIndex, World().Clock().Now()))

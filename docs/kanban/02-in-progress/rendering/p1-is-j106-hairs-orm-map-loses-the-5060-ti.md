@@ -50,9 +50,18 @@ So: a run that keeps the monitor's card saturated through a long load is not con
 driver 615.78.08 in time for the compositor (Xid 109). Games present and are paced; the offscreen
 runs (`render_test --offscreen`, the smoke test, benchmarks, `metahuman-check`'s GPU draws) are not.
 
+## Done: offscreen loading paced (2026-12-06, the user's choice)
+
+An offscreen frame pauses 2 ms while content loads (`Application::Tick`,
+`kOffscreenLoadingPause`), not during a benchmark's timed frames. Betty's back view, offscreen on the
+5060 Ti: 20 runs of 20 clean. The 1920 × 1080 face benchmark faulted twice in a row (18:49 and 18:50,
+each followed by an Xid 31 MMU fault), then 0 of 28: its timed frames are unpaced by design, and how
+often the compositor asks for the card varies.
+
 ## Left
 
-The user's choice: pace an offscreen run while its content loads (it draws nothing anyone sees
+The faulting instruction is the same in every report (`0xdeff253b30`), so one shader is likely the
+one the driver cannot switch out of; it is not yet named. The other choices that were open: pace an offscreen run while its content loads (it draws nothing anyone sees
 then), and keep its measured frames unpaced; or take offscreen runs off the monitor's card (the
 5070 Ti, as `scripts/lib/gpus.sh` allows); or report it to NVIDIA with this reproduction. Exit
 criterion: Betty's back view drawn offscreen 20 times on the 5060 Ti with no Xid, or the runs moved

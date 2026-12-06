@@ -232,7 +232,7 @@ and ends the program with failure.
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
 | `--geometry-budget <MiB>` | The most geometry holds on the device, in MiB, fractions too, over the setting `render.geometryBudget` ([the geometry budget](rendering.md#the-geometry-budget)): a small one shows the indexed levels give way |
 | `--texture-budget <MiB>` | The most the material textures hold on the device, in MiB, fractions too, over the setting `render.textureBudget` ([the texture budget](rendering.md#the-texture-budget)): a small one shows the streamed textures' finer levels give way |
-| `--offscreen` | Draws with no display or window; console lines come only through `--run` |
+| `--offscreen` | Draws with no display or window; console lines come only through `--run`. While content loads, each frame pauses 2 ms (`kOffscreenLoadingPause`), since back-to-back frames on the card driving the monitor kept its compositor out until the driver killed the context ([J106](kanban/02-in-progress/rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)); a benchmark's timed frames are not paused |
 | `--window <width>x<height>` | The window's size |
 | `--ambient-occlusion`, `--no-ambient-occlusion` | Ambient occlusion on or off, in place of the renderer's choice for the device |
 | `--bloom <strength>` | Bloom's strength, 0.04 by default; 0 for none |
