@@ -105,10 +105,10 @@ groom_imported() {
 	local out=$work/out-grooms
 	local material=$out/materials/characters/test/test-hair-test.material.yaml
 	# Unreal's colour of melanin 0.967 and redness 0.514 with no variation, MetaHuman's roughness, the
-	# hair variant with M_hair_v4's R (twice its mean Specular, 0.3) and no scattering, its clip, and the
-	# strands' colour, roughness and direction maps.
+	# hair variant with M_hair_v4's R (twice its greatest Specular, 0.375) and no scattering, its clip,
+	# and the strands' colour, roughness and direction maps.
 	grep -q 'value: \[0.00085295, 6.51485e-05, 4.75004e-07, 1\]' "$material" &&
-		grep -q 'value: \[0.6, 1, 0, 0\]' "$material" && grep -q 'value: \[0.33, 0, 0, 0\]' "$material" &&
+		grep -q 'value: \[0.75, 1, 0, 0\]' "$material" && grep -q 'value: \[0.33, 0, 0, 0\]' "$material" &&
 		grep -q 'value: \[0, 0.37, 0, 0\]' "$material" && grep -q 'name: hair$' "$material" &&
 		[[ -f $out/textures/characters/test/test-hair-test-orm.png &&
 			-f $out/textures/characters/test/test-hair-test-strands-mask.png ]] &&

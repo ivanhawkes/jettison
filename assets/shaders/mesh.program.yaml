@@ -117,7 +117,8 @@ parameters:
     range: [0, 1]
   # Hair (docs/metahuman-shading.md, "Hair cards"), the HAIR variant's: a fibre's scattering about its
   # strand in place of the surface's lobes, the base colour the hair's. x its surface reflection's
-  # strength (R), y its light through from behind's (TT), each 1 as a fibre gives it; z the share of the
+  # strength (R), times the orm map's blue strand by strand, y its light through from behind's (TT),
+  # each 1 as a fibre gives it; z the share of the
   # light scattered among the strands, 0 to 1; w unused.
   - name: hair
     default: [0, 0, 0, 0]

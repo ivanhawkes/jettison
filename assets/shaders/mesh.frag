@@ -203,7 +203,8 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 	}
 
 	// Hair: the strand's direction in the card's tangent space, from its map or, with none, up the
-	// texture, turned into render space by the card's frame. Read before the interpolated tangent
+	// texture, turned into render space by the card's frame; its surface reflection weighed strand by
+	// strand by the orm map's blue, which a fibre, having no metal, does not otherwise read. Read before the interpolated tangent
 	// decides anything, so its derivatives are taken with the whole quad; a vertex with no tangent has
 	// no frame, and draws as the principled surface.
 	if ((kVariants & kLobeHair) != 0u)
@@ -221,7 +222,7 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 			vec3 bitangent = fragTangent.w * cross(vertexNormal, tangent);
 			vec3 along = tangent * local.x + bitangent * local.y + vertexNormal * local.z;
 			lobes.hairTangent = dot(along, along) > 0.0 ? normalize(along) : bitangent;
-			lobes.hairSpecular = max(hair.x, 0.0);
+			lobes.hairSpecular = max(hair.x, 0.0) * LobeTexture(kOrmTexture).b;
 			lobes.hairBacklit = max(hair.y, 0.0);
 			lobes.hairScatter = clamp(hair.z, 0.0, 1.0);
 		}

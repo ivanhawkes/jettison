@@ -793,7 +793,8 @@ casters, read unfiltered (frame set binding 20, `SunDepthPastCasters`), one a mi
 (`kHairFibreSpacing`), so hair a few strands deep glows its hue and hair behind a head stays dark;
 past it, one fibre is assumed. The base colour is the hair's, which TT and TRT are
 tinted by through the fibre. Its parameter `hair` holds R's and TT's strengths, 1 as a fibre gives
-them, and the share of the light among the strands; its slot `hairTangent` the strands' directions in
+them, and the share of the light among the strands, R's weighed strand by strand by the `orm` map's
+blue, which a fibre has no metal to read it for (white, and so whole, without a map); its slot `hairTangent` the strands' directions in
 the card's tangent space, root to tip, as Unreal's card atlases hold them, up the texture without one.
 The sky lights it from across the fibre towards the viewer through the same scattering, its lobes
 widened to a sheen (`HairEnvironment`), with no mirror to sample; the sun's shadow is looked up on

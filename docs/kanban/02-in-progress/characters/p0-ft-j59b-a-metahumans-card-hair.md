@@ -72,7 +72,11 @@ is now black, as in Unreal's frame, where a fibre's leak lit it faintly; 0.005 m
 no light among the strands, which its Scatter leaves at 0, and its opacity curve and 0.33 clip, which
 keep coverage down to about 0.05 where ours cut at 0.3: fuller hair at the hairline and ears
 ([grooms](../../../characters.md#a-metahuman-from-its-dna)). `RIntensity` and `TRTIntensity` are
-the mobile path's alone.
+the mobile path's alone. **R strand by strand** (2026-12-06): each strand's weight, 0.45 to 0.75 of a
+fibre's by its seed as `M_hair_v4` has it, baked into the orm map's blue, which weighs the hair's R
+([hair](../../../rendering.md#hair)); no reference view changes, none's hair having an orm map. A
+comparison of the same views from each engine is ready
+([comparing with Unreal](../../../metahuman-shading.md#comparing-with-unreal)).
 
 ## Left
 

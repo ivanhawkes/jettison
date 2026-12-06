@@ -527,12 +527,15 @@ rgba = np.dstack([srgb, opacity]) * 255.0
 np.rint(rgba).astype(np.uint8).tofile(f"{work}/color.rgba")
 roughest = roughness * math.exp(0.5 * roughness_variation)
 roughnesses = roughness * np.exp(roughness_variation * ((seed * seed_spread) % 1.0 - 0.5))
-orm = np.dstack([1.0 - depth_occlusion * depth, roughnesses / roughest, np.zeros_like(depth)]) * 255.0
-np.rint(orm).astype(np.uint8).tofile(f"{work}/orm.rgb")
 # R's weight: Unreal's is twice the material's Specular, which M_hair_v4 makes a strand's lerp from
-# Spec1 to Spec0 by its seed times one from SpecEdge to SpecFront across the card: the mean of each.
-# shortcut: one weight for the groom, not a strand's own; bake it into a map if the variation shows.
-reflection = 2.0 * 0.5 * (spec0 + spec1) * 0.5 * (spec_edge + spec_front)
+# Spec1 to Spec0 by its seed times one from SpecEdge to SpecFront across the card (their mean, here):
+# the orm map's blue holds a strand's over the greatest, which the material's parameter holds.
+across = 0.5 * (spec_edge + spec_front)
+weights = spec1 + (spec0 - spec1) * seed
+greatest = max(spec0, spec1, 1e-6)
+reflection = 2.0 * greatest * across
+orm = np.dstack([1.0 - depth_occlusion * depth, roughnesses / roughest, weights / greatest]) * 255.0
+np.rint(orm).astype(np.uint8).tofile(f"{work}/orm.rgb")
 print(", ".join(f"{c:.6g}" for c in palest), f"{roughest:.6g}", f"{reflection:.6g}", sep="\t")
 EOF
 	) || fail "Grooms: $groom's maps: $parameters"
@@ -542,8 +545,9 @@ EOF
 	# The strands' directions as Unreal's Tangent atlas holds them, linear ("mask" is the map word that
 	# says so): rgb the direction in the card's tangent space, alpha the way from root to tip, unread.
 	magick "${groom_tangents[$i]}" "PNG32:$textures/$name-$groom-strands-mask.png"
-	# Hair as M_hair_v4 shades it on desktop: R by its Specular, TT whole, and no light among the
-	# strands, its Scatter (Metallic) left unconnected; cut at its clip.
+	# Hair as M_hair_v4 shades it on desktop: R by its Specular, the strongest strand's (the orm map's
+	# blue weighs each), TT whole, and no light among the strands, its Scatter (Metallic) left
+	# unconnected; cut at its clip.
 	material "$groom" "  - name: baseColor
     value: [$color, 1]
   - name: metallicRoughness

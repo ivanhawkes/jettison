@@ -195,7 +195,7 @@ is the occlusion mesh drawn blended).
 - **`M_hair_v4`'s graph** (Betty's project, read from the asset by a script of ours, 2026-12-06). On
   desktop the Hair shading model takes Specular = lerp(`Spec1`, `Spec0`, the strand's seed) ×
   lerp(`SpecEdge`, `SpecFront`, a sphere mask across the card), so R is 0.45 to 0.75 of a fibre's for
-  Betty; leaves Scatter (Metallic) unconnected, so its cards have no Kajiya–Kay light among the strands
+  Betty, strand by strand, as the import bakes it; leaves Scatter (Metallic) unconnected, so its cards have no Kajiya–Kay light among the strands
   at all and a backlit glow is TT's alone; and its opacity mask is the temporal dither of (coverage ×
   `OpacityNear`)^`OpacityPowNear`, clipped at 0.33, which keeps coverage down to about 0.05.
   `RIntensity`, `TRTIntensity`, `Rwidth` and the fill light feed only the mobile path's faked

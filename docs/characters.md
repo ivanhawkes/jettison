@@ -576,9 +576,10 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   holds (an 8-bit map keeps a near-black hair's steps so), and the orm map's green, over the roughest,
   which the roughness holds; the orm map's red occludes a strand by half its depth in the card (the
   atlas's green). Unreal's coarse variation, by clump, waits on an atlas with clumps. The material
-  takes what `M_hair_v4` does on desktop (read from the asset, 2026-12-06): R's weight twice its mean
-  Specular, the means of `Spec0` and `Spec1` and of `SpecEdge` and `SpecFront` multiplied (0.6 for
-  Betty), TT whole, no light among the strands (its Scatter is unconnected), and its clip, 0.33, on the
+  takes what `M_hair_v4` does on desktop (read from the asset, 2026-12-06): R's weight twice its
+  Specular, a strand's lerp from `Spec1` to `Spec0` by its seed times the mean of `SpecEdge` and
+  `SpecFront`, the greatest in the parameter (0.75 for Betty) and each strand's over it in the orm
+  map's blue, TT whole, no light among the strands (its Scatter is unconnected), and its clip, 0.33, on the
   colour map's alpha, the coverage through the material's curve, `OpacityNear` times it to the power
   `OpacityPowNear` (2 and 0.5), where Unreal dithers it under temporal AA. A groom with no cards, or of another layout, is named and skipped; its paths are checked
   as the manifest's are, before anything is written.
