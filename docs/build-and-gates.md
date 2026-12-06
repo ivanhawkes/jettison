@@ -51,7 +51,7 @@ OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 | miniaudio | 0.11.26 | `audio`, privately | Vorbis and Opus off; backends loaded at run time |
 | KTX-Software | v4.4.2 | `render` (`ktx_read`), `jettison_cook` (`ktx`, the encoder), never both in one program | **Held back** from v5.0.0-rc2, a release candidate on 2026-11-11; fetched in every tree; both built against the engine's zstd; four patches, a deterministic encoding, two leaks and an ETC1S file's bad data (`source/external/CMakeLists.txt`) |
 | WAMR | 2.4.5 | `script`, privately | Fast interpreter with instruction metering; no libc or WASI ([scripts](scripts.md)); one patch, the fuel a call left (`source/external/wamr/CMakeLists.txt`) |
-| zstd | v1.5.7 | `vfs`, privately; `ktx_read` and `ktx` | The library alone, static |
+| zstd | v1.5.7 | `vfs` and `net`, privately; `ktx_read` and `ktx` | The library alone, static |
 | ENet | v1.3.18 | `net`, privately | Reliable and unreliable channels over UDP ([networking](networking.md)) |
 | libsodium | robinlinden/libsodium-cmake 9b2848d | `net`, privately | libsodium 1.0.20 (stable branch) through a CMake wrapper, static |
 | OpenRigLogic | 5.8 branch, d3d329b (commit) | `jettison_cook` and `animation`, privately | Epic's; its DNA library and the four it stands on, and RigLogic, scalar, built from its sources, its own CMake left unused ([a MetaHuman from its DNA](characters.md#a-metahuman-from-its-dna), [RigLogic in the engine](characters.md#riglogic-in-the-engine)) |

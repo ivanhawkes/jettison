@@ -1,5 +1,5 @@
 # Low-level networking (N02): a server and a client on ENet over UDP, the handshake with a game's
-# verifier, every packet sealed to the server's pinned key (J01), bearer tokens, framing under a size limit, bounded inbound queues and snapshots at a
+# verifier, every packet sealed to the server's pinned key (J01), bearer tokens, framing under a size limit, long messages packed with zstd (J108), bounded inbound queues and snapshots at a
 # bounded rate. A game's protocol, its accounts and what a session may see stay in the game.
 jettison_add_module(net
 	DEPENDS
@@ -25,6 +25,7 @@ jettison_add_module(net
 	PRIVATE_LIBRARIES
 		enet
 		sodium
+		zstd::zstd
 )
 
 # The suite speaks raw ENet to the server, as a client that is not this engine's would.

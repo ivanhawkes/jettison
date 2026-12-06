@@ -153,6 +153,18 @@ offer. Neither end sends a game's message
 of one of those kinds (`Send` returns false), and a server closes a session that does
 (`BadMessage`). Changing any of this breaks every client of an earlier build.
 
+A message of 512 bytes or more, its kind included, goes packed when that shortens it: the engine's
+`Packed` kind, whose body is the kind of the message it holds, then a zstd frame (level 1, its
+content size declared, no checksum, since the seal proves every byte) of that message's body. A
+snapshot's step goes inside the frame. The receiver reads the declared size first and refuses a frame
+that declares none, more than `maxMessageBytes` less its kind, or does not expand to exactly what it
+declared, before allocating past the limit; a server closes the session (`BadMessage`) and a client
+drops the packet. A packed message holding another is refused, and a hello is never packed, so no
+credential is compressed beside what another could choose. On Manifest's views level 1 is 12 times
+smaller at 1.4 GB/s, within 2% of level 3; level 19 is 17% smaller at 2 MB/s
+([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md),
+measured 2026-12-06).
+
 The handshake, requests and their results go `Reliable`; snapshots and a real-time game's inputs
 go `Unreliable`, the newest superseding whatever is in flight. A snapshot longer than the MTU goes
 in unreliable fragments, so a lost one is dropped whole rather than resent, holding back the next.
@@ -169,7 +181,7 @@ and `Limits`, which both ends have:
 | `handshakeTimeout` | 2 s | Time from connecting to the hello. |
 | `maxInbound` | 256 | Messages a session may have waiting for `Receive`. One more closes it as `InboundOverflow`. |
 | `snapshotInterval` | 100 ms | The least time between two snapshots to one session. |
-| `Limits::maxMessageBytes` | 64 KiB | A whole message before it is sealed, kind and snapshot step included. |
+| `Limits::maxMessageBytes` | 64 KiB | A whole message before it is sealed, kind and snapshot step included, and a packed one as it expands. |
 | `Limits::timeout` | 5 s | Silence from a peer before it is closed. |
 
 A message is one ENet packet, which ENet splits into datagrams and reassembles, so
@@ -181,8 +193,8 @@ a reason.
 
 A reliable message of any length under the limit arrives, paced by ENet's window. An unreliable
 message's fragments are all sent at once and must all arrive, so it must also fit the receiver's
-socket buffer, the 256 KiB ENet asks for. On loopback 256 KiB arrived every time and 384 KiB never
-(2026-11-24). A view larger than that wants deltas, which are not provisioned.
+socket buffer, the 256 KiB ENet asks for, as it goes: packed, when it packs. On loopback 256 KiB
+arrived every time and 384 KiB never (2026-11-24).
 
 ### Snapshots
 
@@ -340,7 +352,7 @@ network contract](../../manifest/docs/server.md).
 - One key a server, pinned: changing it means giving every client the new one. A long-lived key that
   signs the server's working keys is not provisioned.
 - No IPv6: ENet 1.3 does not have it.
-- No deltas against an acknowledged snapshot, so an unreliable view must fit in 256 KiB (above).
+- No deltas against an acknowledged snapshot ([J109](kanban/01-to-do/network-and-scripts/p2-ft-j109-snapshot-deltas.md)), so an unreliable view must pack to under 256 KiB (above).
 - A real-time game's inputs at step rate need nothing new until a game measures them.
 - A peer's oversize packet stalls it to a timeout (above).
 

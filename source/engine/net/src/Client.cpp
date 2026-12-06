@@ -38,6 +38,7 @@ struct Client::Impl
 	ENetPeer *pPeer = nullptr;
 	State state = State::Connecting;
 	Traffic traffic;
+	Wire::Packer packer;
 
 
 	void Offer(std::vector<ClientEvent> &events)
@@ -124,6 +125,8 @@ struct Client::Impl
 		std::optional<Wire::Received> received;
 		if (message)
 			received = Wire::ReadMessage(*message);
+		if (received)
+			received = packer.Unpack(*received, config.limits.maxMessageBytes);
 		if (!received)
 			return;
 		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Welcome))
@@ -252,8 +255,10 @@ bool Client::Send(Channel channel, MessageKind kind, std::span<const std::byte> 
 {
 	if (m_pImpl->state != Impl::State::Admitted || kind >= kFirstEngineKind)
 		return false;
+	const std::size_t limit = m_pImpl->config.limits.maxMessageBytes;
+	const std::optional<Wire::Received> packed = m_pImpl->packer.Pack(kind, body, limit);
 	ENetPacket *pPacket =
-	    Wire::MakePacket(*m_pImpl->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
+	    packed ? Wire::MakePacket(*m_pImpl->keys, channel, packed->kind, packed->body, limit) : nullptr;
 	return pPacket != nullptr &&
 	       Wire::SendPacket(m_pImpl->pPeer, channel, pPacket, {&m_pImpl->traffic});
 }

@@ -445,6 +445,95 @@ TEST_CASE("traffic is counted as sealed, by channel, for each session, in all an
 }
 
 
+TEST_CASE("a message packed expands to itself, and one packed wrongly or past the limit does not")
+{
+	Wire::Packer packer;
+	const std::size_t limit = Limits{}.maxMessageBytes;
+	std::string text;
+	while (text.size() < 40'000)
+		text += "Venue Ore Vale Station, Item Drinking Water, a tote at 1200; ";
+	const std::vector<std::byte> body = Bytes(text);
+
+	// Short or incompressible messages go as they are.
+	const std::vector<std::byte> request = Bytes("buy");
+	CHECK(packer.Pack(7, request, limit)->kind == 7);
+	std::vector<std::byte> noise(2'000);
+	std::uint64_t state = 0x9E37'79B9'7F4A'7C15;
+	for (std::byte &byte : noise)
+	{
+		state ^= state << 13;
+		state ^= state >> 7;
+		state ^= state << 17;
+		byte = static_cast<std::byte>(state >> 56);
+	}
+	CHECK(packer.Pack(7, noise, limit)->kind == 7);
+	CHECK_FALSE(packer.Pack(7, std::vector<std::byte>(limit), limit).has_value());
+
+	const Wire::Received packed = *packer.Pack(7, body, limit);
+	REQUIRE(packed.kind == static_cast<MessageKind>(Wire::EngineKind::Packed));
+	CHECK(packed.body.size() * 10 < body.size());
+	const std::vector<std::byte> sent{packed.body.begin(), packed.body.end()};
+	Wire::Packer other;
+	const std::optional<Wire::Received> expanded = other.Unpack({packed.kind, sent}, limit);
+	REQUIRE(expanded.has_value());
+	CHECK(expanded->kind == 7);
+	CHECK(std::ranges::equal(expanded->body, body));
+	CHECK(other.Unpack({7, request}, limit)->kind == 7);
+
+	// Past the receiver's limit, cut short, or holding another packed message: refused.
+	CHECK_FALSE(other.Unpack({packed.kind, sent}, body.size() + 1).has_value());
+	CHECK(other.Unpack({packed.kind, sent}, body.size() + Wire::kKindBytes).has_value());
+	const std::vector<std::byte> cut{sent.begin(), sent.end() - 1};
+	CHECK_FALSE(other.Unpack({packed.kind, cut}, limit).has_value());
+	std::vector<std::byte> nested = sent;
+	nested[0] = static_cast<std::byte>(static_cast<MessageKind>(Wire::EngineKind::Packed) & 0xFF);
+	nested[1] = static_cast<std::byte>(static_cast<MessageKind>(Wire::EngineKind::Packed) >> 8);
+	CHECK_FALSE(other.Unpack({packed.kind, nested}, limit).has_value());
+	CHECK_FALSE(other.Unpack({packed.kind, std::span{sent}.first(1)}, limit).has_value());
+}
+
+
+TEST_CASE("a long view and a long message go packed, arrive whole, and cost their packed bytes")
+{
+	Fixture fixture;
+	Client client{fixture.Config()};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+	const SessionId session = fixture.pServer->Sessions().front();
+	const auto reliable = static_cast<std::size_t>(Channel::Reliable);
+	const auto unreliable = static_cast<std::size_t>(Channel::Unreliable);
+	std::string text;
+	while (text.size() < 50'000)
+		text += "company Ada Freight, ship Kestrel, docked at Venue Ore Steppe Station; ";
+	const std::vector<std::byte> view = Bytes(text);
+	const Traffic before = *fixture.pServer->SessionTraffic(session);
+
+	fixture.pServer->SendSnapshots(9, [&](SessionId) { return std::optional{view}; });
+	CHECK(fixture.pServer->Send(session, Channel::Reliable, 8, view));
+	CHECK(client.Send(Channel::Reliable, 7, view));
+	std::optional<Message> received;
+	fixture.Until(
+	    [&]
+	    {
+		    if (!received)
+			    received = fixture.pServer->Receive(session);
+		    return received && fixture.Last(client, ClientEvent::Type::Snapshot) &&
+		           fixture.Last(client, ClientEvent::Type::Message);
+	    },
+	    {&client});
+	CHECK(received->kind == 7);
+	CHECK(received->body == view);
+	const ClientEvent snapshot = *fixture.Last(client, ClientEvent::Type::Snapshot);
+	CHECK(snapshot.step == 9);
+	CHECK(snapshot.message.body == view);
+	CHECK(fixture.Last(client, ClientEvent::Type::Message)->message.body == view);
+
+	const Traffic after = *fixture.pServer->SessionTraffic(session);
+	CHECK((after.sent[unreliable].bytes - before.sent[unreliable].bytes) * 10 < view.size());
+	CHECK((after.sent[reliable].bytes - before.sent[reliable].bytes) * 10 < view.size());
+	CHECK((after.received[reliable].bytes - before.received[reliable].bytes) * 10 < view.size());
+}
+
+
 TEST_CASE("a hello is refused for its protocol, its version, its credential or a full server")
 {
 	ServerConfig config;

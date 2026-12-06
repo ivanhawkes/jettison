@@ -433,6 +433,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the pinned key now, which an offer of the pinned public key as a fresh one would otherwise get. Messages are sealed above ENet, whose headers stay plain: an attacker on the
   path can close a connection, as one can a TCP connection under TLS, but not read or forge a
   message. [Networking](networking.md)
+- **A long message goes packed with zstd at level 1, inside the seal** (2026-12-06, J108). One
+  engine kind, `Packed`, holds any message of 512 bytes or more that packing shortens, so short
+  requests keep their wire and no flag byte is spent on them; the snapshot's step goes inside the
+  frame. Level 1 because on Manifest's views it is within 2% of level 3 at 1.4 GB/s, where level 19
+  saves 17% more at 2 MB/s. The receiver trusts no size it has not bounded: the frame's declared size
+  is checked against the limit before anything is allocated. Both ends are one build, so nothing is
+  negotiated at the handshake. The hello is never packed, so no secret is compressed beside text
+  another chose. [Networking](networking.md#the-wire)
 
 ## Rendering
 

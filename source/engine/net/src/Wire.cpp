@@ -1,6 +1,9 @@
 #include "Wire.h"
 
+#include <zstd.h>
+
 #include <cstring>
+#include <new>
 #include <stdexcept>
 
 #include <jettison/serialise/Binary.h>
@@ -67,9 +70,9 @@ void StartEnet()
 
 ENetPacket *MakePacket(
     Seal::Keys &keys, Channel channel, MessageKind kind, std::span<const std::byte> body,
-    std::size_t limit, std::optional<std::uint64_t> step)
+    std::size_t limit)
 {
-	const std::size_t header = kKindBytes + (step ? kStepBytes : 0);
+	const std::size_t header = kKindBytes;
 	if (body.size() > limit || header > limit - body.size())
 		return nullptr;
 
@@ -84,14 +87,22 @@ ENetPacket *MakePacket(
 	// The message is written where it is sealed, so its plain text is never copied.
 	auto *pMessage = reinterpret_cast<std::byte *>(pPacket->data) + Seal::kCounterBytes;
 	PutLittleEndian(pMessage, kind, kKindBytes);
-	if (step)
-		PutLittleEndian(pMessage + kKindBytes, *step, kStepBytes);
 	if (!body.empty())
 		std::memcpy(pMessage + header, body.data(), body.size());
 	if (keys.Seal(channel, {reinterpret_cast<std::byte *>(pPacket->data), pPacket->dataLength}))
 		return pPacket;
 	enet_packet_destroy(pPacket);
 	return nullptr;
+}
+
+
+std::vector<std::byte> SnapshotBody(std::uint64_t step, std::span<const std::byte> view)
+{
+	std::vector<std::byte> body(kStepBytes + view.size());
+	PutLittleEndian(body.data(), step, kStepBytes);
+	if (!view.empty())
+		std::memcpy(body.data() + kStepBytes, view.data(), view.size());
+	return body;
 }
 
 
@@ -203,6 +214,88 @@ std::optional<std::uint64_t> ReadStep(std::span<const std::byte> &body)
 	const std::uint64_t step = GetLittleEndian(body.data(), kStepBytes);
 	body = body.subspan(kStepBytes);
 	return step;
+}
+
+
+struct Packer::Contexts
+{
+	struct Free
+	{
+		void operator()(ZSTD_CCtx *pContext) const
+		{
+			ZSTD_freeCCtx(pContext);
+		}
+
+		void operator()(ZSTD_DCtx *pContext) const
+		{
+			ZSTD_freeDCtx(pContext);
+		}
+	};
+
+	std::unique_ptr<ZSTD_CCtx, Free> pCompress{ZSTD_createCCtx()};
+	std::unique_ptr<ZSTD_DCtx, Free> pExpand{ZSTD_createDCtx()};
+};
+
+
+Packer::Packer() : m_pContexts{std::make_unique<Contexts>()}
+{
+	if (m_pContexts->pCompress == nullptr || m_pContexts->pExpand == nullptr)
+		throw std::bad_alloc();
+
+	// The seal already proves every byte, so the frame carries no checksum of its own.
+	ZSTD_CCtx *pCompress = m_pContexts->pCompress.get();
+	ZSTD_CCtx_setParameter(pCompress, ZSTD_c_compressionLevel, kPackLevel);
+	ZSTD_CCtx_setParameter(pCompress, ZSTD_c_contentSizeFlag, 1);
+	ZSTD_CCtx_setParameter(pCompress, ZSTD_c_checksumFlag, 0);
+}
+
+
+Packer::~Packer() = default;
+
+
+std::optional<Received> Packer::Pack(
+    MessageKind kind, std::span<const std::byte> body, std::size_t limit)
+{
+	if (body.size() > limit || kKindBytes > limit - body.size())
+		return std::nullopt;
+	if (kKindBytes + body.size() < kPackFrom)
+		return Received{kind, body};
+	m_packed.resize(kKindBytes + ZSTD_compressBound(body.size()));
+	PutLittleEndian(m_packed.data(), kind, kKindBytes);
+	const std::size_t size = ZSTD_compress2(
+	    m_pContexts->pCompress.get(), m_packed.data() + kKindBytes, m_packed.size() - kKindBytes,
+	    body.data(), body.size());
+
+	// What does not shrink goes as it is: the Packed kind costs two bytes more.
+	if (ZSTD_isError(size) != 0 || kKindBytes + size >= body.size())
+		return Received{kind, body};
+	m_packed.resize(kKindBytes + size);
+	return Received{static_cast<MessageKind>(EngineKind::Packed), m_packed};
+}
+
+
+std::optional<Received> Packer::Unpack(const Received &message, std::size_t limit)
+{
+	if (message.kind != static_cast<MessageKind>(EngineKind::Packed))
+		return message;
+	if (message.body.size() < kKindBytes || limit < kKindBytes)
+		return std::nullopt;
+	const auto kind = static_cast<MessageKind>(GetLittleEndian(message.body.data(), kKindBytes));
+	const std::span<const std::byte> frame = message.body.subspan(kKindBytes);
+	if (kind == static_cast<MessageKind>(EngineKind::Packed))
+		return std::nullopt;
+
+	// The size a frame declares bounds what is allocated, and the frame must fill it exactly.
+	const unsigned long long declared = ZSTD_getFrameContentSize(frame.data(), frame.size());
+	if (declared == ZSTD_CONTENTSIZE_UNKNOWN || declared == ZSTD_CONTENTSIZE_ERROR ||
+	    declared > limit - kKindBytes)
+		return std::nullopt;
+	m_expanded.resize(static_cast<std::size_t>(declared));
+	const std::size_t written = ZSTD_decompressDCtx(
+	    m_pContexts->pExpand.get(), m_expanded.data(), m_expanded.size(), frame.data(), frame.size());
+	if (ZSTD_isError(written) != 0 || written != m_expanded.size())
+		return std::nullopt;
+	return Received{kind, m_expanded};
 }
 
 

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,7 +18,9 @@
 namespace Jettison::Net::Wire
 {
 // What goes on the wire, and is the protocol's: a message is its kind, two bytes little-endian, then
-// its body, sealed (Seal.h). A snapshot's body begins with its step, eight bytes little-endian. Only
+// its body, sealed (Seal.h). A snapshot's body begins with its step, eight bytes little-endian. A
+// message may go packed (Packer): a Packed message's body is the kind of the message it holds, then a
+// zstd frame of that message's body, its content size declared. Only
 // the offers, each end's ephemeral key, go unsealed: the client's first, the server's in answer with
 // its sealed proof, then the client's sealed hello and the server's sealed welcome. Changing any of it,
 // or a kind's number, breaks every client of the build before.
@@ -26,12 +29,21 @@ enum class EngineKind : MessageKind
 	Hello = kFirstEngineKind,
 	Welcome,
 	Snapshot,
-	Offer
+	Offer,
+	Packed
 };
 
 inline constexpr std::size_t kKindBytes = 2;
 inline constexpr std::size_t kStepBytes = 8;
 inline constexpr std::size_t kChannelCount = Seal::kChannelCount;
+
+// A message from this many bytes, its kind included, goes packed when that makes it shorter: a
+// request stays as it is, a view goes compressed.
+inline constexpr std::size_t kPackFrom = 512;
+
+// zstd's level for a packed message. On Manifest's views level 1 is 12 times smaller at 1.4 GB/s,
+// within 2% of level 3; level 19 is 17% smaller at 2 MB/s (L01, measured 2026-12-06).
+inline constexpr int kPackLevel = 1;
 
 // Throws std::runtime_error when ENet cannot start; once per process, from any end's constructor.
 void StartEnet();
@@ -40,7 +52,10 @@ void StartEnet();
 // otherwise owned by the caller until sent.
 ENetPacket *MakePacket(
     Seal::Keys &keys, Channel channel, MessageKind kind, std::span<const std::byte> body,
-    std::size_t limit, std::optional<std::uint64_t> step = std::nullopt);
+    std::size_t limit);
+
+// A snapshot's body: its step, then the view.
+std::vector<std::byte> SnapshotBody(std::uint64_t step, std::span<const std::byte> view);
 
 // Reliable and unsealed: the client's ephemeral key. Owned by the caller until sent.
 ENetPacket *MakeOffer(const Seal::Key &key);
@@ -85,6 +100,37 @@ struct Received
 std::optional<Received> ReadMessage(std::span<const std::byte> message);
 
 std::optional<std::uint64_t> ReadStep(std::span<const std::byte> &body);
+
+// One end's zstd contexts and buffers, made once, so each message reuses them.
+class Packer
+{
+  public:
+	Packer();
+
+	~Packer();
+
+	Packer(const Packer &) = delete;
+
+	Packer &operator=(const Packer &) = delete;
+
+	// The message as it goes on the wire: itself, or a Packed message holding its kind and its body
+	// compressed, when the message is at least kPackFrom bytes and packing shortens it. The receiver
+	// bounds what it expands by the limit, so nullopt for a message longer than it. A packed body is
+	// the packer's until its next Pack.
+	std::optional<Received> Pack(MessageKind kind, std::span<const std::byte> body, std::size_t limit);
+
+	// A message as it arrived: itself, or the message a Packed one holds, its body the packer's until
+	// its next Unpack. Nullopt for a Packed message that holds another, does not declare its size,
+	// declares more than the limit allows, or does not expand to what it declared, all before anything
+	// past the limit is allocated.
+	std::optional<Received> Unpack(const Received &message, std::size_t limit);
+
+  private:
+	struct Contexts;
+	std::unique_ptr<Contexts> m_pContexts;
+	std::vector<std::byte> m_packed;
+	std::vector<std::byte> m_expanded;
+};
 
 struct Hello
 {

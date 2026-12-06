@@ -52,6 +52,7 @@ struct Server::Impl
 
 	// Every connection's since the server started, closed and refused ones included.
 	Traffic total;
+	Wire::Packer packer;
 
 
 	Session *Find(SessionId id, bool admitted)
@@ -136,7 +137,11 @@ struct Server::Impl
 		    Wire::Open(*session.keys, *channel, *event.packet);
 		if (!message)
 			return Close(session, session.admitted ? Reason::BadMessage : Reason::KeyMismatch, &events);
-		const std::optional<Wire::Received> received = Wire::ReadMessage(*message);
+		std::optional<Wire::Received> received = Wire::ReadMessage(*message);
+
+		// Only an admitted session's messages may be packed: the hello is read as it came.
+		if (received && session.admitted)
+			received = packer.Unpack(*received, config.limits.maxMessageBytes);
 		if (!received)
 			return Close(session, Reason::BadMessage, &events);
 
@@ -293,8 +298,11 @@ bool Server::Send(SessionId session, Channel channel, MessageKind kind, std::spa
 	Impl::Session *pSession = m_pImpl->Find(session, true);
 	if (pSession == nullptr || kind >= kFirstEngineKind)
 		return false;
+	const std::size_t limit = m_pImpl->config.limits.maxMessageBytes;
+	const std::optional<Wire::Received> packed = m_pImpl->packer.Pack(kind, body, limit);
 	ENetPacket *pPacket =
-	    Wire::MakePacket(*pSession->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
+	    packed ? Wire::MakePacket(*pSession->keys, channel, packed->kind, packed->body, limit)
+	           : nullptr;
 	return pPacket != nullptr && m_pImpl->Send(*pSession, channel, pPacket);
 }
 
@@ -314,9 +322,16 @@ void Server::SendSnapshots(std::uint64_t step, const SnapshotView &view)
 		pSession = m_pImpl->Find(id, true);
 		if (!body || pSession == nullptr)
 			continue;
-		ENetPacket *pPacket = Wire::MakePacket(
-		    *pSession->keys, Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Snapshot),
-		    *body, m_pImpl->config.limits.maxMessageBytes, step);
+		const std::size_t limit = m_pImpl->config.limits.maxMessageBytes;
+
+		// Kept here: a message packing does not shorten is sent from it.
+		const std::vector<std::byte> snapshot = Wire::SnapshotBody(step, *body);
+		const std::optional<Wire::Received> packed =
+		    m_pImpl->packer.Pack(static_cast<MessageKind>(Wire::EngineKind::Snapshot), snapshot, limit);
+		ENetPacket *pPacket =
+		    packed ? Wire::MakePacket(
+		                 *pSession->keys, Channel::Unreliable, packed->kind, packed->body, limit)
+		           : nullptr;
 		if (pPacket == nullptr)
 		{
 			Core::Log(

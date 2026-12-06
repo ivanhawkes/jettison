@@ -22,7 +22,7 @@ The server keeps, for each session, the last snapshot the client acknowledged, a
 its difference from it; a client with no baseline, or one too old, is sent the whole view. The
 difference is game-agnostic: the likely form is zstd with the acknowledged snapshot's bytes as its
 dictionary (its "patch from" prefix), so the game's views need no diffing of their own; decided when
-planned, against [J108](p2-ft-j108-snapshots-compressed.md)'s measurements. The memory a session
+planned, against [J108](../../03-done/network-and-scripts/p2-ft-j108-snapshots-compressed.md)'s measurements. The memory a session
 holds for it is bounded, one baseline each.
 
 ## Why
