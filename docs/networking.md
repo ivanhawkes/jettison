@@ -148,8 +148,8 @@ wraps round to a nonce already used.
 ENet's own headers, its sequence numbers, acknowledgements and closings, are not sealed. Someone
 on the path can therefore close a connection, and the reason a closing gives is not proved to be
 the other end's; they cannot read a message or make one that opens. Kinds from
-`kFirstEngineKind` (`0xFF00`) up are the engine's own: the hello, the welcome, the snapshot and the
-offer. Neither end sends a game's message
+`kFirstEngineKind` (`0xFF00`) up are the engine's own: the hello, the welcome, the snapshot, the
+offer, the packed message, the delta and the acknowledgement. Neither end sends a game's message
 of one of those kinds (`Send` returns false), and a server closes a session that does
 (`BadMessage`). Changing any of this breaks every client of an earlier build.
 
@@ -205,6 +205,25 @@ A view that returns `nullopt`, or one over the limit (logged), sends nothing, an
 asked again next time. The view may disconnect sessions as it
 runs: the server walks the sessions by id and skips any that closed. On the client, a `Snapshot`
 event holds the body in `message.body` and the step in `step`.
+
+A snapshot goes as its difference from one the client has
+([J109](kanban/03-done/network-and-scripts/p2-ft-j109-snapshot-deltas.md)). Each carries a sequence,
+numbered from 1 for its session, after its step. The client acknowledges each it takes, on the
+unreliable channel (the engine's `Acknowledge`, its sequence), and keeps the last four views. The
+server keeps the views sent since the newest acknowledged one, four at most, and sends the next as
+the engine's `Delta`: the step, the sequence, the baseline's sequence, then the view as a zstd frame
+with the acknowledged view as its prefix. With nothing acknowledged, or the baseline dropped past
+four, it sends the view whole, packed. The client receives in order and at most three after the
+baseline, so it always holds the baseline the server names; a delta whose baseline it does not hold,
+or that does not expand, is dropped, and the next is against what it last acknowledged. The game
+sees whole views either way. Sequences, not steps, name the views, so two taken at one step are not
+confused. A frame is bounded by the limit as a packed one is.
+
+On Manifest's views a delta against a view one or ten seconds old is 37 to 65 bytes where the whole
+view packs to 7,786 to 13,041 and is 89,771 to 162,269 raw: an idle player's view changes in a few
+bytes ([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md),
+measured 2026-12-06). The views kept cost memory: four a session at the server, at most, and four at
+a client.
 
 ### Traffic
 
@@ -352,7 +371,8 @@ network contract](../../manifest/docs/server.md).
 - One key a server, pinned: changing it means giving every client the new one. A long-lived key that
   signs the server's working keys is not provisioned.
 - No IPv6: ENet 1.3 does not have it.
-- No deltas against an acknowledged snapshot ([J109](kanban/01-to-do/network-and-scripts/p2-ft-j109-snapshot-deltas.md)), so an unreliable view must pack to under 256 KiB (above).
+- A view goes whole when nothing is acknowledged, so an unreliable view must pack to under 256 KiB
+  (above).
 - A real-time game's inputs at step rate need nothing new until a game measures them.
 - A peer's oversize packet stalls it to a timeout (above).
 

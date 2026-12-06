@@ -96,13 +96,45 @@ ENetPacket *MakePacket(
 }
 
 
-std::vector<std::byte> SnapshotBody(std::uint64_t step, std::span<const std::byte> view)
+std::vector<std::byte> SnapshotBody(
+    std::uint64_t step, SnapshotSequence sequence, std::span<const std::byte> view)
 {
-	std::vector<std::byte> body(kStepBytes + view.size());
+	std::vector<std::byte> body(kStepBytes + kSequenceBytes + view.size());
 	PutLittleEndian(body.data(), step, kStepBytes);
+	PutLittleEndian(body.data() + kStepBytes, sequence, kSequenceBytes);
 	if (!view.empty())
-		std::memcpy(body.data() + kStepBytes, view.data(), view.size());
+		std::memcpy(body.data() + kStepBytes + kSequenceBytes, view.data(), view.size());
 	return body;
+}
+
+
+std::vector<std::byte> DeltaBody(
+    std::uint64_t step, SnapshotSequence sequence, SnapshotSequence baseline,
+    std::span<const std::byte> frame)
+{
+	std::vector<std::byte> body = SnapshotBody(step, sequence, {});
+	body.resize(body.size() + kSequenceBytes);
+	PutLittleEndian(body.data() + kStepBytes + kSequenceBytes, baseline, kSequenceBytes);
+	body.insert(body.end(), frame.begin(), frame.end());
+	return body;
+}
+
+
+std::vector<std::byte> AcknowledgeBody(SnapshotSequence sequence)
+{
+	std::vector<std::byte> body(kSequenceBytes);
+	PutLittleEndian(body.data(), sequence, kSequenceBytes);
+	return body;
+}
+
+
+std::optional<SnapshotSequence> ReadSequence(std::span<const std::byte> &body)
+{
+	if (body.size() < kSequenceBytes)
+		return std::nullopt;
+	const auto sequence = static_cast<SnapshotSequence>(GetLittleEndian(body.data(), kSequenceBytes));
+	body = body.subspan(kSequenceBytes);
+	return sequence;
 }
 
 
@@ -285,17 +317,47 @@ std::optional<Received> Packer::Unpack(const Received &message, std::size_t limi
 	if (kind == static_cast<MessageKind>(EngineKind::Packed))
 		return std::nullopt;
 
+	const std::optional<std::span<const std::byte>> body = Apply(frame, {}, limit - kKindBytes);
+	if (!body)
+		return std::nullopt;
+	return Received{kind, *body};
+}
+
+
+std::optional<std::span<const std::byte>> Packer::Delta(
+    std::span<const std::byte> view, std::span<const std::byte> baseline)
+{
+	ZSTD_CCtx *pCompress = m_pContexts->pCompress.get();
+	m_packed.resize(ZSTD_compressBound(view.size()));
+	if (ZSTD_isError(ZSTD_CCtx_refPrefix(pCompress, baseline.data(), baseline.size())) != 0)
+		return std::nullopt;
+	const std::size_t size =
+	    ZSTD_compress2(pCompress, m_packed.data(), m_packed.size(), view.data(), view.size());
+	if (ZSTD_isError(size) != 0)
+		return std::nullopt;
+	m_packed.resize(size);
+	return std::span<const std::byte>{m_packed};
+}
+
+
+std::optional<std::span<const std::byte>> Packer::Apply(
+    std::span<const std::byte> frame, std::span<const std::byte> baseline, std::size_t limit)
+{
 	// The size a frame declares bounds what is allocated, and the frame must fill it exactly.
 	const unsigned long long declared = ZSTD_getFrameContentSize(frame.data(), frame.size());
-	if (declared == ZSTD_CONTENTSIZE_UNKNOWN || declared == ZSTD_CONTENTSIZE_ERROR ||
-	    declared > limit - kKindBytes)
+	if (declared == ZSTD_CONTENTSIZE_UNKNOWN || declared == ZSTD_CONTENTSIZE_ERROR || declared > limit)
+		return std::nullopt;
+	ZSTD_DCtx *pExpand = m_pContexts->pExpand.get();
+	if (!baseline.empty() &&
+	    ZSTD_isError(ZSTD_DCtx_refPrefix(pExpand, baseline.data(), baseline.size())) != 0)
 		return std::nullopt;
 	m_expanded.resize(static_cast<std::size_t>(declared));
-	const std::size_t written = ZSTD_decompressDCtx(
-	    m_pContexts->pExpand.get(), m_expanded.data(), m_expanded.size(), frame.data(), frame.size());
+	const std::size_t written =
+	    ZSTD_decompressDCtx(pExpand, m_expanded.data(), m_expanded.size(), frame.data(), frame.size());
+	// zstd takes a prefix up as the frame starts, so one that fails leaves none for the next.
 	if (ZSTD_isError(written) != 0 || written != m_expanded.size())
 		return std::nullopt;
-	return Received{kind, m_expanded};
+	return std::span<const std::byte>{m_expanded};
 }
 
 

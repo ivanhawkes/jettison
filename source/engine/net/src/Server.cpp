@@ -38,6 +38,13 @@ struct Server::Impl
 		std::optional<Clock::time_point> lastSnapshot;
 		std::deque<Message> inbound;
 		Traffic traffic;
+
+		// The views sent since the newest the client acknowledged, that one first, oldest first, at
+		// most Wire::kKeptViews; the sequence the next takes; and the acknowledged one, a delta's
+		// baseline, while it is kept.
+		std::deque<std::pair<Wire::SnapshotSequence, std::vector<std::byte>>> sent;
+		Wire::SnapshotSequence nextSequence = 1;
+		std::optional<Wire::SnapshotSequence> acknowledged;
 	};
 
 	ServerConfig config;
@@ -124,6 +131,53 @@ struct Server::Impl
 	}
 
 
+	// A snapshot the client received becomes the baseline when it is newer than the last and kept:
+	// the views before it are dropped. One that is neither changes nothing, as the unreliable channel
+	// may bring it late.
+	void Acknowledge(
+	    Session &session, std::span<const std::byte> body, std::vector<ServerEvent> &events)
+	{
+		const std::optional<Wire::SnapshotSequence> sequence = Wire::ReadSequence(body);
+		if (!sequence || !body.empty())
+			return Close(session, Reason::BadMessage, &events);
+		if (session.acknowledged && *sequence <= *session.acknowledged)
+			return;
+		const auto kept =
+		    std::ranges::find(session.sent, *sequence, &decltype(session.sent)::value_type::first);
+		if (kept == session.sent.end())
+			return;
+		session.sent.erase(session.sent.begin(), kept);
+		session.acknowledged = sequence;
+	}
+
+
+	// The session's next snapshot: a delta against its baseline when it has one, else the view whole,
+	// packed. Null when it is over the limit.
+	ENetPacket *Snapshot(Session &session, std::uint64_t step, std::span<const std::byte> view)
+	{
+		const std::size_t limit = config.limits.maxMessageBytes;
+		const std::size_t header = Wire::kKindBytes + Wire::kStepBytes + Wire::kSequenceBytes;
+		if (view.size() > limit || header > limit - view.size())
+			return nullptr;
+		const Wire::SnapshotSequence sequence = session.nextSequence;
+		if (session.acknowledged)
+			if (const std::optional<std::span<const std::byte>> frame =
+			        packer.Delta(view, session.sent.front().second))
+				return Wire::MakePacket(
+				    *session.keys, Channel::Unreliable,
+				    static_cast<MessageKind>(Wire::EngineKind::Delta),
+				    Wire::DeltaBody(step, sequence, *session.acknowledged, *frame), limit);
+
+		// Kept here: a message packing does not shorten is sent from it.
+		const std::vector<std::byte> snapshot = Wire::SnapshotBody(step, sequence, view);
+		const std::optional<Wire::Received> packed =
+		    packer.Pack(static_cast<MessageKind>(Wire::EngineKind::Snapshot), snapshot, limit);
+		return packed ? Wire::MakePacket(
+		                    *session.keys, Channel::Unreliable, packed->kind, packed->body, limit)
+		              : nullptr;
+	}
+
+
 	void Take(Session &session, const ENetEvent &event, std::vector<ServerEvent> &events)
 	{
 		const std::optional<Channel> channel = Wire::ChannelOf(event.channelID);
@@ -159,6 +213,8 @@ struct Server::Impl
 			return Seal::Wipe(hello->credential);
 		}
 
+		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Acknowledge))
+			return Acknowledge(session, received->body, events);
 		if (received->kind >= kFirstEngineKind)
 			return Close(session, Reason::BadMessage, &events);
 		if (session.inbound.size() >= config.maxInbound)
@@ -318,20 +374,11 @@ void Server::SendSnapshots(std::uint64_t step, const SnapshotView &view)
 		if (pSession == nullptr || (pSession->lastSnapshot &&
 		                            now - *pSession->lastSnapshot < m_pImpl->config.snapshotInterval))
 			continue;
-		const std::optional<std::vector<std::byte>> body = view(id);
+		std::optional<std::vector<std::byte>> body = view(id);
 		pSession = m_pImpl->Find(id, true);
 		if (!body || pSession == nullptr)
 			continue;
-		const std::size_t limit = m_pImpl->config.limits.maxMessageBytes;
-
-		// Kept here: a message packing does not shorten is sent from it.
-		const std::vector<std::byte> snapshot = Wire::SnapshotBody(step, *body);
-		const std::optional<Wire::Received> packed =
-		    m_pImpl->packer.Pack(static_cast<MessageKind>(Wire::EngineKind::Snapshot), snapshot, limit);
-		ENetPacket *pPacket =
-		    packed ? Wire::MakePacket(
-		                 *pSession->keys, Channel::Unreliable, packed->kind, packed->body, limit)
-		           : nullptr;
+		ENetPacket *pPacket = m_pImpl->Snapshot(*pSession, step, *body);
 		if (pPacket == nullptr)
 		{
 			Core::Log(
@@ -340,8 +387,18 @@ void Server::SendSnapshots(std::uint64_t step, const SnapshotView &view)
 			    static_cast<std::uint32_t>(id), step, body->size());
 			continue;
 		}
-		if (m_pImpl->Send(*pSession, Channel::Unreliable, pPacket))
-			pSession->lastSnapshot = now;
+		if (!m_pImpl->Send(*pSession, Channel::Unreliable, pPacket))
+			continue;
+		pSession->lastSnapshot = now;
+		pSession->sent.emplace_back(pSession->nextSequence++, std::move(*body));
+
+		// Past the bound the oldest goes, the baseline with it if it was that.
+		if (pSession->sent.size() > Wire::kKeptViews)
+		{
+			if (pSession->acknowledged == pSession->sent.front().first)
+				pSession->acknowledged.reset();
+			pSession->sent.pop_front();
+		}
 	}
 }
 

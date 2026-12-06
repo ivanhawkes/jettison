@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <limits>
 #include <map>
@@ -419,8 +420,16 @@ TEST_CASE("traffic is counted as sealed, by channel, for each session, in all an
 	CHECK(client.Send(Channel::Reliable, 7, Bytes("buy")));
 	fixture.Until([&] { return fixture.pServer->Receive(session).has_value(); }, {&client});
 	fixture.pServer->SendSnapshots(41, [](SessionId) { return Bytes("seen"); });
+
+	// Until the client's acknowledgement of it is in.
 	fixture.Until(
-	    [&] { return fixture.Last(client, ClientEvent::Type::Snapshot).has_value(); }, {&client});
+	    [&]
+	    {
+		    return fixture.pServer->SessionTraffic(session)
+		               ->received[static_cast<std::size_t>(Channel::Unreliable)]
+		               .messages == 1;
+	    },
+	    {&client});
 
 	const Traffic server = *fixture.pServer->SessionTraffic(session);
 	const Traffic mine = client.TotalTraffic();
@@ -429,8 +438,11 @@ TEST_CASE("traffic is counted as sealed, by channel, for each session, in all an
 	    server.received[reliable].bytes - handshake.received[reliable].bytes ==
 	    Wire::kKindBytes + 3 + Seal::kOverhead);
 	CHECK(server.sent[unreliable].messages == 1);
-	CHECK(server.sent[unreliable].bytes == Wire::kKindBytes + Wire::kStepBytes + 4 + Seal::kOverhead);
-	CHECK(server.received[unreliable].messages == 0);
+	CHECK(
+	    server.sent[unreliable].bytes ==
+	    Wire::kKindBytes + Wire::kStepBytes + Wire::kSequenceBytes + 4 + Seal::kOverhead);
+	CHECK(
+	    server.received[unreliable].bytes == Wire::kKindBytes + Wire::kSequenceBytes + Seal::kOverhead);
 	for (const std::size_t channel : {reliable, unreliable})
 	{
 		CHECK(mine.sent[channel].bytes == server.received[channel].bytes);
@@ -531,6 +543,75 @@ TEST_CASE("a long view and a long message go packed, arrive whole, and cost thei
 	CHECK((after.sent[unreliable].bytes - before.sent[unreliable].bytes) * 10 < view.size());
 	CHECK((after.sent[reliable].bytes - before.sent[reliable].bytes) * 10 < view.size());
 	CHECK((after.received[reliable].bytes - before.received[reliable].bytes) * 10 < view.size());
+}
+
+
+TEST_CASE("a view goes as a delta on the one the client acknowledged, and whole once that is dropped")
+{
+	ServerConfig config;
+	config.snapshotInterval = 0ms;
+	Fixture fixture{config};
+	Client client{fixture.Config()};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+	const SessionId session = fixture.pServer->Sessions().front();
+	const auto unreliable = static_cast<std::size_t>(Channel::Unreliable);
+	std::string text;
+	for (std::uint64_t line = 0; text.size() < 50'000; ++line)
+		text += std::format(
+		    "market {}, item {}, bid {} ask {}, {} totes; ", line % 17, line * 7 % 23,
+		    1'000 + line * 7'919 % 997, 1'200 + line * 104'729 % 991, line * 31 % 89);
+	const auto viewAt = [&](std::uint64_t step)
+	{
+		std::string changed = text;
+		changed.replace(100, 6, std::to_string(100'000 + step));
+		return Bytes(changed);
+	};
+	const auto send = [&](std::uint64_t step)
+	{
+		const std::uint64_t before = fixture.pServer->SessionTraffic(session)->sent[unreliable].bytes;
+		fixture.pServer->SendSnapshots(step, [&](SessionId) { return std::optional{viewAt(step)}; });
+		(void)fixture.pServer->Poll();
+		return fixture.pServer->SessionTraffic(session)->sent[unreliable].bytes - before;
+	};
+	const auto acknowledged = [&](std::uint64_t count)
+	{
+		fixture.Until(
+		    [&]
+		    {
+			    return fixture.pServer->SessionTraffic(session)->received[unreliable].messages == count;
+		    },
+		    {&client});
+	};
+
+	// Whole and packed at first; once that is acknowledged, a delta of a few dozen bytes.
+	const std::uint64_t whole = send(1);
+	acknowledged(1);
+	CHECK(send(2) < 200);
+	acknowledged(2);
+	CHECK(whole > 1'000);
+
+	// The client hears nothing more for a while: deltas on the second, until a fifth view held drops
+	// it, and the next goes whole.
+	CHECK(send(3) < 200);
+	CHECK(send(4) < 200);
+	CHECK(send(5) < 200);
+	CHECK(send(6) < 200);
+	CHECK(send(7) > 1'000);
+	fixture.Until(
+	    [&]
+	    {
+		    const std::optional<ClientEvent> last = fixture.Last(client, ClientEvent::Type::Snapshot);
+		    return last && last->step == 7;
+	    },
+	    {&client});
+	std::size_t seen = 0;
+	for (const ClientEvent &event : fixture.clientEvents.at(&client))
+		if (event.type == ClientEvent::Type::Snapshot)
+		{
+			CHECK(event.message.body == viewAt(event.step));
+			++seen;
+		}
+	CHECK(seen >= 3);
 }
 
 

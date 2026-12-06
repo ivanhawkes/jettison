@@ -186,9 +186,9 @@ void Messages(const fs::path &corpus)
 	            {"jettison", 1, {AsBytes(credential).begin(), AsBytes(credential).end()}})));
 	WriteFile(corpus / "welcome", Message(Net::Wire::EngineKind::Welcome, AsBytes("welcome")));
 	WriteFile(
-	    corpus / "snapshot",
-	    Message(
-	        Net::Wire::EngineKind::Snapshot, AsBytes(std::string_view{"\x2a\0\0\0\0\0\0\0state", 13})));
+	    corpus / "snapshot", Message(
+	                             Net::Wire::EngineKind::Snapshot,
+	                             AsBytes(std::string_view{"\x2a\0\0\0\0\0\0\0\x01\0\0\0state", 17})));
 	ENetPacket *pOffer = Net::Wire::MakeOffer(Net::Seal::Key{});
 	WriteFile(corpus / "offer", std::as_bytes(std::span{pOffer->data, pOffer->dataLength}));
 	enet_packet_destroy(pOffer);

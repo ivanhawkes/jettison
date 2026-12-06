@@ -3,6 +3,7 @@
 #include <enet/enet.h>
 
 #include <algorithm>
+#include <deque>
 #include <format>
 #include <stdexcept>
 #include <utility>
@@ -39,6 +40,9 @@ struct Client::Impl
 	State state = State::Connecting;
 	Traffic traffic;
 	Wire::Packer packer;
+
+	// The last views received, oldest first, by sequence: what a delta's baseline is found in.
+	std::deque<std::pair<Wire::SnapshotSequence, std::vector<std::byte>>> views;
 
 
 	void Offer(std::vector<ClientEvent> &events)
@@ -107,6 +111,50 @@ struct Client::Impl
 	}
 
 
+	// A snapshot, whole or as a delta against a view kept, kept itself and acknowledged. One that does
+	// not read, or names a baseline not kept, is dropped, and the server's next is against what was
+	// last acknowledged.
+	void View(const Wire::Received &received, std::vector<ClientEvent> &events)
+	{
+		std::span<const std::byte> body = received.body;
+		const std::optional<std::uint64_t> step = Wire::ReadStep(body);
+		const std::optional<Wire::SnapshotSequence> sequence =
+		    step ? Wire::ReadSequence(body) : std::nullopt;
+		if (!sequence)
+			return;
+		std::span<const std::byte> view = body;
+		if (received.kind == static_cast<MessageKind>(Wire::EngineKind::Delta))
+		{
+			const std::optional<Wire::SnapshotSequence> baseline = Wire::ReadSequence(body);
+			const auto kept =
+			    baseline ? std::ranges::find(views, *baseline, &decltype(views)::value_type::first)
+			             : views.end();
+			const std::size_t header = Wire::kKindBytes + Wire::kStepBytes + Wire::kSequenceBytes;
+			const std::optional<std::span<const std::byte>> applied =
+			    kept == views.end()
+			        ? std::nullopt
+			        : packer.Apply(body, kept->second, config.limits.maxMessageBytes - header);
+			if (!applied)
+				return;
+			view = *applied;
+		}
+		views.emplace_back(*sequence, std::vector<std::byte>{view.begin(), view.end()});
+		if (views.size() > Wire::kKeptViews)
+			views.pop_front();
+		ENetPacket *pAcknowledge = Wire::MakePacket(
+		    *keys, Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Acknowledge),
+		    Wire::AcknowledgeBody(*sequence), config.limits.maxMessageBytes);
+		if (pAcknowledge != nullptr)
+			Wire::SendPacket(pPeer, Channel::Unreliable, pAcknowledge, {&traffic});
+		events.push_back(
+		    {.type = ClientEvent::Type::Snapshot,
+		     .message =
+		         {Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Snapshot),
+		          views.back().second},
+		     .step = *step});
+	}
+
+
 	void Take(const ENetEvent &event, std::vector<ClientEvent> &events)
 	{
 		const std::optional<Channel> channel = Wire::ChannelOf(event.channelID);
@@ -140,17 +188,9 @@ struct Client::Impl
 		}
 		if (state != State::Admitted)
 			return;
-		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Snapshot))
-		{
-			const std::optional<std::uint64_t> step = Wire::ReadStep(received->body);
-			if (step)
-				events.push_back(
-				    {.type = ClientEvent::Type::Snapshot,
-				     .message =
-				         {*channel, received->kind, {received->body.begin(), received->body.end()}},
-				     .step = *step});
-			return;
-		}
+		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Snapshot) ||
+		    received->kind == static_cast<MessageKind>(Wire::EngineKind::Delta))
+			return View(*received, events);
 		if (received->kind < kFirstEngineKind)
 			events.push_back(
 			    {.type = ClientEvent::Type::Message,

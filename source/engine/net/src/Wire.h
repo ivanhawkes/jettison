@@ -30,11 +30,23 @@ enum class EngineKind : MessageKind
 	Welcome,
 	Snapshot,
 	Offer,
-	Packed
+	Packed,
+	// A snapshot as its difference from one the client acknowledged, and the client's acknowledgement.
+	Delta,
+	Acknowledge
 };
 
 inline constexpr std::size_t kKindBytes = 2;
 inline constexpr std::size_t kStepBytes = 8;
+inline constexpr std::size_t kSequenceBytes = 4;
+
+// A snapshot's sequence, numbered from 1 for each session; 0 names none.
+using SnapshotSequence = std::uint32_t;
+
+// Snapshots each end keeps for deltas: the server those sent since the newest the client
+// acknowledged, the client those it received last. A client receives in order and at most this many
+// less one after the baseline the server names, so it always holds it.
+inline constexpr std::size_t kKeptViews = 4;
 inline constexpr std::size_t kChannelCount = Seal::kChannelCount;
 
 // A message from this many bytes, its kind included, goes packed when that makes it shorter: a
@@ -54,8 +66,20 @@ ENetPacket *MakePacket(
     Seal::Keys &keys, Channel channel, MessageKind kind, std::span<const std::byte> body,
     std::size_t limit);
 
-// A snapshot's body: its step, then the view.
-std::vector<std::byte> SnapshotBody(std::uint64_t step, std::span<const std::byte> view);
+// A snapshot's body: its step, its sequence, then the view. A delta's: its step, its sequence, its
+// baseline's sequence, then the view as a zstd frame against the baseline's (Packer::Delta).
+std::vector<std::byte> SnapshotBody(
+    std::uint64_t step, SnapshotSequence sequence, std::span<const std::byte> view);
+
+std::vector<std::byte> DeltaBody(
+    std::uint64_t step, SnapshotSequence sequence, SnapshotSequence baseline,
+    std::span<const std::byte> frame);
+
+// The acknowledgement's body: the sequence received.
+std::vector<std::byte> AcknowledgeBody(SnapshotSequence sequence);
+
+// Reads a sequence off the front of the body. Nullopt for one too short.
+std::optional<SnapshotSequence> ReadSequence(std::span<const std::byte> &body);
 
 // Reliable and unsealed: the client's ephemeral key. Owned by the caller until sent.
 ENetPacket *MakeOffer(const Seal::Key &key);
@@ -124,6 +148,16 @@ class Packer
 	// declares more than the limit allows, or does not expand to what it declared, all before anything
 	// past the limit is allocated.
 	std::optional<Received> Unpack(const Received &message, std::size_t limit);
+
+	// The view as a zstd frame against the baseline as its prefix, the packer's until its next call;
+	// nullopt when zstd fails.
+	std::optional<std::span<const std::byte>> Delta(
+	    std::span<const std::byte> view, std::span<const std::byte> baseline);
+
+	// The view a delta's frame makes against the baseline, the packer's until its next call. Nullopt
+	// for a frame refused as Unpack refuses one, its size bounded by the limit.
+	std::optional<std::span<const std::byte>> Apply(
+	    std::span<const std::byte> frame, std::span<const std::byte> baseline, std::size_t limit);
 
   private:
 	struct Contexts;

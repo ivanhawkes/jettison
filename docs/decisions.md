@@ -441,6 +441,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   is checked against the limit before anything is allocated. Both ends are one build, so nothing is
   negotiated at the handshake. The hello is never packed, so no secret is compressed beside text
   another chose. [Networking](networking.md#the-wire)
+- **A snapshot is a zstd frame against the view the client last acknowledged** (2026-12-06, J109).
+  zstd with the baseline's bytes as its prefix needs no diffing of a game's own and knows nothing of
+  its views: on Manifest's it is 37 to 65 bytes a view where the whole packs to 8 to 13 KB. The
+  client acknowledges each snapshot by its sequence on the unreliable channel; both ends keep four
+  views, which, as the client receives in order, always holds the baseline the server names, and
+  bounds the memory a session costs. Without an acknowledged baseline the view goes whole.
+  [Networking](networking.md#snapshots)
 
 ## Rendering
 
