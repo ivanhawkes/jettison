@@ -27,7 +27,9 @@ What cinematics and grading still lack.
   first full run after it was captured (2026-12-03); it matched in the 19 runs since. It did again on
   2026-12-06, 3 pixels past the fuzz on the first full run after a shader change rebuilt the headless
   tree, and matched in the next three runs, the view alone and the full set: again the first run
-  after a build. It stays in
+  after a build. A third time on 2026-12-06's gate, the first full run after `mesh.frag` changed, 3
+  pixels again, then matched in three runs of the view alone, which overwrote that run's frame and diff.
+  It stays in
   the
   gate so the next difference can be caught: keep that run's frame, diff and log
   (`build/clang-headless/frames/`), which the next run overwrites.
