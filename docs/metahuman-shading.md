@@ -116,13 +116,18 @@ Measured 2026-12-06 on Betty's key-light view (linear light, ratios of green and
   variant of the skin graph (`TG_SkinDCC` → `TG_Skin_sRGB`). Unreal's PNG writer writes 8-bit bytes
   unchanged even from a linear image (`Source/Runtime/ImageWrapper/Private/ImageWrapperModule.cpp`),
   so that is worth one check, but the thumbnail agrees with the export.
-- **So the reference frames are paler than Betty is.** Something in that scene lifts green and blue
-  well past the albedo: exposure (auto exposure by default, which meters the bright pixels of a dark
+- **The reference frames' colour cannot be trusted.** They are screenshots of Unreal's window pasted
+  into Krita and saved as PNG (the user, 2026-12-06): a screenshot of an HDR display, or a profile
+  conversion on the paste, washes colour out just so, pale and lifted. Our skin matches Unreal's own
+  thumbnail, which the export wrote itself, so the frames' paleness is most likely the capture.
+- **Were the frames right,** something in that scene would be lifting green and blue well past the
+  albedo: exposure (auto exposure by default, which meters the bright pixels of a dark
   frame and lifts them), the filmic tonemapper's shoulder desaturating near-white skin (cheek
   237, 213, 203 out of 255), the dual-lobe sheen, and fill light, which also explains the lit neck
   (ours 160, 107, 76; Unreal's 218, 178, 140). Brightening ours through an ACES-like curve made her
   brighter but still orange, so exposure alone does not explain it.
-- **To settle it in Unreal**, on the same shot: the post-process volume's exposure (metering mode,
+- **To settle it**, capture the reference from inside Unreal, which writes its own PNG: the console's
+  `HighResShot 1`, or `Shot`, with Windows' HDR off. Then, on the same shot: the post-process volume's exposure (metering mode,
   compensation, minimum and maximum EV100) and `r.Tonemapper` settings; the key light's intensity,
   temperature and Transmission; whether a sky light or Lumen is on; and two screenshots from the
   viewport's buffer visualisation, Base Color and Lighting Only. The Base Color shot set beside our
@@ -265,8 +270,8 @@ temporal AA, as close-up hair only, cards below.
   profiles.
 - **Eyes:** the iris mask, iris depth and caustic normal, the refraction's depth and IOR.
 - **Hair:** strands, and cards for her lashes.
-- **The reference shots:** their exposure, tonemapper, lights and sky, and Base Color and Lighting
-  Only captures.
+- **The reference shots:** captured by Unreal (`HighResShot`), not pasted through Krita; their
+  exposure, tonemapper, lights and sky; and Base Color and Lighting Only captures.
 
 ## Sources
 
