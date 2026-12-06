@@ -88,6 +88,7 @@ text += b" " * (-len(text) % 4)
 open(sys.argv[1], "wb").write(struct.pack("<IIIII", 0x46546C67, 2, 20 + len(text), len(text), 0x4E4F534A) + text)
 ' "$export_dir/Grooms/Hair_Test/Hair_Test_LOD0.glb"
 magick "$work/pixel.png" "$export_dir/Grooms/Hair_Test/Hair_Test_CardsAtlas_Attribute.tga"
+magick "$work/pixel.png" "$export_dir/Grooms/Hair_Test/Hair_Test_CardsAtlas_Tangent.tga"
 grooms() { # grooms <the card level's mesh>
 	cat >"$export_dir/Grooms/GroomManifest.json" <<EOF
 {"grooms": [
@@ -102,7 +103,13 @@ grooms Hair_Test/Hair_Test_LOD0.glb
 run "$export_dir" "$work/out-grooms"
 groom_imported() {
 	local out=$work/out-grooms
-	grep -q 'value: \[0.0131, 0.002903, 0.000168, 1\]' "$out/materials/characters/test/test-hair-test.material.yaml" &&
+	local material=$out/materials/characters/test/test-hair-test.material.yaml
+	# Unreal's colour of melanin 0.967 and redness 0.514 with no variation, MetaHuman's roughness, the
+	# hair variant, and the strands' colour, roughness and direction maps.
+	grep -q 'value: \[0.00085295, 6.51485e-05, 4.75004e-07, 1\]' "$material" &&
+		grep -q 'value: \[0, 0.37, 0, 0\]' "$material" && grep -q 'name: hair$' "$material" &&
+		[[ -f $out/textures/characters/test/test-hair-test-orm.png &&
+			-f $out/textures/characters/test/test-hair-test-strands-mask.png ]] &&
 		grep -q 'uvSets: \[unique, root\]' "$out/models/characters/test/test-hair-test.glb.yaml" &&
 		grep -q '"materials":\[{"name":"test-hair-test"}\]' "$out/models/characters/test/test-hair-test.glb" &&
 		! grep -q '"images"' "$out/models/characters/test/test-hair-test.glb" &&

@@ -564,11 +564,16 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   `mesh` with its `hair` variant ([hair](rendering.md#hair)), alpha-tested at 0.3 and double-sided, white
   cut out of the `Attribute` atlas's red, the cards' coverage in Unreal's `LAYOUT2`; the `Tangent`
   atlas, the strands' directions in the card's tangent space (alpha their way from root to tip), is its
-  `hairTangent`, as `<name>-<groom>-strands-mask.png` (the map word that makes it linear); its base
-  colour is the hair's as Unreal makes it from the melanin and redness of the material the Blueprint's
-  groom component uses, Chiang et al.'s (2016) colour of the absorption by Unreal's eumelanin and
-  pheomelanin coefficients at Chiang's roughness 0.3; its roughness the material's `HairRoughness`. A
-  groom with no cards, or of another layout, is named and skipped; its paths are checked
+  `hairTangent`, as `<name>-<groom>-strands-mask.png` (the map word that makes it linear); its colour
+  is the hair's as Unreal makes it from the melanin and redness of the material the Blueprint's groom
+  component uses, Chiang et al.'s (2016) colour of the absorption by Unreal's eumelanin and pheomelanin
+  coefficients at Chiang's roughness 0.3, and its roughness the material's `HairRoughness`; each varied
+  strand by strand by the `Attribute` atlas's seed (its blue) and the material's `MelaninVariationFine`
+  and `RoughnessVariation`, the absorption and the roughness each times e to the variation times the
+  seed less a half, baked into the colour map, over the palest strand's colour, which the base colour
+  holds (an 8-bit map keeps a near-black hair's steps so), and the orm map's green, over the roughest,
+  which the roughness holds; the orm map's red occludes a strand by half its depth in the card (the
+  atlas's green). Unreal's coarse variation, by clump, waits on an atlas with clumps. A groom with no cards, or of another layout, is named and skipped; its paths are checked
   as the manifest's are, before anything is written.
 
 ### RigLogic in the engine

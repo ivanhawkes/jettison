@@ -25,6 +25,11 @@ models below are what to match, whichever path a project has on.
 | Lashes | `M_Eyelashes_Cards` | Translucent, two-sided, lit (not Hair), coloured by melanin |
 | Hair and brow cards | `M_hair_v4` (`MI_Hair`), `M_hair_unified` with "Use Cards" | Masked, two-sided, Hair, dithered for temporal AA |
 
+Betty's own project (`/mnt/games/projects/metahuman`, read 2026-12-06) draws with virtual shadow maps,
+Lumen's global illumination and reflections, Substrate with the blendable G-buffer (format 0), and
+the default auto exposure with its extended range and local exposure's contrast at 0.8
+(`Config/DefaultEngine.ini`); its hair is `MI_Hair` over `M_hair_v4`.
+
 The groom's levels: strands at the finest, cards below, a helmet mesh at the coarsest (Betty's
 `Hair_S_UpdoBuns`: cards at levels 0 to 4, 43,200 triangles at 0, and helmets at 5 to 7).
 
@@ -201,9 +206,17 @@ it does not glow when backlit, and every strand is the same colour. In order:
    rim is R's white, where Unreal's frame glows red: with R off, TT's glow is orange-red. Unreal
    weighs R down by its Backlit input when the light is behind, whose MetaHuman value is in the
    material's graph, unread; the red more likely comes from 3, the light scattered through the hair.
+   Betty's `M_hair_v4` (her project, read 2026-12-06) leaves Backlit unconnected, whose default is 1
+   (`MaterialAttributeDefinitionMap.cpp`), so Unreal does not dim her R behind either: its narrower
+   rim is most likely the hair shadowing itself under virtual shadow maps (5) and its red glow the light
+   scattered through the hair, which Unreal leaves unshadowed and tints towards the hair's hue in
+   shadow (3).
 2. **Variation from the atlases**: melanin and roughness per strand from the seed, darker towards the
    root by the root-to-tip distance, `MI_Hair`'s variation amounts; the depth atlas as a little
-   occlusion between layers.
+   occlusion between layers. Built (2026-12-06) but for the root: the import bakes each strand's colour
+   and roughness, by `MelaninVariationFine` and `RoughnessVariation`, and its occlusion by depth into
+   the cards' colour and orm maps ([grooms](characters.md#a-metahuman-from-its-dna)); Betty's ombré is
+   off, and the coarse variation, by clump, needs an atlas that holds clumps.
 3. **Local scattering and the hair's indirect light**: a table of average scattering (made once, as
    the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
    reflection.
