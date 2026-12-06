@@ -271,13 +271,17 @@ groom_sets=()
 groom_atlases=()
 groom_tangents=()
 groom_hair=()
+# M_hair_v4's opacity mask clip (its OpacityMaskClipValue, read from the asset 2026-12-06).
+hair_clip=0.33
 groom_work=$(mktemp -d)
 trap 'rm -rf "$groom_work"' EXIT
 if [[ -e $export_dir/Grooms/GroomManifest.json ]]; then
 	resolve Grooms/GroomManifest.json file
 	# A row a groom: groom or skip, its name, and the finest level's mesh and atlases, and its material's
 	# melanin, redness, HairRoughness (else MetaHuman's 0.37), MelaninVariationFine and
-	# RoughnessVariation (else none), which the bake below makes its maps of; or why it is skipped.
+	# RoughnessVariation (else none), which the bake below makes its maps of, and Spec0, Spec1, SpecEdge,
+	# SpecFront, OpacityNear and OpacityPowNear (else M_hair_v4's 0.45, 0.75, 0.5, 0.5, 2 and 0.5), which
+	# its material and its coverage take; or why it is skipped.
 	rows=$(jq -r '
 		def relative: type == "string" and length > 0 and (test("[[:cntrl:]]") | not)
 			and (startswith("/") | not) and (split("/") | all(. != ".."));
@@ -285,6 +289,7 @@ if [[ -e $export_dir/Grooms/GroomManifest.json ]]; then
 		def hair: [(.components // [])[].materials[]?.scalars, (.materials // [])[].scalars]
 			| map(select(.hairMelanin? != null)) | first // null;
 		def amount: type == "number" and . >= 0 and . <= 4;
+		def scale: type == "number" and . > 0 and . <= 16;
 		if (.grooms | type) != "array" then error("grooms is not a list") else .grooms[]
 		| (.asset | tostring | split(".") | last | ascii_downcase | gsub("_"; "-")) as $groom
 		| if ($groom | test("\\A[a-z0-9]+(-[a-z0-9]+)*\\z") | not) then error("\(.asset) gives no kebab-case name")
@@ -301,9 +306,14 @@ if [[ -e $export_dir/Grooms/GroomManifest.json ]]; then
 		      error("\($groom)'"'"'s HairRoughness is not a number from 0 to 1")
 		    elif [$h.MelaninVariationFine, $h.RoughnessVariation] | map(. == null or amount) | all | not
 		    then error("\($groom)'"'"'s variations are not numbers from 0 to 4")
+		    elif [$h.Spec0, $h.Spec1, $h.SpecEdge, $h.SpecFront] | map(. == null or unit) | all | not
+		    then error("\($groom)'"'"'s specular weights are not numbers from 0 to 1")
+		    elif [$h.OpacityNear, $h.OpacityPowNear] | map(. == null or scale) | all | not
+		    then error("\($groom)'"'"'s opacity curve is not of numbers from 0 to 16")
 		    else ["groom", $groom, $card.mesh, $card.textures[1], $card.textures[0]]
 		      + ([$h.hairMelanin, $h.hairRedness, $h.HairRoughness // 0.37, $h.MelaninVariationFine // 0,
-		        $h.RoughnessVariation // 0] | map(tostring)) end
+		        $h.RoughnessVariation // 0, $h.Spec0 // 0.45, $h.Spec1 // 0.75, $h.SpecEdge // 0.5,
+		        $h.SpecFront // 0.5, $h.OpacityNear // 2, $h.OpacityPowNear // 0.5] | map(tostring)) end
 		  end
 		| join("\t") end' "$resolved" 2>&1) || fail "Grooms/GroomManifest.json: $rows"
 	while IFS=$'\t' read -r kind groom mesh atlas tangents melanin redness roughness variations; do
@@ -489,6 +499,7 @@ import math, sys
 import numpy as np
 work, width, height = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 melanin, redness, roughness, melanin_variation, roughness_variation = map(float, sys.argv[4:9])
+spec0, spec1, spec_edge, spec_front, opacity_scale, opacity_power = map(float, sys.argv[9:15])
 # Chiang et al.'s factor from an absorption to its colour at their roughness 0.3, and Unreal's
 # absorption by eumelanin and by pheomelanin, by colour.
 b = 0.3
@@ -509,32 +520,40 @@ palest = colour(np.array(math.exp(-0.5 * melanin_variation)))
 strands = colour(np.exp(melanin_variation * (seed - 0.5)))
 ratio = np.where(palest > 0.0, strands / np.maximum(palest, 1e-30), 1.0).clip(0.0, 1.0)
 srgb = np.where(ratio <= 0.0031308, ratio * 12.92, 1.055 * ratio ** (1 / 2.4) - 0.055)
-rgba = np.dstack([srgb, coverage]) * 255.0
+# Unreal keeps a card's pixel where its opacity, the coverage scaled and raised by the material's
+# curve, passes M_hair_v4's clip (hair_clip), dithered under temporal AA, which ours is not yet (J59d).
+opacity = np.clip((coverage * opacity_scale) ** opacity_power, 0.0, 1.0)
+rgba = np.dstack([srgb, opacity]) * 255.0
 np.rint(rgba).astype(np.uint8).tofile(f"{work}/color.rgba")
 roughest = roughness * math.exp(0.5 * roughness_variation)
 roughnesses = roughness * np.exp(roughness_variation * ((seed * seed_spread) % 1.0 - 0.5))
 orm = np.dstack([1.0 - depth_occlusion * depth, roughnesses / roughest, np.zeros_like(depth)]) * 255.0
 np.rint(orm).astype(np.uint8).tofile(f"{work}/orm.rgb")
-print(", ".join(f"{c:.6g}" for c in palest), f"{roughest:.6g}", sep="\t")
+# R's weight: Unreal's is twice the material's Specular, which M_hair_v4 makes a strand's lerp from
+# Spec1 to Spec0 by its seed times one from SpecEdge to SpecFront across the card: the mean of each.
+# shortcut: one weight for the groom, not a strand's own; bake it into a map if the variation shows.
+reflection = 2.0 * 0.5 * (spec0 + spec1) * 0.5 * (spec_edge + spec_front)
+print(", ".join(f"{c:.6g}" for c in palest), f"{roughest:.6g}", f"{reflection:.6g}", sep="\t")
 EOF
 	) || fail "Grooms: $groom's maps: $parameters"
-	IFS=$'\t' read -r color roughest <<<"$parameters"
+	IFS=$'\t' read -r color roughest reflection <<<"$parameters"
 	magick -size "${width}x$height" -depth 8 "rgba:$groom_work/color.rgba" "PNG32:$textures/$name-$groom-color.png"
 	magick -size "${width}x$height" -depth 8 "rgb:$groom_work/orm.rgb" "PNG24:$textures/$name-$groom-orm.png"
 	# The strands' directions as Unreal's Tangent atlas holds them, linear ("mask" is the map word that
 	# says so): rgb the direction in the card's tangent space, alpha the way from root to tip, unread.
 	magick "${groom_tangents[$i]}" "PNG32:$textures/$name-$groom-strands-mask.png"
-	# Hair: the fibre's R, TT and the light among the strands each as given.
+	# Hair as M_hair_v4 shades it on desktop: R by its Specular, TT whole, and no light among the
+	# strands, its Scatter (Metallic) left unconnected; cut at its clip.
 	material "$groom" "  - name: baseColor
     value: [$color, 1]
   - name: metallicRoughness
     value: [0, $roughest, 0, 0]
   - name: hair
-    value: [1, 1, 1, 0]
+    value: [$reflection, 1, 0, 0]
   - name: alphaTest
-    value: [0.3, 0, 0, 0]
+    value: [$hair_clip, 0, 0, 0]
   - name: doubleSided
     value: [1, 0, 0, 0]" "$(slot baseColor "$groom-color"; slot orm "$groom-orm"; slot hairTangent "$groom-strands-mask")"
-	echo "import-metahuman: groom $groom imported, its palest strand [$color], its roughest $roughest"
+	echo "import-metahuman: groom $groom imported, its palest strand [$color], its roughest $roughest, R $reflection"
 done
 echo "import-metahuman: $name imported into $source_dir"

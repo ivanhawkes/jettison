@@ -192,6 +192,15 @@ is the occlusion mesh drawn blended).
 - **`MI_Hair`'s parameters** (in `GroomManifest.json`): specular `Spec0`, `Spec1`, `RIntensity`,
   `TRTIntensity`, lobe widths `Rwidth`, `TRTwidth`, roughnesses, melanin and redness with fine and
   coarse variation by the seed, ombré and highlights along the strand, a fill light and opacity curves.
+- **`M_hair_v4`'s graph** (Betty's project, read from the asset by a script of ours, 2026-12-06). On
+  desktop the Hair shading model takes Specular = lerp(`Spec1`, `Spec0`, the strand's seed) ×
+  lerp(`SpecEdge`, `SpecFront`, a sphere mask across the card), so R is 0.45 to 0.75 of a fibre's for
+  Betty; leaves Scatter (Metallic) unconnected, so its cards have no Kajiya–Kay light among the strands
+  at all and a backlit glow is TT's alone; and its opacity mask is the temporal dither of (coverage ×
+  `OpacityNear`)^`OpacityPowNear`, clipped at 0.33, which keeps coverage down to about 0.05.
+  `RIntensity`, `TRTIntensity`, `Rwidth` and the fill light feed only the mobile path's faked
+  anisotropic highlight (`MF_HairAnisotropic`). The Tangent input is the atlas's direction plus
+  `Scraggle` noise; Unreal decodes the atlas as we do, times two less one, not normalised.
 
 ### Why ours looks worse, and the way up
 
@@ -208,9 +217,10 @@ it does not glow when backlit, and every strand is the same colour. In order:
    material's graph, unread; the red more likely comes from 3, the light scattered through the hair.
    Betty's `M_hair_v4` (her project, read 2026-12-06) leaves Backlit unconnected, whose default is 1
    (`MaterialAttributeDefinitionMap.cpp`), so Unreal does not dim her R behind either: its narrower
-   rim is most likely the hair shadowing itself under virtual shadow maps (5) and its red glow the light
-   scattered through the hair, which Unreal leaves unshadowed and tints towards the hair's hue in
-   shadow (3).
+   rim is the hair shadowing itself under virtual shadow maps (5, which narrowed ours so). Its red
+   glow is not the light scattered through the hair, which her material's Scatter of 0 turns off
+   ([its graph](#hair-cards)), so it is TT through the strands at the rim; her R is 0.6 of a fibre's,
+   which the import now gives.
 2. **Variation from the atlases**: melanin and roughness per strand from the seed, darker towards the
    root by the root-to-tip distance, `MI_Hair`'s variation amounts; the depth atlas as a little
    occlusion between layers. Built (2026-12-06) but for the root: the import bakes each strand's colour
@@ -225,7 +235,8 @@ it does not glow when backlit, and every strand is the same colour. In order:
    the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
    reflection.
 4. **Coverage**: the dither under temporal AA (J59d, with J49) in place of alpha to coverage, and
-   `MI_Hair`'s opacity curves; soft edges are much of what makes cards read as hair.
+   `MI_Hair`'s opacity curves (built 2026-12-06: the import bakes the curve into the colour map's
+   alpha and cuts at `M_hair_v4`'s 0.33); soft edges are much of what makes cards read as hair.
 5. **Self-shadow**: built (2026-12-06) as the sun's close map
    ([the close map](rendering.md#close-map)), not anything of the hair's own: the first cascade's
    14 mm texels shadowed no strand by another, and a fifth layer over the view's first 1.5 m, at

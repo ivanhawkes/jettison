@@ -67,13 +67,18 @@ hair is lit only at its silhouette, as Unreal's is, and her hair darkens between
 shadow, the light among the strands is what comes through the casters, a fibre's colour a fibre
 crossed, one a millimetre of the close map's depth between the point and its caster
 ([hair](../../../rendering.md#hair)); her backlit hair facing the camera, lit only through her head,
-is now black, as in Unreal's frame, where a fibre's leak lit it faintly; 0.005 ms.
+is now black, as in Unreal's frame, where a fibre's leak lit it faintly; 0.005 ms. **Her material as
+`M_hair_v4` has it** (2026-12-06, its graph read from the asset): R at twice its mean Specular (0.6),
+no light among the strands, which its Scatter leaves at 0, and its opacity curve and 0.33 clip, which
+keep coverage down to about 0.05 where ours cut at 0.3: fuller hair at the hairline and ears
+([grooms](../../../characters.md#a-metahuman-from-its-dna)). `RIntensity` and `TRTIntensity` are
+the mobile path's alone.
 
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-red just inside the backlit rim, where Unreal's frame glows and ours is white: how `M_hair_v4` uses
-`MI_Hair`'s `RIntensity` (0.214) and `TRTIntensity` (0.1), unread, and TT's colour at grazing exit; the average scattering's table
+red just inside the backlit rim, where Unreal's frame glows and ours is white, TT's alone there in
+Unreal; the brows' grey sheen under the key, which wants both engines lit alike to judge; the average scattering's table
 for the hair's sky light; coverage dithered under temporal AA (J59d).

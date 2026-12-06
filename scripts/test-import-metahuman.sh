@@ -89,13 +89,13 @@ open(sys.argv[1], "wb").write(struct.pack("<IIIII", 0x46546C67, 2, 20 + len(text
 ' "$export_dir/Grooms/Hair_Test/Hair_Test_LOD0.glb"
 magick "$work/pixel.png" "$export_dir/Grooms/Hair_Test/Hair_Test_CardsAtlas_Attribute.tga"
 magick "$work/pixel.png" "$export_dir/Grooms/Hair_Test/Hair_Test_CardsAtlas_Tangent.tga"
-grooms() { # grooms <the card level's mesh>
+grooms() { # grooms <the card level's mesh> [more of the material's scalars, as JSON members]
 	cat >"$export_dir/Grooms/GroomManifest.json" <<EOF
 {"grooms": [
  {"asset": "/Game/Grooms/Hair_Test.Hair_Test", "materials": [],
   "cards": [{"level": 0, "mesh": "$1", "layout": "LAYOUT2",
    "textures": ["Hair_Test/Hair_Test_CardsAtlas_Tangent.tga", "Hair_Test/Hair_Test_CardsAtlas_Attribute.tga", null]}],
-  "components": [{"materials": [{"slot": "MI_Hair", "scalars": {"hairMelanin": 0.967, "hairRedness": 0.514}}]}]},
+  "components": [{"materials": [{"slot": "MI_Hair", "scalars": {"hairMelanin": 0.967, "hairRedness": 0.514${2:+, $2}}}]}]},
  {"asset": "/Game/Grooms/Lashes_Test.Lashes_Test", "cards": [], "materials": []}]}
 EOF
 }
@@ -105,8 +105,10 @@ groom_imported() {
 	local out=$work/out-grooms
 	local material=$out/materials/characters/test/test-hair-test.material.yaml
 	# Unreal's colour of melanin 0.967 and redness 0.514 with no variation, MetaHuman's roughness, the
-	# hair variant, and the strands' colour, roughness and direction maps.
+	# hair variant with M_hair_v4's R (twice its mean Specular, 0.3) and no scattering, its clip, and the
+	# strands' colour, roughness and direction maps.
 	grep -q 'value: \[0.00085295, 6.51485e-05, 4.75004e-07, 1\]' "$material" &&
+		grep -q 'value: \[0.6, 1, 0, 0\]' "$material" && grep -q 'value: \[0.33, 0, 0, 0\]' "$material" &&
 		grep -q 'value: \[0, 0.37, 0, 0\]' "$material" && grep -q 'name: hair$' "$material" &&
 		[[ -f $out/textures/characters/test/test-hair-test-orm.png &&
 			-f $out/textures/characters/test/test-hair-test-strands-mask.png ]] &&
@@ -120,4 +122,6 @@ check "a groom's cards are imported and one with none skipped" groom_imported
 grooms ../body.dna
 groom_refused() { ! run "$export_dir" "$work/out-groom-refused" && [[ ! -e $work/out-groom-refused ]]; }
 check "a groom's mesh outside Grooms is refused" groom_refused
+grooms Hair_Test/Hair_Test_LOD0.glb '"Spec0": 1.5'
+check "a specular weight above 1" groom_refused
 exit $((failures > 0))
