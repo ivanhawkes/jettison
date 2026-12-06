@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,8 @@ enum class Channel : std::uint8_t
 	Reliable,
 	Unreliable
 };
+
+inline constexpr std::size_t kChannelCount = 2;
 
 // Why a connection ended, as both ends report it. From UnknownProtocol to HandshakeTimeout, and
 // KeyMismatch, they are the handshake's refusals. The reason travels unsealed, so one on the path
@@ -65,6 +68,22 @@ struct Message
 	Channel channel{Channel::Reliable};
 	MessageKind kind{};
 	std::vector<std::byte> body;
+};
+
+// Messages and their bytes as sealed: what a game's traffic costs, short of the transport's headers,
+// acknowledgements and resends.
+struct Count
+{
+	std::uint64_t messages{};
+	std::uint64_t bytes{};
+};
+
+// What crossed a connection, or every connection of a server, each way by channel (indexed by
+// Channel). The engine's own messages count too: the offers, the hello, the welcome and snapshots.
+struct Traffic
+{
+	std::array<Count, kChannelCount> sent{};
+	std::array<Count, kChannelCount> received{};
 };
 
 // What bounds one end. maxMessageBytes is a whole message before it is sealed, kind and snapshot step

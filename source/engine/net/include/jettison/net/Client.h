@@ -76,6 +76,9 @@ class Client
 	// engine keeps, or for a packet over the limit.
 	bool Send(Channel channel, MessageKind kind, std::span<const std::byte> body);
 
+	// What this client has sent and received since it was made, its handshake included.
+	Traffic TotalTraffic() const;
+
 	// Closes the connection, sending what is queued first; the server sees Reason::Closed.
 	void Disconnect();
 

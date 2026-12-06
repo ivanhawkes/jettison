@@ -401,6 +401,50 @@ TEST_CASE("an admitted client exchanges messages and is sent its own snapshot at
 }
 
 
+TEST_CASE("traffic is counted as sealed, by channel, for each session, in all and at the client")
+{
+	Fixture fixture;
+	Client client{fixture.Config()};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+	const SessionId session = fixture.pServer->Sessions().front();
+	const auto reliable = static_cast<std::size_t>(Channel::Reliable);
+	const auto unreliable = static_cast<std::size_t>(Channel::Unreliable);
+
+	// The handshake: the client's offer and hello, the server's offer and welcome.
+	const Traffic handshake = *fixture.pServer->SessionTraffic(session);
+	CHECK(handshake.received[reliable].messages == 2);
+	CHECK(handshake.sent[reliable].messages == 2);
+	CHECK(client.TotalTraffic().sent[reliable].bytes == handshake.received[reliable].bytes);
+
+	CHECK(client.Send(Channel::Reliable, 7, Bytes("buy")));
+	fixture.Until([&] { return fixture.pServer->Receive(session).has_value(); }, {&client});
+	fixture.pServer->SendSnapshots(41, [](SessionId) { return Bytes("seen"); });
+	fixture.Until(
+	    [&] { return fixture.Last(client, ClientEvent::Type::Snapshot).has_value(); }, {&client});
+
+	const Traffic server = *fixture.pServer->SessionTraffic(session);
+	const Traffic mine = client.TotalTraffic();
+	CHECK(server.received[reliable].messages == 3);
+	CHECK(
+	    server.received[reliable].bytes - handshake.received[reliable].bytes ==
+	    Wire::kKindBytes + 3 + Seal::kOverhead);
+	CHECK(server.sent[unreliable].messages == 1);
+	CHECK(server.sent[unreliable].bytes == Wire::kKindBytes + Wire::kStepBytes + 4 + Seal::kOverhead);
+	CHECK(server.received[unreliable].messages == 0);
+	for (const std::size_t channel : {reliable, unreliable})
+	{
+		CHECK(mine.sent[channel].bytes == server.received[channel].bytes);
+		CHECK(mine.received[channel].bytes == server.sent[channel].bytes);
+	}
+
+	// A closed session's traffic stays in the server's total.
+	fixture.pServer->Disconnect(session, Reason::Shutdown);
+	CHECK_FALSE(fixture.pServer->SessionTraffic(session).has_value());
+	CHECK(fixture.pServer->TotalTraffic().received[reliable].bytes == server.received[reliable].bytes);
+	CHECK(fixture.pServer->TotalTraffic().sent[unreliable].bytes == server.sent[unreliable].bytes);
+}
+
+
 TEST_CASE("a hello is refused for its protocol, its version, its credential or a full server")
 {
 	ServerConfig config;

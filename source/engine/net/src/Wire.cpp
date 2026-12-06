@@ -148,12 +148,33 @@ std::optional<std::vector<std::byte>> Open(Seal::Keys &keys, Channel channel, co
 }
 
 
-bool SendPacket(ENetPeer *pPeer, Channel channel, ENetPacket *pPacket)
+bool SendPacket(
+    ENetPeer *pPeer, Channel channel, ENetPacket *pPacket, std::initializer_list<Traffic *> traffic)
 {
-	if (enet_peer_send(pPeer, static_cast<enet_uint8>(channel), pPacket) == 0)
-		return true;
-	enet_packet_destroy(pPacket);
-	return false;
+	const std::size_t bytes = pPacket->dataLength;
+	if (enet_peer_send(pPeer, static_cast<enet_uint8>(channel), pPacket) != 0)
+	{
+		enet_packet_destroy(pPacket);
+		return false;
+	}
+	for (Traffic *pTraffic : traffic)
+	{
+		Count &count = pTraffic->sent.at(static_cast<std::size_t>(channel));
+		++count.messages;
+		count.bytes += bytes;
+	}
+	return true;
+}
+
+
+void CountReceived(Channel channel, const ENetPacket &packet, std::initializer_list<Traffic *> traffic)
+{
+	for (Traffic *pTraffic : traffic)
+	{
+		Count &count = pTraffic->received.at(static_cast<std::size_t>(channel));
+		++count.messages;
+		count.bytes += packet.dataLength;
+	}
 }
 
 

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -64,8 +65,13 @@ std::optional<Offer> ReadOffer(const ENetPacket &packet);
 // The packet's bytes opened, or nullopt (Seal::Keys::Open).
 std::optional<std::vector<std::byte>> Open(Seal::Keys &keys, Channel channel, const ENetPacket &packet);
 
-// Sends the packet, destroying it if the peer will not take it. False then.
-bool SendPacket(ENetPeer *pPeer, Channel channel, ENetPacket *pPacket);
+// Sends the packet, destroying it if the peer will not take it (false then), and adds it to each
+// traffic's sent once taken.
+bool SendPacket(
+    ENetPeer *pPeer, Channel channel, ENetPacket *pPacket, std::initializer_list<Traffic *> traffic);
+
+// Adds a received packet to each traffic's received.
+void CountReceived(Channel channel, const ENetPacket &packet, std::initializer_list<Traffic *> traffic);
 
 std::optional<Channel> ChannelOf(std::uint8_t id);
 

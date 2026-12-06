@@ -26,7 +26,7 @@ inline constexpr std::size_t kOverhead = kCounterBytes + kTagBytes;
 
 // Channel's values, Reliable and Unreliable: each has its own last counter opened, and ENet its own
 // channel (Wire::kChannelCount).
-inline constexpr std::size_t kChannelCount = 2;
+inline constexpr std::size_t kChannelCount = Net::kChannelCount;
 
 using Key = std::array<std::byte, kKeyBytes>;
 

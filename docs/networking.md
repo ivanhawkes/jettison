@@ -194,6 +194,15 @@ asked again next time. The view may disconnect sessions as it
 runs: the server walks the sessions by id and skips any that closed. On the client, a `Snapshot`
 event holds the body in `message.body` and the step in `step`.
 
+### Traffic
+
+Each end counts what it sends and receives, as messages and their sealed bytes, each way by channel:
+a `Traffic` of `Count`s, indexed by `Channel`. `Server::SessionTraffic(session)` is an admitted
+session's since it connected, its handshake included; `Server::TotalTraffic()` is every connection's
+since the server started, closed and refused ones too; `Client::TotalTraffic()` is the client's
+own. The engine's messages count as the game's do. ENet's headers, acknowledgements and resends are
+not counted: the host's own accounting (systemd's `IPAccounting`, say) has them.
+
 ### Closing
 
 | Call | What happens |

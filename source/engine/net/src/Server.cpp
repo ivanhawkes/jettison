@@ -37,6 +37,7 @@ struct Server::Impl
 		Clock::time_point connectedAt;
 		std::optional<Clock::time_point> lastSnapshot;
 		std::deque<Message> inbound;
+		Traffic traffic;
 	};
 
 	ServerConfig config;
@@ -49,6 +50,9 @@ struct Server::Impl
 	std::uint32_t nextId = 1;
 	std::size_t admittedCount = 0;
 
+	// Every connection's since the server started, closed and refused ones included.
+	Traffic total;
+
 
 	Session *Find(SessionId id, bool admitted)
 	{
@@ -56,6 +60,12 @@ struct Server::Impl
 		if (found == sessions.end() || found->second.admitted != admitted)
 			return nullptr;
 		return &found->second;
+	}
+
+
+	bool Send(Session &session, Channel channel, ENetPacket *pPacket)
+	{
+		return Wire::SendPacket(session.pPeer, channel, pPacket, {&session.traffic, &total});
 	}
 
 
@@ -88,7 +98,7 @@ struct Server::Impl
 		ENetPacket *pWelcome = Wire::MakePacket(
 		    *session.keys, Channel::Reliable, static_cast<MessageKind>(Wire::EngineKind::Welcome), {},
 		    config.limits.maxMessageBytes);
-		if (pWelcome == nullptr || !Wire::SendPacket(session.pPeer, Channel::Reliable, pWelcome))
+		if (pWelcome == nullptr || !Send(session, Channel::Reliable, pWelcome))
 			return Close(session, Reason::Closed, nullptr);
 		session.admitted = true;
 		++admittedCount;
@@ -108,7 +118,7 @@ struct Server::Impl
 		if (!session.keys)
 			return Close(session, Reason::BadMessage, nullptr);
 		ENetPacket *pOffer = Wire::MakeOffer(ephemeral.publicKey, *session.keys);
-		if (pOffer == nullptr || !Wire::SendPacket(session.pPeer, Channel::Reliable, pOffer))
+		if (pOffer == nullptr || !Send(session, Channel::Reliable, pOffer))
 			Close(session, Reason::Closed, nullptr);
 	}
 
@@ -171,6 +181,13 @@ struct Server::Impl
 				break;
 			}
 			case ENET_EVENT_TYPE_RECEIVE:
+				if (const std::optional<Channel> channel = Wire::ChannelOf(event.channelID))
+				{
+					if (pSession != nullptr)
+						Wire::CountReceived(*channel, *event.packet, {&pSession->traffic, &total});
+					else
+						Wire::CountReceived(*channel, *event.packet, {&total});
+				}
 				if (pSession != nullptr)
 					Take(*pSession, event, events);
 				enet_packet_destroy(event.packet);
@@ -278,7 +295,7 @@ bool Server::Send(SessionId session, Channel channel, MessageKind kind, std::spa
 		return false;
 	ENetPacket *pPacket =
 	    Wire::MakePacket(*pSession->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
-	return pPacket != nullptr && Wire::SendPacket(pSession->pPeer, channel, pPacket);
+	return pPacket != nullptr && m_pImpl->Send(*pSession, channel, pPacket);
 }
 
 
@@ -308,7 +325,7 @@ void Server::SendSnapshots(std::uint64_t step, const SnapshotView &view)
 			    static_cast<std::uint32_t>(id), step, body->size());
 			continue;
 		}
-		if (Wire::SendPacket(pSession->pPeer, Channel::Unreliable, pPacket))
+		if (m_pImpl->Send(*pSession, Channel::Unreliable, pPacket))
 			pSession->lastSnapshot = now;
 	}
 }
@@ -333,6 +350,21 @@ bool Server::Closing() const
 		           peer.state == ENET_PEER_STATE_ACKNOWLEDGING_DISCONNECT ||
 		           peer.state == ENET_PEER_STATE_ZOMBIE;
 	    });
+}
+
+
+std::optional<Traffic> Server::SessionTraffic(SessionId session) const
+{
+	const auto found = m_pImpl->sessions.find(session);
+	if (found == m_pImpl->sessions.end() || !found->second.admitted)
+		return std::nullopt;
+	return found->second.traffic;
+}
+
+
+Traffic Server::TotalTraffic() const
+{
+	return m_pImpl->total;
 }
 
 

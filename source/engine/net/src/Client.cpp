@@ -37,11 +37,13 @@ struct Client::Impl
 	ENetHost *pHost = nullptr;
 	ENetPeer *pPeer = nullptr;
 	State state = State::Connecting;
+	Traffic traffic;
 
 
 	void Offer(std::vector<ClientEvent> &events)
 	{
-		if (!Wire::SendPacket(pPeer, Channel::Reliable, Wire::MakeOffer(ephemeral->publicKey)))
+		if (!Wire::SendPacket(
+		        pPeer, Channel::Reliable, Wire::MakeOffer(ephemeral->publicKey), {&traffic}))
 			Abandon(Reason::Closed, events);
 	}
 
@@ -57,7 +59,7 @@ struct Client::Impl
 		// The credential is sent once, so no copy is kept past the hello.
 		Seal::Wipe(body);
 		Seal::Wipe(hello.credential);
-		if (pPacket != nullptr && Wire::SendPacket(pPeer, Channel::Reliable, pPacket))
+		if (pPacket != nullptr && Wire::SendPacket(pPeer, Channel::Reliable, pPacket, {&traffic}))
 			return;
 		Core::Log(Core::Severity::Error, kNet, "the hello is over the limit or could not be sent");
 		Abandon(Reason::BadMessage, events);
@@ -212,6 +214,8 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 		{
 			case ENET_EVENT_TYPE_CONNECT: m_pImpl->Offer(events); break;
 			case ENET_EVENT_TYPE_RECEIVE:
+				if (const std::optional<Channel> channel = Wire::ChannelOf(event.channelID))
+					Wire::CountReceived(*channel, *event.packet, {&m_pImpl->traffic});
 				m_pImpl->Take(event, events);
 				enet_packet_destroy(event.packet);
 				break;
@@ -250,7 +254,14 @@ bool Client::Send(Channel channel, MessageKind kind, std::span<const std::byte> 
 		return false;
 	ENetPacket *pPacket =
 	    Wire::MakePacket(*m_pImpl->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
-	return pPacket != nullptr && Wire::SendPacket(m_pImpl->pPeer, channel, pPacket);
+	return pPacket != nullptr &&
+	       Wire::SendPacket(m_pImpl->pPeer, channel, pPacket, {&m_pImpl->traffic});
+}
+
+
+Traffic Client::TotalTraffic() const
+{
+	return m_pImpl->traffic;
 }
 
 

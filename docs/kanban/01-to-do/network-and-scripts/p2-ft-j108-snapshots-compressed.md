@@ -22,7 +22,7 @@ A message past a size is compressed with zstd (the engine's own, 1.5.7) before i
 expanded after it is opened; the receiver bounds the expanded size by `Limits::maxMessageBytes`
 before expanding, so a small message cannot claim a large one. Both ends agree on it at the
 handshake. The level and the size past which it is worth it are measured on Manifest's views first
-([J107](p2-ft-j107-traffic-counted-per-session.md)'s counts), at step 0 and in a grown world.
+([J107](../../03-done/network-and-scripts/p2-ft-j107-traffic-counted-per-session.md)'s counts), at step 0 and in a grown world.
 
 ## Why
 

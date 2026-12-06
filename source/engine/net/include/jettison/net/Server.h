@@ -110,6 +110,14 @@ class Server
 
 	std::vector<SessionId> Sessions() const;
 
+	// What an admitted session has sent and received since it connected, its handshake included;
+	// nullopt for one that is not.
+	std::optional<Traffic> SessionTraffic(SessionId session) const;
+
+	// What every connection has sent and received since the server started, closed and refused ones
+	// included.
+	Traffic TotalTraffic() const;
+
 	// Whether a session closed here is still closing: what it was sent before is not all acknowledged,
 	// or its client has not answered the close. Poll until it is not, or a deadline passes, to have a
 	// server's last messages delivered before it is destroyed, which closes at once.
