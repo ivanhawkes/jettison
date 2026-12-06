@@ -46,6 +46,10 @@ inline constexpr std::string_view kDefaultTexCoordRole = "unique";
 
 inline constexpr std::string_view kDefaultColorRole = "base";
 
+// The role of the colour set that holds a skin mesh's thickness behind each vertex, in metres in its
+// red channel, which the cook bakes (BakeThickness) and the skin's light through reads (J105).
+inline constexpr std::string_view kThicknessRole = "thickness";
+
 // The prefixes of nodes with a role, as Manifest's art standards name them. A collision- node's mesh is
 // its model's collision shape, baked into the collision file and not drawn (docs/physics.md, "A model's
 // collision shape"); a socket- node is an empty that marks where something attaches.

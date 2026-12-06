@@ -859,7 +859,8 @@ void MaterialCache::AppendBlock(
 	    std::bit_cast<float>(slotSets[2]), std::bit_cast<float>(slotSets[3]));
 	parameters.emplace_back(
 	    std::bit_cast<float>(sets.texCoordMask),
-	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u), 0.0f, 0.0f);
+	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u),
+	    std::bit_cast<float>(sets.thickness ? *sets.thickness + 1 : 0u), 0.0f);
 	EvaluateParameters(material, time, parameters);
 }
 

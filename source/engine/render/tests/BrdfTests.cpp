@@ -639,6 +639,55 @@ TEST_CASE("BRDF: pre-integrated skin's diffusion is the profile's mean of the co
 }
 
 
+TEST_CASE("BRDF: skin lets through the light behind it by its thickness, from behind alone")
+{
+	// The slab transmittance (d'Eon and Luebke): all of it at no thickness, then falling, red the
+	// furthest; at one radius, the profile's own millimetres at its widest.
+	CheckColour(Glsl::SkinTransmittance(0.0f), {1.0, 1.0, 1.0});
+	CheckColour(Glsl::SkinTransmittance(0.5f), {0.3602849, 0.0098027, 0.0020681});
+	CheckColour(Glsl::SkinTransmittance(1.0f), {0.1437574, 0.0010500, 0.0000533});
+
+	// From a light straight behind, through skin one radius thick at the reach light carries through
+	// skin: that share, by what the Fresnel term leaves at the normal, of the diffuse colour over pi,
+	// at the share that scatters.
+	Glsl::Surface surface{glm::vec3{0.8f, 0.6f, 0.5f}, 0.0f, 0.5f};
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeSkin;
+	lobes.skinWeight = 0.5f;
+	lobes.skinRadius = 0.002f;
+	lobes.skinThickness = 0.002f * Glsl::kSkinThroughReach;
+	const glm::vec3 n{0.0f, 0.0f, 1.0f};
+	const glm::vec3 behind = Glsl::SkinTransmittance(1.0f) * (1.0f - Glsl::kDielectricF0) *
+	                         surface.baseColor * (0.5f / glm::pi<float>());
+	const glm::vec3 through = Glsl::SkinThrough(surface, lobes, n, -n);
+	CHECK(through.x == Approx(behind.x));
+	CHECK(through.y == Approx(behind.y));
+	CHECK(through.z == Approx(behind.z));
+
+	// Tinted by colour; weighed by the square of how far the surface faces away, a quarter at 60
+	// degrees from straight behind.
+	Glsl::Lobes tinted = lobes;
+	tinted.skinTint = glm::vec3{1.0f, 0.33f, 0.0f};
+	const glm::vec3 tintedThrough = Glsl::SkinThrough(surface, tinted, n, -n);
+	CHECK(tintedThrough.x == Approx(behind.x));
+	CHECK(tintedThrough.y == Approx(behind.y * 0.33f));
+	CHECK(tintedThrough.z == 0.0f);
+	const glm::vec3 slanted =
+	    Glsl::SkinThrough(surface, lobes, n, glm::vec3{std::sqrt(0.75f), 0.0f, -0.5f});
+	CHECK(slanted.x == Approx(behind.x * 0.25f));
+
+	// None at or past the terminator, none with no thickness baked or no radius, none without skin.
+	CHECK(Glsl::SkinThrough(surface, lobes, n, n) == glm::vec3{0.0f});
+	CHECK(Glsl::SkinThrough(surface, lobes, n, glm::vec3{1.0f, 0.0f, 0.0f}) == glm::vec3{0.0f});
+	Glsl::Lobes unbaked = lobes;
+	unbaked.skinThickness = -1.0f;
+	CHECK(Glsl::SkinThrough(surface, unbaked, n, -n) == glm::vec3{0.0f});
+	Glsl::Lobes noRadius = lobes;
+	noRadius.skinRadius = 0.0f;
+	CHECK(Glsl::SkinThrough(surface, noRadius, n, -n) == glm::vec3{0.0f});
+	CHECK(Glsl::SkinThrough(surface, Glsl::NoLobes(), n, -n) == glm::vec3{0.0f});
+}
+
 TEST_CASE("BRDF: the layers weigh the base alike on either side of the terminator")
 {
 	// Skin with transmission 0.6, past the terminator: transmission takes its share of what the skin

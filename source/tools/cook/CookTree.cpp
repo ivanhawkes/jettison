@@ -112,6 +112,11 @@ constexpr std::string_view kMeshProgram = "mesh";
 // The slot of a material's normal map, whose set its model's tangents are made on.
 constexpr std::string_view kNormalSlot = "normal";
 
+// The skin parameter (mesh.program.yaml): its radii and, fourth, its weight.
+constexpr std::string_view kSkinParameter = "skin";
+constexpr std::size_t kSkinValues = 4;
+constexpr std::size_t kSkinWeight = 3;
+
 constexpr std::array kModelExtensions{std::string_view{".gltf"}, std::string_view{".glb"}};
 
 constexpr std::array kImageExtensions{
@@ -258,6 +263,28 @@ Bytes ReadFile(const fs::path &path)
 std::string AsText(const Bytes &bytes)
 {
 	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+}
+
+
+// Whether a material file's parameters make it skin that lets light through: its skin parameter's
+// fourth value, the share of the diffuse light that scatters, above 0 (mesh.program.yaml), for whose
+// meshes the cook bakes the thickness (J105). A value that is not a number throws, which the caller
+// reports as a file that does not read.
+bool LetsLightThrough(const YAML::Node &node)
+{
+	const YAML::Node parameters = node[kParametersField];
+	if (!parameters || !parameters.IsSequence())
+		return false;
+	for (const YAML::Node &parameter : parameters)
+	{
+		if (!parameter.IsMap() || !parameter[kNameField] || !parameter[kNameField].IsScalar() ||
+		    parameter[kNameField].Scalar() != kSkinParameter)
+			continue;
+		const YAML::Node value = parameter[kValueField];
+		return value && value.IsSequence() && value.size() == kSkinValues &&
+		       value[kSkinWeight].as<double>() > 0.0;
+	}
+	return false;
 }
 
 
@@ -1264,6 +1291,8 @@ class TreeCook
 			if (std::optional<Filled> filled = Fill(reading, *pFile, index, library.back(), settings))
 			{
 				library.back().path = filled->path;
+				// The skin the glTF gives, Blender's subsurface, makes it let light through too.
+				library.back().thickness = LetsLightThrough(YAML::Load(AsText(filled->bytes)));
 				for (const FillTexture &texture : filled->textures)
 				{
 					library.back().texCoordRoles.push_back(texture.uv);
@@ -1429,6 +1458,7 @@ class TreeCook
 			if (color && !color.IsScalar())
 				throw std::runtime_error(std::format("its {} is not a role's name", kVertexColorField));
 			material.colorRole = color ? color.Scalar() : std::string{};
+			material.thickness = LetsLightThrough(node);
 		}
 		catch (const std::exception &error)
 		{

@@ -12,6 +12,7 @@ jettison_add_module(geometry
 		include/jettison/geometry/MaterialValues.h
 		include/jettison/geometry/Meshlets.h
 		include/jettison/geometry/TextureMap.h
+		include/jettison/geometry/Thickness.h
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
@@ -21,6 +22,7 @@ jettison_add_module(geometry
 		src/MaterialValues.cpp
 		src/Meshlets.cpp
 		src/TextureMap.cpp
+		src/Thickness.cpp
 	TESTS
 		tests/GeometryTests.cpp
 	PUBLIC_LIBRARIES

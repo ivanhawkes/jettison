@@ -792,6 +792,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 
+- **Skin's light through it reads a thickness the cook bakes per vertex, not the sun's shadow maps**
+  (2026-12-06, J105, the user's). The cascades' texels are a centimetre or so across at a face close up
+  with the default shadow distance, wider than an ear is thick, and the hair's cards cast into them;
+  a thickness baked from the mesh at rest is as fine as the mesh, ignores the hair, serves the local
+  lights as the sun, and costs one colour set a vertex. The sun's share is shadowed by one comparison
+  past the flesh, so skin in another's shadow lets none through ([skin](rendering.md#skin)).
+
 ## Transparency, particles and post-processing
 
 - **Refraction runs a second plan, in the frames that refract** (2026-12-01, J74d). A frame with a

@@ -97,6 +97,8 @@ sidecar_schema='{"version": "version",
 	"hair": {"melanin": "unit", "redness": "unit"}, "brows": {"melanin": "unit", "redness": "unit"}}'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
+# The tint on the light through the skin where the sidecar gives one; white, the material's default, else.
+skin_tint=
 # The largest finite 32-bit float: the material's parameters are read at that width, and refuse a value
 # past it.
 float_max=3.4028234663852886e38
@@ -145,6 +147,13 @@ if [[ -f $sidecar ]]; then
 			map(. * $d * 1e7 | round / 1e7) | if all(.[]; . <= $max) then join(", ") else empty end' <<<"$color")
 		[[ -n $skin_radius ]] || sidecar_error "its scattering radii do not fit a 32-bit float"
 		echo "import-metahuman: the skin's scattering radii from $sidecar: [$skin_radius] m"
+	fi
+	# The tint on the light the skin lets through (docs/rendering.md, "Light through skin"), as the
+	# Subsurface Profile's Transmission Tint Color.
+	tint=$(jq -c '.subsurfaceProfile.transmissionTintColor' <<<"$sidecar_json")
+	if [[ $tint != null ]]; then
+		skin_tint=$(jq -r 'join(", ")' <<<"$tint")
+		echo "import-metahuman: the light through the skin tinted [$skin_tint] from $sidecar"
 	fi
 fi
 
@@ -390,6 +399,11 @@ skin_parameters="  - name: metallicRoughness
     value: [1, 1, 0, 0]
   - name: skin
     value: [$skin_radius, 1]"
+if [[ -n $skin_tint ]]; then
+	skin_parameters+="
+  - name: skinTint
+    value: [$skin_tint, 0]"
+fi
 material body "$skin_parameters" "$(slot baseColor body-color; slot normal body-normal; slot orm body-orm)"
 material head "$skin_parameters
   - name: wrinkleMapMasks

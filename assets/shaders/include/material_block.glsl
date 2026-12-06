@@ -55,7 +55,8 @@ float MaterialTextureMinLod(uint slot)
 }
 
 // Render::MaterialSets: x, the sets the vertex stage fetches, a bit a set; y, one more than the colour
-// set the program multiplies by, 0 for white.
+// set the program multiplies by, 0 for white; z, one more than the colour set that holds the skin's
+// thickness, 0 for none (J105).
 uvec4 MaterialSets()
 {
 	return materialWords[draw.materialOffset + kMaterialSlotVectors + 1u];

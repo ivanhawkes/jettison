@@ -213,6 +213,27 @@ vec3 SkinDiffusion(Lobes lobes, vec3 normal, vec3 l)
 	return mix(vec3(max(dot(normal, l), 0.0)), diffusion, lobes.skinWeight);
 }
 
+// How much of the sun reaches the side of the flesh facing it, for the light let through skin
+// (J105): looked up from the point moved towards the sun past its thickness, and the receiver's offset
+// besides, since the flesh itself would otherwise shadow its own far side. One bilinear comparison in
+// the point's cascade, not CascadeShadow's nine nor the blend into the next: light through flesh is
+// diffuse already, and the nine cost a face filling the frame 0.14 ms on the 5060 Ti (2026-12-06).
+// One where the sun casts no shadow, as SunShadow has it.
+float SunShadowThroughSkin(vec3 renderPosition, float thickness, float depth)
+{
+	if (frame.counts.z == 0u)
+		return 1.0;
+	uint cascade = ShadowCascadeAt(depth, frame.shadowSplits);
+	if (cascade >= kShadowCascades)
+		return 1.0;
+	vec3 past = renderPosition + frame.sunDirection.xyz *
+	                                 (thickness + frame.shadowTexels[cascade] * kShadowNormalOffset);
+	vec3 coordinate = ShadowMapCoordinate(frame.shadowMatrices[cascade], past);
+	// With explicit gradients: the lookup is in control flow that differs between fragments.
+	return textureGrad(
+	    sunShadowMap, vec4(coordinate.xy, float(cascade), coordinate.z), vec2(0.0), vec2(0.0));
+}
+
 // One local light's share: inverse square inside its range, windowed to zero at it, and for a spot
 // shaped by its cone.
 vec3 LocalLighting(
@@ -226,9 +247,9 @@ vec3 LocalLighting(
 	                                    light.cone.y);
 	if ((lobes.mask & kLobeSkin) != 0u)
 		lobes.skinDiffusion = SkinDiffusion(lobes, normal, lightDirection);
-	return EvaluatePrincipled(surface, lobes, normal, toViewer, lightDirection) *
-	       light.colorIntensity.rgb *
-	       (light.colorIntensity.a * attenuation);
+	return (EvaluatePrincipled(surface, lobes, normal, toViewer, lightDirection) +
+	        SkinThrough(surface, lobes, normal, lightDirection)) *
+	       light.colorIntensity.rgb * (light.colorIntensity.a * attenuation);
 }
 
 // The heat map's colour for a cluster's light count: dark blue for none, through cyan, green and
@@ -335,6 +356,11 @@ vec3 ShadeSurfaceSunlit(
 		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
 		            frame.sunColorIntensity.rgb * sunlight *
 		            (frame.sunColorIntensity.a * SunShadow(renderPosition, shadowNormal, depth));
+		vec3 through = SkinThrough(surface, lobes, normal, frame.sunDirection.xyz);
+		if (any(greaterThan(through, vec3(0.0))))
+			radiance += through * frame.sunColorIntensity.rgb * sunlight *
+			            (frame.sunColorIntensity.a *
+			             SunShadowThroughSkin(renderPosition, lobes.skinThickness, depth));
 	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
 	// there are none, and the surface has the sun, the sky and its own emission.

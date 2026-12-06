@@ -63,6 +63,8 @@ layout(location = 6) out vec4 fragTangent PER_VERTEX;
 // Where the instance's wrinkle regions' weights are (Instance's wrinkles), for mesh's WRINKLES
 // variant (wrinkles.glsl).
 layout(location = 7) flat out uint fragWrinkles PER_VERTEX;
+// The skin's thickness behind the vertex in metres, as the cook baked it (J105), or -1 for none.
+layout(location = 15) out float fragThickness PER_VERTEX;
 #endif
 #ifdef TRIPLANAR
 // Triplanar mapping projects along the object's own axes, in the rest pose before deforming, so the
@@ -140,6 +142,9 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	VERTEX_OUT(fragTangent) =
 	    vec4(dot(tangent, tangent) == 0.0 ? vec3(0.0) : normalize(tangent), localTangent.w * mirrored);
 	VERTEX_OUT(fragWrinkles) = instance.wrinkles;
+	uint thicknessSet = MaterialSets().z;
+	VERTEX_OUT(fragThickness) =
+	    thicknessSet == 0u ? -1.0 : FetchColor(streams, thicknessSet - 1u, vertex).r;
 #endif
 #ifndef DEPTH_ONLY
 	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;

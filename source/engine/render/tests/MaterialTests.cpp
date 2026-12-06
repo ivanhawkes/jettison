@@ -353,6 +353,13 @@ TEST_CASE(
 	        "version: 1\nprogram: lit\ntextures:\n  - slot: baseColor\n    path: a.png\n", "a"),
 	    "a");
 	CHECK_FALSE(ResolveSets(defaults, trimOnly, trimOnly, "a").color.has_value());
+
+	// The skin's thickness, a colour set the cook bakes, is found by its role wherever the mesh has
+	// it, and is none where it has not (J105).
+	CHECK(
+	    ResolveSets(defaults, trimOnly, std::vector<std::string>{"base", "thickness"}, "a").thickness ==
+	    1u);
+	CHECK_FALSE(onHull.thickness.has_value());
 }
 
 
@@ -432,7 +439,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 21);
+	REQUIRE(defaults.parameters.size() == 22);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)
@@ -447,6 +454,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 	CHECK(defaults.parameters[index("clearcoat")] == glm::vec4{0, 0, 1, 0});
 	CHECK(defaults.parameters[index("volume")].a == std::numeric_limits<float>::infinity());
 	CHECK(defaults.parameters[index("skin")] == glm::vec4{0});
+	CHECK(defaults.parameters[index("skinTint")] == glm::vec4{1, 1, 1, 0});
 
 	const MaterialDefinition material = ReadMaterial(
 	    R"(version: 1

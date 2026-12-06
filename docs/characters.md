@@ -543,7 +543,8 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   scattering radius by colour (`skin`, in metres, as Blender's subsurface radius gives it,
   [skin](rendering.md#skin)), for the head and the body; `worldUnitScale`, `surfaceAlbedo` and
   `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
-  comparison and not yet read. `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
+  comparison, and `transmissionTintColor` is the head's and the body's `skinTint`, the hue of the
+  light through the skin ([light through skin](rendering.md#light-through-skin)). `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
   alpha (fuzz, read off Betty's head material's graph on 2026-12-04). `hair` and `brows` give the
   `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
   components use, as `export-grooms.py` also reads them; recorded for
@@ -715,7 +716,7 @@ As built in [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md), in `anim
 
 ### Skin, eyes and hair
 
-- **Skin** is pre-integrated (Penner and Borshukov, *GPU Pro 2*, 2011). A lookup texture of scattering by light angle and curvature is made once, and the forward shader reads it, so no pass or buffer is added. Thin ears in backlight are its known weakness. As built (J58a): `mesh`'s `skin` variant, its curvature from screen-space derivatives of the deformed surface rather than cooked per vertex ([decided](decisions.md#rendering)), so a face's material takes it with the wrinkles ([skin](rendering.md#skin)).
+- **Skin** is pre-integrated (Penner and Borshukov, *GPU Pro 2*, 2011). A lookup texture of scattering by light angle and curvature is made once, and the forward shader reads it, so no pass or buffer is added. Thin ears in backlight were its known weakness, answered by light through thin skin, from a thickness the cook bakes ([J105](#j105-transmission-through-thin-skin)). As built (J58a): `mesh`'s `skin` variant, its curvature from screen-space derivatives of the deformed surface rather than cooked per vertex ([decided](decisions.md#rendering)), so a face's material takes it with the wrinkles ([skin](rendering.md#skin)).
 - **Eyes** are `mesh`'s `eye` variant, built to MetaHuman's eyeball (J58b): the iris read through the cornea by parallax, its limbal ring, the sclera's skin and the wet specular; the eye occlusion and the tear line over it are glTF `BLEND` materials, drawn blended ([eyes](rendering.md#eyes)).
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
@@ -1124,8 +1125,9 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 
 ### J105. Transmission through thin skin
 
-- **Delivers.** A transmission term in skin: light from behind through the flesh's thickness along the light, read from the cascade's depth, attenuated by the skin's scattering radii and tinted by the Subsurface Profile's `transmissionTintColor` ([J105](kanban/01-to-do/characters/p6-ft-j105-transmission-through-thin-skin.md)).
+- **Delivers.** Light through thin skin from behind, by a thickness the cook bakes per vertex, from the sun, shadowed past the flesh, and from the local lights ([light through skin](rendering.md#light-through-skin); [decided](decisions.md#rendering), the user's, 2026-12-06, in place of a thickness read from the cascades, whose texels are wider than an ear is thick) ([J105](kanban/02-in-progress/characters/p0-ft-j105-transmission-through-thin-skin.md)).
 - **Exit criterion.** Betty under Unreal's backlight beside its frame, her ear rims, shoulders' edges and face's faint fill lit as Unreal lights them; the key-light frame unchanged; its cost on the 5060 Ti recorded.
+- **Progress** (2026-12-06): built and measured, its reach lengthened to 30 and her Subsurface Profile's `transmissionTintColor` read as the light's hue (the user's). Her ears glow orange-red and the light wraps dimly onto her neck and shoulders, as in Unreal, her key-light frame all but unchanged; it costs about 0.08 ms with her face filling 1920 × 1080 on the 5060 Ti. Left: her face's faint fill, which the cheek's thickness over the mouth, shadowed by the head behind it, keeps dark.
 
 ### J81. RigLogic and DNA in the engine
 
@@ -1284,7 +1286,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | RigLogic's frame against glTF's | Unreal's centimetres and Z up against glTF's metres and Y up, about the DNA's neutral pose: a face's joints off | Converted once at the cook; J81's check against a frame Unreal evaluates |
 | Blender changes a MetaHuman's topology or names | Its DNA no longer matches its mesh | The cook refuses a mismatch by name ([J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)) |
 | A MetaHuman's finest level is heavy | Hundreds of joints and shapes deformed a frame | Measured in J76; authored levels (J77) and the geometry budget's steps |
-| Pre-integrated skin on thin parts | Ears too dark in backlight | Betty's backlit shot asks (2026-12-06): a transmission term, [J105](#j105-transmission-through-thin-skin) |
+| Pre-integrated skin on thin parts | Ears too dark in backlight | Light through thin skin from a baked thickness, [J105](#j105-transmission-through-thin-skin) (2026-12-06) |
 
 ## Sources
 

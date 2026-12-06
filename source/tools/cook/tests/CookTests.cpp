@@ -1061,6 +1061,30 @@ TEST_CASE("A model's material binds the library material of its name, whose path
 }
 
 
+TEST_CASE("A model whose library material is skin that lets light through has its thickness baked")
+{
+	const Fixture fixture{"thickness"};
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->Sets(0).colors.empty());
+
+	// Skin that scatters: one colour set more, the thickness's (J105).
+	const fs::path material = fixture.source / "materials" / "panel.material.yaml";
+	WriteText(
+	    material, "version: 1\nprogram: mesh\nparameters:\n  - name: skin\n    value: [0.002, 0.0004, "
+	              "0.0002, 1]\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	REQUIRE(fixture.Model()->Sets(0).colors.size() == 1);
+	CHECK(fixture.Model()->Sets(0).colors[0] == Geometry::kThicknessRole);
+
+	// Skin that scatters nothing bakes none.
+	WriteText(
+	    material, "version: 1\nprogram: mesh\nparameters:\n  - name: skin\n    value: [0.002, 0.0004, "
+	              "0.0002, 0]\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->Sets(0).colors.empty());
+}
+
+
 TEST_CASE(
     "A material whose name the library has no file for, or two, is refused, naming the model and name")
 {

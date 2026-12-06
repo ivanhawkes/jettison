@@ -31,6 +31,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
+#include <jettison/geometry/Thickness.h>
 
 using namespace Jettison;
 
@@ -3071,4 +3072,49 @@ TEST_CASE("A cooked file's level groups that break the reader's rules are refuse
 		    Geometry::GltfFile::Parse(edited(text), "levels.glb"), doctest::Contains(message),
 		    std::runtime_error);
 	}
+}
+
+
+TEST_CASE(
+    "Thickness: a slab reads its depth over the cone, thicker in step, and open space as the most")
+{
+	// A closed box a metre across and depth deep, centred on the origin: its twelve triangles.
+	const auto box = [](float depth)
+	{
+		const float h = 0.5f;
+		const float d = depth * 0.5f;
+		const std::array<glm::vec3, 8> c{{
+		    {-h, -h, -d},
+		    {h, -h, -d},
+		    {h, h, -d},
+		    {-h, h, -d},
+		    {-h, -h, d},
+		    {h, -h, d},
+		    {h, h, d},
+		    {-h, h, d},
+		}};
+		const std::array<int, 36> faces{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4,
+		                                1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
+		std::vector<glm::vec3> triangles;
+		triangles.reserve(faces.size());
+		for (const int corner : faces)
+			triangles.push_back(c[static_cast<std::size_t>(corner)]);
+		return triangles;
+	};
+	// From the top face's centre, inwards: the harmonic mean of depth / cos over a 45-degree cone,
+	// even in solid angle, is depth over the cone's mean cosine, (1 + cos 45) / 2.
+	const std::array<glm::vec3, 1> top{glm::vec3{0.0f, 0.0f, 0.002f}};
+	const std::array<glm::vec3, 1> up{glm::vec3{0.0f, 0.0f, 1.0f}};
+	const float meanCosine = (1.0f + std::sqrt(0.5f)) * 0.5f;
+	const std::vector<float> thin = Geometry::BakeThickness(top, up, box(0.004f));
+	REQUIRE(thin.size() == 1);
+	CHECK(thin[0] == doctest::Approx(0.004f / meanCosine).epsilon(0.02));
+	const std::array<glm::vec3, 1> deeperTop{glm::vec3{0.0f, 0.0f, 0.004f}};
+	const std::vector<float> thick = Geometry::BakeThickness(deeperTop, up, box(0.008f));
+	CHECK(thick[0] == doctest::Approx(thin[0] * 2.0f).epsilon(0.01));
+
+	// Facing into open space, or with no triangles at all, nothing is hit: the most baked.
+	const std::array<glm::vec3, 1> down{glm::vec3{0.0f, 0.0f, -1.0f}};
+	CHECK(Geometry::BakeThickness(top, down, box(0.004f))[0] == Geometry::kMaxThickness);
+	CHECK(Geometry::BakeThickness(top, up, {})[0] == Geometry::kMaxThickness);
 }

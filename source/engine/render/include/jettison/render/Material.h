@@ -248,8 +248,9 @@ struct ResolvedMaterial
 };
 
 // Which of a mesh's sets a material reads, as its block holds them (material_block.glsl): the texture
-// coordinate set each slot samples through, the sets the vertex stage fetches, one bit a set, and the
-// colour set it multiplies by, none for white.
+// coordinate set each slot samples through, the sets the vertex stage fetches, one bit a set, the
+// colour set it multiplies by, none for white, and the colour set that holds the skin's thickness
+// behind each vertex (Geometry::kThicknessRole, J105), none where the cook baked none.
 struct MaterialSets
 {
 	// What a slot that reads no set holds, which the shader reads as zeros.
@@ -263,6 +264,7 @@ struct MaterialSets
 	}();
 	std::uint32_t texCoordMask{0};
 	std::optional<std::uint32_t> color;
+	std::optional<std::uint32_t> thickness;
 };
 
 // A material bound to a mesh: its roles found among the mesh's, given in set order (an empty one

@@ -110,6 +110,11 @@ parameters:
     default: [0, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # The skin variant's, J105: rgb the tint on the light skin lets through, as a Subsurface Profile's
+  # Transmission Tint Color, white for none; a unused.
+  - name: skinTint
+    default: [1, 1, 1, 0]
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White
@@ -229,7 +234,7 @@ variants:
                wrinkleColor0, wrinkleColor1, wrinkleColor2]
 # Pre-integrated skin, brdf.glsl's kLobeSkin.
   - name: skin
-    parameters: [skin]
+    parameters: [skin, skinTint]
 # The eye, mesh.frag's kVariantEye: the iris refracted by the cornea, its limbal ring, and the skin,
 # where a material has it, on the sclera alone.
   - name: eye

@@ -54,5 +54,5 @@ shot's lit skin, the engine draws:
 ## Decided
 
 **A transmission term first** (the user's, 2026-12-06): the shots ask for light through thin flesh,
-[J105](p6-ft-j105-transmission-through-thin-skin.md), not this pass, which is built only if J105
+[J105](../../02-in-progress/characters/p0-ft-j105-transmission-through-thin-skin.md), not this pass, which is built only if J105
 falls short.

@@ -692,7 +692,33 @@ parts, all in the lit pass:
 The specular lobe and the environment are as they were. The sun past the terminator, which skin carries
 round, is shadowed by what blocks it there, looked up in the cascades by the normal mirrored to face
 the sun (`lighting.glsl`), so a crease in a face's own shadow (an eyelid, a lip, an ear's folds) stays
-dark; a local light casts no shadow. Thin parts in backlight, ears, show no light through ([characters](characters.md#expected-issues)). The curvature is
+dark; a local light casts no shadow.
+
+<a id="light-through-skin"></a>**Light through skin** (J105). Thin parts in backlight, ears and nostrils,
+let the light behind them through, red the furthest (`brdf.glsl`'s `SkinThrough`), from the sun and
+from every local light. The cook bakes the thickness behind each vertex of a mesh whose library
+material is skin that scatters (its `skin` parameter's weight above 0), a colour set of its own, its
+role `thickness` (`Geometry::BakeThickness`, [the cooked model](#the-cooked-model)): the harmonic
+mean of the distances to the mesh along 32 rays into it within 45 degrees of the inward normal, up to
+5 cm, so a slab reads within a sixth of its depth. The material block names the set
+(`MaterialSets::thickness`), and the vertex stage hands it to the fragment stage, -1 where none was
+baked, which lets nothing through. The light through is d'Eon and Luebke's slab transmittance,
+`SkinTransmittance`, at the thickness in units of the widest scattering radius times
+`kSkinThroughReach` (30, set by Betty beside Unreal's backlight, 2026-12-06), out of the surface by
+the square of how far it faces away from the light, so none at the terminator and little near it,
+where the thickness baked along the normal is less than the light's way through; by the diffuse
+colour, the share that scatters, and `skinTint`'s hue, its brightest channel at full strength (white
+by default; a MetaHuman's from its Subsurface Profile's Transmission Tint Color, which darkens
+Unreal's stronger transmission by about as much as it would this). Skin more than four of those radii
+thick lets none through and costs nothing more. The sun's share is shadowed by one comparison in the
+point's cascade, looked up past the flesh towards the sun, so skin in another's shadow lets none
+through; a local light's is not. With Betty's face filling a 1920 × 1080 frame under a backlight on
+the 5060 Ti, it costs about 0.08 ms of the opaque pass (2.685 ms without it, 2.764 ms with it, medians
+of four runs of 300 frames; 0.01 to 0.02 ms at a reach of 10); the shadow's nine taps, as the surface's,
+cost 0.14 ms more at that reach ([decided](decisions.md#rendering)). The thickness is the rest pose's,
+which a face's expressions barely change; it is the flesh's within a cone about the normal, so a cheek
+over the mouth reads thinner than the head the light crosses, which the shadow, looked up only just
+past the flesh, keeps dark. The curvature is
 constant across a triangle, so it steps from one to the next on a coarse mesh; on the generated face,
 48 segments round, the steps do not show. The `skin` and `skin-backlight` reference views draw three
 of the generated face, without skin and at 2 mm and 8 mm in red (`scene/skin.yaml`,
@@ -1271,6 +1297,10 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   each coarser level's error the largest float, so its finest is the one drawn. The renderer draws
   one member of each group ([models and textures](#models-and-textures)); the collision bake takes a
   group's finest level alone ([a model's collision shape](physics.md#a-models-collision-shape)).
+- **Thickness.** A mesh any of whose primitives' library material is skin that scatters has the
+  thickness behind each vertex baked for every primitive, one colour set more, its role `thickness`,
+  in metres in red ([light through skin](#light-through-skin)); a mesh with eight colour sets already
+  is refused, naming it.
 - **Sets.** The mesh's extras name its sets by role ([texture coordinate
   sets](#texture-coordinate-sets)), each texture coordinate set with the offset and scale that take its
   16 bits back to its range, `offset + scale × value`:

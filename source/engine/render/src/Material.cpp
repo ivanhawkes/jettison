@@ -451,6 +451,9 @@ MaterialSets ResolveSets(
 		sets.texCoordMask |= 1u << *set;
 	}
 	sets.color = find(colorRoles, material.vertexColorRole, Geometry::kDefaultColorRole, "colour");
+	if (const auto found = std::ranges::find(colorRoles, Geometry::kThicknessRole);
+	    found != colorRoles.end())
+		sets.thickness = static_cast<std::uint32_t>(found - colorRoles.begin());
 	return sets;
 }
 

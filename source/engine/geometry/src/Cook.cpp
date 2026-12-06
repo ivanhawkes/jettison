@@ -28,6 +28,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
+#include <jettison/geometry/Thickness.h>
 #include <jettison/math/Tangents.h>
 
 namespace Jettison::Geometry
@@ -294,6 +295,38 @@ void AddNormals(std::vector<Primitive> &primitives, std::span<const std::size_t>
 			std::memcpy(stream.values.data(), normals.data(), stream.values.size() * sizeof(float));
 			primitives[index].streams.push_back(std::move(stream));
 		}
+}
+
+
+// The thickness behind each vertex of every primitive (J105), against the triangles of all of them,
+// as a colour set of its own, the thickness in metres in red: before any primitive's vertices are
+// reordered, which moves it with the rest.
+void AddThickness(std::vector<Primitive> &primitives, std::size_t set)
+{
+	std::vector<glm::vec3> triangles;
+	std::size_t corners = 0;
+	for (const Primitive &primitive : primitives)
+		corners += primitive.indices.size();
+	triangles.reserve(corners);
+	for (const Primitive &primitive : primitives)
+		for (const std::uint32_t index : primitive.indices)
+			triangles.push_back(Vec3At(primitive.streams.front(), index));
+	for (Primitive &primitive : primitives)
+	{
+		std::vector<glm::vec3> points(primitive.vertexCount);
+		std::vector<glm::vec3> normals(primitive.vertexCount);
+		const Stream &normalStream = *FindStream(primitive.streams, "NORMAL");
+		for (std::size_t vertex = 0; vertex < primitive.vertexCount; ++vertex)
+		{
+			points[vertex] = Vec3At(primitive.streams.front(), vertex);
+			normals[vertex] = Vec3At(normalStream, vertex);
+		}
+		const std::vector<float> thickness = BakeThickness(points, normals, triangles);
+		Stream stream{std::format("COLOR_{}", set), 3, std::vector<float>(primitive.vertexCount * 3)};
+		for (std::size_t vertex = 0; vertex < primitive.vertexCount; ++vertex)
+			stream.values[vertex * 3] = thickness[vertex];
+		primitive.streams.push_back(std::move(stream));
+	}
 }
 
 
@@ -1207,9 +1240,25 @@ fastgltf::Mesh CookMesh(
 	const std::vector<std::string> texCoordRoles = MeshRoles(
 	    source, mesh, "TEXCOORD_", "texture coordinate", "uvSets", roles.texCoords,
 	    kDefaultTexCoordRole, settingsName);
-	const std::vector<std::string> colorRoles = MeshRoles(
+	std::vector<std::string> colorRoles = MeshRoles(
 	    source, mesh, "COLOR_", "colour", "colorSets", roles.colors, kDefaultColorRole, settingsName);
 	CheckMaterialSets(source, mesh, library, texCoordRoles, colorRoles, settingsName);
+	// Skin that lets light through reads the thickness behind it (J105): a mesh any of whose
+	// primitives' library material is such skin has it baked for every primitive, so its sets are
+	// alike.
+	const bool thickness = std::ranges::any_of(
+	    mesh.primitives,
+	    [&](const fastgltf::Primitive &primitive)
+	    {
+		    return primitive.materialIndex && *primitive.materialIndex < library.size() &&
+		           library[*primitive.materialIndex].thickness;
+	    });
+	if (thickness && colorRoles.size() >= kMaxVertexSets)
+		throw Error(
+		    source, std::format(
+		                "mesh '{}' has {} colour sets, and its skin's thickness would be one more than "
+		                "the {} a mesh may have",
+		                mesh.name, colorRoles.size(), kMaxVertexSets));
 
 	std::vector<Primitive> primitives;
 	for (const auto &primitive : mesh.primitives)
@@ -1233,6 +1282,11 @@ fastgltf::Mesh CookMesh(
 			    targetNames[target].starts_with(kControlShapePrefix))
 				read.targets[target].clear();
 	AddNormals(primitives, FirstSharing(mesh));
+	if (thickness)
+	{
+		AddThickness(primitives, colorRoles.size());
+		colorRoles.emplace_back(kThicknessRole);
+	}
 	for (Primitive &read : primitives)
 	{
 		const std::size_t set = TangentSet(source, *read.pSource, library, texCoordRoles);

@@ -72,6 +72,8 @@ const uint kSkin = 15u;
 // strength.
 const uint kIris = 16u;
 const uint kLimbus = 17u;
+// The tint on the light skin lets through (J105), after the variants' own parameters.
+const uint kSkinTint = 21u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -113,6 +115,8 @@ layout(location = 3) in vec3 fragRenderPosition;
 #ifndef TRIPLANAR
 layout(location = 6) in vec4 fragTangent;
 layout(location = 7) flat in uint fragWrinkles;
+// The skin's thickness behind the point in metres, as the cook baked it, or below 0 for none (J105).
+layout(location = 15) in float fragThickness;
 #endif
 #ifdef TRIPLANAR
 layout(location = 4) in vec3 fragObjectPosition;
@@ -222,6 +226,16 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		                  max(length(fwidth(fragRenderPosition)), kMinSkinFootprint);
 		float widest = max(max(radius.r, radius.g), radius.b);
 		lobes.skinWeight = clamp(skin.a, 0.0, 1.0);
+		lobes.skinRadius = widest;
+		// The tint's hue, its brightest channel at full strength: Unreal's Transmission Tint Color
+		// darkens a transmission stronger than this one by about as much (Betty's, 0.1 in red, drew her
+		// ears all but black beside Unreal's backlight, 2026-12-06). Black lets none through.
+		vec3 tint = clamp(MaterialParameter(kSkinTint).rgb, 0.0, 1.0);
+		float peak = max(max(tint.r, tint.g), tint.b);
+		lobes.skinTint = peak > 0.0 ? tint / peak : vec3(0.0);
+#ifndef TRIPLANAR
+		lobes.skinThickness = fragThickness;
+#endif
 		lobes.skinCurvature = curvature * radius;
 		lobes.skinNormal = vertexNormal;
 		lobes.skinSoftening = widest > 0.0 ? radius / widest * lobes.skinWeight : vec3(0.0);

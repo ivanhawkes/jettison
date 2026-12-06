@@ -138,6 +138,13 @@ struct Lobes
 	// unmapped, and how far towards it each colour's normal is softened, red's furthest; and, set for
 	// each light (lighting.glsl's SkinDiffusion), what the diffuse lobe takes in place of n.l, by colour.
 	float skinWeight;
+	// The widest of its scattering radii, in metres, what a thickness of it is measured in, and the
+	// thickness behind the point, in metres, as the cook baked it, below 0 for none (J105).
+	float skinRadius;
+	float skinThickness;
+	// The tint on the light it lets through, by colour, as a Subsurface Profile's Transmission Tint
+	// Color, white for none (J105).
+	vec3 skinTint;
 	vec3 skinCurvature;
 	vec3 skinNormal;
 	vec3 skinSoftening;
@@ -168,6 +175,9 @@ Lobes NoLobes()
 	lobes.transmittance = vec3(1.0f);
 	lobes.transmitted = vec3(0.0f);
 	lobes.skinWeight = 0.0f;
+	lobes.skinRadius = 0.0f;
+	lobes.skinThickness = -1.0f;
+	lobes.skinTint = vec3(1.0f);
 	lobes.skinCurvature = vec3(0.0f);
 	lobes.skinNormal = vec3(0.0f, 0.0f, 1.0f);
 	lobes.skinSoftening = vec3(0.0f);
@@ -499,6 +509,57 @@ vec3 SkinProfile(vec3 distance)
 	       vec3(0.113f, 0.007f, 0.007f) * SkinGaussian(0.567f, d2) +
 	       vec3(0.358f, 0.004f, 0.0f) * SkinGaussian(1.99f, d2) +
 	       vec3(0.078f, 0.0f, 0.0f) * SkinGaussian(7.41f, d2);
+}
+
+// The share of the light a thickness of skin lets through, by colour (J105): d'Eon and Luebke's
+// transmittance through a thin slab (GPU Gems 3, chapter 14.4.5), the profile's six Gaussians by their
+// weights, unnormalised, so all of it at no thickness, as Jimenez et al. read it through a shadow map
+// ("Real-Time Realistic Skin Translucency", 2010). The thickness is in units of the skin's widest
+// scattering radius, which kSkinProfileRadius's red, the profile's widest, takes to its millimetres.
+vec3 SkinTransmittance(float thickness)
+{
+	float millimetres = thickness * kSkinProfileRadius.x;
+	vec3 d2 = vec3(millimetres * millimetres);
+	return vec3(0.233f, 0.455f, 0.649f) * exp(-d2 / 0.0064f) +
+	       vec3(0.100f, 0.336f, 0.344f) * exp(-d2 / 0.0484f) +
+	       vec3(0.118f, 0.198f, 0.0f) * exp(-d2 / 0.187f) +
+	       vec3(0.113f, 0.007f, 0.007f) * exp(-d2 / 0.567f) +
+	       vec3(0.358f, 0.004f, 0.0f) * exp(-d2 / 1.99f) +
+	       vec3(0.078f, 0.0f, 0.0f) * exp(-d2 / 7.41f);
+}
+
+// How many times further light carries through skin than its scattering radius gives (J105): set
+// by Betty beside Unreal's backlight (2026-12-06), her ears glowing and the light wrapping onto her
+// neck and shoulders as there; the profile alone at her radius drew a few millimetres of ear black,
+// and at 60 or more her neck too red.
+const float kSkinThroughReach = 30.0f;
+
+// How thick skin may be, in reach-scaled radii, and still let light through: past four the profile
+// lets through under a three-thousandth of red, so thicker skin costs nothing further, the shadow
+// lookup the light let through takes above all.
+const float kSkinThroughFurthest = 4.0f;
+
+// The light skin lets through from a light behind it, along l, to the side n faces, per unit of the
+// light's irradiance (J105): what its thickness behind the point lets through (SkinTransmittance), out
+// of the surface as from a Lambertian one by what the Fresnel term leaves at the normal, as the skin's
+// diffusion is, and by the square of how far the surface faces away from the light, so none at the
+// terminator, where the diffusion carries the light round, and little near it, where the thickness
+// baked along the normal is less than the light's way through (a red band beside a key light's
+// terminator, 2026-12-06); at the share of the diffuse lobe that scatters. None for skin
+// with no thickness baked or no radius, facing the light, or too thick to let any through.
+vec3 SkinThrough(Surface surface, Lobes lobes, vec3 n, vec3 l)
+{
+	float behind = -dot(n, l);
+	if ((lobes.mask & kLobeSkin) == 0u || behind <= 0.0f || lobes.skinThickness < 0.0f ||
+	    lobes.skinRadius <= 0.0f)
+		return vec3(0.0f);
+	float radii = lobes.skinThickness / (lobes.skinRadius * kSkinThroughReach);
+	if (radii > kSkinThroughFurthest)
+		return vec3(0.0f);
+	vec3 fresnel = FresnelSchlick(SpecularF0(surface, lobes), SpecularF90(surface, lobes), 1.0f);
+	return SkinTransmittance(radii) * lobes.skinTint *
+	       (vec3(1.0f) - fresnel) *
+	       DiffuseColor(surface) * (lobes.skinWeight * behind * behind / kPi);
 }
 
 // Pre-integrated skin's diffusion (Penner and Borshukov, "Pre-Integrated Skin Shading", GPU Pro 2,

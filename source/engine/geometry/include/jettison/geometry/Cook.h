@@ -53,13 +53,15 @@ struct SetRoles
 // LibraryMaterial), and the roles it reads, each texture's uv role (empty for the default) and its
 // vertexColor role (empty for the default), which the cook checks against each primitive it is on;
 // and its normal map's uv role, none where it has no normal map, the set a primitive's tangents are
-// made on where it has none of its own.
+// made on where it has none of its own; and whether it is skin that lets light through, its skin
+// parameter's weight above 0, whose meshes the cook bakes the thickness of (J105).
 struct LibraryMaterial
 {
 	std::string path;
 	std::vector<std::string> texCoordRoles;
 	std::string colorRole;
 	std::optional<std::string> normalRole;
+	bool thickness{false};
 };
 
 // The engine's cooked GLB for a model (docs/rendering.md, "The cooked model"): every mesh with its
@@ -73,6 +75,9 @@ struct LibraryMaterial
 // has tangents, and its weights and target names (GltfFile::TargetNames) kept, but that a wrinkle
 // region's own channel (kWrinkleShapePrefix) and a control (kControlShapePrefix) keep none of their
 // deltas, each target zeros with no view;
+// for a mesh any of whose primitives' library material lets light through skin (LibraryMaterial::
+// thickness), the thickness behind each vertex of every primitive (BakeThickness), as one more colour
+// set, its role kThicknessRole;
 // its wrinkle regions (GltfFile::WrinkleRegions) kept; each clip's events and velocity
 // (GltfFile::Marks) kept, or clips' in their place; its sets by role, each
 // texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips, materials, textures
