@@ -716,6 +716,9 @@ As built in [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md), in `anim
 
 ### Skin, eyes and hair
 
+What Unreal does for each, and what ours lacks beside it, is in
+[MetaHumans: what our shaders must match](metahuman-shading.md).
+
 - **Skin** is pre-integrated (Penner and Borshukov, *GPU Pro 2*, 2011). A lookup texture of scattering by light angle and curvature is made once, and the forward shader reads it, so no pass or buffer is added. Thin ears in backlight were its known weakness, answered by light through thin skin, from a thickness the cook bakes ([J105](#j105-transmission-through-thin-skin)). As built (J58a): `mesh`'s `skin` variant, its curvature from screen-space derivatives of the deformed surface rather than cooked per vertex ([decided](decisions.md#rendering)), so a face's material takes it with the wrinkles ([skin](rendering.md#skin)).
 - **Eyes** are `mesh`'s `eye` variant, built to MetaHuman's eyeball (J58b): the iris read through the cornea by parallax, its limbal ring, the sclera's skin and the wet specular; the eye occlusion and the tear line over it are glTF `BLEND` materials, drawn blended ([eyes](rendering.md#eyes)).
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:

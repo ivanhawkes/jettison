@@ -51,3 +51,6 @@ prepass asked for, went with the option.
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
+
+Her cards shaded as Unreal shades them (the hair BxDF along the atlas's tangent, Unreal's melanin
+colour, the atlases' variation), and what strands would cost: [hair cards](../../../metahuman-shading.md#hair-cards).

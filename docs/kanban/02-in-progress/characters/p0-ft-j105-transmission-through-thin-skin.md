@@ -52,21 +52,14 @@ behind each vertex from the mesh at rest
 
 ## Left
 
-- **For the user: copy Unreal's shaders where Claude can read them.** Research (2026-12-06) found how
-  UE4 did it: thickness from the shadow map's depth, a table of light through each thickness up to a
-  limit, a transmission shadow of its own. It found nothing for 5.8 under virtual shadow maps, and
-  Epic's source is not public. An installed Unreal ships its shader source, so copy
-  `Engine/Shaders/Private/`'s `TransmissionCommon.ush`, `SubsurfaceProfileCommon.ush`,
-  `ShadingModels.ush`, `DeferredLightingCommon.ush`, `ShadowProjectionCommon.ush` and the
-  `VirtualShadowMaps/` folder from the 5.8.4 install into `~/projects/characters/unreal-shaders/`
-  (for reading only: Epic's licence, not to be copied into Jettison). Also note there
-  `r.SSProfiles.Transmission.UseLegacy`, `r.Shadow.Virtual.SubsurfaceShadowMode` and
-  `r.Shadow.Virtual.Enable` from the console, and whether her face's fill goes when the rear light's
-  Transmission is turned off.
-- Her face's faint fill under Unreal's backlight: the thickness baked over a cheek is the cheek's over
-  the mouth, and the head behind it shadows it, so it stays dark. A thickness along the light, or
-  [J80](../../01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)'s pass, would give
-  it; to be decided beside her frames.
+- **Unreal's source read** (2026-12-06, the 5.8.4 install mounted): under virtual shadow maps a skin
+  profile's light through comes from the one shadow factor, so a face the head shadows gets none, and
+  thin parts glow because skin's shadow ray skips its first 1.5% of the view depth
+  ([skin](../../../metahuman-shading.md#skin)). Left for the user: whether the face's fill goes with the
+  rear light's Transmission off, and its Lighting Only capture.
+- Her face's faint fill under Unreal's backlight: not light through the skin, by Unreal's source, but
+  indirect light or [J80](../../01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)'s
+  blur of the rim; to be decided beside her frames once the user's capture says which.
 
 Exit criterion: Betty under the backlight beside Unreal's `face-lit-rear.png`, her ear rims, the
 edges of her shoulders and her face's faint fill lit as Unreal lights them, the key-light frame

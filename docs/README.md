@@ -58,6 +58,7 @@ its limits and the backlog items that would lift them.
 | [Kanban](kanban/README.md) | The work as cards, numbered from J01: the backlog by priority, what is being delivered, and what is done with its record |
 | [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md) | The plan for meshlets, the asset cook, streaming and ray-traced shadows, ambient occlusion and reflections (J36 to J50): decisions, design, stages, budgets and risks (agreed 2026-11-25) |
 | [Characters](characters.md) | The plan for blend shapes, blend spaces, layers, lip sync, a character controller, skin, eyes and hair cards (J51 to J60): decisions, facts checked, design, stages and risks (agreed 2026-11-25) |
+| [MetaHumans: what our shaders must match](metahuman-shading.md) | How Unreal 5.8 draws a MetaHuman's skin, eyes and hair, read from its source for the principles; our skin's colour against Unreal's frames; the way to Unreal's hair on cards; what strands would cost |
 | [Decisions](decisions.md) | Every settled engine decision, by feature, with its date and why |
 | [History](history.md) | The records that are not tasks: the system catalogue, archived plans, audits and retired decisions |
 

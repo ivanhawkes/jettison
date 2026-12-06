@@ -1,0 +1,285 @@
+# MetaHumans: what our shaders must match
+
+What Unreal 5.8 does to draw a MetaHuman's skin, eyes and hair, read from its shaders, renderer and
+MetaHuman plugin (the 5.8.4 install, 2026-12-06), and what Jettison's shaders need to match it. Epic's
+code is read for its principles only and never copied: our shaders are written from what this
+document records, with its published sources ([Sources](#sources)). Paths are under the install's
+`Engine/`: `Shaders/Private` is `S/`, the renderer's C++ `Source/Runtime/Renderer/Private` is `R/`,
+and the MetaHuman plugin `Plugins/MetaHuman/MetaHumanCharacter` is `MHC/`.
+
+The work it bears on is [characters](characters.md)' skin, eyes and hair (J58, J59, J80, J105).
+
+## What a MetaHuman is made of
+
+MetaHuman's materials are legacy G-buffer materials; with Substrate on, Unreal converts them, and the
+converted ones use the same profile data and, for skin, eyes and hair, the same shading. So the legacy
+models below are what to match, whichever path a project has on.
+
+| Part | Material | Shading model and blend |
+| --- | --- | --- |
+| Head and body, every level | `M_skin_unified_baked` | Opaque, Subsurface Profile (`SSP_skin_unified`); at level 4 and below "simple shading", Default Lit with no subsurface |
+| Teeth | `M_teeth_unified` | Opaque, Subsurface Profile (`SSP_teeth_unified`) |
+| Eyeballs | `M_eye_eyeball_unified` | Opaque, Eye (`SSP_eye_unified`) |
+| Tear line (`eyeEdge`) | `M_eye_lacrimal_fluid_unified` | Translucent, lit, a tear normal map, pushed towards the camera against z-fighting |
+| Eye occlusion (`eyeshell`) | `M_eye_occlusion_unified` | Translucent, unlit, before depth of field: a darkening drawn from soft rings and a 16-tap blur of scene depth, not geometry |
+| Lashes | `M_Eyelashes_Cards` | Translucent, two-sided, lit (not Hair), coloured by melanin |
+| Hair and brow cards | `M_hair_v4` (`MI_Hair`), `M_hair_unified` with "Use Cards" | Masked, two-sided, Hair, dithered for temporal AA |
+
+The groom's levels: strands at the finest, cards below, a helmet mesh at the coarsest (Betty's
+`Hair_S_UpdoBuns`: cards at levels 0 to 4, 43,200 triangles at 0, and helmets at 5 to 7).
+
+## Skin
+
+### Unreal's model
+
+- **Direct light** (`S/ShadingModels.ush`, `SubsurfaceProfileBxDF`). Burley's diffuse; a specular of
+  two GGX lobes, each the pixel's roughness times the profile's `Roughness0` or `Roughness1`, their
+  distributions mixed by `LobeMix` under one visibility term at their mean roughness; F0 is 0.08 times
+  the material's Specular.
+- **Screen-space scattering** (`S/PostProcessSubsurface.usf`, `S/BurleyNormalizedSSSCommon.ush`). The
+  lit pass shades skin with a base colour of one, so its diffuse is the irradiance; a pass then blurs
+  that diffuse by Burley's normalised profile, R(r) = (e^(−r/d) + e^(−r/3d)) / (8πdr), d the profile's
+  mean free path over Burley's scaling of the albedo, and multiplies the result by the base colour.
+  Specular is not blurred. By default it runs at half resolution with a separable kernel baked from
+  the same profile (`r.SSS.HalfRes`, `r.SSS.HalfRes.ForceSeparable`), full resolution only at the two
+  highest scalability levels.
+- **Light through skin.** The profile bakes a table of 32 transmittances by optical depth from 0 to 5,
+  Burley's transmittance at that depth by colour times `TransmissionTintColor`
+  (`Source/Runtime/Engine/Private/Rendering/BurleyNormalizedSSS.cpp`). Each light that has
+  Transmission ticked adds, from the table at the pixel's optical depth, that times a phase function
+  of the light against the view refracted into the skin (an approximate Henyey–Greenstein,
+  g = `ScatteringDistribution`), with no cosine, times the transmission shadow; the screen-space pass
+  then blurs it with the diffuse.
+- **The optical depth, from classic shadow maps** (`S/TransmissionThickness.ush`). The pixel is
+  moved inward along its normal by half `NormalScale`; 16 taps of the shadow map give the depth
+  between it and the nearest occluder, times `ExtinctionScale`, clamped to 0.15 to 5 and raised by 0.25.
+- **The optical depth, under virtual shadow maps** (the default for new projects;
+  `S/VirtualShadowMaps/VirtualShadowMapProjection.usf`, `VirtualShadowMapTransmissionCommon.ush`,
+  `S/DeferredLightPixelShaders.usf`). There is no thickness: the projection writes one shadow factor
+  s per pixel, and lighting reads it as the surface shadow, the transmission shadow and the encoded
+  depth alike, so a profile's skin gets the table at 5(1 − s), times s. Its own subsurface path skips
+  the skin-profile model (a `TODO` in 5.8). Two rules make thin parts glow: skin is traced with no
+  normal bias and with back faces not culled, and its shadow ray starts `r.Shadow.Virtual.ScreenRayLength`
+  (0.015 of the view depth, scaled by the projection) along the light, so an ear thinner than that
+  reads as lit and gets the table at depth zero. A face the head shadows gets nothing.
+- **MegaLights** (off unless a project turns it on, local lights only) traces the real distance through
+  the flesh instead.
+
+### Betty's profile
+
+`SSP_skin_unified`, read from the asset's stored properties (the rest are the class defaults):
+
+| Property | Value | What it does |
+| --- | --- | --- |
+| `MeanFreePathColor`, `MeanFreePathDistance` | (0.35, 0.136, 0.0875), 0.3 cm | Scattering distance by colour |
+| `SurfaceAlbedo` | (1, 1, 1) | Albedo for Burley's scaling; colour comes from the base colour |
+| `WorldUnitScale` | 0.1 (default) | Profile units to world centimetres |
+| `Roughness0`, `Roughness1`, `LobeMix` | 0.8, 1.1, 0.5 | The two specular lobes |
+| `ExtinctionScale`, `NormalScale` | 6, 0.3 | Thickness to optical depth; the inward shift |
+| `ScatteringDistribution`, `IOR` | 0.5, 1.55 (default) | The phase function's g; the refraction |
+| `TransmissionTintColor` | (0.1, 0.033, 0) | The light through, by colour |
+
+`betty.unreal.yaml` carries the mean free path, world scale, albedo and tint; the lobes, extinction,
+normal scale and phase are not exported yet.
+
+### Ours beside it
+
+Ours is pre-integrated skin (J58a), light through a cooked thickness (J105), one GGX lobe. In order
+of what each buys:
+
+1. **The two specular lobes**, from the profile's `Roughness0`, `Roughness1` and `LobeMix`: skin's
+   broad sheen over a tight highlight, which reads as skin under a key light. Cheap: one more GGX
+   distribution. Needs the three values exported.
+2. **Skin's fill under a backlight is not the light through it.** Under virtual shadow maps, Unreal
+   gives a face shadowed by the head no transmission, so the faint fill in `face-lit-rear.png` is
+   indirect light (Lumen or a sky light) or the screen-space blur of the rim. J105 is right not to
+   chase it with transmission; it belongs with ambient light and J80.
+3. **Screen-space scattering** (J80) only if close-ups ask: Unreal's default is half resolution and
+   separable, which pre-integration already resembles at a distance.
+
+### Why our skin looks darker than Unreal's frames
+
+Measured 2026-12-06 on Betty's key-light view (linear light, ratios of green and blue to red):
+
+| Where | Green / red | Blue / red |
+| --- | --- | --- |
+| Unreal's `face-lit-quarter-profile.png`, forehead | 0.59 | 0.39 |
+| Unreal's own export thumbnail, `betty.png`, forehead and cheek | 0.39 to 0.43 | 0.24 to 0.26 |
+| Ours, the same view, forehead and cheek | 0.34 to 0.37 | 0.18 to 0.19 |
+| The exported `Head_Basecolor`, drawn unlit | 0.24 to 0.31 | 0.06 to 0.14 |
+
+- **Our shading keeps the albedo's hue.** Lit over albedo is about one per channel on the cheek, and
+  the skin variant switched off changes nothing in lit areas; nothing in our skin model darkens or
+  reddens her.
+- **The albedo is Unreal's.** Unreal's thumbnail of her, made at export, has the same tanned skin as
+  ours, slightly paler from its specular sheen and studio fill; the export bakes it through the sRGB
+  variant of the skin graph (`TG_SkinDCC` → `TG_Skin_sRGB`). Unreal's PNG writer writes 8-bit bytes
+  unchanged even from a linear image (`Source/Runtime/ImageWrapper/Private/ImageWrapperModule.cpp`),
+  so that is worth one check, but the thumbnail agrees with the export.
+- **So the reference frames are paler than Betty is.** Something in that scene lifts green and blue
+  well past the albedo: exposure (auto exposure by default, which meters the bright pixels of a dark
+  frame and lifts them), the filmic tonemapper's shoulder desaturating near-white skin (cheek
+  237, 213, 203 out of 255), the dual-lobe sheen, and fill light, which also explains the lit neck
+  (ours 160, 107, 76; Unreal's 218, 178, 140). Brightening ours through an ACES-like curve made her
+  brighter but still orange, so exposure alone does not explain it.
+- **To settle it in Unreal**, on the same shot: the post-process volume's exposure (metering mode,
+  compensation, minimum and maximum EV100) and `r.Tonemapper` settings; the key light's intensity,
+  temperature and Transmission; whether a sky light or Lumen is on; and two screenshots from the
+  viewport's buffer visualisation, Base Color and Lighting Only. The Base Color shot set beside our
+  unlit render settles the albedo; Lighting Only settles the light.
+- **To compare like with like**, the reference shots want a fixed exposure (manual metering, a stated
+  EV100) and no sky light, and ours the same exposure; then the dual-lobe specular is the first
+  shading change to make.
+
+## Eyes
+
+### Unreal's model
+
+- **The Eye model** (`S/ShadingModels.ush`, `EyeBxDF`). Specular is one GGX lobe on the cornea's
+  normal, F0 0.02 to 0.028. The diffuse is lit by the iris's normal inside the iris mask and the
+  cornea's outside it, with a caustic term from a concave normal mixed between the iris plane and the
+  inward cornea normal by mask times iris depth; it is accumulated as transmission, under the
+  transmission shadow, and blurred by the eye's own profile, `SSP_eye_unified`. The caustic shows
+  under direct light only.
+- **Contact shadows** on an eye reach a fixed half a unit, to catch the lids and lashes; eyes cast
+  none.
+- **The MetaHuman eye's refraction is in the material**, not the model: the iris's UVs shifted by the
+  refracted view over the iris's depth below the cornea's mid-plane.
+
+### Ours beside it
+
+J58b's eye already refracts the iris by parallax, rings the limbus and shades a wet cornea. The DCC
+export replaces the eye's material with a plain one and bakes `Eyes_Color` with the sclera on; the
+iris mask, iris depth and caustic normal are not exported, so they are derived from the eyeball's
+geometry, as J58b does. What Unreal adds and ours lacks: the caustic on the iris opposite the light,
+the sclera's subsurface softening, and the occlusion's soft screen-space darkening at the lids (ours
+is the occlusion mesh drawn blended).
+
+## Hair cards
+
+### Unreal's model
+
+- **The hair BxDF** (`S/HairBsdf.ush`; Karis, 2016, after Marschner et al., 2003). Three lobes along
+  the fibre's tangent, not about a normal: R, the white reflection off the surface, shifted towards
+  the root; TT, light through the fibre, strong when the light is behind; TRT, the tinted second
+  highlight, shifted towards the tip. Each is a Gaussian in the longitudinal angle (widths from the
+  roughness, shifts of about −0.07, 0.035 and 0.14 radians in sine) times an azimuthal term; only TT
+  and TRT carry the hair's colour, as an absorption through the fibre. There is no n·l anywhere.
+- **The hair's colour** is an absorption: melanin m and redness r give
+  A = −ln(1 − m) × ((1 − r)·(0.506, 0.841, 1.653) + r·(0.343, 0.733, 1.924)), and the colour shown is
+  exp(−√A × 5.888), Chiang et al.'s fit at a fixed roughness of 0.3. Betty's hair, melanin 0.967,
+  is near black; what you see of it in Unreal is its highlights.
+- **Multiple scattering on cards** is the local part of dual scattering only (Zinke et al., 2008): a
+  table of average forward and backward scattering by angle, roughness and colour, and a wrapped,
+  Kajiya–Kay-like diffuse; strands add global scattering from their voxels, cards do not.
+- **No specular from the environment** on hair; its indirect light is the irradiance times the BxDF
+  evaluated at a light along the view folded about the tangent.
+- **Cards** draw in the base pass, masked, their coverage dithered for temporal AA, shadowed by the
+  ordinary shadow maps. Their atlases (`Plugins/Runtime/HairStrands`, `GroomAssetCards.cpp`): Betty's
+  are the compact layout, `Attribute` with coverage, depth and a per-strand seed, `Tangent` with the
+  strand's direction in the card's frame and its distance from root to tip. The tangent the BxDF
+  uses is the atlas's, turned into the world by the card's frame; the depth is a pixel depth offset.
+- **`MI_Hair`'s parameters** (in `GroomManifest.json`): specular `Spec0`, `Spec1`, `RIntensity`,
+  `TRTIntensity`, lobe widths `Rwidth`, `TRTwidth`, roughnesses, melanin and redness with fine and
+  coarse variation by the seed, ombré and highlights along the strand, a fill light and opacity curves.
+
+### Why ours looks worse, and the way up
+
+Ours shades a card as a surface: the principled BSDF about the card's normal, one flat colour from
+the melanin at Chiang's roughness 0.8, cut out of the coverage. So it is brown where Unreal's is
+black with bright highlights, its highlight sits on the card instead of running across the strands,
+it does not glow when backlit, and every strand is the same colour. In order:
+
+1. **The hair BxDF on the cards**, its tangent from the `Tangent` atlas, its colour from melanin and
+   redness at Unreal's fixed 0.3, the import's 0.8 dropped. This is most of the look: the dark body,
+   the white R highlight across the strands, TRT's tinted one, TT's glow in a backlight. A new
+   `mesh` variant; its GLSL checked against `scripts/brdf-reference.py` as skin's is.
+2. **Variation from the atlases**: melanin and roughness per strand from the seed, darker towards the
+   root by the root-to-tip distance, `MI_Hair`'s variation amounts; the depth atlas as a little
+   occlusion between layers.
+3. **Local scattering and the hair's indirect light**: a table of average scattering (made once, as
+   the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
+   reflection.
+4. **Coverage**: the dither under temporal AA (J59d, with J49) in place of alpha to coverage, and
+   `MI_Hair`'s opacity curves; soft edges are much of what makes cards read as hair.
+5. **Self-shadow**: the cascades are too coarse to shadow hair on hair close up; contact shadows on
+   hair, or a small deep opacity map around the head, if 1 to 4 leave it flat.
+
+## Strands: how hard, and what they cost
+
+### Unreal's pipeline
+
+- **Data:** rendered curves of up to 255 points, packed to 8 bytes a point, each root bound to a
+  triangle of the skinned head by barycentrics (`S/HairStrandsInterpolation.usf`); guides only for
+  simulation.
+- **Each frame:** a compute pass moves every point from its root triangle's rest frame to its
+  deformed one; a cluster pass picks a continuous level by screen size, drops points and widens what
+  is left; segments are drawn as camera-facing ribbons, at least a minimum width in pixels, into an
+  8-sample visibility buffer, deduplicated to at most 8 sorted samples a pixel; each sample is shaded,
+  and composited over the scene by its coverage, with its own depth and velocity.
+- **Shadows:** hair voxelised into 0.3 cm density pages each frame and traced by light rays; deep
+  opacity maps for lights that ask.
+- **Temporal AA:** hair pixels moving over a pixel a frame are marked for a quicker resolve.
+
+### Cost
+
+- **Epic:** a human groom at about 30 Hz on an RTX 2080 Ti at 1080p (the 4.27 page); MetaHuman's docs
+  advise forcing cards when strands cost too much or use too much memory.
+- **Lipp, Jarabo, Wimmer and Bode** (2026, *Proc. ACM CGIT* 9(4), arXiv 2607.04230), an RTX 5080 at
+  1920 × 1080, 127k strands: about 3.1 ms close up with a compute software rasteriser at one sample,
+  8.3 ms at eight, against 13.6 and 23.1 ms for a mesh-shader rasteriser; 0.25 ms far off with levels.
+  The headline claim, four times faster than mesh shaders at quality comparable to 4× MSAA, was read
+  from the paper; the table was read through a fetch tool's summary, to be checked in the PDF before
+  it is relied on.
+- **For us**, by inference: the 5060 Ti is perhaps 1.5 to 2.5 times slower than a 5080, so a close-up
+  head would cost 3 to 8 ms, against 0.86 ms for her cards. Memory: the strands themselves are small,
+  about 13 MB for 100k strands of 16 points; per-pixel sample storage at 1080p is hundreds of
+  megabytes.
+
+### What it would take
+
+1. **An exporter**, from Unreal's `UGroomAsset::GetHairDescription`: curves, points, radii and each
+   root's triangle and barycentrics. Betty's export has no strands, and her lashes exist only as
+   strands. Days.
+2. **Static strands** as ribbons with the minimum-width rule and an analytic coverage edge, alpha to
+   coverage in our MSAA forward pass, decimated with widened radii.
+3. **Skinning** in a compute pass beside the deform pass, one thread a point, from the root triangle's
+   frame.
+4. **Shading** by the hair BxDF above, which cards need first anyway.
+5. **Self-shadow**: one deep opacity map for the key light, or a small density grid.
+6. **Levels**: decimation with radius compensation and the hand-over to cards and helmets.
+7. **Unreal's quality**: the visibility buffer with sorted samples, velocity and the quick resolve.
+
+Estimate: two to three weeks for 1 to 4 and 6 at a close-up quality that shimmers under 4× MSAA; two
+to three months for 5 and 7. The risks: aliasing (sub-pixel strands need temporal AA, J49), ordering
+(alpha to coverage gives a handful of levels), self-shadowing (without it strands look flat and lit
+through) and memory.
+
+**Recommendation:** cards first, with the hair BxDF (1 to 4 above); strands, if ever, after J49's
+temporal AA, as close-up hair only, cards below.
+
+## What the export lacks
+
+- **Skin:** the profile's `Roughness0`, `Roughness1`, `LobeMix`, `ExtinctionScale`, `NormalScale` and
+  `ScatteringDistribution`; the scatter, cavity and micro-detail maps; the teeth's and eye's
+  profiles.
+- **Eyes:** the iris mask, iris depth and caustic normal, the refraction's depth and IOR.
+- **Hair:** strands, and cards for her lashes.
+- **The reference shots:** their exposure, tonemapper, lights and sky, and Base Color and Lighting
+  Only captures.
+
+## Sources
+
+- Unreal Engine 5.8.4, the installed shaders, renderer and MetaHuman plugin, read 2026-12-06 (the
+  paths above).
+- Karis, "Physically Based Hair Shading in Unreal", SIGGRAPH 2016, Physically Based Shading course.
+- Marschner et al., "Light Scattering from Human Hair Fibers", SIGGRAPH 2003.
+- Zinke et al., "Dual Scattering Approximation for Fast Multiple Scattering in Hair", SIGGRAPH 2008.
+- Chiang et al., "A Practical and Controllable Hair and Fur Model for Production Path Tracing", 2016.
+- Christensen and Burley, "Approximate Reflectance Profiles for Efficient Subsurface Scattering",
+  Pixar, 2015.
+- Lipp, Jarabo, Wimmer and Bode, "High-Performance Real-Time Implicit Strand-Based Hair Rendering via
+  Software Rasterization", *Proc. ACM CGIT* 9(4), 2026: https://arxiv.org/abs/2607.04230
+- Epic, hair rendering (4.27): https://dev.epicgames.com/documentation/unreal-engine/hair-rendering?application_version=4.27
+- Epic, MetaHuman requirements and settings: https://dev.epicgames.com/documentation/metahuman/requirements-and-configuration-settings-for-metahumans-in-unreal-engine
+- Epic, MetaHuman levels of detail: https://dev.epicgames.com/documentation/metahuman/controlling-metahuman-levels-of-detail-lods-in-unreal-engine
