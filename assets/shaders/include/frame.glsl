@@ -86,7 +86,7 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // clusters' bounds, which only the compute programs read, and 8 and 9 each cluster's offset and
 // count into the light index list, and the list, which the assignment program writes and
 // lighting.glsl reads. Binding 10 is the sun's shadow maps, which lighting.glsl declares, shared as
-// the grid is. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
+// the grid is, and 20 the same maps read as depths. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
 // passes leave, which lighting.glsl declares.
 

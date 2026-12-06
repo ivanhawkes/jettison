@@ -786,7 +786,12 @@ diffuse for the light scattered among the strands (`HairMultipleScattering`), af
 dual scattering (2008): from the viewer's side of the strand the hair's colour, which is a mass of
 fibres' albedo, and from behind it a fibre's, the colour's square root, so dark hair glows its own hue
 with a light behind it. The sun's shadow, which the cascades cast from strands cut out whole, leaves
-the scattered light a fibre's share of what it stops (`HairScatteringShadowed`). The base colour is the hair's, which TT and TRT are
+the scattered light what comes through the casters forward, a fibre's colour for each fibre crossed
+(`HairScatteringShadowed`, after Zinke et al.'s global transmittance): within the
+[close map](#close-map) the fibres are counted from the depth between the point and the nearest of its
+casters, read unfiltered (frame set binding 20, `SunDepthPastCasters`), one a millimetre as in loose hair
+(`kHairFibreSpacing`), so hair a few strands deep glows its hue and hair behind a head stays dark;
+past it, one fibre is assumed. The base colour is the hair's, which TT and TRT are
 tinted by through the fibre. Its parameter `hair` holds R's and TT's strengths, 1 as a fibre gives
 them, and the share of the light among the strands; its slot `hairTangent` the strands' directions in
 the card's tangent space, root to tip, as Unreal's card atlases hold them, up the texture without one.

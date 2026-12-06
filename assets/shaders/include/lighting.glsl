@@ -139,6 +139,9 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 // what the map holds.
 layout(set = 0, binding = 10) uniform sampler2DArrayShadow sunShadowMap;
 
+// The same maps read as depths, not compared (binding 20): how far behind its casters a point lies.
+layout(set = 0, binding = 20) uniform sampler2DArray sunShadowDepths;
+
 // How far a receiver is moved along its normal before it is looked up, in texels of its cascade, at
 // a surface edge-on to the sun; facing the sun, it is not moved. With the shadow pass's slope bias
 // this is what keeps a lit surface from shadowing itself.
@@ -276,6 +279,21 @@ float SunShadowThroughSkin(vec3 renderPosition, float thickness, float depth)
 	    sunShadowMap, vec4(coordinate.xy, float(cascade), coordinate.z), vec2(0.0), vec2(0.0));
 }
 
+// How far the sun's light has come through casters to reach a point, in metres along it: the nearest
+// to the sun of the close map's four texels about the point, less the point's own depth, since the map
+// is orthographic and spans a texel's size times its resolution of depth; -1 where it is not known,
+// past the close map's end, whose depths are too coarse to count fibres by (HairScatteringShadowed).
+float SunDepthPastCasters(vec3 renderPosition, float depth)
+{
+	if (frame.counts.z == 0u || depth >= frame.closeShadow.x)
+		return -1.0;
+	vec3 coordinate = ShadowMapCoordinate(frame.shadowMatrices[kCloseShadowMap], renderPosition);
+	vec4 casters = textureGather(sunShadowDepths, vec3(coordinate.xy, float(kCloseShadowMap)), 0);
+	float nearest = max(max(casters.x, casters.y), max(casters.z, casters.w));
+	float metresPerDepth = frame.closeShadow.y * float(textureSize(sunShadowDepths, 0).x);
+	return max(nearest - coordinate.z, 0.0) * metresPerDepth;
+}
+
 // One local light's share: inverse square inside its range, windowed to zero at it, and for a spot
 // shaped by its cone.
 vec3 LocalLighting(
@@ -401,7 +419,8 @@ vec3 ShadeSurfaceSunlit(
 		// (HairScatteringShadowed).
 		if ((lobes.mask & kLobeHair) != 0u)
 			radiance += HairScatteringShadowed(
-			                surface, lobes, toViewer, frame.sunDirection.xyz, sunShadow) *
+			                surface, lobes, toViewer, frame.sunDirection.xyz, sunShadow,
+			                SunDepthPastCasters(renderPosition, depth)) *
 			            frame.sunColorIntensity.rgb * sunlight * frame.sunColorIntensity.a;
 		else
 			radiance +=

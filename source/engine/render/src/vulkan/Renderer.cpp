@@ -462,7 +462,7 @@ void Renderer::CreateLayouts()
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
-	const std::array<VkDescriptorSetLayoutBinding, 20> frameBindings{{
+	const std::array<VkDescriptorSetLayoutBinding, 21> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -484,6 +484,7 @@ void Renderer::CreateLayouts()
 	    {17, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {18, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	}};
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -587,7 +588,7 @@ void Renderer::CreateLayouts()
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     7 * kFramesInFlight + kPostBindings * kPostSetCount},
+	     8 * kFramesInFlight + kPostBindings * kPostSetCount},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1079,6 +1080,14 @@ void Renderer::CreateShadowMap()
 	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_shadowSampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the shadow sampler");
 	m_pDeviceContext->SetDebugName(m_shadowSampler, "sun-shadows-sampler");
+
+	// The depths themselves, gathered unfiltered: how far behind its casters a point lies.
+	samplerInfo.magFilter = VK_FILTER_NEAREST;
+	samplerInfo.minFilter = VK_FILTER_NEAREST;
+	samplerInfo.compareEnable = VK_FALSE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_shadowDepthSampler) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the shadow depth sampler");
+	m_pDeviceContext->SetDebugName(m_shadowDepthSampler, "sun-shadow-depths-sampler");
 }
 
 
@@ -1086,6 +1095,8 @@ void Renderer::DestroyShadowMap()
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	vkDestroySampler(device, m_shadowSampler, nullptr);
+	vkDestroySampler(device, m_shadowDepthSampler, nullptr);
+	m_shadowDepthSampler = VK_NULL_HANDLE;
 	for (VkImageView &view : m_shadowLayerViews)
 	{
 		vkDestroyImageView(device, view, nullptr);
@@ -1198,6 +1209,8 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    sampler, m_pEnvironment->GetSkinLutView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo shadows{
 	    m_shadowSampler, m_shadowArrayView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkDescriptorImageInfo shadowDepths{
+	    m_shadowDepthSampler, m_shadowArrayView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorBufferInfo outlines{frame.outlines.handle, 0, frame.outlines.size};
 	const VkDescriptorImageInfo access{
 	    m_outputSampler, m_targets.accessBlurred.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -1206,7 +1219,7 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	                           : m_pEnvironment->GetBrdfLutView();
 	const VkDescriptorImageInfo opaqueCopy{
 	    m_opaqueCopySampler, frame.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 20> writes{};
+	std::array<VkWriteDescriptorSet, 21> writes{};
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1267,6 +1280,9 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	writes[19].dstBinding = 19;
 	writes[19].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[19].pImageInfo = &skinLut;
+	writes[20].dstBinding = 20;
+	writes[20].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	writes[20].pImageInfo = &shadowDepths;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);

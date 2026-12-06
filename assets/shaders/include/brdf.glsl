@@ -832,12 +832,21 @@ vec3 HairMultipleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	return colour * (lobes.hairScatter * kajiya / kPi);
 }
 
+// How deep into hair a fibre lies a metre further from the light, on average: a mass of 70 micron
+// fibres a twentieth of whose volume is hair (loose hair, a best guess) crosses about one a millimetre
+// (n = depth x share x 4 / (pi x diameter)).
+const float kHairFibreSpacing = 0.001f;
+
 // Both, for a light the shadow maps let the share shadow of through: the three paths shadowed so, and
-// the light scattered among the strands with, besides, a fibre's of what they stop, since what casts a
-// shadow on hair is mostly hair, whose strands the maps cut out whole.
-vec3 HairScatteringShadowed(Surface surface, Lobes lobes, vec3 v, vec3 l, float shadow)
+// the light scattered among the strands with, besides, what comes through the hair that stops the
+// rest, forward, a fibre's (HairThroughFibre) for each fibre crossed (Zinke et al.'s global
+// transmittance): `past`, the depth in metres from the nearest caster towards the light, counts them,
+// and one is assumed where it is unknown (negative). Near the hair's edge a strand behind a few others
+// so glows its hue; behind a head, which is many fibres' depth, it does not.
+vec3 HairScatteringShadowed(Surface surface, Lobes lobes, vec3 v, vec3 l, float shadow, float past)
 {
-	vec3 leak = vec3(shadow) + (1.0f - shadow) * HairThroughFibre(surface);
+	float fibres = past < 0.0f ? 1.0f : past / kHairFibreSpacing;
+	vec3 leak = vec3(shadow) + (1.0f - shadow) * pow(HairThroughFibre(surface), vec3(fibres));
 	return HairSingleScattering(surface, lobes, v, l) * shadow +
 	       HairMultipleScattering(surface, lobes, v, l) * leak;
 }

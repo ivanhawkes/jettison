@@ -63,12 +63,17 @@ time ([J106](../rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)). **Sha
 (2026-12-06): the sun's close map, a fifth layer of 0.8 mm texels over the view's first 1.5 m
 ([the close map](../../../rendering.md#close-map)), where the first cascade's were 14 mm: her backlit
 hair is lit only at its silhouette, as Unreal's is, and her hair darkens between strands under the key;
-0.05 ms more a frame on the 5070 Ti.
+0.05 ms more a frame on the 5070 Ti. **Light through the hair counted by fibre** (2026-12-06): in
+shadow, the light among the strands is what comes through the casters, a fibre's colour a fibre
+crossed, one a millimetre of the close map's depth between the point and its caster
+([hair](../../../rendering.md#hair)); her backlit hair facing the camera, lit only through her head,
+is now black, as in Unreal's frame, where a fibre's leak lit it faintly; 0.005 ms.
 
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-scattered glow, which the close map leaves fainter than Unreal's red; the average scattering's table
+red just inside the backlit rim, where Unreal's frame glows and ours is white: how `M_hair_v4` uses
+`MI_Hair`'s `RIntensity` (0.214) and `TRTIntensity` (0.1), unread, and TT's colour at grazing exit; the average scattering's table
 for the hair's sky light; coverage dithered under temporal AA (J59d).

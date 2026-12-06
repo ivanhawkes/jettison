@@ -219,7 +219,9 @@ it does not glow when backlit, and every strand is the same colour. In order:
    off, and the coarse variation, by clump, needs an atlas that holds clumps.
 3. **Local scattering and the hair's indirect light** (the scattered light's colour by side and its
    leak past the shadow built 2026-12-06, [hair](rendering.md#hair); a glow inside Betty's backlit
-   hair, fainter than Unreal's red now that 5 leaves R its silhouette alone): a table of average scattering (made once, as
+   hair, fainter than Unreal's red now that 5 leaves R its silhouette alone; the light through the
+   casters counted by fibre from the close map's depths, 2026-12-06, which took out a glow that came
+   through her head, black in Unreal's frame too): a table of average scattering (made once, as
    the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
    reflection.
 4. **Coverage**: the dither under temporal AA (J59d, with J49) in place of alpha to coverage, and

@@ -876,6 +876,7 @@ class Renderer : private GradeTables
 	VkImageView m_shadowArrayView{VK_NULL_HANDLE};
 	std::array<VkImageView, kShadowMaps> m_shadowLayerViews{};
 	VkSampler m_shadowSampler{VK_NULL_HANDLE};
+	VkSampler m_shadowDepthSampler{VK_NULL_HANDLE};
 	ShadowSettings m_shadowSettings{.distance = kDefaultShadowDistance, .resolution = kShadowMapSize};
 
 	// Whether this frame's cascades have anything to draw: a scene with no sun clears them only.

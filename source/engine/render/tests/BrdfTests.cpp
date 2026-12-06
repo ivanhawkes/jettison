@@ -873,6 +873,23 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 	}
 	CHECK(Glsl::HairThroughFibre(surface).x == Approx(std::sqrt(0.5f)));
 
+	// In full shadow the light among the strands comes through what casts it a fibre's colour a
+	// fibre crossed: all of it touching the caster, a fibre's at one fibre deep or where the depth is
+	// not known, and next to none through a head's depth of them.
+	const glm::vec3 side{1.0f, 0.0f, 0.0f};
+	const glm::vec3 scattered = Glsl::HairMultipleScattering(surface, lobes, head, side);
+	const glm::vec3 fibre = Glsl::HairThroughFibre(surface);
+	const auto shadowed = [&](float past)
+	{ return Glsl::HairScatteringShadowed(surface, lobes, head, side, 0.0f, past); };
+	for (int channel = 0; channel < 3; ++channel)
+	{
+		CHECK(shadowed(0.0f)[channel] == Approx(scattered[channel]));
+		CHECK(
+		    shadowed(Glsl::kHairFibreSpacing)[channel] == Approx(scattered[channel] * fibre[channel]));
+		CHECK(shadowed(-1.0f)[channel] == Approx(scattered[channel] * fibre[channel]));
+		CHECK(shadowed(0.15f)[channel] < 1e-6f);
+	}
+
 	// A black fibre with no reflection and nothing scattered among the strands sends nothing back.
 	reflection.hairSpecular = 0.0f;
 	CHECK(Glsl::HairScattering(black, reflection, v, l) == glm::vec3{0.0f});
