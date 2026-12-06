@@ -48,9 +48,17 @@ fade's discard; the prepass runs every frame and its option is gone (the user's,
 The reference views were unchanged to the pixel; `hair-cards-prepass`, the same view with the
 prepass asked for, went with the option.
 
+**Shaded as hair** (2026-12-06): `mesh`'s `hair` variant, Marschner et al.'s R, TT and TRT as Karis
+fits them, along the strand directions of the cards' `Tangent` atlas, coloured as Unreal colours her
+melanin ([hair](../../../rendering.md#hair)); the material block grew to 48 slots for its map. Her hair
+is near black with highlights along the strands, as Unreal's thumbnail of her; 0.24 ms more of the
+opaque pass with her face filling the frame.
+
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
-Her cards shaded as Unreal shades them (the hair BxDF along the atlas's tangent, Unreal's melanin
-colour, the atlases' variation), and what strands would cost: [hair cards](../../../metahuman-shading.md#hair-cards).
+The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
+atlases' variation by the seed and the way from root to tip; the light scattered through the hair
+(the red glow under the backlight, where ours shows R's white) and the hair's sky light; coverage
+dithered under temporal AA (J59d); self-shadowing if those leave it flat.

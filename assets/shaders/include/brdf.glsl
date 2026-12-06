@@ -41,6 +41,11 @@ const uint kLobeTransmission = 16u;
 // the wrinkles' (mesh.frag's kVariantWrinkles), which are no lobe.
 const uint kLobeSkin = 64u;
 
+// Hair (docs/metahuman-shading.md, "Hair cards"), mesh.program.yaml's twelfth variant, after the eye's,
+// glTF's BLEND's, MASK's and doubleSided's bits, which are no lobes: the fibre's scattering about its
+// tangent in place of every other lobe (HairScattering).
+const uint kLobeHair = 2048u;
+
 // The skin's diffusion profile is d'Eon and Luebke's sum of six Gaussians (GPU Gems 3, chapter 14),
 // fitted to measured skin, its variances in square millimetres. Each colour's distances are measured in
 // units of that colour's own radius, the profile's root-mean-square distance by colour,
@@ -150,6 +155,14 @@ struct Lobes
 	vec3 skinSoftening;
 	vec3 skinDiffusion;
 
+	// Hair: the fibre's direction, root to tip, a unit vector; how strong its surface reflection (R)
+	// is, 1 as a fibre's Fresnel term gives it; how strong the light through it from behind (TT) is, 1
+	// as given; and the share of the light scattered among the strands that shows, 0 to 1.
+	vec3 hairTangent;
+	float hairSpecular;
+	float hairBacklit;
+	float hairScatter;
+
 	// What the lighting looks up once a fragment (lighting.glsl): the specular lobe's
 	// multiple-scattering compensation (EnergyCompensation), and the share of the light the sheen
 	// leaves to what is under it, one less its colour's peak times its albedo (IntegrateSheenBrdf).
@@ -182,6 +195,10 @@ Lobes NoLobes()
 	lobes.skinNormal = vec3(0.0f, 0.0f, 1.0f);
 	lobes.skinSoftening = vec3(0.0f);
 	lobes.skinDiffusion = vec3(0.0f);
+	lobes.hairTangent = vec3(0.0f, 1.0f, 0.0f);
+	lobes.hairSpecular = 1.0f;
+	lobes.hairBacklit = 1.0f;
+	lobes.hairScatter = 1.0f;
 	lobes.energyCompensation = vec3(1.0f);
 	lobes.sheenScaling = 1.0f;
 	return lobes;
@@ -355,8 +372,12 @@ vec3 EnergyCompensation(vec3 f0, float albedo)
 // (Lobes::skinDiffusion), which reaches past the terminator. The layers weigh the base alike on either
 // side of the terminator. n, v and l are unit vectors, v and l pointing away from the surface; zero for
 // a light behind it but what the surface lets through and what the skin carries round.
+vec3 HairScattering(Surface surface, Lobes lobes, vec3 v, vec3 l);
+
 vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 {
+	if ((lobes.mask & kLobeHair) != 0u)
+		return HairScattering(surface, lobes, v, l);
 	vec3 h = normalize(l + v);
 	float nDotL = dot(n, l);
 	float nDotV = max(dot(n, v), 0.0001f);
@@ -681,6 +702,112 @@ float IntegrateSheenBrdf(float nDotV, float roughness, uint sampleCount)
 			          VisibilitySheen(nDotL, nDotV, roughness) * kPi;
 	}
 	return albedo / float(sampleCount);
+}
+
+// Hair (docs/metahuman-shading.md, "Hair cards"): Marschner et al.'s fibre ("Light Scattering from
+// Human Hair Fibers", 2003), as Karis fits it for real time ("Physically Based Hair Shading in Unreal",
+// 2016). Light meets a fibre at an angle to its tangent and leaves round a cone about it; three paths
+// show: R, reflected off the surface, white; TT, through the fibre and out of its far side, coloured
+// by what it absorbs, bright when the light is behind; TRT, in, reflected off the far wall and out,
+// coloured, a second highlight. Each is a lobe along the fibre (longitudinal, a Gaussian in the half
+// angle) times one round it (azimuthal). A Kajiya-Kay term stands for the light scattered among the
+// strands. No n.l: a fibre has no surface normal, and the cosine of the light's angle to the fibre
+// is not weighed in (Karis's form).
+
+// The index of refraction of a fibre's keratin (Marschner et al.).
+const float kHairIor = 1.55f;
+
+// How far the cuticle's scales tilt the fibre's surface, in radians: the R lobe peaks this far
+// towards the root, TT half as far and TRT three halves as far towards the tip (Marschner et al.'s
+// relations; their measured tilt is 5 to 10 degrees, Karis's a little under).
+const float kHairCuticleTilt = 0.07f;
+
+// The roughness a direct light's lobes are evaluated at least at, so the narrowest, TT's, half the
+// roughness's square in radians, stays wider than a pixel's worth of angle and finite.
+const float kHairMinRoughness = 0.15f;
+
+// Karis's fits (2016) for the azimuthal lobes: the IOR a ray sees in the fibre's cross-section at a
+// longitudinal angle (Bravais's, as a fit: a / cos + b cos), where TT leaves round the fibre, and the
+// spread of TT and TRT round it.
+const float kHairBravaisA = 1.19f;
+const float kHairBravaisB = 0.36f;
+const float kHairTtExitBase = 0.6f;
+const float kHairTtExitSlope = 0.8f;
+const float kHairTtSpread = 3.65f;
+const float kHairTtSpreadBias = 3.98f;
+const float kHairTrtSpread = 17.0f;
+const float kHairTrtSpreadBias = 16.78f;
+const float kHairTrtPath = 0.8f;
+
+// A normalised Gaussian of standard deviation width at x.
+float HairGaussian(float width, float x)
+{
+	return exp(-0.5f * x * x / (width * width)) / (sqrt(2.0f * kPi) * width);
+}
+
+// A fibre's Fresnel term at the cosine given.
+float HairFresnel(float cosine)
+{
+	float f0 = IorF0(kHairIor);
+	return f0 + (1.0f - f0) * FresnelWeight(cosine);
+}
+
+// What a fibre along t sends towards v of a light along l, per unit of the light's irradiance, by
+// colour: R + TT + TRT, and the light scattered among the strands. The surface's base colour is the
+// hair's colour (Chiang et al.'s, from its melanin), which TT and TRT are tinted by as through the
+// fibre; its roughness widens the lobes.
+vec3 HairScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
+{
+	vec3 t = lobes.hairTangent;
+	float sinLight = clamp(dot(t, l), -1.0f, 1.0f);
+	float sinView = clamp(dot(t, v), -1.0f, 1.0f);
+	float thetaLight = asin(sinLight);
+	float thetaView = asin(sinView);
+	float halfAngle = 0.5f * (thetaLight + thetaView);
+	float cosDifference = max(cos(0.5f * (thetaView - thetaLight)), 0.0001f);
+
+	// The angle round the fibre between the light and the view, each projected across it.
+	vec3 lightAcross = l - t * sinLight;
+	vec3 viewAcross = v - t * sinView;
+	float across = sqrt(dot(lightAcross, lightAcross) * dot(viewAcross, viewAcross));
+	float cosPhi = across > 0.0001f ? clamp(dot(lightAcross, viewAcross) / across, -1.0f, 1.0f) : 1.0f;
+	float cosHalfPhi = sqrt(clamp(0.5f + 0.5f * cosPhi, 0.0f, 1.0f));
+
+	float roughness = max(surface.roughness, kHairMinRoughness);
+	float width = roughness * roughness;
+	vec3 colour = clamp(surface.baseColor, vec3(0.0f), vec3(1.0f));
+
+	// R: off the surface, white, round the fibre as wide as the mirror's half-angle allows.
+	float longitudinalR = HairGaussian(width, halfAngle + kHairCuticleTilt);
+	float azimuthalR =
+	    0.25f * cosHalfPhi * HairFresnel(sqrt(clamp(0.5f + 0.5f * dot(l, v), 0.0f, 1.0f)));
+	vec3 scattering = vec3(lobes.hairSpecular * longitudinalR * azimuthalR);
+
+	// TT: through the fibre, leaving round it where the cross-section's refraction sends it.
+	float longitudinalTt = HairGaussian(0.5f * width, halfAngle - 0.5f * kHairCuticleTilt);
+	float ior = kHairBravaisA / cosDifference + kHairBravaisB * cosDifference;
+	float inverseIor = 1.0f / ior;
+	float exit = cosHalfPhi * (1.0f + inverseIor * (kHairTtExitBase - kHairTtExitSlope * cosPhi));
+	float exit2 = min(exit * exit, 1.0f);
+	float fresnelTt = HairFresnel(cosDifference * sqrt(1.0f - exit2));
+	float pathTt = sqrt(max(1.0f - exit2 * inverseIor * inverseIor, 0.0f)) / (2.0f * cosDifference);
+	vec3 throughTt = pow(colour, vec3(pathTt));
+	float spreadTt = exp(-kHairTtSpread * cosPhi - kHairTtSpreadBias);
+	scattering = scattering + throughTt * (lobes.hairBacklit * longitudinalTt *
+	                                       (1.0f - fresnelTt) * (1.0f - fresnelTt) * spreadTt);
+
+	// TRT: in, off the far wall and out, about a half-angle's cosine of the way round.
+	float longitudinalTrt = HairGaussian(2.0f * width, halfAngle - 1.5f * kHairCuticleTilt);
+	float fresnelTrt = HairFresnel(0.5f * cosDifference);
+	vec3 throughTrt = pow(colour, vec3(kHairTrtPath / cosDifference));
+	float spreadTrt = exp(kHairTrtSpread * cosPhi - kHairTrtSpreadBias);
+	scattering = scattering + throughTrt * (longitudinalTrt * (1.0f - fresnelTrt) *
+	                                        (1.0f - fresnelTrt) * fresnelTrt * spreadTrt);
+
+	// Among the strands: Kajiya and Kay's diffuse, the sine of the light's angle to the fibre, of the
+	// hair's colour, which is what its light scattered many times through the fibres comes to.
+	float kajiya = sqrt(max(1.0f - sinLight * sinLight, 0.0f));
+	return scattering + colour * (lobes.hairScatter * kajiya / kPi);
 }
 
 #endif

@@ -13,17 +13,19 @@ layout(std430, set = 0, binding = 3) readonly buffer MaterialBlocks
 };
 
 // Render::kMaterialTextureSlots (render/Material.h), and the uvec4s its indices take.
-const uint kMaterialTextureSlots = 32u;
+const uint kMaterialTextureSlots = 48u;
 const uint kMaterialSlotVectors = kMaterialTextureSlots / 4u;
-
-// The uvec4s the sets take: each slot's, then the sets the vertex stage fetches and the colour set.
-const uint kMaterialSetVectors = 2u;
 
 // Render::MaterialSets::kNoSet: a slot that reads no texture coordinate set. A slot's set takes
 // kMaterialSetBits of a word, kMaterialSetsPerWord slots to one (MaterialCache::AppendBlock).
 const uint kMaterialNoSet = 15u;
 const uint kMaterialSetBits = 4u;
 const uint kMaterialSetsPerWord = 8u;
+
+// The uvec4s the sets take: the slots', kMaterialSetsPerWord to a word and four words to a uvec4, then
+// one with the sets the vertex stage fetches and the colour set.
+const uint kMaterialSlotSetVectors = (kMaterialTextureSlots / kMaterialSetsPerWord + 3u) / 4u;
+const uint kMaterialSetVectors = kMaterialSlotSetVectors + 1u;
 
 vec4 MaterialParameter(uint index)
 {
@@ -59,13 +61,14 @@ float MaterialTextureMinLod(uint slot)
 // thickness, 0 for none (J105).
 uvec4 MaterialSets()
 {
-	return materialWords[draw.materialOffset + kMaterialSlotVectors + 1u];
+	return materialWords[draw.materialOffset + kMaterialSlotVectors + kMaterialSlotSetVectors];
 }
 
-// Each slot's texture coordinate set, a nibble a slot, slot 0 lowest, the slot sets' vector after the
+// Each slot's texture coordinate set, a nibble a slot, slot 0 lowest, the slot sets' vectors after the
 // slots.
 uint MaterialSlotSet(uint slot)
 {
-	uint word = materialWords[draw.materialOffset + kMaterialSlotVectors][slot / kMaterialSetsPerWord];
+	uint index = slot / kMaterialSetsPerWord;
+	uint word = materialWords[draw.materialOffset + kMaterialSlotVectors + index / 4u][index % 4u];
 	return (word >> ((slot % kMaterialSetsPerWord) * kMaterialSetBits)) & kMaterialNoSet;
 }

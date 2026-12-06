@@ -1,6 +1,8 @@
 # The generated hair cards (source/test/test_meshes.cpp names their material so, its alphaMode MASK at
 # the cutoff 0.5 and double-sided, which the cook gives as alphaTest and doubleSided): brown strands
-# whose alpha is the map's (scripts/make-sample-textures.py), cut out where it falls below the cutoff.
+# whose alpha is the map's (scripts/make-sample-textures.py), cut out where it falls below the cutoff,
+# shaded as hair (J59b, docs/metahuman-shading.md, "Hair cards"), the strands up the texture, as no
+# strand map says otherwise.
 version: 1
 program: mesh
 parameters:
@@ -8,6 +10,8 @@ parameters:
     value: [0.42, 0.27, 0.15, 1]
   - name: metallicRoughness
     value: [0, 0.45, 0, 0]
+  - name: hair
+    value: [1, 1, 1, 0]
 textures:
   - slot: baseColor
     path: textures/characters/hair-cards/hair-cards-color.png

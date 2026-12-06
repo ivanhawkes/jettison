@@ -115,6 +115,12 @@ parameters:
   - name: skinTint
     default: [1, 1, 1, 0]
     range: [0, 1]
+  # Hair (docs/metahuman-shading.md, "Hair cards"), the HAIR variant's: a fibre's scattering about its
+  # strand in place of the surface's lobes, the base colour the hair's. x its surface reflection's
+  # strength (R), y its light through from behind's (TT), each 1 as a fibre gives it; z the share of the
+  # light scattered among the strands, 0 to 1; w unused.
+  - name: hair
+    default: [0, 0, 0, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -203,6 +209,11 @@ textures:
     fallback: Black
   - name: wrinkleColor2
     fallback: Black
+  # The HAIR variant's strand directions, linear: rgb the strand's direction, root to tip, in the card's
+  # tangent space from -1 to 1 (x along the tangent, y up the texture, z along the normal), as Unreal's
+  # card atlases hold them; alpha unread. With none, the strands run up the texture.
+  - name: hairTangent
+    fallback: White
 # The principled lobes (docs/rendering.md, "The principled lobes"), each a variant a material uses when
 # it moves one of these parameters from its default or fills one of these slots, and pays for only
 # then. Their order is brdf.glsl's kLobe* bits; the wrinkles follow them.
@@ -254,3 +265,7 @@ variants:
   - name: doubleSided
     parameters: [doubleSided]
     doubleSided: true
+# Hair, brdf.glsl's kLobeHair: a fibre's scattering in place of the principled lobes.
+  - name: hair
+    parameters: [hair]
+    textures: [hairTangent]

@@ -25,7 +25,7 @@ namespace Jettison::Render
 // order, then the mesh's sets it reads (MaterialSets), then its parameters as vec4s, in the program's
 // parameter order (assets/shaders/include/material_block.glsl, which repeats the slot count). The
 // table is one descriptor array, so the slot count is not the descriptor layout's.
-constexpr std::size_t kMaterialTextureSlots = 32;
+constexpr std::size_t kMaterialTextureSlots = 48;
 constexpr std::size_t kMaxMaterialParameters = 32;
 constexpr std::uint32_t kMaxParameterComponents = 4;
 // A program's variants are bits of one 32-bit mask (ProgramVariant).

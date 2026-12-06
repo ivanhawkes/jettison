@@ -439,7 +439,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 22);
+	REQUIRE(defaults.parameters.size() == 23);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)
@@ -455,6 +455,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 	CHECK(defaults.parameters[index("volume")].a == std::numeric_limits<float>::infinity());
 	CHECK(defaults.parameters[index("skin")] == glm::vec4{0});
 	CHECK(defaults.parameters[index("skinTint")] == glm::vec4{1, 1, 1, 0});
+	CHECK(defaults.parameters[index("hair")] == glm::vec4{0});
 
 	const MaterialDefinition material = ReadMaterial(
 	    R"(version: 1

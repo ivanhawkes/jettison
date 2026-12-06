@@ -52,7 +52,11 @@ static_assert(kMaterialTextureSlots % kSlotsPerVector == 0);
 constexpr std::uint32_t kSetBitsPerSlot = 4;
 
 constexpr std::size_t kSlotSetsPerWord = 8;
-static_assert(kMaterialTextureSlots == kSlotsPerVector * kSlotSetsPerWord);
+static_assert(kMaterialTextureSlots % kSlotSetsPerWord == 0);
+
+// The words the slots' sets take, and the vectors those take, the last padded.
+constexpr std::size_t kSlotSetWords = kMaterialTextureSlots / kSlotSetsPerWord;
+constexpr std::size_t kSlotSetVectors = (kSlotSetWords + kSlotsPerVector - 1) / kSlotsPerVector;
 static_assert(MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 
 // A slot's word holds its texture's element of the table in its low bits and, above them, the level
@@ -866,14 +870,15 @@ void MaterialCache::AppendBlock(
 
 	// The sets: each slot's, eight to a word, then the ones the vertex stage fetches and one more than
 	// the colour set, 0 for none.
-	std::array<std::uint32_t, kSlotsPerVector> slotSets{};
+	std::array<std::uint32_t, kSlotSetVectors * kSlotsPerVector> slotSets{};
 	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
 		slotSets.at(slot / kSlotSetsPerWord) |=
 		    std::uint32_t{sets.slotSets[slot]}
 		    << (kSetBitsPerSlot * static_cast<std::uint32_t>(slot % kSlotSetsPerWord));
-	parameters.emplace_back(
-	    std::bit_cast<float>(slotSets[0]), std::bit_cast<float>(slotSets[1]),
-	    std::bit_cast<float>(slotSets[2]), std::bit_cast<float>(slotSets[3]));
+	for (std::size_t word = 0; word < slotSets.size(); word += kSlotsPerVector)
+		parameters.emplace_back(
+		    std::bit_cast<float>(slotSets[word]), std::bit_cast<float>(slotSets[word + 1]),
+		    std::bit_cast<float>(slotSets[word + 2]), std::bit_cast<float>(slotSets[word + 3]));
 	parameters.emplace_back(
 	    std::bit_cast<float>(sets.texCoordMask),
 	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u),

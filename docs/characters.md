@@ -561,12 +561,14 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   of its finest card level, sitting on the head as exported: Unreal's placeholder material and its
   textures give way to one named for the library, its two sets are `unique` (the atlas) and `root`,
   and its settings keep it to one level, which the cook's simplifier would fold. Its material is
-  `mesh`, alpha-tested at 0.3 and double-sided, white cut out of the `Attribute` atlas's red, the
-  cards' coverage in Unreal's `LAYOUT2` (the `Tangent` atlas's alpha is a gradient along the strand),
-  its base colour from the melanin and redness of the material the Blueprint's groom component uses:
-  Chiang et al.'s (2016) absorption made a colour at their roughness 0.8, since Unreal's 0.3 drew Betty's
-  hair black beside the dark brown of Unreal's frames, a card's surface lobes not scattering through
-  strands. A groom with no cards, or of another layout, is named and skipped; its paths are checked
+  `mesh` with its `hair` variant ([hair](rendering.md#hair)), alpha-tested at 0.3 and double-sided, white
+  cut out of the `Attribute` atlas's red, the cards' coverage in Unreal's `LAYOUT2`; the `Tangent`
+  atlas, the strands' directions in the card's tangent space (alpha their way from root to tip), is its
+  `hairTangent`, as `<name>-<groom>-strands-mask.png` (the map word that makes it linear); its base
+  colour is the hair's as Unreal makes it from the melanin and redness of the material the Blueprint's
+  groom component uses, Chiang et al.'s (2016) colour of the absorption by Unreal's eumelanin and
+  pheomelanin coefficients at Chiang's roughness 0.3; its roughness the material's `HairRoughness`. A
+  groom with no cards, or of another layout, is named and skipped; its paths are checked
   as the manifest's are, before anything is written.
 
 ### RigLogic in the engine

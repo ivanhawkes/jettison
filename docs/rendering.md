@@ -350,10 +350,10 @@ can be restated. A parameter with no range takes any finite value. A range that 
 its minimum above its maximum, or a default outside it, is refused when the program is read. The
 shipped programs' ranges (`mesh.program.yaml`'s `ior`: `components: 1`, `range: [1, 1000]`) are those of the cook's checks of a glTF material (`Geometry::GltfFile`), for
 the factors that have an upper bound.
-Every scene program shares one layout. Its texture slots, up to 32 (`kMaterialTextureSlots`,
+Every scene program shares one layout. Its texture slots, up to 48 (`kMaterialTextureSlots`,
 the program format's limit), and up to 32 parameters (`kMaxMaterialParameters`) are a block in the frame's material
-buffer: an index into the texture table for each slot, then the mesh's sets it reads, two vec4s
-([texture coordinate sets](#texture-coordinate-sets)), then the parameters, which
+buffer: an index into the texture table for each slot, then the mesh's sets it reads, the slots' a
+nibble each and the vertex stage's in a vec4 after them ([texture coordinate sets](#texture-coordinate-sets)), then the parameters, which
 `material_block.glsl` and `material.glsl` read from the draw's offset (`MaterialTexture`,
 `MaterialParameter`). A new
 program is therefore data plus GLSL, not a new code path.
@@ -763,6 +763,25 @@ frame's width on the 5060 Ti (the sun alone), the variant costs 0.014 ms of the 
 1.026 ms) and the two overlays 0.177 ms (0.849 ms without them)
 ([transparency](rendering-effects.md#transparency)). `BrdfTests` checks `eye.glsl` against
 `scripts/brdf-reference.py`.
+
+<a id="hair"></a>**Hair.** A hair card's material is `mesh`'s twelfth variant, `hair` (`brdf.glsl`'s
+`kLobeHair`), which shades each pixel as a fibre in place of every principled lobe
+(`HairScattering`): Marschner et al.'s three paths (2003) as Karis fits them for real time (2016),
+R, the white reflection off the surface, peaking towards the root; TT, through the fibre, bright with a
+light behind it; TRT, a second, tinted highlight, towards the tip; each a Gaussian in the half angle
+along the fibre, widened by the roughness, times a lobe round it, and no n.l; and Kajiya and Kay's
+diffuse for the light scattered among the strands. The base colour is the hair's, which TT and TRT are
+tinted by through the fibre. Its parameter `hair` holds R's and TT's strengths, 1 as a fibre gives
+them, and the share of the light among the strands; its slot `hairTangent` the strands' directions in
+the card's tangent space, root to tip, as Unreal's card atlases hold them, up the texture without one.
+The sky lights it from across the fibre towards the viewer through the same scattering, its lobes
+widened to a sheen (`HairEnvironment`), with no mirror to sample; the sun's shadow is looked up on
+the sun's side of a card facing either way. A MetaHuman's grooms take it with their melanin's colour
+([grooms](characters.md#a-metahuman-from-its-dna); what is left to match Unreal:
+[hair cards](metahuman-shading.md#hair-cards)). The `hair-cards` and `hair-cards-back` reference
+views draw the generated tuft so. With Betty's face filling a 1920 × 1080 frame on the 5060 Ti, her
+hair's cards cost the opaque pass 0.24 ms more shaded so (1.305 to 1.545 ms; 1.001 ms bald).
+`BrdfTests` checks `HairScattering` against `scripts/brdf-reference.py`.
 
 ### Models and textures
 

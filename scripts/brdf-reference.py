@@ -3,7 +3,8 @@
 
 The glTF 2.0 specification's appendix B formulas, and the KHR_materials_ior, _specular, _clearcoat,
 _sheen, _anisotropy, _transmission and _volume extensions' for the principled lobes, and pre-integrated
-skin's diffusion (Penner and Borshukov, GPU Pro 2, 2011), evaluated independently of
+skin's diffusion (Penner and Borshukov, GPU Pro 2, 2011) and hair's scattering (Marschner et al., 2003,
+as Karis fits it, 2016), evaluated independently of
 assets/shaders/include/brdf.glsl in double precision; and the split sum's scale and bias and the
 sheen's albedo by plain midpoint quadrature over the light's hemisphere (800 by 800 in theta and phi)
 rather than by the importance sampling the shader uses, and the skin's by uniform midpoints along the
@@ -306,3 +307,31 @@ print("env-base", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradia
                           0.7,0.9))
 print("env-base-transmission", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradiance,
                                         prefiltered,0.7,0.9,t=0.6,transmitted=[0.2,0.5,0.3]))
+# --- J59b: hair. Marschner et al.'s fibre (2003) with Karis's real-time fits (2016): R, TT and TRT,
+# each a Gaussian in the half angle along the fibre times a lobe round it, and Kajiya and Kay's diffuse for the
+# light among the strands, per unit of the light's irradiance, with no n.l.
+HAIR_IOR=1.55; HAIR_TILT=0.07; HAIR_MIN_ROUGH=0.15
+def hair_gauss(w,x): return math.exp(-0.5*x*x/(w*w))/(math.sqrt(2*math.pi)*w)
+def hair_fresnel(c): f0=ior_f0(HAIR_IOR); return f0+(1-f0)*schlick_w(c)
+def hair(colour, rough, t, v, l, spec=1.0, backlit=1.0, scatter=1.0):
+    sl=max(-1,min(1,dot(t,l))); sv=max(-1,min(1,dot(t,v)))
+    ti,tr=math.asin(sl),math.asin(sv); th=(ti+tr)/2; cd=max(math.cos((tr-ti)/2),1e-4)
+    la=[a-b*sl for a,b in zip(l,t)]; va=[a-b*sv for a,b in zip(v,t)]
+    across=math.sqrt(dot(la,la)*dot(va,va))
+    cphi=max(-1,min(1,dot(la,va)/across)) if across>1e-4 else 1.0
+    chalf=math.sqrt(max(0,min(1,0.5+0.5*cphi)))
+    w=max(rough,HAIR_MIN_ROUGH)**2
+    r=spec*hair_gauss(w,th+HAIR_TILT)*0.25*chalf*hair_fresnel(math.sqrt(max(0,min(1,0.5+0.5*dot(l,v)))))
+    eta=1.19/cd+0.36*cd; a=1/eta
+    h=chalf*(1+a*(0.6-0.8*cphi)); h2=min(h*h,1)
+    ftt=hair_fresnel(cd*math.sqrt(1-h2))
+    ttw=backlit*hair_gauss(w/2,th-HAIR_TILT/2)*(1-ftt)**2*math.exp(-3.65*cphi-3.98)
+    ftrt=hair_fresnel(cd/2)
+    trtw=hair_gauss(2*w,th-1.5*HAIR_TILT)*(1-ftrt)**2*ftrt*math.exp(17*cphi-16.78)
+    kk=math.sqrt(max(0,1-sl*sl))*scatter/math.pi
+    return [r+(c**(math.sqrt(max(0,1-h2*a*a))/(2*cd)))*ttw+(c**(0.8/cd))*trtw+c*kk for c in colour]
+hair_t=[0,1,0]; hair_v=norm([0.2,0.1,1]); hair_c=[0.5,0.3,0.1]
+for name,hl in [("front",[0.3,0.5,0.8]),("behind",[-0.1,0.3,-1]),("side",[1,-0.2,0.1])]:
+    print("hair", name, hair(hair_c,0.4,hair_t,hair_v,norm(hl)))
+print("hair-r", hair([0,0,0],0.4,hair_t,[0,0,1],[0,math.sin(-0.14),math.cos(-0.14)],scatter=0),
+      hair([0,0,0],0.4,hair_t,[0,0,1],[0,math.sin(0.14),math.cos(0.14)],scatter=0))

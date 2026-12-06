@@ -800,6 +800,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a thickness baked from the mesh at rest is as fine as the mesh, ignores the hair, serves the local
   lights as the sun, and costs one colour set a vertex. The sun's share is shadowed by one comparison
   past the flesh, so skin in another's shadow lets none through ([skin](rendering.md#skin)).
+- **Hair cards are shaded as fibres, coloured as Unreal colours a MetaHuman's melanin** (2026-12-06,
+  J59b, the user asking for hair to come up to Unreal's). A card shaded as a surface was brown and flat where
+  Unreal's hair is near black with highlights running across the strands; Marschner et al.'s R, TT and
+  TRT, as Karis fits them, along the strand direction Unreal's card atlases give, are what makes it
+  hair. The colour takes Unreal's own melanin coefficients so a MetaHuman's melanin shows as there,
+  and Epic's code was read for the principles alone ([hair](rendering.md#hair);
+  [what is left](metahuman-shading.md#hair-cards)).
 
 ## Transparency, particles and post-processing
 

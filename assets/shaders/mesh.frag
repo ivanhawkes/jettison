@@ -37,6 +37,8 @@ const uint kThicknessTexture = 13u;
 const uint kWrinkleMapTexture = 16u;
 const uint kWrinkleMaskTexture = 19u;
 const uint kWrinkleColourTexture = 29u;
+// The hair variant's strand directions (mesh.program.yaml's hairTangent).
+const uint kHairTangentTexture = 32u;
 #endif
 
 // The parameters, in the descriptor's order.
@@ -74,6 +76,9 @@ const uint kIris = 16u;
 const uint kLimbus = 17u;
 // The tint on the light skin lets through (J105), after the variants' own parameters.
 const uint kSkinTint = 21u;
+// The hair's: x its surface reflection's strength, y its light through from behind's, z the share of
+// the light scattered among the strands.
+const uint kHair = 22u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -195,6 +200,31 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		vec4 sheen = MaterialParameter(kSheen);
 		lobes.sheenColor = sheen.rgb * LobeTexture(kSheenColorTexture).rgb;
 		lobes.sheenRoughness = clamp(sheen.a * LobeTexture(kSheenRoughnessTexture).a, 0.0, 1.0);
+	}
+
+	// Hair: the strand's direction in the card's tangent space, from its map or, with none, up the
+	// texture, turned into render space by the card's frame. Read before the interpolated tangent
+	// decides anything, so its derivatives are taken with the whole quad; a vertex with no tangent has
+	// no frame, and draws as the principled surface.
+	if ((kVariants & kLobeHair) != 0u)
+	{
+		vec4 hair = MaterialParameter(kHair);
+		vec3 local = vec3(0.0, 1.0, 0.0);
+		if (MaterialTextureIndex(kHairTangentTexture) != kWhiteTexture)
+			local = LobeTexture(kHairTangentTexture).xyz * 2.0 - 1.0;
+		if (dot(fragTangent.xyz, fragTangent.xyz) == 0.0)
+			lobes.mask &= ~kLobeHair;
+		else
+		{
+			vec3 vertexNormal = normalize(fragNormal);
+			vec3 tangent = normalize(fragTangent.xyz);
+			vec3 bitangent = fragTangent.w * cross(vertexNormal, tangent);
+			vec3 along = tangent * local.x + bitangent * local.y + vertexNormal * local.z;
+			lobes.hairTangent = dot(along, along) > 0.0 ? normalize(along) : bitangent;
+			lobes.hairSpecular = max(hair.x, 0.0);
+			lobes.hairBacklit = max(hair.y, 0.0);
+			lobes.hairScatter = clamp(hair.z, 0.0, 1.0);
+		}
 	}
 
 	// The light let through is what the opaque copy shows where the view, refracted, leaves the volume

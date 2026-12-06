@@ -75,8 +75,31 @@ vec3 PrefilteredRadiance(vec3 direction, float roughness)
 // base; the coat is a second specular sample, along its own reflection at its own roughness, over
 // what its Fresnel term leaves of both. The ambient access dims them all, each specular by as much
 // of it as its lobe is wide, but the light let through from behind.
+// How rough hair's lobes are at least under the sky: light from a hemisphere of directions blurs its
+// highlights into a sheen, as a lobe this wide does.
+const float kHairSkyRoughness = 0.6;
+
+// Hair has no mirror to sample the sky by. The sky's light on it is the irradiance from across the
+// fibre, towards the viewer, through the fibre's own scattering of a light from there (HairScattering),
+// its lobes widened to the sky's and nothing through from behind, taken over the half of the directions
+// that side (2 pi) and at most all of it.
+vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
+{
+	vec3 t = lobes.hairTangent;
+	vec3 across = toViewer - t * dot(t, toViewer);
+	vec3 facing = dot(across, across) > 1e-6 ? normalize(across) : toViewer;
+	Surface sky = surface;
+	sky.roughness = max(surface.roughness, kHairSkyRoughness);
+	Lobes front = lobes;
+	front.hairBacklit = 0.0;
+	vec3 response = min(HairScattering(sky, front, toViewer, facing) * (2.0 * kPi), vec3(1.0));
+	return textureLod(environmentIrradiance, facing, 0.0).rgb * response * access;
+}
+
 vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, float access)
 {
+	if ((lobes.mask & kLobeHair) != 0u)
+		return HairEnvironment(surface, lobes, toViewer, access);
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
 	vec3 reflected = reflect(-toViewer, normal);
 	if ((lobes.mask & kLobeAnisotropy) != 0u)
@@ -346,12 +369,13 @@ vec3 ShadeSurfaceSunlit(
 
 		// The sun behind a surface that lets it through is shadowed by what blocks it on that side;
 		// past skin's terminator, where its light carries round (SkinDiffusion), by what blocks it
-		// there, looked up by the normal mirrored to face the sun, so skin in a shadow stays in it.
+		// there, looked up by the normal mirrored to face the sun, so skin in a shadow stays in it; and
+		// a hair card, lit from either side, so, whichever way it faces.
 		vec3 shadowNormal = normal;
 		float sunNDotL = dot(normal, frame.sunDirection.xyz);
 		if ((lobes.mask & kLobeTransmission) != 0u && sunNDotL < 0.0)
 			shadowNormal = -normal;
-		else if ((lobes.mask & kLobeSkin) != 0u && sunNDotL < 0.0)
+		else if ((lobes.mask & (kLobeSkin | kLobeHair)) != 0u && sunNDotL < 0.0)
 			shadowNormal = normal - 2.0 * sunNDotL * frame.sunDirection.xyz;
 		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
 		            frame.sunColorIntensity.rgb * sunlight *

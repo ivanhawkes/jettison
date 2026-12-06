@@ -412,7 +412,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	contents << file.rdbuf();
 	const Jettison::Render::ProgramDefinition program =
 	    Jettison::Render::ReadProgram(contents.str(), "mesh");
-	REQUIRE(program.variants.size() == 11);
+	REQUIRE(program.variants.size() == 12);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -439,7 +439,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.textures.at(19).name == "wrinkleMask0");
 	CHECK(program.textures.at(28).name == "wrinkleMask9");
 	CHECK(program.textures.at(29).name == "wrinkleColor0");
-	CHECK(program.textures.size() == 32);
+	CHECK(program.textures.size() == 33);
 	CHECK(program.parameters.at(14).name == "wrinkleMapMasks");
 
 	// The field's meaning changed (masks to maps, to mask bits to a map), so its old name is no longer
@@ -502,6 +502,16 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(DoubleSided(program, bit(10)));
 	CHECK(DoubleSided(program, bit(10) | bit(8) | bit(9)));
 	CHECK_FALSE(DoubleSided(program, bit(10) | Glsl::kLobeTransmission));
+
+	// Last, hair, a lobe again, by mesh.frag's kHair parameter and kHairTangentTexture slot; masked and
+	// double-sided as its cards are, it is still drawn with the opaque surfaces.
+	CHECK(program.variants[11].name == "hair");
+	CHECK(bit(11) == Glsl::kLobeHair);
+	CHECK(program.parameters.at(22).name == "hair");
+	CHECK(program.textures.at(32).name == "hairTangent");
+	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeHair) == ProgramBlend::Opaque);
+	CHECK(
+	    Jettison::Render::BlendOf(program, Glsl::kLobeHair | bit(9) | bit(10)) == ProgramBlend::Masked);
 }
 
 
@@ -811,4 +821,48 @@ TEST_CASE("BRDF: the eye's iris is read through the cornea by parallax, and dark
 	CHECK(Glsl::LimbalDarkening(0.24f, 0.25f, 0.03f, 0.6f) == Approx(0.5555556));
 	CHECK(Glsl::LimbalDarkening(0.3f, 0.25f, 0.03f, 0.6f) == 1.0f);
 	CHECK(Glsl::LimbalDarkening(0.25f, 0.25f, 0.0f, 0.6f) == 1.0f);
+}
+
+TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Marschner and Karis do")
+{
+	const Glsl::Surface surface{glm::vec3{0.5f, 0.3f, 0.1f}, 0.0f, 0.4f};
+	Glsl::Lobes lobes = Glsl::NoLobes();
+	lobes.mask = Glsl::kLobeHair;
+	lobes.hairTangent = glm::vec3{0.0f, 1.0f, 0.0f};
+	const glm::vec3 v = glm::normalize(glm::vec3{0.2f, 0.1f, 1.0f});
+
+	// In front of the fibre, behind it, where TT shows, and across it.
+	const auto check = [&](glm::vec3 l, glm::dvec3 expected)
+	{
+		const glm::vec3 scattered = Glsl::HairScattering(surface, lobes, v, glm::normalize(l));
+		CHECK(scattered.x == Approx(expected.x).epsilon(1e-4));
+		CHECK(scattered.y == Approx(expected.y).epsilon(1e-4));
+		CHECK(scattered.z == Approx(expected.z).epsilon(1e-4));
+	};
+	check({0.3f, 0.5f, 0.8f}, {0.1776299, 0.1094767, 0.0394455});
+	check({-0.1f, 0.3f, -1.0f}, {0.4699161, 0.3378283, 0.1736915});
+	check({1.0f, -0.2f, 0.1f}, {0.1822272, 0.1192760, 0.0560263});
+
+	// The surface's lobes give way to the fibre's: the principled evaluation is hair's alone.
+	const glm::vec3 l = glm::normalize(glm::vec3{0.3f, 0.5f, 0.8f});
+	CHECK(
+	    Glsl::EvaluatePrincipled(surface, lobes, glm::vec3{0.0f, 0.0f, 1.0f}, v, l) ==
+	    Glsl::HairScattering(surface, lobes, v, l));
+
+	// R, the white reflection, peaks towards the root: a light that far below the mirror direction
+	// shows more of it than one as far above.
+	const Glsl::Surface black{glm::vec3{0.0f}, 0.0f, 0.4f};
+	Glsl::Lobes reflection = lobes;
+	reflection.hairScatter = 0.0f;
+	const glm::vec3 head{0.0f, 0.0f, 1.0f};
+	const glm::vec3 rootward = Glsl::HairScattering(
+	    black, reflection, head, glm::vec3{0.0f, std::sin(-0.14f), std::cos(-0.14f)});
+	const glm::vec3 tipward = Glsl::HairScattering(
+	    black, reflection, head, glm::vec3{0.0f, std::sin(0.14f), std::cos(0.14f)});
+	CHECK(rootward.x == Approx(0.0289985).epsilon(1e-4));
+	CHECK(tipward.x == Approx(0.0197752).epsilon(1e-4));
+
+	// A black fibre with no reflection and nothing scattered among the strands sends nothing back.
+	reflection.hairSpecular = 0.0f;
+	CHECK(Glsl::HairScattering(black, reflection, v, l) == glm::vec3{0.0f});
 }

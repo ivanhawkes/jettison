@@ -196,9 +196,11 @@ black with bright highlights, its highlight sits on the card instead of running 
 it does not glow when backlit, and every strand is the same colour. In order:
 
 1. **The hair BxDF on the cards**, its tangent from the `Tangent` atlas, its colour from melanin and
-   redness at Unreal's fixed 0.3, the import's 0.8 dropped. This is most of the look: the dark body,
-   the white R highlight across the strands, TRT's tinted one, TT's glow in a backlight. A new
-   `mesh` variant; its GLSL checked against `scripts/brdf-reference.py` as skin's is.
+   redness at Unreal's fixed 0.3. Built (2026-12-06, [hair](rendering.md#hair)): Betty's hair is near
+   black with highlights along the strands, as in Unreal's thumbnail of her. Under the backlight its
+   rim is R's white, where Unreal's frame glows red: with R off, TT's glow is orange-red. Unreal
+   weighs R down by its Backlit input when the light is behind, whose MetaHuman value is in the
+   material's graph, unread; the red more likely comes from 3, the light scattered through the hair.
 2. **Variation from the atlases**: melanin and roughness per strand from the seed, darker towards the
    root by the root-to-tip distance, `MI_Hair`'s variation amounts; the depth atlas as a little
    occlusion between layers.
