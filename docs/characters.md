@@ -547,12 +547,26 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   alpha (fuzz, read off Betty's head material's graph on 2026-12-04). `hair` and `brows` give the
   `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
   components use, as `export-grooms.py` also reads them; recorded for
-  [J59b](#j59b-a-metahumans-card-hair)'s hair shading and not yet read. Taking the distance as the world's, `worldUnitScale` aside,
+  [J59b](#j59b-a-metahumans-card-hair)'s hair shading, which takes the same values from the groom manifest
+  instead (below), so they are not read. Taking the distance as the world's, `worldUnitScale` aside,
   is to be checked by that comparison.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
   playing a clip of its controls (the jaw half open, the brows raised, the mouth's corners up and the
-  left eye shut), on lavapipe; nothing of it is committed.
+  left eye shut), its grooms' cards beside it ([J59b](#j59b-a-metahumans-card-hair)), on lavapipe;
+  nothing of it is committed.
+- **Grooms.** Where `export-grooms.py` wrote `Grooms/GroomManifest.json` into the export, the import
+  makes each groom with cards a model, `<name>-<groom>.glb` (`Hair_S_UpdoBuns` is `hair-s-updobuns`),
+  of its finest card level, sitting on the head as exported: Unreal's placeholder material and its
+  textures give way to one named for the library, its two sets are `unique` (the atlas) and `root`,
+  and its settings keep it to one level, which the cook's simplifier would fold. Its material is
+  `mesh`, alpha-tested at 0.3 and double-sided, white cut out of the `Attribute` atlas's red, the
+  cards' coverage in Unreal's `LAYOUT2` (the `Tangent` atlas's alpha is a gradient along the strand),
+  its base colour from the melanin and redness of the material the Blueprint's groom component uses:
+  Chiang et al.'s (2016) absorption made a colour at their roughness 0.8, since Unreal's 0.3 drew Betty's
+  hair black beside the dark brown of Unreal's frames, a card's surface lobes not scattering through
+  strands. A groom with no cards, or of another layout, is named and skipped; its paths are checked
+  as the manifest's are, before anything is written.
 
 ### RigLogic in the engine
 
@@ -1000,6 +1014,11 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
   parameters; the card `Attribute` atlas (2048², RGB) has no alpha and the `Tangent` atlas (512²,
   RGBA) does, so the cut-out's coverage is likely `Tangent`'s alpha, checked by eye at the import;
   each mesh carries two UV sets. Recommended model: Opus, medium effort, for the hair's shading.
+- **Built so far** (2026-12-06): Betty's hair and brows drawn by J76's check as cards
+  ([grooms](#a-metahuman-from-its-dna)), cut out of the `Attribute` atlas's red, not `Tangent`'s
+  alpha, which is a gradient along the strand. Left: the cost on the 5060 Ti, and the meshlet path if
+  it asks. Not built: the card levels past the finest, and the cards bound to the head's joints, so
+  her brows stay put as her face moves.
 
 #### J59c. Alpha-tested geometry for ray queries
 

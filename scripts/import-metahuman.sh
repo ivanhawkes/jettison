@@ -248,6 +248,95 @@ body_dna=$resolved
 resolve "$(jq -r '.dna.head' "$manifest")" file
 head_dna=$resolved
 
+# A MetaHuman's grooms as cards (J59b), where source/tools/unreal/export-grooms.py wrote
+# Grooms/GroomManifest.json into the export: each groom with cards is a model of its finest card level,
+# <name>-<groom>.glb, sitting on the head as exported; cut out of its Attribute atlas's red, the cards'
+# coverage in Unreal's LAYOUT2 (read on Betty's atlases, 2026-12-06); coloured by the melanin and redness
+# of the material its Blueprint's groom component uses, else its own. A groom with no cards, or another
+# layout, is named and skipped.
+# shortcut: the finest card level alone, not simplified, and unskinned, so brows stay put as the face
+# moves; import the levels as authored levels and bind the cards to the head's joints when a game
+# draws a MetaHuman at a distance or animates her face.
+groom_names=()
+groom_colors=()
+groom_sets=()
+groom_atlases=()
+groom_work=$(mktemp -d)
+trap 'rm -rf "$groom_work"' EXIT
+if [[ -e $export_dir/Grooms/GroomManifest.json ]]; then
+	resolve Grooms/GroomManifest.json file
+	# A row a groom: groom or skip, its name, and the finest level's mesh, atlas and colour, or why it is
+	# skipped. The colour is Chiang et al.'s (2016) from the melanin's absorption, what the hair looks
+	# like, which the card's base colour stands for, at their roughness 0.8 rather than Unreal's 0.3: a
+	# card's surface lobes do not scatter through the strands as hair does, and 0.3 drew Betty's hair
+	# black beside the dark brown of Unreal's frames, and 1 a light brown (2026-12-06).
+	rows=$(jq -r '
+		def relative: type == "string" and length > 0 and (test("[[:cntrl:]]") | not)
+			and (startswith("/") | not) and (split("/") | all(. != ".."));
+		def unit: type == "number" and . >= 0 and . <= 1;
+		def hair: [(.components // [])[].materials[]?.scalars, (.materials // [])[].scalars]
+			| map(select(.hairMelanin? != null)) | first // null;
+		def color($melanin; $redness): (-([1 - $melanin, 1e-4] | max | log)) as $m
+			| ($m * (1 - $redness)) as $eu | ($m * $redness) as $pheo | 0.8 as $b
+			| (5.969 - 0.215 * $b + 2.532 * pow($b; 2) - 10.73 * pow($b; 3) + 5.574 * pow($b; 4)
+				+ 0.245 * pow($b; 5)) as $d
+			| [[0.419, 0.187], [0.697, 0.4], [1.37, 1.05]]
+			| map(-($eu * .[0] + $pheo * .[1] | sqrt) * $d | exp * 1e6 | round / 1e6) | join(", ");
+		if (.grooms | type) != "array" then error("grooms is not a list") else .grooms[]
+		| (.asset | tostring | split(".") | last | ascii_downcase | gsub("_"; "-")) as $groom
+		| if ($groom | test("\\A[a-z0-9]+(-[a-z0-9]+)*\\z") | not) then error("\(.asset) gives no kebab-case name")
+		  elif (.cards // []) == [] then ["skip", $groom, "it has no cards"]
+		  else (.cards | min_by(.level)) as $card | hair as $h
+		  | if $card.layout != "LAYOUT2" then ["skip", $groom, "its cards are \($card.layout), not LAYOUT2"]
+		    elif ($card.mesh | relative | not) or ($card.textures[1] | relative | not) then
+		      error("\($groom)'"'"'s finest cards name no relative mesh and atlas")
+		    elif $h == null then ["skip", $groom, "no material gives its melanin"]
+		    elif ($h.hairMelanin | unit | not) or ($h.hairRedness | unit | not) then
+		      error("\($groom)'"'"'s melanin and redness are not numbers from 0 to 1")
+		    else ["groom", $groom, $card.mesh, $card.textures[1], color($h.hairMelanin; $h.hairRedness)] end
+		  end
+		| join("\t") end' "$resolved" 2>&1) || fail "Grooms/GroomManifest.json: $rows"
+	while IFS=$'\t' read -r kind groom mesh atlas color; do
+		case $kind in
+		skip) echo "import-metahuman: groom $groom not imported: $mesh" ;;
+		groom)
+			resolve "Grooms/$mesh" file
+			# Unreal's placeholder material, and the textures only it reads, give way to one material
+			# named for the library (docs/rendering.md, "The material library"); prints its sets.
+			sets=$(python3 -I - "$resolved" "$groom_work/${#groom_names[@]}.glb" "$name-$groom" <<'EOF'
+import json, struct, sys
+source, target, material = sys.argv[1:4]
+data = open(source, "rb").read()
+magic, version, _ = struct.unpack_from("<III", data, 0)
+length, kind = struct.unpack_from("<II", data, 12)
+if magic != 0x46546C67 or version != 2 or kind != 0x4E4F534A:
+    sys.exit(f"{source} is not a binary glTF 2")
+gltf = json.loads(data[20:20 + length])
+rest = data[20 + length:]
+gltf["materials"] = [{"name": material}]
+for key in ("textures", "images", "samplers"):
+    gltf.pop(key, None)
+primitives = [p for mesh in gltf.get("meshes", []) for p in mesh["primitives"]]
+for primitive in primitives:
+    primitive["material"] = 0
+text = json.dumps(gltf, separators=(",", ":")).encode()
+text += b" " * (-len(text) % 4)
+header = struct.pack("<III", magic, version, 20 + len(text) + len(rest)) + struct.pack("<II", len(text), kind)
+open(target, "wb").write(header + text + rest)
+print(max((sum(k.startswith("TEXCOORD_") for k in p["attributes"]) for p in primitives), default=0))
+EOF
+			) || fail "Grooms/$mesh: $sets"
+			[[ $sets -le 2 ]] || fail "Grooms/$mesh has $sets texture coordinate sets, past the atlas's and the root's"
+			resolve "Grooms/$atlas" file
+			groom_names+=("$groom")
+			groom_colors+=("$color")
+			groom_sets+=("$sets")
+			groom_atlases+=("$resolved")
+			;;
+		esac
+	done <<<"$rows"
+fi
+
 models="$source_dir/models/characters/$name"
 textures="$source_dir/textures/characters/$name"
 materials="$source_dir/materials/characters/$name"
@@ -355,4 +444,27 @@ wrinkleRegions:
   head:
 $(printf "    - '%s'\n" "${regions[@]}")
 EOF
+for i in "${!groom_names[@]}"; do
+	groom=${groom_names[$i]}
+	cp -- "$groom_work/$i.glb" "$models/$name-$groom.glb"
+	# One level: the cards are their own levels, which the cook's simplifier would fold.
+	{
+		echo "# $name's $groom, from Unreal's export, written by scripts/import-metahuman.sh."
+		echo "version: 1"
+		echo "lod: {maxLevels: 1}"
+		[[ ${groom_sets[$i]} -lt 2 ]] || echo "uvSets: [unique, root]"
+	} >"$models/$name-$groom.glb.yaml"
+	# White, its alpha the atlas's red: the colour is the material's.
+	magick "${groom_atlases[$i]}" -channel R -separate +channel \( +clone -fill white -colorize 100 \) +swap \
+		-compose CopyOpacity -composite "PNG32:$textures/$name-$groom-color.png"
+	material "$groom" "  - name: baseColor
+    value: [${groom_colors[$i]}, 1]
+  - name: metallicRoughness
+    value: [0, 0.45, 0, 0]
+  - name: alphaTest
+    value: [0.3, 0, 0, 0]
+  - name: doubleSided
+    value: [1, 0, 0, 0]" "$(slot baseColor "$groom-color")"
+	echo "import-metahuman: groom $groom imported, coloured [${groom_colors[$i]}]"
+done
 echo "import-metahuman: $name imported into $source_dir"

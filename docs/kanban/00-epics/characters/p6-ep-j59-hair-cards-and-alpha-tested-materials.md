@@ -34,6 +34,6 @@ dither
 
 - [x] [Masked programs' coverage contract](../../03-done/characters/p2-ft-j59-masked-programs-coverage-contract.md)
 - [x] [Alpha-tested materials](../../03-done/characters/p2-ft-j59a-alpha-tested-materials.md)
-- [ ] [A MetaHuman's card hair](../../01-to-do/characters/p6-ft-j59b-a-metahumans-card-hair.md)
+- [ ] [A MetaHuman's card hair](../../02-in-progress/characters/p0-ft-j59b-a-metahumans-card-hair.md)
 - [ ] [Alpha-tested geometry for ray queries](../../01-to-do/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md)
 - [ ] [The alpha dither with J49](../../01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)

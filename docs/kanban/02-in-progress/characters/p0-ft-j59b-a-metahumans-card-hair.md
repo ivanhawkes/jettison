@@ -27,3 +27,16 @@ the head's `eyelashes` section, cut out of `Eyelashes_Color.png` as J59a imports
 brows' cards are exported (2026-12-05, `source/tools/unreal/export-grooms.py`), with their colours in
 `betty.unreal.yaml`, so J59b has what it needs
 ([J59b](../../../characters.md#j59b-a-metahumans-card-hair)).
+
+**Placed by the user** (2026-12-06): Betty drawn with her hair and brows.
+
+## Built so far
+
+`scripts/import-metahuman.sh` imports each groom with cards as a model of its finest card level, cut
+out of its `Attribute` atlas's red and coloured by its melanin; `scripts/metahuman-check.sh` draws
+them beside her, and `scripts/test-import-metahuman.sh` checks the import and its refusal of a path out
+of `Grooms` ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
+
+## Left
+
+The cards' cost on the 5060 Ti, and the meshlet path for alpha-tested materials if it asks.

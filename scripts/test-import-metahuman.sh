@@ -74,4 +74,43 @@ printf 'version: 1\nsubsurfaceProfile: {meanFreePathColor: [1, 0.2, 0.1], meanFr
 	>"$sidecar"
 run "$export_dir" "$work/out-ordinary"
 check "an ordinary radius is written" ordinary_radius
+
+# Grooms (J59b): one with cards, a glTF binary of a mesh with two sets and Unreal's placeholder
+# material, and one with none.
+mkdir -p "$export_dir/Grooms/Hair_Test"
+python3 -I -c '
+import json, struct, sys
+text = json.dumps({"asset": {"version": "2.0"}, "materials": [{"name": "WorldGridMaterial"}],
+    "images": [{"uri": "grid.png"}], "textures": [{"source": 0}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1, "TEXCOORD_1": 2},
+        "material": 0}]}]}).encode()
+text += b" " * (-len(text) % 4)
+open(sys.argv[1], "wb").write(struct.pack("<IIIII", 0x46546C67, 2, 20 + len(text), len(text), 0x4E4F534A) + text)
+' "$export_dir/Grooms/Hair_Test/Hair_Test_LOD0.glb"
+magick "$work/pixel.png" "$export_dir/Grooms/Hair_Test/Hair_Test_CardsAtlas_Attribute.tga"
+grooms() { # grooms <the card level's mesh>
+	cat >"$export_dir/Grooms/GroomManifest.json" <<EOF
+{"grooms": [
+ {"asset": "/Game/Grooms/Hair_Test.Hair_Test", "materials": [],
+  "cards": [{"level": 0, "mesh": "$1", "layout": "LAYOUT2",
+   "textures": ["Hair_Test/Hair_Test_CardsAtlas_Tangent.tga", "Hair_Test/Hair_Test_CardsAtlas_Attribute.tga", null]}],
+  "components": [{"materials": [{"slot": "MI_Hair", "scalars": {"hairMelanin": 0.967, "hairRedness": 0.514}}]}]},
+ {"asset": "/Game/Grooms/Lashes_Test.Lashes_Test", "cards": [], "materials": []}]}
+EOF
+}
+grooms Hair_Test/Hair_Test_LOD0.glb
+run "$export_dir" "$work/out-grooms"
+groom_imported() {
+	local out=$work/out-grooms
+	grep -q 'value: \[0.0131, 0.002903, 0.000168, 1\]' "$out/materials/characters/test/test-hair-test.material.yaml" &&
+		grep -q 'uvSets: \[unique, root\]' "$out/models/characters/test/test-hair-test.glb.yaml" &&
+		grep -q '"materials":\[{"name":"test-hair-test"}\]' "$out/models/characters/test/test-hair-test.glb" &&
+		! grep -q '"images"' "$out/models/characters/test/test-hair-test.glb" &&
+		[[ -f $out/textures/characters/test/test-hair-test-color.png && ! -e $out/models/characters/test/test-lashes-test.glb ]] &&
+		grep -q 'groom lashes-test not imported: it has no cards' "$work/log"
+}
+check "a groom's cards are imported and one with none skipped" groom_imported
+grooms ../body.dna
+groom_refused() { ! run "$export_dir" "$work/out-groom-refused" && [[ ! -e $work/out-groom-refused ]]; }
+check "a groom's mesh outside Grooms is refused" groom_refused
 exit $((failures > 0))

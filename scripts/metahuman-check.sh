@@ -4,7 +4,8 @@
 # MetaHuman export, from outside the repository, imported by scripts/import-metahuman.sh into a copy of
 # the test content, cooked by jettison_cook and drawn by render_test on lavapipe under Xvfb
 # (scripts/capture.sh): whole at rest, its face at rest, its face with a shape weighed, and its face
-# driven by a clip of its rig's controls (J81, "RigLogic in the engine"). No MetaHuman is committed; the
+# driven by a clip of its rig's controls (J81, "RigLogic in the engine"), its grooms' cards beside it (J59b,
+# "J59b. A MetaHuman's card hair"). No MetaHuman is committed; the
 # frames and the cook's log go to the output directory.
 #
 #   scripts/metahuman-check.sh [--no-build] <export-dir> <out-dir>
@@ -86,6 +87,13 @@ EOF
 # The same, the MetaHuman playing the clip.
 sed 's|^      model: .*|&\n    animation:\n      clip: talk|' "$work/source/scene/metahuman.yaml" \
 	>"$work/source/scene/metahuman-clip.yaml"
+# The grooms the import made models of (J59b), at the origin as the head is, in both scenes.
+for groom in "$work/source/models/characters/$name/$name"-*.glb; do
+	[ -e "$groom" ] || continue
+	groom="$(basename "$groom" .glb)"
+	printf '  - id: %s\n    mesh:\n      model: models/characters/%s/%s.glb\n' "$groom" "$name" "$groom" |
+		tee -a "$work/source/scene/metahuman.yaml" >>"$work/source/scene/metahuman-clip.yaml"
+done
 start="$(date +%s.%N)"
 "$build_dir/source/tools/cook/jettison_cook" "$work/source" "$work/content" >"$out/cook.log" 2>&1 ||
 	{ tail -n 20 "$out/cook.log" >&2; echo "metahuman-check: the cook refused it (log: $out/cook.log)" >&2; exit 1; }

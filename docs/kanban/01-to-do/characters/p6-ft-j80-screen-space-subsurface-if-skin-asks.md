@@ -33,12 +33,14 @@ MetaHuman's.
 export](../../../characters.md#a-metahuman-from-its-dna)), so her material can take them in place of
 the test
 content's radii now, and `head.srmfAlpha: fuzz` was read off her head material's graph, which
-confirms J76's reading. Left: two close-ups of her in Unreal from one camera (three-quarter, an ear
-in
-frame), only the light moving: a key light in front of her and to her left, about 45° to the side
-and a little above, then a backlight behind her head, facing the camera. One directional light,
-the HDRI, sky and fog off, fixed exposure, her reference pose; recorded with each, the light's
-angle, colour and intensity and the camera's field of view and distance from the head, so the
-engine's frames match them, to decide whether J80 is built. The three shots in
-`betty/Reference` (front, three-quarter, profile) are under the editor's default preview lighting:
-a likeness and skin-tone check, not the lit comparison.
+confirms J76's reading. The two close-ups came on 2026-12-06, in
+`betty/Reference`: `face-lit-quarter-profile.png`, the key light in front of her and to her left,
+and `face-lit-rear.png`, the backlight, from one three-quarter camera with her ear in frame. In the
+backlight her ear glows red through the stray hair: the transmission that pre-integrated skin
+lacks, its known weakness ([expected issues](../../../characters.md#expected-issues)), which a transmission term may answer
+more cheaply than this pass. In the key light her skin shows no scattering that pre-integrated skin
+plainly cannot give. Left: for each shot, the light's kind (the floor's pool of light suggests a
+spot rather than a directional), its direction, colour and intensity, the camera's field of view
+and distance from the head, and the exposure, so the engine's frames match them. The lit floor
+lights her face from below in the backlight shot: the shots retaken with the floor black (the user's
+proposal, 2026-12-06) leave the one light alone on her, which the engine's frames can match.
