@@ -377,9 +377,17 @@ vec3 ShadeSurfaceSunlit(
 			shadowNormal = -normal;
 		else if ((lobes.mask & (kLobeSkin | kLobeHair)) != 0u && sunNDotL < 0.0)
 			shadowNormal = normal - 2.0 * sunNDotL * frame.sunDirection.xyz;
-		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
-		            frame.sunColorIntensity.rgb * sunlight *
-		            (frame.sunColorIntensity.a * SunShadow(renderPosition, shadowNormal, depth));
+		float sunShadow = SunShadow(renderPosition, shadowNormal, depth);
+		// Hair shadowed by hair still has the light scattered through the strands between
+		// (HairScatteringShadowed).
+		if ((lobes.mask & kLobeHair) != 0u)
+			radiance += HairScatteringShadowed(
+			                surface, lobes, toViewer, frame.sunDirection.xyz, sunShadow) *
+			            frame.sunColorIntensity.rgb * sunlight * frame.sunColorIntensity.a;
+		else
+			radiance +=
+			    EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
+			    frame.sunColorIntensity.rgb * sunlight * (frame.sunColorIntensity.a * sunShadow);
 		vec3 through = SkinThrough(surface, lobes, normal, frame.sunDirection.xyz);
 		if (any(greaterThan(through, vec3(0.0))))
 			radiance += through * frame.sunColorIntensity.rgb * sunlight *

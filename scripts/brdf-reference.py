@@ -308,8 +308,8 @@ print("env-base", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradia
 print("env-base-transmission", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradiance,
                                         prefiltered,0.7,0.9,t=0.6,transmitted=[0.2,0.5,0.3]))
 # --- J59b: hair. Marschner et al.'s fibre (2003) with Karis's real-time fits (2016): R, TT and TRT,
-# each a Gaussian in the half angle along the fibre times a lobe round it, and Kajiya and Kay's diffuse for the
-# light among the strands, per unit of the light's irradiance, with no n.l.
+# each a Gaussian in the half angle along the fibre times a lobe round it, and Kajiya and Kay's diffuse
+# for the light among the strands, per unit of the light's irradiance, with no n.l.
 HAIR_IOR=1.55; HAIR_TILT=0.07; HAIR_MIN_ROUGH=0.15
 def hair_gauss(w,x): return math.exp(-0.5*x*x/(w*w))/(math.sqrt(2*math.pi)*w)
 def hair_fresnel(c): f0=ior_f0(HAIR_IOR); return f0+(1-f0)*schlick_w(c)
@@ -329,7 +329,12 @@ def hair(colour, rough, t, v, l, spec=1.0, backlit=1.0, scatter=1.0):
     ftrt=hair_fresnel(cd/2)
     trtw=hair_gauss(2*w,th-1.5*HAIR_TILT)*(1-ftrt)**2*ftrt*math.exp(17*cphi-16.78)
     kk=math.sqrt(max(0,1-sl*sl))*scatter/math.pi
-    return [r+(c**(math.sqrt(max(0,1-h2*a*a))/(2*cd)))*ttw+(c**(0.8/cd))*trtw+c*kk for c in colour]
+    # Among the strands: the colour by the side the light is on, the hair's from the viewer's, a
+    # fibre's (its square root) from behind the strand (Zinke et al.'s dual scattering, 2008).
+    va_len=math.sqrt(dot(va,va)); facing=[x/va_len for x in va] if va_len>1e-4 else v
+    behind=max(0,min(1,-dot(facing,l)))
+    return [r+(c**(math.sqrt(max(0,1-h2*a*a))/(2*cd)))*ttw+(c**(0.8/cd))*trtw
+            +mix(c,math.sqrt(c),behind)*kk for c in colour]
 hair_t=[0,1,0]; hair_v=norm([0.2,0.1,1]); hair_c=[0.5,0.3,0.1]
 for name,hl in [("front",[0.3,0.5,0.8]),("behind",[-0.1,0.3,-1]),("side",[1,-0.2,0.1])]:
     print("hair", name, hair(hair_c,0.4,hair_t,hair_v,norm(hl)))

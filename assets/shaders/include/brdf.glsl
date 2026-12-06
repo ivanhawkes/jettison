@@ -752,11 +752,18 @@ float HairFresnel(float cosine)
 	return f0 + (1.0f - f0) * FresnelWeight(cosine);
 }
 
-// What a fibre along t sends towards v of a light along l, per unit of the light's irradiance, by
-// colour: R + TT + TRT, and the light scattered among the strands. The surface's base colour is the
-// hair's colour (Chiang et al.'s, from its melanin), which TT and TRT are tinted by as through the
-// fibre; its roughness widens the lobes.
-vec3 HairScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
+// What light keeps of its colour through one fibre, about TT's at normal incidence: the square root of
+// the hair's colour, which, for dark hair, is far brighter than the colour itself.
+vec3 HairThroughFibre(Surface surface)
+{
+	return sqrt(clamp(surface.baseColor, vec3(0.0f), vec3(1.0f)));
+}
+
+// What a fibre along t sends towards v of a light along l by the three paths, per unit of the light's
+// irradiance, by colour: R + TT + TRT. The surface's base colour is the hair's colour (Chiang et al.'s,
+// from its melanin), which TT and TRT are tinted by as through the fibre; its roughness widens the
+// lobes.
+vec3 HairSingleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 {
 	vec3 t = lobes.hairTangent;
 	float sinLight = clamp(dot(t, l), -1.0f, 1.0f);
@@ -804,10 +811,41 @@ vec3 HairScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	scattering = scattering + throughTrt * (longitudinalTrt * (1.0f - fresnelTrt) *
 	                                        (1.0f - fresnelTrt) * fresnelTrt * spreadTrt);
 
-	// Among the strands: Kajiya and Kay's diffuse, the sine of the light's angle to the fibre, of the
-	// hair's colour, which is what its light scattered many times through the fibres comes to.
+	return scattering;
+}
+
+// The light scattered among the strands, after Zinke et al.'s dual scattering (2008): Kajiya and Kay's
+// diffuse, the sine of the light's angle to the fibre, of a colour by the side the light comes from.
+// From the viewer's side of the strand it comes back after many passes, the hair's colour (Chiang et
+// al.'s albedo of a mass of fibres); from behind the strand it comes through, forward, each pass about
+// a fibre's (HairThroughFibre), so dark hair glows its own hue with a light behind it.
+vec3 HairMultipleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
+{
+	vec3 t = lobes.hairTangent;
+	float sinLight = clamp(dot(t, l), -1.0f, 1.0f);
+	vec3 across = v - t * dot(t, v);
+	vec3 facing = dot(across, across) > 1e-8f ? normalize(across) : v;
+	float behind = clamp(-dot(facing, l), 0.0f, 1.0f);
+	vec3 colour =
+	    mix(clamp(surface.baseColor, vec3(0.0f), vec3(1.0f)), HairThroughFibre(surface), behind);
 	float kajiya = sqrt(max(1.0f - sinLight * sinLight, 0.0f));
-	return scattering + colour * (lobes.hairScatter * kajiya / kPi);
+	return colour * (lobes.hairScatter * kajiya / kPi);
+}
+
+// Both, for a light the shadow maps let the share shadow of through: the three paths shadowed so, and
+// the light scattered among the strands with, besides, a fibre's of what they stop, since what casts a
+// shadow on hair is mostly hair, whose strands the maps cut out whole.
+vec3 HairScatteringShadowed(Surface surface, Lobes lobes, vec3 v, vec3 l, float shadow)
+{
+	vec3 leak = vec3(shadow) + (1.0f - shadow) * HairThroughFibre(surface);
+	return HairSingleScattering(surface, lobes, v, l) * shadow +
+	       HairMultipleScattering(surface, lobes, v, l) * leak;
+}
+
+// Both: what a fibre sends towards v of a light along l.
+vec3 HairScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
+{
+	return HairSingleScattering(surface, lobes, v, l) + HairMultipleScattering(surface, lobes, v, l);
 }
 
 #endif

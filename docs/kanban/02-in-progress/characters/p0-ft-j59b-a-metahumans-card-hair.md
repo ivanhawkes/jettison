@@ -55,13 +55,17 @@ is near black with highlights along the strands, as Unreal's thumbnail of her; 0
 opaque pass with her face filling the frame. **Varied strand by strand** (2026-12-06): the import
 bakes each strand's colour and roughness from the `Attribute` atlas's seed and `MI_Hair`'s
 `MelaninVariationFine` and `RoughnessVariation`, and its occlusion from its depth, into the cards'
-colour and orm maps ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
+colour and orm maps ([grooms](../../../characters.md#a-metahuman-from-its-dna)). **Scattered through
+the hair** (2026-12-06): light among the strands takes a fibre's colour from behind them, and the
+sun's shadow leaves it a fibre's share ([hair](../../../rendering.md#hair)); her backlit hair glows
+faintly red inside, its rim still R's white. Her hair's orm map loses the 5060 Ti about half the
+time ([J106](../../01-to-do/rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)).
 
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-light scattered through the hair (the red glow under the backlight, where ours shows R's white) and
-the hair's sky light; the hair shadowing itself, which likely narrows Unreal's backlit rim; coverage
-dithered under temporal AA (J59d).
+hair shadowing itself, which likely narrows Unreal's backlit rim to its outermost strands and leaves
+the scattered glow; the average scattering's table for the hair's sky light; coverage dithered under
+temporal AA (J59d).

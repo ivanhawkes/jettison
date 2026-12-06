@@ -770,7 +770,11 @@ frame's width on the 5060 Ti (the sun alone), the variant costs 0.014 ms of the 
 R, the white reflection off the surface, peaking towards the root; TT, through the fibre, bright with a
 light behind it; TRT, a second, tinted highlight, towards the tip; each a Gaussian in the half angle
 along the fibre, widened by the roughness, times a lobe round it, and no n.l; and Kajiya and Kay's
-diffuse for the light scattered among the strands. The base colour is the hair's, which TT and TRT are
+diffuse for the light scattered among the strands (`HairMultipleScattering`), after Zinke et al.'s
+dual scattering (2008): from the viewer's side of the strand the hair's colour, which is a mass of
+fibres' albedo, and from behind it a fibre's, the colour's square root, so dark hair glows its own hue
+with a light behind it. The sun's shadow, which the cascades cast from strands cut out whole, leaves
+the scattered light a fibre's share of what it stops (`HairScatteringShadowed`). The base colour is the hair's, which TT and TRT are
 tinted by through the fibre. Its parameter `hair` holds R's and TT's strengths, 1 as a fibre gives
 them, and the share of the light among the strands; its slot `hairTangent` the strands' directions in
 the card's tangent space, root to tip, as Unreal's card atlases hold them, up the texture without one.

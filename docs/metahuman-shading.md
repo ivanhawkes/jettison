@@ -217,7 +217,9 @@ it does not glow when backlit, and every strand is the same colour. In order:
    and roughness, by `MelaninVariationFine` and `RoughnessVariation`, and its occlusion by depth into
    the cards' colour and orm maps ([grooms](characters.md#a-metahuman-from-its-dna)); Betty's ombré is
    off, and the coarse variation, by clump, needs an atlas that holds clumps.
-3. **Local scattering and the hair's indirect light**: a table of average scattering (made once, as
+3. **Local scattering and the hair's indirect light** (the scattered light's colour by side and its
+   leak past the shadow built 2026-12-06, [hair](rendering.md#hair); a glow inside Betty's backlit
+   hair, faint beside R's rim, which waits on 5): a table of average scattering (made once, as
    the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
    reflection.
 4. **Coverage**: the dither under temporal AA (J59d, with J49) in place of alpha to coverage, and

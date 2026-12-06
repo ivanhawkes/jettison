@@ -840,7 +840,7 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 		CHECK(scattered.z == Approx(expected.z).epsilon(1e-4));
 	};
 	check({0.3f, 0.5f, 0.8f}, {0.1776299, 0.1094767, 0.0394455});
-	check({-0.1f, 0.3f, -1.0f}, {0.4699161, 0.3378283, 0.1736915});
+	check({-0.1f, 0.3f, -1.0f}, {0.5301577, 0.4098838, 0.2365861});
 	check({1.0f, -0.2f, 0.1f}, {0.1822272, 0.1192760, 0.0560263});
 
 	// The surface's lobes give way to the fibre's: the principled evaluation is hair's alone.
@@ -861,6 +861,17 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 	    black, reflection, head, glm::vec3{0.0f, std::sin(0.14f), std::cos(0.14f)});
 	CHECK(rootward.x == Approx(0.0289985).epsilon(1e-4));
 	CHECK(tipward.x == Approx(0.0197752).epsilon(1e-4));
+
+	// Among the strands, a light straight behind the strand comes through it a fibre's
+	// colour, the square root of the hair's; one on the viewer's side comes back the hair's own.
+	const glm::vec3 through = Glsl::HairMultipleScattering(surface, lobes, head, -head);
+	const glm::vec3 back = Glsl::HairMultipleScattering(surface, lobes, head, head);
+	for (int channel = 0; channel < 3; ++channel)
+	{
+		CHECK(through[channel] == Approx(std::sqrt(surface.baseColor[channel]) / glm::pi<float>()));
+		CHECK(back[channel] == Approx(surface.baseColor[channel] / glm::pi<float>()));
+	}
+	CHECK(Glsl::HairThroughFibre(surface).x == Approx(std::sqrt(0.5f)));
 
 	// A black fibre with no reflection and nothing scattered among the strands sends nothing back.
 	reflection.hairSpecular = 0.0f;
