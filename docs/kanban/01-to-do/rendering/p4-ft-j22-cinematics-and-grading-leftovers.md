@@ -29,6 +29,10 @@ What cinematics and grading still lack.
   tree, and matched in the next three runs, the view alone and the full set: again the first run
   after a build. A third time on 2026-12-06's gate, the first full run after `mesh.frag` changed, 3
   pixels again, then matched in three runs of the view alone, which overwrote that run's frame and diff.
+  A fourth on 2026-12-06's gate after J109, which changed only the network code, so again the first
+  full run after a rebuild relinked `render_test`, not after a shader change: 3 pixels, within a
+  258 by 34 box at (501, 313) of the 960 by 540 frame; the next full gate matched. That run's frame
+  and diff are kept in `build/flakes/depth-of-field-2026-12-06-fourth/` of the primary checkout.
   It stays in
   the
   gate so the next difference can be caught: keep that run's frame, diff and log
