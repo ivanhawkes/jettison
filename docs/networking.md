@@ -153,14 +153,15 @@ offer, the packed message, the delta and the acknowledgement. Neither end sends 
 of one of those kinds (`Send` returns false), and a server closes a session that does
 (`BadMessage`). Changing any of this breaks every client of an earlier build.
 
-A message of 512 bytes or more, its kind included, goes packed when that shortens it: the engine's
-`Packed` kind, whose body is the kind of the message it holds, then a zstd frame (level 1, its
+A message from the server of 512 bytes or more, its kind included, goes packed when that shortens
+it: the engine's `Packed` kind, whose body is the kind of the message it holds, then a zstd frame (level 1, its
 content size declared, no checksum, since the seal proves every byte) of that message's body. A
 snapshot's step goes inside the frame. The receiver reads the declared size first and refuses a frame
 that declares none, more than `maxMessageBytes` less its kind, or does not expand to exactly what it
-declared, before allocating past the limit; a server closes the session (`BadMessage`) and a client
-drops the packet. A packed message holding another is refused, and a hello is never packed, so no
-credential is compressed beside what another could choose. On Manifest's views level 1 is 12 times
+declared, before allocating past the limit, and drops the packet. A packed message holding another is
+refused. A client's messages go as they are, and the server closes a session that sends a packed one
+(`BadMessage`, as for any engine kind): otherwise a few dozen bytes could have the server expand and
+queue the limit's worth, 256 times a session. So no credential is ever compressed either. On Manifest's views level 1 is 12 times
 smaller at 1.4 GB/s, within 2% of level 3; level 19 is 17% smaller at 2 MB/s
 ([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md),
 measured 2026-12-06).

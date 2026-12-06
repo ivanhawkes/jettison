@@ -439,8 +439,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   frame. Level 1 because on Manifest's views it is within 2% of level 3 at 1.4 GB/s, where level 19
   saves 17% more at 2 MB/s. The receiver trusts no size it has not bounded: the frame's declared size
   is checked against the limit before anything is allocated. Both ends are one build, so nothing is
-  negotiated at the handshake. The hello is never packed, so no secret is compressed beside text
-  another chose. [Networking](networking.md#the-wire)
+  negotiated at the handshake. Only the server packs: a client's packed message would let a few
+  dozen bytes make the server expand and queue the limit's worth in each of a session's 256 places,
+  so the server closes a session that sends one; and no secret is compressed beside text another
+  chose. [Networking](networking.md#the-wire)
 - **A snapshot is a zstd frame against the view the client last acknowledged** (2026-12-06, J109).
   zstd with the baseline's bytes as its prefix needs no diffing of a game's own and knows nothing of
   its views: on Manifest's it is 37 to 65 bytes a view where the whole packs to 8 to 13 KB. The

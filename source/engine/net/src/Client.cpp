@@ -295,10 +295,9 @@ bool Client::Send(Channel channel, MessageKind kind, std::span<const std::byte> 
 {
 	if (m_pImpl->state != Impl::State::Admitted || kind >= kFirstEngineKind)
 		return false;
-	const std::size_t limit = m_pImpl->config.limits.maxMessageBytes;
-	const std::optional<Wire::Received> packed = m_pImpl->packer.Pack(kind, body, limit);
+	// Sent as it is: the server expands nothing a client sends (Server.cpp's Take).
 	ENetPacket *pPacket =
-	    packed ? Wire::MakePacket(*m_pImpl->keys, channel, packed->kind, packed->body, limit) : nullptr;
+	    Wire::MakePacket(*m_pImpl->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
 	return pPacket != nullptr &&
 	       Wire::SendPacket(m_pImpl->pPeer, channel, pPacket, {&m_pImpl->traffic});
 }

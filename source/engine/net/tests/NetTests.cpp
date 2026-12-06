@@ -505,7 +505,7 @@ TEST_CASE("a message packed expands to itself, and one packed wrongly or past th
 }
 
 
-TEST_CASE("a long view and a long message go packed, arrive whole, and cost their packed bytes")
+TEST_CASE("a long view and a long message go packed to the client, and a client's go as they are")
 {
 	Fixture fixture;
 	Client client{fixture.Config()};
@@ -542,7 +542,7 @@ TEST_CASE("a long view and a long message go packed, arrive whole, and cost thei
 	const Traffic after = *fixture.pServer->SessionTraffic(session);
 	CHECK((after.sent[unreliable].bytes - before.sent[unreliable].bytes) * 10 < view.size());
 	CHECK((after.sent[reliable].bytes - before.sent[reliable].bytes) * 10 < view.size());
-	CHECK((after.received[reliable].bytes - before.received[reliable].bytes) * 10 < view.size());
+	CHECK(after.received[reliable].bytes - before.received[reliable].bytes > view.size());
 }
 
 
@@ -829,6 +829,79 @@ TEST_CASE("a hello recorded on one connection does not open on another")
 	CHECK(welcomed);
 	CHECK(*replayClosed == static_cast<enet_uint32>(Reason::KeyMismatch));
 	CHECK(fixture.actors.size() == 1);
+	enet_host_destroy(pHost);
+}
+
+
+// A client's packed message would have the server expand and queue the limit's worth for a few bytes.
+TEST_CASE("a session that sends a packed message is closed, and nothing of it is queued")
+{
+	Fixture fixture;
+	REQUIRE(enet_initialize() == 0);
+	ENetHost *pHost = enet_host_create(nullptr, 1, 2, 0, 0);
+	REQUIRE(pHost != nullptr);
+	ENetAddress address{};
+	REQUIRE(enet_address_set_host_ip(&address, "127.0.0.1") == 0);
+	address.port = fixture.pServer->Port();
+	const std::optional<Seal::Key> serverKey = Seal::ParseKey(fixture.key.publicKey);
+	REQUIRE(serverKey);
+	const Seal::KeyPair ephemeral;
+	std::optional<Seal::Keys> keys;
+	std::optional<enet_uint32> closed;
+	ENetPeer *pPeer = enet_host_connect(pHost, &address, 2, 0);
+	Wire::Packer packer;
+	const std::vector<std::byte> large(Limits{}.maxMessageBytes - Wire::kKindBytes);
+
+	const auto take = [&](const ENetEvent &event)
+	{
+		if (!keys)
+		{
+			const std::optional<Wire::Offer> offer = Wire::ReadOffer(*event.packet);
+			REQUIRE(offer);
+			keys = Seal::Keys::ForClient(ephemeral, *serverKey, offer->key);
+			REQUIRE(keys);
+			REQUIRE(keys->Open(Channel::Reliable, offer->proof));
+			REQUIRE(
+			    enet_peer_send(
+			        pPeer, 0,
+			        Wire::MakePacket(
+			            *keys, Channel::Reliable, static_cast<MessageKind>(Wire::EngineKind::Hello),
+			            Wire::EncodeHello({"test", 3, Bytes("good")}), Limits{}.maxMessageBytes)) == 0);
+			return;
+		}
+
+		// Welcomed: a few dozen bytes that would expand to the limit.
+		const Wire::Received packed = *packer.Pack(7, large, Limits{}.maxMessageBytes);
+		REQUIRE(packed.kind == static_cast<MessageKind>(Wire::EngineKind::Packed));
+		REQUIRE(packed.body.size() < 100);
+		REQUIRE(
+		    enet_peer_send(
+		        pPeer, 0,
+		        Wire::MakePacket(
+		            *keys, Channel::Reliable, packed.kind, packed.body, Limits{}.maxMessageBytes)) ==
+		    0);
+	};
+	fixture.Until(
+	    [&]
+	    {
+		    ENetEvent event{};
+		    while (enet_host_service(pHost, &event, 0) > 0)
+		    {
+			    if (event.type == ENET_EVENT_TYPE_CONNECT)
+				    enet_peer_send(event.peer, 0, Wire::MakeOffer(ephemeral.publicKey));
+			    if (event.type == ENET_EVENT_TYPE_RECEIVE)
+			    {
+				    take(event);
+				    enet_packet_destroy(event.packet);
+			    }
+			    if (event.type == ENET_EVENT_TYPE_DISCONNECT)
+				    closed = event.data;
+		    }
+		    return closed.has_value();
+	    },
+	    {});
+	CHECK(*closed == static_cast<enet_uint32>(Reason::BadMessage));
+	CHECK(std::ranges::count(fixture.serverEvents, ServerEvent::Type::Closed, &ServerEvent::type) == 1);
 	enet_host_destroy(pHost);
 }
 

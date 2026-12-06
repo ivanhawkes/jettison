@@ -191,11 +191,9 @@ struct Server::Impl
 		    Wire::Open(*session.keys, *channel, *event.packet);
 		if (!message)
 			return Close(session, session.admitted ? Reason::BadMessage : Reason::KeyMismatch, &events);
-		std::optional<Wire::Received> received = Wire::ReadMessage(*message);
-
-		// Only an admitted session's messages may be packed: the hello is read as it came.
-		if (received && session.admitted)
-			received = packer.Unpack(*received, config.limits.maxMessageBytes);
+		// A client's messages are never packed: a Packed one, an engine kind, is closed below, so a
+		// short message cannot make the server expand and queue the limit's worth.
+		const std::optional<Wire::Received> received = Wire::ReadMessage(*message);
 		if (!received)
 			return Close(session, Reason::BadMessage, &events);
 
