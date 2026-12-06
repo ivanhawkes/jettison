@@ -554,7 +554,9 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
   playing a clip of its controls (the jaw half open, the brows raised, the mouth's corners up and the
-  left eye shut), its grooms' cards beside it ([J59b](#j59b-a-metahumans-card-hair)), on lavapipe;
+  left eye shut), its grooms' cards beside it ([J59b](#j59b-a-metahumans-card-hair)), and the two views
+  `source/tools/unreal/capture-comparison.py` renders in Unreal
+  ([comparing with Unreal](metahuman-shading.md#comparing-with-unreal)), on lavapipe;
   nothing of it is committed.
 - **Grooms.** Where `export-grooms.py` wrote `Grooms/GroomManifest.json` into the export, the import
   makes each groom with cards a model, `<name>-<groom>.glb` (`Hair_S_UpdoBuns` is `hair-s-updobuns`),

@@ -115,3 +115,57 @@ echo "metahuman-check: jaw_open changes $(magick compare -metric AE "$out/face.p
 scripts/capture.sh --no-build "$out/face-clip.png" --content "$work/content" --scene "$clip_scene"
 echo "metahuman-check: the clip of controls changes $(magick compare -metric AE "$out/face.png" \
 	"$out/face-clip.png" /dev/null 2>&1 | cut -d' ' -f1) pixels of the face"
+
+# The views source/tools/unreal/capture-comparison.py renders in Unreal, to compare with its frames
+# (docs/metahuman-shading.md, "Comparing with Unreal"): placed from the midpoint of her eyes, read from
+# the cooked model's FACIAL_L_Eye and FACIAL_R_Eye, the camera 0.72 m in front, 5 cm to her right and 2 cm
+# down, looking straight back, 21.62 degrees high; the sun of 8.6, from her right and front at 45 degrees
+# level (key) or from straight behind her (back); no sky. Keep the numbers as that script's.
+eyes="$(python3 -I - "$work/content/$model" <<'EOF'
+import json, struct, sys
+import numpy as np
+data = open(sys.argv[1], "rb").read()
+gltf = json.loads(data[20:20 + struct.unpack_from("<I", data, 12)[0]])
+nodes = gltf["nodes"]
+parent = {child: i for i, node in enumerate(nodes) for child in node.get("children", [])}
+def local(node):
+    x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+    rotation = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                         [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                         [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    matrix = np.eye(4)
+    matrix[:3, :3] = rotation * np.array(node.get("scale", [1, 1, 1]))
+    matrix[:3, 3] = node.get("translation", [0, 0, 0])
+    return matrix
+def world(i):
+    matrix = local(nodes[i])
+    while i in parent:
+        i = parent[i]
+        matrix = local(nodes[i]) @ matrix
+    return matrix[:3, 3]
+index = {node.get("name"): i for i, node in enumerate(nodes)}
+print(*((world(index["FACIAL_L_Eye"]) + world(index["FACIAL_R_Eye"])) / 2))
+EOF
+)" || { echo "metahuman-check: no eye joints in $model" >&2; exit 1; }
+read -r eye_x eye_y eye_z <<<"$eyes"
+for view in key back; do
+	case $view in
+	key) sun="[-7.07e10, 0, 7.07e10]" ;;
+	back) sun="[0, 0, -1.0e11]" ;;
+	esac
+	{
+		printf 'version: 3\nentities:\n  - id: sun\n    transform:\n      translation: %s\n' "$sun"
+		printf '    sun:\n      color: [1, 1, 1]\n      intensity: 8.6\n'
+		printf '  - id: metahuman\n    mesh:\n      model: %s\n' "$model"
+		awk -v x="$eye_x" -v y="$eye_y" -v z="$eye_z" 'BEGIN {
+			printf "  - id: camera\n    camera:\n      position: [%.4f, %.4f, %.4f]\n", x - 0.05, y - 0.02, z + 0.72
+			printf "      rotation: [0, 0, 0]\n      fov: 21.62\n      near: 0.02\n      active: true\n" }'
+		for groom in "$work/content/models/characters/$name/$name"-*.glb; do
+			[ -e "$groom" ] || continue
+			groom="$(basename "$groom" .glb)"
+			printf '  - id: %s\n    mesh:\n      model: models/characters/%s/%s.glb\n' "$groom" "$name" "$groom"
+		done
+	} >"$work/content/scene/compare-$view.yaml"
+	scripts/capture.sh --no-build --window 1920x1080 "$out/compare-$view.png" --content "$work/content" \
+		--scene "$work/content/scene/compare-$view.yaml"
+done

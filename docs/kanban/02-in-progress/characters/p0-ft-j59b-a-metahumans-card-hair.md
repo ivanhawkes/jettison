@@ -80,5 +80,7 @@ The meshlet path for alpha-tested materials is not asked for: geometry was not t
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
 red just inside the backlit rim, where Unreal's frame glows and ours is white, TT's alone there in
-Unreal; the brows' grey sheen under the key, which wants both engines lit alike to judge; the average scattering's table
+Unreal; the brows' grey sheen under the key; both judged on the same views from each engine
+([comparing with Unreal](../../../metahuman-shading.md#comparing-with-unreal), the Unreal side run by
+the user); the average scattering's table
 for the hair's sky light; coverage dithered under temporal AA (J59d).

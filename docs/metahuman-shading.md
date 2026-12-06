@@ -245,6 +245,32 @@ it does not glow when backlit, and every strand is the same colour. In order:
    so the shadow is a strand's whole or none; a deep opacity map, transmittance by depth into the
    hair, would soften it, if that proves needed.
 
+## Comparing with Unreal
+
+The reference frames are screenshots through Krita under Unreal's own lighting, which the scenes here
+only approximate, so a difference in the hair can be the light's. `source/tools/unreal/capture-comparison.py`,
+run in Unreal's editor, and `scripts/metahuman-check.sh`'s `compare-key` and `compare-back` render the
+same views in each engine:
+
+- **Placed from her eyes:** the midpoint of `FACIAL_L_Eye` and `FACIAL_R_Eye`, her right from her
+  left eye to her right, level, and forward on the side of the head her eyes are on, so neither assumes
+  the other's axes. The camera 0.72 m in front, 5 cm to her right and 2 cm down, looking straight back,
+  21.62 degrees high, 1920 × 1080.
+- **One light:** 8.6 lux, white, from her right and front at 45 degrees, level (key), or from straight
+  behind her (back); no sky, Unreal's in a level of its own (`/Game/JettisonCompare`).
+- **One exposure:** Unreal's manual exposure with the physical camera off divides by its white point,
+  1 at the default lens attenuation of 0.78 (`PostProcessEyeAdaptation.cpp`); the bias that cancels it
+  leaves a pixel its value, as our exposure of 1 does. Its tone curve, blue correction, gamut expansion,
+  bloom, local exposure, global illumination and reflections are off, so what differs is the shading;
+  our PBR Neutral tonemap is the identity below its shoulder.
+- **Her hair as cards, then strands:** `r.HairStrands.UseCardsInsteadOfStrands`, so the cards are
+  compared with ours and the strands show what cards are standing in for.
+
+The frames go to `<root>/<name>/Reference/compare/unreal-<view>-<cards|strands>.png` and
+metahuman-check's output directory. Under that key light our brows show R's neutral sheen across cards
+whose strands run across the light, on lavapipe and the GPU alike; whether Unreal's do is what the pair
+will tell.
+
 ## Strands: how hard, and what they cost
 
 ### Unreal's pipeline
