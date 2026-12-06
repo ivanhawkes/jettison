@@ -30,7 +30,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 ### Where the effects sit in the frame
 
 The diagram shows this document's passes in frame order. The whole pass list, why a pass the frame
-does not need stays in the plan, and when the depth prepass runs are in
+does not need stays in the plan, and the depth prepass are in
 [the frame](rendering.md#the-frame).
 
 ```mermaid

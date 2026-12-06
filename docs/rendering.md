@@ -89,7 +89,7 @@ flowchart TD
     cpu["CPU: collect, cull, batch,<br/>fit cascades, list lights"]
     deform["deform"]
     shadows["sun-shadows"]
-    prepass["depth-prepass<br/>(when needed)"]
+    prepass["depth-prepass"]
     reset["cluster-reset"]
     bounds["cluster-bounds<br/>(when stale)"]
     lights["cluster-lights"]
@@ -116,7 +116,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them.
 4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
-   IDs. It runs only when a frame needs it (below); otherwise the opaque pass clears the depth.
+   IDs, every frame ([the depth prepass](#the-depth-prepass)).
 5. **`cluster-reset`** (transfer). Zeroes the light index list's allocator.
 6. **`cluster-bounds`** (compute, `cluster_bounds`). Each cluster's view-space bounds, rebuilt only
    in a frame whose projection, viewport or cluster range changed; the buffer keeps its contents.
@@ -156,10 +156,18 @@ The tonemapper is Khronos PBR Neutral (`assets/shaders/include/tonemap.glsl`). A
 white light of intensity one shows as authored, and highlights compress towards white without
 changing hue.
 
-**The depth prepass** costs more than it saves as a prepass alone, because the batches are already
-front to back (measured 2026-11-11, [decided](decisions.md#rendering)). It runs in a frame where
-ambient occlusion is on, an outline is in view, or `IRenderer::SetDepthPrepass(true)` (the
-`--depth-prepass` argument) asks for it.
+<a id="the-depth-prepass"></a>**The depth prepass** runs every frame
+([decided](decisions.md#rendering)), and the opaque pass draws where it laid the depth: each
+material's pipeline tests its depth for equal and writes none, an alpha-tested one's with its masked
+variant off and no alpha to coverage, cut out by the prepass's depth alone, and with specialisation
+constant 1 (`kDepthLaidConstant`) set, so `mesh.frag`, `planet.frag` and `unlit.frag` skip their
+fade's discard, which the prepass made already (`MaterialCache::Pipelines`). With no discard and no
+coverage of its own, the depth and stencil tests run before the fragment stage, and a surface hidden
+behind another is not shaded. On the 5060 Ti at 1920 × 1080 (2026-12-06), with ambient occlusion
+off, the frame went from 2.26 to 2.04 ms in the meshlet benchmark, 0.80 to 0.68 ms in `kit`, 0.64
+ms either way in `main`, and, Betty's face filling the frame, 3.13 to 2.03 ms, her hair's cards no
+longer shaded behind one another
+([J59b](kanban/02-in-progress/characters/p0-ft-j59b-a-metahumans-card-hair.md)).
 
 ### Collecting and culling
 
@@ -442,8 +450,7 @@ smooths, not a smear, and an alpha flat across the pixel covered whole where it 
 and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
 cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
 in its place. The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
-computes the same coverage, `precise`, so the two passes cover the same samples (the
-`hair-cards-prepass` view equals `hair-cards` to the byte, as it did on the 5060 Ti), and the
+computes its coverage, `precise`, which the opaque pass is then cut out by, and the
 cascades by `shadow_depth_masked`, which draws where the coverage is at least a half; both compute
 `mesh.frag`'s coverage from `mesh`'s base colour slot and parameter and `alphaTest`, so only `mesh`
 can be masked (`Render::kMaskedProgram`: the material cache refuses a masked program of another
@@ -457,8 +464,9 @@ stages come from one asset mount, and `mesh.frag` declares the bit it tests as s
 `mesh.program.yaml` alone, `mesh`'s masked materials are drawn opaque, whole in every pass, and a
 warning names the files and their mounts; a change to any of the files makes the program again. Each
 material's own (`MaterialBinding`'s `prepassPipeline` and `shadowPipeline`) is bound for its
-primitives, the renderer's for the rest, the texture table bound in both passes. A masked material has
-no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
+primitives, the renderer's for the rest, the texture table bound in both passes. The opaque pass draws it cut out by the prepass's depth
+alone, its coverage off ([the depth prepass](#the-depth-prepass)); only a refractive one is cut out
+by alpha to coverage. A masked material has no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
 transparent, unless it is double-sided (`Render::DoubleSided`): its program says so (`glass`, so a
 canopy is seen from inside) or a variant it uses does (`mesh`'s `doubleSided`, glTF's), and then
 both faces are drawn in the opaque or transparent pass and the prepass, and `mesh.frag` turns a back
@@ -1791,7 +1799,6 @@ The shell makes one renderer at start-up, from its arguments
 ```cpp
 Render::RendererOptions options;
 options.clusterCheck = m_arguments.smokeTest;
-options.depthPrepass = m_arguments.depthPrepass;
 options.ambientOcclusion = m_arguments.ambientOcclusion;
 options.bloom = m_arguments.bloom;
 options.gpu = m_arguments.gpu;

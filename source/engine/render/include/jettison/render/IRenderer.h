@@ -104,11 +104,11 @@ struct RendererOptions
 	// the CPU's (CheckKeptMeshlets), once the frame's fence says it is done. It costs a bit for each
 	// meshlet of each instance drawn by them, and the CPU's cull of them all twice over.
 	bool meshletCheck{false};
-	bool depthPrepass{false};
 
 	// Ambient occlusion, and bloom's strength (0 for none), until the dev tools change them. Without a
-	// word either way, ambient occlusion is on, except on a CPU device: it runs the depth prepass,
-	// which in the dressed orbit scene costs lavapipe 11 ms of a 50 ms budget (phase 10c).
+	// word either way, ambient occlusion is on, except on a CPU device: with the depth prepass it then
+	// ran, which now runs every frame, it cost lavapipe 11 ms of a 50 ms budget in the dressed orbit
+	// scene (phase 10c).
 	std::optional<bool> ambientOcclusion;
 	float bloom{0.04f};
 
@@ -243,14 +243,8 @@ class IRenderer
 
 	virtual DebugView GetDebugView() const = 0;
 
-	// Whether the opaque surfaces' depth is laid down before they are shaded, so each pixel is
-	// shaded once (docs/rendering.md, "The frame").
-	virtual void SetDepthPrepass(bool enabled) = 0;
-
-	virtual bool GetDepthPrepass() const = 0;
-
-	// Ambient occlusion over the opaque surfaces' image-based light, which runs the depth prepass
-	// while it is on (docs/rendering-effects.md, "Ambient occlusion").
+	// Ambient occlusion over the opaque surfaces' image-based light, from the depth prepass's depth and
+	// normals (docs/rendering-effects.md, "Ambient occlusion").
 	virtual void SetAmbientOcclusion(bool enabled) = 0;
 
 	virtual bool GetAmbientOcclusion() const = 0;

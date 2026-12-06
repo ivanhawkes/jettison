@@ -816,7 +816,7 @@ the GPU's mean time in each declared pass and the frame's, the wall time per fra
 frame's counts, then closes. The counts are the meshes and what culling left out, by reason; the
 draws and their triangles; each cascade's casters; the lights and those listed; the transparent
 draws; the emitters and their particle slots; and the outlines. The options that change what is
-drawn (`--window`, `--depth-prepass`, `--ambient-occlusion`, `--bloom`) are in [the app
+drawn (`--window`, `--ambient-occlusion`, `--bloom`) are in [the app
 shell](app-shell.md#the-command-line). A tiling compositor may overrule `--window`; the report says
 what it got.
 

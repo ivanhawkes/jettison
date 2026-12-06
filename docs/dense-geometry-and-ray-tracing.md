@@ -75,7 +75,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Drawing | `vkCmdDrawIndexed` per batch and primitive, front to back | Task and mesh shaders for meshlet models; the indexed path stays |
 | Occlusion | The horizon test against bodies only | Two-pass occlusion culling against a depth pyramid ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |
 | Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
-| Depth prepass | Kept and off by decision; on when ambient occlusion or outlines need it | Also on when a ray-traced effect is on, so rays are not traced for hidden fragments; measured in [J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) |
+| Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
 | Shadows | The sun's four 2048² cascades; no point or spot shadows | Ray-traced sun shadows and opt-in local shadows where the device has ray queries; cascades otherwise |
 | Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
@@ -703,7 +703,7 @@ triangles, stays: timed drawn, neither of the others was 15% faster
 ### J44. Ray-traced sun shadows
 
 - **Delivers.** The `RAY_QUERY` variants of the lit programs; the sun's shadow by one ray; the
-  cascades skipped when it is on; the prepass on with it, or not, by measurement.
+  cascades skipped when it is on.
 - **Exit criterion.** Reference views with and without it; the frame on the 5060 Ti within the
   [budget](#performance-budgets).
 

@@ -97,7 +97,7 @@ void PrintUsage(const char *argv0)
 	          << " [--smoke-test] [--assets <directory | pack>] [--content <directory | pack>] "
 	             "[--scene <file>]"
 	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
-	             " [--depth-prepass] [--[no-]ambient-occlusion] [--bloom <strength>]"
+	             " [--[no-]ambient-occlusion] [--bloom <strength>]"
 	             " [--user-dir <directory>]"
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
@@ -131,8 +131,6 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.scenePath = std::filesystem::absolute(argv[++index]);
 		else if (argument == "--save-scene" && index + 1 < argc)
 			arguments.saveScenePath = std::filesystem::absolute(argv[++index]);
-		else if (argument == "--depth-prepass")
-			arguments.depthPrepass = true;
 		else if (argument == "--ambient-occlusion")
 			arguments.ambientOcclusion = true;
 		else if (argument == "--no-ambient-occlusion")

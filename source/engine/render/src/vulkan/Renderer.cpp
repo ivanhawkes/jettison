@@ -687,10 +687,8 @@ void Renderer::CreatePassList()
 	    {{m_shadowMapResource, Usage::DepthAttachment},
 	     {m_deformedResource, Usage::StorageReadVertex}});
 
-	// The opaque surfaces' depth, normals and object IDs, laid down for the opaque pass to test
-	// against and for ambient occlusion and the outlines to read, in a frame that asks for any of
-	// them; otherwise it records nothing and the opaque pass clears the depth itself, so the plan and
-	// its barriers are the same either way.
+	// The opaque surfaces' depth, normals and object IDs, laid down every frame for the opaque pass to
+	// test against for equal and for ambient occlusion and the outlines to read.
 	m_prepassPass = m_passes.AddPass(
 	    "depth-prepass", PassKind::Graphics,
 	    {{m_depthResource, Usage::DepthAttachment},
@@ -872,7 +870,7 @@ void Renderer::CreateTargets()
 	    m_targets.hdrMsaa.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(m_targets.hdrMsaaView, "hdr-msaa-view");
 
-	// The depth is stored by the prepass, when it runs, read by ambient occlusion and loaded by the
+	// The depth is stored by the prepass, read by ambient occlusion and loaded by the
 	// opaque pass, so it is not transient.
 	constexpr VkImageAspectFlags kDepthStencil =
 	    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
@@ -1342,8 +1340,7 @@ void Renderer::WritePostSets()
 
 void Renderer::CreatePipelines()
 {
-	// Greater or equal rather than greater, so a fragment at the depth the prepass laid down for it
-	// passes: with the prepass on, that is the only one that does.
+	// Greater or equal, so what is drawn over the opaque surfaces is drawn at their depth too.
 	// Everything drawn in the opaque pass's rendering declares its stencil, the depth target's own
 	// aspect; only the opaque surfaces write it.
 	RenderState base;
@@ -1360,6 +1357,12 @@ void Renderer::CreatePipelines()
 	mesh.stencilCompare = VK_COMPARE_OP_ALWAYS;
 	mesh.stencilPass = VK_STENCIL_OP_REPLACE;
 	mesh.stencilWriteMask = 0xff;
+
+	// Where the depth prepass laid the surface's depth, tested for equal and writing none, so the test
+	// runs before the fragment stage and a surface hidden behind another is not shaded
+	// (MaterialCache::Pipelines).
+	mesh.depthCompare = VK_COMPARE_OP_EQUAL;
+	mesh.depthWrite = false;
 
 	// What a transparent program draws with (ProgramBlend::Transparent), after the sky: tested
 	// against the opaque surfaces' depth and writing none, so what is behind it is still drawn and
@@ -1862,12 +1865,10 @@ void Renderer::WriteFrame(
 	}
 	WriteOutlines(frame);
 
-	// What this frame runs, now that the view's outlines are known: the prepass whenever it is asked
-	// for, or ambient occlusion or an outline needs what it writes.
+	// What this frame runs, now that the view's outlines are known.
 	m_frameAmbientOcclusion = m_ambientOcclusion;
 	m_frameGlows = std::ranges::any_of(
 	    m_outlineScratch, [](const GpuOutline &outline) { return outline.style.x != 0.0f; });
-	m_framePrepass = m_depthPrepass || m_frameAmbientOcclusion || !m_outlineScratch.empty();
 	constants.effects = glm::uvec4{
 	    m_frameAmbientOcclusion ? 1u : 0u, static_cast<std::uint32_t>(m_outlineScratch.size()),
 	    m_frameGlows ? 1u : 0u, 0u};
@@ -2884,7 +2885,6 @@ void Renderer::RecordMeshletReadback(FrameData &frame, VkCommandBuffer commandBu
 	dependency.pMemoryBarriers = &toHost;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
 	frame.meshletCheckPending = !frame.meshletCheckInstances.empty();
-	frame.meshletCheckPrepass = m_framePrepass;
 	frame.meshletCountsPending = m_meshletCountsAddress != 0;
 }
 
@@ -2910,7 +2910,7 @@ void Renderer::CheckMeshlets(FrameData &frame)
 		std::string pass = "the opaque pass or a cascade";
 		std::string mismatch =
 		    CheckKeptMeshlets(view, checked.instance, *checked.tables, others, checked.firstBit);
-		if (mismatch.empty() && checked.view == 0 && frame.meshletCheckPrepass)
+		if (mismatch.empty() && checked.view == 0)
 		{
 			pass = "the depth prepass";
 			mismatch =
@@ -3610,9 +3610,6 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 
 void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer commandBuffer) const
 {
-	if (!m_framePrepass)
-		return;
-
 	// The normals and IDs are kept for the passes that read them at sample zero; where no surface is,
 	// the ID is 0, which names nothing.
 	std::array<VkRenderingAttachmentInfo, 2> colors{};
@@ -3828,7 +3825,7 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 	color.clearValue.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
 
-	// The prepass's depth when it ran, and a clear when it did not; the stencil cleared, every opaque
+	// The prepass's depth; the stencil cleared, every opaque
 	// surface writing its bits. Both are resolved to sample zero as the pass ends, together, as a
 	// device without independent depth and stencil resolves (lavapipe) needs, for the post passes'
 	// stencil tests.
@@ -3839,7 +3836,7 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	depth.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
 	depth.resolveImageView = m_targets.resolvedView;
 	depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-	depth.loadOp = m_framePrepass ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 
 	// A frame with a refractive draw draws its transparent draws in a pass of their own, which loads

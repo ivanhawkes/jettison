@@ -138,6 +138,9 @@ float CloudCover(vec3 direction, vec4 clouds, float footprint)
 	return smoothstep(threshold - clouds.y, threshold + clouds.y, density);
 }
 
+// Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
+layout(constant_id = 1) const bool kDepthLaid = false;
+
 void main()
 {
 	vec3 direction = normalize(fragBodyDirection);
@@ -283,6 +286,6 @@ void main()
 	}
 	outColor = vec4(lit, 1.0);
 	// Last, so every derivative above is taken with the whole quad.
-	if (FadedOut(fragFade))
+	if (!kDepthLaid && FadedOut(fragFade))
 		discard;
 }

@@ -234,7 +234,6 @@ and ends the program with failure.
 | `--texture-budget <MiB>` | The most the material textures hold on the device, in MiB, fractions too, over the setting `render.textureBudget` ([the texture budget](rendering.md#the-texture-budget)): a small one shows the streamed textures' finer levels give way |
 | `--offscreen` | Draws with no display or window; console lines come only through `--run` |
 | `--window <width>x<height>` | The window's size |
-| `--depth-prepass` | Runs the opaque depth prepass even when nothing else needs it |
 | `--ambient-occlusion`, `--no-ambient-occlusion` | Ambient occlusion on or off, in place of the renderer's choice for the device |
 | `--bloom <strength>` | Bloom's strength, 0.04 by default; 0 for none |
 | `--screenshot <file.png>` | Writes one frame and ends the run (below) |

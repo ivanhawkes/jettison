@@ -23,6 +23,9 @@ layout(location = 14) flat in vec2 fragFade;
 
 layout(location = 0) out vec4 outColor;
 
+// Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
+layout(constant_id = 1) const bool kDepthLaid = false;
+
 void main()
 {
 	// All of it is glow, so the instance's scale on its glow is on the whole colour.
@@ -30,6 +33,6 @@ void main()
 	vec4 texel = MaterialTexture(kColorTexture, MaterialTexCoord(kColorTexture));
 	outColor = vec4(texel.rgb * fragColor.rgb * color.rgb * color.a, texel.a);
 	// Last, so every derivative above is taken with the whole quad.
-	if (FadedOut(fragFade))
+	if (!kDepthLaid && FadedOut(fragFade))
 		discard;
 }

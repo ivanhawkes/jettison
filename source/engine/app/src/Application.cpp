@@ -1344,7 +1344,6 @@ void Application::InitRenderer()
 #endif
 	options.clusterCheck = m_arguments.smokeTest;
 	options.meshletCheck = m_arguments.smokeTest;
-	options.depthPrepass = m_arguments.depthPrepass;
 	options.ambientOcclusion = m_arguments.ambientOcclusion;
 	options.bloom = m_arguments.bloom;
 	options.gpu = m_arguments.gpu;
@@ -1830,10 +1829,6 @@ void Application::DrawRendererPanel()
 		ImGui::Text(
 		    "Over the texture budget by %.2f MiB: what is not streamed, and textures' coarsest levels",
 		    mebibytes(stats.textureBytes - stats.textureBudget));
-	bool prepass = m_pRenderer->GetDepthPrepass();
-	if (ImGui::Checkbox("Depth prepass", &prepass))
-		m_pRenderer->SetDepthPrepass(prepass);
-	ImGui::SameLine();
 	bool occlusion = m_pRenderer->GetAmbientOcclusion();
 	if (ImGui::Checkbox("Ambient occlusion", &occlusion))
 		m_pRenderer->SetAmbientOcclusion(occlusion);
@@ -1897,8 +1892,8 @@ void Application::ReportBenchmark() const
 	    m_measuredFrames == 0 ? 1.0 : static_cast<double>(m_arguments.benchmarkFrames);
 	Core::Log(
 	    Core::Severity::Info, kShell,
-	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, depth "
-	    "prepass {}, ambient occlusion {}, bloom {}\n"
+	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
+	    "ambient occlusion {}, bloom {}\n"
 	    "GPU time per pass (mean):\n{}"
 	    "Wall time per frame: {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
@@ -1914,8 +1909,7 @@ void Application::ReportBenchmark() const
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
-	    m_measuredFrames, m_arguments.depthPrepass ? "on" : "off",
-	    m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom, passes,
+	    m_measuredFrames, m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom, passes,
 	    m_benchmarkSeconds * 1000.0 / frames, stats.meshes, stats.frustumCulled, stats.horizonCulled,
 	    stats.detailCulled, stats.viewBatches, stats.viewTriangles, stats.viewMeshlets,
 	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],

@@ -151,8 +151,13 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	}
 
 	// A stage that declares no such constant ignores it.
-	const VkSpecializationMapEntry variantsEntry{kVariantsConstant, 0, sizeof(key.variants)};
-	const VkSpecializationInfo specialisation{1, &variantsEntry, sizeof(key.variants), &key.variants};
+	const std::array<std::uint32_t, 2> constants{key.variants, key.depthLaid ? VK_TRUE : VK_FALSE};
+	const std::array<VkSpecializationMapEntry, 2> entries{{
+	    {kVariantsConstant, 0, sizeof(std::uint32_t)},
+	    {kDepthLaidConstant, sizeof(std::uint32_t), sizeof(VkBool32)},
+	}};
+	const VkSpecializationInfo specialisation{
+	    entries.size(), entries.data(), sizeof(constants), constants.data()};
 	std::vector<VkPipelineShaderStageCreateInfo> stages;
 	for (const auto &[stage, module] : modules)
 	{

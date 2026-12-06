@@ -32,6 +32,11 @@ enum class VertexLayout
 // The specialisation constant a program's stages read their variants from: constant_id 0, a uint.
 inline constexpr std::uint32_t kVariantsConstant = 0;
 
+// The specialisation constant a fragment stage reads whether the depth prepass laid its depth from:
+// constant_id 1, a bool (mesh.frag's kDepthLaid). A stage that takes it skips its fade's discard, which
+// the prepass made already, so the depth test runs before it and its stencil write does not wait on it.
+inline constexpr std::uint32_t kDepthLaidConstant = 1;
+
 // The specialisation constant a masked program's fragment stage declares its masked variant's bit by
 // (mesh.frag's kAlphaTestVariant): constant_id 2, a uint, whose default the material cache reads from
 // the SPIR-V (UintConstant) and no pipeline sets.
@@ -121,6 +126,9 @@ struct PipelineKey
 	// The program's variants (Render::ProgramVariant), given to every stage as specialisation
 	// constant kVariantsConstant, so each set of them is a pipeline of its own.
 	std::uint32_t variants{0};
+
+	// Its depth is the prepass's, given as specialisation constant kDepthLaidConstant.
+	bool depthLaid{false};
 
 	friend auto operator<=>(const PipelineKey &, const PipelineKey &) = default;
 };

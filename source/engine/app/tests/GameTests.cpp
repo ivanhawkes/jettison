@@ -431,17 +431,6 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
-	void SetDepthPrepass(bool /*enabled*/) override
-	{
-	}
-
-
-	bool GetDepthPrepass() const override
-	{
-		return false;
-	}
-
-
 	void SetAmbientOcclusion(bool /*enabled*/) override
 	{
 	}

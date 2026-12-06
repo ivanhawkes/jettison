@@ -37,6 +37,17 @@ out of its `Attribute` atlas's red and coloured by its melanin; `scripts/metahum
 them beside her, and `scripts/test-import-metahuman.sh` checks the import and its refusal of a path out
 of `Grooms` ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
 
+**Measured** on the 5060 Ti (Release, 1920 × 1080, 300 frames, 2026-12-06): the cards
+cost 2.11 ms with her face filling the frame and 0.74 ms with her whole head in it, for 46,700
+triangles, so the cost was the cards shaded behind one another, not the geometry: drawn by alpha to
+coverage and writing depth and stencil past the fade's discard, they were tested only after shading.
+**Drawn once each after the prepass:** every opaque material, the masked ones among them, now draws
+where the depth prepass laid its depth, tested for equal, writing none, without its coverage and its
+fade's discard; the prepass runs every frame and its option is gone (the user's, 2026-12-06;
+[the depth prepass](../../../rendering.md#the-depth-prepass)). The cards cost 0.86 ms and 0.27 ms.
+The reference views were unchanged to the pixel; `hair-cards-prepass`, the same view with the
+prepass asked for, went with the option.
+
 ## Left
 
-The cards' cost on the 5060 Ti, and the meshlet path for alpha-tested materials if it asks.
+The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.

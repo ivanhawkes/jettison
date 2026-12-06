@@ -104,6 +104,8 @@ const uint kVariantDoubleSided = 1u << 10u;
 const uint kVariantsNotLobes =
     kVariantWrinkles | kVariantEye | kVariantAlphaBlend | kVariantAlphaTest | kVariantDoubleSided;
 #endif
+// Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
+layout(constant_id = 1) const bool kDepthLaid = false;
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
 const uint kTriplanar = 3u;
@@ -444,7 +446,7 @@ void main()
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
-	if (FadedOut(fragFade))
+	if (!kDepthLaid && FadedOut(fragFade))
 		discard;
 #ifndef TRIPLANAR
 	// The wrinkles' debug view shows their weights in place of the light, through the outputs a blended

@@ -534,9 +534,26 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	if (binding.doubleSided)
 		state.cullMode = VK_CULL_MODE_NONE;
 	state.alphaToCoverage = AlphaToCoverage(definition, variants);
-	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
 	if (binding.transparent)
+	{
+		binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
 		return binding;
+	}
+
+	// Drawn where the depth prepass laid its depth (the scene state tests for equal and writes none),
+	// an alpha-tested one with its masked variant off and no alpha to coverage, cut out by that depth
+	// alone, and given kDepthLaidConstant, so the fragment stage skips its fade's discard, which the
+	// prepass made: the depth and stencil tests run before it, and a surface hidden behind another is
+	// not shaded. A program masked whole keeps its coverage, which no variant turns off.
+	std::uint32_t drawn = variants;
+	if (definition.blend != ProgramBlend::Masked)
+	{
+		for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
+			if (definition.variants[bit].blend == ProgramBlend::Masked)
+				drawn &= ~(1u << bit);
+		state.alphaToCoverage = false;
+	}
+	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, drawn, true});
 	RenderState prepass = m_prepassState;
 	prepass.cullMode = state.cullMode;
 
@@ -555,7 +572,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	{
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
-		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, variants});
+		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, drawn, true});
 		if (binding.doubleSided)
 		{
 			prepass.vertices = VertexLayout::Meshlets;

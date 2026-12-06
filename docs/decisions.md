@@ -731,10 +731,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The cluster grid is 32 × 18 × 48** (2026-11-11), with the index list at 32 entries a cluster on
   average. Against 265 lights, the opaque pass fell from 0.43 ms at 16 × 9 × 24 to 0.34 ms on an RTX
   5060 Ti, with the assignment no dearer. [Rendering](rendering.md)
-- **The depth prepass is kept, and off** (2026-11-11). It cost more than it saved on both devices,
-  since front-to-back batches already let the depth test reject what is behind: 3.4 ms for 0.5 ms
-  saved on lavapipe. It is where ambient occlusion's normals and the outlines' object IDs are
-  written, which turn it on. [Rendering](rendering.md)
+- **The depth prepass runs every frame, with no option** (the user's, 2026-12-06). Kept and off on
+  2026-11-11, when it cost more than it saved (3.4 ms for 0.5 ms saved on lavapipe), because the
+  opaque pass wrote depth past its fade's discard and so tested only after shading. Drawn instead
+  where the prepass laid the depth, tested for equal with no discard, the opaque pass shades each
+  pixel once, and the prepass pays for itself: 2.26 to 2.04 ms in the meshlet benchmark and 3.13 to
+  2.03 ms for Betty's face on the 5060 Ti. [Rendering](rendering.md#the-depth-prepass)
 - **A CPU device gets RGBA8 textures, not BC7** (2026-11-11). Lavapipe decodes BC7 in software at
   every fetch: an opaque pass took 469 ms with BC7 against 23 ms with RGBA8 at 640 × 480.
   Transcoding to BC7 is tested without a device, and uploading it on hardware.

@@ -56,9 +56,6 @@ struct AppArguments
 	std::optional<std::uint32_t> windowWidth;
 	std::optional<std::uint32_t> windowHeight;
 
-	// The opaque depth prepass, which the renderer runs without when not asked for.
-	bool depthPrepass{false};
-
 	// Ambient occlusion (--ambient-occlusion, --no-ambient-occlusion; the renderer's choice for the
 	// device without either) and bloom's strength (--bloom, 0 for none), as the renderer starts; the
 	// dev tools change both.

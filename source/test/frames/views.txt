@@ -72,17 +72,17 @@ asteroid-mid --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|165|astero
 asteroid-far --scene $CONTENT/scene/asteroid.yaml --run orbit|0.6|0.2|400|asteroid
 # The fade-in bench (scene/fade-in.yaml): its asteroid hidden at the start and shown at 0.2 s, its model
 # loaded then, and caught the 30 frames after, half way through a fade of 1 s, half its pixels left
-# out by the dither; by meshlets, then by its indexed levels, each with the depth prepass, which leaves
-# out the same pixels the opaque pass does (docs/rendering.md, "Fading in what loads late"). Each also
+# out by the dither; by meshlets, then by its indexed levels, the depth prepass leaving out the
+# pixels the opaque pass is then drawn over (docs/rendering.md, "Fading in what loads late"). Each also
 # cross-fades within that, as its meshlet pages and its finer levels come.
-fade-in --scene $CONTENT/scene/fade-in.yaml --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
-fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --depth-prepass --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
+fade-in --scene $CONTENT/scene/fade-in.yaml --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
+fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --run fade_in|1 --run layer|effects|off --run @0.2s|layer|effects|on
 # The level-of-detail bench drawn indexed, its threshold raised at 2 s, once its finer levels have
 # loaded and their cross-fade is done, so the asteroid takes a much coarser level, caught 0.3 s into a
-# fade of 1 s: the new level drawn at 30% of the dither's values and the one it left at the rest, with
-# the depth prepass, each pixel both cover drawn once (241 pixels from the old level's frame and 509
+# fade of 1 s: the new level drawn at 30% of the dither's values and the one it left at the rest,
+# each pixel both cover drawn once (241 pixels from the old level's frame and 509
 # from the new one's, of the 727 they differ by, when it was recorded).
-level-fade --scene $CONTENT/scene/asteroid.yaml --no-meshlets --depth-prepass --run fade_in|1 --run @2s|lod_threshold|40 --after-frames 138
+level-fade --scene $CONTENT/scene/asteroid.yaml --no-meshlets --run fade_in|1 --run @2s|lod_threshold|40 --after-frames 138
 # The texture fade's bench (scene/texture-fade.yaml): its board seen from 100 m, which wants none of
 # its floor grid's levels finer than the 128 loaded, then from 2 m at 0.2 s, whose finer levels are
 # read and fade in (docs/rendering.md, "The texture fade"), caught 0.55 s into a fade of 1 s, half
@@ -192,12 +192,9 @@ eye-angle --scene $CONTENT/scene/eye.yaml --run orbit|0.6|0.1|0.07|eye
 # The hair cards' bench (scene/hair-cards.yaml, J59a): the generated tuft's strands cut out of its
 # cards by their alpha (glTF's MASK) under alpha to coverage, lit by the sun from the front left, and
 # their cut-outs' shadow cast on the deck by the cascades. Then from behind, the cards' back faces
-# drawn and lit from their own side (doubleSided). Then the first view with the depth prepass, which
-# tests the alpha and covers the same samples: its reference is a copy of hair-cards.png, so the two
-# passes are held to the same cut-out to the byte.
+# drawn and lit from their own side (doubleSided).
 hair-cards --scene $CONTENT/scene/hair-cards.yaml
 hair-cards-back --scene $CONTENT/scene/hair-cards.yaml --run orbit|3.4|0.15|2.4|view
-hair-cards-prepass --scene $CONTENT/scene/hair-cards.yaml --depth-prepass
 # The principled BSDF's comparison bench (scene/principled.yaml): eight balls made in Blender, one a
 # lobe of its Principled BSDF, exported to glTF, under one sun and no sky, without bloom, which
 # Blender's render has none of. scripts/compare-principled.py compares this frame, ball by ball, with

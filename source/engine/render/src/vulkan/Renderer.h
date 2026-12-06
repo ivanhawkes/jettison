@@ -293,20 +293,8 @@ class Renderer : private GradeTables
 		return m_fadeInSeconds;
 	}
 
-	// Whether the opaque surfaces' depth is laid down before they are shaded, so each pixel is shaded
-	// once, by the surface that ends up in it (docs/rendering.md, "The frame").
-	void SetDepthPrepass(bool enabled)
-	{
-		m_depthPrepass = enabled;
-	}
-
-	bool GetDepthPrepass() const
-	{
-		return m_depthPrepass;
-	}
-
-	// Ambient occlusion over the opaque surfaces' image-based light, which runs the depth prepass
-	// whenever it is on (docs/rendering-effects.md, "Ambient occlusion").
+	// Ambient occlusion over the opaque surfaces' image-based light, from the depth prepass's depth and
+	// normals (docs/rendering-effects.md, "Ambient occlusion").
 	void SetAmbientOcclusion(bool enabled)
 	{
 		m_ambientOcclusion = enabled;
@@ -439,10 +427,6 @@ class Renderer : private GradeTables
 		Buffer meshletKept{};
 		bool meshletCheckPending{false};
 
-		// Whether the depth prepass drew the camera's view too, setting bits of its own: a second
-		// run of meshletCheckWords after the first, so a meshlet one pass dropped and the other
-		// kept is not hidden by the other's bit.
-		bool meshletCheckPrepass{false};
 		std::array<GpuMeshletView, kMeshletViews> meshletCheckViews{};
 		std::vector<MeshletCheckInstance> meshletCheckInstances;
 		std::uint32_t meshletCheckWords{0};
@@ -990,7 +974,6 @@ class Renderer : private GradeTables
 	std::vector<GpuInstance> m_instanceScratch;
 	float m_lodThreshold{kDefaultLodThreshold};
 	float m_fadeInSeconds{kDefaultFadeInSeconds};
-	bool m_depthPrepass{false};
 	bool m_drawEveryFrame{false};
 	std::uint32_t m_meshletPoolSlots{0};
 	std::uint64_t m_geometryBudget{0};
@@ -1000,7 +983,6 @@ class Renderer : private GradeTables
 
 	// What this frame runs: the prepass (asked for, or for ambient occlusion or an outline), ambient
 	// occlusion, and the outlines and the glows among them.
-	bool m_framePrepass{false};
 	bool m_frameAmbientOcclusion{false};
 	bool m_frameGlows{false};
 
@@ -1063,7 +1045,8 @@ class Renderer : private GradeTables
 	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.
 	VkDeviceAddress m_meshletKeptAddress{0};
 
-	// The depth prepass's run of them, after the other passes' (FrameData::meshletCheckPrepass).
+	// The depth prepass's run of them, after the other passes', a second run of meshletCheckWords, so
+	// a meshlet one pass dropped and the other kept is not hidden by the other's bit.
 	VkDeviceAddress m_meshletPrepassKeptAddress{0};
 
 	// Whether a frame has had more instances than its buffer holds (kMaxFrameInstances), said once.
