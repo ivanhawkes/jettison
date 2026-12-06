@@ -25,6 +25,10 @@ namespace Jettison::Render
 
 inline constexpr std::uint32_t kShadowCascades = 4;
 
+// The cascades' maps, then the close map's (shadows.glsl).
+inline constexpr std::uint32_t kShadowMaps = kShadowCascades + 1;
+inline constexpr std::uint32_t kCloseShadowMap = kShadowCascades;
+
 // Texels kept clear at each edge of a cascade's map, around the sphere it covers: half a texel for
 // the snap, one and a half for the filter's taps, and the rest for the normal offset the lighting
 // include samples at.
@@ -37,6 +41,10 @@ struct ShadowSettings
 
 	// The practical split scheme's blend, from even splits (0) to logarithmic ones (1).
 	float splitBlend{0.8f};
+
+	// The view depth at which the close map ends, in metres, within the first cascade; from the near
+	// plane to it, a 2048 texel map has a texel of about a millimetre at a 22 degree field of view.
+	float closeDistance{1.5f};
 
 	// Each cascade's map is this many texels on a side, a power of two.
 	std::uint32_t resolution{2048};
@@ -57,7 +65,8 @@ struct ShadowCascade
 
 struct SunShadows
 {
-	std::array<ShadowCascade, kShadowCascades> cascades{};
+	// The cascades, then the close map.
+	std::array<ShadowCascade, kShadowMaps> cascades{};
 
 	glm::vec4 Splits() const;
 
@@ -69,7 +78,9 @@ struct SunShadows
 std::array<float, kShadowCascades> ShadowSplits(float nearPlane, const ShadowSettings &settings);
 
 // The cascades for a camera with this aspect, and the sun towards `towardsSun` in the system frame,
-// unit length. Each covers the view depths that select it, from ShadowCascadeStart to its split.
+// unit length. Each covers the view depths that select it, from ShadowCascadeStart to its split; the
+// close map from the near plane to its own, the close distance held between the near plane and the
+// first cascade's split.
 SunShadows FitSunShadows(
     const CameraView &camera, float aspect, const glm::dvec3 &towardsSun,
     const ShadowSettings &settings);

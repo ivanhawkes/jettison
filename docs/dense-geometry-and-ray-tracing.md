@@ -76,7 +76,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Occlusion | The horizon test against bodies only | Two-pass occlusion culling against a depth pyramid ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |
 | Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
 | Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
-| Shadows | The sun's four 2048² cascades; no point or spot shadows | Ray-traced sun shadows and opt-in local shadows where the device has ray queries; cascades otherwise |
+| Shadows | The sun's four 2048² cascades and a close map; no point or spot shadows | Ray-traced sun shadows and opt-in local shadows where the device has ray queries; cascades otherwise |
 | Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
 | Assets | `jettison_pack` packs files as they are; textures made by import scripts (`scripts/import-planet-textures.sh`, `ktx create`) | `jettison_cook` cooks models and textures before packing |

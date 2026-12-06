@@ -253,7 +253,10 @@ TEST_CASE("Culling: a caster a cascade leaves out has no point in the prism its 
 		CHECK_FALSE(CastsInto(
 		    cascade, {center - towardsSun * (radius * 0.5) + across * (radius + 4.0e5), radius}));
 		CHECK(CastsInto(cascade, {center + towardsSun * (radius + 4.0e5), radius}));
-		CHECK(CastsInto(cascade, {center + towardsSun * 1.0e9, 1.0}));
+		// The float matrix's rounding across the sun grows with the distance: over the close map's
+		// metre or so a thousand kilometres sunwards is as far as a point stays on its square.
+		const double sunwards = &cascade == &shadows.cascades[kCloseShadowMap] ? 1.0e6 : 1.0e9;
+		CHECK(CastsInto(cascade, {center + towardsSun * sunwards, 1.0}));
 		CHECK_FALSE(CastsInto(cascade, {center - towardsSun * 1.0e4, 1.0}));
 	}
 }

@@ -13,6 +13,8 @@ using namespace glm;
 } // namespace Glsl
 
 static_assert(Glsl::kShadowCascades == kShadowCascades);
+static_assert(Glsl::kShadowMaps == kShadowMaps);
+static_assert(Glsl::kCloseShadowMap == kCloseShadowMap);
 
 
 glm::vec4 SunShadows::Splits() const
@@ -72,12 +74,9 @@ SunShadows FitSunShadows(
 	const glm::dvec3 origin = camera.frameOrigin - camera.position;
 	const double resolution = settings.resolution;
 
-	SunShadows shadows;
-	for (std::uint32_t index = 0; index < kShadowCascades; ++index)
+	const auto fit = [&](double nearDepth, double farDepth)
 	{
-		ShadowCascade &cascade = shadows.cascades[index];
-		const double nearDepth = Glsl::ShadowCascadeStart(index, splitVector, camera.nearPlane);
-		const double farDepth = splits[index];
+		ShadowCascade cascade;
 
 		// The smallest sphere through the slice's eight corners is centred on the axis where the
 		// near and far corners are equally far off, or at the far cap when that is further.
@@ -121,7 +120,15 @@ SunShadows FitSunShadows(
 		cascade.split = static_cast<float>(farDepth);
 		cascade.radius = static_cast<float>(radius);
 		cascade.texelSize = static_cast<float>(texel);
-	}
+		return cascade;
+	};
+
+	SunShadows shadows;
+	for (std::uint32_t index = 0; index < kShadowCascades; ++index)
+		shadows.cascades[index] =
+		    fit(Glsl::ShadowCascadeStart(index, splitVector, camera.nearPlane), splits[index]);
+	shadows.cascades[kCloseShadowMap] =
+	    fit(camera.nearPlane, std::clamp(settings.closeDistance, camera.nearPlane, splits[0]));
 	return shadows;
 }
 

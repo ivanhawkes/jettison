@@ -159,6 +159,49 @@ TEST_CASE("Shadows: a depth selects its cascade, and a band's depths are inside 
 }
 
 
+TEST_CASE("Shadows: the close map holds the view to its end, finer than the first cascade")
+{
+	for (const double yaw : {0.0, 0.8, 2.9})
+		for (const double pitch : {-1.2, -0.1, 0.7})
+		{
+			CAPTURE(yaw);
+			CAPTURE(pitch);
+			CameraView camera = MakeCamera(kStation, {120.0, 40.0, -90.0}, yaw, pitch);
+			camera.nearPlane = 0.05f;
+			const SunShadows shadows = FitSunShadows(camera, kAspect, kTowardsSun, kSettings);
+			const ShadowCascade &close = shadows.cascades[kCloseShadowMap];
+			CHECK(close.split == kSettings.closeDistance);
+			CHECK(close.texelSize < shadows.cascades[0].texelSize / 8.0f);
+
+			// From the near plane to its end, where the first cascade has taken over, with the border.
+			const double margin = (kShadowBorderTexels - 0.5 - 0.01) / kSettings.resolution;
+			for (const double share : {0.0, 0.5, 1.0})
+				for (const double across : {-1.0, 1.0})
+					for (const double up : {-1.0, 1.0})
+					{
+						const double depth =
+						    camera.nearPlane + (close.split - camera.nearPlane) * share;
+						const glm::vec3 coordinate =
+						    ShadowMapCoordinate(close.matrix, ViewPoint(camera, depth, across, up));
+						CHECK(coordinate.x >= margin);
+						CHECK(coordinate.x <= 1.0 - margin);
+						CHECK(coordinate.y >= margin);
+						CHECK(coordinate.y <= 1.0 - margin);
+					}
+		}
+
+	// Never past the first cascade's end, nor short of the near plane.
+	CameraView camera = MakeCamera(kStation, {0.0, 0.0, 160.0}, 0.0, 0.0);
+	ShadowSettings tight = kSettings;
+	tight.distance = 1.0f;
+	const SunShadows clipped = FitSunShadows(camera, kAspect, kTowardsSun, tight);
+	CHECK(clipped.cascades[kCloseShadowMap].split == clipped.cascades[0].split);
+	camera.nearPlane = 2.0f;
+	CHECK(
+	    FitSunShadows(camera, kAspect, kTowardsSun, kSettings).cascades[kCloseShadowMap].split == 2.0f);
+}
+
+
 TEST_CASE("Shadows: a map is reversed, the sun's side at 1")
 {
 	const CameraView camera = MakeCamera(kStation, {0.0, 0.0, 160.0}, 0.0, 0.0);

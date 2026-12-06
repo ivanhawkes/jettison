@@ -807,6 +807,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   hair. The colour takes Unreal's own melanin coefficients so a MetaHuman's melanin shows as there,
   and Epic's code was read for the principles alone ([hair](rendering.md#hair);
   [what is left](metahuman-shading.md#hair-cards)).
+- **Hair shadows itself through a finer sun shadow, not a map of its own** (2026-12-06, J59b). With
+  the sun's shadow distance cut to 3 m for a trial, Betty's backlit hair went from a lit mass to
+  Unreal's rim, so what was missing was resolution, which a close map gives every surface near the
+  camera (an eyelid on the eye too) for 0.05 ms, where a deep opacity map or contact shadows would be
+  hair's alone ([the close map](rendering.md#close-map)).
 
 ## Transparency, particles and post-processing
 

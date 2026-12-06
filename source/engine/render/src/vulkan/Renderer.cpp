@@ -1046,13 +1046,13 @@ void Renderer::CreateShadowMap()
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	m_shadowMap = m_pDeviceContext->CreateArrayImage(
-	    kShadowMapSize, kShadowMapSize, kShadowCascades, m_shadowFormat,
+	    kShadowMapSize, kShadowMapSize, kShadowMaps, m_shadowFormat,
 	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "sun-shadows");
 	m_shadowArrayView = m_pDeviceContext->CreateImageView(
 	    m_shadowMap.handle, m_shadowFormat, VK_IMAGE_VIEW_TYPE_2D_ARRAY,
-	    {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, kShadowCascades});
+	    {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, kShadowMaps});
 	m_pDeviceContext->SetDebugName(m_shadowArrayView, "sun-shadows-view");
-	for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 	{
 		m_shadowLayerViews[cascade] = m_pDeviceContext->CreateImageView(
 		    m_shadowMap.handle, m_shadowFormat, VK_IMAGE_VIEW_TYPE_2D,
@@ -1844,12 +1844,14 @@ void Renderer::WriteFrame(
 	}
 	if (m_frameShadows)
 	{
-		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 			constants.shadowMatrices[cascade] = m_frameCascades.cascades[cascade].matrix;
 		constants.shadowSplits = m_frameCascades.Splits();
 		constants.shadowTexels = m_frameCascades.TexelSizes();
+		const ShadowCascade &close = m_frameCascades.cascades[kCloseShadowMap];
+		constants.closeShadow = glm::vec4(close.split, close.texelSize, 0.0f, 0.0f);
 		constants.counts.z = 1u;
-		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 			constants.meshletViews.at(1 + cascade) =
 			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
 	}
@@ -2376,7 +2378,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    // What lets light through casts no shadow.
 			    if (!m_frameShadows || passes.opaque == 0)
 				    continue;
-			    for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+			    for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 				    if (skinned || CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
 					    casts[drawIndex] |= static_cast<std::uint8_t>(1u << cascade);
 		    }
@@ -2546,7 +2548,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_instanceDraws.insert(m_instanceDraws.end(), instances.begin(), instances.end());
 	};
 	join(m_viewBatches, m_listInstances[0]);
-	for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		join(m_shadowBatches[cascade], m_listInstances[1 + cascade]);
 
 	m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
@@ -2558,7 +2560,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_frameStats.shadowMeshlets += m_meshletCounts.at((std::size_t{2} * view) + 1);
 	}
 	if (m_frameShadows)
-		for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		{
 			m_frameStats.shadowCasters[cascade] =
 			    static_cast<std::uint32_t>(m_listInputs[1 + cascade].size());
@@ -2830,7 +2832,7 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 		}
 	};
 	plan(m_viewBatches, 0);
-	for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		plan(m_shadowBatches[cascade], 1 + cascade);
 	if (frame.meshletCheckInstances.empty())
 		return;
@@ -3565,7 +3567,7 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 	const VkViewport viewport{
 	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
 	const VkRect2D scissor{{0, 0}, extent};
-	for (std::uint32_t cascade = 0; cascade < kShadowCascades; ++cascade)
+	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 	{
 		VkRenderingAttachmentInfo depth{};
 		depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;

@@ -219,13 +219,18 @@ it does not glow when backlit, and every strand is the same colour. In order:
    off, and the coarse variation, by clump, needs an atlas that holds clumps.
 3. **Local scattering and the hair's indirect light** (the scattered light's colour by side and its
    leak past the shadow built 2026-12-06, [hair](rendering.md#hair); a glow inside Betty's backlit
-   hair, faint beside R's rim, which waits on 5): a table of average scattering (made once, as
+   hair, fainter than Unreal's red now that 5 leaves R its silhouette alone): a table of average scattering (made once, as
    the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
    reflection.
 4. **Coverage**: the dither under temporal AA (J59d, with J49) in place of alpha to coverage, and
    `MI_Hair`'s opacity curves; soft edges are much of what makes cards read as hair.
-5. **Self-shadow**: the cascades are too coarse to shadow hair on hair close up; contact shadows on
-   hair, or a small deep opacity map around the head, if 1 to 4 leave it flat.
+5. **Self-shadow**: built (2026-12-06) as the sun's close map
+   ([the close map](rendering.md#close-map)), not anything of the hair's own: the first cascade's
+   14 mm texels shadowed no strand by another, and a fifth layer over the view's first 1.5 m, at
+   0.8 mm, does as Unreal's virtual shadow maps do. Betty's backlit hair is lit only at its silhouette
+   and her hair darkens between strands under the key. A card shadows as its coverage cut at a half,
+   so the shadow is a strand's whole or none; a deep opacity map, transmittance by depth into the
+   hair, would soften it, if that proves needed.
 
 ## Strands: how hard, and what they cost
 

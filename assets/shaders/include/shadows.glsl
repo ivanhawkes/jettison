@@ -18,6 +18,13 @@
 
 const uint kShadowCascades = 4u;
 
+// The maps: the cascades' layers, then the close map's, which covers the view from the near plane to
+// a metre or two at a texel of a millimetre or so, for what is close enough to show it: hair on hair,
+// a nose on a cheek. It overlaps the first cascade, and a fragment blends from it into the cascades
+// across the end of it as it does from one cascade into the next.
+const uint kShadowMaps = kShadowCascades + 1u;
+const uint kCloseShadowMap = kShadowCascades;
+
 // The share of a cascade's far depth, at its end, over which a fragment blends into the next
 // cascade, or out of shadow past the last.
 const float kShadowBlendBand = 0.1f;

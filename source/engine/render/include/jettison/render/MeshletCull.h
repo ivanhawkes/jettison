@@ -68,7 +68,7 @@ static_assert(sizeof(GpuMeshletView) == 96);
 
 // The views a frame culls meshlets against (frame.glsl's meshletViews): the camera's, then each
 // shadow cascade's.
-inline constexpr std::size_t kMeshletViews = 1 + kShadowCascades;
+inline constexpr std::size_t kMeshletViews = 1 + kShadowMaps;
 
 // A page file's cull tables: an entry for each of its meshlets and each of its groups, in the file's
 // order, the indices the file's.

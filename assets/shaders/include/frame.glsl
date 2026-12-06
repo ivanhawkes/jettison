@@ -34,16 +34,18 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 clusterDepth;
 	// xy: a cluster tile's size in pixels, zw: the viewport's size in pixels.
 	vec4 clusterTile;
-	// The sun's shadow cascades (shadows.glsl): each one's matrix from render space to its map, the
-	// view depth each ends at, and a texel's size in metres in each.
-	mat4 shadowMatrices[4];
+	// The sun's shadow maps (shadows.glsl): each one's matrix from render space to it, the cascades'
+	// then the close map's; the view depth each cascade ends at, and a texel's size in metres in
+	// each; and the close map's, x its end and y its texel.
+	mat4 shadowMatrices[5];
 	vec4 shadowSplits;
 	vec4 shadowTexels;
+	vec4 closeShadow;
 	// x: 1 when the opaque surfaces read their ambient access this frame (lighting.glsl), y: the
 	// outlines in the outline list, z: 1 when there is a glow among them (the outline passes).
 	uvec4 effects;
-	// What the meshlets are culled against (meshlet.task): the camera's view, then each cascade's.
-	MeshletView meshletViews[5];
+	// What the meshlets are culled against (meshlet.task): the camera's view, then each shadow map's.
+	MeshletView meshletViews[6];
 } frame;
 
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to

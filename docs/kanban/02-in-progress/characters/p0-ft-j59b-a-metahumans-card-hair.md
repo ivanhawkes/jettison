@@ -59,13 +59,16 @@ colour and orm maps ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
 the hair** (2026-12-06): light among the strands takes a fibre's colour from behind them, and the
 sun's shadow leaves it a fibre's share ([hair](../../../rendering.md#hair)); her backlit hair glows
 faintly red inside, its rim still R's white. Her hair's orm map loses the 5060 Ti about half the
-time ([J106](../rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)).
+time ([J106](../rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)). **Shadowed by itself**
+(2026-12-06): the sun's close map, a fifth layer of 0.8 mm texels over the view's first 1.5 m
+([the close map](../../../rendering.md#close-map)), where the first cascade's were 14 mm: her backlit
+hair is lit only at its silhouette, as Unreal's is, and her hair darkens between strands under the key;
+0.05 ms more a frame on the 5070 Ti.
 
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-hair shadowing itself, which likely narrows Unreal's backlit rim to its outermost strands and leaves
-the scattered glow; the average scattering's table for the hair's sky light; coverage dithered under
-temporal AA (J59d).
+scattered glow, which the close map leaves fainter than Unreal's red; the average scattering's table
+for the hair's sky light; coverage dithered under temporal AA (J59d).

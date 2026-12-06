@@ -161,7 +161,8 @@ uint FragmentCluster(float depth)
 // is no further from the sun than the map holds, as nine bilinear comparison taps a texel apart.
 float CascadeShadow(uint cascade, vec3 renderPosition, vec3 normal, float sinToSun)
 {
-	vec3 offset = normal * (frame.shadowTexels[cascade] * kShadowNormalOffset * sinToSun);
+	float texelSize = cascade == kCloseShadowMap ? frame.closeShadow.y : frame.shadowTexels[cascade];
+	vec3 offset = normal * (texelSize * kShadowNormalOffset * sinToSun);
 	vec3 coordinate = ShadowMapCoordinate(frame.shadowMatrices[cascade], renderPosition + offset);
 	vec2 texel = 1.0 / vec2(textureSize(sunShadowMap, 0).xy);
 	float lit = 0.0;
@@ -181,7 +182,8 @@ float CascadeShadow(uint cascade, vec3 renderPosition, vec3 normal, float sinToS
 // surface that lets light through, looked up by its back's normal, or past skin's terminator, looked
 // up by its normal mirrored to face the sun),
 // and otherwise its cascade's answer, blended into the next cascade's, or out of shadow past the
-// last, across the end of the cascade.
+// last, across the end of the cascade; nearer than the close map's end, the close map's, blended into
+// the cascades' across the end of it.
 float SunShadow(vec3 renderPosition, vec3 normal, float depth)
 {
 	float nDotL = dot(normal, frame.sunDirection.xyz);
@@ -191,21 +193,30 @@ float SunShadow(vec3 renderPosition, vec3 normal, float depth)
 	if (cascade >= kShadowCascades)
 		return 1.0;
 	float sinToSun = sqrt(max(1.0 - nDotL * nDotL, 0.0));
-	float lit = CascadeShadow(cascade, renderPosition, normal, sinToSun);
+	// The map looked up, and the one blended into across the end of it.
+	uint map = cascade;
+	uint next = cascade + 1u;
 	float blend = ShadowCascadeBlend(depth, frame.shadowSplits[cascade]);
+	if (depth < frame.closeShadow.x)
+	{
+		map = kCloseShadowMap;
+		next = cascade;
+		blend = ShadowCascadeBlend(depth, frame.closeShadow.x);
+	}
+	float lit = CascadeShadow(map, renderPosition, normal, sinToSun);
 	if (blend > 0.0)
 	{
-		float next = cascade + 1u < kShadowCascades
-		                 ? CascadeShadow(cascade + 1u, renderPosition, normal, sinToSun)
-		                 : 1.0;
-		lit = mix(lit, next, blend);
+		float beyond = next < kShadowCascades ? CascadeShadow(next, renderPosition, normal, sinToSun)
+		                                      : 1.0;
+		lit = mix(lit, beyond, blend);
 	}
 	return lit;
 }
 
 // The cascade view's colour for a view depth: red, green, blue and yellow for the four cascades,
-// mixed across the bands where one blends into the next, and grey past the shadow distance.
-vec3 CascadeColor(float depth)
+// mixed across the bands where one blends into the next, and grey past the shadow distance; cyan for
+// the close map, mixed likewise into the cascades' across the end of it.
+vec3 CascadesColor(float depth)
 {
 	const vec3 colors[5] = vec3[5](
 	    vec3(1.0, 0.25, 0.2), vec3(0.25, 1.0, 0.25), vec3(0.3, 0.45, 1.0), vec3(1.0, 0.9, 0.2),
@@ -216,6 +227,14 @@ vec3 CascadeColor(float depth)
 	return mix(
 	    colors[cascade], colors[cascade + 1u],
 	    ShadowCascadeBlend(depth, frame.shadowSplits[cascade]));
+}
+
+vec3 CascadeColor(float depth)
+{
+	const vec3 close = vec3(0.2, 0.9, 1.0);
+	if (frame.counts.z == 0u || depth >= frame.closeShadow.x)
+		return CascadesColor(depth);
+	return mix(close, CascadesColor(depth), ShadowCascadeBlend(depth, frame.closeShadow.x));
 }
 
 // What a light along l gives pre-integrated skin's diffuse lobe in place of n.l, by colour (Lobes::

@@ -1806,9 +1806,10 @@ void Application::DrawRendererPanel()
 	    "View: %u draws, %llu triangles, %u meshlets kept", stats.viewBatches,
 	    static_cast<unsigned long long>(stats.viewTriangles), stats.viewMeshlets);
 	ImGui::Text(
-	    "Shadow casters %u / %u / %u / %u, %llu triangles, %u meshlets kept", stats.shadowCasters[0],
-	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
-	    static_cast<unsigned long long>(stats.shadowTriangles), stats.shadowMeshlets);
+	    "Shadow casters %u / %u / %u / %u, close %u, %llu triangles, %u meshlets kept",
+	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
+	    stats.shadowCasters[4], static_cast<unsigned long long>(stats.shadowTriangles),
+	    stats.shadowMeshlets);
 	ImGui::Text("Lights %u, %u listed", stats.lights, stats.listedLights);
 	ImGui::Text(
 	    "Transparent: %u draws; %u emitters in %u particle slots", stats.transparentBatches,
@@ -1907,7 +1908,8 @@ void Application::ReportBenchmark() const
 	    "Wall time per frame: {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
 	    "triangles, {} meshlets kept\n"
-	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, {} triangles, {} meshlets kept\n"
+	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, close {} in {}, {} triangles, {} "
+	    "meshlets kept\n"
 	    "Lights {}, {} listed\n"
 	    "Transparent: {} draws; {} emitters in {} particle slots\n"
 	    "Outlines {}\n"
@@ -1923,12 +1925,12 @@ void Application::ReportBenchmark() const
 	    stats.detailCulled, stats.viewBatches, stats.viewTriangles, stats.viewMeshlets,
 	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
 	    stats.shadowBatches[0], stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3],
-	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
-	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
-	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser,
-	    stats.deformedAtRest, stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots,
-	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.textureBytes,
-	    stats.textureBudget);
+	    stats.shadowCasters[4], stats.shadowBatches[4], stats.shadowTriangles, stats.shadowMeshlets,
+	    stats.lights, stats.listedLights, stats.transparentBatches, stats.emitters, stats.particleSlots,
+	    stats.outlines, stats.deformedDraws, stats.deformedVertices, stats.deformedBytes,
+	    stats.deformedCoarser, stats.deformedAtRest, stats.geometryBudget, stats.poolBytes,
+	    stats.poolUsedSlots, stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes,
+	    stats.textureBytes, stats.textureBudget);
 }
 
 

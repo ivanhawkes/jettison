@@ -30,6 +30,7 @@ outlines, masks and colour grading have their own document,
 | Local light | A point or spot light (`Scene::LightComponent`), always with a finite range. |
 | Sun | The scene's one directional light (`Scene::SunComponent`), shadowed by cascades. |
 | Cascade | One of the sun's four shadow maps, each covering a slice of the view's depth. |
+| Close map | The sun's fifth shadow map, a millimetre or so a texel over the view's first 1.5 m, for hair on hair and a face's own shadows. |
 | Environment | The sky captured into cube maps and filtered, which lights every surface with image-based lighting. |
 | Body | Here, a scene entity marked `Scene::BodyComponent`, not a physics [body](glossary.md#body): a round mesh drawn as a sphere, which hides what is behind it and may have air and rings. |
 | Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades, the ambient access or the normals (`Render::DebugView`). |
@@ -275,6 +276,17 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
   texel apart, a 4 x 4 texel neighbourhood. Across the last tenth of each cascade it blends into the
   next, or out of shadow past the last. Each cascade is fitted from the start of the previous one's
   blend band, so the blend's second lookup lands inside its map.
+- <a id="close-map"></a>**The close map.** The first cascade spans some 20 m from a 0.1 m near
+  plane, a texel of a centimetre or more, coarser than a hair card and as wide as an eyelid. A fifth
+  layer covers the view from the near plane to `ShadowSettings::closeDistance`, 1.5 m, held within
+  the first cascade, fitted and drawn as a cascade is: with Betty's face filling a 22 degree view, a
+  texel of 0.8 mm. A fragment nearer than its end takes it, and blends into the cascades across its
+  last tenth; the four cascades are fitted as before, overlapping it, so a frame with nothing within
+  1.5 m is unchanged. It is what shadows hair on hair, which turned Betty's backlit hair from a lit
+  mass to a rim at its silhouette, and an eyelid on the eye. With her face filling a 1920 × 1080
+  frame on the 5070 Ti, it costs the shadow pass 0.034 ms (0.048 to 0.082 ms) and the opaque pass
+  0.02 ms (0.778 to 0.797 ms); its lookup in the opaque pass shares the cascades' two call sites, since a
+  third cost 0.35 ms in the hair's and skin's larger programs. The `cascades` view shows it in cyan.
 
 ### The environment
 
@@ -1802,7 +1814,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | --- | --- | --- |
 | `DebugView::Shaded` | `view shaded` | The normal frame. |
 | `DebugView::ClusterHeat` | `view clusters` | Lights per cluster as a heat map, in place of the shaded surfaces. |
-| `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, lit by the sun alone and shadowed. |
+| `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, cyan in the close map, lit by the sun alone and shadowed. |
 | `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |

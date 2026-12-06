@@ -874,7 +874,7 @@ class Renderer : private GradeTables
 	VkFormat m_shadowFormat{VK_FORMAT_UNDEFINED};
 	Image m_shadowMap{};
 	VkImageView m_shadowArrayView{VK_NULL_HANDLE};
-	std::array<VkImageView, kShadowCascades> m_shadowLayerViews{};
+	std::array<VkImageView, kShadowMaps> m_shadowLayerViews{};
 	VkSampler m_shadowSampler{VK_NULL_HANDLE};
 	ShadowSettings m_shadowSettings{.distance = kDefaultShadowDistance, .resolution = kShadowMapSize};
 
@@ -961,9 +961,9 @@ class Renderer : private GradeTables
 	std::vector<DeformRange> m_deformRanges;
 	std::vector<HorizonOccluder> m_occluders;
 	std::vector<DrawBatch> m_viewBatches;
-	std::array<std::vector<DrawBatch>, kShadowCascades> m_shadowBatches;
+	std::array<std::vector<DrawBatch>, kShadowMaps> m_shadowBatches;
 	// The view's and each cascade's batch inputs and instances, made at once and joined after.
-	static constexpr std::size_t kBatchLists = 1 + kShadowCascades;
+	static constexpr std::size_t kBatchLists = 1 + kShadowMaps;
 	std::array<std::vector<BatchInput>, kBatchLists> m_listInputs;
 	std::array<std::vector<std::uint32_t>, kBatchLists> m_listInstances;
 	std::vector<std::uint32_t> m_instanceDraws;

@@ -61,20 +61,22 @@ struct FrameUBO
 	// xy: a cluster tile's size in pixels, zw: the viewport's size in pixels.
 	alignas(16) glm::vec4 clusterTile{0.0f};
 
-	// The sun's shadow cascades (render/Shadows.h): render space to each map, the view depth each ends
-	// at, and a texel's size in metres in each.
-	alignas(16) std::array<glm::mat4, 4> shadowMatrices{};
+	// The sun's shadow maps (render/Shadows.h): render space to each, the cascades' then the close
+	// map's; the view depth each cascade ends at, and a texel's size in metres in each; and the close
+	// map's, x its end and y its texel.
+	alignas(16) std::array<glm::mat4, kShadowMaps> shadowMatrices{};
 	alignas(16) glm::vec4 shadowSplits{0.0f};
 	alignas(16) glm::vec4 shadowTexels{0.0f};
+	alignas(16) glm::vec4 closeShadow{0.0f};
 
 	// x: 1 when the opaque surfaces read their ambient access, y: the outlines in the outline list,
 	// z: 1 when there is a glow among them.
 	alignas(16) glm::uvec4 effects{0u};
 
-	// What the meshlets are culled against: the camera's view, then each cascade's.
+	// What the meshlets are culled against: the camera's view, then each shadow map's.
 	alignas(16) std::array<GpuMeshletView, kMeshletViews> meshletViews{};
 };
-static_assert(sizeof(FrameUBO) == 1104);
+static_assert(sizeof(FrameUBO) == 1280);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorIntensity) == 144);
@@ -85,10 +87,11 @@ static_assert(offsetof(FrameUBO, counts) == 272);
 static_assert(offsetof(FrameUBO, clusterDepth) == 288);
 static_assert(offsetof(FrameUBO, clusterTile) == 304);
 static_assert(offsetof(FrameUBO, shadowMatrices) == 320);
-static_assert(offsetof(FrameUBO, shadowSplits) == 576);
-static_assert(offsetof(FrameUBO, shadowTexels) == 592);
-static_assert(offsetof(FrameUBO, effects) == 608);
-static_assert(offsetof(FrameUBO, meshletViews) == 624);
+static_assert(offsetof(FrameUBO, shadowSplits) == 640);
+static_assert(offsetof(FrameUBO, shadowTexels) == 656);
+static_assert(offsetof(FrameUBO, closeShadow) == 672);
+static_assert(offsetof(FrameUBO, effects) == 688);
+static_assert(offsetof(FrameUBO, meshletViews) == 704);
 
 // One entry of the light list, std430: frame.glsl's Light. Render::PackLight (render/Clusters.h)
 // fills it from a LightComponent.

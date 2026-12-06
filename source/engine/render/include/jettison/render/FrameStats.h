@@ -34,8 +34,8 @@ struct FrameStats
 	std::uint32_t viewMeshlets{0};
 
 	// Each cascade's casters, and the instanced draws they became.
-	std::array<std::uint32_t, kShadowCascades> shadowCasters{};
-	std::array<std::uint32_t, kShadowCascades> shadowBatches{};
+	std::array<std::uint32_t, kShadowMaps> shadowCasters{};
+	std::array<std::uint32_t, kShadowMaps> shadowBatches{};
 	std::uint64_t shadowTriangles{0};
 	std::uint32_t shadowMeshlets{0};
 
