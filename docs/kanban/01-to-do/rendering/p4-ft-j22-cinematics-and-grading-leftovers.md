@@ -33,6 +33,11 @@ What cinematics and grading still lack.
   full run after a rebuild relinked `render_test`, not after a shader change: 3 pixels, within a
   258 by 34 box at (501, 313) of the 960 by 540 frame; the next full gate matched. That run's frame
   and diff are kept in `build/flakes/depth-of-field-2026-12-06-fourth/` of the primary checkout.
+  A fifth on the next commit's gate, also network code alone and the first full run after a rebuild:
+  its frame is identical to the fourth's to the pixel, so the first run after a rebuild draws one
+  particular other frame rather than noise, which points at state a fresh build or a first run
+  leaves (a pipeline cache, say) more than at timing. Its frame, diff and log are in
+  `build/flakes/depth-of-field-2026-12-06-fifth/`.
   It stays in
   the
   gate so the next difference can be caught: keep that run's frame, diff and log
