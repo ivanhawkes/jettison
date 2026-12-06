@@ -26,11 +26,17 @@ namespace Jettison::Render
 {
 // Inline, not static: this is a header, and a static function gives every translation
 // unit that includes it its own copy, seven of which then report it as an unused function.
+// What the device says of its fault when it is lost (VK_EXT_device_fault, where it has it), to stderr,
+// so a crash report carries the GPU's own account (J106).
+void ReportDeviceLost();
+
 inline void check_vk_result(VkResult err)
 {
 	if (err == 0)
 		return;
 	fprintf(stderr, "[vulkan] Error: VkResult = %d\n", err);
+	if (err == VK_ERROR_DEVICE_LOST)
+		ReportDeviceLost();
 	if (err < 0)
 		abort();
 }
@@ -270,6 +276,10 @@ class DeviceContext
 	{
 		return m_cpu;
 	}
+
+	// Writes the device's account of its fault to stderr: its description, the addresses it names and
+	// its vendor's codes; or that it has none to give.
+	void ReportFault() const;
 
 	// The most anisotropy the material sampler filters with (MaterialCache): kMaterialAnisotropy, or 1
 	// on a CPU, which takes each anisotropic tap in software.
@@ -525,5 +535,7 @@ class DeviceContext
 	PFN_vkCmdEndDebugUtilsLabelEXT m_pfnCmdEndDebugLabel{nullptr};
 	bool m_debugUtilsActive{false};
 	PFN_vkCmdDrawMeshTasksEXT m_pfnCmdDrawMeshTasks{nullptr};
+	// VK_EXT_device_fault's query, where the device has it, for ReportDeviceLost.
+	PFN_vkGetDeviceFaultInfoEXT m_pfnGetDeviceFaultInfo{nullptr};
 };
 } // namespace Jettison::Render

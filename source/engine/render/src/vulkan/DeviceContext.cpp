@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <set>
 #include <stdexcept>
@@ -35,7 +36,55 @@ namespace Jettison::Render
 namespace
 {
 constexpr Core::Category kRender{"render"};
+
+// The device ReportDeviceLost asks, the one made last and not yet destroyed: check_vk_result, which
+// finds the loss, is given no device.
+const DeviceContext *pFaultReporter = nullptr;
 } // namespace
+
+
+void ReportDeviceLost()
+{
+	if (pFaultReporter != nullptr)
+		pFaultReporter->ReportFault();
+}
+
+
+void DeviceContext::ReportFault() const
+{
+	if (m_pfnGetDeviceFaultInfo == nullptr)
+	{
+		std::fprintf(
+		    stderr, "[vulkan] the device was lost and has no VK_EXT_device_fault to say why\n");
+		return;
+	}
+	VkDeviceFaultCountsEXT counts{};
+	counts.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT;
+	if (m_pfnGetDeviceFaultInfo(m_logicalDevice, &counts, nullptr) != VK_SUCCESS)
+		return;
+	std::vector<VkDeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount);
+	std::vector<VkDeviceFaultVendorInfoEXT> vendors(counts.vendorInfoCount);
+	counts.vendorBinarySize = 0;
+	VkDeviceFaultInfoEXT info{};
+	info.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT;
+	info.pAddressInfos = addresses.data();
+	info.pVendorInfos = vendors.data();
+	const VkResult result = m_pfnGetDeviceFaultInfo(m_logicalDevice, &counts, &info);
+	if (result != VK_SUCCESS && result != VK_INCOMPLETE)
+		return;
+	std::fprintf(stderr, "[vulkan] device fault: %s\n", info.description);
+	for (const VkDeviceFaultAddressInfoEXT &address : addresses)
+		std::fprintf(
+		    stderr, "[vulkan]   address: type %d at 0x%llx, to within 0x%llx\n",
+		    static_cast<int>(address.addressType),
+		    static_cast<unsigned long long>(address.reportedAddress),
+		    static_cast<unsigned long long>(address.addressPrecision));
+	for (const VkDeviceFaultVendorInfoEXT &vendor : vendors)
+		std::fprintf(
+		    stderr, "[vulkan]   vendor: %s (code 0x%llx, data 0x%llx)\n", vendor.description,
+		    static_cast<unsigned long long>(vendor.vendorFaultCode),
+		    static_cast<unsigned long long>(vendor.vendorFaultData));
+}
 
 
 void DeviceContext::Init()
@@ -61,6 +110,8 @@ void DeviceContext::Destroy()
 {
 	if (m_logicalDevice != VK_NULL_HANDLE)
 	{
+		if (pFaultReporter == this)
+			pFaultReporter = nullptr;
 		vkDestroyCommandPool(m_logicalDevice, m_commandPool, nullptr);
 		DestroyAllocator();
 		vkDestroyDevice(m_logicalDevice, nullptr);
@@ -690,6 +741,31 @@ void DeviceContext::CreateLogicalDevice()
 		deviceFeatures.pNext = &meshShaderFeatures;
 	}
 
+	// The device's account of a fault when it is lost (ReportDeviceLost), where it can give one.
+	std::uint32_t extensionCount = 0;
+	vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extensionCount, nullptr);
+	std::vector<VkExtensionProperties> available(extensionCount);
+	vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extensionCount, available.data());
+	VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
+	faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
+	if (std::ranges::any_of(
+	        available, [](const VkExtensionProperties &extension)
+	        { return std::strcmp(extension.extensionName, VK_EXT_DEVICE_FAULT_EXTENSION_NAME) == 0; }))
+	{
+		VkPhysicalDeviceFeatures2 query{};
+		query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		query.pNext = &faultFeatures;
+		vkGetPhysicalDeviceFeatures2(m_physicalDevice, &query);
+		faultFeatures.pNext = nullptr;
+		faultFeatures.deviceFaultVendorBinary = VK_FALSE;
+		if (faultFeatures.deviceFault == VK_TRUE)
+		{
+			extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
+			faultFeatures.pNext = deviceFeatures.pNext;
+			deviceFeatures.pNext = &faultFeatures;
+		}
+	}
+
 	VkDeviceCreateInfo createInfo{};
 	createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
 	createInfo.pNext = &deviceFeatures;
@@ -709,6 +785,11 @@ void DeviceContext::CreateLogicalDevice()
 		if (m_pfnCmdDrawMeshTasks == nullptr)
 			throw std::runtime_error("the device has VK_EXT_mesh_shader but no vkCmdDrawMeshTasksEXT");
 	}
+
+	if (faultFeatures.deviceFault == VK_TRUE)
+		m_pfnGetDeviceFaultInfo = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(
+		    vkGetDeviceProcAddr(m_logicalDevice, "vkGetDeviceFaultInfoEXT"));
+	pFaultReporter = this;
 
 	vkGetDeviceQueue(m_logicalDevice, familyIndicies.graphicsFamily.value(), 0, &m_graphicsQueue);
 	vkGetDeviceQueue(m_logicalDevice, familyIndicies.presentFamily.value(), 0, &m_presentQueue);

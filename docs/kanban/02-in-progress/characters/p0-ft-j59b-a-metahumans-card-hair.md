@@ -59,7 +59,7 @@ colour and orm maps ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
 the hair** (2026-12-06): light among the strands takes a fibre's colour from behind them, and the
 sun's shadow leaves it a fibre's share ([hair](../../../rendering.md#hair)); her backlit hair glows
 faintly red inside, its rim still R's white. Her hair's orm map loses the 5060 Ti about half the
-time ([J106](../../01-to-do/rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)).
+time ([J106](../rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)).
 
 ## Left
 
