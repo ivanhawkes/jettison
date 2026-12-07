@@ -137,6 +137,10 @@ class FrameWorld
 	glm::dvec3 frameOrigin{0.0};
 	glm::dvec3 frameVelocity{0.0};
 
+	// The steps in a row it has ended with nothing that moves by itself in it and nothing awake, 0 as a
+	// body joins or leaves it; not saved, as Jolt's updates of it then change nothing.
+	std::uint64_t restingSteps{0};
+
   private:
 	JPH::PhysicsSystem m_system;
 	std::vector<std::uint8_t> m_sequences;

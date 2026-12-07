@@ -407,6 +407,10 @@ Velocity ImpliedVelocity(
 	    angle > 0.0 ? glm::vec3{glm::axis(turn) * (angle / fixedStep)} : glm::vec3{0.0f}};
 }
 
+// The updates a world at rest still has: the step a body joined or left in, the one after, which
+// empties the contacts Jolt cached in it, and one that finds nothing.
+constexpr std::uint64_t kRestingUpdates = 3;
+
 // Two entities' bodies, first below second, as contacts are kept.
 using Pair = std::pair<entt::entity, entt::entity>;
 
@@ -1629,6 +1633,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		world.Bodies().RemoveBody(found->second.id);
 		world.Bodies().DestroyBody(found->second.id);
 		world.Release(found->second.id);
+		world.restingSteps = 0;
 		impl.records.erase(found);
 	}
 	for (Creation &creation : creations)
@@ -1650,6 +1655,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 		}
 		record.key = std::move(creation.key);
 		record.id = record.world->Allocate();
+		record.world->restingSteps = 0;
 		impl.Make(*record.world, record.id, creation.entity, record, *creation.shape);
 		impl.records.emplace(creation.entity, std::move(record));
 	}
@@ -1837,9 +1843,17 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	}
 	impl.recorder.Walking(std::move(walked), std::move(met));
 
-	// 4. The step.
+	// 4. The step. A world at rest is passed over, as a quiet step passes over them all (QuietFrom): a
+	// game's platforms are a world each, most with nothing about them.
+	const auto resting = [&moving](const Detail::FrameWorld &world)
+	{
+		return !moving.contains(&world) &&
+		       world.System().GetNumActiveBodies(JPH::EBodyType::RigidBody) == 0;
+	};
 	for (const auto &[key, world] : impl.worlds)
 	{
+		if (world->restingSteps >= kRestingUpdates && resting(*world))
+			continue;
 		impl.recorder.Begin(world->frameOrigin);
 		const JPH::EPhysicsUpdateError errors =
 		    world->System().Update(step, 1, &impl.scratch, impl.jobs.get());
@@ -1854,6 +1868,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 			    key.frame, static_cast<unsigned>(errors));
 			impl.reportedUpdateError = true;
 		}
+		world->restingSteps = resting(*world) ? world->restingSteps + 1 : 0;
 	}
 
 	// 5. Where it left the moving bodies: a kinematic body's Transform is already where it was
@@ -1911,10 +1926,10 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixe
 	    impl.contacts, std::less{}, [](const ContactEvent &event)
 	    { return std::tuple{event.first, event.second, event.phase == ContactPhase::Began}; });
 
-	bool resting = moving.empty() && removals.empty() && creations.empty();
-	for (const auto &[key, world] : impl.worlds)
-		resting = resting && world->System().GetNumActiveBodies(JPH::EBodyType::RigidBody) == 0;
-	impl.restingSteps = resting ? impl.restingSteps + 1 : 0;
+	const bool allResting =
+	    removals.empty() && creations.empty() &&
+	    std::ranges::all_of(impl.worlds, [&](const auto &entry) { return resting(*entry.second); });
+	impl.restingSteps = allResting ? impl.restingSteps + 1 : 0;
 }
 
 
