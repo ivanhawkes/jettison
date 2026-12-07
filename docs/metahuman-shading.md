@@ -255,7 +255,17 @@ it does not glow when backlit, and every strand is the same colour. In order:
    0.8 mm, does as Unreal's virtual shadow maps do. Betty's backlit hair is lit only at its silhouette
    and her hair darkens between strands under the key. A card shadows as its coverage cut at a half,
    so the shadow is a strand's whole or none; a deep opacity map, transmittance by depth into the
-   hair, would soften it, if that proves needed.
+   hair, would soften it, if that proves needed. With soft coverage the cut is a fifth since 2026-12-07
+   (6): at a half the map dropped hair the view draws.
+6. **The backlit hair**: built (2026-12-07), beside `back-strands`. It was four times as bright as
+   Unreal's and white, for four reasons. The shadow maps' cut at half coverage let the light through
+   hair that is drawn; a fifth also darkens her ear under the key from nearly twice Unreal's to within
+   13%, and her front hair's red by a quarter. R's peak had no limit as it narrows, where Unreal's
+   Gaussian stops rising at 0.01. Unreal takes no hair colour darker than 0.0001, which makes the light
+   through it pink, not orange. And R is still two to four times too bright where one card stands for
+   strands that shadow each other, so it keeps 0.3 of itself straight behind, set by eye. Over the frame
+   her backlit hair's green and blue are now within 15% of the strands' and its red 27% over. A fibre's
+   true absorption in place of the colour's square root was tried: far too red, and not Unreal's default.
 
 ## Comparing with Unreal
 

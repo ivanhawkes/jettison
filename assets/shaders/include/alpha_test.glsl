@@ -6,7 +6,7 @@
 // where it reaches the cutoff, as glTF's test has it, or not at all. The opaque pass (mesh.frag) and
 // the depth prepass (depth_prepass.frag) cover the same samples only if they compute the same number,
 // so it is `precise`: no stage may contract or reorder it differently. A cascade, which has one
-// sample, draws where it is at least a half. MaskedCoverageOf is in the subset of GLSL that GLM also
+// sample, draws where it is at least a half, or a fifth with soft coverage. MaskedCoverageOf is in the subset of GLSL that GLM also
 // accepts, so the render suite runs it.
 
 #ifndef JETTISON_ALPHA_TEST_GLSL

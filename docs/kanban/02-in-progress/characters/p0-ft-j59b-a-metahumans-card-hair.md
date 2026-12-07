@@ -86,12 +86,16 @@ within 13% of Unreal's strands and her brows' within 6%
 ([hair cards](../../../metahuman-shading.md#hair-cards)). With her face in the comparison's view, the opaque
 pass is 1.07 ms on the 5070 Ti at 1920 × 1080, the prepass 0.12 ms.
 
+**Backlit as Unreal's strands** (2026-12-07): a fifth of coverage, not a half, casts the hair's shadow,
+R's peak is limited and dimmed with the light behind, and the darkest colour is floored
+([the backlit hair](../../../metahuman-shading.md#hair-cards)). Her rim is grey and her loose hair pink,
+as Unreal's, where both were white and orange; her ear, twice as bright as Unreal's, is within 13%; her
+front hair's red is now 23% under.
+
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-backlit hair, brighter and whiter at its rim than Unreal's, whose strands shadow each other softly; the
-hair over her ear, sparser than the strands, which light the ear twice as bright as Unreal's; the
-hairline's shortest hairs, which the cards lack; the average scattering's table
+hairline's shortest hairs and the finest over her ear, which the cards lack; the average scattering's table
 for the hair's sky light; coverage dithered under temporal AA (J59d).

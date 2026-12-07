@@ -464,7 +464,8 @@ cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/01-t
 in its place. Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
 coverage is the alpha times it, dithered across a step of 4x MSAA's (`SoftCoverageOf`). The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes its coverage, `precise`, which the opaque pass is then cut out by, and the
-cascades by `shadow_depth_masked`, which draws where the coverage is at least a half; both compute
+cascades by `shadow_depth_masked`, which draws where the coverage is at least a half, or a fifth where it
+is soft, since strands thinner than a texel still stop their share of the light; both compute
 `mesh.frag`'s coverage from `mesh`'s base colour slot and parameter and `alphaTest`, so only `mesh`
 can be masked (`Render::kMaskedProgram`: the material cache refuses a masked program of another
 name, whose fragment stage nothing holds to their coverage, and a material of it falls back), it
@@ -800,7 +801,10 @@ the scattered light what comes through the casters forward, a fibre's colour for
 [close map](#close-map) the fibres are counted from the depth between the point and the nearest of its
 casters, read unfiltered (frame set binding 20, `SunDepthPastCasters`), one a millimetre as in loose hair
 (`kHairFibreSpacing`), so hair a few strands deep glows its hue and hair behind a head stays dark;
-past it, one fibre is assumed. The base colour is the hair's, which TT and TRT are
+past it, one fibre is assumed. With the light straight behind, R narrows to a line, whose peak stops
+rising at a width of 0.01 (`kHairPeakWidth`) and keeps 0.3 of its strength (`kHairReflectionBehind`), and
+no colour is darker than 0.0001 (`kHairMinColour`), so black hair glows pink inside a grey rim
+([the backlit hair](metahuman-shading.md#hair-cards)). The base colour is the hair's, which TT and TRT are
 tinted by through the fibre. Its parameter `hair` holds R's and TT's strengths, 1 as a fibre gives
 them, and the share of the light among the strands, R's weighed strand by strand by the `orm` map's
 blue, which a fibre has no metal to read it for (white, and so whole, without a map); its slot `hairTangent` the strands' directions in

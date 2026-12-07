@@ -316,10 +316,14 @@ print("env-base-transmission", env_base(base,metal,dielectric,1.0,0.8349166,0.02
 # non-separable tilt and width, 2014) times a lobe round it, and Kajiya and Kay's diffuse
 # for the light among the strands, per unit of the light's irradiance, with no n.l.
 HAIR_IOR=1.55; HAIR_TILT=0.07; HAIR_MIN_ROUGH=0.15
-def hair_gauss(w,x): return math.exp(-0.5*x*x/(w*w))/(math.sqrt(2*math.pi)*w)
+# A lobe narrower than 0.01 keeps its shape but not its energy; a colour is at least 0.0001; and R keeps
+# 0.3 with the light straight behind.
+HAIR_PEAK_WIDTH=0.01; HAIR_MIN_COLOUR=1e-4; HAIR_R_BEHIND=0.3
+def hair_gauss(w,x): return math.exp(-0.5*x*x/(w*w))/(math.sqrt(2*math.pi)*max(w,HAIR_PEAK_WIDTH))
 def hair_fresnel(c): f0=ior_f0(HAIR_IOR); return f0+(1-f0)*schlick_w(c)
 def hair(colour, rough, t, v, l, spec=1.0, backlit=1.0, scatter=1.0):
     sl=max(-1,min(1,dot(t,l))); sv=max(-1,min(1,dot(t,v)))
+    floored=[max(c,HAIR_MIN_COLOUR) for c in colour]
     ti,tr=math.asin(sl),math.asin(sv); th=sl+sv; cd=max(math.cos((tr-ti)/2),1e-4)
     la=[a-b*sl for a,b in zip(l,t)]; va=[a-b*sv for a,b in zip(v,t)]
     across=math.sqrt(dot(la,la)*dot(va,va))
@@ -328,6 +332,7 @@ def hair(colour, rough, t, v, l, spec=1.0, backlit=1.0, scatter=1.0):
     w=max(rough,HAIR_MIN_ROUGH)**2
     st=math.sin(HAIR_TILT); shift=2*st*(st*sv-math.cos(HAIR_TILT)*chalf*math.sqrt(max(0,1-sv*sv)))
     r=spec*hair_gauss(w*max(math.sqrt(2)*chalf,0.01),th-shift)*0.25*chalf*hair_fresnel(math.sqrt(max(0,min(1,0.5+0.5*dot(l,v)))))
+    r*=mix(1,HAIR_R_BEHIND,max(0,min(1,-dot(l,v))))
     eta=1.19/cd+0.36*cd; a=1/eta
     h=chalf*(1+a*(0.6-0.8*cphi)); h2=min(h*h,1)
     ftt=hair_fresnel(cd*math.sqrt(1-h2))
@@ -339,10 +344,12 @@ def hair(colour, rough, t, v, l, spec=1.0, backlit=1.0, scatter=1.0):
     # fibre's (its square root) from behind the strand (Zinke et al.'s dual scattering, 2008).
     va_len=math.sqrt(dot(va,va)); facing=[x/va_len for x in va] if va_len>1e-4 else v
     behind=max(0,min(1,-dot(facing,l)))
-    return [r+(c**(math.sqrt(max(0,1-h2*a*a))/(2*cd)))*ttw+(c**(0.8/cd))*trtw
-            +mix(c,math.sqrt(c),behind)*kk for c in colour]
+    return [r+(f**(math.sqrt(max(0,1-h2*a*a))/(2*cd)))*ttw+(f**(0.8/cd))*trtw
+            +mix(c,math.sqrt(f),behind)*kk for c,f in zip(colour,floored)]
 hair_t=[0,1,0]; hair_v=norm([0.2,0.1,1]); hair_c=[0.5,0.3,0.1]
 for name,hl in [("front",[0.3,0.5,0.8]),("behind",[-0.1,0.3,-1]),("side",[1,-0.2,0.1])]:
     print("hair", name, hair(hair_c,0.4,hair_t,hair_v,norm(hl)))
 print("hair-r", hair([0,0,0],0.4,hair_t,[0,0,1],[0,math.sin(-0.14),math.cos(-0.14)],scatter=0),
       hair([0,0,0],0.4,hair_t,[0,0,1],[0,math.sin(0.14),math.cos(0.14)],scatter=0))
+# Dark hair with the light straight behind it, across the fibre: R narrower than the peak's width.
+print("hair-behind-dark", hair([0.0137,0.0003,0],0.4,hair_t,[0,0,1],norm([0.02,0,-1])))

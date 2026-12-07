@@ -786,10 +786,15 @@ const float kHairTrtPath = 0.8f;
 // floor that keeps its peak finite.
 const float kHairMinSpread = 0.01f;
 
-// A normalised Gaussian of standard deviation width at x.
+// The narrowest lobe whose peak still rises as it narrows, in the sum of the sines: past it the lobe
+// keeps its shape but not its energy. R narrows to a line where the light is straight behind the fibre,
+// and drew dark hair's backlit rim white.
+const float kHairPeakWidth = 0.01f;
+
+// A Gaussian of standard deviation width at x, normalised down to kHairPeakWidth.
 float HairGaussian(float width, float x)
 {
-	return exp(-0.5f * x * x / (width * width)) / (sqrt(2.0f * kPi) * width);
+	return exp(-0.5f * x * x / (width * width)) / (sqrt(2.0f * kPi) * max(width, kHairPeakWidth));
 }
 
 // A fibre's Fresnel term at the cosine given.
@@ -799,12 +804,26 @@ float HairFresnel(float cosine)
 	return f0 + (1.0f - f0) * FresnelWeight(cosine);
 }
 
+// The darkest a hair's colour is taken to be, by colour: below it one fibre still lets a hundredth of the
+// light through, so black hair with the light behind it glows pink rather than a pure red.
+const float kHairMinColour = 1.0e-4f;
+
+vec3 HairColour(Surface surface)
+{
+	return clamp(surface.baseColor, vec3(kHairMinColour), vec3(1.0f));
+}
+
 // What light keeps of its colour through one fibre, about TT's at normal incidence: the square root of
 // the hair's colour, which, for dark hair, is far brighter than the colour itself.
 vec3 HairThroughFibre(Surface surface)
 {
-	return sqrt(clamp(surface.baseColor, vec3(0.0f), vec3(1.0f)));
+	return sqrt(HairColour(surface));
 }
+
+// What is left of R with the light straight behind the fibre: there it is the light grazing the
+// fibre's edge, which the strands about it mostly stop, finer than a card's and a shadow map's. By
+// Betty's backlit hair beside Unreal's strands (docs/metahuman-shading.md, "Hair cards").
+const float kHairReflectionBehind = 0.3f;
 
 // What a fibre along t sends towards v of a light along l by the three paths, per unit of the light's
 // irradiance, by colour: R + TT + TRT. The surface's base colour is the hair's colour (Chiang et al.'s,
@@ -831,7 +850,7 @@ vec3 HairSingleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 
 	float roughness = max(surface.roughness, kHairMinRoughness);
 	float width = roughness * roughness;
-	vec3 colour = clamp(surface.baseColor, vec3(0.0f), vec3(1.0f));
+	vec3 colour = HairColour(surface);
 
 	// R: off the surface, white. Its tilt and its width along the fibre follow how far round the fibre
 	// it leaves, as a mirror tilted by the cuticle's scales sends it (d'Eon et al., "A Fiber Scattering
@@ -843,7 +862,8 @@ vec3 HairSingleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	    HairGaussian(width * max(sqrt(2.0f) * cosHalfPhi, kHairMinSpread), sines - shiftR);
 	float azimuthalR =
 	    0.25f * cosHalfPhi * HairFresnel(sqrt(clamp(0.5f + 0.5f * dot(l, v), 0.0f, 1.0f)));
-	vec3 scattering = vec3(lobes.hairSpecular * longitudinalR * azimuthalR);
+	float behindR = mix(1.0f, kHairReflectionBehind, clamp(-dot(l, v), 0.0f, 1.0f));
+	vec3 scattering = vec3(lobes.hairSpecular * behindR * longitudinalR * azimuthalR);
 
 	// TT: through the fibre, leaving round it where the cross-section's refraction sends it.
 	float longitudinalTt = HairGaussian(0.5f * width, sines - 0.5f * kHairCuticleTilt);

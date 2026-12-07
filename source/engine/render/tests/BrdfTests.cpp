@@ -876,8 +876,17 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 	    black, reflection, head, glm::vec3{0.0f, std::sin(-0.14f), std::cos(-0.14f)});
 	const glm::vec3 tipward = Glsl::HairScattering(
 	    black, reflection, head, glm::vec3{0.0f, std::sin(0.14f), std::cos(0.14f)});
-	CHECK(rootward.x == Approx(0.0205050).epsilon(1e-4));
-	CHECK(tipward.x == Approx(0.0095834).epsilon(1e-4));
+	CHECK(rootward.x == Approx(0.0205521).epsilon(1e-4));
+	CHECK(tipward.x == Approx(0.0096655).epsilon(1e-4));
+
+	// Dark hair with the light straight behind it: R, narrower there than its peak's least width, is
+	// dimmed, and the blackest colour still lets a little through.
+	const Glsl::Surface dark{glm::vec3{0.0137f, 0.0003f, 0.0f}, 0.0f, 0.4f};
+	const glm::vec3 backlit =
+	    Glsl::HairScattering(dark, lobes, head, glm::normalize(glm::vec3{0.02f, 0.0f, -1.0f}));
+	CHECK(backlit.x == Approx(0.4073195).epsilon(1e-3));
+	CHECK(backlit.y == Approx(0.0803819).epsilon(1e-3));
+	CHECK(backlit.z == Approx(0.0563804).epsilon(1e-3));
 
 	// Among the strands, a light straight behind the strand comes through it a fibre's
 	// colour, the square root of the hair's; one on the viewer's side comes back the hair's own.
@@ -907,7 +916,8 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 		CHECK(shadowed(0.15f)[channel] < 1e-6f);
 	}
 
-	// A black fibre with no reflection and nothing scattered among the strands sends nothing back.
+	// A black fibre with no reflection and nothing scattered among the strands sends next to nothing
+	// back.
 	reflection.hairSpecular = 0.0f;
-	CHECK(Glsl::HairScattering(black, reflection, v, l) == glm::vec3{0.0f});
+	CHECK(Glsl::HairScattering(black, reflection, v, l).x < 1e-3f);
 }
