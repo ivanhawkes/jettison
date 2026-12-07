@@ -5,17 +5,18 @@
 # (its melanin), as no texture does. Written for Unreal Engine 5.8, with the glTF Exporter plugin enabled. Run it in
 # Unreal's Output Log with the console set to Cmd:
 #
-#   py "G:/projects/metahuman/export-grooms.py" betty
-#   py "G:/projects/metahuman/export-grooms.py" betty "G:/projects/characters"
+#   py "G:/projects/jettison/source/tools/unreal/export-grooms.py" betty
+#   py "G:/projects/jettison/source/tools/unreal/export-grooms.py" betty "G:/projects/characters"
 #
 # (With the console set to Python instead, leave out the leading py.)
 #
 # The first argument is the character: its name (looked for in /Game/MetaHumans/<name>), or its folder
 # as a Content Browser path (/Game/MetaHumans/betty), a project-relative path (Content/MetaHumans/betty)
 # or a disk path (G:/projects/metahuman/Content/MetaHumans/betty). The second is the root of the
-# characters project, G:/projects/characters by default; the export goes to <root>/<name>/Grooms:
+# characters project, G:/projects/characters by default; the export goes to <root>/<name>/Unreal/Grooms,
+# beside what export-materials.py writes:
 #
-#   <name>/Grooms/<groom>/<asset>.glb and .tga (or .png), and <name>/Grooms/GroomManifest.json
+#   <name>/Unreal/Grooms/<groom>/<asset>.glb and .png, and <name>/Unreal/Grooms/GroomManifest.json
 #
 # The manifest gives each card and helmet group's group and level, whether the groom asset references
 # it (MetaHuman assembles levels beside the groom that it does not use; they are exported too, with
@@ -52,9 +53,6 @@ NO_GROOMS = ('/Script/', '/Engine/')
 
 # A parameter that says the material colours the hair by melanin, as MetaHuman's hair materials do.
 MELANIN = 'melanin'
-
-# Texture formats to try, in order: TGA cannot hold every source format (16-bit or float sources).
-TEXTURE_EXTENSIONS = ('.tga', '.png', '.exr')
 
 
 def content_path(argument):
@@ -253,14 +251,11 @@ def export_groom(groom, out, folder, components):
     def texture_file(texture):
         key = texture.get_path_name()
         if key not in written:
-            written[key] = None
-            for extension in TEXTURE_EXTENSIONS:
-                relative = f'{name}/{texture.get_name()}{extension}'
-                if export(texture, os.path.join(out, relative)):
-                    written[key] = relative
-                    break
-            else:
-                unreal.log_error(f'export_grooms: {key} did not export as any of {TEXTURE_EXTENSIONS}')
+            relative = f'{name}/{texture.get_name()}.png'
+            ok = export(texture, os.path.join(out, relative))
+            if not ok:
+                unreal.log_error(f'export_grooms: {key} did not export to PNG')
+            written[key] = relative if ok else None
         return written[key]
 
     def groups(descriptions, kind):
@@ -372,7 +367,7 @@ def main(argv):
         return 2
     name = character_name(folder)
     root = os.path.expanduser(argv[2]) if len(argv) == 3 else DEFAULT_ROOT
-    out = os.path.normpath(os.path.join(root, name, 'Grooms'))
+    out = os.path.normpath(os.path.join(root, name, 'Unreal', 'Grooms'))
 
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     registry.scan_paths_synchronous([folder], True)

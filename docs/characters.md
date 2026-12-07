@@ -528,7 +528,8 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   newline is not another's; a refused export leaves the source tree as it was.
   `scripts/test-import-metahuman.sh` checks these and the sidecar's refusals on a fixture export.
 - **Unreal's values beside an export.** What Unreal keeps in `.uasset` files and its export leaves
-  out is typed by hand into `<name>.unreal.yaml` beside `ExportManifest.json` (version 1), which the
+  out is written by `source/tools/unreal/export-materials.py`, run in Unreal, or typed by hand into
+  `<name>.unreal.yaml` beside `ExportManifest.json` (version 1), which the
   import reads if it is there. A value left empty (`~`) is not given, and the import keeps its default;
   a key it does not know is refused at every depth of the map, so a typo is not lost and a key with a dot
   in it is not the nested one, and so is a value of the wrong kind, a map where a value belongs
@@ -552,8 +553,12 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   [our shaders must match](metahuman-shading.md#what-the-export-lacks): `teethProfile` and `eyeProfile`
   (the same keys as `subsurfaceProfile`), `eyes`, `eyeOcclusion`, `tearLine`, `teeth`, `lashes` and
   `bodyMicroDetail` (their materials' parameters, named as Unreal names them), and `maps`, the paths from
-  the export's folder of the maps it leaves out. Betty's were read by a script, which also left every
-  parameter of her materials in `Unreal/materials.json`. `hair` and `brows` give the
+  the export's folder of the maps it leaves out (`eyeMidPlaneScale` is what a white texel of the eye's
+  mid-plane is, whose floats a 16-bit PNG holds scaled). The script sets each value in place, leaving the
+  comments and `head.srmfAlpha`, which is read off a graph by eye, and writes the maps into `Unreal/Maps`
+  and every parameter of the character's materials into `Unreal/materials.json`. Everything our scripts
+  export goes in `Unreal/`, its textures as PNG; `Maps/` and `Masks/` are Unreal's own export, which
+  writes the masks as TGA. `hair` and `brows` give the
   `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
   components use, as `export-grooms.py` also reads them; recorded for
   [J59b](#j59b-a-metahumans-card-hair)'s hair shading, which takes the same values from the groom manifest
@@ -566,7 +571,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   `source/tools/unreal/capture-comparison.py` renders in Unreal
   ([comparing with Unreal](metahuman-shading.md#comparing-with-unreal)), on lavapipe;
   nothing of it is committed.
-- **Grooms.** Where `export-grooms.py` wrote `Grooms/GroomManifest.json` into the export, the import
+- **Grooms.** Where `export-grooms.py` wrote `Unreal/Grooms/GroomManifest.json` into the export, the import
   makes each groom with cards a model, `<name>-<groom>.glb` (`Hair_S_UpdoBuns` is `hair-s-updobuns`),
   of its finest card level, sitting on the head as exported: Unreal's placeholder material and its
   textures give way to one named for the library, its two sets are `unique` (the atlas) and `root`,
@@ -1026,8 +1031,8 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
   her grooms' cards are exported by `source/tools/unreal/export-grooms.py`, run in Unreal's Python
   console (Unreal 5.8, the glTF Exporter plugin on) on her content folder: each Groom asset in it or
   used by her Blueprints (to two references deep, through a binding), wherever it lives, its card
-  meshes as glTF and their textures as TGA, and its material slots' parameters, the hair's melanin
-  colour among them, in `GroomManifest.json`, into `~/projects/characters/betty/Grooms`. A groom
+  meshes as glTF and their textures as PNG, and its material slots' parameters, the hair's melanin
+  colour among them, in `GroomManifest.json`, into `~/projects/characters/betty/Unreal/Grooms`. A groom
   with no cards is warned of; its cards are generated in its editor first.
 - **What the export holds** (run 2026-12-04 in 5.8.4): `Hair_S_UpdoBuns`, its cards at five levels
   (the groom references 1 and 3) and its helmets at levels 5 to 7, with their atlases, and the

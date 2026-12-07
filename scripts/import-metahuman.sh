@@ -137,7 +137,7 @@ sidecar_schema='{"version": "version",
 		"microNormal": "string", "microCavity": "string", "bodyMicroMask": "string", "irisColor": "string",
 		"irisNormal": "string", "leftScleraColor": "string", "rightScleraColor": "string",
 		"scleraNormal": "string", "eyeNormal": "string", "eyeMidPlane": "string", "tearNormal": "string",
-		"teethSrm": "string"}}'
+		"teethSrm": "string", "eyeMidPlaneScale": "number"}}'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
 # The tint on the light through the skin where the sidecar gives one; white, the material's default, else.
@@ -301,8 +301,8 @@ resolve "$(jq -r '.dna.head' "$manifest")" file
 head_dna=$resolved
 
 # A MetaHuman's grooms as cards (J59b), where source/tools/unreal/export-grooms.py wrote
-# Grooms/GroomManifest.json into the export: each groom with cards is a model of its finest card level,
-# <name>-<groom>.glb, sitting on the head as exported; cut out of its Attribute atlas's red, the cards'
+# Unreal/Grooms/GroomManifest.json into the export: each groom with cards is a model of its finest card
+# level, <name>-<groom>.glb, sitting on the head as exported; cut out of its Attribute atlas's red, the cards'
 # coverage in Unreal's LAYOUT2 (read on Betty's atlases, 2026-12-06); coloured by the melanin and redness
 # of the material its Blueprint's groom component uses, else its own. A groom with no cards, or another
 # layout, is named and skipped.
@@ -318,8 +318,8 @@ groom_hair=()
 hair_clip=0.33
 groom_work=$(mktemp -d)
 trap 'rm -rf "$groom_work"' EXIT
-if [[ -e $export_dir/Grooms/GroomManifest.json ]]; then
-	resolve Grooms/GroomManifest.json file
+if [[ -e $export_dir/Unreal/Grooms/GroomManifest.json ]]; then
+	resolve Unreal/Grooms/GroomManifest.json file
 	# A row a groom: groom or skip, its name, and the finest level's mesh and atlases, and its material's
 	# melanin, redness, HairRoughness (else MetaHuman's 0.37), MelaninVariationFine and
 	# RoughnessVariation (else none), which the bake below makes its maps of, and Spec0, Spec1, SpecEdge,
@@ -358,12 +358,12 @@ if [[ -e $export_dir/Grooms/GroomManifest.json ]]; then
 		        $h.RoughnessVariation // 0, $h.Spec0 // 0.45, $h.Spec1 // 0.75, $h.SpecEdge // 0.5,
 		        $h.SpecFront // 0.5, $h.OpacityNear // 2, $h.OpacityPowNear // 0.5] | map(tostring)) end
 		  end
-		| join("\t") end' "$resolved" 2>&1) || fail "Grooms/GroomManifest.json: $rows"
+		| join("\t") end' "$resolved" 2>&1) || fail "Unreal/Grooms/GroomManifest.json: $rows"
 	while IFS=$'\t' read -r kind groom mesh atlas tangents melanin redness roughness variations; do
 		case $kind in
 		skip) echo "import-metahuman: groom $groom not imported: $mesh" ;;
 		groom)
-			resolve "Grooms/$mesh" file
+			resolve "Unreal/Grooms/$mesh" file
 			# Unreal's placeholder material, and the textures only it reads, give way to one material
 			# named for the library (docs/rendering.md, "The material library"); prints its sets.
 			sets=$(python3 -I - "$resolved" "$groom_work/${#groom_names[@]}.glb" "$name-$groom" <<'EOF'
@@ -388,11 +388,11 @@ header = struct.pack("<III", magic, version, 20 + len(text) + len(rest)) + struc
 open(target, "wb").write(header + text + rest)
 print(max((sum(k.startswith("TEXCOORD_") for k in p["attributes"]) for p in primitives), default=0))
 EOF
-			) || fail "Grooms/$mesh: $sets"
-			[[ $sets -le 2 ]] || fail "Grooms/$mesh has $sets texture coordinate sets, past the atlas's and the root's"
-			resolve "Grooms/$atlas" file
+			) || fail "Unreal/Grooms/$mesh: $sets"
+			[[ $sets -le 2 ]] || fail "Unreal/Grooms/$mesh has $sets texture coordinate sets, past the atlas's and the root's"
+			resolve "Unreal/Grooms/$atlas" file
 			groom_atlases+=("$resolved")
-			resolve "Grooms/$tangents" file
+			resolve "Unreal/Grooms/$tangents" file
 			groom_tangents+=("$resolved")
 			groom_names+=("$groom")
 			groom_hair+=("$melanin $redness $roughness $variations")
@@ -581,7 +581,7 @@ orm = np.dstack([1.0 - depth_occlusion * depth, roughnesses / roughest, weights 
 np.rint(orm).astype(np.uint8).tofile(f"{work}/orm.rgb")
 print(", ".join(f"{c:.6g}" for c in palest), f"{roughest:.6g}", f"{reflection:.6g}", sep="\t")
 EOF
-	) || fail "Grooms: $groom's maps: $parameters"
+	) || fail "Unreal/Grooms: $groom's maps: $parameters"
 	IFS=$'\t' read -r color roughest reflection <<<"$parameters"
 	magick -size "${width}x$height" -depth 8 "rgba:$groom_work/color.rgba" "PNG32:$textures/$name-$groom-color.png"
 	magick -size "${width}x$height" -depth 8 "rgb:$groom_work/orm.rgb" "PNG24:$textures/$name-$groom-orm.png"

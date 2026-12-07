@@ -35,7 +35,7 @@ brows' cards are exported (2026-12-05, `source/tools/unreal/export-grooms.py`), 
 `scripts/import-metahuman.sh` imports each groom with cards as a model of its finest card level, cut
 out of its `Attribute` atlas's red and coloured by its melanin; `scripts/metahuman-check.sh` draws
 them beside her, and `scripts/test-import-metahuman.sh` checks the import and its refusal of a path out
-of `Grooms` ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
+of `Unreal/Grooms` ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
 
 **Measured** on the 5060 Ti (Release, 1920 × 1080, 300 frames, 2026-12-06): the cards
 cost 2.11 ms with her face filling the frame and 0.74 ms with her whole head in it, for 46,700
