@@ -168,7 +168,7 @@ behind another is not shaded. On the 5060 Ti at 1920 × 1080 (2026-12-06), with 
 off, the frame went from 2.26 to 2.04 ms in the meshlet benchmark, 0.80 to 0.68 ms in `kit`, 0.64
 ms either way in `main`, and, Betty's face filling the frame, 3.13 to 2.03 ms, her hair's cards no
 longer shaded behind one another
-([J59b](kanban/02-in-progress/characters/p0-ft-j59b-a-metahumans-card-hair.md)).
+([J59b](kanban/03-done/characters/p2-ft-j59b-a-metahumans-card-hair.md)).
 
 ### Collecting and culling
 

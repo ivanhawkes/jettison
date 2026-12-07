@@ -4,7 +4,7 @@ description: 'Drawn by J76''s check'
 date: '2026-12-03'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-07'
     due: null
     dependencies:
         - p2-ft-j59a-alpha-tested-materials
@@ -13,7 +13,7 @@ params:
 ---
 
 A MetaHuman's card hair drawn by
-[J76](../../03-done/characters/p2-ft-j76-a-metahuman-through-the-pipeline.md)'s check, and masked
+[J76](p2-ft-j76-a-metahuman-through-the-pipeline.md)'s check, and masked
 meshlet programs if its cost asks
 ([J59](../../../characters.md#j59-hair-cards-and-alpha-tested-materials)).
 
@@ -30,7 +30,7 @@ brows' cards are exported (2026-12-05, `source/tools/unreal/export-grooms.py`), 
 
 **Placed by the user** (2026-12-06): Betty drawn with her hair and brows.
 
-## Built so far
+## Built
 
 `scripts/import-metahuman.sh` imports each groom with cards as a model of its finest card level, cut
 out of its `Attribute` atlas's red and coloured by its melanin; `scripts/metahuman-check.sh` draws
@@ -59,7 +59,7 @@ colour and orm maps ([grooms](../../../characters.md#a-metahuman-from-its-dna)).
 the hair** (2026-12-06): light among the strands takes a fibre's colour from behind them, and the
 sun's shadow leaves it a fibre's share ([hair](../../../rendering.md#hair)); her backlit hair glows
 faintly red inside, its rim still R's white. Her hair's orm map loses the 5060 Ti about half the
-time ([J106](../rendering/p1-is-j106-hairs-orm-map-loses-the-5060-ti.md)). **Shadowed by itself**
+time ([J106](../rendering/p2-is-j106-hairs-orm-map-loses-the-5060-ti.md)). **Shadowed by itself**
 (2026-12-06): the sun's close map, a fifth layer of 0.8 mm texels over the view's first 1.5 m
 ([the close map](../../../rendering.md#close-map)), where the first cascade's were 14 mm: her backlit
 hair is lit only at its silhouette, as Unreal's is, and her hair darkens between strands under the key;
@@ -92,10 +92,13 @@ R's peak is limited and dimmed with the light behind, and the darkest colour is 
 as Unreal's, where both were white and orange; her ear, twice as bright as Unreal's, is within 13%; her
 front hair's red is now 23% under.
 
-## Left
+## Exit criterion, met
 
-The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
+Betty's card hair and brows are drawn by J76's check, outside the gate, her lashes the head mesh's own
+section, and the cards' cost on the 5060 Ti is recorded above. The meshlet path for alpha-tested materials
+was not asked for: geometry was not the cost.
 
-The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-hairline's shortest hairs and the finest over her ear, which the cards lack; the average scattering's table
-for the hair's sky light; coverage dithered under temporal AA (J59d).
+What Unreal's look still has over hers went to other cards: the hairs the cards lack and the average
+scattering's table for the hair's sky light to
+[J111](../../01-to-do/characters/p6-ft-j111-hair-strands-and-their-sky-light.md), coverage dithered under temporal AA to
+[J59d](../../01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md).

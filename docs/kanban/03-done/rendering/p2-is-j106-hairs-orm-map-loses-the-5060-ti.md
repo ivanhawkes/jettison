@@ -4,7 +4,7 @@ description: 'Xid 109, a context switch timed out'
 date: '2026-12-06'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-07'
     due: null
     dependencies: null
     references: null
@@ -58,11 +58,9 @@ An offscreen frame pauses 2 ms while content loads (`Application::Tick`,
 each followed by an Xid 31 MMU fault), then 0 of 28: its timed frames are unpaced by design, and how
 often the compositor asks for the card varies.
 
-## Left
+## Exit criterion, met
 
-The faulting instruction is the same in every report (`0xdeff253b30`), so one shader is likely the
-one the driver cannot switch out of; it is not yet named. The other choices that were open: pace an offscreen run while its content loads (it draws nothing anyone sees
-then), and keep its measured frames unpaced; or take offscreen runs off the monitor's card (the
-5070 Ti, as `scripts/lib/gpus.sh` allows); or report it to NVIDIA with this reproduction. Exit
-criterion: Betty's back view drawn offscreen 20 times on the 5060 Ti with no Xid, or the runs moved
-off it, decided.
+Betty's back view drew offscreen 20 times of 20 on the 5060 Ti with no Xid. The faulting instruction is the
+same in every report (`0xdeff253b30`), so one shader is likely the one the driver cannot switch out of; it
+was never named, and an unpaced benchmark on the monitor's card could still fault. If one does, run it on
+the 5070 Ti, as `scripts/lib/gpus.sh` allows, or report it to NVIDIA with this reproduction.
