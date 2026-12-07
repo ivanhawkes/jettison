@@ -534,7 +534,8 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   in it is not the nested one, and so is a value of the wrong kind, a map where a value belongs
   included (`asset` and `srmfAlpha` a string; `meanFreePathColor`, `surfaceAlbedo` and
   `transmissionTintColor` an array of three numbers from 0 to 1; `meanFreePathDistance` a number above 0;
-  `worldUnitScale` a number; `hair` and `brows`' `melanin` and `redness` a number from 0 to 1), each checked on its own whether or not the others are given. A key
+  `worldUnitScale` and the profile's other scales a number; `lobeMix`, and `hair` and `brows`' `melanin`
+  and `redness`, a number from 0 to 1), each checked on its own whether or not the others are given. A key
   given twice in one map, at any depth, is refused, as the last would hide the first from the checks,
   and so is a distance whose radii no 32-bit float holds, which the material loader would refuse. `subsurfaceProfile` is the head material's
   Subsurface Profile asset, as its Details panel shows it: `asset` (its path), `meanFreePathColor`
@@ -545,7 +546,14 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
   comparison, and `transmissionTintColor` is the head's and the body's `skinTint`, the hue of the
   light through the skin ([light through skin](rendering.md#light-through-skin)). `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
-  alpha (fuzz, read off Betty's head material's graph on 2026-12-04). `hair` and `brows` give the
+  alpha (fuzz, read off Betty's head material's graph on 2026-12-04). The profile's `roughness0`,
+  `roughness1`, `lobeMix`, `extinctionScale`, `distanceScale`, `normalScale`, `scatteringDistribution` and
+  `ior` are recorded and not yet read, and so is the rest of what
+  [our shaders must match](metahuman-shading.md#what-the-export-lacks): `teethProfile` and `eyeProfile`
+  (the same keys as `subsurfaceProfile`), `eyes`, `eyeOcclusion`, `tearLine`, `teeth`, `lashes` and
+  `bodyMicroDetail` (their materials' parameters, named as Unreal names them), and `maps`, the paths from
+  the export's folder of the maps it leaves out. Betty's were read by a script, which also left every
+  parameter of her materials in `Unreal/materials.json`. `hair` and `brows` give the
   `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
   components use, as `export-grooms.py` also reads them; recorded for
   [J59b](#j59b-a-metahumans-card-hair)'s hair shading, which takes the same values from the groom manifest

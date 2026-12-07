@@ -89,12 +89,55 @@ name=$(jq -r '.metaHumanName | ascii_downcase' "$manifest")
 sidecar="$export_dir/$name.unreal.yaml"
 # Each key it may have, at each depth, and the kind of value it takes: a key not here is refused, and a
 # map where a leaf belongs, or a leaf where a map does. A key is an exact name, so one with a dot in it
-# is not the nested one.
+# is not the nested one. The skin's, the teeth's and the eyes' Subsurface Profiles have the same keys.
+profile_schema='{"asset": "string", "meanFreePathColor": "color", "meanFreePathDistance": "distance",
+	"worldUnitScale": "number", "surfaceAlbedo": "color", "transmissionTintColor": "color",
+	"roughness0": "number", "roughness1": "number", "lobeMix": "unit", "extinctionScale": "number",
+	"distanceScale": "number", "normalScale": "number", "scatteringDistribution": "number", "ior": "number"}'
 sidecar_schema='{"version": "version",
-	"subsurfaceProfile": {"asset": "string", "meanFreePathColor": "color", "meanFreePathDistance": "distance",
-		"worldUnitScale": "number", "surfaceAlbedo": "color", "transmissionTintColor": "color"},
+	"subsurfaceProfile": '$profile_schema',
+	"teethProfile": '$profile_schema',
+	"eyeProfile": '$profile_schema',
 	"head": {"srmfAlpha": "string"},
-	"hair": {"melanin": "unit", "redness": "unit"}, "brows": {"melanin": "unit", "redness": "unit"}}'
+	"hair": {"melanin": "unit", "redness": "unit"}, "brows": {"melanin": "unit", "redness": "unit"},
+	"eyes": {"ior": "number", "refractionDepthScale": "number", "corneaSize": "number",
+		"corneaRoughness": "number", "irisConcavityPower": "number", "irisConcavityScale": "number",
+		"irisMaskSoftness": "number", "irisMaskOffset": "number", "irisScale": "number",
+		"irisNormalStrength": "number", "scleraNormalStrength": "number", "pupilDilation": "number",
+		"pupilFeatherStrength": "number", "pupilFeatherSoftness": "number",
+		"pupilFunnelNormalStrength": "number", "cornealLimbusSize": "number",
+		"cornealLimbusSoftness": "number", "cornealLimbusDensity": "number", "cornealLimbusColor": "color",
+		"limbalRingSize": "number", "limbalRingSoftness": "number", "limbalRingColor": "color",
+		"scleraTransmissionSpread": "number", "scleraTransmissionColor": "color",
+		"causticsCompensationDepth": "number", "causticsCompensationFresnelExponent": "number",
+		"causticsCompensationBasecolorMultiply": "number"},
+	"eyeOcclusion": {"blurSize": "number", "outerBlurRadius": "number", "outerBlurHardness": "number",
+		"innerBlurHardness": "number", "innerBlurRadius": "number", "topBlurHardness": "number",
+		"topBlurRadius": "number", "bottomBlurHardness": "number", "bottomBlurRadius": "number",
+		"outerBlurBorderRadius": "number", "outerBlurBorderHardness": "number",
+		"innerBlurBorderHardness": "number", "innerBlurBorderRadius": "number",
+		"topBlurBorderHardness": "number", "topBlurBorderRadius": "number",
+		"bottomBlurBorderHardness": "number", "bottomBlurBorderRadius": "number",
+		"outerShadowRadius": "number", "outerShadowHardness": "number", "innerShadowHardness": "number",
+		"innerShadowRadius": "number", "topShadowHardness": "number", "topShadowRadius": "number",
+		"bottomShadowHardness": "number", "bottomShadowRadius": "number",
+		"outerShadowBorderRadius": "number", "outerShadowBorderHardness": "number",
+		"innerShadowBorderHardness": "number", "innerShadowBorderRadius": "number",
+		"topShadowBorderHardness": "number", "topShadowBorderRadius": "number",
+		"bottomShadowBorderHardness": "number", "bottomShadowBorderRadius": "number",
+		"shadowMultiply": "number", "blurColor": "color", "shadowTint": "color"},
+	"tearLine": {"metallic": "number", "fadeStart": "number", "fadeEnd": "number", "opacity": "number",
+		"depthOffset": "number"},
+	"teeth": {"mouthOcclusionAmount": "number", "dimReflectionsInfluence": "number",
+		"dimReflectionsRange": "number"},
+	"lashes": {"melanin": "unit", "redness": "unit", "roughness": "unit", "specular": "unit"},
+	"bodyMicroDetail": {"tiling": "number", "normalStrength": "number", "roughness": "number",
+		"cavitySpecular": "number"},
+	"maps": {"headScatter": "string", "bodyScatter": "string", "headBentNormalOcclusion": "string",
+		"microNormal": "string", "microCavity": "string", "bodyMicroMask": "string", "irisColor": "string",
+		"irisNormal": "string", "leftScleraColor": "string", "rightScleraColor": "string",
+		"scleraNormal": "string", "eyeNormal": "string", "eyeMidPlane": "string", "tearNormal": "string",
+		"teethSrm": "string"}}'
 # The test content's scattering radii, in metres, where the sidecar gives none; to a tenth of a micrometre.
 skin_radius="0.002, 0.0004, 0.0002"
 # The tint on the light through the skin where the sidecar gives one; white, the material's default, else.
@@ -112,7 +155,7 @@ if [[ -f $sidecar ]]; then
 
 	# Each value it gives is checked as the kind it is, on its own and whatever else is given: a colour is
 	# an array of three numbers from 0 to 1, a distance a number above 0, a scale a number, a name a string,
-	# a hair material's melanin or redness a number from 0 to 1.
+	# a hair material's melanin or redness, or the mix of the skin's two highlights, a number from 0 to 1.
 	problems=$(jq -r --argjson schema "$sidecar_schema" '
 		def unit: type == "number" and . >= 0 and . <= 1;
 		def wants: {string: "a string", color: "three numbers from 0 to 1",

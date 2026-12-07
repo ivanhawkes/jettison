@@ -26,7 +26,7 @@ models below are what to match, whichever path a project has on.
 | Hair and brow cards | `M_hair_v4` (`MI_Hair`), `M_hair_unified` with "Use Cards" | Masked, two-sided, Hair, dithered for temporal AA |
 
 Betty's own project (`/mnt/games/projects/metahuman`, read 2026-12-06) draws with virtual shadow maps,
-Lumen's global illumination and reflections, Substrate with the blendable G-buffer (format 0), and
+Lumen's global illumination and reflections (off since 2026-12-07, the user's), Substrate with the blendable G-buffer (format 0), and
 the default auto exposure with its extended range and local exposure's contrast at 0.8
 (`Config/DefaultEngine.ini`); its hair is `MI_Hair` over `M_hair_v4`.
 
@@ -72,7 +72,7 @@ The groom's levels: strands at the finest, cards below, a helmet mesh at the coa
 
 ### Betty's profile
 
-`SSP_skin_unified`, read from the asset's stored properties (the rest are the class defaults):
+`SSP_skin_unified`, as Unreal 5.8.4 loads it (2026-12-07):
 
 | Property | Value | What it does |
 | --- | --- | --- |
@@ -80,12 +80,20 @@ The groom's levels: strands at the finest, cards below, a helmet mesh at the coa
 | `SurfaceAlbedo` | (1, 1, 1) | Albedo for Burley's scaling; colour comes from the base colour |
 | `WorldUnitScale` | 0.1 (default) | Profile units to world centimetres |
 | `Roughness0`, `Roughness1`, `LobeMix` | 0.8, 1.1, 0.5 | The two specular lobes |
-| `ExtinctionScale`, `NormalScale` | 6, 0.3 | Thickness to optical depth; the inward shift |
+| `ExtinctionScale`, `NormalScale` | 18.6, 0.3 | Thickness to optical depth; the inward shift |
+| `DistanceScale` | 10 | The transmittance table's distances, on top of `WorldUnitScale` |
 | `ScatteringDistribution`, `IOR` | 0.5, 1.55 (default) | The phase function's g; the refraction |
 | `TransmissionTintColor` | (0.1, 0.033, 0) | The light through, by colour |
 
-`betty.unreal.yaml` carries the mean free path, world scale, albedo and tint; the lobes, extinction,
-normal scale and phase are not exported yet.
+The asset stores an extinction of 6 and a distance scale of 1, and loading a profile of its age
+multiplies them by 3.1 and 10 (`Source/Runtime/Engine/Private/Rendering/SubsurfaceProfile.cpp`).
+`betty.unreal.yaml` carries them all, with the teeth's and the eyes' profiles.
+
+**The profile is not the whole radius.** The skin's Opacity scales the scattering's radius pixel by
+pixel, and her materials feed it from a scatter map the export leaves out (`Unreal/Maps/Head_Scatter.png`
+and `Body_Scatter.png`, sRGB). Unreal's buffers give her skin an opacity of 0.30 to 0.35, so it scatters
+about a third as far as the profile alone says, which is what our import takes. The same buffers give
+a specular of 0.49 to 0.67 (F0 0.039 to 0.054) and a roughness of 0.49 to 0.78.
 
 ### Ours beside it
 
@@ -94,52 +102,41 @@ of what each buys:
 
 1. **The two specular lobes**, from the profile's `Roughness0`, `Roughness1` and `LobeMix`: skin's
    broad sheen over a tight highlight, which reads as skin under a key light. Cheap: one more GGX
-   distribution. Needs the three values exported.
+   distribution. The three values are in `betty.unreal.yaml`.
 2. **Skin's fill under a backlight is not the light through it.** Under virtual shadow maps, Unreal
-   gives a face shadowed by the head no transmission, so the faint fill in `face-lit-rear.png` is
-   indirect light (Lumen or a sky light) or the screen-space blur of the rim. J105 is right not to
-   chase it with transmission; it belongs with ambient light and J80.
+   gives a face shadowed by the head no transmission, and the faint fill in `face-lit-rear.png` is
+   Lumen's indirect light: her face is black without Lumen, Transmission on or off (2026-12-07,
+   [comparing with Unreal](#comparing-with-unreal)). J105 is right not to chase it with transmission; it
+   belongs with ambient light.
 3. **Screen-space scattering** (J80) only if close-ups ask: Unreal's default is half resolution and
    separable, which pre-integration already resembles at a distance.
 
 ### Why our skin looks darker than Unreal's frames
 
-Measured 2026-12-06 on Betty's key-light view (linear light, ratios of green and blue to red):
+Settled 2026-12-07: **our tonemap does it, not the albedo or the skin model.** Khronos PBR Neutral
+subtracts an offset from every channel, 0.04 where the lowest is 0.08 or more and most of the lowest
+below that ([tonemap.glsl](../assets/shaders/include/tonemap.glsl)), to cancel the 4% reflection of a
+surface under even white light. Skin's blue is about that low, so the subtraction takes much of its
+green and blue and leaves it darker and more orange. Linear light, ratios of green and blue to red:
 
 | Where | Green / red | Blue / red |
 | --- | --- | --- |
-| Unreal's `face-lit-quarter-profile.png`, forehead | 0.59 | 0.39 |
-| Unreal's own export thumbnail, `betty.png`, forehead and cheek | 0.39 to 0.43 | 0.24 to 0.26 |
-| Ours, the same view, forehead and cheek | 0.34 to 0.37 | 0.18 to 0.19 |
-| The exported `Head_Basecolor`, drawn unlit | 0.24 to 0.31 | 0.06 to 0.14 |
+| Unreal's Base Color buffer, forehead and cheeks | 0.35 to 0.37 | 0.20 to 0.24 |
+| The same through PBR Neutral's offset | 0.27 to 0.29 | 0.08 to 0.13 |
+| The exported `Head_Basecolor`, drawn unlit by us (2026-12-06) | 0.24 to 0.31 | 0.06 to 0.14 |
+| Unreal's `key-strands`, forehead, no tone curve | 0.39 | 0.23 |
+| The same through PBR Neutral's offset | 0.35 | 0.19 |
+| Ours under the key, forehead and cheek (2026-12-06) | 0.34 to 0.37 | 0.18 to 0.19 |
 
-- **Our shading keeps the albedo's hue.** Lit over albedo is about one per channel on the cheek, and
-  the skin variant switched off changes nothing in lit areas; nothing in our skin model darkens or
-  reddens her.
-- **The albedo is Unreal's.** Unreal's thumbnail of her, made at export, has the same tanned skin as
-  ours, slightly paler from its specular sheen and studio fill; the export bakes it through the sRGB
-  variant of the skin graph (`TG_SkinDCC` → `TG_Skin_sRGB`). Unreal's PNG writer writes 8-bit bytes
-  unchanged even from a linear image (`Source/Runtime/ImageWrapper/Private/ImageWrapperModule.cpp`),
-  so that is worth one check, but the thumbnail agrees with the export.
-- **The reference frames' colour cannot be trusted.** They are screenshots of Unreal's window pasted
-  into Krita and saved as PNG (the user, 2026-12-06): a screenshot of an HDR display, or a profile
-  conversion on the paste, washes colour out just so, pale and lifted. Our skin matches Unreal's own
-  thumbnail, which the export wrote itself, so the frames' paleness is most likely the capture.
-- **Were the frames right,** something in that scene would be lifting green and blue well past the
-  albedo: exposure (auto exposure by default, which meters the bright pixels of a dark
-  frame and lifts them), the filmic tonemapper's shoulder desaturating near-white skin (cheek
-  237, 213, 203 out of 255), the dual-lobe sheen, and fill light, which also explains the lit neck
-  (ours 160, 107, 76; Unreal's 218, 178, 140). Brightening ours through an ACES-like curve made her
-  brighter but still orange, so exposure alone does not explain it.
-- **To settle it**, capture the reference from inside Unreal, which writes its own PNG: the console's
-  `HighResShot 1`, or `Shot`, with Windows' HDR off. Then, on the same shot: the post-process volume's exposure (metering mode,
-  compensation, minimum and maximum EV100) and `r.Tonemapper` settings; the key light's intensity,
-  temperature and Transmission; whether a sky light or Lumen is on; and two screenshots from the
-  viewport's buffer visualisation, Base Color and Lighting Only. The Base Color shot set beside our
-  unlit render settles the albedo; Lighting Only settles the light.
-- **To compare like with like**, the reference shots want a fixed exposure (manual metering, a stated
-  EV100) and no sky light, and ours the same exposure; then the dual-lobe specular is the first
-  shading change to make.
+- **The albedo is Unreal's.** `Head_Basecolor` and `Body_Basecolor` are the maps her materials draw
+  with, to within a hundredth a channel on average, and no parameter changes them after the bake. Two
+  cubes of known colour beside her came out of the Base Color view exact to a level of 255.
+- **The old reference frames' colour cannot be trusted** (`face-lit-quarter-profile.png`, 0.59 and
+  0.39): screenshots of Unreal's window pasted through Krita, under auto exposure and Unreal's tone
+  curve. `capture-comparison.py`'s frames replace them.
+- **To compare like with like**, our `compare-key` and `compare-back` want the offset left out, as
+  Unreal's frames have no tone curve. Whether the game keeps it is a decision about every scene, not
+  skin's alone.
 
 ## Eyes
 
@@ -159,9 +156,10 @@ Measured 2026-12-06 on Betty's key-light view (linear light, ratios of green and
 ### Ours beside it
 
 J58b's eye already refracts the iris by parallax, rings the limbus and shades a wet cornea. The DCC
-export replaces the eye's material with a plain one and bakes `Eyes_Color` with the sclera on; the
-iris mask, iris depth and caustic normal are not exported, so they are derived from the eyeball's
-geometry, as J58b does. What Unreal adds and ours lacks: the caustic on the iris opposite the light,
+export replaces the eye's material with a plain one and bakes `Eyes_Color` with the sclera on; J58b
+derives the iris mask and depth from the eyeball's geometry. Unreal's own iris and sclera maps, the
+eye's mid-plane and normal, and its material's values are now beside the export
+([Unreal's values](characters.md#a-metahuman-from-its-dna)). What Unreal adds and ours lacks: the caustic on the iris opposite the light,
 the sclera's subsurface softening, and the occlusion's soft screen-space darkening at the lids (ours
 is the occlusion mesh drawn blended).
 
@@ -262,12 +260,25 @@ same views in each engine:
   1 at the default lens attenuation of 0.78 (`PostProcessEyeAdaptation.cpp`); the bias that cancels it
   leaves a pixel its value, as our exposure of 1 does. Its tone curve, blue correction, gamut expansion,
   bloom, local exposure, global illumination and reflections are off, so what differs is the shading;
-  our PBR Neutral tonemap is the identity below its shoulder.
+  our PBR Neutral tonemap is the identity below its shoulder but for its offset, which darkens and
+  reddens skin ([why](#why-our-skin-looks-darker-than-unreals-frames)).
 - **Her hair as cards, then strands:** `r.HairStrands.UseCardsInsteadOfStrands`, so the cards are
-  compared with ours and the strands show what cards are standing in for.
+  compared with ours and the strands show what cards are standing in for. Unreal's cards are level 3's,
+  the finest her grooms draw, where our import takes level 0's, so compare their shading, not their
+  shape.
+- **The light's Transmission on,** as ours lets light through: Unreal's is off on a new light, and does
+  nothing unless the light is movable, so the script sets both.
+- **Her base colour,** `base-color`: the key view through Unreal's Base Color buffer, unlit and with no
+  tone curve.
+- **Where the backlit face's fill comes from**
+  ([J105](kanban/02-in-progress/characters/p0-ft-j105-transmission-through-thin-skin.md)), three more
+  frames to set beside `back-strands`. If `back-strands` has the fill, `back-no-transmission` says
+  whether it is light through the skin (gone) or the screen-space blur (still there); if only
+  `back-lumen` has it, it is indirect light, which `back-lighting-only`, her skin a plain grey surface
+  under Lumen, shows alone.
 
-The frames go to `<root>/<name>/Reference/compare/unreal-<view>-<cards|strands>.png` and
-metahuman-check's output directory. Under that key light our brows show R's neutral sheen across cards
+The frames go to `<root>/<name>/Reference/compare/unreal-<shot>.png` (`key-cards`, `back-cards`,
+`key-strands`, `back-strands`, `base-color` and J105's three) and metahuman-check's output directory. Under that key light our brows show R's neutral sheen across cards
 whose strands run across the light, on lavapipe and the GPU alike; whether Unreal's do is what the pair
 will tell.
 
@@ -326,13 +337,20 @@ temporal AA, as close-up hair only, cards below.
 
 ## What the export lacks
 
-- **Skin:** the profile's `Roughness0`, `Roughness1`, `LobeMix`, `ExtinctionScale`, `NormalScale` and
-  `ScatteringDistribution`; the scatter, cavity and micro-detail maps; the teeth's and eye's
-  profiles.
-- **Eyes:** the iris mask, iris depth and caustic normal, the refraction's depth and IOR.
+Read from Unreal on 2026-12-07 and kept beside Betty's export, recorded and not yet imported
+([Unreal's values](characters.md#a-metahuman-from-its-dna)):
+
+- **Skin:** the profile's lobes, extinction, distance scale, normal scale and phase; the scatter maps;
+  the head's bent normal and occlusion; the body's micro-detail (off on her head).
+- **Eyes:** the profile, the refraction's IOR and depth scale, the limbus, pupil and caustic values, the
+  occlusion's rings, the tear line, and the iris, sclera, mid-plane and normal maps.
+- **Teeth:** the profile, the mouth's occlusion, and the specular and roughness map.
+- **Lashes:** their cards' melanin, redness, roughness and specular.
+
+Still missing:
+
+- **Eyes:** the iris mask and the caustic normal, which Unreal's material computes and no map holds.
 - **Hair:** strands, and cards for her lashes.
-- **The reference shots:** captured by Unreal (`HighResShot`), not pasted through Krita; their
-  exposure, tonemapper, lights and sky; and Base Color and Lighting Only captures.
 
 ## Sources
 

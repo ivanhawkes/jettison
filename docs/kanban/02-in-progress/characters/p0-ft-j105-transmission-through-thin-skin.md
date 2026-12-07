@@ -55,11 +55,15 @@ behind each vertex from the mesh at rest
 - **Unreal's source read** (2026-12-06, the 5.8.4 install mounted): under virtual shadow maps a skin
   profile's light through comes from the one shadow factor, so a face the head shadows gets none, and
   thin parts glow because skin's shadow ray skips its first 1.5% of the view depth
-  ([skin](../../../metahuman-shading.md#skin)). Left for the user: whether the face's fill goes with the
-  rear light's Transmission off, and its Lighting Only capture.
-- Her face's faint fill under Unreal's backlight: not light through the skin, by Unreal's source, but
-  indirect light or [J80](../../01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)'s
-  blur of the rim; to be decided beside her frames once the user's capture says which.
+  ([skin](../../../metahuman-shading.md#skin)).
+- **Her face's faint fill is Lumen's indirect light** (2026-12-07, `capture-comparison.py`'s backlit
+  frames, [comparing with Unreal](../../../metahuman-shading.md#comparing-with-unreal)): with Lumen off
+  her face is black, with the light's Transmission on or off, even exposed 64 times brighter, so it is
+  neither light through the skin nor
+  [J80](../../01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)'s blur; with Lumen
+  on the fill is there, and Lighting Only shows it on plain grey skin. The project had Lumen on
+  by default until the user turned it off on 2026-12-07. At the comparison's exposure it is too dim to see. Left for the user: whether the exit
+  criterion still asks for it.
 
 Exit criterion: Betty under the backlight beside Unreal's `face-lit-rear.png`, her ear rims, the
 edges of her shoulders and her face's faint fill lit as Unreal lights them, the key-light frame
