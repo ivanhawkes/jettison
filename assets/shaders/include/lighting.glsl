@@ -461,13 +461,18 @@ vec3 ShadeSurfaceSunlit(
 			    EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
 			    frame.sunColorIntensity.rgb * sunlight * shadow * frame.sunColorIntensity.a;
 		}
+		// The light inside the skin, shadowed as the surface is where it faces the sun; where it faces away
+		// or the sun is behind it, past the flesh, so a backlit rim has no seam at its terminator.
 		vec3 through = SkinThrough(surface, lobes, toViewer, frame.sunDirection.xyz);
 		if (any(greaterThan(through, vec3(0.0))))
+		{
+			float reaches = sunShadow;
+			if (min(dot(lobes.skinNormal, frame.sunDirection.xyz), dot(toViewer, frame.sunDirection.xyz)) < 0.0)
+				reaches = SunShadowThroughSkin(
+				    renderPosition, SkinCrossed(lobes, toViewer, frame.sunDirection.xyz), depth);
 			radiance += through * frame.sunColorIntensity.rgb * sunlight *
-			            (frame.sunColorIntensity.a *
-			             (dot(lobes.skinNormal, frame.sunDirection.xyz) >= 0.0
-			                  ? sunShadow
-			                  : SunShadowThroughSkin(renderPosition, lobes.skinThickness, depth)));
+			            (frame.sunColorIntensity.a * reaches);
+		}
 	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
 	// there are none, and the surface has the sun, the sky and its own emission.

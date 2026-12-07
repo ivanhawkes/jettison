@@ -116,7 +116,13 @@ the rest was Burley's diffuse taking no Fresnel share. What is left:
    Lumen's indirect light: her face is black without Lumen, Transmission on or off (2026-12-07,
    [comparing with Unreal](#comparing-with-unreal)). J105 is right not to chase it with transmission; it
    belongs with ambient light.
-3. **Screen-space scattering** (J80) only if close-ups ask: Unreal's default is half resolution and
+3. **The backlit rim of her neck and shoulders**: built (2026-12-07), beside `back-strands`. It was a
+   white line, four to ten times Unreal's, where Unreal's is a dim highlight over an orange band a few
+   pixels deep. The band is the light through the skin, which `back-no-transmission` lacks, blurred; ours
+   faded out at the terminator. The white was the highlight edge-on, unmasked by the pores. Her shoulder
+   is now Unreal's within 15% by colour, summed across the rim; her neck is still 3.5 times as red,
+   and her straps, painted on and so not skin, 1.3 to 1.8 times as white.
+4. **Screen-space scattering** (J80) only if close-ups ask: Unreal's default is half resolution and
    separable, which pre-integration already resembles at a distance.
 
 ### Why our skin looks darker than Unreal's frames

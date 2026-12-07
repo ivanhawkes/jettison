@@ -104,6 +104,19 @@ float SkinSpecular(
 
 float FresnelWeight(float vDotH);
 
+// How rough skin's pores and creases are as a surface of their own, GGX's alpha: the normal map tilts its
+// highlight by them, but hides none of it behind them.
+const float kSkinPoreAlpha = 0.2f;
+
+// The share of skin's highlight its pores leave unhidden from a direction at the cosine given to the
+// vertex's normal: Smith's masking for GGX. All but whole face on, a little over a half at five degrees from edge-on.
+float SkinPoreMasking(float cosine)
+{
+	float c = clamp(cosine, 0.0f, 1.0f);
+	float alpha2 = kSkinPoreAlpha * kSkinPoreAlpha;
+	return 2.0f * c / (c + sqrt(alpha2 + (1.0f - alpha2) * c * c));
+}
+
 // What Burley's diffuse ("Physically-Based Shading at Disney", 2012) makes of a Lambertian lobe: at
 // grazing, a smooth surface darker and a rough one, light caught among its bumps, brighter. Skin's
 // diffuse lobe, which takes no Fresnel term besides.
@@ -449,6 +462,10 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 		vec3 diffuse = (vec3(1.0f) - fresnel) * diffuseColor / kPi;
 		vec3 specular = fresnel * lobes.energyCompensation * specularTerm;
 		if ((lobes.mask & kLobeSkin) != 0u)
+			specular = specular * mix(1.0f, SkinPoreMasking(dot(lobes.skinNormal, l)) *
+			                                    SkinPoreMasking(dot(lobes.skinNormal, v)),
+			                          lobes.skinWeight);
+		if ((lobes.mask & kLobeSkin) != 0u)
 			base = diffuseColor / kPi * lobes.skinDiffusion *
 			       BurleyDiffuse(nDotL, nDotV, vDotH, surface.roughness);
 		else
@@ -603,6 +620,34 @@ const float kSkinIor = 1.55f;
 // in full: at the terminator itself its way in is neither the surface's nor the baked thickness.
 const float kSkinThroughEdge = 0.15f;
 
+// How many times faster than the profile's the light just past a backlit silhouette fades, by the orange
+// rim of Betty's shoulders beside Unreal's (docs/metahuman-shading.md, "Ours beside it").
+const float kSkinRimFalloff = 12.0f;
+
+// With the light behind it, skin glows a little past its terminator, which is seen edge-on there, from
+// the light grazing by: how far below that light the point lies, in its widest scattering radius times
+// kSkinRimFalloff. The surface turns away as a ball of its curvature does, so it has dropped by half the
+// cosine squared of the ball's radius.
+float SkinBelowLight(Lobes lobes, float nDotL)
+{
+	float curvature = max(max(lobes.skinCurvature.x, lobes.skinCurvature.y), lobes.skinCurvature.z);
+	return curvature > 0.0f ? kSkinRimFalloff * 0.5f * nDotL * nDotL / curvature
+	                        : 2.0f * kSkinThroughFurthest;
+}
+
+// How much flesh light along l crosses to a point, in metres, which its shadow is looked up past: none
+// facing the light; facing away, what the cook baked, or, for the rim above, at least that ball's chord.
+float SkinCrossed(Lobes lobes, vec3 v, vec3 l)
+{
+	float nDotL = dot(lobes.skinNormal, l);
+	if (nDotL >= 0.0f)
+		return 0.0f;
+	float curvature = max(max(lobes.skinCurvature.x, lobes.skinCurvature.y), lobes.skinCurvature.z);
+	if (dot(v, l) >= 0.0f || SkinBelowLight(lobes, nDotL) > kSkinThroughFurthest)
+		return lobes.skinThickness;
+	return max(lobes.skinThickness, -2.0f * nDotL * lobes.skinRadius / curvature);
+}
+
 // The light inside the skin that comes out towards the viewer, of a light along l, per unit of its
 // irradiance (J105), as a Subsurface Profile's transmission: what the light's way through leaves
 // (SkinTransmittance), none of it lost where the surface faces the light and by the thickness the cook
@@ -613,17 +658,22 @@ const float kSkinThroughEdge = 0.15f;
 // surface's alone, and at the share of the diffuse lobe that scatters.
 vec3 SkinThrough(Surface surface, Lobes lobes, vec3 v, vec3 l)
 {
+	if ((lobes.mask & kLobeSkin) == 0u || lobes.skinRadius <= 0.0f)
+		return vec3(0.0f);
 	float nDotL = dot(lobes.skinNormal, l);
-	if ((lobes.mask & kLobeSkin) == 0u || lobes.skinRadius <= 0.0f ||
-	    (nDotL < 0.0f && lobes.skinThickness < 0.0f))
-		return vec3(0.0f);
+	float behind = clamp(-dot(v, l), 0.0f, 1.0f);
+	vec3 left = vec3(0.0f);
 	float radii = nDotL < 0.0f ? lobes.skinThickness / lobes.skinRadius : 0.0f;
-	if (radii > kSkinThroughFurthest)
-		return vec3(0.0f);
+	if (radii >= 0.0f && radii <= kSkinThroughFurthest)
+		left = SkinTransmittance(radii) * smoothstep(0.0f, kSkinThroughEdge, abs(nDotL));
+	float below = nDotL < 0.0f ? SkinBelowLight(lobes, nDotL) : 0.0f;
+	if (behind > 0.0f && below <= kSkinThroughFurthest)
+		left = max(left, SkinTransmittance(below) * behind);
+	if (left.x <= 0.0f)
+		return left;
 	float along = 1.0f + kSkinPhase * dot(l, refract(v, -lobes.skinNormal, 1.0f / kSkinIor));
 	float phase = 0.5f * (1.0f - kSkinPhase * kSkinPhase) / (along * along);
-	return SkinTransmittance(radii) * lobes.skinTint * DiffuseColor(surface) *
-	       (lobes.skinWeight * phase * smoothstep(0.0f, kSkinThroughEdge, abs(nDotL)));
+	return left * lobes.skinTint * DiffuseColor(surface) * (lobes.skinWeight * phase);
 }
 
 // Pre-integrated skin's diffusion (Penner and Borshukov, "Pre-Integrated Skin Shading", GPU Pro 2,

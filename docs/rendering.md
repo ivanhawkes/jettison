@@ -713,8 +713,9 @@ parts, all in the lit pass:
 
 The diffuse lobe is weighed by Burley's diffuse (Disney, 2012) in place of what a Fresnel term leaves.
 The specular lobe is two GGX lobes where the material's `skinLobes` says so (each one's roughness over
-the surface's, and the second's share; a Subsurface Profile's), one by default, and the environment's as
-it was. The slot `skin`, linear, scales the radius by the pixel, 0 for a garment painted on the skin.
+the surface's, and the second's share; a Subsurface Profile's), one by default, masked from the light's
+side and the viewer's by the pores the normal map only tilts (`SkinPoreMasking`), so it does not flare
+white edge-on, and the environment's as it was. The slot `skin`, linear, scales the radius by the pixel, 0 for a garment painted on the skin.
 The sun's shadow on skin is by colour: sharp, and lightened towards one whose taps spread by the widest
 radius, at most two texels, by how far each colour scatters, so a shadow's edge bleeds red. The sun past the terminator, which skin carries
 round, is shadowed by what blocks it there, looked up in the cascades by the normal mirrored to face
@@ -736,7 +737,10 @@ the light against the view refracted into the skin (g 0.5) and what its way thro
 cosine. That is all of it where the surface faces the light, so lit skin has a little red over its
 diffuse light, about a tenth of a lit face's red; and where it faces away, d'Eon and Luebke's slab
 transmittance, `SkinTransmittance`, at the baked thickness in units of the widest scattering radius.
-It fades out towards the terminator, where neither way is the light's. Skin more than four of those
+It fades out towards the terminator, where neither way is the light's, but for a backlit silhouette's
+rim, seen edge-on: there the light grazing by glows a little past it, by how far the surface, taken as a
+ball of its curvature, has dropped below that light (`SkinBelowLight`, `kSkinRimFalloff`), as much as
+the light is behind, its shadow looked up past the ball's chord (`SkinCrossed`). Skin more than four of those
 radii thick lets none through and costs nothing more. Facing the light it is shadowed as the surface is;
 facing away, the sun's share takes one comparison. That comparison is in the
 point's cascade, looked up past the flesh towards the sun, so skin in another's shadow lets none

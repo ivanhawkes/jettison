@@ -68,6 +68,9 @@ behind each vertex from the mesh at rest
   skin is now the profile's transmission, with no cosine, its tint as given and not its hue alone, on lit
   skin too, where it is the red our key light lacked
   ([light through skin](../../../rendering.md#light-through-skin)). **No fill is needed** (the user's, 2026-12-07).
+- **The rim of her shoulders** (2026-12-07): an orange band past a backlit silhouette's terminator, and
+  the white highlight over it masked by the pores
+  ([ours beside it](../../../metahuman-shading.md#ours-beside-it)).
 
 Exit criterion: Betty under the backlight beside Unreal's frame, her ear rims and the edges of her
 shoulders lit as Unreal lights them, and the term's cost on the 5060 Ti recorded: met. The face's fill was

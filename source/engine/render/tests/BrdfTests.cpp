@@ -657,6 +657,12 @@ TEST_CASE("BRDF: pre-integrated skin's diffusion is the profile's mean of the co
 	    0.5f * (Glsl::DistributionGgx(0.9f, 0.4f * 0.4f) + Glsl::DistributionGgx(0.9f, 0.6f * 0.6f)) *
 	    Glsl::VisibilitySmithGgx(0.7f, 0.6f, alpha);
 	CHECK(Glsl::SkinSpecular(0.9f, 0.7f, 0.6f, 0.5f, glm::vec2{0.8f, 1.2f}, 0.5f) == Approx(mixed));
+
+	// Its pores hide none of the highlight face on, and all of it edge-on.
+	CHECK(Glsl::SkinPoreMasking(1.0f) == Approx(1.0f));
+	CHECK(Glsl::SkinPoreMasking(0.1f) == Approx(0.2 / (0.1 + std::sqrt(0.04 + 0.96 * 0.01))));
+	CHECK(Glsl::SkinPoreMasking(0.0f) == 0.0f);
+	CHECK(Glsl::SkinPoreMasking(-0.5f) == 0.0f);
 }
 
 
@@ -704,6 +710,20 @@ TEST_CASE("BRDF: the light inside skin comes out where it is lit, and through it
 	noRadius.skinRadius = 0.0f;
 	CHECK(Glsl::SkinThrough(surface, noRadius, n, n) == glm::vec3{0.0f});
 	CHECK(Glsl::SkinThrough(surface, Glsl::NoLobes(), n, n) == glm::vec3{0.0f});
+
+	// A ball's rim with the light behind it and no thickness baked glows past the terminator by how far
+	// it has dropped, and its shadow is looked up past the ball's chord; not with the light to one
+	// side.
+	Glsl::Lobes ball = unbaked;
+	ball.skinCurvature = glm::vec3{0.04f, 0.01f, 0.01f};
+	const glm::vec3 up{0.0f, 1.0f, 0.0f};
+	const glm::vec3 grazing{0.0f, std::sqrt(0.99f), -0.1f};
+	const float below = Glsl::kSkinRimFalloff * 0.5f * 0.01f / 0.04f;
+	CHECK(Glsl::SkinBelowLight(ball, -0.1f) == Approx(below));
+	CHECK(Glsl::SkinThrough(surface, ball, -grazing, grazing).x > 0.0f);
+	CHECK(Glsl::SkinCrossed(ball, -grazing, grazing) == Approx(2.0f * 0.1f * 0.002f / 0.04f));
+	CHECK(Glsl::SkinThrough(surface, ball, up, grazing) == glm::vec3{0.0f});
+	CHECK(Glsl::SkinCrossed(ball, up, grazing) == -1.0f);
 }
 
 
