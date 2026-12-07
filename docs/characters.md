@@ -1164,9 +1164,10 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 
 ### J105. Transmission through thin skin
 
-- **Delivers.** Light through thin skin from behind, by a thickness the cook bakes per vertex, from the sun, shadowed past the flesh, and from the local lights ([light through skin](rendering.md#light-through-skin); [decided](decisions.md#rendering), the user's, 2026-12-06, in place of a thickness read from the cascades, whose texels are wider than an ear is thick) ([J105](kanban/02-in-progress/characters/p0-ft-j105-transmission-through-thin-skin.md)).
-- **Exit criterion.** Betty under Unreal's backlight beside its frame, her ear rims, shoulders' edges and face's faint fill lit as Unreal lights them; the key-light frame unchanged; its cost on the 5060 Ti recorded.
-- **Progress** (2026-12-06): built and measured, its reach lengthened to 30 and her Subsurface Profile's `transmissionTintColor` read as the light's hue (the user's). Her ears glow orange-red and the light wraps dimly onto her neck and shoulders, as in Unreal, her key-light frame all but unchanged; it costs about 0.08 ms with her face filling 1920 × 1080 on the 5060 Ti. Left: her face's faint fill, which the cheek's thickness over the mouth, shadowed by the head behind it, keeps dark.
+- **Delivers.** Light through thin skin from behind, by a thickness the cook bakes per vertex, from the sun, shadowed past the flesh, and from the local lights ([light through skin](rendering.md#light-through-skin); [decided](decisions.md#rendering), the user's, 2026-12-06, in place of a thickness read from the cascades, whose texels are wider than an ear is thick) ([J105](kanban/03-done/characters/p2-ft-j105-transmission-through-thin-skin.md)).
+- **Exit criterion.** Betty under Unreal's backlight beside its frame, her ear rims and shoulders' edges lit as Unreal lights them; its cost on the 5060 Ti recorded.
+- **Done** (2026-12-07): set again beside Unreal's frames with Lumen off, as the profile's transmission, on lit skin too; her face's faint fill, Lumen's indirect light, is not needed (the user's).
+- **First built** (2026-12-06): built and measured, its reach lengthened to 30 and her Subsurface Profile's `transmissionTintColor` read as the light's hue (the user's). Her ears glow orange-red and the light wraps dimly onto her neck and shoulders, as in Unreal, her key-light frame all but unchanged; it costs about 0.08 ms with her face filling 1920 × 1080 on the 5060 Ti.
 
 ### J81. RigLogic and DNA in the engine
 

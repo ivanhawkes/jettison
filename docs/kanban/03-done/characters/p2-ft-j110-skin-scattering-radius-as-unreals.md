@@ -9,7 +9,7 @@ params:
     dependencies:
         - p2-ft-j58a-pre-integrated-skin
     references:
-        - p0-ft-j105-transmission-through-thin-skin
+        - p2-ft-j105-transmission-through-thin-skin
         - p6-ft-j80-screen-space-subsurface-if-skin-asks
 ---
 
@@ -45,7 +45,7 @@ conversion would leave ours at a seventh.
   percentile to the 95th.
 - **The light through skin kept as it is**: its reach is `kSkinThroughReach`, 30, times the widest radius,
   set by eye beside Unreal at today's radius
-  ([J105](../../02-in-progress/characters/p0-ft-j105-transmission-through-thin-skin.md)), so it is set again
+  ([J105](p2-ft-j105-transmission-through-thin-skin.md)), so it is set again
   at the new one, about 14 for the same depth. The generated face's reference views use it too.
 - **The map per pixel only if the number falls short.** The head's material has no texture slot free
   (its wrinkle maps take the last of the block's 32), so it would share another map's channel.

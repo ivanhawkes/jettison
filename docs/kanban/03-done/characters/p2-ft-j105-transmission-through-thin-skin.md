@@ -4,7 +4,7 @@ description: 'Backlit ears and edges glow, as in Unreal'
 date: '2026-12-06'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-07'
     due: null
     dependencies:
         - p2-ft-j58a-pre-integrated-skin
@@ -50,7 +50,7 @@ behind each vertex from the mesh at rest
 - **Measured** on the 5060 Ti with Betty's face filling 1920 × 1080 under the backlight: about 0.08 ms
   of the opaque pass.
 
-## Left
+## Beside Unreal
 
 - **Unreal's source read** (2026-12-06, the 5.8.4 install mounted): under virtual shadow maps a skin
   profile's light through comes from the one shadow factor, so a face the head shadows gets none, and
@@ -62,16 +62,14 @@ behind each vertex from the mesh at rest
   neither light through the skin nor
   [J80](../../01-to-do/characters/p6-ft-j80-screen-space-subsurface-if-skin-asks.md)'s blur; with Lumen
   on the fill is there, and Lighting Only shows it on plain grey skin. The project had Lumen on
-  by default until the user turned it off on 2026-12-07. At the comparison's exposure it is too dim to see. Left for the user: whether the exit
-  criterion still asks for it.
-
+  by default until the user turned it off on 2026-12-07. At the comparison's exposure it is too dim to see.
 - **Set again beside the new frames** (2026-12-07): with Lumen off, Unreal's backlit ears are black but for
   a faint orange rim, so the reach of 30, set against the old frame, is gone, and the light inside the
   skin is now the profile's transmission, with no cosine, its tint as given and not its hue alone, on lit
   skin too, where it is the red our key light lacked
-  ([light through skin](../../../rendering.md#light-through-skin)). The user's call is still whether the
-  face's fill, Lumen's, is asked for; if not, this is done.
+  ([light through skin](../../../rendering.md#light-through-skin)). **No fill is needed** (the user's, 2026-12-07).
 
-Exit criterion: Betty under the backlight beside Unreal's `face-lit-rear.png`, her ear rims, the
-edges of her shoulders and her face's faint fill lit as Unreal lights them, the key-light frame
-unchanged, and the term's cost on the 5060 Ti recorded: met but for the face's fill.
+Exit criterion: Betty under the backlight beside Unreal's frame, her ear rims and the edges of her
+shoulders lit as Unreal lights them, and the term's cost on the 5060 Ti recorded: met. The face's fill was
+dropped (the user's, 2026-12-07), and the key-light frame, which was to stay unchanged, was brought closer
+to Unreal's instead.

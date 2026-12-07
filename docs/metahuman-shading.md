@@ -284,7 +284,7 @@ same views in each engine:
 - **Her base colour,** `base-color`: the key view through Unreal's Base Color buffer, unlit and with no
   tone curve.
 - **Where the backlit face's fill comes from**
-  ([J105](kanban/02-in-progress/characters/p0-ft-j105-transmission-through-thin-skin.md)), three more
+  ([J105](kanban/03-done/characters/p2-ft-j105-transmission-through-thin-skin.md)), three more
   frames to set beside `back-strands`. If `back-strands` has the fill, `back-no-transmission` says
   whether it is light through the skin (gone) or the screen-space blur (still there); if only
   `back-lumen` has it, it is indirect light, which `back-lighting-only`, her skin a plain grey surface
