@@ -562,8 +562,11 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
   components use, as `export-grooms.py` also reads them; recorded for
   [J59b](#j59b-a-metahumans-card-hair)'s hair shading, which takes the same values from the groom manifest
-  instead (below), so they are not read. Taking the distance as the world's, `worldUnitScale` aside,
-  is to be checked by that comparison.
+  instead (below), so they are not read. Taking the mean free path as the radius leaves the skin
+  scattering a little under half as far as Unreal's
+  ([how far Unreal scatters](metahuman-shading.md#how-far-unreal-scatters)), which
+  [J110](kanban/01-to-do/characters/p6-ft-j110-skin-scattering-radius-as-unreals.md) is to correct;
+  `worldUnitScale` is neutral at Betty's 0.1.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
   playing a clip of its controls (the jaw half open, the brows raised, the mouth's corners up and the

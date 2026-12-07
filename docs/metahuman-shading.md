@@ -89,10 +89,15 @@ The asset stores an extinction of 6 and a distance scale of 1, and loading a pro
 multiplies them by 3.1 and 10 (`Source/Runtime/Engine/Private/Rendering/SubsurfaceProfile.cpp`).
 `betty.unreal.yaml` carries them all, with the teeth's and the eyes' profiles.
 
-**The profile is not the whole radius.** The skin's Opacity scales the scattering's radius pixel by
-pixel, and her materials feed it from a scatter map the export leaves out (`Unreal/Maps/Head_Scatter.png`
-and `Body_Scatter.png`, sRGB). Unreal's buffers give her skin an opacity of 0.30 to 0.35, so it scatters
-about a third as far as the profile alone says, which is what our import takes. The same buffers give
+<a id="how-far-unreal-scatters"></a>**How far Unreal scatters.** The profile's mean free path is not the
+distance light travels. Unreal makes Burley's d of it, the mean free path over 0.6 times Burley's scaling
+of the albedo (0.906 at white; `Source/Runtime/Engine/Classes/Engine/SubsurfaceScatteringMath.h`), and
+his profile's root-mean-square distance is √14 d, so 6.88 times the mean free path; a `WorldUnitScale` of
+0.1 is neutral. The skin's Opacity then scales it pixel by pixel, from a scatter map the export leaves out
+(`Unreal/Maps/Head_Scatter.png` and `Body_Scatter.png`, sRGB): Unreal's buffers give her skin 0.30 to 0.35.
+So her red scatters about 2.2 mm, where our import takes the mean free path, 1.05 mm, as that distance:
+ours is a little under half of Unreal's
+([J110](kanban/01-to-do/characters/p6-ft-j110-skin-scattering-radius-as-unreals.md)). The same buffers give
 a specular of 0.49 to 0.67 (F0 0.039 to 0.054) and a roughness of 0.49 to 0.78.
 
 ### Ours beside it
