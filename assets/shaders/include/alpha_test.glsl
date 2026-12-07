@@ -43,13 +43,27 @@ float MaskedCoverageOf(float alpha, float alphaWidth, float cutoff)
 	return clamp(edge, 0.0f, 1.0f);
 }
 
-// fwidth is GLSL's alone.
+// The step between the shares 4x MSAA can cover, which soft coverage is dithered over.
+const float kCoverageStep = 0.25f;
+
+// Soft coverage: the alpha times a gain, dithered across a step by interleaved gradient noise (Jimenez, 2014)
+// at the pixel, so strands thinner than a pixel thin out rather than vanish. None where there is none.
+float SoftCoverageOf(float alpha, float gain, vec2 pixel)
+{
+	precise float noise = fract(52.9829189f * fract(0.06711056f * pixel.x + 0.00583715f * pixel.y));
+	precise float coverage = alpha * gain + (noise - 0.5f) * kCoverageStep;
+	return alpha > 0.0f ? clamp(coverage, 0.0f, 1.0f) : 0.0f;
+}
+
+// fwidth is GLSL's alone. test is the alphaTest parameter: x the cutoff, y soft coverage's gain, or 0.
 #ifndef __cplusplus
-float MaskedCoverage(vec4 texel, vec4 baseColor, vec4 vertexColor, float cutoff)
+float MaskedCoverage(vec4 texel, vec4 baseColor, vec4 vertexColor, vec2 test)
 {
 	precise float alpha = texel.a * baseColor.a * vertexColor.a;
+	if (test.y > 0.0f)
+		return SoftCoverageOf(alpha, test.y, gl_FragCoord.xy);
 	precise float alphaWidth = fwidth(alpha);
-	return MaskedCoverageOf(alpha, alphaWidth, cutoff);
+	return MaskedCoverageOf(alpha, alphaWidth, test.x);
 }
 #endif
 #endif

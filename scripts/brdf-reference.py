@@ -211,8 +211,12 @@ def skin_diffusion(nl, k, N=200000):
     return out
 for p in [(0.5,0.05),(0.0,0.1),(-0.2,0.3),(0.8,1.0),(-0.6,0.6)]:
     print("skin_diffusion",p,skin_diffusion(*p))
-# The base with the skin's diffusion in place of the diffuse lobe's n.l, in front of the surface and
-# behind it, where only the diffuse lobe's share is left.
+# The base with the skin's diffusion in place of the diffuse lobe's n.l, weighed by Burley's diffuse
+# (Disney, 2012) in place of the Fresnel term's share, in front of the surface and behind it, where only
+# the diffuse lobe's is left.
+def burley(nl, nv, vh, rough):
+    f90=0.5+2*rough*vh*vh
+    return (1+(f90-1)*schlick_w(max(nl,0)))*(1+(f90-1)*schlick_w(nv))
 def skinned(base, metal, rough, n, v, l, diffusion):
     nl=dot(n,l); h=norm([x+y for x,y in zip(l,v)]); vh=max(dot(v,h),0)
     f0=[mix(0.04,bc,metal) for bc in base]
@@ -222,7 +226,8 @@ def skinned(base, metal, rough, n, v, l, diffusion):
     if nl>0:
         r=max(rough,0.08); a=r*r
         spec=D(max(dot(n,h),0),a)*V(nl,max(dot(n,v),1e-4),a)*nl
-    return [(1-Fi)*c/math.pi*d + Fi*spec for Fi,c,d in zip(F,cd,diffusion)]
+    weigh=burley(nl,max(dot(n,v),1e-4),vh,rough)
+    return [c/math.pi*d*weigh + Fi*spec for Fi,c,d in zip(F,cd,diffusion)]
 print("skinned-front", skinned(base,metal,rough,n,v,l,[0.9,0.7,0.6]))
 print("skinned-behind", skinned(base,metal,rough,n,v,[-x for x in l],[0.2,0.05,0.01]))
 
@@ -260,11 +265,10 @@ def layered(base, metal, rough, n, v, l, t=0.0, ior=1.5, transmittance=(1,1,1), 
         r=max(rough,0.08); a=r*r
         F=[f+(1-f)*schlick_w(max(dot(v,h),0)) for f in f0]
         spec=D(max(dot(n,h),0),a)*V(nl,nv,a)
-        cos=diffusion if diffusion else [nl]*3
-        res=[(1-Fi)*s/math.pi*c + Fi*spec*nl for Fi,s,c in zip(F,share,cos)]
+        lobe=[burley(nl,nv,max(dot(v,h),0),rough)*d for d in diffusion] if diffusion else [(1-Fi)*nl for Fi in F]
+        res=[s/math.pi*c + Fi*spec*nl for Fi,s,c in zip(F,share,lobe)]
     elif diffusion:
-        F=[f+(1-f)*schlick_w(max(dot(v,h),0)) for f in f0]
-        res=[(1-Fi)*s/math.pi*d for Fi,s,d in zip(F,share,diffusion)]
+        res=[s/math.pi*d*burley(nl,nv,max(dot(v,h),0),rough) for s,d in zip(share,diffusion)]
     if t>0 and nl<0:
         r=max(rough,0.08); a=max(transmission_roughness(r*r,ior),0.08**2)
         m=[x-2*nl*y for x,y in zip(l,n)]; hm=norm([x+y for x,y in zip(m,v)])
@@ -308,26 +312,28 @@ print("env-base", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradia
 print("env-base-transmission", env_base(base,metal,dielectric,1.0,0.8349166,0.0223474,irradiance,
                                         prefiltered,0.7,0.9,t=0.6,transmitted=[0.2,0.5,0.3]))
 # --- J59b: hair. Marschner et al.'s fibre (2003) with Karis's real-time fits (2016): R, TT and TRT,
-# each a Gaussian in the half angle along the fibre times a lobe round it, and Kajiya and Kay's diffuse
+# each a Gaussian in the sum of the light's and the view's sines along the fibre (R's by d'Eon et al.'s
+# non-separable tilt and width, 2014) times a lobe round it, and Kajiya and Kay's diffuse
 # for the light among the strands, per unit of the light's irradiance, with no n.l.
 HAIR_IOR=1.55; HAIR_TILT=0.07; HAIR_MIN_ROUGH=0.15
 def hair_gauss(w,x): return math.exp(-0.5*x*x/(w*w))/(math.sqrt(2*math.pi)*w)
 def hair_fresnel(c): f0=ior_f0(HAIR_IOR); return f0+(1-f0)*schlick_w(c)
 def hair(colour, rough, t, v, l, spec=1.0, backlit=1.0, scatter=1.0):
     sl=max(-1,min(1,dot(t,l))); sv=max(-1,min(1,dot(t,v)))
-    ti,tr=math.asin(sl),math.asin(sv); th=(ti+tr)/2; cd=max(math.cos((tr-ti)/2),1e-4)
+    ti,tr=math.asin(sl),math.asin(sv); th=sl+sv; cd=max(math.cos((tr-ti)/2),1e-4)
     la=[a-b*sl for a,b in zip(l,t)]; va=[a-b*sv for a,b in zip(v,t)]
     across=math.sqrt(dot(la,la)*dot(va,va))
     cphi=max(-1,min(1,dot(la,va)/across)) if across>1e-4 else 1.0
     chalf=math.sqrt(max(0,min(1,0.5+0.5*cphi)))
     w=max(rough,HAIR_MIN_ROUGH)**2
-    r=spec*hair_gauss(w,th+HAIR_TILT)*0.25*chalf*hair_fresnel(math.sqrt(max(0,min(1,0.5+0.5*dot(l,v)))))
+    st=math.sin(HAIR_TILT); shift=2*st*(st*sv-math.cos(HAIR_TILT)*chalf*math.sqrt(max(0,1-sv*sv)))
+    r=spec*hair_gauss(w*max(math.sqrt(2)*chalf,0.01),th-shift)*0.25*chalf*hair_fresnel(math.sqrt(max(0,min(1,0.5+0.5*dot(l,v)))))
     eta=1.19/cd+0.36*cd; a=1/eta
     h=chalf*(1+a*(0.6-0.8*cphi)); h2=min(h*h,1)
     ftt=hair_fresnel(cd*math.sqrt(1-h2))
     ttw=backlit*hair_gauss(w/2,th-HAIR_TILT/2)*(1-ftt)**2*math.exp(-3.65*cphi-3.98)
     ftrt=hair_fresnel(cd/2)
-    trtw=hair_gauss(2*w,th-1.5*HAIR_TILT)*(1-ftrt)**2*ftrt*math.exp(17*cphi-16.78)
+    trtw=hair_gauss(2*w,th-2*HAIR_TILT)*(1-ftrt)**2*ftrt*math.exp(17*cphi-16.78)
     kk=math.sqrt(max(0,1-sl*sl))*scatter/math.pi
     # Among the strands: the colour by the side the light is on, the hair's from the viewer's, a
     # fibre's (its square root) from behind the strand (Zinke et al.'s dual scattering, 2008).

@@ -90,6 +90,30 @@ float VisibilitySmithGgx(float nDotL, float nDotV, float alpha)
 	return sum > 0.0f ? 0.5f / sum : 0.0f;
 }
 
+// Skin's specular lobe, without its Fresnel term: two GGX distributions, each at the roughness times
+// its own scale, mixed by the second's share, under one visibility term at their mean roughness.
+float SkinSpecular(
+    float nDotH, float nDotL, float nDotV, float roughness, vec2 lobeRoughness, float lobeMix)
+{
+	float first = clamp(roughness * lobeRoughness.x, kMinDirectRoughness, 1.0f);
+	float second = clamp(roughness * lobeRoughness.y, kMinDirectRoughness, 1.0f);
+	float mean = mix(first, second, lobeMix);
+	return mix(DistributionGgx(nDotH, first * first), DistributionGgx(nDotH, second * second), lobeMix) *
+	       VisibilitySmithGgx(nDotL, nDotV, mean * mean);
+}
+
+float FresnelWeight(float vDotH);
+
+// What Burley's diffuse ("Physically-Based Shading at Disney", 2012) makes of a Lambertian lobe: at
+// grazing, a smooth surface darker and a rough one, light caught among its bumps, brighter. Skin's
+// diffuse lobe, which takes no Fresnel term besides.
+float BurleyDiffuse(float nDotL, float nDotV, float vDotH, float roughness)
+{
+	float grazing = 2.0f * roughness * vDotH * vDotH - 0.5f;
+	return (1.0f + grazing * FresnelWeight(max(nDotL, 0.0f))) *
+	       (1.0f + grazing * FresnelWeight(nDotV));
+}
+
 // Schlick's weight of the grazing reflectance (1) against the normal one.
 float FresnelWeight(float vDotH)
 {
@@ -147,13 +171,20 @@ struct Lobes
 	// thickness behind the point, in metres, as the cook baked it, below 0 for none (J105).
 	float skinRadius;
 	float skinThickness;
-	// The tint on the light it lets through, by colour, as a Subsurface Profile's Transmission Tint
-	// Color, white for none (J105).
+	// The tint on the light inside it, by colour, as a Subsurface Profile's Transmission Tint Color,
+	// black for none (J105).
 	vec3 skinTint;
 	vec3 skinCurvature;
 	vec3 skinNormal;
 	vec3 skinSoftening;
 	vec3 skinDiffusion;
+	// Its specular lobe as two, a tight highlight and a broad sheen: each one's roughness over the
+	// surface's, and the second's share; alike, or a share of 0 and a first of 1, for one lobe.
+	vec2 skinLobeRoughness;
+	float skinLobeMix;
+	// The normal an eye's iris is lit by under its cornea, and how much of the surface is iris.
+	vec3 irisNormal;
+	float iris;
 
 	// Hair: the fibre's direction, root to tip, a unit vector; how strong its surface reflection (R)
 	// is, 1 as a fibre's Fresnel term gives it; how strong the light through it from behind (TT) is, 1
@@ -190,11 +221,15 @@ Lobes NoLobes()
 	lobes.skinWeight = 0.0f;
 	lobes.skinRadius = 0.0f;
 	lobes.skinThickness = -1.0f;
-	lobes.skinTint = vec3(1.0f);
+	lobes.skinTint = vec3(0.0f);
 	lobes.skinCurvature = vec3(0.0f);
 	lobes.skinNormal = vec3(0.0f, 0.0f, 1.0f);
 	lobes.skinSoftening = vec3(0.0f);
 	lobes.skinDiffusion = vec3(0.0f);
+	lobes.skinLobeRoughness = vec2(1.0f);
+	lobes.skinLobeMix = 0.0f;
+	lobes.irisNormal = vec3(0.0f, 0.0f, 1.0f);
+	lobes.iris = 0.0f;
 	lobes.hairTangent = vec3(0.0f, 1.0f, 0.0f);
 	lobes.hairSpecular = 1.0f;
 	lobes.hairBacklit = 1.0f;
@@ -402,6 +437,10 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 			    VisibilitySmithGgxAnisotropic(
 			        nDotL, nDotV, dot(t, v), dot(b, v), dot(t, l), dot(b, l), alphaT, alpha);
 		}
+		else if ((lobes.mask & kLobeSkin) != 0u)
+			specularTerm =
+			    SkinSpecular(nDotH, nDotL, nDotV, surface.roughness, lobes.skinLobeRoughness,
+			                 lobes.skinLobeMix);
 		else
 			specularTerm = DistributionGgx(nDotH, alpha) * VisibilitySmithGgx(nDotL, nDotV, alpha);
 
@@ -409,17 +448,18 @@ vec3 EvaluatePrincipled(Surface surface, Lobes lobes, vec3 n, vec3 v, vec3 l)
 		    FresnelSchlick(SpecularF0(surface, lobes), SpecularF90(surface, lobes), vDotH);
 		vec3 diffuse = (vec3(1.0f) - fresnel) * diffuseColor / kPi;
 		vec3 specular = fresnel * lobes.energyCompensation * specularTerm;
-		vec3 diffuseCosine = vec3(nDotL);
 		if ((lobes.mask & kLobeSkin) != 0u)
-			diffuseCosine = lobes.skinDiffusion;
-		base = diffuse * diffuseCosine + specular * nDotL;
+			base = diffuseColor / kPi * lobes.skinDiffusion *
+			       BurleyDiffuse(nDotL, nDotV, vDotH, surface.roughness);
+		else
+			base = diffuse * nDotL;
+		base = base + specular * nDotL;
 	}
 	else if ((lobes.mask & kLobeSkin) != 0u)
 	{
 		// Past the terminator, the light the skin carries round from the lit side still shows.
-		vec3 fresnel = FresnelSchlick(
-		    SpecularF0(surface, lobes), SpecularF90(surface, lobes), max(dot(v, h), 0.0f));
-		base = (vec3(1.0f) - fresnel) * diffuseColor / kPi * lobes.skinDiffusion;
+		base = diffuseColor / kPi * lobes.skinDiffusion *
+		       BurleyDiffuse(nDotL, nDotV, max(dot(v, h), 0.0f), surface.roughness);
 	}
 	if ((lobes.mask & kLobeTransmission) != 0u && nDotL < 0.0f)
 	{
@@ -549,38 +589,41 @@ vec3 SkinTransmittance(float thickness)
 	       vec3(0.078f, 0.0f, 0.0f) * exp(-d2 / 7.41f);
 }
 
-// How many times further light carries through skin than its scattering radius gives (J105): set
-// by Betty beside Unreal's backlight (2026-12-06), her ears glowing and the light wrapping onto her
-// neck and shoulders as there; the profile alone at her radius drew a few millimetres of ear black,
-// and at 60 or more her neck too red.
-const float kSkinThroughReach = 30.0f;
-
-// How thick skin may be, in reach-scaled radii, and still let light through: past four the profile
-// lets through under a three-thousandth of red, so thicker skin costs nothing further, the shadow
-// lookup the light let through takes above all.
+// How thick skin may be, in its widest scattering radius, and still let light through: past four the
+// profile lets through under a three-thousandth of red, so thicker skin costs nothing further, the
+// shadow lookup the light let through takes above all.
 const float kSkinThroughFurthest = 4.0f;
 
-// The light skin lets through from a light behind it, along l, to the side n faces, per unit of the
-// light's irradiance (J105): what its thickness behind the point lets through (SkinTransmittance), out
-// of the surface as from a Lambertian one by what the Fresnel term leaves at the normal, as the skin's
-// diffusion is, and by the square of how far the surface faces away from the light, so none at the
-// terminator, where the diffusion carries the light round, and little near it, where the thickness
-// baked along the normal is less than the light's way through (a red band beside a key light's
-// terminator, 2026-12-06); at the share of the diffuse lobe that scatters. None for skin
-// with no thickness baked or no radius, facing the light, or too thick to let any through.
-vec3 SkinThrough(Surface surface, Lobes lobes, vec3 n, vec3 l)
+// How far forward the light in skin scatters, its phase function's g, and the IOR it leaves the skin
+// by: a MetaHuman's Subsurface Profile's.
+const float kSkinPhase = 0.5f;
+const float kSkinIor = 1.55f;
+
+// How far from edge-on to the light a surface is, as a cosine, before the light inside the skin shows
+// in full: at the terminator itself its way in is neither the surface's nor the baked thickness.
+const float kSkinThroughEdge = 0.15f;
+
+// The light inside the skin that comes out towards the viewer, of a light along l, per unit of its
+// irradiance (J105), as a Subsurface Profile's transmission: what the light's way through leaves
+// (SkinTransmittance), none of it lost where the surface faces the light and by the thickness the cook
+// baked behind the point where it faces away; by the profile's tint, the diffuse colour and the phase
+// function of the light's way against the view refracted into the skin, Henyey and Greenstein's as
+// Unreal fits it. No cosine: the light scatters in the flesh, not at its surface, so a lit surface has
+// it too, a little red over its diffuse light. By the vertex's normal, since the flesh's bumps are the
+// surface's alone, and at the share of the diffuse lobe that scatters.
+vec3 SkinThrough(Surface surface, Lobes lobes, vec3 v, vec3 l)
 {
-	float behind = -dot(n, l);
-	if ((lobes.mask & kLobeSkin) == 0u || behind <= 0.0f || lobes.skinThickness < 0.0f ||
-	    lobes.skinRadius <= 0.0f)
+	float nDotL = dot(lobes.skinNormal, l);
+	if ((lobes.mask & kLobeSkin) == 0u || lobes.skinRadius <= 0.0f ||
+	    (nDotL < 0.0f && lobes.skinThickness < 0.0f))
 		return vec3(0.0f);
-	float radii = lobes.skinThickness / (lobes.skinRadius * kSkinThroughReach);
+	float radii = nDotL < 0.0f ? lobes.skinThickness / lobes.skinRadius : 0.0f;
 	if (radii > kSkinThroughFurthest)
 		return vec3(0.0f);
-	vec3 fresnel = FresnelSchlick(SpecularF0(surface, lobes), SpecularF90(surface, lobes), 1.0f);
-	return SkinTransmittance(radii) * lobes.skinTint *
-	       (vec3(1.0f) - fresnel) *
-	       DiffuseColor(surface) * (lobes.skinWeight * behind * behind / kPi);
+	float along = 1.0f + kSkinPhase * dot(l, refract(v, -lobes.skinNormal, 1.0f / kSkinIor));
+	float phase = 0.5f * (1.0f - kSkinPhase * kSkinPhase) / (along * along);
+	return SkinTransmittance(radii) * lobes.skinTint * DiffuseColor(surface) *
+	       (lobes.skinWeight * phase * smoothstep(0.0f, kSkinThroughEdge, abs(nDotL)));
 }
 
 // Pre-integrated skin's diffusion (Penner and Borshukov, "Pre-Integrated Skin Shading", GPU Pro 2,
@@ -717,9 +760,9 @@ float IntegrateSheenBrdf(float nDotV, float roughness, uint sampleCount)
 // The index of refraction of a fibre's keratin (Marschner et al.).
 const float kHairIor = 1.55f;
 
-// How far the cuticle's scales tilt the fibre's surface, in radians: the R lobe peaks this far
-// towards the root, TT half as far and TRT three halves as far towards the tip (Marschner et al.'s
-// relations; their measured tilt is 5 to 10 degrees, Karis's a little under).
+// How far the cuticle's scales tilt the fibre's surface, in radians: the R lobe is shifted by twice
+// it towards the root, TT by half of it and TRT by twice it towards the tip, in the sum of the sines
+// (Karis's shifts; Marschner et al. measured a tilt of 5 to 10 degrees).
 const float kHairCuticleTilt = 0.07f;
 
 // The roughness a direct light's lobes are evaluated at least at, so the narrowest, TT's, half the
@@ -738,6 +781,10 @@ const float kHairTtSpreadBias = 3.98f;
 const float kHairTrtSpread = 17.0f;
 const float kHairTrtSpreadBias = 16.78f;
 const float kHairTrtPath = 0.8f;
+
+// The least R's width along the fibre narrows to, of its roughness's, where it leaves the far side: a
+// floor that keeps its peak finite.
+const float kHairMinSpread = 0.01f;
 
 // A normalised Gaussian of standard deviation width at x.
 float HairGaussian(float width, float x)
@@ -770,7 +817,9 @@ vec3 HairSingleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	float sinView = clamp(dot(t, v), -1.0f, 1.0f);
 	float thetaLight = asin(sinLight);
 	float thetaView = asin(sinView);
-	float halfAngle = 0.5f * (thetaLight + thetaView);
+	// Along the fibre, each lobe is a Gaussian in the sum of the sines, nought where the light mirrors
+	// the view (Karis).
+	float sines = sinLight + sinView;
 	float cosDifference = max(cos(0.5f * (thetaView - thetaLight)), 0.0001f);
 
 	// The angle round the fibre between the light and the view, each projected across it.
@@ -784,14 +833,20 @@ vec3 HairSingleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	float width = roughness * roughness;
 	vec3 colour = clamp(surface.baseColor, vec3(0.0f), vec3(1.0f));
 
-	// R: off the surface, white, round the fibre as wide as the mirror's half-angle allows.
-	float longitudinalR = HairGaussian(width, halfAngle + kHairCuticleTilt);
+	// R: off the surface, white. Its tilt and its width along the fibre follow how far round the fibre
+	// it leaves, as a mirror tilted by the cuticle's scales sends it (d'Eon et al., "A Fiber Scattering
+	// Model with Non-Separable Lobes", 2014).
+	float cosView = sqrt(max(1.0f - sinView * sinView, 0.0f));
+	float sinTilt = sin(kHairCuticleTilt);
+	float shiftR = 2.0f * sinTilt * (sinTilt * sinView - cos(kHairCuticleTilt) * cosHalfPhi * cosView);
+	float longitudinalR =
+	    HairGaussian(width * max(sqrt(2.0f) * cosHalfPhi, kHairMinSpread), sines - shiftR);
 	float azimuthalR =
 	    0.25f * cosHalfPhi * HairFresnel(sqrt(clamp(0.5f + 0.5f * dot(l, v), 0.0f, 1.0f)));
 	vec3 scattering = vec3(lobes.hairSpecular * longitudinalR * azimuthalR);
 
 	// TT: through the fibre, leaving round it where the cross-section's refraction sends it.
-	float longitudinalTt = HairGaussian(0.5f * width, halfAngle - 0.5f * kHairCuticleTilt);
+	float longitudinalTt = HairGaussian(0.5f * width, sines - 0.5f * kHairCuticleTilt);
 	float ior = kHairBravaisA / cosDifference + kHairBravaisB * cosDifference;
 	float inverseIor = 1.0f / ior;
 	float exit = cosHalfPhi * (1.0f + inverseIor * (kHairTtExitBase - kHairTtExitSlope * cosPhi));
@@ -804,7 +859,7 @@ vec3 HairSingleScattering(Surface surface, Lobes lobes, vec3 v, vec3 l)
 	                                       (1.0f - fresnelTt) * (1.0f - fresnelTt) * spreadTt);
 
 	// TRT: in, off the far wall and out, about a half-angle's cosine of the way round.
-	float longitudinalTrt = HairGaussian(2.0f * width, halfAngle - 1.5f * kHairCuticleTilt);
+	float longitudinalTrt = HairGaussian(2.0f * width, sines - 2.0f * kHairCuticleTilt);
 	float fresnelTrt = HairFresnel(0.5f * cosDifference);
 	vec3 throughTrt = pow(colour, vec3(kHairTrtPath / cosDifference));
 	float spreadTrt = exp(kHairTrtSpread * cosPhi - kHairTrtSpreadBias);

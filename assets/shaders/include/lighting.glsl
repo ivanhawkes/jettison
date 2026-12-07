@@ -160,14 +160,20 @@ uint FragmentCluster(float depth)
 	    gl_FragCoord.xy, depth, frame.clusterTile.xy, frame.clusterDepth.x, frame.clusterDepth.y);
 }
 
+// The most texels apart the shadow's taps spread to: further, the bilinear taps no longer meet.
+const float kMostShadowSpread = 2.0;
+
 // How much of the sun reaches a point in one cascade: the share of a 4 x 4 texel neighbourhood that
-// is no further from the sun than the map holds, as nine bilinear comparison taps a texel apart.
-float CascadeShadow(uint cascade, vec3 renderPosition, vec3 normal, float sinToSun)
+// is no further from the sun than the map holds, as nine bilinear comparison taps a texel apart, or
+// as many texels as the spread, in metres, makes it, at most kMostShadowSpread, if that is more.
+float CascadeShadow(
+    uint cascade, vec3 renderPosition, vec3 normal, float sinToSun, float spread)
 {
 	float texelSize = cascade == kCloseShadowMap ? frame.closeShadow.y : frame.shadowTexels[cascade];
 	vec3 offset = normal * (texelSize * kShadowNormalOffset * sinToSun);
 	vec3 coordinate = ShadowMapCoordinate(frame.shadowMatrices[cascade], renderPosition + offset);
-	vec2 texel = 1.0 / vec2(textureSize(sunShadowMap, 0).xy);
+	vec2 texel = clamp(spread / texelSize, 1.0, kMostShadowSpread) /
+	             vec2(textureSize(sunShadowMap, 0).xy);
 	float lit = 0.0;
 	// With explicit gradients: the lookups are in control flow that differs between fragments, where
 	// implicit ones are undefined, and the maps have one level.
@@ -187,7 +193,7 @@ float CascadeShadow(uint cascade, vec3 renderPosition, vec3 normal, float sinToS
 // and otherwise its cascade's answer, blended into the next cascade's, or out of shadow past the
 // last, across the end of the cascade; nearer than the close map's end, the close map's, blended into
 // the cascades' across the end of it.
-float SunShadow(vec3 renderPosition, vec3 normal, float depth)
+float SunShadow(vec3 renderPosition, vec3 normal, float depth, float spread)
 {
 	float nDotL = dot(normal, frame.sunDirection.xyz);
 	if (frame.counts.z == 0u || nDotL <= 0.0)
@@ -206,14 +212,20 @@ float SunShadow(vec3 renderPosition, vec3 normal, float depth)
 		next = cascade;
 		blend = ShadowCascadeBlend(depth, frame.closeShadow.x);
 	}
-	float lit = CascadeShadow(map, renderPosition, normal, sinToSun);
+	float lit = CascadeShadow(map, renderPosition, normal, sinToSun, spread);
 	if (blend > 0.0)
 	{
-		float beyond = next < kShadowCascades ? CascadeShadow(next, renderPosition, normal, sinToSun)
-		                                      : 1.0;
+		float beyond = next < kShadowCascades
+		                   ? CascadeShadow(next, renderPosition, normal, sinToSun, spread)
+		                   : 1.0;
 		lit = mix(lit, beyond, blend);
 	}
 	return lit;
+}
+
+float SunShadow(vec3 renderPosition, vec3 normal, float depth)
+{
+	return SunShadow(renderPosition, normal, depth, 0.0);
 }
 
 // The cascade view's colour for a view depth: red, green, blue and yellow for the four cascades,
@@ -240,9 +252,13 @@ vec3 CascadeColor(float depth)
 	return mix(close, CascadesColor(depth), ShadowCascadeBlend(depth, frame.closeShadow.x));
 }
 
+// The cosine to the light under which skin is near its terminator (SkinDiffusion).
+const float kSkinGrazing = 0.4;
+
 // What a light along l gives pre-integrated skin's diffuse lobe in place of n.l, by colour (Lobes::
 // skinDiffusion): the lookup table at each colour's own n.l, its normal softened towards the vertex's,
-// and at its own curvature, weighed by the skin's share against n.l at the shaded normal. At the first
+// and at its own curvature, weighed by the skin's share against n.l at the shaded normal, or at an
+// eye's iris's. At the first
 // level, since it is read in control flow that differs between fragments.
 vec3 SkinDiffusion(Lobes lobes, vec3 normal, vec3 l)
 {
@@ -255,7 +271,13 @@ vec3 SkinDiffusion(Lobes lobes, vec3 normal, vec3 l)
 		    sqrt(clamp(lobes.skinCurvature[channel] / kSkinMaxCurvature, 0.0, 1.0)));
 		diffusion[channel] = textureLod(skinLut, at, 0.0)[channel];
 	}
-	return mix(vec3(max(dot(normal, l), 0.0)), diffusion, lobes.skinWeight);
+	// Near the terminator a bump facing the light past where the softened surface does would show the
+	// colours that scatter least alone, a teal fleck: there, each is at least the next one's.
+	float grazing = 1.0 - smoothstep(0.0, kSkinGrazing, dot(lobes.skinNormal, l));
+	diffusion.g = max(diffusion.g, diffusion.b * grazing);
+	diffusion.r = max(diffusion.r, diffusion.g * grazing);
+	float plain = mix(max(dot(normal, l), 0.0), max(dot(lobes.irisNormal, l), 0.0), lobes.iris);
+	return mix(vec3(plain), diffusion, lobes.skinWeight);
 }
 
 // How much of the sun reaches the side of the flesh facing it, for the light let through skin
@@ -308,7 +330,7 @@ vec3 LocalLighting(
 	if ((lobes.mask & kLobeSkin) != 0u)
 		lobes.skinDiffusion = SkinDiffusion(lobes, normal, lightDirection);
 	return (EvaluatePrincipled(surface, lobes, normal, toViewer, lightDirection) +
-	        SkinThrough(surface, lobes, normal, lightDirection)) *
+	        SkinThrough(surface, lobes, toViewer, lightDirection)) *
 	       light.colorIntensity.rgb * (light.colorIntensity.a * attenuation);
 }
 
@@ -423,14 +445,29 @@ vec3 ShadeSurfaceSunlit(
 			                SunDepthPastCasters(renderPosition, depth)) *
 			            frame.sunColorIntensity.rgb * sunlight * frame.sunColorIntensity.a;
 		else
+		{
+			// Skin carries light into a shadow's edge, each colour as far as it scatters: the shadow by
+			// colour, from the sharp one towards one spread over the widest radius, where that is
+			// lighter, since spread it also shadows a lit surface by its own slope.
+			vec3 shadow = vec3(sunShadow);
+			if ((lobes.mask & kLobeSkin) != 0u && lobes.skinWeight > 0.0)
+				shadow = mix(
+				    shadow,
+				    vec3(max(
+				        sunShadow,
+				        SunShadow(renderPosition, shadowNormal, depth, lobes.skinRadius))),
+				    lobes.skinSoftening);
 			radiance +=
 			    EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
-			    frame.sunColorIntensity.rgb * sunlight * (frame.sunColorIntensity.a * sunShadow);
-		vec3 through = SkinThrough(surface, lobes, normal, frame.sunDirection.xyz);
+			    frame.sunColorIntensity.rgb * sunlight * shadow * frame.sunColorIntensity.a;
+		}
+		vec3 through = SkinThrough(surface, lobes, toViewer, frame.sunDirection.xyz);
 		if (any(greaterThan(through, vec3(0.0))))
 			radiance += through * frame.sunColorIntensity.rgb * sunlight *
 			            (frame.sunColorIntensity.a *
-			             SunShadowThroughSkin(renderPosition, lobes.skinThickness, depth));
+			             (dot(lobes.skinNormal, frame.sunDirection.xyz) >= 0.0
+			                  ? sunShadow
+			                  : SunShadowThroughSkin(renderPosition, lobes.skinThickness, depth)));
 	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
 	// there are none, and the surface has the sun, the sky and its own emission.

@@ -67,13 +67,20 @@ check "a melanin above 1" refused $'version: 1\nhair: {melanin: 1.5}\n'
 check "a lobe mix above 1" refused $'version: 1\nsubsurfaceProfile: {lobeMix: 1.5}\n'
 check "a lobe's roughness not a number" refused $'version: 1\nsubsurfaceProfile: {roughness0: rough}\n'
 
-# An ordinary radius is written to a tenth of a micrometre.
+# A mean free path is written as the root-mean-square distance light travels, 6.8831 times it at a white
+# albedo and 4.0520 at a half, to a tenth of a micrometre; with the lobes, and the scatter map the sidecar
+# names for the head, the body having none.
 ordinary_radius() {
 	grep -A1 'name: skin' "$work/out-ordinary/materials/characters/test/test-head.material.yaml" |
-		grep -q 'value: \[0.002, 0.0004, 0.0002, 1\]'
+		grep -q 'value: \[0.0137662, 0.0016208, 0.0013766, 1\]' &&
+		grep -q 'value: \[0.8, 1.1, 0.5, 0\]' "$work/out-ordinary/materials/characters/test/test-head.material.yaml" &&
+		grep -q 'slot: skin$' "$work/out-ordinary/materials/characters/test/test-head.material.yaml" &&
+		! grep -q 'slot: skin$' "$work/out-ordinary/materials/characters/test/test-body.material.yaml" &&
+		[[ -f $work/out-ordinary/textures/characters/test/test-head-scatter-mask.png ]]
 }
-printf 'version: 1\nsubsurfaceProfile: {meanFreePathColor: [1, 0.2, 0.1], meanFreePathDistance: 0.002, roughness0: 0.8, roughness1: 1.1, lobeMix: 0.5, extinctionScale: 6, normalScale: 0.3, scatteringDistribution: 0.5, ior: 1.55}\nhair: {melanin: 0.967, redness: 0.514}\n' \
+printf 'version: 1\nsubsurfaceProfile: {meanFreePathColor: [1, 0.2, 0.1], meanFreePathDistance: 0.002, surfaceAlbedo: [1, 0.5, 1], roughness0: 0.8, roughness1: 1.1, lobeMix: 0.5, extinctionScale: 6, normalScale: 0.3, scatteringDistribution: 0.5, ior: 1.55}\nhair: {melanin: 0.967, redness: 0.514}\nmaps: {headScatter: scatter.png}\n' \
 	>"$sidecar"
+magick "$work/pixel.png" "$export_dir/scatter.png"
 run "$export_dir" "$work/out-ordinary"
 check "an ordinary radius is written" ordinary_radius
 
@@ -106,11 +113,11 @@ run "$export_dir" "$work/out-grooms"
 groom_imported() {
 	local out=$work/out-grooms
 	local material=$out/materials/characters/test/test-hair-test.material.yaml
-	# Unreal's colour of melanin 0.967 and redness 0.514 with no variation, MetaHuman's roughness, the
-	# hair variant with M_hair_v4's R (twice its greatest Specular, 0.375) and no scattering, its clip,
+	# M_hair_v4's colour of melanin 0.967 and redness 0.514 with no variation, MetaHuman's roughness, the
+	# hair variant with M_hair_v4's R (twice its greatest Specular, 0.375), its clip and soft coverage,
 	# and the strands' colour, roughness and direction maps.
-	grep -q 'value: \[0.00085295, 6.51485e-05, 4.75004e-07, 1\]' "$material" &&
-		grep -q 'value: \[0.75, 1, 0, 0\]' "$material" && grep -q 'value: \[0.33, 0, 0, 0\]' "$material" &&
+	grep -q 'value: \[0.01254[0-9]*, 0.0001589[0-9]*, 2.0[0-9]*e-06, 1\]' "$material" &&
+		grep -q 'value: \[0.75, 1, 0.2, 0\]' "$material" && grep -q 'value: \[0.33, 2, 0, 0\]' "$material" &&
 		grep -q 'value: \[0, 0.37, 0, 0\]' "$material" && grep -q 'name: hair$' "$material" &&
 		[[ -f $out/textures/characters/test/test-hair-test-orm.png &&
 			-f $out/textures/characters/test/test-hair-test-strands-mask.png ]] &&

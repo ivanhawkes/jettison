@@ -461,7 +461,8 @@ over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cu
 smooths, not a smear, and an alpha flat across the pixel covered whole where it reaches the cutoff
 and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
 cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
-in its place. The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
+in its place. Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
+coverage is the alpha times it, dithered across a step of 4x MSAA's (`SoftCoverageOf`). The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes its coverage, `precise`, which the opaque pass is then cut out by, and the
 cascades by `shadow_depth_masked`, which draws where the coverage is at least a half; both compute
 `mesh.frag`'s coverage from `mesh`'s base colour slot and parameter and `alphaTest`, so only `mesh`
@@ -709,7 +710,12 @@ parts, all in the lit pass:
   vertex's by its radius over the widest, red's the vertex's own, so a normal map's and the wrinkles'
   detail shows least in the colour that scatters furthest.
 
-The specular lobe and the environment are as they were. The sun past the terminator, which skin carries
+The diffuse lobe is weighed by Burley's diffuse (Disney, 2012) in place of what a Fresnel term leaves.
+The specular lobe is two GGX lobes where the material's `skinLobes` says so (each one's roughness over
+the surface's, and the second's share; a Subsurface Profile's), one by default, and the environment's as
+it was. The slot `skin`, linear, scales the radius by the pixel, 0 for a garment painted on the skin.
+The sun's shadow on skin is by colour: sharp, and lightened towards one whose taps spread by the widest
+radius, at most two texels, by how far each colour scatters, so a shadow's edge bleeds red. The sun past the terminator, which skin carries
 round, is shadowed by what blocks it there, looked up in the cascades by the normal mirrored to face
 the sun (`lighting.glsl`), so a crease in a face's own shadow (an eyelid, a lip, an ear's folds) stays
 dark; a local light casts no shadow.
@@ -722,20 +728,21 @@ role `thickness` (`Geometry::BakeThickness`, [the cooked model](#the-cooked-mode
 mean of the distances to the mesh along 32 rays into it within 45 degrees of the inward normal, up to
 5 cm, so a slab reads within a sixth of its depth. The material block names the set
 (`MaterialSets::thickness`), and the vertex stage hands it to the fragment stage, -1 where none was
-baked, which lets nothing through. The light through is d'Eon and Luebke's slab transmittance,
-`SkinTransmittance`, at the thickness in units of the widest scattering radius times
-`kSkinThroughReach` (30, set by Betty beside Unreal's backlight, 2026-12-06), out of the surface by
-the square of how far it faces away from the light, so none at the terminator and little near it,
-where the thickness baked along the normal is less than the light's way through; by the diffuse
-colour, the share that scatters, and `skinTint`'s hue, its brightest channel at full strength (white
-by default; a MetaHuman's from its Subsurface Profile's Transmission Tint Color, which darkens
-Unreal's stronger transmission by about as much as it would this). Skin more than four of those radii
-thick lets none through and costs nothing more. The sun's share is shadowed by one comparison in the
+baked, which lets nothing through. The light inside the skin comes out as a Subsurface Profile's
+transmission does in Unreal ([skin](metahuman-shading.md#skin)): `skinTint`, its Transmission Tint Color
+(a MetaHuman's skin's by default), times the diffuse colour, the share that scatters, a phase function of
+the light against the view refracted into the skin (g 0.5) and what its way through leaves, with no
+cosine. That is all of it where the surface faces the light, so lit skin has a little red over its
+diffuse light, about a tenth of a lit face's red; and where it faces away, d'Eon and Luebke's slab
+transmittance, `SkinTransmittance`, at the baked thickness in units of the widest scattering radius.
+It fades out towards the terminator, where neither way is the light's. Skin more than four of those
+radii thick lets none through and costs nothing more. Facing the light it is shadowed as the surface is;
+facing away, the sun's share takes one comparison. That comparison is in the
 point's cascade, looked up past the flesh towards the sun, so skin in another's shadow lets none
 through; a local light's is not. With Betty's face filling a 1920 × 1080 frame under a backlight on
 the 5060 Ti, it costs about 0.08 ms of the opaque pass (2.685 ms without it, 2.764 ms with it, medians
-of four runs of 300 frames; 0.01 to 0.02 ms at a reach of 10); the shadow's nine taps, as the surface's,
-cost 0.14 ms more at that reach ([decided](decisions.md#rendering)). The thickness is the rest pose's,
+of four runs of 300 frames, 2026-12-06, when light reached some fourteen times deeper); the shadow's nine taps, as the surface's,
+cost 0.14 ms more at a third of that depth ([decided](decisions.md#rendering)). The thickness is the rest pose's,
 which a face's expressions barely change; it is the flesh's within a cone about the normal, so a cheek
 over the mouth reads thinner than the head the light crosses, which the shadow, looked up only just
 past the flesh, keeps dark. The curvature is
@@ -767,8 +774,8 @@ half-width and strength), with `ior`, the cornea's (1.376), which the specular l
 - **The wet specular**: the base's own, at the cornea's IOR and the material's roughness, over the
   iris and the sclera alike.
 
-The iris is lit by the cornea's normal: Unreal's eye lights it as a concave surface of its own beneath
-the cornea, which is not drawn. The `eye` and `eye-angle` reference views draw the generated eye
+The iris is lit as the dish it is beneath the cornea (`IrisNormal`: the cornea's normal less the dome's
+slope and the dish's), so a light from one side is brightest on the other, in a material with `skin`. The `eye` and `eye-angle` reference views draw the generated eye
 (`models/characters/eye.glb`: the eyeball, lids, occlusion and tear line; `scene/eye.yaml`) square
 on and from 34 degrees to the side, where the pupil has moved. With the eye filling a 1920 × 1080
 frame's width on the 5060 Ti (the sun alone), the variant costs 0.014 ms of the opaque pass (1.012 to
@@ -780,8 +787,10 @@ frame's width on the 5060 Ti (the sun alone), the variant costs 0.014 ms of the 
 `kLobeHair`), which shades each pixel as a fibre in place of every principled lobe
 (`HairScattering`): Marschner et al.'s three paths (2003) as Karis fits them for real time (2016),
 R, the white reflection off the surface, peaking towards the root; TT, through the fibre, bright with a
-light behind it; TRT, a second, tinted highlight, towards the tip; each a Gaussian in the half angle
-along the fibre, widened by the roughness, times a lobe round it, and no n.l; and Kajiya and Kay's
+light behind it; TRT, a second, tinted highlight, towards the tip; each a Gaussian in the sum of
+the light's and the view's sines along the fibre (Karis's; Marschner's half angle drew them twice as
+wide), widened by the roughness, times a lobe round it, R's shift and width following the way round
+(d'Eon et al., 2014), and no n.l; and Kajiya and Kay's
 diffuse for the light scattered among the strands (`HairMultipleScattering`), after Zinke et al.'s
 dual scattering (2008): from the viewer's side of the strand the hair's colour, which is a mass of
 fibres' albedo, and from behind it a fibre's, the colour's square root, so dark hair glows its own hue
@@ -1824,6 +1833,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
+| `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR

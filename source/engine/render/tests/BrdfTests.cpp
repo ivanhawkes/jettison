@@ -439,7 +439,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.textures.at(19).name == "wrinkleMask0");
 	CHECK(program.textures.at(28).name == "wrinkleMask9");
 	CHECK(program.textures.at(29).name == "wrinkleColor0");
-	CHECK(program.textures.size() == 33);
+	CHECK(program.textures.size() == 34);
 	CHECK(program.parameters.at(14).name == "wrinkleMapMasks");
 
 	// The field's meaning changed (masks to maps, to mask bits to a map), so its old name is no longer
@@ -509,6 +509,8 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(bit(11) == Glsl::kLobeHair);
 	CHECK(program.parameters.at(22).name == "hair");
 	CHECK(program.textures.at(32).name == "hairTangent");
+	CHECK(program.parameters.at(23).name == "skinLobes");
+	CHECK(program.textures.at(33).name == "skin");
 	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeHair) == ProgramBlend::Opaque);
 	CHECK(
 	    Jettison::Render::BlendOf(program, Glsl::kLobeHair | bit(9) | bit(10)) == ProgramBlend::Masked);
@@ -637,19 +639,28 @@ TEST_CASE("BRDF: pre-integrated skin's diffusion is the profile's mean of the co
 	}
 
 	// In the BSDF, the diffuse lobe takes the diffusion in place of n.l, in front of the surface and
-	// past the terminator, where nothing else is left; at n.l itself, it is the base.
+	// past the terminator, where nothing else is left, weighed by Burley's diffuse.
 	Glsl::Lobes lobes = Glsl::NoLobes();
 	lobes.mask = Glsl::kLobeSkin;
 	lobes.skinDiffusion = glm::vec3{0.9f, 0.7f, 0.6f};
-	CheckColour(EvaluateReference(lobes), {0.3308078, 0.2375322, 0.1620182});
+	CheckColour(EvaluateReference(lobes), {0.3703437, 0.2555814, 0.1694672});
 	lobes.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
-	CheckColour(EvaluateReference(lobes, true), {0.0266356, 0.0053185, 0.0007524});
-	lobes.skinDiffusion = glm::vec3{glm::normalize(glm::vec3{-0.5f, 0.2f, 1.0f}).z};
-	CheckColour(EvaluateReference(lobes), EvaluateReference(Glsl::NoLobes()));
+	CheckColour(EvaluateReference(lobes, true), {0.0245069, 0.0045950, 0.0006127});
+
+	// Its specular lobe is GGX's where its two are alike or the second has no share, and the two's
+	// distributions mixed by it else, under the visibility at their mean roughness.
+	const float alpha = 0.5f * 0.5f;
+	const float one = Glsl::DistributionGgx(0.9f, alpha) * Glsl::VisibilitySmithGgx(0.7f, 0.6f, alpha);
+	CHECK(Glsl::SkinSpecular(0.9f, 0.7f, 0.6f, 0.5f, glm::vec2{1.0f, 1.0f}, 0.5f) == Approx(one));
+	CHECK(Glsl::SkinSpecular(0.9f, 0.7f, 0.6f, 0.5f, glm::vec2{1.0f, 2.0f}, 0.0f) == Approx(one));
+	const float mixed =
+	    0.5f * (Glsl::DistributionGgx(0.9f, 0.4f * 0.4f) + Glsl::DistributionGgx(0.9f, 0.6f * 0.6f)) *
+	    Glsl::VisibilitySmithGgx(0.7f, 0.6f, alpha);
+	CHECK(Glsl::SkinSpecular(0.9f, 0.7f, 0.6f, 0.5f, glm::vec2{0.8f, 1.2f}, 0.5f) == Approx(mixed));
 }
 
 
-TEST_CASE("BRDF: skin lets through the light behind it by its thickness, from behind alone")
+TEST_CASE("BRDF: the light inside skin comes out where it is lit, and through it by its thickness")
 {
 	// The slab transmittance (d'Eon and Luebke): all of it at no thickness, then falling, red the
 	// furthest; at one radius, the profile's own millimetres at its widest.
@@ -657,46 +668,44 @@ TEST_CASE("BRDF: skin lets through the light behind it by its thickness, from be
 	CheckColour(Glsl::SkinTransmittance(0.5f), {0.3602849, 0.0098027, 0.0020681});
 	CheckColour(Glsl::SkinTransmittance(1.0f), {0.1437574, 0.0010500, 0.0000533});
 
-	// From a light straight behind, through skin one radius thick at the reach light carries through
-	// skin: that share, by what the Fresnel term leaves at the normal, of the diffuse colour over pi,
-	// at the share that scatters.
+	// Seen square on, a light straight behind skin one radius thick scatters forward to the viewer, at
+	// g = 0.5 a phase of 0.5 x 0.75 / 0.5^2; one in front, back to the viewer, 0.5 x 0.75 / 1.5^2, with
+	// none of it lost: by the tint, the colour and the share that scatters.
 	Glsl::Surface surface{glm::vec3{0.8f, 0.6f, 0.5f}, 0.0f, 0.5f};
 	Glsl::Lobes lobes = Glsl::NoLobes();
 	lobes.mask = Glsl::kLobeSkin;
 	lobes.skinWeight = 0.5f;
 	lobes.skinRadius = 0.002f;
-	lobes.skinThickness = 0.002f * Glsl::kSkinThroughReach;
+	lobes.skinThickness = 0.002f;
+	lobes.skinTint = glm::vec3{0.1f, 0.03f, 0.0f};
 	const glm::vec3 n{0.0f, 0.0f, 1.0f};
-	const glm::vec3 behind = Glsl::SkinTransmittance(1.0f) * (1.0f - Glsl::kDielectricF0) *
-	                         surface.baseColor * (0.5f / glm::pi<float>());
-	const glm::vec3 through = Glsl::SkinThrough(surface, lobes, n, -n);
-	CHECK(through.x == Approx(behind.x));
-	CHECK(through.y == Approx(behind.y));
-	CHECK(through.z == Approx(behind.z));
+	lobes.skinNormal = n;
+	const glm::vec3 share = lobes.skinTint * surface.baseColor * 0.5f;
+	const glm::vec3 behind = Glsl::SkinThrough(surface, lobes, n, -n);
+	CHECK(behind.x == Approx(share.x * 1.5f * 0.1437574f));
+	CHECK(behind.y == Approx(share.y * 1.5f * 0.0010500f).epsilon(1e-3));
+	CHECK(behind.z == 0.0f);
+	const glm::vec3 front = Glsl::SkinThrough(surface, lobes, n, n);
+	CHECK(front.x == Approx(share.x / 6.0f));
+	CHECK(front.y == Approx(share.y / 6.0f));
 
-	// Tinted by colour; weighed by the square of how far the surface faces away, a quarter at 60
-	// degrees from straight behind.
-	Glsl::Lobes tinted = lobes;
-	tinted.skinTint = glm::vec3{1.0f, 0.33f, 0.0f};
-	const glm::vec3 tintedThrough = Glsl::SkinThrough(surface, tinted, n, -n);
-	CHECK(tintedThrough.x == Approx(behind.x));
-	CHECK(tintedThrough.y == Approx(behind.y * 0.33f));
-	CHECK(tintedThrough.z == 0.0f);
-	const glm::vec3 slanted =
-	    Glsl::SkinThrough(surface, lobes, n, glm::vec3{std::sqrt(0.75f), 0.0f, -0.5f});
-	CHECK(slanted.x == Approx(behind.x * 0.25f));
-
-	// None at or past the terminator, none with no thickness baked or no radius, none without skin.
-	CHECK(Glsl::SkinThrough(surface, lobes, n, n) == glm::vec3{0.0f});
-	CHECK(Glsl::SkinThrough(surface, lobes, n, glm::vec3{1.0f, 0.0f, 0.0f}) == glm::vec3{0.0f});
+	// None at the terminator, none through skin with no thickness baked or too thick, though a lit one
+	// keeps its own; none with no radius, and none without skin.
+	const glm::vec3 edge{1.0f, 0.0f, 0.0f};
+	CHECK(Glsl::SkinThrough(surface, lobes, n, edge) == glm::vec3{0.0f});
 	Glsl::Lobes unbaked = lobes;
 	unbaked.skinThickness = -1.0f;
 	CHECK(Glsl::SkinThrough(surface, unbaked, n, -n) == glm::vec3{0.0f});
+	CHECK(Glsl::SkinThrough(surface, unbaked, n, n) == front);
+	Glsl::Lobes thick = lobes;
+	thick.skinThickness = 0.01f;
+	CHECK(Glsl::SkinThrough(surface, thick, n, -n) == glm::vec3{0.0f});
 	Glsl::Lobes noRadius = lobes;
 	noRadius.skinRadius = 0.0f;
-	CHECK(Glsl::SkinThrough(surface, noRadius, n, -n) == glm::vec3{0.0f});
-	CHECK(Glsl::SkinThrough(surface, Glsl::NoLobes(), n, -n) == glm::vec3{0.0f});
+	CHECK(Glsl::SkinThrough(surface, noRadius, n, n) == glm::vec3{0.0f});
+	CHECK(Glsl::SkinThrough(surface, Glsl::NoLobes(), n, n) == glm::vec3{0.0f});
 }
+
 
 TEST_CASE("BRDF: the layers weigh the base alike on either side of the terminator")
 {
@@ -709,9 +718,9 @@ TEST_CASE("BRDF: the layers weigh the base alike on either side of the terminato
 	lobes.transmissionIor = 1.5f;
 	lobes.transmittance = glm::vec3{0.9f, 0.7f, 0.5f};
 	lobes.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
-	CheckColour(EvaluateReference(lobes, true), {0.0442290, 0.0229845, 0.0108385});
+	CheckColour(EvaluateReference(lobes, true), {0.0433776, 0.0226951, 0.0107826});
 	lobes.skinDiffusion = glm::vec3{0.9f, 0.7f, 0.6f};
-	CheckColour(EvaluateReference(lobes), {0.2513961, 0.1882006, 0.1321098});
+	CheckColour(EvaluateReference(lobes), {0.2672104, 0.1954203, 0.1350895});
 	lobes.transmission = 1.0f;
 	lobes.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
 	Glsl::Lobes through = lobes;
@@ -731,7 +740,7 @@ TEST_CASE("BRDF: the layers weigh the base alike on either side of the terminato
 	CheckColour(EvaluateReference(velvet, true), {0.0268598, 0.0166857, 0.0084300});
 	velvet.mask = Glsl::kLobeSheen | Glsl::kLobeSkin;
 	velvet.skinDiffusion = glm::vec3{0.2f, 0.05f, 0.01f};
-	CheckColour(EvaluateReference(velvet, true), {0.0213085, 0.0042548, 0.0006019});
+	CheckColour(EvaluateReference(velvet, true), {0.0196055, 0.0036760, 0.0004901});
 }
 
 
@@ -821,6 +830,14 @@ TEST_CASE("BRDF: the eye's iris is read through the cornea by parallax, and dark
 	CHECK(Glsl::LimbalDarkening(0.24f, 0.25f, 0.03f, 0.6f) == Approx(0.5555556));
 	CHECK(Glsl::LimbalDarkening(0.3f, 0.25f, 0.03f, 0.6f) == 1.0f);
 	CHECK(Glsl::LimbalDarkening(0.25f, 0.25f, 0.0f, 0.6f) == 1.0f);
+
+	// Under the dome, the iris is lit as a dish: at its centre as the cornea is, and at its rim leaning
+	// in by the dish's slope where the cornea leans out by the dome's.
+	const glm::vec3 up{0.0f, 0.0f, 1.0f};
+	CHECK(Glsl::IrisNormal(up, glm::vec3{0.0f}, 0.4f) == up);
+	const glm::vec3 rim =
+	    Glsl::IrisNormal(glm::vec3{0.8f, 0.0f, 1.0f}, glm::vec3{1.0f, 0.0f, 0.0f}, 0.4f);
+	CHECK(rim.x / rim.z == Approx(-Glsl::kIrisDish));
 }
 
 TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Marschner and Karis do")
@@ -839,9 +856,9 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 		CHECK(scattered.y == Approx(expected.y).epsilon(1e-4));
 		CHECK(scattered.z == Approx(expected.z).epsilon(1e-4));
 	};
-	check({0.3f, 0.5f, 0.8f}, {0.1776299, 0.1094767, 0.0394455});
-	check({-0.1f, 0.3f, -1.0f}, {0.5301577, 0.4098838, 0.2365861});
-	check({1.0f, -0.2f, 0.1f}, {0.1822272, 0.1192760, 0.0560263});
+	check({0.3f, 0.5f, 0.8f}, {0.1542560, 0.0935676, 0.0320626});
+	check({-0.1f, 0.3f, -1.0f}, {0.2129168, 0.1636903, 0.0934715});
+	check({1.0f, -0.2f, 0.1f}, {0.1779506, 0.1152862, 0.0524901});
 
 	// The surface's lobes give way to the fibre's: the principled evaluation is hair's alone.
 	const glm::vec3 l = glm::normalize(glm::vec3{0.3f, 0.5f, 0.8f});
@@ -859,8 +876,8 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 	    black, reflection, head, glm::vec3{0.0f, std::sin(-0.14f), std::cos(-0.14f)});
 	const glm::vec3 tipward = Glsl::HairScattering(
 	    black, reflection, head, glm::vec3{0.0f, std::sin(0.14f), std::cos(0.14f)});
-	CHECK(rootward.x == Approx(0.0289985).epsilon(1e-4));
-	CHECK(tipward.x == Approx(0.0197752).epsilon(1e-4));
+	CHECK(rootward.x == Approx(0.0205050).epsilon(1e-4));
+	CHECK(tipward.x == Approx(0.0095834).epsilon(1e-4));
 
 	// Among the strands, a light straight behind the strand comes through it a fibre's
 	// colour, the square root of the hair's; one on the viewer's side comes back the hair's own.

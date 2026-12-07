@@ -99,10 +99,11 @@ parameters:
   # x: glTF's alphaCutoff for alphaMode MASK, the ALPHA_TEST variant's: the surface is opaque where the
   # base colour's alpha reaches it and absent elsewhere. 0, the default, leaves every pixel, as glTF's
   # OPAQUE does; past 1, which no alpha reaches, nothing is drawn. The cook gives it from a glTF
-  # material's alphaMode and alphaCutoff, at most 2.
+  # material's alphaMode and alphaCutoff, at most 2. y: above 0, the alpha times it is the share of the pixel
+  # covered, dithered, in place of the cutoff's edge, for hair, whose strands are thinner than a pixel.
   - name: alphaTest
     default: [0, 0, 0, 0]
-    components: 1
+    components: 2
     range: [0, 2]
   # x: 1 for glTF's doubleSided, the DOUBLE_SIDED variant's: the back faces are drawn, lit from their
   # own side. The cook gives it from a glTF material's doubleSided.
@@ -110,10 +111,11 @@ parameters:
     default: [0, 0, 0, 0]
     components: 1
     range: [0, 1]
-  # The skin variant's, J105: rgb the tint on the light skin lets through, as a Subsurface Profile's
-  # Transmission Tint Color, white for none; a unused.
+  # The skin variant's, J105: rgb the tint on the light inside the skin, through a thin part or back
+  # from a lit one, as a Subsurface Profile's Transmission Tint Color, black for none; a unused. The
+  # default is a MetaHuman's skin's.
   - name: skinTint
-    default: [1, 1, 1, 0]
+    default: [0.1, 0.033, 0, 0]
     range: [0, 1]
   # Hair (docs/metahuman-shading.md, "Hair cards"), the HAIR variant's: a fibre's scattering about its
   # strand in place of the surface's lobes, the base colour the hair's. x its surface reflection's
@@ -122,6 +124,10 @@ parameters:
   # light scattered among the strands, 0 to 1; w unused.
   - name: hair
     default: [0, 0, 0, 0]
+  # The skin variant's specular lobe as two, as a Subsurface Profile's: x and y each lobe's roughness
+  # over the surface's, z the second's share; one lobe by default.
+  - name: skinLobes
+    default: [1, 1, 0, 0]
 textures:
   - name: baseColor
     fallback: White
@@ -215,6 +221,10 @@ textures:
   # card atlases hold them; alpha unread. With none, the strands run up the texture.
   - name: hairTangent
     fallback: White
+  # The SKIN variant's scattering, linear: red times the skin parameter's radius, 0 for what does not
+  # scatter, a garment painted on the skin. With none, the parameter's everywhere.
+  - name: skin
+    fallback: White
 # The principled lobes (docs/rendering.md, "The principled lobes"), each a variant a material uses when
 # it moves one of these parameters from its default or fills one of these slots, and pays for only
 # then. Their order is brdf.glsl's kLobe* bits; the wrinkles follow them.
@@ -246,7 +256,8 @@ variants:
                wrinkleColor0, wrinkleColor1, wrinkleColor2]
 # Pre-integrated skin, brdf.glsl's kLobeSkin.
   - name: skin
-    parameters: [skin, skinTint]
+    parameters: [skin, skinTint, skinLobes]
+    textures: [skin]
 # The eye, mesh.frag's kVariantEye: the iris refracted by the cornea, its limbal ring, and the skin,
 # where a material has it, on the sclera alone.
   - name: eye

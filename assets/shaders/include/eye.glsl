@@ -36,6 +36,18 @@ vec3 IrisParallax(vec3 normal, vec3 view, float height, float ior)
 	return (refracted - normal * dot(refracted, normal)) * (height / down);
 }
 
+// How steeply the iris rises to its rim, a dish under the cornea: so light from one side is brightest
+// on the other. Set by Betty's beside Unreal's (2026-12-07).
+const float kIrisDish = 0.42f;
+
+// The normal an iris is lit by, from the cornea's over it, at the way outwards from the iris's centre
+// along the surface, in iris radii; the cornea's dome, as high as given in iris radii, taken off it,
+// and the dish put on.
+vec3 IrisNormal(vec3 corneaNormal, vec3 outwards, float domeHeight)
+{
+	return normalize(corneaNormal - outwards * (2.0f * domeHeight + kIrisDish));
+}
+
 // The limbal ring, the iris darkened about its rim where it meets the sclera: the share of the colour
 // left at a distance from the iris's centre, one less the strength at the rim, rising smoothly to all
 // of it a width either side.

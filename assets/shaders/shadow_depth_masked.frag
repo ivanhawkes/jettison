@@ -18,7 +18,7 @@ void main()
 {
 	float coverage = MaskedCoverage(
 	    MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
-	    MaterialParameter(kAlphaTestBaseColor), fragColor, MaterialParameter(kAlphaTestCutoff).x);
+	    MaterialParameter(kAlphaTestBaseColor), fragColor, MaterialParameter(kAlphaTestCutoff).xy);
 	if (coverage < kHalfCovered)
 		discard;
 }

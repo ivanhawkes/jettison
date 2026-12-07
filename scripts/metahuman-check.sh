@@ -31,11 +31,13 @@ if [ "$build" -eq 1 ]; then
 		>/dev/null
 fi
 
-# The test content's sources and its cooked tree, whose record lets the cook skip all but the MetaHuman.
+# The test content's sources, and, the first time, its cooked tree, whose record lets the cook skip all
+# but the MetaHuman; after that the output's own, so the cook skips what of her has not changed (12
+# minutes the first time, with Betty).
 work="$out/work"
 mkdir -p "$work"
 rsync -a --delete "$build_dir/source/test/content-source/" "$work/source/"
-rsync -a --delete "$build_dir/source/test/content/" "$work/content/"
+[ -d "$work/content" ] || rsync -a "$build_dir/source/test/content/" "$work/content/"
 scripts/import-metahuman.sh "$export_dir" "$work/source"
 name="$(jq -r '.metaHumanName | ascii_downcase' "$export_dir/ExportManifest.json")"
 model="models/characters/$name/$name.glb"
@@ -120,7 +122,7 @@ echo "metahuman-check: the clip of controls changes $(magick compare -metric AE 
 # (docs/metahuman-shading.md, "Comparing with Unreal"): placed from the midpoint of her eyes, read from
 # the cooked model's FACIAL_L_Eye and FACIAL_R_Eye, the camera 0.72 m in front, 5 cm to her right and 2 cm
 # down, looking straight back, 21.62 degrees high; the sun of 8.6, from her right and front at 45 degrees
-# level (key) or from straight behind her (back); no sky. Keep the numbers as that script's.
+# level (key) or from straight behind her (back); no sky, no bloom and no tonemap (view linear). Keep the numbers as that script's.
 eyes="$(python3 -I - "$work/content/$model" <<'EOF'
 import json, struct, sys
 import numpy as np
@@ -167,5 +169,5 @@ for view in key back; do
 		done
 	} >"$work/content/scene/compare-$view.yaml"
 	scripts/capture.sh --no-build --window 1920x1080 "$out/compare-$view.png" --content "$work/content" \
-		--scene "$work/content/scene/compare-$view.yaml"
+		--scene "$work/content/scene/compare-$view.yaml" --bloom 0 --run "view linear"
 done

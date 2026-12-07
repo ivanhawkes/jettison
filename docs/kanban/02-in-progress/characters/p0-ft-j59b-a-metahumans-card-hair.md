@@ -78,13 +78,20 @@ fibre's by its seed as `M_hair_v4` has it, baked into the orm map's blue, which 
 comparison of the same views from each engine is ready
 ([comparing with Unreal](../../../metahuman-shading.md#comparing-with-unreal)).
 
+**Set beside Unreal's like-for-like frames** (2026-12-07): `M_hair_v4`'s colour chain, which makes her
+hair its dark red; the lobes in the sum of the sines, half as wide, which took the hair's and brows'
+doubled sheen away; soft coverage, which keeps the hairline's fine strands; the brows blended, and the
+lashes blended and shaded as hair; a fifth of the light among the strands. Her front hair's lit mean is
+within 13% of Unreal's strands and her brows' within 6%
+([hair cards](../../../metahuman-shading.md#hair-cards)). With her face in the comparison's view, the opaque
+pass is 1.07 ms on the 5070 Ti at 1920 × 1080, the prepass 0.12 ms.
+
 ## Left
 
 The meshlet path for alpha-tested materials is not asked for: geometry was not the cost.
 
 The rest of Unreal's look, in order ([hair cards](../../../metahuman-shading.md#hair-cards)): the
-red just inside the backlit rim, where Unreal's frame glows and ours is white, TT's alone there in
-Unreal; the brows' grey sheen under the key; both judged on the same views from each engine
-([comparing with Unreal](../../../metahuman-shading.md#comparing-with-unreal), the Unreal side run by
-the user); the average scattering's table
+backlit hair, brighter and whiter at its rim than Unreal's, whose strands shadow each other softly; the
+hair over her ear, sparser than the strands, which light the ear twice as bright as Unreal's; the
+hairline's shortest hairs, which the cards lack; the average scattering's table
 for the hair's sky light; coverage dithered under temporal AA (J59d).

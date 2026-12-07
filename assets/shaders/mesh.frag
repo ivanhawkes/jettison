@@ -39,6 +39,8 @@ const uint kWrinkleMaskTexture = 19u;
 const uint kWrinkleColourTexture = 29u;
 // The hair variant's strand directions (mesh.program.yaml's hairTangent).
 const uint kHairTangentTexture = 32u;
+// The skin variant's scattering map (mesh.program.yaml's skin).
+const uint kSkinTexture = 33u;
 #endif
 
 // The parameters, in the descriptor's order.
@@ -79,6 +81,8 @@ const uint kSkinTint = 21u;
 // The hair's: x its surface reflection's strength, y its light through from behind's, z the share of
 // the light scattered among the strands.
 const uint kHair = 22u;
+// The skin's two specular lobes: x and y their roughnesses over the surface's, z the second's share.
+const uint kSkinLobes = 23u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -87,6 +91,10 @@ const vec2 kIrisCentre = vec2(0.5);
 // metres: a floor that keeps the quotient finite, far below a pixel's footprint at any distance a
 // face is drawn from.
 const float kMinSkinFootprint = 1.0e-9;
+
+// The scattering map's value the skin scatters whole from: less, at a painted garment's edge, the skin
+// gives way to a plain surface.
+const float kSkinScattersWhole = 0.1;
 
 // The lobes this variant of the program is built with (brdf.glsl's kLobe*): the mask the material's
 // variants make (Render::ProgramVariant), set when the pipeline is built, so the lobes it is built
@@ -253,19 +261,18 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 	if ((kVariants & kLobeSkin) != 0u)
 	{
 		vec4 skin = MaterialParameter(kSkin);
-		vec3 radius = max(skin.rgb, vec3(0.0));
+		float scatters = LobeTexture(kSkinTexture).r;
+		vec3 radius = max(skin.rgb, vec3(0.0)) * scatters;
+		vec4 skinLobes = MaterialParameter(kSkinLobes);
 		vec3 vertexNormal = normalize(fragNormal);
 		float curvature = length(fwidth(vertexNormal)) /
 		                  max(length(fwidth(fragRenderPosition)), kMinSkinFootprint);
 		float widest = max(max(radius.r, radius.g), radius.b);
-		lobes.skinWeight = clamp(skin.a, 0.0, 1.0);
+		lobes.skinWeight = clamp(skin.a, 0.0, 1.0) * min(scatters / kSkinScattersWhole, 1.0);
+		lobes.skinLobeRoughness = max(skinLobes.xy, vec2(0.0));
+		lobes.skinLobeMix = clamp(skinLobes.z, 0.0, 1.0);
 		lobes.skinRadius = widest;
-		// The tint's hue, its brightest channel at full strength: Unreal's Transmission Tint Color
-		// darkens a transmission stronger than this one by about as much (Betty's, 0.1 in red, drew her
-		// ears all but black beside Unreal's backlight, 2026-12-06). Black lets none through.
-		vec3 tint = clamp(MaterialParameter(kSkinTint).rgb, 0.0, 1.0);
-		float peak = max(max(tint.r, tint.g), tint.b);
-		lobes.skinTint = peak > 0.0 ? tint / peak : vec3(0.0);
+		lobes.skinTint = clamp(MaterialParameter(kSkinTint).rgb, 0.0, 1.0);
 #ifndef TRIPLANAR
 		lobes.skinThickness = fragThickness;
 #endif
@@ -319,11 +326,12 @@ struct EyeSurface
 	vec2 coord;
 	float darkening;
 	float sclera;
+	vec3 irisNormal;
 };
 
 EyeSurface ReadEye(vec2 coord)
 {
-	EyeSurface eye = EyeSurface(coord, 1.0, 1.0);
+	EyeSurface eye = EyeSurface(coord, 1.0, 1.0, normalize(fragNormal));
 	vec4 iris = MaterialParameter(kIris);
 	vec4 limbus = MaterialParameter(kLimbus);
 	if (iris.x <= 0.0)
@@ -343,6 +351,9 @@ EyeSurface ReadEye(vec2 coord)
 		    max(MaterialParameter(kIor).x, 1.0));
 		eye.coord += vec2(dot(way, tangent), -dot(way, bitangent)) * (iris.x / iris.y);
 		distance = length(eye.coord - kIrisCentre);
+		vec2 outwards = (eye.coord - kIrisCentre) / iris.x;
+		eye.irisNormal = IrisNormal(
+		    normal, tangent * outwards.x - bitangent * outwards.y, iris.z / iris.y);
 	}
 	eye.darkening = LimbalDarkening(distance, iris.x, limbus.x, limbus.y);
 	eye.sclera =
@@ -367,7 +378,7 @@ void main()
 	vec3 emissiveTexel = SampleTriplanar(kEmissiveTexture, projected, weights).rgb;
 	vec4 surfaceTexel = SampleTriplanar(kOrmTexture, projected, weights);
 #else
-	EyeSurface eye = EyeSurface(MaterialTexCoord(kBaseColorTexture), 1.0, 1.0);
+	EyeSurface eye = EyeSurface(MaterialTexCoord(kBaseColorTexture), 1.0, 1.0, fragNormal);
 	if ((kVariants & kVariantEye) != 0u)
 		eye = ReadEye(eye.coord);
 	vec4 baseTexel = MaterialTexture(kBaseColorTexture, eye.coord);
@@ -431,6 +442,8 @@ void main()
 	lobes = PrincipledLobes(normal, surface.roughness);
 	lobes.skinWeight *= eye.sclera;
 	lobes.skinSoftening *= eye.sclera;
+	lobes.iris = 1.0 - eye.sclera;
+	lobes.irisNormal = eye.irisNormal;
 	if (!gl_FrontFacing)
 	{
 		lobes.clearcoatNormal = -lobes.clearcoatNormal;
@@ -450,7 +463,7 @@ void main()
 		                         : baseTexel;
 		albedo.a = MaskedCoverage(
 		    coverageTexel, MaterialParameter(kAlphaTestBaseColor), fragColor,
-		    MaterialParameter(kAlphaTestCutoff).x);
+		    MaterialParameter(kAlphaTestCutoff).xy);
 	}
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion

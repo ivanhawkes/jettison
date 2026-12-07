@@ -23,7 +23,8 @@
 # <Part>_SRMF.png           <part>-orm.png            roughness (green) and metallic (blue) where glTF's
 #                                                     orm has them, occlusion white; its specular (red)
 #                                                     and fuzz (alpha) are not read
-# Eyes_Color.png            eye-color.png             as it is
+# Eyes_Color.png            eye-color.png             the iris darkened, the brightening Unreal bakes in
+#                                                     for its caustic taken out
 # Eyelashes_Color.png       eyelashes-color.png       as it is, its alpha the lashes' cover
 # Head_Normal_Animated_WM<n>.png  head-wrinkle<n>-normal.png  green flipped, as Head_Normal's
 # Head_Basecolor_Animated_CM<n>.png  head-wrinkle<n>-color.png  as it is
@@ -142,6 +143,12 @@ sidecar_schema='{"version": "version",
 skin_radius="0.002, 0.0004, 0.0002"
 # The tint on the light through the skin where the sidecar gives one; white, the material's default, else.
 skin_tint=
+# How much of what is behind it the tear line covers: M_eye_lacrimal_fluid_unified's, or the sidecar's.
+tear_opacity=0.015
+# The skin's two specular lobes, and the scatter maps' paths, where the sidecar gives them.
+skin_lobes=
+head_scatter=
+body_scatter=
 # The largest finite 32-bit float: the material's parameters are read at that width, and refuse a value
 # past it.
 float_max=3.4028234663852886e38
@@ -183,14 +190,27 @@ if [[ -f $sidecar ]]; then
 	color=$(jq -c '.subsurfaceProfile.meanFreePathColor' <<<"$sidecar_json")
 	distance=$(jq -c '.subsurfaceProfile.meanFreePathDistance' <<<"$sidecar_json")
 	if [[ $color != null && $distance != null ]]; then
-		# Unreal's mean free path, its colour times its distance (typed in metres, converted from
-		# Unreal's centimetres by hand), is the radius Blender's subsurface gives the skin
-		# (docs/rendering.md, "Skin").
-		skin_radius=$(jq -r --argjson d "$distance" --argjson max "$float_max" '
-			map(. * $d * 1e7 | round / 1e7) | if all(.[]; . <= $max) then join(", ") else empty end' <<<"$color")
+		# The skin's radius is the root-mean-square distance light travels in it (docs/rendering.md,
+		# "Skin"). Unreal's mean free path, its colour times its distance (in metres), over 0.6 times
+		# Burley's scaling of the albedo, is his profile's d, whose root-mean-square distance is
+		# sqrt(14) d; a World Unit Scale of 0.1 is neutral (docs/metahuman-shading.md, "How far Unreal
+		# scatters"). A scatter map scales it by the pixel.
+		skin_radius=$(jq -r --argjson max "$float_max" '.subsurfaceProfile
+			| (.surfaceAlbedo // [1, 1, 1]) as $albedo | ((.worldUnitScale // 0.1) * 10) as $scale
+			| .meanFreePathDistance as $d | .meanFreePathColor | [range(3) as $i
+				| ($albedo[$i] - 0.8 | fabs) as $a
+				| .[$i] * $d * $scale * (14 | sqrt) / (0.6 * (1.85 - $albedo[$i] + 7 * $a * $a * $a))
+				| . * 1e7 | round / 1e7]
+			| if all(.[]; . <= $max) then join(", ") else empty end' <<<"$sidecar_json")
 		[[ -n $skin_radius ]] || sidecar_error "its scattering radii do not fit a 32-bit float"
 		echo "import-metahuman: the skin's scattering radii from $sidecar: [$skin_radius] m"
 	fi
+	# The two specular lobes, each one's roughness over the surface's and the second's share.
+	skin_lobes=$(jq -r '.subsurfaceProfile | if .roughness0 and .roughness1 and .lobeMix != null
+		then "\(.roughness0), \(.roughness1), \(.lobeMix)" else "" end' <<<"$sidecar_json")
+	tear_opacity=$(jq -r '.tearLine.opacity // 0.015' <<<"$sidecar_json")
+	head_scatter=$(jq -r '.maps.headScatter // ""' <<<"$sidecar_json")
+	body_scatter=$(jq -r '.maps.bodyScatter // ""' <<<"$sidecar_json")
 	# The tint on the light the skin lets through (docs/rendering.md, "Light through skin"), as the
 	# Subsurface Profile's Transmission Tint Color.
 	tint=$(jq -c '.subsurfaceProfile.transmissionTintColor' <<<"$sidecar_json")
@@ -208,7 +228,7 @@ table=(
 	"Body_Basecolor.png body-color copy"
 	"Body_Normal.png body-normal flip-green"
 	"Body_SRMF.png body-orm orm"
-	"Eyes_Color.png eye-color copy"
+	"Eyes_Color.png eye-color iris"
 	"Eyes_Normal.png eye-normal copy"
 	"Teeth_Color.png teeth-color copy"
 	"Teeth_Normal.png teeth-normal flip-green"
@@ -299,6 +319,14 @@ resolve "$(jq -r '.dna.body' "$manifest")" file
 body_dna=$resolved
 resolve "$(jq -r '.dna.head' "$manifest")" file
 head_dna=$resolved
+if [[ -n $head_scatter ]]; then
+	resolve "$head_scatter" file
+	head_scatter=$resolved
+fi
+if [[ -n $body_scatter ]]; then
+	resolve "$body_scatter" file
+	body_scatter=$resolved
+fi
 
 # A MetaHuman's grooms as cards (J59b), where source/tools/unreal/export-grooms.py wrote
 # Unreal/Grooms/GroomManifest.json into the export: each groom with cards is a model of its finest card
@@ -316,21 +344,40 @@ groom_tangents=()
 groom_hair=()
 # M_hair_v4's opacity mask clip (its OpacityMaskClipValue, read from the asset 2026-12-06).
 hair_clip=0.33
+# The share of a pixel a card's opacity covers, over the opacity: overlapping cards cover the same
+# samples, where Unreal's dither over time covers others.
+hair_gain=2
+# How much of the skin under them Betty's brow cards cover, over their coverage, beside Unreal's strands,
+# which are half as wide as the cards' (2026-12-07).
+brow_cover=0.55
+# The share of the light scattered among the strands that shows, by Betty's lit hair beside Unreal's
+# (2026-12-07), a dark red where one fibre's scattering alone is black.
+hair_scatter=0.2
+# A groom's hair material's scalars, the one its Blueprint's component uses before its own, and what the
+# bake takes of them: the melanin, redness, HairRoughness (else MetaHuman's 0.37), MelaninVariationFine,
+# MelaninVariationRough and RoughnessVariation (else none), and Spec0, Spec1, SpecEdge, SpecFront,
+# OpacityNear and OpacityPowNear (else M_hair_v4's 0.45, 0.75, 0.5, 0.5, 2 and 0.5).
+hair_values='
+	def hair: [(.components // [])[].materials[]?.scalars, (.materials // [])[].scalars]
+		| map(select(.hairMelanin? != null)) | first // null;
+	def values_of: [.hairMelanin, .hairRedness, .HairRoughness // 0.37, .MelaninVariationFine // 0,
+		.MelaninVariationRough // 0, .RoughnessVariation // 0, .Spec0 // 0.45, .Spec1 // 0.75,
+		.SpecEdge // 0.5, .SpecFront // 0.5, .OpacityNear // 2, .OpacityPowNear // 0.5];'
+# The lashes' hair values, MetaHuman's defaults: the melanin and redness its lash groom's, where the
+# export has one, else its default hair's.
+lash_hair="0.28 0.25 0.37 0 0 0 0.45 0.75 0.5 0.5 2 0.5"
 groom_work=$(mktemp -d)
 trap 'rm -rf "$groom_work"' EXIT
 if [[ -e $export_dir/Unreal/Grooms/GroomManifest.json ]]; then
 	resolve Unreal/Grooms/GroomManifest.json file
+	resolved_manifest=$resolved
 	# A row a groom: groom or skip, its name, and the finest level's mesh and atlases, and its material's
-	# melanin, redness, HairRoughness (else MetaHuman's 0.37), MelaninVariationFine and
-	# RoughnessVariation (else none), which the bake below makes its maps of, and Spec0, Spec1, SpecEdge,
-	# SpecFront, OpacityNear and OpacityPowNear (else M_hair_v4's 0.45, 0.75, 0.5, 0.5, 2 and 0.5), which
-	# its material and its coverage take; or why it is skipped.
-	rows=$(jq -r '
+	# hair values (hair_values), which the bake below makes its maps of, and which its material and its
+	# coverage take; or why it is skipped.
+	rows=$(jq -r "$hair_values"'
 		def relative: type == "string" and length > 0 and (test("[[:cntrl:]]") | not)
 			and (startswith("/") | not) and (split("/") | all(. != ".."));
 		def unit: type == "number" and . >= 0 and . <= 1;
-		def hair: [(.components // [])[].materials[]?.scalars, (.materials // [])[].scalars]
-			| map(select(.hairMelanin? != null)) | first // null;
 		def amount: type == "number" and . >= 0 and . <= 4;
 		def scale: type == "number" and . > 0 and . <= 16;
 		if (.grooms | type) != "array" then error("grooms is not a list") else .grooms[]
@@ -347,16 +394,14 @@ if [[ -e $export_dir/Unreal/Grooms/GroomManifest.json ]]; then
 		      error("\($groom)'"'"'s melanin and redness are not numbers from 0 to 1")
 		    elif ($h.HairRoughness != null) and ($h.HairRoughness | unit | not) then
 		      error("\($groom)'"'"'s HairRoughness is not a number from 0 to 1")
-		    elif [$h.MelaninVariationFine, $h.RoughnessVariation] | map(. == null or amount) | all | not
+		    elif [$h.MelaninVariationFine, $h.MelaninVariationRough, $h.RoughnessVariation] | map(. == null or amount) | all | not
 		    then error("\($groom)'"'"'s variations are not numbers from 0 to 4")
 		    elif [$h.Spec0, $h.Spec1, $h.SpecEdge, $h.SpecFront] | map(. == null or unit) | all | not
 		    then error("\($groom)'"'"'s specular weights are not numbers from 0 to 1")
 		    elif [$h.OpacityNear, $h.OpacityPowNear] | map(. == null or scale) | all | not
 		    then error("\($groom)'"'"'s opacity curve is not of numbers from 0 to 16")
 		    else ["groom", $groom, $card.mesh, $card.textures[1], $card.textures[0]]
-		      + ([$h.hairMelanin, $h.hairRedness, $h.HairRoughness // 0.37, $h.MelaninVariationFine // 0,
-		        $h.RoughnessVariation // 0, $h.Spec0 // 0.45, $h.Spec1 // 0.75, $h.SpecEdge // 0.5,
-		        $h.SpecFront // 0.5, $h.OpacityNear // 2, $h.OpacityPowNear // 0.5] | map(tostring)) end
+		      + ($h | values_of | map(tostring)) end
 		  end
 		| join("\t") end' "$resolved" 2>&1) || fail "Unreal/Grooms/GroomManifest.json: $rows"
 	while IFS=$'\t' read -r kind groom mesh atlas tangents melanin redness roughness variations; do
@@ -400,7 +445,87 @@ EOF
 			;;
 		esac
 	done <<<"$rows"
+	lash_groom=$(jq -r "$hair_values"' [.grooms[] | select(.asset | tostring | test("eyelashes"; "i")) | hair
+		| select(. != null)] | first // empty | values_of | map(numbers) | select(length == 12) | join(" ")' "$resolved_manifest")
+	lash_hair=${lash_groom:-$lash_hair}
 fi
+
+# bake_hair <atlas> <what it is> <hair values...>: the strands' colours and roughnesses, from an
+# Attribute atlas: its red the cards' coverage, its green how deep in the card a strand lies, its blue a
+# seed a strand (read on Betty's, 2026-12-06). The colour is the hair's as M_hair_v4 makes it
+# (docs/metahuman-shading.md, "Hair cards"): each strand's melanin, varied by its seed and raised to 2.2,
+# and the redness give an absorption by Unreal's own eumelanin and pheomelanin coefficients, whose colour
+# is Chiang et al.'s (2016) at their roughness 0.3, reddened by the redness. Its roughness is varied by
+# the seed alike. The colour map holds each strand's over the palest's and the roughness map over the
+# roughest's, which the material's parameters hold, so an 8-bit map keeps a near-black hair's steps; a
+# strand deep in the card is a little occluded. Writes color.rgba and orm.rgb in $groom_work, and sets
+# width, height, color, roughest and reflection.
+bake_hair() {
+	local atlas=$1 what=$2 parameters
+	shift 2
+	read -r width height < <(magick identify -format '%w %h\n' "$atlas")
+	magick "$atlas" -depth 8 "rgb:$groom_work/attribute.rgb"
+	parameters=$(python3 -I - "$groom_work" "$width" "$height" "$@" <<'EOF'
+import math, sys
+import numpy as np
+work, width, height = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+melanin, redness, roughness, melanin_fine, melanin_rough, roughness_variation = map(float, sys.argv[4:10])
+spec0, spec1, spec_edge, spec_front, opacity_scale, opacity_power = map(float, sys.argv[10:16])
+# Chiang et al.'s factor from an absorption to its colour at their roughness 0.3, and Unreal's
+# absorption by eumelanin and by pheomelanin, by colour.
+b = 0.3
+chiang = 5.969 - 0.215 * b + 2.532 * b**2 - 10.73 * b**3 + 5.574 * b**4 + 0.245 * b**5
+eumelanin = np.array([0.506, 0.841, 1.653])
+pheomelanin = np.array([0.343, 0.733, 1.924])
+# How much a strand deep in the card is occluded.
+depth_occlusion = 0.5
+# M_hair_v4's curve on the melanin and on how far the redness reddens, and its reddening: the chroma
+# of the colour's YCbCr, about its middle, scaled so.
+curve = 2.2
+bluer, redder = 0.935, 1.065
+atlas = np.fromfile(f"{work}/attribute.rgb", dtype=np.uint8).reshape(height, width, 3) / 255.0
+coverage, depth, seed = atlas[..., 0], atlas[..., 1], atlas[..., 2]
+def varied(value, variation, seed):
+    # From the value to the power 1 + variation at seed 0, through it at a half, to its root at 1.
+    low, high = value ** (1.0 + variation), value ** (1.0 / (1.0 + variation))
+    return np.interp(seed, [0.0, 0.5, 1.0], [low, value, high])
+def colour(seed):
+    variation = melanin_fine + (melanin_rough - melanin_fine) * min(2.0 * roughness, 1.0)
+    amount = -np.log(np.maximum(1.0 - varied(melanin, variation, seed) ** curve, 1e-4))
+    absorption = amount[..., None] * ((1.0 - redness) * eumelanin + redness * pheomelanin)
+    plain = np.exp(-np.sqrt(absorption) * chiang)
+    luma = plain @ np.array([0.299, 0.587, 0.114])
+    cb = ((plain[..., 2] - luma) * 0.564 + 0.5) * bluer - 0.5
+    cr = ((plain[..., 0] - luma) * 0.713 + 0.5) * redder - 0.5
+    red = np.stack([luma + 1.402 * cr, luma - 0.34414 * cb - 0.71414 * cr, luma + 1.772 * cb], axis=-1)
+    return plain + (red.clip(0.0, 1.0) - plain) * redness**curve
+steps = np.arange(256) / 255.0
+strands = colour(steps)
+palest = strands.max(axis=0)
+ratio = np.where(palest > 0.0, strands / np.maximum(palest, 1e-30), 1.0)
+srgb = np.where(ratio <= 0.0031308, ratio * 12.92, 1.055 * ratio ** (1 / 2.4) - 0.055)
+index = np.rint(seed * 255.0).astype(np.uint8)
+# Unreal keeps a card's pixel where its opacity, the coverage scaled and raised by the material's
+# curve, passes M_hair_v4's clip (hair_clip), dithered under temporal AA, which ours is not yet (J59d).
+opacity = np.clip((coverage * opacity_scale) ** opacity_power, 0.0, 1.0)
+rgba = np.dstack([srgb[index], opacity]) * 255.0
+np.rint(rgba).astype(np.uint8).tofile(f"{work}/color.rgba")
+roughnesses = varied(roughness, roughness_variation, steps)
+roughest = max(roughnesses.max(), 1e-6)
+# R's weight: Unreal's is twice the material's Specular, which M_hair_v4 makes a strand's lerp from
+# Spec1 to Spec0 by its seed times one from SpecEdge to SpecFront across the card (their mean, here):
+# the orm map's blue holds a strand's over the greatest, which the material's parameter holds.
+across = 0.5 * (spec_edge + spec_front)
+weights = spec1 + (spec0 - spec1) * seed
+greatest = max(spec0, spec1, 1e-6)
+reflection = 2.0 * greatest * across
+orm = np.dstack([1.0 - depth_occlusion * depth, (roughnesses / roughest)[index], weights / greatest]) * 255.0
+np.rint(orm).astype(np.uint8).tofile(f"{work}/orm.rgb")
+print(", ".join(f"{c:.6g}" for c in palest), f"{roughest:.6g}", f"{reflection:.6g}", sep="\t")
+EOF
+	) || fail "$what's hair maps: $parameters"
+	IFS=$'\t' read -r color roughest reflection <<<"$parameters"
+}
 
 models="$source_dir/models/characters/$name"
 textures="$source_dir/textures/characters/$name"
@@ -415,8 +540,15 @@ for row in "${table[@]}"; do
 	out="$textures/$name-$ours.png"
 	case $how in
 	copy) cp -- "$in" "$out" ;;
+	iris) ;; # made with the eye's other maps, below
 	flip-green) magick "$in" -alpha off -channel G -negate +channel "$out" ;;
-	orm) magick "$in" -alpha off -channel R -evaluate set 100% +channel "$out" ;;
+	orm)
+		magick "$in" -alpha off -channel R -evaluate set 100% +channel "$out"
+		# Unreal's Specular, 0.08 of which is the reflectance at normal incidence: read as the specular
+		# colour, sRGB, which a factor of 2 over glTF's 0.04 takes to it (the skin's, below).
+		magick "$in" -alpha off -channel R -separate -set colorspace RGB -colorspace sRGB \
+			"PNG24:$textures/$name-${ours/-orm/-specular-color}.png"
+		;;
 	esac
 done
 mask_slots=""
@@ -454,16 +586,31 @@ slot() { printf '  - slot: %s\n    path: textures/characters/%s/%s-%s.png\n' "$1
 skin_parameters="  - name: metallicRoughness
     value: [1, 1, 0, 0]
   - name: skin
-    value: [$skin_radius, 1]"
+    value: [$skin_radius, 1]
+  - name: specular
+    value: [2, 2, 2, 1]"
+if [[ -n $skin_lobes ]]; then
+	skin_parameters+="
+  - name: skinLobes
+    value: [$skin_lobes, 0]"
+fi
+# Where the sidecar names a scatter map, it scales the radius by the pixel: sRGB, as Unreal samples it.
+scatter_slot() {
+	[[ -n $2 ]] || return 0
+	magick "$2" -alpha off -colorspace RGB -channel R -separate -set colorspace sRGB "PNG24:$textures/$name-$1-scatter-mask.png"
+	slot skin "$1-scatter-mask"
+}
 if [[ -n $skin_tint ]]; then
 	skin_parameters+="
   - name: skinTint
     value: [$skin_tint, 0]"
 fi
-material body "$skin_parameters" "$(slot baseColor body-color; slot normal body-normal; slot orm body-orm)"
+material body "$skin_parameters" "$(slot baseColor body-color; slot normal body-normal; slot orm body-orm
+	slot specularColor body-specular-color; scatter_slot body "$body_scatter")"
 material head "$skin_parameters
   - name: wrinkleMapMasks
     value: $mask_bits" "$(slot baseColor head-color; slot normal head-normal; slot orm head-orm
+	slot specularColor head-specular-color; scatter_slot head "$head_scatter"
 	for n in 1 2 3; do
 		slot "wrinkle$((n - 1))" "head-wrinkle$n-normal"
 		slot "wrinkleColor$((n - 1))" "head-wrinkle$n-color"
@@ -477,25 +624,103 @@ material eye '  - name: metallicRoughness
     value: [1.376, 0, 0, 0]
   - name: iris
     value: [0.15, 0.006, 0.0025, 0]
+  - name: limbus
+    value: [0.02, 0.3, 0, 0]
   - name: skin
-    value: [0.001, 0.0002, 0.0001, 1]' "$(slot baseColor eye-color; slot normal eye-normal)"
+    value: [0.001, 0.0002, 0.0001, 1]
+  - name: skinTint
+    value: [0, 0, 0, 0]' "$(slot baseColor eye-color; slot normal eye-normal)"
 material teeth '  - name: metallicRoughness
     value: [0, 0.3, 0, 0]' "$(slot baseColor teeth-color; slot normal teeth-normal)"
-# Cards cut out of the map's alpha (J59a), both faces drawn: a cutoff low enough to keep the lashes'
-# thinning tips, whose alpha falls well below a half.
-material eyelashes '  - name: alphaTest
-    value: [0.3, 0, 0, 0]
+# The lashes' cards as hair, their strands running along the map's v, coverage its alpha, blended, both faces drawn.
+magick "${input[Eyelashes_Color.png]}" -alpha extract -background black \( +clone -evaluate set 0 \) \
+	\( +clone -evaluate set 50% \) -combine "$groom_work/lashes.png"
+# shellcheck disable=SC2086 # the hair values are words
+bake_hair "$groom_work/lashes.png" eyelashes ${lash_hair% * *} 1 1
+magick -size "${width}x$height" -depth 8 "rgba:$groom_work/color.rgba" "PNG32:$textures/$name-eyelashes-color.png"
+material eyelashes "  - name: baseColor
+    value: [$color, 1]
+  - name: metallicRoughness
+    value: [0, $roughest, 0, 0]
+  - name: hair
+    value: [$reflection, 1, 0, 0]
+  - name: alphaBlend
+    value: [1, 0, 0, 0]
   - name: doubleSided
-    value: [1, 0, 0, 0]' "$(slot baseColor eyelashes-color)"
-# The eye's occlusion, a fifth of what is behind it covered in black, reflecting nothing: the test
-# content's eye-occlusion paints its alpha for its own eye's texture coordinates, which MetaHuman's
-# shell does not share, and covers the eye black.
-material eyeshell '  - name: baseColor
-    value: [0, 0, 0, 0.2]
-  - name: specular
+    value: [1, 0, 0, 0]" "$(slot baseColor eyelashes-color)"
+# The eye's maps Unreal's materials compute (read from their graphs, 2026-12-07). The iris: the export
+# bakes it brightened for the light its caustic loses. The tear line: M_eye_lacrimal_fluid_unified, a
+# mirror all but clear, faded along its u in four runs; rougher than its 0.22, since Unreal lights it
+# with no highlight of the sun's. The occlusion: M_eye_occlusion_unified's shadow,
+# soft bands in from the shell's edges, u from the outer corner and v from the top, squared; its blur of
+# the lid's edge is not drawn.
+eye_size=2048
+overlay_size=256
+eye_values=$(jq -c '{eyes: (.eyes // {}), eyeOcclusion: (.eyeOcclusion // {}), tearLine: (.tearLine // {})}' \
+	<<<"${sidecar_json:-{\}}")
+magick "${input[Eyes_Color.png]}" -alpha off -resize "${eye_size}x$eye_size!" -depth 8 "rgb:$groom_work/eye.rgb"
+python3 -I - "$groom_work" "$eye_size" "$overlay_size" "$eye_values" <<'EOF' || fail "the eye's maps"
+import json, sys
+import numpy as np
+work, size, overlay = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+given = json.loads(sys.argv[4])
+eyes, occlusion, tear = given["eyes"], given["eyeOcclusion"], given["tearLine"]
+def value(values, key, default):
+    return default if values.get(key) is None else values[key]
+def smoothstep(low, high, x):
+    t = np.clip((x - low) / max(high - low, 1e-6), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+# Where the iris gives way to the sclera, in the map's width from its centre.
+iris_inner, iris_outer = 0.13, 0.16
+at = (np.arange(size) + 0.5) / size - 0.5
+radius = np.hypot(at[None, :], at[:, None])
+kept = 1.0 / max(value(eyes, "causticsCompensationBasecolorMultiply", 2.5), 1.0)
+kept = kept + (1.0 - kept) * smoothstep(iris_inner, iris_outer, radius)
+srgb = np.fromfile(f"{work}/eye.rgb", dtype=np.uint8).reshape(size, size, 3) / 255.0
+linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4) * kept[..., None]
+srgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+np.rint(srgb * 255.0).astype(np.uint8).tofile(f"{work}/eye.rgb")
+def write(name, colour, alpha):
+    rgba = np.zeros((overlay, overlay, 4))
+    rgba[..., :3], rgba[..., 3] = colour, alpha
+    np.rint(rgba * 255.0).astype(np.uint8).tofile(f"{work}/{name}.rgba")
+along = (np.arange(overlay) + 0.5) / overlay
+u, v = np.meshgrid(along, along)
+run = ((1.0 - (u + 0.06)) * 4.486822) % 1.0
+write("tear", 1.0, smoothstep(value(tear, "fadeStart", 0.2), value(tear, "fadeEnd", 0.5), run))
+def clear(name, side):
+    # What a band in from one side leaves: none at the edge, all past its radius, sharper the harder.
+    distance = {"outer": u, "inner": 1.0 - u, "top": v, "bottom": 1.0 - v}[side]
+    reach, hardness = value(occlusion, f"{side}{name}Radius", 0.0), value(occlusion, f"{side}{name}Hardness", 0.0)
+    if reach <= 0.0:
+        return np.ones_like(u)
+    return 1.0 - np.clip((1.0 - distance / reach) / max(1.0 - hardness, 1e-3), 0.0, 1.0)
+sides = ("outer", "inner", "top", "bottom")
+shadow = 1.0 - np.prod([clear("Shadow", side) for side in sides], axis=0)
+shadow = (shadow * np.prod([clear("ShadowBorder", side) for side in sides], axis=0)) ** 2
+tint = float(np.mean(value(occlusion, "shadowTint", [0.901042] * 3)))
+left = (1.0 + (tint - 1.0) * shadow) * (1.0 - value(occlusion, "shadowMultiply", 0.25) * shadow)
+write("shell", 0.0, 1.0 - left)
+EOF
+magick -size "${eye_size}x$eye_size" -depth 8 "rgb:$groom_work/eye.rgb" "PNG24:$textures/$name-eye-color.png"
+for overlay in tear shell; do
+	magick -size "${overlay_size}x$overlay_size" -depth 8 "rgba:$groom_work/$overlay.rgba" \
+		"PNG32:$textures/$name-eye-$overlay-color.png"
+done
+material eye-edge "  - name: baseColor
+    value: [1, 1, 1, $tear_opacity]
+  - name: metallicRoughness
+    value: [1, 0.5, 0, 0]
+  - name: alphaBlend
+    value: [1, 0, 0, 0]" "$(slot baseColor eye-tear-color)"
+material eyeshell '  - name: specular
     value: [1, 1, 1, 0]
   - name: alphaBlend
-    value: [1, 0, 0, 0]' ''
+    value: [1, 0, 0, 0]' "$(slot baseColor eye-shell-color)"
+
+# The meshes Unreal hides (M_Hide): a cutoff no alpha reaches.
+material hidden '  - name: alphaTest
+    value: [2, 0, 0, 0]' ''
 
 cat >"$models/$name.metahuman.yaml" <<EOF
 # $name, from Unreal's MetaHuman export, written by scripts/import-metahuman.sh.
@@ -509,7 +734,9 @@ materials:
   teeth: $name-teeth
   eyelashes: $name-eyelashes
   eyeshell: $name-eyeshell
-  eyeEdge: eye-tear-line
+  eyeEdge: $name-eye-edge
+  cartilage: $name-hidden
+  saliva: $name-hidden
 wrinkleRegions:
   head:
 $(printf "    - '%s'\n" "${regions[@]}")
@@ -524,65 +751,11 @@ for i in "${!groom_names[@]}"; do
 		echo "lod: {maxLevels: 1}"
 		[[ ${groom_sets[$i]} -lt 2 ]] || echo "uvSets: [unique, root]"
 	} >"$models/$name-$groom.glb.yaml"
-	# The strands' colours and roughnesses, from the Attribute atlas: its red the cards' coverage, its
-	# green how deep in the card a strand lies, its blue a seed a strand (read on Betty's, 2026-12-06).
-	# The colour is the hair's as Unreal makes it from the melanin and redness (docs/metahuman-shading.md,
-	# "Hair cards"): Chiang et al.'s (2016) colour of an absorption at their roughness 0.3, the absorption
-	# by Unreal's own eumelanin and pheomelanin coefficients, so a MetaHuman's melanin shows the colour it
-	# does there. Each strand's absorption is the hair's times e to the MelaninVariationFine times its
-	# seed less a half, and its roughness the hair's times e to the RoughnessVariation times another of
-	# its seed's less a half: the map holds each over the palest strand's or the smoothest's, which the
-	# material's parameters hold, so an 8-bit map keeps a near-black hair's steps; a strand deep in the
-	# card is a little occluded. Prints the base colour and the roughness.
-	read -r width height < <(magick identify -format '%w %h\n' "${groom_atlases[$i]}")
-	magick "${groom_atlases[$i]}" -depth 8 "rgb:$groom_work/attribute.rgb"
 	read -r -a hair <<<"${groom_hair[$i]}"
-	parameters=$(python3 -I - "$groom_work" "$width" "$height" "${hair[@]}" <<'EOF'
-import math, sys
-import numpy as np
-work, width, height = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-melanin, redness, roughness, melanin_variation, roughness_variation = map(float, sys.argv[4:9])
-spec0, spec1, spec_edge, spec_front, opacity_scale, opacity_power = map(float, sys.argv[9:15])
-# Chiang et al.'s factor from an absorption to its colour at their roughness 0.3, and Unreal's
-# absorption by eumelanin and by pheomelanin, by colour.
-b = 0.3
-chiang = 5.969 - 0.215 * b + 2.532 * b**2 - 10.73 * b**3 + 5.574 * b**4 + 0.245 * b**5
-eumelanin = np.array([0.506, 0.841, 1.653])
-pheomelanin = np.array([0.343, 0.733, 1.924])
-# How much a strand deep in the card is occluded, and the step to a seed for the roughness that
-# does not follow the colour's.
-depth_occlusion = 0.5
-seed_spread = 7.31
-amount = -math.log(max(1.0 - melanin, 1e-4))
-absorption = amount * ((1.0 - redness) * eumelanin + redness * pheomelanin)
-atlas = np.fromfile(f"{work}/attribute.rgb", dtype=np.uint8).reshape(height, width, 3) / 255.0
-coverage, depth, seed = atlas[..., 0], atlas[..., 1], atlas[..., 2]
-def colour(scale):
-    return np.exp(-np.sqrt(absorption * scale[..., None]) * chiang)
-palest = colour(np.array(math.exp(-0.5 * melanin_variation)))
-strands = colour(np.exp(melanin_variation * (seed - 0.5)))
-ratio = np.where(palest > 0.0, strands / np.maximum(palest, 1e-30), 1.0).clip(0.0, 1.0)
-srgb = np.where(ratio <= 0.0031308, ratio * 12.92, 1.055 * ratio ** (1 / 2.4) - 0.055)
-# Unreal keeps a card's pixel where its opacity, the coverage scaled and raised by the material's
-# curve, passes M_hair_v4's clip (hair_clip), dithered under temporal AA, which ours is not yet (J59d).
-opacity = np.clip((coverage * opacity_scale) ** opacity_power, 0.0, 1.0)
-rgba = np.dstack([srgb, opacity]) * 255.0
-np.rint(rgba).astype(np.uint8).tofile(f"{work}/color.rgba")
-roughest = roughness * math.exp(0.5 * roughness_variation)
-roughnesses = roughness * np.exp(roughness_variation * ((seed * seed_spread) % 1.0 - 0.5))
-# R's weight: Unreal's is twice the material's Specular, which M_hair_v4 makes a strand's lerp from
-# Spec1 to Spec0 by its seed times one from SpecEdge to SpecFront across the card (their mean, here):
-# the orm map's blue holds a strand's over the greatest, which the material's parameter holds.
-across = 0.5 * (spec_edge + spec_front)
-weights = spec1 + (spec0 - spec1) * seed
-greatest = max(spec0, spec1, 1e-6)
-reflection = 2.0 * greatest * across
-orm = np.dstack([1.0 - depth_occlusion * depth, roughnesses / roughest, weights / greatest]) * 255.0
-np.rint(orm).astype(np.uint8).tofile(f"{work}/orm.rgb")
-print(", ".join(f"{c:.6g}" for c in palest), f"{roughest:.6g}", f"{reflection:.6g}", sep="\t")
-EOF
-	) || fail "Unreal/Grooms: $groom's maps: $parameters"
-	IFS=$'\t' read -r color roughest reflection <<<"$parameters"
+	# Brows, thin on the skin, are blended by their coverage as it is, the opacity curve being for a
+	# dither: as soft as Unreal's strands.
+	[[ $groom != eyebrows-* ]] || hair=("${hair[@]:0:10}" 1 1)
+	bake_hair "${groom_atlases[$i]}" "$groom" "${hair[@]}"
 	magick -size "${width}x$height" -depth 8 "rgba:$groom_work/color.rgba" "PNG32:$textures/$name-$groom-color.png"
 	magick -size "${width}x$height" -depth 8 "rgb:$groom_work/orm.rgb" "PNG24:$textures/$name-$groom-orm.png"
 	# The strands' directions as Unreal's Tangent atlas holds them, linear ("mask" is the map word that
@@ -591,14 +764,19 @@ EOF
 	# Hair as M_hair_v4 shades it on desktop: R by its Specular, the strongest strand's (the orm map's
 	# blue weighs each), TT whole, and no light among the strands, its Scatter (Metallic) left
 	# unconnected; cut at its clip.
+	groom_cut="  - name: alphaTest
+    value: [$hair_clip, $hair_gain, 0, 0]"
+	[[ $groom != eyebrows-* ]] || groom_cut="  - name: alphaBlend
+    value: [1, 0, 0, 0]"
+	groom_cover=1
+	[[ $groom != eyebrows-* ]] || groom_cover=$brow_cover
 	material "$groom" "  - name: baseColor
-    value: [$color, 1]
+    value: [$color, $groom_cover]
   - name: metallicRoughness
     value: [0, $roughest, 0, 0]
   - name: hair
-    value: [$reflection, 1, 0, 0]
-  - name: alphaTest
-    value: [$hair_clip, 0, 0, 0]
+    value: [$reflection, 1, $hair_scatter, 0]
+$groom_cut
   - name: doubleSided
     value: [1, 0, 0, 0]" "$(slot baseColor "$groom-color"; slot orm "$groom-orm"; slot hairTangent "$groom-strands-mask")"
 	echo "import-metahuman: groom $groom imported, its palest strand [$color], its roughest $roughest, R $reflection"

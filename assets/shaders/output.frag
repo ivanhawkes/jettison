@@ -40,6 +40,9 @@ layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
 
 const uint kStencilUnprocessed = 4u;
+// The debug view (frame.counts.y, Render::DebugView::Linear) that shows the exposed scene clamped, with
+// no tonemap, for comparing with another renderer's frame.
+const uint kDebugViewLinear = 6u;
 
 void main()
 {
@@ -63,7 +66,8 @@ void main()
 			scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);
 	}
 	vec3 exposed = max(scene * outputSettings.settings.x, vec3(0.0));
-	vec3 display = clamp(TonemapPbrNeutral(exposed), 0.0, 1.0);
+	bool linear = frame.counts.y == kDebugViewLinear;
+	vec3 display = clamp(linear ? exposed : TonemapPbrNeutral(exposed), 0.0, 1.0);
 	// Graded as the display shows it, encoded, as a grading tool grades a screenshot.
 	float gradeStrength = outputSettings.settings.w;
 	float gradeFromStrength = outputSettings.frame.y;

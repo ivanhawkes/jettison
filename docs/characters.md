@@ -544,11 +544,12 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   as it is typed, like every length in the file), whose product is the skin's
   scattering radius by colour (`skin`, in metres, as Blender's subsurface radius gives it,
   [skin](rendering.md#skin)), for the head and the body; `worldUnitScale`, `surfaceAlbedo` and
-  `transmissionTintColor` are recorded for [J80](#j80-screen-space-subsurface-if-skin-asks)'s
-  comparison, and `transmissionTintColor` is the head's and the body's `skinTint`, the hue of the
-  light through the skin ([light through skin](rendering.md#light-through-skin)). `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
+  `transmissionTintColor` are read with the mean free path (below), and
+  `transmissionTintColor` is the head's and the body's `skinTint`, the tint on the
+  light inside the skin ([light through skin](rendering.md#light-through-skin)). `head.srmfAlpha` says what the head material feeds from `Head_SRMF`'s
   alpha (fuzz, read off Betty's head material's graph on 2026-12-04). The profile's `roughness0`,
-  `roughness1`, `lobeMix`, `extinctionScale`, `distanceScale`, `normalScale`, `scatteringDistribution` and
+  `roughness1` and `lobeMix` are the skin's `skinLobes`, `maps`' scatter maps its `skin` slot's, and
+  `tearLine`, `eyeOcclusion` and `eyes`' caustic multiplier make the eye's maps; `extinctionScale`, `distanceScale`, `normalScale`, `scatteringDistribution` and
   `ior` are recorded and not yet read, and so is the rest of what
   [our shaders must match](metahuman-shading.md#what-the-export-lacks): `teethProfile` and `eyeProfile`
   (the same keys as `subsurfaceProfile`), `eyes`, `eyeOcclusion`, `tearLine`, `teeth`, `lashes` and
@@ -562,11 +563,14 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   `hairMelanin` and `hairRedness` of the material instances the Blueprint's Hair and Eyebrows groom
   components use, as `export-grooms.py` also reads them; recorded for
   [J59b](#j59b-a-metahumans-card-hair)'s hair shading, which takes the same values from the groom manifest
-  instead (below), so they are not read. Taking the mean free path as the radius leaves the skin
-  scattering a little under half as far as Unreal's
-  ([how far Unreal scatters](metahuman-shading.md#how-far-unreal-scatters)), which
-  [J110](kanban/01-to-do/characters/p6-ft-j110-skin-scattering-radius-as-unreals.md) is to correct;
-  `worldUnitScale` is neutral at Betty's 0.1.
+  instead (below), so they are not read. The skin's radius is the root-mean-square distance
+  light travels, made of the mean free path, the albedo and `worldUnitScale`
+  ([how far Unreal scatters](metahuman-shading.md#how-far-unreal-scatters),
+  [J110](kanban/03-done/characters/p2-ft-j110-skin-scattering-radius-as-unreals.md)), times the scatter
+  map by the pixel. The SRMF's red, Unreal's Specular, is the skin's specular colour map. The eye's iris is
+  darkened by the 2.5 its export brightens it by for Unreal's caustic; the tear line and the eye
+  occlusion take maps baked as Unreal's materials compute them; the lashes are shaded as hair and
+  blended; and the cartilage and the saliva, which Unreal hides, are not drawn.
 - **The check.** `scripts/metahuman-check.sh <export-dir> <out-dir>` imports a MetaHuman into a copy
   of the test content and draws it whole, its face, its face with `jaw_open` weighed, and its face
   playing a clip of its controls (the jaw half open, the brows raised, the mouth's corners up and the
@@ -579,23 +583,24 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   of its finest card level, sitting on the head as exported: Unreal's placeholder material and its
   textures give way to one named for the library, its two sets are `unique` (the atlas) and `root`,
   and its settings keep it to one level, which the cook's simplifier would fold. Its material is
-  `mesh` with its `hair` variant ([hair](rendering.md#hair)), alpha-tested at 0.3 and double-sided, white
-  cut out of the `Attribute` atlas's red, the cards' coverage in Unreal's `LAYOUT2`; the `Tangent`
+  `mesh` with its `hair` variant ([hair](rendering.md#hair)), alpha-tested with soft coverage (brows blended, at 0.55 of their
+  coverage, as thin as Unreal's strands) and double-sided, cut out of the `Attribute` atlas's red, the cards' coverage in Unreal's `LAYOUT2`; the `Tangent`
   atlas, the strands' directions in the card's tangent space (alpha their way from root to tip), is its
   `hairTangent`, as `<name>-<groom>-strands-mask.png` (the map word that makes it linear); its colour
-  is the hair's as Unreal makes it from the melanin and redness of the material the Blueprint's groom
-  component uses, Chiang et al.'s (2016) colour of the absorption by Unreal's eumelanin and pheomelanin
-  coefficients at Chiang's roughness 0.3, and its roughness the material's `HairRoughness`; each varied
-  strand by strand by the `Attribute` atlas's seed (its blue) and the material's `MelaninVariationFine`
-  and `RoughnessVariation`, the absorption and the roughness each times e to the variation times the
-  seed less a half, baked into the colour map, over the palest strand's colour, which the base colour
+  is the hair's as `M_hair_v4` makes it from the melanin and redness of the material the Blueprint's groom
+  component uses ([its graph](metahuman-shading.md#hair-cards)): the melanin raised to 2.2, Chiang et al.'s (2016) colour of the absorption by Unreal's eumelanin and pheomelanin
+  coefficients at Chiang's roughness 0.3, reddened by the redness, and its roughness the material's `HairRoughness`; each varied
+  strand by strand by the `Attribute` atlas's seed (its blue) and the material's `MelaninVariationFine`,
+  `MelaninVariationRough` and `RoughnessVariation`, from the value to the power of one plus the variation
+  at seed 0 to its root at 1, baked into the colour map, over the palest strand's colour, which the base colour
   holds (an 8-bit map keeps a near-black hair's steps so), and the orm map's green, over the roughest,
   which the roughness holds; the orm map's red occludes a strand by half its depth in the card (the
   atlas's green). Unreal's coarse variation, by clump, waits on an atlas with clumps. The material
   takes what `M_hair_v4` does on desktop (read from the asset, 2026-12-06): R's weight twice its
   Specular, a strand's lerp from `Spec1` to `Spec0` by its seed times the mean of `SpecEdge` and
   `SpecFront`, the greatest in the parameter (0.75 for Betty) and each strand's over it in the orm
-  map's blue, TT whole, no light among the strands (its Scatter is unconnected), and its clip, 0.33, on the
+  map's blue, TT whole, a fifth of the light among the strands (its Scatter is unconnected, but
+  Unreal's lit hair is a dark red one fibre's scattering does not give), and on the
   colour map's alpha, the coverage through the material's curve, `OpacityNear` times it to the power
   `OpacityPowNear` (2 and 0.5), where Unreal dithers it under temporal AA. A groom with no cards, or of another layout, is named and skipped; its paths are checked
   as the manifest's are, before anything is written.

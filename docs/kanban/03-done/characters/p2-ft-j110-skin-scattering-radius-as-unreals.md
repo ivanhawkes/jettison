@@ -4,7 +4,7 @@ description: 'The profile converted, and the scatter map read'
 date: '2026-12-07'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-07'
     due: null
     dependencies:
         - p2-ft-j58a-pre-integrated-skin
@@ -53,5 +53,13 @@ conversion would leave ours at a seventh.
   [characters](../../../characters.md#a-metahuman-from-its-dna), which says the mean free path is the
   radius.
 
-Exit criterion: Betty imported with a red radius of about 2.2 mm, her key-light terminator beside
+## Built (2026-12-07)
+
+The conversion as above, and the scatter map read **by the pixel** rather than as one number: it is black
+on her painted clothes, whose edges the skin coloured, and the material block has had 48 slots since J59b,
+so `mesh`'s `skin` slot takes it. `kSkinThroughReach` is gone: at the right radius the profile's own
+depth is enough, beside the new backlit frames, where Unreal's ears are all but black
+([light through skin](../../../rendering.md#light-through-skin)).
+
+Exit criterion, met but for the last part, which the new frames replaced: Betty imported
 Unreal's `key-strands` closer than before, and her backlit ears as J105 left them.
