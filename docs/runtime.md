@@ -234,16 +234,18 @@ flowchart TD
     R -- "no, another thread" --> W["Wait; the report ends the process"]
     R -- yes --> T["Arm SIGALRM for 30 s"]
     T --> H["Write the head: signal and cause, thread, time, build, command line"]
-    H --> F["Frames from backtrace, as module+offset from /proc/self/maps"]
+    H --> L["Append the log tail"]
+    L --> F["Frames from backtrace, as module+offset from /proc/self/maps; fsync"]
     F --> Q{"Symboliser found at installation?"}
     Q -- yes --> N["Per module: vfork and exec addr2line; append the named frames"]
-    Q -- no --> L
-    N --> L["Append the log tail; fsync; close"]
-    L --> D["Restore the default action and raise the signal again"]
+    Q -- no --> D
+    N --> D["Restore the default action and raise the signal again"]
 ```
 
 Each step has a reason:
 
+- **What cannot fail is written first.** Walking a stack that has been written over can fault inside the
+  handler, which ends the process there, with the head and the log's tail already in the file.
 - **The symboliser runs last, in a child.** `vfork` and `exec` run none of the fork handlers that
   would take malloc's locks. The report is already on the disk if the child hangs, and SIGALRM ends
   the process after 30 seconds.
@@ -264,6 +266,10 @@ Thread <tid> '<name>', the main thread, of process <pid>
 Time <UTC time>
 Build <CrashOptions::build>
 Command <command line>
+Instruction <address>
+
+The log's tail:
+<the last 64 KiB of the log>
 
 Frames, as module+offset:
   #00 <address>  <module>+<offset>
@@ -275,9 +281,6 @@ Modules:
 
 Frames, named by <symboliser>:
   ...
-
-The log's tail:
-<the last 64 KiB of the log>
 ```
 
 A machine without `addr2line`, such as a player's, writes only modules and offsets, which

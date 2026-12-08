@@ -11,6 +11,8 @@ what cannot fail on the disk first.
 
 ### 1. [resilience] [high] A step that fails inside the handler takes the report with it
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/platform/src/Crash.cpp:703-820`, `WriteReport`; the buffer at `:224`; the read at
   `:464-480`, `ReadMapping`; the promise in `include/jettison/platform/Crash.h:23-25` and
   `docs/decisions.md:1091-1094`.

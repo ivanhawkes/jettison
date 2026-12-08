@@ -440,6 +440,21 @@ int FindModule(
 }
 
 
+// Whether the ELF header, where there is one, is an executable's that is not position-independent,
+// which has its symbols at its addresses. Asked only of a file a frame is in: reading any other
+// mapping, a device's or a file cut short, could fault.
+bool IsFixed(std::uintptr_t header) noexcept
+{
+	if (header == 0)
+		return false;
+	std::uint16_t type = 0;
+
+	// NOLINTNEXTLINE(performance-no-int-to-ptr): the address is the mapping's, from the kernel.
+	std::memcpy(&type, reinterpret_cast<const void *>(header + offsetof(Elf64_Ehdr, e_type)), 2);
+	return type == ET_EXEC;
+}
+
+
 // One line of /proc/self/maps: "start-end perms offset device inode   path". The mappings are in
 // address order, and a file's are together, the one at its offset 0 first: where it is loaded.
 void ReadMapping(
@@ -463,18 +478,8 @@ void ReadMapping(
 		return;
 	if (offset == 0)
 	{
-		// An executable that is not position-independent has its symbols at its addresses.
-		bool fixed = false;
-		if (readable)
-		{
-			std::uint16_t type = 0;
-
-			// NOLINTNEXTLINE(performance-no-int-to-ptr): the address is the mapping's, from the kernel.
-			std::memcpy(&type, reinterpret_cast<const void *>(start + offsetof(Elf64_Ehdr, e_type)), 2);
-			fixed = type == ET_EXEC;
-		}
 		currentPath = path;
-		currentBase = fixed ? 0 : start;
+		currentBase = start;
 		currentHeader = readable ? start : 0;
 		currentHeaderEnd = readable ? end : 0;
 	}
@@ -484,7 +489,8 @@ void ReadMapping(
 		if (frame.module >= 0 || frame.address < start || frame.address >= end)
 			continue;
 		const bool known = currentPath != nullptr && SamePath(currentPath, path);
-		const std::uintptr_t bias = known ? currentBase : start - offset;
+		const std::uintptr_t base = IsFixed(currentHeader) ? 0 : currentBase;
+		const std::uintptr_t bias = known ? base : start - offset;
 		frame.module = FindModule(path, bias, known ? currentHeader : 0, known ? currentHeaderEnd : 0);
 		if (frame.module >= 0)
 		{
@@ -740,12 +746,20 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	WriteTime(writer, now.tv_sec, false);
 	writer.Text("\nBuild ").Text(g_settings.build.data()).Text("\nCommand ");
 	WriteCommandLine(writer);
-	writer.Text("\n");
+	const auto pc = static_cast<std::uintptr_t>(context.uc_mcontext.gregs[REG_RIP]);
+	writer.Text("\nInstruction ").Hex(pc).Text("\n");
+
+	// What cannot fail first: walking a damaged stack can fault, which ends the process here.
+	writer.Echo(false);
+	writer.Text("\nThe log's tail:\n");
+	writer.Flush();
+	if (report >= 0)
+		Core::WriteLogTail(report);
+	writer.Echo(true);
 
 	// The frames from the handler's own up to the signal's are the handler's and the kernel's
 	// trampoline: the report starts at the instruction the signal stopped, its frame 0. Where the
 	// unwinder did not reach it, that instruction comes first, then every frame it found.
-	const auto pc = static_cast<std::uintptr_t>(context.uc_mcontext.gregs[REG_RIP]);
 	const int count = ::backtrace(g_scratch.raw.data(), static_cast<int>(g_scratch.raw.size()));
 	auto first = static_cast<std::size_t>(count);
 	for (std::size_t index = 0; index < static_cast<std::size_t>(count); ++index)
@@ -789,7 +803,14 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 		writer.Text("\n");
 	}
 
-	if (g_settings.symboliser[0] != '\0' && report >= 0)
+	writer.Text(report >= 0 ? "\nThe crash report is " : "\nThe crash report could not be written to ")
+	    .Text(g_scratch.reportPath.data())
+	    .Text("\n");
+	writer.Flush();
+	if (report < 0)
+		return;
+	::fsync(report);
+	if (g_settings.symboliser[0] != '\0')
 	{
 		writer.Text("\nFrames, named by ").Text(g_settings.symboliser.data()).Text(":\n");
 		writer.Flush();
@@ -799,24 +820,7 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 				Symbolise(report, module);
 		CopyToStderr(report, named);
 	}
-
-	writer.Echo(false);
-	writer.Text("\nThe log's tail:\n");
-	writer.Flush();
-	if (report >= 0)
-	{
-		Core::WriteLogTail(report);
-		::fsync(report);
-		::close(report);
-		writer.Echo(true);
-		writer.Text("The crash report is ").Text(g_scratch.reportPath.data()).Text("\n");
-	}
-	else
-	{
-		writer.Echo(true);
-		writer.Text("The crash report could not be written to ").Text(g_scratch.reportPath.data());
-		writer.Text("\n");
-	}
+	::close(report);
 }
 
 

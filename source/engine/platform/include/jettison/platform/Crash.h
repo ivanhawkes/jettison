@@ -12,10 +12,11 @@ namespace Jettison::Platform
 // Crash handling (docs/runtime.md, "Crash reports"). A fatal signal - SIGSEGV, SIGBUS, SIGFPE,
 // SIGILL, or SIGABRT, which a failed assertion and std::terminate end in - writes a report into a
 // directory: the signal and what it says of its cause, the thread, the build and its command line,
-// the stack's frames as a module and an offset into it, the same frames named by a symboliser when
-// the machine has one, and the log's tail (Core::WriteLogTail). The report's head and its frames go
-// to stderr as well. Then the signal is raised again under its default action, so the process ends
-// as it would have, with the same status and core dump.
+// the log's tail (Core::WriteLogTail), the stack's frames as a module and an offset into it, and the
+// same frames named by a symboliser when the machine has one: what cannot fail first, so a stack too
+// damaged to walk, or a symboliser that hangs, costs only what comes after. The report's head and its
+// frames go to stderr as well. Then the signal is raised again under its default action, so the process
+// ends as it would have, with the same status and core dump.
 //
 // Until the symboliser, the handler calls only what a signal handler may: it opens, reads and
 // writes with system calls into buffers made as it is installed, so a crash inside malloc or with

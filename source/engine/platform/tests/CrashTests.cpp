@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -151,6 +152,7 @@ TEST_CASE("Crash: a fault writes a report of the signal, the frames and the log'
 	CHECK(Has(crashed.stderrText, "Fatal signal SIGSEGV (11)"));
 	CHECK(Has(crashed.stderrText, "/jettison_platform_tests+0x"));
 	CHECK(Has(crashed.stderrText, "The crash report is "));
+	CHECK(report.find("The log's tail") < report.find("Frames, as module+offset"));
 	CHECK(!Has(crashed.stderrText, "The log's tail"));
 	CHECK(!Has(crashed.stderrText, "the line before the fault (CrashTests.cpp:"));
 }
@@ -164,6 +166,51 @@ TEST_CASE("Crash: a fault writes a report of the signal, the frames and the log'
 	if (depth == std::numeric_limits<int>::max())
 		return 0;
 	return Recurse(depth + 1) + frame[0];
+}
+
+
+#if defined(__x86_64__)
+// A frame pointer that is not one, as a few bytes written past a local leave it.
+[[gnu::noinline]] void SmashedFrame()
+{
+	__asm__ volatile("mov $0x1000, %rbp\n movl $1, 0");
+}
+
+
+TEST_CASE("Crash: a stack too damaged to walk still leaves the signal and the log's tail")
+{
+	const Crashed crashed = CrashInChild("smash", [] { SmashedFrame(); });
+	if (crashed.exitStatus == kNotInstalled)
+		return;
+	INFO("The report:\n", crashed.report);
+	CHECK(crashed.signal == SIGSEGV);
+	REQUIRE(crashed.reports == 1);
+	CHECK(Has(crashed.report, "Fatal signal SIGSEGV (11)"));
+	CHECK(Has(crashed.report, "\nInstruction 0x"));
+	CHECK(Has(crashed.report, "[info] [test] the line before the smash (CrashTests.cpp:"));
+}
+#endif
+
+
+TEST_CASE("Crash: a mapped file cut short does not cost the report its frames")
+{
+	const Crashed crashed = CrashInChild(
+	    "short-map",
+	    []
+	    {
+		    // An empty file mapped: reading it is SIGBUS.
+		    const int empty = memfd_create("empty", 0);
+		    constexpr std::size_t kPage = 4096;
+		    if (empty < 0 || mmap(nullptr, kPage, PROT_READ, MAP_SHARED, empty, 0) == MAP_FAILED)
+			    _exit(2);
+		    WriteThroughNull();
+	    });
+	if (crashed.exitStatus == kNotInstalled)
+		return;
+	INFO("The report:\n", crashed.report);
+	CHECK(crashed.signal == SIGSEGV);
+	REQUIRE(crashed.reports == 1);
+	CHECK(Has(crashed.report, "/jettison_platform_tests+0x"));
 }
 
 
