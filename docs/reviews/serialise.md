@@ -12,6 +12,8 @@ bytes two to four times faster and passes the suite.
 
 ### 1. [speed] [high] The binary archive copies every field out and back, and formats the error path per value
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/serialise/src/BinaryArchive.cpp:97` and `:365-374` (`Writer::Class`,
   `Reader::Class`), `:461` (a leaf made, then assigned), `:505-507` (an element read, then inserted),
   `:171-177` (`Intern`); `src/Shape.cpp:213-227` (`Path::Field`, `Path::Element`) and `:123`

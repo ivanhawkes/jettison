@@ -120,10 +120,10 @@ bool IsRegistered(const entt::meta_type &type)
 } // namespace
 
 
-Shape ShapeOf(const entt::meta_type &type, std::string_view path)
+Shape ShapeOf(const entt::meta_type &type, const Path &path)
 {
 	if (!type)
-		throw UnsupportedTypeError{std::format("Serialise: {}: there is no value", path)};
+		throw UnsupportedTypeError{std::format("Serialise: {}: there is no value", path.Text())};
 	const auto &leaves = LeafShapes();
 	if (const auto found = leaves.find(type.info().hash()); found != leaves.end())
 		return found->second;
@@ -137,7 +137,7 @@ Shape ShapeOf(const entt::meta_type &type, std::string_view path)
 	{
 		if (!IsRegistered(type))
 			throw UnsupportedTypeError{std::format(
-			    "Serialise: {}: enumeration '{}' is not registered with Reflect", path,
+			    "Serialise: {}: enumeration '{}' is not registered with Reflect", path.Text(),
 			    type.info().name())};
 		return {Kind::Enum};
 	}
@@ -148,20 +148,20 @@ Shape ShapeOf(const entt::meta_type &type, std::string_view path)
 	if (type.is_class() && IsRegistered(type))
 		return {Kind::Class};
 	throw UnsupportedTypeError{std::format(
-	    "Serialise: {}: type '{}' is neither registered with Reflect nor one an archive writes", path,
-	    type.info().name())};
+	    "Serialise: {}: type '{}' is neither registered with Reflect nor one an archive writes",
+	    path.Text(), type.info().name())};
 }
 
 
-void CheckMap(const entt::meta_associative_container &entries, std::string_view path)
+void CheckMap(const entt::meta_associative_container &entries, const Path &path)
 {
 	if (!entries.mapped_type())
 		throw UnsupportedTypeError{
-		    std::format("Serialise: {}: a set is not one an archive writes, a map is", path)};
+		    std::format("Serialise: {}: a set is not one an archive writes, a map is", path.Text())};
 	const Kind key = ShapeOf(entries.key_type(), path).kind;
 	if (key != Kind::String && key != Kind::Enum)
 		throw UnsupportedTypeError{std::format(
-		    "Serialise: {}: a map's key is a string or an enumeration, not '{}'", path,
+		    "Serialise: {}: a map's key is a string or an enumeration, not '{}'", path.Text(),
 		    entries.key_type().info().name())};
 }
 
@@ -174,7 +174,7 @@ std::string KeyText(const entt::meta_any &key)
 }
 
 
-std::vector<MapEntry> MapEntries(const entt::meta_any &map, std::string_view path)
+std::vector<MapEntry> MapEntries(const entt::meta_any &map, const Path &path)
 {
 	// begin() is not const on a container, even one over a const value.
 	entt::meta_associative_container entries = map.as_associative_container();
@@ -186,7 +186,7 @@ std::vector<MapEntry> MapEntries(const entt::meta_any &map, std::string_view pat
 		std::string text = KeyText(key);
 		if (text.empty() && !key.try_cast<const std::string>())
 			throw UnsupportedTypeError{std::format(
-			    "Serialise: {}: a key is not an enumerator registered for '{}'", path,
+			    "Serialise: {}: a key is not an enumerator registered for '{}'", path.Text(),
 			    key.type().name())};
 		sorted.push_back({std::move(text), std::move(key), std::move(value)});
 	}
@@ -210,20 +210,20 @@ bool IsEmptyOptional(const entt::meta_any &value)
 }
 
 
-Path::Scope Path::Field(std::string_view name)
+std::string Path::Text() const
 {
-	const std::size_t length = m_text.size();
-	m_text += '.';
-	m_text += name;
-	return Scope{*this, length};
-}
-
-
-Path::Scope Path::Element(std::size_t index)
-{
-	const std::size_t length = m_text.size();
-	m_text += std::format("[{}]", index);
-	return Scope{*this, length};
+	std::string text = m_root;
+	for (const Segment &segment : m_segments)
+	{
+		if (segment.element)
+			text += std::format("[{}]", segment.index);
+		else
+		{
+			text += '.';
+			text += segment.name;
+		}
+	}
+	return text;
 }
 
 

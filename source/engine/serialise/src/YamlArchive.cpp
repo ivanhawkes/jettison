@@ -174,7 +174,7 @@ class Writer
 
 	void Value(const entt::meta_any &value)
 	{
-		const Shape shape = Detail::ShapeOf(value.type(), m_path.Text());
+		const Shape shape = Detail::ShapeOf(value.type(), m_path);
 		switch (shape.kind)
 		{
 			case Kind::Bool:
@@ -269,7 +269,7 @@ class Writer
 
 		// Elements that are maps or sequences of their own go one to a line; a list of numbers,
 		// names or vectors goes on one, as the scene format writes a vector.
-		const Kind kind = Detail::ShapeOf(elements.value_type(), m_path.Text()).kind;
+		const Kind kind = Detail::ShapeOf(elements.value_type(), m_path).kind;
 		const bool nested = kind == Kind::Class || kind == Kind::Sequence || kind == Kind::Map;
 		m_emitter << (nested ? YAML::Block : YAML::Flow) << YAML::BeginSeq;
 		std::size_t index = 0;
@@ -285,7 +285,7 @@ class Writer
 	void Map(const entt::meta_any &value)
 	{
 		m_emitter << YAML::BeginMap;
-		for (const Detail::MapEntry &entry : Detail::MapEntries(value, m_path.Text()))
+		for (const Detail::MapEntry &entry : Detail::MapEntries(value, m_path))
 		{
 			const auto scope = m_path.Field(entry.text);
 			m_emitter << YAML::Key;
@@ -547,7 +547,7 @@ class Reader
 
 	void Value(entt::meta_any &value, const YAML::Node &node)
 	{
-		const Shape shape = Detail::ShapeOf(value.type(), m_path.Text());
+		const Shape shape = Detail::ShapeOf(value.type(), m_path);
 		switch (shape.kind)
 		{
 			case Kind::Bool:
@@ -735,7 +735,7 @@ class Reader
 		if (!node.IsMap())
 			Fail(node, std::format("expected a mapping, found {}", Describe(node)));
 		entt::meta_associative_container entries = value.as_associative_container();
-		Detail::CheckMap(entries, m_path.Text());
+		Detail::CheckMap(entries, m_path);
 		entries.clear();
 		for (const auto &entry : node)
 		{

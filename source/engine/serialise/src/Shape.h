@@ -14,6 +14,8 @@
 // path that names a value in an error.
 namespace Jettison::Serialise::Detail
 {
+class Path;
+
 enum class Kind : std::uint8_t
 {
 	Bool,
@@ -56,10 +58,10 @@ struct MapEntry
 // The entries of a Map value in the order of their keys' text, the order both archives write: an
 // unordered map's own order would write the same contents differently. Throws UnsupportedTypeError
 // for a set, which has no values, or a key that is neither a string nor a registered enumeration.
-std::vector<MapEntry> MapEntries(const entt::meta_any &map, std::string_view path);
+std::vector<MapEntry> MapEntries(const entt::meta_any &map, const Path &path);
 
 // The same check, for a map about to be read into.
-void CheckMap(const entt::meta_associative_container &entries, std::string_view path);
+void CheckMap(const entt::meta_associative_container &entries, const Path &path);
 
 // The key a text names in a map of the entries' key type, or an empty any for a name that is no
 // enumerator.
@@ -73,7 +75,7 @@ bool IsEmptyOptional(const entt::meta_any &value);
 
 // The shape of a type, or UnsupportedTypeError naming the path. The type of a Class shape is
 // registered with Reflect.
-Shape ShapeOf(const entt::meta_type &type, std::string_view path);
+Shape ShapeOf(const entt::meta_type &type, const Path &path);
 
 // The widest leaf: four components of eight bytes, a glm::dvec4.
 inline constexpr std::size_t kMaxLeafBytes = 32;
@@ -82,26 +84,24 @@ inline constexpr std::size_t kMaxLeafBytes = 32;
 class Path
 {
   public:
-	explicit Path(std::string_view root) : m_text{root}
+	explicit Path(std::string_view root) : m_root{root}
 	{
 	}
 
-	std::string_view Text() const
-	{
-		return m_text;
-	}
+	// Built when an error wants it, not as the archive descends.
+	std::string Text() const;
 
-	// Appends ".name" or "[index]" for the life of the returned scope.
+	// Appends ".name" or "[index]" for the life of the returned scope. The name outlives the scope.
 	class Scope
 	{
 	  public:
-		Scope(Path &path, std::size_t length) : m_path{path}, m_length{length}
+		explicit Scope(Path &path) : m_path{path}
 		{
 		}
 
 		~Scope()
 		{
-			m_path.m_text.resize(m_length);
+			m_path.m_segments.pop_back();
 		}
 
 		Scope(const Scope &) = delete;
@@ -110,15 +110,30 @@ class Path
 
 	  private:
 		Path &m_path;
-		std::size_t m_length;
 	};
 
-	[[nodiscard]] Scope Field(std::string_view name);
+	[[nodiscard]] Scope Field(std::string_view name)
+	{
+		m_segments.push_back({name, 0, false});
+		return Scope{*this};
+	}
 
-	[[nodiscard]] Scope Element(std::size_t index);
+	[[nodiscard]] Scope Element(std::size_t index)
+	{
+		m_segments.push_back({{}, index, true});
+		return Scope{*this};
+	}
 
   private:
-	std::string m_text;
+	struct Segment
+	{
+		std::string_view name;
+		std::size_t index;
+		bool element;
+	};
+
+	std::string m_root;
+	std::vector<Segment> m_segments;
 };
 
 // Throws UnsupportedTypeError unless type is a class registered with Reflect, which is what an

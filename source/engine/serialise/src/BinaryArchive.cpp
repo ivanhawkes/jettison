@@ -91,26 +91,28 @@ class Writer
 
 	void Class(const entt::meta_any &value)
 	{
-		// An empty optional is left out, as a field the data does not name.
-		std::vector<std::pair<entt::meta_data, entt::meta_any>> fields;
+		// Each field is written from where it lies. An empty optional is left out, as a field the
+		// data does not name, so the count is patched in once it is known, as each length is.
+		const void *object = value.base().data();
+		const std::size_t countAt = m_payload.size();
+		Unsigned(m_payload, 0, 4);
+		std::uint32_t count = 0;
 		for (const entt::meta_data &field : Reflect::Fields(value.type(), Attribute::Saved))
-			if (entt::meta_any member = field.get(value); !Detail::IsEmptyOptional(member))
-				fields.emplace_back(field, std::move(member));
-		Unsigned(m_payload, Count(fields.size()), 4);
-		for (const auto &[field, member] : fields)
 		{
 			const auto scope = m_path.Field(field.name());
+			const void *address = Reflect::AddressOf(field, const_cast<void *>(object));
+			const entt::meta_any member = field.type().from_void(address);
+			const Shape shape = Detail::ShapeOf(member.type(), m_path);
+			if (shape.kind == Kind::Optional && !shape.optional->hasValue(member))
+				continue;
+			++count;
 			Unsigned(m_payload, Intern(field.name()), 4);
-
-			// The length is patched in once the value is written.
 			const std::size_t lengthAt = m_payload.size();
 			Unsigned(m_payload, 0, 4);
-			Value(member);
-			const std::size_t length = m_payload.size() - lengthAt - 4;
-			std::array<std::byte, 4> bytes{};
-			Store(bytes.data(), Count(length), 4);
-			std::ranges::copy(bytes, m_payload.begin() + static_cast<std::ptrdiff_t>(lengthAt));
+			Value(member, shape);
+			Store(m_payload.data() + lengthAt, Count(m_payload.size() - lengthAt - 4), 4);
 		}
+		Store(m_payload.data() + countAt, count, 4);
 	}
 
   private:
@@ -170,10 +172,12 @@ class Writer
 	// copied: a caller's name need not outlive the writer.
 	std::uint32_t Intern(std::string_view name)
 	{
-		const auto [found, added] = m_indices.try_emplace(std::string{name}, Count(m_names.size()));
-		if (added)
-			m_names.emplace_back(name);
-		return found->second;
+		if (const auto found = m_indices.find(name); found != m_indices.end())
+			return found->second;
+		const std::uint32_t index = Count(m_names.size());
+		m_indices.emplace(std::string{name}, index);
+		m_names.emplace_back(name);
+		return index;
 	}
 
 
@@ -192,7 +196,12 @@ class Writer
 
 	void Value(const entt::meta_any &value)
 	{
-		const Shape shape = Detail::ShapeOf(value.type(), m_path.Text());
+		Value(value, Detail::ShapeOf(value.type(), m_path));
+	}
+
+
+	void Value(const entt::meta_any &value, const Shape &shape)
+	{
 		switch (shape.kind)
 		{
 			case Kind::Bool:
@@ -229,17 +238,22 @@ class Writer
 				// begin() is not const on a container, even one over a const value.
 				entt::meta_sequence_container elements = value.as_sequence_container();
 				Unsigned(m_payload, Count(elements.size()), 4);
+				if (elements.size() == 0)
+					return;
+
+				// One shape for every element.
+				const Shape each = Detail::ShapeOf(elements.value_type(), m_path);
 				std::size_t index = 0;
 				for (const entt::meta_any element : elements)
 				{
 					const auto scope = m_path.Element(index++);
-					Value(element);
+					Value(element, each);
 				}
 				return;
 			}
 			case Kind::Map:
 			{
-				const std::vector<Detail::MapEntry> entries = Detail::MapEntries(value, m_path.Text());
+				const std::vector<Detail::MapEntry> entries = Detail::MapEntries(value, m_path);
 				Unsigned(m_payload, Count(entries.size()), 4);
 				for (const Detail::MapEntry &entry : entries)
 				{
@@ -260,9 +274,20 @@ class Writer
 	}
 
   private:
+	// Finds a name by its view, making no string.
+	struct NameHash
+	{
+		using is_transparent = void;
+
+		std::size_t operator()(std::string_view text) const
+		{
+			return std::hash<std::string_view>{}(text);
+		}
+	};
+
 	std::vector<std::byte> m_payload;
 	std::vector<std::string> m_names;
-	std::unordered_map<std::string, std::uint32_t> m_indices;
+	std::unordered_map<std::string, std::uint32_t, NameHash, std::equal_to<>> m_indices;
 	Path m_path;
 };
 
@@ -346,6 +371,7 @@ class Reader
 	void Class(entt::meta_any &value)
 	{
 		const std::uint32_t count = Count();
+		void *object = Mutable(value);
 		std::vector<std::string_view> seen;
 		for (std::uint32_t index = 0; index < count; ++index)
 		{
@@ -362,7 +388,10 @@ class Reader
 			if (length > m_bytes.size() - m_offset)
 				Fail(std::format("the field holds {} bytes, past the end of the data", length));
 			const std::size_t start = m_offset;
-			entt::meta_any member = field.get(value);
+			entt::meta_any member = field.type().from_void(Reflect::AddressOf(field, object));
+			if (!member)
+				throw UnsupportedTypeError{
+				    std::format("BinaryArchive: {}: the field could not be set", m_path.Text())};
 			Value(member);
 
 			// The length catches a field whose type changed size, which would otherwise shift
@@ -371,9 +400,6 @@ class Reader
 				Fail(
 				    std::format(
 				        "the field holds {} bytes, and its type reads {}", length, m_offset - start));
-			if (!field.set(value, std::move(member)))
-				throw UnsupportedTypeError{
-				    std::format("BinaryArchive: {}: the field could not be set", m_path.Text())};
 		}
 	}
 
@@ -438,9 +464,23 @@ class Reader
 	}
 
 
+	// The object a value holds or refers to, or null for one that may not be written.
+	static void *Mutable(const entt::meta_any &value)
+	{
+		return value.base().policy() == entt::any_policy::cref
+		           ? nullptr
+		           : const_cast<void *>(value.base().data());
+	}
+
+
 	void Value(entt::meta_any &value)
 	{
-		const Shape shape = Detail::ShapeOf(value.type(), m_path.Text());
+		Value(value, Detail::ShapeOf(value.type(), m_path));
+	}
+
+
+	void Value(entt::meta_any &value, const Shape &shape)
+	{
 		switch (shape.kind)
 		{
 			case Kind::Bool:
@@ -448,7 +488,11 @@ class Reader
 			case Kind::Unsigned:
 			case Kind::Float:
 			{
-				alignas(8) std::array<std::byte, Detail::kMaxLeafBytes> components{};
+				// A leaf is exactly its components (Shape.cpp, Leaf), so they are stored where it lies.
+				auto *components = static_cast<std::byte *>(Mutable(value));
+				if (components == nullptr)
+					throw UnsupportedTypeError{std::format(
+					    "BinaryArchive: {}: the value could not be assigned", m_path.Text())};
 				for (std::uint8_t index = 0; index < shape.count; ++index)
 				{
 					const std::uint64_t bits = Unsigned(shape.width);
@@ -456,9 +500,8 @@ class Reader
 					// Any other byte in a bool is undefined behaviour once it is read as one.
 					if (shape.kind == Kind::Bool && bits > 1)
 						Fail(std::format("{} is not a bool", bits));
-					StoreBits(components.data() + std::size_t{index} * shape.width, bits, shape.width);
+					StoreBits(components + std::size_t{index} * shape.width, bits, shape.width);
 				}
-				Assign(value, shape.make(components.data()));
 				return;
 			}
 			case Kind::String:
@@ -499,21 +542,28 @@ class Reader
 					}
 					return;
 				}
+				if (count == 0)
+					return;
+
+				// One shape for every element, each read where the container put it.
+				const Shape each = Detail::ShapeOf(type, m_path);
+				const entt::meta_any fresh = type.construct();
 				for (std::uint32_t index = 0; index < count; ++index)
 				{
 					const auto scope = m_path.Element(index);
-					entt::meta_any element = type.construct();
-					Value(element);
-					if (!elements.insert(elements.end(), std::move(element)))
+					auto at = elements.insert(elements.end(), fresh);
+					entt::meta_any slot = at ? *at : entt::meta_any{};
+					if (!slot || slot.base().policy() != entt::any_policy::ref)
 						throw UnsupportedTypeError{std::format(
 						    "BinaryArchive: {}: the element could not be inserted", m_path.Text())};
+					Value(slot, each);
 				}
 				return;
 			}
 			case Kind::Map:
 			{
 				entt::meta_associative_container entries = value.as_associative_container();
-				Detail::CheckMap(entries, m_path.Text());
+				Detail::CheckMap(entries, m_path);
 				entries.clear();
 				const std::uint32_t count = Count();
 				for (std::uint32_t index = 0; index < count; ++index)

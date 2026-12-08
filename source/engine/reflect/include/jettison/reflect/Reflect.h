@@ -116,8 +116,8 @@ struct OptionalTraits
 const OptionalTraits *FindOptional(const entt::meta_type &type);
 
 // Where a field is in an object of its type: what a reader needs to walk an object in place rather
-// than copy each field out and back, as the archives do. The UI's data models read the presentation's
-// copy of a snapshot through it, every frame (ui/DataModel.h).
+// than copy each field out and back, as the binary archive does. The UI's data models read the
+// presentation's copy of a snapshot through it, every frame (ui/DataModel.h).
 struct FieldAddress
 {
 	void *(*address)(void *object);
