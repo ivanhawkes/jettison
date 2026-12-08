@@ -12,6 +12,8 @@ quiet step each carry a part for the clock.
 
 ### 1. [structure] [high] Simulation time is a running sum of steps, and it parts from the step count
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/time/src/Clock.cpp:64-69`, `SimClock::Advance`, and `:42-47`, `Restore`; the
   contract at `include/jettison/time/Clock.h:55-59` and `:78-80`; `source/engine/sim/src/SimWorld.cpp:257-263`
   (`FastForward`'s loop) and `:300` (the save); `sim/include/jettison/sim/SimWorld.h:157-161` (`lastBegan`).

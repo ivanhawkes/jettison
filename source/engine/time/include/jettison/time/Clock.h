@@ -49,13 +49,31 @@ class RealClock
 // not longer ones: the simulation's step stays the step its physics and AI were tuned for. The
 // accumulator's per-frame cap bounds how far that goes; past it, simulated time falls behind the
 // requested rate and the accumulator counts what it dropped.
+//
+// The time is the count of steps times the step, rounded once whatever the world's age: a running sum
+// of them drifts, half a second in a year of 1/60 s steps.
 class SimClock
 {
   public:
-	// Simulation seconds since the start of the game.
+	// The step must be positive and finite.
+	explicit SimClock(double fixedStep);
+
+	double FixedStep() const
+	{
+		return m_fixedStep;
+	}
+
+	// The simulation seconds at which the step begins, since the start of the game. The step being run
+	// ends at TimeAt(Step() + 1), to the bit the next one's Now() reads, which Now() + FixedStep() is
+	// not.
+	double TimeAt(std::uint64_t step) const
+	{
+		return static_cast<double>(step) * m_fixedStep;
+	}
+
 	double Now() const
 	{
-		return m_now;
+		return TimeAt(m_step);
 	}
 
 	std::uint64_t Step() const
@@ -75,9 +93,8 @@ class SimClock
 
 	void SetPaused(bool paused);
 
-	// Where a loaded save left the clock: its step and its time, the time as the bits that were
-	// saved, since the sum of the steps that made it is not step * fixedStep in floating point.
-	void Restore(std::uint64_t step, double now);
+	// Where a loaded save left the clock.
+	void Restore(std::uint64_t step);
 
 	// 1 is real time. Must be positive and finite; pausing is SetPaused, not a factor of 0. Refused
 	// near platforms and other vehicles by the game, not here.
@@ -87,12 +104,12 @@ class SimClock
 	// the compression factor otherwise.
 	double ScaledDelta(double realSeconds) const;
 
-	// One fixed step forward. Called by the accumulator's owner once per step it hands out. Not
-	// refused while paused, so a debugger can single-step a paused simulation.
-	void Advance(double fixedStep);
+	// Steps forward. Called by the accumulator's owner once per step it hands out. Not refused while
+	// paused, so a debugger can single-step a paused simulation.
+	void Advance(std::uint64_t steps = 1);
 
   private:
-	double m_now{0.0};
+	double m_fixedStep;
 	std::uint64_t m_step{0};
 	bool m_paused{false};
 	double m_compression{1.0};

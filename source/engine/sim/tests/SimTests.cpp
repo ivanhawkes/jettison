@@ -383,7 +383,7 @@ TEST_CASE("Sim: the same seed and command stream give the same state, in every b
 	// to the simulation's results or to the save layout, and either is a decision, not drift. The
 	// layout last changed in the space extraction's slice 7 (version 5, the engine's saved names in
 	// neutral words), which moved it by the version's byte alone.
-	CHECK(first.StateHash() == 0x2e0a15d18e042773ull);
+	CHECK(first.StateHash() == 0x64173a512947cbf3ull);
 
 	Sim::SimWorld reseeded{kStep, kSeed + 1};
 	Populate(reseeded);

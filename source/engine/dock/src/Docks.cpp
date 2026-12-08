@@ -470,7 +470,7 @@ void Docks::Step(Sim::SimWorld &world)
 	entt::registry &registry = world.Registry();
 
 	// Physics has placed everything where it is as the step ends.
-	const double time = world.Clock().Now() + world.FixedStep();
+	const double time = world.Clock().TimeAt(world.Clock().Step() + 1);
 	const std::uint64_t step = world.Clock().Step();
 
 	// 1. What can no longer be held: a berth whose vehicle has gone or holds it no more, and a

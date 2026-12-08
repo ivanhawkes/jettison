@@ -273,7 +273,7 @@ TEST_CASE(
 	// classes and ranks, gave the hash before. Pinned again when saves stopped holding Jolt's state,
 	// for the saved bytes alone: with layout 5, Jolt's version and its state written back, it hashes as
 	// before.
-	CHECK(first == 0x533dc5a33bdd6d31ull);
+	CHECK(first == 0x5618f1d155f5754dull);
 
 	Approach loaded;
 	loaded.world.Load(*save);

@@ -60,13 +60,13 @@ TEST_CASE("FixedStep: a delta too large for an int is still capped")
 
 TEST_CASE("FixedStep: the simulation clock's compression runs more steps, not longer ones")
 {
-	SimClock clock;
+	SimClock clock{kStep};
 	clock.SetCompression(4.0);
 	FixedStepAccumulator accumulator{kStep};
 	const int steps = accumulator.Accumulate(clock.ScaledDelta(kStep));
 	CHECK(steps == 4);
 	for (int i = 0; i < steps; ++i)
-		clock.Advance(accumulator.FixedStep());
+		clock.Advance();
 	CHECK(clock.Step() == 4);
 	CHECK(clock.Now() == doctest::Approx(4.0 * kStep));
 }

@@ -620,7 +620,7 @@ TEST_CASE("Steering: the same start gives the same flight, and a save part-way c
 	// 0xcae5d971cee21f0c; and for J09's corridor likewise, unsaved hashing to 0x160522fb8e1f5cf2.
 	// Pinned again when saves stopped holding Jolt's state, for the saved bytes alone: with layout 5,
 	// Jolt's version and its state written back, it hashes as before.
-	CHECK(first == 0x16d9367c24424089ull);
+	CHECK(first == 0xd595aca13a5c168dull);
 
 	// A load makes each ship's body again from its record, so the world steps on near the one saved,
 	// not to its bits: a picometre out over the 25 s after it (measured).

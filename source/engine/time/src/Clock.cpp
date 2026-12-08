@@ -33,17 +33,21 @@ RealClock::Duration RealClock::Elapsed() const
 }
 
 
+SimClock::SimClock(double fixedStep) : m_fixedStep{fixedStep}
+{
+	JETTISON_VERIFY(std::isfinite(fixedStep) && fixedStep > 0.0);
+}
+
+
 void SimClock::SetPaused(bool paused)
 {
 	m_paused = paused;
 }
 
 
-void SimClock::Restore(std::uint64_t step, double now)
+void SimClock::Restore(std::uint64_t step)
 {
-	JETTISON_VERIFY(std::isfinite(now) && now >= 0.0);
 	m_step = step;
-	m_now = now;
 }
 
 
@@ -61,10 +65,8 @@ double SimClock::ScaledDelta(double realSeconds) const
 }
 
 
-void SimClock::Advance(double fixedStep)
+void SimClock::Advance(std::uint64_t steps)
 {
-	JETTISON_ASSERT(fixedStep > 0.0);
-	m_now += fixedStep;
-	++m_step;
+	m_step += steps;
 }
 } // namespace Jettison::Time

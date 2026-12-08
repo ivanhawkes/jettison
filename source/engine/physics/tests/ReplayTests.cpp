@@ -419,7 +419,7 @@ TEST_CASE("Physics replay: bodies collide, and the same commands give the same s
 	// world's version 4 and the dropped storages put back, it hashes as before. Pinned again when saves
 	// stopped holding Jolt's state, for the saved bytes alone: with layout 5, Jolt's version and its
 	// state written back, it hashes as before.
-	CHECK(first.StateHash() == 0xd7aaad927b7a8761ull);
+	CHECK(first.StateHash() == 0xae7edfaeb238f587ull);
 }
 
 

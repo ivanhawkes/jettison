@@ -155,9 +155,9 @@ struct Quiet
 	std::function<std::uint64_t(const SimWorld &)> next;
 
 	// Puts what the system writes where the steps passed over (passed of them) would have left it, the
-	// clock already at the end of them; lastBegan is the time the last of them began at, since the
-	// clock's time is a sum of steps, not a product. Run in the order the step runs the systems in.
-	// Empty for a system that writes nothing in the steps it may be passed over in.
+	// clock already at the end of them; lastBegan is the time the last of them began at. Run in the
+	// order the step runs the systems in. Empty for a system that writes nothing in the steps it may be
+	// passed over in.
 	std::function<void(SimWorld &, std::uint64_t passed, double lastBegan)> skip{};
 };
 
@@ -363,7 +363,7 @@ class SimWorld
 
 	double FixedStep() const
 	{
-		return m_fixedStep;
+		return m_clock.FixedStep();
 	}
 
 	Math::Random &Random();
@@ -456,7 +456,6 @@ class SimWorld
 	// registration.
 	const std::vector<const Quiet *> &QuietInOrder();
 
-	double m_fixedStep;
 	entt::registry m_registry;
 	CommandQueue m_commands;
 	Time::SimClock m_clock;

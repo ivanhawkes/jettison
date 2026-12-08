@@ -414,8 +414,8 @@ class PhysicsWorld final : public Sim::WorldService
 
 	explicit PhysicsWorld(const PhysicsSettings &settings);
 
-	// The step from simSeconds to simSeconds + fixedStep.
-	void Step(entt::registry &registry, double simSeconds, double fixedStep);
+	// The step from simSeconds to stepEnd, fixedStep long to the last bit of the two.
+	void Step(entt::registry &registry, double simSeconds, double stepEnd, double fixedStep);
 
 	// The step physics has to run in next (Sim::Quiet): the one about to begin, unless it has rested
 	// for two (nothing dynamic, nothing awake, no body made or removed) and the registry asks for no

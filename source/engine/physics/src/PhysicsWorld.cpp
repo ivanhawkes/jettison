@@ -1094,7 +1094,10 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	         .Writing<Sim::Transform, Velocity, CharacterState>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
-	     { physics.Step(registry, world.Clock().Now(), fixedStep); }},
+	     {
+		     const Time::SimClock &clock = world.Clock();
+		     physics.Step(registry, clock.Now(), clock.TimeAt(clock.Step() + 1), fixedStep);
+	     }},
 	    {.next = [&physics](const Sim::SimWorld &target)
 	     { return physics.QuietFrom(target.Registry(), target.Clock().Step(), target.Clock().Now()); },
 	     .skip = [&physics](Sim::SimWorld &target, std::uint64_t /*passed*/, double lastBegan)
@@ -1440,11 +1443,10 @@ std::vector<entt::entity> PhysicsWorld::OverlapSphere(
 }
 
 
-void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double fixedStep)
+void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double stepEnd, double fixedStep)
 {
 	JETTISON_PROFILE_ZONE("Physics::Step");
 	Impl &impl = *m_pImpl;
-	const double stepEnd = simSeconds + fixedStep;
 	impl.placedAt = stepEnd;
 
 	// 1. Where the rails put their entities as the step ends, every one found before any is moved.

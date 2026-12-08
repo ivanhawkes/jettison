@@ -108,7 +108,7 @@ void Portals::Arrive(Sim::SimWorld &world) const
 	const std::vector<entt::entity> arriving = Arriving<InPortal>(registry, world.Clock().Step() + 1);
 	if (arriving.empty())
 		return;
-	const double endsAt = world.Clock().Now() + world.FixedStep();
+	const double endsAt = world.Clock().TimeAt(world.Clock().Step() + 1);
 
 	// Every exit is placed before any arrival is made, so one the game does not have changes nothing.
 	std::vector<std::uint64_t> frames;

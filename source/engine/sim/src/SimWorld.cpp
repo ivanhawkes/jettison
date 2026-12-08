@@ -79,11 +79,13 @@ std::string_view Detail::ReflectedName(const entt::meta_type &type, std::string_
 }
 
 
-SimWorld::SimWorld(double fixedStep, std::uint64_t seed) : m_fixedStep{fixedStep}
+SimWorld::SimWorld(double fixedStep, std::uint64_t seed)
+    : m_clock{
+          std::isfinite(fixedStep) && fixedStep > 0.0
+              ? fixedStep
+              : throw std::invalid_argument{
+                    std::format("SimWorld: a fixed step of {} s is not a step", fixedStep)}}
 {
-	if (!std::isfinite(fixedStep) || fixedStep <= 0.0)
-		throw std::invalid_argument{
-		    std::format("SimWorld: a fixed step of {} s is not a step", fixedStep)};
 	m_registry.ctx().emplace<Math::Random>(seed);
 	m_registry.ctx().emplace<EventQueue>();
 }
@@ -231,8 +233,8 @@ void SimWorld::Step()
 		if (m_recording)
 			m_recorded.push_back({step, std::move(command)});
 	}
-	m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, m_fixedStep);
-	m_clock.Advance(m_fixedStep);
+	m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep());
+	m_clock.Advance();
 }
 
 
@@ -254,13 +256,8 @@ std::uint64_t SimWorld::FastForward(std::uint64_t until)
 		return 1;
 	}
 
-	// The clock's time is the sum of the steps, as stepping makes it.
-	double lastBegan = m_clock.Now();
-	for (std::uint64_t step = from; step < to; ++step)
-	{
-		lastBegan = m_clock.Now();
-		m_clock.Advance(m_fixedStep);
-	}
+	m_clock.Advance(to - from);
+	const double lastBegan = m_clock.TimeAt(to - 1);
 	for (const Quiet *quiet : QuietInOrder())
 		if (quiet && quiet->skip)
 			quiet->skip(*this, to - from, lastBegan);
@@ -297,7 +294,7 @@ std::vector<std::byte> SimWorld::Save() const
 		writer.WriteUnsigned(component.migrations.Current().version, 4);
 	}
 	writer.Write(m_clock.Step());
-	writer.Write(m_clock.Now());
+	writer.Write(m_clock.FixedStep());
 	const Math::RandomState random = m_registry.ctx().get<Math::Random>().State();
 	writer.Write(random.state);
 	writer.Write(random.increment);
@@ -355,14 +352,17 @@ void SimWorld::Load(std::span<const std::byte> save)
 		versions.emplace_back(name, version);
 	}
 	std::uint64_t step = 0;
-	double now = 0.0;
+	double fixedStep = 0.0;
 	Math::RandomState random;
 	reader.Read(step);
-	reader.Read(now);
+	reader.Read(fixedStep);
 	reader.Read(random.state);
 	reader.Read(random.increment);
-	if (!std::isfinite(now) || now < 0.0)
-		reader.Fail(std::format("the time {} is not a simulation time", now));
+	if (fixedStep != FixedStep())
+		reader.Fail(
+		    std::format(
+		        "the save's steps are {} s and this world's {} s, so its time would move", fixedStep,
+		        FixedStep()));
 
 	std::vector<entt::meta_any> pending;
 	const auto commandCount = static_cast<std::uint32_t>(reader.ReadUnsigned(4));
@@ -415,7 +415,7 @@ void SimWorld::Load(std::span<const std::byte> save)
 		auto &commit = commits[static_cast<std::size_t>(service - m_services.begin())];
 		if (commit)
 			reader.Fail(std::format("the save holds service '{}' twice", name));
-		commit = service->service->Load(reader, registry, pending, now);
+		commit = service->service->Load(reader, registry, pending, m_clock.TimeAt(step));
 		if (!commit)
 			reader.Fail(std::format("service '{}' read its state and gave nothing to commit", name));
 	}
@@ -431,7 +431,7 @@ void SimWorld::Load(std::span<const std::byte> save)
 	// The events raised so far belong to the state being replaced.
 	registry.ctx().emplace<EventQueue>();
 	m_registry = std::move(registry);
-	m_clock.Restore(step, now);
+	m_clock.Restore(step);
 	m_commands = CommandQueue{};
 	for (entt::meta_any &command : pending)
 		m_commands.Push(std::move(command));

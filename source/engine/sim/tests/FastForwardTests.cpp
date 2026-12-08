@@ -98,10 +98,12 @@ void Populate(Sim::SimWorld &world, const std::vector<std::uint64_t> &alarms, bo
 	     Ecs::TickPhase::Simulation,
 	     Ecs::Access::Of<>().Writing<Face>(),
 	     {"alarm"},
-	     [&world](entt::registry &registry, double fixedStep)
+	     [&world](entt::registry &registry, double)
 	     {
 		     for (const auto [entity, face] : registry.view<Face>().each())
-			     face = {world.Clock().Now(), world.Clock().Now() + fixedStep, face.steps + 1};
+			     face = {
+			         world.Clock().Now(), world.Clock().TimeAt(world.Clock().Step() + 1),
+			         face.steps + 1};
 	     }},
 	    {[](const Sim::SimWorld &) { return kNever; },
 	     [](Sim::SimWorld &target, std::uint64_t passed, double lastBegan)

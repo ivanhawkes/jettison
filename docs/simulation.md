@@ -56,7 +56,9 @@ flowchart LR
     Events -- "events, each frame" --> Scene
 ```
 
-The world advances only in steps, on simulation time, and never reads the wall clock. Commands go in
+The world advances only in steps, on simulation time, and never reads the wall clock. The time is the count
+of steps times the fixed step (`Time::SimClock`), so it does not drift as the world ages, and a save loads
+only in a world of the same step. Commands go in
 through `SimWorld::Commands()`, the seam for replays, automated tests and networking. Presentation
 never holds a reference into the world's registry: the UI's data models and the scene's
 [proxies](glossary.md#proxy) read snapshots ([scenes](scene.md), [UI](ui.md)).
@@ -240,8 +242,7 @@ Each system may be registered with a `Sim::Quiet`:
 - `next(world)` gives the first step the system has to run in, given the world as the last step left
   it and no command applied. It changes nothing.
 - `skip(world, passed, lastBegan)` puts what the system writes where the passed steps would have
-  left it. The clock is already at their end; `lastBegan` is when the last of them began, since the
-  clock's time is a sum of steps, not a product. It is empty for a system that writes nothing when
+  left it. The clock is already at their end; `lastBegan` is when the last of them began. It is empty for a system that writes nothing when
   quiet.
 
 A system registered without a `next` runs every step, so no step is passed over while it is

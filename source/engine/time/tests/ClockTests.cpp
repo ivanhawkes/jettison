@@ -43,7 +43,7 @@ TEST_CASE("RealClock: elapsed time is unclamped and does not go backwards")
 
 TEST_CASE("SimClock: a new clock is at zero, running, in real time")
 {
-	const SimClock clock;
+	const SimClock clock{1.0 / 60.0};
 	CHECK(clock.Now() == 0.0);
 	CHECK(clock.Step() == 0);
 	CHECK_FALSE(clock.Paused());
@@ -53,9 +53,9 @@ TEST_CASE("SimClock: a new clock is at zero, running, in real time")
 
 TEST_CASE("SimClock: each step advances time by the step and counts it")
 {
-	SimClock clock;
+	SimClock clock{1.0 / 60.0};
 	for (int i = 0; i < 60; ++i)
-		clock.Advance(1.0 / 60.0);
+		clock.Advance();
 	CHECK(clock.Step() == 60);
 	CHECK(clock.Now() == doctest::Approx(1.0));
 }
@@ -63,7 +63,7 @@ TEST_CASE("SimClock: each step advances time by the step and counts it")
 
 TEST_CASE("SimClock: pausing stops the scaled delta, and compression multiplies it")
 {
-	SimClock clock;
+	SimClock clock{1.0 / 60.0};
 	CHECK(clock.ScaledDelta(0.5) == 0.5);
 	clock.SetCompression(4.0);
 	CHECK(clock.ScaledDelta(0.5) == 2.0);
@@ -79,26 +79,28 @@ TEST_CASE("SimClock: pausing stops the scaled delta, and compression multiplies 
 
 TEST_CASE("SimClock: a paused clock can still be single-stepped")
 {
-	SimClock clock;
+	SimClock clock{0.25};
 	clock.SetPaused(true);
-	clock.Advance(0.25);
+	clock.Advance();
 	CHECK(clock.Step() == 1);
 	CHECK(clock.Now() == 0.25);
 }
 
 
-TEST_CASE("SimClock: a restored clock carries on from the step and time it was given")
+TEST_CASE("SimClock: the time is the steps times the step, however they were counted")
 {
-	SimClock clock;
-	for (int step = 0; step < 7; ++step)
-		clock.Advance(0.1);
-	SimClock restored;
-	restored.Restore(clock.Step(), clock.Now());
-	clock.Advance(0.1);
-	restored.Advance(0.1);
-	CHECK(restored.Step() == clock.Step());
+	constexpr std::uint64_t kYear = 60ULL * 86'400 * 365;
+	SimClock stepped{0.1};
+	for (int step = 0; step < 8; ++step)
+		stepped.Advance();
 
-	// Bit for bit: eight additions of 0.1 are not 0.8.
-	CHECK(restored.Now() == clock.Now());
-	CHECK(restored.Now() != 0.8);
+	// Eight additions of 0.1 are not 0.8.
+	CHECK(stepped.Now() == 0.8);
+	SimClock passed{0.1};
+	passed.Advance(7);
+	CHECK(passed.TimeAt(passed.Step() + 1) == stepped.Now());
+	SimClock restored{1.0 / 60.0};
+	restored.Restore(kYear);
+	CHECK(restored.Step() == kYear);
+	CHECK(restored.Now() == 86'400.0 * 365);
 }
