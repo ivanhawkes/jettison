@@ -48,6 +48,7 @@ its limits and the backlog items that would lift them.
 | [Game integration](game-integration.md) | How the engine serves Manifest: the capability map, provisioning a capability, the boundary's checks |
 | [Samples and test consumers](sample-game.md) | The engine's own consumers: the ground sample, the test content and the consumer project |
 | [Coding standards](coding-standards.md) | Naming, comments, ownership, errors, determinism, dependencies, testing and commits |
+| [Module reviews](reviews/README.md) | What the weekly review of each module found, and suggests |
 | [Model policy](model-policy.md) | Which model and effort a task or a review gets, reviews in stages, and what each round cost |
 | [Build and gates](build-and-gates.md) | Dependencies, building, presets and options, consuming the engine, the gate, tidy, sanitisers, the smoke test, reference frames, the benchmark, profiling, cross-review and CI |
 

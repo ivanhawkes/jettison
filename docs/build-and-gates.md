@@ -1009,6 +1009,29 @@ prompt is `scripts/cross-review-prompt.md`. A Discord webhook in `JETTISON_REVIE
 discarded one too, adds its model, effort, tokens, verdict and number of findings to one ledger for
 every worktree, `~/.local/share/jettison/review-usage.tsv` (`JETTISON_REVIEW_USAGE` names another) ([measuring it](model-policy.md#measuring-it)).
 
+### The module review
+
+Every week, on the user's word ("run the module review"), Claude's Fable model reviews the code itself, not a
+change: each module in turn, the leaves of the dependency tree first, Jettison's and then Manifest's. It looks
+for what would make the core code stronger, simpler and better built, not for niggles or ways to break it with
+bad input (the user's, 2026-12-08). It suggests; the fixes are chosen afterwards.
+
+1. `scripts/module-review.py` lists the modules due: those never reviewed, and those changed since the commit
+   their record names. `--all` lists every one, and `--repo ../manifest` Manifest's.
+2. In a lane at `feature-base`, for each module in the list's order, one at a time, the session starts a
+   `general-purpose` agent on `fable` at high effort (medium to save the week's tokens), told the repository's
+   root, the module and its path, and to follow `scripts/module-review-prompt.md`. A module past some 8,000
+   lines is given in parts, by directory, to one record.
+3. The agent writes `docs/reviews/<module>.md`. The session checks that nothing else in the tree changed, and
+   commits it.
+4. It goes on until no module is due, the week's tokens run out or the user says stop. The records say where it
+   stopped, so asking again carries on from there.
+
+```bash
+./scripts/module-review.py                        # what is due, in order
+./scripts/module-review.py --repo ../manifest     # Manifest's
+```
+
 ### Reviews by the local model
 
 A review by the local model is run area by area with `scripts/pi-review.sh`, by the author, not
