@@ -69,14 +69,16 @@ template <typename... Args> struct LogFormat
 bool IsLogEnabled(Severity severity) noexcept;
 
 // Delivers an already formatted message. Log formats and calls this; the assertion report calls
-// it directly.
+// it directly. Nothing a sink or a callback does reaches the caller: a file that cannot be written (a
+// full disk) is dropped with a warning to the rest, and a callback that throws is passed over.
 void LogMessage(
     Severity severity, const Category &category, std::string_view message,
-    const std::source_location &location);
+    const std::source_location &location) noexcept;
 
 // Log(Severity::Info, kRender, "swapchain {}x{}", width, height). The arguments are formatted
 // only when the severity is enabled. A runtime string is logged as Log(severity, category, "{}",
-// text): the format must be a constant, which is what lets std::format check it.
+// text): the format must be a constant, which is what lets std::format check it. It throws only what
+// formatting the arguments does.
 template <typename... Args>
 void Log(
     Severity severity, const Category &category, LogFormat<std::type_identity_t<Args>...> format,

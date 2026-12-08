@@ -11,8 +11,10 @@
 #include <atomic>
 #include <cerrno>
 #include <ctime>
+#include <exception>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -171,6 +173,61 @@ State &GetState()
 } // namespace
 
 
+namespace
+{
+constexpr Category kLog{"log"};
+
+
+// Hands the message to the tail, which cannot fail and is what a crash report carries, then each sink
+// and each callback, one that throws costing the others nothing. A file that fails is dropped, since it
+// would fail at every line after: what it said, for the caller to report. The log's lock is held.
+std::optional<std::string> Deliver(
+    State &state, Severity severity, const Category &category, std::string_view message,
+    const std::source_location &location)
+{
+	const spdlog::details::log_msg record{
+	    spdlog::source_loc{
+	        location.file_name(), static_cast<int>(location.line()), location.function_name()},
+	    category.name, ToSpdlog(severity), message};
+	spdlog::memory_buf_t line;
+	state.tailFormatter->format(record, line);
+	state.tail.Append({line.data(), line.size()});
+
+	std::optional<std::string> failure;
+	std::erase_if(
+	    state.sinks,
+	    [&](const std::shared_ptr<spdlog::sinks::sink> &sink)
+	    {
+		    try
+		    {
+			    sink->log(record);
+			    if (severity >= Severity::Error)
+				    sink->flush();
+			    return false;
+		    }
+		    catch (const std::exception &error)
+		    {
+			    failure = error.what();
+
+			    // stderr's, always first, stays.
+			    return sink != state.sinks.front();
+		    }
+	    });
+	for (const auto &callback : state.callbacks)
+	{
+		try
+		{
+			callback.function(LogRecord{severity, category.name, message, location});
+		}
+		catch (...) // NOLINT(bugprone-empty-catch): reporting it would call it again.
+		{
+		}
+	}
+	return failure;
+}
+} // namespace
+
+
 bool IsLogEnabled(Severity severity) noexcept
 {
 	return severity >= GetState().minimum.load(std::memory_order_relaxed);
@@ -179,29 +236,24 @@ bool IsLogEnabled(Severity severity) noexcept
 
 void LogMessage(
     Severity severity, const Category &category, std::string_view message,
-    const std::source_location &location)
+    const std::source_location &location) noexcept
 {
 	State &state = GetState();
 	if (severity < state.minimum.load(std::memory_order_relaxed))
 		return;
 
-	const spdlog::details::log_msg record{
-	    spdlog::source_loc{
-	        location.file_name(), static_cast<int>(location.line()), location.function_name()},
-	    category.name, ToSpdlog(severity), message};
-
 	const std::scoped_lock lock{state.mutex};
-	for (const auto &sink : state.sinks)
+	try
 	{
-		sink->log(record);
-		if (severity >= Severity::Error)
-			sink->flush();
+		if (const std::optional<std::string> failure =
+		        Deliver(state, severity, category, message, location))
+			(void)Deliver(
+			    state, Severity::Warning, kLog, "the log file stopped taking writes: " + *failure,
+			    std::source_location::current());
 	}
-	spdlog::memory_buf_t line;
-	state.tailFormatter->format(record, line);
-	state.tail.Append({line.data(), line.size()});
-	for (const auto &callback : state.callbacks)
-		callback.function(LogRecord{severity, category.name, message, location});
+	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the line, so it is lost.
+	{
+	}
 }
 
 

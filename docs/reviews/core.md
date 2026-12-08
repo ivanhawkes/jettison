@@ -11,6 +11,8 @@ next.
 
 ### 1. [resilience] [high] A log call throws when its file cannot be written, and its callers do not expect it
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/core/src/Log.cpp:193-204`, `LogMessage`; the contract in
   `source/engine/core/include/jettison/core/Log.h:71-89` and `:118-121`.
 - **Now:** `LogMessage` calls spdlog's sinks itself, so nothing stands where `spdlog::logger` catches a

@@ -7,6 +7,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <unistd.h>
@@ -182,6 +183,46 @@ TEST_CASE("Log: a file that cannot be opened throws, and the sinks before it kee
 	Log(Severity::Debug, kTestLog, "still heard");
 	CHECK(capture.records.size() == 1);
 	ShutdownLogging();
+}
+
+
+TEST_CASE("Log: a file that stops taking writes is dropped and said once, and nothing is thrown")
+{
+	InitLogging(Severity::Trace, "/dev/full");
+	const Capture capture;
+	CHECK_NOTHROW(Log(Severity::Error, kTestLog, "the disk is full"));
+	CHECK_NOTHROW(Log(Severity::Error, kTestLog, "and still is"));
+	REQUIRE(capture.records.size() == 3);
+	CHECK(capture.records[0].message == "the disk is full");
+	CHECK(capture.records[1].severity == Severity::Warning);
+	CHECK(capture.records[1].message.starts_with("the log file stopped taking writes: "));
+	CHECK(capture.records[2].message == "and still is");
+	CHECK(LogTail().find("the disk is full") != std::string::npos);
+	ShutdownLogging();
+}
+
+
+TEST_CASE("Log: a callback that throws costs the others nothing")
+{
+	InitLogging(Severity::Trace);
+	const auto throwing =
+	    AddLogCallback([](const LogRecord &) { throw std::runtime_error{"a callback"}; });
+	const Capture capture;
+	CHECK_NOTHROW(Log(Severity::Info, kTestLog, "heard"));
+	CHECK(capture.records.size() == 1);
+	RemoveLogCallback(throwing);
+	ShutdownLogging();
+}
+
+
+TEST_CASE("Log: an error is in the file as soon as it is logged")
+{
+	const auto path = TemporaryPath("log/flushed.log");
+	InitLogging(Severity::Debug, path);
+	Log(Severity::Error, kTestLog, "flushed");
+	CHECK(ReadFile(path).find("[error] [test] flushed") != std::string::npos);
+	ShutdownLogging();
+	std::filesystem::remove_all(path.parent_path().parent_path());
 }
 
 

@@ -63,7 +63,9 @@ A call names a severity, a category and a `std::format` string:
 - **A category is not copied.** Its name must outlive the call, so modules declare one constant:
   `constexpr Core::Category kRender{"render"};`.
 
-Each message goes to every sink, then to the log tail, then to every callback, all under one lock.
+Each message goes to the log tail, then to every sink, then to every callback, all under one lock.
+None of them can throw into the code that logged: a file that cannot be written, on a full disk say, is
+dropped and the rest are told once, and a callback that throws is passed over.
 Messages at `Error` and above are flushed as they are written. The stderr line has the time of
 day, the severity in colour, the category and the message; the file line adds the date and the
 source location.
