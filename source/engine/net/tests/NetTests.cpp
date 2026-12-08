@@ -342,6 +342,48 @@ TEST_CASE("a client that pinned another server's key is refused before its crede
 }
 
 
+TEST_CASE("a host name is looked up without holding its caller, and one that is none closes the client")
+{
+	Fixture fixture;
+	ClientConfig named = fixture.Config();
+	named.address = "localhost";
+	Client client{named};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+
+	ClientConfig nowhere = fixture.Config();
+	nowhere.address = "nowhere.invalid";
+	const auto start = std::chrono::steady_clock::now();
+	Client lost{nowhere};
+	CHECK(std::chrono::steady_clock::now() - start < 500ms);
+
+	// As long as the machine's name servers take to say so.
+	std::vector<ClientEvent> events;
+	while (events.empty() && std::chrono::steady_clock::now() - start < 60s)
+		events = lost.Poll(100ms);
+	REQUIRE(events.size() == 1);
+	CHECK(events[0].type == ClientEvent::Type::Closed);
+	CHECK(events[0].reason == Reason::Unresolved);
+	CHECK(lost.Closed());
+}
+
+
+TEST_CASE("a client disconnected before it connects closes at its next poll")
+{
+	const Fixture fixture;
+	for (const char *pAddress : {"127.0.0.1", "localhost"})
+	{
+		ClientConfig config = fixture.Config();
+		config.address = pAddress;
+		Client client{config};
+		client.Disconnect();
+		const std::vector<ClientEvent> events = client.Poll();
+		REQUIRE(events.size() == 1);
+		CHECK(events[0].reason == Reason::Closed);
+		CHECK(client.Closed());
+	}
+}
+
+
 TEST_CASE("an admitted client exchanges messages and is sent its own snapshot at a bounded rate")
 {
 	ServerConfig config;

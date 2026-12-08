@@ -25,6 +25,7 @@ std::string_view ReasonName(Reason reason)
 		case Reason::Revoked: return "revoked";
 		case Reason::Shutdown: return "shutdown";
 		case Reason::KeyMismatch: return "key mismatch";
+		case Reason::Unresolved: return "host name did not resolve";
 	}
 	return "unknown reason";
 }

@@ -55,8 +55,9 @@ struct ClientEvent
 class Client
 {
   public:
-	// Throws std::invalid_argument for a server key that is not one, std::runtime_error when the
-	// address does not resolve.
+	// Throws std::invalid_argument for a server key that is not one, std::runtime_error when no socket
+	// can be opened. A host name is looked up on a thread of its own, since that can take the name
+	// servers' whole timeout: one that does not resolve closes the client as Unresolved.
 	explicit Client(ClientConfig config);
 
 	~Client();
@@ -79,7 +80,8 @@ class Client
 	// What this client has sent and received since it was made, its handshake included.
 	Traffic TotalTraffic() const;
 
-	// Closes the connection, sending what is queued first; the server sees Reason::Closed.
+	// Closes the connection, sending what is queued first; the server sees Reason::Closed. One not yet
+	// connected is given up, its Closed event the next Poll's.
 	void Disconnect();
 
   private:

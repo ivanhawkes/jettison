@@ -42,6 +42,7 @@ makes with the server's key, which the client pins, so a game may host on an ope
 | `Revoked` | The game closed the session because its credential was withdrawn. |
 | `Shutdown` | The game closed the session, or destroyed the server, because the server is stopping. |
 | `KeyMismatch` | The client's hello was not sealed to the server's key: it pinned another server's. The client also closes so when the server's proof, or its welcome, does not open: a server that does not hold the key it pinned. |
+| `Unresolved` | The client's alone, never sent: the server's host name did not resolve. The name is looked up on a thread of its own, so a silent name server never holds the game's frame. |
 
 ## How it works
 

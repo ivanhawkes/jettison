@@ -13,6 +13,8 @@ closes.
 
 ### 1. [resilience] [high] `Client`'s constructor blocks its caller while a host name resolves
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/net/src/Client.cpp:210-213`, `Client::Client`; the contract in
   `source/engine/net/include/jettison/net/Client.h:17-18` and `:58-60`. Manifest's
   `source/apps/client/src/ClientModel.cpp:536-559` (`Redial`) and `ServerPicker.cpp:78`.
@@ -41,6 +43,8 @@ closes.
   `docs/networking.md`, and in Manifest `Redials`, `Dial` and the reason's text.
 
 ### 2. [bug] [medium] `Client::Disconnect` before the transport connects leaves a client that never closes
+
+**Fixed 2026-12-09.**
 
 - **Where:** `source/engine/net/src/Client.cpp:312-316`, `Client::Disconnect`; the contract in
   `source/engine/net/include/jettison/net/Client.h:82-83`.

@@ -3,9 +3,13 @@
 #include <enet/enet.h>
 
 #include <algorithm>
+#include <condition_variable>
 #include <deque>
 #include <format>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 #include <jettison/core/Log.h>
@@ -17,6 +21,35 @@ namespace Jettison::Net
 namespace
 {
 constexpr Core::Category kNet{"net"};
+
+// A host name being looked up, shared with the thread that does it, which may outlive the client: a
+// lookup cannot be cancelled.
+struct Lookup
+{
+	std::mutex mutex;
+	std::condition_variable finished;
+	bool done{false};
+	std::optional<ENetAddress> address;
+};
+
+
+std::shared_ptr<Lookup> LookUp(const std::string &host, std::uint16_t port)
+{
+	auto pLookup = std::make_shared<Lookup>();
+	std::thread{[pLookup, host, port]
+	            {
+		            ENetAddress address{};
+		            const bool found = enet_address_set_host(&address, host.c_str()) == 0;
+		            address.port = port;
+		            const std::scoped_lock lock{pLookup->mutex};
+		            if (found)
+			            pLookup->address = address;
+		            pLookup->done = true;
+		            pLookup->finished.notify_one();
+	            }}
+	    .detach();
+	return pLookup;
+}
 } // namespace
 
 
@@ -38,11 +71,45 @@ struct Client::Impl
 	ENetHost *pHost = nullptr;
 	ENetPeer *pPeer = nullptr;
 	State state = State::Connecting;
+
+	// Set while the server's host name is looked up, before there is a peer.
+	std::shared_ptr<Lookup> pLookup;
+
+	// Disconnected before it connected: the next Poll closes it.
+	bool abandoned = false;
 	Traffic traffic;
 	Wire::Packer packer;
 
 	// The last views received, oldest first, by sequence: what a delta's baseline is found in.
 	std::deque<std::pair<Wire::SnapshotSequence, std::vector<std::byte>>> views;
+
+
+	bool Connect(const ENetAddress &address)
+	{
+		pPeer = enet_host_connect(pHost, &address, Wire::kChannelCount, 0);
+		if (pPeer == nullptr)
+			return false;
+		const auto timeout = static_cast<enet_uint32>(config.limits.timeout.count());
+		enet_peer_timeout(pPeer, 0, timeout, timeout);
+		return true;
+	}
+
+
+	// Waits up to wait for the host name, and connects once it is found. Whether the lookup is over.
+	bool Resolve(std::chrono::milliseconds wait, std::vector<ClientEvent> &events)
+	{
+		std::unique_lock lock{pLookup->mutex};
+		if (!pLookup->finished.wait_for(lock, wait, [this] { return pLookup->done; }))
+			return false;
+		const std::optional<ENetAddress> address = pLookup->address;
+		lock.unlock();
+		pLookup.reset();
+		if (!address)
+			Lose(Reason::Unresolved, events);
+		else if (!Connect(*address))
+			Lose(Reason::Closed, events);
+		return true;
+	}
 
 
 	void Offer(std::vector<ClientEvent> &events)
@@ -207,25 +274,21 @@ Client::Client(ClientConfig config) : m_pImpl{std::make_unique<Impl>()}
 	if (!serverKey)
 		throw std::invalid_argument("net: a server's public key is 64 hex characters");
 	m_pImpl->serverKey = *serverKey;
-	ENetAddress address{};
-	address.port = config.port;
-	if (enet_address_set_host(&address, config.address.c_str()) != 0)
-		throw std::runtime_error(std::format("net: '{}' does not resolve", config.address));
-
 	m_pImpl->pHost = enet_host_create(nullptr, 1, Wire::kChannelCount, 0, 0);
 	if (m_pImpl->pHost == nullptr)
 		throw std::runtime_error("net: cannot open a client socket");
 	m_pImpl->pHost->maximumPacketSize = config.limits.maxMessageBytes + Seal::kOverhead;
-	m_pImpl->pPeer = enet_host_connect(m_pImpl->pHost, &address, Wire::kChannelCount, 0);
-	if (m_pImpl->pPeer == nullptr)
+	m_pImpl->config = std::move(config);
+	const ClientConfig &kept = m_pImpl->config;
+	ENetAddress address{};
+	address.port = kept.port;
+	if (enet_address_set_host_ip(&address, kept.address.c_str()) != 0)
+		m_pImpl->pLookup = LookUp(kept.address, kept.port);
+	else if (!m_pImpl->Connect(address))
 	{
 		enet_host_destroy(m_pImpl->pHost);
-		throw std::runtime_error(
-		    std::format("net: cannot connect to {}:{}", config.address, config.port));
+		throw std::runtime_error(std::format("net: cannot connect to {}:{}", kept.address, kept.port));
 	}
-	const auto timeout = static_cast<enet_uint32>(config.limits.timeout.count());
-	enet_peer_timeout(m_pImpl->pPeer, 0, timeout, timeout);
-	m_pImpl->config = std::move(config);
 }
 
 
@@ -246,6 +309,17 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 	std::vector<ClientEvent> events;
 	if (m_pImpl->state == Impl::State::Closed)
 		return events;
+	if (m_pImpl->abandoned)
+	{
+		m_pImpl->Lose(Reason::Closed, events);
+		return events;
+	}
+	if (m_pImpl->pLookup)
+	{
+		if (!m_pImpl->Resolve(wait, events))
+			return events;
+		wait = {};
+	}
 	ENetEvent event{};
 	auto timeout = static_cast<enet_uint32>(std::max<std::int64_t>(wait.count(), 0));
 	int result = 0;
@@ -311,7 +385,19 @@ Traffic Client::TotalTraffic() const
 
 void Client::Disconnect()
 {
-	if (m_pImpl->pPeer != nullptr && m_pImpl->state != Impl::State::Closed)
+	if (m_pImpl->state == Impl::State::Closed)
+		return;
+	if (m_pImpl->pPeer != nullptr && m_pImpl->pPeer->state == ENET_PEER_STATE_CONNECTED)
+	{
 		enet_peer_disconnect_later(m_pImpl->pPeer, static_cast<enet_uint32>(Reason::Closed));
+		return;
+	}
+
+	// ENet reports no end of a connection that never was, so the next Poll does.
+	if (m_pImpl->pPeer != nullptr)
+		enet_peer_reset(m_pImpl->pPeer);
+	m_pImpl->pPeer = nullptr;
+	m_pImpl->pLookup.reset();
+	m_pImpl->abandoned = true;
 }
 } // namespace Jettison::Net

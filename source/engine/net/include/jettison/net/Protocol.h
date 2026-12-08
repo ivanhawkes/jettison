@@ -42,7 +42,9 @@ enum class Reason : std::uint32_t
 	Revoked,
 	Shutdown,
 	// The client's hello was not sealed to the server's key: it pinned another server's.
-	KeyMismatch
+	KeyMismatch,
+	// The client's alone, never sent: the server's host name did not resolve.
+	Unresolved
 };
 
 std::string_view ReasonName(Reason reason);
