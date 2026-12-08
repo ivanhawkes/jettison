@@ -121,6 +121,7 @@ current=""
 started=$SECONDS
 stage_start=$SECONDS
 stage_line=0
+complete=0
 
 say() {
 	echo "$@"
@@ -151,6 +152,8 @@ end_stage() {
 
 finish() {
 	local status=$?
+	# A signal ends the run with the status of the last command that finished, which is often 0.
+	[ "$complete" -eq 1 ] || [ "$status" -ne 0 ] || status=143
 	if [ "$status" -eq 0 ]; then
 		end_stage
 	elif [ -n "$current" ]; then
@@ -289,3 +292,4 @@ if [ "$asan" -eq 1 ]; then
 	)
 fi
 
+complete=1
