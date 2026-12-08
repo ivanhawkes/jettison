@@ -81,7 +81,7 @@ fade-in-indexed --scene $CONTENT/scene/fade-in.yaml --no-meshlets --run fade_in|
 # loaded and their cross-fade is done, so the asteroid takes a much coarser level, caught 0.3 s into a
 # fade of 1 s: the new level drawn at 30% of the dither's values and the one it left at the rest,
 # each pixel both cover drawn once (241 pixels from the old level's frame and 509
-# from the new one's, of the 727 they differ by, when it was recorded).
+# from the new one's, of the 727 they differ by, when it was first recorded).
 level-fade --scene $CONTENT/scene/asteroid.yaml --no-meshlets --run fade_in|1 --run @2s|lod_threshold|40 --after-frames 138
 # The texture fade's bench (scene/texture-fade.yaml): its board seen from 100 m, which wants none of
 # its floor grid's levels finer than the 128 loaded, then from 2 m at 0.2 s, whose finer levels are
