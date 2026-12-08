@@ -562,22 +562,16 @@ SequenceView SampleSequence(
 
 void RegisterSequenceLoader(Resource::ResourceManager &resources)
 {
-	// As a clip file's: the decode on the worker keeps the bytes, in the one role of a sequence not
-	// yet parsed, and the finish on the main thread parses them over it.
+	// Before any decode on the worker, which reads the reflection tables.
+	RegisterTypes();
 	resources.RegisterLoader(
 	    Resource::Loader<Sequence>{
-	        [](std::span<const std::byte> bytes, std::string_view)
+	        [](std::span<const std::byte> bytes, std::string_view path)
 	        {
-		        auto sequence = std::make_unique<Sequence>();
-		        sequence->roles.emplace_back(
-		            reinterpret_cast<const char *>(bytes.data()), bytes.size());
-		        return sequence;
+		        return std::make_unique<Sequence>(
+		            ReadSequence({reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
 	        },
-	        [](Sequence &sequence, std::string_view path)
-	        {
-		        const std::string text = std::move(sequence.roles.front());
-		        sequence = ReadSequence(text, path);
-	        },
+	        {},
 	        {}});
 }
 } // namespace Jettison::Scene

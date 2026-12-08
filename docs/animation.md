@@ -181,9 +181,8 @@ a docked vehicle, on its box's sides or on the shape of its collision file, is t
 (`Dock::Docks::FindClampGrips`, [docks](docks.md#where-the-clamps-grip)); the game's dressing places
 and scales each clamp's rig there, and leaves a clamp with no grip stowed.
 
-A file is read through the resource manager (`Animation::RegisterClipFileLoader`): the bytes on the
-I/O worker, the YAML on the main thread, since the archive reads the reflection tables that thread
-registers into. `ReadClipFile` checks the file as it reads it, and
+A file is read through the resource manager (`Animation::RegisterClipFileLoader`): read and
+parsed on the I/O worker. `ReadClipFile` checks the file as it reads it, and
 throws `Serialise::FormatError` naming the file for any of these:
 
 - a clip named twice, a track on no node, or a path given twice for one node in a clip;

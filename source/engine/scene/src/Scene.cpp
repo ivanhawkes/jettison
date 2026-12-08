@@ -834,6 +834,12 @@ std::string ReadFile(const std::filesystem::path &path)
 }
 } // namespace
 
+
+void RegisterSceneTypes()
+{
+	RegisterTypes();
+}
+
 struct SceneFile::Document
 {
 	SceneDocument document;

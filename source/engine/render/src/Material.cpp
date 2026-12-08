@@ -149,6 +149,12 @@ std::size_t IndexOf(const std::vector<T> &items, std::string_view wanted, Name n
 } // namespace
 
 
+void RegisterMaterialTypes()
+{
+	RegisterTypes();
+}
+
+
 ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 {
 	RegisterTypes();

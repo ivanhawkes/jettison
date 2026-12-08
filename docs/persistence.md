@@ -29,6 +29,11 @@ enumerator's name, so a file stores `Docked` rather than `3`, and reordering it 
 meaning. Base classes are not reflected:
 [components](glossary.md#component) and definitions are plain structs.
 
+The tables move as they grow, so nothing may register while another thread reads them. The shell registers
+every type it and the game use in `Application::InitResources`, then holds a `Reflect::RegistrationClosed`,
+under which a late registration throws, naming the type. A game registers all of its own types in
+`Host::Game::RegisterTypes` or `App::Game::Register`.
+
 Registration throws `Reflect::RegistrationError` for a type registered twice, a name already taken,
 or a field name used twice in one type; EnTT's own checks are assertions, absent in Release. A name
 (`Reflect::Name`) has a `consteval` constructor, because EnTT keeps the pointer rather than a copy:

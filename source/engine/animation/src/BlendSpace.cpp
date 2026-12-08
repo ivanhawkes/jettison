@@ -332,22 +332,16 @@ BlendSpace ReadBlendSpace(std::string_view text, std::string_view name)
 
 void RegisterBlendSpaceLoader(Resource::ResourceManager &resources)
 {
-	// As a control file's: the decode keeps the bytes, in the one sample's clip of a file not yet
-	// parsed, since the archive reads the reflection tables the main thread may be registering into.
+	// Before any decode on the worker, which reads the reflection tables.
+	RegisterTypes();
 	resources.RegisterLoader(
 	    Resource::Loader<BlendSpace>{
-	        [](std::span<const std::byte> bytes, std::string_view)
+	        [](std::span<const std::byte> bytes, std::string_view path)
 	        {
-		        auto space = std::make_unique<BlendSpace>();
-		        space->samples.push_back(
-		            {std::string(reinterpret_cast<const char *>(bytes.data()), bytes.size()), {}});
-		        return space;
+		        return std::make_unique<BlendSpace>(
+		            ReadBlendSpace({reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
 	        },
-	        [](BlendSpace &space, std::string_view path)
-	        {
-		        const std::string text = std::move(space.samples.front().clip);
-		        space = ReadBlendSpace(text, path);
-	        },
+	        {},
 	        {}});
 }
 } // namespace Jettison::Animation

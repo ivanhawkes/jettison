@@ -396,9 +396,9 @@ none of them:
 | `finish` (optional) | Main | What must happen there first, such as a GPU upload |
 | `retire` (optional) | Main | Hands off a replaced or released value that a frame in flight may still read |
 
-A `decode` must not read reflection or an archive: types register lazily on first use, and EnTT's
-meta context is not guarded against the main thread registering at the same time. A YAML file is
-parsed in `finish`, as clip files and sequences are (`animation/src/ClipFile.cpp`).
+A `decode` may read an archive, and so the reflection tables, because the shell closes them to new types
+before the first load ([reflection](persistence.md#reflection)). A loader that does registers its own types
+as it is registered (`animation/src/ClipFile.cpp`).
 
 A `DerivedLoader<T, Source>` makes a type from another type's value of the same path rather than
 from the file, so one read and one decode serve several types. The types made from a source as its

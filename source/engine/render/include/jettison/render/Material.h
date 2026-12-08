@@ -176,6 +176,9 @@ struct MaterialDefinition
 	std::string vertexColor;
 };
 
+// Registers what a material or program file holds, as reading or writing one does. Safe to call again.
+void RegisterMaterialTypes();
+
 // Read and written through Serialise::YamlArchive; reading also checks what the format alone does
 // not: a program is named, names are not repeated, periods are positive, a program is within the
 // format's limits, its parameters' ranges are finite, ordered and hold their defaults, and its

@@ -1,5 +1,6 @@
 #include <jettison/reflect/Reflect.h>
 
+#include <atomic>
 #include <format>
 #include <map>
 
@@ -10,6 +11,14 @@ namespace
 entt::id_type IdOf(std::string_view text)
 {
 	return entt::hashed_string::value(text.data(), text.size());
+}
+
+
+// The RegistrationCloseds alive.
+std::atomic<int> &Closed() noexcept
+{
+	static std::atomic<int> closed{0};
+	return closed;
 }
 
 
@@ -25,6 +34,12 @@ namespace Detail
 {
 void CheckTypeName(Name name, const entt::type_info &info)
 {
+	if (Closed() != 0)
+		throw RegistrationError{std::format(
+		    "Reflect: type '{}' is registered after start-up, while another thread may be reading the "
+		    "tables; register it before they are closed",
+		    name.Text())};
+
 	// The overload taking a type_info finds registered types only; resolve<T>() would also return
 	// the unnamed node EnTT keeps for every type it has seen.
 	if (const entt::meta_type existing = entt::resolve(info))
@@ -67,6 +82,18 @@ void AddOptional(const entt::type_info &info, const OptionalTraits &traits)
 	Optionals().try_emplace(info.hash(), &traits);
 }
 } // namespace Detail
+
+
+RegistrationClosed::RegistrationClosed() noexcept
+{
+	++Closed();
+}
+
+
+RegistrationClosed::~RegistrationClosed()
+{
+	--Closed();
+}
 
 
 const OptionalTraits *FindOptional(const entt::meta_type &type)

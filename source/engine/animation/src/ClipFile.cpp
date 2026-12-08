@@ -216,22 +216,16 @@ std::size_t NodeIndex(const ClipFile &file, std::string_view node)
 
 void RegisterClipFileLoader(Resource::ResourceManager &resources)
 {
-	// The archive reads the reflection tables, which the main thread may be registering into: a
-	// decode on the worker keeps the bytes, in the one node name of a file not yet parsed, and the
-	// finish on the main thread parses them over it.
+	// Before any decode on the worker, which reads the reflection tables.
+	RegisterTypes();
 	resources.RegisterLoader(
 	    Resource::Loader<ClipFile>{
-	        [](std::span<const std::byte> bytes, std::string_view)
+	        [](std::span<const std::byte> bytes, std::string_view path)
 	        {
-		        auto file = std::make_unique<ClipFile>();
-		        file->nodes.emplace_back(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-		        return file;
+		        return std::make_unique<ClipFile>(
+		            ReadClipFile({reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
 	        },
-	        [](ClipFile &file, std::string_view path)
-	        {
-		        const std::string text = std::move(file.nodes.front());
-		        file = ReadClipFile(text, path);
-	        },
+	        {},
 	        {}});
 }
 } // namespace Jettison::Animation

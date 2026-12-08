@@ -40,6 +40,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Version.h>
+#include <jettison/host/WorldContent.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/physics/Components.h>
@@ -49,6 +50,7 @@
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/IRenderer.h>
+#include <jettison/render/Material.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/render/SceneView.h>
 #include <jettison/resource/ResourceManager.h>
@@ -1331,6 +1333,16 @@ void Application::InitResources()
 	m_sceneUpdateSystem.emplace(m_pResources.get(), m_pWorkers.get());
 	Scene::RegisterSequenceLoader(*m_pResources);
 	m_sequences.emplace(*m_pResources);
+
+	// Every type first used after this, before the I/O worker's first load: it decodes materials, clips
+	// and sequences through the reflection tables.
+	Scene::RegisterSceneTypes();
+	Render::RegisterMaterialTypes();
+	Sim::RegisterSaveTypes();
+	Host::RegisterWorldContentTypes();
+	Audio::RegisterTypes();
+	RegisterModTypes();
+	m_registrationClosed.emplace();
 }
 
 

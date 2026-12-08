@@ -26,6 +26,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
 #include <jettison/platform/Paths.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/render/Clusters.h>
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/FrameStats.h>
@@ -485,6 +486,7 @@ class Application final : private Shell
 	// until a game or a save chooses one. Made in InitResources; what follows holds into it.
 	static constexpr double kSimStep = 1.0 / 60.0;
 	static constexpr std::uint64_t kSimSeed = 0;
+	std::optional<Reflect::RegistrationClosed> m_registrationClosed;
 	std::unique_ptr<Host::Session> m_pSession;
 	std::optional<Sim::Stepper> m_simStepper;
 

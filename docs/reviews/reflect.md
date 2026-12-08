@@ -12,6 +12,8 @@ most worth doing.
 
 ### 1. [bug] [high] Types are registered on first use, mid-run, while the I/O worker reads the tables
 
+**Fixed 2026-12-09.**
+
 - **Where:** the rule, `source/engine/reflect/include/jettison/reflect/Reflect.h:169`, and where it could
   be held, `source/engine/reflect/src/Reflect.cpp:26` (`Detail::CheckTypeName`). The reader on the worker:
   `render/src/vulkan/MaterialCache.cpp:293-298`, whose decode calls `ReadMaterial`

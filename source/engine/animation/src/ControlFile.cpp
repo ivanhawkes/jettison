@@ -200,22 +200,16 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 
 void RegisterControlFileLoader(Resource::ResourceManager &resources)
 {
-	// As a clip file's: the decode keeps the bytes, in the one layer's name of a file not yet parsed,
-	// since the archive reads the reflection tables the main thread may be registering into.
+	// Before any decode on the worker, which reads the reflection tables.
+	RegisterTypes();
 	resources.RegisterLoader(
 	    Resource::Loader<ControlFile>{
-	        [](std::span<const std::byte> bytes, std::string_view)
+	        [](std::span<const std::byte> bytes, std::string_view path)
 	        {
-		        auto file = std::make_unique<ControlFile>();
-		        file->layers.push_back(
-		            {std::string(reinterpret_cast<const char *>(bytes.data()), bytes.size()), {}, {}});
-		        return file;
+		        return std::make_unique<ControlFile>(ReadControlFile(
+		            {reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
 	        },
-	        [](ControlFile &file, std::string_view path)
-	        {
-		        const std::string text = std::move(file.layers.front().name);
-		        file = ReadControlFile(text, path);
-	        },
+	        {},
 	        {}});
 }
 } // namespace Jettison::Animation

@@ -84,6 +84,21 @@ class RegistrationError : public std::logic_error
 	}
 };
 
+// While one lives, registering a type throws RegistrationError naming it. The tables move as they grow,
+// under any thread reading them, so a program that reads them on a second thread registers everything
+// at start-up and then holds one.
+class RegistrationClosed
+{
+  public:
+	RegistrationClosed() noexcept;
+
+	~RegistrationClosed();
+
+	RegistrationClosed(const RegistrationClosed &) = delete;
+
+	RegistrationClosed &operator=(const RegistrationClosed &) = delete;
+};
+
 // What an archive needs to handle a std::optional<T> field: whether it holds a value, a copy of the
 // value, and an optional made from one. A field that is optional is one a file may leave out and the
 // value still means something, as opposed to a field whose default is what leaving it out means: a
@@ -166,7 +181,8 @@ template <typename T> struct OptionalOf
 
 // Registers T by name, with the fields its builder adds and the attributes given here. A type is
 // registered once: a second registration of T, or another type under the same name, throws.
-// Registration happens at start-up, before any reader walks the tables, and is not thread-safe.
+// Registration happens at start-up, before any other thread walks the tables, and is not thread-safe;
+// whoever starts such a thread holds a RegistrationClosed.
 //
 // Fields are member object pointers of T. They are listed in registration order, which is the
 // order an archive writes them in. Bases are not reflected: components and definitions are plain

@@ -15,6 +15,7 @@ jettison_add_module(app
 		physics
 		platform
 		profile
+		reflect
 		render
 		resource
 		scene

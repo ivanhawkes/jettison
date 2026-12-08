@@ -251,3 +251,19 @@ TEST_CASE("Reflect: an enumeration converts between its values and their names")
 
 	CHECK_THROWS_AS(RegisterEnum<DockState>("DockState2"), RegistrationError);
 }
+
+
+TEST_CASE("Reflect: a type registered while the tables are closed is refused by name")
+{
+	using namespace Jettison::Reflect;
+	struct Late
+	{
+	};
+	{
+		const RegistrationClosed closed;
+		CHECK_THROWS_WITH_AS(
+		    RegisterType<Late>("ReflectTests.Late"),
+		    doctest::Contains("'ReflectTests.Late' is registered after start-up"), RegistrationError);
+	}
+	CHECK_NOTHROW(RegisterType<Late>("ReflectTests.Late"));
+}
