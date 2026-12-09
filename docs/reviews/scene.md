@@ -87,6 +87,8 @@ first, because a valid shot duration can keep the player running after its end c
 
 ### 5. [bug] [medium] A steady turn can wobble about a tilted axis
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/scene/src/SceneSystems.cpp:94`, `LocalTransform`, especially `:120`
   and `:134`. The axis contract is in `docs/animation.md:43`.
 - **Now:** The authored-transform path adds phase times axis to three Euler angles, then composes

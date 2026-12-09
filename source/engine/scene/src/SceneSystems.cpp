@@ -48,10 +48,10 @@ enum class Walk : std::uint8_t
 };
 
 
-// An entity's turn as last composed from its angles. Most entities' angles do not change from frame
-// to frame, and composing a turn takes three sines and three cosines. Its translation column is the
-// identity's, so with the translation put in it is the matrix the turns applied to the translation
-// make, to the bit.
+// An entity's turn as last composed from its authored angles. Most entities' angles do not change
+// from frame to frame, and composing a turn takes three sines and three cosines. Its translation column
+// is the identity's, so with the translation put in it is the matrix the turns applied to the
+// translation make, to the bit.
 struct TurnCache
 {
 	glm::vec3 rotation{0.0f};
@@ -118,22 +118,12 @@ glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, 
 	           : shown                             ? proxy->position
 	                                               : transform.translation);
 	if (pose != nullptr && pose->rotated)
-	{
 		local *= glm::dmat4{glm::mat4_cast(pose->rotation)};
-		if (animation != nullptr)
-			local = glm::rotate(local, double{animation->angle}, glm::dvec3{animation->rotationAxis});
-	}
 	else if (shown)
-	{
 		local *= glm::mat4_cast(proxy->orientation);
-		if (animation != nullptr)
-			local = glm::rotate(local, double{animation->angle}, glm::dvec3{animation->rotationAxis});
-	}
 	else
 	{
-		glm::vec3 rotation = transform.rotation;
-		if (animation != nullptr)
-			rotation += animation->rotationAxis * animation->angle;
+		const glm::vec3 &rotation = transform.rotation;
 		if (!cache.made || cache.rotation != rotation)
 		{
 			glm::dmat4 turn{1.0};
@@ -146,6 +136,11 @@ glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, 
 		local = cache.turn;
 		local[3] = translation;
 	}
+
+	// One turn about the axis, in the entity's own frame: three angles moved together would turn a
+	// tilted axis off itself.
+	if (animation != nullptr)
+		local = glm::rotate(local, double{animation->angle}, glm::dvec3{animation->rotationAxis});
 	return glm::scale(
 	    local, glm::dvec3{pose != nullptr && pose->scaled ? pose->scale : transform.scale});
 }

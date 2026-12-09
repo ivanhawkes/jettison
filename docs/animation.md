@@ -40,7 +40,7 @@ The update then composes the world transforms ([scenes](scene.md#the-frame)).
 
 | Kind | Component | In a scene file | Moves |
 | --- | --- | --- | --- |
-| A steady turn | `Animation::RotationAnimationComponent` | `transformAnimation: {axis, speed}` | The entity, about its axis, at `speed` radians a second |
+| A steady turn | `Animation::RotationAnimationComponent` | `transformAnimation: {axis, speed}` | The entity, about its axis in its own frame after its authored, posed or placed turn, at `speed` radians a second |
 | A glTF clip | `Animation::AnimationPlayerComponent` | `animation: {clip, speed, loop, playing}` on an entity with a model | The model's own nodes, joints and mesh placement |
 | A clip file's clip | `Scene::ClipPlayerComponent` | `clip: {file, name, nodes, speed, loop, playing}` | The scene entities bound to the file's nodes |
 

@@ -948,6 +948,45 @@ glm::dvec3 WorldPosition(const entt::registry &registry, std::string_view id)
 } // namespace
 
 
+TEST_CASE("Scene: a steady turn about a tilted axis keeps its axis still, from an authored orientation")
+{
+	Scene scene;
+	scene.LoadText(R"(version: 3
+entities:
+  - id: shaft
+    transform:
+      rotation: [0.2, 0.3, 0.1]
+    transformAnimation:
+      axis: [0.6, 0.8, 0]
+      speed: 1
+  - id: on
+    parent: shaft
+    transform:
+      translation: [0.6, 0.8, 0]
+  - id: off
+    parent: shaft
+    transform:
+      translation: [0, 0, 1]
+)");
+	auto &registry = scene.Registry();
+	const SceneUpdateSystem update;
+	update.Update(registry, 0.0f);
+	const glm::dmat4 authored = registry.get<WorldTransformComponent>(Find(registry, "shaft")).matrix;
+	const glm::dvec3 on = WorldPosition(registry, "on");
+	for (int frame = 0; frame < 5; ++frame)
+		update.Update(registry, 0.1f);
+
+	// Half a radian on: the point on the axis where it was, and the marker off it turned about it.
+	const double angle =
+	    registry.get<Jettison::Animation::RotationAnimationComponent>(Find(registry, "shaft")).angle;
+	CHECK(angle == doctest::Approx(0.5));
+	CHECK(glm::length(WorldPosition(registry, "on") - on) < 1e-6);
+	const glm::dvec3 off{
+	    glm::rotate(authored, angle, glm::dvec3{0.6, 0.8, 0.0}) * glm::dvec4{0.0, 0.0, 1.0, 1.0}};
+	CHECK(glm::length(WorldPosition(registry, "off") - off) < 1e-6);
+}
+
+
 TEST_CASE("Scene: a clip file's clip moves the entities bound to it, and its events are heard once")
 {
 	namespace Animation = Jettison::Animation;
