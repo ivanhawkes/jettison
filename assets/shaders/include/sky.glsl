@@ -10,7 +10,7 @@
 #ifndef JETTISON_SKY_GLSL
 #define JETTISON_SKY_GLSL
 
-const float kSkyPi = 3.14159265;
+#include "constants.glsl"
 
 // Render::GpuSky (render/vulkan/FrameData.h), std140 and std430 alike.
 struct Sky
@@ -114,7 +114,7 @@ vec3 SkyStars(Sky sky, vec3 direction, float pixelAngle)
 		float crowding = 0.6 + 1.4 * SkyBandWeight(sky, star / distanceToCentre);
 		float flux = sky.stars.y * pow(traits.x, 14.0) * crowding;
 		vec3 tint = mix(vec3(1.0, 0.72, 0.5), vec3(0.72, 0.84, 1.0), traits.y);
-		total += tint * (flux * exp(-angle2 / twoSigma2) / (kSkyPi * twoSigma2));
+		total += tint * (flux * exp(-angle2 / twoSigma2) / (kPi * twoSigma2));
 	}
 	return total;
 }

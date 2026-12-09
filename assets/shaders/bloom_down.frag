@@ -8,12 +8,8 @@
 // frame and weighs its boxes by their brightness.
 layout(set = 1, binding = 0) uniform sampler2D source;
 
-layout(push_constant) uniform Post
-{
-	// xy: a texel of the level above, in its coordinates; z: 1 for the first level.
-	vec4 parameters;
-	vec4 unused;
-} post;
+// post.parameters, xy: a texel of the level above, in its coordinates; z: 1 for the first level.
+#include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;

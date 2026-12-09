@@ -13,6 +13,8 @@
 #ifndef JETTISON_PARTICLES_GLSL
 #define JETTISON_PARTICLES_GLSL
 
+#include "constants.glsl"
+
 // A slot of the pool, std430: Render::GpuParticle (render/FrameData.h).
 struct Particle
 {
@@ -88,7 +90,7 @@ vec3 ConeDirection(vec3 axis, float cosHalfAngle, float u, float v)
 {
 	float cosTheta = 1.0f - u * (1.0f - cosHalfAngle);
 	float sinTheta = sqrt(max(1.0f - cosTheta * cosTheta, 0.0f));
-	float phi = 6.28318531f * v;
+	float phi = kTwoPi * v;
 	// Any two directions square to the axis and to each other.
 	vec3 helper = abs(axis.z) < 0.9f ? vec3(0.0f, 0.0f, 1.0f) : vec3(1.0f, 0.0f, 0.0f);
 	vec3 tangent = normalize(cross(helper, axis));
@@ -101,7 +103,7 @@ vec3 InUnitSphere(float u, float v, float w)
 {
 	float z = 1.0f - 2.0f * u;
 	float ring = sqrt(max(1.0f - z * z, 0.0f));
-	float phi = 6.28318531f * v;
+	float phi = kTwoPi * v;
 	return vec3(ring * cos(phi), ring * sin(phi), z) * pow(w, 0.33333333f);
 }
 

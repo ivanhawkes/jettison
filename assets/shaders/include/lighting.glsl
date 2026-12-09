@@ -1,5 +1,5 @@
 // The one lighting implementation (docs/rendering.md): every lit program
-// shades a surface through ShadeSurface, which adds the sun, the local lights of the cluster the
+// shades a surface through ShadeSurfaceSunlit, which adds the sun, the local lights of the cluster the
 // fragment falls in and the environment, all through brdf.glsl. The sun is shadowed through its
 // cascades (shadows.glsl).
 //
@@ -13,7 +13,7 @@
 #include "post.glsl"
 #include "shadows.glsl"
 
-// What ShadeSurface shows, by frame.counts.y: the lit surface, the lights-per-cluster heat map, the
+// What ShadeSurfaceSunlit shows, by frame.counts.y: the lit surface, the lights-per-cluster heat map, the
 // shadow cascade each surface selects, the ambient access it is shaded with, or its normal.
 const uint kDebugViewShaded = 0u;
 const uint kDebugViewClusterHeat = 1u;
@@ -494,13 +494,7 @@ vec3 ShadeSurfaceSunlit(
 	return ShadeSurfaceSunlit(surface, NoLobes(), normal, renderPosition, sunlight, access);
 }
 
-// An opaque surface, under the ambient occlusion of its pixel.
-vec3 ShadeSurface(Surface surface, vec3 normal, vec3 renderPosition)
-{
-	return ShadeSurfaceSunlit(surface, normal, renderPosition, vec3(1.0), SurfaceAmbientAccess());
-}
-
-// A transparent one, which the ambient occlusion of the opaque surface behind it does not reach.
+// A transparent surface, which the ambient occlusion of the opaque surface behind it does not reach.
 vec3 ShadeTransparentSurface(Surface surface, vec3 normal, vec3 renderPosition)
 {
 	return ShadeSurfaceSunlit(surface, normal, renderPosition, vec3(1.0), 1.0);
@@ -508,7 +502,7 @@ vec3 ShadeTransparentSurface(Surface surface, vec3 normal, vec3 renderPosition)
 
 // The share of the light arriving from the environment that a surface reflects towards the camera,
 // by the split sum: what a transparent surface does not let through. The normal is the one
-// ShadeSurface shades, bent back to the silhouette the same way.
+// ShadeSurfaceSunlit shades, bent back to the silhouette the same way.
 vec3 SpecularReflectance(Surface surface, vec3 normal, vec3 renderPosition)
 {
 	vec3 toViewer = normalize(-renderPosition);

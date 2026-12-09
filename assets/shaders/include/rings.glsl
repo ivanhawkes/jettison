@@ -10,6 +10,8 @@
 #ifndef JETTISON_RINGS_GLSL
 #define JETTISON_RINGS_GLSL
 
+#include "constants.glsl"
+
 // One body's rings, std430: Render::GpuRings (render/FrameData.h), which PackRings fills. The
 // centre is the body's, which its Atmosphere entry carries whether or not it has air.
 struct Rings
@@ -166,7 +168,7 @@ vec3 RingRadiance(
 	vec3 normal = vec3(rings.normalInner);
 	float sameFace = dot(normal, toSun) * dot(normal, direction) <= 0.0f ? 1.0f : 0.3f;
 	float lit = SphereSunlight(centreRadius, position, toSun, sunAngularRadius);
-	return vec3(rings.colorOuter) * (sameFace * lit / 3.14159265f);
+	return vec3(rings.colorOuter) * (sameFace * lit / kPi);
 }
 
 #endif

@@ -902,6 +902,7 @@ Jettison:
   and ignores it.
 - **Y11. Shaders [low]** (j7, confirmed). `ShadeSurface` and `Luminance()` have no caller; Luminance moves to
   the constants include.
+  **Fixed 2026-12-10.** Luminance stays in colour.glsl, which post.glsl now includes for the Karis weight: a function in an include the render suite compiles as C++ has external linkage, so constants.glsl, which several of those include, holds constants only.
 - **Y12. App, ui and script [medium]** (j8, confirmed):
   - Game hooks with no override in either repository: SyncProxies, ShuttingDown, DrawPanels, TakeEvent,
     PickOrigin, NameEntity, NameIdentifier.

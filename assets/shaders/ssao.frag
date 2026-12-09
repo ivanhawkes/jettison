@@ -12,12 +12,9 @@
 layout(set = 1, binding = 0) uniform sampler2DMS sceneDepth;
 layout(set = 1, binding = 1) uniform sampler2DMS sceneNormals;
 
-layout(push_constant) uniform Post
-{
-	// x: the radius in metres, y: the intensity, z: the view depth past which nothing is occluded.
-	vec4 parameters;
-	vec4 unused;
-} post;
+// post.parameters, x: the radius in metres, y: the intensity, z: the view depth past which nothing
+// is occluded.
+#include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out float outAccess;

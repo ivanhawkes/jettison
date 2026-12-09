@@ -49,8 +49,6 @@ const uint kNight = 5u;
 // x: how many of the cities' clusters fit across the planet, y: the share of the land they cover.
 const uint kCities = 6u;
 
-const float kTwoPi = 6.28318531f;
-
 layout(location = 3) in vec3 fragRenderPosition;
 layout(location = 4) in vec3 fragBodyDirection;
 layout(location = 5) flat in mat3 fragBodyToRender;
@@ -154,7 +152,7 @@ void main()
 	// western hemisphere read the smallest mip, the map's average colour.
 	float longitude =
 	    dot(direction.xz, direction.xz) > 0.0 ? atan(-direction.z, direction.x) / kTwoPi : 0.0;
-	vec2 coordinates = vec2(longitude, acos(clamp(direction.y, -1.0, 1.0)) / (0.5 * kTwoPi));
+	vec2 coordinates = vec2(longitude, acos(clamp(direction.y, -1.0, 1.0)) / kPi);
 	vec2 coordinatesDx = dFdx(coordinates);
 	vec2 coordinatesDy = dFdy(coordinates);
 	coordinatesDx.x -= round(coordinatesDx.x);

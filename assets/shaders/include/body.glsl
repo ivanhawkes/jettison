@@ -59,7 +59,7 @@ BodyLight LightAlong(
 		vec3 sunlight = vec3(RingSunlight(body.rings, centre, point, toSun, pixelAngle * ground));
 		if (hasAir)
 			sunlight *= AtmosphereSunTransmittance(body.atmosphere, point, toSun);
-		surface = vec3(albedo) / 3.14159265 * sunIrradiance * sunlight * max(dot(up, toSun), 0.0);
+		surface = vec3(albedo) / kPi * sunIrradiance * sunlight * max(dot(up, toSun), 0.0);
 		surfaceThrough = vec3(0.0);
 	}
 

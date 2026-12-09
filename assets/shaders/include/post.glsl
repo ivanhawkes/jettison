@@ -11,6 +11,9 @@
 #ifndef JETTISON_POST_GLSL
 #define JETTISON_POST_GLSL
 
+#include "colour.glsl"
+#include "constants.glsl"
+
 // McGuire's Alchemy estimator as Scalable Ambient Obscurance has it (2011, 2012): each sample Q of the
 // view-space surface within a radius of the pixel's P, in a spiral on the screen, occludes it as far
 // as Q is above P's tangent plane, falling off with the square of their distance and to nothing at
@@ -48,7 +51,7 @@ float ScreenRadius(float radius, float viewDepth, float viewportHeight, float ve
 vec3 AoSpiralSample(int index, float angle)
 {
 	float along = (float(index) + 0.5f) / float(kAoSamples);
-	float turn = along * (kAoSpiralTurns * 6.28318531f) + angle;
+	float turn = along * (kAoSpiralTurns * kTwoPi) + angle;
 	return vec3(cos(turn), sin(turn), along);
 }
 
@@ -59,7 +62,7 @@ float AoPixelAngle(int x, int y)
 	int cell = (x & 3) * 4 + (y & 3);
 	// A permutation of the sixteen, so neighbours are far apart in angle.
 	int order = (cell * 7 + 3) & 15;
-	return float(order) * (6.28318531f / 16.0f);
+	return float(order) * (kTwoPi / 16.0f);
 }
 
 // What one sample Q adds to the obscurance of P, whose normal is n, within the radius.
@@ -118,8 +121,7 @@ const int kBloomLevels = 5;
 // taps with e, an eighth each.
 float KarisWeight(vec3 colour)
 {
-	float luma = dot(colour, vec3(0.2126f, 0.7152f, 0.0722f));
-	return 1.0f / (1.0f + luma);
+	return 1.0f / (1.0f + Luminance(colour));
 }
 
 vec3 BloomBox(vec3 a, vec3 b, vec3 c, vec3 d, float weight, bool karis)

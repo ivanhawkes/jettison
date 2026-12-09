@@ -14,7 +14,7 @@
 #ifndef JETTISON_BRDF_GLSL
 #define JETTISON_BRDF_GLSL
 
-const float kPi = 3.14159265f;
+#include "constants.glsl"
 
 // A dielectric's reflectance at normal incidence: glTF's index of refraction of 1.5.
 const float kDielectricF0 = 0.04f;

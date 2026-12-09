@@ -7,12 +7,8 @@
 // taps of the level below, a texel apart, blended onto what the way down left here.
 layout(set = 1, binding = 0) uniform sampler2D source;
 
-layout(push_constant) uniform Post
-{
-	// xy: a texel of the level below, in its coordinates.
-	vec4 parameters;
-	vec4 unused;
-} post;
+// post.parameters, xy: a texel of the level below, in its coordinates.
+#include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;

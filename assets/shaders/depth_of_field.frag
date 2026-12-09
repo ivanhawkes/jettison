@@ -15,12 +15,8 @@
 layout(set = 1, binding = 0) uniform sampler2D hdrColor;
 layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
 
-layout(push_constant) uniform Post
-{
-	// x: the focus in metres, y: the f-number.
-	vec4 parameters;
-	vec4 unused;
-} post;
+// post.parameters, x: the focus in metres, y: the f-number.
+#include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;

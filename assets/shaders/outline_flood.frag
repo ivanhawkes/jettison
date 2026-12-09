@@ -7,12 +7,8 @@
 // a stride away, in a fixed order.
 layout(set = 1, binding = 0) uniform usampler2D previous;
 
-layout(push_constant) uniform Post
-{
-	// x: the stride in pixels.
-	vec4 parameters;
-	vec4 unused;
-} post;
+// post.parameters, x: the stride in pixels.
+#include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out uvec2 outSeed;

@@ -19,6 +19,8 @@
 #ifndef JETTISON_ATMOSPHERE_GLSL
 #define JETTISON_ATMOSPHERE_GLSL
 
+#include "constants.glsl"
+
 // One atmosphere, std430: Render::GpuAtmosphere (render/FrameData.h), which PackAtmosphere fills.
 struct Atmosphere
 {
@@ -42,7 +44,6 @@ struct AtmosphereRay
 	vec3 transmittance;
 };
 
-const float kAtmospherePi = 3.14159265f;
 // Samples along each half of a ray, the half down to its lowest point and the half up from it.
 const int kAtmosphereSamples = 8;
 // The most a density's exponent is allowed, which a ray through the ground would pass: e^50 keeps the
@@ -59,7 +60,7 @@ const float kAtmosphereMaxExponent = 50.0f;
 float ChapmanUpward(float x, float mu)
 {
 	float y = mu * sqrt(0.5f * x);
-	float g = 2.0f - (2.0f - 4.0f / kAtmospherePi) / (1.0f + 0.84f * y + 0.48f * y * y);
+	float g = 2.0f - (2.0f - 4.0f / kPi) / (1.0f + 0.84f * y + 0.48f * y * y);
 	return sqrt(2.0f * x) / (y + sqrt(y * y + g));
 }
 
@@ -102,7 +103,7 @@ vec3 AtmosphereSunTransmittance(Atmosphere atmosphere, vec3 position, vec3 toSun
 
 float RayleighPhase(float cosine)
 {
-	return 3.0f / (16.0f * kAtmospherePi) * (1.0f + cosine * cosine);
+	return 3.0f / (16.0f * kPi) * (1.0f + cosine * cosine);
 }
 
 // Cornette and Shanks's form of Henyey and Greenstein's, which is Rayleigh's at no anisotropy.
@@ -110,7 +111,7 @@ float MiePhase(float cosine, float anisotropy)
 {
 	float g2 = anisotropy * anisotropy;
 	float denominator = max(1.0f + g2 - 2.0f * anisotropy * cosine, 1e-6f);
-	return 3.0f / (8.0f * kAtmospherePi) * (1.0f - g2) * (1.0f + cosine * cosine) /
+	return 3.0f / (8.0f * kPi) * (1.0f - g2) * (1.0f + cosine * cosine) /
 	       ((2.0f + g2) * denominator * sqrt(denominator));
 }
 
