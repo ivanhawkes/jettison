@@ -159,10 +159,34 @@ struct Record
 	Velocity velocity;
 	Detail::FrameWorld *world{nullptr};
 
+	// What the last step a dynamic body was awake for added to its velocity: gravity less its frame's
+	// change of speed. Asleep, it is left so while it is pulled the same (StaysAsleep). Not saved: a
+	// load leaves none, so the first step after it wakes a sleeper that is pulled.
+	glm::dvec3 pull{0.0};
+
 	// A character's walker, made by the first step that walks it, a load's included: not state
 	// (Detail::Walker).
 	std::unique_ptr<Detail::Walker> walker;
 };
+
+// The weakest pull a body may sleep under, in metres a second squared. Under this much, one that
+// nothing holds moves further in Jolt's half a second at rest than the 3 cm it calls still, even at the
+// top of its flight (a / 32 metres); under less, as beside a platform in orbit, Jolt would put one
+// falling freely to sleep where it is, so it is woken again every step.
+constexpr double kSleepingPull = 1.0;
+
+// How far the pull on a sleeper may change, as a share of it, before it is woken: half a degree's turn.
+constexpr double kSamePull = 0.01;
+
+
+// Whether a sleeper at rest on another body stays asleep under the velocity a step would add to it,
+// where the last step it was awake for added pull.
+bool StaysAsleep(const glm::dvec3 &change, const glm::dvec3 &pull, double fixedStep)
+{
+	return glm::length(pull) >= kSleepingPull * fixedStep &&
+	       glm::distance(change, pull) <= kSamePull * glm::length(pull);
+}
+
 
 // Where a frame is over one step: its origin as the step begins and ends, the velocity that
 // carries it from one to the other, and, for a world made this step, the velocity it had over the
@@ -831,6 +855,47 @@ struct PhysicsWorld::Impl
 		std::ranges::sort(overlapped);
 		overlapped.erase(std::ranges::unique(overlapped).begin(), overlapped.end());
 		return overlapped;
+	}
+
+
+	// Wakes the dynamic bodies resting against those given, which are in entity order, as they are
+	// moved or removed: Jolt looks for the contacts of what is awake, so a sleeper would not miss them.
+	void WakeAgainst(const std::vector<entt::entity> &disturbed)
+	{
+		if (disturbed.empty())
+			return;
+		const auto wake = [&](entt::entity from, entt::entity entity)
+		{
+			if (!std::ranges::binary_search(disturbed, from))
+				return;
+			const Record &record = records.at(entity);
+			if (record.body.kind == BodyKind::Dynamic && !record.world->Bodies().IsActive(record.id))
+				record.world->Bodies().ActivateBody(record.id);
+		};
+		for (const auto &[pair, sensor] : touching)
+		{
+			if (sensor)
+				continue;
+			wake(pair.first, pair.second);
+			wake(pair.second, pair.first);
+		}
+	}
+
+
+	// Wakes the dynamic bodies a static one, just put where it is, may meet there: neither being awake,
+	// Jolt would not look. In identifier order, where the broad phase's is its history.
+	static void WakeAround(Detail::FrameWorld &world, const JPH::BodyID &id)
+	{
+		JPH::AABox bounds = world.Bodies().GetTransformedShape(id).GetWorldSpaceBounds();
+		bounds.ExpandBy(
+		    JPH::Vec3::sReplicate(world.System().GetPhysicsSettings().mSpeculativeContactDistance));
+		JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> near;
+		world.System().GetBroadPhaseQuery().CollideAABox(bounds, near);
+		std::ranges::sort(near.mHits, std::less{});
+		for (const JPH::BodyID &body : near.mHits)
+			if (world.Bodies().GetMotionType(body) == JPH::EMotionType::Dynamic &&
+			    !world.Bodies().IsActive(body))
+				world.Bodies().ActivateBody(body);
 	}
 
 
@@ -1618,6 +1683,10 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	// Bodies of one shape come in runs, as a game makes them, so the last one found is asked first.
 	const ShapeEntry *lastShape = nullptr;
 	std::string_view lastShapeName;
+
+	// The bodies removed, and those the game put elsewhere, which take their support with them. A
+	// kinematic body is swept there, and wakes what it leaves.
+	std::vector<entt::entity> disturbed = removals;
 	for (const auto &[entity, record] : impl.records)
 	{
 		if (std::ranges::binary_search(removals, entity))
@@ -1630,16 +1699,36 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			lastShape = impl.FindShape(record.body.shape);
 			lastShapeName = record.body.shape;
 		}
+		const bool written = !Detail::SameTransform(transforms.get(entity), record.placed);
 		refuseUnusable(
 		    entity, record.body, *lastShape, kinematic ? motion.end : motion.start,
-		    kinematic || !Detail::SameTransform(transforms.get(entity), record.placed),
-		    velocity && *velocity != record.velocity);
+		    kinematic || written, velocity && *velocity != record.velocity);
+		if (written && (record.body.kind == BodyKind::Static || record.body.kind == BodyKind::Dynamic))
+			disturbed.push_back(entity);
 	}
 	for (const Creation &creation : creations)
 		refuseUnusable(
 		    creation.entity, registry.get<Body>(creation.entity), *creation.shape,
 		    motionOf(creation.key).start, true, true);
 	impl.contacts.clear();
+	std::ranges::sort(disturbed);
+	impl.WakeAgainst(disturbed);
+
+	// Whether anything dynamic in the world slept as the step began, found once a static body is put
+	// somewhere: a game's start-up makes thousands, with nothing yet to wake.
+	std::optional<std::set<const Detail::FrameWorld *>> sleepers;
+	const auto hasSleeper = [&](const Detail::FrameWorld &world)
+	{
+		if (!sleepers)
+		{
+			sleepers.emplace();
+			for (const auto &[entity, record] : impl.records)
+				if (record.body.kind == BodyKind::Dynamic &&
+				    !record.world->Bodies().IsActive(record.id))
+					sleepers->insert(record.world);
+		}
+		return sleepers->contains(&world);
+	};
 
 	// A body made again in another local frame of its frame keeps its velocity, relative to the new
 	// frame as it moved over the last step: the world it joins takes its own change of speed off
@@ -1679,6 +1768,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		record.id = record.world->Allocate();
 		record.world->restingSteps = 0;
 		impl.Make(*record.world, record.id, creation.entity, record, *creation.shape);
+		if (record.body.kind == BodyKind::Static && !record.body.sensor && hasSleeper(*record.world))
+			Impl::WakeAround(*record.world, record.id);
 		impl.records.emplace(creation.entity, std::move(record));
 	}
 	std::erase_if(impl.worlds, [](const auto &entry) { return entry.second->BodyCount() == 0; });
@@ -1713,6 +1804,21 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			found->second = model->GravityAt(simSeconds);
 		return found->second;
 	};
+
+	// What touches another body, which a sleeper rests on: found once there is a sleeper to ask about.
+	std::optional<std::vector<entt::entity>> held;
+	const auto isHeld = [&](entt::entity entity)
+	{
+		if (!held)
+		{
+			held.emplace();
+			for (const auto &[pair, sensor] : impl.touching)
+				if (!sensor)
+					held->insert(held->end(), {pair.first, pair.second});
+			std::ranges::sort(*held);
+		}
+		return std::ranges::binary_search(*held, entity);
+	};
 	for (auto &[entity, record] : impl.records)
 	{
 		JPH::BodyInterface &bodies = record.world->Bodies();
@@ -1730,6 +1836,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 					    record.body.kind == BodyKind::Static && !record.body.sensor
 					        ? JPH::EActivation::DontActivate
 					        : JPH::EActivation::Activate);
+					if (record.body.kind == BodyKind::Static && !record.body.sensor &&
+					    hasSleeper(*record.world))
+						Impl::WakeAround(*record.world, record.id);
 					record.placed = transform;
 				}
 				break;
@@ -1794,8 +1903,15 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		}
 		if (const GravityField &field = fieldOf(record.key.frame))
 			change += field(record.placed.position) * fixedStep;
+
+		// A pull wakes what it is added to, so one at rest on something is left asleep under the pull
+		// it came to rest under.
+		if (!bodies.IsActive(record.id) && StaysAsleep(change, record.pull, fixedStep) &&
+		    isHeld(entity))
+			continue;
 		if (change != glm::dvec3{0.0})
 			bodies.AddLinearVelocity(record.id, Detail::ToJolt(glm::vec3{change}));
+		record.pull = change;
 	}
 	for (const auto &[key, world] : impl.worlds)
 	{

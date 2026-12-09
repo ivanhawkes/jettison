@@ -439,6 +439,7 @@ flowchart TD
    body is moved towards its `Transform` over the step, pushing what it meets. In a world with
    nothing dynamic it is instead put there at rest and asleep, its `Velocity` still what the move
    implies ([quiet steps](#quiet-steps) say why). Then each [character](#characters) is walked.
+   [Sleep](#sleep) says which bodies gravity leaves be.
 4. **Jolt steps** each local frame's world, in order of frame and local frame; continuous bodies
    are swept.
 5. **Write-back.** Each moving body's `Velocity`, and each dynamic body's `Transform`, are
@@ -447,6 +448,21 @@ flowchart TD
 
 If a frame outgrows Jolt's pair or contact capacities, Jolt carries on with what fitted, and
 physics logs a warning once.
+
+### Sleep
+
+Jolt puts a dynamic body to sleep once it, and all it is piled with, has been still for half a second,
+and no longer steps it. What meets it wakes it. Physics wakes it for the rest:
+
+- the body it rests against is removed, made again, or put elsewhere by the game;
+- a static body is made, or put by the game, where it is;
+- its pull changes by more than a hundredth: gravity where it is, less its local frame's change of
+  speed.
+
+It sleeps under a pull only while it touches another body, sensors aside, and only under 1 m/s² or
+more. Under less, as beside a platform in orbit, Jolt's test cannot tell a body falling freely from one
+at rest, so a pulled body is woken every step. The pull a body fell asleep under is not saved, so the
+first step after a load wakes each sleeper that is pulled, and it settles again where it was.
 
 ### Why local frames
 
@@ -506,7 +522,7 @@ defines ([the discussion](https://github.com/jrouwe/JoltPhysics/discussions/2265
 come from another player, so it never reaches those functions ([decided](decisions.md#physics)).
 
 A load makes each body again from its record: where it was placed, moving as it was, asleep if it
-was. The world steps on, but not to the same bits as the one saved: Jolt has lost the contacts it
+was ([sleep](#sleep) says what wakes it). The world steps on, but not to the same bits as the one saved: Jolt has lost the contacts it
 warm-starts each step from, and each awake body's time at rest begins again. What touches is kept,
 and the contacts Jolt finds again in the first step begin nothing. The same pairs begin and end
 touching each step, and a body stays within a tenth of a millimetre of the unbroken run

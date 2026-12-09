@@ -64,6 +64,41 @@ class Room final : public Physics::FrameModel
 };
 
 
+// A room with no bodies, whose gravity is the one given until a time, and then another.
+class Tipped final : public Physics::FrameModel
+{
+  public:
+	Tipped(const glm::dvec3 &first, double until, const glm::dvec3 &then)
+	    : m_first{first}, m_until{until}, m_then{then}
+	{
+	}
+
+
+	bool HasBody(std::string_view /*body*/) const override
+	{
+		return false;
+	}
+
+
+	Sim::Transform BodyAt(std::string_view /*body*/, double /*simSeconds*/) const override
+	{
+		return {};
+	}
+
+
+	std::function<glm::dvec3(const glm::dvec3 &)> GravityAt(double simSeconds) const override
+	{
+		return [gravity = simSeconds < m_until ? m_first : m_then](const glm::dvec3 &)
+		{ return gravity; };
+	}
+
+  private:
+	glm::dvec3 m_first;
+	double m_until;
+	glm::dvec3 m_then;
+};
+
+
 Physics::ShapeDefinition Box(glm::vec3 halfExtents)
 {
 	Physics::ShapeDefinition shape;
@@ -75,17 +110,17 @@ Physics::ShapeDefinition Box(glm::vec3 halfExtents)
 
 struct Fixture
 {
-	Fixture() : physics{Setup(world)}
+	explicit Fixture(const Physics::PhysicsSettings &settings = {}) : physics{Setup(world, settings)}
 	{
 	}
 
 
-	static Physics::PhysicsWorld &Setup(Sim::SimWorld &world)
+	static Physics::PhysicsWorld &Setup(Sim::SimWorld &world, const Physics::PhysicsSettings &settings)
 	{
 		Sim::RegisterTypes();
 		world.RegisterComponent<Sim::Transform>();
 		world.RegisterComponent<Sim::InFrame>();
-		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world, settings);
 		physics.DefineShape("floor", Box({20.0f, 0.5f, 20.0f}));
 		physics.DefineShape("plate", Box({2.0f, 0.25f, 2.0f}));
 		physics.DefineShape("crate", Box({1.0f, 1.0f, 1.0f}));
@@ -161,6 +196,154 @@ TEST_CASE("Physics: crates fall in a room of the game's own gravity and stack on
 	CHECK(fixture.Touches(fixture.lower, fixture.upper));
 	CHECK_FALSE(fixture.Touches(fixture.floor, fixture.upper));
 	CHECK(fixture.physics.Frames() == std::vector{kRoom});
+}
+
+
+TEST_CASE("Physics: a settled stack stays asleep under gravity until its support changes")
+{
+	Fixture fixture;
+	fixture.Stack();
+	fixture.Run(4.0);
+	entt::registry &registry = fixture.world.Registry();
+	const auto asleep = [&fixture]
+	{ return fixture.physics.Asleep(fixture.lower) && fixture.physics.Asleep(fixture.upper); };
+	for (int step = 0; step < 300; ++step)
+	{
+		REQUIRE(asleep());
+		fixture.world.Step();
+	}
+	CHECK(fixture.Touches(fixture.floor, fixture.lower));
+	CHECK(fixture.Touches(fixture.lower, fixture.upper));
+
+	SUBCASE("removed")
+	{
+		registry.destroy(fixture.lower);
+		fixture.Run(2.0);
+		CHECK(fixture.Position(fixture.upper).y == doctest::Approx(1.0).epsilon(0.02));
+		CHECK(fixture.Touches(fixture.floor, fixture.upper));
+	}
+	SUBCASE("a static one moved away")
+	{
+		registry.get<Sim::Transform>(fixture.floor).position.y -= 5.0;
+		fixture.Run(3.0);
+		CHECK(fixture.Position(fixture.lower).y == doctest::Approx(-4.0).epsilon(0.02));
+		CHECK(fixture.Position(fixture.upper).y == doctest::Approx(-2.0).epsilon(0.02));
+	}
+	SUBCASE("a dynamic one put elsewhere")
+	{
+		registry.get<Sim::Transform>(fixture.lower).position.x += 10.0;
+		fixture.Run(2.0);
+		CHECK(fixture.Position(fixture.upper).y == doctest::Approx(1.0).epsilon(0.02));
+	}
+	SUBCASE("a static body made in it pushes it out")
+	{
+		fixture.Add(BodyKind::Static, "crate", {1.5, 1.0, 0.0});
+		fixture.Run(1.0);
+		CHECK(fixture.Position(fixture.lower).x < -0.4);
+	}
+	SUBCASE("a static body moved into it pushes it out")
+	{
+		const entt::entity wall = fixture.Add(BodyKind::Static, "crate", {15.0, 1.0, 0.0});
+		fixture.world.Step();
+		CHECK(asleep());
+		registry.get<Sim::Transform>(wall).position.x = 1.5;
+		fixture.Run(1.0);
+		CHECK(fixture.Position(fixture.lower).x < -0.4);
+	}
+	SUBCASE("loaded, it settles where it was")
+	{
+		Fixture loaded;
+		loaded.world.Load(fixture.world.Save());
+		loaded.Run(2.0);
+		CHECK(loaded.physics.Asleep(fixture.lower));
+		CHECK(loaded.physics.Asleep(fixture.upper));
+		CHECK(glm::distance(loaded.Position(fixture.upper), fixture.Position(fixture.upper)) < 1.0e-3);
+	}
+}
+
+
+TEST_CASE("Physics: a sleeper is woken by gravity that changes, and one that nothing holds still falls")
+{
+	const std::uint64_t cellar = Sim::FrameId("Cellar");
+	const auto add = [&](Fixture &fixture, BodyKind kind, std::string shape, const glm::dvec3 &at)
+	{
+		const entt::entity entity = fixture.Add(kind, std::move(shape), at);
+		fixture.world.Registry().get<Sim::InFrame>(entity).frame = cellar;
+		return entity;
+	};
+	SUBCASE("gravity tips over")
+	{
+		Fixture fixture;
+		fixture.physics.DefineFrame(
+		    cellar, std::make_unique<Tipped>(kGravity, 3.0, glm::dvec3{9.81, 0.0, 0.0}));
+		add(fixture, BodyKind::Static, "floor", {0.0, -0.5, 0.0});
+		const entt::entity crate = add(fixture, BodyKind::Dynamic, "crate", {0.0, 1.0, 0.0});
+		fixture.Run(2.9);
+		CHECK(fixture.physics.Asleep(crate));
+		fixture.Run(1.1);
+		CHECK(fixture.Position(crate).x > 4.0);
+	}
+	SUBCASE("a pull too weak to tell falling from resting")
+	{
+		const glm::dvec3 weak{0.0, -0.1, 0.0};
+		Fixture fixture;
+		fixture.physics.DefineFrame(cellar, std::make_unique<Tipped>(weak, 0.0, weak));
+		const entt::entity crate = add(fixture, BodyKind::Dynamic, "crate", {0.0, 0.0, 0.0});
+		fixture.Run(10.0);
+		CHECK(fixture.Position(crate).y < -0.1);
+	}
+	SUBCASE("with no gravity, a support moved away no longer touches")
+	{
+		Fixture fixture;
+		const entt::entity floor = add(fixture, BodyKind::Static, "floor", {0.0, -0.5, 0.0});
+		const entt::entity crate = add(fixture, BodyKind::Dynamic, "crate", {0.0, 1.0, 0.0});
+		fixture.Run(2.0);
+		REQUIRE(fixture.physics.Asleep(crate));
+		REQUIRE(fixture.Touches(floor, crate));
+		fixture.world.Registry().get<Sim::Transform>(floor).position.y -= 10.0;
+		fixture.world.Step();
+		CHECK_FALSE(fixture.Touches(floor, crate));
+		REQUIRE(fixture.physics.Contacts().size() == 1);
+		CHECK(fixture.physics.Contacts().front().phase == Physics::ContactPhase::Ended);
+	}
+}
+
+
+TEST_CASE("Physics: a heap that sleeps and is woken is the same on one thread as on several")
+{
+	const auto run = [](std::uint32_t threads)
+	{
+		Fixture fixture{Physics::PhysicsSettings{.threads = threads}};
+		const entt::entity floor = fixture.Add(BodyKind::Static, "floor", {0.0, -0.5, 0.0});
+		std::vector<entt::entity> crates;
+		for (int x = 0; x < 5; ++x)
+			for (int y = 0; y < 3; ++y)
+				for (int z = 0; z < 5; ++z)
+					crates.push_back(fixture.Add(
+					    BodyKind::Dynamic, "crate",
+					    {x * 3.0 - 6.0 + y * 0.4, 1.0 + y * 2.0, z * 3.0 - 6.0}));
+		std::vector<std::uint64_t> hashes;
+		const auto step = [&](int steps)
+		{
+			for (int index = 0; index < steps; ++index)
+			{
+				fixture.world.Step();
+				hashes.push_back(fixture.world.StateHash());
+			}
+		};
+		step(240);
+		const auto slept = std::ranges::count_if(
+		    crates, [&](entt::entity crate) { return fixture.physics.Asleep(crate); });
+		fixture.world.Registry().destroy(crates.front());
+		step(60);
+		fixture.world.Registry().get<Sim::Transform>(floor).position.y -= 1.0;
+		step(60);
+		return std::pair{hashes, slept};
+	};
+	const auto alone = run(0);
+	CHECK(alone.second > 60);
+	for (const std::uint32_t threads : {1u, 3u, 8u})
+		CHECK(run(threads) == alone);
 }
 
 

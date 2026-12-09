@@ -217,8 +217,9 @@ class FrameModel
 //      put there instead, at rest and asleep, its Velocity what the move implies, so its state is its
 //      place alone (docs/simulation.md, "Quiet steps and fast-forward"). Then each dynamic body in a
 //      defined frame gains what its frame's gravity gives it over the step, from where the bodies are
-//      as the step begins, and each character is walked over the step (Character.h), its body put
-//      where it walks to and its Transform, Velocity and CharacterState written.
+//      as the step begins, but for one asleep on another body (Asleep), and each character is walked
+//      over the step (Character.h), its body put where it walks to and its Transform, Velocity and
+//      CharacterState written.
 //   4. Each frame's worlds step, in identifier order, each step shared out over the threads the
 //      settings give Jolt (PhysicsSettings::threads), to the same result on any number.
 //   5. Each moving body's Velocity, and each dynamic body's Transform, are written from it.
@@ -341,7 +342,8 @@ class PhysicsWorld final : public Sim::WorldService
 	const std::vector<ContactEvent> &Contacts() const;
 
 	// Whether the entity's body sleeps: a moving body still for half a second is no longer stepped
-	// until something meets or moves it. A static body, and an entity with none, is not asleep.
+	// until something meets or moves it, what it rests against is moved or removed, or the pull it came
+	// to rest under changes. A static body, and an entity with none, is not asleep.
 	bool Asleep(entt::entity entity) const;
 
 	// What touches the entity's body now, in entity order: none for an entity with no body.

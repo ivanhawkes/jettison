@@ -75,6 +75,8 @@ currently abort on its first physics step.
 
 ### 4. [bug] [medium] Gravity wakes settled bodies and moving their support can leave stale contacts
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:1703-1713`, `:1765-1778` and `:1901-1920`,
   `PhysicsWorld::Step`.
 - **Now:** Frame gravity uses Jolt's `AddLinearVelocity`, which activates an asleep body when the new
