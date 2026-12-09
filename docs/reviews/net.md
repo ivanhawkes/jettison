@@ -1,159 +1,122 @@
 # Review: net
 
-Reviewed at `7f012cb0`, 2026-12-08, by Fable at high effort.
+Reviewed at `e8a0a628`, 2026-12-10, by Sol at high effort.
 
-The module is in good order: the handshake, the seal, the bounds and the snapshot deltas do what
-`docs/networking.md` says, a failing socket costs a log line and nothing more, and the suite speaks raw ENet
-to the server where the engine's own client would not. The one thing most worth doing is to take the name
-lookup out of `Client`'s constructor, the module's only call that blocks: with silent name servers it held
-the caller for 20 s. The one defect is a client told to disconnect before it has connected, which never
-closes.
+The handshake and ordinary message exchange are in good order, and the earlier fixes for name lookup
+and cancellation before connecting hold. The most valuable change is to fall back to a whole snapshot
+when a delta will not fit, since the client can otherwise stop seeing updates for as long as that view
+persists.
 
 ## Findings
 
-### 1. [resilience] [high] `Client`'s constructor blocks its caller while a host name resolves
+### 5. [bug] [medium] A delta over the limit can stall snapshots that fit whole
 
-**Fixed 2026-12-09.**
+- **Where:** `source/engine/net/src/Server.cpp:207-228` (`Snapshot`) and `:439-458` (`SendSnapshots`).
+- **Now:** The size check admits a whole view that fits with its kind, step and sequence. With an
+  acknowledged baseline, the server then tries a zstd frame with one more sequence in its header.
+  A changed view that compresses poorly can fit whole but exceed the limit as a delta. The server logs
+  that the view itself is too large. The rejected send leaves the same baseline and sequence in place,
+  so every later attempt can make the same choice and the client keeps showing its last view.
+- **Better:** Check the framed delta's size before constructing its packet. If it exceeds the limit,
+  fall through to the existing whole snapshot path. Put the two header sizes in `Wire.h` and use them
+  for both decisions and the client's expansion limit. Test a view that fits exactly as a whole after
+  an unrelated baseline has been acknowledged. This preserves J109's delta format and baseline rules.
+- **Checked:** `build/reviews/modules/net/ordinary.cpp` sent a 65,522-byte view over loopback with the
+  65,536-byte default limit. The client got it on a fresh session. On a session with an acknowledged
+  baseline, the server logged it as over the limit and the client got no update.
+- **Effort:** small, in the snapshot send path, the wire constants and the loopback suite.
 
-- **Where:** `source/engine/net/src/Client.cpp:210-213`, `Client::Client`; the contract in
-  `source/engine/net/include/jettison/net/Client.h:17-18` and `:58-60`. Manifest's
-  `source/apps/client/src/ClientModel.cpp:536-559` (`Redial`) and `ServerPicker.cpp:78`.
-- **Now:** `enet_address_set_host` is `getaddrinfo` (ENet's `unix.c:117-126`), which returns when the name
-  servers answer or its tries run out, and the constructor throws when they do not. Every other call keeps
-  the promise in `Server.h:73-75`, that the game decides when the network runs and `Poll` never waits
-  longer than asked; this one does not. Manifest's client dials on its frame, and dials again each second
-  while it remakes a lost connection, which is when name servers are likeliest to be silent. The frame stops
-  for the lookup; then the throw is caught as "The server cannot be dialled again" and redialling is given up
-  for good (`m_dial = nullptr`), since a throw cannot tell a network that is down from a name that is wrong.
-  A dotted address does not block.
-- **Better:** Resolve inside the client, off the caller's thread, and report a failure as every other is, in
-  a `Closed` event. The constructor parses a dotted address at once (`enet_address_set_host_ip`); for a name
-  it starts a detached thread that owns its answer through a `shared_ptr`, since a lookup cannot be
-  cancelled and `std::async`'s future would hold the destructor as long. `Poll` connects when the answer is
-  in, and closes with a new `Reason::Unresolved`, which never crosses the wire, when there is none. The
-  constructor then throws only for a key that is not one. Manifest's `Redials` takes `Unresolved` as it
-  takes `Closed`, and the picker's `UnknownHost` comes from the event. If a thread in `net` is not wanted,
-  the lesser change: `Client.h` says that a name blocks, and the game resolves once and redials the dotted
-  address. Which of the two is the developer's choice.
-- **Checked:** `build/reviews/modules/net/resolve.sh` (`probe.cpp resolve`), against the built library, in a
-  network namespace whose default route leads nowhere, with this machine's two name servers: the constructor
-  over `play.example.com` threw after 20.02 s, and over `127.0.0.1` took 0.00 s. Manifest's `Redial` was
-  read, not run so.
-- **Effort:** medium: `Client.cpp`, `Client.h`, a reason in `Protocol.h` and `ReasonName`, two tests,
-  `docs/networking.md`, and in Manifest `Redials`, `Dial` and the reason's text.
+### 6. [bug] [medium] A second client disconnect cancels an orderly close
 
-### 2. [bug] [medium] `Client::Disconnect` before the transport connects leaves a client that never closes
+- **Where:** `source/engine/net/src/Client.cpp:388-403` (`Disconnect`) and
+  `source/engine/net/include/jettison/net/Client.h:83-85` (queued messages go before the close).
+- **Now:** The first call starts a graceful ENet close. The next call sees a peer in
+  `DISCONNECT_LATER` or `DISCONNECTING` and takes the new cancellation path for a dial. Resetting
+  the peer discards its outgoing queue, including the close. The next client poll reports `Closed`
+  while the server can still hold the session until its transport times out.
+- **Better:** Leave an ENet peer already closing to finish the first request. Reserve the reset for a
+  dial that still has no connected transport. Test two calls before polling with one queued reliable
+  message, and require the server to receive that message and observe the close.
+- **Checked:** `build/reviews/modules/net/ordinary.cpp` called `Disconnect` twice on an admitted client
+  with one queued reliable message. The client reported closed immediately, the message never reached
+  the server, and the server still listed the session. One call delivered the message and closed at
+  both ends. ENet's `peer.c:592-601` handles both connected and disconnect-later peers.
+- **Effort:** small, in `Client::Disconnect` and the loopback suite.
 
-**Fixed 2026-12-09.**
+### 3. [structure] [medium] The verifier admits Manifest's fourth session before it can refuse it
 
-- **Where:** `source/engine/net/src/Client.cpp:312-316`, `Client::Disconnect`; the contract in
-  `source/engine/net/include/jettison/net/Client.h:82-83`.
-- **Now:** `Disconnect` calls `enet_peer_disconnect_later` whatever the peer's state. On a peer that has not
-  yet connected ENet sends one unsequenced disconnect, resets the peer and raises no event (ENet's
-  `peer.c:592-602`, `:554-571`). The client is left as `Connecting` with a peer that is no longer one:
-  `Poll` returns nothing for ever, `Closed()` stays false, and the timeout that would have closed it went
-  with the reset. It is what a player does by cancelling a dial to a server that does not answer. Manifest's
-  callers poll once and destroy the client (`tools/console/ManifestConsole.cpp:1588-1590`,
-  `apps/client/main.cpp:82-96`), so none hangs today; a caller that polls until `Closed()`, as the suite's
-  `ClosedWith` does, would.
-- **Better:** Close such a client at once and say so at the next `Poll`, so that `Disconnect` always ends
-  in one `Closed` event:
+- **Where:** `source/engine/net/include/jettison/net/Server.h:75-78` (`Verifier`),
+  `source/engine/net/src/Server.cpp:146-164` (`Greet`), and
+  `../manifest/source/game/remote/src/Server.cpp:145-159` (`Verify`) and `:187-203` (`Poll`).
+- **Now:** A verifier can return only true or false, and false means `BadCredential`. Manifest's
+  fourth session has a valid token, so Manifest records it as `overCap`, the engine queues its
+  welcome and counts it as admitted, and Manifest closes it as `ServerFull` when it gets the event.
+  Since the engine drains its poll before handing back events, another hello in the same poll can
+  see a full server because of that temporary admission.
+- **Better:** Let the verifier return `std::optional<Reason>`, with an empty result admitting. In
+  Manifest, return `ServerFull` at the actor cap and create actor state only for an approval.
+  Preserve D-082's three-session policy and J112's exemption of `ServerFull` from failed attempts.
+  Test an actor-cap refusal with one global slot left and another actor connecting in the same poll.
+- **Checked:** `build/reviews/modules/net/callbacks.cpp` used the same admission pattern with four
+  global slots. The fourth session took the last slot and a second actor's hello in the same poll
+  was refused as full. Read the consumer's verifier at `source/test/consumer/main.cpp:239` and
+  Manifest's test at `../manifest/source/game/remote/tests/RemoteTests.cpp:789-806`. That test checks
+  the game welcome and final reason, then connects the other actor after the refusal.
+- **Effort:** small, across the verifier type, its callers and tests, and the handshake documents.
 
-  ```cpp
-  // ENet resets a peer that has not connected and reports nothing of it, so the closing is said here.
-  if (m_pImpl->pPeer->state != ENET_PEER_STATE_CONNECTED)
-  	return m_pImpl->Abandon(Reason::Closed, m_pImpl->pending);
-  ```
+### 4. [tests] [medium] Silent admitted peers and declined views still have no suite coverage
 
-  with `pending` a `std::vector<ClientEvent>` that `Poll` hands back first, before its early return for a
-  closed client. `Client.h` then says that a `Closed` event follows `Disconnect`, which it does not now.
-- **Checked:** `probe.cpp early`, with `timeout` at 500 ms and nothing listening. A client left alone closed
-  after 0.50 s. One told to `Disconnect` as it was made had not closed after 3 s of polls: `Closed()`
-  false, `Admitted()` false.
-- **Effort:** small: `Client.cpp`, a line in `Client.h`, and the test of finding 4.
+- **Where:** `source/engine/net/src/Client.cpp:87-94` (`Connect`),
+  `source/engine/net/src/Server.cpp:289-296` (`Handle`) and `:424-450` (`SendSnapshots`).
+  The relevant cases are in `source/engine/net/tests/NetTests.cpp:388-445` and `:718-737`.
+- **Now:** The timeout test covers a client whose connection goes unanswered. It would pass if the
+  server stopped setting the timeout on admitted peers. The view test only returns bodies, so a
+  regression that advances the interval for a declined view would pass. Manifest counts on declined
+  sessions being asked again to spread view generation across its loop
+  (`../manifest/source/game/remote/src/Server.cpp:285-303`).
+- **Better:** Admit two ends with a short timeout, then stop polling one without destroying it. Test
+  that the other reports `Closed`, in both directions. Decline one of two eligible views and check
+  that an immediate second call asks only the declined session. Cover the documented case of a view
+  disconnecting a session during the callback. Describe the timeout in `docs/networking.md:184-190`
+  and `source/engine/net/include/jettison/net/Protocol.h:93-103` in terms of missed acknowledgements
+  and ENet's retry checks, since time also passes before an idle peer sends a ping.
+- **Checked:** The suite search found the pre-connect timeout and the new cancellation test.
+  `build/reviews/modules/net/coverage.cpp` stopped polling each side in turn after admission.
+  With a 200 ms setting, each surviving end reported `Closed` after about 814 ms. ENet checks elapsed
+  time when a reliable command falls due for retry (`protocol.c:1356-1389`). `callbacks.cpp` confirmed
+  that the removed session was skipped and the immediate second call asked only the declined one.
+- **Effort:** small, in the loopback fixture and the timeout contract.
 
-### 3. [structure] [medium] A verifier refuses only as `BadCredential`, so Manifest admits a session to close
+### 7. [dry] [medium] Six formats implement the same unsigned little-endian conversion
 
-- **Where:** `source/engine/net/include/jettison/net/Server.h:64-67`, `Verifier`;
-  `source/engine/net/src/Server.cpp:103-104`, `Greet`. Manifest's
-  `source/game/remote/src/Server.cpp:153` and `:182-191`.
-- **Now:** The verifier returns `bool`, and `false` is `BadCredential`. Manifest's verifier knows a second
-  reason, an actor already holding its three sessions, and cannot say it. So it answers `true`, marks the
-  session `overCap`, lets the engine welcome and admit it, and closes it as `ServerFull` when the
-  `Admitted` event comes round: a field, a branch and a comment that says why ("Admitted by the engine,
-  whose verifier can refuse only as BadCredential, so closed here"). The client is admitted and then closed,
-  where every refusal of the engine's own closes it unadmitted. A game with a ban list, or a server under
-  maintenance, would write the same detour.
-- **Better:** The verifier names its refusal, and `nullopt` admits:
-
-  ```cpp
-  // nullopt admits; a reason refuses with it, as the handshake's own refusals do.
-  using Verifier =
-      std::function<std::optional<Reason>(SessionId, std::span<const std::byte> credential)>;
-
-  if (const std::optional<Reason> refusal = verifier(session.id, hello.credential))
-  	return Close(session, *refusal, nullptr);
-  ```
-
-  A `bool` does not convert to it, so every verifier fails to build until it is changed. Manifest's returns
-  `ServerFull` at the cap, and `overCap` and its branch go.
-- **Checked:** read both ends. The suite's fixture, the consumer (`source/test/consumer/main.cpp:239-251`)
-  and Manifest are the only verifiers.
-- **Effort:** small: `Server.h`, one line of `Server.cpp`, the fixture in `NetTests.cpp`, the consumer,
-  Manifest's `Verify` and `Poll`, and the handshake's list in `docs/networking.md`.
-
-### 4. [tests] [medium] No test closes a silent peer, cancels a dial or has a view decline
-
-- **Where:** `source/engine/net/tests/NetTests.cpp`; the code is `Server.cpp:238-239` and
-  `Client.cpp:226-227` (`enet_peer_timeout`), `Server.cpp:375-378` (a view's `nullopt`) and
-  `Client.cpp:312-316`.
-- **Now:** Three behaviours a game leans on are run by no case:
-  - **A peer gone silent.** `Limits::timeout` is what ends a session whose client crashed or lost its
-    network, and what frees one of an actor's three places in Manifest. No case waits on one: the only
-    timeout in the suite is the handshake's. With both `enet_peer_timeout` calls deleted the suite would
-    still pass, and ENet's own 5 to 30 s would decide. The documents also give the figure as 5 s, where it is
-    5 to 10: ENet checks at a resend, and the time between resends doubles (ENet's `protocol.c:1367-1386`).
-    The probe saw an admitted session close at the server 6.68 s after its route went, and a client that never
-    connected close after 7.51 s.
-  - **A view that returns `nullopt`.** Manifest's publish makes a few views a call and declines the rest
-    (`game/remote/src/Server.cpp:284-285`), which rests on a declined session being asked again at the next
-    call and not an interval later. No view in the suite declines, or disconnects a session as it runs, which
-    `docs/networking.md` also promises.
-  - **A dial cancelled**, finding 2.
-- **Better:** Three short cases on the fixture. With `limits.timeout` at 200 ms at both ends: admit a client
-  and stop polling it, and the server reports `Closed` within the second; stop polling the server, and the
-  client does. A view that declines one of two sessions, called again inside the interval: the declined one
-  is asked and sent, the other is not asked. A client told to `Disconnect` before any poll: `Closed`
-  follows. `docs/networking.md` and `Protocol.h:94-95` say "5 s, and up to twice that".
-- **Checked:** `rg -n 'nullopt|timeout|Disconnect\(' tests/NetTests.cpp`: no view returns `nullopt`, no
-  `timeout` is set, and the one `Client::Disconnect` follows an admission. The times are
-  `probe.cpp client-down` and `server-peer-gone`, in a network namespace (`run.sh`). The suite with the
-  calls deleted was not run: no code was changed.
-- **Effort:** small: `NetTests.cpp` and two sentences of the documents.
+- **Where:** `source/engine/net/src/Wire.cpp:43-55` (`PutLittleEndian`, `GetLittleEndian`) and
+  `source/engine/net/src/Seal.cpp:36-48` (`PutCounter`, `GetCounter`).
+- **Now:** The seal's counter repeats the wire's unsigned little-endian conversion at width eight.
+  The same conversion appears in `source/engine/serialise/src/BinaryArchive.cpp:119` (`Store`),
+  `:424` (`Reader::Unsigned`), `:813` (`PutUnsigned`) and `:976` (`Emit`'s local writer);
+  `source/engine/vfs/src/Pack.cpp:112` (`Put`) and `:132` (`Cursor::Take`);
+  `source/engine/render/src/Texture.cpp:140` (`LittleEndian`) and `:198` (`PutLittleEndian`);
+  `source/engine/audio/src/AudioSystem.cpp:233` (`LittleEndian32`); and
+  `../manifest/source/game/host/src/Journal.cpp:137` (`Framed`) and `:156` (`ReadFile`).
+  Each format owns its bounds and layout, and also keeps its own conversion loop.
+- **Better:** Put a pair of little-endian load and store functions for unsigned integers in core.
+  Take a field's byte span, with its width limited to the integer's size. Keep each format's range
+  checks and layout at the call site. The archive writer can share the same primitive when its two
+  layout emitters are consolidated, as called for in the serialise review.
+- **Checked:** Searched both source trees for the endian helpers and byte shifts and read each
+  production copy above. The existing `BinaryReader` and `BinaryWriter` do the conversion inside an
+  archive, and the packet counter and journal checksum are raw fields.
+- **Effort:** medium, across core, the listed formats and their byte-compatibility tests.
 
 ## Looked at and sound
 
-- **The suite** builds and passes (`ctest -R '^net$'`, 0.42 s).
-- **A socket that fails.** `Poll` logs an Error and carries on; I expected a line a poll and a server held up
-  by one peer, and found neither. With no interface up a client logged 4 lines in 748 polls and closed by its
-  timeout. With two sessions and the route to one taken away, the server logged 10 lines in 6.7 s, and the
-  other session's 89 requests arrived with no gap over 0.12 s (`probe.cpp client-down`,
-  `server-peer-gone`): ENet fails only the call in which a send to that peer falls due. A signal during the
-  wait is not a failure (ENet's `unix.c:555`).
-- **The unreliable channel's 16-bit sequence.** Nothing reliable is sent on it to reset the count, but ENet
-  sends every 65,535th packet reliably itself (`peer.c:137`, `:207`), and the seal binds the channel, not
-  the flag, so that packet opens.
-- **The seal against ENet's ordering.** Both channels deliver in the order sent or drop
-  (`peer.c:725-787`, `:906-912`), and the counter is taken as a packet is queued, so no packet of the
-  engine's own fails to open: the server's closing of a session whose packet does not open is never set off
-  by loss, duplication or ENet's throttle.
-- **The delta's window.** With four views kept at each end, the server's fourth delta on a baseline is made
-  before the baseline is dropped, and the client still holds it when that delta arrives, as it drops its
-  oldest only after it applies. `acknowledged` set means `sent.front()` is the baseline, on every path.
-  zstd takes up a prefix as a frame starts, so a failed frame leaves none behind for the next.
-- **Sessions and peers.** A session's node never moves, `peer->data` is cleared on every path that erases
-  it, a packet for a peer still closing is counted and dropped, and a view or a verifier may disconnect
-  sessions as it runs.
-- **Manifest's use** matches the contract: it polls between steps, drains each queue, sets one limit at both
-  ends and stops through `Closing`. `docs/networking.md` matches the code but for the timeout's figure
-  (finding 4) and its source list, which leaves zstd out of what the module links.
+- The locked `clang-debug` build and `net` suite passed in the devenv shell. The suite took 1.46 s.
+- Hostname resolution runs off the caller's thread and returns `Unresolved` from `Poll`. The tests
+  cover `localhost`, a failed lookup and cancellation before either kind of dial connects. Manifest's
+  redial policy handles `Unresolved` and its server picker has text for it.
+- The snapshot window keeps the baseline through its last usable delta and returns to a whole view
+  after eviction. The unreliable fragmentation test's sealed view measures 32,915 bytes after
+  packing, above ENet's 1,392-byte default MTU.
+- The transport cases cover the per-address cap, expiry of failed attempts and the exemption for a
+  full server. The traffic API's per-session, server and client counters are an explicit J107
+  decision. Manifest uses the server total and the suite checks the other two against it.
