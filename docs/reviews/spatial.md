@@ -45,6 +45,8 @@ is to separate the root's overflow points from the points that drive splits and 
 
 ### 3. [speed] [medium] Large range queries keep allocating after their output is warm
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/spatial/src/Queries.cpp:22-38`, `SortByIdentifier`;
   `source/engine/spatial/include/jettison/spatial/Octree.h:73-77`, the output-vector contract;
   `source/engine/ai/src/Steering.cpp:464` and `:543-548`, `Steering::Step`.

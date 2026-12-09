@@ -95,7 +95,8 @@ namespace Detail
 {
 // Puts a range query's results in IdentifierLess order. Above a few hundred it is a radix sort,
 // which a sensor sweep about a busy platform needs: measured in 6c, std::sort of the 7,500 entities
-// such a query finds was most of the query.
+// such a query finds was most of the query. It sorts through room it makes at the vector's end, so a
+// vector used again allocates nothing once it has held twice as many.
 void SortByIdentifier(std::vector<entt::entity> &entities);
 
 // Where each entity's record is, by the entity's index: EnTT keeps indices dense, so this is a

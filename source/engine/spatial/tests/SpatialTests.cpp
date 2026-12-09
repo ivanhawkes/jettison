@@ -371,7 +371,25 @@ TEST_CASE("Spatial: results are sorted by identifier, past the radix sort's thre
 			entities.push_back(entt::entity{static_cast<entt::id_type>(random.NextU32())});
 		std::vector<entt::entity> expected = entities;
 		std::ranges::sort(expected, Spatial::IdentifierLess);
+		const std::vector<entt::entity> unsorted = entities;
 		Spatial::Detail::SortByIdentifier(entities);
 		CHECK(entities == expected);
+
+		// Sorted again in the same vector, warm, it keeps its storage, whether the passes that moved
+		// anything are even or, with every identifier under 2^24, odd.
+		for (const entt::id_type mask : {0xFFFFFFFFU, 0x00FFFFFFU})
+		{
+			entities.assign(unsorted.begin(), unsorted.end());
+			for (entt::entity &entity : entities)
+				entity = entt::entity{entt::to_integral(entity) & mask};
+			expected = entities;
+			std::ranges::sort(expected, Spatial::IdentifierLess);
+			const entt::entity *pStorage = entities.data();
+			const std::size_t capacity = entities.capacity();
+			Spatial::Detail::SortByIdentifier(entities);
+			CHECK(entities == expected);
+			CHECK(entities.data() == pStorage);
+			CHECK(entities.capacity() == capacity);
+		}
 	}
 }
