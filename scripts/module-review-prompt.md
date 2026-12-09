@@ -37,7 +37,8 @@ project does. Nothing here is hacking, reverse engineering or any other harmful 
    and the rest of either repository (search both with `rg`); a generic helper (maths, text, files, bytes,
    hashing, time, test fixtures) written here where the module that should own it has it or should; a
    constant or a list kept in step by hand. Public API, options, parameters or generality with no caller but
-   tests and no card planning one. A wrapper or facade over an imported library with no compelling reason
+   tests and no card planning one; what open work (a card not yet done, in either kanban) is likely to need
+   is kept and not flagged. A wrapper or facade over an imported library with no compelling reason
    of its own (`docs/coding-standards.md`, "Dependencies"). Name every copy, or the rg that finds no caller.
 
 A finding about code you have not opened is a guess. Quote or cite `path:line` for each, and confirm what you

@@ -66,7 +66,8 @@ Check for these as well as bugs, in the change and in what it touches (the devel
   consumer calls it.
 - **YAGNI:** a public function, class, option, setting, parameter, template generality or extension point the
   change adds with no caller but its tests, and no card or scope entry that plans one; a dependency linked
-  and not used.
+  and not used. What open work (a card not yet done, in either repository's kanban) is likely to need is kept,
+  and not flagged: name the card where you leave one alone.
 - **Wrappers over dependencies:** a wrapper or facade over an imported library (EnTT, GLM, Jolt, Vulkan,
   miniaudio, ENet, libsodium, yaml-cpp, RmlUi, ImGui, Tracy, ...) with no compelling reason of its own; a
   library is used through its own interface (`docs/coding-standards.md`, "Dependencies").
