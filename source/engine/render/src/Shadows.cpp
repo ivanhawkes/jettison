@@ -131,28 +131,4 @@ SunShadows FitSunShadows(
 	    fit(camera.nearPlane, std::clamp(settings.closeDistance, camera.nearPlane, splits[0]));
 	return shadows;
 }
-
-
-std::uint32_t ShadowCascadeAt(float depth, const glm::vec4 &splits)
-{
-	return Glsl::ShadowCascadeAt(depth, splits);
-}
-
-
-float ShadowCascadeStart(std::uint32_t cascade, const glm::vec4 &splits, float nearPlane)
-{
-	return Glsl::ShadowCascadeStart(cascade, splits, nearPlane);
-}
-
-
-float ShadowCascadeBlend(float depth, float split)
-{
-	return Glsl::ShadowCascadeBlend(depth, split);
-}
-
-
-glm::vec3 ShadowMapCoordinate(const glm::mat4 &cascade, const glm::vec3 &renderPosition)
-{
-	return Glsl::ShadowMapCoordinate(cascade, renderPosition);
-}
 } // namespace Jettison::Render

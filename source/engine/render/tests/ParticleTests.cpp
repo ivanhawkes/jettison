@@ -13,12 +13,40 @@
 #include <jettison/render/Particles.h>
 #include <jettison/scene/Components.h>
 
+// particles.glsl compiled as C++, the source particles.comp runs: it is written in the subset of GLSL
+// that GLM accepts.
+namespace Glsl
+{
+using namespace glm;
+#include "particles.glsl"
+} // namespace Glsl
+
 using namespace Jettison::Render;
 using doctest::Approx;
 using Jettison::Scene::ParticleEmitterComponent;
 
 namespace
 {
+GpuParticle SpawnParticle(
+    const GpuEmitter &emitter, std::uint32_t serial, std::uint32_t birth, std::uint32_t births)
+{
+	const Glsl::Particle particle = Glsl::SpawnParticle(
+	    {emitter.frameToRender, emitter.origin, emitter.previous, emitter.axis, emitter.motion,
+	     emitter.inherited, emitter.shape, emitter.colorStart, emitter.colorEnd, emitter.albedo,
+	     emitter.slots, emitter.spawn},
+	    serial, birth, births);
+	return {particle.positionAge, particle.velocityLifetime};
+}
+
+
+GpuParticle StepParticle(const GpuParticle &particle, float seconds, float drag)
+{
+	const Glsl::Particle stepped =
+	    Glsl::StepParticle({particle.positionAge, particle.velocityLifetime}, seconds, drag);
+	return {stepped.positionAge, stepped.velocityLifetime};
+}
+
+
 EmitterInput At(std::uint64_t key, const ParticleEmitterComponent &emitter, const glm::dvec3 &where)
 {
 	EmitterInput input;
@@ -321,7 +349,7 @@ TEST_CASE("Particles: particles.glsl's births are in the cone, the sphere and th
 		CHECK(particle.velocityLifetime.w >= 1.5f - 1e-5f);
 		CHECK(particle.velocityLifetime.w <= 2.0f);
 		CHECK(particle.positionAge.w == 0.0f);
-		const float random = ParticleRandom(7u, serial, 0u);
+		const float random = Glsl::ParticleRandom(7u, serial, 0u);
 		CHECK(random >= 0.0f);
 		CHECK(random < 1.0f);
 		meanRandom += random;
@@ -369,7 +397,7 @@ TEST_CASE(
 	CHECK(StepParticle(start, 4.9f, 0.0f).velocityLifetime.w == 5.0f);
 
 	// A slot's birth counts round its ring from the frame's first.
-	CHECK(BirthOf(7, 7, 10) == 0u);
-	CHECK(BirthOf(2, 7, 10) == 5u);
-	CHECK(BirthOf(6, 7, 10) == 9u);
+	CHECK(Glsl::BirthOf(7, 7, 10) == 0u);
+	CHECK(Glsl::BirthOf(2, 7, 10) == 5u);
+	CHECK(Glsl::BirthOf(6, 7, 10) == 9u);
 }

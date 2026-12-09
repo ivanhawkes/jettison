@@ -62,9 +62,4 @@ struct MeshLod
 // has the one level, which is exact. `innerRadius` is the ring's, from 0 to 1, and the other shapes
 // ignore it.
 std::vector<MeshLod> GenerateLods(Scene::Shape shape, float innerRadius = 0.5f);
-
-// How far inside the unit sphere a mesh whose vertices lie on it reaches: one less the nearest any of
-// its triangles' planes passes the centre. It bounds the gap between a flat triangle and the sphere
-// over it, which is where a tessellated sphere's error is largest.
-float SphereTessellationError(const MeshData &mesh);
 } // namespace Jettison::Render

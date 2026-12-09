@@ -84,13 +84,4 @@ std::array<float, kShadowCascades> ShadowSplits(float nearPlane, const ShadowSet
 SunShadows FitSunShadows(
     const CameraView &camera, float aspect, const glm::dvec3 &towardsSun,
     const ShadowSettings &settings);
-
-// shadows.glsl, as the lighting include runs it.
-std::uint32_t ShadowCascadeAt(float depth, const glm::vec4 &splits);
-
-float ShadowCascadeStart(std::uint32_t cascade, const glm::vec4 &splits, float nearPlane);
-
-float ShadowCascadeBlend(float depth, float split);
-
-glm::vec3 ShadowMapCoordinate(const glm::mat4 &cascade, const glm::vec3 &renderPosition);
 } // namespace Jettison::Render

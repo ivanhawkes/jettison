@@ -1,10 +1,8 @@
 #include <jettison/render/DebugDraw.h>
 
-#include <array>
 #include <cmath>
 #include <numbers>
 
-#include <jettison/math/Bounds.h>
 #include <jettison/math/Vector.h>
 #include <jettison/render/Camera.h>
 
@@ -14,18 +12,6 @@ void DebugDraw::Line(
     const glm::dvec3 &from, const glm::dvec3 &to, const glm::vec4 &color, DebugDepth depth)
 {
 	List(depth).push_back({from, to, color});
-}
-
-
-void DebugDraw::Polyline(
-    std::span<const glm::dvec3> points, const glm::vec4 &color, bool closed, DebugDepth depth)
-{
-	if (points.size() < 2)
-		return;
-	for (std::size_t index = 1; index < points.size(); ++index)
-		Line(points[index - 1], points[index], color, depth);
-	if (closed && points.size() > 2)
-		Line(points.back(), points.front(), color, depth);
 }
 
 
@@ -55,23 +41,6 @@ void DebugDraw::Sphere(
 	Circle(center, {1.0, 0.0, 0.0}, radius, color, segments, depth);
 	Circle(center, {0.0, 1.0, 0.0}, radius, color, segments, depth);
 	Circle(center, {0.0, 0.0, 1.0}, radius, color, segments, depth);
-}
-
-
-void DebugDraw::Box(
-    const glm::dvec3 &center, const glm::dvec3 &halfExtents, const glm::dquat &orientation,
-    const glm::vec4 &color, DebugDepth depth)
-{
-	const std::array<glm::dvec3, 8> corners =
-	    Math::Corners(Math::DObb{center, halfExtents, glm::mat3_cast(orientation)});
-
-	// Corners that differ in exactly one bit share an edge.
-	for (int corner = 0; corner < 8; ++corner)
-		for (const int bit : {1, 2, 4})
-			if ((corner & bit) == 0)
-				Line(
-				    corners[static_cast<std::size_t>(corner)],
-				    corners[static_cast<std::size_t>(corner | bit)], color, depth);
 }
 
 

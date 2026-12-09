@@ -10,6 +10,14 @@
 #include <jettison/math/Random.h>
 #include <jettison/render/PostProcess.h>
 
+// post.glsl compiled as C++, for its table lookup; named apart from PostProcessTests' copy, since a
+// GLSL function compiled as C++ has external linkage.
+namespace PostGlsl
+{
+using namespace glm;
+#include "post.glsl"
+} // namespace PostGlsl
+
 using namespace Jettison;
 using namespace Jettison::Render;
 
@@ -210,7 +218,7 @@ TEST_CASE("Colour grade: the output pass's lookup, through a trilinear filter, i
 		{
 			const glm::vec3 colour{random.NextFloat(), random.NextFloat(), random.NextFloat()};
 			const glm::vec3 sampled =
-			    FilterTexture(lut, Post::LutCoordinate(colour, static_cast<float>(size)));
+			    FilterTexture(lut, PostGlsl::LutCoordinate(colour, static_cast<float>(size)));
 			const glm::vec3 expected = SampleLut(lut, colour);
 			for (int channel = 0; channel < 3; ++channel)
 				CHECK(sampled[channel] == doctest::Approx(expected[channel]).epsilon(1e-5));
@@ -218,10 +226,10 @@ TEST_CASE("Colour grade: the output pass's lookup, through a trilinear filter, i
 
 		// The ends of the range are the centres of the first and last texels.
 		CHECK(
-		    Post::LutCoordinate(glm::vec3{0.0f}, static_cast<float>(size)).x ==
+		    PostGlsl::LutCoordinate(glm::vec3{0.0f}, static_cast<float>(size)).x ==
 		    doctest::Approx(0.5f / static_cast<float>(size)));
 		CHECK(
-		    Post::LutCoordinate(glm::vec3{1.0f}, static_cast<float>(size)).x ==
+		    PostGlsl::LutCoordinate(glm::vec3{1.0f}, static_cast<float>(size)).x ==
 		    doctest::Approx(1.0f - 0.5f / static_cast<float>(size)));
 	}
 }

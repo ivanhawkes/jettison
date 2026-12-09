@@ -91,6 +91,15 @@ bool ValidIn(Usage usage, PassKind kind)
 	return false;
 }
 
+bool IsWrite(Usage usage)
+{
+	// An attachment is read as well as written (depth tests, blending), and is a write for
+	// ordering: nothing may touch it while a pass renders into it.
+	return usage == Usage::ColorAttachment || usage == Usage::DepthAttachment ||
+	       usage == Usage::StencilAttachment || usage == Usage::StorageWriteCompute ||
+	       usage == Usage::TransferWrite;
+}
+
 // The uses a resource has had since its last write, the write first. Its last entry is the use
 // that set the image's current layout: a read appended without a barrier shares the layout of
 // the one before it, and a read that changes the layout is appended by its barrier.
@@ -145,16 +154,6 @@ std::string_view ToString(Usage usage)
 		case Usage::Present: return "Present";
 	}
 	return "?";
-}
-
-
-bool IsWrite(Usage usage)
-{
-	// An attachment is read as well as written (depth tests, blending), and is a write for
-	// ordering: nothing may touch it while a pass renders into it.
-	return usage == Usage::ColorAttachment || usage == Usage::DepthAttachment ||
-	       usage == Usage::StencilAttachment || usage == Usage::StorageWriteCompute ||
-	       usage == Usage::TransferWrite;
 }
 
 
@@ -265,23 +264,5 @@ PassPlan PassList::Compile(std::span<const std::uint32_t> without) const
 std::string_view PassList::PassName(std::uint32_t pass) const
 {
 	return m_passes.at(pass).name;
-}
-
-
-PassKind PassList::KindOf(std::uint32_t pass) const
-{
-	return m_passes.at(pass).kind;
-}
-
-
-std::string_view PassList::ResourceName(PassResource resource) const
-{
-	return m_resources.at(resource.index).name;
-}
-
-
-ResourceKind PassList::KindOf(PassResource resource) const
-{
-	return m_resources.at(resource.index).kind;
 }
 } // namespace Jettison::Render

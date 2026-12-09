@@ -22,7 +22,7 @@ namespace Jettison::Render
 // in place and particle.vert draws. What the CPU keeps is each emitter's share of the pool, a ring its
 // births go round, and the count of what it has made, so it is told each frame only how many are
 // born and where; nothing is read back. Nothing here touches the device, so the render suite checks
-// the bookkeeping, and the shaders' own source compiled as C++ (below), without one.
+// the bookkeeping, and the shaders' own source compiled as C++, without one.
 
 // One emitter as the frame found it.
 struct EmitterInput
@@ -135,14 +135,4 @@ class ParticlePool
 	// The free ranges, by their first slot, none touching another.
 	std::vector<Range> m_free;
 };
-
-// particles.glsl compiled as C++, the source particles.comp runs.
-std::uint32_t BirthOf(std::uint32_t slot, std::uint32_t first, std::uint32_t capacity);
-
-float ParticleRandom(std::uint32_t seed, std::uint32_t serial, std::uint32_t draw);
-
-GpuParticle SpawnParticle(
-    const GpuEmitter &emitter, std::uint32_t serial, std::uint32_t birth, std::uint32_t births);
-
-GpuParticle StepParticle(const GpuParticle &particle, float seconds, float drag);
 } // namespace Jettison::Render

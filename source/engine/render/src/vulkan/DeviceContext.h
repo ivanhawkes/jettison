@@ -90,6 +90,27 @@ struct SwapChainSupportDetails
 };
 
 
+// The object type of each handle DeviceContext::SetDebugName names.
+template <typename Handle> constexpr VkObjectType kObjectType = VK_OBJECT_TYPE_UNKNOWN;
+template <> inline constexpr VkObjectType kObjectType<VkBuffer> = VK_OBJECT_TYPE_BUFFER;
+template <> inline constexpr VkObjectType kObjectType<VkImage> = VK_OBJECT_TYPE_IMAGE;
+template <> inline constexpr VkObjectType kObjectType<VkImageView> = VK_OBJECT_TYPE_IMAGE_VIEW;
+template <> inline constexpr VkObjectType kObjectType<VkPipeline> = VK_OBJECT_TYPE_PIPELINE;
+template <>
+inline constexpr VkObjectType kObjectType<VkPipelineLayout> = VK_OBJECT_TYPE_PIPELINE_LAYOUT;
+template <>
+inline constexpr VkObjectType kObjectType<VkDescriptorPool> = VK_OBJECT_TYPE_DESCRIPTOR_POOL;
+template <> inline constexpr VkObjectType kObjectType<VkDescriptorSet> = VK_OBJECT_TYPE_DESCRIPTOR_SET;
+template <> inline constexpr VkObjectType kObjectType<VkCommandBuffer> = VK_OBJECT_TYPE_COMMAND_BUFFER;
+template <> inline constexpr VkObjectType kObjectType<VkSemaphore> = VK_OBJECT_TYPE_SEMAPHORE;
+template <> inline constexpr VkObjectType kObjectType<VkFence> = VK_OBJECT_TYPE_FENCE;
+template <> inline constexpr VkObjectType kObjectType<VkSampler> = VK_OBJECT_TYPE_SAMPLER;
+template <> inline constexpr VkObjectType kObjectType<VkShaderModule> = VK_OBJECT_TYPE_SHADER_MODULE;
+template <>
+inline constexpr VkObjectType kObjectType<VkDescriptorSetLayout> = VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT;
+template <> inline constexpr VkObjectType kObjectType<VkQueryPool> = VK_OBJECT_TYPE_QUERY_POOL;
+
+
 class DeviceContext
 {
   public:
@@ -113,8 +134,6 @@ class DeviceContext
 	DeviceContext(std::shared_ptr<Window> pWindow) : m_pWindow{pWindow}
 	{
 	}
-
-	DeviceContext() = default;
 
 	DeviceContext(const DeviceContext &) = delete;
 
@@ -146,89 +165,11 @@ class DeviceContext
 	// about "VkBuffer 0x3" identifies a buffer to whoever wrote the code that made it, not to
 	// anyone reading a bug report; a name says which of the engine's buffers it is and which
 	// image slot. No-ops when VK_EXT_debug_utils is unavailable, which is every release build.
-	void SetDebugName(VkBuffer object, const std::string &name) const
+	template <typename Handle> void SetDebugName(Handle object, const std::string &name) const
 	{
-		SetObjectName(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkImage object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkImageView object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_IMAGE_VIEW, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkFramebuffer object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_FRAMEBUFFER, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkPipeline object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkRenderPass object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_RENDER_PASS, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkPipelineLayout object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_PIPELINE_LAYOUT, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkDescriptorPool object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_DESCRIPTOR_POOL, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkDescriptorSet object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_DESCRIPTOR_SET, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkCommandBuffer object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkSemaphore object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_SEMAPHORE, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkFence object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_FENCE, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkSampler object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_SAMPLER, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkDeviceMemory object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_DEVICE_MEMORY, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkShaderModule object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_SHADER_MODULE, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkDescriptorSetLayout object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, reinterpret_cast<uint64_t>(object), name);
-	}
-
-	void SetDebugName(VkQueryPool object, const std::string &name) const
-	{
-		SetObjectName(VK_OBJECT_TYPE_QUERY_POOL, reinterpret_cast<uint64_t>(object), name);
+		static_assert(
+		    kObjectType<Handle> != VK_OBJECT_TYPE_UNKNOWN, "a handle kObjectType has no type for");
+		SetObjectName(kObjectType<Handle>, reinterpret_cast<uint64_t>(object), name);
 	}
 
 	// Marks a labelled region of a command buffer, so a layer message raised while a command
@@ -285,14 +226,8 @@ class DeviceContext
 	// on a CPU, which takes each anisotropic tap in software.
 	float MaterialAnisotropy() const;
 
-	// What the chosen device offers, read once and logged when it was chosen, and which optional
-	// paths that and the player's settings leave on; the device is made with what an enabled path
-	// needs.
-	const DeviceCapabilities &Capabilities() const
-	{
-		return m_capabilities;
-	}
-
+	// Which optional paths the device and the player's settings leave on; the device is made with
+	// what an enabled path needs.
 	const DevicePaths &Paths() const
 	{
 		return m_paths;
@@ -317,11 +252,6 @@ class DeviceContext
 	inline VkQueue GetPresentQueue() const
 	{
 		return m_presentQueue;
-	}
-
-	inline uint32_t GetPresentQueueIndex() const
-	{
-		return m_presentQueueIndex;
 	}
 
 	inline std::shared_ptr<Window> GetWindow() const
@@ -383,15 +313,12 @@ class DeviceContext
 	// visible to what reads the buffer after.
 	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions);
 
-	void CopyBufferToImage(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height);
-
 	VkCommandBuffer BeginSingleTimeCommands();
 
 	void EndSingleTimeCommands(VkCommandBuffer commandBuffer);
 
 	void TransitionImageLayout(
-	    VkImage image, VkFormat format, VkImageLayout oldLayout, VkImageLayout newLayout,
-	    uint32_t mipLevels);
+	    VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels);
 
 	// A device-local 2D image. Attachments get memory of their own (VMA's dedicated allocation),
 	// as drivers prefer for render targets.
@@ -446,12 +373,6 @@ class DeviceContext
 
 	QueueFamilyIndices FindQueueFamilies(VkPhysicalDevice m_device);
 
-	VkSurfaceFormatKHR FindSupportedSurfaceFormat(
-	    const std::vector<VkFormat> &candidates, VkColorSpaceKHR requestedColourSpace);
-
-	// The first of the candidates the surface offers, or else FIFO, which every surface has.
-	VkPresentModeKHR FindSupportedPresentMode(const std::vector<VkPresentModeKHR> candidates);
-
   private:
 	bool CheckValidationLayerSupport();
 
@@ -478,8 +399,6 @@ class DeviceContext
 	// Reports every allocation still live, as a validation error would be reported, then
 	// destroys the allocator: a leak fails the headless render test, which reads that stream.
 	void DestroyAllocator();
-
-	bool HasStencilComponent(VkFormat format);
 
 	VkSampleCountFlagBits GetMaxUsableSampleCount();
 
@@ -510,8 +429,6 @@ class DeviceContext
 	uint32_t m_graphicsQueueIndex{std::numeric_limits<uint32_t>::max()};
 
 	VkQueue m_presentQueue{VK_NULL_HANDLE};
-
-	uint32_t m_presentQueueIndex{std::numeric_limits<uint32_t>::max()};
 
 	VkSampleCountFlagBits m_msaaSamples{VK_SAMPLE_COUNT_1_BIT};
 	std::string m_deviceName;

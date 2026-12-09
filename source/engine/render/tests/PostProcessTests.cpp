@@ -13,8 +13,34 @@
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Sequence.h>
 
+// post.glsl compiled as C++, the source the post passes run: it is written in the subset of GLSL that
+// GLM accepts.
+namespace Glsl
+{
+using namespace glm;
+#include "post.glsl"
+} // namespace Glsl
+
 using namespace Jettison;
 using namespace Jettison::Render;
+
+namespace
+{
+// The bloom filters' taps, a to m and the nine of the upsample, as post.glsl lays them out.
+glm::vec3 BloomDownsample(const glm::vec3 (&taps)[13], bool karis)
+{
+	return Glsl::BloomDownsample(
+	    taps[0], taps[1], taps[2], taps[3], taps[4], taps[5], taps[6], taps[7], taps[8], taps[9],
+	    taps[10], taps[11], taps[12], karis);
+}
+
+
+glm::vec3 BloomUpsample(const glm::vec3 (&taps)[9])
+{
+	return Glsl::BloomUpsample(
+	    taps[0], taps[1], taps[2], taps[3], taps[4], taps[5], taps[6], taps[7], taps[8]);
+}
+} // namespace
 
 
 TEST_CASE("Post: a pixel's view position is the point the projection put there")
@@ -33,7 +59,7 @@ TEST_CASE("Post: a pixel's view position is the point the projection put there")
 
 		// The pixel whose centre the point lands on, and its depth there.
 		const glm::vec2 pixel = (glm::vec2{ndc} * 0.5f + 0.5f) * viewport - 0.5f;
-		const glm::vec3 back = Post::ViewPositionAt(pixel, ndc.z, viewport, scale, nearPlane);
+		const glm::vec3 back = Glsl::ViewPositionAt(pixel, ndc.z, viewport, scale, nearPlane);
 		CHECK(back.x == doctest::Approx(point.x).epsilon(1e-4));
 		CHECK(back.y == doctest::Approx(point.y).epsilon(1e-4));
 		CHECK(back.z == doctest::Approx(point.z).epsilon(1e-4));
@@ -41,7 +67,7 @@ TEST_CASE("Post: a pixel's view position is the point the projection put there")
 
 	// A metre at ten metres, on 480 lines at 60 degrees: 480 / 2 / tan(30 degrees) / 10 pixels.
 	CHECK(
-	    Post::ScreenRadius(1.0f, 10.0f, 480.0f, scale.y) ==
+	    Glsl::ScreenRadius(1.0f, 10.0f, 480.0f, scale.y) ==
 	    doctest::Approx(240.0f / std::tan(glm::radians(30.0f)) / 10.0f));
 }
 
@@ -55,18 +81,18 @@ float FloorAccess(float x, float wall, float radius)
 	const glm::vec3 p{x, 0.0f, -10.0f};
 	const glm::vec3 n{0.0f, 1.0f, 0.0f};
 	float sum = 0.0f;
-	for (int index = 0; index < Post::AoSamples(); ++index)
+	for (int index = 0; index < Glsl::kAoSamples; ++index)
 	{
-		const glm::vec3 sample = Post::AoSpiralSample(index, 0.3f);
+		const glm::vec3 sample = Glsl::AoSpiralSample(index, 0.3f);
 		glm::vec3 q = p + glm::vec3{sample.x, 0.0f, sample.y} * (sample.z * radius);
 
 		// Past the foot of the wall, the surface the camera sees is the wall's face, as high as the
 		// sample is far past the foot.
 		if (q.x > wall)
 			q = {wall, q.x - wall, q.z};
-		sum += Post::ObscuranceSample(p, n, q, radius);
+		sum += Glsl::ObscuranceSample(p, n, q, radius);
 	}
-	return Post::AmbientAccess(sum, float(Post::AoSamples()), radius, 1.0f);
+	return Glsl::AmbientAccess(sum, float(Glsl::kAoSamples), radius, 1.0f);
 }
 } // namespace
 
@@ -87,12 +113,12 @@ TEST_CASE("Post: a flat surface is not occluded, and a corner more the nearer it
 
 	// A point below the floor's plane, the floor's own quantised depth, is under the bias.
 	CHECK(
-	    Post::ObscuranceSample(
+	    Glsl::ObscuranceSample(
 	        {0.0f, 0.0f, -10.0f}, {0.0f, 1.0f, 0.0f}, {0.3f, 0.01f, -10.0f}, radius) == 0.0f);
 
 	// Nothing past the radius counts.
 	CHECK(
-	    Post::ObscuranceSample(
+	    Glsl::ObscuranceSample(
 	        {0.0f, 0.0f, -10.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 2.5f, -10.0f}, radius) == 0.0f);
 }
 
@@ -103,27 +129,27 @@ TEST_CASE("Post: every pixel of a 4 x 4 turns its spiral its own way, and the pa
 	for (int y = 0; y < 4; ++y)
 		for (int x = 0; x < 4; ++x)
 		{
-			angles.insert(Post::AoPixelAngle(x, y));
-			CHECK(Post::AoPixelAngle(x + 4, y + 8) == Post::AoPixelAngle(x, y));
+			angles.insert(Glsl::AoPixelAngle(x, y));
+			CHECK(Glsl::AoPixelAngle(x + 4, y + 8) == Glsl::AoPixelAngle(x, y));
 		}
 	CHECK(angles.size() == 16);
 
 	// The spiral's samples reach out from the middle to the radius.
-	CHECK(Post::AoSpiralSample(0, 0.0f).z < Post::AoSpiralSample(Post::AoSamples() - 1, 0.0f).z);
-	CHECK(Post::AoSpiralSample(Post::AoSamples() - 1, 0.0f).z < 1.0f);
+	CHECK(Glsl::AoSpiralSample(0, 0.0f).z < Glsl::AoSpiralSample(Glsl::kAoSamples - 1, 0.0f).z);
+	CHECK(Glsl::AoSpiralSample(Glsl::kAoSamples - 1, 0.0f).z < 1.0f);
 }
 
 
 TEST_CASE("Post: the blur keeps to a surface, and specular occlusion leaves the open alone")
 {
-	CHECK(Post::AoBlurWeight(10.0f, 10.0f) == 1.0f);
-	CHECK(Post::AoBlurWeight(10.0f, 10.2f) > 0.5f);
-	CHECK(Post::AoBlurWeight(10.0f, 11.0f) == 0.0f);
-	CHECK(Post::SpecularAccess(0.7f, 1.0f, 0.5f) == doctest::Approx(1.0f));
-	CHECK(Post::SpecularAccess(0.7f, 0.0f, 1.0f) == doctest::Approx(0.0f).epsilon(0.01));
+	CHECK(Glsl::AoBlurWeight(10.0f, 10.0f) == 1.0f);
+	CHECK(Glsl::AoBlurWeight(10.0f, 10.2f) > 0.5f);
+	CHECK(Glsl::AoBlurWeight(10.0f, 11.0f) == 0.0f);
+	CHECK(Glsl::SpecularAccess(0.7f, 1.0f, 0.5f) == doctest::Approx(1.0f));
+	CHECK(Glsl::SpecularAccess(0.7f, 0.0f, 1.0f) == doctest::Approx(0.0f).epsilon(0.01));
 
 	// A mirror square on slips past what darkens a rough surface.
-	CHECK(Post::SpecularAccess(1.0f, 0.5f, 0.0f) > Post::SpecularAccess(1.0f, 0.5f, 1.0f));
+	CHECK(Glsl::SpecularAccess(1.0f, 0.5f, 0.0f) > Glsl::SpecularAccess(1.0f, 0.5f, 1.0f));
 }
 
 
@@ -136,20 +162,20 @@ TEST_CASE("Post: the bloom filters keep a flat image, and the first one tames a 
 	std::fill(std::begin(up), std::end(up), grey);
 	for (const bool karis : {false, true})
 	{
-		const glm::vec3 kept = Post::BloomDownsample(down, karis);
+		const glm::vec3 kept = BloomDownsample(down, karis);
 		CHECK(kept.x == doctest::Approx(grey.x));
 		CHECK(kept.z == doctest::Approx(grey.z));
 	}
-	CHECK(Post::BloomUpsample(up).y == doctest::Approx(grey.y));
+	CHECK(BloomUpsample(up).y == doctest::Approx(grey.y));
 
 	// The top level of a flat frame holds every level's copy of it, and applying it keeps the frame.
-	const glm::vec3 top = grey * float(Post::BloomLevels());
-	CHECK(Post::ApplyBloom(grey, top, 0.3f).x == doctest::Approx(grey.x));
+	const glm::vec3 top = grey * float(Glsl::kBloomLevels);
+	CHECK(Glsl::ApplyBloom(grey, top, 0.3f).x == doctest::Approx(grey.x));
 
 	// A star in the middle tap, a thousand times its neighbours.
 	down[4] = glm::vec3{400.0f};
-	const glm::vec3 plain = Post::BloomDownsample(down, false);
-	const glm::vec3 tamed = Post::BloomDownsample(down, true);
+	const glm::vec3 plain = BloomDownsample(down, false);
+	const glm::vec3 tamed = BloomDownsample(down, true);
 	CHECK(tamed.x < plain.x * 0.1f);
 	CHECK(tamed.x > grey.x);
 }
@@ -159,7 +185,7 @@ TEST_CASE("Post: the jump flood finds each pixel's nearest seed, as a search of 
 {
 	constexpr int kWidth = 96;
 	constexpr int kHeight = 64;
-	const glm::uvec2 none{Post::NoSeed()};
+	const glm::uvec2 none{Glsl::kNoSeed};
 	const auto cell = [](int x, int y)
 	{ return static_cast<std::size_t>(y) * kWidth + static_cast<std::size_t>(x); };
 	std::vector<glm::uvec2> grid(std::size_t{kWidth} * kHeight, none);
@@ -178,7 +204,7 @@ TEST_CASE("Post: the jump flood finds each pixel's nearest seed, as a search of 
 				seeds.emplace_back(x, y);
 			}
 		}
-	for (int step = 0; step < Post::FloodSteps(); ++step)
+	for (int step = 0; step < Glsl::kFloodSteps; ++step)
 	{
 		const int stride = Post::FloodStride(step);
 		std::vector<glm::uvec2> next(grid.size(), none);
@@ -193,14 +219,14 @@ TEST_CASE("Post: the jump flood finds each pixel's nearest seed, as a search of 
 						const int sy = y + dy * stride;
 						if (sx < 0 || sy < 0 || sx >= kWidth || sy >= kHeight)
 							continue;
-						best = Post::NearerSeed(glm::uvec2(x, y), best, grid[cell(sx, sy)]);
+						best = Glsl::NearerSeed(glm::uvec2(x, y), best, grid[cell(sx, sy)]);
 					}
 				next[cell(x, y)] = best;
 			}
 		grid = std::move(next);
 	}
 	CHECK(Post::FloodStride(0) == 16);
-	CHECK(Post::FloodStride(Post::FloodSteps() - 1) == 1);
+	CHECK(Post::FloodStride(Glsl::kFloodSteps - 1) == 1);
 
 	int exact = 0;
 	int reached = 0;
@@ -215,7 +241,7 @@ TEST_CASE("Post: the jump flood finds each pixel's nearest seed, as a search of 
 				continue;
 			++reached;
 			const glm::uvec2 found = grid[cell(x, y)];
-			REQUIRE(found.x != Post::NoSeed());
+			REQUIRE(found.x != Glsl::kNoSeed);
 			const float distance = glm::distance(glm::vec2(x, y), glm::vec2(found));
 			worst = std::max(worst, distance - nearest);
 			if (distance - nearest < 1e-4f)
@@ -231,10 +257,10 @@ TEST_CASE("Post: the jump flood finds each pixel's nearest seed, as a search of 
 
 TEST_CASE("Post: a glow fades to nothing at its width")
 {
-	CHECK(Post::GlowFalloff(0.0f, 12.0f) == 1.0f);
-	CHECK(Post::GlowFalloff(6.0f, 12.0f) == doctest::Approx(0.25f));
-	CHECK(Post::GlowFalloff(12.0f, 12.0f) == 0.0f);
-	CHECK(Post::GlowFalloff(30.0f, 12.0f) == 0.0f);
+	CHECK(Glsl::GlowFalloff(0.0f, 12.0f) == 1.0f);
+	CHECK(Glsl::GlowFalloff(6.0f, 12.0f) == doctest::Approx(0.25f));
+	CHECK(Glsl::GlowFalloff(12.0f, 12.0f) == 0.0f);
+	CHECK(Glsl::GlowFalloff(30.0f, 12.0f) == 0.0f);
 }
 
 
@@ -248,14 +274,14 @@ TEST_CASE("Post: stencil bits, object IDs and the bloom levels")
 	// As the prepass writes it, a float, and as the outline passes read it back.
 	const std::uint32_t id = ObjectId(1234, 7);
 	CHECK((id & 0xffffu) == 1235);
-	CHECK(Post::ObjectOutline(static_cast<float>(id)) == 8);
+	CHECK(Glsl::ObjectOutline(static_cast<float>(id)) == 8);
 	CHECK(
-	    Post::ObjectOutline(static_cast<float>(ObjectId(kMaxObjectIds - 1, kMaxOutlines - 1))) == 255);
-	CHECK(Post::ObjectOutline(static_cast<float>(ObjectId(3, kMaxOutlines))) == 0);
+	    Glsl::ObjectOutline(static_cast<float>(ObjectId(kMaxObjectIds - 1, kMaxOutlines - 1))) == 255);
+	CHECK(Glsl::ObjectOutline(static_cast<float>(ObjectId(3, kMaxOutlines))) == 0);
 	CHECK((ObjectId(kMaxObjectIds, kMaxOutlines) & 0xffffu) == 0);
 
 	const auto extents = BloomExtents({640, 480});
-	REQUIRE(extents.size() == std::size_t(Post::BloomLevels()));
+	REQUIRE(extents.size() == std::size_t(Glsl::kBloomLevels));
 	CHECK(extents.front() == glm::uvec2{320, 240});
 	CHECK(extents.back() == glm::uvec2{20, 15});
 	CHECK(BloomExtents({40, 3}).back() == glm::uvec2{1, 1});
@@ -268,53 +294,53 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 	// infinity a circle f^2 / (N (s - f)) = 0.0025 / 9.9 m across, over 24 mm of 1080 lines.
 	const float scale = 50.0f / 12.0f;
 	const float nearPlane = 0.1f;
-	const glm::vec3 lens = Post::DofLens(2.0f, 5.0f, scale, 1080.0f);
-	const float infinity = Post::DofRadius(0.0f, nearPlane, lens);
+	const glm::vec3 lens = Glsl::DofLens(2.0f, 5.0f, scale, 1080.0f);
+	const float infinity = Glsl::DofRadius(0.0f, nearPlane, lens);
 	CHECK(infinity == doctest::Approx(0.5f * 0.0025f / 9.9f / 0.024f * 1080.0f).epsilon(1e-4));
 
 	// The same, flipped as the projection's y is.
 	CHECK(
-	    Post::DofRadius(0.0f, nearPlane, Post::DofLens(2.0f, 5.0f, -scale, 1080.0f)) ==
+	    Glsl::DofRadius(0.0f, nearPlane, Glsl::DofLens(2.0f, 5.0f, -scale, 1080.0f)) ==
 	    doctest::Approx(infinity));
 
 	// Stopped down twice as far, half the circle.
 	CHECK(
-	    Post::DofRadius(0.0f, nearPlane, Post::DofLens(4.0f, 5.0f, scale, 1080.0f)) ==
+	    Glsl::DofRadius(0.0f, nearPlane, Glsl::DofLens(4.0f, 5.0f, scale, 1080.0f)) ==
 	    doctest::Approx(infinity * 0.5f));
 
 	// By the reversed depth, near / view depth: none at the focus, half the infinity's at twice it,
 	// and before the focus as large as a point as far before it is behind, clamped to the widest the
 	// gather takes.
 	const auto depthAt = [&](float viewDepth) { return nearPlane / viewDepth; };
-	CHECK(Post::DofRadius(depthAt(5.0f), nearPlane, lens) == doctest::Approx(0.0f));
-	CHECK(Post::DofRadius(depthAt(10.0f), nearPlane, lens) == doctest::Approx(infinity * 0.5f));
-	CHECK(Post::DofRadius(depthAt(2.5f), nearPlane, lens) == doctest::Approx(infinity).epsilon(1e-4));
-	CHECK(Post::DofRadius(depthAt(0.2f), nearPlane, lens) == Post::DofMaxRadius());
+	CHECK(Glsl::DofRadius(depthAt(5.0f), nearPlane, lens) == doctest::Approx(0.0f));
+	CHECK(Glsl::DofRadius(depthAt(10.0f), nearPlane, lens) == doctest::Approx(infinity * 0.5f));
+	CHECK(Glsl::DofRadius(depthAt(2.5f), nearPlane, lens) == doctest::Approx(infinity).epsilon(1e-4));
+	CHECK(Glsl::DofRadius(depthAt(0.2f), nearPlane, lens) == Glsl::kDofMaxRadius);
 
 	// A sharp pixel is the frame's own, a pixel of two or more the blur alone.
-	CHECK(Post::DofBlend(0.0f) == 0.0f);
-	CHECK(Post::DofBlend(0.5f) == 0.0f);
-	CHECK(Post::DofBlend(1.0f) == doctest::Approx(0.5f));
-	CHECK(Post::DofBlend(2.0f) == 1.0f);
+	CHECK(Glsl::DofBlend(0.0f) == 0.0f);
+	CHECK(Glsl::DofBlend(0.5f) == 0.0f);
+	CHECK(Glsl::DofBlend(1.0f) == doctest::Approx(0.5f));
+	CHECK(Glsl::DofBlend(2.0f) == 1.0f);
 
 	// A tap counts as far as its own circle reaches the pixel.
-	CHECK(Post::DofTapWeight(4.0f, 2.0f) == 1.0f);
-	CHECK(Post::DofTapWeight(0.0f, 3.0f) == 0.0f);
-	CHECK(Post::DofTapWeight(2.5f, 3.0f) == doctest::Approx(0.5f));
+	CHECK(Glsl::DofTapWeight(4.0f, 2.0f) == 1.0f);
+	CHECK(Glsl::DofTapWeight(0.0f, 3.0f) == 0.0f);
+	CHECK(Glsl::DofTapWeight(2.5f, 3.0f) == doctest::Approx(0.5f));
 
 	// The taps fill the unit disc evenly: each inside it, the outermost near its edge, and their mean
 	// at its centre, as a gather over a flat image keeps it.
 	glm::vec2 sum{0.0f};
 	float outermost = 0.0f;
-	for (int index = 0; index < Post::DofSamples(); ++index)
+	for (int index = 0; index < Glsl::kDofSamples; ++index)
 	{
-		const glm::vec2 tap = Post::DofDiscSample(index);
+		const glm::vec2 tap = Glsl::DofDiscSample(index);
 		CHECK(glm::length(tap) <= 1.0f);
 		outermost = std::max(outermost, glm::length(tap));
 		sum += tap;
 	}
 	CHECK(outermost > 0.95f);
-	CHECK(glm::length(sum / static_cast<float>(Post::DofSamples())) < 0.05f);
+	CHECK(glm::length(sum / static_cast<float>(Glsl::kDofSamples)) < 0.05f);
 }
 
 
@@ -332,7 +358,7 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 			{
 				const float scale = 2.0f * focal / static_cast<float>(sensor);
 				REQUIRE(Post::LensSupported(fNumber, focus, scale));
-				const glm::vec3 lens = Post::DofLens(fNumber, focus, scale, lines);
+				const glm::vec3 lens = Glsl::DofLens(fNumber, focus, scale, lines);
 				const double f = 0.5 * sensor * double{scale};
 				const auto s = double{focus};
 				for (const double viewDepth : {s, 0.5 * s, 2.0 * s, 1.0, double{nearPlane}, 0.0})
@@ -342,8 +368,8 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 					const double sOverD = s * double{depth} / double{nearPlane};
 					const double thin = f * f / (double{fNumber} * (s - f)) * std::abs(1.0 - sOverD);
 					const double expected =
-					    std::min(0.5 * thin / sensor * double{lines}, double{Post::DofMaxRadius()});
-					const float radius = Post::DofRadius(depth, nearPlane, lens);
+					    std::min(0.5 * thin / sensor * double{lines}, double{Glsl::kDofMaxRadius});
+					const float radius = Glsl::DofRadius(depth, nearPlane, lens);
 					CAPTURE(fNumber);
 					CAPTURE(focal);
 					CAPTURE(focus);
@@ -369,17 +395,17 @@ TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera h
 
 	// A focus past the farthest, the distance to a far target, is drawn as the farthest's, which is
 	// infinity's to within the tolerance above: f/1.4 on 1080 lines at 2e9 m, 3e38 m and infinity.
-	const glm::vec3 farthest = Post::DofLens(1.4f, Scene::kFarthestFocus, scale, 1080.0f);
+	const glm::vec3 farthest = Glsl::DofLens(1.4f, Scene::kFarthestFocus, scale, 1080.0f);
 	for (const float focus : {2.0e9f, 3.0e38f, std::numeric_limits<float>::infinity()})
 	{
 		CAPTURE(focus);
 		CHECK(Post::LensSupported(1.4f, focus, scale));
-		const glm::vec3 lens = Post::DofLens(1.4f, focus, scale, 1080.0f);
+		const glm::vec3 lens = Glsl::DofLens(1.4f, focus, scale, 1080.0f);
 		for (const float depth : {0.0f, 1.0e-9f, 0.01f, 1.0f})
 		{
-			CHECK(Post::DofRadius(depth, 0.1f, lens) == Post::DofRadius(depth, 0.1f, farthest));
-			CHECK(std::isfinite(Post::DofRadius(depth, 0.1f, lens)));
+			CHECK(Glsl::DofRadius(depth, 0.1f, lens) == Glsl::DofRadius(depth, 0.1f, farthest));
+			CHECK(std::isfinite(Glsl::DofRadius(depth, 0.1f, lens)));
 		}
-		CHECK(Post::DofRadius(0.0f, 0.1f, lens) < 0.01f);
+		CHECK(Glsl::DofRadius(0.0f, 0.1f, lens) < 0.01f);
 	}
 }

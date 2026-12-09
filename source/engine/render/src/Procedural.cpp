@@ -337,6 +337,11 @@ MeshData Cylinder(int segments)
 }
 
 
+namespace
+{
+// How far inside the unit sphere a mesh whose vertices lie on it reaches: one less the nearest any of
+// its triangles' planes passes the centre. It bounds the gap between a flat triangle and the sphere
+// over it, which is where a tessellated sphere's error is largest.
 float SphereTessellationError(const MeshData &mesh)
 {
 	double nearest = 1.0;
@@ -356,8 +361,7 @@ float SphereTessellationError(const MeshData &mesh)
 	return static_cast<float>(1.0 - nearest);
 }
 
-namespace
-{
+
 // A ring's and a cylinder's error is the chord across one segment of the outer circle, short of it
 // at the chord's middle by 1 - cos(pi / segments).
 MeshLod RoundLevel(MeshData mesh, int segments)

@@ -10,6 +10,11 @@
 #include "vulkan/DeviceContext.h"
 #include <jettison/render/FrameStats.h>
 
+namespace tracy
+{
+class VkCtx;
+}
+
 namespace Jettison::Render
 {
 // The GPU's time per declared pass (docs/rendering.md, "The frame"), two ways. A timestamp before
@@ -52,14 +57,9 @@ class GpuProfiler
 
 	// Tracy's GPU context, for the zones the renderer opens around each pass; null when Tracy is
 	// compiled out, when its macros expand to nothing.
-	void *TracyContext() const
+	tracy::VkCtx *TracyContext() const
 	{
 		return m_pTracyContext;
-	}
-
-	bool Measures() const
-	{
-		return m_pool != VK_NULL_HANDLE;
 	}
 
 	// One per pass, in the pass list's order, then the frame's total, from the first pass's start to
@@ -90,6 +90,6 @@ class GpuProfiler
 	std::vector<PassTiming> m_timings;
 	std::vector<double> m_sums;
 	std::uint64_t m_measuredFrames{0};
-	void *m_pTracyContext{nullptr};
+	tracy::VkCtx *m_pTracyContext{nullptr};
 };
 } // namespace Jettison::Render

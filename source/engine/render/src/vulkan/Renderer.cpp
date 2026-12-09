@@ -1,5 +1,7 @@
 #include "vulkan/Renderer.h"
 
+#include <imgui.h>
+#include <imgui_impl_vulkan.h>
 #include <tracy/TracyVulkan.hpp>
 
 #include <algorithm>
@@ -36,7 +38,6 @@
 #include "vulkan/OverlayRenderer.h"
 #include "vulkan/PipelineCache.h"
 #include "vulkan/TextureUpload.h"
-#include "vulkan/imgui/ImGuiRenderer.h"
 
 #include "vulkan/PassBarriers.h"
 
@@ -962,10 +963,10 @@ void Renderer::EnsureOpaqueCopy(FrameData &frame)
 		    m_targets.opaqueCopyLevels);
 		m_pDeviceContext->SetDebugName(m_targets.opaqueCopyView, "opaque-copy-view");
 		m_pDeviceContext->TransitionImageLayout(
-		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_UNDEFINED,
+		    m_targets.opaqueCopy.handle, VK_IMAGE_LAYOUT_UNDEFINED,
 		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, m_targets.opaqueCopyLevels);
 		m_pDeviceContext->TransitionImageLayout(
-		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		    m_targets.opaqueCopy.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_targets.opaqueCopyLevels);
 		Core::Log(
 		    Core::Severity::Info, kRender, "the opaque copy is made at frame {}, {}x{} in {} levels",
@@ -3109,7 +3110,7 @@ bool Renderer::PrefetchScene(const Scene::Scene &scene)
 
 bool Renderer::Render(
     const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
-    ImGuiRenderer &imguiRenderer, double presentationTime)
+    double presentationTime)
 {
 	FrameData &frame = m_frames[m_currentFrame];
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
@@ -3283,7 +3284,7 @@ bool Renderer::Render(
 	}
 	{
 		JETTISON_PROFILE_ZONE("render.record");
-		Record(frame, imageIndex, imguiRenderer);
+		Record(frame, imageIndex);
 	}
 
 	VkSubmitInfo submitInfo{};
@@ -3345,7 +3346,7 @@ bool Renderer::Present()
 }
 
 
-void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer &imguiRenderer)
+void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 {
 	const VkCommandBuffer commandBuffer = frame.commandBuffer;
 	if (vkResetCommandBuffer(commandBuffer, 0) != VK_SUCCESS)
@@ -3404,7 +3405,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		// either side for the engine's own timings. The pass list's names are std::strings, so the
 		// view's data is terminated.
 		TracyVkZoneTransient(
-		    static_cast<TracyVkCtx>(m_pProfiler->TracyContext()), passZone, commandBuffer,
+		    m_pProfiler->TracyContext(), passZone, commandBuffer,
 		    m_passes.PassName(planned.pass).data(), true);
 		m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
 		if (planned.pass == m_deformPass)
@@ -3453,7 +3454,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer
 		else if (planned.pass == m_depthOfFieldPass)
 			RecordDepthOfField(frame, commandBuffer);
 		else if (planned.pass == m_outputPass)
-			RecordOutput(frame, commandBuffer, imageIndex, imguiRenderer);
+			RecordOutput(frame, commandBuffer, imageIndex);
 		else if (planned.pass == m_clusterReadbackPass)
 			RecordClusterReadback(frame, commandBuffer);
 		else if (planned.pass == m_screenshotPass)
@@ -4132,9 +4133,7 @@ void Renderer::RecordTransparent(VkCommandBuffer commandBuffer)
 }
 
 
-void Renderer::RecordOutput(
-    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex,
-    const ImGuiRenderer &imguiRenderer)
+void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex)
 {
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -4184,7 +4183,7 @@ void Renderer::RecordOutput(
 	// first stored would need a barrier between them, which the pass list does not place inside a
 	// pass. ImGui's pipelines declare the stencil and leave it untested.
 	m_pOverlay->Record(commandBuffer, m_currentFrame, m_targets.extent);
-	imguiRenderer.RenderDrawData(commandBuffer);
+	ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }
 

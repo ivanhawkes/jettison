@@ -15,6 +15,13 @@
 #include <jettison/render/Camera.h>
 #include <jettison/render/Shadows.h>
 
+// shadows.glsl compiled as C++, the source the lighting include runs.
+namespace Glsl
+{
+using namespace glm;
+#include "shadows.glsl"
+} // namespace Glsl
+
 using namespace Jettison::Render;
 
 namespace
@@ -54,7 +61,7 @@ glm::vec3 ViewPoint(const CameraView &camera, double depth, double across, doubl
 glm::dvec2 TexelOf(const ShadowCascade &cascade, const CameraView &camera, const glm::dvec3 &system)
 {
 	const glm::vec3 coordinate =
-	    ShadowMapCoordinate(cascade.matrix, ToRenderSpace(system, camera.position));
+	    Glsl::ShadowMapCoordinate(cascade.matrix, ToRenderSpace(system, camera.position));
 	return glm::dvec2{coordinate.x, coordinate.y} * double(kSettings.resolution);
 }
 
@@ -116,14 +123,15 @@ TEST_CASE("Shadows: each cascade's map holds every point that selects it, with t
 			{
 				CAPTURE(index);
 				const ShadowCascade &cascade = shadows.cascades[index];
-				const double start = ShadowCascadeStart(index, splits, camera.nearPlane);
+				const double start = Glsl::ShadowCascadeStart(index, splits, camera.nearPlane);
 				for (const double share : {0.0, 0.3, 0.7, 0.999})
 					for (const double across : {-1.0, 0.0, 1.0})
 						for (const double up : {-1.0, 0.5, 1.0})
 						{
 							const double depth = start + (cascade.split - start) * share;
 							const glm::vec3 point = ViewPoint(camera, depth, across, up);
-							const glm::vec3 coordinate = ShadowMapCoordinate(cascade.matrix, point);
+							const glm::vec3 coordinate =
+							    Glsl::ShadowMapCoordinate(cascade.matrix, point);
 							CHECK(coordinate.x >= margin);
 							CHECK(coordinate.x <= 1.0 - margin);
 							CHECK(coordinate.y >= margin);
@@ -140,21 +148,21 @@ TEST_CASE("Shadows: a depth selects its cascade, and a band's depths are inside 
 {
 	const CameraView camera = MakeCamera(kStation, {0.0, 0.0, 160.0}, 0.0, 0.0);
 	const glm::vec4 splits = FitSunShadows(camera, kAspect, kTowardsSun, kSettings).Splits();
-	CHECK(ShadowCascadeAt(camera.nearPlane, splits) == 0);
-	CHECK(ShadowCascadeAt(kSettings.distance, splits) == kShadowCascades);
+	CHECK(Glsl::ShadowCascadeAt(camera.nearPlane, splits) == 0);
+	CHECK(Glsl::ShadowCascadeAt(kSettings.distance, splits) == kShadowCascades);
 	for (std::uint32_t index = 0; index < kShadowCascades; ++index)
 	{
 		CAPTURE(index);
 		const float split = splits[static_cast<int>(index)];
-		CHECK(ShadowCascadeAt(split * 0.999f, splits) == index);
-		CHECK(ShadowCascadeBlend(split * 0.85f, split) == 0.0f);
-		CHECK(ShadowCascadeBlend(split * 0.95f, split) == doctest::Approx(0.5f));
-		CHECK(ShadowCascadeBlend(split, split) == 1.0f);
+		CHECK(Glsl::ShadowCascadeAt(split * 0.999f, splits) == index);
+		CHECK(Glsl::ShadowCascadeBlend(split * 0.85f, split) == 0.0f);
+		CHECK(Glsl::ShadowCascadeBlend(split * 0.95f, split) == doctest::Approx(0.5f));
+		CHECK(Glsl::ShadowCascadeBlend(split, split) == 1.0f);
 
 		// A fragment in the band also samples the next cascade, which has to have been fitted from
 		// the band's start.
 		if (index + 1 < kShadowCascades)
-			CHECK(ShadowCascadeStart(index + 1, splits, camera.nearPlane) <= split * 0.9f);
+			CHECK(Glsl::ShadowCascadeStart(index + 1, splits, camera.nearPlane) <= split * 0.9f);
 	}
 }
 
@@ -181,8 +189,8 @@ TEST_CASE("Shadows: the close map holds the view to its end, finer than the firs
 					{
 						const double depth =
 						    camera.nearPlane + (close.split - camera.nearPlane) * share;
-						const glm::vec3 coordinate =
-						    ShadowMapCoordinate(close.matrix, ViewPoint(camera, depth, across, up));
+						const glm::vec3 coordinate = Glsl::ShadowMapCoordinate(
+						    close.matrix, ViewPoint(camera, depth, across, up));
 						CHECK(coordinate.x >= margin);
 						CHECK(coordinate.x <= 1.0 - margin);
 						CHECK(coordinate.y >= margin);
@@ -209,16 +217,17 @@ TEST_CASE("Shadows: a map is reversed, the sun's side at 1")
 	const glm::vec3 point = ViewPoint(camera, 100.0, 0.0, 0.0);
 	const glm::vec3 sunwards = point + glm::vec3{kTowardsSun} * 10.0f;
 	CHECK(
-	    ShadowMapCoordinate(cascade.matrix, sunwards).z > ShadowMapCoordinate(cascade.matrix, point).z);
+	    Glsl::ShadowMapCoordinate(cascade.matrix, sunwards).z >
+	    Glsl::ShadowMapCoordinate(cascade.matrix, point).z);
 
 	// Moving along the sun's rays moves nothing across the map.
 	CHECK(
-	    ShadowMapCoordinate(cascade.matrix, sunwards).x ==
-	    doctest::Approx(ShadowMapCoordinate(cascade.matrix, point).x).epsilon(1e-5));
+	    Glsl::ShadowMapCoordinate(cascade.matrix, sunwards).x ==
+	    doctest::Approx(Glsl::ShadowMapCoordinate(cascade.matrix, point).x).epsilon(1e-5));
 
 	// Far enough towards the sun, a caster is past the map's near side; the pass clamps it to 1.
 	const glm::vec3 overhead = point + glm::vec3{kTowardsSun} * 2000.0f;
-	CHECK(ShadowMapCoordinate(cascade.matrix, overhead).z > 1.0f);
+	CHECK(Glsl::ShadowMapCoordinate(cascade.matrix, overhead).z > 1.0f);
 }
 
 

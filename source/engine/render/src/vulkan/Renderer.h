@@ -58,7 +58,6 @@ class FileSystem;
 
 namespace Jettison::Render
 {
-class ImGuiRenderer;
 class MaterialCache;
 struct MaterialBinding;
 class ModelCache;
@@ -179,7 +178,7 @@ class Renderer : private GradeTables
 	// The overlay is drawn over the tonemapped scene and under the dev tools.
 	bool Render(
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
-	    ImGuiRenderer &imguiRenderer, double presentationTime);
+	    double presentationTime);
 
 	// Asks for every model file the scene's meshes name, and the library materials they bind; true once
 	// each has loaded or failed (IRenderer::PrefetchScene).
@@ -644,7 +643,7 @@ class Renderer : private GradeTables
 	    FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera,
 	    double time);
 
-	void Record(FrameData &frame, uint32_t imageIndex, const ImGuiRenderer &imguiRenderer);
+	void Record(FrameData &frame, uint32_t imageIndex);
 
 	void RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
@@ -707,9 +706,7 @@ class Renderer : private GradeTables
 
 	void RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffer);
 
-	void RecordOutput(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex,
-	    const ImGuiRenderer &imguiRenderer);
+	void RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex);
 
 	// A full-screen post pass: one triangle into a single-sampled target, its images in its post set
 	// and its values as push constants; tested against the resolved stencil, read-only, when one is

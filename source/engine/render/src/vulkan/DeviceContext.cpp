@@ -483,7 +483,6 @@ QueueFamilyIndices DeviceContext::FindQueueFamilies(VkPhysicalDevice device)
 			vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_surface, &presentSupport);
 		if (presentSupport)
 		{
-			m_presentQueueIndex = i;
 			indices.presentFamily = i;
 		}
 
@@ -843,56 +842,6 @@ VkFormat DeviceContext::FindSupportedFormat(
 }
 
 
-VkSurfaceFormatKHR DeviceContext::FindSupportedSurfaceFormat(
-    const std::vector<VkFormat> &candidates, VkColorSpaceKHR requestedColourSpace)
-{
-	uint32_t availableCount = 0;
-	vkGetPhysicalDeviceSurfaceFormatsKHR(m_physicalDevice, m_surface, &availableCount, nullptr);
-	std::vector<VkSurfaceFormatKHR> availableFormats;
-	availableFormats.resize(availableCount);
-	vkGetPhysicalDeviceSurfaceFormatsKHR(
-	    m_physicalDevice, m_surface, &availableCount, availableFormats.data());
-
-	// A surface that reports no formats, and an empty request list, are hard failures. The
-	// branches below index availableFormats[0] without asking, so ask once, here.
-	if (availableCount == 0 || candidates.empty())
-	{
-		throw std::runtime_error("failed to find supported surface format");
-	}
-
-	// First check if only one format, VK_FORMAT_UNDEFINED, is available, which would imply that any
-	// format is available.
-	if (availableCount == 1)
-	{
-		if (availableFormats[0].format == VK_FORMAT_UNDEFINED)
-		{
-			VkSurfaceFormatKHR ret;
-			ret.format = candidates[0];
-			ret.colorSpace = requestedColourSpace;
-			return ret;
-		}
-		else
-		{
-			return availableFormats[0];
-		}
-	}
-	else
-	{
-		for (VkFormat candidate : candidates)
-		{
-			for (uint32_t availableIndex = 0; availableIndex < availableCount; availableIndex++)
-			{
-				if (availableFormats[availableIndex].format == candidate &&
-				    availableFormats[availableIndex].colorSpace == requestedColourSpace)
-					return availableFormats[availableIndex];
-			}
-		}
-
-		return availableFormats[0];
-	}
-}
-
-
 VkFormat DeviceContext::FindDepthFormat()
 {
 	// A float depth, which reversed-Z needs (D24's integer steps would throw its precision away), and
@@ -925,35 +874,6 @@ VkFormat DeviceContext::FindStencilFormat() const
 }
 
 
-VkPresentModeKHR DeviceContext::FindSupportedPresentMode(const std::vector<VkPresentModeKHR> candidates)
-{
-	uint32_t availableCount = 0;
-	vkGetPhysicalDeviceSurfacePresentModesKHR(m_physicalDevice, m_surface, &availableCount, nullptr);
-	std::vector<VkPresentModeKHR> availableModes;
-	availableModes.resize(availableCount);
-	vkGetPhysicalDeviceSurfacePresentModesKHR(
-	    m_physicalDevice, m_surface, &availableCount, availableModes.data());
-
-	for (const auto &candidate : candidates)
-	{
-		for (uint32_t availableIndex = 0; availableIndex < availableCount; availableIndex++)
-		{
-			if (candidate == availableModes[availableIndex])
-				return candidate;
-		}
-	}
-
-	// The one mode every surface is required to have.
-	return VK_PRESENT_MODE_FIFO_KHR;
-}
-
-
-bool DeviceContext::HasStencilComponent(VkFormat format)
-{
-	return format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT;
-}
-
-
 VkSampleCountFlagBits DeviceContext::GetMaxUsableSampleCount()
 {
 	VkPhysicalDeviceProperties physicalDeviceProperties;
@@ -964,10 +884,6 @@ VkSampleCountFlagBits DeviceContext::GetMaxUsableSampleCount()
 	if (counts & kMaxMsaaSamples)
 	{
 		return kMaxMsaaSamples;
-	}
-	if (counts & VK_SAMPLE_COUNT_4_BIT)
-	{
-		return VK_SAMPLE_COUNT_4_BIT;
 	}
 	if (counts & VK_SAMPLE_COUNT_2_BIT)
 	{
@@ -1081,8 +997,7 @@ void DeviceContext::EndSingleTimeCommands(VkCommandBuffer commandBuffer)
 
 
 void DeviceContext::TransitionImageLayout(
-    VkImage image, VkFormat /*format*/, VkImageLayout oldLayout, VkImageLayout newLayout,
-    uint32_t mipLevels)
+    VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels)
 {
 	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
 
@@ -1174,30 +1089,6 @@ void DeviceContext::CopyBuffer(
 	dependency.memoryBarrierCount = 1;
 	dependency.pMemoryBarriers = &written;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
-
-	EndSingleTimeCommands(commandBuffer);
-}
-
-
-void DeviceContext::CopyBufferToImage(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height)
-{
-	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-
-	VkBufferImageCopy region{};
-	region.bufferOffset = 0;
-	region.bufferRowLength = 0;
-	region.bufferImageHeight = 0;
-
-	region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	region.imageSubresource.mipLevel = 0;
-	region.imageSubresource.baseArrayLayer = 0;
-	region.imageSubresource.layerCount = 1;
-
-	region.imageOffset = {0, 0, 0};
-	region.imageExtent = {width, height, 1};
-
-	vkCmdCopyBufferToImage(
-	    commandBuffer, buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
 	EndSingleTimeCommands(commandBuffer);
 }

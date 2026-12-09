@@ -896,6 +896,7 @@ Jettison:
   - PassList's KindOf (2) and ResourceName (confirmed); IsWrite and SphereTessellationError become private.
   - 27 test-only Post:: forwarders and the Particles and Shadows wrappers. Tests include the GLSL, as
     BrdfTests already does.
+  **Fixed 2026-12-10.** Post::LensSupported and Post::FloodStride stay: the renderer calls them.
 - **Y10. Render's `diffuseTransmission` [medium]** (j7, confirmed). One parameter and two texture slots in
   every mesh material block, cooked and uploaded, read by no shader. GltfFile keeps accepting the extension
   and ignores it.
@@ -994,7 +995,9 @@ Proposed to remove (no compelling reason):
   This also settles D12's VersionText and stencil lists.
 - **W6. Thin one-line renames [low]**:
   - DeviceContext's 17 SetDebugName overloads become one template (j6).
+    **Fixed 2026-12-10.**
   - ImGuiRenderer's Begin, End and Render forwarders (j6).
+    **Fixed 2026-12-10.**
   - Dock `Steer` becomes `get_or_emplace` (j4).
   - `Wire::Open` (j3, marginal).
   - FrameWorld::Bodies() (j4, cosmetic).
@@ -1018,6 +1021,7 @@ Weak (developer's call):
   - Wire::StartEnet (j3): keep, since it is where Windows start-up goes.
   - The libktx deleter (j9): keep one copy.
   - GpuProfiler's `void*` (j6): use a forward-declared `tracy::VkCtx*`.
+    **Fixed 2026-12-10.**
 
 Kept, each with a compelling reason:
 - Core::Log over spdlog: keeps spdlog out of public headers, checks formats at compile time, and the crash

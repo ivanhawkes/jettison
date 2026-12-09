@@ -17,19 +17,6 @@ using namespace glm;
 
 namespace
 {
-Glsl::Emitter ToGlsl(const GpuEmitter &emitter)
-{
-	return {emitter.frameToRender, emitter.origin,    emitter.previous, emitter.axis,
-	        emitter.motion,        emitter.inherited, emitter.shape,    emitter.colorStart,
-	        emitter.colorEnd,      emitter.albedo,    emitter.slots,    emitter.spawn};
-}
-
-
-GpuParticle FromGlsl(const Glsl::Particle &particle)
-{
-	return {particle.positionAge, particle.velocityLifetime};
-}
-
 // The longest frame made up for.
 constexpr double kMostSeconds = 0.25;
 
@@ -261,31 +248,5 @@ void ParticlePool::Update(
 		state.previous = at;
 		state.fresh = false;
 	}
-}
-
-
-std::uint32_t BirthOf(std::uint32_t slot, std::uint32_t first, std::uint32_t capacity)
-{
-	return Glsl::BirthOf(slot, first, capacity);
-}
-
-
-float ParticleRandom(std::uint32_t seed, std::uint32_t serial, std::uint32_t draw)
-{
-	return Glsl::ParticleRandom(seed, serial, draw);
-}
-
-
-GpuParticle SpawnParticle(
-    const GpuEmitter &emitter, std::uint32_t serial, std::uint32_t birth, std::uint32_t births)
-{
-	return FromGlsl(Glsl::SpawnParticle(ToGlsl(emitter), serial, birth, births));
-}
-
-
-GpuParticle StepParticle(const GpuParticle &particle, float seconds, float drag)
-{
-	return FromGlsl(
-	    Glsl::StepParticle({particle.positionAge, particle.velocityLifetime}, seconds, drag));
 }
 } // namespace Jettison::Render

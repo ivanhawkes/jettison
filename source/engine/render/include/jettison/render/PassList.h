@@ -58,8 +58,6 @@ enum class Usage
 
 std::string_view ToString(Usage usage);
 
-bool IsWrite(Usage usage);
-
 struct PassResource
 {
 	std::uint32_t index{0};
@@ -124,12 +122,6 @@ class PassList
 	PassPlan Compile(std::span<const std::uint32_t> without = {}) const;
 
 	std::string_view PassName(std::uint32_t pass) const;
-
-	PassKind KindOf(std::uint32_t pass) const;
-
-	std::string_view ResourceName(PassResource resource) const;
-
-	ResourceKind KindOf(PassResource resource) const;
 
 	std::size_t PassCount() const
 	{

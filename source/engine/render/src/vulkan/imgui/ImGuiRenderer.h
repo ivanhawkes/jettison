@@ -29,8 +29,6 @@ class ImGuiRenderer
 	{
 	}
 
-	ImGuiRenderer() = default;
-
 	ImGuiRenderer(const ImGuiRenderer &) = delete;
 
 	ImGuiRenderer &operator=(const ImGuiRenderer &) = delete;
@@ -50,15 +48,7 @@ class ImGuiRenderer
 
 	void Destroy();
 
-	void BeginFrame();
-
-	void EndFrame();
-
-	void RenderDrawData(VkCommandBuffer commandBuffer) const;
-
   private:
-	void CreateDescriptorPool();
-
 	void InitVulkanBackend(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
@@ -71,7 +61,6 @@ class ImGuiRenderer
 	// The fragment stage that decodes the vertex colour, for an attachment that encodes sRGB itself:
 	// the backend reads the code as long as it lives.
 	std::vector<std::byte> m_decodingShader;
-	VkDescriptorPool m_descriptorPool{VK_NULL_HANDLE};
 	bool m_contextCreated{false};
 	bool m_glfwBackendInitialized{false};
 	bool m_vulkanBackendInitialized{false};

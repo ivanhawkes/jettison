@@ -88,7 +88,7 @@ void GpuProfiler::Destroy()
 #ifdef TRACY_ENABLE
 	if (m_pTracyContext != nullptr)
 	{
-		TracyVkDestroy(static_cast<TracyVkCtx>(m_pTracyContext));
+		TracyVkDestroy(m_pTracyContext);
 	}
 #endif
 	m_pTracyContext = nullptr;
@@ -140,7 +140,7 @@ void GpuProfiler::BeginFrame(VkCommandBuffer commandBuffer, std::uint32_t slot)
 #ifdef TRACY_ENABLE
 	if (m_pTracyContext != nullptr)
 	{
-		TracyVkCollect(static_cast<TracyVkCtx>(m_pTracyContext), commandBuffer);
+		TracyVkCollect(m_pTracyContext, commandBuffer);
 	}
 #endif
 }

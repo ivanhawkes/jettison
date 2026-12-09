@@ -1,5 +1,9 @@
 #include <jettison/render/IRenderer.h>
 
+#include <imgui.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_vulkan.h>
+
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
@@ -110,13 +114,15 @@ class VulkanRenderer final : public IRenderer
 
 	void BeginUi() override
 	{
-		m_pImGuiRenderer->BeginFrame();
+		ImGui_ImplVulkan_NewFrame();
+		ImGui_ImplGlfw_NewFrame();
+		ImGui::NewFrame();
 	}
 
 
 	void EndUi() override
 	{
-		m_pImGuiRenderer->EndFrame();
+		ImGui::Render();
 	}
 
 
@@ -124,7 +130,7 @@ class VulkanRenderer final : public IRenderer
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
 	    double presentationTime) override
 	{
-		return m_pRenderer->Render(scene, debugDraw, overlay, *m_pImGuiRenderer, presentationTime);
+		return m_pRenderer->Render(scene, debugDraw, overlay, presentationTime);
 	}
 
 
