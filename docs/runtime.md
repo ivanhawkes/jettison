@@ -148,6 +148,14 @@ bytes as text and of text as bytes, and `LoadLittleEndian`, `StoreLittleEndian`,
 `AppendLittleEndian` and `LoadBigEndian` for unsigned numbers of up to 8 bytes. They do not check
 bounds: each format's checking function has done so, and names its file when it refuses.
 
+### Text
+
+`core/Text.h` holds the text functions every module shares. `ParseNumber<T>` reads a number from the
+whole text, refusing empty text, a value out of the type's range and a float that is not finite;
+`FormatShortest` writes the shortest text that reads back the same, the form the YAML files store;
+`ParseSwitch` reads a setting from true, on or 1 and false, off or 0. A caller with other spellings
+(YAML's `+` and `.inf`) handles them first.
+
 ### Hashes, string IDs and handles
 
 `Core::Fnv1a64` (`core/Hash.h`) is 64-bit FNV-1a: a few lines that run the same at compile time

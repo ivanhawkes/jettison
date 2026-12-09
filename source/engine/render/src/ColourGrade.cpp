@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Text.h>
 #include <jettison/resource/ResourceManager.h>
 
 namespace Jettison::Render
@@ -42,16 +43,6 @@ std::vector<std::string_view> Words(std::string_view line)
 }
 
 
-std::optional<float> Number(std::string_view word)
-{
-	float value = 0.0f;
-	const auto [end, error] = std::from_chars(word.data(), word.data() + word.size(), value);
-	if (error != std::errc{} || end != word.data() + word.size() || !std::isfinite(value))
-		return std::nullopt;
-	return value;
-}
-
-
 // The three numbers after a keyword, or of an entry.
 glm::vec3 Triple(
     std::span<const std::string_view> words, std::string_view file, std::size_t line,
@@ -62,7 +53,7 @@ glm::vec3 Triple(
 	glm::vec3 value{0.0f};
 	for (std::size_t channel = 0; channel < 3; ++channel)
 	{
-		const std::optional<float> number = Number(words[channel]);
+		const std::optional<float> number = Core::ParseNumber<float>(words[channel]);
 		if (!number)
 			Refuse(
 			    file, line,
@@ -109,7 +100,8 @@ ColourLut ReadCubeLut(std::string_view text, std::string_view name)
 			Refuse(name, lineNumber, "it is a 1D table, and a grade is a 3D one");
 		else if (keyword == "LUT_3D_SIZE")
 		{
-			const std::optional<float> size = rest.size() == 1 ? Number(rest[0]) : std::nullopt;
+			const std::optional<float> size =
+			    rest.size() == 1 ? Core::ParseNumber<float>(rest[0]) : std::nullopt;
 			if (sized || !size || *size != std::floor(*size) || *size < float{kMinLutSize} ||
 			    *size > float{kMaxLutSize})
 				Refuse(
@@ -130,12 +122,14 @@ ColourLut ReadCubeLut(std::string_view text, std::string_view name)
 		}
 		else if (keyword == "LUT_3D_INPUT_RANGE")
 		{
-			const std::optional<float> low = rest.size() == 2 ? Number(rest[0]) : std::nullopt;
-			const std::optional<float> high = rest.size() == 2 ? Number(rest[1]) : std::nullopt;
+			const std::optional<float> low =
+			    rest.size() == 2 ? Core::ParseNumber<float>(rest[0]) : std::nullopt;
+			const std::optional<float> high =
+			    rest.size() == 2 ? Core::ParseNumber<float>(rest[1]) : std::nullopt;
 			if (low != 0.0f || high != 1.0f)
 				Refuse(name, lineNumber, "a grade's input range is 0 to 1, as the display's is");
 		}
-		else if (Number(keyword))
+		else if (Core::ParseNumber<float>(keyword))
 		{
 			if (!sized)
 				Refuse(name, lineNumber, "an entry comes before LUT_3D_SIZE");

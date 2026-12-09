@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/core/Text.h>
+
 namespace Jettison::App
 {
 namespace
@@ -41,9 +43,8 @@ std::filesystem::path DefaultAssets(const char *argv0, const std::filesystem::pa
 // A positive whole number, all of the text, or nothing.
 std::optional<std::uint32_t> ParseCount(std::string_view text)
 {
-	std::uint32_t value = 0;
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (error != std::errc{} || end != text.data() + text.size() || value == 0)
+	const std::optional<std::uint32_t> value = Core::ParseNumber<std::uint32_t>(text);
+	if (!value || *value == 0)
 		return std::nullopt;
 	return value;
 }
@@ -52,9 +53,8 @@ std::optional<std::uint32_t> ParseCount(std::string_view text)
 // A positive number (of seconds, of MiB), all of the text, or nothing.
 std::optional<double> ParsePositive(std::string_view text)
 {
-	double value = 0.0;
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	if (error != std::errc{} || end != text.data() + text.size() || !(value > 0.0))
+	const std::optional<double> value = Core::ParseNumber<double>(text);
+	if (!value || !(*value > 0.0))
 		return std::nullopt;
 	return value;
 }
@@ -138,15 +138,13 @@ std::optional<AppArguments> ParseAppArguments(
 		else if (argument == "--bloom" && index + 1 < argc)
 		{
 			const std::string_view text = argv[++index];
-			float strength = 0.0f;
-			const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), strength);
-			if (error != std::errc{} || end != text.data() + text.size() || !(strength >= 0.0f) ||
-			    !(strength <= 1.0f))
+			const std::optional<float> strength = Core::ParseNumber<float>(text);
+			if (!strength || !(*strength >= 0.0f) || !(*strength <= 1.0f))
 			{
 				PrintUsage(argv[0]);
 				return std::nullopt;
 			}
-			arguments.bloom = strength;
+			arguments.bloom = *strength;
 		}
 		else if (argument == "--no-meshlets")
 			arguments.noMeshlets = true;

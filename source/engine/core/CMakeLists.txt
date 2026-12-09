@@ -9,6 +9,7 @@ jettison_add_module(core
 		include/jettison/core/Hash.h
 		include/jettison/core/Log.h
 		include/jettison/core/StringId.h
+		include/jettison/core/Text.h
 		include/jettison/core/Version.h
 	SOURCES
 		src/Assert.cpp
@@ -18,6 +19,7 @@ jettison_add_module(core
 		src/Log.cpp
 		src/StringId.cpp
 		src/SystemCalls.h
+		src/Text.cpp
 		src/Version.cpp
 	TESTS
 		tests/AssertTests.cpp
@@ -26,6 +28,7 @@ jettison_add_module(core
 		tests/FileTests.cpp
 		tests/HashTests.cpp
 		tests/LogTests.cpp
+		tests/TextTests.cpp
 	PRIVATE_LIBRARIES
 		spdlog::spdlog
 		yaml-cpp::yaml-cpp

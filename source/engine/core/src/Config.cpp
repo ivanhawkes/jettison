@@ -14,6 +14,7 @@
 
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 
 namespace Jettison::Core
 {
@@ -74,28 +75,6 @@ void Insert(
 std::optional<std::string> ParseString(std::string_view text)
 {
 	return std::string{text};
-}
-
-
-std::optional<double> ParseNumber(std::string_view text)
-{
-	double value = 0.0;
-	const char *const first = std::to_address(text.begin());
-	const char *const last = std::to_address(text.end());
-	const auto [stop, error] = std::from_chars(first, last, value);
-	if (error != std::errc{} || stop != last)
-		return std::nullopt;
-	return value;
-}
-
-
-std::optional<bool> ParseBool(std::string_view text)
-{
-	if (text == "true")
-		return true;
-	if (text == "false")
-		return false;
-	return std::nullopt;
 }
 
 
@@ -224,13 +203,13 @@ std::optional<std::string> Config::GetString(std::string_view key) const
 
 std::optional<double> Config::GetNumber(std::string_view key) const
 {
-	return Find<double>(key, "number", ParseNumber);
+	return Find<double>(key, "number", ParseNumber<double>);
 }
 
 
 std::optional<bool> Config::GetBool(std::string_view key) const
 {
-	return Find<bool>(key, "bool", ParseBool);
+	return Find<bool>(key, "bool", ParseSwitch);
 }
 
 

@@ -7,6 +7,8 @@
 #include <span>
 #include <utility>
 
+#include <jettison/core/Text.h>
+
 namespace Jettison::Input
 {
 namespace
@@ -95,23 +97,6 @@ constexpr std::array kDevices{
 };
 
 
-template <typename T> bool ParseWhole(std::string_view text, T &value)
-{
-	const char *const first = std::to_address(text.begin());
-	const char *const last = std::to_address(text.end());
-	const auto [stop, error] = std::from_chars(first, last, value);
-	return !text.empty() && error == std::errc{} && stop == last;
-}
-
-
-std::string FormatNumber(float value)
-{
-	std::array<char, 32> buffer{};
-	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-	return {buffer.data(), result.ptr};
-}
-
-
 std::string_view Trim(std::string_view text)
 {
 	while (!text.empty() && text.front() == ' ')
@@ -132,14 +117,18 @@ std::optional<Binding> ParseBinding(std::string_view text)
 	}
 	if (const std::size_t tilde = text.find('~'); tilde != std::string_view::npos)
 	{
-		if (!ParseWhole(text.substr(tilde + 1), binding.deadZone) || binding.deadZone < 0.0f)
+		const std::optional<float> deadZone = Core::ParseNumber<float>(text.substr(tilde + 1));
+		if (!deadZone || *deadZone < 0.0f)
 			return std::nullopt;
+		binding.deadZone = *deadZone;
 		text = text.substr(0, tilde);
 	}
 	if (const std::size_t star = text.find('*'); star != std::string_view::npos)
 	{
-		if (!ParseWhole(text.substr(star + 1), binding.scale))
+		const std::optional<float> scale = Core::ParseNumber<float>(text.substr(star + 1));
+		if (!scale)
 			return std::nullopt;
+		binding.scale = *scale;
 		text = text.substr(0, star);
 	}
 	if (const std::size_t slash = text.find('/'); slash != std::string_view::npos)
@@ -197,16 +186,20 @@ std::optional<InputCode> ParseInput(std::string_view text)
 	const std::string_view name = text.substr(dot + 1);
 	if (prefix.starts_with("Joystick"))
 	{
-		unsigned number = 0;
-		if (!ParseWhole(prefix.substr(8), number) || number < 1 || number > kJoystickCount)
+		const std::optional<unsigned> number = Core::ParseNumber<unsigned>(prefix.substr(8));
+		if (!number || *number < 1 || *number > kJoystickCount)
 			return std::nullopt;
-		const auto joystick = static_cast<std::uint8_t>(number - 1);
-		std::int32_t code = 0;
+		const auto joystick = static_cast<std::uint8_t>(*number - 1);
 		for (const auto [word, device] :
 		     {std::pair{std::string_view{"Axis"}, Device::JoystickAxis},
 		      std::pair{std::string_view{"Button"}, Device::JoystickButton}})
-			if (name.starts_with(word) && ParseWhole(name.substr(word.size()), code) && code >= 0)
-				return InputCode{device, code, joystick};
+		{
+			if (!name.starts_with(word))
+				continue;
+			if (const auto code = Core::ParseNumber<std::int32_t>(name.substr(word.size()));
+			    code && *code >= 0)
+				return InputCode{device, *code, joystick};
+		}
 		return std::nullopt;
 	}
 	for (const DeviceNames &device : kDevices)
@@ -215,20 +208,21 @@ std::optional<InputCode> ParseInput(std::string_view text)
 			continue;
 		if (name.starts_with('#'))
 		{
-			std::int32_t code = 0;
-			if (!ParseWhole(name.substr(1), code))
+			const std::optional<std::int32_t> code = Core::ParseNumber<std::int32_t>(name.substr(1));
+			if (!code)
 				return std::nullopt;
-			return InputCode{device.device, code};
+			return InputCode{device.device, *code};
 		}
 		if (device.device == Device::Keyboard)
 		{
 			if (name.size() == 1 &&
 			    ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= '0' && name[0] <= '9')))
 				return InputCode{Device::Keyboard, name[0]};
-			std::int32_t number = 0;
-			if (name.starts_with('F') && ParseWhole(name.substr(1), number) && number >= 1 &&
-			    number <= 25)
-				return InputCode{Device::Keyboard, 289 + number};
+			if (const auto number = name.starts_with('F')
+			                            ? Core::ParseNumber<std::int32_t>(name.substr(1))
+			                            : std::nullopt;
+			    number && *number >= 1 && *number <= 25)
+				return InputCode{Device::Keyboard, 289 + *number};
 			if (name.starts_with("Keypad") && name.size() == 7 && name[6] >= '0' && name[6] <= '9')
 				return InputCode{Device::Keyboard, 320 + (name[6] - '0')};
 		}
@@ -256,9 +250,9 @@ std::string FormatBindings(const std::vector<Binding> &bindings)
 		if (binding.negative)
 			text += "/" + FormatInput(*binding.negative);
 		if (binding.scale != 1.0f)
-			text += "*" + FormatNumber(binding.scale);
+			text += "*" + Core::FormatShortest(binding.scale);
 		if (binding.deadZone != 0.0f)
-			text += "~" + FormatNumber(binding.deadZone);
+			text += "~" + Core::FormatShortest(binding.deadZone);
 	}
 	return text;
 }

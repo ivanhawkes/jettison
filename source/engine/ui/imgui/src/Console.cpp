@@ -1,5 +1,6 @@
 #include <jettison/devtools/Console.h>
 
+#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 
 #include <algorithm>
@@ -28,9 +29,7 @@ struct Codec
 
 template <typename T> std::string FormatNumber(const entt::meta_any &value)
 {
-	std::array<char, 32> buffer{};
-	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value.cast<T>());
-	return {buffer.data(), result.ptr};
+	return Core::FormatShortest(value.cast<T>());
 }
 
 
@@ -38,13 +37,10 @@ template <typename T> std::optional<entt::meta_any> ParseNumber(std::string_view
 {
 	if (text.starts_with('+'))
 		text.remove_prefix(1);
-	T value{};
-	const char *const first = std::to_address(text.begin());
-	const char *const last = std::to_address(text.end());
-	const auto [stop, error] = std::from_chars(first, last, value);
-	if (text.empty() || error != std::errc{} || stop != last)
+	const std::optional<T> value = Core::ParseNumber<T>(text);
+	if (!value)
 		return std::nullopt;
-	return entt::meta_any{value};
+	return entt::meta_any{*value};
 }
 
 
@@ -56,11 +52,10 @@ std::string FormatBool(const entt::meta_any &value)
 
 std::optional<entt::meta_any> ParseBool(std::string_view text)
 {
-	if (text == "true" || text == "1" || text == "on")
-		return entt::meta_any{true};
-	if (text == "false" || text == "0" || text == "off")
-		return entt::meta_any{false};
-	return std::nullopt;
+	const std::optional<bool> value = Core::ParseSwitch(text);
+	if (!value)
+		return std::nullopt;
+	return entt::meta_any{*value};
 }
 
 

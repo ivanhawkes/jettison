@@ -1,3 +1,4 @@
+#include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 
@@ -1543,10 +1544,11 @@ std::optional<LevelName> ParseLevelName(std::string_view name)
 			++end;
 		if (end == first || (end != name.size() && name[end] != '_'))
 			continue;
-		std::uint32_t level{};
-		if (std::from_chars(name.data() + first, name.data() + end, level).ec != std::errc{})
+		const std::optional<std::uint32_t> level =
+		    Core::ParseNumber<std::uint32_t>(name.substr(first, end - first));
+		if (!level)
 			continue;
-		return LevelName{std::string{name.substr(0, mark)} + std::string{name.substr(end)}, level};
+		return LevelName{std::string{name.substr(0, mark)} + std::string{name.substr(end)}, *level};
 	}
 	return std::nullopt;
 }

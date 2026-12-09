@@ -12,6 +12,8 @@
 #if defined(__linux__)
 #include <pthread.h>
 #include <sched.h>
+
+#include <jettison/core/Text.h>
 #endif
 
 namespace Jettison::Platform
@@ -125,13 +127,6 @@ std::optional<std::string> Attribute(const std::filesystem::path &path)
 }
 
 
-bool Whole(std::string_view text, unsigned &value)
-{
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-	return error == std::errc{} && end == text.data() + text.size();
-}
-
-
 // A list of processors read, each with its own lowest: a core's siblings, or a cache's sharers.
 struct Listed
 {
@@ -193,14 +188,15 @@ std::optional<std::map<CacheKey, Listed>> Caches(const std::filesystem::path &ba
 		const std::optional<std::string> levelText = Attribute(entry / "level");
 		const std::optional<std::string> type = Attribute(entry / "type");
 		const std::optional<std::string> shared = Attribute(entry / "shared_cpu_list");
-		unsigned level = 0;
-		if (!levelText || !type || !shared || !Whole(*levelText, level) || level == 0 ||
+		const std::optional<unsigned> level =
+		    levelText ? Core::ParseNumber<unsigned>(*levelText) : std::nullopt;
+		if (!level || !type || !shared || *level == 0 ||
 		    (*type != "Data" && *type != "Unified" && *type != "Instruction"))
 			return std::nullopt;
 		const std::optional<unsigned> lowest = LowestInList(*shared, id);
 		if (!lowest)
 			return std::nullopt;
-		const auto [found, added] = caches.try_emplace({level, *type}, Listed{*shared, *lowest});
+		const auto [found, added] = caches.try_emplace({*level, *type}, Listed{*shared, *lowest});
 		if (!added && found->second.list != *shared)
 			return std::nullopt;
 	}

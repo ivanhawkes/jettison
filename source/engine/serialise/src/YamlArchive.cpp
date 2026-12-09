@@ -1,5 +1,6 @@
 #include "Shape.h"
 
+#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Migration.h>
@@ -40,17 +41,8 @@ constexpr std::string_view kMergeTag = "!merge=";
 constexpr std::string_view kRemoveTag = "!remove";
 constexpr std::string_view kRemoveByTag = "!remove=";
 
-// Numbers are formatted and parsed here rather than by yaml-cpp, whose stream conversions write
-// a fixed precision and accept what a stream accepts. std::to_chars writes the shortest text
-// that reads back to the same value, and std::from_chars must consume the whole scalar.
-
-
-std::string FormatInteger(auto value)
-{
-	std::array<char, 24> buffer{};
-	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-	return {buffer.data(), result.ptr};
-}
+// Numbers are formatted and parsed by Core::FormatShortest and Core::ParseNumber rather than by
+// yaml-cpp, whose stream conversions write a fixed precision and accept what a stream accepts.
 
 
 template <typename T> std::string FormatFloat(T value)
@@ -60,20 +52,19 @@ template <typename T> std::string FormatFloat(T value)
 		return ".nan";
 	if (std::isinf(value))
 		return value < 0 ? "-.inf" : ".inf";
-	std::array<char, 32> buffer{};
-	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-	return {buffer.data(), result.ptr};
+	return Core::FormatShortest(value);
 }
 
 
+// YAML takes a leading '+', which from_chars does not.
 template <typename T> bool ParseNumber(std::string_view text, T &value)
 {
 	if (text.starts_with('+'))
 		text.remove_prefix(1);
-	const char *const first = std::to_address(text.begin());
-	const char *const last = std::to_address(text.end());
-	const auto [stop, error] = std::from_chars(first, last, value);
-	return error == std::errc{} && stop == last;
+	const std::optional<T> parsed = Core::ParseNumber<T>(text);
+	if (parsed)
+		value = *parsed;
+	return parsed.has_value();
 }
 
 
@@ -99,13 +90,10 @@ template <typename T> bool ParseFloat(std::string_view text, T &value)
 	    (std::isdigit(static_cast<unsigned char>(text.front())) != 0 || text.front() == '.');
 	if (!startsANumber)
 		return false;
-	const char *const first = std::to_address(text.begin());
-	const char *const last = std::to_address(text.end());
-	const auto [stop, error] = std::from_chars(first, last, value);
-	if (error != std::errc{} || stop != last)
+	const std::optional<T> parsed = Core::ParseNumber<T>(text);
+	if (!parsed)
 		return false;
-	if (negative)
-		value = -value;
+	value = negative ? -*parsed : *parsed;
 	return true;
 }
 
@@ -245,18 +233,18 @@ class Writer
 			case Kind::Signed:
 				switch (shape.width)
 				{
-					case 1: return FormatInteger(load(std::int8_t{}));
-					case 2: return FormatInteger(load(std::int16_t{}));
-					case 4: return FormatInteger(load(std::int32_t{}));
-					default: return FormatInteger(load(std::int64_t{}));
+					case 1: return Core::FormatShortest(load(std::int8_t{}));
+					case 2: return Core::FormatShortest(load(std::int16_t{}));
+					case 4: return Core::FormatShortest(load(std::int32_t{}));
+					default: return Core::FormatShortest(load(std::int64_t{}));
 				}
 			default:
 				switch (shape.width)
 				{
-					case 1: return FormatInteger(load(std::uint8_t{}));
-					case 2: return FormatInteger(load(std::uint16_t{}));
-					case 4: return FormatInteger(load(std::uint32_t{}));
-					default: return FormatInteger(load(std::uint64_t{}));
+					case 1: return Core::FormatShortest(load(std::uint8_t{}));
+					case 2: return Core::FormatShortest(load(std::uint16_t{}));
+					case 4: return Core::FormatShortest(load(std::uint32_t{}));
+					default: return Core::FormatShortest(load(std::uint64_t{}));
 				}
 		}
 	}

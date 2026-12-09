@@ -111,6 +111,10 @@ WriteFileDurably.
 ## 2. Shared helpers to create
 
 **H1. Core text: `ParseNumber<T>`, `FormatShortest<T>`, `ParseBool` [high]** (j1, j3, j5, j6, j8, m4)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Config's booleans and the shell's on/off
+commands now take ParseSwitch's six spellings; Config, the console and the shell's floats now refuse a value that
+is not finite. Left: the partial parses that read a number off the front of longer text (Cores' lists, File's
+partial names, Package's version).
 - Where: 41 `std::from_chars` calls in 24 files (rg; the audits said 25 to 46). The named copies:
   - J/source/engine/core/src/Config.cpp:80
   - J/source/engine/platform/src/Cores.cpp:128 (Whole)

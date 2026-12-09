@@ -1,4 +1,5 @@
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/host/Package.h>
 #include <jettison/vfs/Pack.h>
 
@@ -116,10 +117,10 @@ int main(int argc, char **argv)
 		const std::string_view value{argv[++index]};
 		if (flag == "--level")
 		{
-			const auto [end, error] =
-			    std::from_chars(value.data(), value.data() + value.size(), options.level);
-			if (error != std::errc{} || end != value.data() + value.size())
+			const auto level = Jettison::Core::ParseNumber<decltype(options.level)>(value);
+			if (!level)
 				return Usage();
+			options.level = *level;
 		}
 		else if (flag == "--directory")
 			options.paths.emplace_back(value);

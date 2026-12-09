@@ -39,6 +39,7 @@
 #include <jettison/core/Assert.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/core/Version.h>
 #include <jettison/host/WorldContent.h>
 #include <jettison/jobs/IoWorker.h>
@@ -480,9 +481,10 @@ Application::Application(
 	    {
 		    if (!arguments.empty())
 		    {
-			    if (arguments[0] != "on" && arguments[0] != "off")
+			    const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
+			    if (!on)
 				    throw std::invalid_argument{"takes on or off"};
-			    ShowSaves(arguments[0] == "on");
+			    ShowSaves(*on);
 			    return;
 		    }
 		    for (const std::string &name : ListSaves(m_assets))
@@ -510,8 +512,9 @@ Application::Application(
 	    "document <path> [on|off]",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
 	    {
-		    if (arguments.empty() || arguments.size() > 2 ||
-		        (arguments.size() == 2 && arguments[1] != "on" && arguments[1] != "off"))
+		    const std::optional<bool> on =
+		        arguments.size() == 2 ? Core::ParseSwitch(arguments[1]) : std::optional{true};
+		    if (arguments.empty() || arguments.size() > 2 || !on)
 			    throw std::invalid_argument{"takes a document's path, and on or off"};
 		    if (!m_pUi)
 			    throw std::runtime_error{"this run has no UI"};
@@ -519,7 +522,7 @@ Application::Application(
 		    if (found == m_consoleDocuments.end())
 			    found =
 			        m_consoleDocuments.emplace(arguments[0], m_pUi->LoadDocument(arguments[0])).first;
-		    if (arguments.size() == 2 && arguments[1] == "off")
+		    if (!*on)
 			    m_pUi->Hide(found->second);
 		    else
 			    m_pUi->Show(found->second);
@@ -547,16 +550,14 @@ Application::Application(
 		    }
 		    if (arguments.size() > 1)
 		    {
-			    float volume = 0.0f;
 			    const std::string &text = arguments[1];
-			    const auto [end, error] =
-			        std::from_chars(text.data(), text.data() + text.size(), volume);
-			    if (error != std::errc{} || end != text.data() + text.size() || !(volume >= 0.0f))
+			    const std::optional<float> volume = Core::ParseNumber<float>(text);
+			    if (!volume || !(*volume >= 0.0f))
 			    {
 				    console.PrintError(std::format("'{}' is not a volume", text));
 				    return;
 			    }
-			    m_pAudio->SetBusVolume(*bus, volume);
+			    m_pAudio->SetBusVolume(*bus, *volume);
 			    m_settings->Values().SetNumber(
 			        Core::ConfigLayer::User, VolumeKey(*bus), m_pAudio->BusVolume(*bus));
 			    SaveSettings();
@@ -605,13 +606,11 @@ Application::Application(
 	    {
 		    if (!arguments.empty())
 		    {
-			    float pixels = 0.0f;
 			    const std::string &text = arguments[0];
-			    const auto [end, error] =
-			        std::from_chars(text.data(), text.data() + text.size(), pixels);
-			    if (error != std::errc{} || end != text.data() + text.size())
+			    const std::optional<float> pixels = Core::ParseNumber<float>(text);
+			    if (!pixels)
 				    throw std::invalid_argument{std::format("'{}' is not a number of pixels", text)};
-			    m_pRenderer->SetLodThreshold(pixels);
+			    m_pRenderer->SetLodThreshold(*pixels);
 		    }
 		    console.Print(std::format("{:.2f}", m_pRenderer->GetLodThreshold()));
 	    });
@@ -623,13 +622,11 @@ Application::Application(
 	    {
 		    if (!arguments.empty())
 		    {
-			    float seconds = 0.0f;
 			    const std::string &text = arguments[0];
-			    const auto [end, error] =
-			        std::from_chars(text.data(), text.data() + text.size(), seconds);
-			    if (error != std::errc{} || end != text.data() + text.size())
+			    const std::optional<float> seconds = Core::ParseNumber<float>(text);
+			    if (!seconds)
 				    throw std::invalid_argument{std::format("'{}' is not a number of seconds", text)};
-			    m_pRenderer->SetFadeInSeconds(seconds);
+			    m_pRenderer->SetFadeInSeconds(*seconds);
 		    }
 		    console.Print(std::format("{:.2f}", m_pRenderer->GetFadeInSeconds()));
 	    });
@@ -646,11 +643,12 @@ Application::Application(
 		    const auto found = std::ranges::find_if(
 		        kNames,
 		        [&](const auto &name) { return !arguments.empty() && name.second == arguments[0]; });
-		    if (found == kNames.end() || arguments.size() > 2 ||
-		        (arguments.size() == 2 && arguments[1] != "on" && arguments[1] != "off"))
+		    const std::optional<bool> on =
+		        arguments.size() == 2 ? Core::ParseSwitch(arguments[1]) : std::nullopt;
+		    if (found == kNames.end() || arguments.size() > 2 || (arguments.size() == 2 && !on))
 			    throw std::invalid_argument{"takes environment, traffic or effects, and on or off"};
-		    if (arguments.size() == 2)
-			    m_pScene->SetLayerVisible(found->first, arguments[1] == "on");
+		    if (on)
+			    m_pScene->SetLayerVisible(found->first, *on);
 		    console.Print(m_pScene->IsLayerVisible(found->first) ? "on" : "off");
 	    });
 	m_console.RegisterCommand(
@@ -659,9 +657,11 @@ Application::Application(
 	    "Scene panel's Physics bodies does, or stops: bodies [on|off]",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
 	    {
-		    if (!arguments.empty() && arguments[0] != "on" && arguments[0] != "off")
+		    const std::optional<bool> on =
+		        arguments.empty() ? std::optional{!m_showBodies} : Core::ParseSwitch(arguments[0]);
+		    if (!on)
 			    throw std::invalid_argument{"takes on or off"};
-		    m_showBodies = arguments.empty() ? !m_showBodies : arguments[0] == "on";
+		    m_showBodies = *on;
 	    });
 	m_console.RegisterCommand(
 	    "sequence",
@@ -680,9 +680,10 @@ Application::Application(
 		    if (arguments.size() == 2)
 		    {
 			    const std::string &text = arguments[1];
-			    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), from);
-			    if (error != std::errc{} || end != text.data() + text.size() || !(from >= 0.0))
+			    const std::optional<double> parsed = Core::ParseNumber<double>(text);
+			    if (!parsed || !(*parsed >= 0.0))
 				    throw std::invalid_argument{std::format("'{}' is not a time", text)};
+			    from = *parsed;
 		    }
 		    PlaySequence(arguments[0], from);
 	    });
@@ -2121,11 +2122,10 @@ void Application::SetShapeWeight(std::span<const std::string> arguments)
 		return;
 	}
 	const std::string &text = arguments[2];
-	float weight = 0.0f;
-	const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), weight);
-	if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(weight))
+	const std::optional<float> weight = Core::ParseNumber<float>(text);
+	if (!weight)
 		throw std::invalid_argument{std::format("'{}' is not a number", text)};
-	registry.get_or_emplace<Animation::ShapeWeightsComponent>(entity).weights[arguments[1]] = weight;
+	registry.get_or_emplace<Animation::ShapeWeightsComponent>(entity).weights[arguments[1]] = *weight;
 }
 
 
@@ -2167,10 +2167,10 @@ void Application::SetLocomotion(std::span<const std::string> arguments)
 	for (int part = 0; part < 3; ++part)
 	{
 		const std::string &text = arguments[static_cast<std::size_t>(part) + 1];
-		const auto [end, error] =
-		    std::from_chars(text.data(), text.data() + text.size(), velocity[part]);
-		if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(velocity[part]))
+		const std::optional<float> value = Core::ParseNumber<float>(text);
+		if (!value)
 			throw std::invalid_argument{std::format("'{}' is not a number", text)};
+		velocity[part] = *value;
 	}
 	registry.get_or_emplace<Animation::LocomotionComponent>(entity).velocity = velocity;
 }
@@ -2184,10 +2184,10 @@ void Application::PlaceOrbitCamera(std::span<const std::string> arguments)
 	for (std::size_t index = 0; index < values.size(); ++index)
 	{
 		const std::string &text = arguments[index];
-		const auto [end, error] =
-		    std::from_chars(text.data(), text.data() + text.size(), values[index]);
-		if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(values[index]))
+		const std::optional<double> value = Core::ParseNumber<double>(text);
+		if (!value)
 			throw std::invalid_argument{std::format("'{}' is not a number", text)};
+		values[index] = *value;
 	}
 	if (!(values[2] > 0.0))
 		throw std::invalid_argument{"the distance has to be more than zero"};
@@ -2325,19 +2325,19 @@ void Application::SetGrade(std::span<const std::string> arguments)
 	if (arguments.size() >= 2)
 	{
 		const std::string &text = arguments[1];
-		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), strength);
-		if (error != std::errc{} || end != text.data() + text.size() || !(strength >= 0.0f) ||
-		    !(strength <= 1.0f))
+		const std::optional<float> parsed = Core::ParseNumber<float>(text);
+		if (!parsed || !(*parsed >= 0.0f) || !(*parsed <= 1.0f))
 			throw std::invalid_argument{std::format("'{}' is not a strength from 0 to 1", text)};
+		strength = *parsed;
 	}
 	float blend = 0.0f;
 	if (arguments.size() == 3)
 	{
 		const std::string &text = arguments[2];
-		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), blend);
-		if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(blend) ||
-		    !(blend >= 0.0f))
+		const std::optional<float> parsed = Core::ParseNumber<float>(text);
+		if (!parsed || !(*parsed >= 0.0f))
 			throw std::invalid_argument{std::format("'{}' is not a blend of 0 seconds or more", text)};
+		blend = *parsed;
 	}
 
 	// A name is a table in grades/; a path is taken as it is.

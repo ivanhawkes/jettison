@@ -424,8 +424,11 @@ TEST_CASE("Theme: a scale typed into the console cannot drive a metric outside w
 
 	// The band is measured: 0.01 gives WindowMinSize {0.8, 0.6}, and NewFrame asserts "Invalid style
 	// setting!"; the console reaches it, the one path the dev tools' slider cannot bound. A scale of
-	// 0, of a negative, of 1e9 and of a word that parses as a float are the same class of mistake.
-	for (const char *value : {"0.01", "0", "-4", "1e9", "nan", "1"})
+	// 0, of a negative and of 1e9 are the same class of mistake; a number that is not finite the
+	// console refuses before the theme sees it.
+	console.Execute("dev.ui_scale nan");
+	CHECK(theme.uiScale == ThemeSettings{}.uiScale);
+	for (const char *value : {"0.01", "0", "-4", "1e9", "1"})
 	{
 		INFO(value);
 		console.Execute("dev.ui_scale " + std::string{value});
