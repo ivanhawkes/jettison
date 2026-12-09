@@ -85,21 +85,21 @@ TEST_CASE("Device paths: the UI stencil is the stencil alone, else one beside a 
 {
 	DeviceCapabilities capabilities = Lavapipe();
 	DevicePaths paths = ChoosePaths(capabilities, {});
-	CHECK(paths.uiStencil == StencilFormat::S8);
+	CHECK(paths.uiStencil == VK_FORMAT_S8_UINT);
 	CHECK(paths.uiStencilWhy.empty());
 
 	capabilities.stencilS8 = false;
 	paths = ChoosePaths(capabilities, {});
-	CHECK(paths.uiStencil == StencilFormat::D24S8);
+	CHECK(paths.uiStencil == VK_FORMAT_D24_UNORM_S8_UINT);
 	CHECK(paths.uiStencilWhy == "the device lacks S8_UINT");
 	capabilities.stencilD24S8 = false;
-	CHECK(ChoosePaths(capabilities, {}).uiStencil == StencilFormat::D32S8);
+	CHECK(ChoosePaths(capabilities, {}).uiStencil == VK_FORMAT_D32_SFLOAT_S8_UINT);
 
 	// A fallback forced on a device that would choose the stencil alone, so a run draws it.
 	paths = ChoosePaths(Lavapipe(), {.uiStencil = "d24"});
-	CHECK(paths.uiStencil == StencilFormat::D24S8);
+	CHECK(paths.uiStencil == VK_FORMAT_D24_UNORM_S8_UINT);
 	CHECK(paths.uiStencilWhy == "forced (--ui-stencil d24)");
-	CHECK(ChoosePaths(Lavapipe(), {.uiStencil = "d32"}).uiStencil == StencilFormat::D32S8);
+	CHECK(ChoosePaths(Lavapipe(), {.uiStencil = "d32"}).uiStencil == VK_FORMAT_D32_SFLOAT_S8_UINT);
 
 	// A format the device lacks, or none, is refused rather than drawn with another.
 	CHECK_THROWS_WITH_AS(

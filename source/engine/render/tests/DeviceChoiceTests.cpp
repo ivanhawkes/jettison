@@ -13,12 +13,13 @@ using namespace Jettison::Render;
 
 namespace
 {
-const DeviceCandidate kSoftware{"llvmpipe (LLVM 21.1.8, 256 bits)", DeviceType::Cpu, {}, std::nullopt};
+const DeviceCandidate kSoftware{
+    "llvmpipe (LLVM 21.1.8, 256 bits)", VK_PHYSICAL_DEVICE_TYPE_CPU, {}, std::nullopt};
 
 
 DeviceCandidate Gpu(std::string name, std::optional<bool> monitor, std::string unsuitable = {})
 {
-	return {std::move(name), DeviceType::Discrete, std::move(unsuitable), monitor};
+	return {std::move(name), VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, std::move(unsuitable), monitor};
 }
 } // namespace
 
@@ -112,7 +113,8 @@ TEST_CASE("Device choice: under Xvfb the cards cannot present, and the CPU devic
 TEST_CASE(
     "Device choice: with no monitor to go by, a discrete GPU, then an integrated one, then the CPU")
 {
-	DeviceCandidate integrated{"Intel Graphics", DeviceType::Integrated, {}, std::nullopt};
+	DeviceCandidate integrated{
+	    "Intel Graphics", VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, {}, std::nullopt};
 	std::vector<DeviceCandidate> candidates{kSoftware, integrated, Gpu("Radeon", std::nullopt)};
 	CHECK(ChooseDevice(candidates).index == 2u);
 	candidates.pop_back();

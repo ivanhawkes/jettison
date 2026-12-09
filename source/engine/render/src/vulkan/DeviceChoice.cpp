@@ -15,33 +15,23 @@ namespace Jettison::Render
 {
 namespace
 {
-int TypeRank(DeviceType type)
+int TypeRank(VkPhysicalDeviceType type)
 {
 	switch (type)
 	{
-		case DeviceType::Discrete: return 0;
-		case DeviceType::Integrated: return 1;
-		case DeviceType::Virtual: return 2;
-		case DeviceType::Cpu: return 3;
-		case DeviceType::Other: return 4;
+		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 0;
+		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 1;
+		case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
+		case VK_PHYSICAL_DEVICE_TYPE_CPU: return 3;
+		default: return 4;
 	}
-	return 4;
 }
 
 
-// The fields of VK_MAKE_API_VERSION's encoding, as many as the reason names: variant (3 bits), major
-// (7), minor (10), patch (12).
-constexpr std::uint32_t kVersionMinorShift = 12;
-constexpr std::uint32_t kVersionMajorShift = 22;
-constexpr std::uint32_t kVersionMinorMask = 0x3ff;
-constexpr std::uint32_t kVersionMajorMask = 0x7f;
-
-
-std::string VersionText(std::uint32_t version)
+// A version as the reason names it: its major and minor numbers.
+std::string MajorMinor(std::uint32_t version)
 {
-	return std::format(
-	    "{}.{}", (version >> kVersionMajorShift) & kVersionMajorMask,
-	    (version >> kVersionMinorShift) & kVersionMinorMask);
+	return std::format("{}.{}", VK_API_VERSION_MAJOR(version), VK_API_VERSION_MINOR(version));
 }
 
 
@@ -55,17 +45,16 @@ std::string Describe(const DeviceCandidate &candidate)
 } // namespace
 
 
-std::string_view DeviceTypeName(DeviceType type)
+std::string_view DeviceTypeName(VkPhysicalDeviceType type)
 {
 	switch (type)
 	{
-		case DeviceType::Discrete: return "discrete";
-		case DeviceType::Integrated: return "integrated";
-		case DeviceType::Virtual: return "virtual";
-		case DeviceType::Cpu: return "CPU";
-		case DeviceType::Other: return "other";
+		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return "discrete";
+		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return "integrated";
+		case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return "virtual";
+		case VK_PHYSICAL_DEVICE_TYPE_CPU: return "CPU";
+		default: return "other";
 	}
-	return "other";
 }
 
 
@@ -74,7 +63,7 @@ std::string ApiVersionUnsuitable(std::uint32_t reported, std::uint32_t required)
 	if (reported >= required)
 		return {};
 	return std::format(
-	    "it is Vulkan {}, and the engine needs {}", VersionText(reported), VersionText(required));
+	    "it is Vulkan {}, and the engine needs {}", MajorMinor(reported), MajorMinor(required));
 }
 
 
@@ -146,7 +135,7 @@ DeviceChoice ChooseDevice(std::span<const DeviceCandidate> candidates, std::stri
 	const DeviceCandidate &chosen = candidates[*best];
 	const std::string why =
 	    chosen.drivesDisplay == true ? "the monitor is on it"
-	    : chosen.type == DeviceType::Discrete
+	    : chosen.type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
 	        ? "no usable GPU says it has the monitor, and it is the first discrete one"
 	        : "it is the best of the usable devices";
 	return {best, std::format("{}: {}", Describe(chosen), why)};

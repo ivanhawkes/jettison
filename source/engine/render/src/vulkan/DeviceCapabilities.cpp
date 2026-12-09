@@ -76,24 +76,24 @@ std::string PathText(std::string_view name, const PathState &state)
 // A stencil format as --ui-stencil names it, as Vulkan names it, and whether the device has it.
 struct StencilChoice
 {
-	StencilFormat format;
+	VkFormat format;
 	std::string_view flag;
 	std::string_view name;
 	bool offered;
 };
 
 
-// Every StencilFormat.
+// Every stencil format the UI's stencil may have.
 constexpr std::size_t kStencilFormats = 3;
 
 
-// In StencilFormat's order of preference.
+// In order of preference.
 std::array<StencilChoice, kStencilFormats> StencilChoices(const DeviceCapabilities &capabilities)
 {
 	return {{
-	    {StencilFormat::S8, "s8", "S8_UINT", capabilities.stencilS8},
-	    {StencilFormat::D24S8, "d24", "D24_UNORM_S8_UINT", capabilities.stencilD24S8},
-	    {StencilFormat::D32S8, "d32", "D32_SFLOAT_S8_UINT", capabilities.stencilD32S8},
+	    {VK_FORMAT_S8_UINT, "s8", "S8_UINT", capabilities.stencilS8},
+	    {VK_FORMAT_D24_UNORM_S8_UINT, "d24", "D24_UNORM_S8_UINT", capabilities.stencilD24S8},
+	    {VK_FORMAT_D32_SFLOAT_S8_UINT, "d32", "D32_SFLOAT_S8_UINT", capabilities.stencilD32S8},
 	}};
 }
 
@@ -126,7 +126,7 @@ void ChooseUiStencil(
 } // namespace
 
 
-DeviceCapabilities ReadCapabilities(VkPhysicalDevice_T *device)
+DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 {
 	uint32_t extensionCount = 0;
 	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);

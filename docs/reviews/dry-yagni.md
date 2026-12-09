@@ -993,6 +993,7 @@ Proposed to remove (no compelling reason):
 - **W5. DeviceType and StencilFormat restate Vulkan enums [low]** (j6). The stated reason, testing without a
   device, does not need them: vulkan_core.h is header-only. The same goes for the hand-coded version masks.
   This also settles D12's VersionText and stencil lists.
+  **Fixed 2026-12-10.** The reason keeps its major.minor form, the log its full version.
 - **W6. Thin one-line renames [low]**:
   - DeviceContext's 17 SetDebugName overloads become one template (j6).
     **Fixed 2026-12-10.**

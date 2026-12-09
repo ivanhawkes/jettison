@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vulkan/vulkan.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -10,8 +12,8 @@
 
 namespace Jettison::Render
 {
-// Which GPU the renderer draws with, chosen from what each device says of itself, with no Vulkan type
-// in it, so the rule is tested without a device.
+// Which GPU the renderer draws with, chosen from what each device says of itself, so the rule is
+// tested without a device.
 //
 // A machine may have more than one, and not every one is the one to draw with: a second card kept
 // for compute with no monitor on it, an NVIDIA card under Xvfb that cannot present to its windows at
@@ -21,19 +23,10 @@ namespace Jettison::Render
 // over a virtual one over the CPU, then the order Vulkan lists them in, which Mesa's device-select
 // layer puts the display's GPU first in. A name the player asks for (--gpu) is taken over all of
 // that, when it is a device that can be used.
-enum class DeviceType : std::uint8_t
-{
-	Discrete,
-	Integrated,
-	Virtual,
-	Cpu,
-	Other,
-};
-
 struct DeviceCandidate
 {
 	std::string name;
-	DeviceType type{DeviceType::Other};
+	VkPhysicalDeviceType type{VK_PHYSICAL_DEVICE_TYPE_OTHER};
 
 	// Why it cannot be drawn with, or empty when it can.
 	std::string unsuitable;
@@ -64,7 +57,7 @@ DeviceChoice ChooseDevice(std::span<const DeviceCandidate> candidates, std::stri
 std::optional<bool> DrivesDisplay(
     std::int64_t major, std::int64_t minor, const std::filesystem::path &sysfs = "/sys");
 
-std::string_view DeviceTypeName(DeviceType type);
+std::string_view DeviceTypeName(VkPhysicalDeviceType type);
 
 // Why a device that reports this Vulkan version (VK_MAKE_API_VERSION's encoding, as
 // VkPhysicalDeviceProperties::apiVersion gives it) cannot be drawn with, when it is older than the

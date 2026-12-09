@@ -85,7 +85,7 @@ TEST_CASE(
 	Vfs::FileSystem assets;
 	assets.AddMount({"base", JETTISON_ENGINE_ASSET_DIR, false});
 	PipelineCache pipelines{device.context, assets};
-	const VkFormat stencilFormat = context.FindStencilFormat();
+	const VkFormat stencilFormat = context.Paths().uiStencil;
 	// One slot for each operation, so each is its slot's first frame.
 	OverlayRenderer renderer{device.context, pipelines, kColorFormat, stencilFormat, false, 2};
 	Image color = context.CreateImage(

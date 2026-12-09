@@ -256,7 +256,7 @@ void Renderer::Init()
 		throw std::runtime_error("the HDR target needs a multisampled colour and depth attachment");
 	m_depthFormat = m_pDeviceContext->FindDepthFormat();
 	m_shadowFormat = m_pDeviceContext->FindShadowFormat();
-	m_uiStencilFormat = m_pDeviceContext->FindStencilFormat();
+	m_uiStencilFormat = m_pDeviceContext->Paths().uiStencil;
 	m_pPipelines = std::make_unique<PipelineCache>(m_pDeviceContext, m_assets);
 	m_pMaterials = std::make_unique<MaterialCache>(
 	    m_pDeviceContext, m_assets, m_resources, *m_pPipelines, kFramesInFlight);

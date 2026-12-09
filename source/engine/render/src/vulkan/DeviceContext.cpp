@@ -604,14 +604,7 @@ void DeviceContext::PickPhysicalDevice()
 		vkGetPhysicalDeviceProperties(device, &properties);
 		DeviceCandidate candidate;
 		candidate.name = properties.deviceName;
-		switch (properties.deviceType)
-		{
-			case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: candidate.type = DeviceType::Discrete; break;
-			case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: candidate.type = DeviceType::Integrated; break;
-			case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: candidate.type = DeviceType::Virtual; break;
-			case VK_PHYSICAL_DEVICE_TYPE_CPU: candidate.type = DeviceType::Cpu; break;
-			default: candidate.type = DeviceType::Other; break;
-		}
+		candidate.type = properties.deviceType;
 		candidate.unsuitable = Unsuitable(device);
 		candidate.drivesDisplay = DrivesDisplay(device);
 		Core::Log(
@@ -859,18 +852,6 @@ VkFormat DeviceContext::FindShadowFormat()
 	    {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}, VK_IMAGE_TILING_OPTIMAL,
 	    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
 	        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
-}
-
-
-VkFormat DeviceContext::FindStencilFormat() const
-{
-	switch (m_paths.uiStencil)
-	{
-		case StencilFormat::S8: return VK_FORMAT_S8_UINT;
-		case StencilFormat::D24S8: return VK_FORMAT_D24_UNORM_S8_UINT;
-		case StencilFormat::D32S8: return VK_FORMAT_D32_SFLOAT_S8_UINT;
-	}
-	return VK_FORMAT_UNDEFINED;
 }
 
 
