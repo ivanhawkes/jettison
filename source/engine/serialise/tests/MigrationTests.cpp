@@ -159,11 +159,11 @@ TEST_CASE("Migration: a version the chain does not reach is refused before any s
 	int ran = 0;
 	BinaryMigrations gap{std::string{kCargo}, {3}};
 	gap.Add(2, [&ran](BinaryDocument &) { ++ran; });
-	CHECK(gap.Reaches(2));
-	CHECK(gap.Reaches(3));
-	CHECK_FALSE(gap.Reaches(1));
-	CHECK_FALSE(gap.Reaches(4));
-	CHECK_FALSE(gap.Reaches(0));
+	CHECK_NOTHROW(gap.Check(2));
+	CHECK_NOTHROW(gap.Check(3));
+	CHECK_THROWS_AS(gap.Check(1), FormatVersionError);
+	CHECK_THROWS_AS(gap.Check(4), FormatVersionError);
+	CHECK_THROWS_AS(gap.Check(0), FormatVersionError);
 
 	try
 	{

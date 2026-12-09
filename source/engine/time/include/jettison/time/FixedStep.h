@@ -30,6 +30,10 @@ enum class StepRounding : std::uint8_t
 std::optional<std::uint64_t> StepsFor(
     double seconds, double fixedStep, StepRounding rounding, std::uint64_t least = 0);
 
+// The steps a frame hands out at most, unless the accumulator is given another cap: enough to catch
+// up a frame several steps long, few enough that a slow frame cannot make the next slower still.
+inline constexpr int kMaxStepsPerFrame = 8;
+
 // Turns real frame time into a number of fixed simulation steps: accumulate the scaled delta,
 // hand out whole steps, keep the remainder for interpolation. The steps handed out per frame are
 // capped, so a slow frame cannot demand so many steps that the next frame is slower still (the
@@ -39,7 +43,7 @@ class FixedStepAccumulator
 {
   public:
 	// fixedStep is positive, in simulation seconds; maxStepsPerFrame is at least 1.
-	explicit FixedStepAccumulator(double fixedStep, int maxStepsPerFrame = 8);
+	explicit FixedStepAccumulator(double fixedStep, int maxStepsPerFrame = kMaxStepsPerFrame);
 
 	// Adds a frame's worth of simulation time (SimClock::ScaledDelta) and returns how many fixed
 	// steps to run.

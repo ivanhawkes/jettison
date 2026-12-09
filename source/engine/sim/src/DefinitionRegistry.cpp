@@ -152,13 +152,4 @@ std::vector<std::string> DefinitionRegistry::Names(const entt::meta_type &type) 
 	}
 	return names;
 }
-
-
-std::size_t DefinitionRegistry::Count() const
-{
-	std::size_t count = 0;
-	for (const auto &[type, definitions] : m_types)
-		count += definitions.size();
-	return count;
-}
 } // namespace Jettison::Sim

@@ -108,7 +108,7 @@ TEST_CASE("Definitions: every file under a directory is a definition, named by i
 	CHECK(
 	    registry.Names<ShipClass>() ==
 	    std::vector<std::string>{"fighter", "hauler", "military/corvette"});
-	CHECK(registry.Count() == 3);
+	CHECK(registry.Names<ShipClass>().size() == 3);
 	const auto *hauler = registry.Find<ShipClass>("hauler");
 	REQUIRE(hauler != nullptr);
 	CHECK(hauler->displayName == "Hauler");
@@ -170,7 +170,7 @@ TEST_CASE("Definitions: a bad file is refused naming it, and the previous set st
 	    doctest::Contains(
 	        "defs/ships/fighter.yaml in 'mod': DefinitionTests.ShipClass: version 2 found"),
 	    Serialise::FormatError);
-	CHECK(registry.Count() == 3);
+	CHECK(registry.Names<ShipClass>().size() == 3);
 }
 
 
@@ -291,7 +291,7 @@ TEST_CASE("Definitions: a patch is refused, naming it and its mount, when it doe
 	    registry.Load<ShipClass>("defs/ships", {1}),
 	    doctest::Contains("defs/ships/ghost.patch.yaml patches a file that no mount has"),
 	    Serialise::FormatError);
-	CHECK(registry.Count() == 3);
+	CHECK(registry.Names<ShipClass>().size() == 3);
 }
 
 

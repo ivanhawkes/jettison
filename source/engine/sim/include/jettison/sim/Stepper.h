@@ -19,7 +19,7 @@ class Stepper
 {
   public:
 	// Captures the world as both snapshots. The world outlives the stepper.
-	explicit Stepper(SimWorld &world, int maxStepsPerFrame = 8);
+	explicit Stepper(SimWorld &world);
 
 	// Runs the steps the frame's real seconds make, and returns how many: Accumulate, RunSteps and
 	// Publish in turn. An exception from a step propagates with the world part-way through it

@@ -109,17 +109,6 @@ template <typename Data> class Migrations
 		return m_current;
 	}
 
-	// Whether data of the version is current or can be brought up to it.
-	bool Reaches(std::uint32_t found) const
-	{
-		if (found == 0 || found > m_current.version)
-			return false;
-		for (std::uint32_t version = found; version < m_current.version; ++version)
-			if (!m_steps.contains(version))
-				return false;
-		return true;
-	}
-
 	// Brings data of the version found up to the current one. Throws FormatVersionError, before any
 	// step runs, for a version newer than the chain's (a later build wrote it) or one the chain does
 	// not reach; a step's own error is the step's.
@@ -147,6 +136,17 @@ template <typename Data> class Migrations
 	}
 
   private:
+	// Whether data of the version is current or can be brought up to it.
+	bool Reaches(std::uint32_t found) const
+	{
+		if (found == 0 || found > m_current.version)
+			return false;
+		for (std::uint32_t version = found; version < m_current.version; ++version)
+			if (!m_steps.contains(version))
+				return false;
+		return true;
+	}
+
 	std::string m_format;
 	FormatVersion m_current;
 	std::map<std::uint32_t, Step> m_steps;

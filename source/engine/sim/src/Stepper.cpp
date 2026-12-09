@@ -6,8 +6,7 @@
 
 namespace Jettison::Sim
 {
-Stepper::Stepper(SimWorld &world, int maxStepsPerFrame)
-    : m_world{world}, m_accumulator{world.FixedStep(), maxStepsPerFrame}
+Stepper::Stepper(SimWorld &world) : m_world{world}, m_accumulator{world.FixedStep()}
 {
 	Resync();
 }
