@@ -72,6 +72,9 @@ camera cannot race the device mixer.
 
 ### 4. [speed] [medium] An MP3 without a frame count is scanned before playback can start
 
+**Fixed 2026-12-10.** For `PlayMusic` and the coverage; a playlist's piece is still scanned as its
+turn starts, and preparing it ahead, off the frame thread, is open.
+
 - **Where:** `source/engine/audio/src/AudioSystem.cpp:642`, `AudioState::StartMusic`, and `:702`,
   `AudioState::Start`. `docs/audio.md:203-209` describes reads as the music plays.
 - **Now:** miniaudio's stream initialisation asks for the duration before returning. For MP3s without

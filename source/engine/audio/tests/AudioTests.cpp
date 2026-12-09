@@ -1011,6 +1011,30 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 	CHECK(MixPeaks(audio, 0.5).Both() > 0.3f);
 }
 
+TEST_CASE("Audio: music is read as it plays, not scanned for its length as it starts")
+{
+	// An MP3 with no Xing or Info frame has no frame count, so its length is found by reading every
+	// frame. Silent MPEG-1 layer III frames at 128 kbit/s and 44.1 kHz with no padding, 417 bytes
+	// each: 52 s, 834 KB.
+	using namespace std::string_literals;
+	std::string frame = "\xff\xfb\x90\x00"s;
+	frame.resize(417, '\0');
+	std::string mp3;
+	for (int index = 0; index < 2000; ++index)
+		mp3 += frame;
+	Scratch scratch;
+	scratch.Put("untagged.mp3", mp3);
+
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const std::uint64_t before = scratch.Files().BytesRead();
+	const Audio::SourceHandle music = audio.PlayMusic("untagged.mp3", false);
+	REQUIRE(music != Audio::SourceHandle{});
+	CHECK(scratch.Files().BytesRead() - before < mp3.size() / 4);
+	MixPeaks(audio, 1.0);
+	CHECK(audio.IsPlaying(music));
+	CHECK(audio.Problems() == 0);
+}
+
 TEST_CASE("Audio: a sound plays from a pack as it does from a directory")
 {
 	Scratch scratch;

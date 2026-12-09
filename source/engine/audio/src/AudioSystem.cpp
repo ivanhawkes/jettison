@@ -661,8 +661,12 @@ class AudioState
 	SourceHandle StartMusic(
 	    std::string_view virtualPath, bool loop, ma_uint64 fadeFrames, bool fitToPiece = false)
 	{
+		// Only a playlist's crossfade needs the piece's length, which an MP3 with no frame count in its
+		// header has read through to find, every frame, before this returns.
+		const ma_uint32 unknownLength = fitToPiece ? 0 : MA_SOUND_FLAG_UNKNOWN_LENGTH;
 		const SourceHandle next = Start(
-		    virtualPath, Bus::Music, MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
+		    virtualPath, Bus::Music,
+		    MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION | unknownLength, loop);
 
 		// Nothing to fade into, so the music playing plays on as it was.
 		if (next == SourceHandle{})

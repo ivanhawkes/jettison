@@ -218,8 +218,11 @@ file a range at a time ([`ReadRangeOf`](files-and-mods.md#the-file-system)) into
 64 KiB, refilled when a read passes its end or a seek leaves it: music is read as it is decoded, a
 page at a time, and a short sound as it is decoded whole, neither copied whole first. For streamed
 music the callbacks run on miniaudio's job thread, which the file system's reads allow beside the
-main thread's. A pack stores sound files as they are (`PackOptions::storedSuffixes`), so a range of
-one is read in place rather than cut from the whole file. One a pack holds compressed, as an older
+main thread's. Music `PlayMusic` starts is opened without asking its length
+(`MA_SOUND_FLAG_UNKNOWN_LENGTH`), so it reads only its first pages before the call returns. A
+playlist's piece is asked, for its crossfade: an MP3 with no frame count in its header (no Xing or
+Info frame) is then read through once, every frame, on the frame thread, as its turn starts. A pack
+stores sound files as they are (`PackOptions::storedSuffixes`), so a range of one is read in place rather than cut from the whole file. One a pack holds compressed, as an older
 pack or one packed with other suffixes does, is read whole once as it opens (`FileInfo::compressed`),
 rather than decompressed whole for every read-ahead. Every read is of the file found as the sound
 opened, in its mount, never one put in its place or a mount's copy below it: a file changed since it was opened, as
@@ -385,6 +388,9 @@ music off              # fades the music out over a second; "music on" fades it 
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - The voice bus has nothing on it yet.
 - WAV, FLAC and MP3 only.
+- A playlist's MP3 with no frame count is read through on the frame thread as its turn starts;
+  preparing the next piece and its length ahead, off that thread, is open
+  ([review](reviews/audio.md), finding 4).
 - The test content and the ground sample ship no `defs/sounds`; only the suites exercise event
   sounds.
 
