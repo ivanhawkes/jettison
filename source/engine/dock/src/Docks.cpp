@@ -26,6 +26,7 @@
 #include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/time/FixedStep.h>
 
 namespace Jettison::Dock
 {
@@ -1101,7 +1102,9 @@ double Docks::AboveHeight(
 
 std::uint64_t Docks::ReservationSteps(const Sim::SimWorld &world, const PlatformLayout &layout)
 {
-	return static_cast<std::uint64_t>(std::ceil(double{layout.reservationSeconds} / world.FixedStep()));
+	// A reservation past kMostSteps outlasts any run.
+	return Time::StepsFor(double{layout.reservationSeconds}, world.FixedStep(), Time::StepRounding::Up)
+	    .value_or(Time::kMostSteps);
 }
 
 

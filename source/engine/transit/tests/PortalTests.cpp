@@ -5,6 +5,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
 
 #include <doctest/doctest.h>
@@ -83,7 +84,9 @@ TEST_CASE("Portal: a door from a building's street comes out on a moving ferry, 
 	const Transit::InPortal portal = registry.get<Transit::InPortal>(car);
 	CHECK(portal.from == kBuilding);
 	CHECK(portal.entrance == "street");
-	CHECK(portal.arrivalStep - fixture.world.Clock().Step() == Transit::Steps(2.0, kStep));
+	CHECK(
+	    portal.arrivalStep - fixture.world.Clock().Step() ==
+	    *Time::StepsFor(2.0, kStep, Time::StepRounding::Up, 1));
 	CHECK(registry.get<Sim::InFrame>(car).frame == Sim::kNoFrame);
 	CHECK(registry.all_of<Physics::Body>(car));
 

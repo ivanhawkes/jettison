@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <optional>
 
 #include <jettison/core/Assert.h>
 
@@ -12,7 +14,37 @@ namespace
 {
 // std::nextafter is constexpr only from C++23.
 constexpr double kLargestBelowOne = 1.0 - std::numeric_limits<double>::epsilon() / 2.0;
+
+// Of a step, what StepRounding::Up lets go before rounding up.
+constexpr double kUpTolerance = 1.0e-6;
+
+// Of a whole number of steps, at least one, how far StepRounding::Exact lets a span be from it: the
+// steps of a 1/60 s world are not exact in binary; a part in a billion is.
+constexpr double kExactTolerance = 1.0e-9;
 } // namespace
+
+
+std::optional<std::uint64_t> StepsFor(
+    double seconds, double fixedStep, StepRounding rounding, std::uint64_t least)
+{
+	const double steps = seconds / fixedStep;
+	double whole = 0.0;
+	switch (rounding)
+	{
+		case StepRounding::Up: whole = std::ceil(steps - kUpTolerance); break;
+		case StepRounding::Nearest: whole = std::round(steps); break;
+		case StepRounding::Exact:
+			whole = std::round(steps);
+			if (whole < 0.0 || std::abs(steps - whole) > kExactTolerance * std::max(1.0, whole))
+				return std::nullopt;
+			break;
+	}
+
+	// Written so a NaN fails it.
+	if (!(whole <= static_cast<double>(kMostSteps)))
+		return std::nullopt;
+	return std::max(least, static_cast<std::uint64_t>(std::max(whole, 0.0)));
+}
 
 
 FixedStepAccumulator::FixedStepAccumulator(double fixedStep, int maxStepsPerFrame)

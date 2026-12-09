@@ -74,6 +74,7 @@ WriteFileDurably.
 - Effort: small.
 
 **B7. Docks::ReservationSteps rounds up with no tolerance, unlike transit and ai [low]** (j4, confirmed)
+**Fixed 2026-12-10** (H12): the dock suite passed unchanged.
 - Where: J/source/engine/dock/src/Docks.cpp:1105 (plain ceil); J/source/engine/transit/src/Path.cpp:20
   (−1e-6); J/source/engine/ai/src/BehaviourTree.cpp:42 (−1e-9).
 - Evidence: a span landing just above a whole number of steps through floating error gets one more step than a
@@ -457,6 +458,10 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H12. Time: steps from seconds with an explicit rounding mode, and the time-unit constants [high]** (j1, j4,
  m1, m2, m4)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Up forgives a millionth of a step
+(transit's tolerance); ai's waits and intervals, which forgave a billionth, and dock's reservations (B7) take
+it too, and no pin moved. Transit throws std::invalid_argument for a span StepsFor refuses, where it
+had counted a NaN as one step.
 - Where:
   - Jettison has three conversions, each rounding differently:
     - Transit::Steps (Path.cpp:20): ceil after taking off 1e-6, at least 1

@@ -9,19 +9,9 @@ namespace Jettison::Transit
 {
 namespace
 {
-// Of a step, let go before rounding up (Steps).
-constexpr double kStepTolerance = 1.0e-6;
-
 // How near the y axis a direction is for Facing to take x as its up.
 constexpr double kAlongUp = 0.999999;
 } // namespace
-
-
-std::uint64_t Steps(double seconds, double fixedStep)
-{
-	const double steps = std::ceil((seconds / fixedStep) - kStepTolerance);
-	return std::max<std::uint64_t>(1, steps > 0.0 ? static_cast<std::uint64_t>(steps) : 0);
-}
 
 
 double Eased(double share)

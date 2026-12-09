@@ -12,6 +12,7 @@ jettison_add_module(dock
 		serialise
 		sim
 		spatial
+		time
 	HEADERS
 		include/jettison/dock/Definitions.h
 		include/jettison/dock/Docks.h

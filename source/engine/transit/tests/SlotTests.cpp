@@ -8,6 +8,7 @@
 #include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
 #include <jettison/transit/Portal.h>
 #include <jettison/transit/Types.h>
@@ -103,7 +104,7 @@ struct Fixture
 
 	std::uint64_t PaidUntil() const
 	{
-		return world.Clock().Step() + Transit::Steps(kPaid, kStep);
+		return world.Clock().Step() + *Time::StepsFor(kPaid, kStep, Time::StepRounding::Up, 1);
 	}
 
 
@@ -211,7 +212,7 @@ TEST_CASE("Slot: a car park's bays are held in turn, first come first, forwarded
 	CHECK(registry.get<Transit::Claim>(third) == Transit::Claim{bay, false});
 	CHECK(registry.get<Transit::Slot>(bay).queue == std::vector{second, third});
 	const std::uint64_t asked = stepped.world.Clock().Step();
-	const std::uint64_t paid = Transit::Steps(kPaid, kStep);
+	const std::uint64_t paid = *Time::StepsFor(kPaid, kStep, Time::StepRounding::Up, 1);
 
 	// The second drives off before its turn, and the across bay's car stays the time it paid for.
 	const auto drive = [&](std::uint64_t until)

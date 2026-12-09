@@ -5,6 +5,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
 #include <jettison/transit/Profile.h>
 
@@ -95,7 +96,9 @@ TEST_CASE("Passage: a lift's car rises on its profile out of physics and comes o
 	CHECK_FALSE(registry.any_of<Physics::Body, Physics::Velocity, Physics::LocalFrame>(car));
 	const Transit::Passage passage = registry.get<Transit::Passage>(car);
 	CHECK(passage.body.shape == "car");
-	CHECK(passage.arrivalStep - passage.departureStep == Transit::Steps(seconds, kStep));
+	CHECK(
+	    passage.arrivalStep - passage.departureStep ==
+	    *Time::StepsFor(seconds, kStep, Time::StepRounding::Up, 1));
 
 	// Up the shaft, on the profile slowed to the whole steps, and nowhere else.
 	double height = 0.0;
@@ -197,8 +200,6 @@ TEST_CASE("Passage: a way is any game's, and an arrival comes out on rings clear
 	CHECK(Transit::Eased(0.0) == 0.0);
 	CHECK(Transit::Eased(0.5) == 0.5);
 	CHECK(Transit::Eased(1.0) == 1.0);
-	CHECK(Transit::Steps(40.0, 1.0 / 60.0) == 2400);
-	CHECK(Transit::Steps(0.0, 1.0 / 60.0) == 1);
 
 	const Sim::Transform place{{0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0}};
 	const std::vector<Transit::Occupant> occupants{

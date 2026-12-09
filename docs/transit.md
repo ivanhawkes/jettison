@@ -27,9 +27,11 @@ journey is the same every run, and a save taken half-way resumes exactly.
 
 Every duration is a whole number of [fixed steps](glossary.md#fixed-step), counted from the clock's
 step, since comparing seconds would let rounding move an arrival by a step between runs.
-`Transit::Steps(seconds, fixedStep)` rounds up to whole steps, at least one, after forgiving a
-millionth of a step: 40 s at 60 Hz is 2400.0000000000005 steps in floating point, and should be
-2400.
+A passage or a portal's span rounds up to whole steps, at least one, with
+`Time::StepsFor(seconds, fixedStep, Time::StepRounding::Up, 1)`, which forgives a millionth of a
+step: 40 s at 60 Hz is 2400.0000000000005 steps in floating point, and should be 2400. A span of
+more steps than a run counts (`Time::kMostSteps`), or of no number, throws
+`std::invalid_argument`.
 
 ### Passages
 
@@ -152,7 +154,7 @@ flowchart LR
 1. `Passages::Begin(world, entity, passage, seconds)` needs an entity with a body, a transform and
    a frame, not already on a passage, and a way of at least one point; otherwise it throws
    `std::invalid_argument`. It sets the departure step to the clock's count and the arrival step
-   `Steps(seconds)` later, and takes the body out (`TakeOut`).
+   that many steps later, and takes the body out (`TakeOut`).
 2. `TakeOut` removes the body, velocity and local frame, and returns the body to keep in the
    passage. It also gives up a steered entity's `Ai::Destination` and lets go of its flight
    controls (`GiveUpDestination`), or steering would fly it on from where it comes out.

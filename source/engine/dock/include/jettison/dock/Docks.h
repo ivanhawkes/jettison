@@ -500,7 +500,8 @@ class Docks
 	// Where a berth's clamps meet the vehicle (ClampGrips), its shape defined in physics.
 	ClampGrips GripsOf(std::string_view name, const VehicleDefinition &vehicle) const;
 
-	// The steps a reservation lasts with no progress: the layout's reservationSeconds, rounded up.
+	// The steps a reservation lasts with no progress: the layout's reservationSeconds, rounded up
+	// (Time::StepRounding::Up).
 	static std::uint64_t ReservationSteps(const Sim::SimWorld &world, const PlatformLayout &layout);
 
 	Physics::PhysicsWorld &m_physics;

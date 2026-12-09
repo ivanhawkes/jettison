@@ -134,7 +134,8 @@ refusal's reason is a `Dock::Reason`, worded by the string tables under `reason.
 
 A reservation is kept while its vehicle makes progress: each time the vehicle comes 1 m nearer the
 berth than it has been (`Dock::kProgress`), its lapse is put off by the layout's
-`reservationSeconds` (60 by default), rounded up to whole [steps](glossary.md#step). A vehicle that
+`reservationSeconds` (60 by default), rounded up to whole [steps](glossary.md#step) as transit's spans are
+(`Time::StepRounding::Up`, a millionth of a step forgiven). A vehicle that
 comes no nearer for that long, stuck or circling, loses the berth to the next in the queue. The queue is served from the front as berths come free, each vehicle given the best free
 berth it fits, so a small vehicle behind a large one can take a berth the large one does not fit.
 

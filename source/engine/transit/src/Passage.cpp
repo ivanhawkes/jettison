@@ -5,6 +5,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
 #include <jettison/transit/Types.h>
 
@@ -16,6 +17,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -144,8 +146,14 @@ void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage,
 		    "Transit: entity {:#x} cannot set out: it needs a body, a place and a frame, no passage "
 		    "already, and a way with a point",
 		    entt::to_integral(entity))};
+	const std::optional<std::uint64_t> steps =
+	    Time::StepsFor(seconds, world.FixedStep(), Time::StepRounding::Up, 1);
+	if (!steps)
+		throw std::invalid_argument{std::format(
+		    "Transit: entity {:#x} cannot set out on a passage of {} s, not a count of steps a run has",
+		    entt::to_integral(entity), seconds)};
 	passage.departureStep = world.Clock().Step();
-	passage.arrivalStep = passage.departureStep + Steps(seconds, world.FixedStep());
+	passage.arrivalStep = passage.departureStep + *steps;
 	passage.body = TakeOut(registry, entity);
 	registry.emplace<Passage>(entity, std::move(passage));
 }

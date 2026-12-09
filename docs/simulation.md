@@ -125,6 +125,9 @@ The `time` module has two clocks and an accumulator between them.
   them out. `Advance` works while paused, so a debugger can single-step.
 - `Time::FixedStepAccumulator` turns a frame's scaled seconds into whole steps and keeps the
   remainder as `Alpha()`, the fraction of a step not yet simulated.
+- `Time::StepsFor` turns a span authored in seconds into whole steps, rounded as its
+  `StepRounding` says (`Up`, forgiving a millionth of a step; `Nearest`; or `Exact`, refusing a
+  span that is not whole), and `FixedStep.h` holds the seconds a minute, an hour and a day.
 
 Compression runs more steps a frame, never longer ones, so the step stays the one physics and AI
 were tuned for. The accumulator caps the steps a frame (8 by default), so a slow frame cannot make

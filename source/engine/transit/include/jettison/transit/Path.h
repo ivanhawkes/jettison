@@ -17,11 +17,6 @@ namespace Jettison::Transit
 // metres from what carries it (its carrier), in its frame's axes. Double precision throughout, as
 // a share of a way of 10^11 m has to place an entity to the metre.
 
-// A passage of that many seconds in whole steps, rounded up, and at least one. A millionth of a step
-// is let go before rounding up, since a time authored in seconds is rarely a whole number of steps
-// in floating point: 40 s at 60 Hz is 2400.0000000000005 steps.
-std::uint64_t Steps(double seconds, double fixedStep);
-
 // Eases out of the start and into the end, an in-out cubic of the share of the steps run: a passage
 // leaves gently enough to be seen leaving, where a smoothstep is already 290 km out a second into a
 // minute's passage of 10^11 m.

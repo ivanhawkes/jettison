@@ -3,6 +3,9 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
+#include <optional>
+
 using namespace Jettison::Time;
 
 namespace
@@ -69,4 +72,27 @@ TEST_CASE("FixedStep: the simulation clock's compression runs more steps, not lo
 		clock.Advance();
 	CHECK(clock.Step() == 4);
 	CHECK(clock.Now() == doctest::Approx(4.0 * kStep));
+}
+
+
+TEST_CASE("FixedStep: StepsFor rounds a span up, to the nearest step, or only when it is whole")
+{
+	// 40 s at 60 Hz is 2400.0000000000005 steps in floating point, which is 2400 every way.
+	CHECK(StepsFor(40.0, kStep, StepRounding::Up) == 2400);
+	CHECK(StepsFor(40.0, kStep, StepRounding::Nearest) == 2400);
+	CHECK(StepsFor(40.0, kStep, StepRounding::Exact) == 2400);
+
+	// A part of a step.
+	CHECK(StepsFor(kStep * 2.5, kStep, StepRounding::Up) == 3);
+	CHECK(StepsFor(kStep * 2.4, kStep, StepRounding::Nearest) == 2);
+	CHECK(StepsFor(kStep * 2.5, kStep, StepRounding::Exact) == std::nullopt);
+
+	// The least, none for a negative span, and nothing past kMostSteps or for a NaN.
+	CHECK(StepsFor(0.0, kStep, StepRounding::Up) == 0);
+	CHECK(StepsFor(0.0, kStep, StepRounding::Up, 1) == 1);
+	CHECK(StepsFor(-1.0, kStep, StepRounding::Up) == 0);
+	CHECK(StepsFor(-1.0, kStep, StepRounding::Exact) == std::nullopt);
+	CHECK(StepsFor(1.0e300, kStep, StepRounding::Up) == std::nullopt);
+	CHECK(StepsFor(std::nan(""), kStep, StepRounding::Nearest) == std::nullopt);
+	CHECK(StepsFor(static_cast<double>(kMostSteps), 1.0, StepRounding::Exact) == kMostSteps);
 }

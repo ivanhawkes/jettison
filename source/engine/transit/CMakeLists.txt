@@ -12,6 +12,7 @@ jettison_add_module(transit
 		reflect
 		serialise
 		sim
+		time
 	HEADERS
 		include/jettison/transit/Passage.h
 		include/jettison/transit/Path.h

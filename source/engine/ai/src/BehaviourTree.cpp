@@ -10,6 +10,7 @@
 #include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/spatial/FrameIndices.h>
+#include <jettison/time/FixedStep.h>
 
 #include <algorithm>
 #include <bit>
@@ -31,22 +32,6 @@ constexpr Core::Category kBehaviour{"behaviour"};
 // A parallel's memory: a bit for each child that has finished, and above them one for each that
 // succeeded.
 constexpr std::uint64_t kParallelFinished = (std::uint64_t{1} << kParallelChildren) - 1;
-
-
-// The most steps a wait or an interval may be: more than any run has, and every count up to it a
-// double holds exactly, so the conversion is defined.
-constexpr double kMostSteps = 9007199254740992.0;
-
-
-// Whole steps, rounded up, as a portal's transit is; a little under a whole number of steps is that
-// number, not one more. Nothing for a span of more than kMostSteps.
-std::optional<std::uint64_t> WholeSteps(double seconds, double fixedStep)
-{
-	const double steps = std::ceil(seconds / fixedStep - 1e-9);
-	if (!(steps <= kMostSteps))
-		return std::nullopt;
-	return static_cast<std::uint64_t>(std::max(steps, 0.0));
-}
 
 
 [[noreturn]] void Refuse(std::string_view name, std::string_view path, const std::string &problem)
@@ -263,7 +248,8 @@ void Behaviours::DefineTree(std::string name, const BehaviourDefinition &tree)
 		throw std::invalid_argument{std::format("Ai: behaviour '{}' is already defined", name)};
 	CheckBehaviour(name, tree);
 	Tree flat;
-	const std::optional<std::uint64_t> every = WholeSteps(tree.interval, m_fixedStep);
+	const std::optional<std::uint64_t> every =
+	    Time::StepsFor(tree.interval, m_fixedStep, Time::StepRounding::Up);
 	if (!every)
 		Refuse(
 		    name, "root",
@@ -318,7 +304,8 @@ void Behaviours::Flatten(
 
 	if (node.kind == NodeKind::Wait)
 	{
-		const std::optional<std::uint64_t> steps = WholeSteps(node.seconds, m_fixedStep);
+		const std::optional<std::uint64_t> steps =
+		    Time::StepsFor(node.seconds, m_fixedStep, Time::StepRounding::Up);
 		if (!steps)
 			Refuse(
 			    name, path, std::format("a wait of {} s, more steps than a run counts", node.seconds));

@@ -12,6 +12,7 @@ jettison_add_module(ai
 		serialise
 		sim
 		spatial
+		time
 	HEADERS
 		include/jettison/ai/BehaviourTree.h
 		include/jettison/ai/Courses.h
