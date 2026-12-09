@@ -426,15 +426,18 @@ void SimWorld::Load(std::span<const std::byte> save)
 	}
 	reader.End();
 
+	CommandQueue commands;
+	for (entt::meta_any &command : pending)
+		commands.Push(std::move(command));
 	registry.ctx().emplace<Math::Random>(Math::Random::FromState(random));
 
 	// The events raised so far belong to the state being replaced.
 	registry.ctx().emplace<EventQueue>();
+
+	// Nothing from here on allocates or throws, so the world takes the whole save or none of it.
 	m_registry = std::move(registry);
 	m_clock.Restore(step);
-	m_commands = CommandQueue{};
-	for (entt::meta_any &command : pending)
-		m_commands.Push(std::move(command));
+	m_commands = std::move(commands);
 	for (const std::function<void()> &commit : commits)
 		commit();
 

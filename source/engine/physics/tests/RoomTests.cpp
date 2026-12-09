@@ -19,6 +19,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -97,6 +98,24 @@ class Tipped final : public Physics::FrameModel
 	glm::dvec3 m_first;
 	double m_until;
 	glm::dvec3 m_then;
+};
+
+
+// A service of the game's whose state no longer loads.
+class Refusing final : public Sim::WorldService
+{
+  public:
+	void Save(Serialise::BinaryWriter & /*writer*/) const override
+	{
+	}
+
+
+	std::function<void()> Load(
+	    Serialise::BinaryReader &reader, const entt::registry & /*loaded*/,
+	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) override
+	{
+		reader.Fail("the rules have changed");
+	}
 };
 
 
@@ -439,6 +458,16 @@ TEST_CASE(
 	// One it loads is placed for its Now.
 	fixture.world.Load(before);
 	CHECK_FALSE(fixture.physics.PlacedAt());
+
+	// A save that fits physics, and is refused by a service after it.
+	fixture.world.AddService("ledger", std::make_unique<Refusing>());
+	fixture.world.Step();
+	const std::optional<double> again = fixture.physics.PlacedAt();
+	REQUIRE(again);
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Load(fixture.world.Save()), doctest::Contains("the rules have changed"),
+	    Serialise::FormatError);
+	CHECK(fixture.physics.PlacedAt() == again);
 }
 
 

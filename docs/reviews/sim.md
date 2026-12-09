@@ -9,6 +9,10 @@ world loads a clear commit boundary, so a refused load leaves both the registry 
 
 ### 1. [resilience] [medium] A refused load can change a live world service
 
+**Partly fixed 2026-12-09:** physics clears `placedAt` in its commit, and the queue is built before the
+registry is replaced. A read-only preparation method for services, with a `noexcept` commit, is open: it
+changes Manifest's services too.
+
 - **Where:** `source/engine/sim/src/SimWorld.cpp:404-439`, `SimWorld::Load`;
   `source/engine/sim/include/jettison/sim/SimWorld.h:134-143`, `WorldService::Load`;
   `source/engine/physics/src/PhysicsWorld.cpp:2090-2101` and `:2266-2273`, `PhysicsWorld::Load`.

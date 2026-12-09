@@ -812,6 +812,19 @@ TEST_CASE("Sim: a service's state is saved with the world, and loaded with it or
 	    refusing.Load(source.Save()), doctest::Contains("the tally is less than the holds have"),
 	    Serialise::FormatError);
 	CHECK(refusing.StateHash() == before);
+
+	// So does one that refuses after another has read its own.
+	Tally &refusingSecond = AddTally(refusing, "second");
+	Tally &sourceSecond = AddTally(source, "second");
+	sourceTally.ore = 1'000'000;
+	sourceSecond.ore = 0;
+	refusingTally.ore = 7;
+	refusingSecond.ore = 9;
+	CHECK_THROWS_WITH_AS(
+	    refusing.Load(source.Save()), doctest::Contains("the tally is less than the holds have"),
+	    Serialise::FormatError);
+	CHECK(refusingTally.ore == 7);
+	CHECK(refusingSecond.ore == 9);
 }
 
 
