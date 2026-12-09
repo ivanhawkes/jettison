@@ -105,7 +105,8 @@ class AudioState;
 class AudioSystem
 {
   public:
-	// Throws std::runtime_error when miniaudio cannot start. The file system outlives it.
+	// Throws std::runtime_error when miniaudio cannot start, having released what it made. The file
+	// system outlives it.
 	explicit AudioSystem(const Vfs::FileSystem &files, const AudioOptions &options = {});
 
 	~AudioSystem();

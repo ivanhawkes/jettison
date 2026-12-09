@@ -26,8 +26,10 @@ jettison_add_module(audio
 		miniaudio
 )
 
-# The tests play the test content's sounds (source/test/content).
+# The tests play the test content's sounds (source/test/content), and give miniaudio allocation
+# callbacks that fail (src/MiniaudioAllocator.h).
 if(TARGET jettison_audio_tests)
 	target_compile_definitions(jettison_audio_tests PRIVATE
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
+	target_link_libraries(jettison_audio_tests PRIVATE miniaudio)
 endif()

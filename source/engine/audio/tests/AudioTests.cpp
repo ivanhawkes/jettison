@@ -10,6 +10,8 @@
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
+#include "MiniaudioAllocator.h"
+
 #include <doctest/doctest.h>
 
 #include <unistd.h>
@@ -19,6 +21,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -219,6 +222,43 @@ std::string Contents(const std::filesystem::path &path)
 	std::ifstream in{path, std::ios::binary};
 	return {std::istreambuf_iterator<char>{in}, {}};
 }
+
+// miniaudio's allocations, counted, and every one from failFrom on refused, as a machine out of
+// memory would.
+struct Heap
+{
+	std::size_t made{0};
+	std::size_t live{0};
+	std::size_t failFrom{std::numeric_limits<std::size_t>::max()};
+
+
+	static void *Allocate(std::size_t bytes, void *pUserData)
+	{
+		auto &heap = *static_cast<Heap *>(pUserData);
+		if (heap.made++ >= heap.failFrom)
+			return nullptr;
+		++heap.live;
+		return std::malloc(bytes);
+	}
+
+
+	static void *Reallocate(void *pBlock, std::size_t bytes, void *pUserData)
+	{
+		if (pBlock == nullptr)
+			return Allocate(bytes, pUserData);
+		auto &heap = *static_cast<Heap *>(pUserData);
+		if (heap.made++ >= heap.failFrom)
+			return nullptr;
+		return std::realloc(pBlock, bytes);
+	}
+
+
+	static void Release(void *pBlock, void *pUserData)
+	{
+		--static_cast<Heap *>(pUserData)->live;
+		std::free(pBlock);
+	}
+};
 } // namespace
 
 
@@ -925,6 +965,51 @@ TEST_CASE("Audio: a sound compressed in an older pack is read whole once, not in
 	CHECK(audio.Problems() == 0);
 }
 
+
+TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried again")
+{
+	Scratch scratch;
+	Heap heap;
+	Audio::MiniaudioAllocator() = {&heap, Heap::Allocate, Heap::Reallocate, Heap::Release};
+	struct Restore
+	{
+		~Restore()
+		{
+			Audio::MiniaudioAllocator() = {};
+		}
+	} restore;
+	{
+		const AudioSystem audio(scratch.Files(), NoDevice());
+	}
+	const std::size_t made = heap.made;
+	REQUIRE(made > 0);
+	CHECK(heap.live == 0);
+
+	// Every allocation from the nth on fails, for each n a start-up reaches: each stage fails in
+	// turn, each bus among them with the ones before it made.
+	std::size_t busFailures = 0;
+	for (std::size_t failFrom = 0; failFrom < made; ++failFrom)
+	{
+		CAPTURE(failFrom);
+		heap = {.failFrom = failFrom};
+		try
+		{
+			const AudioSystem audio(scratch.Files(), NoDevice());
+		}
+		catch (const std::runtime_error &error)
+		{
+			busFailures += std::string_view{error.what()}.starts_with("Audio: a bus:") ? 1 : 0;
+		}
+		CHECK(heap.live == 0);
+	}
+	CHECK(busFailures >= Audio::kBuses.size());
+
+	// Given memory again, it starts and plays.
+	Audio::MiniaudioAllocator() = {};
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayFlat(kFilled, Bus::Ui);
+	CHECK(MixPeaks(audio, 0.5).Both() > 0.3f);
+}
 
 TEST_CASE("Audio: a sound plays from a pack as it does from a directory")
 {

@@ -1,5 +1,7 @@
 #include <jettison/audio/AudioSystem.h>
 
+#include "MiniaudioAllocator.h"
+
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -482,6 +484,13 @@ void Check(ma_result result, std::string_view what)
 }
 } // namespace
 
+
+ma_allocation_callbacks &MiniaudioAllocator()
+{
+	static constinit ma_allocation_callbacks allocation{};
+	return allocation;
+}
+
 namespace Detail
 {
 struct Source
@@ -496,17 +505,25 @@ struct Source
 class AudioState
 {
   public:
-	AudioState(const Vfs::FileSystem &files, const AudioOptions &options)
+	AudioState() = default;
+
+
+	// Starts miniaudio, or throws std::runtime_error at the stage that fails. Each stage made is
+	// recorded as it is, so the destructor releases what a failed start made.
+	void Init(const Vfs::FileSystem &files, const AudioOptions &options)
 	{
 		m_vfs.pFiles = &files;
 		m_vfs.pProblems = &m_problems;
 		m_vfs.callbacks = {OnOpen, OnOpenWide, OnClose, OnRead, OnWrite, OnSeek, OnTell, OnInfo};
 
-		Check(ma_log_init(nullptr, &m_log), "the log");
+		const ma_allocation_callbacks allocation = MiniaudioAllocator();
+		Check(ma_log_init(&allocation, &m_log), "the log");
+		m_logMade = true;
 		Check(ma_log_register_callback(&m_log, ma_log_callback_init(OnLog, this)), "the log");
 
 		// Decoded to the mixer's own format and rate, once, rather than converted as it mixes.
 		ma_resource_manager_config resources = ma_resource_manager_config_init();
+		resources.allocationCallbacks = allocation;
 		resources.pLog = &m_log;
 		resources.pVFS = &m_vfs;
 		resources.decodedFormat = ma_format_f32;
@@ -525,6 +542,7 @@ class AudioState
 		m_resourcesMade = true;
 
 		ma_engine_config engine = ma_engine_config_init();
+		engine.allocationCallbacks = allocation;
 		engine.pResourceManager = &m_resources;
 		engine.pLog = &m_log;
 		engine.channels = kChannels;
@@ -589,7 +607,8 @@ class AudioState
 			ma_context_uninit(&m_context);
 		if (m_resourcesMade)
 			ma_resource_manager_uninit(&m_resources);
-		ma_log_uninit(&m_log);
+		if (m_logMade)
+			ma_log_uninit(&m_log);
 	}
 
 
@@ -801,6 +820,7 @@ class AudioState
 	ma_context m_context{};
 	ma_engine m_engine{};
 	std::array<ma_sound_group, kBuses.size()> m_buses{};
+	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
 	bool m_engineMade{false};
@@ -851,8 +871,10 @@ std::optional<Bus> BusFromName(std::string_view name)
 
 
 AudioSystem::AudioSystem(const Vfs::FileSystem &files, const AudioOptions &options)
-    : m_pState(std::make_unique<Detail::AudioState>(files, options))
+    : m_pState(std::make_unique<Detail::AudioState>())
 {
+	// Made first, so a start that throws part of the way is unwound by its destructor.
+	m_pState->Init(files, options);
 }
 
 

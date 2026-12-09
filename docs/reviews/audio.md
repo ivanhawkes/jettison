@@ -52,6 +52,8 @@ camera cannot race the device mixer.
 
 ### 3. [resilience] [medium] Failed audio start-up can leave a live mixer behind
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/audio/src/AudioSystem.cpp:499`, `AudioState::AudioState`, `:579`,
   `AudioState::~AudioState`, and `:846`, `AudioSystem::AudioSystem`.
 - **Now:** The constructor acquires the log, resource manager, mixer and buses. A failing `Check`

@@ -205,6 +205,11 @@ job thread of its own. With none, the decoding jobs run inside `Mix` too, betwee
 frames, well under a page of streamed sound. `Mix` throws `std::logic_error` when there is a
 device. Everything else in `AudioSystem` is for the main thread only.
 
+A start that fails part of the way throws `std::runtime_error`, naming the stage, having released
+every stage it made: the device stops before the mixer it calls is freed, and a later start is
+clean. The suite fails each of miniaudio's allocations in a start in turn, through the private
+allocator table `src/MiniaudioAllocator.h`, and finds nothing left allocated after any of them.
+
 ### Files and formats
 
 miniaudio opens files through callbacks over `Vfs::FileSystem`, from a directory or a
