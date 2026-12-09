@@ -9,4 +9,11 @@ jettison_add_module(reflect
 		tests/ReflectTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT
+	PRIVATE_LIBRARIES
+		glm
 )
+
+# The leaf tests name GLM's types.
+if(TARGET jettison_reflect_tests)
+	target_link_libraries(jettison_reflect_tests PRIVATE glm)
+endif()

@@ -2,6 +2,7 @@
 
 #include <entt/entt.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -140,6 +141,9 @@ void CheckTypeName(Name name, const entt::type_info &info);
 // Throws RegistrationError if type already has a field or an enumerator by that name.
 void CheckFieldName(const entt::meta_type &type, Name name);
 
+// Throws RegistrationError unless the enumeration has declared enumerators registered.
+void CheckEnumeratorCount(const entt::meta_type &type, std::size_t declared);
+
 // Records an optional type's traits the first time a field of that type is registered.
 void AddOptional(const entt::type_info &info, const OptionalTraits &traits);
 
@@ -240,6 +244,15 @@ template <typename E> class EnumBuilder
 		return *this;
 	}
 
+	// Ends the list: throws RegistrationError naming the enumeration unless exactly declared
+	// enumerators are registered. The count is the one declared beside the enumeration, so an
+	// enumerator added there and not here is refused at start-up, not by the first save that holds it.
+	EnumBuilder &ExpectCount(std::size_t declared)
+	{
+		Detail::CheckEnumeratorCount(entt::resolve<E>(), declared);
+		return *this;
+	}
+
   private:
 	static entt::meta_factory<E> Start(Name name)
 	{
@@ -260,6 +273,46 @@ template <typename E> EnumBuilder<E> RegisterEnum(Name name)
 	return EnumBuilder<E>{name};
 }
 
+// Whether the type was registered (RegisterType, RegisterEnum): EnTT keeps an unnamed node for every
+// type it has seen, which this does not count. False for an empty meta_type.
+bool IsRegistered(const entt::meta_type &type);
+
+// How a leaf's components are held.
+enum class LeafKind : std::uint8_t
+{
+	Bool,
+	Signed,
+	Unsigned,
+	Float,
+	// An entt::entity: its 32-bit identifier, index and version together.
+	Entity,
+	String,
+};
+
+// A type the archives, a script's memory and the console hold whole rather than by registered
+// fields: bool, every standard integer type, float, double, GLM's float and double vectors and
+// quaternions, entt::entity and std::string. Its value is count components of width bytes, stored
+// contiguously in the type's own order (a quaternion's x, y, z then w, as GLM stores it); a string
+// has width 0 and is viewed and made as a std::string. The name is the C type a script sees: the
+// scalar's own (int32_t, double), or for the rest the suffix of a jettison_ type (vec3, dquat,
+// entity, string).
+struct Leaf
+{
+	LeafKind kind;
+	std::uint8_t width;
+	std::uint8_t count;
+	const char *name;
+
+	// The value's components, or null for a meta_any of another type.
+	const void *(*view)(const entt::meta_any &value);
+
+	// A value of the type from its components.
+	entt::meta_any (*make)(const void *components);
+};
+
+// The leaf a type is, or nothing for any other type, an empty one included.
+std::optional<Leaf> LeafOf(const entt::meta_type &type);
+
 // The registered type for a name, or an empty meta_type. The name is compared as text as well as
 // by hash, so two names whose 32-bit hashes collide do not resolve to each other.
 entt::meta_type Resolve(std::string_view name);
@@ -279,6 +332,13 @@ entt::meta_data FindField(const entt::meta_type &type, std::string_view name);
 // The enumerator's registered name, or an empty view for a value that was not registered (or a
 // meta_any that does not hold a registered enumeration).
 std::string_view EnumName(const entt::meta_any &value);
+
+template <typename E>
+    requires std::is_enum_v<E>
+std::string_view EnumName(E value)
+{
+	return EnumName(entt::meta_any{value});
+}
 
 // The enumerator registered under that name in an enumeration's type, or an empty meta_any.
 entt::meta_any EnumValue(const entt::meta_type &type, std::string_view name);

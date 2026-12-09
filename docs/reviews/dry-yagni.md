@@ -492,6 +492,10 @@ had counted a NaN as one step.
 
 **H13. Reflect: `IsRegistered`, `LeafOf`, `EnumName<Enum>`, and an enumerator-count check [medium]** (j3, j8,
  m4, m1)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Shape and Bindings read
+`Reflect::LeafOf`; the console's Codecs and DataModel's KindOf keep their own tables, since each maps a type
+to a function templated on it (a codec) or tells float from double and refuses vectors, which the leaf table
+does not say. The count check is `EnumBuilder::ExpectCount(declared)`, for Manifest's Result (B1).
 - Where:
   - `entt::resolve(type.info())` as "is it registered": 6 sites:
     - J/source/engine/serialise/src/Shape.cpp:114

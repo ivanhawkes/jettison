@@ -4,19 +4,14 @@
 #include <jettison/math/Integer.h>
 #include <jettison/reflect/Reflect.h>
 
-#include <glm/gtc/quaternion.hpp>
-#include <glm/vec2.hpp>
-#include <glm/vec3.hpp>
-#include <glm/vec4.hpp>
-
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <format>
 #include <limits>
+#include <optional>
 #include <set>
-#include <type_traits>
-#include <unordered_map>
+#include <string>
 
 namespace Jettison::Script
 {
@@ -46,102 +41,18 @@ std::string CName(std::string_view registered)
 	return name;
 }
 
-struct Leaf
+ValueKind KindOf(Reflect::LeafKind kind)
 {
-	ValueKind kind;
-	std::uint8_t width;
-	std::uint8_t count;
-	const char *cName;
-};
-
-
-template <typename T> ValueKind ScalarKind()
-{
-	if constexpr (std::is_same_v<T, bool>)
-		return ValueKind::Bool;
-	else if constexpr (std::is_floating_point_v<T>)
-		return ValueKind::Float;
-	else if constexpr (std::is_signed_v<T>)
-		return ValueKind::Signed;
-	else
-		return ValueKind::Unsigned;
-}
-
-
-template <typename T, typename Component, std::uint8_t Count> Leaf Make(const char *cName)
-{
-	static_assert(sizeof(T) == sizeof(Component) * Count && std::is_trivially_copyable_v<T>);
-	return {ScalarKind<Component>(), sizeof(Component), Count, cName};
-}
-
-
-template <typename T> const char *IntegerName()
-{
-	if constexpr (std::is_signed_v<T>)
-		return sizeof(T) == 1   ? "int8_t"
-		       : sizeof(T) == 2 ? "int16_t"
-		       : sizeof(T) == 4 ? "int32_t"
-		                        : "int64_t";
-	else
-		return sizeof(T) == 1   ? "uint8_t"
-		       : sizeof(T) == 2 ? "uint16_t"
-		       : sizeof(T) == 4 ? "uint32_t"
-		                        : "uint64_t";
-}
-
-
-template <typename T> void AddInteger(std::unordered_map<entt::id_type, Leaf> &table)
-{
-	table.emplace(entt::type_id<T>().hash(), Make<T, T, 1>(IntegerName<T>()));
-}
-
-
-// Lookups only: no outcome depends on this map's order. Every standard integer type by name, as the
-// archives do, since std::int64_t is long here and long long elsewhere.
-const std::unordered_map<entt::id_type, Leaf> &Leaves()
-{
-	static const std::unordered_map<entt::id_type, Leaf> leaves = []
+	switch (kind)
 	{
-		std::unordered_map<entt::id_type, Leaf> table;
-		table.emplace(entt::type_id<bool>().hash(), Make<bool, bool, 1>("bool"));
-		AddInteger<signed char>(table);
-		AddInteger<short>(table);
-		AddInteger<int>(table);
-		AddInteger<long>(table);
-		AddInteger<long long>(table);
-		AddInteger<unsigned char>(table);
-		AddInteger<unsigned short>(table);
-		AddInteger<unsigned int>(table);
-		AddInteger<unsigned long>(table);
-		AddInteger<unsigned long long>(table);
-		table.emplace(entt::type_id<float>().hash(), Make<float, float, 1>("float"));
-		table.emplace(entt::type_id<double>().hash(), Make<double, double, 1>("double"));
-		table.emplace(entt::type_id<glm::vec2>().hash(), Make<glm::vec2, float, 2>("jettison_vec2"));
-		table.emplace(entt::type_id<glm::vec3>().hash(), Make<glm::vec3, float, 3>("jettison_vec3"));
-		table.emplace(entt::type_id<glm::vec4>().hash(), Make<glm::vec4, float, 4>("jettison_vec4"));
-		table.emplace(
-		    entt::type_id<glm::dvec2>().hash(), Make<glm::dvec2, double, 2>("jettison_dvec2"));
-		table.emplace(
-		    entt::type_id<glm::dvec3>().hash(), Make<glm::dvec3, double, 3>("jettison_dvec3"));
-		table.emplace(
-		    entt::type_id<glm::dvec4>().hash(), Make<glm::dvec4, double, 4>("jettison_dvec4"));
-
-		// x, y, z then w: GLM's storage order, as the archives hold a quaternion.
-		table.emplace(entt::type_id<glm::quat>().hash(), Make<glm::quat, float, 4>("jettison_quat"));
-		table.emplace(
-		    entt::type_id<glm::dquat>().hash(), Make<glm::dquat, double, 4>("jettison_dquat"));
-		static_assert(std::is_same_v<std::underlying_type_t<entt::entity>, std::uint32_t>);
-		table.emplace(
-		    entt::type_id<entt::entity>().hash(), Leaf{ValueKind::Entity, 4, 1, "jettison_entity"});
-		return table;
-	}();
-	return leaves;
-}
-
-
-bool IsRegistered(const entt::meta_type &type)
-{
-	return static_cast<bool>(entt::resolve(type.info()));
+		case Reflect::LeafKind::Bool: return ValueKind::Bool;
+		case Reflect::LeafKind::Signed: return ValueKind::Signed;
+		case Reflect::LeafKind::Unsigned: return ValueKind::Unsigned;
+		case Reflect::LeafKind::Float: return ValueKind::Float;
+		case Reflect::LeafKind::Entity: return ValueKind::Entity;
+		case Reflect::LeafKind::String: return ValueKind::String;
+	}
+	return ValueKind::Unsigned;
 }
 
 
@@ -441,18 +352,8 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 {
 	ValueLayout value;
 	value.type = type;
-	if (const auto found = Leaves().find(type.info().hash()); found != Leaves().end())
-	{
-		const Leaf &leaf = found->second;
-		value.kind = leaf.kind;
-		value.width = leaf.width;
-		value.count = leaf.count;
-		value.size = std::uint32_t{leaf.width} * leaf.count;
-		value.align = leaf.width;
-		value.cName = leaf.cName;
-		return value;
-	}
-	if (type.info().hash() == entt::type_id<std::string>().hash())
+	const std::optional<Reflect::Leaf> leaf = Reflect::LeafOf(type);
+	if (leaf && leaf->kind == Reflect::LeafKind::String)
 	{
 		value.kind = ValueKind::String;
 		value.size = kSpanSize;
@@ -460,7 +361,21 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 		value.cName = "jettison_string";
 		return value;
 	}
-	if (type.is_enum() && IsRegistered(type))
+	if (leaf)
+	{
+		value.kind = KindOf(leaf->kind);
+		value.width = leaf->width;
+		value.count = leaf->count;
+		value.size = std::uint32_t{leaf->width} * leaf->count;
+		value.align = leaf->width;
+
+		// A scalar is the C type itself; a vector, a quaternion or an entity is a jettison_ type.
+		value.cName = leaf->count == 1 && leaf->kind != Reflect::LeafKind::Entity
+		                  ? std::string{leaf->name}
+		                  : std::format("jettison_{}", leaf->name);
+		return value;
+	}
+	if (type.is_enum() && Reflect::IsRegistered(type))
 	{
 		const auto size = static_cast<std::uint32_t>(type.size_of());
 		value.kind = ValueKind::Enum;
@@ -483,7 +398,7 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 		value.element = std::move(pElement);
 		return value;
 	}
-	if (type.is_class() && IsRegistered(type))
+	if (type.is_class() && Reflect::IsRegistered(type))
 	{
 		const TypeLayout &nested = Layout(type);
 		value.kind = ValueKind::Struct;
@@ -500,7 +415,7 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 
 const TypeLayout &Bindings::Layout(const entt::meta_type &type)
 {
-	if (!type || !type.is_class() || !IsRegistered(type))
+	if (!type || !type.is_class() || !Reflect::IsRegistered(type))
 		throw BindingError{std::format(
 		    "Script: '{}' is not a class registered with Reflect", type ? type.info().name() : "")};
 	const entt::id_type id = type.info().hash();

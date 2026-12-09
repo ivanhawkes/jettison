@@ -108,7 +108,7 @@ const Codec *CodecFor(const entt::meta_type &type)
 
 bool IsRegisteredEnum(const entt::meta_type &type)
 {
-	return type.is_enum() && entt::resolve(type.info());
+	return type.is_enum() && Reflect::IsRegistered(type);
 }
 
 
@@ -247,7 +247,7 @@ void Console::RegisterCommand(std::string name, std::string help, Command run)
 void Console::BindReference(std::string_view prefix, entt::meta_any object)
 {
 	const entt::meta_type type = object.type();
-	if (!entt::resolve(type.info()))
+	if (!Reflect::IsRegistered(type))
 		throw std::logic_error{
 		    std::format("Console: '{}' is not registered with Reflect", type.info().name())};
 

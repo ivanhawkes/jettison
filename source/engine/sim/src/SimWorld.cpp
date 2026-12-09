@@ -74,12 +74,11 @@ const Serialise::BinaryMigrations &Migrations()
 
 std::string_view Detail::ReflectedName(const entt::meta_type &type, std::string_view what)
 {
-	const entt::meta_type registered = type ? entt::resolve(type.info()) : entt::meta_type{};
-	if (!registered)
+	if (!Reflect::IsRegistered(type))
 		throw std::logic_error{std::format(
 		    "Sim: the {} type '{}' is not registered with Reflect", what,
 		    type ? type.info().name() : std::string_view{"(none)"})};
-	return registered.name();
+	return type.name();
 }
 
 

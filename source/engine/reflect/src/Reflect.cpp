@@ -1,8 +1,17 @@
 #include <jettison/reflect/Reflect.h>
 
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
 #include <atomic>
+#include <cstring>
 #include <format>
 #include <map>
+#include <string>
+#include <type_traits>
+#include <unordered_map>
 
 namespace Jettison::Reflect
 {
@@ -19,6 +28,113 @@ std::atomic<int> &Closed() noexcept
 {
 	static std::atomic<int> closed{0};
 	return closed;
+}
+
+
+template <typename T> const void *ViewOf(const entt::meta_any &value)
+{
+	return value.try_cast<T>();
+}
+
+
+template <typename T> entt::meta_any MakeOf(const void *components)
+{
+	if constexpr (std::is_same_v<T, std::string>)
+		return entt::meta_any{*static_cast<const std::string *>(components)};
+	else
+	{
+		T value{};
+		std::memcpy(static_cast<void *>(&value), components, sizeof(T));
+		return entt::meta_any{value};
+	}
+}
+
+
+template <typename T> LeafKind ScalarKind()
+{
+	if constexpr (std::is_same_v<T, bool>)
+		return LeafKind::Bool;
+	else if constexpr (std::is_floating_point_v<T>)
+		return LeafKind::Float;
+	else if constexpr (std::is_signed_v<T>)
+		return LeafKind::Signed;
+	else
+		return LeafKind::Unsigned;
+}
+
+
+template <typename T> const char *IntegerName()
+{
+	if constexpr (std::is_signed_v<T>)
+		return sizeof(T) == 1   ? "int8_t"
+		       : sizeof(T) == 2 ? "int16_t"
+		       : sizeof(T) == 4 ? "int32_t"
+		                        : "int64_t";
+	else
+		return sizeof(T) == 1   ? "uint8_t"
+		       : sizeof(T) == 2 ? "uint16_t"
+		       : sizeof(T) == 4 ? "uint32_t"
+		                        : "uint64_t";
+}
+
+
+template <typename T, typename Component, std::uint8_t Count>
+void Add(std::unordered_map<entt::id_type, Leaf> &table, const char *name, LeafKind kind)
+{
+	// Make copies the components into the value, so a GLM vector must be exactly its components.
+	static_assert(sizeof(T) == sizeof(Component) * Count && std::is_trivially_copyable_v<T>);
+	table.emplace(
+	    entt::type_id<T>().hash(), Leaf{kind, sizeof(Component), Count, name, &ViewOf<T>, &MakeOf<T>});
+}
+
+
+template <typename T> void AddInteger(std::unordered_map<entt::id_type, Leaf> &table)
+{
+	Add<T, T, 1>(table, IntegerName<T>(), ScalarKind<T>());
+}
+
+
+// Lookups only: no outcome depends on this map's iteration order.
+const std::unordered_map<entt::id_type, Leaf> &Leaves()
+{
+	static const std::unordered_map<entt::id_type, Leaf> leaves = []
+	{
+		std::unordered_map<entt::id_type, Leaf> table;
+		Add<bool, bool, 1>(table, "bool", LeafKind::Bool);
+
+		// Every standard integer type, by name rather than by width: std::int64_t is long here
+		// and long long elsewhere, and a field of either must find its leaf.
+		AddInteger<signed char>(table);
+		AddInteger<short>(table);
+		AddInteger<int>(table);
+		AddInteger<long>(table);
+		AddInteger<long long>(table);
+		AddInteger<unsigned char>(table);
+		AddInteger<unsigned short>(table);
+		AddInteger<unsigned int>(table);
+		AddInteger<unsigned long>(table);
+		AddInteger<unsigned long long>(table);
+		Add<float, float, 1>(table, "float", LeafKind::Float);
+		Add<double, double, 1>(table, "double", LeafKind::Float);
+		Add<glm::vec2, float, 2>(table, "vec2", LeafKind::Float);
+		Add<glm::vec3, float, 3>(table, "vec3", LeafKind::Float);
+		Add<glm::vec4, float, 4>(table, "vec4", LeafKind::Float);
+		Add<glm::dvec2, double, 2>(table, "dvec2", LeafKind::Float);
+		Add<glm::dvec3, double, 3>(table, "dvec3", LeafKind::Float);
+		Add<glm::dvec4, double, 4>(table, "dvec4", LeafKind::Float);
+
+		// GLM_FORCE_QUAT_DATA_WXYZ would change the order of a quaternion's components, and with
+		// it what a save and a script's memory hold.
+		Add<glm::quat, float, 4>(table, "quat", LeafKind::Float);
+		Add<glm::dquat, double, 4>(table, "dquat", LeafKind::Float);
+		static_assert(std::is_same_v<std::underlying_type_t<entt::entity>, std::uint32_t>);
+		Add<entt::entity, std::uint32_t, 1>(table, "entity", LeafKind::Entity);
+		table.emplace(
+		    entt::type_id<std::string>().hash(),
+		    Leaf{LeafKind::String, 0, 1, "string", &ViewOf<std::string>, &MakeOf<std::string>});
+		return table;
+	}();
+	return leaves;
 }
 
 
@@ -77,6 +193,18 @@ void CheckFieldName(const entt::meta_type &type, Name name)
 }
 
 
+void CheckEnumeratorCount(const entt::meta_type &type, std::size_t declared)
+{
+	std::size_t registered = 0;
+	for ([[maybe_unused]] const auto &enumerator : type.data())
+		++registered;
+	if (registered != declared)
+		throw RegistrationError{std::format(
+		    "Reflect: enumeration '{}' has {} enumerators registered of the {} it declares",
+		    type.name(), registered, declared)};
+}
+
+
 void AddOptional(const entt::type_info &info, const OptionalTraits &traits)
 {
 	Optionals().try_emplace(info.hash(), &traits);
@@ -102,6 +230,22 @@ const OptionalTraits *FindOptional(const entt::meta_type &type)
 		return nullptr;
 	const auto found = Optionals().find(type.info().hash());
 	return found == Optionals().end() ? nullptr : found->second;
+}
+
+
+bool IsRegistered(const entt::meta_type &type)
+{
+	// resolve(type_info) finds registered types only, unlike resolve<T>().
+	return type && static_cast<bool>(entt::resolve(type.info()));
+}
+
+
+std::optional<Leaf> LeafOf(const entt::meta_type &type)
+{
+	if (!type)
+		return std::nullopt;
+	const auto found = Leaves().find(type.info().hash());
+	return found == Leaves().end() ? std::nullopt : std::optional<Leaf>{found->second};
 }
 
 

@@ -2,6 +2,11 @@
 
 #include <doctest/doctest.h>
 
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -31,6 +36,24 @@ enum class DockState
 struct Unregistered
 {
 	int value{0};
+};
+
+struct Crate
+{
+	int count{0};
+};
+
+enum class Lamp
+{
+	On,
+	Off,
+};
+
+enum class Gauge
+{
+	Low,
+	High,
+	Off,
 };
 
 // Names whose 32-bit FNV-1a hashes collide, checked against an independent implementation:
@@ -242,6 +265,8 @@ TEST_CASE("Reflect: an enumeration converts between its values and their names")
 	CHECK(EnumName(entt::meta_any{DockState::Departing}).empty());
 	CHECK(EnumName(entt::meta_any{42}).empty());
 	CHECK(EnumName(entt::meta_any{}).empty());
+	CHECK(EnumName(DockState::Docked) == "Docked");
+	CHECK(EnumName(DockState::Departing).empty());
 
 	const entt::meta_any docked = EnumValue(type, "Docked");
 	REQUIRE(docked);
@@ -266,4 +291,54 @@ TEST_CASE("Reflect: a type registered while the tables are closed is refused by 
 		    doctest::Contains("'ReflectTests.Late' is registered after start-up"), RegistrationError);
 	}
 	CHECK_NOTHROW(RegisterType<Late>("ReflectTests.Late"));
+}
+
+
+TEST_CASE("Reflect: an enumeration registered with fewer enumerators than it declares is refused")
+{
+	using namespace Jettison::Reflect;
+	CHECK_NOTHROW(
+	    RegisterEnum<Lamp>("Lamp").Value<Lamp::On>("On").Value<Lamp::Off>("Off").ExpectCount(2));
+	CHECK_THROWS_WITH_AS(
+	    RegisterEnum<Gauge>("Gauge").Value<Gauge::Low>("Low").Value<Gauge::High>("High").ExpectCount(3),
+	    "Reflect: enumeration 'Gauge' has 2 enumerators registered of the 3 it declares",
+	    RegistrationError);
+}
+
+
+TEST_CASE("Reflect: a registered type is told from one EnTT has only seen, and leaves are known")
+{
+	using namespace Jettison::Reflect;
+	CHECK_FALSE(IsRegistered(entt::resolve<Unregistered>()));
+	CHECK_FALSE(IsRegistered(entt::meta_type{}));
+	CHECK_FALSE(IsRegistered(entt::resolve<Crate>()));
+	RegisterType<Crate>("Crate");
+	CHECK(IsRegistered(entt::resolve<Crate>()));
+
+	const std::optional<Leaf> count = LeafOf(entt::resolve<std::int64_t>());
+	REQUIRE(count);
+	CHECK(count->kind == LeafKind::Signed);
+	CHECK(count->width == 8);
+	CHECK(count->count == 1);
+	CHECK(std::string_view{count->name} == "int64_t");
+
+	const std::optional<Leaf> rotation = LeafOf(entt::resolve<glm::dquat>());
+	REQUIRE(rotation);
+	CHECK(rotation->kind == LeafKind::Float);
+	CHECK(rotation->width == 8);
+	CHECK(rotation->count == 4);
+	CHECK(std::string_view{rotation->name} == "dquat");
+
+	// A leaf is moved through its components.
+	const glm::vec3 place{1.0f, 2.0f, 3.0f};
+	const std::optional<Leaf> vector = LeafOf(entt::resolve<glm::vec3>());
+	REQUIRE(vector);
+	const entt::meta_any held{place};
+	CHECK(vector->make(vector->view(held)).cast<glm::vec3>() == place);
+	CHECK(vector->view(entt::meta_any{1}) == nullptr);
+
+	CHECK(LeafOf(entt::resolve<std::string>())->kind == LeafKind::String);
+	CHECK(LeafOf(entt::resolve<entt::entity>())->kind == LeafKind::Entity);
+	CHECK_FALSE(LeafOf(entt::resolve<Crate>()));
+	CHECK_FALSE(LeafOf(entt::meta_type{}));
 }

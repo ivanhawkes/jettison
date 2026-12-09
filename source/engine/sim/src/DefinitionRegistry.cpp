@@ -3,6 +3,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <algorithm>
@@ -62,7 +63,7 @@ void DefinitionRegistry::LoadWith(
     const entt::meta_type &type, std::string_view virtualDirectory,
     const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read)
 {
-	if (!type || !type.is_class() || !entt::resolve(type.info()))
+	if (!Reflect::IsRegistered(type) || !type.is_class())
 		throw Serialise::UnsupportedTypeError{std::format(
 		    "Definitions: '{}' is not a class registered with Reflect",
 		    type ? type.info().name() : "(none)")};
