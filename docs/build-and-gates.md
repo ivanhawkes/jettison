@@ -1,6 +1,6 @@
 # Build and gates
 
-How to build Jettison, how a game consumes it, and what the gate checks before a push. The rules the
+How to build Jettison, how a game consumes it, and what the gate checks. The rules the
 code follows are in [coding standards](coding-standards.md); why a tool was chosen is in
 [decisions](decisions.md#build-and-platform).
 
@@ -15,7 +15,7 @@ cmake --preset clang-debug                       # configure (once; fetches the 
 cmake --build --preset clang-debug               # build
 ctest --preset clang-debug -R '^physics$'        # one suite (the suites are named per module)
 build/clang-debug/source/test/render_test        # the shell over the test content, from the root
-./scripts/ci.sh --werror --asan --log build/gate.log   # the gate, before a push
+./scripts/ci.sh --werror --asan --log build/gate.log   # the gate, a large section finished
 ```
 
 Large media (`.glb`, images, fonts, audio) is in Git LFS. The devenv shell runs `git lfs install`
@@ -254,8 +254,9 @@ runtime dependency of a release.
 ## The gate
 
 The [gate](glossary.md#gate-ci) is `scripts/ci.sh`: every check a commit must pass, in one local
-command. It runs with `--werror --asan` once a batch's pieces are merged into `feature-base`, and
-passes before a push ([batches](#batches), [coding standards](coding-standards.md#commits)). It holds the [lanes](#lanes)' lock while it
+command. It runs with `--werror --asan` on `feature-base` when a large section of work is finished,
+such as a card or a stage, not for each batch or push ([batches](#batches), [coding
+standards](coding-standards.md#commits)). It holds the [lanes](#lanes)' lock while it
 runs, so a gate or build started in another worktree waits for it. Hooks run parts of it:
 
 | Where | What runs |
@@ -916,8 +917,9 @@ on the gate or a cross-review while the next tasks start in the others.
   are done together; a lane gone idle may take a smaller piece, finished and committed to merge with
   the rest. In a lane, a piece is ready to merge when it builds and a local check shows it complete
   and working: its suites, or the program run. No clang-tidy, format check or gate runs in a lane.
-  Once every piece is merged, the gate runs once on `feature-base`, tidy and the format check with
-  it, and what they find is fixed there as one batch, then pushed. Fewer gates make the cycle
+  Once every piece is merged, clang-tidy on the changed files and the format check run on
+  `feature-base`, and what they find is fixed there as one batch, then pushed. The full gate waits
+  for the end of a large section of work (the user's, 2026-12-09). Fewer gates make the cycle
   faster; small, low-clash batches keep the merges orderly.
 - **Kept, not made per branch.** A lane is never removed, so its build trees stay warm, Debug ones
   included, which ccache shares within a tree only ([compiler cache](#compiler-cache)). A switch

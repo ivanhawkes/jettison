@@ -410,9 +410,10 @@ measured and why the change takes the shape it does, in plain prose.
 
 Each commit builds and passes the suites of the modules it touches, or a local run that shows it
 working. Work is done in batches of a few pieces, each in its own lane
-([batches](build-and-gates.md#batches)): clang-tidy, the format and whitespace checks and the full
-[gate](build-and-gates.md#the-gate) run once, on `feature-base` after the batch's pieces are merged,
-and their findings are fixed there together, before anything is pushed. A gate failure is fixed in
-a further commit, not by rewriting history.
+([batches](build-and-gates.md#batches)): once the batch's pieces are merged into `feature-base`,
+clang-tidy on the files they changed and the format and whitespace checks run there, their findings
+are fixed together, and that is all a push needs. The full [gate](build-and-gates.md#the-gate) runs
+only when a large section of work is finished, such as a card or a stage, not for each batch or push
+(the user's, 2026-12-09). A gate failure is fixed in a further commit, not by rewriting history.
 
 Commits, code, comments and documents use British spelling (serialise, colour).

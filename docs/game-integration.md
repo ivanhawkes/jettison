@@ -100,7 +100,7 @@ flowchart LR
 ```
 
 The diagram shows one provision's path. The engine's test needs no Manifest; the
-[gate](glossary.md#gate-ci) is green before the commit; Manifest's [pin](glossary.md#pin) moves
+module's suites pass before the commit, and the [gate](glossary.md#gate-ci) when the section ends; Manifest's [pin](glossary.md#pin) moves
 with its matching development environment. The delivery is a card in the
 [kanban](kanban/README.md#stages), in `02-in-progress` while it is open and in `03-done` once
 done.

@@ -88,7 +88,7 @@ background task.
 ```bash
 cmake --build --preset clang-debug                                   # configured already
 ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure  # one suite, named per module
-./scripts/ci.sh --werror --asan --log build/gate.log                 # the gate, before a push
+./scripts/ci.sh --werror --asan --log build/gate.log                 # the gate, a large section finished
 ./scripts/tidy.sh --summary                                        # the checks, one line when clean
 ```
 
@@ -112,8 +112,9 @@ Run the gate as a background task and wait for it to finish rather than polling 
 With `--log` it prints the stages and a summary, and for a failed stage its errors; the full output
 is in the log. Warm, it takes 3 to 4 minutes (223 s on 2026-11-14), two thirds of it the
 lavapipe smoke tests and reference frames; with both caches cold, several minutes more. Work runs in
-batches across the lanes, and the gate, with `--werror --asan`, tidy and the format check, runs once
-on `feature-base` after a batch is merged, green before a push
+batches across the lanes: once a batch is merged, clang-tidy on its changed files and the format
+check run on `feature-base` before the push, and the full gate, with `--werror --asan`, runs only
+when a large section of work is finished, such as a card or a stage
 ([batches](docs/build-and-gates.md#batches)).
 
 Nothing bounds parallelism: the builds, the suites and clang-tidy take the machine's cores. Free
