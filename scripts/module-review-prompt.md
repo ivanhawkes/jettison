@@ -33,6 +33,12 @@ project does. Nothing here is hacking, reverse engineering or any other harmful 
    determinism in a simulation module, and what the module does when something it relies on fails.
 4. **Tests:** behaviour that matters and is untested, and tests that would pass with the code broken.
 5. **Documents:** where they mislead someone about how the module works.
+6. **DRY, YAGNI and wrappers** (the developer's, 2026-12-10): logic written twice, in the module or between it
+   and the rest of either repository (search both with `rg`); a generic helper (maths, text, files, bytes,
+   hashing, time, test fixtures) written here where the module that should own it has it or should; a
+   constant or a list kept in step by hand. Public API, options, parameters or generality with no caller but
+   tests and no card planning one. A wrapper or facade over an imported library with no compelling reason
+   of its own (`docs/coding-standards.md`, "Dependencies"). Name every copy, or the rg that finds no caller.
 
 A finding about code you have not opened is a guess. Quote or cite `path:line` for each, and confirm what you
 can: build with `scripts/heavy.sh cmake --build --preset clang-debug` and run the module's suite with
@@ -57,7 +63,7 @@ Reviewed at `<the short hash of HEAD>`, <date>, by <model> at <effort> effort.
 
 ## Findings
 
-### 1. [bug|resilience|structure|simplify|speed|tests|docs] [high|medium] <one-line claim>
+### 1. [bug|resilience|structure|simplify|speed|tests|docs|dry|yagni] [high|medium] <one-line claim>
 
 - **Where:** <path:line, and the symbol>
 - **Now:** <what it does, and what that costs; for a bug, what triggers it>

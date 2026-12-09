@@ -56,6 +56,23 @@ How to work:
 - Do not run `scripts/ci.sh`, `scripts/capture.sh` or anything that starts Xvfb or a window; the
   author runs the gate. If the gate log is given below, read it.
 
+Check for these as well as bugs, in the change and in what it touches (the developer's, 2026-12-10):
+
+- **DRY:** logic the change writes that already exists, or now exists twice: a copy in the same file, another
+  module or the other repository (`../manifest` or `../jettison`; search both with `rg`); a generic helper
+  (maths, geometry, text, files, bytes, hashing, time, test fixtures) written locally where the module that
+  should own it (math, core, time, sim, reflect, a test-support library) has it or should; a constant or a
+  list kept in step by hand with another. A generic function lives once, where it belongs, and every
+  consumer calls it.
+- **YAGNI:** a public function, class, option, setting, parameter, template generality or extension point the
+  change adds with no caller but its tests, and no card or scope entry that plans one; a dependency linked
+  and not used.
+- **Wrappers over dependencies:** a wrapper or facade over an imported library (EnTT, GLM, Jolt, Vulkan,
+  miniaudio, ENet, libsodium, yaml-cpp, RmlUi, ImGui, Tracy, ...) with no compelling reason of its own; a
+  library is used through its own interface (`docs/coding-standards.md`, "Dependencies").
+
+Each is a **major** finding: name every copy, or show the rg that finds no caller.
+
 What counts:
 
 - **blocker**: wrong behaviour, a crash, a determinism or save-compatibility break, a broken rule
