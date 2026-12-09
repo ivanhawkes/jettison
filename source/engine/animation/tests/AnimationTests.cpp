@@ -1474,6 +1474,29 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 }
 
 
+TEST_CASE("Control: another file at the same revision, of as many layers and shapes, is built again")
+{
+	Character character;
+	character.control.file = "one.control.yaml";
+	character.file = ReadControlFile(
+	    "version: 1\nlayers: [{name: body}]\nrules: [{layer: body, clip: walk, fade: 1}]",
+	    character.control.file);
+	character.Frame(0.1f);
+	CHECK(character.control.layers[0].layer.player.clipName == "walk");
+	character.control.file = "two.control.yaml";
+	character.file = ReadControlFile(
+	    "version: 1\nlayers: [{name: body, joints: [arm]}]\nrules: [{layer: body, clip: wave, fade: "
+	    "1}]",
+	    character.control.file);
+
+	// Its first choice cuts, as a reload's does.
+	character.Frame(0.0f);
+	CHECK(character.control.layers[0].layer.player.clipName == "wave");
+	CHECK(character.control.layers[0].layer.joints == std::vector<std::string>{"arm"});
+	CHECK(glm::angle(character.skeleton.pose.nodes[2].rotation) == doctest::Approx(1.0f));
+}
+
+
 TEST_CASE("Control: a rule that wins while the last one's fade runs out takes over from what is shown")
 {
 	Character character;

@@ -122,8 +122,8 @@ bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
 // it and its last clip has faded out, as the clip fades in by itself; a layer no rule holds any more
 // fades its clip out over the last rule's fade and keeps its weight. A shape's value moves likewise,
 // and how much the control holds it rises to 1 or falls to 0 over the fade. The control is built again
-// for a revision of the file other than its own, and its first choice after that cuts. Nothing depends
-// on the order the tags were held in.
+// for another path (control.file, where the caller found file) or revision than it was built for, and
+// its first choice after that cuts. Nothing depends on the order the tags were held in.
 void RunControl(
     const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
     AnimationControlComponent &control, float frameTime);

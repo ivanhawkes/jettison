@@ -299,16 +299,16 @@ game's code can still drive a layer directly.
     layer, and for each shape, the first rule that holds. A changed winner gives the layer its clip
     and fade, so its player cross-fades as J53's do, and its weight moves to the new rule's over the
     fade, or is set at once when no rule held the layer and its last clip has faded out, as its clip
-    fades in by its cover; a layer no
-    rule holds fades its clip out over the last rule's fade. A shape's value moves likewise and how
-    much the control holds it rises to 1 or falls to 0 over the fade.
+    fades in by its cover; a layer no rule holds fades its clip out over the last rule's fade. A
+    shape's value moves likewise and how much the control holds it rises to 1 or falls to 0 over the
+    fade.
   - *Laid* by `PoseRig`: the control's layers over the entity's player and under the game's
     `AnimationLayersComponent`, its shapes mixed over them by how much it holds each, and covered as
     much, so a control rig's channel a rule sets, `ctrl.<control>`, moves that control as a clip's
     does (since [J81f](#j81-riglogic-and-dna-in-the-engine)); its wrinkle regions added to what
     `ShapeWeightsComponent` sets, whose shapes override all.
-  - *Named* by a scene entity's `control`; reloaded with its file, the control built again and its
-    first choice cut. A rule's clip the rig lacks plays as the rest.
+  - *Named* by a scene entity's `control`; reloaded with its file, or given another, the control
+    is built again and its first choice cuts. A rule's clip the rig lacks plays as the rest.
   - *Set* from code, from the console (`tag <entity> <tag> [off]`) and by a sequence's tag track
     (`tags: [{role, tag, start, end}]`), held while the sequence's time is in the span and held again
     each frame, so a player removed by anything lets its tags go on the next update; and by a model's

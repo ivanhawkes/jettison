@@ -89,6 +89,8 @@ rest of the run.
 
 ### 5. [bug] [medium] Switching control files can leave the old rules playing
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/animation/src/Playback.cpp:509-526` and `:544-553` (`RunControl`),
   `source/engine/scene/src/SceneSystems.cpp:510-521` (file selection),
   `source/engine/resource/src/ResourceManager.cpp:373` and `:533-536` (per-resource revision).

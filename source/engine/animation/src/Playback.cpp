@@ -557,9 +557,10 @@ void RunControl(
     const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
     AnimationControlComponent &control, float frameTime)
 {
-	if (revision != control.revision || control.layers.size() != file.layers.size() ||
-	    control.shapes.size() != file.shapes.size())
+	if (control.file != control.builtFile || revision != control.revision ||
+	    control.layers.size() != file.layers.size() || control.shapes.size() != file.shapes.size())
 	{
+		control.builtFile = control.file;
 		control.revision = revision;
 		control.started = false;
 		control.layers.assign(file.layers.size(), {});

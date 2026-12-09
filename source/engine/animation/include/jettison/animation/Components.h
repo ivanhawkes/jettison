@@ -200,12 +200,13 @@ struct ControlShape
 
 // The control file that chooses what an entity plays by its tags (Animation::ControlFile): its
 // virtual path, which the scene file holds, and the rest the frame loop's, not written to the scene
-// file: the file's revision it was built for, whether it has chosen since, as its first choice cuts
-// rather than fades, its layers, laid over the entity's player and under the game's
+// file: the path and revision of the file it was built for, whether it has chosen since, as its first
+// choice cuts rather than fades, its layers, laid over the entity's player and under the game's
 // AnimationLayersComponent, and its shapes, the game's ShapeWeightsComponent over them.
 struct AnimationControlComponent
 {
 	std::string file;
+	std::string builtFile;
 	std::uint32_t revision{0};
 	bool started{false};
 	std::vector<ControlLayer> layers;
