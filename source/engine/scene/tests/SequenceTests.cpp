@@ -107,11 +107,10 @@ TEST_CASE("Sequence: a file's shots, roles and timeline are read as written")
 	CHECK(sequence.shots[1].easing == Math::Easing::InOutCubic);
 	CHECK(sequence.shots[1].fovFrom == 0.0f);
 
-	// The events in time order, on a timeline as long as the sequence.
-	REQUIRE(sequence.timeline.events.size() == 2);
-	CHECK(sequence.timeline.events[0].name == "early");
-	CHECK(sequence.timeline.events[1].name == "cut");
-	CHECK(sequence.timeline.duration == 5.0f);
+	// The events in time order.
+	REQUIRE(sequence.events.size() == 2);
+	CHECK(sequence.events[0].name == "early");
+	CHECK(sequence.events[1].name == "cut");
 
 	// The tag track's role is one the shots name.
 	REQUIRE(sequence.tags.size() == 1);
@@ -688,6 +687,47 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		system.Update(registry, 0.1, &events);
 		CHECK_FALSE(registry.all_of<SequencePlayerComponent>(camera));
 		CHECK(registry.get<CameraPoseComponent>(camera).position == game.position);
+	}
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE(
+    "Sequence: a player ends at its end whether its length rounds up or down, its ends heard once")
+{
+	const std::filesystem::path root =
+	    std::filesystem::temp_directory_path() / ("jettison-sequence-ends-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "cinematics");
+
+	// 1.3 s is a little under as a float, and 1.1 s a little over.
+	for (const std::string duration : {"1.3", "1.1"})
+	{
+		CAPTURE(duration);
+		const std::string path = "cinematics/ends-" + duration + ".sequence.yaml";
+		std::ofstream{root / path} << OneShot("duration: " + duration + "\n    rail: [[0, 0, 0]]") +
+		                                  "events:\n  - {time: 0, name: start}\n  - {time: " +
+		                                  duration + ", name: end}\n";
+		Vfs::FileSystem files;
+		files.AddMount({"base", root});
+		Jobs::IoWorker worker;
+		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+		RegisterSequenceLoader(resources);
+
+		entt::registry registry;
+		const entt::entity camera = registry.create();
+		registry.emplace<CameraComponent>(camera);
+		registry.emplace<SequencePlayerComponent>(camera).file = path;
+		SequenceSystem system{resources};
+		std::vector<SequenceEventFired> events;
+		system.Update(registry, 0.1, &events);
+		worker.WaitIdle();
+		resources.Update();
+		for (int frame = 0; frame < 40 && registry.all_of<SequencePlayerComponent>(camera); ++frame)
+			system.Update(registry, 0.1, &events);
+		CHECK_FALSE(registry.all_of<SequencePlayerComponent>(camera));
+		REQUIRE(events.size() == 2);
+		CHECK(events[0].name == "start");
+		CHECK(events[1].name == "end");
 	}
 	std::filesystem::remove_all(root);
 }

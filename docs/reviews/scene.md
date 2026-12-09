@@ -9,6 +9,8 @@ first, because a valid shot duration can keep the player running after its end c
 
 ### 1. [bug] [high] Ordinary decimal durations can leave a cinematic playing forever
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/scene/src/Sequence.cpp:429` and `:463`, `ReadSequence`;
   `source/engine/scene/src/SceneSystems.cpp:803` and `:833`, `SequenceSystem::Update`.
 - **Now:** The loader sums shot durations in double precision. Playback advances through a float clip

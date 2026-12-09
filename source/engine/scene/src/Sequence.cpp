@@ -460,19 +460,17 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 			Refuse(name, "its fade has an amount other than from 0 to 1");
 		sequence.fade.push_back({fade.time, fade.amount});
 	}
-	sequence.timeline.name = std::string{name};
-	sequence.timeline.duration = static_cast<float>(sequence.duration);
 	for (const EventRecord &event : record.events)
 	{
 		if (event.name.empty())
 			Refuse(name, "it has an event of no name");
 		if (!std::isfinite(event.time) || event.time < 0.0 || event.time > sequence.duration)
 			Refuse(name, std::format("its event '{}' is not within it", event.name));
-		sequence.timeline.events.push_back({static_cast<float>(event.time), event.name});
+		sequence.events.push_back({event.time, event.name});
 	}
 
 	// In time order, which playback crosses them in; events at one time keep the file's order.
-	std::ranges::stable_sort(sequence.timeline.events, {}, &Animation::ClipEvent::time);
+	std::ranges::stable_sort(sequence.events, {}, &SequenceEvent::time);
 	for (const TagRecord &tag : record.tags)
 	{
 		if (tag.role.empty() || !Animation::IsTag(tag.tag))

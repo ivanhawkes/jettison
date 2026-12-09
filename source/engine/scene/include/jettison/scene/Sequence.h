@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-#include <jettison/animation/Clip.h>
 #include <jettison/math/Easing.h>
 #include <jettison/scene/CameraRigs.h>
 
@@ -136,6 +135,13 @@ struct SequenceTag
 	double end{0.0};
 };
 
+// A name for the game, heard as playback reaches its time, in seconds.
+struct SequenceEvent
+{
+	double time{0.0};
+	std::string name;
+};
+
 struct Sequence
 {
 	// Every role the shots and the tag tracks name, in the order first named.
@@ -151,9 +157,8 @@ struct Sequence
 	glm::vec3 fadeColor{0.0f};
 	std::vector<SequenceFadeKey> fade;
 
-	// The events, as a clip of no tracks, so playback crosses them as it crosses a clip's
-	// (Animation::AdvanceClip). Its duration is the sequence's.
-	Animation::Clip timeline;
+	// The events in time order, crossed as playback reaches them (SequenceSystem).
+	std::vector<SequenceEvent> events;
 	std::vector<SequenceTag> tags;
 };
 

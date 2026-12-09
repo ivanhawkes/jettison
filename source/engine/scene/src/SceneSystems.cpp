@@ -799,15 +799,19 @@ void SequenceSystem::Update(
 		if (const auto *pose = registry.try_get<CameraPoseComponent>(camera))
 			game = {pose->position, pose->orientation};
 
-		// Its first frame shows where it starts, set or not; its time runs from the next.
-		std::vector<std::size_t> crossed;
-		player.time = Animation::AdvanceClip(
-		    sequence.timeline, static_cast<float>(player.time),
-		    player.started ? static_cast<float>(frameTime) : 0.0f, false, crossed);
+		// Its first frame shows where it starts, set or not; its time runs from the next. Each event
+		// is heard as the time moves on from it, and those at the end as the end is reached, as a
+		// clip's are (Animation::AdvanceClip): in double precision, the duration's own, so the end
+		// is reached.
+		const double from = std::clamp(player.time, 0.0, sequence.duration);
+		player.time = player.started ? std::min(from + frameTime, sequence.duration) : from;
 		player.started = true;
-		if (pEvents != nullptr)
-			for (const std::size_t event : crossed)
-				pEvents->push_back({camera, sequence.timeline.events[event].name});
+		if (pEvents != nullptr && player.time != from)
+			for (auto event = std::ranges::lower_bound(sequence.events, from, {}, &SequenceEvent::time);
+			     event != sequence.events.end() &&
+			     (event->time < player.time || player.time == sequence.duration);
+			     ++event)
+				pEvents->push_back({camera, event->name});
 
 		const SequenceView view =
 		    SampleSequence(sequence, player.time, frames, game, own.verticalFovDegrees);

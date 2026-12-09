@@ -315,8 +315,9 @@ default 1, refused without a table or out of range) is blended in over the scene
 ([blending two grades](rendering-effects.md#colour-grading)). The fade is an amount keyed by time,
 linear between keys and held past them, in the sequence's `fadeColor`.
 
-**Events.** A sequence's events sit on a clip with no tracks (`Sequence::timeline`), so they are
-crossed exactly as a clip's are. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
+**Events.** A sequence's events (`Sequence::events`) are crossed by the rules a clip's are: one is
+heard as the time moves on from it, and those at the end as the end is reached, each once. The clock
+is the sequence's own, in double precision, so a duration that is not a float's still ends. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
 the camera that played them. The shell plays the sounds an event sound under `defs/sounds/` names
 for one with `sequence:`, flat ([event sounds](audio.md#event-sounds)).
 
