@@ -1,201 +1,140 @@
 # Review: platform
 
-Reviewed at `cd608f24`, 2026-12-08, by Fable at high effort.
+Reviewed at `09e287c9`, 2026-12-10, by Sol at high effort.
 
-Paths, the CPU guard and the watcher's ordinary path are sound, and the crash handler does what its header
-says while every step inside it works. It is weakest where a crash handler has to be strongest: a report is
-written in an order that lets one failed step take the whole of it. The one thing most worth doing is to put
-what cannot fail on the disk first.
+Paths and the CPU guard work through their normal entry points, and the crash handler now saves the
+head and log tail before unwinding. The most valuable remaining change is to make stderr independent
+of the crash file, so losing the log reader cannot cut the report short.
 
 ## Findings
 
-### 1. [resilience] [high] A step that fails inside the handler takes the report with it
+### 8. [resilience] [high] A closed stderr pipe cuts the crash report short and replaces its signal
 
-**Fixed 2026-12-09.**
+- **Where:** `source/engine/platform/src/Crash.cpp:122-133` (`WriteAll`), `:205-219`
+  (`Writer::Flush` and `Echo`), `:730-763` (`WriteReport`) and `:849-854` (`OnSignal`).
+- **Now:** When a game's stderr is piped to a log reader that has exited, echoing the head raises
+  SIGPIPE before the handler writes the log tail or walks the stack. The crash file stops at the
+  instruction address, and the process dies by SIGPIPE instead of re-raising the original signal.
+  This breaks the crash status promised by `docs/runtime.md:252-253`.
+- **Better:** Write the file's head, tail and raw frames before mirroring the head and frames to
+  stderr. Ignore SIGPIPE once the reporting thread owns the crash, so a lost pipe becomes an output
+  error. Keep stderr as the fallback when the file cannot be opened. In the child test, close the
+  pipe's reader after logging and check the tail, the raw frames and the original signal.
+- **Checked:** `build/reviews/modules/platform/review_recovery.cpp` logged a line, redirected stderr
+  to a pipe whose reader had closed, then raised SIGABRT. The child died by SIGPIPE and the file
+  contained the head alone.
+- **Effort:** small, in the writer, signal handler and crash tests.
 
-- **Where:** `source/engine/platform/src/Crash.cpp:703-820`, `WriteReport`; the buffer at `:224`; the read at
-  `:464-480`, `ReadMapping`; the promise in `include/jettison/platform/Crash.h:23-25` and
-  `docs/decisions.md:1091-1094`.
-- **Now:** The head goes into the writer's 1 KiB buffer (`:724-743`) and is still there when the stack is
-  walked (`:749`) and the mappings read (`:768`); the log's tail, where an assertion's text and an uncaught
-  exception's message are, is written last (`:803-810`), after the symboliser. Three steps before it can fail:
-  - `backtrace` walks the stack that crashed. Where a frame pointer has been written over, it reads through
-    it and faults; SIGSEGV is blocked in its own handler, so the kernel ends the process there. The report is
-    an empty file and stderr has nothing, and the next start names the empty file as a crash's report.
-  - `ReadMapping` reads two bytes of ELF header from every readable file mapping at offset 0, a module of the
-    stack or not: a font, a shared-memory file, a driver's device. One that cannot be read ends the same way.
-  - The symboliser is another program. If it does not finish, SIGALRM ends the process at 30 s with the tail
-    unwritten, a status that is not the crash's, and the child left running. The header and the decision
-    both say the rest is written before it starts; the tail is not.
-- **Better:** Write in the order of what can fail. The head, with the instruction's address from the context
-  (it is frame 0, known without a walk), then `Flush`. Then the log's tail, to the file. Then the walk, the
-  modules and the frames; then `fsync`; the symboliser last, as the decision has it. The ELF type is read
-  when a frame first lands in a file (`FindModule`'s new-module branch, `:431-439`), not for every mapping.
-  The layout in `docs/runtime.md:259-279` moves its tail up; `scripts/symbolise-crash.sh` matches lines, not
-  their order. If the tail must stay last for the reader, the other way is `SA_NODEFER` and a
-  `sigsetjmp` around each of the two steps, so a fault abandons the step and not the report; it is more
-  code for the same result.
-- **Checked:** `build/reviews/modules/platform/crash_probe.cpp` against the built library, run by
-  `run_crash.sh`. A plain null write: 1,294 bytes, head, 5 frames and tail. `smash` (rbp set to 0x1000,
-  then the same write) and `overrun` (24 bytes into a 16-byte local, built `-O0` without the stack
-  protector): a report of 0 bytes, nothing of the handler's on stderr. `short-map` (a file mapped past its
-  end, then the null write): 0 bytes, and the process ended by SIGBUS, not SIGSEGV. `hang` (a symboliser
-  that sleeps): ended by SIGALRM at 30.0 s, the report with its frames and no tail, the child still running.
-- **Effort:** small: `WriteReport` and `ReadMapping`, a case in `CrashTests.cpp` for each of the three,
-  the layout in `docs/runtime.md`.
+### 5. [bug] [medium] The watcher keeps reporting directories that have left the source tree
 
-### 2. [bug] [medium] The named frames are grouped by module, so the stack does not read in order
+- **Where:** `source/engine/platform/src/DirectoryWatcher.cpp:23-24` (`kEvents`), `:111-136`
+  (`State::Take`) and `:179-185` (`Wait`); `source/tools/cook/Watch.cpp:35-39` and `:62-83`.
+- **Now:** After overflow, rescanning adds watches to the existing set. A directory moved out while
+  its departure was lost still reports under its old name. Replacing the watched root also leaves
+  the old inode watched, with edits in the replacement ignored. The cook can stay idle on new
+  assets, or cook in response to edits in the displaced tree. It also filters out the root event
+  as hidden, though an overflow can leave only the root to signal that a visible file was deleted.
+- **Better:** On overflow, discard the rest of the old queue, start a fresh inotify instance and
+  rescan. Make the root event request a full cook even when the rescan finds an empty tree. Request
+  root move and delete events and report a lost root with an error naming the path, so the cook
+  can stop and say why. Test both overflow and replacement.
+- **Checked:** Rebuilt `build/reviews/modules/platform/watch_probe.cpp`. With a queue of 16,384,
+  the rescan found a new directory but still reported edits from one moved out, at its old path.
+  `review_recovery.cpp` replaced the root and saw zero events for the replacement and two for an
+  edit under the old root, both reported as paths under the replacement. Read the cook's root filter
+  against `source/tools/cook/CookTree.cpp:1518-1522` (`IsHidden`).
+- **Effort:** medium, in the watcher, its contract and tests, and the cook's change filter.
 
-- **Where:** `source/engine/platform/src/Crash.cpp:797-799` and `Symbolise`, `:549-600`.
-- **Now:** The symboliser runs once a module, over all of that module's frames, and its lines carry an
-  address less one and no frame number. A report the shell left on 2026-12-06 lists frames #00 to #10 as
-  libc, the shell, libc, the shell; its named section reads `Destroy`, `Shutdown`, `~Application`,
-  `RunRenderApplication`, `main`, `_start`, then `__pthread_kill_implementation`, `raise`,
-  `abort`, `__libc_start_call_main`. The part of the report a person reads first has to be put back in
-  order by matching offsets against the list above it.
-- **Better:** Walk the frames in order and run the symboliser once for each run of neighbouring frames in one
-  module, with a line from the handler before each (`#03 to #07:`). That report's two launches become
-  four. A launch of GNU's `addr2line`, the one found on PATH, takes 2.7 s on the debug shell and 1.3 s on
-  the release one; LLVM's takes 0.14 s and 0.10 s and is on the same PATH, so look for
-  `llvm-addr2line` first.
-- **Checked:** the report named, and `run_crash.sh plain <addr2line>`: frames #00, #01, #04 named, then #02
-  and #03. The times are eight addresses to each tool over `build/clang-debug`'s and `clang-release`'s
-  `render_test`. The 29 reports in the shell's state directory each took 1 to 2 s to write.
-- **Effort:** small: the loop at `:797`, `Symbolise`'s arguments, `FindOnPath`'s caller at `:901`, and
-  a check of the order in `CrashTests.cpp`.
+### 3. [resilience] [medium] A crash directory that cannot be made stops the game at start-up
 
-### 3. [resilience] [medium] A crash directory that cannot be made leaves no handler and stops the shell
+- **Where:** `source/engine/platform/src/Crash.cpp:884-893` (`InstallCrashHandler`),
+  `source/engine/app/src/Application.cpp:1234-1256` (`InitUser`) and
+  `source/engine/platform/tests/CrashTests.cpp:316-320`.
+- **Now:** The shell catches a failure to create the state directory so it can play on, then
+  installs the crash handler on a child of that directory. Installation throws for the same failure
+  and ends the run. The handler already has a stderr path when a report file cannot be opened.
+- **Better:** Decide whether the shell should use an explicit best-effort installation that warns
+  and reports to stderr when crash storage is unavailable, or warn and continue with no handler.
+  The strict installation contract has a test and can still serve callers that need it. Manifest's
+  server makes its crash directory before installing at `../manifest/source/apps/manifest/main.cpp:321-328`.
+- **Checked:** The refusal test passed. With writable data and config directories beside a read-only
+  state directory, `render_test --offscreen --user-dir` exited 1 while making `state/crashes`.
+- **Effort:** small for a catch in the shell, or medium for a stderr-only installation and its tests.
 
-- **Where:** `source/engine/platform/src/Crash.cpp:882-889`, `InstallCrashHandler`; its contract,
-  `Crash.h:52-55`; the shell, `source/engine/app/src/Application.cpp:1232-1250`.
-- **Now:** Installing throws when the directory cannot be made. The shell catches the same failure for the
-  state directory three lines above, saying "a read-only one is no reason to refuse to play", then installs
-  with no catch, so the run ends there. Yet the handler copes with having no file: `:814-819` writes the
-  head and the frames to stderr and says the report could not be written. All that the refusal buys is a
-  process with no handler at all.
-- **Better:** The developer's choice, since the refusal was made on purpose (the suite's last case, and the
-  commit of 2026-11-29 that keeps it under the sanitiser). I would have `InstallCrashHandler` install
-  whatever becomes of the directory, and log at Warning that reports will go to stderr alone; the log's tail
-  then goes to stderr too, since nothing else will keep it. Manifest's server makes its directory itself
-  before it installs (`source/apps/manifest/main.cpp:311`) and loses nothing. The smaller change is a catch
-  in the shell, which plays on without a handler.
-- **Checked:** `render_test --offscreen --user-dir <a directory of mode 555>` printed "Crash handler:
-  .../state could not be made: Permission denied" and exited with status 1, before anything was drawn.
-- **Effort:** small: `InstallCrashHandler`, `Crash.h`, the last case of `CrashTests.cpp`, and the
-  paragraph at `docs/runtime.md:255-257`.
+### 4. [simplify] [medium] Topology discovery checks relationships the worker pool never uses
 
-### 4. [simplify] [medium] `ReadProcessors` cross-examines the kernel, at four times the code of reading it
+- **Where:** `source/engine/platform/src/Cores.cpp:135-298` (`Agree`, `Caches`, `LastLevel` and
+  `ReadProcessors`) and `source/engine/platform/tests/CoresTests.cpp:28-62` and `:182-405`.
+- **Now:** The pool needs a sibling group and a last-level cache group per allowed processor. The
+  reader also compares every instruction and lower-level cache across processors and siblings.
+  A disagreement disables placement altogether. The extra rules take most of the reader and
+  about half its suite, including a replacement for libc's `readdir`. Placement and the default
+  worker count are the only uses (`source/engine/jobs/src/WorkerPool.cpp:310-327` and `:378-387`).
+- **Better:** Keep validating the fields used to identify siblings and select the highest data or
+  unified cache. Compare, at most, the groups used for placement and let unreadable required
+  fields fall back as today. Move `Processor`, `OrderCores`, `LowestInList` and `ReadProcessors`
+  from the public header to a private header for the tests. Keep the placement policy in
+  `docs/decisions.md:1076-1090`. Dropping the checks would take back choices made in the J75 reviews.
+- **Checked:** Read the discovery and placement together. Jettison and Manifest have no production
+  calls to the four test seams. The pool takes pin targets only from the affinity mask and tolerates
+  refused pins at `source/engine/jobs/src/WorkerPool.cpp:216-222`.
+- **Effort:** medium, in topology discovery, the platform header and its tests.
 
-- **Where:** `source/engine/platform/src/Cores.cpp:135-298` (`Listed`, `Agree`, `Caches`, `LastLevel`,
-  `ReadProcessors`); `include/jettison/platform/Cores.h:16-45`; `tests/CoresTests.cpp:28-62` and
-  `:182-405`.
-- **Now:** What the pool needs is a core and a last-level cache for each processor of the affinity mask. The
-  code reads every cache of every processor and refuses the lot unless all of it agrees: siblings with each
-  other, each level and type across the processors, a core's two threads cache by cache, a data cache with a
-  unified one. These came from the four review rounds of J75, each asking what a sysfs that contradicts
-  itself would do. But sysfs is the kernel's account of its own machine, and what rides on it is only where
-  workers sit: a pin's target is always a processor of the mask (`OrderCores`), and a refused pin is
-  tolerated (`jobs/src/WorkerPool.cpp:222`). Believing a wrong description costs speed, never correctness.
-  The suite follows: 220 lines of contradictions, and a `readdir` of its own in front of the C library's
-  to fail a listing part-way and to reorder it. And `Processor`, `OrderCores`, `LowestInList` and
-  `ReadProcessors` are in the public header for the suite alone; jobs calls `CoresByCache`,
-  `CurrentProcessor` and `PinThread`.
-- **Better:** Read what is needed, and still pin nothing when it cannot be read:
+### 2. [bug] [medium] The named frames break the order of the call stack
 
-  ```cpp
-  for (const unsigned id : ids)
-  {
-  	const std::optional<unsigned> core = Lowest(base / "topology" / "thread_siblings_list", id);
-  	if (!core)
-  		return {};
-  	unsigned cache = *core; // no cache directory: a cache of its own
-  	unsigned top = 0;
-  	// each index*: its level, type and shared_cpu_list, malformed returning {};
-  	// a data or unified cache of a level above top becomes the cache
-  	processors.push_back({id, *core, cache});
-  }
-  ```
+- **Where:** `source/engine/platform/src/Crash.cpp:555-586` (`Symbolise`) and `:813-821`
+  (`WriteReport`).
+- **Now:** Each child gets all the frames in one module. Its output carries an adjusted address but
+  no frame number. A stack that crosses from the executable to libc and back is printed out of
+  order, so identifying the chain of calls means matching the addresses to the raw list.
+- **Better:** Keep symbolisation in a child after the raw report. Pass each consecutive run of
+  frames from one module to the symboliser and label it with its frame numbers. Check startup cost
+  before changing the default tool, since GNU addr2line reparses debug data on each launch.
+- **Checked:** `build/reviews/modules/platform/named-report.txt` names raw frames in order
+  #00, #01, #04, #02, #03. `scripts/symbolise-crash.sh:26-45` already prints frame numbers in order
+  in the offline path.
+- **Effort:** small, in the symboliser loop and a test crossing a shared-library boundary.
 
-  About 40 lines for 160. The suite keeps the list parser, the shared second level at any index, the absent
-  cache directory, a malformed attribute, and the ordering; the interposed `readdir` goes. The four
-  seams move to a private `src/CoresSeams.h`, as `jobs/src/WorkerPoolSeams.h` is, and the public header
-  is three functions. The developer's decision: it takes back answers given to a review five days ago.
-- **Checked:** read; `rg` for the four names over `source` and `../manifest` finds platform and its suite
-  only. The pinning rules of `docs/decisions.md:1073-1085` do not rest on the cross-checks. Not rewritten:
-  the count of lines is from the sketch.
-- **Effort:** medium: `Cores.cpp`, `Cores.h`, about half of `CoresTests.cpp`, and `Cores.h`'s long
-  comment.
+### 6. [structure] [medium] The suite tests a copy of the CPU guard and the crash API carries unused teardown
 
-### 5. [bug] [medium] After an overflow the watcher still watches a directory that has left the tree
+- **Where:** `source/engine/platform/src/Cpu.cpp:35-52` and `:74-94` (`GuardCpuBaseline` and
+  `CheckCpuBaseline`), and `source/engine/platform/src/Crash.cpp:1015-1025`
+  (`UninstallCrashHandler`).
+- **Now:** The CPU tests assert the rejection text from the string-building copy of the guard.
+  They can pass even when the early-start path formats or reports missing features incorrectly.
+  The crash uninstall function and its saved signal and terminate state have no callers.
+- **Better:** Give the guard a private helper taking `CpuFeatures` and an output descriptor and
+  returning whether the baseline is met. Test that helper with a pipe and keep its early-start rules
+  around calls into other translation units. Remove the diagnostic copies and unused crash teardown.
+- **Checked:** Read `source/engine/platform/tests/CpuTests.cpp:16-58` and the actual preinit path.
+  Jettison and Manifest use neither diagnostic CPU entry point nor `UninstallCrashHandler`.
+- **Effort:** small, in the CPU implementation and tests, crash install and public headers.
 
-- **Where:** `source/engine/platform/src/DirectoryWatcher.cpp:113-118`, `State::Take`; the contract,
-  `DirectoryWatcher.h:13-16`.
-- **Now:** On `IN_Q_OVERFLOW` the root is reported and the tree watched again, over the watches already
-  held. A directory moved out while events were being lost keeps its watch and its old path, since its
-  `IN_MOVED_FROM` was among the lost: what is then written in it, outside the tree, is reported as a path
-  inside the tree that no longer exists. The cook does not read the watcher while it cooks
-  (`tools/cook/Watch.cpp:62-83`), so a long cook is when the queue fills. No case of the suite overflows it.
-- **Better:** Start again on an overflow: `inotify_rm_watch` each watch held, clear `directories`, then
-  `Watch(root, changed)`, which reports everything in the tree as it already does. A case that makes 20,000
-  files without waiting, then checks the root is reported, a directory made meanwhile is watched and one
-  moved out meanwhile is not.
-- **Checked:** `build/reviews/modules/platform/watch_probe.cpp`, with the queue at its default of 16,384:
-  the root was reported with 20,003 distinct paths, a file in the directory made during the overflow was
-  reported, and so was `outside.txt` in the directory moved out, as `tree/leaves/outside.txt`.
-- **Effort:** small: four lines in `Take` and the case, about half a second of the suite.
+### 7. [docs] [medium] The runtime limits still list implemented crash diagnostics as open work
 
-### 6. [structure] [medium] A public function has no caller, and the suite tests a copy of the CPU guard
-
-- **Where:** `UninstallCrashHandler`, `Crash.h:58-59` and `Crash.cpp:1011-1022`, with `g_previous` and
-  `g_previousTerminate` (`:70-71`); `CheckCpuBaseline`, `Cpu.h:33-37` and `Cpu.cpp:74-94`.
-- **Now:** Nothing calls `UninstallCrashHandler`, the suite included, so it has never run; the two globals
-  are kept for it. `CheckCpuBaseline` is called by the suite alone, and is a second writing, with
-  `std::string`, of the loop the guard runs (`GuardCpuBaseline`, `:35-52`). `CpuTests.cpp` checks that
-  copy's message; the guard's own loop and text are run by no test, and cannot be on a machine that meets
-  the baseline.
-- **Better:** Delete `UninstallCrashHandler` and its two globals. Split the guard's loop into a function of
-  a `CpuFeatures` and a descriptor that writes the message and says whether anything was missing; the guard
-  calls it with the machine's features and stderr, the suite with made-up features and a pipe. Both
-  `CheckCpuBaseline`s go, and the text a player would see is the text tested.
-- **Checked:** `rg` over `source`, `docs` and `../manifest/source`: `UninstallCrashHandler` appears in
-  its header and its source only; `CheckCpuBaseline` and `DetectCpuFeatures` outside platform nowhere.
-- **Effort:** small: `Crash.h`, `Crash.cpp`, `Cpu.h`, `Cpu.cpp`, `CpuTests.cpp`, and the last paragraph
-  of the CPU check in `docs/runtime.md:213-214`. The new function stays within the guard's rule: no inline
-  function, no template.
-
-### 7. [docs] [medium] The runtime document lists as open what is built, and leaves out the cores
-
-- **Where:** `docs/runtime.md:476-477`, `:495`; `include/jettison/platform/Crash.h:34-35`;
-  `docs/architecture.md:176-228`.
-- **Now:** The limits say "another thread's stack overflow goes unreported, and reports carry no build IDs";
-  both were built on 2026-11-27 (`ThreadCrashStack`, `WriteBuildId`), and the same document describes them
-  at `:283-288`. The source table names four of platform's five headers, without `Cores.h`. `Crash.h`
-  says nothing is installed "under the address sanitiser"; the thread sanitiser is the same
-  (`Crash.cpp:48-58`). The module graph has no edge from physics to platform, which physics names
-  (`physics/CMakeLists.txt:8`) for Jolt's threads' crash stacks.
-- **Better:** The limits keep what J11 still holds (reports sent nowhere, no minidump); the table gains
-  `Cores.h`; the header says "a sanitiser"; the graph gains `physics --> platform`.
-- **Checked:** read each against the code.
-- **Effort:** small: four edits, with finding 1's change to the same document.
+- **Where:** `docs/runtime.md:481-482` and `:500`, `docs/decisions.md:1103-1106`,
+  `docs/architecture.md:198-199` and `source/engine/platform/include/jettison/platform/Crash.h:35-36`.
+- **Now:** The limits and ledger place build IDs in future work, and the limits leave out the
+  worker stacks described earlier in the runtime document. A reader cannot tell which crash data
+  is available today. The module table omits `Cores.h`, the graph omits physics' platform dependency
+  and the crash header names ASan where the same contract also covers TSan.
+- **Better:** Keep upload and possible minidumps as open work. Say which threads have crash stacks
+  and that reports carry build IDs. Include `Cores.h`, the missing graph edge and both sanitisers.
+- **Checked:** The report includes executable and libc build IDs. Read
+  `source/engine/platform/src/Crash.cpp:48-58` and `:954-973`,
+  `source/engine/physics/src/PhysicsWorld.cpp:777`, and `source/engine/physics/CMakeLists.txt:8`.
+- **Effort:** small, in the runtime document, decision ledger, module graph and crash header.
 
 ## Looked at and sound
 
-- **The suite** builds and passes (`ctest -R '^platform$'`, 1.62 s).
-- **The handler otherwise.** The main thread's own overflow is reported (`run_crash.sh main-overflow`: head,
-  61 frames and tail), which the suite checks only for another thread. A second thread's signal waits for
-  the first's report, and a fault of another kind inside the handler falls to the default action. The signal
-  raised again under its default leaves the status a crash would have had. The `vfork` child touches only
-  its descriptors before it execs. `TakeNewCrashReports` names each report once. The 29 reports the shell
-  has left on this machine are each whole; nothing prunes them, at 8 KiB each.
-- **The CPU guard.** `render_test` carries `JettisonCpuGuard` and a `.preinit_array`; `Cpu.cpp`'s
-  command has the five negations last and no flag that adds an instruction set, and its object has no
-  instruction beyond the baseline.
-- **The watcher's ordinary path.** A directory renamed within the tree gets a new watch under its new path,
-  and the old one's `IN_IGNORED` finds nothing to remove; one deleted is dropped by its `IN_IGNORED`; a
-  directory gone before it is reached is passed over. An overflow recovers what it should, apart from
-  finding 5. The cook treats the root's own report as hidden (`IsHidden(".")`), which is harmless while the
-  tree's entries come with it; that is the cook's to look at.
-- **Paths** against the XDG specification's rules for empty and relative variables, and the one-component
-  name. **`OrderCores`**, **`LowestInList`** and **`PinThread`** do what their comments say.
-- **Core's finding 1** (a log call that throws) reaches `OnTerminate` here (`Crash.cpp:856-876`); it is
-  recorded there and fixed there.
+- The locked `clang-debug` build passed. The locked platform suite passed 30 cases and 196 assertions
+  in 2.01 s.
+- The previous unwinding and mapping finding is fixed. A damaged frame left the head and tail with
+  zero frames. A short file mapping left both and five frames. A main-thread stack overflow left
+  both and 61 frames. Raw frames and the log tail are flushed before the symboliser starts.
+- The linked tests carry `JettisonCpuGuard` in `.preinit_array`. The active CPU compilation uses the
+  baseline flags. Core ordering keeps its choices inside the affinity mask and preserves the caller's
+  core at the front.
+- Checked XDG fallbacks and single-directory lookups against the shell and Manifest consumers.
+  The ordinary recursive watch tests cover atomic editor saves, directory moves and nested symlinks.
+  The log-tail race affecting crash reports is tracked in `docs/reviews/core.md` finding 4.

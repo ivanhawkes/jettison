@@ -1,111 +1,108 @@
 # Review: core
 
-Reviewed at `a7ac065d`, 2026-12-08, by Fable at high effort.
+Reviewed at `09e287c9`, 2026-12-10, by Sol at high effort.
 
-The module is in good order: the durable writes, the lock, the assertions and the hashes do what their headers
-say, and the suite fails each system call under a write in turn. The one thing most worth doing is to stop a
-log call throwing: today a log file that cannot be written ends the run, or hangs it, from whichever line logs
-next.
+Core is in good order, and a failed file sink or callback no longer interrupts message delivery. The most
+valuable change is to make the crash tail safe to read while another thread is logging. The current reader
+can put later lines into an earlier snapshot.
 
 ## Findings
 
-### 1. [resilience] [high] A log call throws when its file cannot be written, and its callers do not expect it
+### 4. [bug] [high] The crash tail can race with logging and mix old and new lines
 
-**Fixed 2026-12-09.**
+- **Where:** `source/engine/core/src/Log.cpp:115-144` (`Tail`), `:156-171` (`State` and `GetState`),
+  and `:309-332` (`LogTail` and `WriteLogTail`). The crash handler reads it at
+  `source/engine/platform/src/Crash.cpp:752-757`.
+- **Now:** The atomic count publishes bytes already written, but the next append can overwrite the same
+  plain bytes while a reader scans or copies them. After the ring wraps, a crash on one thread can read an
+  older count and then get a mixture of old and new lines from another thread. The scan and the string copy
+  also race on ordinary C++ objects. Before logging is initialised, the signal path can enter `GetState`'s
+  static initialisation and allocate sinks and formatters. The shell installs its handler before setting up
+  the log file (`source/engine/app/src/Application.cpp:1248-1262`).
+- **Better:** Give the tail constant-initialised storage independent of the sinks. Store bytes or chunks
+  with their sequence positions in lock-free atomics. Copy from one published range into bounded scratch
+  storage, check that the positions still match, and emit complete lines from the copy. Skip overwritten
+  data and bound the work so a signal that stopped the writer can still get a report. Update
+  `docs/runtime.md:89-92`, which currently promises whole data on the strength of the count alone.
+- **Checked:** `build/reviews/modules/core/tail_overlap.cpp` stalled `WriteLogTail` on a 4 KiB pipe after
+  it selected its range, then wrapped the ring again with ordinary log lines. The 65,268 bytes it returned
+  contained lines from both before and after it selected the range. The current test at
+  `source/engine/core/tests/LogTests.cpp:229-269` reads only after all logging stops.
+- **Effort:** medium, in `Log.cpp`, the tail tests and the runtime contract.
 
-- **Where:** `source/engine/core/src/Log.cpp:193-204`, `LogMessage`; the contract in
-  `source/engine/core/include/jettison/core/Log.h:71-89` and `:118-121`.
-- **Now:** `LogMessage` calls spdlog's sinks itself, so nothing stands where `spdlog::logger` catches a
-  sink's failure (spdlog's `logger-inl.h:138-151`). The file sink throws `spdlog_ex` when `fwrite` or
-  `fflush` fails (`details/file_helper-inl.h:72`, `:103`): a full disk, a quota, a state directory gone
-  read-only. A callback that throws leaves the same way. The exception comes out of `Core::Log` into whoever
-  logged, and the loop it left never reaches the tail or the callbacks, so the crash report and the console
-  miss the line too. What follows depends on who logged:
-  - In the frame loop it reaches the shell's one catch (`app/src/RenderApplication.cpp:32`) and the run ends,
-    at the first Info line after stdio's 4 KiB buffer fills.
-  - A handler that logs what it caught throws again from inside the handler
-    (`script/src/ScriptHost.cpp:1223-1225`, and every `catch` of that shape).
-  - `script/src/ScriptHost.cpp:600` logs from under WAMR's C frames and `physics/src/JoltRuntime.cpp:32`
-    from under Jolt's. Audio alone guards its own (`audio/src/AudioSystem.cpp:199-215`, `LogInCallback`), and
-    tests the guard with a sink that throws (`audio/tests/AudioTests.cpp:828-851`).
-  - On a thread with no catch of ours, as Jolt's job threads are (`physics/src/PhysicsWorld.cpp:676`),
-    `std::terminate` runs with the stack not unwound and the log's lock still held, and Platform's terminate
-    handler logs first (`platform/src/Crash.cpp:860-873`): the process hangs, with no report.
-- **Better:** Make `LogMessage` `noexcept` and keep each failure where it happened. Append to the tail
-  first: it cannot fail, and it is what a crash report carries. Then each sink in its own `try`, then each
-  callback in its own. A file sink that fails is dropped and said once, at Warning, through what is left
-  ("the log file stopped taking writes: ..."), rather than failing at every line after; stderr's sink does not
-  throw (it ignores `fwrite`'s result, `sinks/ansicolor_sink-inl.h:116-123`), so it stays first, as
-  `ShutdownLogging` assumes. `Log.h` then promises that a log call does not throw for a sink or a callback,
-  and audio's guard is left guarding only the formatting. Two tests: `InitLogging(Severity::Trace,
-  "/dev/full")`, an Error line, and check that nothing is thrown, a callback heard it and the tail has it;
-  and a file read before `ShutdownLogging`, since the flush at Error is checked nowhere
-  (`tests/LogTests.cpp:160-174` reads the file only after the shutdown has flushed it).
-- **Checked:** `build/reviews/modules/core/log_full.cpp`, against the built library. With `/dev/full` as the
-  file, an Error line threw "Failed flush to file /dev/full: No space left on device", the callback heard
-  nothing and the tail did not have the line; Info lines of 200 bytes threw from the sixteenth; a callback's
-  exception came out of `Log`. `log_hang.cpp`: a `std::thread` logging that Error, under a terminate
-  handler that logs as `Crash.cpp`'s does, entered the handler and was still running 10 s later.
-- **Effort:** small: `Log.cpp`, the contract in `Log.h`, two tests, and the comment on audio's guard.
+### 5. [resilience] [medium] A save retry can succeed while its new directory still needs a flush
 
-### 2. [structure] [medium] Two of `Config`'s three layers are filled by nothing but its own tests
+- **Where:** `source/engine/core/src/File.cpp:212-240` (`CreateDirectoriesDurably`) and `:262-264`,
+  `:306-312` (`WriteDurably`). The shell reports success at
+  `source/engine/app/src/Application.cpp:2426-2439` after `source/engine/vfs/src/FileSystem.cpp:572-579`.
+- **Now:** If the parent flush fails after `mkdir`, the directory is left in place. A retry sees it and
+  skips that flush, then flushes the save and the directory holding it. The missing flush is one level
+  higher, where the new directory itself is named. A second writer can see the same gap while the first is
+  between `mkdir` and its parent flush. This breaks the durable-save guarantee in `docs/decisions.md:291-295`
+  and `docs/persistence.md:178-181` on a file system that needs the parent flush.
+- **Better:** Make the existing-directory assumption explicit by working from a known durable base. For
+  the part of a path still being provisioned, flush each parent entry on a retry even if the directory is
+  already visible. Keep the cheap path for saves in a directory whose creation completed. Extend the
+  injected parent-flush failure test to retry and require the missed flush before success.
+- **Checked:** `build/reviews/modules/core/directory_retry.cpp` injected one parent `fsync` failure, then
+  saved to the same path. The retry succeeded and flushed the file and its directory, with no call on the
+  failed parent. This checks the call order. Power-cut recovery would require a file-system fault test.
+- **Effort:** medium, in the directory helper, its callers that provision save roots, and the fault tests.
 
-- **Where:** `source/engine/core/include/jettison/core/Config.h:21-26` (`ConfigLayer`);
-  `source/engine/core/src/Config.cpp:201-216` (`Find`) and `:237-251` (`SaveUserLayer`'s defaults).
-- **Now:** Every `Set`, `Unset` and `LoadLayer` outside core names `ConfigLayer::User`: eight sites in
-  the shell and input (`app/src/Application.cpp:558`, `:1425`, `:2292`, `app/src/Settings.cpp:51`,
-  `input/src/Actions.cpp:340-342`, `input/src/Joysticks.cpp:122-124`) and five in input's tests. The shell
-  does the layering by hand where it reads: `Application.cpp:1359-1372` puts a flag over a setting over a
-  `value_or` default, and `:1486` a default under a setting. So the search through layers, the skipping of a
-  layer whose value does not read, and `SaveUserLayer` leaving out the defaults run only in
-  `ConfigTests.cpp`, and each caller passes an argument that has one value. `docs/runtime.md` lists it
-  as a limit; no card takes it up.
-- **Better:** One of two, and it is the developer's choice. Cut: `Config` is one map and its file
-  (`Set(key, value)`, `Unset`, the three `Get`s, `Load`, `Save`), and layers come back when a
-  `--set key=value` flag or a settings screen's "reset to default" wants them. Or fill: the shell sets
-  `Defaults` once at start-up and puts its flags into `CommandLine`, so `:1359-1372` become plain reads and
-  the file stops holding values equal to the defaults. The cut is the smaller and leaves nothing unused; I
-  would take it.
-- **Checked:** `rg 'ConfigLayer::(Defaults|CommandLine)' source ../manifest/source` finds `Config.cpp` and
-  `ConfigTests.cpp` only, and Manifest includes `Config.h` nowhere.
-- **Effort:** small either way: `Config.h`, `Config.cpp`, `ConfigTests.cpp`, the thirteen call sites and
-  the configuration section of `docs/runtime.md`.
+### 6. [resilience] [medium] A failing final flush leaves the log file sink installed
 
-### 3. [simplify] [medium] `Fnv1a64` hashes bytes at six sites, each through a cast of its own
+- **Where:** `source/engine/core/src/Log.cpp:260-305` (`InitLogging`, `ShutdownLogging` and `FlushLogging`).
+- **Now:** If buffered Info lines encounter a full disk at shutdown, the flush throws before the file
+  sink is removed. The failure is silent and the next log still tries the old file. An explicit flush
+  also swallows the failure and retains the sink. Reinitialising can fail during the old file's flush,
+  even if the new sink opened successfully.
+- **Better:** Use one file failure path for message delivery and explicit flushes. Detach the file during
+  shutdown even if its final flush fails, and report the failure once through the tail and stderr.
+  A successfully opened replacement should take over even if retiring the old sink fails.
+- **Checked:** `build/reviews/modules/core/shutdown_flush.cpp` logged one buffered Info line to
+  `/dev/full` and shut down. The shutdown gave no warning. An Error logged afterwards produced the
+  file-sink failure warning, proving the sink survived shutdown. Read the reinitialisation path.
+- **Effort:** small, in `Log.cpp` and the sink failure tests.
 
-- **Where:** `source/engine/core/include/jettison/core/Hash.h:8-22`. The callers:
-  `geometry/src/GltfFile.cpp:1777`, `sim/src/SimWorld.cpp:449`, `tools/cook/CookTree.cpp:453-456`
-  (`HashBytes`), `host/src/WorldContent.cpp:17-20` (`AsText`, for `:35`), and Manifest's
-  `game/host/src/Journal.cpp:129-133` (`Checksum`) and `game/content/src/ContentIdentity.cpp:38-40`.
-- **Now:** The function takes a `std::string_view`, and its comment says it hashes "short names, where
-  xxHash's throughput does not show". Most of its callers outside tests hash a file's, a save's or a
-  journal's bytes, so each writes `reinterpret_cast<const char *>`, three of them in a helper that does only
-  that, and the comment misleads whoever next has something large to hash.
-- **Better:** A second overload in `Hash.h`, `constexpr std::uint64_t Fnv1a64(std::span<const std::byte>)`,
-  over the one loop, so the pinned values cannot part; the six casts and three helpers go. The comment says
-  that it is the engine's hash for content as well, and gives its speed, below.
-- **Checked:** read the six sites. `build/reviews/modules/core/fnv_speed.cpp` over 256 MiB: 948 MiB/s at
-  `-O2` and 320 MiB/s at `-O0`. A 100 MiB model's stamp is a tenth of a second in a release build and a
-  third in a debug one, so nothing here asks for a faster hash, which would move every pinned value.
-- **Effort:** small: `Hash.h`, a line in `HashTests.cpp`, four files here and two in Manifest.
+### 2. [structure] [medium] Two of the three configuration layers are used only by tests
+
+- **Where:** `source/engine/core/include/jettison/core/Config.h:21-26` (`ConfigLayer`) and
+  `source/engine/core/src/Config.cpp:201-216`, `:237-251` (`Find` and `SaveUserLayer`).
+- **Now:** The shell and input always load and write `User`. The shell already applies precedence at
+  the read sites, such as flags over settings over defaults
+  (`source/engine/app/src/Application.cpp:1370-1385`).
+  The reverse layer search, fallback within the layer stack and omission of values equal to defaults
+  are exercised only by core's own tests.
+- **Better:** Keep one map with typed getters and the same nested YAML when the shell owns precedence.
+  If the engine should own precedence, populate defaults and command-line values in the shell and read
+  the resulting setting once. The single-map version is the smaller change for today's callers.
+- **Checked:** Read the settings loader, renderer and audio settings, and input's binding and joystick
+  writers. Every external `ConfigLayer` use in Jettison selects `User`. Manifest has no `Config.h` include.
+- **Effort:** small, across core, app, input and the configuration section of `docs/runtime.md`.
+
+### 3. [simplify] [medium] Six callers convert binary payloads to text views to hash them
+
+- **Where:** `source/engine/core/include/jettison/core/Hash.h:8-22` (`Fnv1a64`).
+- **Now:** Model, save, cook, world-content and journal code each casts bytes to `const char *` to call
+  the string overload. The interface and `docs/runtime.md:146-147` describe short names, yet the same
+  function stamps entire files and serialised records.
+- **Better:** Add a `std::span<const std::byte>` overload sharing the existing unsigned-byte loop.
+  Use it at the binary call sites and delete the cast-only helpers. Keep the compile-time string vectors
+  and pin the byte overload with a vector containing zero and a byte above 127.
+- **Checked:** Read `source/engine/geometry/src/GltfFile.cpp:1812`,
+  `source/engine/sim/src/SimWorld.cpp:453-456`,
+  `source/tools/cook/CookTree.cpp:453-456`, `source/engine/host/src/WorldContent.cpp:17-20` and `:35`,
+  `../manifest/source/game/host/src/Journal.cpp:129-133` and
+  `../manifest/source/game/content/src/ContentIdentity.cpp:38-40`. The journal also hashes
+  `std::uint8_t` content at `:256-257`. Those callers can use `std::as_bytes`.
+- **Effort:** small, across the header, hash tests and six consumer files in Jettison and Manifest.
 
 ## Looked at and sound
 
-- **The suite** builds and passes (`ctest -R '^core$'`, 0.91 s).
-- **Durable writes** (`File.cpp`): the order of the flushes, a partial per write, the sweep of abandoned
-  partials, a failure at each call, and writers racing for one new file; the suite covers each and I found no
-  path that leaves a partial or a half-written file. A durable write costs 5.65 ms here against 0.06 ms
-  unflushed (`write_cost.cpp`, 200 files of 64 KiB). The cook writes its outputs so
-  (`tools/cook/CookTree.cpp:1192-1202`, `:1336-1343`), under a second of flushes over today's 130 test files,
-  and worth a look only if a cook comes to write thousands of files.
-- **Config's file**: values YAML could read as null, a comment or a list (`null`, `~`, empty, `#hash`,
-  `- dash`, padded with spaces) come back as written (`config_probe.cpp`), and the sorted keys do keep a
-  map's keys adjacent. A value of the wrong type warns at every read (100 reads, 100 warnings), which is right
-  while settings are read at start-up and on a command (`Application.cpp:1360`, `:1372`, `:1463`) and
-  would flood the tail from a read each frame.
-- **The log's tail and lock**: the ring's wrap, its count published after its bytes, and the reader that takes
-  no lock. The console's callback takes only its own lock and never logs under it
-  (`ui/imgui/src/Console.cpp:277-288`), so no two locks are taken in both orders.
-- **Assertions, `StringId`, `Handle`, `FileLock`, the version**: read against their callers; nothing to
-  change. `docs/runtime.md`'s account of core and `docs/persistence.md`'s of the durable writes match the
-  code.
+- The locked `clang-debug` build passed. The locked core suite passed 43 cases and 304 assertions in 0.89 s.
+- The previous log-delivery finding is fixed. The tests exercise a full log file, a throwing callback
+  followed by a working one, and an Error readable from the file before shutdown.
+- The write paths flush the file before the rename and its containing directory after it, as decided.
+  The injected failures cover both replace modes. The same-file race test leaves one complete winner.
+- Read the advisory lock against Manifest's world and token callers, and checked the assertion reports,
+  the debug string table, resource handle generations and the engine version against their consumers.
