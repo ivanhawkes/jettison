@@ -208,10 +208,11 @@ The model's bodies drive two components:
 - **Local frames** (`Physics::LocalFrame`). The local frame of a named body moves where `BodyAt`
   puts it (`PhysicsWorld::FrameOrigin` gives its origin at a time).
 
-Gravity moves only dynamic bodies. Physics asks `GravityAt` once a step and applies it where each
-body is as the step begins. A local frame falls with its body, so each step physics also takes the
-local frame's change of speed off every dynamic body in it: a vehicle beside a platform falls with
-the platform and feels only the tide.
+Gravity moves only dynamic bodies and [characters](#characters). Physics asks `GravityAt` once a step
+and applies it where each body is as the step begins. A local frame falls with its body, so each step
+physics also takes the local frame's change of speed off everything gravity moves in it: a vehicle
+beside a platform falls with the platform and feels only the tide, and a passenger standing on a deck
+that gains speed as gravity pulls it stays where it stands.
 
 In Manifest, a star system is a frame model: a station's body follows its orbit on rails, and
 planets pull as point masses ([Manifest's space document](../../manifest/docs/space.md)). The

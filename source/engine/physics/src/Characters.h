@@ -55,10 +55,13 @@ struct Stride
 	JPH::RVec3 position;
 	JPH::Quat rotation;
 
-	// Its velocity as the last step left it, relative to this step's frame, and the one its controls
-	// ask for, relative to what it stands on, in the world's axes.
+	// Its velocity as the last step left it, relative to its frame as that step moved it, and the one
+	// its controls ask for, relative to what it stands on, in the world's axes.
 	JPH::Vec3 carried;
 	JPH::Vec3 wanted;
+
+	// Gravity's acceleration less its frame's own, which is what it feels in the frame, standing or
+	// falling.
 	JPH::Vec3 gravity;
 	float mass{0.0f};
 

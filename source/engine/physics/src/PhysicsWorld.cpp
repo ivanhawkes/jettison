@@ -173,6 +173,13 @@ struct FrameMotion
 	glm::dvec3 end{0.0};
 	glm::dvec3 velocity{0.0};
 	glm::dvec3 before{0.0};
+
+
+	// What the frame's change of speed over the step adds to the velocity of what moves in it.
+	glm::dvec3 Change() const
+	{
+		return before - velocity;
+	}
 };
 
 
@@ -1777,7 +1784,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 
 		// A velocity the game wrote is relative to the frame as the last step moved it, as the one
 		// physics wrote back is: the flight model changes what it read.
-		glm::dvec3 change = record.world->frameVelocity - motion.velocity;
+		glm::dvec3 change = motion.Change();
 		const Velocity &velocity = velocityOf(entity);
 		if (velocity != record.velocity)
 		{
@@ -1828,14 +1835,12 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		const auto *controls = registry.try_get<CharacterControls>(entity);
 		const JPH::Quat rotation = Detail::ToJolt(record.placed.orientation).Normalized();
 
-		// Its velocity is relative to the frame as the last step moved it, as a dynamic body's is.
 		const Detail::Strode strode = record.walker->Walk(
 		    {Detail::ToJolt(record.placed.position - motion.start), rotation,
-		     Detail::ToJolt(
-		         glm::vec3{glm::dvec3{record.velocity.linear} + motion.before - motion.velocity}),
+		     Detail::ToJolt(record.velocity.linear),
 		     rotation * Detail::ToJolt(controls ? controls->velocity : glm::vec3{0.0f}),
-		     Detail::ToJolt(glm::vec3{gravity}), record.body.mass, impl.settings.maxLinearVelocity,
-		     character ? *character : Character{}},
+		     Detail::ToJolt(glm::vec3{gravity + motion.Change() / fixedStep}), record.body.mass,
+		     impl.settings.maxLinearVelocity, character ? *character : Character{}},
 		    step, met, impl.scratch);
 		record.world->Bodies().SetPositionAndRotation(
 		    record.id, strode.position, strode.rotation, JPH::EActivation::DontActivate);

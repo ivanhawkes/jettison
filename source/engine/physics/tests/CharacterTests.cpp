@@ -36,6 +36,7 @@ namespace
 constexpr double kStep = 1.0 / 60.0;
 const std::uint64_t kRoom = Sim::FrameId("Room");
 const std::uint64_t kDeckFrame = Sim::FrameId("Deck");
+const std::uint64_t kSledFrame = Sim::FrameId("Sled");
 const glm::dvec3 kGravity{0.0, -9.81, 0.0};
 
 // The deck's body crosses its frame along x as it turns about its up.
@@ -91,6 +92,33 @@ class Deck final : public Physics::FrameModel
 };
 
 
+// A sled that gains speed along x as fast as its frame's gravity pulls along it, and drops as it goes,
+// slower than it would fall: on it, only what is left of gravity is felt.
+const glm::dvec3 kSledAcceleration{3.0, -7.0, 0.0};
+const glm::dvec3 kSledGravity{3.0, -9.81, 0.0};
+
+class Sled final : public Physics::FrameModel
+{
+  public:
+	bool HasBody(std::string_view body) const override
+	{
+		return body == "sled";
+	}
+
+
+	Sim::Transform BodyAt(std::string_view /*body*/, double simSeconds) const override
+	{
+		return Sim::Transform{kSledAcceleration * (0.5 * simSeconds * simSeconds)};
+	}
+
+
+	std::function<glm::dvec3(const glm::dvec3 &)> GravityAt(double /*simSeconds*/) const override
+	{
+		return [](const glm::dvec3 &) { return kSledGravity; };
+	}
+};
+
+
 Physics::ShapeDefinition Box(glm::vec3 halfExtents)
 {
 	Physics::ShapeDefinition shape;
@@ -135,6 +163,7 @@ struct Fixture
 		physics.DefineShape("sheet", mesh);
 		physics.DefineFrame(kRoom, std::make_unique<Room>());
 		physics.DefineFrame(kDeckFrame, std::make_unique<Deck>());
+		physics.DefineFrame(kSledFrame, std::make_unique<Sled>());
 		return physics;
 	}
 
@@ -327,6 +356,69 @@ TEST_CASE("Physics: a turning deck carries a character, the same to the bit ever
 		CHECK(first->Place(one).position == second->Place(other).position);
 		CHECK(first->Place(one).orientation == second->Place(other).orientation);
 	}
+}
+
+
+TEST_CASE("Physics: on a deck gaining speed a character stands, walks and jumps by what it feels")
+{
+	const auto build = [](Fixture &fixture)
+	{
+		const glm::dvec3 under{0.0, -0.25, 0.0};
+		fixture.deck = fixture.Add(BodyKind::Kinematic, "deck", kSledFrame, under);
+		fixture.world.Registry().emplace<Physics::OnRails>(fixture.deck, "sled", under);
+		fixture.world.Registry().emplace<Physics::LocalFrame>(fixture.deck, "sled");
+		return std::pair{
+		    fixture.Walker(kSledFrame, {0.0, kStanding, 2.0}, "sled"),
+		    fixture.Walker(kSledFrame, {0.0, kStanding, -2.0}, "sled")};
+	};
+	Fixture fixture;
+	const auto [still, jumper] = build(fixture);
+	const auto onSled = [&fixture](entt::entity entity)
+	{ return fixture.Place(entity).position - fixture.Place(fixture.deck).position; };
+	fixture.Run(0.5);
+
+	// Pulled along the deck as fast as the deck gains speed, it stays where it stands.
+	const glm::dvec3 settled = onSled(still);
+	for (int step = 0; step < 300; ++step)
+	{
+		fixture.world.Step();
+		REQUIRE(fixture.State(still).ground == GroundState::OnGround);
+		REQUIRE(fixture.State(still).locomotion == glm::vec3{0.0f});
+	}
+	CHECK(glm::distance(onSled(still), settled) < 1.0e-3);
+
+	// It walks as asked, though the deck drops away under it faster than a jump is told from a step.
+	fixture.Walk(still, {0.0f, 0.0f, 1.0f});
+	fixture.Run(0.5);
+	CHECK(fixture.State(still).locomotion.z == doctest::Approx(1.0f).epsilon(0.01));
+	fixture.Walk(still, {0.0f, 0.0f, 0.0f});
+
+	// Jumping at 2 m/s against the 2.81 m/s² it feels, it rises 0.71 m, and comes down where it was.
+	const glm::dvec3 from = onSled(jumper);
+	fixture.Walk(jumper, {0.0f, 2.0f, 0.0f});
+	fixture.world.Step();
+	fixture.Walk(jumper, {0.0f, 0.0f, 0.0f});
+	double highest = 0.0;
+	for (int step = 0; step < 30; ++step)
+	{
+		fixture.world.Step();
+		highest = std::max(highest, onSled(jumper).y - from.y);
+	}
+	CHECK(fixture.State(jumper).ground == GroundState::InAir);
+
+	// Saved in the air and loaded, both go on to the same bits.
+	Fixture loaded;
+	loaded.world.Load(fixture.world.Save());
+	for (int step = 0; step < 90; ++step)
+	{
+		fixture.world.Step();
+		loaded.world.Step();
+		highest = std::max(highest, onSled(jumper).y - from.y);
+	}
+	CHECK(loaded.world.StateHash() == fixture.world.StateHash());
+	CHECK(highest == doctest::Approx(0.71).epsilon(0.05));
+	CHECK(fixture.State(jumper).ground == GroundState::OnGround);
+	CHECK(glm::distance(onSled(jumper), from) < 1.0e-2);
 }
 
 

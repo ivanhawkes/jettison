@@ -54,6 +54,8 @@ currently abort on its first physics step.
 
 ### 3. [bug] [medium] A stationary walker slides on a deck accelerating with gravity
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:1765-1778` and `:1812-1826`,
   `PhysicsWorld::Step`. `source/engine/physics/src/Characters.cpp:195-220`, `Walker::Walk`.
 - **Now:** The frame's change of velocity is taken off a character's carried velocity. On the ground,
