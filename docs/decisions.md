@@ -146,8 +146,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   each local frame's, not the scene's. The shapes are the picker's, built from the same definitions
   by the same code, so the lines are what Jolt has and what a pick hits. [Physics](physics.md)
 - **A model's collision shape is baked into a collision file, world content under `collision/`**
-  (2026-11-28). The server reads no model, so the shape is baked from it by a tool
-  (`jettison_bake_collision`, whose library the cook is to call) into a file physics reads as it is.
+  (2026-11-28). The server reads no model, so the shape is baked from it by the cook, through the
+  collision library, into a file physics reads as it is (its own tool, unused, removed 2026-12-10).
   The format is the binary archive's `Physics.Shape`, a compound of convex hulls and meshes at
   version 1: the engine's own archive, so the version, the field names and the errors are the
   saves', its floats exact and a mesh compact, where YAML would carry each float through text; a mod

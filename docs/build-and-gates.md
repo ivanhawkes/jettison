@@ -170,7 +170,7 @@ has a test preset; for another tree, use `ctest --test-dir build/<preset>`.
   `build/<preset>/source/test`, in every tree that builds `render_test`
   ([the engine's content](dense-geometry-and-ray-tracing.md#the-cook)).
 - **Executables**: `render_test` (the shell with no game, `source/test`), `ground` (the ground
-  sample, `source/samples/ground`), `flotsam`, `jettison_pack`, `jettison_bake_collision` and
+  sample, `source/samples/ground`), `flotsam`, `jettison_pack` and
   `jettison_cook` (`source/tools`), and `jettison_test_meshes`, the build's generator of the dense
   test meshes (`source/test`). Their command-line arguments are in [the app shell](app-shell.md).
 

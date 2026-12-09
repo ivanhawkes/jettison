@@ -81,7 +81,7 @@ jettison/
     │   └── app/                the shell: Application, arguments, mounts, smoke sequence, and
     │                           the game a program composes into it (App::Game, app/Game.h)
     ├── tools/
-    │   ├── collision/          jettison_bake_collision: a model's collision file, and its library
+    │   ├── collision/          the library that bakes a model's collision file, for the cook
     │   ├── cook/               jettison_cook: a source tree cooked into a game's asset tree, once
     │   │                       or as it changes (--watch)
     │   ├── flotsam/            the editor's entry point (today the shell with no game)

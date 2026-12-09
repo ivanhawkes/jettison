@@ -908,6 +908,8 @@ Manifest:
 - **Q5. Tools in scope with no use [low]** (j9). Flotsam (scope.md:316, against "ship with no editing tools");
   the jettison_bake_collision executable; the cook's rdo, zstdLevel and mipmaps settings (documented;
   untested).
+  - Flotsam: **Kept 2026-12-10**, the developer's, until it is known not to be needed.
+  - jettison_bake_collision: **Removed 2026-12-10.** The collision library the cook calls stays.
 - **Kept as planned, no action:** physics CastRayAll and the other all-hit queries (J07); FindClampGrips
   (J20); the migration machinery (formats change in place until player testing); shaders compiled as C++ as
   test seams; the console's sandbox commands (m4).

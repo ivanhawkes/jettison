@@ -133,9 +133,9 @@ so the same shape is the same bytes. `ReadCollisionFile` reads one through the f
 refuses one of another kind or version, naming the path, and the game defines it as it defines any
 shape (`DefineShape`). A mesh among its parts makes it a mesh, for static and kinematic bodies only.
 
-`jettison_bake_collision <model> <collision file>` (`source/tools/collision`) bakes one from a glTF
-or GLB model, through the library function `Bake::CollisionShape`, which the cook
-([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)) calls for every model it cooks. It reads the model through `geometry`'s
+The library function `Bake::CollisionShape` (`source/tools/collision`) bakes one from a glTF or GLB
+model; the cook
+([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)) calls it for every model it cooks. It reads the model through `geometry`'s
 reader (`Geometry::GltfFile`, [the cooked model](rendering.md#the-cooked-model)), so a buffer comes
 only from within the model's directory and every view and accessor is held to its buffer before it
 is read, and primitives that share their vertices read them once, as the reader counts them. It
@@ -864,7 +864,6 @@ loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
 would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps) and
 `ReplayTests.cpp` (a recorded run pinned to a state hash, saves, and the rebuild across Jolt
-versions). Run them with `ctest --test-dir build/clang-debug -R '^physics$'`. The baker's suites are
+versions). Run them with `ctest --test-dir build/clang-debug -R '^physics$'`. The baker's suite is
 `bake_collision` (`source/tools/collision/tests/BakeTests.cpp`: a model with `collision-` nodes and
-one without, baked the same twice and collided with) and `bake_collision_cli`, the tool run twice
-over one model to the same file.
+one without, baked the same twice and collided with).
