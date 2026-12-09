@@ -9,6 +9,8 @@ is to separate the root's overflow points from the points that drive splits and 
 
 ### 1. [bug] [medium] Points outside the root can split it and keep it split when empty
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/spatial/src/Octree.cpp:202` and `:223`, `Place` and `Unplace`;
   `:262-268`, `Split`; the merge rule in `docs/scene.md:207-211`.
 - **Now:** Overflow points stay at the root and count towards its split threshold.

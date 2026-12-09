@@ -25,7 +25,8 @@ namespace Jettison::Spatial
 //
 // The root's cube is a power of two metres on a side, centred on the frame's origin, so that every
 // node's centre and size, and its loose cube, are exact in double: halving them never rounds. A
-// point outside the root's cube is held by the root itself, which every query visits.
+// point outside the root's cube is in a node of its own apart from the tree, which every query visits
+// and which never splits, so it has no say in how the tree does.
 class Octree
 {
   public:
@@ -104,14 +105,19 @@ class Octree
 		return out;
 	}
 
-	// The nodes in use, leaves and branches, for the tests and the measurement.
+	// The tree's nodes in use, leaves and branches, for the tests and the measurement.
 	std::size_t NodeCount() const
 	{
-		return m_nodes.size() - 8 * m_freeBlocks.size();
+		return m_nodes.size() - 1 - 8 * m_freeBlocks.size();
 	}
 
   private:
 	static constexpr std::uint32_t kNone = Detail::EntitySlots::kNone;
+
+	static constexpr std::uint32_t kRoot = 0;
+
+	// The node of the points outside the root's cube.
+	static constexpr std::uint32_t kOutside = 1;
 
 	struct Node
 	{
@@ -129,8 +135,7 @@ class Octree
 		// The points in this node and below it.
 		std::uint32_t subtreeCount{0};
 
-		// Indices into m_items. Only a leaf holds points, but for the root, which also holds those
-		// outside its cube.
+		// Indices into m_items. Only a leaf holds points.
 		std::vector<std::uint32_t> items;
 	};
 
@@ -162,8 +167,8 @@ class Octree
 
 	Settings m_settings;
 
-	// Node 0 is the root. Children are allocated eight at a time, and a freed block of eight is
-	// reused before the vector grows.
+	// The root, kOutside, then the rest. Children are allocated eight at a time, and a freed block of
+	// eight is reused before the vector grows.
 	std::vector<Node> m_nodes;
 	std::vector<std::uint32_t> m_freeBlocks;
 

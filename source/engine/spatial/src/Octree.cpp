@@ -94,8 +94,8 @@ void Octree::Clear()
 	m_freeBlocks.clear();
 	m_items.clear();
 	m_slots.ClearAll();
-	m_nodes.emplace_back();
-	MakeNode(0, kNone, glm::dvec3{0.0}, m_settings.halfExtent);
+	m_nodes.resize(2);
+	MakeNode(kRoot, kNone, glm::dvec3{0.0}, m_settings.halfExtent);
 }
 
 
@@ -124,7 +124,7 @@ bool Octree::Contains(entt::entity entity) const
 
 bool Octree::InRootCube(const glm::dvec3 &position) const
 {
-	return InCube(position, m_nodes[0].centre, m_nodes[0].halfSize);
+	return InCube(position, m_nodes[kRoot].centre, m_nodes[kRoot].halfSize);
 }
 
 
@@ -144,11 +144,8 @@ void Octree::Update(entt::entity entity, const glm::dvec3 &position)
 	JETTISON_ASSERT(Contains(entity));
 	const std::uint32_t index = m_slots.Find(entity);
 	Item &item = m_items[index];
-	const Node &node = m_nodes[item.node];
-
-	// The root holds everything while it is a leaf, and what is outside its cube once it is not.
-	const bool stays = item.node == 0 ? node.firstChild == kNone || !InRootCube(position)
-	                                  : InBox(position, node.loose);
+	const bool stays =
+	    item.node == kOutside ? !InRootCube(position) : InBox(position, m_nodes[item.node].loose);
 	if (stays)
 	{
 		item.position = position;
@@ -202,19 +199,16 @@ void Octree::RemoveFromNode(std::uint32_t item)
 void Octree::Place(std::uint32_t item)
 {
 	const glm::dvec3 position = m_items[item].position;
-	std::uint32_t node = 0;
-	++m_nodes[0].subtreeCount;
-	if (InRootCube(position))
+	std::uint32_t node = InRootCube(position) ? kRoot : kOutside;
+	++m_nodes[node].subtreeCount;
+	while (m_nodes[node].firstChild != kNone)
 	{
-		while (m_nodes[node].firstChild != kNone)
-		{
-			node = m_nodes[node].firstChild + Octant(m_nodes[node].centre, position);
-			++m_nodes[node].subtreeCount;
-		}
+		node = m_nodes[node].firstChild + Octant(m_nodes[node].centre, position);
+		++m_nodes[node].subtreeCount;
 	}
 	AddToNode(node, item);
 	const Node &leaf = m_nodes[node];
-	if (leaf.firstChild == kNone && leaf.items.size() > m_settings.leafCapacity &&
+	if (node != kOutside && leaf.items.size() > m_settings.leafCapacity &&
 	    leaf.depth < m_settings.maxDepth)
 		Split(node);
 }
@@ -264,9 +258,7 @@ void Octree::Split(std::uint32_t node)
 	for (const std::uint32_t item : items)
 	{
 		const glm::dvec3 &position = m_items[item].position;
-		if (node == 0 && !InRootCube(position))
-			AddToNode(0, item);
-		else if (InCube(position, m_nodes[node].centre, m_nodes[node].halfSize))
+		if (InCube(position, m_nodes[node].centre, m_nodes[node].halfSize))
 		{
 			const std::uint32_t child = first + Octant(m_nodes[node].centre, position);
 			AddToNode(child, item);
@@ -277,7 +269,7 @@ void Octree::Split(std::uint32_t node)
 	}
 
 	// A point that had wandered into this leaf's loose cube from outside its cube belongs to no
-	// child, so it is placed again from the root, once the children are complete.
+	// child, so it is placed again, once the children are complete.
 	for (const std::uint32_t item : wanderers)
 	{
 		for (std::uint32_t above = node; above != kNone; above = m_nodes[above].parent)
@@ -341,7 +333,8 @@ void Octree::QueryBox(const Math::DAabb &box, std::vector<entt::entity> &out) co
 {
 	out.clear();
 	NodeStack stack;
-	stack.Push(0);
+	stack.Push(kRoot);
+	stack.Push(kOutside);
 	while (!stack.Empty())
 	{
 		const Node &node = m_nodes[stack.Pop()];
@@ -366,7 +359,8 @@ void Octree::QuerySphere(const glm::dvec3 &centre, double radius, std::vector<en
 	out.clear();
 	const double radiusSquared = radius * radius;
 	NodeStack stack;
-	stack.Push(0);
+	stack.Push(kRoot);
+	stack.Push(kOutside);
 	while (!stack.Empty())
 	{
 		const Node &node = m_nodes[stack.Pop()];
@@ -406,7 +400,8 @@ void Octree::QueryNearest(
 	{ return a.distanceSquared > b.distanceSquared; };
 	std::vector<Open> open;
 	open.reserve(64);
-	open.push_back({0.0, 0});
+	open.push_back({0.0, kRoot});
+	open.push_back({0.0, kOutside});
 	while (!open.empty())
 	{
 		std::ranges::pop_heap(open, farther);

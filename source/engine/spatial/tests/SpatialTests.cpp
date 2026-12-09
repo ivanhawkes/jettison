@@ -320,6 +320,46 @@ TEST_CASE("Spatial: a loose octree leaves a point in its leaf while it stays in 
 }
 
 
+TEST_CASE("Spatial: points outside the root's cube neither split the tree nor keep it split")
+{
+	Octree::Settings settings{.halfExtent = 1024.0, .leafCapacity = 4, .maxDepth = 8, .looseness = 1.0};
+	SUBCASE("an octree")
+	{
+	}
+	SUBCASE("a loose octree")
+	{
+		settings.looseness = 2.0;
+	}
+	Octree index(settings);
+	for (entt::id_type id = 0; id < 10; ++id)
+		index.Insert(Entity(id), {2000.0 + id, 0.0, 0.0});
+	CHECK(index.NodeCount() == 1);
+
+	// A cluster within the cube splits the tree; moved in, an outside point is in the tree, and back
+	// out again when it leaves.
+	for (entt::id_type id = 10; id < 15; ++id)
+		index.Insert(Entity(id), {id % 2 == 0 ? 500.0 : -500.0, 1.0 * id, 0.0});
+	const std::size_t split = index.NodeCount();
+	CHECK(split > 1);
+	index.Update(Entity(3), {-500.0, -500.0, -500.0});
+	CHECK(
+	    index.QueryBox({glm::dvec3{-1024.0}, glm::dvec3{0.0}}) == std::vector<entt::entity>{Entity(3)});
+	index.Update(Entity(3), {0.0, 5000.0, 0.0});
+	CHECK(index.QuerySphere({0.0, 5000.0, 0.0}, 0.0) == std::vector<entt::entity>{Entity(3)});
+	CHECK(index.QueryNearest({0.0, 5000.0, 0.0}, 1) == std::vector<Neighbour>{{Entity(3), 0.0}});
+
+	// The cluster gone, the tree is one node again, the outside points still found.
+	for (entt::id_type id = 10; id < 15; ++id)
+		index.Remove(Entity(id));
+	CHECK(index.NodeCount() == 1);
+	CHECK(index.QuerySphere({0.0, 0.0, 0.0}, 10'000.0).size() == 10);
+	for (entt::id_type id = 0; id < 10; ++id)
+		index.Remove(Entity(id));
+	CHECK(index.NodeCount() == 1);
+	CHECK(index.Count() == 0);
+}
+
+
 TEST_CASE("Spatial: results are sorted by identifier, past the radix sort's threshold too")
 {
 	Math::Random random(3, 2);

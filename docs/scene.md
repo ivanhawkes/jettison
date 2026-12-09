@@ -208,7 +208,8 @@ order things were indexed in.
 holds more than a leaf's capacity (64), and its children merge back when their subtree holds half
 that. A crowded place is in small leaves and empty space in large ones. The root cube is a power of
 two metres on a side, so every node's centre and size are exact in double. A point outside the root
-cube is held by the root itself, which every query visits.
+cube is held apart from the tree, where every query looks, and does not count towards a split or a
+merge.
 
 | Query | Returns |
 | --- | --- |
