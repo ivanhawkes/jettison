@@ -63,6 +63,8 @@ is to separate the root's overflow points from the points that drive splits and 
 
 ### 4. [tests] [medium] Boundary and tie tests can pass when octree pruning drops the right hit
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/spatial/tests/SpatialTests.cpp:124-153`, the boundary case;
   `source/engine/spatial/src/Octree.cpp:381` and `:415`, sphere and nearest pruning.
 - **Now:** The boundary case inserts five points into a default leaf of capacity 64. It checks membership

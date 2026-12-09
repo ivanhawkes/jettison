@@ -161,6 +161,22 @@ TEST_CASE("Spatial: a query keeps what is on its boundary, and orders what it fi
 }
 
 
+TEST_CASE("Spatial: a leaf that only touches a query's boundary is searched")
+{
+	// A point to a leaf, the lower identifier's on the plane between two, each a metre from the query.
+	Octree index({.halfExtent = 16.0, .leafCapacity = 1, .maxDepth = 8, .looseness = 1.0});
+	index.Insert(Entity(9), {-2.0, 1.0, 1.0});
+	index.Insert(Entity(2), {0.0, 1.0, 1.0});
+	CHECK(index.NodeCount() == 9);
+	const glm::dvec3 from{-1.0, 1.0, 1.0};
+	const std::vector<entt::entity> both{Entity(2), Entity(9)};
+	CHECK(index.QuerySphere(from, 1.0) == both);
+	CHECK(index.QueryBox({{-2.0, 0.0, 0.0}, {0.0, 2.0, 2.0}}) == both);
+	CHECK(index.QueryNearest(from, 1, 1.0) == std::vector<Neighbour>{{Entity(2), 1.0}});
+	CHECK(index.QueryNearest(from, 1) == std::vector<Neighbour>{{Entity(2), 1.0}});
+}
+
+
 TEST_CASE("Spatial: an index entry is the entity, version and all")
 {
 	entt::registry registry;
