@@ -70,6 +70,8 @@ first, because a valid shot duration can keep the player running after its end c
 
 ### 4. [resilience] [medium] A reparenting patch can pass scene preflight and fail on the first frame
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/scene/src/Scene.cpp:552`, `Validate`, and `:874`, `SceneFile::Read`;
   `source/engine/scene/src/SceneSystems.cpp:156`, `ComputeWorldTransform`.
 - **Now:** Validation checks that each parent exists and differs from its child. A reparenting patch

@@ -69,7 +69,7 @@ The loader and the writer share one check of what a file may say (`Validate`, in
 among others:
 
 - an empty or repeated id, or a `parent`, orbit `target`, clip binding or particle `frame` that
-  names no entity;
+  names no entity, or parents that close into a loop, named;
 - more than one active camera, sun, sky or colour grade; a colour grade with a negative blend;
 - a mesh with both a model and a shape, or neither; a `color` on a model; an `innerRadius` on
   anything but a ring; a negative `emissiveScale`;

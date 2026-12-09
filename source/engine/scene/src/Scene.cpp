@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <fstream>
 #include <optional>
@@ -547,6 +548,44 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 }
 
 
+// Each entity's parents followed up to a root, so a hierarchy closed into a loop (by a patch, or a
+// game's parent set at run time) is refused before it replaces a scene, naming the entities in it.
+// A parent that names no entity is refused before this.
+void CheckHierarchy(
+    const SceneDocument &document, const std::unordered_map<std::string, std::size_t> &ids)
+{
+	enum class Visit : std::uint8_t
+	{
+		NotSeen,
+		OnChain,
+		Rooted,
+	};
+	std::vector<Visit> visits(document.entities.size(), Visit::NotSeen);
+	std::vector<std::size_t> chain;
+	for (std::size_t start = 0; start < document.entities.size(); ++start)
+	{
+		chain.clear();
+		std::optional<std::size_t> at = start;
+		while (at && visits[*at] == Visit::NotSeen)
+		{
+			visits[*at] = Visit::OnChain;
+			chain.push_back(*at);
+			const std::optional<std::string> &parent = document.entities[*at].parent;
+			at = parent ? std::optional{ids.at(*parent)} : std::nullopt;
+		}
+		if (at && visits[*at] == Visit::OnChain)
+		{
+			std::string loop;
+			for (auto link = std::ranges::find(chain, *at); link != chain.end(); ++link)
+				loop += document.entities[*link].id + " -> ";
+			Refuse("Scene hierarchy has a parent cycle: " + loop + document.entities[*at].id);
+		}
+		for (const std::size_t index : chain)
+			visits[index] = Visit::Rooted;
+	}
+}
+
+
 // Every rule a scene file is held to that its types do not already say, in one place: the loader
 // runs it on what it read and the writer on what it is about to write, so neither accepts what the
 // other refuses.
@@ -682,6 +721,7 @@ void Validate(const SceneDocument &document)
 					        id, node.node, node.entity));
 		}
 	}
+	CheckHierarchy(document, ids);
 }
 
 

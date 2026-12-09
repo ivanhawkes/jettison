@@ -363,6 +363,36 @@ entities: !merge=id
 }
 
 
+TEST_CASE("Scene: a parent cycle, a patch's or a game's, is refused before it is loaded or saved")
+{
+	const auto directory =
+	    std::filesystem::temp_directory_path() / ("jettison-scene-cycle-" + std::to_string(getpid()));
+	std::filesystem::remove_all(directory);
+	const auto put = [&directory](const std::string &path, const std::string &text)
+	{
+		std::filesystem::create_directories((directory / path).parent_path());
+		std::ofstream{directory / path, std::ios::binary} << text;
+	};
+	put("base/scene/main.yaml", "version: 3\nentities:\n  - id: base\n  - id: arm\n    parent: base\n");
+	put("mod/scene/main.patch.yaml",
+	    "version: 3\nentities: !merge=id\n  - id: base\n    parent: arm\n");
+	Jettison::Vfs::FileSystem files;
+	files.AddMount({"base", directory / "base"});
+	files.AddMount({"mod", directory / "mod"});
+	CHECK_THROWS_WITH_AS(
+	    (void)SceneFile::Read(files, "scene/main.yaml"), doctest::Contains("base -> arm -> base"),
+	    std::runtime_error);
+	std::filesystem::remove_all(directory);
+
+	// A game's parent set at run time is refused by the writer, as the loader would refuse its file.
+	Scene scene;
+	scene.LoadText("version: 3\nentities:\n  - id: base\n  - id: arm\n    parent: base\n");
+	auto &registry = scene.Registry();
+	registry.emplace<ParentComponent>(FindById(registry, "base"), FindById(registry, "arm"));
+	CHECK_THROWS_WITH_AS((void)scene.SaveText(), doctest::Contains("parent cycle"), std::runtime_error);
+}
+
+
 TEST_CASE("Scene: a file of another version, or with a field the scene does not save, is refused")
 {
 	Scene scene;
