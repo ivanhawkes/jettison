@@ -207,6 +207,7 @@ flowchart TB
     animation --> geometry
     animation --> resource
     animation --> serialise
+    animation --> math
     sim --> math
     sim --> time
     sim --> ecs

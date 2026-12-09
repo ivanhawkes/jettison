@@ -7,6 +7,7 @@ jettison_add_module(math
 		core
 	HEADERS
 		include/jettison/math/Bounds.h
+		include/jettison/math/Colour.h
 		include/jettison/math/Intersect.h
 		include/jettison/math/Spline.h
 		include/jettison/math/Easing.h
@@ -16,6 +17,7 @@ jettison_add_module(math
 		include/jettison/math/Noise.h
 		include/jettison/math/Tangents.h
 	SOURCES
+		src/Colour.cpp
 		src/Easing.cpp
 		src/Integer.cpp
 		src/Intersect.cpp
@@ -24,6 +26,7 @@ jettison_add_module(math
 		src/Spline.cpp
 		src/Tangents.cpp
 	TESTS
+		tests/ColourTests.cpp
 		tests/CurveTests.cpp
 		tests/IntegerTests.cpp
 		tests/VectorTests.cpp

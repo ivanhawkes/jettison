@@ -17,6 +17,8 @@
 #include <string>
 #include <type_traits>
 
+#include <jettison/math/Colour.h>
+
 namespace Jettison::Cook
 {
 namespace
@@ -44,14 +46,6 @@ constexpr std::uint32_t kWordLargest = 65535;
 
 constexpr std::uint32_t kByteLargest = 255;
 
-// The sRGB transfer function's constants (IEC 61966-2-1).
-constexpr float kSrgbLinearLimit = 0.04045f;
-constexpr float kLinearSrgbLimit = 0.0031308f;
-constexpr float kSrgbLinearSlope = 12.92f;
-constexpr float kSrgbOffset = 0.055f;
-constexpr float kSrgbScale = 1.055f;
-constexpr float kSrgbGamma = 2.4f;
-
 // What KTXwriter, the file's own record of what wrote it, says.
 constexpr std::string_view kWriter = "Jettison's cook (jettison_cook)";
 
@@ -69,23 +63,6 @@ template <typename Sample> struct Level
 	std::uint32_t height{};
 	std::vector<Sample> pixels;
 };
-
-
-float ToLinear(std::uint8_t value)
-{
-	const float colour = static_cast<float>(value) / kByteMax;
-	return colour <= kSrgbLinearLimit ? colour / kSrgbLinearSlope
-	                                  : std::pow((colour + kSrgbOffset) / kSrgbScale, kSrgbGamma);
-}
-
-
-std::uint8_t ToSrgb(float linear)
-{
-	const float colour = linear <= kLinearSrgbLimit
-	                         ? linear * kSrgbLinearSlope
-	                         : (kSrgbScale * std::pow(linear, 1.0f / kSrgbGamma)) - kSrgbOffset;
-	return static_cast<std::uint8_t>(std::lround(std::clamp(colour, 0.0f, 1.0f) * kByteMax));
-}
 
 
 // The level below: each pixel the mean of the two by two above it, an edge's repeated where a side is
@@ -119,8 +96,9 @@ Level<Sample> Halve(const Level<Sample> &level, int channels, ColourSpace colour
 					{
 						float linear = 0.0f;
 						for (const std::uint8_t value : values)
-							linear += ToLinear(value);
-						mean = ToSrgb(linear / static_cast<float>(values.size()));
+							linear += Math::SrgbToLinear(static_cast<float>(value) / kByteMax);
+						mean = Math::UnitToByte(
+						    Math::LinearToSrgb(linear / static_cast<float>(values.size())));
 					}
 				half.pixels
 				    [(((std::size_t{y} * half.width) + x) * static_cast<std::size_t>(channels)) +

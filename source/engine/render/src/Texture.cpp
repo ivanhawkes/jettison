@@ -18,6 +18,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/geometry/TextureMap.h>
+#include <jettison/math/Colour.h>
 #include <jettison/math/Integer.h>
 
 namespace Jettison::Render
@@ -70,18 +71,6 @@ struct KtxDeleter
 };
 
 
-float SrgbToLinear(float value)
-{
-	return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
-}
-
-
-float LinearToSrgb(float value)
-{
-	return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
-}
-
-
 // The 256 sRGB-encoded bytes as linear values, built once: the box filter reads four of them for
 // every texel of every level.
 const std::array<float, 256> &SrgbTable()
@@ -90,16 +79,10 @@ const std::array<float, 256> &SrgbTable()
 	{
 		std::array<float, 256> values{};
 		for (std::size_t index = 0; index < values.size(); ++index)
-			values[index] = SrgbToLinear(static_cast<float>(index) / 255.0f);
+			values[index] = Math::SrgbToLinear(static_cast<float>(index) / 255.0f);
 		return values;
 	}();
 	return table;
-}
-
-
-std::uint8_t ToByte(float value)
-{
-	return static_cast<std::uint8_t>(std::clamp(std::lround(value * 255.0f), 0L, 255L));
 }
 
 
@@ -571,8 +554,8 @@ void BuildMipChain(TextureData &texture)
 				for (std::size_t channel = 0; channel < 4; ++channel)
 				{
 					const float average = sum[channel] / weight;
-					pTexel[channel] =
-					    std::byte{ToByte(srgb && channel < 3 ? LinearToSrgb(average) : average)};
+					pTexel[channel] = std::byte{
+					    Math::UnitToByte(srgb && channel < 3 ? Math::LinearToSrgb(average) : average)};
 				}
 			}
 		}

@@ -1,6 +1,7 @@
 #include <jettison/devtools/Console.h>
 #include <jettison/devtools/Theme.h>
 #include <jettison/devtools/Views.h>
+#include <jettison/math/Colour.h>
 
 #include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
@@ -30,26 +31,6 @@ using Reflect::Attribute;
 
 namespace
 {
-// sRGB's decoding, as the UI's fragment stage does it (colour.glsl's SrgbToLinear), and its encoding,
-// as an sRGB attachment does it, so the path a colour takes to the frame is modelled stage by stage.
-float DecodeSrgb(float encoded)
-{
-	return encoded <= 0.04045f ? encoded / 12.92f : std::powf((encoded + 0.055f) / 1.055f, 2.4f);
-}
-
-
-float EncodeSrgb(float linear)
-{
-	return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::powf(linear, 1.0f / 2.4f) - 0.055f;
-}
-
-
-std::uint8_t ToByte(float encoded)
-{
-	return static_cast<std::uint8_t>(std::lround(std::clamp(encoded, 0.0f, 1.0f) * 255.0f));
-}
-
-
 // The palette's byte for a role, from the table Theme.cpp publishes.
 std::uint8_t ByteOf(Palette palette, Token token, int channel)
 {
@@ -88,7 +69,7 @@ TEST_CASE("Theme: every palette colours every role, and the palette is what is a
 				CHECK(channel >= 0.0f);
 				CHECK(channel <= 1.0f);
 			}
-			CHECK(ToByte(colour.r) == ByteOf(palette, Token(token), 0));
+			CHECK(Math::UnitToByte(colour.r) == ByteOf(palette, Token(token), 0));
 		}
 
 		// A role is not a copy of its neighbour's colour by accident: the panels are distinguishable.
@@ -151,7 +132,11 @@ TEST_CASE("Theme: the palette goes to ImGui as written, and every hex lands on t
 	const auto landed = [&packed](Palette palette, Token token, int channel)
 	{
 		const std::uint8_t byte = packed(palette, token)[static_cast<std::size_t>(channel)];
-		return ToByte(EncodeSrgb(DecodeSrgb(static_cast<float>(byte) / 255.0f)));
+
+		// The path a colour takes to the frame, stage by stage: decoded by the UI's fragment stage
+		// (colour.glsl's SrgbToLinear) and encoded by an sRGB attachment.
+		return Math::UnitToByte(
+		    Math::LinearToSrgb(Math::SrgbToLinear(static_cast<float>(byte) / 255.0f)));
 	};
 	for (const Palette palette : PaletteVariants())
 		for (std::size_t token = 0; token < kTokenCount; ++token)

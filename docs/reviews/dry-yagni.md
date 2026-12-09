@@ -350,6 +350,9 @@ separator after an empty item, where the loops it replaced left it out.
 - Effort: small.
 
 **H8. Math colour: `SrgbToLinear`, `LinearToSrgb`, `UnitToByte` [medium]** (j7, j8, j9)
+- **Fixed 2026-12-10.** `Math/Colour.h` holds SrgbToLinear, LinearToSrgb and UnitToByte, which render's
+  texture levels, the cook's and the theme's tests call. The Python copies stay: a script cannot call the
+  engine, and they write source images, not cooked ones.
 - Where: J/source/engine/render/src/Texture.cpp:71, :77, :98 (literals); J/source/tools/cook/Texture.cpp:47-88
   (named constants); J/source/engine/ui/imgui/tests/ThemeTests.cpp:75-87. Python copies in
   J/scripts/make-sample-textures.py:243 and J/scripts/import-metahuman.sh:506, :680.

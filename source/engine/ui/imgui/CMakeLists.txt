@@ -25,4 +25,7 @@ jettison_add_module(devtools
 if(TARGET jettison_devtools_tests)
 	target_compile_definitions(jettison_devtools_tests PRIVATE
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets")
+
+	# The tests model the path a colour takes to the frame with math's sRGB transfer function.
+	target_link_libraries(jettison_devtools_tests PRIVATE Jettison::Math)
 endif()
