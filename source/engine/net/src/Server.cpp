@@ -3,6 +3,7 @@
 #include <enet/enet.h>
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <format>
 #include <map>
@@ -21,6 +22,9 @@ namespace
 constexpr Core::Category kNet{"net"};
 
 using Clock = std::chrono::steady_clock;
+
+// A dotted IPv4 address and its terminator.
+constexpr std::size_t kAddressText = 16;
 } // namespace
 
 
@@ -59,6 +63,10 @@ struct Server::Impl
 
 	// Every connection's since the server started, closed and refused ones included.
 	Traffic total;
+
+	// Each address's refusals within the window, oldest first: never more than maxFailedAttempts, as
+	// an address at the bound is refused before it can fail again.
+	std::map<enet_uint32, std::deque<Clock::time_point>> failures;
 	Wire::Packer packer;
 
 
@@ -77,9 +85,52 @@ struct Server::Impl
 	}
 
 
+	// Drops the refusals past the window, and the addresses left with none.
+	void Forget(Clock::time_point now)
+	{
+		std::erase_if(
+		    failures,
+		    [&](auto &entry)
+		    {
+			    std::deque<Clock::time_point> &times = entry.second;
+			    while (!times.empty() && now - times.front() >= config.failedAttemptWindow)
+				    times.pop_front();
+			    return times.empty();
+		    });
+	}
+
+
+	bool Barred(const ENetAddress &address) const
+	{
+		const auto found = failures.find(address.host);
+		return config.maxFailedAttempts != 0 && found != failures.end() &&
+		       found->second.size() >= config.maxFailedAttempts;
+	}
+
+
+	// A refusal of the handshake's counts against the address, but ServerFull, which is no fault of
+	// the client's; a firewall reads the warning when the address reaches the bound.
+	void CountFailure(const ENetAddress &address, Reason reason)
+	{
+		if (config.maxFailedAttempts == 0 || reason == Reason::ServerFull || reason == Reason::Closed)
+			return;
+		std::deque<Clock::time_point> &times = failures[address.host];
+		times.push_back(Clock::now());
+		if (times.size() < config.maxFailedAttempts)
+			return;
+		std::array<char, kAddressText> text{};
+		enet_address_get_host_ip(&address, text.data(), text.size());
+		Core::Log(
+		    Core::Severity::Warning, kNet, "{} is refused for its {} failed attempts", text.data(),
+		    times.size());
+	}
+
+
 	// The peer is left to finish closing in ENet, which reports nothing more of it to the game.
 	void Close(Session &session, Reason reason, std::vector<ServerEvent> *pEvents)
 	{
+		if (!session.admitted)
+			CountFailure(session.pPeer->address, reason);
 		enet_peer_disconnect_later(session.pPeer, static_cast<enet_uint32>(reason));
 		session.pPeer->data = nullptr;
 		if (session.admitted)
@@ -229,6 +280,12 @@ struct Server::Impl
 		{
 			case ENET_EVENT_TYPE_CONNECT:
 			{
+				if (Barred(event.peer->address))
+				{
+					enet_peer_disconnect_later(
+					    event.peer, static_cast<enet_uint32>(Reason::TooManyAttempts));
+					break;
+				}
 				const SessionId id{nextId++};
 				Session &session = sessions[id];
 				session.id = id;
@@ -290,6 +347,8 @@ Server::Server(ServerConfig config, Verifier verifier) : m_pImpl{std::make_uniqu
 
 	// A longer packet is dropped by ENet before it is reassembled.
 	m_pImpl->pHost->maximumPacketSize = config.limits.maxMessageBytes + Seal::kOverhead;
+	if (config.maxConnectionsPerAddress != 0)
+		m_pImpl->pHost->duplicatePeers = config.maxConnectionsPerAddress;
 	m_pImpl->config = std::move(config);
 	m_pImpl->verifier = std::move(verifier);
 }
@@ -321,6 +380,7 @@ std::vector<ServerEvent> Server::Poll(std::chrono::milliseconds wait)
 		if (!session.admitted && now - session.connectedAt > m_pImpl->config.handshakeTimeout)
 			m_pImpl->Close(session, Reason::HandshakeTimeout, nullptr);
 	}
+	m_pImpl->Forget(now);
 
 	ENetEvent event{};
 	auto timeout = static_cast<enet_uint32>(std::max<std::int64_t>(wait.count(), 0));

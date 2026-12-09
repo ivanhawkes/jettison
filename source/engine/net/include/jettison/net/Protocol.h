@@ -44,7 +44,9 @@ enum class Reason : std::uint32_t
 	// The client's hello was not sealed to the server's key: it pinned another server's.
 	KeyMismatch,
 	// The client's alone, never sent: the server's host name did not resolve.
-	Unresolved
+	Unresolved,
+	// The client's address was refused ServerConfig::maxFailedAttempts times within the window.
+	TooManyAttempts
 };
 
 std::string_view ReasonName(Reason reason);

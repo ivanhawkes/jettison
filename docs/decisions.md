@@ -450,6 +450,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   views, which, as the client receives in order, always holds the baseline the server names, and
   bounds the memory a session costs. Without an acknowledged baseline the view goes whole.
   [Networking](networking.md#snapshots)
+- **Bounds by address: connections, and failed attempts in a window** (2026-12-09, J112, the
+  user's). Only the handshake's refusals count, not admissions or a full server, so players
+  reconnecting after a restart do not lock themselves out; a barred address is closed at once as
+  `TooManyAttempts`, before it holds a waiting place. [Networking](networking.md#bounds)
 
 ## Rendering
 

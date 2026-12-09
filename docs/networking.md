@@ -43,6 +43,7 @@ makes with the server's key, which the client pins, so a game may host on an ope
 | `Shutdown` | The game closed the session, or destroyed the server, because the server is stopping. |
 | `KeyMismatch` | The client's hello was not sealed to the server's key: it pinned another server's. The client also closes so when the server's proof, or its welcome, does not open: a server that does not hold the key it pinned. |
 | `Unresolved` | The client's alone, never sent: the server's host name did not resolve. The name is looked up on a thread of its own, so a silent name server never holds the game's frame. |
+| `TooManyAttempts` | The client's address was refused `maxFailedAttempts` times within `failedAttemptWindow`. |
 
 ## How it works
 
@@ -181,6 +182,8 @@ and `Limits`, which both ends have:
 | `maxSessions` | 32 | Admitted sessions. A hello past it is `ServerFull`. |
 | `maxPending` | 8 | Connections not yet admitted, on top of the sessions. Past both, ENet ignores a new connection, which times out at its client with `Closed`. |
 | `handshakeTimeout` | 2 s | Time from connecting to the hello. |
+| `maxConnectionsPerAddress` | none | Connections from one IPv4 address, admitted or not. Past it ENet ignores a new one, as past `maxPending`. |
+| `maxFailedAttempts` | none | The handshake's refusals of one address within `failedAttemptWindow` (1 min). At the bound its new connections are closed as `TooManyAttempts`, and a warning names the address for a firewall to read. `ServerFull` and admissions do not count, so players reconnecting after a restart do not lock themselves out. |
 | `maxInbound` | 256 | Messages a session may have waiting for `Receive`. One more closes it as `InboundOverflow`. |
 | `snapshotInterval` | 100 ms | The least time between two snapshots to one session. |
 | `Limits::maxMessageBytes` | 64 KiB | A whole message before it is sealed, kind and snapshot step included, and a packed one as it expands. |

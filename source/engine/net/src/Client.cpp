@@ -337,9 +337,11 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 				enet_packet_destroy(event.packet);
 				break;
 			case ENET_EVENT_TYPE_DISCONNECT:
-				// The server's reason, or Closed for a timeout or a number this build does not know.
+				// The server's reason, or Closed for a timeout or a number this build does not know;
+				// Unresolved is the client's alone.
 				m_pImpl->Lose(
-				    event.data <= static_cast<enet_uint32>(Reason::KeyMismatch)
+				    event.data <= static_cast<enet_uint32>(Reason::KeyMismatch) ||
+				            event.data == static_cast<enet_uint32>(Reason::TooManyAttempts)
 				        ? static_cast<Reason>(event.data)
 				        : Reason::Closed,
 				    events);

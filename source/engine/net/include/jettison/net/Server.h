@@ -39,6 +39,17 @@ struct ServerConfig
 	std::size_t maxPending{8};
 	std::chrono::milliseconds handshakeTimeout{2000};
 
+	// Connections from one IPv4 address, admitted or not: past it the transport ignores a new one, as
+	// past maxPending. 0 is no bound.
+	std::size_t maxConnectionsPerAddress{};
+
+	// The handshake's refusals of one address within the window, all but ServerFull: at the bound
+	// its new connections are closed as TooManyAttempts until the oldest refusal ages out. Admitted
+	// and full ones do not count, so players reconnecting after a restart do not lock themselves out.
+	// 0 is no bound.
+	std::size_t maxFailedAttempts{};
+	std::chrono::milliseconds failedAttemptWindow{std::chrono::minutes{1}};
+
 	// Messages a session may have waiting for Receive; one more closes it with InboundOverflow.
 	std::size_t maxInbound{256};
 

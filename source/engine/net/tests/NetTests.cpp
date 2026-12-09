@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <jettison/net/Client.h>
@@ -682,6 +683,57 @@ TEST_CASE("a hello is refused for its protocol, its version, its credential or a
 	Client late{fixture.Config("other")};
 	CHECK(fixture.ClosedWith(late) == Reason::ServerFull);
 	CHECK(player.Admitted());
+}
+
+
+TEST_CASE("an address refused too often is refused at once until its refusals age out")
+{
+	ServerConfig config;
+	config.maxSessions = 1;
+	config.maxFailedAttempts = 2;
+	config.failedAttemptWindow = 500ms;
+	Fixture fixture{config};
+
+	// Neither an admission nor a full server counts against the address.
+	Client player{fixture.Config()};
+	fixture.Until([&] { return player.Admitted(); }, {&player});
+	Client late{fixture.Config("other")};
+	CHECK(fixture.ClosedWith(late) == Reason::ServerFull);
+	player.Disconnect();
+	fixture.Until([&] { return fixture.pServer->Sessions().empty(); }, {&player});
+
+	Client first{fixture.Config("bad")};
+	CHECK(fixture.ClosedWith(first) == Reason::BadCredential);
+	Client second{fixture.Config("good", 1)};
+	CHECK(fixture.ClosedWith(second) == Reason::VersionMismatch);
+	Client barred{fixture.Config()};
+	CHECK(fixture.ClosedWith(barred) == Reason::TooManyAttempts);
+
+	std::this_thread::sleep_for(config.failedAttemptWindow);
+	Client again{fixture.Config()};
+	fixture.Until([&] { return again.Admitted(); }, {&again});
+}
+
+
+TEST_CASE("connections from one address past its bound go unanswered")
+{
+	ServerConfig config;
+	config.maxConnectionsPerAddress = 2;
+	Fixture fixture{config};
+
+	Client one{fixture.Config()};
+	Client two{fixture.Config("other")};
+	fixture.Until([&] { return one.Admitted() && two.Admitted(); }, {&one, &two});
+	ClientConfig third = fixture.Config();
+	third.limits.timeout = 500ms;
+	Client ignored{third};
+	CHECK(fixture.ClosedWith(ignored) == Reason::Closed);
+	CHECK(fixture.serverEvents.size() == 2);
+
+	one.Disconnect();
+	fixture.Until([&] { return one.Closed() && fixture.pServer->Sessions().size() == 1; }, {&one});
+	Client next{fixture.Config()};
+	fixture.Until([&] { return next.Admitted(); }, {&next});
 }
 
 
