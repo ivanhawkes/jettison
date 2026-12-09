@@ -65,6 +65,7 @@ WriteFileDurably.
 
 **B6. The runtime and the cook disagree about glTF extensions: the runtime ignores case, the cook does not
  [low]** (j2, confirmed)
+**Fixed 2026-12-10.**
 - Where: J/source/engine/geometry/src/GltfFile.cpp:116-126 (IsGltf lower-cases);
   J/source/tools/cook/CookTree.cpp:120, :291, :998 (kModelExtensions through a case-sensitive `ends_with`).
 - Evidence: `Model.GLB` is parsed at run time and skipped by the cook.

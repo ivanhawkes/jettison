@@ -113,16 +113,6 @@ constexpr std::size_t kTriangleStreamFixedBytes = 1 + 16;
 constexpr std::size_t kSequenceStreamFixedBytes = 1 + 4;
 
 
-bool IsGltf(std::string_view path)
-{
-	const auto dot = path.rfind('.');
-	if (dot == std::string_view::npos)
-		return false;
-	const std::string extension = Core::ToLowerAscii(path.substr(dot));
-	return extension == ".gltf" || extension == ".glb";
-}
-
-
 // The extras as parsed; fastgltf's callback cannot throw through the parser, so a malformed one is
 // noted and refused once it returns.
 struct ParsedSets
@@ -1727,6 +1717,16 @@ std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh)
 		sharing.push_back(first.try_emplace(std::move(vertices), index).first->second);
 	}
 	return sharing;
+}
+
+
+bool IsGltf(std::string_view path)
+{
+	const auto dot = path.rfind('.');
+	if (dot == std::string_view::npos)
+		return false;
+	const std::string extension = Core::ToLowerAscii(path.substr(dot));
+	return extension == ".gltf" || extension == ".glb";
 }
 
 

@@ -3112,3 +3112,15 @@ TEST_CASE(
 	CHECK(Geometry::BakeThickness(top, down, box(0.004f))[0] == Geometry::kMaxThickness);
 	CHECK(Geometry::BakeThickness(top, up, {})[0] == Geometry::kMaxThickness);
 }
+
+
+TEST_CASE("A model is a .gltf or .glb in any case, and nothing else is")
+{
+	CHECK(Geometry::IsGltf("models/rock.glb"));
+	CHECK(Geometry::IsGltf("models/Rock.GLB"));
+	CHECK(Geometry::IsGltf("scene.gltf"));
+	CHECK(Geometry::IsGltf("scene.GlTf"));
+	CHECK_FALSE(Geometry::IsGltf("rock.png"));
+	CHECK_FALSE(Geometry::IsGltf("glb"));
+	CHECK_FALSE(Geometry::IsGltf("rock.glb.yaml"));
+}

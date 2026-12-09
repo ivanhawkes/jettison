@@ -118,8 +118,6 @@ constexpr std::string_view kSkinParameter = "skin";
 constexpr std::size_t kSkinValues = 4;
 constexpr std::size_t kSkinWeight = 3;
 
-constexpr std::array kModelExtensions{std::string_view{".gltf"}, std::string_view{".glb"}};
-
 constexpr std::array kImageExtensions{
     std::string_view{".png"}, std::string_view{".jpg"}, std::string_view{".jpeg"},
     std::string_view{".tga"}};
@@ -965,7 +963,7 @@ class TreeCook
 				continue;
 			}
 			Source source{path, Kind::Copy, {path}};
-			if (HasExtension(path, kModelExtensions) || IsMetaHuman(path))
+			if (Geometry::IsGltf(path) || IsMetaHuman(path))
 			{
 				const std::string model =
 				    IsMetaHuman(path) ? path.substr(0, path.size() - kMetaHumanExtension.size()) +

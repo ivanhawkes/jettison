@@ -347,6 +347,10 @@ std::vector<NodeLevelGroup> FindLevelGroups(const fastgltf::Asset &asset, std::s
 // node of a file with no scene. Another scene's nodes and nodes in none are not drawn.
 std::vector<bool> SceneNodes(const fastgltf::Asset &asset);
 
+// Whether a path names a glTF model by its extension, .gltf or .glb in any case: the files
+// GltfFile::Parse reads, and the cook cooks as models.
+bool IsGltf(std::string_view path);
+
 // The file at relative within directory, by its weakly canonical path: relative is relative, with no
 // "..", and leads to a path within directory with symbolic links followed, since a link inside it can
 // point out of it. The rule GltfFile::Parse holds a .gltf's buffers to, for a reader of a model's
