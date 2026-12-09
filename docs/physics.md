@@ -349,8 +349,9 @@ normal, and the part of a compound it hit, by its index in `parts`, 0 for a shap
 nothing: the first of what `CastRayAll` or `CastShapeAll` returns, so of two hits as near,
 the lower entity's, within a local frame or across two, and of two parts of a body as near, the
 lower part. `CastOptions` leaves out the caster's own body (`ignore`), unless
-asked for, sensors, and, cast as a `layer`, what a body of that layer would not meet (a layer
-not defined throws `std::invalid_argument`). Casts read the world as the last step left it, and are for the simulation's
+asked for, sensors, and, cast as a `layer` or a `group`, what a body of either would not meet (a
+layer not defined throws `std::invalid_argument`); with a `localFrame`, the cast searches that one
+alone, an empty name being the frame's own. Casts read the world as the last step left it, and are for the simulation's
 systems to call. Steering sweeps a vehicle's shape with `CastShape` ([AI](ai.md)).
 `CastRayOnShape` casts a ray against a defined shape alone, in its own axes, with no body of it in
 any world, and its hit names no entity: what is asked of a shape's geometry, such as where a docked
@@ -362,7 +363,7 @@ first is what `CastRay` or `CastShape` returns; they are for "everything along t
 returns every body a defined shape, placed at a `Sim::Transform`, overlaps, and `OverlapSphere` the same
 for a sphere of a radius, with no shape defined; both answer in entity order, each body once, across
 every local frame, for a trigger's volume or what is near a point. `CastOptions` (`ignore`,
-`sensors`, `framesAt`, `layer`) applies to all four. A cast meets a compound body once, at its nearest part;
+`sensors`, `framesAt`, `layer`, `localFrame`, `group`) applies to all four. A cast meets a compound body once, at its nearest part;
 an overlap names bodies, not parts, as a contact does ([decisions](decisions.md#physics)). A
 compound is cast and overlapped as any shape is. A mesh shape, or a compound with one, is refused as `CastShape` refuses it, Jolt
 colliding convex shapes against others, and a bad direction, distance, radius or place throws

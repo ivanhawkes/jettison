@@ -837,6 +837,44 @@ TEST_CASE("Physics: casts tied in two local frames give the lower entity, as the
 }
 
 
+TEST_CASE("Physics: a cast in one local frame, or as a group, leaves out what a body so would not meet")
+{
+	// Along x: one of group 5 and one of none in the room, and one on the lift.
+	Fixture fixture;
+	const entt::entity grouped = fixture.Add(BodyKind::Static, "crate", {5.0, 0.0, 0.0});
+	fixture.world.Registry().get<Body>(grouped).group = 5;
+	const entt::entity lift = fixture.Add(BodyKind::Kinematic, "crate", {10.0, 0.0, 0.0});
+	fixture.world.Registry().emplace<Physics::LocalFrame>(lift, "lift");
+	const entt::entity room = fixture.Add(BodyKind::Static, "crate", {15.0, 0.0, 0.0});
+	fixture.world.Step();
+
+	const auto swept = [&](const Physics::CastOptions &options)
+	{
+		std::vector<entt::entity> found;
+		for (const Physics::CastHit &hit : fixture.physics.CastShapeAll(
+		         kRoom, "crate", {{0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0}}, {1.0, 0.0, 0.0},
+		         30.0, options))
+			found.push_back(hit.entity);
+		return found;
+	};
+	CHECK(swept({}) == std::vector{grouped, lift, room});
+	CHECK(swept({.localFrame = ""}) == std::vector{grouped, room});
+	CHECK(swept({.localFrame = "lift"}) == std::vector{lift});
+	CHECK(swept({.localFrame = "barge"}).empty());
+	CHECK(swept({.group = 5}) == std::vector{lift, room});
+	CHECK(swept({.group = 6}) == std::vector{grouped, lift, room});
+
+	// Left out before the nearest is chosen, so what is behind is found.
+	const std::optional<Physics::CastHit> first = fixture.physics.CastRay(
+	    kRoom, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 30.0, {.localFrame = "", .group = 5});
+	REQUIRE(first);
+	CHECK(first->entity == room);
+	CHECK(
+	    fixture.physics.OverlapSphere(kRoom, {10.0, 0.0, 0.0}, 6.0, {.localFrame = "", .group = 5}) ==
+	    std::vector{room});
+}
+
+
 TEST_CASE("Physics: a sphere too small for a float to hold is refused, not handed to Jolt")
 {
 	Fixture fixture;

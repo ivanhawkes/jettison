@@ -271,11 +271,12 @@ class Steering
 	double Radius(std::string_view shape);
 
 	// The velocity, slowed along its way to stop the clearance short of what the vehicle's shape, swept
-	// along it, would meet before its target (Destination::byShape), cast as the vehicle's layer.
+	// along it, would meet before its target (Destination::byShape), cast in the vehicle's local frame
+	// as its layer and group.
 	glm::dvec3 ShapeLimited(
-	    std::uint64_t frame, entt::entity vehicle, const Physics::Body &body, const Sim::Transform &at,
-	    const Agent &agent, const glm::dvec3 &velocity, const glm::dvec3 &target,
-	    double clearance) const;
+	    std::uint64_t frame, std::string_view localFrame, entt::entity vehicle,
+	    const Physics::Body &body, const Sim::Transform &at, const Agent &agent,
+	    const glm::dvec3 &velocity, const glm::dvec3 &target, double clearance) const;
 
 	const Physics::PhysicsWorld &m_physics;
 	const Spatial::FrameIndices &m_indices;

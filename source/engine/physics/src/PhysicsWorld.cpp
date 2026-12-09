@@ -563,7 +563,10 @@ class CastBodies final : public JPH::BodyFilter
 
 	bool ShouldCollideLocked(const JPH::Body &body) const override
 	{
-		return (m_options.sensors || !body.IsSensor()) && EntityOf(body) != m_options.ignore;
+		// An ungrouped body is in Jolt's group for none, which no group asked for matches.
+		const JPH::CollisionGroup::GroupID group = body.GetCollisionGroup().GetGroupID();
+		return (m_options.sensors || !body.IsSensor()) && EntityOf(body) != m_options.ignore &&
+		       (group == JPH::CollisionGroup::cInvalidGroup || m_options.group != group);
 	}
 
   private:
@@ -776,15 +779,17 @@ struct PhysicsWorld::Impl
 	}
 
 
-	// Every local frame of the frame, with its origin as a cast sees it, in the order worlds step in.
+	// Every local frame of the frame that the options search, with its origin as a cast sees it, in the
+	// order worlds step in.
 	template <typename Visit>
 	void ForEachFrame(std::uint64_t frame, const CastOptions &options, Visit visit) const
 	{
 		for (auto found = worlds.lower_bound(WorldKey{frame, {}});
 		     found != worlds.end() && found->first.frame == frame; ++found)
-			visit(
-			    *found->second, options.framesAt ? Origin(found->first, *options.framesAt)
-			                                     : found->second->frameOrigin);
+			if (!options.localFrame || *options.localFrame == found->first.localFrame)
+				visit(
+				    *found->second, options.framesAt ? Origin(found->first, *options.framesAt)
+				                                     : found->second->frameOrigin);
 	}
 
 

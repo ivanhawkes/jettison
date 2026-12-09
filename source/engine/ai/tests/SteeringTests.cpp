@@ -423,6 +423,36 @@ TEST_CASE("Steering: a ship flies straight through what its layer or its group w
 }
 
 
+TEST_CASE("Steering: a ship kept clear by its shape is not stopped by what it would pass through")
+{
+	// Parked on the way to a point 100 m ahead: in another local frame, or of the ship's group.
+	for (const bool sameGroup : {false, true})
+	{
+		CAPTURE(sameGroup);
+		Fixture fixture;
+		entt::registry &registry = fixture.world.Registry();
+		Ai::Destination destination = Point({0.0, 0.0, 400.0}, 20.0f);
+		destination.byShape = true;
+		const entt::entity ship = fixture.Ship({0.0, 0.0, 500.0}, destination);
+		const glm::dvec3 offset{0.0, 0.0, 460.0};
+		const entt::entity parked = registry.create();
+		registry.emplace<Sim::Transform>(parked, Sim::Transform{Fixture::StationAt(0.0) + offset});
+		registry.emplace<Sim::InFrame>(parked, kHarbour);
+		registry.emplace<Physics::OnRails>(parked, std::string{kStation}, offset);
+		Physics::Body hull{Physics::BodyKind::Kinematic, "shuttle"};
+		if (sameGroup)
+		{
+			hull.group = 3;
+			registry.get<Physics::Body>(ship).group = 3;
+			registry.emplace<Physics::LocalFrame>(parked, std::string{kStation});
+		}
+		registry.emplace<Physics::Body>(parked, hull);
+		CHECK(fixture.RunUntilArrived(std::span{&ship, 1}, 40.0));
+		CHECK(fixture.collisions.empty());
+	}
+}
+
+
 TEST_CASE("Steering: a course's waypoints are flown through in order")
 {
 	Fixture fixture;

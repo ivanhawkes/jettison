@@ -32,6 +32,8 @@ currently abort on its first physics step.
 
 ### 2. [bug] [medium] Shape-guided docking can stop for bodies the ship would pass through
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:548-563` and `:771-780`, `CastBodies` and
   `ForEachFrame`. `source/engine/ai/src/Steering.cpp:393-424`, `Steering::ShapeLimited`.
 - **Now:** The generic sweep searches every local frame and its body filter knows only about sensors and

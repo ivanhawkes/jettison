@@ -116,6 +116,14 @@ struct CastOptions
 	// The layer the cast is cast as (LayerDefinition): it hits only what a moving body of that layer
 	// would meet. None hits every layer.
 	std::optional<std::string> layer{};
+
+	// The local frame searched (LocalFrame): only its bodies, or with an empty name those of the
+	// frame's own. None searches every one.
+	std::optional<std::string> localFrame{};
+
+	// The group the cast is cast as (Body::group): the group's bodies are left out, as a body of it
+	// would pass through them. None leaves none out.
+	std::optional<std::uint32_t> group{};
 };
 
 // The command that picks what is under the mouse (docs/physics.md): a ray, drawn by

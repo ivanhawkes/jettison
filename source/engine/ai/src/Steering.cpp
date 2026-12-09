@@ -390,8 +390,9 @@ Steering &Steering::Attach(
 
 
 glm::dvec3 Steering::ShapeLimited(
-    std::uint64_t frame, entt::entity vehicle, const Physics::Body &body, const Sim::Transform &at,
-    const Agent &agent, const glm::dvec3 &velocity, const glm::dvec3 &target, double clearance) const
+    std::uint64_t frame, std::string_view localFrame, entt::entity vehicle, const Physics::Body &body,
+    const Sim::Transform &at, const Agent &agent, const glm::dvec3 &velocity, const glm::dvec3 &target,
+    double clearance) const
 {
 	const double speed = glm::length(velocity);
 	if (speed <= 1.0e-6)
@@ -401,8 +402,15 @@ glm::dvec3 Steering::ShapeLimited(
 	// As far as it could need to stop from this speed, and the clearance past that.
 	const double reach = speed * speed / (2.0 * std::max(agent.maxAcceleration, 1.0e-6)) +
 	                     speed * kSettleSeconds + clearance + kShapeSlack;
-	const std::optional<Physics::CastHit> hit = m_physics.CastShape(
-	    frame, body.shape, at, way, reach, {vehicle, false, std::nullopt, body.layer});
+
+	// What it would pass through is not in its way, as Step leaves it out of the obstacles.
+	const Physics::CastOptions options{
+	    .ignore = vehicle,
+	    .layer = body.layer,
+	    .localFrame = std::string{localFrame},
+	    .group = body.group};
+	const std::optional<Physics::CastHit> hit =
+	    m_physics.CastShape(frame, body.shape, at, way, reach, options);
 	if (!hit)
 		return velocity;
 
@@ -415,9 +423,8 @@ glm::dvec3 Steering::ShapeLimited(
 	// between a deck and the roof over it is: it holds there, turning as it was going to.
 	if (allowed < 0.0)
 	{
-		const std::optional<Physics::CastHit> behind = m_physics.CastShape(
-		    frame, body.shape, at, -way, clearance + kShapeSlack,
-		    {vehicle, false, std::nullopt, body.layer});
+		const std::optional<Physics::CastHit> behind =
+		    m_physics.CastShape(frame, body.shape, at, -way, clearance + kShapeSlack, options);
 		if (behind && behind->distance < clearance)
 			return glm::dvec3{0.0};
 	}
@@ -619,7 +626,7 @@ void Steering::Step(Sim::SimWorld &world)
 		    maxSpeed);
 		if (destination.byShape)
 			velocity = ShapeLimited(
-			    frame, vehicle, own, transform, agent, velocity,
+			    frame, localFrame, vehicle, own, transform, agent, velocity,
 			    onCourse ? waypoint(destination.next) : target, clearance);
 
 		if (!onCourse && !destination.arrived &&
