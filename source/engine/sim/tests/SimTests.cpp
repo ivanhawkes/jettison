@@ -21,6 +21,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace Jettison;
@@ -752,6 +753,11 @@ TEST_CASE("Sim: a save that does not fit is refused, and the world is left as it
 	    two.Load(doubled), doctest::Contains("a component is given to an entity twice"),
 	    Serialise::FormatError);
 }
+
+
+// What a world holds captures it by reference.
+static_assert(
+    !std::is_move_constructible_v<Sim::SimWorld> && !std::is_move_assignable_v<Sim::SimWorld>);
 
 
 TEST_CASE("Sim: a service's state is saved with the world, and loaded with it or not at all")

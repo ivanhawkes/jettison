@@ -80,6 +80,8 @@ changes Manifest's services too.
 
 ### 4. [structure] [medium] Moving a live world leaves its callbacks reading the old world
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/sim/include/jettison/sim/SimWorld.h:184-188`, `SimWorld`;
   `source/engine/physics/src/PhysicsWorld.cpp:1090-1104`, `PhysicsWorld::Attach`;
   `source/engine/sim/include/jettison/sim/Stepper.h:21-22` and `:66-68`.

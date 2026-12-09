@@ -205,6 +205,12 @@ class SimWorld
 	// Throws std::invalid_argument for a step that is not positive and finite.
 	SimWorld(double fixedStep, std::uint64_t seed);
 
+	// Its systems, services and steppers hold references to it, so it stays where it was made: what
+	// hands a world on hands on the pointer that owns it.
+	SimWorld(const SimWorld &) = delete;
+
+	SimWorld &operator=(const SimWorld &) = delete;
+
 	// A component type the world saves and hashes, at version 1, or at its chain's current version,
 	// which the world saves with its storage and runs the chain from as it loads a storage of an
 	// earlier one. Adding or renaming a field needs no version (fields are found by name, and a
