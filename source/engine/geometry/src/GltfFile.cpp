@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -119,10 +118,7 @@ bool IsGltf(std::string_view path)
 	const auto dot = path.rfind('.');
 	if (dot == std::string_view::npos)
 		return false;
-	std::string extension{path.substr(dot)};
-	std::ranges::transform(
-	    extension, extension.begin(),
-	    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+	const std::string extension = Core::ToLowerAscii(path.substr(dot));
 	return extension == ".gltf" || extension == ".glb";
 }
 

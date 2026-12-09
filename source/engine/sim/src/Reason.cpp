@@ -1,5 +1,6 @@
 #include <jettison/sim/Reason.h>
 
+#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 
 #include <format>
@@ -22,11 +23,7 @@ std::string KeyPrefix(const entt::meta_type &reasons)
 		throw std::logic_error{std::format(
 		    "Sim: '{}' is not a module's reasons, an enumeration registered as '<Module>.Reason'",
 		    name.empty() ? std::string_view{"an unregistered type"} : name)};
-	std::string prefix{"reason."};
-	for (const char c : name.substr(0, name.size() - kSuffix.size()))
-		prefix += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-	prefix += '.';
-	return prefix;
+	return "reason." + Core::ToLowerAscii(name.substr(0, name.size() - kSuffix.size())) + '.';
 }
 } // namespace
 

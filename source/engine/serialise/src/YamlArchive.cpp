@@ -833,9 +833,8 @@ entt::meta_any ReadLayers(
 	}
 	catch (const FormatError &error)
 	{
-		std::string names;
-		for (const YamlLayer &layer : layers)
-			names += std::format("{}{}", names.empty() ? "" : ", ", layer.name);
+		const std::string names =
+		    Core::Join(layers, ", ", [](const YamlLayer &layer) { return layer.name; });
 		throw FormatError{std::format("{}: {}", names, error.what())};
 	}
 	return value;

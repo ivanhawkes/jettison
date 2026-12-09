@@ -2,6 +2,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Binary.h>
@@ -394,14 +395,6 @@ bool HasSignature(
 	return std::equal(results.begin(), results.end(), kinds.begin());
 }
 
-
-std::string Join(std::span<const std::string> items)
-{
-	std::string list;
-	for (const std::string &item : items)
-		list += (list.empty() ? "" : ", ") + item;
-	return list;
-}
 
 constexpr std::array<wasm_valkind_t, 1> kOneI32{WASM_I32};
 constexpr std::array<wasm_valkind_t, 1> kOneF64{WASM_F64};
@@ -1207,7 +1200,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	    loaded.definition.module, loaded.handlers.size(), loaded.definition.inputs.size(),
 	    loaded.definition.tasks.size(),
 	    loaded.definition.capabilities.empty() ? std::string{"nothing"}
-	                                           : Join(loaded.definition.capabilities));
+	                                           : Core::Join(loaded.definition.capabilities, ", "));
 }
 
 

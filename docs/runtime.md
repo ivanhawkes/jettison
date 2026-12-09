@@ -154,7 +154,9 @@ bounds: each format's checking function has done so, and names its file when it 
 whole text, refusing empty text, a value out of the type's range and a float that is not finite;
 `FormatShortest` writes the shortest text that reads back the same, the form the YAML files store;
 `ParseSwitch` reads a setting from true, on or 1 and false, off or 0. A caller with other spellings
-(YAML's `+` and `.inf`) handles them first.
+(YAML's `+` and `.inf`) handles them first. Beside them are `Trim`, `ToLowerAscii` and
+`ContainsIgnoringCase` (ASCII letters only, whatever the locale), `Join`, `JsonQuote` and
+`Utf8SequenceLength`.
 
 ### Hashes, string IDs and handles
 

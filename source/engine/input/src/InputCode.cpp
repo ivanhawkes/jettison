@@ -1,7 +1,6 @@
 #include <jettison/input/InputCode.h>
 
 #include <array>
-#include <charconv>
 #include <format>
 #include <memory>
 #include <span>
@@ -95,16 +94,6 @@ constexpr std::array kDevices{
     DeviceNames{Device::GamepadButton, "Gamepad", kGamepadButtons},
     DeviceNames{Device::GamepadAxis, "GamepadAxis", kGamepadAxes},
 };
-
-
-std::string_view Trim(std::string_view text)
-{
-	while (!text.empty() && text.front() == ' ')
-		text.remove_prefix(1);
-	while (!text.empty() && text.back() == ' ')
-		text.remove_suffix(1);
-	return text;
-}
 
 
 std::optional<Binding> ParseBinding(std::string_view text)
@@ -261,13 +250,13 @@ std::string FormatBindings(const std::vector<Binding> &bindings)
 std::optional<std::vector<Binding>> ParseBindings(std::string_view text)
 {
 	std::vector<Binding> bindings;
-	text = Trim(text);
+	text = Core::Trim(text);
 	if (text.empty())
 		return bindings;
 	for (;;)
 	{
 		const std::size_t comma = text.find(',');
-		const std::optional<Binding> binding = ParseBinding(Trim(text.substr(0, comma)));
+		const std::optional<Binding> binding = ParseBinding(Core::Trim(text.substr(0, comma)));
 		if (!binding)
 			return std::nullopt;
 		bindings.push_back(*binding);

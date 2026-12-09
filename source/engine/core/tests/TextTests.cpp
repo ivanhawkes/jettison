@@ -4,6 +4,9 @@
 
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <string>
+#include <vector>
 
 using namespace Jettison::Core;
 
@@ -48,4 +51,58 @@ TEST_CASE("ParseSwitch: true, on and 1, false, off and 0, and nothing else")
 		CHECK(ParseSwitch(off) == false);
 	for (const std::string_view neither : {"", "yes", "True", "ON", "2", " on"})
 		CHECK_FALSE(ParseSwitch(neither));
+}
+
+
+TEST_CASE("Trim: the characters given off both ends, and only those")
+{
+	CHECK(Trim("  a b  ") == "a b");
+	CHECK(Trim("   ").empty());
+	CHECK(Trim("").empty());
+	CHECK(Trim("\ta\t") == "\ta\t");
+	CHECK(Trim(" \t\r\na\n", " \t\r\n") == "a");
+}
+
+
+TEST_CASE("ToLowerAscii and ContainsIgnoringCase: ASCII letters only, other bytes as they are")
+{
+	CHECK(ToLowerAscii("Hack-Regular.TTF") == "hack-regular.ttf");
+	CHECK(ToLowerAscii("\xC3\x89t\xC3\xA9") == "\xC3\x89t\xC3\xA9");
+	CHECK(ContainsIgnoringCase("NVIDIA GeForce RTX 5060 Ti", "geforce rtx"));
+	CHECK(ContainsIgnoringCase("anything", ""));
+	CHECK_FALSE(ContainsIgnoringCase("Hack", "mono"));
+	CHECK_FALSE(ContainsIgnoringCase("\xC3\x89", "\xC3\xA9"));
+}
+
+
+TEST_CASE("Join: a separator between each two items, or projected items")
+{
+	const std::vector<std::string> items{"a", "", "c"};
+	CHECK(Join(items, ", ") == "a, , c");
+	CHECK(Join(std::span<const std::string>{}, ", ").empty());
+	CHECK(Join(std::vector<std::string>{"one"}, ", ") == "one");
+	CHECK(Join(items, "+", [](const std::string &item) { return "'" + item + "'"; }) == "'a'+''+'c'");
+}
+
+
+TEST_CASE("JsonQuote: quotes and backslashes escaped, control bytes by number, UTF-8 as it is")
+{
+	CHECK(JsonQuote("") == "\"\"");
+	CHECK(JsonQuote("say \"hi\" \\ bye") == R"("say \"hi\" \\ bye")");
+	CHECK(JsonQuote("a\nb\x1f") == R"("a\u000ab\u001f")");
+	CHECK(JsonQuote("caf\xC3\xA9 \xE6\x97\xA5") == "\"caf\xC3\xA9 \xE6\x97\xA5\"");
+}
+
+
+TEST_CASE("Utf8SequenceLength: from the lead byte, 0 for a byte no sequence starts with")
+{
+	CHECK(Utf8SequenceLength('a') == 1);
+	CHECK(Utf8SequenceLength(0x7F) == 1);
+	CHECK(Utf8SequenceLength(0x80) == 0);
+	CHECK(Utf8SequenceLength(0xBF) == 0);
+	CHECK(Utf8SequenceLength(0xC3) == 2);
+	CHECK(Utf8SequenceLength(0xE3) == 3);
+	CHECK(Utf8SequenceLength(0xF0) == 4);
+	CHECK(Utf8SequenceLength(0xF8) == 0);
+	CHECK(Utf8SequenceLength(0xFF) == 0);
 }

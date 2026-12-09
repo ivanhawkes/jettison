@@ -3,7 +3,10 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -51,4 +54,48 @@ std::string FormatShortest(T value)
 
 // A switch's setting: true, on or 1, false, off or 0; nothing for any other text.
 std::optional<bool> ParseSwitch(std::string_view text);
+
+
+// The text without the characters given at either end.
+std::string_view Trim(std::string_view text, std::string_view characters = " ");
+
+
+// The text with its ASCII capitals lower-cased and every other byte, UTF-8's included, as it is: what
+// a name compared without regard to case is, whatever the process's locale.
+std::string ToLowerAscii(std::string_view text);
+
+
+// Whether part is in the text, ASCII letters matching whatever their case; true for an empty part.
+bool ContainsIgnoringCase(std::string_view text, std::string_view part);
+
+
+// The items with the separator between each two, each as the projection gives it.
+template <std::ranges::input_range Range, typename Projection>
+std::string Join(Range &&items, std::string_view separator, Projection projection)
+{
+	std::string joined;
+	bool first = true;
+	for (auto &&item : items)
+	{
+		if (!first)
+			joined += separator;
+		first = false;
+		joined += projection(item);
+	}
+	return joined;
+}
+
+
+// The same for the items themselves.
+std::string Join(std::span<const std::string> items, std::string_view separator);
+
+
+// The text as a quoted JSON string: a quote and a backslash escaped, a byte below 0x20 as \u00xx, and
+// every other byte, UTF-8's included, as it is.
+std::string JsonQuote(std::string_view text);
+
+
+// The bytes a UTF-8 sequence takes from its first byte, 1 to 4; 0 for a byte no sequence starts with
+// (a continuation byte, or 0xF8 and above).
+std::size_t Utf8SequenceLength(unsigned char lead);
 } // namespace Jettison::Core

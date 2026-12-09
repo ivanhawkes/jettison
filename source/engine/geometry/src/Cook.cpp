@@ -26,6 +26,7 @@
 #include <variant>
 
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 #include <jettison/geometry/Thickness.h>
@@ -577,22 +578,6 @@ std::vector<Level> BuildLevels(const std::vector<Primitive> &primitives, const L
 }
 
 
-std::string JsonString(std::string_view text)
-{
-	std::string quoted{"\""};
-	for (const char character : text)
-	{
-		if (character == '"' || character == '\\')
-			quoted += std::format("\\{}", character);
-		else if (static_cast<unsigned char>(character) < 0x20)
-			quoted += std::format("\\u{:04x}", static_cast<unsigned>(character));
-		else
-			quoted += character;
-	}
-	return quoted + '"';
-}
-
-
 // What fastgltf's exporter asks for as it writes each object's extras.
 struct WrittenExtras
 {
@@ -997,18 +982,18 @@ std::string MeshExtras(
 		const TexCoordSet &set = texCoords[index];
 		json += std::format(
 		    "{}{{\"{}\":{},\"{}\":[{},{}],\"{}\":[{},{}]}}", index == 0 ? "" : ",", kRoleName,
-		    JsonString(set.role), kOffsetName, set.offset[0], set.offset[1], kScaleName, set.scale[0],
-		    set.scale[1]);
+		    Core::JsonQuote(set.role), kOffsetName, set.offset[0], set.offset[1], kScaleName,
+		    set.scale[0], set.scale[1]);
 	}
 	json += std::format("],\"{}\":[", kColorSetsName);
 	for (std::size_t index = 0; index < colors.size(); ++index)
-		json += std::format("{}{}", index == 0 ? "" : ",", JsonString(colors[index]));
+		json += std::format("{}{}", index == 0 ? "" : ",", Core::JsonQuote(colors[index]));
 	json += "]}";
 	if (!targetNames.empty())
 	{
 		json += std::format(",\"{}\":[", kTargetNamesName);
 		for (std::size_t index = 0; index < targetNames.size(); ++index)
-			json += std::format("{}{}", index == 0 ? "" : ",", JsonString(targetNames[index]));
+			json += std::format("{}{}", index == 0 ? "" : ",", Core::JsonQuote(targetNames[index]));
 		json += "]";
 	}
 	if (!regions.empty())
@@ -1018,10 +1003,11 @@ std::string MeshExtras(
 		{
 			json += std::format(
 			    "{}{{\"{}\":{},\"{}\":{{", index == 0 ? "" : ",", kRegionName,
-			    JsonString(regions[index].name), kDriversName);
+			    Core::JsonQuote(regions[index].name), kDriversName);
 			for (std::size_t driver = 0; driver < regions[index].drivers.size(); ++driver)
 				json += std::format(
-				    "{}{}:{}", driver == 0 ? "" : ",", JsonString(regions[index].drivers[driver].shape),
+				    "{}{}:{}", driver == 0 ? "" : ",",
+				    Core::JsonQuote(regions[index].drivers[driver].shape),
 				    regions[index].drivers[driver].gain);
 			json += "}}";
 		}
@@ -1036,7 +1022,7 @@ std::string MeshExtras(
 std::string SceneExtras(std::string_view cookKey, const std::vector<NodeLevelGroup> &groups)
 {
 	std::string json =
-	    std::format("{{\"{}\":{{\"{}\":{}", kExtrasObject, kCookKeyName, JsonString(cookKey));
+	    std::format("{{\"{}\":{{\"{}\":{}", kExtrasObject, kCookKeyName, Core::JsonQuote(cookKey));
 	if (!groups.empty())
 	{
 		json += std::format(",\"{}\":[", kLevelGroupsName);
@@ -1044,8 +1030,8 @@ std::string SceneExtras(std::string_view cookKey, const std::vector<NodeLevelGro
 		{
 			const NodeLevelGroup &group = groups[index];
 			json += std::format(
-			    "{}{{\"{}\":{},\"{}\":[", index == 0 ? "" : ",", kGroupNameName, JsonString(group.name),
-			    kGroupNodesName);
+			    "{}{{\"{}\":{},\"{}\":[", index == 0 ? "" : ",", kGroupNameName,
+			    Core::JsonQuote(group.name), kGroupNodesName);
 			for (std::size_t node = 0; node < group.nodes.size(); ++node)
 				json += std::format("{}{}", node == 0 ? "" : ",", group.nodes[node]);
 			json += std::format("],\"{}\":[", kGroupErrorsName);
@@ -1072,7 +1058,7 @@ std::string ClipExtras(const ClipMarks &marks)
 		json = std::format("\"{}\":{{", kEventsName);
 		for (const auto &[name, times] : events)
 		{
-			json += std::format("{}{}:[", json.back() == '{' ? "" : ",", JsonString(name));
+			json += std::format("{}{}:[", json.back() == '{' ? "" : ",", Core::JsonQuote(name));
 			for (std::size_t index = 0; index < times.size(); ++index)
 				json += std::format("{}{}", index == 0 ? "" : ",", times[index]);
 			json += "]";
@@ -1513,7 +1499,8 @@ std::vector<std::byte> CookModel(
 	for (const LibraryMaterial &material : library)
 		extras.materials.push_back(
 		    std::format(
-		        "{{\"{}\":{{\"{}\":{}}}}}", kExtrasObject, kMaterialName, JsonString(material.path)));
+		        "{{\"{}\":{{\"{}\":{}}}}}", kExtrasObject, kMaterialName,
+		        Core::JsonQuote(material.path)));
 	extras.meshes.resize(cookedMeshes);
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
 		if (cookedMesh[index])

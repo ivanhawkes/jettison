@@ -1,5 +1,6 @@
 #include <jettison/devtools/Views.h>
 
+#include <jettison/core/Text.h>
 #include <jettison/devtools/Console.h>
 #include <jettison/devtools/Theme.h>
 
@@ -7,7 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstring>
 #include <span>
 #include <string>
@@ -116,10 +116,7 @@ int OnInput(ImGuiInputTextCallbackData *data)
 			else if (const std::vector<std::string> candidates = context.console.Complete(line);
 			         candidates.size() > 1)
 			{
-				std::string list;
-				for (const std::string &candidate : candidates)
-					list += (list.empty() ? "" : "  ") + candidate;
-				context.console.Print(list);
+				context.console.Print(Core::Join(candidates, "  "));
 			}
 			return 0;
 		}
@@ -150,17 +147,10 @@ ImFont *MonoFont()
 	// words is the mono face, and no UI face's name does. Nothing when none is loaded, as in a run
 	// with no fonts and every test: the console then draws in the UI face.
 	constexpr std::array<const char *, 3> kMonoWords{"hack", "mono", "cousine"};
-	const auto lower = [](std::string text)
-	{
-		std::ranges::transform(
-		    text, text.begin(), [](char letter) { return static_cast<char>(std::tolower(letter)); });
-		return text;
-	};
 	for (ImFont *font : ImGui::GetIO().Fonts->Fonts)
 	{
-		const std::string name = lower(font->GetDebugName());
 		for (const char *word : kMonoWords)
-			if (name.find(word) != std::string::npos)
+			if (Core::ContainsIgnoringCase(font->GetDebugName(), word))
 				return font;
 	}
 	return nullptr;

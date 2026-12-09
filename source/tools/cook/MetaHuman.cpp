@@ -28,6 +28,7 @@
 
 #include <jettison/animation/ControlRig.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 
@@ -79,22 +80,6 @@ constexpr std::size_t kWordBytes = 4;
 std::runtime_error Error(const std::string &path, std::string_view what)
 {
 	return std::runtime_error(std::format("{}: {}", path, what));
-}
-
-
-std::string JsonString(std::string_view text)
-{
-	std::string out = "\"";
-	for (const char ch : text)
-	{
-		if (ch == '"' || ch == '\\')
-			out += '\\';
-		if (static_cast<unsigned char>(ch) < ' ')
-			out += std::format("\\u{:04x}", static_cast<unsigned>(ch));
-		else
-			out += ch;
-	}
-	return out + "\"";
 }
 
 
@@ -615,8 +600,8 @@ class Builder
 		{
 			std::string &extras = m_meshExtras.emplace_back();
 			for (const std::string &target : m_targetNames[mesh])
-				extras +=
-				    std::format("{}{}", extras.empty() ? "\"targetNames\":[" : ",", JsonString(target));
+				extras += std::format(
+				    "{}{}", extras.empty() ? "\"targetNames\":[" : ",", Core::JsonQuote(target));
 			if (!extras.empty())
 				extras += "]";
 			const std::vector<std::string> &regions = m_wrinkleRegions[mesh];
@@ -626,7 +611,7 @@ class Builder
 				for (std::size_t region = 0; region < regions.size(); ++region)
 					extras += std::format(
 					    "{}{{\"name\":{},\"drivers\":{{}}}}", region == 0 ? "" : ",",
-					    JsonString(regions[region]));
+					    Core::JsonQuote(regions[region]));
 				extras += "]";
 			}
 			if (!extras.empty())

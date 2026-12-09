@@ -11,6 +11,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/vfs/FileSystem.h>
 
 namespace Jettison::Ui
@@ -66,16 +67,6 @@ struct References
 };
 
 
-std::string_view Trim(std::string_view text)
-{
-	while (!text.empty() && text.front() == ' ')
-		text.remove_prefix(1);
-	while (!text.empty() && text.back() == ' ')
-		text.remove_suffix(1);
-	return text;
-}
-
-
 // The braces of a text as std::format and RmlUi read them: {0} or {0:spec} an argument, {{ and }} a
 // data expression between them, and }} alone a brace. Nothing, for a brace that is none of these.
 std::optional<References> FindReferences(std::string_view text)
@@ -90,7 +81,7 @@ std::optional<References> FindReferences(std::string_view text)
 				const std::size_t end = text.find("}}", at + 2);
 				if (end == std::string_view::npos)
 					return std::nullopt;
-				references.expressions.emplace(Trim(text.substr(at + 2, end - at - 2)));
+				references.expressions.emplace(Core::Trim(text.substr(at + 2, end - at - 2)));
 				at = end + 1;
 				continue;
 			}

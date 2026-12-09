@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/input/Actions.h>
 
 namespace Jettison::App
@@ -107,9 +108,7 @@ BindResult Bind(Input::InputSystem &input, std::span<const std::string> argument
 		        Input::FormatBindings(input.Bindings(context, action))),
 		    false};
 
-	std::string text;
-	for (const std::string &argument : arguments.subspan(2))
-		text += (text.empty() ? "" : ",") + argument;
+	const std::string text = Core::Join(arguments.subspan(2), ",");
 	const std::optional<std::vector<Input::Binding>> bindings = Input::ParseBindings(text);
 	if (!bindings)
 		throw std::runtime_error{std::format("'{}' is not bindings", text)};

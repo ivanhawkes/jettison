@@ -31,6 +31,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Hash.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
@@ -1415,13 +1416,10 @@ class TreeCook
 			        kMaterialExtension, kMaterialsDirectory));
 		if (found->second.size() > 1)
 		{
-			std::string paths;
-			for (const std::string &path : found->second)
-				paths += (paths.empty() ? "" : ", ") + path;
 			throw std::runtime_error(
 			    std::format(
 			        "{}: material '{}' is found more than once in the library: {}", model, name,
-			        paths));
+			        Core::Join(found->second, ", ")));
 		}
 		Geometry::LibraryMaterial material{found->second.front(), {}, {}, {}};
 		try

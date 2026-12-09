@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -2191,9 +2190,7 @@ void Application::PlaceOrbitCamera(std::span<const std::string> arguments)
 	}
 	if (!(values[2] > 0.0))
 		throw std::invalid_argument{"the distance has to be more than zero"};
-	std::string name;
-	for (const std::string &word : arguments.subspan(3))
-		name += (name.empty() ? "" : " ") + word;
+	const std::string name = Core::Join(arguments.subspan(3), " ");
 
 	entt::registry &registry = m_pScene->Registry();
 	entt::entity body = entt::null;
@@ -2294,13 +2291,10 @@ void Application::SetLanguage(DevTools::Console &console, std::span<const std::s
 		throw std::invalid_argument{"takes a language, as de or pt-BR"};
 	if (arguments.empty())
 	{
-		std::string languages;
-		for (const std::string &language : Ui::StringTable::Languages(m_assets))
-			languages += (languages.empty() ? "" : ", ") + language;
 		console.Print(
 		    std::format(
 		        "The screens are in '{}'; there are tables for {}", m_pUi->Strings().Language(),
-		        languages));
+		        Core::Join(Ui::StringTable::Languages(m_assets), ", ")));
 		return;
 	}
 	m_pUi->SetLanguage(arguments[0]);

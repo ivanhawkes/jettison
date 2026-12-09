@@ -2,6 +2,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <algorithm>
@@ -26,11 +27,9 @@ constexpr std::string_view kPatchExtension = ".patch.yaml";
 // "patched by 'mod:a', 'mod:b'": the mounts named, in order.
 std::string MountNames(const Vfs::FileSystem &fileSystem, std::span<const Vfs::PatchedLayer> sources)
 {
-	std::string names;
-	for (const Vfs::PatchedLayer &source : sources)
-		names +=
-		    std::format("{}'{}'", names.empty() ? "" : ", ", fileSystem.Mounts()[source.mount].name);
-	return names;
+	return Core::Join(
+	    sources, ", ", [&](const Vfs::PatchedLayer &source)
+	    { return std::format("'{}'", fileSystem.Mounts()[source.mount].name); });
 }
 } // namespace
 

@@ -51,6 +51,7 @@ WriteFileDurably.
 
 **B4. ui/imgui Views.cpp passes a plain char to std::tolower, which is undefined for bytes ≥ 0x80 [low]** (j2,
  j3, j8, m1, m4, confirmed)
+**Fixed 2026-12-10.** The mono-font test is Core::ContainsIgnoringCase.
 - Where: J/source/engine/ui/imgui/src/Views.cpp:156.
 - Proposed: H5's ToLowerAscii.
 - Effort: small.
@@ -233,6 +234,9 @@ the only one.
 
 **H5. Core strings: `Trim`, `ToLowerAscii`, `Join`, `JsonQuote`, `ContainsIgnoringCase`, `Utf8SequenceLength`
  [medium]** (j1, j2, j3, j5, j6, j8, m1, m2, m3, m4)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Utf8SequenceLength has only Manifest's two
+callers. Left: the loops that filter as they join (Scheduler's cycle, DeviceCapabilities' Lacking). Join puts the
+separator after an empty item, where the loops it replaced left it out.
 - Where:
   - Trim, five named copies (rg). J/source/engine/input/src/InputCode.cpp:115 and
     J/source/engine/ui/src/StringTable.cpp:68 are identical. M/source/apps/discord/src/Http.cpp:26 also trims

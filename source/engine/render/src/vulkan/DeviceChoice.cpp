@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <format>
 #include <fstream>
 #include <string>
@@ -10,20 +9,12 @@
 #include <tuple>
 #include <utility>
 
+#include <jettison/core/Text.h>
+
 namespace Jettison::Render
 {
 namespace
 {
-bool ContainsIgnoringCase(std::string_view text, std::string_view part)
-{
-	if (part.empty())
-		return true;
-	const auto lower = [](char c)
-	{ return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
-	return !std::ranges::search(text, part, {}, lower, lower).empty();
-}
-
-
 int TypeRank(DeviceType type)
 {
 	switch (type)
@@ -126,7 +117,7 @@ DeviceChoice ChooseDevice(std::span<const DeviceCandidate> candidates, std::stri
 			continue;
 		if (!requested.empty())
 		{
-			if (ContainsIgnoringCase(candidate.name, requested))
+			if (Core::ContainsIgnoringCase(candidate.name, requested))
 				return {index, std::format("{}, as asked for ('{}')", Describe(candidate), requested)};
 			continue;
 		}
