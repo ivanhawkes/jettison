@@ -138,6 +138,56 @@ float PhaseRate(
 }
 
 
+// Moves the phase through time seconds, negative for back, each segment at its own rate, so the
+// same time in one frame or many comes to the same phase. Returns the laps wrapped, signed, and those
+// past the first full one left out, as AdvanceClip fires each event once however many there are.
+float AdvancePhase(std::size_t segments, const auto &rateOf, float time, float &phase)
+{
+	const auto lap = static_cast<float>(segments);
+	float laps = 0.0f;
+	std::size_t markers = 0;
+	float lapTime = 0.0f;
+	while (time != 0.0f)
+	{
+		auto segment = static_cast<std::size_t>(phase);
+		float rate = rateOf(segment);
+		const bool forwards = rate * time > 0.0f;
+
+		// Going back from a marker plays the segment before it.
+		float from = phase;
+		if (!forwards && phase == static_cast<float>(segment))
+		{
+			from = segment == 0 ? lap : phase;
+			segment = static_cast<std::size_t>(from) - 1;
+			rate = rateOf(segment);
+		}
+
+		// No rate, one not a number, or at a marker whose segments either side both play towards it.
+		if ((!forwards && !(rate * time < 0.0f)) || !std::isfinite(rate))
+			break;
+		if (from != phase)
+			laps -= 1.0f;
+		const auto end = static_cast<float>(forwards ? segment + 1 : segment);
+		const float needed = (end - from) / rate;
+		const bool reaches = std::abs(time) >= std::abs(needed);
+		phase = reaches ? end : from + (rate * time);
+		if (phase >= lap)
+		{
+			phase = 0.0f;
+			laps += 1.0f;
+		}
+		if (!reaches)
+			break;
+		time -= needed;
+		if (markers > 0)
+			lapTime += needed;
+		if (++markers == segments + 1)
+			time = std::fmod(time, lapTime);
+	}
+	return laps;
+}
+
+
 // Plays the player's blend space (PosePlayer) into out.
 void PlayBlend(
     const Rig &rig, const BlendSpace &space, AnimationPlayerComponent &player, float frameTime,
@@ -155,15 +205,12 @@ void PlayBlend(
 	if (player.playing)
 	{
 		const float from = player.phase;
-		const float rate =
-		    PhaseRate(space, group, weights, leader, static_cast<std::size_t>(from), velocity);
-		const float to = from + (rate * player.playbackSpeed * frameTime);
-		const float laps = std::isfinite(to) ? std::floor(to / segments) : 0.0f;
-		player.phase = std::isfinite(to) ? to - (laps * segments) : from;
-		if (!(player.phase < segments))
-			player.phase = 0.0f;
+		const float laps = AdvancePhase(
+		    group.segments, [&](std::size_t segment)
+		    { return PhaseRate(space, group, weights, leader, segment, velocity); },
+		    player.playbackSpeed * frameTime, player.phase);
 		const Clip *pLead = group.clips[leader].pClip;
-		if (pEvents != nullptr && pLead != nullptr && player.phase != from)
+		if (pEvents != nullptr && pLead != nullptr && (player.phase != from || laps != 0.0f))
 		{
 			const float delta = LapTime(group, leader, player.phase) - LapTime(group, leader, from) +
 			                    (laps * pLead->duration);

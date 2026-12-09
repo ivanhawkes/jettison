@@ -52,6 +52,8 @@ rest of the run.
 
 ### 3. [bug] [medium] Blend playback uses the old segment's rate after crossing a sync marker
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/animation/src/Playback.cpp:120-137` (`PhaseRate`) and `:155-173` (`PlayBlend`).
   The segment rate and event delivery decisions are in `docs/decisions.md:1028-1042`.
 - **Now:** A frame spends all its time at the phase rate of the segment it starts in. Crossing from a

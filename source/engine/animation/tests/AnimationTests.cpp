@@ -1844,6 +1844,62 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Blend space: each segment plays at its own rate within a frame, and a whole lap is heard")
+{
+	// One clip of a second, its segments a quarter of it and the rest, played at its own speed.
+	Rig rig;
+	rig.nodes.resize(1);
+	rig.meshes.push_back({0, 0, {}, {}, {}, {}});
+	rig.clips = {
+	    {"Walk", 1.0f, {}, {{0.0f, "foot.left"}, {0.25f, "foot.right"}}, {0.0f, 0.0f, 1.0f}},
+	    {"Run", 1.0f, {}, {}, {0.0f, 0.0f, 2.0f}}};
+	const BlendSpace space{{BlendAxis::Speed}, {{"Walk", {1.0f, 0.0f}}, {"Run", {2.0f, 0.0f}}}, {}, {}};
+	const BlendInputs blends{[&](std::string_view) { return &space; }, {0.0f, 0.0f, 1.0f}};
+	const SyncGroup group = MakeSyncGroup(rig, space);
+
+	// From a phase, so many frames of so long at a playback speed: the clip's time, and what it heard.
+	const auto play = [&](float phase, int frames, float frameTime, float speed)
+	{
+		AnimationPlayerComponent player;
+		player.blendSpace = "walk";
+		player.phase = phase;
+		player.playbackSpeed = speed;
+		Names events;
+		for (int frame = 0; frame < frames; ++frame)
+			PosePlayer(rig, player, frameTime, &events, &blends);
+		return std::pair{SyncTime(group, 0, player.phase), events};
+	};
+	const Names right{"foot.right"};
+
+	// From 0.2 s, a tenth of a second on and back again, in one frame and in ten.
+	for (const auto &[frames, frameTime] : {std::pair{1, 0.1f}, std::pair{10, 0.01f}})
+	{
+		CAPTURE(frames);
+		const auto on = play(0.8f, frames, frameTime, 1.0f);
+		CHECK(on.first == doctest::Approx(0.3f));
+		CHECK(on.second == right);
+		const auto back = play(1.0f + (0.05f / 0.75f), frames, frameTime, -1.0f);
+		CHECK(back.first == doctest::Approx(0.2f));
+		CHECK(back.second == right);
+	}
+
+	// Back through the lap's start, and many laps in a frame, each event once.
+	CHECK(play(0.2f, 1, 0.1f, -1.0f).first == doctest::Approx(0.95f));
+	const auto laps = play(0.8f, 1, 0.1f, 103.0f);
+	CHECK(laps.first == doctest::Approx(0.5f).epsilon(1e-3));
+	CHECK(laps.second == Names{"foot.right", "foot.left"});
+
+	// Exactly one lap, which ends at the phase it began at, either way.
+	for (const float speed : {16.0f, -16.0f})
+	{
+		CAPTURE(speed);
+		const auto whole = play(0.0f, 1, 0.0625f, speed);
+		CHECK(whole.first == 0.0f);
+		CHECK(whole.second == Names{"foot.left", "foot.right"});
+	}
+}
+
+
 TEST_CASE(
     "Blend space: events come from the heaviest clip, once each, through a loop's wrap and a change of "
     "lead mid-step, and none from a clip of no weight")

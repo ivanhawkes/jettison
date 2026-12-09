@@ -90,11 +90,11 @@ float SyncTime(const SyncGroup &group, std::size_t sample, float phase);
 // the blend's travel to the velocity: each weighed clip's velocity times its current segment's
 // length, summed, is the blend's travel a segment, and the phase moves by the velocity's speed over
 // that length for a space with a speed axis, or by the velocity's projection on it for one of the
-// velocity's parts; at once below a twentieth of a metre a second of travel, the heaviest clip plays
-// at its own rate. The playback speed scales it. The heaviest sample, the first of a tie, leads: its
-// events are delivered as the phase crosses them, by AdvanceClip's rules for a looping clip, and no
-// other sample's, so a blend gives one step a contact and a lead passed on mid-segment delivers from
-// the phase delivered to.
+// velocity's parts, a frame that crosses a marker playing on at the next segment's rate; at once
+// below a twentieth of a metre a second of travel, the heaviest clip plays at its own rate. The
+// playback speed scales it. The heaviest sample, the first of a tie, leads: its events are delivered as
+// the phase crosses them, by AdvanceClip's rules for a looping clip, and no other sample's, so a blend
+// gives one step a contact and a lead passed on mid-segment delivers from the phase delivered to.
 void PosePlayer(
     const Rig &rig, AnimationPlayerComponent &player, float frameTime,
     std::vector<std::string> *pEvents = nullptr, const BlendInputs *pBlends = nullptr);
