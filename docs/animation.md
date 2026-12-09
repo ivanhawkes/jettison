@@ -277,9 +277,7 @@ first value to its second, eased as the rail is. With no `roll` it is 0.
 
 **Looking.** The camera looks at `lookAt`, a point in the `look` role's frame, or in the shot's own
 frame when there is no `look`. Its field of view goes from the shot's first value to its second.
-With no `fov` it is the camera's own. The sequence writes the field of view to
-`CameraPoseComponent::verticalFovDegrees`, which the renderer reads in place of
-`CameraComponent`'s.
+With no `fov` it is the camera's own.
 
 **Depth of field.** A shot with an `aperture`, an f-number, is drawn as a lens of that field of view
 draws it, sharp at its `focus` and blurred before and behind, if it is a lens a real camera has
@@ -350,8 +348,10 @@ stateDiagram-v2
 While loading or waiting, the player's time stays where it was set, so a game may bind a role to an
 entity it has not shown yet. The first frame played shows the sequence at its set time, and the time
 runs from the next. Each frame the system samples the sequence over the rigs' pose (or the camera's
-authored one). It writes the camera's `CameraPoseComponent`, and
-writes the fade, the bars, the weight and its grade into the player for the game to show. A problem
+authored one). It writes the pose and its field of view into the player, never into the rigs'
+`CameraPoseComponent`, and the camera is seen from the player's pose while the player is on it
+(`Render::ActiveCameraView`); when the player goes, the camera is the rigs' again, or as authored.
+It also writes the fade, the bars, the weight and its grade into the player for the game to show. A problem
 is logged once and the player removed, which leaves the camera to its rigs.
 
 The shell shows the fade, the bars, the grade and the depth of field of the first player it finds,

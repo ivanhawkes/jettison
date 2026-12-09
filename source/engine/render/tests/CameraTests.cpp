@@ -4,6 +4,9 @@
 
 #include <cmath>
 
+#include <jettison/render/SceneView.h>
+#include <jettison/scene/Components.h>
+
 using namespace Jettison::Render;
 
 namespace
@@ -109,4 +112,35 @@ TEST_CASE("Camera: a screen ray passes through what is drawn at that point on th
 	CHECK(glm::length(ray.direction) == doctest::Approx(1.0));
 	const glm::dvec3 towards = glm::normalize(point - camera.position);
 	CHECK(glm::dot(ray.direction, towards) == doctest::Approx(1.0).epsilon(1e-9));
+}
+
+
+TEST_CASE("Camera: a cinematic's pose is the view while it plays, then the rig's, then as authored")
+{
+	entt::registry scene;
+	const entt::entity camera = scene.create();
+	scene.emplace<Jettison::Scene::CameraComponent>(
+	    camera, glm::dvec3{0.0, 0.0, 50.0}, glm::vec3{0.0f}, 45.0f, 0.1f, true);
+	CHECK(ActiveCameraView(scene).position == glm::dvec3{0.0, 0.0, 50.0});
+
+	// A player not yet started has no pose: the camera is as it was.
+	auto &player = scene.emplace<Jettison::Scene::SequencePlayerComponent>(camera);
+	player.pose = {{0.0, 0.0, 10.0}, {1.0, 0.0, 0.0, 0.0}};
+	player.verticalFovDegrees = 30.0f;
+	CHECK(ActiveCameraView(scene).position == glm::dvec3{0.0, 0.0, 50.0});
+
+	// Started, its pose and field of view, over a rig's.
+	player.started = true;
+	scene.emplace<Jettison::Scene::CameraPoseComponent>(camera, glm::dvec3{0.0, 0.0, 70.0});
+	const CameraView playing = ActiveCameraView(scene);
+	CHECK(playing.position == glm::dvec3{0.0, 0.0, 10.0});
+	CHECK(playing.verticalFov == doctest::Approx(glm::radians(30.0f)));
+
+	// Gone, the rig's; with no rig, as authored.
+	scene.remove<Jettison::Scene::SequencePlayerComponent>(camera);
+	CHECK(ActiveCameraView(scene).position == glm::dvec3{0.0, 0.0, 70.0});
+	scene.remove<Jettison::Scene::CameraPoseComponent>(camera);
+	const CameraView authored = ActiveCameraView(scene);
+	CHECK(authored.position == glm::dvec3{0.0, 0.0, 50.0});
+	CHECK(authored.verticalFov == doctest::Approx(glm::radians(45.0f)));
 }

@@ -155,7 +155,7 @@ struct CameraPoseComponent
 	glm::dvec3 position{0.0};
 	glm::dquat orientation{1.0, 0.0, 0.0, 0.0};
 
-	// The vertical field of view, when a cinematic sets one; 0 for CameraComponent's.
+	// The vertical field of view, when the rig sets one; 0 for CameraComponent's.
 	float verticalFovDegrees{0.0f};
 };
 
@@ -553,8 +553,8 @@ struct PilotCameraComponent
 
 // Runtime: a cinematic playing on a camera (scene/Sequence.h), which the game adds, binding each of
 // the sequence's roles to an entity of the scene, and the scene file never holds. Its update
-// (SequenceSystem) runs after the camera rigs and places the camera over where they put it, and
-// removes the component once the sequence has ended, or cannot be played.
+// (SequenceSystem) runs after the camera rigs and places the camera over where they put it, in the
+// player, and removes the component once the sequence has ended, or cannot be played.
 struct SequencePlayerComponent
 {
 	// The sequence file's virtual path, and the entity each role is bound to, which may be none until
@@ -581,6 +581,13 @@ struct SequencePlayerComponent
 	float focus{0.0f};
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
+
+	// Where the sequence has the camera, and its field of view, once it has started: the camera's view
+	// while the player is on it (Render::ActiveCameraView). The rigs' pose, CameraPoseComponent, is
+	// what it blends from and back to, and is never written, so the camera is the rigs' again, or as
+	// authored, once the player goes.
+	CameraPose pose;
+	float verticalFovDegrees{0.0f};
 
 	// Runtime: whether the update has shown its first frame, from which its time runs.
 	bool started{false};

@@ -28,6 +28,8 @@ first, because a valid shot duration can keep the player running after its end c
 
 ### 2. [bug] [high] Cinematics leave fixed cameras stuck at the last shot
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/scene/src/SceneSystems.cpp:793` and `:812`, `SequenceSystem::Update`;
   `source/engine/app/src/Application.cpp:2253`, `StopSequence`;
   `source/engine/render/src/SceneView.cpp:23`, `ActiveCameraView`.

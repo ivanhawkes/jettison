@@ -193,8 +193,8 @@ A rig writes the camera's `CameraPoseComponent`; a camera with none is where its
 puts it. `UpdatePilotCameras` runs after `UpdateOrbitCameras`, so a pilot camera's pose wins. A
 pilot camera is runtime only: a game adds it, since what it follows is a proxy the game made.
 Switching between chase and cockpit is a transition, never a swing, since both rigs follow the
-target all the time. A cinematic places the camera last, over what the rigs left
-([animation](animation.md)). A camera has a near plane and no far one
+target all the time. A cinematic places the camera last, over what the rigs left, in its
+player, which the camera is seen from while it plays ([animation](animation.md)). A camera has a near plane and no far one
 ([depth](coordinates.md#depth-reversed-z-with-an-infinite-far-plane)).
 
 ### The spatial index

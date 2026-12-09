@@ -892,8 +892,10 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"camera.sequence",
 	     TickPhase::Presentation,
-	     Access::Of<WorldTransformComponent, CameraComponent, Scene::SimProxyComponent>()
-	         .Writing<Scene::SequencePlayerComponent, Scene::CameraPoseComponent>(),
+	     Access::Of<
+	         WorldTransformComponent, CameraComponent, Scene::SimProxyComponent,
+	         Scene::CameraPoseComponent>()
+	         .Writing<Scene::SequencePlayerComponent>(),
 	     {"camera.rig"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -908,7 +910,8 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"audio.update",
 	     TickPhase::Presentation,
-	     Access::Of<WorldTransformComponent, Scene::CameraPoseComponent>()
+	     Access::Of<
+	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"camera.sequence", "scene.update"},
 	     [this](entt::registry &registry, double)

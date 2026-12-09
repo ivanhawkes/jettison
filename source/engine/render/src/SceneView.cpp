@@ -20,7 +20,17 @@ CameraView ActiveCameraView(const entt::registry &registry)
 		}
 	view.verticalFov = glm::radians(camera->verticalFovDegrees);
 	view.nearPlane = camera->nearPlane;
-	if (const auto *pose = cameraEntity == entt::null
+	const auto *player = cameraEntity == entt::null
+	                         ? nullptr
+	                         : registry.try_get<Scene::SequencePlayerComponent>(cameraEntity);
+	if (player != nullptr && player->started)
+	{
+		view.position = player->pose.position;
+		view.orientation = player->pose.orientation;
+		view.verticalFov = glm::radians(player->verticalFovDegrees);
+	}
+	else if (
+	    const auto *pose = cameraEntity == entt::null
 	                           ? nullptr
 	                           : registry.try_get<Scene::CameraPoseComponent>(cameraEntity))
 	{

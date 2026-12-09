@@ -815,8 +815,8 @@ void SequenceSystem::Update(
 
 		const SequenceView view =
 		    SampleSequence(sequence, player.time, frames, game, own.verticalFovDegrees);
-		registry.emplace_or_replace<CameraPoseComponent>(
-		    camera, view.pose.position, view.pose.orientation, view.verticalFovDegrees);
+		player.pose = view.pose;
+		player.verticalFovDegrees = view.verticalFovDegrees;
 		player.fadeColor = sequence.fadeColor;
 		player.fade = view.fade;
 		player.letterbox = view.letterbox;

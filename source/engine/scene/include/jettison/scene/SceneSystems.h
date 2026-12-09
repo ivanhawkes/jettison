@@ -138,8 +138,8 @@ struct SequenceEventFired
 };
 
 // After the camera rigs: each SequencePlayerComponent's sequence advanced by the frame's time and
-// sampled over the pose its camera's rigs left (or its authored one), into the camera's
-// CameraPoseComponent with its field of view, and what the frame shows of it into the player. A
+// sampled over the pose its camera's rigs left (or its authored one), into the player's pose with its
+// field of view, which the camera is seen from, and what the frame shows of it into the player. A
 // sequence is loaded through the resource manager as a player first names it, and held while the
 // system lives; until it is in, and until each role it names is bound to an entity with a world
 // transform, the player waits at its time, so a game may bind what it does not show yet. A file that

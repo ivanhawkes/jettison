@@ -44,7 +44,7 @@ world transforms before `IRenderer::Render`. It draws these components:
 
 | Component (`Scene::`) | What the renderer does with it |
 | --- | --- |
-| `CameraComponent`, `CameraPoseComponent` | The active camera's view: the pose a rig wrote, or the authored one (`Render::ActiveCameraView`). |
+| `CameraComponent`, `CameraPoseComponent`, `SequencePlayerComponent` | The active camera's view: a cinematic's pose while one plays on it, else the pose a rig wrote, or the authored one (`Render::ActiveCameraView`). |
 | `MeshComponent` | A model file or a procedural shape, with an optional material. |
 | `LightComponent` | A point or spot light in the cluster grid. |
 | `SunComponent` | The directional light, in the frame constants. |

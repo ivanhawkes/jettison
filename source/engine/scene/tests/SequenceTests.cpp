@@ -615,9 +615,9 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 			system.Update(registry, 0.1, &events);
 		}
 		CHECK(registry.get<SequencePlayerComponent>(camera).time == doctest::Approx(1.5));
-		const auto &pose = registry.get<CameraPoseComponent>(camera);
-		CheckNear(pose.position, RailPoint(ReadSequence(kDock, "dock").shots[0], 0.75), 1e-5);
-		CHECK(pose.verticalFovDegrees == doctest::Approx(45.0f));
+		const auto &playing = registry.get<SequencePlayerComponent>(camera);
+		CheckNear(playing.pose.position, RailPoint(ReadSequence(kDock, "dock").shots[0], 0.75), 1e-5);
+		CHECK(playing.verticalFovDegrees == doctest::Approx(45.0f));
 		CHECK(registry.get<SequencePlayerComponent>(camera).letterbox == 0.1f);
 		REQUIRE(events.size() == 1);
 		CHECK(events[0].camera == camera);
@@ -640,7 +640,7 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		REQUIRE(events.size() == 2);
 		CHECK(events[1].name == "cut");
 		CHECK(registry.get<CameraPoseComponent>(camera).position == game.position);
-		CHECK(registry.get<CameraPoseComponent>(camera).verticalFovDegrees == 50.0f);
+		CHECK(registry.get<CameraPoseComponent>(camera).verticalFovDegrees == 0.0f);
 		CHECK(registry.get<Animation::AnimationTagsComponent>(ship).tags.empty());
 
 		// A role bound to no entity yet is waited for before the start, and stops it once it is gone.
@@ -728,6 +728,74 @@ TEST_CASE(
 		REQUIRE(events.size() == 2);
 		CHECK(events[0].name == "start");
 		CHECK(events[1].name == "end");
+	}
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE(
+    "Sequence: a camera no rig moves is handed back as authored, at the end or when the player goes")
+{
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-sequence-fixed-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "cinematics");
+	std::ofstream{root / "cinematics/fixed.sequence.yaml"}
+	    << OneShot("duration: 1\n    rail: [[0, 0, 10]]", "blendOut: 0.5\n");
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", root});
+		Jobs::IoWorker worker;
+		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+		RegisterSequenceLoader(resources);
+
+		entt::registry registry;
+		const entt::entity camera = registry.create();
+		registry.emplace<CameraComponent>(camera).position = {0.0, 0.0, 50.0};
+		const auto play = [&]
+		{
+			registry.emplace_or_replace<SequencePlayerComponent>(camera).file =
+			    "cinematics/fixed.sequence.yaml";
+		};
+		SequenceSystem system{resources};
+		play();
+		system.Update(registry, 0.1, nullptr);
+		worker.WaitIdle();
+		resources.Update();
+		// Over the blend out it heads back to the camera as authored, not to the shot.
+		double last = 0.0;
+		for (int frame = 0; frame < 40 && registry.all_of<SequencePlayerComponent>(camera); ++frame)
+		{
+			system.Update(registry, 0.1, nullptr);
+			if (const auto *pPlayer = registry.try_get<SequencePlayerComponent>(camera))
+				last = pPlayer->pose.position.z;
+		}
+		CHECK(last > 45.0);
+		CHECK_FALSE(registry.all_of<SequencePlayerComponent>(camera));
+		CHECK_FALSE(registry.all_of<CameraPoseComponent>(camera));
+
+		// Taken off mid-shot, by the game or the console's stop.
+		play();
+		for (int frame = 0; frame < 4; ++frame)
+			system.Update(registry, 0.1, nullptr);
+		registry.remove<SequencePlayerComponent>(camera);
+		CHECK_FALSE(registry.all_of<CameraPoseComponent>(camera));
+
+		// Over a rig that moves, each frame's pose is blended with where the rig has the camera then.
+		const Sequence sequence =
+		    ReadSequence(OneShot("duration: 1\n    rail: [[0, 0, 10]]", "blendOut: 0.5\n"), "fixed");
+		play();
+		for (int frame = 0; frame < 9; ++frame)
+		{
+			const CameraPose rig{{0.0, 0.0, 50.0 + frame}, {1.0, 0.0, 0.0, 0.0}};
+			registry.emplace_or_replace<CameraPoseComponent>(camera, rig.position, rig.orientation);
+			system.Update(registry, 0.1, nullptr);
+			const auto &player = registry.get<SequencePlayerComponent>(camera);
+			CAPTURE(player.time);
+			CheckNear(
+			    player.pose.position,
+			    SampleSequence(sequence, player.time, {}, rig, 45.0f).pose.position);
+		}
+		CHECK(registry.get<CameraPoseComponent>(camera).position.z == 58.0);
 	}
 	std::filesystem::remove_all(root);
 }
