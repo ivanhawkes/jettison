@@ -233,13 +233,13 @@ struct MeshComponent
 // A model file's rig (animation/Rig.h), which its clip player samples and which places the mesh
 // within the file. Runtime state, not written to the scene file: the scene loads it for every
 // model mesh, and releases it with the scene. The revision is the rig's that the entity's clip was
-// last looked up in, and playable says whether the rig has that clip and a skin for it to move, so
-// a rig that reloads is looked in again.
+// last looked up in, and checkedClip that clip, empty for none, so a missing clip is reported once
+// for each rig that loads and each clip the player is set to.
 struct RigComponent
 {
 	Resource::ResourceHandle<Animation::Rig> rig;
 	std::uint32_t revision{0};
-	bool playable{false};
+	std::string checkedClip;
 };
 
 // A node of a clip file's (animation/ClipFile.h) bound to an entity, which the clip's tracks on that

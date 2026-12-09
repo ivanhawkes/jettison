@@ -10,6 +10,8 @@ rest of the run.
 
 ### 1. [bug] [high] A base player starting with only a blend space stays idle
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/scene/src/SceneSystems.cpp:192-205` (`CheckClip`) and `:486-497`
   (the player passed to `PoseRig`). `source/engine/animation/src/Playback.cpp:413-449` (`PosePlayer`).
 - **Now:** The scene checks the base player's clip name when the rig revision changes, then uses the

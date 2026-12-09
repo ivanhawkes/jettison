@@ -185,24 +185,18 @@ std::string_view NameOf(const entt::registry &registry, entt::entity entity)
 }
 
 
-// Whether the entity's clip can play on this rig: the rig has the clip. Looked up once a revision,
-// and a clip that is missing reported then, since a file that names one is content the scene loaded
-// without a word: the rig arrives later, on the I/O worker. A rig with no skin plays its clip too,
-// which moves its nodes and so where its mesh is drawn.
-bool CheckClip(
+// Reports a clip the rig lacks, none for an empty one. Looked up once for each revision and each clip
+// the player is set to, since a file that names a missing one is content the scene loaded without a
+// word: the rig arrives later, on the I/O worker.
+void CheckClip(
     const entt::registry &registry, entt::entity entity, const Animation::Rig &rig,
-    const MeshComponent &mesh)
+    const MeshComponent &mesh, std::string_view clip)
 {
-	const auto *player = registry.try_get<AnimationPlayerComponent>(entity);
-	if (player == nullptr)
-		return false;
-	if (rig.HasAnimation(player->clipName))
-		return true;
-	Core::Log(
-	    Core::Severity::Error, kScene,
-	    "Entity '{}' plays clip '{}', which {} does not have: posed at rest", NameOf(registry, entity),
-	    player->clipName, mesh.model);
-	return false;
+	if (!clip.empty() && !rig.HasAnimation(clip))
+		Core::Log(
+		    Core::Severity::Error, kScene,
+		    "Entity '{}' plays clip '{}', which {} does not have: posed at rest",
+		    NameOf(registry, entity), clip, mesh.model);
 }
 
 
@@ -328,8 +322,9 @@ void SceneUpdateSystem::Update(
 
 	// Each rig posed on the workers, which only read the resources and write their own entity's
 	// components, through storage found here, as finding a storage can add it. An entity whose rig is
-	// of a new revision, whose clip is checked then and a missing one reported, or whose skeleton is
-	// still to be added, which is not safe beside readers, is posed after, here, in the rigs' order.
+	// of a new revision or whose player has a new clip, which is checked then and a missing one
+	// reported, or whose skeleton is still to be added, which is not safe beside readers, is posed
+	// after, here, in the rigs' order.
 	if (m_pResources != nullptr)
 	{
 		auto &rigs = registry.storage<RigComponent>();
@@ -484,17 +479,24 @@ void SceneUpdateSystem::Update(
 			if (rig == nullptr)
 				return true;
 			const std::uint32_t revision = m_pResources->RevisionOf(rigComponent.rig);
-			if (!alone && (revision != rigComponent.revision || !skeletons.contains(entity)))
+			AnimationPlayerComponent *pPlayer =
+			    players.contains(entity) ? &players.get(entity) : nullptr;
+
+			// The clip the player plays, none under a blend space.
+			const std::string_view clip = pPlayer != nullptr && pPlayer->blendSpace.empty()
+			                                  ? std::string_view{pPlayer->clipName}
+			                                  : std::string_view{};
+			const bool checked = revision == rigComponent.revision && clip == rigComponent.checkedClip;
+			if (!alone && (!checked || !skeletons.contains(entity)))
 				return false;
-			if (revision != rigComponent.revision)
+			if (!checked)
 			{
-				rigComponent.playable = CheckClip(registry, entity, *rig, meshes.get(entity));
+				CheckClip(registry, entity, *rig, meshes.get(entity), clip);
 				rigComponent.revision = revision;
+				rigComponent.checkedClip = clip;
 			}
 			auto &skeleton =
 			    alone ? registry.get_or_emplace<SkeletonComponent>(entity) : skeletons.get(entity);
-			AnimationPlayerComponent *pPlayer =
-			    players.contains(entity) && rigComponent.playable ? &players.get(entity) : nullptr;
 			Animation::AnimationLayersComponent *pLayers =
 			    layers.contains(entity) ? &layers.get(entity) : nullptr;
 			const Animation::ShapeWeightsComponent *pShapes =

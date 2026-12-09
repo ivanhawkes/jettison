@@ -17,6 +17,7 @@
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
+#include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
@@ -1235,6 +1236,89 @@ entities:
 		CHECK(player.blendSpace.empty());
 		CHECK(glm::length(hips() - standing) > 0.3f);
 	}
+	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("Scene: a rig plays the base player it has now, its blend space or its clip")
+{
+	namespace Animation = Jettison::Animation;
+	namespace Core = Jettison::Core;
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-base-player-tests-" + std::to_string(getpid()));
+	std::filesystem::create_directories(root / "animations");
+	std::ofstream{root / "animations/walker.blendspace.yaml"} << R"(version: 1
+axes: [speed]
+samples:
+  - {clip: Walk, at: [1.2]}
+  - {clip: Run, at: [3.5]}
+)";
+	std::vector<std::string> errors;
+	const Core::LogCallbackId listening = Core::AddLogCallback(
+	    [&errors](const Core::LogRecord &record)
+	    {
+		    if (record.severity == Core::Severity::Error)
+			    errors.emplace_back(record.message);
+	    });
+	{
+		Jettison::Vfs::FileSystem assets;
+		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+		assets.AddMount({"test", root});
+		Jettison::Jobs::IoWorker worker;
+		Jettison::Resource::ResourceManager resources{
+		    assets, worker, {.hotReload = false, .pollInterval = {}}};
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterBlendSpaceLoader(resources);
+		Jettison::Jobs::WorkerPool pool{4};
+		Scene scene{&resources};
+		scene.LoadText(R"(version: 3
+entities:
+  - id: blended
+    mesh:
+      model: models/walker.glb
+  - id: late
+    mesh:
+      model: models/walker.glb
+)");
+		const SceneUpdateSystem update{&resources, &pool};
+		auto &registry = scene.Registry();
+		const entt::entity blended = Find(registry, "blended");
+		const entt::entity late = Find(registry, "late");
+		registry.emplace<Animation::AnimationPlayerComponent>(blended).blendSpace =
+		    "animations/walker.blendspace.yaml";
+		registry.emplace<Animation::LocomotionComponent>(blended).velocity = {0.0f, 0.0f, 1.2f};
+		for (int frame = 0; frame < 2; ++frame)
+		{
+			update.Update(registry, 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+
+		// A blend space and no clip, which is nothing to report.
+		update.Update(registry, 0.1f);
+		CHECK(registry.get<Animation::AnimationPlayerComponent>(blended).phase > 0.0f);
+		CHECK(errors.empty());
+
+		// A player added to a rig already posed at rest.
+		auto &player = registry.emplace<Animation::AnimationPlayerComponent>(late);
+		player.clipName = "Walk";
+		update.Update(registry, 0.1f);
+		CHECK(player.time == doctest::Approx(0.1f));
+		CHECK(errors.empty());
+
+		// A clip the rig lacks is reported as it is set, once, and the next one plays.
+		player.clipName = "Fly";
+		update.Update(registry, 0.1f);
+		update.Update(registry, 0.1f);
+		REQUIRE(errors.size() == 1);
+		CHECK(errors[0].find("plays clip 'Fly'") != std::string::npos);
+		player.clipName = "Run";
+		player.time = 0.0f;
+		update.Update(registry, 0.1f);
+		CHECK(player.time == doctest::Approx(0.1f));
+		CHECK(errors.size() == 1);
+	}
+	Core::RemoveLogCallback(listening);
 	std::filesystem::remove_all(root);
 }
 
