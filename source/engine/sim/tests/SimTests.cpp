@@ -719,6 +719,14 @@ TEST_CASE("Sim: a save that does not fit is refused, and the world is left as it
 	    save.begin() + static_cast<std::ptrdiff_t>(at + 8), 4,
 	    twice.begin() + static_cast<std::ptrdiff_t>(at + 12));
 	CHECK_THROWS_WITH_AS(world.Load(twice), doctest::Contains("twice"), Serialise::FormatError);
+
+	// The same index at another version, and one at the version EnTT keeps for no entity.
+	twice[at + 14] = std::byte{0x10};
+	CHECK_THROWS_WITH_AS(world.Load(twice), doctest::Contains("twice"), Serialise::FormatError);
+	std::vector<std::byte> buried = save;
+	buried[at + 10] |= std::byte{0xF0};
+	buried[at + 11] = std::byte{0xFF};
+	CHECK_THROWS_WITH_AS(world.Load(buried), doctest::Contains("as no entity"), Serialise::FormatError);
 	CHECK(world.StateHash() == before);
 
 	// A component's storage naming an entity the save does not hold, as the save fuzz target found

@@ -99,6 +99,8 @@ changes Manifest's services too.
 
 ### 5. [simplify] [medium] Save loading builds a second membership index for every storage
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/sim/src/SimWorld.cpp:34-59`, `EntityInput`;
   `source/engine/sim/include/jettison/sim/SimWorld.h:56-86` and `:215-226`, `SnapshotInput`.
 - **Now:** The loader inserts each entity and each component's owner into a temporary `std::set`

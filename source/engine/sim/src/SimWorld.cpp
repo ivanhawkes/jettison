@@ -11,7 +11,6 @@
 #include <cmath>
 #include <format>
 #include <optional>
-#include <set>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -35,8 +34,9 @@ struct EntityInput : Detail::SnapshotInput
 {
 	using SnapshotInput::operator();
 
+	// What EnTT's loader makes each entity in before it asks for the next.
+	const entt::sparse_set &made;
 	std::optional<std::uint32_t> length;
-	std::set<entt::id_type> seen;
 
 
 	void operator()(std::uint32_t &count)
@@ -52,7 +52,11 @@ struct EntityInput : Detail::SnapshotInput
 	void operator()(entt::entity &entity)
 	{
 		SnapshotInput::operator()(entity);
-		if (entity == entt::null || !seen.insert(entt::to_entity(entity)).second)
+
+		// The storage gives an index it does not hold the tombstone's version, which no entity has.
+		constexpr auto kNotHeld = entt::to_version(entt::entity{entt::tombstone});
+		if (entity == entt::null || entt::to_version(entity) == kNotHeld ||
+		    made.current(entity) != kNotHeld)
 			reader.Fail(
 			    std::format(
 			        "the save holds entity {} twice, or as no entity", entt::to_integral(entity)));
@@ -380,7 +384,7 @@ void SimWorld::Load(std::span<const std::byte> save)
 
 	entt::registry registry;
 	entt::snapshot_loader loader{registry};
-	EntityInput entities{{reader, nullptr, {}}, {}, {}};
+	EntityInput entities{{reader}, registry.storage<entt::entity>(), {}};
 	loader.get<entt::entity>(entities);
 	const auto componentCount = static_cast<std::uint32_t>(reader.ReadUnsigned(4));
 	std::vector<std::string_view> seen;
