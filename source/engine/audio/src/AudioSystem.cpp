@@ -638,12 +638,16 @@ class AudioState
 
 	// The music playing fades out over that many frames as the new piece fades in; none cuts. With
 	// fitToPiece the fade is at most half the new piece, so it is out of its fade-in before it is
-	// into its own fade-out.
+	// into its own fade-out. A piece that cannot be played changes nothing, and is an empty handle.
 	SourceHandle StartMusic(
 	    std::string_view virtualPath, bool loop, ma_uint64 fadeFrames, bool fitToPiece = false)
 	{
 		const SourceHandle next = Start(
 		    virtualPath, Bus::Music, MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
+
+		// Nothing to fade into, so the music playing plays on as it was.
+		if (next == SourceHandle{})
+			return {};
 		if (fitToPiece)
 			if (const Source *pNext = Find(next))
 				if (const ma_uint64 length = LengthOf(*pNext); length > 0)

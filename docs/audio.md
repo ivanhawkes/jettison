@@ -74,7 +74,8 @@ Index 0 is the empty handle, which `Play` returns when a sound cannot be played.
 One piece is the music at a time (`Music` names it). A second `PlayMusic` fades in over
 `fadeSeconds` while the first fades out over the same time, then stops and is released by the next
 `Update`; 0, the default, cuts from one to the other. `StopMusic(fadeSeconds)` fades the music out
-the same way, and `Music` names nothing from the call on. A cut (a fade of 0, and so a negative or NaN one) silences the pieces still fading out from an earlier call as well. A fade is at most 2^32 − 1 frames, about 25 hours at 48 kHz, whatever longer or infinite duration is given. The fades are miniaudio's, applied to
+the same way, and `Music` names nothing from the call on. A piece that cannot be played leaves the
+music playing as it was, unfaded. A cut (a fade of 0, and so a negative or NaN one) silences the pieces still fading out from an earlier call as well. A fade is at most 2^32 − 1 frames, about 25 hours at 48 kHz, whatever longer or infinite duration is given. The fades are miniaudio's, applied to
 each sound as it mixes, so they are seconds of output, the same at any frame rate; with no device,
 seconds of what `Mix` has mixed. `FadeVolume` is the volume a sound's fade is at, 0 to 1: rising as it fades in, falling as it fades out. It reads the fader the mix thread writes, so it throws `std::logic_error` with a device, as `Mix` does, and is for the tests' `Output::None`.
 
@@ -85,7 +86,8 @@ so the crossfade begins within a frame of that point. A crossfade longer than ha
 or than the playing piece has left (an `Update` that came late), is that much instead, so a short
 piece still plays before the next begins and no more than two pieces sound at once. A piece whose length its decoder does not know
 plays to its end, and the next fades in then. A piece that cannot be played is logged, counted
-(`Problems`) and dropped from the list. `PlayMusic` or `StopMusic` ends the playlist.
+(`Problems`) and dropped from the list before the piece playing is faded, so the two pieces that
+do play fade over the same crossfade. `PlayMusic` or `StopMusic` ends the playlist.
 
 A positioned sound falls off with the inverse model. It is at full volume within `minDistance`,
 then its gain is `minDistance / (minDistance + rolloff × (distance − minDistance))`, held from

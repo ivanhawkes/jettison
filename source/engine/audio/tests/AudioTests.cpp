@@ -512,6 +512,43 @@ TEST_CASE("Audio: a playlist plays its pieces in turn, each fading into the next
 }
 
 
+TEST_CASE("Audio: a playlist's piece that cannot be played leaves the crossfade to the next")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayPlaylist({kDocked, "music/missing.flac", kFilled}, 0.5f);
+	const Audio::SourceHandle docked = audio.Music();
+	const auto mixOnly = [&](double seconds)
+	{
+		std::vector<float> buffer(static_cast<std::size_t>(seconds * audio.SampleRate()) * 2);
+		REQUIRE(audio.Mix(buffer) * 2 == buffer.size());
+	};
+
+	// 0.7 s in, the 1.1 s effect has 0.4 s left, more than half the 0.45 s chime: both fade over
+	// 0.225 s, half the chime, though the missing piece was tried first.
+	mixOnly(0.7);
+	audio.Update();
+	const Audio::SourceHandle filled = audio.Music();
+	REQUIRE(filled != Audio::SourceHandle{});
+	REQUIRE(filled != docked);
+	CHECK(audio.Counters().failed == 1);
+	mixOnly(0.1);
+	CHECK(audio.FadeVolume(docked) == doctest::Approx(0.556f).epsilon(0.05));
+	CHECK(audio.FadeVolume(filled) == doctest::Approx(0.444f).epsilon(0.05));
+
+	// The effect stops as its fade ends, with 0.15 s of it left unplayed.
+	mixOnly(0.15);
+	audio.Update();
+	CHECK_FALSE(audio.IsPlaying(docked));
+	CHECK(audio.FadeVolume(filled) == 1.0f);
+
+	// Music that cannot be played leaves the piece playing as it was.
+	const Audio::SourceHandle playing = audio.Music();
+	CHECK(audio.PlayMusic("music/missing.flac") == Audio::SourceHandle{});
+	CHECK(audio.Music() == playing);
+	CHECK(audio.IsPlaying(playing));
+}
+
 TEST_CASE("Audio: a playlist's crossfade longer than its piece fades over half the piece instead")
 {
 	Scratch scratch;

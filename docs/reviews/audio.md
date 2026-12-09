@@ -32,6 +32,8 @@ camera cannot race the device mixer.
 
 ### 2. [bug] [medium] Skipping a missing playlist track can break the next crossfade
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/audio/src/AudioSystem.cpp:642`, `AudioState::StartMusic`, and `:676`,
   `AudioState::AdvancePlaylist`.
 - **Now:** `StartMusic` starts fading the outgoing track and clears `m_music` even when opening the

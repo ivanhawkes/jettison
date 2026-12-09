@@ -136,7 +136,8 @@ class AudioSystem
 	// Music, streamed: decoded a little at a time as it plays, never whole, on the music bus with no
 	// position. One piece at a time: a second fades in over fadeSeconds while the first fades out over
 	// the same time and is then released; 0 cuts, and so does a negative or NaN duration. A fade is at
-	// most 2^32 - 1 frames, about 25 hours at 48 kHz. Ends a playlist.
+	// most 2^32 - 1 frames, about 25 hours at 48 kHz. Ends a playlist. A piece that cannot be played
+	// leaves the music playing as it was.
 	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f);
 
 	// The pieces one after another, in turn, the last followed by the first; each fades into the next
