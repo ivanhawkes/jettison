@@ -1594,14 +1594,15 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 {
 	JETTISON_PROFILE_ZONE("Physics::Step");
 	Impl &impl = *m_pImpl;
-	impl.placedAt = stepEnd;
 
-	// 1. Where the rails put their entities as the step ends, every one found before any is moved.
+	// 1. Where the rails put their entities as the step ends, every one found, and every body checked,
+	// before any is moved.
 	struct Placement
 	{
 		entt::entity entity;
 		const FrameModel *model;
 		const OnRails *rails;
+		Sim::Transform to;
 	};
 	std::vector<Placement> placements;
 	for (const auto [entity, rails, transform] :
@@ -1613,8 +1614,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		if (const std::optional<std::string> problem = impl.UnknownRails(frame, rails))
 			throw std::invalid_argument{
 			    std::format("Physics: {} cannot be on rails: {}", Describe(entity), *problem)};
-		placements.push_back({entity, impl.FindFrame(frame), &rails});
+		placements.push_back({entity, impl.FindFrame(frame), &rails, {}});
 	}
+	std::ranges::sort(placements, std::less{}, &Placement::entity);
 
 	// The storages a step reads and writes for every body, found once rather than through the
 	// registry a body at a time: with thousands of bodies, finding them was much of the step.
@@ -1653,6 +1655,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		entt::entity entity;
 		WorldKey key;
 		const ShapeEntry *shape;
+
+		// Where the body is made.
+		Sim::Transform placed;
 	};
 	std::vector<Creation> creations;
 	const auto candidates = registry.view<const Body, const Sim::Transform>();
@@ -1672,7 +1677,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		if (problem)
 			throw std::invalid_argument{
 			    std::format("Physics: {} cannot be a body: it {}", Describe(entity), *problem)};
-		creations.push_back({entity, std::move(key), shape});
+		creations.push_back({entity, std::move(key), shape, {}});
 	}
 	std::ranges::sort(creations, std::less{}, &Creation::entity);
 	{
@@ -1693,13 +1698,25 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	// A body is placed once for everything riding on it: a platform's berths, decks and buggies are
 	// dozens, and its body's orbit is the most of a step's cost.
 	std::map<std::pair<const FrameModel *, std::string_view>, Sim::Transform> bodiesAt;
-	for (const Placement &placement : placements)
+	for (Placement &placement : placements)
 	{
 		const auto [found, made] = bodiesAt.try_emplace({placement.model, placement.rails->body});
 		if (made)
 			found->second = placement.model->BodyAt(placement.rails->body, stepEnd);
-		registry.get<Sim::Transform>(placement.entity) = OnBody(found->second, *placement.rails);
+		placement.to = OnBody(found->second, *placement.rails);
 	}
+
+	// Where the step puts an entity before physics moves it: where its rails do, or where the game has.
+	const auto &onRails = registry.storage<OnRails>();
+	const auto transformOf = [&](entt::entity entity) -> const Sim::Transform &
+	{
+		if (onRails.contains(entity))
+			if (const auto found =
+			        std::ranges::lower_bound(placements, entity, std::less{}, &Placement::entity);
+			    found != placements.end() && found->entity == entity)
+				return found->to;
+		return transforms.get(entity);
+	};
 
 	// Every frame's motion over the step: a world's frame starts where the last step left it, and a
 	// new one's where its body is now.
@@ -1727,11 +1744,11 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	// rotation, and a velocity whose square a float cannot hold. A body is checked where the step
 	// would write it to Jolt.
 	const auto refuseUnusable = [&](entt::entity entity, const Body &body, const ShapeEntry &shape,
-	                                const glm::dvec3 &origin, bool placed, bool moved)
+	                                const Sim::Transform *placed, const glm::dvec3 &origin, bool moved)
 	{
 		std::optional<std::string> problem;
 		if (placed)
-			problem = Unplaceable(transforms.get(entity), origin, shape);
+			problem = Unplaceable(*placed, origin, shape);
 		const Velocity *velocity = velocities.contains(entity) ? &velocities.get(entity) : nullptr;
 		if (!problem && moved && (body.kind == BodyKind::Dynamic || body.kind == BodyKind::Character) &&
 		    velocity && !VelocityHolds(*velocity))
@@ -1761,17 +1778,32 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			lastShape = impl.FindShape(record.body.shape);
 			lastShapeName = record.body.shape;
 		}
-		const bool written = !Detail::SameTransform(transforms.get(entity), record.placed);
+		const Sim::Transform &transform = transformOf(entity);
+		const bool written = !Detail::SameTransform(transform, record.placed);
 		refuseUnusable(
-		    entity, record.body, *lastShape, kinematic ? motion.end : motion.start,
-		    kinematic || written, velocity && *velocity != record.velocity);
+		    entity, record.body, *lastShape, kinematic || written ? &transform : nullptr,
+		    kinematic ? motion.end : motion.start, velocity && *velocity != record.velocity);
 		if (written && (record.body.kind == BodyKind::Static || record.body.kind == BodyKind::Dynamic))
 			disturbed.push_back(entity);
 	}
-	for (const Creation &creation : creations)
-		refuseUnusable(
-		    creation.entity, registry.get<Body>(creation.entity), *creation.shape,
-		    motionOf(creation.key).start, true, true);
+	for (Creation &creation : creations)
+	{
+		// A kinematic body is made where the step begins and moved from there to where it ends.
+		const Body &body = registry.get<Body>(creation.entity);
+		const FrameMotion &motion = motionOf(creation.key);
+		const Sim::Transform &transform = transformOf(creation.entity);
+		const bool kinematic = body.kind == BodyKind::Kinematic;
+		const auto *rails = kinematic ? registry.try_get<OnRails>(creation.entity) : nullptr;
+		creation.placed =
+		    rails ? RailsTransform(*impl.FindFrame(creation.key.frame), *rails, simSeconds) : transform;
+		refuseUnusable(creation.entity, body, *creation.shape, &creation.placed, motion.start, true);
+		if (kinematic)
+			refuseUnusable(creation.entity, body, *creation.shape, &transform, motion.end, false);
+	}
+
+	// Nothing is refused from here on.
+	for (const Placement &placement : placements)
+		transforms.get(placement.entity) = placement.to;
 	impl.contacts.clear();
 	std::ranges::sort(disturbed);
 	impl.WakeAgainst(disturbed);
@@ -1813,11 +1845,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		Record record;
 		record.body = registry.get<Body>(creation.entity);
-		record.placed = registry.get<Sim::Transform>(creation.entity);
+		record.placed = creation.placed;
 		record.world = &impl.World(creation.key, motionOf(creation.key));
-		if (record.body.kind == BodyKind::Kinematic)
-			if (const auto *rails = registry.try_get<OnRails>(creation.entity))
-				record.placed = RailsTransform(*impl.FindFrame(creation.key.frame), *rails, simSeconds);
 		if (record.body.kind != BodyKind::Static)
 		{
 			Velocity &velocity = registry.get_or_emplace<Velocity>(creation.entity);
@@ -2128,6 +2157,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	    removals.empty() && creations.empty() &&
 	    std::ranges::all_of(impl.worlds, [&](const auto &entry) { return resting(*entry.second); });
 	impl.restingSteps = allResting ? impl.restingSteps + 1 : 0;
+	impl.placedAt = stepEnd;
 }
 
 
@@ -2290,7 +2320,6 @@ std::function<void()> PhysicsWorld::Load(
 	// The records may name entities the save no longer has, or whose Body, frame or local frame changed
 	// after physics ran in the step the save was taken after: the next step deals with them as it
 	// would have in the world saved, so they are read as they are.
-	m_pImpl->placedAt.reset();
 	const Impl &impl = *m_pImpl;
 	const std::uint64_t layout = reader.ReadUnsigned(2);
 	if (layout != kLayout)
@@ -2466,6 +2495,7 @@ std::function<void()> PhysicsWorld::Load(
 		m_pImpl->touching = std::move(pending->touching);
 		m_pImpl->contacts = std::move(pending->contacts);
 		m_pImpl->restingSteps = 0;
+		m_pImpl->placedAt.reset();
 	};
 }
 } // namespace Jettison::Physics

@@ -2,6 +2,7 @@
 
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/SnapshotPicker.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
@@ -397,6 +398,47 @@ TEST_CASE("Physics: a body is placed once a step, however many entities ride on 
 	fixture.world.Step();
 	CHECK(hall.placed - before == 1);
 	CHECK(fixture.Position(plates[2]) == glm::dvec3{5.0 + kLiftSpeed * 2.0 * kStep, 0.0, 0.0});
+}
+
+
+TEST_CASE(
+    "Physics: a refused step or load leaves the rails, and when they are placed for, as they were")
+{
+	Fixture fixture;
+	fixture.physics.DefineShape("barrel", Box({0.5f, 1.0f, 0.5f}));
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity plate = fixture.Add(BodyKind::Kinematic, "plate", {0.0, 0.0, 0.0});
+	registry.emplace<Physics::OnRails>(plate, "lift");
+	const entt::entity barrel = fixture.Add(BodyKind::Dynamic, "barrel", {0.0, 5.0, 0.0});
+	fixture.world.Step();
+	const std::vector<std::byte> before = fixture.world.Save();
+	const std::optional<double> placed = fixture.physics.PlacedAt();
+	REQUIRE(placed);
+
+	// A body the game turned by no rotation, then one it can make nothing of.
+	const glm::dquat turn = registry.get<Sim::Transform>(barrel).orientation;
+	registry.get<Sim::Transform>(barrel).orientation = glm::dquat{0.0, 0.0, 0.0, 0.0};
+	CHECK_THROWS_AS(fixture.world.Step(), std::invalid_argument);
+	registry.get<Sim::Transform>(barrel).orientation = turn;
+	CHECK(fixture.world.Save() == before);
+	CHECK(fixture.physics.PlacedAt() == placed);
+	registry.get<Body>(barrel).shape = "phantom";
+	CHECK_THROWS_AS(fixture.world.Step(), std::invalid_argument);
+	registry.get<Body>(barrel).shape = "barrel";
+	CHECK(fixture.world.Save() == before);
+	CHECK(fixture.physics.PlacedAt() == placed);
+
+	// A save naming a shape the world does not have.
+	Fixture other;
+	other.world.Step();
+	const std::optional<double> otherPlaced = other.physics.PlacedAt();
+	REQUIRE(otherPlaced);
+	CHECK_THROWS_AS(other.world.Load(before), Serialise::FormatError);
+	CHECK(other.physics.PlacedAt() == otherPlaced);
+
+	// One it loads is placed for its Now.
+	fixture.world.Load(before);
+	CHECK_FALSE(fixture.physics.PlacedAt());
 }
 
 

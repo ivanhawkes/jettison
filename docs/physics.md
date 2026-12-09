@@ -572,7 +572,7 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
 A step checks what the game wrote the same way before it writes it to Jolt: a body's place, turn and
 velocity (a place and turn it moved to, or a velocity it set), and a new body's, throwing
 `std::invalid_argument` that names the entity ("cannot be a body: it ...") before the step changes
-anything (`PhysicsTests.cpp`).
+anything, the entities on rails included (`PhysicsTests.cpp`, `RoomTests.cpp`).
 
 `ReplayTests.cpp` cuts physics' part of a save short at every fourth byte, and makes one of four
 changes to each of its bytes: each is refused, or loads and steps.

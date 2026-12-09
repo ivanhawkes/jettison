@@ -120,6 +120,8 @@ currently abort on its first physics step.
 
 ### 6. [resilience] [medium] A refused physics step can leave the rails ahead of the clock
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:1446-1470`, `:1546-1555` and `:1578-1622`,
   `PhysicsWorld::Step`. `source/engine/physics/src/PhysicsWorld.cpp:2090-2101`, `Load`.
 - **Now:** The step publishes `PlacedAt` before checking capacity or bodies. It also writes the
