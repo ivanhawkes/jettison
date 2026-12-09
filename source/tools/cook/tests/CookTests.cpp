@@ -72,15 +72,9 @@ void WriteText(const fs::path &path, const std::string &text)
 }
 
 
-// A PNG of side by side pixels, its colours shifted by shade.
-void WritePng(const fs::path &path, int shade, int side = 8)
+// RGB pixels, side by side rows of them, as a PNG.
+std::vector<unsigned char> PngBytes(const std::vector<unsigned char> &pixels, int side)
 {
-	std::vector<unsigned char> pixels;
-	for (int y = 0; y < side; ++y)
-		for (int x = 0; x < side; ++x)
-			pixels.insert(
-			    pixels.end(), {static_cast<unsigned char>(x * 32), static_cast<unsigned char>(y * 32),
-			                   static_cast<unsigned char>(shade)});
 	std::vector<unsigned char> png;
 	stbi_write_png_to_func(
 	    [](void *pContext, void *pData, int size)
@@ -90,6 +84,20 @@ void WritePng(const fs::path &path, int shade, int side = 8)
 		    out.insert(out.end(), pBytes, pBytes + size);
 	    },
 	    &png, side, side, 3, pixels.data(), side * 3);
+	return png;
+}
+
+
+// A PNG of side by side pixels, its colours shifted by shade.
+void WritePng(const fs::path &path, int shade, int side = 8)
+{
+	std::vector<unsigned char> pixels;
+	for (int y = 0; y < side; ++y)
+		for (int x = 0; x < side; ++x)
+			pixels.insert(
+			    pixels.end(), {static_cast<unsigned char>(x * 32), static_cast<unsigned char>(y * 32),
+			                   static_cast<unsigned char>(shade)});
+	const std::vector<unsigned char> png = PngBytes(pixels, side);
 	Write(path, png.data(), png.size());
 }
 
@@ -330,6 +338,20 @@ int FirstRed(const std::vector<std::byte> &ktx2)
 	const int red = ktxTexture_GetData(ktxTexture(pTexture))[offset];
 	ktxTexture2_Destroy(pTexture);
 	return red;
+}
+
+
+// The number of levels in a KTX 2 file.
+ktx_uint32_t Levels(const std::vector<std::byte> &ktx2)
+{
+	ktxTexture2 *pTexture = nullptr;
+	REQUIRE(
+	    ktxTexture2_CreateFromMemory(
+	        reinterpret_cast<const ktx_uint8_t *>(ktx2.data()), ktx2.size(),
+	        KTX_TEXTURE_CREATE_NO_FLAGS, &pTexture) == KTX_SUCCESS);
+	const ktx_uint32_t levels = pTexture->numLevels;
+	ktxTexture2_Destroy(pTexture);
+	return levels;
 }
 
 
@@ -857,6 +879,48 @@ TEST_CASE("A data image's colour primaries are unspecified, in a model and loose
 	EditModel(fixture, kPanelPbr, R"("normalTexture":{"index":0})");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(Primaries(ModelImage(fixture)) == 0);
+}
+
+
+TEST_CASE("Each texture setting changes the encoded file as it says")
+{
+	// A gradient under light noise: pure noise or a plain gradient leaves RDO nothing to trade.
+	constexpr int kSide = 16;
+	constexpr int kNoise = 8;
+	std::vector<unsigned char> pixels(std::size_t{kSide} * kSide * 3);
+	std::uint32_t state = 1;
+	for (std::size_t index = 0; index < pixels.size(); ++index)
+	{
+		state = state * 1664525U + 1013904223U;
+		const int gradient = static_cast<int>((index / 3) % kSide) * 255 / kSide;
+		const int noise = static_cast<int>(state >> 24) % kNoise - kNoise / 2;
+		pixels[index] = static_cast<unsigned char>(std::clamp(gradient + noise, 0, 255));
+	}
+	const std::vector<unsigned char> png = PngBytes(pixels, kSide);
+	const std::span<const std::byte> image = std::as_bytes(std::span{png});
+	const auto encode = [&](const Cook::TextureSettings &settings)
+	{ return Cook::EncodeTexture(image, "settings-color.png", Cook::ColourSpace::Srgb, settings); };
+	const Cook::TextureSettings defaults;
+	const std::vector<std::byte> cooked = encode(defaults);
+
+	Cook::TextureSettings fastest = defaults;
+	fastest.zstdLevel = 1;
+	Cook::TextureSettings smallest = defaults;
+	smallest.zstdLevel = Cook::TextureSettings::kMaxZstdLevel;
+	CHECK(encode(smallest).size() <= encode(fastest).size());
+
+	Cook::TextureSettings noRdo = defaults;
+	noRdo.rdo = false;
+	CHECK(encode(noRdo) != cooked);
+
+	Cook::TextureSettings oneLevel = defaults;
+	oneLevel.mipmaps = false;
+	CHECK(Levels(cooked) == 5);
+	CHECK(Levels(encode(oneLevel)) == 1);
+
+	Cook::TextureSettings best = defaults;
+	best.quality = Cook::TextureSettings::kMaxQuality;
+	CHECK(encode(best) != cooked);
 }
 
 

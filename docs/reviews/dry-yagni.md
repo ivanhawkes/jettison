@@ -899,6 +899,7 @@ Manifest:
 - **Q4. Engine capabilities with no consumer [low]**:
   - MapCamera (j5): scope In; no Manifest map card.
   - AudioSystem::PlayPlaylist (j5): keep, and tell Manifest it exists.
+    - **Kept 2026-12-10**, the developer's: for end-game music.
   - Utility AI (j4): keep; policy-scripts-plan plans it, and CheckDecision has no production caller.
   - Transit Passages and Portals (j4): no independent engine consumer, which AGENTS.md asks for.
   - Spatial QueryNearest (j2).
@@ -910,6 +911,8 @@ Manifest:
   untested).
   - Flotsam: **Kept 2026-12-10**, the developer's, until it is known not to be needed.
   - jettison_bake_collision: **Removed 2026-12-10.** The collision library the cook calls stays.
+  - The cook's texture settings: **Kept, tests added 2026-12-10.** The cook's suite shows each changes
+    the output as it says.
 - **Kept as planned, no action:** physics CastRayAll and the other all-hit queries (J07); FindClampGrips
   (J20); the migration machinery (formats change in place until player testing); shaders compiled as C++ as
   test seams; the console's sandbox commands (m4).
