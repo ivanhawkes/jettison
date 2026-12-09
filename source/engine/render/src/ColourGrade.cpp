@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/resource/ResourceManager.h>
 
 namespace Jettison::Render
@@ -213,11 +214,7 @@ void RegisterColourLutLoader(Resource::ResourceManager &resources)
 	resources.RegisterLoader(
 	    Resource::Loader<ColourLut>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        {
-		        return std::make_unique<ColourLut>(ReadCubeLut(
-		            std::string_view{reinterpret_cast<const char *>(bytes.data()), bytes.size()},
-		            path));
-	        },
+	        { return std::make_unique<ColourLut>(ReadCubeLut(Core::AsText(bytes), path)); },
 	        {},
 	        {}});
 }

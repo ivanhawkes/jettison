@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/geometry/TextureMap.h>
 
 namespace Jettison::Render
@@ -134,16 +135,6 @@ constexpr std::size_t kKtx2SgdAt = 64;
 constexpr std::size_t kKtx2LevelBytes = 24;
 constexpr std::size_t kU32 = sizeof(std::uint32_t);
 constexpr std::size_t kU64 = sizeof(std::uint64_t);
-constexpr unsigned kBitsPerByte = 8;
-
-
-std::uint64_t LittleEndian(std::span<const std::byte> bytes, std::size_t at, std::size_t width)
-{
-	std::uint64_t value = 0;
-	for (std::size_t index = width; index-- > 0;)
-		value = (value << kBitsPerByte) | std::to_integer<std::uint64_t>(bytes[at + index]);
-	return value;
-}
 
 
 // Every region a KTX 2 file's index names lies within the file, before libktx reads it: libktx
@@ -155,21 +146,28 @@ void CheckKtx2Layout(std::span<const std::byte> bytes, std::string_view name)
 	if (bytes.size() < kKtx2HeaderBytes)
 		Refuse(name, "not a KTX 2 file it can read: shorter than a KTX 2 header");
 	const std::uint64_t levels =
-	    std::max<std::uint64_t>(LittleEndian(bytes, kKtx2LevelCountAt, kU32), 1);
+	    std::max<std::uint64_t>(Core::LoadLittleEndian(bytes.subspan(kKtx2LevelCountAt), kU32), 1);
 	if (levels > (bytes.size() - kKtx2HeaderBytes) / kKtx2LevelBytes)
 		Refuse(name, std::format("its {} levels' index does not fit in the file", levels));
 	const auto within = [&bytes](std::uint64_t offset, std::uint64_t length)
 	{ return offset <= bytes.size() && length <= bytes.size() - offset; };
-	const bool regions =
-	    within(LittleEndian(bytes, kKtx2DfdAt, kU32), LittleEndian(bytes, kKtx2DfdAt + kU32, kU32)) &&
-	    within(LittleEndian(bytes, kKtx2KvdAt, kU32), LittleEndian(bytes, kKtx2KvdAt + kU32, kU32)) &&
-	    within(LittleEndian(bytes, kKtx2SgdAt, kU64), LittleEndian(bytes, kKtx2SgdAt + kU64, kU64));
+	const bool regions = within(
+	                         Core::LoadLittleEndian(bytes.subspan(kKtx2DfdAt), kU32),
+	                         Core::LoadLittleEndian(bytes.subspan(kKtx2DfdAt + kU32), kU32)) &&
+	                     within(
+	                         Core::LoadLittleEndian(bytes.subspan(kKtx2KvdAt), kU32),
+	                         Core::LoadLittleEndian(bytes.subspan(kKtx2KvdAt + kU32), kU32)) &&
+	                     within(
+	                         Core::LoadLittleEndian(bytes.subspan(kKtx2SgdAt), kU64),
+	                         Core::LoadLittleEndian(bytes.subspan(kKtx2SgdAt + kU64), kU64));
 	if (!regions)
 		Refuse(name, "its index names data past the end of the file");
 	for (std::uint64_t level = 0; level < levels; ++level)
 	{
 		const std::size_t at = kKtx2HeaderBytes + static_cast<std::size_t>(level) * kKtx2LevelBytes;
-		if (!within(LittleEndian(bytes, at, kU64), LittleEndian(bytes, at + kU64, kU64)))
+		if (!within(
+		        Core::LoadLittleEndian(bytes.subspan(at), kU64),
+		        Core::LoadLittleEndian(bytes.subspan(at + kU64), kU64)))
 			Refuse(name, std::format("its level {} lies past the end of the file", level));
 	}
 }
@@ -192,14 +190,6 @@ constexpr std::uint64_t kKtx2DescriptorAlignment = 4;
 std::uint64_t AlignUp(std::uint64_t value, std::uint64_t alignment)
 {
 	return (value + alignment - 1) / alignment * alignment;
-}
-
-
-void PutLittleEndian(
-    std::vector<std::byte> &bytes, std::size_t at, std::uint64_t value, std::size_t width)
-{
-	for (std::size_t index = 0; index < width; ++index)
-		bytes[at + index] = std::byte{static_cast<std::uint8_t>(value >> (kBitsPerByte * index))};
 }
 
 
@@ -336,14 +326,14 @@ std::uint64_t Ktx2HeadBytes(
 	if (header.size() < kKtx2HeaderBytes || fileSize < kKtx2HeaderBytes)
 		Refuse(name, "not a KTX 2 file it can read: shorter than a KTX 2 header");
 	const std::uint64_t levels =
-	    std::max<std::uint64_t>(LittleEndian(header, kKtx2LevelCountAt, kU32), 1);
+	    std::max<std::uint64_t>(Core::LoadLittleEndian(header.subspan(kKtx2LevelCountAt), kU32), 1);
 	if (levels > (fileSize - kKtx2HeaderBytes) / kKtx2LevelBytes)
 		Refuse(name, std::format("its {} levels' index does not fit in the file", levels));
 	std::uint64_t end = kKtx2HeaderBytes + levels * kKtx2LevelBytes;
 	const auto region = [&](std::size_t at, std::size_t width)
 	{
-		const std::uint64_t offset = LittleEndian(header, at, width);
-		const std::uint64_t length = LittleEndian(header, at + width, width);
+		const std::uint64_t offset = Core::LoadLittleEndian(header.subspan(at), width);
+		const std::uint64_t length = Core::LoadLittleEndian(header.subspan(at + width), width);
 		if (offset > fileSize || length > fileSize - offset)
 			Refuse(name, "its index names data past the end of the file");
 		end = std::max(end, offset + length);
@@ -360,20 +350,23 @@ std::optional<Ktx2Levels> ReadKtx2Levels(
 {
 	if (head.size() < kKtx2HeaderBytes || Ktx2HeadBytes(head, fileSize, name) > head.size())
 		Refuse(name, "the start of the file read is shorter than its header names");
-	if (LittleEndian(head, kKtx2SchemeAt, kU32) == kKtx2BasisLz)
+	if (Core::LoadLittleEndian(head.subspan(kKtx2SchemeAt), kU32) == kKtx2BasisLz)
 		return std::nullopt;
 
 	Ktx2Levels levels;
-	levels.width = static_cast<std::uint32_t>(LittleEndian(head, kKtx2WidthAt, kU32));
-	levels.height = static_cast<std::uint32_t>(LittleEndian(head, kKtx2HeightAt, kU32));
+	levels.width = static_cast<std::uint32_t>(Core::LoadLittleEndian(head.subspan(kKtx2WidthAt), kU32));
+	levels.height =
+	    static_cast<std::uint32_t>(Core::LoadLittleEndian(head.subspan(kKtx2HeightAt), kU32));
 	CheckDimensions(levels.width, levels.height, name);
-	const std::uint64_t count = std::max<std::uint64_t>(LittleEndian(head, kKtx2LevelCountAt, kU32), 1);
+	const std::uint64_t count =
+	    std::max<std::uint64_t>(Core::LoadLittleEndian(head.subspan(kKtx2LevelCountAt), kU32), 1);
 	for (std::uint64_t level = 0; level < count; ++level)
 	{
 		const std::size_t at = kKtx2HeaderBytes + static_cast<std::size_t>(level) * kKtx2LevelBytes;
 		const Ktx2Levels::Level entry{
-		    LittleEndian(head, at, kU64), LittleEndian(head, at + kU64, kU64),
-		    LittleEndian(head, at + 2 * kU64, kU64)};
+		    Core::LoadLittleEndian(head.subspan(at), kU64),
+		    Core::LoadLittleEndian(head.subspan(at + kU64), kU64),
+		    Core::LoadLittleEndian(head.subspan(at + 2 * kU64), kU64)};
 		if (entry.offset > fileSize || entry.length > fileSize - entry.offset)
 			Refuse(name, std::format("its level {} lies past the end of the file", level));
 		if (entry.uncompressed > kMaxTextureBytes)
@@ -396,10 +389,10 @@ std::optional<Ktx2Levels> ReadKtx2Levels(
 	if (first == 0 || (levels.width & exact) != 0 || (levels.height & exact) != 0)
 		return std::nullopt;
 	levels.loadedFirst = first;
-	const auto dfdEnd =
-	    LittleEndian(head, kKtx2DfdAt, kU32) + LittleEndian(head, kKtx2DfdAt + kU32, kU32);
-	const auto kvdEnd =
-	    LittleEndian(head, kKtx2KvdAt, kU32) + LittleEndian(head, kKtx2KvdAt + kU32, kU32);
+	const auto dfdEnd = Core::LoadLittleEndian(head.subspan(kKtx2DfdAt), kU32) +
+	                    Core::LoadLittleEndian(head.subspan(kKtx2DfdAt + kU32), kU32);
+	const auto kvdEnd = Core::LoadLittleEndian(head.subspan(kKtx2KvdAt), kU32) +
+	                    Core::LoadLittleEndian(head.subspan(kKtx2KvdAt + kU32), kU32);
 	levels.head.assign(
 	    head.begin(),
 	    head.begin() + static_cast<std::ptrdiff_t>(std::max({kKtx2HeaderBytes, dfdEnd, kvdEnd})));
@@ -429,10 +422,14 @@ TextureData DecodeKtx2Levels(
 	// index theirs, the descriptor and key/value data as they were, then the levels, smallest first,
 	// each where the file's alignment puts it.
 	const auto count = static_cast<std::uint32_t>(levels.levels.size()) - first;
-	const std::uint64_t dfdOffset = LittleEndian(levels.head, kKtx2DfdAt, kU32);
-	const std::uint64_t dfdLength = LittleEndian(levels.head, kKtx2DfdAt + kU32, kU32);
-	const std::uint64_t kvdOffset = LittleEndian(levels.head, kKtx2KvdAt, kU32);
-	const std::uint64_t kvdLength = LittleEndian(levels.head, kKtx2KvdAt + kU32, kU32);
+	const std::uint64_t dfdOffset =
+	    Core::LoadLittleEndian(std::span{levels.head}.subspan(kKtx2DfdAt), kU32);
+	const std::uint64_t dfdLength =
+	    Core::LoadLittleEndian(std::span{levels.head}.subspan(kKtx2DfdAt + kU32), kU32);
+	const std::uint64_t kvdOffset =
+	    Core::LoadLittleEndian(std::span{levels.head}.subspan(kKtx2KvdAt), kU32);
+	const std::uint64_t kvdLength =
+	    Core::LoadLittleEndian(std::span{levels.head}.subspan(kKtx2KvdAt + kU32), kU32);
 	const std::uint64_t newDfd = kKtx2HeaderBytes + std::uint64_t{count} * kKtx2LevelBytes;
 	const std::uint64_t newKvd =
 	    kvdLength == 0 ? 0 : AlignUp(newDfd + dfdLength, kKtx2DescriptorAlignment);
@@ -445,13 +442,13 @@ TextureData DecodeKtx2Levels(
 	}
 	std::vector<std::byte> file(end);
 	std::copy_n(levels.head.begin(), kKtx2HeaderBytes, file.begin());
-	PutLittleEndian(file, kKtx2WidthAt, levels.width >> first, kU32);
-	PutLittleEndian(file, kKtx2HeightAt, levels.height >> first, kU32);
-	PutLittleEndian(file, kKtx2LevelCountAt, count, kU32);
-	PutLittleEndian(file, kKtx2DfdAt, newDfd, kU32);
-	PutLittleEndian(file, kKtx2KvdAt, newKvd, kU32);
-	PutLittleEndian(file, kKtx2SgdAt, 0, kU64);
-	PutLittleEndian(file, kKtx2SgdAt + kU64, 0, kU64);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2WidthAt), levels.width >> first, kU32);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2HeightAt), levels.height >> first, kU32);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2LevelCountAt), count, kU32);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2DfdAt), newDfd, kU32);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2KvdAt), newKvd, kU32);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2SgdAt), 0, kU64);
+	Core::StoreLittleEndian(std::span{file}.subspan(kKtx2SgdAt + kU64), 0, kU64);
 	const auto copy = [&](std::uint64_t from, std::uint64_t length, std::uint64_t to,
 	                      std::span<const std::byte> source)
 	{
@@ -465,9 +462,9 @@ TextureData DecodeKtx2Levels(
 	{
 		const Ktx2Levels::Level &entry = levels.levels[first + level];
 		const std::size_t at = kKtx2HeaderBytes + std::size_t{level} * kKtx2LevelBytes;
-		PutLittleEndian(file, at, offsets[level], kU64);
-		PutLittleEndian(file, at + kU64, entry.length, kU64);
-		PutLittleEndian(file, at + 2 * kU64, entry.uncompressed, kU64);
+		Core::StoreLittleEndian(std::span{file}.subspan(at), offsets[level], kU64);
+		Core::StoreLittleEndian(std::span{file}.subspan(at + kU64), entry.length, kU64);
+		Core::StoreLittleEndian(std::span{file}.subspan(at + 2 * kU64), entry.uncompressed, kU64);
 		copy(entry.offset - start, entry.length, offsets[level], range);
 	}
 	return ReadKtx2(file, target, name, false);

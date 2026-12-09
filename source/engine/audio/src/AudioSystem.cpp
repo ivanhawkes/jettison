@@ -2,6 +2,7 @@
 
 #include "MiniaudioAllocator.h"
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -91,7 +92,6 @@ constexpr unsigned kMp3ReservedVersion = 1;
 constexpr unsigned kMp3ReservedLayer = 0;
 constexpr unsigned kMp3BadBitrate = 15;
 constexpr unsigned kMp3ReservedRate = 3;
-constexpr unsigned kBitsPerByte = 8;
 
 
 std::size_t BusIndex(Bus bus)
@@ -230,15 +230,6 @@ std::uint32_t ByteAt(std::span<const std::byte> bytes, std::size_t at)
 }
 
 
-std::uint32_t LittleEndian32(std::span<const std::byte> bytes, std::size_t at)
-{
-	std::uint32_t value = 0;
-	for (std::size_t index = sizeof(std::uint32_t); index-- > 0;)
-		value = (value << kBitsPerByte) | ByteAt(bytes, at + index);
-	return value;
-}
-
-
 // The walk asks for each chunk's header alone, so a long data chunk is passed over, not read.
 std::optional<std::string> WavProblem(OpenFile &file)
 {
@@ -248,7 +239,8 @@ std::optional<std::string> WavProblem(OpenFile &file)
 	const std::span<const std::byte> riff = file.Bytes(0, kRiffHeaderBytes);
 	if (!HasTag(riff, kChunkHeaderBytes, "WAVE"))
 		return "a RIFF file that is not a WAVE";
-	const std::uint64_t end = std::uint64_t{LittleEndian32(riff, kChunkIdBytes)} + kChunkHeaderBytes;
+	const std::uint64_t end =
+	    Core::LoadLittleEndian(riff.subspan(kChunkIdBytes), sizeof(std::uint32_t)) + kChunkHeaderBytes;
 	if (end > fileSize)
 		return std::format("a WAVE that claims {} bytes and has {}", end, fileSize);
 	bool format = false;
@@ -259,7 +251,8 @@ std::optional<std::string> WavProblem(OpenFile &file)
 		if (end - at < kChunkHeaderBytes)
 			return "a WAVE whose last chunk is cut short";
 		const std::span<const std::byte> chunk = file.Bytes(at, kChunkHeaderBytes);
-		const std::uint32_t size = LittleEndian32(chunk, kChunkIdBytes);
+		const std::uint64_t size =
+		    Core::LoadLittleEndian(chunk.subspan(kChunkIdBytes), sizeof(std::uint32_t));
 		if (size > end - at - kChunkHeaderBytes)
 			return std::format("a WAVE with a chunk of {} bytes past its end", size);
 		if (HasTag(chunk, 0, "fmt "))
@@ -288,9 +281,8 @@ std::optional<std::string> FlacProblem(OpenFile &file)
 		const std::span<const std::byte> block = file.Bytes(at, kFlacBlockHeaderBytes);
 		const std::uint32_t header = ByteAt(block, 0);
 		const std::uint32_t type = header & kFlacBlockType;
-		std::uint32_t length = 0;
-		for (std::size_t index = 1; index < kFlacBlockHeaderBytes; ++index)
-			length = (length << kBitsPerByte) | ByteAt(block, index);
+		// The block's type and last flag in its first byte, then its length in the other three.
+		const std::uint64_t length = Core::LoadBigEndian(block.subspan(1), kFlacBlockHeaderBytes - 1);
 		at += kFlacBlockHeaderBytes;
 		if (type == kFlacInvalidBlock || (first && (type != 0 || length != kFlacStreamInfoBytes)))
 			return "a FLAC file whose metadata does not begin with its stream info";

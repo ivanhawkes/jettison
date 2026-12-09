@@ -1,3 +1,4 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -95,7 +96,7 @@ class Scratch
 std::string Text(const std::optional<std::vector<std::byte>> &bytes)
 {
 	REQUIRE(bytes.has_value());
-	return {reinterpret_cast<const char *>(bytes->data()), bytes->size()};
+	return std::string{Jettison::Core::AsText(*bytes)};
 }
 
 

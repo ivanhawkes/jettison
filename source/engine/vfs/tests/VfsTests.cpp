@@ -1,3 +1,4 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
@@ -78,14 +79,14 @@ class Scratch
 std::string Text(const std::optional<std::vector<std::byte>> &bytes)
 {
 	REQUIRE(bytes.has_value());
-	return {reinterpret_cast<const char *>(bytes->data()), bytes->size()};
+	return std::string{Jettison::Core::AsText(*bytes)};
 }
 
 
 std::vector<std::byte> Bytes(std::string_view text)
 {
-	const auto *first = reinterpret_cast<const std::byte *>(text.data());
-	return {first, first + text.size()};
+	const std::span<const std::byte> bytes = Jettison::Core::AsBytes(text);
+	return {bytes.begin(), bytes.end()};
 }
 } // namespace
 

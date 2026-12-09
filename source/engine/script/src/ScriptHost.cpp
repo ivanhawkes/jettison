@@ -1,5 +1,6 @@
 #include <jettison/script/ScriptHost.h>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
@@ -1677,7 +1678,7 @@ std::vector<std::byte> WriteStore(const ScriptStore &store)
 		writer.WriteUnsigned(keys.size(), 4);
 		for (const auto &[key, value] : keys)
 		{
-			writer.WriteBytes({reinterpret_cast<const std::byte *>(key.data()), key.size()});
+			writer.WriteBytes(Core::AsBytes(key));
 			writer.WriteBytes(value);
 		}
 	}
@@ -1706,7 +1707,7 @@ ScriptStore ReadStore(std::span<const std::byte> bytes)
 		for (std::uint32_t keyIndex = 0; keyIndex < count; ++keyIndex)
 		{
 			const std::vector<std::byte> keyBytes = reader.ReadBytes();
-			std::string key{reinterpret_cast<const char *>(keyBytes.data()), keyBytes.size()};
+			std::string key{Core::AsText(keyBytes)};
 			if (const auto bad = BadKey(key))
 				reader.Fail(std::format("script '{}' keeps {}", script, *bad));
 			std::vector<std::byte> value = reader.ReadBytes();

@@ -176,6 +176,9 @@ WriteFileDurably.
 
 **H3. Core bytes: `AsText`, `AsBytes` and `Fnv1a64(std::span<const std::byte>)` [high]** (j1, j3, j5, j8, j9,
  m1)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Left as they are: the file reads (H2's),
+casts to a dependency's pointer type (enet, libsodium, zstd, fastgltf, ostream::write), and AudioTests' MixHash,
+which hashes 32-bit words, not bytes.
 - Where: 57 `reinterpret_cast<const char *>(x.data())` sites in 42 files (rg; the audits said 41 to 55). The
   named copies:
   - J/source/engine/host/src/WorldContent.cpp:17 (AsText)
@@ -204,6 +207,8 @@ WriteFileDurably.
 - Effort: small per site, wide.
 
 **H4. Core byte order: little- and big-endian load, store and append [high]** (j1, j3, j5, j6, j7)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** UiTests keeps its big-endian writer,
+the only one.
 - Where: about 12 production copies.
   - J/source/engine/serialise/src/BinaryArchive.cpp: 4 copies (:119, :424, :813, :976)
   - J/source/engine/net/src/Wire.cpp:43, :50 (Put/GetLittleEndian)

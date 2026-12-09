@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -195,8 +196,7 @@ Entries ReadFile(const Vfs::FileSystem &files, const std::string &path)
 		YAML::Node root;
 		try
 		{
-			root = YAML::Load(
-			    std::string{reinterpret_cast<const char *>(layer.bytes.data()), layer.bytes.size()});
+			root = YAML::Load(std::string{Core::AsText(layer.bytes)});
 		}
 		catch (const YAML::Exception &error)
 		{

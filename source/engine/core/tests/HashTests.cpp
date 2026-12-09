@@ -1,3 +1,4 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Handle.h>
 #include <jettison/core/Hash.h>
 #include <jettison/core/StringId.h>
@@ -21,6 +22,16 @@ TEST_CASE("Fnv1a64: the published reference vectors, at compile time and at run 
 
 	const std::string runtime{"render.vsync"};
 	CHECK(Fnv1a64(runtime) == 0x5bb5878b1c1cabf2ULL);
+}
+
+
+TEST_CASE("Fnv1a64: over bytes, the value over the same bytes as text, and in parts as in one run")
+{
+	constexpr std::string_view text = "models/Fox.glb";
+	CHECK(Fnv1a64(AsBytes(text)) == 0x687133191a2e266cULL);
+	CHECK(Fnv1a64(std::span<const std::byte>{}) == Fnv1a64(""));
+	const std::uint64_t first = Fnv1a64(AsBytes(text.substr(0, 6)));
+	CHECK(Fnv1a64(AsBytes(text.substr(6)), first) == Fnv1a64(text));
 }
 
 

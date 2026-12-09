@@ -1,5 +1,6 @@
 #include "TestTypes.h"
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/host/Session.h>
 #include <jettison/script/ScriptHost.h>
@@ -1139,7 +1140,7 @@ TEST_CASE("Script: a store's section that does not fit is refused")
 		writer.WriteUnsigned(1, 4);
 		writer.WriteName("keys");
 		writer.WriteUnsigned(1, 4);
-		writer.WriteBytes({reinterpret_cast<const std::byte *>(key.data()), key.size()});
+		writer.WriteBytes(Core::AsBytes(key));
 		writer.WriteBytes(value);
 		return writer.Finish({Script::kStoreVersion});
 	};

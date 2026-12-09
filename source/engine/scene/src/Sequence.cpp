@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <jettison/animation/ControlFile.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -565,10 +566,7 @@ void RegisterSequenceLoader(Resource::ResourceManager &resources)
 	resources.RegisterLoader(
 	    Resource::Loader<Sequence>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        {
-		        return std::make_unique<Sequence>(
-		            ReadSequence({reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
-	        },
+	        { return std::make_unique<Sequence>(ReadSequence(Core::AsText(bytes), path)); },
 	        {},
 	        {}});
 }

@@ -453,6 +453,6 @@ void SimWorld::Load(std::span<const std::byte> save)
 std::uint64_t SimWorld::StateHash() const
 {
 	const std::vector<std::byte> save = Save();
-	return Core::Fnv1a64({reinterpret_cast<const char *>(save.data()), save.size()});
+	return Core::Fnv1a64(save);
 }
 } // namespace Jettison::Sim

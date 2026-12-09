@@ -1,5 +1,6 @@
 #include <jettison/sim/DefinitionRegistry.h>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -20,12 +21,6 @@ namespace
 constexpr Core::Category kDefinitions{"definitions"};
 constexpr std::string_view kExtension = ".yaml";
 constexpr std::string_view kPatchExtension = ".patch.yaml";
-
-
-std::string_view Text(const std::vector<std::byte> &bytes)
-{
-	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
-}
 
 
 // "patched by 'mod:a', 'mod:b'": the mounts named, in order.
@@ -107,7 +102,7 @@ void DefinitionRegistry::LoadWith(
 		std::vector<Serialise::YamlLayer> layers;
 		layers.reserve(layered.size());
 		for (const Vfs::PatchedLayer &layer : layered)
-			layers.push_back({layer.name, Text(layer.bytes)});
+			layers.push_back({layer.name, Core::AsText(layer.bytes)});
 		try
 		{
 			definitions.emplace(name, read(layers));

@@ -1,5 +1,6 @@
 #include <jettison/render/Texture.h>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
@@ -89,11 +90,8 @@ void CheckChain(const TextureData &texture, std::size_t bytesPerTexel, std::uint
 std::vector<std::byte> Rgba8Ktx2(std::uint32_t width, std::uint32_t height)
 {
 	std::vector<std::byte> bytes;
-	const auto put = [&bytes](std::uint64_t value, int width)
-	{
-		for (int byte = 0; byte < width; ++byte)
-			bytes.push_back(static_cast<std::byte>(value >> (8 * byte)));
-	};
+	const auto put = [&bytes](std::uint64_t value, std::size_t width)
+	{ Core::AppendLittleEndian(bytes, value, width); };
 	for (const int value : {0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a})
 		bytes.push_back(static_cast<std::byte>(value));
 	for (const std::uint32_t value : {37u, 1u, width, height, 0u, 0u, 1u, 1u, 0u})
@@ -230,11 +228,8 @@ TEST_CASE("Texture: a run of one RGBA8 level cut from a partial chain is that le
 	constexpr std::uint64_t kFine = std::uint64_t{256} * 256 * 4;
 	constexpr std::uint64_t kData = 220;
 	std::vector<std::byte> bytes;
-	const auto put = [&bytes](std::uint64_t value, int width)
-	{
-		for (int byte = 0; byte < width; ++byte)
-			bytes.push_back(static_cast<std::byte>(value >> (8 * byte)));
-	};
+	const auto put = [&bytes](std::uint64_t value, std::size_t width)
+	{ Core::AppendLittleEndian(bytes, value, width); };
 	for (const int value : {0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a})
 		bytes.push_back(static_cast<std::byte>(value));
 	for (const std::uint32_t value : {37u, 1u, 256u, 256u, 0u, 0u, 1u, 2u, 0u, 128u, 92u, 0u, 0u})
@@ -343,10 +338,10 @@ TEST_CASE("Texture: KTX 2 data it cannot use is refused with the file's name")
 TEST_CASE("Texture: a file claiming more than it holds is refused before its claim is allocated")
 {
 	const std::vector<std::byte> panels = ReadBytes(Sample("panels-color.ktx2"));
-	const auto put = [](std::vector<std::byte> bytes, std::size_t at, std::uint64_t value, int width)
+	const auto put =
+	    [](std::vector<std::byte> bytes, std::size_t at, std::uint64_t value, std::size_t width)
 	{
-		for (int byte = 0; byte < width; ++byte)
-			bytes[at + static_cast<std::size_t>(byte)] = static_cast<std::byte>(value >> (8 * byte));
+		Core::StoreLittleEndian(std::span{bytes}.subspan(at), value, width);
 		return bytes;
 	};
 

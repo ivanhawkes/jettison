@@ -21,6 +21,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
@@ -160,8 +161,7 @@ bool CheckDocument(std::span<const std::byte> bytes, const std::string &path)
 		    "it is {} bytes, more than the {} a document may be", bytes.size(), kMaxDocumentBytes);
 	else if (path.ends_with(kDocumentExtension))
 	{
-		const std::size_t depth =
-		    DocumentDepth({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+		const std::size_t depth = DocumentDepth(Core::AsText(bytes));
 		if (depth > kMaxDocumentDepth)
 			problem = std::format(
 			    "its elements nest {} deep, past the {} a document may", depth, kMaxDocumentDepth);

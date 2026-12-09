@@ -1,6 +1,7 @@
 jettison_add_module(core
 	HEADERS
 		include/jettison/core/Assert.h
+		include/jettison/core/Bytes.h
 		include/jettison/core/Config.h
 		include/jettison/core/File.h
 		include/jettison/core/FileLock.h
@@ -20,6 +21,7 @@ jettison_add_module(core
 		src/Version.cpp
 	TESTS
 		tests/AssertTests.cpp
+		tests/BytesTests.cpp
 		tests/ConfigTests.cpp
 		tests/FileTests.cpp
 		tests/HashTests.cpp

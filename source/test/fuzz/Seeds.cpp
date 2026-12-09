@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/physics/CollisionFile.h>
@@ -54,12 +55,6 @@ void WriteFile(const fs::path &path, std::span<const std::byte> bytes)
 	fs::create_directories(path.parent_path());
 	std::ofstream out{path, std::ios::binary | std::ios::trunc};
 	out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-}
-
-
-std::span<const std::byte> AsBytes(std::string_view text)
-{
-	return std::as_bytes(std::span{text.data(), text.size()});
 }
 
 
@@ -157,7 +152,7 @@ void Saves(const fs::path &corpus)
 	save.info.mods = {{"base", "1"}};
 	save.info.details = {{"place", "seed"}};
 	const std::string_view purse = "credits";
-	save.AddSection("game", {AsBytes(purse).begin(), AsBytes(purse).end()});
+	save.AddSection("game", {Core::AsBytes(purse).begin(), Core::AsBytes(purse).end()});
 	WriteFile(corpus / "falling.save", save.Write());
 	WriteFile(
 	    corpus / "empty.save",
@@ -183,12 +178,15 @@ void Messages(const fs::path &corpus)
 	    Message(
 	        Net::Wire::EngineKind::Hello,
 	        Net::Wire::EncodeHello(
-	            {"jettison", 1, {AsBytes(credential).begin(), AsBytes(credential).end()}})));
-	WriteFile(corpus / "welcome", Message(Net::Wire::EngineKind::Welcome, AsBytes("welcome")));
+	            {"jettison",
+	             1,
+	             {Core::AsBytes(credential).begin(), Core::AsBytes(credential).end()}})));
+	WriteFile(corpus / "welcome", Message(Net::Wire::EngineKind::Welcome, Core::AsBytes("welcome")));
 	WriteFile(
-	    corpus / "snapshot", Message(
-	                             Net::Wire::EngineKind::Snapshot,
-	                             AsBytes(std::string_view{"\x2a\0\0\0\0\0\0\0\x01\0\0\0state", 17})));
+	    corpus / "snapshot",
+	    Message(
+	        Net::Wire::EngineKind::Snapshot,
+	        Core::AsBytes(std::string_view{"\x2a\0\0\0\0\0\0\0\x01\0\0\0state", 17})));
 	ENetPacket *pOffer = Net::Wire::MakeOffer(Net::Seal::Key{});
 	WriteFile(corpus / "offer", std::as_bytes(std::span{pOffer->data, pOffer->dataLength}));
 	enet_packet_destroy(pOffer);

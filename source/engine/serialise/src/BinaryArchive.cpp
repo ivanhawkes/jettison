@@ -1,5 +1,6 @@
 #include "Shape.h"
 
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Binary.h>
@@ -78,12 +79,12 @@ class Writer
 		const std::uint32_t rootIndex = Intern(root);
 		std::vector<std::byte> out;
 		out.insert(out.end(), kMagic.begin(), kMagic.end());
-		Unsigned(out, kLayoutRevision, 2);
-		Unsigned(out, Count(m_names.size()), 4);
+		Core::AppendLittleEndian(out, kLayoutRevision, 2);
+		Core::AppendLittleEndian(out, Count(m_names.size()), 4);
 		for (const std::string_view name : m_names)
 			String(out, name);
-		Unsigned(out, rootIndex, 4);
-		Unsigned(out, version.version, 4);
+		Core::AppendLittleEndian(out, rootIndex, 4);
+		Core::AppendLittleEndian(out, version.version, 4);
 		out.insert(out.end(), m_payload.begin(), m_payload.end());
 		return out;
 	}
@@ -95,7 +96,7 @@ class Writer
 		// data does not name, so the count is patched in once it is known, as each length is.
 		const void *object = value.base().data();
 		const std::size_t countAt = m_payload.size();
-		Unsigned(m_payload, 0, 4);
+		Core::AppendLittleEndian(m_payload, 0, 4);
 		std::uint32_t count = 0;
 		for (const entt::meta_data &field : Reflect::Fields(value.type(), Attribute::Saved))
 		{
@@ -106,36 +107,22 @@ class Writer
 			if (shape.kind == Kind::Optional && !shape.optional->hasValue(member))
 				continue;
 			++count;
-			Unsigned(m_payload, Intern(field.name()), 4);
+			Core::AppendLittleEndian(m_payload, Intern(field.name()), 4);
 			const std::size_t lengthAt = m_payload.size();
-			Unsigned(m_payload, 0, 4);
+			Core::AppendLittleEndian(m_payload, 0, 4);
 			Value(member, shape);
-			Store(m_payload.data() + lengthAt, Count(m_payload.size() - lengthAt - 4), 4);
+			Core::StoreLittleEndian(
+			    std::span{m_payload}.subspan(lengthAt), Count(m_payload.size() - lengthAt - 4), 4);
 		}
-		Store(m_payload.data() + countAt, count, 4);
+		Core::StoreLittleEndian(std::span{m_payload}.subspan(countAt), count, 4);
 	}
 
   private:
-	static void Store(std::byte *out, std::uint64_t value, std::size_t width)
-	{
-		for (std::size_t index = 0; index < width; ++index)
-			out[index] = static_cast<std::byte>((value >> (8 * index)) & 0xffu);
-	}
-
-
-	static void Unsigned(std::vector<std::byte> &out, std::uint64_t value, std::size_t width)
-	{
-		std::array<std::byte, 8> bytes{};
-		Store(bytes.data(), value, width);
-		out.insert(out.end(), bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(width));
-	}
-
-
 	void String(std::vector<std::byte> &out, std::string_view text) const
 	{
-		Unsigned(out, Count(text.size()), 4);
-		const auto *bytes = reinterpret_cast<const std::byte *>(text.data());
-		out.insert(out.end(), bytes, bytes + text.size());
+		Core::AppendLittleEndian(out, Count(text.size()), 4);
+		const std::span<const std::byte> bytes = Core::AsBytes(text);
+		out.insert(out.end(), bytes.begin(), bytes.end());
 	}
 
 
@@ -183,13 +170,13 @@ class Writer
 
 	void Unsigned(std::uint64_t value, std::size_t width)
 	{
-		Unsigned(m_payload, value, width);
+		Core::AppendLittleEndian(m_payload, value, width);
 	}
 
 
 	void Bytes(std::span<const std::byte> bytes)
 	{
-		Unsigned(m_payload, Count(bytes.size()), 4);
+		Core::AppendLittleEndian(m_payload, Count(bytes.size()), 4);
 		m_payload.insert(m_payload.end(), bytes.begin(), bytes.end());
 	}
 
@@ -213,7 +200,7 @@ class Writer
 				const auto *bytes = static_cast<const std::byte *>(shape.view(value));
 				for (std::uint8_t index = 0; index < shape.count; ++index)
 				{
-					Unsigned(
+					Core::AppendLittleEndian(
 					    m_payload, LoadBits(bytes + std::size_t{index} * shape.width, shape.width),
 					    shape.width);
 				}
@@ -229,7 +216,7 @@ class Writer
 					throw UnsupportedTypeError{std::format(
 					    "BinaryArchive: {}: the value is not an enumerator registered for '{}'",
 					    m_path.Text(), value.type().name())};
-				Unsigned(m_payload, Intern(name), 4);
+				Core::AppendLittleEndian(m_payload, Intern(name), 4);
 				return;
 			}
 			case Kind::Class: Class(value); return;
@@ -237,7 +224,7 @@ class Writer
 			{
 				// begin() is not const on a container, even one over a const value.
 				entt::meta_sequence_container elements = value.as_sequence_container();
-				Unsigned(m_payload, Count(elements.size()), 4);
+				Core::AppendLittleEndian(m_payload, Count(elements.size()), 4);
 				if (elements.size() == 0)
 					return;
 
@@ -254,7 +241,7 @@ class Writer
 			case Kind::Map:
 			{
 				const std::vector<Detail::MapEntry> entries = Detail::MapEntries(value, m_path);
-				Unsigned(m_payload, Count(entries.size()), 4);
+				Core::AppendLittleEndian(m_payload, Count(entries.size()), 4);
 				for (const Detail::MapEntry &entry : entries)
 				{
 					const auto scope = m_path.Field(entry.text);
@@ -423,11 +410,7 @@ class Reader
 
 	std::uint64_t Unsigned(std::size_t width)
 	{
-		std::uint64_t value = 0;
-		const auto bytes = Take(width);
-		for (std::size_t index = 0; index < width; ++index)
-			value |= std::uint64_t{std::to_integer<std::uint8_t>(bytes[index])} << (8 * index);
-		return value;
+		return Core::LoadLittleEndian(Take(width), width);
 	}
 
 
@@ -440,8 +423,7 @@ class Reader
 	std::string String()
 	{
 		// Take checks the length against what is left before anything is allocated.
-		const auto bytes = Take(Count());
-		return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+		return std::string{Core::AsText(Take(Count()))};
 	}
 
 
@@ -810,23 +792,16 @@ std::uint32_t InternInto(std::vector<std::string> &names, std::string_view name)
 }
 
 
-void PutUnsigned(std::vector<std::byte> &out, std::uint64_t value, std::size_t width)
-{
-	for (std::size_t index = 0; index < width; ++index)
-		out.push_back(static_cast<std::byte>((value >> (8 * index)) & 0xffu));
-}
-
-
 // TakeFields' layout, the names interned in the table given.
 void PutFields(
     std::vector<std::byte> &out, const std::vector<BinaryRecord::Field> &fields,
     std::vector<std::string> &names)
 {
-	PutUnsigned(out, fields.size(), 4);
+	Core::AppendLittleEndian(out, fields.size(), 4);
 	for (const BinaryRecord::Field &field : fields)
 	{
-		PutUnsigned(out, InternInto(names, field.name), 4);
-		PutUnsigned(out, field.bytes.size(), 4);
+		Core::AppendLittleEndian(out, InternInto(names, field.name), 4);
+		Core::AppendLittleEndian(out, field.bytes.size(), 4);
 		out.insert(out.end(), field.bytes.begin(), field.bytes.end());
 	}
 }
@@ -973,22 +948,17 @@ std::vector<std::byte> BinaryDocument::Emit() const
 	const auto rootIndex = static_cast<std::uint64_t>(root - table.begin());
 
 	std::vector<std::byte> out;
-	const auto put = [&out](std::uint64_t value, std::size_t width)
-	{
-		for (std::size_t index = 0; index < width; ++index)
-			out.push_back(static_cast<std::byte>((value >> (8 * index)) & 0xffu));
-	};
 	out.insert(out.end(), kMagic.begin(), kMagic.end());
-	put(kLayoutRevision, 2);
-	put(table.size(), 4);
+	Core::AppendLittleEndian(out, kLayoutRevision, 2);
+	Core::AppendLittleEndian(out, table.size(), 4);
 	for (const std::string_view name : table)
 	{
-		put(name.size(), 4);
-		const auto *text = reinterpret_cast<const std::byte *>(name.data());
-		out.insert(out.end(), text, text + name.size());
+		Core::AppendLittleEndian(out, name.size(), 4);
+		const std::span<const std::byte> text = Core::AsBytes(name);
+		out.insert(out.end(), text.begin(), text.end());
 	}
-	put(rootIndex, 4);
-	put(version, 4);
+	Core::AppendLittleEndian(out, rootIndex, 4);
+	Core::AppendLittleEndian(out, version, 4);
 	out.insert(out.end(), payload.begin(), payload.end());
 	return out;
 }

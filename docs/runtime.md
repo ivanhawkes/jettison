@@ -141,10 +141,18 @@ The rules keep a layer writable as YAML:
 file lives: the shell keeps it in `<config>/settings.yaml`
 ([settings apart from saves](persistence.md#settings-apart-from-saves)).
 
+### Bytes
+
+`core/Bytes.h` holds what every format reads and writes bytes with: `AsText` and `AsBytes`, views of
+bytes as text and of text as bytes, and `LoadLittleEndian`, `StoreLittleEndian`,
+`AppendLittleEndian` and `LoadBigEndian` for unsigned numbers of up to 8 bytes. They do not check
+bounds: each format's checking function has done so, and names its file when it refuses.
+
 ### Hashes, string IDs and handles
 
 `Core::Fnv1a64` (`core/Hash.h`) is 64-bit FNV-1a: a few lines that run the same at compile time
-and at run time, over short names, where a faster hash would not show.
+and at run time, over short names, where a faster hash would not show. It hashes text or bytes, the
+same value for the same bytes, and a seed carries a hash on over bytes that come in parts.
 `HashCombine` folds one hash into another for a composite key; order matters. Both are pinned by
 recorded values in `core/tests/HashTests.cpp` and never change in place, because saves and caches
 depend on them.

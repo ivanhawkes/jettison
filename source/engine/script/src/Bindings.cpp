@@ -1,5 +1,6 @@
 #include <jettison/script/Bindings.h>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 
 #include <glm/gtc/quaternion.hpp>
@@ -387,8 +388,7 @@ class Reader
 				const std::span<const std::byte> bytes =
 				    Extent(m_memory, LoadU32(m_memory, at), LoadU32(m_memory, at + 4), 1, path);
 				Spend(bytes.size(), path);
-				static_cast<std::string *>(pValue)->assign(
-				    reinterpret_cast<const char *>(bytes.data()), bytes.size());
+				static_cast<std::string *>(pValue)->assign(Core::AsText(bytes));
 				return;
 			}
 			case ValueKind::Struct: Struct(*value.pStruct, at, pValue, path); return;

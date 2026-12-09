@@ -27,6 +27,7 @@
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Hash.h>
 #include <jettison/core/Log.h>
@@ -260,12 +261,6 @@ Bytes ReadFile(const fs::path &path)
 }
 
 
-std::string AsText(const Bytes &bytes)
-{
-	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
-}
-
-
 // Whether a material file's parameters make it skin that lets light through: its skin parameter's
 // fourth value, the share of the diffuse light that scatters, above 0 (mesh.program.yaml), for whose
 // meshes the cook bakes the thickness (J105). A value that is not a number throws, which the caller
@@ -423,7 +418,7 @@ std::string MetaHumanModelPath(
 // materials' names.
 ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::string &path)
 {
-	const MetaHumanSource source = ReadMetaHumanSource(AsText(bytes), path);
+	const MetaHumanSource source = ReadMetaHumanSource(Core::AsText(bytes), path);
 	std::set<std::string> references;
 	for (const std::string &dna : {source.body, source.head})
 		references.insert(ReferencePath(root, path, fastgltf::URI{dna}));
@@ -447,12 +442,6 @@ ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::s
 ModelNames Names(const Bytes &bytes, const fs::path &root, const std::string &path)
 {
 	return IsMetaHuman(path) ? MetaHumanNames(bytes, root, path) : GltfNames(bytes, root, path);
-}
-
-
-std::uint64_t HashBytes(std::span<const std::byte> bytes)
-{
-	return Core::Fnv1a64({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
 }
 
 
@@ -490,7 +479,7 @@ std::string CookKey(
     std::span<const SettingsLayer> layers)
 {
 	std::uint64_t hash = Core::HashCombine(Core::Fnv1a64("jettison_cook"), kCookVersion);
-	hash = Core::HashCombine(hash, HashBytes(bytes));
+	hash = Core::HashCombine(hash, Core::Fnv1a64(bytes));
 	for (const std::string &reference : references)
 	{
 		hash = Core::HashCombine(hash, Core::Fnv1a64(reference));
@@ -499,7 +488,7 @@ std::string CookKey(
 		// not read: it hashes as missing, and the model, parsed again, is refused.
 		const std::optional<fs::path> within = Geometry::FileWithin(root, reference);
 		const std::optional<Bytes> referenced = within ? TryReadFile(*within) : std::nullopt;
-		hash = Core::HashCombine(hash, referenced ? HashBytes(*referenced) : kMissingFile);
+		hash = Core::HashCombine(hash, referenced ? Core::Fnv1a64(*referenced) : kMissingFile);
 	}
 	for (const std::string &material : materials)
 	{
@@ -511,7 +500,7 @@ std::string CookKey(
 		{
 			const std::optional<Bytes> file = TryReadFile(root / path);
 			hash = Core::HashCombine(hash, Core::Fnv1a64(path));
-			hash = Core::HashCombine(hash, file ? HashBytes(*file) : kMissingFile);
+			hash = Core::HashCombine(hash, file ? Core::Fnv1a64(*file) : kMissingFile);
 		}
 	}
 	for (const SettingsLayer &layer : layers)
@@ -534,8 +523,8 @@ Bytes EmittedMaterial(const YAML::Node &node)
 	YAML::Emitter emitter;
 	emitter << node;
 	const std::string text = std::string{emitter.c_str()} + "\n";
-	const auto *pBytes = reinterpret_cast<const std::byte *>(text.data());
-	return {pBytes, pBytes + text.size()};
+	const std::span<const std::byte> bytes = Core::AsBytes(text);
+	return {bytes.begin(), bytes.end()};
 }
 
 
@@ -547,7 +536,7 @@ Bytes CookedMaterial(const Bytes &bytes)
 	YAML::Node node;
 	try
 	{
-		node = YAML::Load(AsText(bytes));
+		node = YAML::Load(std::string{Core::AsText(bytes)});
 	}
 	catch (const YAML::Exception &)
 	{
@@ -601,7 +590,7 @@ std::optional<FilledMaterial> FillMaterial(
     const Bytes &bytes, std::span<const Geometry::MaterialValue> values,
     std::span<const Geometry::MaterialTextureUse> textures, const Resolve &resolve)
 {
-	YAML::Node node = YAML::Load(AsText(bytes));
+	YAML::Node node = YAML::Load(std::string{Core::AsText(bytes)});
 	const YAML::Node &view = node;
 	const YAML::Node program = view[kProgramField];
 	if (!node.IsMap() || (program && program.Scalar() != kMeshProgram))
@@ -665,7 +654,7 @@ std::vector<std::string> MaterialImages(const Bytes &bytes)
 	std::vector<std::string> images;
 	try
 	{
-		const YAML::Node node = YAML::Load(AsText(bytes));
+		const YAML::Node node = YAML::Load(std::string{Core::AsText(bytes)});
 		if (!node.IsMap() || !node[kTexturesField].IsSequence())
 			return images;
 		for (const YAML::Node &texture : node[kTexturesField])
@@ -905,7 +894,8 @@ class TreeCook
 	{
 		try
 		{
-			const MetaHumanSource source = ReadMetaHumanSource(AsText(ReadFile(m_source / path)), path);
+			const MetaHumanSource source =
+			    ReadMetaHumanSource(Core::AsText(ReadFile(m_source / path)), path);
 			return source.model.empty() ? std::nullopt
 			                            : std::optional{MetaHumanModelPath(source, m_source, path)};
 		}
@@ -924,7 +914,7 @@ class TreeCook
 			return;
 		try
 		{
-			m_previous = Serialise::YamlArchive::Read<Record>(AsText(*bytes), kRecordVersion);
+			m_previous = Serialise::YamlArchive::Read<Record>(Core::AsText(*bytes), kRecordVersion);
 		}
 		catch (const std::exception &error)
 		{
@@ -967,7 +957,8 @@ class TreeCook
 		m_present = {files.begin(), files.end()};
 		if (m_present.contains(std::string{kGameSettingsName}))
 			m_gameSettings = SettingsLayer{
-			    std::string{kGameSettingsName}, AsText(ReadFile(m_source / kGameSettingsName))};
+			    std::string{kGameSettingsName},
+			    std::string{Core::AsText(ReadFile(m_source / kGameSettingsName))}};
 
 		std::vector<Source> sources;
 		for (const std::string &path : files)
@@ -1065,7 +1056,7 @@ class TreeCook
 			layers.push_back(*m_gameSettings);
 		const std::string own = path + std::string{kSettingsExtension};
 		if (m_present.contains(own))
-			layers.push_back({own, AsText(ReadFile(m_source / own))});
+			layers.push_back({own, std::string{Core::AsText(ReadFile(m_source / own))}});
 		return layers;
 	}
 
@@ -1235,8 +1226,9 @@ class TreeCook
 		const Settings settings = ReadSettings(layers);
 		const fs::path directory = (m_source / source.path).parent_path();
 		const std::optional<MetaHumanSource> metaHuman =
-		    IsMetaHuman(source.path) ? std::optional{ReadMetaHumanSource(AsText(bytes), source.path)}
-		                             : std::nullopt;
+		    IsMetaHuman(source.path)
+		        ? std::optional{ReadMetaHumanSource(Core::AsText(bytes), source.path)}
+		        : std::nullopt;
 		const bool ownModel = metaHuman && !metaHuman->model.empty();
 		const Bytes converted =
 		    metaHuman && !ownModel ? MetaHumanGlb(*metaHuman, directory, source.path) : Bytes{};
@@ -1292,7 +1284,8 @@ class TreeCook
 			{
 				library.back().path = filled->path;
 				// The skin the glTF gives, Blender's subsurface, makes it let light through too.
-				library.back().thickness = LetsLightThrough(YAML::Load(AsText(filled->bytes)));
+				library.back().thickness =
+				    LetsLightThrough(YAML::Load(std::string{Core::AsText(filled->bytes)}));
 				for (const FillTexture &texture : filled->textures)
 				{
 					library.back().texCoordRoles.push_back(texture.uv);
@@ -1435,7 +1428,8 @@ class TreeCook
 		{
 			// Each field the cook checks is of the type the material cache reads it as, or absent: a
 			// list of textures, each a map, and roles that are names.
-			const YAML::Node node = YAML::Load(AsText(ReadFile(m_source / material.path)));
+			const YAML::Node node =
+			    YAML::Load(std::string{Core::AsText(ReadFile(m_source / material.path))});
 			if (!node.IsMap())
 				throw std::runtime_error("it is not a map of fields");
 			const YAML::Node textures = node[kTexturesField];

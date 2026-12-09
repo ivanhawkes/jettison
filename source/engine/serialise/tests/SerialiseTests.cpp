@@ -1,3 +1,4 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Binary.h>
@@ -415,10 +416,10 @@ TEST_CASE("Serialise: binary is little-endian, with its names in a table")
 	CHECK(std::ranges::search(bytes, quantity).begin() != bytes.end());
 
 	// Names are text, the enumerator's included.
-	const std::string asText(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-	CHECK(asText.find("quantity") != std::string::npos);
-	CHECK(asText.find("Water") != std::string::npos);
-	CHECK(asText.find("SerialiseTests.Hold") != std::string::npos);
+	const std::string_view asText = Jettison::Core::AsText(bytes);
+	CHECK(asText.find("quantity") != std::string_view::npos);
+	CHECK(asText.find("Water") != std::string_view::npos);
+	CHECK(asText.find("SerialiseTests.Hold") != std::string_view::npos);
 }
 
 

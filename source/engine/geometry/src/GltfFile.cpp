@@ -1809,7 +1809,7 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	    new GltfFile{std::make_unique<fastgltf::Asset>(std::move(asset)), std::move(label)}};
 	pFile->m_cookKey = std::move(extras.cookKey);
 
-	pFile->m_stamp = Core::Fnv1a64({reinterpret_cast<const char *>(bytes.data()), bytes.size()});
+	pFile->m_stamp = Core::Fnv1a64(bytes);
 	pFile->m_libraryMaterials.resize(pFile->m_pAsset->materials.size());
 	for (auto &[material, path] : extras.materials)
 	{

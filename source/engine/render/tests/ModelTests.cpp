@@ -6,6 +6,7 @@
 #include <jettison/animation/ModelFile.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
@@ -110,13 +111,6 @@ std::unique_ptr<Model> OnlyMesh(const Geometry::GltfFile &file)
 }
 
 
-void AppendWord(std::vector<std::byte> &bytes, std::uint32_t word)
-{
-	for (int shift = 0; shift < 32; shift += 8)
-		bytes.push_back(static_cast<std::byte>((word >> shift) & 0xffu));
-}
-
-
 // A GLB of one triangle whose base colour is a KTX 2 image in its binary chunk, named as a cooked
 // file names one: through KHR_texture_basisu, with no fallback image.
 std::vector<std::byte> MakeKtx2Triangle(const std::vector<std::byte> &image)
@@ -142,15 +136,16 @@ std::vector<std::byte> MakeKtx2Triangle(const std::vector<std::byte> &image)
 	binary.resize((binary.size() + 3) / 4 * 4);
 
 	std::vector<std::byte> glb;
-	AppendWord(glb, 0x46546c67); // "glTF"
-	AppendWord(glb, 2);
-	AppendWord(glb, static_cast<std::uint32_t>(12 + 8 + json.size() + 8 + binary.size()));
-	AppendWord(glb, static_cast<std::uint32_t>(json.size()));
-	AppendWord(glb, 0x4e4f534a); // "JSON"
+	Core::AppendLittleEndian(glb, 0x46546c67, 4); // "glTF"
+	Core::AppendLittleEndian(glb, 2, 4);
+	Core::AppendLittleEndian(
+	    glb, static_cast<std::uint32_t>(12 + 8 + json.size() + 8 + binary.size()), 4);
+	Core::AppendLittleEndian(glb, static_cast<std::uint32_t>(json.size()), 4);
+	Core::AppendLittleEndian(glb, 0x4e4f534a, 4); // "JSON"
 	for (const char ch : json)
 		glb.push_back(static_cast<std::byte>(ch));
-	AppendWord(glb, static_cast<std::uint32_t>(binary.size()));
-	AppendWord(glb, 0x004e4942); // "BIN"
+	Core::AppendLittleEndian(glb, static_cast<std::uint32_t>(binary.size()), 4);
+	Core::AppendLittleEndian(glb, 0x004e4942, 4); // "BIN"
 	glb.insert(glb.end(), binary.begin(), binary.end());
 	return glb;
 }

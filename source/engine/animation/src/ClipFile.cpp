@@ -9,6 +9,7 @@
 #include <span>
 #include <utility>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -221,10 +222,7 @@ void RegisterClipFileLoader(Resource::ResourceManager &resources)
 	resources.RegisterLoader(
 	    Resource::Loader<ClipFile>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        {
-		        return std::make_unique<ClipFile>(
-		            ReadClipFile({reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
-	        },
+	        { return std::make_unique<ClipFile>(ReadClipFile(Core::AsText(bytes), path)); },
 	        {},
 	        {}});
 }

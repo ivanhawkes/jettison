@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
@@ -921,8 +922,7 @@ std::optional<SceneFile> SceneFile::Read(const Vfs::FileSystem &files, std::stri
 	std::vector<Serialise::YamlLayer> layers;
 	layers.reserve(found->layers.size());
 	for (const Vfs::PatchedLayer &layer : found->layers)
-		layers.push_back(
-		    {layer.name, {reinterpret_cast<const char *>(layer.bytes.data()), layer.bytes.size()}});
+		layers.push_back({layer.name, Core::AsText(layer.bytes)});
 	auto pDocument = std::make_unique<Document>();
 	pDocument->document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
 	    layers, Serialise::FormatVersion{Scene::kFormatVersion});

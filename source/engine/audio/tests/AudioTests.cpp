@@ -1,6 +1,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
+#include <jettison/core/Bytes.h>
 
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
@@ -208,12 +209,11 @@ Sim::SimEvent EventOf(auto event)
 
 
 // A little-endian integer of that many bytes, as a WAV's header has its fields.
-std::string LittleEndian(std::uint32_t value, int bytes)
+std::string LittleEndian(std::uint32_t value, std::size_t bytes)
 {
-	std::string text;
-	for (int index = 0; index < bytes; ++index)
-		text.push_back(static_cast<char>((value >> (8 * index)) & 0xffu));
-	return text;
+	std::vector<std::byte> out;
+	Core::AppendLittleEndian(out, value, bytes);
+	return std::string{Core::AsText(out)};
 }
 
 

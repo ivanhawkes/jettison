@@ -1,5 +1,6 @@
 #include <jettison/vfs/Pack.h>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -109,12 +110,6 @@ struct Entry
 };
 
 
-void Put(std::vector<std::byte> &out, std::uint64_t value, std::size_t width)
-{
-	for (std::size_t byte = 0; byte < width; ++byte)
-		out.push_back(static_cast<std::byte>((value >> (8 * byte)) & 0xff));
-}
-
 class Cursor
 {
   public:
@@ -133,9 +128,7 @@ class Cursor
 	{
 		if (Left() < width)
 			return std::nullopt;
-		std::uint64_t value = 0;
-		for (std::size_t byte = 0; byte < width; ++byte)
-			value |= static_cast<std::uint64_t>(m_bytes[m_at + byte]) << (8 * byte);
+		const std::uint64_t value = Core::LoadLittleEndian(m_bytes.subspan(m_at), width);
 		m_at += width;
 		return value;
 	}
@@ -145,7 +138,7 @@ class Cursor
 	{
 		if (Left() < length)
 			return std::nullopt;
-		const std::string_view text{reinterpret_cast<const char *>(m_bytes.data() + m_at), length};
+		const std::string_view text = Core::AsText(m_bytes.subspan(m_at, length));
 		m_at += length;
 		return text;
 	}
@@ -829,13 +822,13 @@ PackSummary WritePack(
 		else
 			stored = std::move(bytes);
 
-		Put(index, path.size(), 4);
+		Core::AppendLittleEndian(index, path.size(), 4);
 		for (const char character : path)
 			index.push_back(static_cast<std::byte>(character));
-		Put(index, static_cast<std::uint64_t>(method), 1);
-		Put(index, offset, 8);
-		Put(index, stored.size(), 8);
-		Put(index, size, 8);
+		Core::AppendLittleEndian(index, static_cast<std::uint64_t>(method), 1);
+		Core::AppendLittleEndian(index, offset, 8);
+		Core::AppendLittleEndian(index, stored.size(), 8);
+		Core::AppendLittleEndian(index, size, 8);
 		out.write(
 		    reinterpret_cast<const char *>(stored.data()), static_cast<std::streamsize>(stored.size()));
 		offset += stored.size();
@@ -844,13 +837,12 @@ PackSummary WritePack(
 	}
 	out.write(reinterpret_cast<const char *>(index.data()), static_cast<std::streamsize>(index.size()));
 
-	std::vector<std::byte> header{
-	    reinterpret_cast<const std::byte *>(kMagic.data()),
-	    reinterpret_cast<const std::byte *>(kMagic.data()) + kMagic.size()};
-	Put(header, kPackLayout, 4);
-	Put(header, files.size(), 4);
-	Put(header, offset, 8);
-	Put(header, index.size(), 8);
+	const std::span<const std::byte> magic = std::as_bytes(std::span{kMagic});
+	std::vector<std::byte> header{magic.begin(), magic.end()};
+	Core::AppendLittleEndian(header, kPackLayout, 4);
+	Core::AppendLittleEndian(header, files.size(), 4);
+	Core::AppendLittleEndian(header, offset, 8);
+	Core::AppendLittleEndian(header, index.size(), 8);
 	out.seekp(0);
 	out.write(
 	    reinterpret_cast<const char *>(header.data()), static_cast<std::streamsize>(header.size()));

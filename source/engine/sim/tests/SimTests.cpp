@@ -1,3 +1,4 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/sim/CommandQueue.h>
 #include <jettison/sim/Controller.h>
 #include <jettison/sim/SimWorld.h>
@@ -693,25 +694,16 @@ TEST_CASE("Sim: a save that does not fit is refused, and the world is left as it
 	// given twice.
 	const auto &entities = world.Registry().storage<entt::entity>();
 	REQUIRE(entities.size() >= 2);
-	const auto le = [](std::uint32_t value)
-	{
-		std::vector<std::byte> bytes;
-		bytes.reserve(4);
-		for (int index = 0; index < 4; ++index)
-			bytes.push_back(static_cast<std::byte>(value >> (8 * index)));
-		return bytes;
-	};
-	std::vector<std::byte> block = le(static_cast<std::uint32_t>(entities.size()));
+	std::vector<std::byte> block;
 	for (const std::uint32_t value :
-	     {static_cast<std::uint32_t>(entities.free_list()), entt::to_integral(entities.data()[0])})
-		std::ranges::copy(le(value), std::back_inserter(block));
+	     {static_cast<std::uint32_t>(entities.size()), static_cast<std::uint32_t>(entities.free_list()),
+	      entt::to_integral(entities.data()[0])})
+		Core::AppendLittleEndian(block, value, 4);
 	const auto found = std::ranges::search(save, block);
 	REQUIRE(!found.empty());
 	const auto at = static_cast<std::size_t>(found.begin() - save.begin());
 	std::vector<std::byte> moreInUse = save;
-	std::ranges::copy(
-	    le(static_cast<std::uint32_t>(entities.size() + 1)),
-	    moreInUse.begin() + static_cast<std::ptrdiff_t>(at + 4));
+	Core::StoreLittleEndian(std::span{moreInUse}.subspan(at + 4), entities.size() + 1, 4);
 	CHECK_THROWS_WITH_AS(
 	    world.Load(moreInUse), doctest::Contains("entities are in use of the"), Serialise::FormatError);
 	std::vector<std::byte> twice = save;

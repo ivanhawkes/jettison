@@ -6,6 +6,7 @@
 #include <new>
 #include <stdexcept>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/serialise/Binary.h>
 
 namespace Jettison::Net
@@ -38,22 +39,6 @@ namespace
 {
 constexpr std::string_view kHelloFormat = "jettison.hello";
 constexpr Serialise::FormatVersion kHelloVersion{1};
-
-
-void PutLittleEndian(std::byte *pOut, std::uint64_t value, std::size_t width)
-{
-	for (std::size_t index = 0; index < width; ++index)
-		pOut[index] = static_cast<std::byte>(value >> (8 * index));
-}
-
-
-std::uint64_t GetLittleEndian(const std::byte *pIn, std::size_t width)
-{
-	std::uint64_t value = 0;
-	for (std::size_t index = 0; index < width; ++index)
-		value |= static_cast<std::uint64_t>(pIn[index]) << (8 * index);
-	return value;
-}
 } // namespace
 
 
@@ -88,7 +73,7 @@ ENetPacket *MakePacket(
 
 	// The message is written where it is sealed, so its plain text is never copied.
 	auto *pMessage = reinterpret_cast<std::byte *>(pPacket->data) + Seal::kCounterBytes;
-	PutLittleEndian(pMessage, kind, kKindBytes);
+	Core::StoreLittleEndian({pMessage, kKindBytes}, kind, kKindBytes);
 	if (!body.empty())
 		std::memcpy(pMessage + header, body.data(), body.size());
 	if (keys.Seal(channel, {reinterpret_cast<std::byte *>(pPacket->data), pPacket->dataLength}))
@@ -102,8 +87,8 @@ std::vector<std::byte> SnapshotBody(
     std::uint64_t step, SnapshotSequence sequence, std::span<const std::byte> view)
 {
 	std::vector<std::byte> body(kStepBytes + kSequenceBytes + view.size());
-	PutLittleEndian(body.data(), step, kStepBytes);
-	PutLittleEndian(body.data() + kStepBytes, sequence, kSequenceBytes);
+	Core::StoreLittleEndian(body, step, kStepBytes);
+	Core::StoreLittleEndian(std::span{body}.subspan(kStepBytes), sequence, kSequenceBytes);
 	if (!view.empty())
 		std::memcpy(body.data() + kStepBytes + kSequenceBytes, view.data(), view.size());
 	return body;
@@ -116,7 +101,8 @@ std::vector<std::byte> DeltaBody(
 {
 	std::vector<std::byte> body = SnapshotBody(step, sequence, {});
 	body.resize(body.size() + kSequenceBytes);
-	PutLittleEndian(body.data() + kStepBytes + kSequenceBytes, baseline, kSequenceBytes);
+	Core::StoreLittleEndian(
+	    std::span{body}.subspan(kStepBytes + kSequenceBytes), baseline, kSequenceBytes);
 	body.insert(body.end(), frame.begin(), frame.end());
 	return body;
 }
@@ -125,7 +111,7 @@ std::vector<std::byte> DeltaBody(
 std::vector<std::byte> AcknowledgeBody(SnapshotSequence sequence)
 {
 	std::vector<std::byte> body(kSequenceBytes);
-	PutLittleEndian(body.data(), sequence, kSequenceBytes);
+	Core::StoreLittleEndian(body, sequence, kSequenceBytes);
 	return body;
 }
 
@@ -134,7 +120,7 @@ std::optional<SnapshotSequence> ReadSequence(std::span<const std::byte> &body)
 {
 	if (body.size() < kSequenceBytes)
 		return std::nullopt;
-	const auto sequence = static_cast<SnapshotSequence>(GetLittleEndian(body.data(), kSequenceBytes));
+	const auto sequence = static_cast<SnapshotSequence>(Core::LoadLittleEndian(body, kSequenceBytes));
 	body = body.subspan(kSequenceBytes);
 	return sequence;
 }
@@ -147,7 +133,8 @@ ENetPacket *MakeOffer(const Seal::Key &key)
 	if (pPacket == nullptr)
 		throw std::bad_alloc();
 	auto *pData = reinterpret_cast<std::byte *>(pPacket->data);
-	PutLittleEndian(pData, static_cast<MessageKind>(EngineKind::Offer), kKindBytes);
+	Core::StoreLittleEndian(
+	    {pData, kKindBytes}, static_cast<MessageKind>(EngineKind::Offer), kKindBytes);
 	std::memcpy(pData + kKindBytes, key.data(), key.size());
 	return pPacket;
 }
@@ -161,11 +148,13 @@ ENetPacket *MakeOffer(const Seal::Key &key, Seal::Keys &keys)
 	if (pPacket == nullptr)
 		throw std::bad_alloc();
 	auto *pData = reinterpret_cast<std::byte *>(pPacket->data);
-	PutLittleEndian(pData, static_cast<MessageKind>(EngineKind::Offer), kKindBytes);
+	Core::StoreLittleEndian(
+	    {pData, kKindBytes}, static_cast<MessageKind>(EngineKind::Offer), kKindBytes);
 	std::memcpy(pData + kKindBytes, key.data(), key.size());
 	std::byte *pProof = pData + kKindBytes + key.size();
-	PutLittleEndian(
-	    pProof + Seal::kCounterBytes, static_cast<MessageKind>(EngineKind::Offer), kKindBytes);
+	Core::StoreLittleEndian(
+	    {pProof + Seal::kCounterBytes, kKindBytes}, static_cast<MessageKind>(EngineKind::Offer),
+	    kKindBytes);
 	if (keys.Seal(Channel::Reliable, {pProof, proof}))
 		return pPacket;
 	enet_packet_destroy(pPacket);
@@ -178,7 +167,8 @@ std::optional<Offer> ReadOffer(const ENetPacket &packet)
 	const auto *pData = reinterpret_cast<const std::byte *>(packet.data);
 	Offer offer;
 	if (packet.dataLength < kKindBytes + offer.key.size() ||
-	    GetLittleEndian(pData, kKindBytes) != static_cast<MessageKind>(EngineKind::Offer))
+	    Core::LoadLittleEndian({pData, kKindBytes}, kKindBytes) !=
+	        static_cast<MessageKind>(EngineKind::Offer))
 		return std::nullopt;
 	std::memcpy(offer.key.data(), pData + kKindBytes, offer.key.size());
 	offer.proof = {
@@ -236,7 +226,7 @@ std::optional<Received> ReadMessage(std::span<const std::byte> message)
 	if (message.size() < kKindBytes)
 		return std::nullopt;
 	return Received{
-	    static_cast<MessageKind>(GetLittleEndian(message.data(), kKindBytes)),
+	    static_cast<MessageKind>(Core::LoadLittleEndian(message, kKindBytes)),
 	    message.subspan(kKindBytes)};
 }
 
@@ -245,7 +235,7 @@ std::optional<std::uint64_t> ReadStep(std::span<const std::byte> &body)
 {
 	if (body.size() < kStepBytes)
 		return std::nullopt;
-	const std::uint64_t step = GetLittleEndian(body.data(), kStepBytes);
+	const std::uint64_t step = Core::LoadLittleEndian(body, kStepBytes);
 	body = body.subspan(kStepBytes);
 	return step;
 }
@@ -295,7 +285,7 @@ std::optional<Received> Packer::Pack(
 	if (kKindBytes + body.size() < kPackFrom)
 		return Received{kind, body};
 	m_packed.resize(kKindBytes + ZSTD_compressBound(body.size()));
-	PutLittleEndian(m_packed.data(), kind, kKindBytes);
+	Core::StoreLittleEndian(m_packed, kind, kKindBytes);
 	const std::size_t size = ZSTD_compress2(
 	    m_pContexts->pCompress.get(), m_packed.data() + kKindBytes, m_packed.size() - kKindBytes,
 	    body.data(), body.size());
@@ -314,7 +304,7 @@ std::optional<Received> Packer::Unpack(const Received &message, std::size_t limi
 		return message;
 	if (message.body.size() < kKindBytes || limit < kKindBytes)
 		return std::nullopt;
-	const auto kind = static_cast<MessageKind>(GetLittleEndian(message.body.data(), kKindBytes));
+	const auto kind = static_cast<MessageKind>(Core::LoadLittleEndian(message.body, kKindBytes));
 	const std::span<const std::byte> frame = message.body.subspan(kKindBytes);
 	if (kind == static_cast<MessageKind>(EngineKind::Packed))
 		return std::nullopt;

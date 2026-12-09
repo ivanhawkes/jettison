@@ -23,6 +23,7 @@
 #include <string>
 #include <utility>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/geometry/GltfFile.h>
 
 namespace Jettison::Geometry
@@ -393,7 +394,7 @@ class Reader
 	{
 		const std::uint32_t size = Word();
 		const std::span<const std::byte> text = Take(AlignUp(size)).first(size);
-		return {reinterpret_cast<const char *>(text.data()), text.size()};
+		return std::string{Core::AsText(text)};
 	}
 
 

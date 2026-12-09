@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include <jettison/core/Assert.h>
+#include <jettison/core/Bytes.h>
 
 namespace Jettison::Net::Seal
 {
@@ -30,22 +31,6 @@ auto *Bytes(Key &key)
 const auto *Bytes(const Key &key)
 {
 	return reinterpret_cast<const unsigned char *>(key.data());
-}
-
-
-void PutCounter(std::byte *pOut, std::uint64_t counter)
-{
-	for (std::size_t index = 0; index < kCounterBytes; ++index)
-		pOut[index] = static_cast<std::byte>(counter >> (8 * index));
-}
-
-
-std::uint64_t GetCounter(const std::byte *pIn)
-{
-	std::uint64_t counter = 0;
-	for (std::size_t index = 0; index < kCounterBytes; ++index)
-		counter |= static_cast<std::uint64_t>(pIn[index]) << (8 * index);
-	return counter;
 }
 
 
@@ -200,7 +185,7 @@ bool Keys::Seal(Channel channel, std::span<std::byte> packet)
 		m_spent = true;
 	else
 		++m_nextSent;
-	PutCounter(packet.data(), counter);
+	Core::StoreLittleEndian(packet, counter, kCounterBytes);
 	const Nonce nonce = NonceOf(packet.data());
 	const auto additional = static_cast<unsigned char>(channel);
 	auto *pMessage = reinterpret_cast<unsigned char *>(packet.data() + kCounterBytes);
@@ -223,7 +208,7 @@ std::optional<std::vector<std::byte>> Keys::Open(Channel channel, std::span<cons
 	const auto index = static_cast<std::size_t>(channel);
 	if (sealed.size() < kOverhead || index >= m_lastOpened.size())
 		return std::nullopt;
-	const std::uint64_t counter = GetCounter(sealed.data());
+	const std::uint64_t counter = Core::LoadLittleEndian(sealed, kCounterBytes);
 	std::optional<std::uint64_t> &last = m_lastOpened[index];
 	if (last && counter <= *last)
 		return std::nullopt;

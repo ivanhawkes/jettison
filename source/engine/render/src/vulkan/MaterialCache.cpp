@@ -16,6 +16,7 @@
 #include "vulkan/Model.h"
 #include "vulkan/SceneDraws.h"
 #include "vulkan/TextureUpload.h"
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/render/GeometryBudget.h>
@@ -73,12 +74,6 @@ static_assert(DeviceContext::kTextureTableSize <= (1u << kSlotLodShift));
 std::string ModelKey(const Model *pModel)
 {
 	return "model-" + std::to_string(reinterpret_cast<uintptr_t>(pModel));
-}
-
-
-std::string_view AsText(std::span<const std::byte> bytes)
-{
-	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
 
@@ -293,7 +288,7 @@ void MaterialCache::RegisterLoaders()
 	m_resources.RegisterLoader(
 	    Resource::Loader<MaterialDefinition>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<MaterialDefinition>(ReadMaterial(AsText(bytes), path)); },
+	        { return std::make_unique<MaterialDefinition>(ReadMaterial(Core::AsText(bytes), path)); },
 	        {},
 	        {}});
 	m_loadersRegistered = true;
@@ -415,7 +410,7 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 {
 	const std::vector<std::byte> bytes = m_descriptors.ReadDescriptor(name);
 	Program program;
-	program.definition = ReadProgram(AsText(bytes), ProgramDescriptorPath(name));
+	program.definition = ReadProgram(Core::AsText(bytes), ProgramDescriptorPath(name));
 	if (CanBeMasked(program.definition) && name != kMaskedProgram)
 		throw std::runtime_error(
 		    std::format(

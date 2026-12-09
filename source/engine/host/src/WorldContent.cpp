@@ -1,5 +1,6 @@
 #include <jettison/host/WorldContent.h>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Hash.h>
 #include <jettison/host/Package.h>
 #include <jettison/reflect/Reflect.h>
@@ -14,12 +15,6 @@ namespace Jettison::Host
 {
 namespace
 {
-std::string_view AsText(std::span<const std::byte> bytes)
-{
-	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
-}
-
-
 // The package's world, or none for a source that holds none.
 std::optional<WorldPackage> Describe(const Vfs::Mount &mount)
 {
@@ -32,7 +27,7 @@ std::optional<WorldPackage> Describe(const Vfs::Mount &mount)
 		{
 			holdsWorld = true;
 			digest = Core::HashCombine(digest, Core::Fnv1a64(path));
-			digest = Core::HashCombine(digest, Core::Fnv1a64(AsText(*alone.Read(path))));
+			digest = Core::HashCombine(digest, Core::Fnv1a64(*alone.Read(path)));
 		}
 	if (!holdsWorld)
 		return std::nullopt;

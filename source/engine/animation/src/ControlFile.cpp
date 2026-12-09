@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -205,10 +206,7 @@ void RegisterControlFileLoader(Resource::ResourceManager &resources)
 	resources.RegisterLoader(
 	    Resource::Loader<ControlFile>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        {
-		        return std::make_unique<ControlFile>(ReadControlFile(
-		            {reinterpret_cast<const char *>(bytes.data()), bytes.size()}, path));
-	        },
+	        { return std::make_unique<ControlFile>(ReadControlFile(Core::AsText(bytes), path)); },
 	        {},
 	        {}});
 }

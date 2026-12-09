@@ -5,6 +5,7 @@
 // bad token, a wrong version, another server's key and a flood, reconnecting, placing their pieces by
 // request and seeing only their own in a snapshot. It exits non-zero at the first check that fails.
 #include <jettison/core/Assert.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
 #include <jettison/net/Client.h>
@@ -178,8 +179,8 @@ constexpr std::uint32_t kVersion = 1;
 
 std::vector<std::byte> Bytes(const std::string &text)
 {
-	const auto *pFirst = reinterpret_cast<const std::byte *>(text.data());
-	return {pFirst, pFirst + text.size()};
+	const std::span<const std::byte> bytes = Core::AsBytes(text);
+	return {bytes.begin(), bytes.end()};
 }
 
 
@@ -239,8 +240,7 @@ int Serve()
 	Net::Server server{
 	    config, [&](Net::SessionId session, std::span<const std::byte> credential)
 	    {
-		    const std::string token{
-		        reinterpret_cast<const char *>(credential.data()), credential.size()};
+		    const std::string token{Jettison::Core::AsText(credential)};
 		    for (const auto &[digest, piece] : digests)
 			    if (Net::TokenMatches(token, digest))
 			    {
