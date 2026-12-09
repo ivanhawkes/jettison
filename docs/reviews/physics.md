@@ -10,6 +10,8 @@ currently abort on its first physics step.
 
 ### 1. [bug] [high] A flat collision hull part can abort a continuous body's first step
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:219` and `:356`, `Unmakeable` and `MakeSettings`.
   `source/tools/collision/Bake.cpp:136-161`, `CollisionShape`.
 - **Now:** The baker accepts a planar convex hull, and a compound can contain one alongside a solid hull.

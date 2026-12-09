@@ -228,6 +228,14 @@ std::optional<std::string> Unmakeable(
 			    "is dynamic with a mass of {} kg, in a world characters walk in, which needs {} kg or "
 			    "more",
 			    body.mass, kMinDynamicMass);
+
+		// Jolt asserts on sweeping a shape with no sphere inside it, and a compound's is its thinnest
+		// part's.
+		if (body.continuous && shape->shape->GetInnerRadius() <= 0.0f)
+			return std::format(
+			    "is continuous, and its shape '{}' has a flat part, which cannot be swept: each of its "
+			    "collision hulls needs thickness",
+			    body.shape);
 	}
 	if (body.kind == BodyKind::Character)
 	{

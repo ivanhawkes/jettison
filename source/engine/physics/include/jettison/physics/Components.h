@@ -56,7 +56,8 @@ struct Body
 	// pass through what it meets: a piloted vehicle, which approaches a platform at tens of metres a
 	// second and would cross a thin panel between two steps. Jolt sweeps it against each body by
 	// their relative motion, so a vehicle and a platform both moving at a planet's orbital speed are
-	// swept by the little that separates them. It costs a cast a step, so a load goes without.
+	// swept by the little that separates them. It costs a cast a step, so a load goes without. Each
+	// part of its shape needs thickness: a flat convex hull cannot be swept.
 	bool continuous{false};
 
 	// A body that meets nothing and reports what enters it (PhysicsWorld::Contacts): a doorway, or

@@ -302,3 +302,57 @@ TEST_CASE("Physics: a body collides as the collision file it is read from, where
 	CHECK(registry.get<Sim::Transform>(crates[1]).position.y < 0.0);
 	CHECK(registry.get<Sim::Transform>(crates[1]).position.y > -0.5);
 }
+
+
+TEST_CASE("Physics: a continuous body whose shape has a flat part is refused, made or loaded")
+{
+	ShapeDefinition flat = Pods(false);
+	ShapeDefinition sheet;
+	sheet.kind = ShapeKind::ConvexHull;
+	sheet.points = {{-2.0f, 0.0f, -2.0f}, {2.0f, 0.0f, -2.0f}, {2.0f, 0.0f, 2.0f}, {-2.0f, 0.0f, 2.0f}};
+	flat.parts.push_back(sheet);
+	const auto make = [](Sim::SimWorld &world, const ShapeDefinition &shape)
+	{
+		world.RegisterComponent<Sim::Transform>();
+		world.RegisterComponent<Sim::InFrame>();
+		Physics::PhysicsWorld::Attach(world).DefineShape(
+		    "rover", Physics::ReadCollisionFile(
+		                 Physics::WriteCollisionFile(shape, "collision/rover.collision"),
+		                 "collision/rover.collision"));
+	};
+	const auto add = [](Sim::SimWorld &world)
+	{
+		entt::registry &registry = world.Registry();
+		const entt::entity rover = registry.create();
+		registry.emplace<Sim::Transform>(rover);
+		registry.emplace<Sim::InFrame>(rover, kHalcyon);
+		registry.emplace<Physics::Velocity>(rover, glm::vec3{5.0f, 0.0f, 0.0f}, glm::vec3{0.0f});
+		Body body{BodyKind::Dynamic, "rover", 10.0f};
+		body.continuous = true;
+		registry.emplace<Body>(rover, body);
+		return rover;
+	};
+	Sim::RegisterTypes();
+
+	Sim::SimWorld world{1.0 / 60.0, 1};
+	make(world, flat);
+	const entt::entity rover = add(world);
+	CHECK_THROWS_WITH_AS(
+	    world.Step(), doctest::Contains("its shape 'rover' has a flat part"), std::invalid_argument);
+
+	// Not swept, it needs no thickness.
+	world.Registry().get<Body>(rover).continuous = false;
+	world.Step();
+	CHECK(world.Registry().get<Sim::Transform>(rover).position.x > 0.0);
+
+	// A save whose rover was solid, loaded where it is not.
+	Sim::SimWorld solid{1.0 / 60.0, 1};
+	make(solid, Pods(false));
+	add(solid);
+	solid.Step();
+	Sim::SimWorld loaded{1.0 / 60.0, 1};
+	make(loaded, flat);
+	CHECK_THROWS_WITH_AS(
+	    loaded.Load(solid.Save()), doctest::Contains("its shape 'rover' has a flat part"),
+	    Serialise::FormatError);
+}

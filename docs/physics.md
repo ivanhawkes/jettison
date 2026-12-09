@@ -41,7 +41,9 @@ keeping its velocity. The fields are floats, as Jolt keeps them; only positions 
 
 - **Continuous.** A dynamic body marked `continuous` is swept along its motion each step instead
   of placed at its end, so it cannot pass through a thin panel between two steps. It costs a cast a
-  step: use it for piloted vehicles, not cargo.
+  step: use it for piloted vehicles, not cargo. Jolt can sweep only a shape with an inside all
+  through, so every collision hull of a continuous vehicle needs thickness: one flat part, such as a
+  panel, and the body cannot be made.
 - **Sensor.** A body marked `sensor` meets and pushes nothing. It reports the dynamic bodies that
   enter and leave it as [contacts](#contacts). It never sleeps, so it still sees a vehicle come to
   rest inside it. It is placed, not swept, so it does not see a body that crosses it entirely
@@ -149,7 +151,8 @@ A model with `collision-` nodes collides as them alone, its drawn nodes left out
 draws none of them ([the cook](dense-geometry-and-ray-tracing.md#the-cook)). Each part is moved
 by its node's transform, in the scene's order, a mirroring transform's triangles turned back to face
 out. The simplification is Jolt's convex hull builder (`Physics::ConvexHullPoints`), which keeps the
-points of those given that shape the hull most, none moved; a flat node makes a flat hull. A drawn
+points of those given that shape the hull most, none moved; a flat node makes a flat hull, which a
+[continuous](#bodies) body cannot have. A drawn
 part with a hollow or a notch collides as its convex hull: an author who wants it closer splits it
 into `collision-` nodes. The baker is compiled with `-ffp-contract=off`, as the simulation is, so a
 debug and a release build bake the same bytes.
@@ -527,7 +530,8 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
 - a body that names an undefined shape or layer, Jolt's group for none, a friction, restitution or
   damping that is not a finite amount of none or more, a dynamic mesh or a dynamic body of no finite
   positive mass, or in a world with characters one under a gram (a character's weight is pressed on a
-  lighter one past what a float holds), a continuous sensor, or a static body in a local frame;
+  lighter one past what a float holds), a continuous sensor, a continuous body whose shape has a flat
+  part, or a static body in a local frame;
 - a place whose bounds are past Jolt's broad phase's range (`JPH::cLargeFloat`, 10^15 m from its
   world's origin), or a turn that is no rotation, on both of which Jolt asserts;
 - a velocity that is not finite or whose square a float cannot hold, on which Jolt asserts as it
