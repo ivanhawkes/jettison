@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 
+#include <jettison/core/Descriptor.h>
+
 namespace Jettison::Core
 {
 // The most of a lock file's holder that FileLock::HolderOf reads: a program name is shorter than this.
@@ -43,6 +45,6 @@ class FileLock
   private:
 	explicit FileLock(int descriptor);
 
-	int m_descriptor;
+	UniqueDescriptor m_descriptor;
 };
 } // namespace Jettison::Core

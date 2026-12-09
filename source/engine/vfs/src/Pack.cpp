@@ -1,6 +1,7 @@
 #include <jettison/vfs/Pack.h>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Descriptor.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
@@ -83,7 +84,7 @@ void Digest(int descriptor, std::uint64_t size, crypto_sign_state &state, std::s
 		if (count <= 0)
 			throw std::runtime_error{std::format(
 			    "Vfs: the pack {} could not be read for its signature: {}", name,
-			    count < 0 ? std::generic_category().message(errno) : "it is short")};
+			    count < 0 ? Core::ErrnoText() : "it is short")};
 		crypto_sign_update(&state, chunk.data(), static_cast<unsigned long long>(count));
 		at += static_cast<std::uint64_t>(count);
 	}
@@ -190,34 +191,20 @@ class PackSource final : public Detail::Source
 	{
 		// Not blocking, so a path that has become a FIFO or a device is refused at once rather than
 		// waited on.
-		m_descriptor = ::open(pack.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (m_descriptor < 0)
-			throw std::runtime_error{std::format(
-			    "the pack {} could not be opened: {}", m_name, std::generic_category().message(errno))};
-		try
-		{
-			struct stat status{};
-			if (::fstat(m_descriptor, &status) != 0)
-				Fail(std::format("it could not be read: {}", std::generic_category().message(errno)));
-			if (!S_ISREG(status.st_mode))
-				Fail("it is not a regular file");
-			m_fileSize = static_cast<std::uint64_t>(status.st_size);
-			m_signature = SignatureOf(status);
-			std::error_code error;
-			m_time = std::filesystem::last_write_time(pack, error);
-			ReadIndex();
-		}
-		catch (...)
-		{
-			::close(m_descriptor);
-			throw;
-		}
-	}
-
-
-	~PackSource() override
-	{
-		::close(m_descriptor);
+		m_descriptor = Core::UniqueDescriptor{::open(pack.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
+		if (m_descriptor.Get() < 0)
+			throw std::runtime_error{
+			    std::format("the pack {} could not be opened: {}", m_name, Core::ErrnoText())};
+		struct stat status{};
+		if (::fstat(m_descriptor.Get(), &status) != 0)
+			Fail(std::format("it could not be read: {}", Core::ErrnoText()));
+		if (!S_ISREG(status.st_mode))
+			Fail("it is not a regular file");
+		m_fileSize = static_cast<std::uint64_t>(status.st_size);
+		m_signature = SignatureOf(status);
+		std::error_code error;
+		m_time = std::filesystem::last_write_time(pack, error);
+		ReadIndex();
 	}
 
 
@@ -338,7 +325,7 @@ class PackSource final : public Detail::Source
 	bool Intact() const
 	{
 		struct stat status{};
-		return ::fstat(m_descriptor, &status) == 0 && SignatureOf(status) == m_signature;
+		return ::fstat(m_descriptor.Get(), &status) == 0 && SignatureOf(status) == m_signature;
 	}
 
 
@@ -346,8 +333,8 @@ class PackSource final : public Detail::Source
 	// before or as they were read is not read at the old index's offsets.
 	std::vector<std::byte> ReadAt(std::uint64_t offset, std::uint64_t size, std::string_view what) const
 	{
-		std::vector<std::byte> bytes =
-		    Detail::ReadAt(m_descriptor, offset, size, std::format("{} in the pack {}", what, m_name));
+		std::vector<std::byte> bytes = Detail::ReadAt(
+		    m_descriptor.Get(), offset, size, std::format("{} in the pack {}", what, m_name));
 		if (!Intact())
 			throw std::runtime_error{std::format(
 			    "Vfs: {} in the pack {} cannot be read: the pack was written over in place after "
@@ -437,7 +424,7 @@ class PackSource final : public Detail::Source
 		StartSodium();
 		crypto_sign_state state{};
 		crypto_sign_init(&state);
-		Digest(m_descriptor, signedSize, state, m_name);
+		Digest(m_descriptor.Get(), signedSize, state, m_name);
 		if (crypto_sign_final_verify(
 		        &state, reinterpret_cast<const unsigned char *>(trailer.data() + kPackKeyBytes),
 		        Bytes(key)) != 0)
@@ -449,7 +436,7 @@ class PackSource final : public Detail::Source
 	}
 
 	std::string m_name;
-	int m_descriptor{-1};
+	Core::UniqueDescriptor m_descriptor;
 	std::uint64_t m_fileSize{0};
 	std::filesystem::file_time_type m_time{};
 	std::uint64_t m_revision{0};
@@ -607,26 +594,16 @@ void AppendSignature(
 	crypto_sign_state state{};
 	crypto_sign_init(&state);
 	{
-		const int descriptor = ::open(pack.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-		if (descriptor < 0)
+		const Core::UniqueDescriptor descriptor{
+		    ::open(pack.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
+		if (descriptor.Get() < 0)
 			throw std::runtime_error{std::format(
-			    "Vfs: {} could not be read to sign it: {}", pack.string(),
-			    std::generic_category().message(errno))};
-		struct Closer
-		{
-			int descriptor;
-
-
-			~Closer()
-			{
-				::close(descriptor);
-			}
-		} closer{descriptor};
+			    "Vfs: {} could not be read to sign it: {}", pack.string(), Core::ErrnoText())};
 		struct stat status{};
-		if (::fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode))
+		if (::fstat(descriptor.Get(), &status) != 0 || !S_ISREG(status.st_mode))
 			throw std::runtime_error{std::format(
 			    "Vfs: {} could not be read to sign it: it is not a regular file", pack.string())};
-		Digest(descriptor, size, state, pack.string());
+		Digest(descriptor.Get(), size, state, pack.string());
 	}
 
 	std::array<unsigned char, crypto_sign_SECRETKEYBYTES> secret{};

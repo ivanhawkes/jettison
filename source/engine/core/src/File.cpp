@@ -9,12 +9,12 @@
 
 #include <stdio.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <fstream>
 #include <ios>
@@ -27,6 +27,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#include <jettison/core/Descriptor.h>
 
 namespace Jettison::Core
 {
@@ -49,50 +51,9 @@ constinit SystemCalls systemCalls{
 };
 
 
-class Descriptor
-{
-  public:
-	explicit Descriptor(int descriptor) : m_descriptor{descriptor}
-	{
-	}
-
-
-	~Descriptor()
-	{
-		if (m_descriptor >= 0)
-			systemCalls.close(m_descriptor);
-	}
-
-
-	Descriptor(const Descriptor &) = delete;
-
-
-	Descriptor &operator=(const Descriptor &) = delete;
-
-
-	int Get() const
-	{
-		return m_descriptor;
-	}
-
-
-	// Closes it now, and says whether the close reported an error: on some file systems a write's
-	// failure is reported only there.
-	bool Close()
-	{
-		const int descriptor = m_descriptor;
-		m_descriptor = -1;
-		return systemCalls.close(descriptor) == 0;
-	}
-
-  private:
-	int m_descriptor;
-};
-
-
 std::string Problem(std::string_view what)
 {
-	return std::format("{}: {}", what, std::strerror(errno));
+	return std::format("{}: {}", what, ErrnoText());
 }
 
 
@@ -217,7 +178,7 @@ template <typename Container> std::optional<Container> ReadWhole(const std::file
 // Zero, or the errno of what failed.
 int FlushDirectory(const std::filesystem::path &directory)
 {
-	const Descriptor descriptor{
+	const UniqueDescriptor descriptor{
 	    systemCalls.open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)};
 	return descriptor.Get() >= 0 && systemCalls.fsync(descriptor.Get()) == 0 ? 0 : errno;
 }
@@ -272,13 +233,13 @@ bool CreateDirectoriesDurably(const std::filesystem::path &path, std::filesystem
 			const int made = errno;
 			if (made != EEXIST || !std::filesystem::is_directory(directory, error))
 				throw std::runtime_error{
-				    std::format("{} could not be made: {}", directory.string(), std::strerror(made))};
+				    std::format("{} could not be made: {}", directory.string(), ErrnoText(made))};
 		}
 		const int problem = FlushDirectory(directory.has_parent_path() ? directory.parent_path() : ".");
 		if (problem != 0)
 			throw std::runtime_error{std::format(
 			    "{} was made, but its directory could not be flushed: {}", directory.string(),
-			    std::strerror(problem))};
+			    ErrnoText(problem))};
 	}
 	if (!std::filesystem::is_directory(path, error))
 		throw std::runtime_error{std::format("{} is not a directory", path.string())};
@@ -312,7 +273,7 @@ void WriteDurably(
 		// The partial's name is new, so its open (O_EXCL) makes it with the mode given and never takes
 		// a file a crash left, which the first write into the directory removes.
 		RemoveAbandoned(path, directory);
-		Descriptor file{systemCalls.open(
+		UniqueDescriptor file{systemCalls.open(
 		    partial.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
 		    static_cast<mode_t>(permissions))};
 		if (file.Get() < 0)
@@ -330,7 +291,8 @@ void WriteDurably(
 		}
 		if (systemCalls.fsync(file.Get()) != 0)
 			throw fail(Problem("fsync"));
-		if (!file.Close())
+		// On some file systems a write's failure is reported only by the close.
+		if (systemCalls.close(file.Release()) != 0)
 			throw fail(Problem("close"));
 	}
 
@@ -346,7 +308,7 @@ void WriteDurably(
 		throw FileExistsError{refused.what()};
 	}
 	else if (problem != 0)
-		throw fail(std::strerror(problem));
+		throw fail(ErrnoText(problem));
 
 	// The file is complete under its name; what remains is the directory's entry for it. A failure
 	// here leaves the new file in place, which is reported, since it may not survive a power cut.
@@ -354,7 +316,7 @@ void WriteDurably(
 	if (problem != 0)
 		throw std::runtime_error{std::format(
 		    "{} was written, but its directory could not be flushed: {}", path.string(),
-		    std::strerror(problem))};
+		    ErrnoText(problem))};
 }
 
 
@@ -388,5 +350,29 @@ void WriteNewFileDurably(
     const std::filesystem::path &path, std::string_view text, std::filesystem::perms permissions)
 {
 	WriteNewFileDurably(path, std::as_bytes(std::span{text.data(), text.size()}), permissions);
+}
+
+
+bool IsWithin(const std::filesystem::path &path, const std::filesystem::path &directory)
+{
+	const std::filesystem::path relative = path.lexically_relative(directory);
+	return !relative.empty() && *relative.begin() != "..";
+}
+
+
+std::optional<std::filesystem::path> FileWithin(
+    const std::filesystem::path &directory, const std::filesystem::path &relative)
+{
+	const bool lexical = !relative.empty() && relative.is_relative() && !relative.has_root_name() &&
+	                     std::ranges::none_of(relative, [](const auto &part) { return part == ".."; });
+	if (!lexical)
+		return std::nullopt;
+	std::error_code error;
+	const std::filesystem::path root = std::filesystem::canonical(directory, error);
+	std::filesystem::path path = error ? std::filesystem::path{}
+	                                   : std::filesystem::weakly_canonical(directory / relative, error);
+	if (error || !IsWithin(path, root))
+		return std::nullopt;
+	return path;
 }
 } // namespace Jettison::Core

@@ -27,6 +27,7 @@
 #include <string_view>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Descriptor.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 
@@ -120,20 +121,6 @@ std::size_t Length(const char *text) noexcept
 }
 
 
-void WriteAll(int descriptor, const char *bytes, std::size_t count) noexcept
-{
-	while (count > 0)
-	{
-		const ssize_t wrote = ::write(descriptor, bytes, count);
-		if (wrote < 0 && errno == EINTR)
-			continue;
-		if (wrote <= 0)
-			return;
-		bytes += wrote;
-		count -= static_cast<std::size_t>(wrote);
-	}
-}
-
 // Text into a buffer, then to the report and to stderr, with no allocation.
 class Writer
 {
@@ -206,9 +193,9 @@ class Writer
 	void Flush() noexcept
 	{
 		if (m_report >= 0)
-			WriteAll(m_report, m_buffer.data(), m_used);
+			Core::WriteAll(m_report, m_buffer.data(), m_used);
 		if (m_echo)
-			WriteAll(STDERR_FILENO, m_buffer.data(), m_used);
+			Core::WriteAll(STDERR_FILENO, m_buffer.data(), m_used);
 		m_used = 0;
 	}
 
@@ -679,7 +666,7 @@ void CopyToStderr(int report, off_t from) noexcept
 			continue;
 		if (count <= 0)
 			return;
-		WriteAll(STDERR_FILENO, g_scratch.read.data(), static_cast<std::size_t>(count));
+		Core::WriteAll(STDERR_FILENO, g_scratch.read.data(), static_cast<std::size_t>(count));
 		from += count;
 	}
 }

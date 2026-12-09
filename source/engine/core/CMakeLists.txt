@@ -3,6 +3,7 @@ jettison_add_module(core
 		include/jettison/core/Assert.h
 		include/jettison/core/Bytes.h
 		include/jettison/core/Config.h
+		include/jettison/core/Descriptor.h
 		include/jettison/core/File.h
 		include/jettison/core/FileLock.h
 		include/jettison/core/Handle.h
@@ -14,6 +15,7 @@ jettison_add_module(core
 	SOURCES
 		src/Assert.cpp
 		src/Config.cpp
+		src/Descriptor.cpp
 		src/File.cpp
 		src/FileLock.cpp
 		src/Log.cpp
@@ -25,6 +27,7 @@ jettison_add_module(core
 		tests/AssertTests.cpp
 		tests/BytesTests.cpp
 		tests/ConfigTests.cpp
+		tests/DescriptorTests.cpp
 		tests/FileTests.cpp
 		tests/HandleTests.cpp
 		tests/HashTests.cpp

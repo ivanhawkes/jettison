@@ -325,12 +325,12 @@ std::optional<std::string> LinkWithin(const fs::path &root, const fs::path &rela
 
 
 // The source-relative path of a file a model at modelPath names by uri, which is beside it or below
-// it by the rule geometry's reader holds its buffers to (Geometry::FileWithin).
+// it by the rule geometry's reader holds its buffers to (Core::FileWithin).
 std::string ReferencePath(const fs::path &root, const std::string &modelPath, const fastgltf::URI &uri)
 {
 	const fs::path relative = uri.fspath();
 	const fs::path directory = fs::path{modelPath}.parent_path();
-	if (!uri.isLocalPath() || !Geometry::FileWithin(root / directory, relative))
+	if (!uri.isLocalPath() || !Core::FileWithin(root / directory, relative))
 		throw std::runtime_error(
 		    std::format(
 		        "{}: it references '{}', which is not a file beside it or below it", modelPath,
@@ -463,7 +463,7 @@ std::string CookKey(
 
 		// The record's list is not parsed again, so a link changed since to lead out of the tree is
 		// not read: it hashes as missing, and the model, parsed again, is refused.
-		const std::optional<fs::path> within = Geometry::FileWithin(root, reference);
+		const std::optional<fs::path> within = Core::FileWithin(root, reference);
 		const std::optional<Bytes> referenced = within ? Core::TryReadFile(*within) : std::nullopt;
 		hash = Core::HashCombine(hash, referenced ? Core::Fnv1a64(*referenced) : kMissingFile);
 	}
@@ -920,7 +920,7 @@ class TreeCook
 			// The watch cannot see a change to what a link out of the tree leads to, so the record
 			// would go stale. A directory's link within it is not walked, its files being sources
 			// at their own paths.
-			if (entry->is_symlink() && !Geometry::FileWithin(m_source, path))
+			if (entry->is_symlink() && !Core::FileWithin(m_source, path))
 			{
 				Refuse(
 				    path,
@@ -1499,14 +1499,9 @@ void CheckTrees(const std::filesystem::path &source, const std::filesystem::path
 		fs::path resolved = fs::weakly_canonical(path);
 		return resolved.has_filename() ? resolved : resolved.parent_path();
 	};
-	const auto within = [](const fs::path &path, const fs::path &directory)
-	{
-		const fs::path relative = path.lexically_relative(directory);
-		return !relative.empty() && *relative.begin() != "..";
-	};
 	const fs::path from = canonical(source);
 	const fs::path to = canonical(output);
-	if (within(to, from) || within(from, to))
+	if (Core::IsWithin(to, from) || Core::IsWithin(from, to))
 		throw std::runtime_error(
 		    std::format(
 		        "The cook's output {} and source {} overlap: the output is the source, lies inside it "

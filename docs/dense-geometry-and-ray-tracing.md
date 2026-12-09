@@ -302,7 +302,7 @@ at build time below. As built:
   see what it leads to change; one to a file within the tree cooks as that file, and one to a
   directory within it is not walked, its files cooking at their own paths. A model's buffer or
   image that leads out of its directory through a link is refused as one named with `..` is
-  (`Geometry::FileWithin`). Nothing is written or deleted through a link in the output: a source
+  (`Core::FileWithin`). Nothing is written or deleted through a link in the output: a source
   whose output has one at or above it is refused, and an output below one is not deleted but
   reported, until a run can delete it (`CookTree.h`).
 - **Materials.** Each of a model's glTF materials binds the library material of its name,

@@ -74,7 +74,7 @@ bool IsHidden(const std::filesystem::path &relative);
 // sources at their own paths), and a link that leads out of the tree, file or directory, is refused,
 // naming it: the watch cannot see what it leads to change, so the record would go stale. A model's
 // reference that leads out of its directory through a link is refused as one by its path is
-// (Geometry::FileWithin). In the output nothing is written or deleted through a link: a source whose
+// (Core::FileWithin). In the output nothing is written or deleted through a link: a source whose
 // output path has a link at or above it is refused, naming the link, and an output whose directories
 // hold one is not deleted but reported as a refusal, its record entry kept to try again.
 CookReport CookTree(const std::filesystem::path &source, const std::filesystem::path &output);

@@ -3,6 +3,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 
+#include <jettison/core/File.h>
 #include <jettison/core/Hash.h>
 #include <jettison/core/Log.h>
 
@@ -677,7 +678,7 @@ void ReadBufferFiles(
 			    " (make it a .glb, or embed the buffer)");
 		const auto &uri = *pSource->uri;
 		const std::optional<std::filesystem::path> path =
-		    uri.isLocalPath() ? FileWithin(directory, uri.fspath()) : std::nullopt;
+		    uri.isLocalPath() ? Core::FileWithin(directory, uri.fspath()) : std::nullopt;
 		if (!path)
 			throw std::runtime_error(
 			    std::format(
@@ -1727,26 +1728,6 @@ bool IsGltf(std::string_view path)
 		return false;
 	const std::string extension = Core::ToLowerAscii(path.substr(dot));
 	return extension == ".gltf" || extension == ".glb";
-}
-
-
-std::optional<std::filesystem::path> FileWithin(
-    const std::filesystem::path &directory, const std::filesystem::path &relative)
-{
-	const bool lexical = !relative.empty() && relative.is_relative() && !relative.has_root_name() &&
-	                     std::ranges::none_of(relative, [](const auto &part) { return part == ".."; });
-	if (!lexical)
-		return std::nullopt;
-	std::error_code error;
-	const std::filesystem::path root = std::filesystem::canonical(directory, error);
-	std::filesystem::path path = error ? std::filesystem::path{}
-	                                   : std::filesystem::weakly_canonical(directory / relative, error);
-	if (error)
-		return std::nullopt;
-	const std::filesystem::path within = path.lexically_relative(root);
-	if (within.empty() || *within.begin() == "..")
-		return std::nullopt;
-	return path;
 }
 
 

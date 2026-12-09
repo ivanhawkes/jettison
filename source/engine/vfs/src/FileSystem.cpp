@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <utility>
 
+#include <jettison/core/Descriptor.h>
 #include <jettison/core/File.h>
 
 #include "Source.h"
@@ -64,30 +65,6 @@ FileInfo InfoOf(const struct stat &status)
 	info.changed = TimeOf(status.st_ctim);
 	return info;
 }
-
-// A descriptor, closed when this goes.
-struct Descriptor
-{
-	int value{-1};
-
-
-	explicit Descriptor(int descriptor) : value{descriptor}
-	{
-	}
-
-
-	~Descriptor()
-	{
-		if (value >= 0)
-			::close(value);
-	}
-
-
-	Descriptor(const Descriptor &) = delete;
-
-
-	Descriptor &operator=(const Descriptor &) = delete;
-};
 
 class DirectorySource final : public Detail::Source
 {
@@ -165,28 +142,26 @@ class DirectorySource final : public Detail::Source
 	    std::uint64_t size) const
 	{
 		const std::filesystem::path path = m_root / virtualPath;
-		const Descriptor file{::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
-		if (file.value < 0)
+		const Core::UniqueDescriptor file{::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
+		if (file.Get() < 0)
 		{
 			if (errno == ENOENT || errno == ENOTDIR)
 				return std::nullopt;
-			throw std::runtime_error{std::format(
-			    "Vfs: {} could not be opened: {}", path.string(),
-			    std::generic_category().message(errno))};
+			throw std::runtime_error{
+			    std::format("Vfs: {} could not be opened: {}", path.string(), Core::ErrnoText())};
 		}
 		struct stat status{};
 		const auto other = [&]
 		{
-			if (::fstat(file.value, &status) != 0)
-				throw std::runtime_error{std::format(
-				    "Vfs: {} could not be read: {}", path.string(),
-				    std::generic_category().message(errno))};
+			if (::fstat(file.Get(), &status) != 0)
+				throw std::runtime_error{
+				    std::format("Vfs: {} could not be read: {}", path.string(), Core::ErrnoText())};
 			return !S_ISREG(status.st_mode) || (pFound && InfoOf(status) != *pFound);
 		};
 		if (other())
 			return std::nullopt;
 		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(status.st_size));
-		std::vector<std::byte> bytes = Detail::ReadAt(file.value, offset, size, path.string());
+		std::vector<std::byte> bytes = Detail::ReadAt(file.Get(), offset, size, path.string());
 		if (pFound && other())
 			return std::nullopt;
 		return bytes;
@@ -294,8 +269,7 @@ std::vector<std::byte> Detail::ReadAt(
 			continue;
 		if (count <= 0)
 			throw std::runtime_error{std::format(
-			    "Vfs: {} could not be read: {}", what,
-			    count < 0 ? std::generic_category().message(errno) : "it is short")};
+			    "Vfs: {} could not be read: {}", what, count < 0 ? Core::ErrnoText() : "it is short")};
 		done += static_cast<std::size_t>(count);
 	}
 	return bytes;

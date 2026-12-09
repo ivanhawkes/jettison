@@ -517,6 +517,7 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H16. Core system and path helpers: descriptors, errno text, write-all, and path containment [medium]** (j1,
  j2; m1's and m4's tables)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
 - Where:
   - RAII file descriptors:
     - J/source/engine/core/src/File.cpp:49

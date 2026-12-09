@@ -5,11 +5,9 @@
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
-#include <unistd.h>
 
 #include <array>
 #include <atomic>
-#include <cerrno>
 #include <ctime>
 #include <exception>
 #include <memory>
@@ -18,6 +16,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <jettison/core/Descriptor.h>
 
 namespace Jettison::Core
 {
@@ -316,20 +316,8 @@ std::string LogTail()
 
 void WriteLogTail(int fileDescriptor) noexcept
 {
-	GetState().tail.Read(
-	    [fileDescriptor](const char *bytes, std::size_t count)
-	    {
-		    while (count > 0)
-		    {
-			    const ssize_t wrote = ::write(fileDescriptor, bytes, count);
-			    if (wrote < 0 && errno == EINTR)
-				    continue;
-			    if (wrote <= 0)
-				    return;
-			    bytes += wrote;
-			    count -= static_cast<std::size_t>(wrote);
-		    }
-	    });
+	GetState().tail.Read([fileDescriptor](const char *bytes, std::size_t count)
+	                     { WriteAll(fileDescriptor, bytes, count); });
 }
 
 

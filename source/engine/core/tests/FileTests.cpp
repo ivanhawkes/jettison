@@ -534,6 +534,32 @@ TEST_CASE("File: a file reads whole, as bytes or text, and one that is not there
 }
 
 
+TEST_CASE("File: a path is within a directory by its names, and a file within one by its links too")
+{
+	CHECK(IsWithin("a/b/c", "a"));
+	CHECK(IsWithin("a", "a"));
+	CHECK_FALSE(IsWithin("ab", "a"));
+	CHECK_FALSE(IsWithin("a/../b", "a"));
+	CHECK_FALSE(IsWithin("/x", "/y"));
+
+	const std::filesystem::path directory = Scratch();
+	const std::filesystem::path inside = directory / "inside";
+	WriteFileDurably(inside / "models" / "rock.bin", std::string_view{"rock"});
+	WriteFileDurably(directory / "outside" / "secret", std::string_view{"secret"});
+	std::filesystem::create_directory_symlink(directory / "outside", inside / "out");
+
+	const std::optional<std::filesystem::path> found = FileWithin(inside, "models/rock.bin");
+	REQUIRE(found.has_value());
+	CHECK(*found == std::filesystem::canonical(inside / "models" / "rock.bin"));
+	CHECK(FileWithin(inside, "models/missing.bin").has_value());
+	CHECK_FALSE(FileWithin(inside, "../outside/secret").has_value());
+	CHECK_FALSE(FileWithin(inside, "out/secret").has_value());
+	CHECK_FALSE(FileWithin(inside, std::filesystem::absolute(inside / "models" / "rock.bin")));
+	CHECK_FALSE(FileWithin(inside, "").has_value());
+	std::filesystem::remove_all(directory);
+}
+
+
 TEST_CASE("FileLock: one holder at a time in a process, and the next once it lets go")
 {
 	const std::filesystem::path directory = Scratch();

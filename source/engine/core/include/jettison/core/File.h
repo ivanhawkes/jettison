@@ -95,4 +95,16 @@ void WriteNewFileDurably(
 bool CreateDirectoriesDurably(
     const std::filesystem::path &path,
     std::filesystem::perms permissions = std::filesystem::perms::all);
+
+// Whether path is directory or below it, by their names alone: neither is made absolute and no link
+// is followed, so both are given in the same form.
+bool IsWithin(const std::filesystem::path &path, const std::filesystem::path &directory);
+
+// The file at relative within directory, by its weakly canonical path: relative is relative, with no
+// "..", and leads to a path within directory with symbolic links followed, since a link inside it can
+// point out of it. The rule Geometry::GltfFile::Parse holds a .gltf's buffers to, for a reader of a
+// model's other files (the cook, of its images). Empty for any other path. A file that is not there
+// is not refused, so reading it fails as reading any missing file does.
+std::optional<std::filesystem::path> FileWithin(
+    const std::filesystem::path &directory, const std::filesystem::path &relative);
 } // namespace Jettison::Core

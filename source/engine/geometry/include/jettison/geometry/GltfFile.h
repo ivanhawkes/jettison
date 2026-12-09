@@ -170,7 +170,7 @@ class GltfFile
 	// refused; only as much of its file is read as the buffer declares, and a file several buffers
 	// name is read once. Images in files of their own are left as URIs. Throws std::runtime_error
 	// naming the file for another extension, bytes that are not glTF, a buffer's URI that is absolute,
-	// climbs out of the directory (..) or leads out of it through a symbolic link (FileWithin), a
+	// climbs out of the directory (..) or leads out of it through a symbolic link (Core::FileWithin), a
 	// buffer file that cannot be read or is shorter than the buffer, buffer files declared longer than
 	// 1 GiB together, a compressed view whose stride or count breaks EXT_meshopt_compression, that
 	// lies outside its buffers, that decodes to more than 256 MiB, whose bytes are fewer than
@@ -350,12 +350,4 @@ std::vector<bool> SceneNodes(const fastgltf::Asset &asset);
 // Whether a path names a glTF model by its extension, .gltf or .glb in any case: the files
 // GltfFile::Parse reads, and the cook cooks as models.
 bool IsGltf(std::string_view path);
-
-// The file at relative within directory, by its weakly canonical path: relative is relative, with no
-// "..", and leads to a path within directory with symbolic links followed, since a link inside it can
-// point out of it. The rule GltfFile::Parse holds a .gltf's buffers to, for a reader of a model's
-// other files (the cook, of its images). Empty for any other path. A file that is not there is not
-// refused, so reading it fails as reading any missing file does.
-std::optional<std::filesystem::path> FileWithin(
-    const std::filesystem::path &directory, const std::filesystem::path &relative);
 } // namespace Jettison::Geometry

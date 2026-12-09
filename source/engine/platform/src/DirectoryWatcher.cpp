@@ -15,6 +15,8 @@
 #include <utility>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Descriptor.h>
+#include <jettison/core/File.h>
 
 namespace Jettison::Platform
 {
@@ -32,23 +34,16 @@ constexpr std::size_t kReadBufferSize = 64 * Core::kKibibyte;
 
 std::runtime_error SystemError(std::string_view what, const fs::path &path)
 {
-	return std::runtime_error{std::format(
-	    "Platform: cannot {} {}: {}", what, path.string(), std::generic_category().message(errno))};
+	return std::runtime_error{
+	    std::format("Platform: cannot {} {}: {}", what, path.string(), Core::ErrnoText())};
 }
 
-
-// Whether path is directory or below it.
-bool IsWithin(const fs::path &path, const fs::path &directory)
-{
-	const fs::path relative = path.lexically_relative(directory);
-	return !relative.empty() && *relative.begin() != "..";
-}
 } // namespace
 
 
 struct DirectoryWatcher::State
 {
-	int descriptor{-1};
+	Core::UniqueDescriptor descriptor;
 	fs::path root;
 	std::unordered_map<int, fs::path> directories;
 
@@ -64,20 +59,13 @@ struct DirectoryWatcher::State
 	State &operator=(const State &) = delete;
 
 
-	~State()
-	{
-		if (descriptor >= 0)
-			close(descriptor);
-	}
-
-
 	// The directory watched, and each below it, what is in them reported as changed. A directory that
 	// has gone by the time it is reached is passed over: its deletion is an event of its own. A link to
 	// a directory is not followed below the root, so the watch stays within the tree.
 	void Watch(const fs::path &directory, std::vector<fs::path> &changed)
 	{
 		const std::uint32_t follow = directory == root ? 0 : IN_DONT_FOLLOW;
-		const int watch = inotify_add_watch(descriptor, directory.c_str(), kEvents | follow);
+		const int watch = inotify_add_watch(descriptor.Get(), directory.c_str(), kEvents | follow);
 		if (watch < 0)
 		{
 			if (directory != root && (errno == ENOENT || errno == ENOTDIR))
@@ -102,9 +90,9 @@ struct DirectoryWatcher::State
 		    directories,
 		    [&](const auto &watched)
 		    {
-			    if (!IsWithin(watched.second, directory))
+			    if (!Core::IsWithin(watched.second, directory))
 				    return false;
-			    inotify_rm_watch(descriptor, watched.first);
+			    inotify_rm_watch(descriptor.Get(), watched.first);
 			    return true;
 		    });
 	}
@@ -146,8 +134,8 @@ DirectoryWatcher::DirectoryWatcher(const std::filesystem::path &root)
 	if (!fs::is_directory(root))
 		throw std::runtime_error{
 		    std::format("Platform: cannot watch {}: not a directory", root.string())};
-	m_pState->descriptor = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-	if (m_pState->descriptor < 0)
+	m_pState->descriptor = Core::UniqueDescriptor{inotify_init1(IN_NONBLOCK | IN_CLOEXEC)};
+	if (m_pState->descriptor.Get() < 0)
 		throw SystemError("watch", root);
 	std::vector<fs::path> existing;
 	m_pState->Watch(root, existing);
@@ -161,7 +149,7 @@ std::vector<std::filesystem::path> DirectoryWatcher::Wait(std::chrono::milliseco
 {
 	State &state = *m_pState;
 	std::vector<fs::path> changed;
-	pollfd ready{.fd = state.descriptor, .events = POLLIN, .revents = 0};
+	pollfd ready{.fd = state.descriptor.Get(), .events = POLLIN, .revents = 0};
 	const int count = poll(&ready, 1, static_cast<int>(timeout.count()));
 	if (count < 0 && errno != EINTR)
 		throw SystemError("wait on", state.root);
@@ -171,7 +159,7 @@ std::vector<std::filesystem::path> DirectoryWatcher::Wait(std::chrono::milliseco
 	alignas(inotify_event) std::array<char, kReadBufferSize> buffer{};
 	for (;;)
 	{
-		const ssize_t length = read(state.descriptor, buffer.data(), buffer.size());
+		const ssize_t length = read(state.descriptor.Get(), buffer.data(), buffer.size());
 		if (length < 0)
 		{
 			if (errno == EAGAIN || errno == EINTR)

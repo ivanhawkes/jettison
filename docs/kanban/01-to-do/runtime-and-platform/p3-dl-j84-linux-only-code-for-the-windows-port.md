@@ -29,7 +29,8 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
     refuse a FIFO, and a file's identity by device, inode and change time in `Vfs::FileInfo`
     (Windows has a volume serial and file ID, and no inode change time);
   - `core`: atomic writes and their partial files (`File.cpp`, `getpid`, signals), the file lock
-    (`FileLock.cpp`, `flock`, glibc's `program_invocation_short_name`), `Log.cpp`, and the
+    (`FileLock.cpp`, `flock`, glibc's `program_invocation_short_name`), file descriptors and their
+    writes (`Descriptor.cpp`, `close`/`write`), `Log.cpp`, and the
     assertion's debugger check by `/proc/self/status` (`Assert.cpp`; `IsDebuggerPresent` there);
   - the default asset path by `/proc/self/exe` (`app/src/AppArguments.cpp`, behind `__linux__`,
     falling back to `argv[0]`);
