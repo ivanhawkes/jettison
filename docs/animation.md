@@ -199,10 +199,10 @@ A `ClipPlayerComponent` sits on one entity and plays one clip of one file on the
 bindings name, which need not include its own. Each frame, the scene's update:
 
 1. loads each file a player names the first time it is named, and holds it while the update lives;
-2. checks the player's bindings once for each revision of the file and each clip the player is set
-   to: the clip exists, every node it moves is bound, every binding names a node of the file, and
-   every bound entity has a transform. What is wrong is reported once, and the rig is left as
-   authored;
+2. checks the player's file, clip and bindings, as any of them or the entities bound may change:
+   the clip exists, every node it moves is bound, every binding names a node of the file, and
+   every bound entity has a transform. What is wrong is reported when it changes, and the rig is left
+   as authored;
 3. advances the player's time by the frame's time times its `speed` (a negative speed plays it
    backwards), and collects the events crossed;
 4. samples every track and writes each bound entity's `NodePoseComponent`.
@@ -211,8 +211,7 @@ bindings name, which need not include its own. Each frame, the scene's update:
 authored transform's when the world transform is composed; every other path keeps the authored
 value. An entity no clip is bound to any more is back as authored the next frame.
 
-Because a file is checked again at each new revision, the players that use a clip file pick up a
-reload of it ([files, packs and mods](files-and-mods.md#resources)).
+Because a file is checked again each frame, the players that use a clip file pick up a reload of it ([files, packs and mods](files-and-mods.md#resources)).
 
 ### Clip events
 

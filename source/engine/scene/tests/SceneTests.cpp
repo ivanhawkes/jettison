@@ -1072,12 +1072,74 @@ TEST_CASE("Scene: a clip file's clip moves the entities bound to it, and its eve
 		opening.clip = "close";
 		opening.nodes.push_back({"elbow", Find(registry, "arm-a")});
 		update.Update(registry, 0.1f, &events);
-		CHECK_FALSE(opening.playable);
+		CHECK_FALSE(opening.problem.empty());
 		CHECK(registry.view<const NodePoseComponent>().empty());
 	}
 
 	// The system held the file while it lived, and let it go with it.
 	CHECK(resources.Loading() == 0);
+}
+
+
+TEST_CASE("Scene: a clip player is checked again for another file, and as its bindings change")
+{
+	namespace Animation = Jettison::Animation;
+	const auto directory =
+	    std::filesystem::temp_directory_path() / ("jettison-scene-clips-" + std::to_string(getpid()));
+	std::filesystem::remove_all(directory);
+	std::filesystem::create_directories(directory / "animations");
+	const std::string track =
+	    "    tracks:\n      - node: arm\n        path: translation\n        times: [0, 1]\n"
+	    "        values: [[0, 0, 0], [0, 1, 0]]\n";
+	std::ofstream{directory / "animations/still.clip.yaml"}
+	    << "version: 1\nclips:\n  - name: rest\n" + track;
+	std::ofstream{directory / "animations/move.clip.yaml"}
+	    << "version: 1\nclips:\n  - name: move\n" + track;
+	{
+		Jettison::Vfs::FileSystem files;
+		files.AddMount({"base", directory});
+		Jettison::Jobs::IoWorker worker;
+		Jettison::Resource::ResourceManager resources{
+		    files, worker, {.hotReload = false, .pollInterval = {}}};
+		Animation::RegisterClipFileLoader(resources);
+		Scene scene{&resources};
+		scene.LoadText(
+		    "version: 3\nentities:\n  - id: arm\n  - id: pad\n    clip:\n      file: "
+		    "animations/still.clip.yaml\n      name: move\n      nodes:\n        - {node: arm, entity: "
+		    "arm}\n");
+		auto &registry = scene.Registry();
+		auto &player = registry.get<ClipPlayerComponent>(Find(registry, "pad"));
+		const SceneUpdateSystem update{&resources};
+		const auto step = [&]
+		{
+			update.Update(registry, 0.1f);
+			worker.WaitIdle();
+			resources.Update();
+			const float before = player.time;
+			update.Update(registry, 0.1f);
+			return player.time > before;
+		};
+
+		// The first file lacks the clip; the second, as new to the manager and at the same revision,
+		// has it.
+		CHECK_FALSE(step());
+		player.file = "animations/move.clip.yaml";
+		CHECK(step());
+
+		// A binding that loses its entity's transform stops it, and one mended, the clip the same,
+		// plays again.
+		const entt::entity arm = Find(registry, "arm");
+		const TransformComponent transform = registry.get<TransformComponent>(arm);
+		registry.remove<TransformComponent>(arm);
+		CHECK_FALSE(step());
+		registry.emplace<TransformComponent>(arm, transform);
+		CHECK(step());
+		player.nodes.front().entity = entt::null;
+		CHECK_FALSE(step());
+		player.nodes.front().entity = arm;
+		CHECK(step());
+	}
+	std::filesystem::remove_all(directory);
 }
 
 

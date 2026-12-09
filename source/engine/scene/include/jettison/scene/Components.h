@@ -252,9 +252,10 @@ struct ClipBinding
 
 // A clip of a clip file played on the scene's entities, which need not be this one's: a rig built
 // of entities, each of whose local transforms the clip replaces path by path while it is bound
-// (NodePoseComponent). The scene's update loads the file and holds it, and reports once a clip the
-// file lacks, a node of the clip nothing is bound to and a binding to a node the file does not name,
-// and leaves the rig as authored. The events it crosses are this entity's (SceneSystems.h).
+// (NodePoseComponent). The scene's update loads the file and holds it, and reports as it changes a
+// clip the file lacks, a node of the clip nothing is bound to and a binding to a node the file does
+// not name or to an entity with no transform, and leaves the rig as authored. The events it crosses
+// are this entity's (SceneSystems.h).
 struct ClipPlayerComponent
 {
 	std::string file;
@@ -269,11 +270,8 @@ struct ClipPlayerComponent
 	// (Animation::AdvanceClip), as a rig first seen at the end of its clip is.
 	float time{0.0f};
 
-	// Runtime: the file's revision and the clip the bindings were last checked for, and whether
-	// they can play it.
-	std::uint32_t revision{0};
-	std::string checked;
-	bool playable{false};
+	// Runtime: what keeps the clip from playing on its bindings, as last found, empty when it plays.
+	std::string problem;
 };
 
 // Where the clips bound to an entity put it this frame, for each path a clip moves; the authored

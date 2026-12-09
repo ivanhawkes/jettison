@@ -222,22 +222,6 @@ std::string ProblemWith(
 }
 
 
-// Whether the player's clip can play on what it is bound to. Checked once for each revision of the
-// file and each clip the player is set to, and what is wrong reported then, as a rig's clip is.
-bool CheckPlayer(
-    const entt::registry &registry, entt::entity entity, const ClipPlayerComponent &player,
-    const Animation::ClipFile &file)
-{
-	const std::string problem = ProblemWith(registry, player, file);
-	if (problem.empty())
-		return true;
-	Core::Log(
-	    Core::Severity::Error, kScene, "Entity '{}' plays clip '{}', {}: left as authored",
-	    NameOf(registry, entity), player.clip, problem);
-	return false;
-}
-
-
 // The pose's path the track moves, set to its value.
 void Pose(NodePoseComponent &pose, const Animation::Track &track, const glm::vec4 &value)
 {
@@ -584,14 +568,19 @@ void SceneUpdateSystem::Update(
 			const Animation::ClipFile *file = m_pResources->TryGet(found->second);
 			if (file == nullptr)
 				continue;
-			if (const std::uint32_t revision = m_pResources->RevisionOf(found->second);
-			    revision != player.revision || player.clip != player.checked)
+
+			// Checked each frame, as its file, its clip, its bindings and the entities bound can each
+			// change under it, at about the cost of posing it; what is wrong reported as it changes.
+			if (std::string problem = ProblemWith(registry, player, *file); problem != player.problem)
 			{
-				player.playable = CheckPlayer(registry, entity, player, *file);
-				player.revision = revision;
-				player.checked = player.clip;
+				if (!problem.empty())
+					Core::Log(
+					    Core::Severity::Error, kScene,
+					    "Entity '{}' plays clip '{}', {}: left as authored", NameOf(registry, entity),
+					    player.clip, problem);
+				player.problem = std::move(problem);
 			}
-			if (!player.playable)
+			if (!player.problem.empty())
 				continue;
 			const Animation::Clip &clip = *Animation::FindClip(file->clips, player.clip);
 			crossed.clear();

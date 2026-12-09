@@ -104,6 +104,8 @@ first, because a valid shot duration can keep the player running after its end c
 
 ### 6. [bug] [medium] Changing a clip file or its bindings can keep an obsolete validation result
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/scene/include/jettison/scene/Components.h:259`, `ClipPlayerComponent`;
   `source/engine/scene/src/SceneSystems.cpp:206` and `:582`, `ProblemWith` and `Update`.
 - **Now:** The player caches whether it can play by clip name and revision number. Revisions are
