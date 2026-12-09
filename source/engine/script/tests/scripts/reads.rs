@@ -39,12 +39,3 @@ fn send(ship: jettison_entity, total: i64, text: jettison_string) {
 pub extern "C" fn reads() -> f64 {
     if read_Test_Hold(0, |_| ()).is_none() { 0.0 } else { 1.0 }
 }
-
-/// A tree's task that asks the game for an input, which may be one this script answers, and then
-/// reads, which a task may not, however it was called.
-#[unsafe(export_name = "peek")]
-pub extern "C" fn peek(context: &mut Script_TaskContext) {
-    input("reads");
-    context.memory = if read_Test_Hold(0, |_| ()).is_none() { 1 } else { 2 };
-    context.status = Script_TaskStatus_Success;
-}

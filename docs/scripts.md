@@ -30,7 +30,6 @@ mod's grants or fuel with a [patch](glossary.md#patch)
 | `capabilities` | none | What the module may import: `log`, `store`, `send:<Command>`, `read:<Component>` |
 | `events` | none | Handlers: `{event: <registered name>, function: <export>}` |
 | `inputs` | none | Inputs it answers: `{input: <name>, function: <export>}` |
-| `tasks` | none | Tree tasks it answers: `{task: <name>, function: <export>, halt: <export>}` ([below](#a-trees-task)) |
 
 A definition's fuel and pages must lie within the host's ceilings (below), or it does not load.
 
@@ -107,9 +106,9 @@ the step whose events it dispatches. A read is laid out as an event is, in the h
 script's memory, and is the handler's until it returns; the host frees it then. An input may not
 read: its answer is the option's inputs' alone, so a read while answering one traps.
 
-A call may be made from inside another, through an import: a task asks the game for an input that a
-script answers. The inner call is held to its own rules, and the outer call's are put back as it
-returns, so a task that asked for an input still may not read; the watchdog watches the inner call
+A call may be made from inside another, through an import: an input asks the game for another input
+that a script answers. The inner call is held to its own rules, and the outer call's are put back as
+it returns; the watchdog watches the inner call
 in the outer's place, by the earlier of their deadlines, and each call frees only its own reads.
 
 WAMR is built without its libc (`printf`, `malloc` and the rest) and without WASI, so a script
@@ -117,9 +116,9 @@ has no files, clock or environment beyond what is granted. It is built with bulk
 reference types, which clang and rustc emit by default, and without SIMD, threads, AOT or JIT, so a
 module that uses SIMD is refused at load (`source/external/wamr/CMakeLists.txt`).
 
-### Three kinds of call: handlers, inputs and tasks
+### Two kinds of call: handlers and inputs
 
-The host calls a script from three places, one outside the step and two inside it
+The host calls a script from two places, one outside the step and one inside it
 ([why](decisions.md#scripts)).
 
 - **Handlers** run in [presentation](glossary.md#presentation). Once a frame the shell, or a
@@ -131,54 +130,10 @@ The host calls a script from three places, one outside the step and two inside i
   an input ([utility AI](ai.md#utility-ai)), and a script that answers the name works the value out.
   Each input call is made on a fresh instance, so its answer depends only on the option's inputs.
   An input call may not `send`, `store` or `load`.
-- **Tasks** run inside the simulation too. A behaviour tree's task names a task a script answers
-  ([behaviour trees](ai.md#behaviour-trees)), and each tick of it is a call on a fresh instance, as
-  an input's is (below).
 
 Neither the `ai` module nor a decision knows scripts exist. The game wraps its own inputs with
 `ScriptHost::WithScripts`, which routes an input a script answers to the script and any other to
-the game, and defines a tree's task for each of `ScriptHost::Tasks()`. Only one script may answer a
-given input or task.
-
-### A tree's task
-
-A definition's `tasks` names each task the script answers, `{task: <name>, function: <export>,
-halt: <export>}`, the halt optional. The export is `void task(Script_TaskContext *context)`: the
-context holds the entity whose tree ticks it, the node's arguments, `starting` (its first tick since
-it last finished) and the 64-bit `memory` the tree saves for it, and the script writes `memory` and
-`status` (`Script_TaskStatus_Running` as it is given, `Success` or `Failure`). The halt takes
-the same context when its tree leaves the task running ([interrupting with a
-halt](ai.md#behaviour-trees)).
-
-A tick is inside the step, so it is held to an input's rules: each starts from the module as it was
-instantiated, and what it keeps between ticks is the tree's memory, which the save holds. Its
-commands are applied at once, as a tree's task's are, each `Sim::Controller` in them the sender the
-game gives the call (the agent); it may ask the game for inputs through `input`, and may not
-`store`, `load` or `read`. A tick that traps is a `Failure`, and the memory stays as it was. A
-tick costs an instance and its heap, about 41 µs (Release, 2026-11-13, for an input with a heap), so
-a tree ticked less often ([an interval](ai.md#behaviour-trees)) suits one.
-
-The game wraps the host's `Task` and `HaltTask` as its tree's task and halt:
-
-```cpp
-for (const std::string &task : scripts.Tasks())
-	tree.DefineTask(
-	    task,
-	    [&scripts, task](Ai::TaskContext &context)
-	    {
-		    Script::TaskCall call{
-		        context.entity, context.arguments, context.starting, context.memory,
-		        InputsOf(context.entity), Sim::Controller{Sim::ControllerKind::Ai, Slot(context.entity)}};
-		    const Script::TaskStatus status = scripts.Task(task, call);
-		    context.memory = call.memory;
-		    return status == Script::TaskStatus::Success   ? Ai::Status::Success
-		           : status == Script::TaskStatus::Failure ? Ai::Status::Failure
-		                                                   : Ai::Status::Running;
-	    });
-```
-
-`InputsOf` and `Slot` are the game's: what it lets the entity's tasks know, and which agent the
-entity is.
+the game. Only one script may answer a given input.
 
 ### What a script keeps
 
@@ -237,19 +192,18 @@ flowchart TD
     L -- no --> X[ScriptError: left out, logged]
     L -- yes --> G{every grant known, each send: a command the world applies, each read: a component it shows?}
     G -- no --> X
-    G -- yes --> H{each handler an event scripts see, each input and task answered once?}
+    G -- yes --> H{each handler an event scripts see, each input answered once?}
     H -- no --> X
     H -- yes --> M{module read and parsed?}
     M -- no --> X
     M -- yes --> I{every import granted, from module jettison, with the host's signature?}
     I -- no --> X
-    I -- yes --> E{every handler, input and task exported with its signature?}
+    I -- yes --> E{every handler and input exported with its signature?}
     E -- no --> X
     E -- yes --> N[handlers' instance made: loaded]
 ```
 
-A handler is exported as `void f(const T *event)`, an input as `double f(void)`, and a task and
-its halt as `void f(Script_TaskContext *context)`. A `send:` grant needs a world that applies the
+A handler is exported as `void f(const T *event)` and an input as `double f(void)`. A `send:` grant needs a world that applies the
 command, and a `read:` grant one that shows the component, given by `SendCommandsTo`.
 
 ### Loading again
@@ -258,7 +212,7 @@ A modder rebuilds a script while the game runs. `ScriptHost::ReloadChanged` look
 script's module, as the resource manager looks at a file it loaded
 ([resources](files-and-mods.md#resources)): a changed file, or another mount's file now shadowing
 it, loads the script again by the same checks. A script loaded again keeps its keys and makes its
-handlers' instance afresh, so what a handler counted in memory is gone, and its inputs and tasks
+handlers' instance afresh, so what a handler counted in memory is gone, and its inputs
 answer from the new module from then on; a run that reloads is not one a replay repeats. A module
 that no longer loads, cannot be read or has gone leaves the script loaded before it running, logged
 once, and is not tried again until the file changes again. The shell looks every 500 ms where it hot-reloads its resources, and
@@ -532,8 +486,8 @@ The settled choices are in [decisions](decisions.md#scripts).
 
 | Path | Holds |
 | --- | --- |
-| `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError`, `TaskCall` |
-| `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction`, `TaskFunction`, `TaskContext`, `TaskStatus` |
+| `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError` |
+| `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |
 | `source/engine/script/include/jettison/script/Bindings.h` | The layouts, `Header` and `RustModule` |
 | `source/engine/script/tests/` | The suite, its types (`TestTypes.h`) and its C and Rust modules (`scripts/`) |

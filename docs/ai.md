@@ -268,7 +268,6 @@ the entity, the node's arguments, `starting` (its first tick since it last finis
 applied at once ([a step](simulation.md#a-step)), carrying the agent as their sender where they
 carry one. A task may be defined with a halt (`Ai::TaskHalt`), called with its context when it is
 left running, so it can let go of what it holds (a berth asked for); its memory is discarded after.
-A mod's script may answer a task, which the game defines in its trees ([scripts](scripts.md#a-trees-task)).
 
 **The blackboard.** `Ai::Blackboard` is an entity's memory that its tasks share, by key: integers
 and entities, saved with the world and kept when its tree starts again or is changed. A task reads

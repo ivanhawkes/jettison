@@ -893,6 +893,7 @@ Manifest:
   - Decide whether "the sandbox stays" covers these three.
 - **Q2. Script tree tasks [medium]** (j8). TaskCall, AnswersTask, Tasks, Task, HaltTask, the Task* definitions
   and Impl::Tick. No consumer, and J04 says none yet. docs/scope.md:168 lists them as In.
+  - **Removed 2026-12-10.**
 - **Q3. Shell hooks for L70 [low]** (j8). PlaySequence, SetFade and SceneReady are plausible for Manifest's
   jump cutscene (p9).
 - **Q4. Engine capabilities with no consumer [low]**:

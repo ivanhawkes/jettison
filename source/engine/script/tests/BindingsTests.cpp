@@ -160,8 +160,7 @@ TEST_CASE(
 {
 	ScriptTest::RegisterTypes();
 	Script::Bindings bindings;
-	Script::RegisterTypes();
-	const std::array types{entt::resolve<Ping>(), entt::resolve<Script::TaskContext>()};
+	const std::array types{entt::resolve<Ping>()};
 	const std::array commands{entt::resolve<Pong>()};
 	const std::array reads{entt::resolve<ScriptTest::Hold>()};
 	const std::string header = Script::Header(bindings, types, commands, reads);

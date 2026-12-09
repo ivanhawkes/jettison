@@ -165,7 +165,7 @@ How: [scripts](scripts.md).
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Wasm scripts | In | Sandboxed mod behaviour on WAMR's interpreter, in C or Rust, against bindings generated from reflection: handlers that read the snapshot, inputs, and tree tasks; reloaded as they change |
+| Wasm scripts | In | Sandboxed mod behaviour on WAMR's interpreter, in C or Rust, against bindings generated from reflection: handlers that read the snapshot, and inputs; reloaded as they change. Tree tasks a script answered were removed, unused, on 2026-12-10 |
 | Native C++ plugins | Reframed | Game logic is native C++ in the game's repository; mods get none, being unsandboxed and ABI-fragile |
 | What a script may do | Manifest | The game grants each script its commands and events |
 
