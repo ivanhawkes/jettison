@@ -704,9 +704,9 @@ TEST_CASE(
 	{
 		CAPTURE(duration);
 		const std::string path = "cinematics/ends-" + duration + ".sequence.yaml";
-		std::ofstream{root / path} << OneShot("duration: " + duration + "\n    rail: [[0, 0, 0]]") +
-		                                  "events:\n  - {time: 0, name: start}\n  - {time: " +
-		                                  duration + ", name: end}\n";
+		std::ofstream{root / path} << OneShot("duration: " + duration + "\n    rail: [[0, 0, 0]]")
+		                           << "events:\n  - {time: 0, name: start}\n  - {time: " << duration
+		                           << ", name: end}\n";
 		Vfs::FileSystem files;
 		files.AddMount({"base", root});
 		Jobs::IoWorker worker;

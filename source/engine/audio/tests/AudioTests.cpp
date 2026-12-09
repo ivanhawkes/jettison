@@ -21,12 +21,12 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -223,13 +223,13 @@ std::string Contents(const std::filesystem::path &path)
 	return {std::istreambuf_iterator<char>{in}, {}};
 }
 
-// miniaudio's allocations, counted, and every one from failFrom on refused, as a machine out of
-// memory would.
+// miniaudio's allocations, counted, each held by its address until released, and every one from
+// failFrom on refused, as a machine out of memory would.
 struct Heap
 {
 	std::size_t made{0};
-	std::size_t live{0};
 	std::size_t failFrom{std::numeric_limits<std::size_t>::max()};
+	std::map<void *, std::vector<std::byte>> blocks;
 
 
 	static void *Allocate(std::size_t bytes, void *pUserData)
@@ -237,8 +237,10 @@ struct Heap
 		auto &heap = *static_cast<Heap *>(pUserData);
 		if (heap.made++ >= heap.failFrom)
 			return nullptr;
-		++heap.live;
-		return std::malloc(bytes);
+		std::vector<std::byte> block(std::max<std::size_t>(bytes, 1));
+		void *pBlock = block.data();
+		heap.blocks.emplace(pBlock, std::move(block));
+		return pBlock;
 	}
 
 
@@ -249,14 +251,16 @@ struct Heap
 		auto &heap = *static_cast<Heap *>(pUserData);
 		if (heap.made++ >= heap.failFrom)
 			return nullptr;
-		return std::realloc(pBlock, bytes);
+		auto node = heap.blocks.extract(pBlock);
+		node.mapped().resize(std::max<std::size_t>(bytes, 1));
+		node.key() = node.mapped().data();
+		return heap.blocks.insert(std::move(node)).position->first;
 	}
 
 
 	static void Release(void *pBlock, void *pUserData)
 	{
-		--static_cast<Heap *>(pUserData)->live;
-		std::free(pBlock);
+		static_cast<Heap *>(pUserData)->blocks.erase(pBlock);
 	}
 };
 } // namespace
@@ -983,7 +987,7 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 	}
 	const std::size_t made = heap.made;
 	REQUIRE(made > 0);
-	CHECK(heap.live == 0);
+	CHECK(heap.blocks.empty());
 
 	// Every allocation from the nth on fails, for each n a start-up reaches: each stage fails in
 	// turn, each bus among them with the ones before it made.
@@ -991,7 +995,7 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 	for (std::size_t failFrom = 0; failFrom < made; ++failFrom)
 	{
 		CAPTURE(failFrom);
-		heap = {.failFrom = failFrom};
+		heap = {.failFrom = failFrom, .blocks = {}};
 		try
 		{
 			const AudioSystem audio(scratch.Files(), NoDevice());
@@ -1000,7 +1004,7 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 		{
 			busFailures += std::string_view{error.what()}.starts_with("Audio: a bus:") ? 1 : 0;
 		}
-		CHECK(heap.live == 0);
+		CHECK(heap.blocks.empty());
 	}
 	CHECK(busFailures >= Audio::kBuses.size());
 
