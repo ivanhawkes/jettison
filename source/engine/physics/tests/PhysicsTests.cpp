@@ -1,4 +1,6 @@
 #include <jettison/physics/PhysicsWorld.h>
+
+#include "Fixture.h"
 #include <jettison/physics/SnapshotPicker.h>
 
 #include <jettison/serialise/Archive.h>
@@ -25,6 +27,7 @@
 #include <vector>
 
 using namespace Jettison;
+using namespace Jettison::PhysicsTests;
 using Physics::Body;
 using Physics::BodyKind;
 using Physics::ShapeDefinition;
@@ -33,18 +36,8 @@ using Physics::Velocity;
 
 namespace
 {
-constexpr double kStep = 1.0 / 60.0;
 const std::uint64_t kHalcyon = Sim::FrameId("Halcyon");
 const std::uint64_t kVesper = Sim::FrameId("Vesper");
-
-
-ShapeDefinition Box(glm::vec3 halfExtents)
-{
-	ShapeDefinition shape;
-	shape.kind = ShapeKind::Box;
-	shape.halfExtents = halfExtents;
-	return shape;
-}
 
 
 ShapeDefinition Sphere(float radius)
@@ -92,9 +85,7 @@ struct Fixture
 	    Sim::SimWorld &world, std::function<void(Sim::SimWorld &)> before,
 	    const Physics::PhysicsSettings &settings)
 	{
-		Sim::RegisterTypes();
-		world.RegisterComponent<Sim::Transform>();
-		world.RegisterComponent<Sim::InFrame>();
+		PhysicsTests::Prepare(world);
 		if (before)
 			before(world);
 		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world, settings);
@@ -124,8 +115,7 @@ struct Fixture
 
 	void Run(double seconds)
 	{
-		for (long step = 0; step < std::lround(seconds / kStep); ++step)
-			world.Step();
+		PhysicsTests::Run(world, seconds);
 	}
 
 

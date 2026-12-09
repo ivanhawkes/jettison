@@ -2,6 +2,7 @@
 #include <jettison/resource/ResourceManager.h>
 
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -11,14 +12,12 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 using namespace Jettison;
@@ -47,46 +46,15 @@ struct Echo
 };
 
 // A base and a mod mount of their own per test case, removed when the fixture goes.
-class Scratch
+class Scratch : public Test::Scratch
 {
   public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-resource-tests-" + std::to_string(getpid()))}
+	Scratch() : Test::Scratch{"resource-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory / "base");
-		std::filesystem::create_directories(m_directory / "mod");
-		m_fileSystem.AddMount({"base", m_directory / "base", false});
-		m_fileSystem.AddMount({"mod", m_directory / "mod", false});
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary | std::ios::trunc} << contents;
-	}
-
-
-	void Remove(const std::string &path) const
-	{
-		std::filesystem::remove(m_directory / path);
+		std::filesystem::create_directories(Path("base"));
+		std::filesystem::create_directories(Path("mod"));
+		m_fileSystem.AddMount({"base", Path("base"), false});
+		m_fileSystem.AddMount({"mod", Path("mod"), false});
 	}
 
 
@@ -95,14 +63,7 @@ class Scratch
 		return m_fileSystem;
 	}
 
-
-	std::filesystem::path Path(const std::string &name) const
-	{
-		return m_directory / name;
-	}
-
   private:
-	std::filesystem::path m_directory;
 	Vfs::FileSystem m_fileSystem;
 };
 

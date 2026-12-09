@@ -1,5 +1,7 @@
 #include <jettison/transit/Passage.h>
 
+#include "Fixture.h"
+
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
@@ -22,33 +24,13 @@
 // Passages as a game of no star system has them: a lift's car up its shaft on a profile, and a train
 // along its line on a ferry that moves, the ferry placed by the game's frame model.
 using namespace Jettison;
+using namespace Jettison::TransitTests;
 
 namespace
 {
-constexpr double kStep = 1.0 / 60.0;
-const std::uint64_t kBuilding = Sim::FrameId("Building");
-const std::uint64_t kHarbour = Sim::FrameId("Harbour");
 
 // A lift's: 1.2 m/s² for two seconds at each end, at its speed between.
 constexpr Transit::MotionProfile kLift{1.2f, 4.0f, 0.0f};
-
-// The ferry's speed along x, from the harbour's origin at the start.
-constexpr double kFerrySpeed = 3.0;
-
-class Harbour final : public Physics::FrameModel
-{
-  public:
-	bool HasBody(std::string_view body) const override
-	{
-		return body == "ferry";
-	}
-
-
-	Sim::Transform BodyAt(std::string_view /*body*/, double simSeconds) const override
-	{
-		return {{kFerrySpeed * simSeconds, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0}};
-	}
-};
 
 
 struct Fixture
@@ -57,7 +39,7 @@ struct Fixture
 	Physics::PhysicsWorld &physics;
 
 
-	Fixture() : physics{Setup(world)}
+	Fixture() : physics{TransitTests::Setup(world)}
 	{
 		// The game's carriers are its frame model's bodies.
 		Transit::Passages::Attach(
@@ -66,33 +48,9 @@ struct Fixture
 	}
 
 
-	static Physics::PhysicsWorld &Setup(Sim::SimWorld &world)
-	{
-		Sim::RegisterTypes();
-		world.RegisterComponent<Sim::Transform>();
-		world.RegisterComponent<Sim::InFrame>();
-		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
-		Physics::ShapeDefinition car;
-		car.halfExtents = {1.0f, 1.2f, 1.0f};
-		physics.DefineShape("car", car);
-		physics.DefineFrame(kHarbour, std::make_unique<Harbour>());
-		return physics;
-	}
-
-
 	entt::entity Car(std::uint64_t frame, const glm::dvec3 &at, Physics::BodyKind kind)
 	{
-		entt::registry &registry = world.Registry();
-		const entt::entity car = registry.create();
-		registry.emplace<Sim::Transform>(car, Sim::Transform{at, glm::dquat{1.0, 0.0, 0.0, 0.0}});
-		registry.emplace<Sim::InFrame>(car, frame);
-		Physics::Body body;
-		body.kind = kind;
-		body.shape = "car";
-		body.mass = 800.0f;
-		registry.emplace<Physics::Body>(car, body);
-		registry.emplace<Physics::Velocity>(car);
-		return car;
+		return TransitTests::Car(world.Registry(), frame, at, kind);
 	}
 
 
@@ -111,11 +69,7 @@ struct Fixture
 
 	std::vector<Transit::PassageEnded> Ended()
 	{
-		std::vector<Transit::PassageEnded> found;
-		for (const Sim::SimEvent &event : world.Events().Take())
-			if (const auto *value = event.event.try_cast<Transit::PassageEnded>())
-				found.push_back(*value);
-		return found;
+		return Sim::EventsOf<Transit::PassageEnded>(world.Events().Take());
 	}
 };
 } // namespace

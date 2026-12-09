@@ -1,5 +1,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 
+#include "Fixture.h"
+
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/SnapshotPicker.h>
 #include <jettison/serialise/Archive.h>
@@ -28,14 +30,13 @@
 // Physics as a game of no star system has it: a room with its own gravity and a lift, the game's
 // frame model (Physics::FrameModel), and nothing of celestial's.
 using namespace Jettison;
+using namespace Jettison::PhysicsTests;
 using Physics::Body;
 using Physics::BodyKind;
 
 namespace
 {
-constexpr double kStep = 1.0 / 60.0;
 const std::uint64_t kRoom = Sim::FrameId("Room");
-const glm::dvec3 kGravity{0.0, -9.81, 0.0};
 
 // The lift's speed along x, from the room's origin at the start.
 constexpr double kLiftSpeed = 2.0;
@@ -119,15 +120,6 @@ class Refusing final : public Sim::WorldService
 };
 
 
-Physics::ShapeDefinition Box(glm::vec3 halfExtents)
-{
-	Physics::ShapeDefinition shape;
-	shape.kind = Physics::ShapeKind::Box;
-	shape.halfExtents = halfExtents;
-	return shape;
-}
-
-
 struct Fixture
 {
 	explicit Fixture(const Physics::PhysicsSettings &settings = {}) : physics{Setup(world, settings)}
@@ -137,9 +129,7 @@ struct Fixture
 
 	static Physics::PhysicsWorld &Setup(Sim::SimWorld &world, const Physics::PhysicsSettings &settings)
 	{
-		Sim::RegisterTypes();
-		world.RegisterComponent<Sim::Transform>();
-		world.RegisterComponent<Sim::InFrame>();
+		PhysicsTests::Prepare(world);
 		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world, settings);
 		physics.DefineShape("floor", Box({20.0f, 0.5f, 20.0f}));
 		physics.DefineShape("plate", Box({2.0f, 0.25f, 2.0f}));
@@ -176,8 +166,7 @@ struct Fixture
 
 	void Run(double seconds)
 	{
-		for (long step = 0; step < std::lround(seconds / kStep); ++step)
-			world.Step();
+		PhysicsTests::Run(world, seconds);
 	}
 
 

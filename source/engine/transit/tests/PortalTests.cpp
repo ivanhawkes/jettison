@@ -1,5 +1,7 @@
 #include <jettison/transit/Portal.h>
 
+#include "Fixture.h"
+
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
@@ -19,36 +21,16 @@
 // Portals as a game of no star system has them: a door from a building's street onto a ferry that
 // moves, and a lift's door from the lobby to the roof of the same building.
 using namespace Jettison;
+using namespace Jettison::TransitTests;
 
 namespace
 {
-constexpr double kStep = 1.0 / 60.0;
-const std::uint64_t kBuilding = Sim::FrameId("Building");
-const std::uint64_t kHarbour = Sim::FrameId("Harbour");
 
-// The ferry's speed along x, from the harbour's origin at the start.
-constexpr double kFerrySpeed = 3.0;
 
 // Metres past a door's frame that an arrival comes out.
 constexpr double kDoorDepth = 0.5;
 const glm::dvec3 kRoof{0.0, 40.0, 0.0};
 const glm::dvec3 kGangway{10.0, 1.0, 0.0};
-
-class Harbour final : public Physics::FrameModel
-{
-  public:
-	bool HasBody(std::string_view body) const override
-	{
-		return body == "ferry";
-	}
-
-
-	Sim::Transform BodyAt(std::string_view /*body*/, double simSeconds) const override
-	{
-		return {{kFerrySpeed * simSeconds, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0}};
-	}
-};
-
 
 struct Fixture
 {
@@ -56,7 +38,7 @@ struct Fixture
 	Physics::PhysicsWorld &physics;
 
 
-	Fixture() : physics{Setup(world)}
+	Fixture() : physics{TransitTests::Setup(world)}
 	{
 		// The building's doors face along x, and the gangway, on the ferry, along z.
 		Transit::Portals::Attach(
@@ -76,43 +58,15 @@ struct Fixture
 	}
 
 
-	static Physics::PhysicsWorld &Setup(Sim::SimWorld &world)
-	{
-		Sim::RegisterTypes();
-		world.RegisterComponent<Sim::Transform>();
-		world.RegisterComponent<Sim::InFrame>();
-		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
-		Physics::ShapeDefinition car;
-		car.halfExtents = {1.0f, 1.2f, 1.0f};
-		physics.DefineShape("car", car);
-		physics.DefineFrame(kHarbour, std::make_unique<Harbour>());
-		return physics;
-	}
-
-
 	entt::entity Car(const glm::dvec3 &at, Physics::BodyKind kind)
 	{
-		entt::registry &registry = world.Registry();
-		const entt::entity car = registry.create();
-		registry.emplace<Sim::Transform>(car, Sim::Transform{at, glm::dquat{1.0, 0.0, 0.0, 0.0}});
-		registry.emplace<Sim::InFrame>(car, kBuilding);
-		Physics::Body body;
-		body.kind = kind;
-		body.shape = "car";
-		body.mass = 800.0f;
-		registry.emplace<Physics::Body>(car, body);
-		registry.emplace<Physics::Velocity>(car);
-		return car;
+		return TransitTests::Car(world.Registry(), kBuilding, at, kind);
 	}
 
 
 	std::vector<Transit::PortalLeft> Left()
 	{
-		std::vector<Transit::PortalLeft> found;
-		for (const Sim::SimEvent &event : world.Events().Take())
-			if (const auto *value = event.event.try_cast<Transit::PortalLeft>())
-				found.push_back(*value);
-		return found;
+		return Sim::EventsOf<Transit::PortalLeft>(world.Events().Take());
 	}
 };
 } // namespace
@@ -227,7 +181,7 @@ TEST_CASE("Portal: two through a lift's door at once come out apart on the roof,
 TEST_CASE("Portal: portals need the game's exits, and one it does not have changes nothing")
 {
 	Sim::SimWorld world{kStep, 7};
-	Physics::PhysicsWorld &physics = Fixture::Setup(world);
+	Physics::PhysicsWorld &physics = TransitTests::Setup(world);
 	CHECK_THROWS_AS(Transit::Portals::Attach(world, physics, {}), std::invalid_argument);
 
 	Fixture fixture;

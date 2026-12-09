@@ -13,11 +13,11 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <unistd.h>
 #include <vector>
 
 #include <jettison/core/File.h>
 #include <jettison/render/Material.h>
+#include <jettison/test/Scratch.h>
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -92,41 +92,24 @@ std::optional<bool> TakesDerivatives(const std::vector<std::byte> &code, std::st
 }
 
 
-struct Scratch
+struct Scratch : Test::Scratch
 {
-	Scratch()
+	Scratch() : Test::Scratch{"program-files"}
 	{
-		std::filesystem::remove_all(root);
-		std::filesystem::create_directories(root / "base" / "shaders");
-		std::filesystem::create_directories(root / "mod" / "shaders");
-		files.AddMount({"base", root / "base", false});
-		files.AddMount({"mod", root / "mod", false});
+		for (const char *mount : {"base", "mod"})
+		{
+			std::filesystem::create_directories(Path(mount) / "shaders");
+			files.AddMount({mount, Path(mount), false});
+		}
 	}
-
-
-	~Scratch()
-	{
-		std::filesystem::remove_all(root);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
 
 
 	void Put(const std::string &mount, const std::string &name, const std::vector<std::uint32_t> &words)
 	{
-		std::ofstream file{root / mount / "shaders" / name, std::ios::binary | std::ios::trunc};
-		file.write(
-		    reinterpret_cast<const char *>(words.data()),
-		    static_cast<std::streamsize>(words.size() * sizeof(std::uint32_t)));
+		Test::Scratch::Put(
+		    std::filesystem::path{mount} / "shaders" / name, std::as_bytes(std::span{words}));
 	}
 
-
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-program-files-" + std::to_string(::getpid()));
 	Vfs::FileSystem files;
 };
 
@@ -171,7 +154,7 @@ TEST_CASE("Program files: a changed file names its program alone, once")
 	scratch.Put("mod", "hull.vert.spv", Module(0));
 	CHECK(programs.TakeChanged().empty());
 	CHECK(programs.TakeChanged().count("hull") == 1);
-	std::filesystem::remove(scratch.root / "mod" / "shaders" / "hull.vert.spv");
+	std::filesystem::remove(scratch.Directory() / "mod" / "shaders" / "hull.vert.spv");
 	CHECK(programs.TakeChanged().empty());
 	CHECK(programs.TakeChanged().count("hull") == 1);
 	CHECK(programs.TakeChanged().empty());
@@ -182,7 +165,10 @@ TEST_CASE("Program files: a descriptor is recorded as read, and given once it ha
 {
 	Scratch scratch;
 	const auto put = [&](const std::string &mount, const std::string &text)
-	{ std::ofstream{scratch.root / mount / "shaders" / "lamp.program.yaml", std::ios::trunc} << text; };
+	{
+		std::ofstream{scratch.Directory() / mount / "shaders" / "lamp.program.yaml", std::ios::trunc}
+		    << text;
+	};
 	put("base", "version: 1\n");
 	ProgramFiles descriptors{scratch.files};
 	CHECK(descriptors.ReadDescriptor("lamp").size() == 11);

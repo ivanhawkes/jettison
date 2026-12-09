@@ -1,6 +1,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/sim/CommandQueue.h>
 #include <jettison/sim/Controller.h>
+#include <jettison/sim/Events.h>
 #include <jettison/sim/SimWorld.h>
 
 #include <jettison/reflect/Reflect.h>
@@ -934,4 +935,28 @@ TEST_CASE("Sim: flight controls fly an entity only from the one at its helm, or 
 	CHECK(Sim::MayFly(registry, unflown, {}));
 	CHECK(Sim::MayFly(registry, flown, {}));
 	CHECK_FALSE(Sim::MayFly(registry, entt::entity{12345}, one));
+}
+
+
+TEST_CASE("Events: the events of one type are picked out of those taken, in their order")
+{
+	struct Docked
+	{
+		int berth;
+	};
+	struct Filled
+	{
+		int units;
+	};
+	Sim::EventQueue queue;
+	queue.Emit(Docked{1});
+	queue.Emit(Filled{40});
+	queue.Emit(Docked{2});
+	const std::vector<Sim::SimEvent> taken = queue.Take();
+	const std::vector<Docked> docked = Sim::EventsOf<Docked>(taken);
+	REQUIRE(docked.size() == 2);
+	CHECK(docked[0].berth == 1);
+	CHECK(docked[1].berth == 2);
+	CHECK(Sim::EventsOf<Filled>(taken).size() == 1);
+	CHECK(Sim::EventsOf<Filled>({}).empty());
 }

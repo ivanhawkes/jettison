@@ -480,6 +480,7 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H14. Test support: `jettison_test_support`, linked by Manifest's suites too [high]** (all audits except m2
  and m3; m2 and m3 cover Manifest's own fixtures)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
 - Where:
   - Scratch-directory classes: 18 (rg), 14 in Jettison and 4 in Manifest. Jettison: vfs (2), host, audio, app,
     core, resource, ui (2), render (2), sim, physics and fuzz. Manifest: FixtureTests.cpp:599,

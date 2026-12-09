@@ -1,16 +1,14 @@
 #pragma once
 
-#include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <span>
 #include <string>
-#include <system_error>
 
 #include <jettison/core/Log.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
 // What the fuzz targets share (docs/build-and-gates.md, "Fuzzing"). Each target is one format's
@@ -49,56 +47,13 @@ inline void Quiet()
 }
 
 // A directory of the process's own, mounted, for a loader that reads through the file system: an
-// input is written into it as the file the loader reads. Removed when the process ends.
-class Scratch
+// input is written into it as the file the loader reads.
+class Scratch : public Test::Scratch
 {
   public:
-	explicit Scratch(const std::string &name)
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-fuzz-" + name + "-" + std::to_string(getpid()))}
+	explicit Scratch(const std::string &name) : Test::Scratch{"fuzz-" + name}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory);
-		m_files.AddMount({"scratch", m_directory, false});
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	// Writes the bytes as the file at the virtual path, replacing what was there.
-	std::filesystem::path Put(const std::string &path, std::span<const std::byte> bytes) const
-	{
-		const std::filesystem::path file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream out{file, std::ios::binary | std::ios::trunc};
-		out.write(
-		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-		return file;
-	}
-
-
-	void Remove(const std::string &path) const
-	{
-		std::error_code error;
-		std::filesystem::remove(m_directory / path, error);
-	}
-
-
-	const std::filesystem::path &Directory() const
-	{
-		return m_directory;
+		m_files.AddMount({"scratch", Directory(), false});
 	}
 
 
@@ -109,7 +64,6 @@ class Scratch
 	}
 
   private:
-	std::filesystem::path m_directory;
 	Vfs::FileSystem m_files;
 };
 } // namespace Jettison::Fuzz

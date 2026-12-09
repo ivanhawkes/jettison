@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <jettison/core/File.h>
+#include <jettison/test/LogCapture.h>
 
 using namespace Jettison::Core;
 
@@ -36,71 +37,23 @@ template <> struct std::formatter<CountsFormats> : std::formatter<int>
 
 namespace
 {
-
-struct Captured
-{
-	Severity severity;
-	std::string category;
-	std::string message;
-	std::string function;
-	unsigned line;
-};
-
-// Registers a callback for the life of the object and keeps what it was given.
-class Capture
-{
-  public:
-	Capture()
-	    : m_id{AddLogCallback(
-	          [this](const LogRecord &record)
-	          {
-		          records.push_back(
-		              Captured{
-		                  record.severity, std::string{record.category}, std::string{record.message},
-		                  record.location.function_name(),
-		                  static_cast<unsigned>(record.location.line())});
-	          })}
-	{
-	}
-
-
-	~Capture()
-	{
-		RemoveLogCallback(m_id);
-	}
-
-
-	Capture(const Capture &) = delete;
-
-
-	Capture &operator=(const Capture &) = delete;
-
-	std::vector<Captured> records;
-
-  private:
-	LogCallbackId m_id;
-};
-
-
 std::filesystem::path TemporaryPath(const std::string &name)
 {
 	return std::filesystem::temp_directory_path() /
 	       ("jettison-core-tests-" + std::to_string(getpid())) / name;
 }
-
-
 } // namespace
 
 
 TEST_CASE("Log: formats its arguments and reports the caller's location")
 {
 	InitLogging(Severity::Trace);
-	const Capture capture;
+	const Jettison::Test::LogCapture capture;
 	const unsigned line = __LINE__ + 1;
 	Log(Severity::Info, kTestLog, "swapchain {}x{}", 640, 480);
 
-	REQUIRE(capture.records.size() == 1);
-	const Captured &record = capture.records.front();
+	REQUIRE(capture.Records().size() == 1);
+	const Jettison::Test::CapturedRecord record = capture.Records().front();
 	CHECK(record.severity == Severity::Info);
 	CHECK(record.category == "test");
 	CHECK(record.message == "swapchain 640x480");
@@ -113,18 +66,18 @@ TEST_CASE("Log: formats its arguments and reports the caller's location")
 TEST_CASE("Log: messages below the minimum are dropped before they are formatted")
 {
 	InitLogging(Severity::Warning);
-	const Capture capture;
+	const Jettison::Test::LogCapture capture;
 	CHECK_FALSE(IsLogEnabled(Severity::Info));
 	CHECK(IsLogEnabled(Severity::Error));
 
 	int formatted = 0;
 	Log(Severity::Info, kTestLog, "{}", CountsFormats{&formatted});
-	CHECK(capture.records.empty());
+	CHECK(capture.Records().empty());
 	CHECK(formatted == 0);
 
 	Log(Severity::Warning, kTestLog, "kept {}", CountsFormats{&formatted});
 	Log(Severity::Fatal, kTestLog, "kept too");
-	CHECK(capture.records.size() == 2);
+	CHECK(capture.Records().size() == 2);
 	CHECK(formatted == 1);
 	ShutdownLogging();
 }
@@ -173,10 +126,10 @@ TEST_CASE("Log: the file sink writes the date, severity, category and source loc
 TEST_CASE("Log: a file that cannot be opened throws, and the sinks before it keep working")
 {
 	InitLogging(Severity::Trace);
-	const Capture capture;
+	const Jettison::Test::LogCapture capture;
 	CHECK_THROWS(InitLogging(Severity::Trace, "/proc/jettison/cannot/exist.log"));
 	Log(Severity::Debug, kTestLog, "still heard");
-	CHECK(capture.records.size() == 1);
+	CHECK(capture.Records().size() == 1);
 	ShutdownLogging();
 }
 
@@ -184,14 +137,14 @@ TEST_CASE("Log: a file that cannot be opened throws, and the sinks before it kee
 TEST_CASE("Log: a file that stops taking writes is dropped and said once, and nothing is thrown")
 {
 	InitLogging(Severity::Trace, "/dev/full");
-	const Capture capture;
+	const Jettison::Test::LogCapture capture;
 	CHECK_NOTHROW(Log(Severity::Error, kTestLog, "the disk is full"));
 	CHECK_NOTHROW(Log(Severity::Error, kTestLog, "and still is"));
-	REQUIRE(capture.records.size() == 3);
-	CHECK(capture.records[0].message == "the disk is full");
-	CHECK(capture.records[1].severity == Severity::Warning);
-	CHECK(capture.records[1].message.starts_with("the log file stopped taking writes: "));
-	CHECK(capture.records[2].message == "and still is");
+	REQUIRE(capture.Records().size() == 3);
+	CHECK(capture.Records()[0].message == "the disk is full");
+	CHECK(capture.Records()[1].severity == Severity::Warning);
+	CHECK(capture.Records()[1].message.starts_with("the log file stopped taking writes: "));
+	CHECK(capture.Records()[2].message == "and still is");
 	CHECK(LogTail().find("the disk is full") != std::string::npos);
 	ShutdownLogging();
 }
@@ -202,9 +155,9 @@ TEST_CASE("Log: a callback that throws costs the others nothing")
 	InitLogging(Severity::Trace);
 	const auto throwing =
 	    AddLogCallback([](const LogRecord &) { throw std::runtime_error{"a callback"}; });
-	const Capture capture;
+	const Jettison::Test::LogCapture capture;
 	CHECK_NOTHROW(Log(Severity::Info, kTestLog, "heard"));
-	CHECK(capture.records.size() == 1);
+	CHECK(capture.Records().size() == 1);
 	RemoveLogCallback(throwing);
 	ShutdownLogging();
 }

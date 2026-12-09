@@ -1,5 +1,7 @@
 #include <jettison/transit/Slot.h>
 
+#include "Fixture.h"
+
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -22,10 +24,10 @@
 // it paid for while others wait, and a toll booth's gated portal, whose barrier sends the car holding
 // it through to the motorway beyond and lets any other that drives into it pass, unsent.
 using namespace Jettison;
+using TransitTests::kStep;
 
 namespace
 {
-constexpr double kStep = 1.0 / 60.0;
 const std::uint64_t kTown = Sim::FrameId("Town");
 
 // Seconds a car pays for, at a bay or a booth.
@@ -173,15 +175,7 @@ struct Fixture
 
 	entt::entity Car(const glm::dvec3 &at)
 	{
-		entt::registry &registry = world.Registry();
-		const entt::entity car = registry.create();
-		registry.emplace<Sim::Transform>(car, Sim::Transform{at, glm::dquat{1.0, 0.0, 0.0, 0.0}});
-		registry.emplace<Sim::InFrame>(car, kTown);
-		Physics::Body body{Physics::BodyKind::Dynamic, "car"};
-		body.mass = 800.0f;
-		registry.emplace<Physics::Body>(car, body);
-		registry.emplace<Physics::Velocity>(car);
-		return car;
+		return TransitTests::Car(world.Registry(), kTown, at, Physics::BodyKind::Dynamic);
 	}
 };
 } // namespace

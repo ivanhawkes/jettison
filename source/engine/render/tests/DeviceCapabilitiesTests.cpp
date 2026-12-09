@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include <jettison/test/Checks.h>
+
 using namespace Jettison::Render;
 
 namespace
@@ -29,13 +31,6 @@ DeviceCapabilities Lavapipe()
 }
 
 
-bool Mentions(const std::vector<std::string> &lines, const std::string &text)
-{
-	for (const std::string &line : lines)
-		if (line.find(text) != std::string::npos)
-			return true;
-	return false;
-}
 } // namespace
 
 
@@ -123,15 +118,17 @@ TEST_CASE("Device capabilities: the log carries the version, the limits and each
 	capabilities.maxMeshOutputPrimitives = 256;
 	const std::vector<std::string> lines =
 	    DescribeCapabilities(capabilities, ChoosePaths(capabilities, {.rayTracing = false}));
-	CHECK(Mentions(lines, "Vulkan 1.4.0"));
-	CHECK(Mentions(lines, "at most 256 vertices and 256 primitives"));
-	CHECK(Mentions(lines, "Path meshlets: on"));
-	CHECK(Mentions(lines, "Path ray tracing: off, turned off"));
-	CHECK(Mentions(lines, "Path mega geometry: off"));
+	CHECK(Jettison::Test::Contains(lines, "Vulkan 1.4.0"));
+	CHECK(Jettison::Test::Contains(lines, "at most 256 vertices and 256 primitives"));
+	CHECK(Jettison::Test::Contains(lines, "Path meshlets: on"));
+	CHECK(Jettison::Test::Contains(lines, "Path ray tracing: off, turned off"));
+	CHECK(Jettison::Test::Contains(lines, "Path mega geometry: off"));
 	CHECK(
-	    Mentions(lines, "Stencil formats: S8_UINT yes, D24_UNORM_S8_UINT yes, D32_SFLOAT_S8_UINT yes"));
-	CHECK(Mentions(lines, "UI stencil: S8_UINT"));
-	CHECK(Mentions(
-	    DescribeCapabilities(capabilities, ChoosePaths(capabilities, {.uiStencil = "d32"})),
-	    "UI stencil: D32_SFLOAT_S8_UINT, forced (--ui-stencil d32)"));
+	    Jettison::Test::Contains(
+	        lines, "Stencil formats: S8_UINT yes, D24_UNORM_S8_UINT yes, D32_SFLOAT_S8_UINT yes"));
+	CHECK(Jettison::Test::Contains(lines, "UI stencil: S8_UINT"));
+	CHECK(
+	    Jettison::Test::Contains(
+	        DescribeCapabilities(capabilities, ChoosePaths(capabilities, {.uiStencil = "d32"})),
+	        "UI stencil: D32_SFLOAT_S8_UINT, forced (--ui-stencil d32)"));
 }

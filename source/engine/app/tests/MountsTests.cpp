@@ -5,10 +5,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <string>
-#include <system_error>
-#include <unistd.h>
 #include <vector>
 
 #include <jettison/audio/EventSounds.h>
@@ -18,6 +15,8 @@
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SaveGame.h>
+#include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -25,47 +24,20 @@ using namespace Jettison;
 
 namespace
 {
-class Scratch
+struct Scratch : Test::Scratch
 {
-  public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-mounts-tests-" + std::to_string(getpid()))}
+	Scratch() : Test::Scratch{"mounts-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory);
 	}
+};
 
 
-	~Scratch()
+// The mounts' warnings and errors while it lives.
+struct Reported : Test::LogCapture
+{
+	Reported() : Test::LogCapture{"mounts", Core::Severity::Warning}
 	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
 	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary} << contents;
-	}
-
-
-	std::filesystem::path Path(const std::string &name) const
-	{
-		return m_directory / name;
-	}
-
-  private:
-	std::filesystem::path m_directory;
 };
 
 
@@ -92,16 +64,10 @@ TEST_CASE("Mounts: the engine's assets, then the user's mods by their identifier
 	// A directory and a pack of one identifier: the directory is the mod.
 	scratch.Put("user/mods/a-pack/defs/goods/ale.yaml", "version: 1\n");
 
-	std::vector<std::string> said;
-	const Core::LogCallbackId listening = Core::AddLogCallback(
-	    [&said](const Core::LogRecord &record)
-	    {
-		    if (record.category == "mounts" && record.severity >= Core::Severity::Warning)
-			    said.emplace_back(record.message);
-	    });
+	const Reported reported;
 	Vfs::FileSystem files;
 	App::MountAssets(files, scratch.Path("assets"), {}, scratch.Path("user"));
-	Core::RemoveLogCallback(listening);
+	const std::vector<std::string> said = reported.Messages();
 
 	CHECK(
 	    NamesOf(files) == std::vector<std::string>{"engine", "mod:a-pack", "mod:b-directory", "user"});
@@ -121,51 +87,6 @@ TEST_CASE("Mounts: the engine's assets, then the user's mods by their identifier
 	App::MountAssets(plain, scratch.Path("assets"), {}, scratch.Path("elsewhere"));
 	CHECK(NamesOf(plain) == std::vector<std::string>{"engine", "user"});
 }
-
-
-namespace
-{
-// The mounts' warnings and errors while it lives.
-class Reported
-{
-  public:
-	Reported()
-	    : m_id{Core::AddLogCallback(
-	          [this](const Core::LogRecord &record)
-	          {
-		          if (record.category == "mounts" && record.severity >= Core::Severity::Warning)
-			          lines.emplace_back(record.message);
-	          })}
-	{
-	}
-
-
-	~Reported()
-	{
-		Core::RemoveLogCallback(m_id);
-	}
-
-
-	Reported(const Reported &) = delete;
-
-
-	Reported &operator=(const Reported &) = delete;
-
-
-	bool Contains(std::string_view text) const
-	{
-		return std::ranges::any_of(
-		    lines, [text](const std::string &line) { return line.find(text) != std::string::npos; });
-	}
-
-	std::vector<std::string> lines;
-
-  private:
-	Core::LogCallbackId m_id;
-};
-
-
-} // namespace
 
 
 TEST_CASE("Mounts: the player's list orders the mods and enables them, and a mod found is added to it")
@@ -192,7 +113,7 @@ TEST_CASE("Mounts: the player's list orders the mods and enables them, and a mod
 	    std::vector<std::string>{"engine", "mod:gamma", "mod:alpha", "mod:delta", "user"});
 	CHECK(mounted == std::vector<Sim::ModVersion>{{"gamma", ""}, {"alpha", "2.1.0"}, {"delta", ""}});
 	CHECK(reported.Contains("The mod gone is in the list and not in"));
-	CHECK(reported.lines.size() == 1);
+	CHECK(reported.Messages().size() == 1);
 
 	// Delta, found and not listed, is added at the end, enabled, and the missing mod keeps its place.
 	App::RegisterModTypes();
@@ -249,7 +170,7 @@ TEST_CASE("Mounts: a mod for a newer engine, or one whose requirement is not bef
 	CHECK(reported.Contains("requires the mod future, which is not mounted before it"));
 	CHECK(reported.Contains("requires the mod zz-later, which is not mounted before it"));
 	CHECK(reported.Contains("misspelt is left out"));
-	CHECK(reported.lines.size() == 4);
+	CHECK(reported.Messages().size() == 4);
 }
 
 
@@ -269,7 +190,7 @@ TEST_CASE("Mounts: a mod requires another by its identifier, in the shell and in
 	CHECK(reported.Contains(
 	    "old-form is left out: it requires 'mod:copper', a mod's mount name; a mod "
 	    "is required by its identifier, 'copper'"));
-	CHECK(reported.lines.size() == 1);
+	CHECK(reported.Messages().size() == 1);
 
 	// The session mounts the same sources by the same names, and checks the requirement again.
 	std::vector<std::string> names;
@@ -297,7 +218,7 @@ TEST_CASE("Mounts: a mod for the client alone mounts, unless it holds world cont
 	(void)App::MountAssets(files, scratch.Path("assets"), {}, scratch.Path("user"));
 	CHECK(NamesOf(files) == std::vector<std::string>{"engine", "mod:paint", "user"});
 	CHECK(reported.Contains("sneaky is left out: it is for the client alone"));
-	CHECK(reported.lines.size() == 1);
+	CHECK(reported.Messages().size() == 1);
 }
 
 

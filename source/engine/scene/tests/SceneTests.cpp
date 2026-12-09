@@ -25,6 +25,7 @@
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "ControlRigFixture.h"
@@ -1424,13 +1425,7 @@ samples:
   - {clip: Walk, at: [1.2]}
   - {clip: Run, at: [3.5]}
 )";
-	std::vector<std::string> errors;
-	const Core::LogCallbackId listening = Core::AddLogCallback(
-	    [&errors](const Core::LogRecord &record)
-	    {
-		    if (record.severity == Core::Severity::Error)
-			    errors.emplace_back(record.message);
-	    });
+	const Jettison::Test::LogCapture errors{{}, Core::Severity::Error};
 	{
 		Jettison::Vfs::FileSystem assets;
 		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
@@ -1468,28 +1463,27 @@ entities:
 		// A blend space and no clip, which is nothing to report.
 		update.Update(registry, 0.1f);
 		CHECK(registry.get<Animation::AnimationPlayerComponent>(blended).phase > 0.0f);
-		CHECK(errors.empty());
+		CHECK(errors.Messages().empty());
 
 		// A player added to a rig already posed at rest.
 		auto &player = registry.emplace<Animation::AnimationPlayerComponent>(late);
 		player.clipName = "Walk";
 		update.Update(registry, 0.1f);
 		CHECK(player.time == doctest::Approx(0.1f));
-		CHECK(errors.empty());
+		CHECK(errors.Messages().empty());
 
 		// A clip the rig lacks is reported as it is set, once, and the next one plays.
 		player.clipName = "Fly";
 		update.Update(registry, 0.1f);
 		update.Update(registry, 0.1f);
-		REQUIRE(errors.size() == 1);
-		CHECK(errors[0].find("plays clip 'Fly'") != std::string::npos);
+		REQUIRE(errors.Messages().size() == 1);
+		CHECK(errors.Messages()[0].find("plays clip 'Fly'") != std::string::npos);
 		player.clipName = "Run";
 		player.time = 0.0f;
 		update.Update(registry, 0.1f);
 		CHECK(player.time == doctest::Approx(0.1f));
-		CHECK(errors.size() == 1);
+		CHECK(errors.Messages().size() == 1);
 	}
-	Core::RemoveLogCallback(listening);
 	std::filesystem::remove_all(root);
 }
 

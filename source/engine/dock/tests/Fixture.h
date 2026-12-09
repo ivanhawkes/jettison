@@ -150,11 +150,7 @@ struct Fixture
 
 	template <typename T> std::vector<T> Events() const
 	{
-		std::vector<T> found;
-		for (const Sim::SimEvent &event : events)
-			if (const T *value = event.event.try_cast<T>())
-				found.push_back(*value);
-		return found;
+		return Sim::EventsOf<T>(events);
 	}
 
 	const Dock::Berth &BerthOf(entt::entity berth) const

@@ -1,5 +1,7 @@
 #include <jettison/physics/Character.h>
 
+#include "Fixture.h"
+
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/Controller.h>
@@ -24,6 +26,7 @@
 // The character controller (docs/physics.md, "Characters"): a capsule walked up steps, stopped by a
 // steep slope, carried on a turning deck, and saved and loaded mid-walk.
 using namespace Jettison;
+using namespace Jettison::PhysicsTests;
 using Physics::Body;
 using Physics::BodyKind;
 using Physics::Character;
@@ -33,11 +36,9 @@ using Physics::GroundState;
 
 namespace
 {
-constexpr double kStep = 1.0 / 60.0;
 const std::uint64_t kRoom = Sim::FrameId("Room");
 const std::uint64_t kDeckFrame = Sim::FrameId("Deck");
 const std::uint64_t kSledFrame = Sim::FrameId("Sled");
-const glm::dvec3 kGravity{0.0, -9.81, 0.0};
 
 // The deck's body crosses its frame along x as it turns about its up.
 constexpr double kDeckSpeed = 3.0;
@@ -119,15 +120,6 @@ class Sled final : public Physics::FrameModel
 };
 
 
-Physics::ShapeDefinition Box(glm::vec3 halfExtents)
-{
-	Physics::ShapeDefinition shape;
-	shape.kind = Physics::ShapeKind::Box;
-	shape.halfExtents = halfExtents;
-	return shape;
-}
-
-
 struct Fixture
 {
 	explicit Fixture(bool characters = true) : physics{Setup(world, characters)}
@@ -137,9 +129,7 @@ struct Fixture
 
 	static Physics::PhysicsWorld &Setup(Sim::SimWorld &world, bool characters)
 	{
-		Sim::RegisterTypes();
-		world.RegisterComponent<Sim::Transform>();
-		world.RegisterComponent<Sim::InFrame>();
+		PhysicsTests::Prepare(world);
 		Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
 		if (characters)
 			physics.AttachCharacters(world);
@@ -235,8 +225,7 @@ struct Fixture
 
 	void Run(double seconds)
 	{
-		for (long step = 0; step < std::lround(seconds / kStep); ++step)
-			world.Step();
+		PhysicsTests::Run(world, seconds);
 	}
 
 

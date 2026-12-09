@@ -32,6 +32,7 @@
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/geometry/Thickness.h>
+#include <jettison/test/LogCapture.h>
 
 using namespace Jettison;
 
@@ -924,19 +925,16 @@ TEST_CASE(
     "A colour outside [0, 1] is kept exactly as float, and a weight outside it is clamped, with a "
     "warning")
 {
-	std::vector<std::string> warnings;
-	const Core::LogCallbackId callback = Core::AddLogCallback(
-	    [&](const Core::LogRecord &record)
-	    {
-		    if (record.severity == Core::Severity::Warning)
-			    warnings.emplace_back(record.message);
-	    });
+	const Test::LogCapture capture{{}, Core::Severity::Warning};
 	const auto file = Cook(
 	    MakeTriangle(
 	        {{1.5f, -0.25f, 0.5f, 1.0f}, {0.0f, 1.0f, 2.0f, 1.0f}, {0.25f, 0.5f, 0.75f, 1.0f}},
 	        {{1.25f, 0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}}),
 	    "triangle.glb");
-	Core::RemoveLogCallback(callback);
+	std::vector<std::string> warnings;
+	for (const Test::CapturedRecord &record : capture.Records())
+		if (record.severity == Core::Severity::Warning)
+			warnings.push_back(record.message);
 	const auto &asset = file->Asset();
 	const auto &primitive = asset.meshes[0].primitives[0];
 

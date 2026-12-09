@@ -7,59 +7,26 @@
 #include <cstdint>
 #include <fcntl.h>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
 #include <jettison/core/File.h>
+#include <jettison/test/Scratch.h>
 
 using Jettison::Vfs::FileSystem;
 
 namespace
 {
-class Scratch
+struct Scratch : Jettison::Test::Scratch
 {
-  public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-vfs-tests-" + std::to_string(getpid()))}
+	Scratch() : Jettison::Test::Scratch{"vfs-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory / "base");
-		std::filesystem::create_directories(m_directory / "mod");
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary} << contents;
-	}
-
-
-	std::filesystem::path Path(const std::string &name) const
-	{
-		return m_directory / name;
+		std::filesystem::create_directories(Path("base"));
+		std::filesystem::create_directories(Path("mod"));
 	}
 
 
@@ -71,9 +38,6 @@ class Scratch
 		fileSystem.AddMount({"user", Path("user"), true});
 		return fileSystem;
 	}
-
-  private:
-	std::filesystem::path m_directory;
 };
 
 

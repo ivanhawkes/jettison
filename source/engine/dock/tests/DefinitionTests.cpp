@@ -3,6 +3,7 @@
 #include <jettison/dock/Definitions.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/test/Checks.h>
 
 #include <doctest/doctest.h>
 
@@ -31,29 +32,15 @@ Dock::PlatformLayout Slab()
 
 std::string Refusal(const Dock::PlatformLayout &layout)
 {
-	try
-	{
-		Dock::CheckLayout("slab", layout, DockTests::SampleClasses());
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		return error.what();
-	}
-	return {};
+	return Test::Refusal<Serialise::FormatError>(
+	    [&] { Dock::CheckLayout("slab", layout, DockTests::SampleClasses()); });
 }
 
 
 std::string Refusal(const Dock::VehicleDefinition &vehicle)
 {
-	try
-	{
-		Dock::CheckVehicle("hull", vehicle, DockTests::SampleClasses());
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		return error.what();
-	}
-	return {};
+	return Test::Refusal<Serialise::FormatError>(
+	    [&] { Dock::CheckVehicle("hull", vehicle, DockTests::SampleClasses()); });
 }
 } // namespace
 

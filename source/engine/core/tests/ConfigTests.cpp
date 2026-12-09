@@ -4,56 +4,21 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
+
+#include <jettison/test/Scratch.h>
 
 using namespace Jettison::Core;
 
 namespace
 {
 // A directory of its own per test run, removed when the fixture goes.
-class Scratch
+struct Scratch : Jettison::Test::Scratch
 {
-  public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-config-tests-" + std::to_string(getpid()))}
+	Scratch() : Jettison::Test::Scratch{"config-tests"}
 	{
-		std::filesystem::create_directories(m_directory);
 	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	std::filesystem::path Write(const std::string &name, const std::string &contents) const
-	{
-		const auto path = m_directory / name;
-		std::ofstream{path} << contents;
-		return path;
-	}
-
-
-	std::filesystem::path Path(const std::string &name) const
-	{
-		return m_directory / name;
-	}
-
-  private:
-	std::filesystem::path m_directory;
 };
 
 
@@ -117,7 +82,7 @@ TEST_CASE("Config: keys are dotted segments, and none is both a value and a map"
 TEST_CASE("Config: a nested YAML file loads as dotted keys")
 {
 	const Scratch scratch;
-	const auto path = scratch.Write(
+	const auto path = scratch.Put(
 	    "settings.yaml",
 	    "render:\n  vsync: false\n  window:\n    width: 1280\naudio:\n  music: 0.25\n");
 	Config config;
@@ -133,7 +98,7 @@ TEST_CASE("Config: a missing or empty file is an empty layer")
 	const Scratch scratch;
 	Config config;
 	config.LoadLayer(ConfigLayer::User, scratch.Path("missing.yaml"));
-	config.LoadLayer(ConfigLayer::User, scratch.Write("empty.yaml", ""));
+	config.LoadLayer(ConfigLayer::User, scratch.Put("empty.yaml", ""));
 	CHECK_FALSE(config.GetString("render.vsync").has_value());
 }
 
@@ -146,7 +111,7 @@ TEST_CASE("Config: a malformed file throws naming the path, and leaves the layer
 
 	const auto check = [&](const std::string &name, const std::string &contents)
 	{
-		const auto path = scratch.Write(name, contents);
+		const auto path = scratch.Put(name, contents);
 		try
 		{
 			config.LoadLayer(ConfigLayer::User, path);

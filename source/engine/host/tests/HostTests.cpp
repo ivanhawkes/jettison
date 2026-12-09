@@ -5,15 +5,12 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <system_error>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -21,6 +18,7 @@
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -28,47 +26,11 @@ using namespace Jettison;
 
 namespace
 {
-class Scratch
+struct Scratch : Test::Scratch
 {
-  public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-host-tests-" + std::to_string(getpid()))}
+	Scratch() : Test::Scratch{"host-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory);
 	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary} << contents;
-	}
-
-
-	std::filesystem::path Path(const std::string &name) const
-	{
-		return m_directory / name;
-	}
-
-  private:
-	std::filesystem::path m_directory;
 };
 
 

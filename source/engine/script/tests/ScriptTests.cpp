@@ -10,6 +10,7 @@
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Mount.h>
 
@@ -42,43 +43,11 @@ Vfs::FileSystem Modules()
 }
 
 // The script category's messages while it lives.
-class Said
+struct Said : Test::LogCapture
 {
-  public:
-	Said()
-	    : m_id{Core::AddLogCallback(
-	          [this](const Core::LogRecord &record)
-	          {
-		          if (record.category == "script")
-			          m_lines.emplace_back(record.message);
-	          })}
+	Said() : Test::LogCapture{"script"}
 	{
 	}
-
-
-	~Said()
-	{
-		Core::RemoveLogCallback(m_id);
-	}
-
-
-	Said(const Said &) = delete;
-
-
-	Said &operator=(const Said &) = delete;
-
-
-	bool Contains(std::string_view text) const
-	{
-		for (const std::string &line : m_lines)
-			if (line.find(text) != std::string::npos)
-				return true;
-		return false;
-	}
-
-  private:
-	Core::LogCallbackId m_id;
-	std::vector<std::string> m_lines;
 };
 
 

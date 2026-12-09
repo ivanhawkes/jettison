@@ -3,6 +3,7 @@
 #include <entt/entt.hpp>
 
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -54,4 +55,15 @@ class EventQueue
 	std::uint64_t m_step{0};
 	std::vector<SimEvent> m_events;
 };
+
+// The events of one type among those given, in their order, as presentation picks out the ones it
+// handles from what it took.
+template <typename T> std::vector<T> EventsOf(std::span<const SimEvent> events)
+{
+	std::vector<T> found;
+	for (const SimEvent &event : events)
+		if (const T *value = event.event.try_cast<T>())
+			found.push_back(*value);
+	return found;
+}
 } // namespace Jettison::Sim

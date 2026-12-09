@@ -21,6 +21,7 @@
 #include <jettison/core/Assert.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/test/Checks.h>
 
 namespace
 {
@@ -90,12 +91,6 @@ template <typename Crash> Crashed CrashInChild(const std::string &name, Crash cr
 }
 
 
-bool Has(const std::string &text, const std::string &part)
-{
-	return text.find(part) != std::string::npos;
-}
-
-
 bool Symbolised()
 {
 	return std::system("command -v addr2line >/dev/null 2>&1") == 0;
@@ -123,31 +118,33 @@ TEST_CASE("Crash: a fault writes a report of the signal, the frames and the log'
 	REQUIRE(crashed.reports == 1);
 	const std::string &report = crashed.report;
 	INFO("The report:\n", report, "\nstderr:\n", crashed.stderrText);
-	CHECK(Has(report, "Fatal signal SIGSEGV (11), an address that is not mapped, at 0x0\n"));
-	CHECK(Has(report, ", the main thread, of process "));
-	CHECK(Has(report, "\nBuild the platform suite 1.2.3\n"));
-	CHECK(Has(report, "\nCommand "));
-	CHECK(Has(report, "jettison_platform_tests"));
+	CHECK(
+	    Jettison::Test::Contains(
+	        report, "Fatal signal SIGSEGV (11), an address that is not mapped, at 0x0\n"));
+	CHECK(Jettison::Test::Contains(report, ", the main thread, of process "));
+	CHECK(Jettison::Test::Contains(report, "\nBuild the platform suite 1.2.3\n"));
+	CHECK(Jettison::Test::Contains(report, "\nCommand "));
+	CHECK(Jettison::Test::Contains(report, "jettison_platform_tests"));
 
 	// Frame 0 is the instruction that faulted, in this executable.
-	CHECK(Has(report, "\n  #00 0x"));
-	CHECK(Has(report, "/jettison_platform_tests+0x"));
+	CHECK(Jettison::Test::Contains(report, "\n  #00 0x"));
+	CHECK(Jettison::Test::Contains(report, "/jettison_platform_tests+0x"));
 	if (Symbolised())
 	{
-		CHECK(Has(report, "Frames, named by "));
-		CHECK(Has(report, "WriteThroughNull() at "));
-		CHECK(Has(report, "CrashTests.cpp:"));
+		CHECK(Jettison::Test::Contains(report, "Frames, named by "));
+		CHECK(Jettison::Test::Contains(report, "WriteThroughNull() at "));
+		CHECK(Jettison::Test::Contains(report, "CrashTests.cpp:"));
 	}
-	CHECK(Has(report, "The log's tail:\n["));
-	CHECK(Has(report, "[info] [test] the line before the fault (CrashTests.cpp:"));
+	CHECK(Jettison::Test::Contains(report, "The log's tail:\n["));
+	CHECK(Jettison::Test::Contains(report, "[info] [test] the line before the fault (CrashTests.cpp:"));
 
 	// stderr has the head and the frames, and where the report is, not the tail.
-	CHECK(Has(crashed.stderrText, "Fatal signal SIGSEGV (11)"));
-	CHECK(Has(crashed.stderrText, "/jettison_platform_tests+0x"));
-	CHECK(Has(crashed.stderrText, "The crash report is "));
+	CHECK(Jettison::Test::Contains(crashed.stderrText, "Fatal signal SIGSEGV (11)"));
+	CHECK(Jettison::Test::Contains(crashed.stderrText, "/jettison_platform_tests+0x"));
+	CHECK(Jettison::Test::Contains(crashed.stderrText, "The crash report is "));
 	CHECK(report.find("The log's tail") < report.find("Frames, as module+offset"));
-	CHECK(!Has(crashed.stderrText, "The log's tail"));
-	CHECK(!Has(crashed.stderrText, "the line before the fault (CrashTests.cpp:"));
+	CHECK(!Jettison::Test::Contains(crashed.stderrText, "The log's tail"));
+	CHECK(!Jettison::Test::Contains(crashed.stderrText, "the line before the fault (CrashTests.cpp:"));
 }
 
 
@@ -178,9 +175,11 @@ TEST_CASE("Crash: a stack too damaged to walk still leaves the signal and the lo
 	INFO("The report:\n", crashed.report);
 	CHECK(crashed.signal == SIGSEGV);
 	REQUIRE(crashed.reports == 1);
-	CHECK(Has(crashed.report, "Fatal signal SIGSEGV (11)"));
-	CHECK(Has(crashed.report, "\nInstruction 0x"));
-	CHECK(Has(crashed.report, "[info] [test] the line before the smash (CrashTests.cpp:"));
+	CHECK(Jettison::Test::Contains(crashed.report, "Fatal signal SIGSEGV (11)"));
+	CHECK(Jettison::Test::Contains(crashed.report, "\nInstruction 0x"));
+	CHECK(
+	    Jettison::Test::Contains(
+	        crashed.report, "[info] [test] the line before the smash (CrashTests.cpp:"));
 }
 #endif
 
@@ -203,7 +202,7 @@ TEST_CASE("Crash: a mapped file cut short does not cost the report its frames")
 	INFO("The report:\n", crashed.report);
 	CHECK(crashed.signal == SIGSEGV);
 	REQUIRE(crashed.reports == 1);
-	CHECK(Has(crashed.report, "/jettison_platform_tests+0x"));
+	CHECK(Jettison::Test::Contains(crashed.report, "/jettison_platform_tests+0x"));
 }
 
 
@@ -225,8 +224,8 @@ TEST_CASE("Crash: another thread's stack overflowing is reported when it holds a
 	INFO("The report:\n", crashed.report);
 	CHECK(crashed.signal == SIGSEGV);
 	REQUIRE(crashed.reports == 1);
-	CHECK(Has(crashed.report, "Fatal signal SIGSEGV (11)"));
-	CHECK(!Has(crashed.report, ", the main thread"));
+	CHECK(Jettison::Test::Contains(crashed.report, "Fatal signal SIGSEGV (11)"));
+	CHECK(!Jettison::Test::Contains(crashed.report, ", the main thread"));
 }
 
 
@@ -237,7 +236,7 @@ TEST_CASE("Crash: the report lists each module of its frames with its build ID")
 		return;
 	REQUIRE(crashed.reports == 1);
 	INFO("The report:\n", crashed.report);
-	CHECK(Has(crashed.report, "\nModules:\n  "));
+	CHECK(Jettison::Test::Contains(crashed.report, "\nModules:\n  "));
 
 	// The engine's executables are linked with a SHA-1 build ID: 40 hex digits.
 	const std::size_t at = crashed.report.find("/jettison_platform_tests build-id ");
@@ -256,11 +255,11 @@ TEST_CASE("Crash: a failed assertion's abort is reported, with the assertion in 
 		return;
 	CHECK(crashed.signal == SIGABRT);
 	REQUIRE(crashed.reports == 1);
-	CHECK(Has(crashed.report, "Fatal signal SIGABRT (6), sent by a process\n"));
-	CHECK(!Has(crashed.report, ", at 0x"));
-	CHECK(Has(crashed.report, "[fatal] [assert] Assertion failed: 1 + 1 == 3"));
+	CHECK(Jettison::Test::Contains(crashed.report, "Fatal signal SIGABRT (6), sent by a process\n"));
+	CHECK(!Jettison::Test::Contains(crashed.report, ", at 0x"));
+	CHECK(Jettison::Test::Contains(crashed.report, "[fatal] [assert] Assertion failed: 1 + 1 == 3"));
 	if (Symbolised())
-		CHECK(Has(crashed.report, "Jettison::Core::AssertionFailed("));
+		CHECK(Jettison::Test::Contains(crashed.report, "Jettison::Core::AssertionFailed("));
 }
 
 
@@ -277,8 +276,10 @@ TEST_CASE("Crash: an exception that goes uncaught is logged, then reported as an
 		return;
 	CHECK(crashed.signal == SIGABRT);
 	REQUIRE(crashed.reports == 1);
-	CHECK(Has(
-	    crashed.report, "[fatal] [crash] An exception went uncaught: the drive is not where it was"));
+	CHECK(
+	    Jettison::Test::Contains(
+	        crashed.report,
+	        "[fatal] [crash] An exception went uncaught: the drive is not where it was"));
 }
 
 

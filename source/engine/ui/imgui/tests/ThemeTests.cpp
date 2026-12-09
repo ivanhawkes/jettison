@@ -4,6 +4,7 @@
 
 #include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/test/HeadlessImGui.h>
 
 #include <doctest/doctest.h>
 
@@ -29,47 +30,6 @@ using Reflect::Attribute;
 
 namespace
 {
-// ImGui with no renderer, as ViewTests runs it: a context, a display size and a built font atlas.
-// The context is the fixture's own, and destroyed by pointer: ImGui::DestroyContext(nullptr)
-// destroys whichever context is *current*, so a case with two fixtures and a context reused at the
-// same address (measured, the general allocator hands the same block back) would destroy one
-// context twice and leave the other running, crashing in ImGui::Shutdown. Every fixture that owns a
-// context owns it by pointer.
-class HeadlessImGui
-{
-  public:
-	HeadlessImGui() : m_context{ImGui::CreateContext()}
-	{
-		// CreateContext hands the previous context back as the current one, so a case with two
-		// fixtures has to say whose frame this is.
-		ImGui::SetCurrentContext(m_context);
-		ImGuiIO &io = ImGui::GetIO();
-		io.DisplaySize = {1280.0f, 720.0f};
-		io.DeltaTime = 1.0f / 60.0f;
-		io.IniFilename = nullptr;
-	}
-
-
-	~HeadlessImGui()
-	{
-		ImGuiContext *outer = ImGui::GetCurrentContext();
-		ImGui::SetCurrentContext(m_context);
-		ImGui::DestroyContext(m_context);
-		if (outer != m_context)
-			ImGui::SetCurrentContext(outer);
-	}
-
-
-	HeadlessImGui(const HeadlessImGui &) = delete;
-
-
-	HeadlessImGui &operator=(const HeadlessImGui &) = delete;
-
-  private:
-	ImGuiContext *m_context{nullptr};
-};
-
-
 // sRGB's decoding, as the UI's fragment stage does it (colour.glsl's SrgbToLinear), and its encoding,
 // as an sRGB attachment does it, so the path a colour takes to the frame is modelled stage by stage.
 float DecodeSrgb(float encoded)
@@ -176,7 +136,7 @@ TEST_CASE("Theme: the palette goes to ImGui as written, and every hex lands on t
 	// four varieties give the 22 roles. Decoded before the packing, as the style was until
 	// 2026-11-28, 55 of them landed off by up to four steps, all at the dark end (#1e1e2e as
 	// #1c1c2e, docs/history/devtools-theme.md, F5).
-	HeadlessImGui imgui;
+	Jettison::Test::HeadlessImGui imgui;
 	int stored = 0;
 	int encoded = 0;
 	int channels = 0;
@@ -218,7 +178,7 @@ TEST_CASE("Theme: the palette goes to ImGui as written, and every hex lands on t
 
 TEST_CASE("Theme: the style names every colour a dev tools window draws with")
 {
-	HeadlessImGui imgui;
+	Jettison::Test::HeadlessImGui imgui;
 	ImGuiStyle dark;
 	ImGui::StyleColorsDark(&dark);
 	ApplyTheme(ThemeSettings{});
@@ -249,7 +209,7 @@ TEST_CASE("Theme: the style names every colour a dev tools window draws with")
 
 TEST_CASE("Theme: the metrics are the design's spacing scale, and scale with its root size")
 {
-	HeadlessImGui imgui;
+	Jettison::Test::HeadlessImGui imgui;
 	ApplyTheme(ThemeSettings{});
 	ImGuiStyle &style = ImGui::GetStyle();
 	CHECK(style.FontSizeBase == 16.0f);      // text-base
@@ -290,7 +250,7 @@ TEST_CASE("Theme: the metrics are the design's spacing scale, and scale with its
 TEST_CASE("Theme: a console change is applied once, and a new context is never skipped")
 {
 	{
-		HeadlessImGui imgui;
+		Jettison::Test::HeadlessImGui imgui;
 		ThemeSettings settings;
 		CHECK(ApplyThemeIfChanged(settings)); // this context has no theme yet
 		CHECK_FALSE(ApplyThemeIfChanged(settings));
@@ -305,7 +265,7 @@ TEST_CASE("Theme: a console change is applied once, and a new context is never s
 
 	// A run that tears its renderer down and builds another: the new context has no style, and
 	// the remembered settings must not be taken as applied to it.
-	HeadlessImGui fresh;
+	Jettison::Test::HeadlessImGui fresh;
 	CHECK(ApplyThemeIfChanged(ThemeSettings{})); // the stock style is padding 8, not 12
 	CHECK(ImGui::GetStyle().WindowPadding.x == 12.0f);
 	CHECK_FALSE(ApplyThemeIfChanged(ThemeSettings{}));
@@ -316,7 +276,7 @@ TEST_CASE("Theme: a console change is applied once, and a new context is never s
 	// recreated contexts at the same address each began at padding 8 and rounding 0.
 	ImGuiContext *themedAddress = nullptr;
 	{
-		HeadlessImGui themed;
+		Jettison::Test::HeadlessImGui themed;
 		themedAddress = ImGui::GetCurrentContext();
 		ApplyThemeIfChanged(ThemeSettings{}); // a context made now: the style is what matters
 		CHECK(ImGui::GetStyle().WindowPadding.x == 12.0f);
@@ -324,7 +284,7 @@ TEST_CASE("Theme: a console change is applied once, and a new context is never s
 		CHECK(ImGui::GetStyle().WindowBorderSize == 1.0f); // the hairline
 		CHECK_FALSE(ApplyThemeIfChanged(ThemeSettings{})); // and this context says it is themed
 	}
-	HeadlessImGui recreated;
+	Jettison::Test::HeadlessImGui recreated;
 	MESSAGE(
 	    "the recreated context reuses the themed one's address: "
 	    << (ImGui::GetCurrentContext() == themedAddress));
@@ -382,7 +342,7 @@ TEST_CASE("Theme: a console line has a colour for every kind and every severity"
 
 	// ColourOf reads the palette the style was built from, so a view cannot drift from the style.
 	{
-		HeadlessImGui imgui;
+		Jettison::Test::HeadlessImGui imgui;
 		ThemeSettings settings;
 		settings.palette = Palette::Frappe;
 		ApplyTheme(settings);
@@ -396,7 +356,7 @@ TEST_CASE("Theme: a scale typed into the console cannot drive a metric outside w
 	// The bytes are declared before the context, so they outlive it, as FontFaces.h requires.
 	std::vector<std::byte> scalable = ReadFace("Roboto-Medium.ttf");
 	REQUIRE(scalable.size() > 100);
-	HeadlessImGui imgui;
+	Jettison::Test::HeadlessImGui imgui;
 	ImGuiIO &io = ImGui::GetIO();
 
 	// A face that rasterises at any size, as the app's do, because the frame below is drawn at the
@@ -456,7 +416,7 @@ TEST_CASE(
 	// The bytes are declared before the context, so they outlive it, as FontFaces.h requires.
 	std::vector<std::byte> hack = ReadFace("Hack-Regular.ttf");
 	std::vector<std::byte> roboto = ReadFace("Roboto-Medium.ttf");
-	HeadlessImGui imgui;
+	Jettison::Test::HeadlessImGui imgui;
 	ImGuiIO &io = ImGui::GetIO();
 	REQUIRE(hack.size() > 100); // ImGui's own heuristic for a font file
 	REQUIRE(roboto.size() > 100);
@@ -499,7 +459,7 @@ TEST_CASE(
 	CHECK(ImGui::GetDrawData()->CmdListsCount > 0);
 
 	// How a run with no fonts draws, and every other test: no mono face, so the current face.
-	HeadlessImGui none;
+	Jettison::Test::HeadlessImGui none;
 	CHECK(MonoFont() == nullptr);
 }
 

@@ -5,17 +5,16 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -84,49 +83,18 @@ void RegisterTypes()
 	(void)registered;
 }
 
-// The engine's fonts below a base and a mod mount of the case's own,
-// removed when it goes.
-class Scratch
+// The engine's fonts below a base and a mod mount of the case's own, removed when it goes.
+class Scratch : public Test::Scratch
 {
   public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-ui-tests-" + std::to_string(getpid()))}
+	Scratch() : Test::Scratch{"ui-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory / "base");
-		std::filesystem::create_directories(m_directory / "mod");
 		m_files.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
-		m_files.AddMount({"base", m_directory / "base", false});
-		m_files.AddMount({"mod", m_directory / "mod", false});
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary | std::ios::trunc} << contents;
-	}
-
-
-	void Remove(const std::string &path) const
-	{
-		std::filesystem::remove(m_directory / path);
+		for (const char *mount : {"base", "mod"})
+		{
+			std::filesystem::create_directories(Path(mount));
+			m_files.AddMount({mount, Path(mount), false});
+		}
 	}
 
 
@@ -136,7 +104,6 @@ class Scratch
 	}
 
   private:
-	std::filesystem::path m_directory;
 	Vfs::FileSystem m_files;
 };
 

@@ -5,6 +5,8 @@
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/test/Checks.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
@@ -16,11 +18,9 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -74,47 +74,16 @@ ShapeDefinition Pods(bool keel)
 
 std::string Refusal(const ShapeDefinition &shape)
 {
-	try
-	{
-		(void)Physics::WriteCollisionFile(shape, "collision/odd.collision");
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		return error.what();
-	}
-	return {};
+	return Test::Refusal<Serialise::FormatError>(
+	    [&] { (void)Physics::WriteCollisionFile(shape, "collision/odd.collision"); });
 }
 
 
-struct Scratch
+struct Scratch : Test::Scratch
 {
-	const std::filesystem::path directory = std::filesystem::temp_directory_path() /
-	                                        ("jettison-physics-collision-" + std::to_string(getpid()));
-
-
-	Scratch()
+	Scratch() : Test::Scratch{"physics-collision"}
 	{
-		std::filesystem::remove_all(directory);
-		std::filesystem::create_directories(directory / "collision");
-	}
-
-
-	~Scratch()
-	{
-		std::filesystem::remove_all(directory);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::vector<std::byte> &bytes) const
-	{
-		std::ofstream{directory / path, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		std::filesystem::create_directories(Path("collision"));
 	}
 };
 } // namespace
@@ -214,7 +183,7 @@ TEST_CASE("Physics: a body collides as the collision file it is read from, where
 	const Scratch scratch;
 	scratch.Put("collision/pods.collision", Physics::WriteCollisionFile(Pods(true), "pods"));
 	Vfs::FileSystem files;
-	files.AddMount({"base", scratch.directory, false});
+	files.AddMount({"base", scratch.Directory(), false});
 
 	Sim::RegisterTypes();
 	Sim::SimWorld world{1.0 / 60.0, 1};

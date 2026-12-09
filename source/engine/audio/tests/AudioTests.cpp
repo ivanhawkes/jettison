@@ -9,6 +9,8 @@
 #include <jettison/scene/Components.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
+#include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -16,7 +18,6 @@
 
 #include <doctest/doctest.h>
 
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -25,7 +26,6 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <limits>
 #include <map>
 #include <optional>
@@ -49,45 +49,13 @@ constexpr const char *kDocked = "effects/docked.wav";
 constexpr const char *kMusic = "music/drift.flac";
 
 // The test content's sounds, and a scratch mount over them for definitions a test writes.
-class Scratch
+class Scratch : public Test::Scratch
 {
   public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-audio-tests-" + std::to_string(getpid()))}
+	Scratch() : Test::Scratch{"audio-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory);
 		m_files.AddMount({"sounds", std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio", false});
-		m_files.AddMount({"scratch", m_directory, false});
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary | std::ios::trunc} << contents;
-	}
-
-
-	std::filesystem::path Path(const std::string &path) const
-	{
-		return m_directory / path;
+		m_files.AddMount({"scratch", Directory(), false});
 	}
 
 
@@ -97,7 +65,6 @@ class Scratch
 	}
 
   private:
-	std::filesystem::path m_directory;
 	Vfs::FileSystem m_files;
 };
 
@@ -783,26 +750,20 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	    "no-format.wav",
 	    wave("data"s + le32(static_cast<std::uint32_t>(samples)) + std::string(samples, '\0')));
 
-	std::vector<std::string> said;
-	const Core::LogCallbackId listening = Core::AddLogCallback(
-	    [&said](const Core::LogRecord &record)
-	    {
-		    if (record.category == "audio")
-			    said.emplace_back(record.message);
-	    });
+	Test::LogCapture capture{"audio"};
 	AudioSystem audio(scratch.Files(), NoDevice());
 	for (const auto &[path, problem] : refused)
 	{
 		CAPTURE(path);
-		said.clear();
+		capture.Clear();
 		CHECK(audio.PlayFlat(path, Bus::Ui) == Audio::SourceHandle{});
 		const std::string refusal = std::format("'{}' is refused: {}", path, problem);
+		const std::vector<std::string> said = capture.Messages();
 		CHECK_MESSAGE(std::ranges::find(said, refusal) != said.end(), refusal);
 	}
 	const std::uint64_t before = scratch.Files().BytesRead();
 	CHECK(audio.PlayFlat("no-format.wav", Bus::Ui) == Audio::SourceHandle{});
 	CHECK(scratch.Files().BytesRead() - before < samples);
-	Core::RemoveLogCallback(listening);
 	CHECK(audio.Counters().failed == refused.size() + 1);
 }
 
@@ -839,15 +800,12 @@ TEST_CASE("Audio: music whose file changes as it streams ends there, the failed 
 
 	// Cut short as it plays, it plays no further than the read-ahead it holds.
 	std::vector<std::string> said;
-	const Core::LogCallbackId listening = Core::AddLogCallback(
-	    [&said](const Core::LogRecord &record)
-	    {
-		    if (record.category == "audio")
-			    said.emplace_back(record.message);
-	    });
-	scratch.Put("changing.flac", whole.substr(0, whole.size() / 2));
-	MixPeaks(audio, 34.0);
-	Core::RemoveLogCallback(listening);
+	{
+		const Test::LogCapture capture{"audio"};
+		scratch.Put("changing.flac", whole.substr(0, whole.size() / 2));
+		MixPeaks(audio, 34.0);
+		said = capture.Messages();
+	}
 	CHECK_FALSE(audio.IsPlaying(music));
 	const std::string failed = "'changing.flac' cannot be read: 'changing.flac' changed as it was read";
 	CHECK(std::ranges::find(said, failed) != said.end());

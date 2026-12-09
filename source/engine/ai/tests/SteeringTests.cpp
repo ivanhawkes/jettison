@@ -299,11 +299,7 @@ struct Fixture
 
 	template <typename T> std::vector<T> Events()
 	{
-		std::vector<T> found;
-		for (const Sim::SimEvent &event : world.Events().Take())
-			if (const T *value = event.event.try_cast<T>())
-				found.push_back(*value);
-		return found;
+		return Sim::EventsOf<T>(world.Events().Take());
 	}
 };
 

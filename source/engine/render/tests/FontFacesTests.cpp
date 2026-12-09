@@ -15,47 +15,12 @@
 #include "vulkan/imgui/FontFaces.h"
 #include "vulkan/imgui/ImGuiRenderer.h" // kFontSize, the size the theme's spacing is set against
 
+#include <jettison/test/HeadlessImGui.h>
+
 using namespace Jettison;
 
 namespace
 {
-class HeadlessImGui
-{
-  public:
-	HeadlessImGui() : m_context{ImGui::CreateContext()}
-	{
-		// Owned, made current, and destroyed by pointer: ImGui's DestroyContext(nullptr) takes the
-		// *current* context, and CreateContext hands the previous one back as current, so two
-		// fixtures in one case, with the general allocator handing the same address back (measured),
-		// would destroy one context twice.
-		ImGui::SetCurrentContext(m_context);
-		ImGuiIO &io = ImGui::GetIO();
-		io.DisplaySize = {640.0f, 360.0f};
-		io.DeltaTime = 1.0f / 60.0f;
-		io.IniFilename = nullptr;
-	}
-
-
-	~HeadlessImGui()
-	{
-		ImGuiContext *outer = ImGui::GetCurrentContext();
-		ImGui::SetCurrentContext(m_context);
-		ImGui::DestroyContext(m_context);
-		if (outer != m_context)
-			ImGui::SetCurrentContext(outer);
-	}
-
-
-	HeadlessImGui(const HeadlessImGui &) = delete;
-
-
-	HeadlessImGui &operator=(const HeadlessImGui &) = delete;
-
-  private:
-	ImGuiContext *m_context{nullptr};
-};
-
-
 Vfs::FileSystem AssetFonts()
 {
 	Vfs::FileSystem files;
@@ -68,7 +33,7 @@ Vfs::FileSystem AssetFonts()
 TEST_CASE("Fonts: the faces the dev tools draw with are named, and the UI face is the drawn one")
 {
 	const Vfs::FileSystem assets = AssetFonts();
-	const HeadlessImGui imgui;
+	const Jettison::Test::HeadlessImGui imgui;
 	ImGuiIO &io = ImGui::GetIO();
 
 	const Render::DevToolFaces faces =
@@ -110,7 +75,7 @@ TEST_CASE("Fonts: the faces the dev tools draw with are named, and the UI face i
 
 TEST_CASE("Fonts: a pack with no faces leaves the loader with none, and ImGui's own default draws")
 {
-	const HeadlessImGui imgui;
+	const Jettison::Test::HeadlessImGui imgui;
 	ImGuiIO &io = ImGui::GetIO();
 
 	// An assets tree with no fonts in it, on a scratch mount: the loader is asked for faces, gets

@@ -207,6 +207,8 @@ if(JETTISON_PRESENTATION)
 	add_subdirectory("${PROJECT_SOURCE_DIR}/assets" "${JETTISON_ASSET_BINARY_DIR}")
 endif()
 
+# Before the engine: its modules' suites link it.
+add_subdirectory("test/support")
 add_subdirectory("engine")
 
 add_subdirectory("tools/pack")

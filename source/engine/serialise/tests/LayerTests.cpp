@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include <jettison/test/Checks.h>
+
 using namespace Jettison::Serialise;
 
 // Named, not anonymous: EnTT identifies a type by its name, and the migration tests have a Cargo
@@ -112,16 +114,10 @@ Market Layered(std::initializer_list<std::string_view> patches)
 
 std::string Refusal(std::string_view patch)
 {
-	try
-	{
-		(void)Layered({patch});
-	}
-	catch (const FormatError &error)
-	{
-		return error.what();
-	}
-	FAIL("the patch was read: " << patch);
-	return {};
+	const std::string refusal = Jettison::Test::Refusal<FormatError>([&] { (void)Layered({patch}); });
+	if (refusal.empty())
+		FAIL("the patch was read: " << patch);
+	return refusal;
 }
 } // namespace
 

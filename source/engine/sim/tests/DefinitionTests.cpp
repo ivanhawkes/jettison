@@ -10,11 +10,11 @@
 #include <yaml-cpp/yaml.h>
 
 #include <jettison/core/Log.h>
+#include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 
 #include <filesystem>
-#include <fstream>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 using namespace Jettison;
@@ -60,42 +60,16 @@ void RegisterTypes()
 }
 
 // A base and two mods' mounts of their own per test case, removed when the fixture goes.
-class Scratch
+class Scratch : public Test::Scratch
 {
   public:
-	Scratch()
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-definition-tests-" + std::to_string(getpid()))}
+	Scratch() : Test::Scratch{"definition-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory / "base");
-		std::filesystem::create_directories(m_directory / "mod");
-		std::filesystem::create_directories(m_directory / "later");
-		m_fileSystem.AddMount({"base", m_directory / "base", false});
-		m_fileSystem.AddMount({"mod", m_directory / "mod", false});
-		m_fileSystem.AddMount({"later", m_directory / "later", false});
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary | std::ios::trunc} << contents;
+		for (const char *mount : {"base", "mod", "later"})
+		{
+			std::filesystem::create_directories(Path(mount));
+			m_fileSystem.AddMount({mount, Path(mount), false});
+		}
 	}
 
 
@@ -105,7 +79,6 @@ class Scratch
 	}
 
   private:
-	std::filesystem::path m_directory;
 	Vfs::FileSystem m_fileSystem;
 };
 
@@ -247,16 +220,10 @@ TEST_CASE("Definitions: a mod's patch changes the fields it names, and every mod
 	scratch.Put("mod/defs/ships/racer.yaml", "version: 1\ndisplayName: Racer\nmass: 3000\n");
 	scratch.Put("mod/defs/ships/racer.patch.yaml", "version: 1\nmass: ~\nrole: Fighter\n");
 
-	std::vector<std::string> said;
-	const Core::LogCallbackId listening = Core::AddLogCallback(
-	    [&said](const Core::LogRecord &record)
-	    {
-		    if (record.category == "definitions")
-			    said.emplace_back(record.message);
-	    });
+	const Test::LogCapture capture{"definitions"};
 	Sim::DefinitionRegistry registry{scratch.Files()};
 	registry.Load<ShipClass>("defs/ships", {1});
-	Core::RemoveLogCallback(listening);
+	const std::vector<std::string> said = capture.Messages();
 
 	CHECK(
 	    registry.Names<ShipClass>() ==
@@ -285,16 +252,10 @@ TEST_CASE("Definitions: a whole file replaces the patches below it")
 	PutBase(scratch);
 	scratch.Put("mod/defs/ships/hauler.patch.yaml", "version: 1\ncargo: 1000\n");
 	scratch.Put("later/defs/ships/hauler.yaml", "version: 1\ndisplayName: Replaced\n");
-	std::vector<std::string> said;
-	const Core::LogCallbackId listening = Core::AddLogCallback(
-	    [&said](const Core::LogRecord &record)
-	    {
-		    if (record.category == "definitions")
-			    said.emplace_back(record.message);
-	    });
+	const Test::LogCapture capture{"definitions"};
 	Sim::DefinitionRegistry registry{scratch.Files()};
 	registry.Load<ShipClass>("defs/ships", {1});
-	Core::RemoveLogCallback(listening);
+	const std::vector<std::string> said = capture.Messages();
 	CHECK(said == std::vector<std::string>{"defs/ships/hauler: replaced by 'later'"});
 	CHECK(registry.Find<ShipClass>("hauler")->displayName == "Replaced");
 	CHECK(registry.Find<ShipClass>("hauler")->cargo == 0);

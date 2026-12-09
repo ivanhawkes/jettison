@@ -1,5 +1,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 
+#include "Fixture.h"
+
 #include <jettison/reflect/Reflect.h>
 #include <jettison/sim/Snapshot.h>
 
@@ -25,6 +27,7 @@ using Physics::BodyKind;
 using Physics::ShapeDefinition;
 using Physics::ShapeKind;
 using Physics::Velocity;
+using PhysicsTests::kStep;
 using Reflect::Attribute;
 
 namespace
@@ -105,7 +108,6 @@ void RegisterTypes()
 	(void)registered;
 }
 
-constexpr double kStep = 1.0 / 60.0;
 constexpr std::uint64_t kSeed = 0x0b0d1e5;
 constexpr std::uint64_t kSteps = 300;
 const std::uint64_t kHalcyon = Sim::FrameId("Halcyon");

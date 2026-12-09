@@ -18,6 +18,7 @@
 #include <jettison/scene/Components.h>
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/test/Checks.h>
 #include <jettison/vfs/FileSystem.h>
 
 using namespace Jettison;
@@ -58,15 +59,8 @@ tags:
 
 std::string Refusal(const std::string &text)
 {
-	try
-	{
-		(void)ReadSequence(text, "cinematics/test.sequence.yaml");
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		return error.what();
-	}
-	return {};
+	return Test::Refusal<Serialise::FormatError>(
+	    [&] { (void)ReadSequence(text, "cinematics/test.sequence.yaml"); });
 }
 
 

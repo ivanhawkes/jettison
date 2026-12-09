@@ -1,6 +1,7 @@
 #include <jettison/ui/StringTable.h>
 
 #include <jettison/reflect/Reflect.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -11,7 +12,6 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -22,42 +22,18 @@ using Ui::StringTable;
 namespace
 {
 // A base mount and a mod's over it, of the case's own; with fonts, the shipped assets below them.
-class Scratch
+class Scratch : public Test::Scratch
 {
   public:
-	explicit Scratch(bool fonts = false)
-	    : m_directory{
-	          std::filesystem::temp_directory_path() /
-	          ("jettison-strings-tests-" + std::to_string(getpid()))}
+	explicit Scratch(bool fonts = false) : Test::Scratch{"strings-tests"}
 	{
-		std::filesystem::remove_all(m_directory);
-		std::filesystem::create_directories(m_directory / "base");
-		std::filesystem::create_directories(m_directory / "mod");
 		if (fonts)
 			m_files.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
-		m_files.AddMount({"base", m_directory / "base", false});
-		m_files.AddMount({"mod", m_directory / "mod", false});
-	}
-
-
-	~Scratch()
-	{
-		std::error_code error;
-		std::filesystem::remove_all(m_directory, error);
-	}
-
-
-	Scratch(const Scratch &) = delete;
-
-
-	Scratch &operator=(const Scratch &) = delete;
-
-
-	void Put(const std::string &path, const std::string &contents) const
-	{
-		const auto file = m_directory / path;
-		std::filesystem::create_directories(file.parent_path());
-		std::ofstream{file, std::ios::binary | std::ios::trunc} << contents;
+		for (const char *mount : {"base", "mod"})
+		{
+			std::filesystem::create_directories(Path(mount));
+			m_files.AddMount({mount, Path(mount), false});
+		}
 	}
 
 
@@ -67,7 +43,6 @@ class Scratch
 	}
 
   private:
-	std::filesystem::path m_directory;
 	Vfs::FileSystem m_files;
 };
 

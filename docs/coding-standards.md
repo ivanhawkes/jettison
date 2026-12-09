@@ -400,6 +400,10 @@ hold.
 ## Testing
 
 - Every module has a doctest suite; work is not done until its suite covers its exit criterion.
+- What suites share comes from `Jettison::TestSupport` (`source/test/support`), which Manifest's suites
+  link too: a scratch directory of the run's own, the log's records captured, a call's refusal, a
+  text check and an ImGui context with no renderer. What a module's own suites share is a
+  `tests/Fixture.h` of its own (dock, physics, transit).
 - Serialisation has round-trip tests. Simulation has replay tests of the state hash
   ([simulation code](#simulation-code)).
 - GPU paths are covered by the headless [smoke test](glossary.md#smoke-test), judged on

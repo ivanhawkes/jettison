@@ -43,6 +43,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
+#include <jettison/test/Checks.h>
 
 using namespace Jettison;
 namespace fs = std::filesystem;
@@ -332,13 +333,6 @@ int FirstRed(const std::vector<std::byte> &ktx2)
 }
 
 
-bool Mentions(const std::vector<std::string> &messages, const std::string &text)
-{
-	return std::ranges::any_of(
-	    messages, [&](const std::string &message) { return message.find(text) != std::string::npos; });
-}
-
-
 // Whether the condition holds within a bound far past any cook of the fixture, the sanitised build's
 // included.
 template <typename Condition> bool Eventually(Condition condition)
@@ -462,21 +456,21 @@ TEST_CASE(
 	WriteText(fixture.source / "models" / "terrain.gltf.yaml", "version: 1\nlod:\n  reduction: 1.5\n");
 	Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 1);
-	CHECK(Mentions(report.refusals, "models/terrain.gltf.yaml"));
+	CHECK(Test::Contains(report.refusals, "models/terrain.gltf.yaml"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 
 	WriteText(
 	    fixture.source / "models" / "terrain.gltf.yaml",
 	    "version: 1\nmeshlets:\n  maxTriangles: 512\n");
 	report = fixture.Run();
-	CHECK(Mentions(report.refusals, "maxTriangles of 4 to 256"));
+	CHECK(Test::Contains(report.refusals, "maxTriangles of 4 to 256"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.meshlets"));
 
 	WriteText(fixture.source / "cook.yaml", "version: 1\nlod:\n  maxLevelz: 2\n");
 	report = fixture.Run();
 	CHECK(report.refusals.size() == 2);
-	CHECK(Mentions(report.refusals, "cook.yaml"));
-	CHECK(Mentions(report.refusals, "maxLevelz"));
+	CHECK(Test::Contains(report.refusals, "cook.yaml"));
+	CHECK(Test::Contains(report.refusals, "maxLevelz"));
 }
 
 
@@ -562,8 +556,8 @@ TEST_CASE("A source whose name breaks the rule, or a glTF the cook cannot read, 
 	WriteText(fixture.source / "models" / "broken.gltf", "not a model");
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 2);
-	CHECK(Mentions(report.refusals, "textures/Panel_Two.png"));
-	CHECK(Mentions(report.refusals, "models/broken.gltf"));
+	CHECK(Test::Contains(report.refusals, "textures/Panel_Two.png"));
+	CHECK(Test::Contains(report.refusals, "models/broken.gltf"));
 	CHECK(!fs::exists(fixture.output / "textures" / "Panel_Two.ktx2"));
 	CHECK(fs::exists(fixture.output / "models" / "terrain.glb"));
 }
@@ -582,9 +576,9 @@ TEST_CASE("Two sources with one output are refused, a file a model references be
 	WriteText(fixture.source / "collision" / "terrain.collision", "not the model's");
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 3);
-	CHECK(Mentions(report.refusals, "textures/panel-color.png"));
-	CHECK(Mentions(report.refusals, "textures/panel-color.jpg"));
-	CHECK(Mentions(report.refusals, "collision/terrain.collision: it and another source"));
+	CHECK(Test::Contains(report.refusals, "textures/panel-color.png"));
+	CHECK(Test::Contains(report.refusals, "textures/panel-color.jpg"));
+	CHECK(Test::Contains(report.refusals, "collision/terrain.collision: it and another source"));
 	CHECK(fixture.Model()->Asset().images.size() == 2);
 	CHECK(!fs::exists(fixture.output / "models" / "textures" / "terrain-color.ktx2"));
 	CHECK_NOTHROW(
@@ -604,8 +598,8 @@ TEST_CASE("A link in the source is followed within the tree, and one that leads 
 	fs::create_directory_symlink(fixture.root / "outside", fixture.source / "elsewhere");
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 2);
-	CHECK(Mentions(report.refusals, "notes/secret.txt: it is a symbolic link"));
-	CHECK(Mentions(report.refusals, "elsewhere: it is a symbolic link"));
+	CHECK(Test::Contains(report.refusals, "notes/secret.txt: it is a symbolic link"));
+	CHECK(Test::Contains(report.refusals, "elsewhere: it is a symbolic link"));
 	CHECK(ReadText(fixture.output / "notes" / "linked.txt") == "Not cooked, copied.\n");
 	CHECK(!fs::exists(fixture.output / "notes" / "secret.txt"));
 	CHECK(!fs::exists(fixture.output / "elsewhere"));
@@ -621,10 +615,11 @@ TEST_CASE("A model's image linked out of the tree is refused, on its first cook 
 	fs::remove(image);
 	fs::create_symlink(fixture.root / "outside" / "terrain-color.png", image);
 	const Cook::CookReport report = fixture.Run();
-	CHECK(Mentions(
-	    report.refusals,
-	    "models/terrain.gltf: it references 'textures/terrain-color.png', which is not"));
-	CHECK(Mentions(report.refusals, "models/textures/terrain-color.png: it is a symbolic link"));
+	CHECK(
+	    Test::Contains(
+	        report.refusals,
+	        "models/terrain.gltf: it references 'textures/terrain-color.png', which is not"));
+	CHECK(Test::Contains(report.refusals, "models/textures/terrain-color.png: it is a symbolic link"));
 
 	const Fixture fresh{"image-link-fresh"};
 	fs::remove(fresh.source / "models" / "textures" / "terrain-color.png");
@@ -632,7 +627,7 @@ TEST_CASE("A model's image linked out of the tree is refused, on its first cook 
 	fs::create_symlink(
 	    fresh.root / "outside" / "terrain-color.png",
 	    fresh.source / "models" / "textures" / "terrain-color.png");
-	CHECK(Mentions(fresh.Run().refusals, "models/terrain.gltf: it references"));
+	CHECK(Test::Contains(fresh.Run().refusals, "models/terrain.gltf: it references"));
 	CHECK(!fs::exists(fresh.output / "models" / "terrain.glb"));
 }
 
@@ -652,7 +647,8 @@ TEST_CASE("The output root may be a link, and the cook writes and deletes throug
 	WriteText(fixture.source / "notes" / "read-me.txt", "Changed.\n");
 	Cook::CookReport report = Cook::CookTree(fixture.source, output);
 	CHECK(
-	    Mentions(report.refusals, "notes/read-me.txt: its output notes/read-me.txt would be written"));
+	    Test::Contains(
+	        report.refusals, "notes/read-me.txt: its output notes/read-me.txt would be written"));
 	CHECK(ReadText(fixture.root / "aside" / "read-me.txt") == "Not cooked, copied.\n");
 
 	// Nor deleted through it once its source has gone, and the next run tries again.
@@ -660,7 +656,9 @@ TEST_CASE("The output root may be a link, and the cook writes and deletes throug
 	for (int run = 0; run < 2; ++run)
 	{
 		report = Cook::CookTree(fixture.source, output);
-		CHECK(Mentions(report.refusals, "notes/read-me.txt: not deleted, since notes in the output"));
+		CHECK(
+		    Test::Contains(
+		        report.refusals, "notes/read-me.txt: not deleted, since notes in the output"));
 		CHECK(fs::exists(fixture.root / "aside" / "read-me.txt"));
 	}
 }
@@ -709,7 +707,7 @@ TEST_CASE("A library material a refused model binds keeps its last cooked file, 
 	    "version: 1\nprogram: mesh\nvertexColor: wear\n");
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.size() == 1);
-	CHECK(Mentions(report.refusals, "the colour set 'wear'"));
+	CHECK(Test::Contains(report.refusals, "the colour set 'wear'"));
 	CHECK(ReadText(cooked) == before);
 
 	// Once the model takes it again, the material is cooked as it is now.
@@ -726,7 +724,7 @@ TEST_CASE("A font keeps its upstream name and is copied, though its directory fo
 	WriteText(fixture.source / "Fonts" / "inter.otf", "a font");
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 1);
-	CHECK(Mentions(report.refusals, "Fonts/inter.otf"));
+	CHECK(Test::Contains(report.refusals, "Fonts/inter.otf"));
 	CHECK(
 	    Core::ReadFile(fixture.output / "fonts" / "Roboto-Medium.ttf") ==
 	    Core::ReadFile(fixture.source / "fonts" / "Roboto-Medium.ttf"));
@@ -833,7 +831,7 @@ TEST_CASE("A model's image whose sides are not multiples of 4 is refused, naming
 	WritePng(fixture.source / "textures" / "odd-color.png", 0, 6);
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 1);
-	CHECK(Mentions(report.refusals, "models/terrain.gltf image 0: it is 6 by 6"));
+	CHECK(Test::Contains(report.refusals, "models/terrain.gltf image 0: it is 6 by 6"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 
 	// A loose image is no model's, so KHR_texture_basisu's rule is not its.
@@ -880,10 +878,11 @@ TEST_CASE("A model's KTX 2 image is kept only as KHR_texture_basisu allows, and 
 	const std::string baseColour = kPanelPbr;
 	const std::string normal = R"("normalTexture":{"index":0})";
 	EditModel(fixture, baseColour, normal);
-	CHECK(Mentions(
-	    fixture.Run().refusals,
-	    "models/terrain.gltf image 0: KHR_texture_basisu needs a data image in a model to have its "
-	    "colour primaries unspecified"));
+	CHECK(
+	    Test::Contains(
+	        fixture.Run().refusals,
+	        "models/terrain.gltf image 0: KHR_texture_basisu needs a data image in a model to have its "
+	        "colour primaries unspecified"));
 
 	// Plain RGBA8, uncompressed (tile.gltf's plain.ktx2), which was kept and named as Basis Universal.
 	EditModel(fixture, normal, baseColour);
@@ -908,10 +907,11 @@ TEST_CASE("A model's KTX 2 image is kept only as KHR_texture_basisu allows, and 
 	ktxTexture2_Destroy(pTexture);
 	const std::unique_ptr<ktx_uint8_t, decltype(&std::free)> pOwned{pBytes, &std::free};
 	Write(image, pOwned.get(), size);
-	CHECK(Mentions(
-	    fixture.Run().refusals,
-	    "models/terrain.gltf image 0: KHR_texture_basisu needs an image in a model to be Basis "
-	    "Universal"));
+	CHECK(
+	    Test::Contains(
+	        fixture.Run().refusals,
+	        "models/terrain.gltf image 0: KHR_texture_basisu needs an image in a model to be Basis "
+	        "Universal"));
 }
 
 
@@ -924,8 +924,10 @@ TEST_CASE("A model's reference with a hidden part is refused, naming it, as the 
 	EditModel(fixture, R"("uri":"terrain.bin")", R"("uri":".data/terrain.bin")");
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 1);
-	CHECK(Mentions(
-	    report.refusals, "models/terrain.gltf: it references '.data/terrain.bin', which is hidden"));
+	CHECK(
+	    Test::Contains(
+	        report.refusals,
+	        "models/terrain.gltf: it references '.data/terrain.bin', which is hidden"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 }
 
@@ -989,8 +991,8 @@ TEST_CASE(
 	{
 		const Cook::CookReport report = fixture.Run();
 		REQUIRE(report.refusals.size() == 1);
-		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
-		CHECK(Mentions(report.refusals, "models/terrain.gltf.yaml"));
+		CHECK(Test::Contains(report.refusals, "models/terrain.gltf"));
+		CHECK(Test::Contains(report.refusals, "models/terrain.gltf.yaml"));
 		return report.refusals.front();
 	};
 
@@ -1084,10 +1086,11 @@ TEST_CASE(
 	EditModel(fixture, R"("name":"panel")", R"("name":"hull")");
 	Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.size() == 1);
-	CHECK(Mentions(
-	    report.refusals,
-	    "models/terrain.gltf: material 'hull' has no library material: no hull.material.yaml under "
-	    "materials/"));
+	CHECK(
+	    Test::Contains(
+	        report.refusals,
+	        "models/terrain.gltf: material 'hull' has no library material: no hull.material.yaml under "
+	        "materials/"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 
 	// Found twice, in two directories of the library; and, once one goes, cooked.
@@ -1095,16 +1098,18 @@ TEST_CASE(
 	WriteText(fixture.source / "materials" / "ships" / "hull.material.yaml", "version: 1\n");
 	report = fixture.Run();
 	REQUIRE(report.refusals.size() == 1);
-	CHECK(Mentions(
-	    report.refusals, "models/terrain.gltf: material 'hull' is found more than once in the library: "
-	                     "materials/hull.material.yaml, materials/ships/hull.material.yaml"));
+	CHECK(
+	    Test::Contains(
+	        report.refusals,
+	        "models/terrain.gltf: material 'hull' is found more than once in the library: "
+	        "materials/hull.material.yaml, materials/ships/hull.material.yaml"));
 	fs::remove(fixture.source / "materials" / "ships" / "hull.material.yaml");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/hull.material.yaml");
 
 	// A material with no name binds none.
 	EditModel(fixture, R"("name":"hull",)", "");
-	CHECK(Mentions(fixture.Run().refusals, "models/terrain.gltf: material 0 has no name"));
+	CHECK(Test::Contains(fixture.Run().refusals, "models/terrain.gltf: material 0 has no name"));
 }
 
 
@@ -1118,8 +1123,8 @@ TEST_CASE(
 	{
 		const Cook::CookReport report = fixture.Run();
 		REQUIRE(report.refusals.size() == 1);
-		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
-		CHECK(Mentions(report.refusals, "materials/panel.material.yaml"));
+		CHECK(Test::Contains(report.refusals, "models/terrain.gltf"));
+		CHECK(Test::Contains(report.refusals, "materials/panel.material.yaml"));
 		return report.refusals.front();
 	};
 	WriteText(
@@ -1169,7 +1174,7 @@ TEST_CASE("A loose image's map word sets its colour space, and one whose name ha
 	WritePng(fixture.source / "textures" / "panel-mask-b.png", 0);
 	const Cook::CookReport report = fixture.Run();
 	CHECK(report.refusals.size() == 1);
-	CHECK(Mentions(report.refusals, "textures/panel.png: its name ends in no map word"));
+	CHECK(Test::Contains(report.refusals, "textures/panel.png: its name ends in no map word"));
 	CHECK(!fs::exists(fixture.output / "textures" / "panel.ktx2"));
 	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-detail-color.ktx2")) == 0);
 	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-mask-b.ktx2")) == 0);
@@ -1195,9 +1200,10 @@ TEST_CASE("A model that uses a material extension the library does not take is r
 	    fixture, R"({"asset":{"version":"2.0"},)",
 	    R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_materials_iridescence"],)");
 	const Cook::CookReport report = fixture.Run();
-	CHECK(Mentions(
-	    report.refusals,
-	    "models/terrain.gltf: it uses the material extension KHR_materials_iridescence"));
+	CHECK(
+	    Test::Contains(
+	        report.refusals,
+	        "models/terrain.gltf: it uses the material extension KHR_materials_iridescence"));
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 }
 
@@ -1365,8 +1371,8 @@ TEST_CASE("A glTF material's factor outside what glTF allows is refused, naming 
 		UseEveryExtension(fixture);
 		EditModel(fixture, broken.from, broken.to);
 		const Cook::CookReport report = fixture.Run();
-		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
-		CHECK(Mentions(report.refusals, broken.field));
+		CHECK(Test::Contains(report.refusals, "models/terrain.gltf"));
+		CHECK(Test::Contains(report.refusals, broken.field));
 	}
 
 	// The attenuation distance left out is infinity, glTF's default, which stands.
@@ -1433,8 +1439,8 @@ TEST_CASE(
 		WriteText(refused.source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
 		EditModel(refused, material, subsurface(broken));
 		const Cook::CookReport report = refused.Run();
-		CHECK(Mentions(report.refusals, "models/terrain.gltf"));
-		CHECK(Mentions(report.refusals, "glTF material 0's extras give a subsurface"));
+		CHECK(Test::Contains(report.refusals, "models/terrain.gltf"));
+		CHECK(Test::Contains(report.refusals, "glTF material 0's extras give a subsurface"));
 	}
 }
 
@@ -1652,7 +1658,8 @@ TEST_CASE(
 	// A source cannot take that path: its name breaks the rule.
 	WriteText(fixture.source / "models" / "terrain--panel.trim.material.yaml", loose);
 	CHECK(
-	    Mentions(fixture.Run().refusals, "models/terrain--panel.trim.material.yaml: its name breaks"));
+	    Test::Contains(
+	        fixture.Run().refusals, "models/terrain--panel.trim.material.yaml: its name breaks"));
 	fs::remove(fixture.source / "models" / "terrain--panel.trim.material.yaml");
 
 	// A second material of the same name shares the path when it gives the same values, and the model
@@ -1665,7 +1672,7 @@ TEST_CASE(
 	EditModel(
 	    fixture, second,
 	    R"(,{"name":"panel.trim","pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":0.5}}])");
-	CHECK(Mentions(fixture.Run().refusals, "two materials named 'panel.trim'"));
+	CHECK(Test::Contains(fixture.Run().refusals, "two materials named 'panel.trim'"));
 }
 
 
@@ -1708,7 +1715,8 @@ TEST_CASE(
 	    fixture, R"("sheenColorTexture":{"index":4})",
 	    R"("sheenColorTexture":{"index":4,"texCoord":1})");
 	CHECK(
-	    Mentions(fixture.Run().refusals, "reads texture coordinate set 1 for its sheenColor texture"));
+	    Test::Contains(
+	        fixture.Run().refusals, "reads texture coordinate set 1 for its sheenColor texture"));
 
 	EditModel(fixture, R"("TEXCOORD_0":1)", R"("TEXCOORD_0":1,"TEXCOORD_1":1)");
 	WriteText(fixture.source / "models" / "terrain.gltf.yaml", "version: 1\nuvSets: [unique, trim]\n");
@@ -1735,7 +1743,7 @@ TEST_CASE(
 	EditModel(
 	    fixture, R"({"uri":"textures/trim-normal.png"})",
 	    R"({"uri":"data:image/png;base64,)" + encoded + R"("})");
-	CHECK(Mentions(fixture.Run().refusals, "which its library material cannot name"));
+	CHECK(Test::Contains(fixture.Run().refusals, "which its library material cannot name"));
 }
 
 
@@ -2315,42 +2323,47 @@ TEST_CASE(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: talk\n    tracks:\n"
 	    "      - {control: CTRL_expressions.wink, times: [0], values: [1]}\n");
-	CHECK(Mentions(fixture.Run().refusals, "keys CTRL_expressions.wink, a control neither DNA has"));
+	CHECK(
+	    Test::Contains(
+	        fixture.Run().refusals, "keys CTRL_expressions.wink, a control neither DNA has"));
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: talk\n    tracks:\n"
 	    "      - {control: CTRL_expressions.jawOpen, times: [1, 0], values: [0, 1]}\n");
-	CHECK(Mentions(fixture.Run().refusals, "not negative and rising"));
+	CHECK(Test::Contains(fixture.Run().refusals, "not negative and rising"));
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - tracks: []\n");
-	CHECK(Mentions(fixture.Run().refusals, "its clips are not each a name and a list of tracks"));
+	CHECK(Test::Contains(fixture.Run().refusals, "its clips are not each a name and a list of tracks"));
 
 	// A clip with no track is refused, alone and beside a clip with one.
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: empty\n    tracks: []\n");
-	CHECK(Mentions(fixture.Run().refusals, "its clips have empty, which keys no control"));
+	CHECK(Test::Contains(fixture.Run().refusals, "its clips have empty, which keys no control"));
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nclips:\n  - name: talk\n    tracks:\n"
 	    "      - {control: CTRL_expressions.jawOpen, times: [0, 1], values: [0, 1]}\n"
 	    "  - name: empty\n    tracks: []\n");
-	CHECK(Mentions(fixture.Run().refusals, "its clips have empty, which keys no control"));
+	CHECK(Test::Contains(fixture.Run().refusals, "its clips have empty, which keys no control"));
 
 	// Wrinkle regions for a mesh neither DNA has, or named for a map neither has, are refused.
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  tail: ['']\n");
-	CHECK(Mentions(fixture.Run().refusals, "wrinkle regions for tail, a mesh neither DNA has"));
+	CHECK(Test::Contains(fixture.Run().refusals, "wrinkle regions for tail, a mesh neither DNA has"));
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  head: [head_cm1_color]\n");
-	CHECK(Mentions(fixture.Run().refusals, "head_cm1_color of head is no animated map either DNA has"));
+	CHECK(
+	    Test::Contains(
+	        fixture.Run().refusals, "head_cm1_color of head is no animated map either DNA has"));
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nwrinkleRegions:\n  head: x\n");
-	CHECK(Mentions(fixture.Run().refusals, "wrinkleRegions are not a map of mesh names to lists"));
+	CHECK(
+	    Test::Contains(fixture.Run().refusals, "wrinkleRegions are not a map of mesh names to lists"));
 }
 
 
@@ -2479,8 +2492,8 @@ TEST_CASE(
 	const fs::path person = fixture.source / "models" / "person";
 	WriteMetaHuman(person, "", [](dna::BinaryStreamWriter &writer) { WriteTwistRigInputs(writer, 3); });
 	const Cook::CookReport report = fixture.Run();
-	CHECK(Mentions(report.refusals, "person-head.dna"));
-	CHECK(Mentions(report.refusals, "twist 0's inputs are not a quaternion"));
+	CHECK(Test::Contains(report.refusals, "person-head.dna"));
+	CHECK(Test::Contains(report.refusals, "twist 0's inputs are not a quaternion"));
 }
 
 
@@ -2489,14 +2502,14 @@ TEST_CASE("A MetaHuman's source that names what its DNA lacks, or reads nothing,
 	const Fixture fixture{"metahuman-refused"};
 	const fs::path person = fixture.source / "models" / "person";
 	WriteMetaHuman(person, "materials:\n  tail: panel\n");
-	CHECK(Mentions(fixture.Run().refusals, "it binds panel to tail, a mesh neither DNA has"));
+	CHECK(Test::Contains(fixture.Run().refusals, "it binds panel to tail, a mesh neither DNA has"));
 	WriteText(
 	    person / "person.metahuman.yaml", "body: person-body.dna\nhead: person-head.dna\nhair: x\n");
-	CHECK(Mentions(fixture.Run().refusals, "it has a key hair"));
+	CHECK(Test::Contains(fixture.Run().refusals, "it has a key hair"));
 	WriteText(person / "person.metahuman.yaml", "body: person-body.dna\nhead: absent.dna\n");
-	CHECK(Mentions(fixture.Run().refusals, "absent.dna does not read"));
+	CHECK(Test::Contains(fixture.Run().refusals, "absent.dna does not read"));
 	WriteText(person / "person.metahuman.yaml", "body: person-body.dna\nhead: ../person-head.dna\n");
-	CHECK(Mentions(fixture.Run().refusals, "which is not a file beside it or below it"));
+	CHECK(Test::Contains(fixture.Run().refusals, "which is not a file beside it or below it"));
 }
 
 
@@ -2605,43 +2618,48 @@ TEST_CASE("A MetaHuman's model whose names depart from its DNA is refused, namin
 
 	// A joint renamed is missing under its name and extra under the new one.
 	auto refused = refusals({{"\"j2\"", "\"j2x\""}});
-	CHECK(Mentions(refused, where));
-	CHECK(Mentions(refused, "its skins lack joint j2, which a DNA lists"));
-	CHECK(Mentions(refused, "its skins have joint j2x, which neither DNA names"));
+	CHECK(Test::Contains(refused, where));
+	CHECK(Test::Contains(refused, "its skins lack joint j2, which a DNA lists"));
+	CHECK(Test::Contains(refused, "its skins have joint j2x, which neither DNA names"));
 
 	// A shape renamed, and a control a DNA lacks.
 	refused = refusals({{"\"jaw_open\"", "\"jaw_openx\""}});
-	CHECK(Mentions(refused, "mesh head_lod0_mesh lacks shape jaw_open, a channel of its DNA's mesh"));
-	CHECK(Mentions(refused, "mesh head_lod0_mesh has shape jaw_openx, which is none of its DNA's"));
+	CHECK(
+	    Test::Contains(
+	        refused, "mesh head_lod0_mesh lacks shape jaw_open, a channel of its DNA's mesh"));
+	CHECK(
+	    Test::Contains(refused, "mesh head_lod0_mesh has shape jaw_openx, which is none of its DNA's"));
 	refused = refusals({{"ctrl.CTRL_expressions.jawOpen", "ctrl.CTRL_expressions.wink"}});
-	CHECK(Mentions(refused, "mesh head_lod0_mesh has shape ctrl.CTRL_expressions.wink"));
+	CHECK(Test::Contains(refused, "mesh head_lod0_mesh has shape ctrl.CTRL_expressions.wink"));
 
 	// A wrinkle region that is no animated map of either DNA.
 	refused = refusals({{"head_wm1_normal.head_wm1_jawOpen", "head_cm1_color"}});
-	CHECK(Mentions(
-	    refused,
-	    "mesh head_lod0_mesh has wrinkle region head_cm1_color, which is no animated map either "
-	    "DNA has"));
+	CHECK(
+	    Test::Contains(
+	        refused,
+	        "mesh head_lod0_mesh has wrinkle region head_cm1_color, which is no animated map either "
+	        "DNA has"));
 
 	// A mesh named as a level of a mesh the DNAs lack, as Blender names a copy.
 	refused = refusals({{"\"head_lod0_mesh\"", "\"head_lod0_mesh.001\""}});
-	CHECK(Mentions(
-	    refused, "it has mesh head_lod0_mesh.001, named as a level of a mesh neither DNA has"));
+	CHECK(
+	    Test::Contains(
+	        refused, "it has mesh head_lod0_mesh.001, named as a level of a mesh neither DNA has"));
 
 	// Every joint renamed names the first twenty and counts the rest.
 	std::vector<std::pair<std::string, std::string>> all;
 	for (const char *joint : {"root", "pelvis", "j1", "j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9"})
 		all.emplace_back(std::format("\"{}\"", joint), std::format("\"{}x\"", joint));
 	refused = refusals(all);
-	CHECK(Mentions(refused, "its skins lack joint j1, which a DNA lists"));
-	CHECK(Mentions(refused, "; and 2 more"));
+	CHECK(Test::Contains(refused, "its skins lack joint j1, which a DNA lists"));
+	CHECK(Test::Contains(refused, "; and 2 more"));
 
 	// A model that is not there, and one beside the materials, wrinkle regions or clips it has of its
 	// own.
 	WriteText(
 	    person / "person.metahuman.yaml",
 	    "body: person-body.dna\nhead: person-head.dna\nmodel: absent.glb\n");
-	CHECK(Mentions(fixture.Run().refusals, "absent.glb"));
+	CHECK(Test::Contains(fixture.Run().refusals, "absent.glb"));
 	for (const char *beside :
 	     {"materials:\n  head: panel\n", "wrinkleRegions:\n  head: ['']\n",
 	      "clips:\n  - name: x\n    tracks:\n      - {control: c, times: [0], values: [0]}\n"})
@@ -2651,9 +2669,10 @@ TEST_CASE("A MetaHuman's model whose names depart from its DNA is refused, namin
 		    std::string{"body: person-body.dna\nhead: person-head.dna\nmodel: person-model.glb\n"} +
 		        beside);
 		CHECK(
-		    Mentions(fixture.Run().refusals, "it names a model, person-model.glb, which has its own"));
+		    Test::Contains(
+		        fixture.Run().refusals, "it names a model, person-model.glb, which has its own"));
 	}
 	WriteText(
 	    person / "person.metahuman.yaml", "body: person-body.dna\nhead: person-head.dna\nmodel: ''\n");
-	CHECK(Mentions(fixture.Run().refusals, "its model is empty"));
+	CHECK(Test::Contains(fixture.Run().refusals, "its model is empty"));
 }
