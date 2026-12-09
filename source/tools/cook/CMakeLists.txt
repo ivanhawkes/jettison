@@ -10,7 +10,7 @@ target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(jettison_cook_tree
 	PUBLIC Jettison::Geometry
 	PRIVATE jettison_collision_bake Jettison::Animation Jettison::Physics Jettison::Platform Jettison::Serialise
-		Jettison::Reflect Jettison::Core fastgltf glm ktx openriglogic_dna stb yaml-cpp::yaml-cpp
+		Jettison::Reflect Jettison::Core Jettison::Math fastgltf glm ktx openriglogic_dna stb yaml-cpp::yaml-cpp
 		jettison_warnings)
 set_property(TARGET jettison_cook_tree PROPERTY FOLDER "Tools")
 

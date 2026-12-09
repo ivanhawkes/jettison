@@ -31,6 +31,7 @@
 #include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
+#include <jettison/math/Integer.h>
 
 #include "CookLog.h"
 
@@ -265,7 +266,7 @@ class Builder
 
 	std::size_t AddView(std::span<const std::byte> bytes)
 	{
-		m_bytes.resize((m_bytes.size() + kWordBytes - 1) / kWordBytes * kWordBytes);
+		m_bytes.resize(Math::AlignUp(m_bytes.size(), kWordBytes));
 		fastgltf::BufferView view{};
 		view.bufferIndex = 0;
 		view.byteOffset = m_bytes.size();

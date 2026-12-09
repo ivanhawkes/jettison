@@ -20,6 +20,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/math/Integer.h>
 #include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
@@ -56,7 +57,7 @@ static_assert(kMaterialTextureSlots % kSlotSetsPerWord == 0);
 
 // The words the slots' sets take, and the vectors those take, the last padded.
 constexpr std::size_t kSlotSetWords = kMaterialTextureSlots / kSlotSetsPerWord;
-constexpr std::size_t kSlotSetVectors = (kSlotSetWords + kSlotsPerVector - 1) / kSlotsPerVector;
+constexpr std::size_t kSlotSetVectors = Math::DivideUp(kSlotSetWords, kSlotsPerVector);
 static_assert(MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 
 // A slot's word holds its texture's element of the table in its low bits and, above them, the level

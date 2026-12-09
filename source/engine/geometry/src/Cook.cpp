@@ -31,6 +31,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 #include <jettison/geometry/Thickness.h>
+#include <jettison/math/Integer.h>
 #include <jettison/math/Tangents.h>
 
 namespace Jettison::Geometry
@@ -82,12 +83,6 @@ constexpr std::array kKtxExtensions{std::string_view{"KHR_texture_basisu"}};
 std::runtime_error Error(const GltfFile &source, std::string_view what)
 {
 	return std::runtime_error(std::format("Cannot cook {}: {}", source.Name(), what));
-}
-
-
-std::size_t AlignUp(std::size_t value)
-{
-	return (value + kAlignment - 1) / kAlignment * kAlignment;
 }
 
 
@@ -617,7 +612,7 @@ class Writer
 	    std::span<const std::byte> bytes, std::optional<std::size_t> stride = {},
 	    std::optional<fastgltf::BufferTarget> target = {})
 	{
-		m_bin.resize(AlignUp(m_bin.size()));
+		m_bin.resize(Math::AlignUp(m_bin.size(), kAlignment));
 		fastgltf::BufferView view{};
 		view.bufferIndex = kBinBuffer;
 		view.byteOffset = m_bin.size();
@@ -637,8 +632,8 @@ class Writer
 	    std::span<const unsigned char> encoded, std::size_t count, std::size_t stride,
 	    fastgltf::MeshoptCompressionMode mode, fastgltf::BufferTarget target)
 	{
-		m_bin.resize(AlignUp(m_bin.size()));
-		m_fallbackLength = AlignUp(m_fallbackLength);
+		m_bin.resize(Math::AlignUp(m_bin.size(), kAlignment));
+		m_fallbackLength = Math::AlignUp(m_fallbackLength, kAlignment);
 		fastgltf::BufferView view{};
 		view.bufferIndex = kFallbackBuffer;
 		view.byteOffset = m_fallbackLength;
@@ -660,7 +655,7 @@ class Writer
 
 	void Finish()
 	{
-		m_bin.resize(AlignUp(m_bin.size()));
+		m_bin.resize(Math::AlignUp(m_bin.size(), kAlignment));
 		fastgltf::Buffer bin{};
 		bin.byteLength = m_bin.size();
 		bin.data = fastgltf::sources::Vector{std::move(m_bin)};
@@ -761,7 +756,11 @@ StoredStream Quantise(
     const Stream &stream, std::size_t vertexCount, fastgltf::ComponentType componentType,
     bool normalized, auto convert)
 {
-	StoredStream stored{componentType, normalized, AlignUp(sizeof(Component) * stream.components), {}};
+	StoredStream stored{
+	    componentType,
+	    normalized,
+	    Math::AlignUp(sizeof(Component) * stream.components, kAlignment),
+	    {}};
 	stored.bytes.resize(stored.stride * vertexCount);
 	for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
 		for (std::uint32_t component = 0; component < stream.components; ++component)
@@ -789,7 +788,7 @@ StoredStream StoreTexCoords(const Stream &stream, std::size_t vertexCount, const
 	StoredStream stored{
 	    fastgltf::ComponentType::UnsignedShort,
 	    true,
-	    AlignUp(sizeof(std::uint16_t) * stream.components),
+	    Math::AlignUp(sizeof(std::uint16_t) * stream.components, kAlignment),
 	    {}};
 	stored.bytes.resize(stored.stride * vertexCount);
 	for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)

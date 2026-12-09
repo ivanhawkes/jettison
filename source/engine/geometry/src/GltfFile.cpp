@@ -2,6 +2,7 @@
 #include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
+#include <jettison/math/Integer.h>
 
 #include <jettison/core/File.h>
 #include <jettison/core/Hash.h>
@@ -746,7 +747,7 @@ std::size_t LeastCompressedBytes(const fastgltf::CompressedBufferView &compresse
 		case fastgltf::MeshoptCompressionMode::Attributes:
 		{
 			const std::size_t decoded = compressed.count * compressed.byteStride;
-			return (decoded + kMostDecodedPerAttributeByte - 1) / kMostDecodedPerAttributeByte;
+			return Math::DivideUp(decoded, kMostDecodedPerAttributeByte);
 		}
 		case fastgltf::MeshoptCompressionMode::Triangles:
 			return kTriangleStreamFixedBytes + (compressed.count / kTriangleCorners);

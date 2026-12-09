@@ -18,6 +18,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/geometry/TextureMap.h>
+#include <jettison/math/Integer.h>
 
 namespace Jettison::Render
 {
@@ -187,12 +188,6 @@ constexpr std::uint64_t kKtx2LevelAlignment = 16;
 constexpr std::uint64_t kKtx2DescriptorAlignment = 4;
 
 
-std::uint64_t AlignUp(std::uint64_t value, std::uint64_t alignment)
-{
-	return (value + alignment - 1) / alignment * alignment;
-}
-
-
 void CheckDimensions(
     std::uint64_t width, std::uint64_t height, std::string_view name,
     std::uint64_t most = kMaxTextureDimension)
@@ -222,7 +217,7 @@ std::uint64_t TextureLevelBytes(TextureFormat format, std::uint32_t width, std::
 	if (!IsBlockCompressed(format))
 		return std::uint64_t{width} * height * kTexelBytes;
 	const auto blocks = [](std::uint32_t texels)
-	{ return std::uint64_t{(texels + kBc7BlockTexels - 1) / kBc7BlockTexels}; };
+	{ return std::uint64_t{Math::DivideUp<std::uint32_t>(texels, kBc7BlockTexels)}; };
 	return blocks(width) * blocks(height) * kBc7BlockBytes;
 }
 
@@ -432,13 +427,14 @@ TextureData DecodeKtx2Levels(
 	    Core::LoadLittleEndian(std::span{levels.head}.subspan(kKtx2KvdAt + kU32), kU32);
 	const std::uint64_t newDfd = kKtx2HeaderBytes + std::uint64_t{count} * kKtx2LevelBytes;
 	const std::uint64_t newKvd =
-	    kvdLength == 0 ? 0 : AlignUp(newDfd + dfdLength, kKtx2DescriptorAlignment);
-	std::uint64_t end = AlignUp(std::max(newDfd + dfdLength, newKvd + kvdLength), kKtx2LevelAlignment);
+	    kvdLength == 0 ? 0 : Math::AlignUp(newDfd + dfdLength, kKtx2DescriptorAlignment);
+	std::uint64_t end =
+	    Math::AlignUp(std::max(newDfd + dfdLength, newKvd + kvdLength), kKtx2LevelAlignment);
 	std::vector<std::uint64_t> offsets(count);
 	for (std::uint32_t level = count; level-- > 0;)
 	{
 		offsets[level] = end;
-		end = AlignUp(end + levels.levels[first + level].length, kKtx2LevelAlignment);
+		end = Math::AlignUp(end + levels.levels[first + level].length, kKtx2LevelAlignment);
 	}
 	std::vector<std::byte> file(end);
 	std::copy_n(levels.head.begin(), kKtx2HeaderBytes, file.begin());

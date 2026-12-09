@@ -1,6 +1,7 @@
 #include "vulkan/Model.h"
 
 #include <jettison/core/Log.h>
+#include <jettison/math/Integer.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -53,12 +54,6 @@ std::string PartMismatch(const fastgltf::Asset &asset, const Geometry::MeshletFi
 			    index, part.vertexCount, part.primitive, part.mesh);
 	}
 	return {};
-}
-
-
-std::size_t AlignUp(std::size_t value, std::size_t alignment)
-{
-	return (value + alignment - 1) / alignment * alignment;
 }
 
 
@@ -253,18 +248,18 @@ MeshletGeometry PackMeshlets(
 
 	GpuMeshletHeader header;
 	header.meshletCount = static_cast<std::uint32_t>(culls.size());
-	const std::size_t cullOffset = AlignUp(sizeof header, kStreamTableAlignment);
+	const std::size_t cullOffset = Math::AlignUp(sizeof header, kStreamTableAlignment);
 	const std::size_t groupOffset =
-	    AlignUp(cullOffset + culls.size() * sizeof(GpuMeshletCull), kStreamTableAlignment);
+	    Math::AlignUp(cullOffset + culls.size() * sizeof(GpuMeshletCull), kStreamTableAlignment);
 	const std::size_t drawOffset =
-	    AlignUp(groupOffset + groups.size() * sizeof(GpuMeshletGroup), kStreamTableAlignment);
+	    Math::AlignUp(groupOffset + groups.size() * sizeof(GpuMeshletGroup), kStreamTableAlignment);
 	const std::size_t pageOffset =
-	    AlignUp(drawOffset + culls.size() * sizeof(GpuMeshletDraw), kStreamTableAlignment);
+	    Math::AlignUp(drawOffset + culls.size() * sizeof(GpuMeshletDraw), kStreamTableAlignment);
 	std::uint32_t pageCount = 0;
 	for (const Geometry::MeshletPart *pPart : parts)
 		pageCount += pPart->pageCount;
 	const std::size_t feedbackOffset =
-	    AlignUp(pageOffset + (pageCount * sizeof(GpuMeshletPage)), kStreamTableAlignment);
+	    Math::AlignUp(pageOffset + (pageCount * sizeof(GpuMeshletPage)), kStreamTableAlignment);
 	std::vector<GpuMeshletDraw> draws(culls.size());
 	std::vector<std::byte> &bytes = geometry.bytes;
 	bytes.resize(feedbackOffset + ((pageCount + groups.size()) * sizeof(std::uint32_t)));
@@ -319,8 +314,9 @@ MeshletGeometry PackMeshlets(
 			for (std::uint32_t meshlet = page.firstMeshlet;
 			     meshlet < page.firstMeshlet + page.meshletCount; ++meshlet)
 				triangleCount += file.meshlets[meshlet].triangleCount;
-			const std::size_t decoded = at - sizeof kMissingColor +
-			                            AlignUp(kTriangleBytes * triangleCount, sizeof(std::uint32_t));
+			const std::size_t decoded =
+			    at - sizeof kMissingColor +
+			    Math::AlignUp(kTriangleBytes * triangleCount, sizeof(std::uint32_t));
 			if (data + sizeof kMissingColor + decoded > kMeshletSlotBytes)
 				throw refuse(std::format("its page {} is larger than a pool's slot", pageIndex));
 			std::vector<std::byte> head(data + sizeof kMissingColor);

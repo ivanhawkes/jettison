@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <jettison/math/Integer.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Render
@@ -67,8 +68,7 @@ void ParticlePool::Clear()
 
 bool ParticlePool::Allocate(std::uint32_t count, Range &range)
 {
-	const std::uint32_t rounded =
-	    (count + Glsl::kParticleGroupSize - 1) / Glsl::kParticleGroupSize * Glsl::kParticleGroupSize;
+	const std::uint32_t rounded = Math::AlignUp<std::uint32_t>(count, Glsl::kParticleGroupSize);
 	for (auto free = m_free.begin(); free != m_free.end(); ++free)
 	{
 		if (free->count < rounded)

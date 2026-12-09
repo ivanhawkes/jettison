@@ -5,6 +5,7 @@ jettison_add_module(time
 	DETERMINISTIC
 	DEPENDS
 		core
+		math
 	HEADERS
 		include/jettison/time/Clock.h
 		include/jettison/time/FixedStep.h

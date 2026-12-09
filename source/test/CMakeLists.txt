@@ -22,7 +22,7 @@ set_property(TARGET jettison_test_content_source PROPERTY FOLDER "Test")
 # The dense test meshes' generator, CPU only. The same bytes in every build type: no contraction into
 # FMAs, which a build type could do differently.
 add_executable(jettison_test_meshes test_meshes.cpp)
-target_link_libraries(jettison_test_meshes PRIVATE Jettison::Core fastgltf glm jettison_warnings)
+target_link_libraries(jettison_test_meshes PRIVATE Jettison::Core Jettison::Math fastgltf glm jettison_warnings)
 target_compile_options(jettison_test_meshes PRIVATE -ffp-contract=off)
 set_property(TARGET jettison_test_meshes PROPERTY FOLDER "Test")
 # What it writes, named so that a mesh the staging's configure removes with the models it does not

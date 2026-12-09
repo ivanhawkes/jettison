@@ -13,6 +13,7 @@
 #include <utility>
 
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/math/Integer.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PostProcess.h>
@@ -40,8 +41,8 @@ std::uint32_t WeighedShapes(std::span<const float> weights)
 // The palette matrices a draw's weighed shapes take, eight to each.
 std::size_t WeightMatrices(std::uint32_t weighed)
 {
-	return ((std::size_t{weighed} * kWeighedShapeFloats) + kWeightsPerPaletteMatrix - 1) /
-	       kWeightsPerPaletteMatrix;
+	return Math::DivideUp<std::size_t>(
+	    std::size_t{weighed} * kWeighedShapeFloats, kWeightsPerPaletteMatrix);
 }
 
 
@@ -540,7 +541,8 @@ void RecordDeformDispatches(
 		    range.weighed};
 		vkCmdPushConstants(
 		    commandBuffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes, &pushConstants);
-		vkCmdDispatch(commandBuffer, (range.vertices + kDeformGroupSize - 1) / kDeformGroupSize, 1, 1);
+		vkCmdDispatch(
+		    commandBuffer, Math::DivideUp<std::uint32_t>(range.vertices, kDeformGroupSize), 1, 1);
 	}
 }
 

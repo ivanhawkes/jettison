@@ -25,6 +25,7 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/math/Integer.h>
 
 namespace Jettison::Geometry
 {
@@ -70,12 +71,6 @@ std::runtime_error Error(std::string_view name, std::string_view what)
 }
 
 
-constexpr std::size_t AlignUp(std::size_t value)
-{
-	return (value + kAlignment - 1) / kAlignment * kAlignment;
-}
-
-
 std::uint32_t ComponentBytes(std::uint32_t componentType)
 {
 	switch (static_cast<fastgltf::ComponentType>(componentType))
@@ -102,7 +97,7 @@ bool ValidComponents(std::uint32_t components)
 std::uint64_t DecodedBytes(
     std::span<const MeshletStream> streams, std::uint64_t vertices, std::uint64_t triangles)
 {
-	std::uint64_t bytes = AlignUp(triangles * kTriangleBytes);
+	std::uint64_t bytes = Math::AlignUp(triangles * kTriangleBytes, kAlignment);
 	for (const MeshletStream &stream : streams)
 		bytes += stream.stride * vertices;
 	return bytes;
@@ -341,7 +336,7 @@ class Writer
 
 	void AlignToWord()
 	{
-		m_bytes.resize(AlignUp(m_bytes.size()));
+		m_bytes.resize(Math::AlignUp(m_bytes.size(), kAlignment));
 	}
 
 
@@ -393,7 +388,8 @@ class Reader
 	std::string Text()
 	{
 		const std::uint32_t size = Word();
-		const std::span<const std::byte> text = Take(AlignUp(size)).first(size);
+		const std::span<const std::byte> text =
+		    Take(Math::AlignUp(std::size_t{size}, kAlignment)).first(size);
 		return std::string{Core::AsText(text)};
 	}
 
@@ -511,7 +507,7 @@ ReadPrimitive Read(const GltfFile &cooked, const fastgltf::Primitive &primitive)
 		    static_cast<std::uint32_t>(fastgltf::getNumComponents(accessor.type)), accessor.normalized,
 		    0};
 		const std::size_t size = std::size_t{ComponentBytes(stream.componentType)} * stream.components;
-		stream.stride = static_cast<std::uint32_t>(AlignUp(size));
+		stream.stride = static_cast<std::uint32_t>(Math::AlignUp(std::size_t{size}, kAlignment));
 		const std::span<const std::byte> data =
 		    fastgltf::DefaultBufferDataAdapter{}(asset, *accessor.bufferViewIndex);
 		const std::size_t viewStride = view.byteStride.value_or(size);
@@ -960,7 +956,8 @@ std::vector<std::byte> DecodeMeshletPage(
 		const std::uint32_t size = reader.Word();
 		if (size > reader.Remaining())
 			throw refuse("has a block past its end");
-		const std::span<const std::byte> bytes = reader.Take(AlignUp(size)).first(size);
+		const std::span<const std::byte> bytes =
+		    reader.Take(Math::AlignUp(std::size_t{size}, kAlignment)).first(size);
 		return std::span{reinterpret_cast<const unsigned char *>(bytes.data()), bytes.size()};
 	};
 	std::size_t offset = 0;
@@ -974,7 +971,7 @@ std::vector<std::byte> DecodeMeshletPage(
 		offset += std::size_t{stream.stride} * read.vertexCount;
 	}
 	std::vector<unsigned char> scratch(
-	    AlignUp(std::size_t{file.settings.maxTriangles} * kTriangleBytes));
+	    Math::AlignUp(std::size_t{file.settings.maxTriangles} * kTriangleBytes, kAlignment));
 	for (const Meshlet &meshlet : meshlets)
 	{
 		const auto bytes = block();

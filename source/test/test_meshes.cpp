@@ -23,6 +23,7 @@
 
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/math/Integer.h>
 
 // jettison_test_meshes <directory>: the dense test meshes, written as GLB files under <directory>, the
 // test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): four
@@ -1260,7 +1261,7 @@ struct GlbBuilder
 	template <typename T> std::size_t AddView(const std::vector<T> &values)
 	{
 		// Every view starts on a word, the alignment of every component type used here.
-		bytes.resize((bytes.size() + kWordBytes - 1) / kWordBytes * kWordBytes);
+		bytes.resize(Math::AlignUp(bytes.size(), kWordBytes));
 		fastgltf::BufferView view{};
 		view.bufferIndex = 0;
 		view.byteOffset = bytes.size();

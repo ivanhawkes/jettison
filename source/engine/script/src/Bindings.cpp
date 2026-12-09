@@ -1,6 +1,7 @@
 #include <jettison/script/Bindings.h>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/math/Integer.h>
 #include <jettison/reflect/Reflect.h>
 
 #include <glm/gtc/quaternion.hpp>
@@ -31,7 +32,7 @@ constexpr std::uint32_t kSpanAlign = 4;
 
 std::uint32_t AlignUp(std::uint64_t value, std::uint32_t align)
 {
-	const std::uint64_t aligned = (value + align - 1) / align * align;
+	const std::uint64_t aligned = Math::AlignUp(value, std::uint64_t{align});
 	if (aligned > std::numeric_limits<std::uint32_t>::max())
 		throw BindingError{"Script: a value is larger than a script's 4 GiB of memory"};
 	return static_cast<std::uint32_t>(aligned);

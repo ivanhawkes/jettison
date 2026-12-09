@@ -2,6 +2,7 @@
 
 #include "WorkerPoolSeams.h"
 
+#include <jettison/math/Integer.h>
 #include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 
@@ -45,12 +46,6 @@ constexpr std::uint64_t PackRange(std::uint64_t front, std::uint64_t back)
 	return (back << kRangeBits) | front;
 }
 
-
-// count / grain rounded up, which count + grain - 1 would overflow near SIZE_MAX.
-constexpr std::size_t DivideUp(std::size_t count, std::size_t grain)
-{
-	return (count / grain) + (count % grain != 0 ? 1 : 0);
-}
 } // namespace
 
 struct WorkerPool::State
@@ -358,7 +353,7 @@ void WorkerPool::ParallelFor(std::size_t count, std::size_t grain, const Body &b
 
 	// No worker is inside a pass between loops, and one let into the next sees this through the mutex.
 	state.failed.store(false, std::memory_order_relaxed);
-	const std::size_t chunks = DivideUp(count, grain);
+	const std::size_t chunks = Math::DivideUp(count, grain);
 	for (std::size_t first = 0, pass = 0; first < chunks && !state.error; first += pass)
 	{
 		pass = std::min(kMaxChunks, chunks - first);

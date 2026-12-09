@@ -18,6 +18,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/math/Integer.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
 #include <jettison/render/FrameData.h>
@@ -2855,7 +2856,7 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 
 	// Cleared by the host before the frame is submitted, which makes the writes visible to it: the
 	// bits twice, the second run the depth prepass's.
-	frame.meshletCheckWords = (bits + kWordBits - 1) / kWordBits;
+	frame.meshletCheckWords = Math::DivideUp<std::uint32_t>(bits, kWordBits);
 	const VkDeviceSize run = VkDeviceSize{frame.meshletCheckWords} * sizeof(std::uint32_t);
 	EnsureCapacity(
 	    frame, frame.meshletKept, 2 * run,
@@ -3680,7 +3681,7 @@ void Renderer::RecordClusterBounds(const FrameData &frame, VkCommandBuffer comma
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
-	vkCmdDispatch(commandBuffer, (kClusterCount + kClusterGroupSize - 1) / kClusterGroupSize, 1, 1);
+	vkCmdDispatch(commandBuffer, Math::DivideUp<std::uint32_t>(kClusterCount, kClusterGroupSize), 1, 1);
 
 	// Every frame after this one reads what this dispatch writes, in submission order, and the
 	// plan's barriers order their reads after it.
@@ -3694,7 +3695,7 @@ void Renderer::RecordClusterLights(const FrameData &frame, VkCommandBuffer comma
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
-	vkCmdDispatch(commandBuffer, (kClusterCount + kClusterGroupSize - 1) / kClusterGroupSize, 1, 1);
+	vkCmdDispatch(commandBuffer, Math::DivideUp<std::uint32_t>(kClusterCount, kClusterGroupSize), 1, 1);
 }
 
 
@@ -3716,7 +3717,7 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 		    commandBuffer, m_particleLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants),
 		    &pushConstants);
 		const std::uint32_t slots = m_emitterDraws[emitter].gpu.slots.y;
-		vkCmdDispatch(commandBuffer, (slots + kParticleGroupSize - 1) / kParticleGroupSize, 1, 1);
+		vkCmdDispatch(commandBuffer, Math::DivideUp(slots, kParticleGroupSize), 1, 1);
 	}
 }
 

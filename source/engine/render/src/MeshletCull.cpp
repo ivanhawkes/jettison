@@ -1,6 +1,7 @@
 #include <jettison/render/MeshletCull.h>
 
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/math/Integer.h>
 
 #include <algorithm>
 #include <cmath>
@@ -275,7 +276,7 @@ std::vector<MeshletDispatch> MeshletDispatches(
 	{
 		const auto count =
 		    static_cast<std::uint32_t>(std::min<std::uint64_t>(runMeshlets, meshletCount - first));
-		const std::uint32_t groups = (count + taskGroup - 1) / taskGroup;
+		const std::uint32_t groups = Math::DivideUp<std::uint32_t>(count, taskGroup);
 		const std::uint32_t rows = std::min(kMinTaskWorkGroups, kMinTaskWorkGroupTotal / groups);
 		for (std::uint32_t instance = 0; instance < instanceCount; instance += rows)
 			dispatches.push_back(

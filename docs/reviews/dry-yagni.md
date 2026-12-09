@@ -273,6 +273,9 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H6. Math integers: `DivideUp`, `AlignUp`, `FloorDivide`/`FloorModulo`, `MulDiv` with a rounding mode,
  `SaturatingAdd` [high]** (j1, j2, j7, m1, m2)
+- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** `Math/Integer.h` holds DivideUp, AlignUp,
+  FloorDivide, FloorModulo, MulDiv, SaturatingAdd and SaturatingCast; the engine's copies and inline ceilings
+  call them. The word constant keeps its names, each the unit of its own format.
 - Where:
   - AlignUp is defined 6 times (rg):
     - J/source/engine/geometry/src/Cook.cpp:88 (fixed at 4)

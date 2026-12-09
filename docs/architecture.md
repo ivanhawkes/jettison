@@ -203,6 +203,7 @@ flowchart TB
     dock --> ai
     script --> sim
     script --> platform
+    script --> math
     animation --> geometry
     animation --> resource
     animation --> serialise
@@ -223,9 +224,10 @@ flowchart TB
     ecs --> reflect
     platform --> core
     profile --> core
-    time --> core
+    time --> math
     jobs --> core
     jobs --> platform
+    jobs --> math
     reflect --> core
     vfs --> core
     math --> core

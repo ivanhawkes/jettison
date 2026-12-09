@@ -18,6 +18,7 @@
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/math/Integer.h>
 
 #include "RenderLog.h"
 #include "vulkan/MeshletStreamer.h"
@@ -31,12 +32,6 @@ namespace
 constexpr std::size_t kStreamWord = 4;
 
 constexpr float kUnorm16 = 65535.0f;
-
-
-std::size_t AlignUp(std::size_t value, std::size_t alignment)
-{
-	return (value + alignment - 1) / alignment * alignment;
-}
 
 
 // A triangle's area against its edges' squared lengths below which it is a sliver of no width, whose
@@ -110,9 +105,9 @@ std::vector<std::byte> PackStreams(
 	const auto add = [&](const VertexSetStream &set, GpuVertexStream &entry)
 	{
 		const bool unorm16 = set.type == VertexSetStream::Type::Unorm16;
-		const std::size_t stride =
-		    AlignUp((unorm16 ? sizeof(std::uint16_t) : sizeof(float)) * set.components, kStreamWord);
-		const std::size_t offset = AlignUp(bytes.size(), kStreamTableAlignment);
+		const std::size_t stride = Math::AlignUp(
+		    (unorm16 ? sizeof(std::uint16_t) : sizeof(float)) * set.components, kStreamWord);
+		const std::size_t offset = Math::AlignUp(bytes.size(), kStreamTableAlignment);
 		if (stride * vertexCount > std::numeric_limits<std::uint32_t>::max() - offset)
 			throw std::runtime_error(
 			    "A model's texture coordinate and colour sets are past 4 GiB together: " + name);
@@ -154,9 +149,9 @@ std::uint64_t StreamBytes(
 		for (const VertexSetStream &set : *pSets)
 		{
 			const bool unorm16 = set.type == VertexSetStream::Type::Unorm16;
-			const std::size_t stride = AlignUp(
+			const std::size_t stride = Math::AlignUp(
 			    (unorm16 ? sizeof(std::uint16_t) : sizeof(float)) * set.components, kStreamWord);
-			bytes = AlignUp(bytes, kStreamTableAlignment) + (stride * vertexCount);
+			bytes = Math::AlignUp(bytes, kStreamTableAlignment) + (stride * vertexCount);
 		}
 	return bytes;
 }
@@ -199,7 +194,7 @@ std::uint64_t MorphOffset(
     const std::vector<VertexSetStream> &texCoords, const std::vector<VertexSetStream> &colors,
     std::size_t vertexCount)
 {
-	return AlignUp(StreamBytes(texCoords, colors, vertexCount), kStreamTableAlignment);
+	return Math::AlignUp(StreamBytes(texCoords, colors, vertexCount), kStreamTableAlignment);
 }
 
 

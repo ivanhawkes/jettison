@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include <jettison/core/Assert.h>
+#include <jettison/math/Integer.h>
 
 namespace Jettison::Time
 {
@@ -18,21 +19,6 @@ constexpr std::int64_t kSecondsPerMinute = 60;
 // 2^53: past it, a double no longer holds every whole second, so the moment a date names is no
 // longer the one it was computed from. Two hundred and eighty million years of simulation time.
 constexpr double kLargestExactSecond = 9007199254740992.0;
-
-
-// Division rounding towards negative infinity, so the second before the epoch is the last second
-// of the year before it rather than second -1 of the epoch's day 0. The divisors are positive.
-std::int64_t FloorDivide(std::int64_t value, std::int64_t divisor)
-{
-	const std::int64_t quotient = value / divisor;
-	return (value % divisor < 0) ? quotient - 1 : quotient;
-}
-
-
-std::int64_t FloorModulo(std::int64_t value, std::int64_t divisor)
-{
-	return value - FloorDivide(value, divisor) * divisor;
-}
 
 
 std::int32_t Narrow(std::int64_t value)
@@ -61,11 +47,11 @@ Date Calendar::FromSimSeconds(double seconds) const
 {
 	JETTISON_ASSERT(std::abs(seconds) <= kLargestExactSecond);
 	const auto whole = static_cast<std::int64_t>(std::floor(seconds));
-	const std::int64_t days = FloorDivide(whole, m_secondsPerDay);
-	const std::int64_t intoDay = FloorModulo(whole, m_secondsPerDay);
+	const std::int64_t days = Math::FloorDivide(whole, m_secondsPerDay);
+	const std::int64_t intoDay = Math::FloorModulo(whole, m_secondsPerDay);
 	Date date;
-	date.year = Narrow(m_epochYear + FloorDivide(days, m_daysPerYear));
-	date.day = Narrow(FloorModulo(days, m_daysPerYear));
+	date.year = Narrow(m_epochYear + Math::FloorDivide(days, std::int64_t{m_daysPerYear}));
+	date.day = Narrow(Math::FloorModulo(days, std::int64_t{m_daysPerYear}));
 	date.hour = Narrow(intoDay / kSecondsPerHour);
 	date.minute = Narrow(intoDay % kSecondsPerHour / kSecondsPerMinute);
 	date.second = Narrow(intoDay % kSecondsPerMinute);

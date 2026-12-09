@@ -2,6 +2,7 @@ jettison_add_module(script
 	DETERMINISTIC
 	DEPENDS
 		core
+		math
 		platform
 		reflect
 		serialise
