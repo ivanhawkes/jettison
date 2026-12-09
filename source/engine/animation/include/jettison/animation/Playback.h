@@ -119,11 +119,11 @@ bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
 // from its start if it is another clip, or the rule's blend space from its phase's start, and its
 // fade, so its player cross-fades as any does
 // (PosePlayer), and its weight moves to the rule's over the fade, or is set at once when no rule held
-// it, as the clip fades in by itself; a layer no rule holds any more fades its clip out over the last
-// rule's fade and keeps its weight. A shape's value moves likewise, and how much the control holds it
-// rises to 1 or falls to 0 over the fade. The control is built again for a revision of the file other
-// than its own, and its first choice after that cuts. Nothing depends on the order the tags were held
-// in.
+// it and its last clip has faded out, as the clip fades in by itself; a layer no rule holds any more
+// fades its clip out over the last rule's fade and keeps its weight. A shape's value moves likewise,
+// and how much the control holds it rises to 1 or falls to 0 over the fade. The control is built again
+// for a revision of the file other than its own, and its first choice after that cuts. Nothing depends
+// on the order the tags were held in.
 void RunControl(
     const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
     AnimationControlComponent &control, float frameTime);

@@ -298,7 +298,8 @@ game's code can still drive a layer directly.
   - *Chosen* by `RunControl` in the scene update, on the worker pool, each entity its own: on each
     layer, and for each shape, the first rule that holds. A changed winner gives the layer its clip
     and fade, so its player cross-fades as J53's do, and its weight moves to the new rule's over the
-    fade, or is set at once when no rule held the layer, as its clip fades in by its cover; a layer no
+    fade, or is set at once when no rule held the layer and its last clip has faded out, as its clip
+    fades in by its cover; a layer no
     rule holds fades its clip out over the last rule's fade. A shape's value moves likewise and how
     much the control holds it rises to 1 or falls to 0 over the fade.
   - *Laid* by `PoseRig`: the control's layers over the entity's player and under the game's

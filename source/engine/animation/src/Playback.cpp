@@ -617,9 +617,10 @@ void RunControl(
 				player.playbackSpeed = file.rules[winner].speed;
 				player.looping = file.rules[winner].loop;
 			}
+			const bool shown = state.rule != kNoRule || player.fadeLeft > 0.0f;
 			Start(
 			    state.weight, winner != kNoRule ? file.rules[winner].weight : Value(state.weight),
-			    state.rule != kNoRule ? fade : 0.0f);
+			    shown ? fade : 0.0f);
 			state.rule = winner;
 		}
 		Advance(state.weight, frameTime);
@@ -647,7 +648,7 @@ void RunControl(
 			const float fade = fadeOf(winner, state.rule);
 			Start(
 			    state.value, winner != kNoRule ? weight : Value(state.value),
-			    state.rule != kNoRule ? fade : 0.0f);
+			    Value(state.amount) > 0.0f ? fade : 0.0f);
 			Start(state.amount, winner != kNoRule ? 1.0f : 0.0f, fade);
 			state.rule = winner;
 		}

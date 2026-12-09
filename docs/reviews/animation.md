@@ -72,6 +72,8 @@ rest of the run.
 
 ### 4. [bug] [medium] A new rule can snap a shape that is still fading out
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/animation/src/Playback.cpp:598-608` (`RunControl`, shape fade) and `:655-676`
   (`PoseRig`, application of the fade).
 - **Now:** Losing a rule clears the winner at once, while the old value still contributes through the

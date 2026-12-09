@@ -1474,6 +1474,49 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 }
 
 
+TEST_CASE("Control: a rule that wins while the last one's fade runs out takes over from what is shown")
+{
+	Character character;
+	character.player.clipName.clear();
+	character.file = ReadControlFile(
+	    R"(version: 1
+layers: [{name: arm, joints: [arm]}]
+rules:
+  - {all: [a], layer: arm, clip: wave, fade: 1, shapes: {blink: 1}}
+  - {all: [b], layer: arm, weight: 0.5, fade: 1, clip: wave, shapes: {blink: 0}}
+)",
+	    "test.control.yaml");
+	const auto turned = [&] { return glm::angle(character.skeleton.pose.nodes[2].rotation); };
+	character.Frame(0.0f);
+	HoldTag(character.tags, "a");
+	character.Frame(1.0f);
+	CHECK(character.Shape(0) == 1.0f);
+	CHECK(turned() == doctest::Approx(1.0f));
+
+	// Let go, then another rule a tenth of the way out: no time passed, nothing moves.
+	ReleaseTag(character.tags, "a");
+	character.Frame(0.1f);
+	const float blink = character.Shape(0);
+	const float turn = turned();
+	CHECK(blink == doctest::Approx(0.9f));
+	HoldTag(character.tags, "b");
+	character.Frame(0.0f);
+	CHECK(character.Shape(0) == doctest::Approx(blink));
+	CHECK(turned() == doctest::Approx(turn));
+	character.Frame(1.0f);
+	CHECK(character.Shape(0) == 0.0f);
+	CHECK(turned() == doctest::Approx(0.5f));
+
+	// Faded out altogether, the next rule's values are set at once and only faded in.
+	ReleaseTag(character.tags, "b");
+	character.Frame(1.0f);
+	HoldTag(character.tags, "a");
+	character.Frame(0.5f);
+	CHECK(character.Shape(0) == doctest::Approx(0.5f));
+	CHECK(character.control.layers[0].layer.weight == 1.0f);
+}
+
+
 TEST_CASE("Control: the pose is the same to the bit whatever order a frame's tags were held in")
 {
 	std::array<std::string_view, 4> order{"body.waving", "face.calm", "face.mood.angry", "speech"};
