@@ -99,6 +99,8 @@ currently abort on its first physics step.
 
 ### 5. [bug] [medium] A distant cursor ray can select a sphere it misses
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/physics/src/SnapshotPicker.cpp:177-191`, `SnapshotPicker::CastRay`;
   `source/engine/physics/src/Shapes.cpp:193-203`, `Detail::CastRayOnShape`.
 - **Now:** Transforming into the body's axes keeps the model small, but the ray still starts kilometres

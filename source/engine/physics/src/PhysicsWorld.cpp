@@ -630,22 +630,6 @@ glm::dvec3 CastDirection(const glm::dvec3 &origin, const glm::dvec3 &direction, 
 }
 
 
-// The hit of a ray on a body of a frame's world, as a cast reports it.
-CastHit RayHit(
-    const Detail::FrameWorld &world, const JPH::RRayCast &ray, const JPH::RayCastResult &hit,
-    const glm::dvec3 &frameOrigin, double maxDistance)
-{
-	const JPH::BodyLockRead lock{world.System().GetBodyLockInterfaceNoLock(), hit.mBodyID};
-	JETTISON_VERIFY(lock.Succeeded());
-	const JPH::RVec3 point = ray.GetPointOnRay(hit.mFraction);
-	return {
-	    EntityOf(lock.GetBody()), static_cast<double>(hit.mFraction) * maxDistance,
-	    frameOrigin + Detail::ToGlm(point),
-	    Detail::ToGlmFloat(lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point)),
-	    Detail::PartOf(*lock.GetBody().GetShape(), hit.mSubShapeID2)};
-}
-
-
 // The hit of a swept shape, started at a point of a frame's world, on a body there.
 CastHit ShapeHit(
     const Detail::FrameWorld &world, const JPH::ShapeCastResult &hit, const JPH::RVec3 &at,
@@ -681,6 +665,22 @@ void NearestPerBody(std::vector<CastHit> &hits)
 	    { return std::tie(a.distance, a.entity) < std::tie(b.distance, b.entity); });
 }
 
+
+// Of a ray's hits, nearest first, those level with one another at one distance and in entity order:
+// each is cast from where the ray nears its own body, so their distances differ by that much rounding.
+void LevelHits(std::vector<CastHit> &hits)
+{
+	for (auto first = hits.begin(); first != hits.end();)
+	{
+		const double distance = first->distance;
+		auto last = first;
+		for (; last != hits.end() && last->distance <= distance + Detail::kLevelDistance; ++last)
+			last->distance = distance;
+		std::ranges::sort(first, last, {}, &CastHit::entity);
+		first = last;
+	}
+}
+
 // How much further along a cast than its nearest hit another is still met, a share of its length.
 constexpr float kLevelFraction = 1.0e-5f;
 
@@ -706,6 +706,72 @@ template <class Collector> class NearestHits final : public Collector
 
 	std::vector<ResultType> mHits;
 };
+
+
+// What a ray meets of the bodies the broad phase finds along it, each cast against over the stretch
+// that passes it (Detail::SpanNear) as Jolt's own narrow phase would cast the whole ray.
+class RayBodies final : public JPH::RayCastBodyCollector
+{
+  public:
+	// The ray from a point of the world's, its direction of unit length, for the nearest hits alone or
+	// for every body's.
+	RayBodies(
+	    const Detail::FrameWorld &world, const CastBodies &filter, const glm::dvec3 &frameOrigin,
+	    const glm::dvec3 &origin, const glm::dvec3 &along, double maxDistance, bool nearestOnly,
+	    std::vector<CastHit> &hits)
+	    : m_world{world}, m_filter{filter}, m_frameOrigin{frameOrigin}, m_origin{origin},
+	      m_along{along}, m_maxDistance{maxDistance}, m_nearestOnly{nearestOnly}, m_hits{hits}
+	{
+	}
+
+
+	void AddHit(const ResultType &found) override
+	{
+		const JPH::BodyLockRead lock{m_world.System().GetBodyLockInterfaceNoLock(), found.mBodyID};
+		JETTISON_VERIFY(lock.Succeeded());
+		const JPH::Body &body = lock.GetBody();
+		if (!m_filter.ShouldCollideLocked(body))
+			return;
+		const std::optional<Detail::RaySpan> span = Detail::SpanNear(
+		    *body.GetShape(), m_origin - Detail::ToGlm(body.GetCenterOfMassPosition()), m_along,
+		    m_maxDistance);
+		if (!span)
+			return;
+		const JPH::RRayCast ray{
+		    Detail::ToJolt(m_origin + m_along * span->from),
+		    Detail::ToJolt(glm::vec3{m_along * span->length})};
+		NearestHits<JPH::CastRayCollector> collector;
+		body.GetTransformedShape().CastRay(ray, JPH::RayCastSettings{}, collector);
+		for (const JPH::RayCastResult &hit : collector.mHits)
+		{
+			const double distance = span->from + static_cast<double>(hit.mFraction) * span->length;
+			const JPH::RVec3 point = ray.GetPointOnRay(hit.mFraction);
+			m_hits.push_back(
+			    {EntityOf(body), distance, m_frameOrigin + Detail::ToGlm(point),
+			     Detail::ToGlmFloat(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point)),
+			     Detail::PartOf(*body.GetShape(), hit.mSubShapeID2)});
+
+			// Searched on past it for a body level with it, as NearestHits does.
+			if (m_nearestOnly)
+				UpdateEarlyOutFraction(
+				    std::min(
+				        GetEarlyOutFraction(),
+				        static_cast<float>((distance + Detail::kLevelDistance) / m_maxDistance) +
+				            kLevelFraction));
+		}
+	}
+
+  private:
+	const Detail::FrameWorld &m_world;
+	const CastBodies &m_filter;
+	glm::dvec3 m_frameOrigin;
+	glm::dvec3 m_origin;
+	glm::dvec3 m_along;
+	double m_maxDistance;
+	bool m_nearestOnly;
+	std::vector<CastHit> &m_hits;
+};
+
 // Jolt's pool threads' stacks for the crash handler, made as each starts and given up as it ends, so
 // an overflow on one is reported as on the engine's own threads.
 thread_local std::optional<Platform::ThreadCrashStack> joltCrashStack;
@@ -1019,12 +1085,11 @@ struct PhysicsWorld::Impl
 	bool characters{false};
 
 
-	// The ray's hits that the collector keeps, from every local frame searched: each body once, at
-	// its nearest, nearest first and a tie by entity.
-	template <class Collector>
+	// The ray's hits, the nearest and those as near or every one, from every local frame searched: each
+	// body once, at its nearest, nearest first and a tie by entity.
 	std::vector<CastHit> RayHits(
 	    std::uint64_t frame, const glm::dvec3 &origin, const glm::dvec3 &direction, double maxDistance,
-	    const CastOptions &options) const
+	    const CastOptions &options, bool nearestOnly) const
 	{
 		const glm::dvec3 along = CastDirection(origin, direction, maxDistance);
 		const JPH::DefaultObjectLayerFilter layer = CastLayer(options);
@@ -1034,21 +1099,21 @@ struct PhysicsWorld::Impl
 		    frame, options,
 		    [&](const Detail::FrameWorld &world, const glm::dvec3 &frameOrigin)
 		    {
-			    const JPH::RRayCast ray{
-			        Detail::ToJolt(origin - frameOrigin),
-			        Detail::ToJolt(glm::vec3{along * maxDistance})};
-			    Collector collector;
-			    world.System().GetNarrowPhaseQueryNoLock().CastRay(
-			        ray, JPH::RayCastSettings{}, collector, {}, layer, filter);
-			    for (const JPH::RayCastResult &hit : collector.mHits)
-				    hits.push_back(RayHit(world, ray, hit, frameOrigin, maxDistance));
+			    const glm::dvec3 from = origin - frameOrigin;
+			    RayBodies bodies{world, filter,      frameOrigin, from,
+			                     along, maxDistance, nearestOnly, hits};
+			    world.System().GetBroadPhaseQuery().CastRay(
+			        {JPH::Vec3{Detail::ToJolt(from)}, Detail::ToJolt(glm::vec3{along * maxDistance})},
+			        bodies, {}, layer);
 		    });
 		NearestPerBody(hits);
+		LevelHits(hits);
 		return hits;
 	}
 
 
-	// The swept shape's hits that the collector keeps, as RayHits's are.
+	// The swept shape's hits that the collector keeps, from every local frame searched and in order, as
+	// RayHits's are.
 	template <class Collector>
 	std::vector<CastHit> ShapeHits(
 	    std::uint64_t frame, std::string_view shape, const Sim::Transform &start,
@@ -1431,8 +1496,8 @@ std::optional<CastHit> PhysicsWorld::CastRay(
     const CastOptions &options) const
 {
 	// The nearest of each local frame's nearest, ordered as CastRayAll's hits are.
-	const std::vector<CastHit> hits = m_pImpl->RayHits<NearestHits<JPH::CastRayCollector>>(
-	    frame, origin, direction, maxDistance, options);
+	const std::vector<CastHit> hits =
+	    m_pImpl->RayHits(frame, origin, direction, maxDistance, options, true);
 	if (hits.empty())
 		return std::nullopt;
 	return hits.front();
@@ -1447,14 +1512,12 @@ std::optional<CastHit> PhysicsWorld::CastRayOnShape(
 	const ShapeEntry *entry = m_pImpl->FindShape(shape);
 	if (!entry)
 		throw std::invalid_argument{std::format("Physics: shape '{}' is not defined", shape)};
-	const glm::dvec3 reach = along * maxDistance;
 	const std::optional<Detail::ShapeHit> hit =
-	    Detail::CastRayOnShape(*entry->shape, glm::vec3{origin}, glm::vec3{reach});
+	    Detail::CastRayOnShape(*entry->shape, origin, along, maxDistance);
 	if (!hit)
 		return std::nullopt;
-	const auto fraction = static_cast<double>(hit->fraction);
 	return CastHit{
-	    entt::null, fraction * maxDistance, origin + reach * fraction, glm::normalize(hit->normal),
+	    entt::null, hit->distance, origin + along * hit->distance, glm::normalize(hit->normal),
 	    hit->part};
 }
 
@@ -1463,8 +1526,7 @@ std::vector<CastHit> PhysicsWorld::CastRayAll(
     std::uint64_t frame, const glm::dvec3 &origin, const glm::dvec3 &direction, double maxDistance,
     const CastOptions &options) const
 {
-	return m_pImpl->RayHits<JPH::AllHitCollisionCollector<JPH::CastRayCollector>>(
-	    frame, origin, direction, maxDistance, options);
+	return m_pImpl->RayHits(frame, origin, direction, maxDistance, options, false);
 }
 
 

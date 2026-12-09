@@ -26,6 +26,11 @@ namespace Jettison::Physics::Detail
 {
 namespace
 {
+// How much wider than its bounds the sphere a ray is cast within is (SpanNear), so that a cast from its
+// edge, rounded to floats, starts outside the shape.
+constexpr double kSpanMargin = 1.01;
+
+
 [[noreturn]] void Refuse(std::string_view name, std::string_view problem)
 {
 	throw std::invalid_argument{std::format("Physics: shape '{}' {}", name, problem)};
@@ -190,15 +195,43 @@ std::uint32_t PartOf(const JPH::Shape &shape, const JPH::SubShapeID &id)
 }
 
 
-std::optional<ShapeHit> CastRayOnShape(
-    const JPH::Shape &shape, const glm::vec3 &origin, const glm::vec3 &reach)
+std::optional<RaySpan> SpanNear(
+    const JPH::Shape &shape, const glm::dvec3 &origin, const glm::dvec3 &along, double maxDistance)
 {
-	const JPH::RayCast ray{ToJolt(origin) - shape.GetCenterOfMass(), ToJolt(reach)};
+	const JPH::AABox bounds = shape.GetLocalBounds();
+	const double radius =
+	    kSpanMargin * double{JPH::Vec3::sMax(bounds.mMin.Abs(), bounds.mMax.Abs()).Length()};
+
+	// From the point nearest the centre, rather than by the quadratic, whose terms are the distance
+	// squared.
+	const double nearest = -glm::dot(origin, along);
+	const glm::dvec3 aside = origin + along * nearest;
+	const double halfSquared = radius * radius - glm::dot(aside, aside);
+	if (!(halfSquared > 0.0))
+		return std::nullopt;
+	const double half = std::sqrt(halfSquared);
+	const double from = std::max(nearest - half, 0.0);
+	const double to = std::min(nearest + half, maxDistance);
+	if (from >= to)
+		return std::nullopt;
+	return RaySpan{from, to - from};
+}
+
+
+std::optional<ShapeHit> CastRayOnShape(
+    const JPH::Shape &shape, const glm::dvec3 &origin, const glm::dvec3 &along, double maxDistance)
+{
+	const glm::dvec3 fromCentre = origin - glm::dvec3{ToGlmFloat(shape.GetCenterOfMass())};
+	const std::optional<RaySpan> span = SpanNear(shape, fromCentre, along, maxDistance);
+	if (!span)
+		return std::nullopt;
+	const JPH::RayCast ray{
+	    ToJolt(glm::vec3{fromCentre + along * span->from}), ToJolt(glm::vec3{along * span->length})};
 	JPH::RayCastResult hit;
 	if (!shape.CastRay(ray, JPH::SubShapeIDCreator{}, hit))
 		return std::nullopt;
 	return ShapeHit{
-	    hit.mFraction,
+	    span->from + static_cast<double>(hit.mFraction) * span->length,
 	    ToGlmFloat(shape.GetSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction))),
 	    PartOf(shape, hit.mSubShapeID2)};
 }

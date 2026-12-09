@@ -973,6 +973,91 @@ TEST_CASE("Physics: casts that return every hit, and overlaps, find the stack in
 }
 
 
+TEST_CASE("Physics: a ray from kilometres off meets a small body where it is, and not beside it")
+{
+	// As far as the shell picks, from as far as 40 km.
+	constexpr double kReach = 50000.0;
+	Fixture fixture;
+	fixture.world.ShowInSnapshots<Body>();
+	Physics::ShapeDefinition ball;
+	ball.kind = Physics::ShapeKind::Sphere;
+	ball.radius = 1.0f;
+	fixture.physics.DefineShape("ball", ball);
+	fixture.Add(BodyKind::Static, "ball", {0.0, 0.0, 0.0});
+	fixture.world.Step();
+	const Sim::Snapshot snapshot = Sim::Capture(fixture.world);
+	const Physics::SnapshotPicker picker{fixture.physics};
+	const glm::dvec3 along{1.0, 0.0, 0.0};
+	for (const double away : {5.0, 1000.0, 5000.0, 40000.0})
+	{
+		CAPTURE(away);
+		for (int centimetres = -150; centimetres <= 150; ++centimetres)
+		{
+			const double aside = centimetres * 0.01;
+			const glm::dvec3 from{-away, aside, 0.0};
+			const std::optional<Physics::CastHit> cast =
+			    fixture.physics.CastRay(kRoom, from, along, kReach);
+			const std::optional<Physics::CastHit> picked =
+			    picker.CastRay(snapshot, snapshot, 1.0, kRoom, from, along, kReach);
+			const std::optional<Physics::CastHit> alone =
+			    fixture.physics.CastRayOnShape("ball", from, along, kReach);
+			if (std::abs(centimetres) > 100)
+			{
+				REQUIRE_FALSE(cast);
+				REQUIRE_FALSE(picked);
+				REQUIRE_FALSE(alone);
+			}
+			else if (std::abs(centimetres) < 100)
+			{
+				const double surface = away - std::sqrt(1.0 - aside * aside);
+				for (const std::optional<Physics::CastHit> &hit : {cast, picked, alone})
+				{
+					REQUIRE(hit);
+					REQUIRE(std::abs(hit->distance - surface) < 1.0e-4);
+					REQUIRE(std::abs(hit->point.x - (surface - away)) < 1.0e-4);
+				}
+			}
+		}
+	}
+
+	// From inside, at once, however far it reaches.
+	const std::optional<Physics::CastHit> inside =
+	    fixture.physics.CastRay(kRoom, {0.5, 0.0, 0.0}, along, kReach);
+	REQUIRE(inside);
+	CHECK(inside->distance == 0.0);
+	CHECK(
+	    picker.CastRay(snapshot, snapshot, 1.0, kRoom, {0.5, 0.0, 0.0}, along, kReach)->distance ==
+	    0.0);
+}
+
+
+TEST_CASE("Physics: casts side by side at one distance come in entity order, from any distance")
+{
+	// Crates across the ray's way, their faces level, the one at the middle on the lift: the ray meets
+	// it and the one above.
+	Fixture fixture;
+	std::vector<entt::entity> crates;
+	for (const double y : {-1.5, 1.5, 0.0})
+	{
+		crates.push_back(fixture.Add(BodyKind::Kinematic, "crate", {0.0, y, 0.0}));
+		if (y == 0.0)
+			fixture.world.Registry().emplace<Physics::LocalFrame>(crates.back(), "lift");
+	}
+	fixture.world.Step();
+	for (int index = 0; index < 100; ++index)
+	{
+		const glm::dvec3 from{-7.123 - index * 13.7, 0.5, 0.3};
+		const std::vector<Physics::CastHit> hits =
+		    fixture.physics.CastRayAll(kRoom, from, {1.0, 0.0, 0.0}, 5000.0);
+		REQUIRE(hits.size() == 2);
+		CHECK(hits[0].entity == crates[1]);
+		CHECK(hits[1].entity == crates[2]);
+		CHECK(hits[0].distance == hits[1].distance);
+		CHECK(fixture.physics.CastRay(kRoom, from, {1.0, 0.0, 0.0}, 5000.0)->entity == crates[1]);
+	}
+}
+
+
 TEST_CASE("Physics: a pick meets a hull off its body's centre where the world's cast does")
 {
 	Fixture fixture;

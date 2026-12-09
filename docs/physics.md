@@ -349,7 +349,9 @@ search every local frame of one frame, and both return a `CastHit` (entity, dist
 normal, and the part of a compound it hit, by its index in `parts`, 0 for a shape not one) or
 nothing: the first of what `CastRayAll` or `CastShapeAll` returns, so of two hits as near,
 the lower entity's, within a local frame or across two, and of two parts of a body as near, the
-lower part. `CastOptions` leaves out the caster's own body (`ignore`), unless
+lower part. A ray's hits within a tenth of a millimetre are as near. Jolt casts in floats, so a ray is
+placed in doubles and cast against each body only where it passes it: from 40 km off it meets a ball of
+a metre to a tenth of a millimetre, for a pick against the [snapshots](#picking) too. `CastOptions` leaves out the caster's own body (`ignore`), unless
 asked for, sensors, and, cast as a `layer` or a `group`, what a body of either would not meet (a
 layer not defined throws `std::invalid_argument`); with a `localFrame`, the cast searches that one
 alone, an empty name being the frame's own. Casts read the world as the last step left it, and are for the simulation's

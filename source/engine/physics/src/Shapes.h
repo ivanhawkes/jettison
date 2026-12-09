@@ -37,18 +37,37 @@ JPH::RefConst<JPH::Shape> BuildShape(std::string_view name, const ShapeDefinitio
 // builds as that part alone.
 std::uint32_t PartOf(const JPH::Shape &shape, const JPH::SubShapeID &id);
 
-// What a ray met on a shape: the share of its reach along it, Jolt's surface normal there in the
-// shape's axes, and the part (PartOf).
+// Two bodies a ray meets no further apart than this, in metres, are level, and the lower entity's hit
+// is the nearer: past a float's error over the length of a shape a kilometre across.
+inline constexpr double kLevelDistance = 1.0e-4;
+
+// The stretch of a ray that passes a shape, in metres along it.
+struct RaySpan
+{
+	double from{0.0};
+	double length{0.0};
+};
+
+// Where the ray passes the sphere about the shape, its origin from Jolt's centre of mass and its
+// direction of unit length, or nothing. Jolt casts in floats, whose error over kilometres is a small
+// shape's size (from 5 km, every ray tried within half a metre of a sphere of 1 m radius hit it), so it
+// is given this stretch alone.
+std::optional<RaySpan> SpanNear(
+    const JPH::Shape &shape, const glm::dvec3 &origin, const glm::dvec3 &along, double maxDistance);
+
+// What a ray met on a shape: how far along it in metres, Jolt's surface normal there in the shape's
+// axes, and the part (PartOf).
 struct ShapeHit
 {
-	float fraction{0.0f};
+	double distance{0.0};
 	glm::vec3 normal{0.0f};
 	std::uint32_t part{0};
 };
 
 // The first point of a shape BuildShape built that a ray meets, the ray in the shape's own axes from
-// its origin, not from Jolt's centre of mass, which a compound's is moved to. A ray from inside a
+// its origin, not from Jolt's centre of mass, which a compound's is moved to; its direction is of unit
+// length. A ray from inside a
 // convex part meets it at once; one from inside a mesh passes out through it.
 std::optional<ShapeHit> CastRayOnShape(
-    const JPH::Shape &shape, const glm::vec3 &origin, const glm::vec3 &reach);
+    const JPH::Shape &shape, const glm::dvec3 &origin, const glm::dvec3 &along, double maxDistance);
 } // namespace Jettison::Physics::Detail

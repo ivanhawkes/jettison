@@ -153,7 +153,7 @@ std::optional<CastHit> SnapshotPicker::CastRay(
 	const double length = glm::length(direction);
 	if (!std::isfinite(length) || length <= 0.0 || !std::isfinite(maxDistance) || maxDistance <= 0.0)
 		return std::nullopt;
-	const glm::dvec3 reach = direction / length * maxDistance;
+	const glm::dvec3 along = direction / length;
 	const LayerDefinitions &layers = m_pImpl->Layers();
 	if (options.layer && !layers.contains(*options.layer))
 		throw std::invalid_argument{
@@ -174,21 +174,16 @@ std::optional<CastHit> SnapshotPicker::CastRay(
 		if (pShape == nullptr || !place)
 			continue;
 
-		// In the body's own frame: metres from it, so floats hold them.
 		const glm::dquat inverse = glm::inverse(place->orientation);
 		const std::optional<Detail::ShapeHit> hit = Detail::CastRayOnShape(
-		    *pShape, glm::vec3{inverse * (origin - place->position)}, glm::vec3{inverse * reach});
-		if (!hit)
-			continue;
-		const double distance = static_cast<double>(hit->fraction) * maxDistance;
+		    *pShape, inverse * (origin - place->position), inverse * along, maxDistance);
 
 		// The bodies come in entity order, so a tie is the lower entity's.
-		if (nearest && nearest->distance <= distance)
+		if (!hit || (nearest && nearest->distance <= hit->distance + Detail::kLevelDistance))
 			continue;
 		const glm::vec3 normal = glm::vec3{place->orientation * glm::dvec3{hit->normal}};
 		nearest = CastHit{
-		    entity, distance, origin + reach * static_cast<double>(hit->fraction),
-		    glm::normalize(normal), hit->part};
+		    entity, hit->distance, origin + along * hit->distance, glm::normalize(normal), hit->part};
 	}
 	return nearest;
 }
