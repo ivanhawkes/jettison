@@ -162,7 +162,7 @@ those `Previous`, `Current` and `Alpha` in the next frame's simulation phase, ev
 steps, so a frame shows one pair of snapshots throughout. Anything that reaches the world first waits
 for the steps without showing them; a step that fails fails every later reach for the world. The stepper's snapshots are swapped round rather than made
 anew, and `Capture(world, into)` fills one with the memory it already holds, so a step's capture
-allocates nothing once the world's size is steady. The world steps to the same states either way, and the
+sorts and allocates nothing while the entities stay the same. The world steps to the same states either way, and the
 frame shows them one frame later ([the frame](app-shell.md#the-frame)).
 
 `Sim::Interpolate` moves the position along the line and the orientation along the shorter arc. An

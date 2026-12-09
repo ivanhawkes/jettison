@@ -18,6 +18,44 @@ auto Identifier(const TransformSample &sample)
 {
 	return entt::to_integral(sample.entity);
 }
+
+
+void CaptureTransforms(const entt::registry &registry, Snapshot &snapshot)
+{
+	const auto frameOf = [&registry](entt::entity entity)
+	{
+		const auto *frame = registry.try_get<InFrame>(entity);
+		return frame ? frame->frame : kNoFrame;
+	};
+
+	// One with slots was captured, so its samples are in order, and the slots are still theirs.
+	if (!snapshot.slots.empty() && Detail::Refresh(
+	                                   snapshot.transforms, registry.storage<Transform>(),
+	                                   [&frameOf](TransformSample &sample, const Transform &transform)
+	                                   {
+		                                   sample.transform = transform;
+		                                   sample.frame = frameOf(sample.entity);
+	                                   }))
+		return;
+	const auto view = registry.view<const Transform>();
+	snapshot.transforms.clear();
+	snapshot.slots.clear();
+	snapshot.transforms.reserve(view.size());
+	for (const auto [entity, transform] : view.each())
+		snapshot.transforms.push_back({entity, transform, frameOf(entity)});
+	std::ranges::sort(snapshot.transforms, {}, Identifier);
+	if (snapshot.transforms.empty())
+		return;
+
+	// By the highest index, which a version sorts ahead of: not always the last.
+	std::size_t indices = 0;
+	for (const TransformSample &sample : snapshot.transforms)
+		indices = std::max(indices, static_cast<std::size_t>(entt::to_entity(sample.entity)) + 1);
+	snapshot.slots.assign(indices, Snapshot::kNoSlot);
+	for (std::size_t slot = 0; slot < snapshot.transforms.size(); ++slot)
+		snapshot.slots[static_cast<std::size_t>(entt::to_entity(snapshot.transforms[slot].entity))] =
+		    static_cast<std::uint32_t>(slot);
+}
 } // namespace
 
 
@@ -110,33 +148,12 @@ void Capture(const SimWorld &world, Snapshot &snapshot)
 {
 	snapshot.step = world.Clock().Step();
 	snapshot.time = world.Clock().Now();
-	const auto view = world.Registry().view<const Transform>();
-	snapshot.transforms.clear();
-	snapshot.slots.clear();
-	snapshot.transforms.reserve(view.size());
-	const auto &registry = world.Registry();
-	for (const auto [entity, transform] : view.each())
-	{
-		const auto *frame = registry.try_get<InFrame>(entity);
-		snapshot.transforms.push_back({entity, transform, frame ? frame->frame : kNoFrame});
-	}
-	std::ranges::sort(snapshot.transforms, {}, Identifier);
-	if (!snapshot.transforms.empty())
-	{
-		// By the highest index, which a version sorts ahead of: not always the last.
-		std::size_t indices = 0;
-		for (const TransformSample &sample : snapshot.transforms)
-			indices = std::max(indices, static_cast<std::size_t>(entt::to_entity(sample.entity)) + 1);
-		snapshot.slots.assign(indices, Snapshot::kNoSlot);
-		for (std::size_t slot = 0; slot < snapshot.transforms.size(); ++slot)
-			snapshot
-			    .slots[static_cast<std::size_t>(entt::to_entity(snapshot.transforms[slot].entity))] =
-			    static_cast<std::uint32_t>(slot);
-	}
+	CaptureTransforms(world.Registry(), snapshot);
+
 	// Only what this world shows: a snapshot captured into may hold another world's.
 	std::erase_if(snapshot.shown, [&world](const auto &entry) { return !world.Shows(entry.first); });
 	for (const SimWorld::ShownComponent &shown : world.Shown())
-		shown.capture(registry, snapshot.shown[shown.type]);
+		shown.capture(world.Registry(), snapshot.shown[shown.type]);
 }
 
 

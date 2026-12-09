@@ -35,6 +35,8 @@ changes Manifest's services too.
 
 ### 2. [speed] [medium] Snapshot capture sorts the same entities every frame
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/sim/src/Snapshot.cpp:109-139`, `Capture`;
   `source/engine/sim/include/jettison/sim/SimWorld.h:246-280`, `ShowInSnapshots`;
   `source/engine/app/src/Application.cpp:152-159`, `ShellComposition::RegisterWorld`.

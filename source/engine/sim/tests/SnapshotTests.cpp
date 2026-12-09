@@ -10,6 +10,8 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <numbers>
+#include <optional>
+#include <string>
 #include <vector>
 
 using namespace Jettison;
@@ -21,6 +23,12 @@ namespace
 struct Drift
 {
 	double speed{1.0};
+};
+
+// Shown in snapshots alone.
+struct Label
+{
+	std::optional<std::string> text;
 };
 
 struct Launch
@@ -190,6 +198,97 @@ TEST_CASE("Sim: a snapshot carries a copy of each component the world shows, and
 	// The world shows no transform this way, so there are none to find.
 	CHECK(snapshot.Components<Sim::Transform>().empty());
 	CHECK(snapshot.Get<Sim::Transform>(entt::entity{0}) == nullptr);
+}
+
+
+TEST_CASE("Sim: a capture into a snapshot is the one a new snapshot would be, its memory kept")
+{
+	RegisterTypes();
+	Sim::SimWorld world{kStep, 1};
+	world.RegisterComponent<Sim::Transform>();
+	world.RegisterComponent<Sim::InFrame>();
+	world.ShowInSnapshots<Label>();
+	entt::registry &registry = world.Registry();
+	std::vector<entt::entity> entities(64);
+	registry.create(entities.begin(), entities.end());
+
+	// Added in entity order, which a view walks from the last; every other one's text is too long to be
+	// held in place.
+	for (std::size_t index = 0; index < entities.size(); ++index)
+	{
+		registry.emplace<Sim::Transform>(
+		    entities[index], Sim::Transform{{static_cast<double>(index), 0.0, 0.0}});
+		registry.emplace<Label>(entities[index]);
+		if (index % 2 == 0)
+			registry.get<Label>(entities[index]).text = std::string(40, 'a');
+	}
+	Sim::Snapshot kept = Sim::Capture(world);
+	const auto texts = [&kept]
+	{
+		std::vector<const char *> held;
+		for (const auto &[entity, label] : kept.Components<Label>())
+			held.push_back(label.text ? label.text->data() : nullptr);
+		return held;
+	};
+	const auto same = [&kept](const Sim::SimWorld &of)
+	{
+		const Sim::Snapshot fresh = Sim::Capture(of);
+		REQUIRE(kept.transforms.size() == fresh.transforms.size());
+		for (std::size_t index = 0; index < fresh.transforms.size(); ++index)
+		{
+			CHECK(kept.transforms[index].entity == fresh.transforms[index].entity);
+			CHECK(
+			    kept.transforms[index].transform.position ==
+			    fresh.transforms[index].transform.position);
+			CHECK(kept.transforms[index].frame == fresh.transforms[index].frame);
+		}
+		CHECK(kept.slots == fresh.slots);
+		REQUIRE(kept.Components<Label>().size() == fresh.Components<Label>().size());
+		for (std::size_t index = 0; index < fresh.Components<Label>().size(); ++index)
+		{
+			CHECK(kept.Components<Label>()[index].entity == fresh.Components<Label>()[index].entity);
+			CHECK(
+			    kept.Components<Label>()[index].value.text ==
+			    fresh.Components<Label>()[index].value.text);
+		}
+	};
+
+	// The same entities, moved, put in a frame and worded anew: each text is where it was.
+	const std::vector<const char *> before = texts();
+	registry.get<Sim::Transform>(entities[5]).position.y = 2.0;
+	registry.emplace<Sim::InFrame>(entities[6], Sim::FrameId("Kitchen"));
+	registry.get<Label>(entities[8]).text = std::string(40, 'b');
+	Sim::Capture(world, kept);
+	CHECK(texts() == before);
+	same(world);
+
+	// As many entities, one of them another: at a new index, then at an index used again.
+	registry.remove<Sim::Transform, Label>(entities[3]);
+	const entt::entity added = registry.create();
+	registry.emplace<Sim::Transform>(added, Sim::Transform{{100.0, 0.0, 0.0}});
+	registry.emplace<Label>(added, "added");
+	Sim::Capture(world, kept);
+	same(world);
+	registry.destroy(added);
+	const entt::entity again = registry.create();
+	REQUIRE(entt::to_entity(again) == entt::to_entity(added));
+	registry.emplace<Sim::Transform>(again, Sim::Transform{{200.0, 0.0, 0.0}});
+	registry.emplace<Label>(again, "again");
+	Sim::Capture(world, kept);
+	same(world);
+	CHECK(kept.Find(added) == nullptr);
+
+	// Another world's, of the same identifiers.
+	Sim::SimWorld other{kStep, 2};
+	other.ShowInSnapshots<Label>();
+	for (std::size_t index = 0; index < entities.size(); ++index)
+	{
+		const entt::entity entity = other.Registry().create();
+		other.Registry().emplace<Sim::Transform>(entity, Sim::Transform{{0.0, 0.0, 7.0}});
+		other.Registry().emplace<Label>(entity, "other");
+	}
+	Sim::Capture(other, kept);
+	same(other);
 }
 
 

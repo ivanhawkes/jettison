@@ -109,6 +109,24 @@ struct MigratingInput : SnapshotInput
 	}
 };
 
+// Writes each sample's value over again, and says so, if the samples are of the very entities the
+// storage holds; if not, some may have been written, and the samples are to be made again. The samples
+// keep their order, so a capture of the entities the last one had sorts nothing, and each copy goes
+// where its entity's last was, into the memory it holds.
+template <typename Sample, typename Storage, typename Write>
+bool Refresh(std::vector<Sample> &samples, const Storage *pStorage, Write write)
+{
+	if (pStorage == nullptr || pStorage->size() != samples.size())
+		return false;
+	for (Sample &sample : samples)
+	{
+		if (!pStorage->contains(sample.entity))
+			return false;
+		write(sample, pStorage->get(sample.entity));
+	}
+	return true;
+}
+
 // The name Reflect registered a type under; throws std::logic_error if it has none.
 std::string_view ReflectedName(const entt::meta_type &type, std::string_view what);
 } // namespace Detail
@@ -254,6 +272,11 @@ class SimWorld
 			     auto *copied = std::any_cast<std::vector<ComponentSample<T>>>(&samples);
 			     if (copied == nullptr)
 				     copied = &samples.emplace<std::vector<ComponentSample<T>>>();
+			     if constexpr (std::is_copy_assignable_v<T>)
+				     if (Detail::Refresh(
+				             *copied, registry.storage<T>(),
+				             [](ComponentSample<T> &sample, const T &value) { sample.value = value; }))
+					     return;
 			     std::size_t at = 0;
 			     for (const auto [entity, value] : registry.view<const T>().each())
 			     {
