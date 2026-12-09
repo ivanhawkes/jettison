@@ -61,10 +61,6 @@ constexpr double kLeastReduction = 0.9;
 // value, which some APIs read as a primitive restart, so the largest index is then 65534.
 constexpr std::size_t kMaxShortIndexVertices = std::numeric_limits<std::uint16_t>::max();
 
-constexpr float kSnorm16 = 32767.0f;
-
-constexpr float kUnorm16 = 65535.0f;
-
 constexpr float kMaxByteJoint = 255.0f;
 
 // A morph target's POSITION, NORMAL and TANGENT are each three: a tangent's sign does not morph.
@@ -797,8 +793,7 @@ StoredStream StoreTexCoords(const Stream &stream, std::size_t vertexCount, const
 			const float value = stream.values[(vertex * stream.components) + component];
 			const float scale = set.scale.at(component);
 			const float at = scale == 0.0f ? 0.0f : (value - set.offset.at(component)) / scale;
-			const auto stored16 =
-			    static_cast<std::uint16_t>(std::lround(std::clamp(at, 0.0f, 1.0f) * kUnorm16));
+			const auto stored16 = Math::ToUnorm16(at);
 			std::memcpy(
 			    stored.bytes.data() + (vertex * stored.stride) + (component * sizeof(std::uint16_t)),
 			    &stored16, sizeof stored16);
@@ -812,27 +807,19 @@ StoredStream StoreTexCoords(const Stream &stream, std::size_t vertexCount, const
 // over their set's range (StoreTexCoords); colours in 16 bits normalised where every value lies within
 // [0, 1], float otherwise, so an HDR colour is kept exactly; joints in 8 bits where they fit;
 // positions, and any attribute the cook does not know, stay float.
-std::int16_t Snorm16(float value)
-{
-	return static_cast<std::int16_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * kSnorm16));
-}
-
-
 StoredStream Store(const Stream &stream, std::size_t vertexCount, const TexCoordSet *pSet)
 {
 	if (pSet != nullptr)
 		return StoreTexCoords(stream, vertexCount, *pSet);
 	const auto within = [&](float low, float high) { return Within(stream, low, high); };
-	const auto unorm16 = [](float value)
-	{ return static_cast<std::uint16_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * kUnorm16)); };
 	const std::string_view name = stream.name;
 
 	if (name == "NORMAL" || name == "TANGENT")
 		return Quantise<std::int16_t>(
-		    stream, vertexCount, fastgltf::ComponentType::Short, true, Snorm16);
+		    stream, vertexCount, fastgltf::ComponentType::Short, true, Math::ToSnorm16);
 	if (name.starts_with("WEIGHTS_") || (name.starts_with("COLOR_") && within(0.0f, 1.0f)))
 		return Quantise<std::uint16_t>(
-		    stream, vertexCount, fastgltf::ComponentType::UnsignedShort, true, unorm16);
+		    stream, vertexCount, fastgltf::ComponentType::UnsignedShort, true, Math::ToUnorm16);
 	if (name.starts_with("JOINTS_"))
 	{
 		if (within(0.0f, kMaxByteJoint))
@@ -889,11 +876,11 @@ std::size_t AddTargetStream(
 {
 	const bool unit = stream.name != "POSITION" && Within(stream, -1.0f, 1.0f);
 	const StoredStream stored =
-	    unit
-	        ? Quantise<std::int16_t>(stream, vertexCount, fastgltf::ComponentType::Short, true, Snorm16)
-	        : Quantise<float>(
-	              stream, vertexCount, fastgltf::ComponentType::Float, false,
-	              [](float value) { return value; });
+	    unit ? Quantise<std::int16_t>(
+	               stream, vertexCount, fastgltf::ComponentType::Short, true, Math::ToSnorm16)
+	         : Quantise<float>(
+	               stream, vertexCount, fastgltf::ComponentType::Float, false,
+	               [](float value) { return value; });
 	const std::size_t element = (unit ? sizeof(std::int16_t) : sizeof(float)) * stream.components;
 	std::vector<std::uint32_t> moved;
 	for (std::uint32_t vertex = 0; vertex < vertexCount; ++vertex)

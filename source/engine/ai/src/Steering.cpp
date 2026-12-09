@@ -1,6 +1,7 @@
 #include <jettison/ai/Steering.h>
 
 #include <jettison/ai/Types.h>
+#include <jettison/math/Vector.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -45,13 +46,6 @@ constexpr double kFacingSpeed = 1.0;
 // still be going to its target rather than into what it meets: a landing's target hovers a little
 // above the deck.
 constexpr double kShapeSlack = 0.5;
-
-
-glm::dvec3 HeldTo(const glm::dvec3 &velocity, double maxSpeed)
-{
-	const double speed = glm::length(velocity);
-	return speed > maxSpeed && speed > 0.0 ? velocity * (maxSpeed / speed) : velocity;
-}
 
 
 // A direction square to the vector, chosen by the vector alone: crossed with the axis least along
@@ -226,10 +220,7 @@ glm::dvec3 ArriveAlong(
 	glm::dvec3 velocity = along * (left >= 0.0 ? closing : -closing);
 	if (offset > 0.0)
 		velocity -= off * (back / offset);
-	const double speed = glm::length(velocity);
-	if (speed > agent.maxSpeed)
-		velocity *= agent.maxSpeed / speed;
-	return targetVelocity + velocity;
+	return targetVelocity + Math::ClampLength(velocity, agent.maxSpeed);
 }
 
 
@@ -304,7 +295,7 @@ glm::dvec3 Avoid(
 		if (closing > allowed)
 			velocity -= towards * (closing - allowed);
 	}
-	return HeldTo(velocity, agent.maxSpeed);
+	return Math::ClampLength(velocity, agent.maxSpeed);
 }
 
 
@@ -320,7 +311,7 @@ glm::dvec3 Separate(const Agent &agent, std::span<const Obstacle> neighbours, do
 			continue;
 		push += offset * ((reach - distance) / (distance * kSettleSeconds));
 	}
-	return HeldTo(push, agent.maxSpeed);
+	return Math::ClampLength(push, agent.maxSpeed);
 }
 
 
@@ -610,7 +601,7 @@ void Steering::Step(Sim::SimWorld &world)
 				const double atCorner =
 				    std::min(agent.maxSpeed, ClosingSpeed(beyond, agent.maxAcceleration)) * turn;
 				const double toCorner = glm::length(in);
-				desired = HeldTo(
+				desired = Math::ClampLength(
 				    desired, std::sqrt(atCorner * atCorner + 2.0 * agent.maxAcceleration * toCorner));
 			}
 		}
@@ -620,7 +611,7 @@ void Steering::Step(Sim::SimWorld &world)
 			    targetVelocity);
 		else
 			desired = Arrive(agent, target, targetVelocity);
-		glm::dvec3 velocity = HeldTo(
+		glm::dvec3 velocity = Math::ClampLength(
 		    Avoid(agent, desired, obstacles, lookahead, clearance) +
 		        Separate(agent, neighbours, separation),
 		    maxSpeed);

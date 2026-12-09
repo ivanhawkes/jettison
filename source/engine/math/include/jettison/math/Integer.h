@@ -74,4 +74,10 @@ template <std::integral T> T SaturatingCast(double value)
 	return static_cast<T>(value);
 }
 
+
+// A value in [0, 1] as a 16-bit unsigned normalised integer, and one in [-1, 1] as a signed one,
+// rounded to the nearest (KHR_mesh_quantization's packing); a value outside is clamped first.
+std::uint16_t ToUnorm16(float value);
+
+std::int16_t ToSnorm16(float value);
 } // namespace Jettison::Math

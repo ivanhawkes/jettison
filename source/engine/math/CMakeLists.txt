@@ -26,6 +26,7 @@ jettison_add_module(math
 		src/Spline.cpp
 		src/Tangents.cpp
 	TESTS
+		tests/BoundsTests.cpp
 		tests/ColourTests.cpp
 		tests/CurveTests.cpp
 		tests/IntegerTests.cpp

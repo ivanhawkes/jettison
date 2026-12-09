@@ -24,6 +24,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/math/Integer.h>
+#include <jettison/math/Vector.h>
 
 // jettison_test_meshes <directory>: the dense test meshes, written as GLB files under <directory>, the
 // test content's tree the cook reads (docs/dense-geometry-and-ray-tracing.md, "The cook"): four
@@ -983,10 +984,9 @@ void AddPlacedBox(Mesh &mesh, const glm::vec3 &size, const glm::mat4 &transform)
 void AddTube(Mesh &mesh, const glm::vec3 &from, const glm::vec3 &to, float radius, int sides, int rings)
 {
 	const glm::vec3 axis = glm::normalize(to - from);
-	const glm::vec3 helper = std::abs(axis.y) < 0.9f ? glm::vec3{0, 1, 0} : glm::vec3{1, 0, 0};
 
 	// across and up make a right-handed frame with the axis, so the sheet's front is outward.
-	const glm::vec3 across = glm::normalize(glm::cross(axis, helper));
+	const glm::vec3 across = Math::AnyPerpendicular(axis);
 	const glm::vec3 up = glm::cross(axis, across);
 	AddSheet(
 	    mesh, sides, rings,

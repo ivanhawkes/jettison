@@ -31,8 +31,6 @@ namespace
 // every offset and stride is whole words; a stream starts on kStreamTableAlignment, a vec4's.
 constexpr std::size_t kStreamWord = 4;
 
-constexpr float kUnorm16 = 65535.0f;
-
 
 // A triangle's area against its edges' squared lengths below which it is a sliver of no width, whose
 // texture coordinates say nothing of how they spread over a surface.
@@ -122,8 +120,7 @@ std::vector<std::byte> PackStreams(
 				std::byte *pAt = bytes.data() + offset + (vertex * stride);
 				if (unorm16)
 				{
-					const auto stored = static_cast<std::uint16_t>(
-					    std::lround(std::clamp(value, 0.0f, 1.0f) * kUnorm16));
+					const std::uint16_t stored = Math::ToUnorm16(value);
 					std::memcpy(pAt + (component * sizeof stored), &stored, sizeof stored);
 				}
 				else

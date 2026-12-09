@@ -1,5 +1,6 @@
 #pragma once
 
+#include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vector_relational.hpp>
 
@@ -42,5 +43,26 @@ inline bool FinitePositive(double value)
 inline bool FiniteWithin(double value, double low, double high)
 {
 	return std::isfinite(value) && value >= low && value <= high;
+}
+
+
+// A unit vector square to the axis, which is of unit length: the axis crossed with +Y, or with +X
+// where the axis lies near Y.
+template <typename T> glm::vec<3, T> AnyPerpendicular(const glm::vec<3, T> &axis)
+{
+	// Past this share of the axis along Y, +Y is too near it to cross with.
+	constexpr T kNearY = T(0.9);
+	const glm::vec<3, T> helper =
+	    std::abs(axis.y) < kNearY ? glm::vec<3, T>{0, 1, 0} : glm::vec<3, T>{1, 0, 0};
+	return glm::normalize(glm::cross(axis, helper));
+}
+
+
+// The vector, shortened to the length where it is longer.
+template <glm::length_t L, typename T, glm::qualifier Q>
+glm::vec<L, T, Q> ClampLength(const glm::vec<L, T, Q> &vector, T length)
+{
+	const T current = glm::length(vector);
+	return current > length && current > T(0) ? vector * (length / current) : vector;
 }
 } // namespace Jettison::Math

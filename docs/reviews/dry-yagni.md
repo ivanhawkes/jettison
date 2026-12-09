@@ -365,6 +365,15 @@ separator after an empty item, where the loops it replaced left it out.
 **H9. Math orientation and easing: `LookRotation`, `Ease(double)`, `AnyPerpendicular`, `ClampLength`,
  `RotationVector`, `EulerXyz`, `Corners`, `EmptyAabb`/`Enclose`, `ToUnorm16`/`ToSnorm16` [medium]** (j2, j4,
  j5, j6, j7, j8, m3)
+- **Partly fixed 2026-12-10.** In math now: AnyPerpendicular (debug draw, the light gizmo, the test meshes),
+  ClampLength (steering's two), Corners (debug draw, the dock's deck shape) and ToUnorm16/ToSnorm16 (the cook,
+  render's model streams). Left, since one shared formula would move a pin or a frame: LookRotation (scene
+  normalises and falls back to Z then X, transit hands quatLookAtRH an unnormalised direction and X past
+  0.999999), Ease (scene's float uses std::pow, and 349,000 floats in [0, 1] change under transit's
+  multiplications; the dock-sequence reference frame blends by it), Shadows' perpendicular, RotationVector
+  (physics' glm::angle and axis against steering's atan2) and EulerXyz (animation's float quaternions against
+  scene's double matrices). EmptyAabb/Enclose is left too: each copy is two glm::min/max lines, and their
+  starting values differ on purpose (the MetaHuman morph bounds start at 0, a sparse accessor's base).
 - Where:
   - LookRotation, 3 copies: J/source/engine/scene/src/CameraRigs.cpp:27 (falls back to Z, then X);
     J/source/engine/transit/src/Path.cpp:36 (Facing: X when |y| > 0.999999);

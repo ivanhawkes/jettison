@@ -4,6 +4,8 @@
 #include <cmath>
 #include <numbers>
 
+#include <jettison/math/Bounds.h>
+#include <jettison/math/Vector.h>
 #include <jettison/render/Camera.h>
 
 namespace Jettison::Render
@@ -34,11 +36,7 @@ void DebugDraw::Circle(
 	if (segments < 3 || glm::length(normal) == 0.0)
 		return;
 	const glm::dvec3 axis = glm::normalize(normal);
-
-	// Any vector not along the axis gives the circle's plane.
-	const glm::dvec3 helper =
-	    std::abs(axis.y) < 0.9 ? glm::dvec3{0.0, 1.0, 0.0} : glm::dvec3{1.0, 0.0, 0.0};
-	const glm::dvec3 u = glm::normalize(glm::cross(axis, helper)) * radius;
+	const glm::dvec3 u = Math::AnyPerpendicular(axis) * radius;
 	const glm::dvec3 v = glm::cross(axis, u);
 	glm::dvec3 previous = center + u;
 	for (int segment = 1; segment <= segments; ++segment)
@@ -64,13 +62,8 @@ void DebugDraw::Box(
     const glm::dvec3 &center, const glm::dvec3 &halfExtents, const glm::dquat &orientation,
     const glm::vec4 &color, DebugDepth depth)
 {
-	std::array<glm::dvec3, 8> corners;
-	for (int corner = 0; corner < 8; ++corner)
-	{
-		const glm::dvec3 sign{
-		    corner & 1 ? 1.0 : -1.0, corner & 2 ? 1.0 : -1.0, corner & 4 ? 1.0 : -1.0};
-		corners[static_cast<std::size_t>(corner)] = center + orientation * (sign * halfExtents);
-	}
+	const std::array<glm::dvec3, 8> corners =
+	    Math::Corners(Math::DObb{center, halfExtents, glm::mat3_cast(orientation)});
 
 	// Corners that differ in exactly one bit share an edge.
 	for (int corner = 0; corner < 8; ++corner)

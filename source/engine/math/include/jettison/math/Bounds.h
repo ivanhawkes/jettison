@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <cstddef>
 
 namespace Jettison::Math
 {
@@ -45,6 +46,20 @@ template <typename T> struct BasicObb
 	glm::vec<3, T> halfExtents{T(0)};
 	glm::mat<3, 3, T> axes{T(1)};
 };
+
+// The box's eight corners, corner i at +X along its axes for bit 0 of i, +Y for bit 1 and +Z for
+// bit 2, so corners that differ in one bit share an edge.
+template <typename T> std::array<glm::vec<3, T>, 8> Corners(const BasicObb<T> &box)
+{
+	std::array<glm::vec<3, T>, 8> corners;
+	for (std::size_t corner = 0; corner < corners.size(); ++corner)
+	{
+		const glm::vec<3, T> sign{
+		    (corner & 1u) ? T(1) : T(-1), (corner & 2u) ? T(1) : T(-1), (corner & 4u) ? T(1) : T(-1)};
+		corners[corner] = box.centre + (box.axes * (sign * box.halfExtents));
+	}
+	return corners;
+}
 
 using Aabb = BasicAabb<float>;
 using Sphere = BasicSphere<float>;

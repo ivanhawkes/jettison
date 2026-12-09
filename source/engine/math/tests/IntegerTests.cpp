@@ -78,3 +78,17 @@ TEST_CASE("Integer: SaturatingAdd and SaturatingCast hold at the type's ends")
 	CHECK(SaturatingCast<std::uint32_t>(4294967295.0) == 4294967295u);
 	CHECK(SaturatingCast<std::int32_t>(1e10) == std::numeric_limits<std::int32_t>::max());
 }
+
+
+TEST_CASE("Integer: ToUnorm16 and ToSnorm16 round to the nearest and clamp")
+{
+	CHECK(ToUnorm16(0.0f) == 0);
+	CHECK(ToUnorm16(1.0f) == 65535);
+	CHECK(ToUnorm16(0.5f) == 32768);
+	CHECK(ToUnorm16(-1.0f) == 0);
+	CHECK(ToUnorm16(2.0f) == 65535);
+	CHECK(ToSnorm16(-1.0f) == -32767);
+	CHECK(ToSnorm16(1.0f) == 32767);
+	CHECK(ToSnorm16(0.0f) == 0);
+	CHECK(ToSnorm16(-2.0f) == -32767);
+}

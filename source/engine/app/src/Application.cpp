@@ -44,6 +44,7 @@
 #include <jettison/host/WorldContent.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
+#include <jettison/math/Vector.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/SnapshotPicker.h>
@@ -278,9 +279,7 @@ void DrawLight(
 	const double across = light.range * std::sin(double{light.outerConeAngle});
 	const glm::dvec3 center = origin + direction * along;
 	draw.Circle(center, direction, across, color, 32);
-	const glm::dvec3 helper =
-	    std::abs(direction.y) < 0.9 ? glm::dvec3{0.0, 1.0, 0.0} : glm::dvec3{1.0, 0.0, 0.0};
-	const glm::dvec3 side = glm::normalize(glm::cross(direction, helper));
+	const glm::dvec3 side = Math::AnyPerpendicular(direction);
 	const glm::dvec3 up = glm::cross(direction, side);
 	for (const glm::dvec3 &edge : {side, -side, up, -up})
 		draw.Line(origin, center + edge * across, color);

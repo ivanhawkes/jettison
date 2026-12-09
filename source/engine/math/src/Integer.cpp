@@ -5,6 +5,14 @@
 
 namespace Jettison::Math
 {
+namespace
+{
+constexpr float kUnorm16 = 65535.0f;
+
+constexpr float kSnorm16 = 32767.0f;
+} // namespace
+
+
 std::optional<std::int64_t> MulDiv(std::int64_t a, std::int64_t b, std::int64_t divisor, Round round)
 {
 	if (divisor <= 0)
@@ -36,5 +44,17 @@ std::int64_t SaturatingAdd(std::int64_t a, std::int64_t b)
 	return static_cast<std::int64_t>(std::clamp<__int128>(
 	    static_cast<__int128>(a) + b, std::numeric_limits<std::int64_t>::min(),
 	    std::numeric_limits<std::int64_t>::max()));
+}
+
+
+std::uint16_t ToUnorm16(float value)
+{
+	return static_cast<std::uint16_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * kUnorm16));
+}
+
+
+std::int16_t ToSnorm16(float value)
+{
+	return static_cast<std::int16_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * kSnorm16));
 }
 } // namespace Jettison::Math

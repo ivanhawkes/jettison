@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 
+#include <jettison/math/Bounds.h>
 #include <jettison/math/Vector.h>
 #include <jettison/serialise/Archive.h>
 
@@ -330,13 +331,9 @@ Physics::ShapeDefinition DeckShape(const PlatformLayout &layout)
 	{
 		const auto base = static_cast<std::uint32_t>(shape.vertices.size());
 
-		// Corner i has bit 0 for +X, bit 1 for +Y and bit 2 for +Z.
-		for (std::uint32_t corner = 0; corner < 8; ++corner)
-		{
-			const glm::dvec3 sign{
-			    (corner & 1u) ? 0.5 : -0.5, (corner & 2u) ? 0.5 : -0.5, (corner & 4u) ? 0.5 : -0.5};
-			shape.vertices.emplace_back(box.centre + sign * box.size);
-		}
+		for (const glm::dvec3 &corner :
+		     Math::Corners(Math::DObb{box.centre, box.size * 0.5, glm::dmat3{1.0}}))
+			shape.vertices.emplace_back(corner);
 
 		// Each face's corners round it, then wound to face out.
 		for (std::uint32_t axis = 0; axis < 3; ++axis)
