@@ -684,7 +684,7 @@ the network's snapshot, a game-encoded view sent to a client ([Networking](netwo
 ### Spatial index
 
 An octree per [frame](#frame-coordinates) over the simulation's entities (`Spatial::FrameIndices`),
-for nearest, within-range and volume queries, rebuilt each step and not saved. See
+for within-range and volume queries, rebuilt each step and not saved. See
 [Scenes](scene.md#the-spatial-index).
 
 ### State hash

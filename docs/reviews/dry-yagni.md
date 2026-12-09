@@ -902,6 +902,7 @@ Manifest:
   - Utility AI (j4): keep; policy-scripts-plan plans it, and CheckDecision has no production caller.
   - Transit Passages and Portals (j4): no independent engine consumer, which AGENTS.md asks for.
   - Spatial QueryNearest (j2).
+    - **Removed 2026-12-10.**
   - Rig::SocketTransform and EvaluatePose (j5), against J60.
   - Reflect `Moddable` (j1): set everywhere, read nowhere.
 - **Q5. Tools in scope with no use [low]** (j9). Flotsam (scope.md:316, against "ship with no editing tools");

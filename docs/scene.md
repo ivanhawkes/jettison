@@ -22,7 +22,7 @@ The two sit on opposite sides of the engine's split: the scene is
 | [Layer](glossary.md#layer) | `Scene::Layer`: environment, traffic or effects. Each layer can be hidden. |
 | [Proxy](glossary.md#proxy) | A scene entity that shows a simulation [entity](glossary.md#entity) (`SimProxyComponent`), placed from the simulation's [snapshots](glossary.md#snapshot). |
 | Camera rig | A piece of code that places a camera: orbit, chase, cockpit or map (`scene/CameraRigs.h`). |
-| Spatial index | `Spatial::SpatialIndex`: an octree over points, answering sphere, box and nearest queries. |
+| Spatial index | `Spatial::SpatialIndex`: an octree over points, answering sphere and box queries. |
 | Frame indices | `Spatial::FrameIndices`: one spatial index for each [frame](glossary.md#frame-coordinates), kept from the simulation's components every [step](glossary.md#step). |
 
 ## How it works
@@ -215,7 +215,6 @@ merge.
 | --- | --- |
 | `QuerySphere(centre, radius)` | Everything within the radius, on it included, in identifier order |
 | `QueryBox(box)` | Everything in the box, on its faces included, in identifier order |
-| `QueryNearest(point, count, maxDistance)` | The nearest `count` within `maxDistance`, nearest first, ties by identifier |
 
 Every structure decides membership through the same functions (`Spatial::InSphere`,
 `Spatial::InBox`, `Spatial::DistanceSquared` in `spatial/Queries.h`), so the octree agrees to the
@@ -385,8 +384,8 @@ if (const Spatial::SpatialIndex *index = m_indices.Find(frame))
 	index->QuerySphere(agent.position, reach, near);
 ```
 
-The results' order is fixed, as `source/engine/spatial/tests/SpatialTests.cpp` shows: range queries
-in identifier order, nearest queries by distance and then identifier.
+The results' order is fixed, as `source/engine/spatial/tests/SpatialTests.cpp` shows: identifier
+order.
 
 ```cpp
 Spatial::SpatialIndex index;

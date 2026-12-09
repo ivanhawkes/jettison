@@ -52,7 +52,7 @@ How: [scenes](scene.md).
 | Scene management | In | One scene loaded at a time, replaced by the game; the simulation persists across scenes |
 | Scene layers | In | Environment, traffic and effects layers, shown and hidden as a whole |
 | Proxies of simulation entities | In | A scene shows the simulation's entities through [proxies](glossary.md#proxy) the game makes |
-| Spatial queries | In | An octree per [frame](glossary.md#frame-coordinates) for nearest, in-range and in-volume queries, apart from Jolt's broadphase |
+| Spatial queries | In | An octree per [frame](glossary.md#frame-coordinates) for in-range and in-volume queries, apart from Jolt's broadphase |
 | Frustum culling | In | Draws and lights outside the view are skipped |
 | Horizon culling | In | A large sphere hides what is behind it, and the test is cheap |
 | Occlusion culling | Open | Two passes against a depth pyramid, for station interiors and dense fields of instances ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |

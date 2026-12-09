@@ -95,12 +95,6 @@ class Octree
 
 	void QueryBox(const Math::DAabb &box, std::vector<entt::entity> &out) const;
 
-	// The count nearest to the point within maxDistance (at it included), nearest first, entities
-	// equally far in identifier order.
-	void QueryNearest(
-	    const glm::dvec3 &point, std::size_t count, double maxDistance,
-	    std::vector<Neighbour> &out) const;
-
 	std::vector<entt::entity> QuerySphere(const glm::dvec3 &centre, double radius) const
 	{
 		std::vector<entt::entity> out;
@@ -112,14 +106,6 @@ class Octree
 	{
 		std::vector<entt::entity> out;
 		QueryBox(box, out);
-		return out;
-	}
-
-	std::vector<Neighbour> QueryNearest(
-	    const glm::dvec3 &point, std::size_t count, double maxDistance = kUnbounded) const
-	{
-		std::vector<Neighbour> out;
-		QueryNearest(point, count, maxDistance, out);
 		return out;
 	}
 

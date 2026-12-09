@@ -20,8 +20,7 @@ using namespace Jettison;
 //
 // Each case is a system's traffic (Traffic.h) of the given size, stepped 60 times: every ship moved
 // in the index each step, then the queries a step of AI might make, from ships chosen at random.
-// Avoidance looks 5 km about a ship, sensors 500 km; nearest finds a ship's eight neighbours, and
-// the nearest anything from a random point in open space. The first table steps at 60 Hz; the
+// Avoidance looks 5 km about a ship, sensors 500 km. The first table steps at 60 Hz; the
 // second steps a second at a time, sixty times as far, which is what looseness is for. "scan" is
 // a walk over every position, the floor any structure has to beat.
 namespace
@@ -31,8 +30,6 @@ using Clock = std::chrono::steady_clock;
 constexpr int kSteps = 60;
 constexpr int kAvoidance = 256;
 constexpr int kSensors = 64;
-constexpr int kNeighbours = 64;
-constexpr int kOpenSpace = 16;
 
 
 double Microseconds(Clock::duration duration)
@@ -46,8 +43,6 @@ struct Timings
 	double updateUs{0.0};
 	double avoidanceUs{0.0};
 	double sensorsUs{0.0};
-	double neighboursUs{0.0};
-	double openSpaceUs{0.0};
 	std::size_t found{0};
 };
 
@@ -55,10 +50,9 @@ struct Timings
 void Print(const std::string &name, std::size_t count, const Timings &timings)
 {
 	std::printf(
-	    "%-34s %7zu %9.2f %10.1f %9.2f %9.2f %9.2f %9.2f %10zu\n", name.c_str(), count, timings.buildMs,
+	    "%-34s %7zu %9.2f %10.1f %9.2f %9.2f %10zu\n", name.c_str(), count, timings.buildMs,
 	    timings.updateUs / kSteps, timings.avoidanceUs / (kSteps * kAvoidance),
-	    timings.sensorsUs / (kSteps * kSensors), timings.neighboursUs / (kSteps * kNeighbours),
-	    timings.openSpaceUs / (kSteps * kOpenSpace), timings.found);
+	    timings.sensorsUs / (kSteps * kSensors), timings.found);
 }
 
 
@@ -75,7 +69,6 @@ template <typename Index> Timings Measure(Index index, std::size_t count, double
 	timings.buildMs = Microseconds(Clock::now() - built) / 1000.0;
 
 	std::vector<entt::entity> entities;
-	std::vector<Spatial::Neighbour> neighbours;
 	std::vector<glm::dvec3> from;
 	for (int step = 0; step < kSteps; ++step)
 	{
@@ -85,43 +78,29 @@ template <typename Index> Timings Measure(Index index, std::size_t count, double
 			index.Update(entt::entity{static_cast<entt::id_type>(i)}, ships[i].position);
 		timings.updateUs += Microseconds(Clock::now() - updated);
 
-		const auto timeQueries = [&](int queries, bool openSpace, double &total, auto &&query)
+		const auto timeQueries = [&](int queries, double &total, auto &&query)
 		{
 			from.clear();
 			for (int i = 0; i < queries; ++i)
-				from.push_back(openSpace ? traffic.OpenSpace() : ships[traffic.Pick(count)].position);
+				from.push_back(ships[traffic.Pick(count)].position);
 			const auto started = Clock::now();
 			for (const glm::dvec3 &point : from)
 				query(point);
 			total += Microseconds(Clock::now() - started);
 		};
 		timeQueries(
-		    kAvoidance, false, timings.avoidanceUs,
+		    kAvoidance, timings.avoidanceUs,
 		    [&](const glm::dvec3 &point)
 		    {
 			    index.QuerySphere(point, 5.0e3, entities);
 			    timings.found += entities.size();
 		    });
 		timeQueries(
-		    kSensors, false, timings.sensorsUs,
+		    kSensors, timings.sensorsUs,
 		    [&](const glm::dvec3 &point)
 		    {
 			    index.QuerySphere(point, 5.0e5, entities);
 			    timings.found += entities.size();
-		    });
-		timeQueries(
-		    kNeighbours, false, timings.neighboursUs,
-		    [&](const glm::dvec3 &point)
-		    {
-			    index.QueryNearest(point, 8, Spatial::kUnbounded, neighbours);
-			    timings.found += neighbours.size();
-		    });
-		timeQueries(
-		    kOpenSpace, true, timings.openSpaceUs,
-		    [&](const glm::dvec3 &point)
-		    {
-			    index.QueryNearest(point, 1, Spatial::kUnbounded, neighbours);
-			    timings.found += neighbours.size();
 		    });
 	}
 	return timings;
@@ -153,16 +132,6 @@ class Scan
 	}
 
 
-	void QueryNearest(
-	    const glm::dvec3 &point, std::size_t count, double maxDistance,
-	    std::vector<Spatial::Neighbour> &out) const
-	{
-		Spatial::Detail::NearestSet nearest(count, maxDistance);
-		for (std::size_t i = 0; i < m_positions.size(); ++i)
-			nearest.Offer(m_entities[i], Spatial::DistanceSquared(m_positions[i], point));
-		nearest.Take(out);
-	}
-
   private:
 	std::vector<entt::entity> m_entities;
 	std::vector<glm::dvec3> m_positions;
@@ -175,8 +144,8 @@ TEST_CASE("Spatial benchmark: the octree over a system's traffic" * doctest::ski
 	const auto header = [](const char *title)
 	{
 		std::printf(
-		    "%s\n%-34s %7s %9s %10s %9s %9s %9s %9s %10s\n", title, "structure", "ships", "build ms",
-		    "update us", "avoid us", "sensor us", "near8 us", "open us", "found");
+		    "%s\n%-34s %7s %9s %10s %9s %9s %10s\n", title, "structure", "ships", "build ms",
+		    "update us", "avoid us", "sensor us", "found");
 	};
 	const auto octree = [](std::uint32_t capacity, double looseness, std::size_t count, double step)
 	{

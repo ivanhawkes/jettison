@@ -23,18 +23,6 @@ namespace Jettison::Spatial
 // shown to prune nothing those functions would keep (each is a sum of correctly rounded, monotonic
 // steps, done in the same order).
 
-// One of the nearest entities to a point, and how far it is.
-struct Neighbour
-{
-	entt::entity entity{entt::null};
-	double distanceSquared{0.0};
-
-	friend bool operator==(const Neighbour &, const Neighbour &) = default;
-};
-
-// No limit to how far a nearest query looks.
-inline constexpr double kUnbounded = std::numeric_limits<double>::infinity();
-
 // The squared distance between two points: (dx² + dy²) + dz², in that order.
 inline double DistanceSquared(const glm::dvec3 &a, const glm::dvec3 &b)
 {
@@ -80,15 +68,6 @@ inline bool Overlaps(const Math::DAabb &a, const Math::DAabb &b)
 inline bool IdentifierLess(entt::entity a, entt::entity b)
 {
 	return entt::to_integral(a) < entt::to_integral(b);
-}
-
-// Nearest results are by distance, then by identifier: two entities equally far are always given in
-// the same order, and the same one is kept when only one fits.
-inline bool NeighbourLess(const Neighbour &a, const Neighbour &b)
-{
-	if (a.distanceSquared != b.distanceSquared)
-		return a.distanceSquared < b.distanceSquared;
-	return IdentifierLess(a.entity, b.entity);
 }
 
 namespace Detail
@@ -137,31 +116,5 @@ class EntitySlots
 	std::vector<std::uint32_t> m_slots;
 };
 
-// Keeps the count nearest of what it is offered, by NeighbourLess, as a max-heap with the farthest
-// on top; Bound is how far a candidate may be and still be kept.
-class NearestSet
-{
-  public:
-	NearestSet(std::size_t count, double maxDistance);
-
-	void Offer(entt::entity entity, double distanceSquared);
-
-	bool Full() const
-	{
-		return m_heap.size() == m_count;
-	}
-
-	// The squared distance past which nothing can be kept: the farthest kept once full, the limit
-	// until then. Something exactly this far may still be kept, on its identifier.
-	double Bound() const;
-
-	// What was kept, nearest first.
-	void Take(std::vector<Neighbour> &out);
-
-  private:
-	std::size_t m_count;
-	double m_limitSquared;
-	std::vector<Neighbour> m_heap;
-};
 } // namespace Detail
 } // namespace Jettison::Spatial

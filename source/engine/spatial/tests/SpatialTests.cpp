@@ -13,7 +13,6 @@
 #include "Traffic.h"
 
 using namespace Jettison;
-using Spatial::Neighbour;
 using Spatial::Octree;
 
 namespace
@@ -66,22 +65,6 @@ class BruteForce
 	}
 
 
-	std::vector<Neighbour> QueryNearest(
-	    const glm::dvec3 &point, std::size_t count, double maxDistance) const
-	{
-		std::vector<Neighbour> all;
-		for (const auto &[key, entry] : m_points)
-		{
-			const double distanceSquared = Spatial::DistanceSquared(entry.second, point);
-			if (distanceSquared <= maxDistance * maxDistance)
-				all.push_back({entry.first, distanceSquared});
-		}
-		std::ranges::sort(all, Spatial::NeighbourLess);
-		all.resize(std::min(all.size(), count));
-		return all;
-	}
-
-
 	const glm::dvec3 &Position(entt::entity entity) const
 	{
 		return m_points.at(entt::to_integral(entity)).second;
@@ -117,7 +100,6 @@ TEST_CASE("Spatial: an empty index finds nothing")
 	CHECK_FALSE(index.Contains(Entity(0)));
 	CHECK(index.QuerySphere({0.0, 0.0, 0.0}, 1.0e20).empty());
 	CHECK(index.QueryBox({glm::dvec3{-1.0e20}, glm::dvec3{1.0e20}}).empty());
-	CHECK(index.QueryNearest({0.0, 0.0, 0.0}, 4).empty());
 }
 
 
@@ -141,29 +123,18 @@ TEST_CASE("Spatial: a query keeps what is on its boundary, and orders what it fi
 	    index.QueryBox({{0.0, 0.0, 0.0}, {100.0, 100.0, 250.0}}) ==
 	    std::vector<entt::entity>{Entity(1), Entity(5), Entity(7), Entity(9)});
 
-	// Equally far, nearest goes by identifier; the limit keeps what is at it.
-	CHECK(
-	    index.QueryNearest({0.0, 0.0, 0.0}, 3) ==
-	    std::vector<Neighbour>{{Entity(3), 1.0e4}, {Entity(5), 1.0e4}, {Entity(7), 1.0e4}});
-	CHECK(index.QueryNearest({0.0, 0.0, 0.0}, 10, 100.0).size() == 4);
-	CHECK(index.QueryNearest({0.0, 0.0, 0.0}, 10).size() == 5);
-	CHECK(index.QueryNearest({0.0, 0.0, 0.0}, 0).empty());
-	CHECK(
-	    index.QueryNearest({0.0, 0.0, 1.0e9}, 1) ==
-	    std::vector<Neighbour>{{Entity(1), (1.0e9 - 250.0) * (1.0e9 - 250.0)}});
-
 	index.Update(Entity(3), {0.0, 0.0, 1.0e9});
 	index.Remove(Entity(7));
 	CHECK_FALSE(index.Contains(Entity(7)));
 	CHECK(index.Contains(Entity(3)));
-	CHECK(index.QueryNearest({0.0, 0.0, 1.0e9}, 1) == std::vector<Neighbour>{{Entity(3), 0.0}});
+	CHECK(index.QuerySphere({0.0, 0.0, 1.0e9}, 0.0) == std::vector<entt::entity>{Entity(3)});
 	CHECK(index.QuerySphere({0.0, 0.0, 0.0}, 100.0) == std::vector<entt::entity>{Entity(5), Entity(9)});
 }
 
 
 TEST_CASE("Spatial: a leaf that only touches a query's boundary is searched")
 {
-	// A point to a leaf, the lower identifier's on the plane between two, each a metre from the query.
+	// A point to a leaf, one on the plane between two, each a metre from the query.
 	Octree index({.halfExtent = 16.0, .leafCapacity = 1, .maxDepth = 8, .looseness = 1.0});
 	index.Insert(Entity(9), {-2.0, 1.0, 1.0});
 	index.Insert(Entity(2), {0.0, 1.0, 1.0});
@@ -172,8 +143,6 @@ TEST_CASE("Spatial: a leaf that only touches a query's boundary is searched")
 	const std::vector<entt::entity> both{Entity(2), Entity(9)};
 	CHECK(index.QuerySphere(from, 1.0) == both);
 	CHECK(index.QueryBox({{-2.0, 0.0, 0.0}, {0.0, 2.0, 2.0}}) == both);
-	CHECK(index.QueryNearest(from, 1, 1.0) == std::vector<Neighbour>{{Entity(2), 1.0}});
-	CHECK(index.QueryNearest(from, 1) == std::vector<Neighbour>{{Entity(2), 1.0}});
 }
 
 
@@ -254,9 +223,6 @@ TEST_CASE("Spatial: queries agree with brute force through every change")
 			    radius, radius * traffic.Between(0.01, 1.0), radius * traffic.Between(0.1, 3.0)};
 			const Math::DAabb box{from - extent, from + extent * traffic.Between(0.0, 2.0)};
 			CHECK(index.QueryBox(box) == reference.QueryBox(box));
-			const auto count = static_cast<std::size_t>(random.Range(1, 24));
-			const double limit = random.NextDouble() < 0.5 ? Spatial::kUnbounded : radius;
-			CHECK(index.QueryNearest(from, count, limit) == reference.QueryNearest(from, count, limit));
 		}
 	};
 
@@ -318,7 +284,7 @@ TEST_CASE("Spatial: a loose octree leaves a point in its leaf while it stays in 
 	CHECK(index.NodeCount() == 9);
 	index.Update(Entity(1), {-500.0, -500.0, -500.0});
 	CHECK(index.NodeCount() == 9);
-	CHECK(index.QueryNearest({-500.0, -500.0, -500.0}, 1) == std::vector<Neighbour>{{Entity(1), 0.0}});
+	CHECK(index.QuerySphere({-500.0, -500.0, -500.0}, 0.0) == std::vector<entt::entity>{Entity(1)});
 
 	// Past its loose cube, it is placed again, with the other two, and that octant splits.
 	index.Update(Entity(1), {-600.0, -600.0, -600.0});
@@ -362,7 +328,6 @@ TEST_CASE("Spatial: points outside the root's cube neither split the tree nor ke
 	    index.QueryBox({glm::dvec3{-1024.0}, glm::dvec3{0.0}}) == std::vector<entt::entity>{Entity(3)});
 	index.Update(Entity(3), {0.0, 5000.0, 0.0});
 	CHECK(index.QuerySphere({0.0, 5000.0, 0.0}, 0.0) == std::vector<entt::entity>{Entity(3)});
-	CHECK(index.QueryNearest({0.0, 5000.0, 0.0}, 1) == std::vector<Neighbour>{{Entity(3), 0.0}});
 
 	// The cluster gone, the tree is one node again, the outside points still found.
 	for (entt::id_type id = 10; id < 15; ++id)
