@@ -763,9 +763,11 @@ class AudioState
 	}
 
 
+	// In the listener's axes, so miniaudio's listener is never changed: the device's thread reads its
+	// world up, a plain vector, as it mixes.
 	void Place(Source &source)
 	{
-		const glm::vec3 relative(source.position - m_listenerPosition);
+		const glm::vec3 relative(m_listenerInverse * (source.position - m_listenerPosition));
 		ma_sound_set_position(source.pSound.get(), relative.x, relative.y, relative.z);
 	}
 
@@ -812,6 +814,7 @@ class AudioState
 	std::size_t m_nextPiece{0};
 	ma_uint64 m_crossfadeFrames{0};
 	glm::dvec3 m_listenerPosition{0.0};
+	glm::dquat m_listenerInverse{1.0, 0.0, 0.0, 0.0};
 	AudioCounters m_counters;
 
 	// miniaudio logs from its own threads too.
@@ -873,7 +876,7 @@ SourceHandle AudioSystem::Play(
 	if (pSource == nullptr)
 		return handle;
 	ma_sound *pSound = pSource->pSound.get();
-	ma_sound_set_positioning(pSound, ma_positioning_absolute);
+	ma_sound_set_positioning(pSound, ma_positioning_relative);
 	ma_sound_set_attenuation_model(pSound, ma_attenuation_model_inverse);
 	ma_sound_set_min_distance(pSound, falloff.minDistance);
 	ma_sound_set_max_distance(pSound, falloff.maxDistance);
@@ -975,14 +978,7 @@ std::size_t AudioSystem::Playing() const
 void AudioSystem::SetListener(const glm::dvec3 &position, const glm::dquat &orientation)
 {
 	m_pState->m_listenerPosition = position;
-
-	// The listener stays at the origin; only its orientation is miniaudio's.
-	const glm::vec3 forward(orientation * glm::dvec3(0.0, 0.0, -1.0));
-	const glm::vec3 up(orientation * glm::dvec3(0.0, 1.0, 0.0));
-	ma_engine *pEngine = &m_pState->m_engine;
-	ma_engine_listener_set_position(pEngine, 0, 0.0f, 0.0f, 0.0f);
-	ma_engine_listener_set_direction(pEngine, 0, forward.x, forward.y, forward.z);
-	ma_engine_listener_set_world_up(pEngine, 0, up.x, up.y, up.z);
+	m_pState->m_listenerInverse = glm::inverse(orientation);
 }
 
 

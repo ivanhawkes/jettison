@@ -100,12 +100,17 @@ from positions alone would jump whenever the listener's origin does.
 Positions in a frame are `double` and can be far from its origin, while miniaudio works in `float`,
 whose step a hundred million kilometres out is about eight kilometres. So audio is
 listener-relative, as rendering is camera-relative ([coordinates](coordinates.md#render-space)).
-miniaudio's listener stays at its origin and is given only the listener's orientation. Each frame,
-`Update` places every positioned source at its position less the listener's, taken in `double`
-and only then made `float`. A sound beside a listener far from the origin is heard exactly as one
-beside a listener at the origin; a test holds the two the same to the sample.
+miniaudio's listener stays at its origin, looking down -Z, and is never changed: the device's thread
+reads its orientation as it mixes, unguarded (its world up is a plain vector), so a write from the
+main thread would race the mix. Each frame, `Update` places every positioned source at its position
+less the listener's, turned into the listener's axes, in `double`, and only then made `float`,
+given to miniaudio as relative to the listener (`ma_positioning_relative`). A sound beside a
+listener far from the origin is heard exactly as one beside a listener at the origin; a test holds
+the two the same to the sample, and another moves and rolls the listener as the null device mixes,
+which ThreadSanitizer (`clang-tsan`) finds clean.
 
-`SetListener` takes the listener's position and a rotation from the listener's axes to the frame.
+`SetListener` takes the listener's position and a rotation from the listener's axes to the frame,
+heard from the next `Update` or `Play`, which places the sources relative to it.
 The listener looks down -Z with +Y up, as a camera does, so +X is to its right. When a source moves
 or the listener turns, miniaudio eases the change of pan and distance gain over about 8 ms (its
 default), so the move does not click.

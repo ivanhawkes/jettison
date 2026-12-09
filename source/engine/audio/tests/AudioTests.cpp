@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -27,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -346,6 +348,12 @@ TEST_CASE("Audio: a positioned sound is heard from its side, and quieter with di
 	audio.Play(kDocked, Bus::Effects, {0.0, 0.0, -10.0}, false, falloff);
 	const Peaks turnedRight = MixPeaks(audio, 1.2);
 	CHECK(turnedRight.right > 2.0f * turnedRight.left);
+
+	// Rolled half a turn about the way it looks, the listener has its right on the frame's left.
+	audio.SetListener({0.0, 0.0, 0.0}, glm::angleAxis(glm::pi<double>(), glm::dvec3{0.0, 0.0, -1.0}));
+	audio.Play(kDocked, Bus::Effects, {10.0, 0.0, 0.0}, false, falloff);
+	const Peaks rolled = MixPeaks(audio, 1.2);
+	CHECK(rolled.left > 2.0f * rolled.right);
 	CHECK(audio.Problems() == 0);
 }
 
@@ -965,6 +973,26 @@ TEST_CASE("Audio: Mix is refused with a device, which mixes on its own")
 	CHECK_THROWS_AS(audio.FadeVolume({}), std::logic_error);
 }
 
+
+TEST_CASE("Audio: the listener moves and rolls as the device mixes, which never reads it")
+{
+	// The device's thread mixes the looping sound throughout, while this one moves and rolls the
+	// listener each frame: run under ThreadSanitizer (the clang-tsan preset), a write the mix reads
+	// is a reported race.
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), {.output = Audio::Output::Null});
+	const Audio::SourceHandle source = audio.Play(kDocked, Bus::Effects, {10.0, 0.0, 0.0}, true);
+	REQUIRE(source != Audio::SourceHandle{});
+	for (int frame = 0; frame < 100; ++frame)
+	{
+		audio.SetListener(
+		    {0.0, 0.0, 0.01 * frame}, glm::angleAxis(0.1 * frame, glm::dvec3{0.0, 0.0, -1.0}));
+		audio.Update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	}
+	CHECK(audio.IsPlaying(source));
+	CHECK(audio.Problems() == 0);
+}
 
 TEST_CASE("Audio: an event plays the sounds its definitions map it to, placed at the entity named")
 {

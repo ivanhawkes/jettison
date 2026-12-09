@@ -94,9 +94,10 @@ class AudioState;
 // shadowing its file; miniaudio decodes WAV, FLAC and MP3.
 //
 // Positions are in the system frame in double precision, as the presentation world's are, and the
-// listener is too. Each Update places every positioned source relative to the listener, in float,
-// with the listener at the origin: audio is listener-relative as rendering is camera-relative, so a
-// platform a hundred million kilometres from the primary is placed as precisely as one beside it.
+// listener is too. Each Update places every positioned source relative to the listener, in its axes,
+// in float, with the listener at the origin: audio is listener-relative as rendering is
+// camera-relative, so a platform a hundred million kilometres from the primary is placed as precisely
+// as one beside it. miniaudio's listener is never changed, since its mix reads it unguarded.
 //
 // Main thread only; miniaudio mixes on a thread of its own and decodes streamed music on another.
 // Its messages go to the log under the "audio" category, and the warnings and errors among them are
@@ -170,7 +171,8 @@ class AudioSystem
 	std::size_t Playing() const;
 
 	// Where the player hears from: the camera, as a rotation from the listener's frame (looking
-	// down -Z with +Y up, as a camera does) to the system frame.
+	// down -Z with +Y up, as a camera does) to the system frame. Heard from the next Update, or Play,
+	// which places the sources relative to it.
 	void SetListener(const glm::dvec3 &position, const glm::dquat &orientation);
 
 	// Once a frame, after the presentation phase has moved the sources and the listener: places the

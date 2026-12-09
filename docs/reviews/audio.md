@@ -10,6 +10,8 @@ camera cannot race the device mixer.
 
 ### 1. [bug] [high] Updating the listener races the device mixer
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/audio/src/AudioSystem.cpp:766`, `AudioState::Place`, and `:975`,
   `AudioSystem::SetListener`. The shell calls the setter each frame in
   `source/engine/app/src/Application.cpp:1508`, `UpdateAudio`.
