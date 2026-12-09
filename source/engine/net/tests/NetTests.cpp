@@ -481,9 +481,7 @@ TEST_CASE("traffic is counted as sealed, by channel, for each session, in all an
 	    server.received[reliable].bytes - handshake.received[reliable].bytes ==
 	    Wire::kKindBytes + 3 + Seal::kOverhead);
 	CHECK(server.sent[unreliable].messages == 1);
-	CHECK(
-	    server.sent[unreliable].bytes ==
-	    Wire::kKindBytes + Wire::kStepBytes + Wire::kSequenceBytes + 4 + Seal::kOverhead);
+	CHECK(server.sent[unreliable].bytes == Wire::kSnapshotHeaderBytes + 4 + Seal::kOverhead);
 	CHECK(
 	    server.received[unreliable].bytes == Wire::kKindBytes + Wire::kSequenceBytes + Seal::kOverhead);
 	for (const std::size_t channel : {reliable, unreliable})
@@ -1039,4 +1037,15 @@ TEST_CASE("a connection that sends no hello, or anything else before one, is clo
 	CHECK(*closed[pSilent] == static_cast<enet_uint32>(Reason::HandshakeTimeout));
 	CHECK(fixture.serverEvents.empty());
 	enet_host_destroy(pHost);
+}
+
+
+TEST_CASE("a disconnection's number is the server's reason, or Closed for one it never sends")
+{
+	CHECK(Wire::ReceivedReason(static_cast<std::uint32_t>(Reason::KeyMismatch)) == Reason::KeyMismatch);
+	CHECK(
+	    Wire::ReceivedReason(static_cast<std::uint32_t>(Reason::TooManyAttempts)) ==
+	    Reason::TooManyAttempts);
+	CHECK(Wire::ReceivedReason(static_cast<std::uint32_t>(Reason::Unresolved)) == Reason::Closed);
+	CHECK(Wire::ReceivedReason(9999) == Reason::Closed);
 }

@@ -5,10 +5,10 @@
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/serialise/Migration.h>
+#include <jettison/time/FixedStep.h>
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <format>
 #include <optional>
 #include <stdexcept>
@@ -84,7 +84,7 @@ std::string_view Detail::ReflectedName(const entt::meta_type &type, std::string_
 
 SimWorld::SimWorld(double fixedStep, std::uint64_t seed)
     : m_clock{
-          std::isfinite(fixedStep) && fixedStep > 0.0
+          Time::IsFixedStep(fixedStep)
               ? fixedStep
               : throw std::invalid_argument{
                     std::format("SimWorld: a fixed step of {} s is not a step", fixedStep)}}

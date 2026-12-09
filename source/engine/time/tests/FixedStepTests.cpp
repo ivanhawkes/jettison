@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <limits>
 #include <optional>
 
 using namespace Jettison::Time;
@@ -72,6 +73,16 @@ TEST_CASE("FixedStep: the simulation clock's compression runs more steps, not lo
 		clock.Advance();
 	CHECK(clock.Step() == 4);
 	CHECK(clock.Now() == doctest::Approx(4.0 * kStep));
+}
+
+
+TEST_CASE("FixedStep: a fixed step is a finite number of seconds above zero")
+{
+	CHECK(IsFixedStep(kStep));
+	CHECK_FALSE(IsFixedStep(0.0));
+	CHECK_FALSE(IsFixedStep(-kStep));
+	CHECK_FALSE(IsFixedStep(std::nan("")));
+	CHECK_FALSE(IsFixedStep(std::numeric_limits<double>::infinity()));
 }
 
 

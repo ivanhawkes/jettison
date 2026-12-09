@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include <jettison/core/Assert.h>
+#include <jettison/time/FixedStep.h>
 
 namespace Jettison::Time
 {
@@ -35,7 +36,7 @@ RealClock::Duration RealClock::Elapsed() const
 
 SimClock::SimClock(double fixedStep) : m_fixedStep{fixedStep}
 {
-	JETTISON_VERIFY(std::isfinite(fixedStep) && fixedStep > 0.0);
+	JETTISON_VERIFY(IsFixedStep(fixedStep));
 }
 
 

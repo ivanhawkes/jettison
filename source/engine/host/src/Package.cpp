@@ -1,6 +1,7 @@
 #include <jettison/host/Package.h>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
@@ -11,6 +12,8 @@
 #include <cstddef>
 #include <format>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -37,6 +40,12 @@ std::array<unsigned, 3> VersionNumbers(std::string_view version)
 			throw std::invalid_argument{std::format("'{}' is not a version of numbers", version)};
 		pAt = pNext + 1;
 	}
+}
+
+
+std::string WorldDirectories()
+{
+	return Core::Join(kWorldDirectories, ", ", [](std::string_view directory) { return directory; });
 }
 } // namespace
 
@@ -122,8 +131,8 @@ Vfs::PackSummary WriteServerPack(
 			options.paths.emplace_back(world);
 	if (options.paths.empty())
 		throw std::runtime_error{std::format(
-		    "{} holds no world content, under defs, scripts or collision, for a server",
-		    directory.string())};
+		    "{} holds no world content, under {}, for a server", directory.string(),
+		    WorldDirectories())};
 	if (description)
 		options.paths.emplace_back(kPackageDescriptionFile);
 	return Vfs::WritePack(directory, pack, std::move(options));
@@ -133,8 +142,8 @@ Vfs::PackSummary WriteServerPack(
 void CheckSide(const PackageDescription &description, const std::filesystem::path &source)
 {
 	if (description.side == Side::Client && HoldsWorld(source))
-		throw std::runtime_error{
-		    "it is for the client alone (side: client) yet holds world content, under defs, scripts or "
-		    "collision"};
+		throw std::runtime_error{std::format(
+		    "it is for the client alone (side: client) yet holds world content, under {}",
+		    WorldDirectories())};
 }
 } // namespace Jettison::Host

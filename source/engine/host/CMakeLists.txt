@@ -7,6 +7,7 @@ jettison_add_module(host
 		script
 		serialise
 		sim
+		time
 		vfs
 	HEADERS
 		include/jettison/host/Package.h

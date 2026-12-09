@@ -231,6 +231,30 @@ std::optional<Received> ReadMessage(std::span<const std::byte> message)
 }
 
 
+Reason ReceivedReason(std::uint32_t number)
+{
+	// No default, so a reason added to the enumeration is a warning here until it is placed.
+	const auto reason = static_cast<Reason>(number);
+	switch (reason)
+	{
+		case Reason::Closed:
+		case Reason::UnknownProtocol:
+		case Reason::VersionMismatch:
+		case Reason::BadCredential:
+		case Reason::ServerFull:
+		case Reason::HandshakeTimeout:
+		case Reason::BadMessage:
+		case Reason::InboundOverflow:
+		case Reason::Revoked:
+		case Reason::Shutdown:
+		case Reason::KeyMismatch:
+		case Reason::TooManyAttempts: return reason;
+		case Reason::Unresolved: return Reason::Closed;
+	}
+	return Reason::Closed;
+}
+
+
 std::optional<std::uint64_t> ReadStep(std::span<const std::byte> &body)
 {
 	if (body.size() < kStepBytes)

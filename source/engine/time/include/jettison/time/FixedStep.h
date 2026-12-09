@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 
@@ -29,6 +30,12 @@ enum class StepRounding : std::uint8_t
 // for Exact, one that is not whole or is negative.
 std::optional<std::uint64_t> StepsFor(
     double seconds, double fixedStep, StepRounding rounding, std::uint64_t least = 0);
+
+// Whether seconds can be a fixed step: finite and above zero.
+inline bool IsFixedStep(double seconds)
+{
+	return std::isfinite(seconds) && seconds > 0.0;
+}
 
 // The steps a frame hands out at most, unless the accumulator is given another cap: enough to catch
 // up a frame several steps long, few enough that a slow frame cannot make the next slower still.

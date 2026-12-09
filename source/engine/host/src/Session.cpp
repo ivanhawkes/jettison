@@ -6,10 +6,10 @@
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/time/FixedStep.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <algorithm>
-#include <cmath>
 #include <exception>
 #include <format>
 #include <utility>
@@ -58,7 +58,7 @@ void CheckOptions(const Options &options)
 			    Phase::Options, mount.source,
 			    std::format(
 			        "the content source '{}' is writable; content is mounted read-only", mount.name)};
-	if (!std::isfinite(options.fixedStep) || options.fixedStep <= 0.0)
+	if (!Time::IsFixedStep(options.fixedStep))
 		throw StartupError{
 		    Phase::Options, {}, std::format("a fixed step of {} s is not a step", options.fixedStep)};
 }

@@ -206,8 +206,7 @@ struct Server::Impl
 	ENetPacket *Snapshot(Session &session, std::uint64_t step, std::span<const std::byte> view)
 	{
 		const std::size_t limit = config.limits.maxMessageBytes;
-		const std::size_t header = Wire::kKindBytes + Wire::kStepBytes + Wire::kSequenceBytes;
-		if (view.size() > limit || header > limit - view.size())
+		if (view.size() > limit || Wire::kSnapshotHeaderBytes > limit - view.size())
 			return nullptr;
 		const Wire::SnapshotSequence sequence = session.nextSequence;
 		if (session.acknowledged)
@@ -339,7 +338,7 @@ Server::Server(ServerConfig config, Verifier verifier) : m_pImpl{std::make_uniqu
 		throw std::runtime_error(std::format("net: '{}' is not an IPv4 address", config.address));
 
 	m_pImpl->pHost =
-	    enet_host_create(&address, config.maxSessions + config.maxPending, Wire::kChannelCount, 0, 0);
+	    enet_host_create(&address, config.maxSessions + config.maxPending, kChannelCount, 0, 0);
 	if (m_pImpl->pHost == nullptr)
 		throw std::runtime_error(
 		    std::format("net: cannot listen on {}:{}", config.address, config.port));

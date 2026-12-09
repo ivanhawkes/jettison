@@ -40,6 +40,9 @@ inline constexpr std::size_t kKindBytes = 2;
 inline constexpr std::size_t kStepBytes = 8;
 inline constexpr std::size_t kSequenceBytes = 4;
 
+// A snapshot's or a delta's message before its view: its kind, its step and its sequence.
+inline constexpr std::size_t kSnapshotHeaderBytes = kKindBytes + kStepBytes + kSequenceBytes;
+
 // A snapshot's sequence, numbered from 1 for each session; 0 names none.
 using SnapshotSequence = std::uint32_t;
 
@@ -47,7 +50,6 @@ using SnapshotSequence = std::uint32_t;
 // acknowledged, the client those it received last. A client receives in order and at most this many
 // less one after the baseline the server names, so it always holds it.
 inline constexpr std::size_t kKeptViews = 4;
-inline constexpr std::size_t kChannelCount = Seal::kChannelCount;
 
 // A message from this many bytes, its kind included, goes packed when that makes it shorter: a
 // request stays as it is, a view goes compressed.
@@ -124,6 +126,10 @@ struct Received
 std::optional<Received> ReadMessage(std::span<const std::byte> message);
 
 std::optional<std::uint64_t> ReadStep(std::span<const std::byte> &body);
+
+// The reason a disconnection's number names: the server's, or Closed for a number this build does
+// not know and for Unresolved, which is the client's alone and never sent.
+Reason ReceivedReason(std::uint32_t number);
 
 // One end's zstd contexts and buffers, made once, so each message reuses them.
 class Packer

@@ -50,7 +50,7 @@ std::optional<std::uint64_t> StepsFor(
 FixedStepAccumulator::FixedStepAccumulator(double fixedStep, int maxStepsPerFrame)
     : m_fixedStep{fixedStep}, m_maxStepsPerFrame{maxStepsPerFrame}
 {
-	JETTISON_VERIFY(std::isfinite(fixedStep) && fixedStep > 0.0);
+	JETTISON_VERIFY(IsFixedStep(fixedStep));
 	JETTISON_VERIFY(maxStepsPerFrame >= 1);
 }
 

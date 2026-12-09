@@ -834,6 +834,9 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 - Effort: small to medium.
 
 **D18. Net and host restate values [low]** (j3)
+**Fixed 2026-12-10.** The step check is `Time::IsFixedStep` at all four sites; Session keeps its
+own refusal, which reports in the Options phase before a world exists. The disconnection's reason is
+`Wire::ReceivedReason`, a switch with no default, so a new Reason is a warning there.
 - Where: the snapshot header size is written out twice; kChannelCount is aliased 3 times; the Reason list is
   kept by hand in Client.cpp:343; the step check is in 4 places, two of them with the same message;
   Package.cpp spells out the world directories.

@@ -85,7 +85,7 @@ struct Client::Impl
 
 	bool Connect(const ENetAddress &address)
 	{
-		pPeer = enet_host_connect(pHost, &address, Wire::kChannelCount, 0);
+		pPeer = enet_host_connect(pHost, &address, kChannelCount, 0);
 		if (pPeer == nullptr)
 			return false;
 		const auto timeout = static_cast<enet_uint32>(config.limits.timeout.count());
@@ -195,11 +195,11 @@ struct Client::Impl
 			const auto kept =
 			    baseline ? std::ranges::find(views, *baseline, &decltype(views)::value_type::first)
 			             : views.end();
-			const std::size_t header = Wire::kKindBytes + Wire::kStepBytes + Wire::kSequenceBytes;
 			const std::optional<std::span<const std::byte>> applied =
-			    kept == views.end()
-			        ? std::nullopt
-			        : packer.Apply(body, kept->second, config.limits.maxMessageBytes - header);
+			    kept == views.end() ? std::nullopt
+			                        : packer.Apply(
+			                              body, kept->second,
+			                              config.limits.maxMessageBytes - Wire::kSnapshotHeaderBytes);
 			if (!applied)
 				return;
 			view = *applied;
@@ -273,7 +273,7 @@ Client::Client(ClientConfig config) : m_pImpl{std::make_unique<Impl>()}
 	if (!serverKey)
 		throw std::invalid_argument("net: a server's public key is 64 hex characters");
 	m_pImpl->serverKey = *serverKey;
-	m_pImpl->pHost = enet_host_create(nullptr, 1, Wire::kChannelCount, 0, 0);
+	m_pImpl->pHost = enet_host_create(nullptr, 1, kChannelCount, 0, 0);
 	if (m_pImpl->pHost == nullptr)
 		throw std::runtime_error("net: cannot open a client socket");
 	m_pImpl->pHost->maximumPacketSize = config.limits.maxMessageBytes + Seal::kOverhead;
@@ -338,12 +338,7 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 			case ENET_EVENT_TYPE_DISCONNECT:
 				// The server's reason, or Closed for a timeout or a number this build does not know;
 				// Unresolved is the client's alone.
-				m_pImpl->Lose(
-				    event.data <= static_cast<enet_uint32>(Reason::KeyMismatch) ||
-				            event.data == static_cast<enet_uint32>(Reason::TooManyAttempts)
-				        ? static_cast<Reason>(event.data)
-				        : Reason::Closed,
-				    events);
+				m_pImpl->Lose(Wire::ReceivedReason(event.data), events);
 				break;
 			case ENET_EVENT_TYPE_NONE: break;
 		}
