@@ -362,6 +362,10 @@ criteria: elegance, efficiency, modern C++ usage, interoperability and maintenan
 `dependency_probe` with at least one real call into it, and it follows the
 [integration rules](build-and-gates.md#integration-rules-the-set-follows).
 
+A dependency is used through its own interface, not a wrapper or facade of ours over it: it is taken to be
+a lasting part of the code, not something to shield from change upstream (the user's, 2026-12-10). A
+wrapper needs a compelling reason of its own, such as a rule of ours the library cannot keep, and says so.
+
 Its licence must let the engine and a game on it be distributed as open source: MIT, BSD, zlib,
 Apache-2.0 and the like. A licence that forbids that, or binaries with no source, rules a library
 out however good it is (NVIDIA's RTX SDKs, FidelityFX 2; [decisions](decisions.md#build-and-platform)).
