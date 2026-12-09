@@ -8,14 +8,10 @@
 
 #include <jettison/core/Log.h>
 
+#include "RenderLog.h"
+
 namespace Jettison::Render
 {
-namespace
-{
-constexpr Core::Category kRender{"render"};
-}
-
-
 GpuProfiler::GpuProfiler(
     std::shared_ptr<DeviceContext> pDeviceContext, std::uint32_t framesInFlight,
     std::vector<std::string> passNames)

@@ -11,6 +11,9 @@
 
 namespace Jettison::Core
 {
+inline constexpr std::uint64_t kKibibyte = std::uint64_t{1} << 10;
+inline constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20;
+
 
 // The bytes as text, and text as bytes: views of the same memory, valid while it is.
 inline std::string_view AsText(std::span<const std::byte> bytes)

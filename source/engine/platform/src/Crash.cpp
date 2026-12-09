@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 
@@ -42,7 +43,7 @@ constexpr std::size_t kPathBytes = 1024;
 
 // The handler's stack: its own buffers are statics, so it needs little, but the symboliser's vfork
 // child borrows it until it execs.
-constexpr std::size_t kStackBytes = std::size_t{128} * 1024;
+constexpr std::size_t kStackBytes = 128 * Core::kKibibyte;
 constexpr unsigned kTimeLimitSeconds = 30;
 
 #if defined(__has_feature)

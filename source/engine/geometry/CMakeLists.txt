@@ -16,6 +16,7 @@ jettison_add_module(geometry
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
+		src/GeometryLog.h
 		src/GltfFile.cpp
 		src/LevelError.cpp
 		src/LevelError.h

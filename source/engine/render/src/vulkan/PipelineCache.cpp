@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "RenderLog.h"
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Model.h"
 #include <jettison/core/Log.h>
@@ -14,12 +15,6 @@
 
 namespace Jettison::Render
 {
-namespace
-{
-constexpr Core::Category kRender{"render"};
-}
-
-
 PipelineCache::PipelineCache(
     std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_files{assets}

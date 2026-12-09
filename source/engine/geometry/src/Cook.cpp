@@ -1,6 +1,7 @@
 #include <jettison/geometry/Cook.h>
 
 #include "Extras.h"
+#include "GeometryLog.h"
 #include "LevelError.h"
 
 #include <fastgltf/core.hpp>
@@ -67,8 +68,6 @@ constexpr float kMaxByteJoint = 255.0f;
 
 // A morph target's POSITION, NORMAL and TANGENT are each three: a tangent's sign does not morph.
 constexpr std::uint32_t kTargetComponents = 3;
-
-constexpr Core::Category kGeometry{"geometry"};
 
 constexpr std::string_view kGenerator = "Jettison's cook (jettison_cook)";
 

@@ -21,6 +21,7 @@
 #include <variant>
 
 #include "Bake.h"
+#include "CookLog.h"
 #include "MetaHuman.h"
 #include "Settings.h"
 #include "Texture.h"
@@ -51,7 +52,6 @@ namespace fs = std::filesystem;
 
 using Bytes = std::vector<std::byte>;
 
-constexpr Core::Category kCook{"cook"};
 
 constexpr Serialise::FormatVersion kRecordVersion{1};
 

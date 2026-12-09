@@ -20,12 +20,12 @@
 #include <utility>
 #include <variant>
 
+#include "RenderLog.h"
+
 namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 constexpr std::uint32_t kTexCoordComponents = 2;
 
 constexpr std::uint32_t kRgbComponents = 3;

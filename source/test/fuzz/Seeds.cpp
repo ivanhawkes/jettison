@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Log.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/physics/CollisionFile.h>
@@ -36,7 +37,7 @@ namespace
 {
 // The largest file of the repository's taken as a seed: libFuzzer mutates up to the largest input
 // it is given, and an input of a few hundred KiB already takes milliseconds to read.
-constexpr std::uintmax_t kMaxSeedBytes = std::uintmax_t{256} * 1024;
+constexpr std::uintmax_t kMaxSeedBytes = 256 * Core::kKibibyte;
 
 constexpr int kSteps = 10;
 
@@ -199,7 +200,7 @@ int main(int argc, char **argv)
 	if (argc != 3)
 	{
 		std::cerr << "usage: jettison_fuzz_seeds <repository> <seeds directory>\n";
-		return 2;
+		return Core::kUsageExitCode;
 	}
 	const fs::path repository{argv[1]};
 	const fs::path seeds{argv[2]};

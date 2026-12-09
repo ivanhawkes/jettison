@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "RenderLog.h"
 #include "vulkan/Model.h"
 #include "vulkan/SceneDraws.h"
 #include "vulkan/TextureUpload.h"
@@ -27,8 +28,6 @@ namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 // The program every draw without a material of its own uses.
 constexpr const char *kDefaultProgram = "mesh";
 
@@ -76,8 +75,6 @@ std::string ModelKey(const Model *pModel)
 	return "model-" + std::to_string(reinterpret_cast<uintptr_t>(pModel));
 }
 
-
-constexpr double kMebibyte = 1024.0 * 1024.0;
 
 // The streamed textures' reads in flight at once: each is a texture's levels, up to a whole 4K
 // texture's in a read, so a few keep the worker busy without queueing a scene's worth of them before a
@@ -301,8 +298,8 @@ void MaterialCache::Destroy()
 	    Core::Severity::Info, kRender,
 	    "Texture streaming: {} reads of levels placed; textures held {:.1f} MiB on the device at most, "
 	    "in a budget of {:.1f} MiB",
-	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / kMebibyte,
-	    static_cast<double>(m_textureBudget) / kMebibyte);
+	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / static_cast<double>(Core::kMebibyte),
+	    static_cast<double>(m_textureBudget) / static_cast<double>(Core::kMebibyte));
 	ForgetAll();
 	for (auto &[path, material] : m_named)
 	{

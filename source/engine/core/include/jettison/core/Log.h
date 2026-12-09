@@ -12,6 +12,8 @@
 #include <type_traits>
 #include <utility>
 
+#include <jettison/core/Bytes.h>
+
 namespace Jettison::Core
 {
 // Logging: a severity, a category and a message, to sinks (stderr, a file, and callbacks such as
@@ -108,7 +110,7 @@ void FlushLogging() noexcept;
 // date, the severity, the category, the message, the source location), kept in memory whether or not
 // there is a file, for a crash report (Platform::InstallCrashHandler). It begins at the oldest whole
 // line it holds.
-inline constexpr std::size_t kLogTailBytes = std::size_t{64} * 1024;
+inline constexpr std::size_t kLogTailBytes = 64 * kKibibyte;
 
 std::string LogTail();
 
@@ -116,6 +118,10 @@ std::string LogTail();
 // calling write(2) alone, so a signal handler can call it while another thread, or the thread it
 // interrupted, holds the log's lock; a line being written as it runs may be cut.
 void WriteLogTail(int fileDescriptor) noexcept;
+
+// What a tool exits with when it is given arguments it does not take, once it has reported its usage
+// line: 2, as the POSIX utilities and the shell's builtins do.
+inline constexpr int kUsageExitCode = 2;
 
 // A sink the engine provides itself, such as the console's log view. It is called for every
 // message at or above the minimum, on the thread that logged it, with the logging lock held: it

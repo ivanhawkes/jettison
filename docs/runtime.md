@@ -60,8 +60,9 @@ A call names a severity, a category and a `std::format` string:
 - **Disabled messages cost almost nothing.** Arguments are formatted only when the severity is at or
   above the minimum (`IsLogEnabled`).
 - **The caller's location is captured** with the format string, so the file sink can name it.
-- **A category is not copied.** Its name must outlive the call, so modules declare one constant:
-  `constexpr Core::Category kRender{"render"};`.
+- **A category is not copied.** Its name must outlive the call, so a module declares one constant,
+  in a private header when several of its files log (render's `src/RenderLog.h`):
+  `inline constexpr Core::Category kRender{"render"};`.
 
 Each message goes to the log tail, then to every sink, then to every callback, all under one lock.
 None of them can throw into the code that logged: a file that cannot be written, on a full disk say, is
@@ -84,7 +85,8 @@ The shell calls `InitLogging` when it resolves the user directories (`Applicatio
 truncates it, so it holds the run a report is about, and the player sends it with the report; the
 crash reports are beside it in `crashes/`. A file that cannot be opened costs a warning on stderr, not
 the run. The failure report, the usage line and teardown stay on `std::cerr` ([coding
-standards](coding-standards.md#errors)).
+standards](coding-standards.md#errors)). A tool given arguments it does not take reports its usage line
+and exits with `Core::kUsageExitCode`, 2.
 
 The log tail is a 64 KiB ring of lines in the file's format, filled whether or not there is a file.
 A crash handler reads it without the log's lock: `WriteLogTail` calls only `write(2)`, and the ring
@@ -145,7 +147,8 @@ file lives: the shell keeps it in `<config>/settings.yaml`
 
 `core/Bytes.h` holds what every format reads and writes bytes with: `AsText` and `AsBytes`, views of
 bytes as text and of text as bytes, and `LoadLittleEndian`, `StoreLittleEndian`,
-`AppendLittleEndian` and `LoadBigEndian` for unsigned numbers of up to 8 bytes. They do not check
+`AppendLittleEndian` and `LoadBigEndian` for unsigned numbers of up to 8 bytes, and `kKibibyte` and
+`kMebibyte` for sizes. They do not check
 bounds: each format's checking function has done so, and names its file when it refuses.
 
 ### Text

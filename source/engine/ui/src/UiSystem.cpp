@@ -20,14 +20,13 @@
 #include <jettison/render/Overlay.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "UiLog.h"
 #include "UiState.h"
 
 namespace Jettison::Ui
 {
 namespace
 {
-constexpr Core::Category kUi{"ui"};
-
 // RmlUi is one instance a process.
 bool g_live = false;
 

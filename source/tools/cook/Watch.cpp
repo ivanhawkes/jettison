@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <vector>
 
+#include "CookLog.h"
 #include "CookTree.h"
 #include <jettison/core/Log.h>
 #include <jettison/platform/DirectoryWatcher.h>
@@ -16,7 +17,6 @@ namespace
 {
 namespace fs = std::filesystem;
 
-constexpr Core::Category kCook{"cook"};
 
 // How long the source must be quiet before a cook: long beside the gaps between the files one save
 // writes back to back (a model's .gltf, .bin and images), short beside the cook an artist then waits

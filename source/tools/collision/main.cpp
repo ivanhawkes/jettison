@@ -26,7 +26,7 @@ int main(int argc, char **argv)
 	if (argc != 3)
 	{
 		Log(Severity::Error, kBake, "Usage: jettison_bake_collision <model> <collision file>");
-		return 2;
+		return Jettison::Core::kUsageExitCode;
 	}
 	const std::filesystem::path model{argv[1]};
 	const std::filesystem::path output{argv[2]};

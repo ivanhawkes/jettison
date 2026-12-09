@@ -8,6 +8,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/core/Bytes.h>
+
 namespace Jettison::Net
 {
 // Reliable is reliable-ordered: the handshake, requests and their results. Unreliable is
@@ -99,7 +101,7 @@ struct Traffic
 // from for longer than timeout is closed.
 struct Limits
 {
-	std::size_t maxMessageBytes{std::size_t{64} * 1024};
+	std::size_t maxMessageBytes{64 * Core::kKibibyte};
 	std::chrono::milliseconds timeout{5000};
 };
 } // namespace Jettison::Net

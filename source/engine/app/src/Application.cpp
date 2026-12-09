@@ -36,6 +36,7 @@
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Assert.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
@@ -241,7 +242,6 @@ constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
 
 // The texture budget in MiB (RendererOptions::textureBudget), in the settings.
 constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
-constexpr std::uint64_t kMebibyte = std::uint64_t{1} << 20;
 
 
 // A bus's volume in the settings: audio.master, audio.music, ...
@@ -1390,7 +1390,7 @@ void Application::InitRenderer()
 		if (!inRange)
 			return 0;
 		return std::max<std::uint64_t>(
-		    static_cast<std::uint64_t>(mebibytes * static_cast<double>(kMebibyte)), 1);
+		    static_cast<std::uint64_t>(mebibytes * static_cast<double>(Core::kMebibyte)), 1);
 	};
 	options.geometryBudget = budget(m_arguments.geometryBudgetMiB, kGeometryBudgetKey);
 	options.textureBudget = budget(m_arguments.textureBudgetMiB, kTextureBudgetKey);
@@ -1832,10 +1832,11 @@ void Application::DrawRendererPanel()
 	ImGui::Text("Outlines %u", stats.outlines);
 	ImGui::Text(
 	    "Deformed: %u draws, %u vertices, %.1f KiB; for the budget %u coarser, %u at rest",
-	    stats.deformedDraws, stats.deformedVertices, static_cast<double>(stats.deformedBytes) / 1024.0,
+	    stats.deformedDraws, stats.deformedVertices,
+	    static_cast<double>(stats.deformedBytes) / static_cast<double>(Core::kKibibyte),
 	    stats.deformedCoarser, stats.deformedAtRest);
 	const auto mebibytes = [](std::uint64_t bytes)
-	{ return static_cast<double>(bytes) / static_cast<double>(kMebibyte); };
+	{ return static_cast<double>(bytes) / static_cast<double>(Core::kMebibyte); };
 	const std::uint64_t geometry =
 	    stats.poolBytes + stats.meshletBytes + stats.levelBytes + stats.deformedBytes;
 	ImGui::Text(

@@ -14,7 +14,7 @@ namespace
 // The largest face read. The engine's largest is Hack's bold italic, 315 KiB, and a face with the
 // whole of a script such as Japanese is tens of times that, which this holds; the file is read whole
 // and FreeType keeps it, so the size is a bound on what a face costs.
-constexpr std::size_t kMaxFontBytes = std::size_t{32} * 1024 * 1024;
+constexpr std::size_t kMaxFontBytes = 32 * Core::kMebibyte;
 
 // The sfnt versions FreeType reads a face from (the OpenType specification's "Organization of an
 // OpenType Font"; "true" is Apple's TrueType), and a collection's tag.

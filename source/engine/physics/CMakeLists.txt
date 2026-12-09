@@ -32,6 +32,7 @@ jettison_add_module(physics
 		src/JoltRuntime.cpp
 		src/JoltRuntime.h
 		src/Layer.cpp
+		src/PhysicsLog.h
 		src/PhysicsWorld.cpp
 		src/Shapes.cpp
 		src/Shapes.h

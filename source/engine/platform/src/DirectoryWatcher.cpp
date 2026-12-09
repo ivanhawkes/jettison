@@ -14,6 +14,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include <jettison/core/Bytes.h>
+
 namespace Jettison::Platform
 {
 namespace
@@ -25,7 +27,7 @@ constexpr std::uint32_t kEvents =
 
 // Any size holding one event with the longest name (NAME_MAX) works; this one takes a burst of them,
 // a tree's worth of saves, in one read.
-constexpr std::size_t kReadBufferSize = std::size_t{64} * 1024;
+constexpr std::size_t kReadBufferSize = 64 * Core::kKibibyte;
 
 
 std::runtime_error SystemError(std::string_view what, const fs::path &path)

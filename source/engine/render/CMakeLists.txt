@@ -60,6 +60,7 @@ jettison_add_module(render
 		src/PassList.cpp
 		src/PostProcess.cpp
 		src/Procedural.cpp
+		src/RenderLog.h
 		src/SceneView.cpp
 		src/Screenshot.cpp
 		src/Shadows.cpp

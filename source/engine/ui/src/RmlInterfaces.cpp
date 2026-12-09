@@ -27,12 +27,12 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "UiLog.h"
+
 namespace Jettison::Ui::Detail
 {
 namespace
 {
-constexpr Core::Category kUi{"ui"};
-
 // A stylesheet a mod's `<name>.patch.rcss` is appended to, so its rules come after the text below
 // them and win by the cascade; a mod that wants none of the base's replaces the whole file instead.
 constexpr std::string_view kStylesheetExtension = ".rcss";
@@ -43,7 +43,7 @@ constexpr std::string_view kDocumentExtension = ".rml";
 // The largest document, template or stylesheet RmlUi is given. The engine's largest is base.rcss,
 // 4.9 KiB, and Manifest's 2.8 KiB (2026-11-28): this is hundreds of screens' worth, and keeps a mod's
 // file from being read whole however large.
-constexpr std::size_t kMaxDocumentBytes = std::size_t{1} * 1024 * 1024;
+constexpr std::size_t kMaxDocumentBytes = Core::kMebibyte;
 
 // The deepest elements nest in a document. RmlUi builds, lays out and destroys its element tree by
 // recursion, so the depth is a bound on its stack; the engine's and Manifest's screens nest under

@@ -44,8 +44,6 @@ namespace
 {
 constexpr Core::Category kMeshes{"test-meshes"};
 
-constexpr int kUsageError = 2;
-
 constexpr float kPi = std::numbers::pi_v<float>;
 
 constexpr float kTau = 2.0f * kPi;
@@ -2256,7 +2254,7 @@ int main(int argc, char **argv)
 	if (argc != 2)
 	{
 		Core::Log(Core::Severity::Error, kMeshes, "Usage: jettison_test_meshes <directory>");
-		return kUsageError;
+		return Jettison::Core::kUsageExitCode;
 	}
 	try
 	{

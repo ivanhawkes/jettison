@@ -1,3 +1,4 @@
+#include "CookLog.h"
 #include "CookTree.h"
 #include "Watch.h"
 
@@ -16,10 +17,6 @@
 
 namespace
 {
-constexpr Jettison::Core::Category kCook{"cook"};
-
-constexpr int kUsageError = 2;
-
 constexpr std::string_view kWatchFlag = "--watch";
 
 // A signal handler may touch only a lock-free atomic.
@@ -40,6 +37,7 @@ void StopOnSignals()
 
 int main(int argc, char **argv)
 {
+	using Jettison::Cook::kCook;
 	using Jettison::Core::Log;
 	using Jettison::Core::Severity;
 
@@ -47,7 +45,7 @@ int main(int argc, char **argv)
 	if (argc != 3 && !watch)
 	{
 		Log(Severity::Error, kCook, "Usage: jettison_cook <source> <output> [--watch]");
-		return kUsageError;
+		return Jettison::Core::kUsageExitCode;
 	}
 	const std::filesystem::path source{argv[1]};
 	const std::filesystem::path output{argv[2]};

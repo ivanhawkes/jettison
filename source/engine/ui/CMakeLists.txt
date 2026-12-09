@@ -19,6 +19,7 @@ jettison_add_module(ui
 		src/RmlInterfaces.cpp
 		src/RmlInterfaces.h
 		src/StringTable.cpp
+		src/UiLog.h
 		src/UiState.h
 		src/UiSystem.cpp
 	TESTS

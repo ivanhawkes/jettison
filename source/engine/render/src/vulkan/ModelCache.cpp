@@ -8,21 +8,19 @@
 #include <utility>
 
 #include <jettison/animation/ModelFile.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/render/Procedural.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 
+#include "RenderLog.h"
 #include "vulkan/MaterialCache.h"
 
 namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
-constexpr double kMebibyte = 1024.0 * 1024.0;
-
 // One model per shape and colour, shared by every entity that asks for it, as a model file is.
 std::string ShapeKey(const Scene::MeshComponent &mesh)
 {
@@ -171,7 +169,8 @@ void ModelCache::Destroy()
 	if (m_loaderRegistered)
 		Core::Log(
 		    Core::Severity::Info, kRender, "Geometry: at most {:.1f} MiB of the budget's {:.1f} MiB",
-		    static_cast<double>(m_peakBytes) / kMebibyte, static_cast<double>(m_budget) / kMebibyte);
+		    static_cast<double>(m_peakBytes) / static_cast<double>(Core::kMebibyte),
+		    static_cast<double>(m_budget) / static_cast<double>(Core::kMebibyte));
 	if (m_pStreamer)
 		m_pStreamer->Destroy();
 	m_pStreamer.reset();

@@ -48,12 +48,12 @@ constexpr ma_uint64 kMaxFadeFrames = std::numeric_limits<std::uint32_t>::max();
 // The largest sound file played. The test content's music is 1.2 MB of FLAC, and the largest effect
 // 103 KiB of WAV (2026-11-28): this is about six minutes of 16-bit stereo WAV at 48 kHz, or hours of
 // compressed music, and bounds an effect, which is decoded whole.
-constexpr std::size_t kMaxSoundBytes = std::size_t{64} * 1024 * 1024;
+constexpr std::size_t kMaxSoundBytes = 64 * Core::kMebibyte;
 
 // A sound file's read-ahead, refilled by a ranged read: more than a second of compressed music (the
 // test content's FLAC is 37 KiB a second), so decoding a page of streamed music, a second of it, takes
 // a read or two, while a sound playing holds no more of its file than this.
-constexpr std::size_t kReadAheadBytes = std::size_t{64} * 1024;
+constexpr std::size_t kReadAheadBytes = 64 * Core::kKibibyte;
 
 // WAV: a RIFF file of form WAVE, chunks of a four-character id and a little-endian u32 size, each
 // padded to an even length. Its format chunk is at least PCM's 16 bytes.

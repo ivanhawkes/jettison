@@ -15,13 +15,12 @@
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
 
+#include "PhysicsLog.h"
+
 namespace Jettison::Physics::Detail
 {
 namespace
 {
-constexpr Core::Category kJolt{"physics"};
-
-
 void Trace(const char *format, ...)
 {
 	char line[1024];
@@ -29,7 +28,7 @@ void Trace(const char *format, ...)
 	va_start(arguments, format);
 	std::vsnprintf(line, sizeof line, format, arguments);
 	va_end(arguments);
-	Core::Log(Core::Severity::Info, kJolt, "{}", line);
+	Core::Log(Core::Severity::Info, kPhysics, "{}", line);
 }
 
 #ifdef JPH_ENABLE_ASSERTS
@@ -40,7 +39,7 @@ void Trace(const char *format, ...)
 bool AssertFailed(const char *expression, const char *message, const char *file, JPH::uint line)
 {
 	Core::LogMessage(
-	    Core::Severity::Error, kJolt,
+	    Core::Severity::Error, kPhysics,
 	    std::format("Jolt: {} ({}:{})", message ? message : expression, file, line),
 	    std::source_location::current());
 	Core::AssertionFailed(expression, std::source_location::current());

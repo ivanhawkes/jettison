@@ -535,6 +535,9 @@ separator after an empty item, where the loops it replaced left it out.
 - Effort: medium.
 
 **H17. Shared constants [low]** (j6, j8, j9)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** One log header per module that logged from
+several files: render's RenderLog.h, and likewise net, ui, physics (Jolt's trace joins kPhysics), geometry and the
+cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h); kUsageExitCode is in Log.h.
 - Where:
   - kMebibyte: 5 copies (rg), in Application.cpp:244, MaterialCache.cpp:85, ModelCache.cpp:24,
     Renderer.cpp:131 and M main.cpp:77, with mixed double and uint64 types.

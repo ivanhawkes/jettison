@@ -14,6 +14,7 @@ jettison_add_module(net
 	SOURCES
 		src/Client.cpp
 		src/Key.cpp
+		src/NetLog.h
 		src/Seal.cpp
 		src/Seal.h
 		src/Server.cpp

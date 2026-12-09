@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "RenderLog.h"
 #include "jettison/core/Log.h"
 #include "jettison/render/FontFile.h"
 #include "jettison/vfs/FileSystem.h"
@@ -16,8 +17,6 @@ namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 // The faces the dev tools draw with. Roboto is in Tailwind's default stack and carries accented
 // Latin, Greek and Cyrillic, so the UI face needs no fallback for the words a log line holds; Hack
 // is the mono face of the Menlo and Consolas class that stack names, and is the face the console

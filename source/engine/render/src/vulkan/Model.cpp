@@ -19,14 +19,13 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
 
+#include "RenderLog.h"
 #include "vulkan/MeshletStreamer.h"
 
 namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 // A stream's values and the table's entries are read a 32-bit word at a time (mesh_vertex.glsl), so
 // every offset and stride is whole words; a stream starts on kStreamTableAlignment, a vec4's.
 constexpr std::size_t kStreamWord = 4;

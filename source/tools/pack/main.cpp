@@ -34,7 +34,7 @@ int Usage()
 	    Jettison::Core::Severity::Error, kPack,
 	    "Usage: jettison_pack <directory> <pack> [--level <1-22>] [--directory <virtual path>]... "
 	    "[--sign <key file>] [--server], or jettison_pack --new-key <key file>");
-	return 2;
+	return Jettison::Core::kUsageExitCode;
 }
 
 

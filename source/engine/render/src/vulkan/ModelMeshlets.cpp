@@ -19,12 +19,12 @@
 #include <string_view>
 #include <vector>
 
+#include "RenderLog.h"
+
 namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 constexpr std::string_view kModelExtension = ".glb";
 
 constexpr std::string_view kMeshletExtension = ".meshlets";

@@ -12,6 +12,8 @@
 #include <thread>
 #include <vector>
 
+#include <jettison/core/Log.h>
+
 // jettison_cook's exit codes (source/tools/cook/main.cpp): 0 cooked, 1 a source refused or the tree
 // unreadable, 2 a command line it does not take. The executable's path comes from the build.
 
@@ -21,7 +23,6 @@ namespace fs = std::filesystem;
 
 namespace
 {
-constexpr int kUsageError = 2;
 constexpr auto kWatchTimeout = std::chrono::seconds(30);
 constexpr auto kWatchPoll = std::chrono::milliseconds(20);
 
@@ -119,10 +120,10 @@ TEST_CASE("jettison_cook exits 2 for a command line it does not take")
 	const Tree tree{"usage"};
 	const std::string source = tree.source.string();
 	const std::string output = tree.output.string();
-	CHECK(Run({}) == kUsageError);
-	CHECK(Run({source}) == kUsageError);
-	CHECK(Run({source, output, "--other"}) == kUsageError);
-	CHECK(Run({source, output, "--watch", "extra"}) == kUsageError);
+	CHECK(Run({}) == Jettison::Core::kUsageExitCode);
+	CHECK(Run({source}) == Jettison::Core::kUsageExitCode);
+	CHECK(Run({source, output, "--other"}) == Jettison::Core::kUsageExitCode);
+	CHECK(Run({source, output, "--watch", "extra"}) == Jettison::Core::kUsageExitCode);
 	CHECK(!fs::exists(tree.output));
 }
 

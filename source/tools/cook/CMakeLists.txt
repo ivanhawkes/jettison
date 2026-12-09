@@ -4,8 +4,8 @@
 # ktx_read beside it (source/external/CMakeLists.txt says why), and compiles stb_image's
 # implementation in Texture.cpp.
 add_library(jettison_cook_tree STATIC
-	CookTree.cpp CookTree.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Texture.cpp Texture.h Watch.cpp
-	Watch.h)
+	CookLog.h CookTree.cpp CookTree.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Texture.cpp Texture.h
+	Watch.cpp Watch.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(jettison_cook_tree
 	PUBLIC Jettison::Geometry
@@ -37,7 +37,7 @@ if(JETTISON_BUILD_TESTS)
 	add_executable(jettison_cook_cli_tests tests/CommandLineTests.cpp)
 	target_compile_definitions(jettison_cook_cli_tests PRIVATE
 		JETTISON_COOK_PATH="$<TARGET_FILE:jettison_cook>")
-	target_link_libraries(jettison_cook_cli_tests PRIVATE doctest::doctest_with_main jettison_warnings)
+	target_link_libraries(jettison_cook_cli_tests PRIVATE Jettison::Core doctest::doctest_with_main jettison_warnings)
 	add_dependencies(jettison_cook_cli_tests jettison_cook)
 	set_target_properties(jettison_cook_cli_tests PROPERTIES FOLDER "Test")
 	add_test(NAME cook_cli COMMAND jettison_cook_cli_tests)

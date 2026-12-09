@@ -56,14 +56,13 @@
 #include "Convert.h"
 #include "FrameWorld.h"
 #include "JoltRuntime.h"
+#include "PhysicsLog.h"
 #include "Shapes.h"
 
 namespace Jettison::Physics
 {
 namespace
 {
-constexpr Core::Category kPhysics{"physics"};
-
 // The layout Save writes inside the world's save, which a world's own version does not see. Until
 // player testing a change to it changes it in place (docs/decisions.md, "Formats change in place
 // until player testing"), and a save of another layout is refused.

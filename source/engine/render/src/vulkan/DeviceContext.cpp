@@ -16,6 +16,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/render/Texture.h>
 
+#include "RenderLog.h"
 #include "vulkan/DeviceChoice.h"
 
 
@@ -35,8 +36,6 @@ namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 // The device ReportDeviceLost asks, the one made last and not yet destroyed: check_vk_result, which
 // finds the loss, is given no device.
 const DeviceContext *pFaultReporter = nullptr;

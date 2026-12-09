@@ -11,14 +11,13 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "RenderLog.h"
 #include "vulkan/SceneDraws.h"
 
 namespace Jettison::Render
 {
 namespace
 {
-constexpr Core::Category kRender{"render"};
-
 // The pages being read at once, and the most a frame places: 32 slots is 4 MiB of staging a frame in
 // flight, and a few frames bring a model from its coarsest level to the view's.
 constexpr std::size_t kMaxPagesReading = 64;

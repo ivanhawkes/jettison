@@ -13,14 +13,13 @@
 
 #include <jettison/core/Log.h>
 
+#include "NetLog.h"
 #include "Wire.h"
 
 namespace Jettison::Net
 {
 namespace
 {
-constexpr Core::Category kNet{"net"};
-
 using Clock = std::chrono::steady_clock;
 
 // A dotted IPv4 address and its terminator.

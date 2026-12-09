@@ -1,3 +1,4 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
@@ -6,6 +7,7 @@
 #include <jettison/core/Log.h>
 
 #include "Extras.h"
+#include "GeometryLog.h"
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
@@ -68,7 +70,7 @@ constexpr float kLevelTransformTolerance = 1e-5f;
 // a file cannot make the reader allocate more for it: 22 million float positions, or 22 million
 // triangles' 32-bit indices, about 540 times the largest view the test content cooks to (496,200
 // bytes, the large asteroid's 81,920 triangles, measured 2026-11-28).
-constexpr std::size_t kMaxDecodedViewBytes = std::size_t{256} * 1024 * 1024;
+constexpr std::size_t kMaxDecodedViewBytes = 256 * Core::kMebibyte;
 
 // The most a file's fallback buffers decode to together, each to its furthest view's end, so neither
 // a view's offset nor many buffers can make the reader allocate more: four views at their limit, 470
@@ -109,8 +111,6 @@ constexpr std::size_t kMostDecodedPerAttributeByte = kMeshoptVertexBlock * kMesh
 constexpr std::size_t kTriangleStreamFixedBytes = 1 + 16;
 
 constexpr std::size_t kSequenceStreamFixedBytes = 1 + 4;
-
-constexpr Core::Category kGeometry{"geometry"};
 
 
 bool IsGltf(std::string_view path)

@@ -14,14 +14,13 @@
 
 #include <jettison/core/Log.h>
 
+#include "NetLog.h"
 #include "Wire.h"
 
 namespace Jettison::Net
 {
 namespace
 {
-constexpr Core::Category kNet{"net"};
-
 // A host name being looked up, shared with the thread that does it, which may outlive the client: a
 // lookup cannot be cancelled.
 struct Lookup

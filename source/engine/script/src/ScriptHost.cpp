@@ -828,7 +828,7 @@ constexpr std::array<std::uint8_t, 10> kEntrySections{1, 2, 3, 4, 5, 6, 7, 9, 10
 // The largest module a script may be. The suites' modules are 0.4 to 5 KiB, and Manifest's under
 // 1 KiB (2026-11-28): this is room for a script that carries tables of its own, and keeps a mod from
 // handing WAMR whatever it likes to load.
-constexpr std::size_t kMaxModuleBytes = std::size_t{4} * 1024 * 1024;
+constexpr std::size_t kMaxModuleBytes = 4 * Core::kMebibyte;
 
 
 // The ids of a module's sections, in order. Throws ScriptError naming the script and the module for

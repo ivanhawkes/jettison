@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
@@ -26,6 +27,7 @@
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
 
+#include "RenderLog.h"
 #include "vulkan/Environment.h"
 #include "vulkan/GpuProfiler.h"
 #include "vulkan/MaterialCache.h"
@@ -118,8 +120,6 @@ constexpr std::uint32_t kPostGradeSequenceBinding = 7;
 // The output pass's depth of field in its set: the gathered blur, and the resolved depth.
 constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
 
-constexpr Core::Category kRender{"render"};
-
 // The draws a worker takes at a time from the frame's loops over every draw: enough that handing
 // them out costs little beside their work, few enough that ten thousand spread over every core.
 constexpr std::size_t kDrawsAChunk = 512;
@@ -128,7 +128,6 @@ constexpr std::size_t kDrawsAChunk = 512;
 constexpr std::size_t kPlacedModels = 64;
 
 // Bytes in a MiB, for the geometry budget's messages.
-constexpr double kMebibyte = 1024.0 * 1024.0;
 
 // particles.comp's push constant: which of the frame's emitters a dispatch steps.
 struct ParticlePushConstants
@@ -1912,7 +1911,8 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 			    Core::Severity::Error, kRender,
 			    "the geometry budget of {:.2f} MiB is exceeded: the scene's coarsest levels, meshlet "
 			    "buffers and page pool take {:.2f} MiB, which none give up",
-			    static_cast<double>(budget) / kMebibyte, static_cast<double>(fixed) / kMebibyte);
+			    static_cast<double>(budget) / static_cast<double>(Core::kMebibyte),
+			    static_cast<double>(fixed) / static_cast<double>(Core::kMebibyte));
 	}
 
 	std::vector<glm::mat4> palette;

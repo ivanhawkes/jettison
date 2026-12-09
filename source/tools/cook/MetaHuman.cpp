@@ -32,13 +32,14 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 
+#include "CookLog.h"
+
 namespace Jettison::Cook
 {
 namespace
 {
 namespace fs = std::filesystem;
 
-constexpr Core::Category kCook{"cook"};
 
 // The influences the cooked vertex holds (JOINTS_0 and JOINTS_1), four a set.
 constexpr std::size_t kMaxInfluences = 8;
