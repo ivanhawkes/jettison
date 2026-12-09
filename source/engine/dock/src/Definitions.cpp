@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 
+#include <jettison/math/Vector.h>
 #include <jettison/serialise/Archive.h>
 
 #include <yaml-cpp/yaml.h>
@@ -31,12 +32,6 @@ constexpr double kUnitTolerance = 1.0e-3;
 [[noreturn]] void Refuse(std::string_view what, std::string_view name, const std::string &problem)
 {
 	throw Serialise::FormatError{std::format("{} '{}' {}", what, name, problem)};
-}
-
-
-bool Finite(const glm::dvec3 &vector)
-{
-	return std::isfinite(vector.x) && std::isfinite(vector.y) && std::isfinite(vector.z);
 }
 
 // A box turned to its axes, by its centre and half its size along each: a berth's footprint, the
@@ -261,8 +256,8 @@ void CheckLayout(std::string_view name, const PlatformLayout &layout, const Bert
 	if (boxes.empty())
 		Refuse(kWhat, name, "has no decks or piers");
 	for (const Box &box : boxes)
-		if (!Finite(box.centre) || !Finite(box.size) || box.size.x <= 0.0 || box.size.y <= 0.0 ||
-		    box.size.z <= 0.0)
+		if (!Math::IsFinite(box.centre) || !Math::IsFinite(box.size) || box.size.x <= 0.0 ||
+		    box.size.y <= 0.0 || box.size.z <= 0.0)
 			Refuse(kWhat, name, "has a deck or a pier that is not a box of positive size");
 	if (!(layout.reservationSeconds > 0.0f) || !std::isfinite(layout.reservationSeconds))
 		Refuse(kWhat, name, "has a reservation that is not a positive number of seconds");
@@ -270,7 +265,8 @@ void CheckLayout(std::string_view name, const PlatformLayout &layout, const Bert
 	{
 		const BerthLayout &berth = layout.berths[index];
 		const std::string berthName = BerthName(index);
-		if (!Finite(berth.position) || !Finite(berth.normal) || !Finite(berth.heading) ||
+		if (!Math::IsFinite(berth.position) || !Math::IsFinite(berth.normal) ||
+		    !Math::IsFinite(berth.heading) ||
 		    std::abs(glm::length(berth.normal) - 1.0) > kUnitTolerance ||
 		    std::abs(glm::length(berth.heading) - 1.0) > kUnitTolerance)
 			Refuse(kWhat, name, berthName + " has a normal or a heading that is not of unit length");

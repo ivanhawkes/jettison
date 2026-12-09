@@ -9,6 +9,7 @@
 #include <span>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -265,7 +266,7 @@ void BlendWeights(const BlendSpace &space, glm::vec2 point, std::vector<float> &
 		return;
 
 	// A velocity that is not one is taken as none, rather than weighing nothing.
-	if (!std::isfinite(point.x) || !std::isfinite(point.y))
+	if (!Math::IsFinite(point))
 		point = glm::vec2{0.0f};
 	if (space.axes.size() == 1)
 		Weights1D(space, point.x, weights);

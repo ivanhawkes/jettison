@@ -11,6 +11,7 @@ jettison_add_module(math
 		include/jettison/math/Spline.h
 		include/jettison/math/Easing.h
 		include/jettison/math/Integer.h
+		include/jettison/math/Vector.h
 		include/jettison/math/Random.h
 		include/jettison/math/Noise.h
 		include/jettison/math/Tangents.h
@@ -25,6 +26,7 @@ jettison_add_module(math
 	TESTS
 		tests/CurveTests.cpp
 		tests/IntegerTests.cpp
+		tests/VectorTests.cpp
 		tests/IntersectTests.cpp
 		tests/NoiseTests.cpp
 		tests/RandomTests.cpp

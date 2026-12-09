@@ -26,6 +26,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/math/Integer.h>
+#include <jettison/math/Vector.h>
 
 namespace Jettison::Geometry
 {
@@ -106,8 +107,7 @@ std::uint64_t DecodedBytes(
 
 bool ValidBounds(const MeshletBounds &bounds)
 {
-	const bool centred = std::isfinite(bounds.centre.x) && std::isfinite(bounds.centre.y) &&
-	                     std::isfinite(bounds.centre.z);
+	const bool centred = Math::IsFinite(bounds.centre);
 
 	// Written so a NaN fails; an error of FLT_MAX is a group simplified no further.
 	return centred && bounds.radius >= 0.0f && bounds.radius <= FLT_MAX && bounds.error >= 0.0f &&

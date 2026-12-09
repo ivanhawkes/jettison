@@ -22,6 +22,8 @@
 
 #include "Convert.h"
 
+#include <jettison/math/Vector.h>
+
 namespace Jettison::Physics::Detail
 {
 namespace
@@ -46,7 +48,7 @@ void RequireSize(std::string_view name, std::string_view what, float value)
 
 void RequirePoint(std::string_view name, const glm::vec3 &point)
 {
-	if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
+	if (!Math::IsFinite(point))
 		Refuse(name, "has a point that is not finite");
 	if (std::max({std::abs(point.x), std::abs(point.y), std::abs(point.z)}) > kMaxCoordinate)
 		Refuse(name, std::format("has a point farther than {} m from its centre", kMaxCoordinate));

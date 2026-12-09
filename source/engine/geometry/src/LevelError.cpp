@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/math/Vector.h>
 
 namespace Jettison::Geometry
 {
@@ -59,7 +60,7 @@ Surface ReadSurface(const GltfFile &file, std::size_t mesh)
 		    asset, asset.accessors.at(position->accessorIndex),
 		    [&](const glm::vec3 &value)
 		    {
-			    finite = finite && std::isfinite(value.x + value.y + value.z);
+			    finite = finite && Math::IsFinite(value);
 			    surface.positions.emplace_back(value);
 		    });
 		if (!finite)

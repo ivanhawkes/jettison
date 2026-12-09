@@ -11,6 +11,7 @@
 
 #include <jettison/animation/ControlFile.h>
 #include <jettison/core/Bytes.h>
+#include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -140,12 +141,6 @@ void RegisterTypes()
 }
 
 
-bool Finite(const glm::dvec3 &value)
-{
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-
 // The role's index, added to the sequence's roles if it is new; none for no name.
 std::size_t RoleIndex(Sequence &sequence, const std::string &role)
 {
@@ -197,12 +192,12 @@ SequenceShot ToShot(
 		Refuse(file, where + " has no rail: a point at least, where the camera is");
 	for (std::size_t point = 0; point < record.rail.size(); ++point)
 	{
-		if (!Finite(record.rail[point]))
+		if (!Math::IsFinite(record.rail[point]))
 			Refuse(file, where + " has a rail point that is not finite");
 		if (point > 0 && record.rail[point] == record.rail[point - 1])
 			Refuse(file, std::format("{} has rail point {} twice in a row", where, point + 1));
 	}
-	if (!Finite(record.lookAt))
+	if (!Math::IsFinite(record.lookAt))
 		Refuse(file, where + " looks at a point that is not finite");
 	if (record.fov.size() > 2 ||
 	    std::ranges::any_of(
@@ -446,9 +441,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 		sequence.gradeLut = record.grade->lut;
 		sequence.gradeStrength = record.grade->strength;
 	}
-	if (!std::isfinite(record.fadeColor.x) || !std::isfinite(record.fadeColor.y) ||
-	    !std::isfinite(record.fadeColor.z) ||
-	    glm::any(glm::lessThan(record.fadeColor, glm::vec3{0.0f})))
+	if (!Math::IsFinite(record.fadeColor) || glm::any(glm::lessThan(record.fadeColor, glm::vec3{0.0f})))
 		Refuse(name, "its fade's colour is not a colour");
 	sequence.fadeColor = record.fadeColor;
 	for (std::size_t key = 0; key < record.fade.size(); ++key)

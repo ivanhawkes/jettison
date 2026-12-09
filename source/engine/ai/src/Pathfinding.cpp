@@ -10,17 +10,10 @@
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/math/Vector.h>
+
 namespace Jettison::Ai
 {
-namespace
-{
-bool Admissible(double cost)
-{
-	return std::isfinite(cost) && cost >= 0.0;
-}
-} // namespace
-
-
 std::optional<Path> FindPath(const Graph &graph, NodeId start, NodeId goal, const Heuristic &heuristic)
 {
 	const std::size_t count = graph.adjacency.size();
@@ -34,7 +27,7 @@ std::optional<Path> FindPath(const Graph &graph, NodeId start, NodeId goal, cons
 				throw std::invalid_argument{std::format(
 				    "Ai: node {} has an edge to node {}, in a graph of {} nodes", node, edge.to,
 				    count)};
-			if (!Admissible(edge.cost))
+			if (!Math::FiniteNonNegative(edge.cost))
 				throw std::invalid_argument{std::format(
 				    "Ai: the edge from node {} to node {} costs {}, which is not a cost", node, edge.to,
 				    edge.cost)};
@@ -47,7 +40,7 @@ std::optional<Path> FindPath(const Graph &graph, NodeId start, NodeId goal, cons
 		if (estimates[node] == kUnknown)
 		{
 			const double value = heuristic ? heuristic(node) : 0.0;
-			if (!Admissible(value))
+			if (!Math::FiniteNonNegative(value))
 				throw std::invalid_argument{std::format(
 				    "Ai: the estimate from node {} to the goal is {}, which is not a cost", node,
 				    value)};

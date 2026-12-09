@@ -32,6 +32,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 #include <jettison/math/Integer.h>
+#include <jettison/math/Vector.h>
 
 #include "CookLog.h"
 
@@ -82,12 +83,6 @@ constexpr std::size_t kWordBytes = 4;
 std::runtime_error Error(const std::string &path, std::string_view what)
 {
 	return std::runtime_error(std::format("{}: {}", path, what));
-}
-
-
-bool Finite(const glm::vec3 &value)
-{
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
 
@@ -332,7 +327,7 @@ class Builder
 			glm::vec3 angles{turn.x, turn.y, turn.z};
 			if (degrees)
 				angles = glm::radians(angles);
-			if (!Finite(translation) || !Finite(angles))
+			if (!Math::IsFinite(translation) || !Math::IsFinite(angles))
 				throw Error(
 				    m_path,
 				    std::format("{}: joint {}'s neutral pose is not finite", file.Name(), name));
@@ -686,14 +681,14 @@ class Builder
 			positions[vertex] = glm::vec3{xs[position], ys[position], zs[position]} * scale;
 			const glm::vec3 direction{nxs[normal], nys[normal], nzs[normal]};
 			const float length = glm::length(direction);
-			if (!Finite(positions[vertex]) || !std::isfinite(length) || !(length > 0.0f))
+			if (!Math::IsFinite(positions[vertex]) || !std::isfinite(length) || !(length > 0.0f))
 				throw refuse(std::format("layout {}'s position or normal is not usable", vertex));
 			normals[vertex] = direction / length;
 
 			// shortcut: V flipped as Maya's bottom-left origin becomes glTF's top-left, unchecked
 			// against MetaHuman's own textures until they are exported; check it when they are.
 			texCoords[vertex] = {us[texCoord], 1.0f - vs[texCoord]};
-			if (!std::isfinite(texCoords[vertex].x) || !std::isfinite(texCoords[vertex].y))
+			if (!Math::IsFinite(texCoords[vertex]))
 				throw refuse(std::format("layout {}'s texture coordinate is not finite", vertex));
 			low = glm::min(low, positions[vertex]);
 			high = glm::max(high, positions[vertex]);
@@ -883,7 +878,7 @@ class Builder
 			{
 				const std::uint32_t position = vertices[index];
 				const glm::vec3 delta = glm::vec3{xs[index], ys[index], zs[index]} * scale;
-				if (position >= positionCount || !Finite(delta))
+				if (position >= positionCount || !Math::IsFinite(delta))
 					throw refuse(std::format("blend shape {} has a delta that is not usable", name));
 				for (std::uint32_t layout = firstLayout[position]; layout < firstLayout[position + 1];
 				     ++layout)

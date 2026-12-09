@@ -59,6 +59,7 @@ WriteFileDurably.
 
 **B5. LevelError checks isfinite(x + y + z), which refuses three finite components whose sum overflows [low]**
  (j2, confirmed)
+- **Fixed 2026-12-10.** LevelError calls Math::IsFinite on the position.
 - Where: J/source/engine/geometry/src/LevelError.cpp:62.
 - Proposed: Math::IsFinite(value) (H7).
 - Effort: small.
@@ -319,6 +320,10 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H7. Math finiteness: `IsFinite(glm::vec)`, `FiniteNonNegative`, `FinitePositive` [high]** (j2, j4, j5, j9,
  m1, m3)
+- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** `Math/Vector.h` holds IsFinite for
+  vectors and quaternions, FiniteNonNegative, FinitePositive and FiniteWithin; the seven copies, the inline
+  vector tests the entry names and Pathfinding's Admissible call them. Scalar checks written inline across the
+  loaders stay as they are.
 - Where: 7 definitions in 6 files (rg):
   - J/source/engine/physics/src/PhysicsWorld.cpp:608, :614
   - J/source/engine/ai/src/Courses.cpp:23

@@ -16,6 +16,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
+#include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -416,9 +417,8 @@ void CheckOutline(const OutlineComponent &outline, const std::string &id)
 		    std::format(
 		        "Entity '{}' has an outline {} pixels wide; it is 1 to {}", id, outline.width,
 		        kMaxOutlineWidth));
-	for (int channel = 0; channel < 4; ++channel)
-		if (!(outline.color[channel] >= 0.0f) || !std::isfinite(outline.color[channel]))
-			Refuse("Entity '" + id + "' has an outline colour that is negative or not finite");
+	if (!Math::IsFinite(outline.color) || glm::any(glm::lessThan(outline.color, glm::vec4{0.0f})))
+		Refuse("Entity '" + id + "' has an outline colour that is negative or not finite");
 }
 
 
@@ -511,9 +511,9 @@ void CheckMesh(const MeshRecord &mesh, const std::string &id)
 	}
 	if (mesh.material)
 		CheckVirtualPath(*mesh.material, "a material", id);
-	const auto atLeastZero = [](float channel) { return std::isfinite(channel) && channel >= 0.0f; };
 	if (const auto &scale = mesh.emissiveScale;
-	    scale && !std::ranges::all_of(std::array{scale->r, scale->g, scale->b, scale->a}, atLeastZero))
+	    scale && !std::ranges::all_of(
+	                 std::array{scale->r, scale->g, scale->b, scale->a}, Math::FiniteNonNegative))
 		Refuse("Entity mesh emissiveScale is negative or not finite: " + id);
 }
 

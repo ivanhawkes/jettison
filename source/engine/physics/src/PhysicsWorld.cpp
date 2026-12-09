@@ -44,6 +44,7 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/math/Vector.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/platform/Crash.h>
@@ -604,24 +605,12 @@ class CastBodies final : public JPH::BodyFilter
 };
 
 
-bool Finite(const glm::dvec3 &value)
-{
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-
-bool FiniteFloat(const glm::vec3 &value)
-{
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-
 // The cast's direction, of unit length; or why it is no cast.
 glm::dvec3 CastDirection(const glm::dvec3 &origin, const glm::dvec3 &direction, double maxDistance)
 {
 	const double length = glm::length(direction);
-	if (!Finite(origin) || !std::isfinite(length) || length <= 0.0 || !std::isfinite(maxDistance) ||
-	    maxDistance <= 0.0)
+	if (!Math::IsFinite(origin) || !std::isfinite(length) || length <= 0.0 ||
+	    !std::isfinite(maxDistance) || maxDistance <= 0.0)
 		throw std::invalid_argument{std::format(
 		    "Physics: a cast of {} m along a direction of length {} from ({}, {}, {}) is not a cast",
 		    maxDistance, length, origin.x, origin.y, origin.z)};
@@ -1215,7 +1204,7 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 		    // A ray presentation drew of nothing, a degenerate camera's, is answered with nothing
 		    // rather than stopping the step.
 		    const double length = glm::length(pick.direction);
-		    if (Finite(pick.origin) && std::isfinite(length) && length > 0.0 &&
+		    if (Math::IsFinite(pick.origin) && std::isfinite(length) && length > 0.0 &&
 		        std::isfinite(pick.maxDistance) && pick.maxDistance > 0.0 && std::isfinite(pick.time))
 			    if (const std::optional<CastHit> hit = physics.CastRay(
 			            pick.frame, pick.origin, pick.direction, pick.maxDistance,
@@ -1563,7 +1552,7 @@ std::vector<entt::entity> PhysicsWorld::Overlap(
 	if (entry->mesh)
 		throw std::invalid_argument{
 		    std::format("Physics: shape '{}' is a mesh, which has no inside to overlap", shape)};
-	if (!Finite(at.position))
+	if (!Math::IsFinite(at.position))
 		throw std::invalid_argument{std::format(
 		    "Physics: an overlap at ({}, {}, {}) is not a place", at.position.x, at.position.y,
 		    at.position.z)};
@@ -1574,7 +1563,7 @@ std::vector<entt::entity> PhysicsWorld::Overlap(
 std::vector<entt::entity> PhysicsWorld::OverlapSphere(
     std::uint64_t frame, const glm::dvec3 &centre, double radius, const CastOptions &options) const
 {
-	if (!Finite(centre) || !std::isfinite(radius) || radius <= 0.0)
+	if (!Math::IsFinite(centre) || !std::isfinite(radius) || radius <= 0.0)
 		throw std::invalid_argument{std::format(
 		    "Physics: a sphere of radius {} at ({}, {}, {}) is not a shape to overlap", radius,
 		    centre.x, centre.y, centre.z)};
@@ -2355,9 +2344,9 @@ std::function<void()> PhysicsWorld::Load(
 		// velocity Jolt is given in a float as the frame's speed changes, and asserts on if not finite.
 		const bool still =
 		    world->frameOrigin == glm::dvec3{0.0} && world->frameVelocity == glm::dvec3{0.0};
-		if (key.localFrame.empty()
-		        ? !still
-		        : !Finite(world->frameOrigin) || !FloatSquareHolds(glm::vec3{world->frameVelocity}))
+		if (key.localFrame.empty() ? !still
+		                           : !Math::IsFinite(world->frameOrigin) ||
+		                                 !FloatSquareHolds(glm::vec3{world->frameVelocity}))
 			reader.Fail(
 			    std::format(
 			        "frame {:#x} '{}''s world is at ({}, {}, {}) moving at ({}, {}, {}), which it "
@@ -2482,8 +2471,8 @@ std::function<void()> PhysicsWorld::Load(
 	if (const auto *states = loaded.storage<CharacterState>())
 		for (const auto [entity, state] : states->each())
 		{
-			if (!FiniteFloat(state.groundNormal) || !FiniteFloat(state.groundVelocity) ||
-			    !FiniteFloat(state.locomotion))
+			if (!Math::IsFinite(state.groundNormal) || !Math::IsFinite(state.groundVelocity) ||
+			    !Math::IsFinite(state.locomotion))
 				reader.Fail(std::format("{} stands on ground that is not finite", Describe(entity)));
 		}
 

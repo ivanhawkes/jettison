@@ -12,18 +12,14 @@
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/math/Vector.h>
+
 namespace Jettison::Ai
 {
 namespace
 {
 // How far out an obstacle's ring of waypoints is, as a multiple of its radius plus the clearance.
 constexpr double kRingScale = 1.5;
-
-
-bool Finite(const glm::dvec3 &value)
-{
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
 
 
 double DistanceToSegment(const glm::dvec3 &a, const glm::dvec3 &b, const glm::dvec3 &point)
@@ -178,19 +174,18 @@ Waypoints::Waypoints(
 		throw std::invalid_argument{
 		    std::format("Ai: a clearance of {} m is not a distance", clearance)};
 	for (const Sphere &obstacle : m_obstacles)
-		if (!Finite(obstacle.centre) || !std::isfinite(obstacle.radius) || obstacle.radius < 0.0)
+		if (!Math::IsFinite(obstacle.centre) || !std::isfinite(obstacle.radius) ||
+		    obstacle.radius < 0.0)
 			throw std::invalid_argument{std::format(
 			    "Ai: an obstacle of radius {} m at ({}, {}, {}) is not a sphere", obstacle.radius,
 			    obstacle.centre.x, obstacle.centre.y, obstacle.centre.z)};
 	for (const Box &box : m_boxes)
-		if (!Finite(box.centre) || !Finite(box.half) || box.half.x < 0.0 || box.half.y < 0.0 ||
-		    box.half.z < 0.0 || !std::isfinite(box.orientation.w) ||
-		    !std::isfinite(box.orientation.x) || !std::isfinite(box.orientation.y) ||
-		    !std::isfinite(box.orientation.z))
+		if (!Math::IsFinite(box.centre) || !Math::IsFinite(box.half) || box.half.x < 0.0 ||
+		    box.half.y < 0.0 || box.half.z < 0.0 || !Math::IsFinite(box.orientation))
 			throw std::invalid_argument{std::format(
 			    "Ai: a box at ({}, {}, {}) is not a box", box.centre.x, box.centre.y, box.centre.z)};
 	for (const glm::dvec3 &point : m_points)
-		if (!Finite(point))
+		if (!Math::IsFinite(point))
 			throw std::invalid_argument{
 			    std::format("Ai: a waypoint at ({}, {}, {}) is nowhere", point.x, point.y, point.z)};
 
@@ -225,7 +220,7 @@ Waypoints::Waypoints(
 
 std::optional<Course> Waypoints::PlotCourse(const glm::dvec3 &from, const glm::dvec3 &to) const
 {
-	if (!Finite(from) || !Finite(to))
+	if (!Math::IsFinite(from) || !Math::IsFinite(to))
 		throw std::invalid_argument{"Ai: a course from or to nowhere"};
 	const std::array<glm::dvec3, 2> both{from, to};
 	if (LegClearOfEnds(from, to, m_obstacles, m_clearance, both, m_boxes, m_resting))

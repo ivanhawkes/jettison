@@ -5,6 +5,7 @@
 jettison_add_module(animation
 	DEPENDS
 		geometry
+		math
 		reflect
 		resource
 		serialise

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -97,12 +98,6 @@ glm::vec4 Turn(const glm::vec3 &angles)
 }
 
 
-bool Finite(const glm::vec3 &value)
-{
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-}
-
-
 Track ToTrack(
     const TrackRecord &record, std::size_t node, std::string_view file, const std::string &clip)
 {
@@ -132,7 +127,7 @@ Track ToTrack(
 	track.values.reserve(record.values.size());
 	for (const glm::vec3 &value : record.values)
 	{
-		if (!Finite(value))
+		if (!Math::IsFinite(value))
 			Refuse(file, where + " has a value that is not finite");
 		track.values.push_back(
 		    record.path == TrackPath::Rotation ? Turn(value) : glm::vec4{value, 0.0f});
