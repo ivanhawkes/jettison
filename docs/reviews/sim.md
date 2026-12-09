@@ -59,6 +59,8 @@ changes Manifest's services too.
 
 ### 3. [bug] [medium] A save loses the packed order of components with stable addresses
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/sim/include/jettison/sim/SimWorld.h:206-226`, `RegisterComponent`;
   EnTT's pinned `entt/entity/snapshot.hpp:104-112` and `:244-260`.
 - **Now:** EnTT's in-place deletion policy leaves a hole when a component is removed. The snapshot

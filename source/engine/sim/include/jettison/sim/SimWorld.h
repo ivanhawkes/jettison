@@ -211,7 +211,10 @@ class SimWorld
 	// rename is a step of the world's over the table of names); removing a field, or changing its
 	// type, does. Throws std::logic_error for a type Reflect does not know, one registered twice, or
 	// a chain under another name than the type's.
-	// A type with a static Migrations() is registered with that chain.
+	// A type with a static Migrations() is registered with that chain. EnTT has to swap the storage's
+	// last value into the place of one removed, as it does unless a type cannot be moved or asks for
+	// its values to stay put (in_place_delete): the places those leave empty are not in a save, so the
+	// loaded storage would be in another order.
 	template <typename T> void RegisterComponent()
 	{
 		if constexpr (requires { T::Migrations(); })
@@ -223,6 +226,9 @@ class SimWorld
 
 	template <typename T> void RegisterComponent(ComponentMigrations migrations)
 	{
+		static_assert(
+		    entt::registry::storage_for_type<T>::storage_policy != entt::deletion_policy::in_place,
+		    "a saved component is not deleted in place: a save would lose its storage's order");
 		AddComponent(
 		    entt::resolve<T>(),
 		    {[](const entt::registry &registry, Serialise::BinaryWriter &writer)

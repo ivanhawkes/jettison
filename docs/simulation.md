@@ -218,7 +218,8 @@ key: `Lift::Reason::OverCapacity`, registered as `over_capacity` in `Lift.Reason
 the clock, the generator, the commands still queued, the entities, every registered component and
 every service. It goes through EnTT's snapshot, which keeps the entity storage as it was (packed
 order, free list, next identifier), so a loaded world creates the same entities and its views visit
-them in the same order. How `Load()` checks a save and commits it whole is in
+them in the same order. So a saved component is never one EnTT deletes in place (`in_place_delete`),
+whose empty places a save does not keep: `RegisterComponent` does not compile for it. How `Load()` checks a save and commits it whole is in
 [persistence](persistence.md#the-worlds-save). `StateHash()` is FNV-1a over the save: the same seed
 and commands give the same hash in every build, which is what the suites pin.
 
