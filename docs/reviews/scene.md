@@ -52,6 +52,8 @@ first, because a valid shot duration can keep the player running after its end c
 
 ### 3. [resilience] [medium] A short write can destroy the previous scene export and report success
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/scene/src/Scene.cpp:1158`, `Scene::Save`;
   `source/engine/app/src/Application.cpp:1349`, `InitScene` and the `--save-scene` path.
 - **Now:** Opening the output truncates the previous file. The stream state is checked before the

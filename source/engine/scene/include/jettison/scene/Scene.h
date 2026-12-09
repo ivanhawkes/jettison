@@ -100,6 +100,8 @@ class Scene
 	// leaves the scene empty.
 	void Load(const SceneFile &file);
 
+	// Writes the file whole or not at all (Core::WriteFileDurably): a write that fails throws, naming
+	// the path, and leaves any file there as it was.
 	void Save(const std::filesystem::path &path) const;
 
 	std::string SaveText() const;

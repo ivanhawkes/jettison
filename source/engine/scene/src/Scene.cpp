@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -1160,12 +1161,7 @@ void Scene::Save(const std::filesystem::path &path) const
 	const std::string text = SaveText();
 	const auto scenePath = std::filesystem::absolute(path).lexically_normal();
 	std::filesystem::create_directories(scenePath.parent_path());
-	std::ofstream output{scenePath};
-	if (!output)
-		throw std::runtime_error("Failed to open scene for writing: " + scenePath.string());
-	output << text;
-	if (!output)
-		throw std::runtime_error("Failed to write scene: " + scenePath.string());
+	Core::WriteFileDurably(scenePath, text);
 }
 
 

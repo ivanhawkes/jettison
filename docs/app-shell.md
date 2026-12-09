@@ -122,7 +122,8 @@ flowchart TD
 
 The scene loads before the renderer because it needs no device. A scene the content does not have is
 not an error: the shell logs it and starts on an empty scene. `--save-scene <file>` writes the scene
-straight back out once it has loaded.
+straight back out once it has loaded, whole or not at all, so a failed write leaves the file it would
+have replaced (`Scene::Save`).
 
 The user stage installs the crash handler before anything else of the engine starts
 ([start-up](runtime.md#start-up)), and makes the data and configuration directories when they do not exist, durably and mode 0700

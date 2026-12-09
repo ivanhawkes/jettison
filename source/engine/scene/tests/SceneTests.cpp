@@ -4,9 +4,11 @@
 
 #include <doctest/doctest.h>
 
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -254,6 +256,47 @@ entities:
 	    0.25f, -1.0f, 2.0f};
 	CHECK(worldOf(fresh) == turned);
 	CHECK(turned[3] == glm::dvec4{10.0, 20.0, 30.0, 1.0});
+}
+
+
+TEST_CASE("Scene: a save that cannot be written whole throws, and leaves the file it would replace")
+{
+	const auto directory =
+	    std::filesystem::temp_directory_path() / ("jettison-scene-save-" + std::to_string(getpid()));
+	std::filesystem::remove_all(directory);
+	const auto path = directory / "scene.yaml";
+	const auto read = [&path]
+	{
+		std::ifstream input{path, std::ios::binary};
+		return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+	};
+	Scene scene;
+	scene.LoadText(kSceneWithoutModels);
+	scene.Save(path);
+	const std::string before = read();
+	REQUIRE(before.size() > 16);
+
+	// A limit on a file's size under the scene's: the write is cut short, as on a full disk.
+	rlimit old{};
+	REQUIRE(getrlimit(RLIMIT_FSIZE, &old) == 0);
+	rlimit limit = old;
+	limit.rlim_cur = 16;
+	const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+	REQUIRE(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+	bool threw = false;
+	try
+	{
+		scene.Save(path);
+	}
+	catch (const std::runtime_error &)
+	{
+		threw = true;
+	}
+	setrlimit(RLIMIT_FSIZE, &old);
+	std::signal(SIGXFSZ, handler);
+	CHECK(threw);
+	CHECK(read() == before);
+	std::filesystem::remove_all(directory);
 }
 
 
