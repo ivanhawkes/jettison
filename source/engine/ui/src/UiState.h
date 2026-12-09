@@ -80,7 +80,7 @@ void RegisterTransforms(Rml::DataModelConstructor &constructor, const StringTabl
 struct DocumentSlot
 {
 	Rml::ElementDocument *pDocument{nullptr};
-	std::uint32_t generation{0};
+	std::uint32_t generation{1};
 };
 
 // Everything a UiSystem holds, in the order it is made; RmlUi is shut down before any of it goes.

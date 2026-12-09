@@ -410,6 +410,7 @@ TEST_CASE("Ui: a document draws into the overlay, and its glyphs are textures th
 	CHECK_THROWS_AS(ui.CreateDataModel("market"), std::logic_error);
 
 	const Ui::DocumentHandle document = ui.LoadDocument("ui/market.rml");
+	CHECK_FALSE(document.IsNull());
 	ui.Update(0.0);
 
 	// Hidden, it draws nothing.
@@ -438,6 +439,7 @@ TEST_CASE("Ui: a document draws into the overlay, and its glyphs are textures th
 	// A handle to a closed document names nothing, whatever reuses its slot.
 	const Ui::DocumentHandle again = ui.LoadDocument("ui/market.rml");
 	CHECK_FALSE(again == document);
+	CHECK_FALSE(again.IsNull());
 	CHECK_FALSE(ui.IsShown(document));
 }
 

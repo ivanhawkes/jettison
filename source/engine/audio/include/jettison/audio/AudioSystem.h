@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/core/Handle.h>
+
 namespace Jettison::Vfs
 {
 class FileSystem;
@@ -37,14 +39,8 @@ std::string_view BusName(Bus bus);
 
 std::optional<Bus> BusFromName(std::string_view name);
 
-// A sound playing; generational, so a handle to one that ended names nothing.
-struct SourceHandle
-{
-	std::uint32_t index{0};
-	std::uint32_t generation{0};
-
-	friend bool operator==(const SourceHandle &, const SourceHandle &) = default;
-};
+// A sound playing; a handle to one that ended names nothing.
+using SourceHandle = Core::Handle<struct SourceTag>;
 
 // How a positioned sound falls off with distance, in metres: full volume within minDistance, then
 // as minDistance / (minDistance + rolloff * (distance - minDistance)), held from maxDistance out.

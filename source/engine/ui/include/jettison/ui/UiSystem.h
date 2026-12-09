@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include <jettison/core/Handle.h>
 #include <jettison/input/InputCode.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/StringTable.h>
@@ -27,14 +28,8 @@ class FileSystem;
 
 namespace Jettison::Ui
 {
-// A document the UI has loaded; generational, so a handle to one closed names nothing.
-struct DocumentHandle
-{
-	std::uint32_t index{0};
-	std::uint32_t generation{0};
-
-	friend bool operator==(const DocumentHandle &, const DocumentHandle &) = default;
-};
+// A document the UI has loaded; a handle to one closed names nothing.
+using DocumentHandle = Core::Handle<struct DocumentTag>;
 
 // The keys held with an input.
 struct Modifiers

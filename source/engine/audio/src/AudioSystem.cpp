@@ -489,7 +489,7 @@ struct Source
 {
 	// miniaudio keeps pointers into a sound, so each has an address of its own.
 	std::unique_ptr<ma_sound> pSound;
-	std::uint32_t generation{0};
+	std::uint32_t generation{1};
 	bool positioned{false};
 	glm::dvec3 position{0.0};
 };
@@ -777,7 +777,7 @@ class AudioState
 		Source &source = m_sources[index];
 		ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
-		++source.generation;
+		source.generation = Core::NextGeneration(source.generation);
 		m_free.push_back(index);
 	}
 

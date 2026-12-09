@@ -26,6 +26,7 @@ jettison_add_module(core
 		tests/BytesTests.cpp
 		tests/ConfigTests.cpp
 		tests/FileTests.cpp
+		tests/HandleTests.cpp
 		tests/HashTests.cpp
 		tests/LogTests.cpp
 		tests/TextTests.cpp

@@ -81,6 +81,7 @@ WriteFileDurably.
 
 **B8. ui and audio bump handle generations with ++, which can wrap to 0, the null generation [low]** (j1, j5,
  j8, confirmed)
+**Fixed 2026-12-10.**
 - Where: J/source/engine/ui/src/UiSystem.cpp:307; J/source/engine/audio/src/AudioSystem.cpp:761. Compare
   J/source/engine/resource/src/ResourceManager.cpp:37 (NextGeneration skips 0).
 - Evidence: reachable only after 2^32 reuses of one slot.
@@ -504,6 +505,7 @@ separator after an empty item, where the loops it replaced left it out.
 - Effort: medium (about 40 test files; adopt as they are touched).
 
 **H15. Core handles: use `Core::Handle` and a public `NextGeneration` [medium]** (j1, j5, j8)
+**Fixed 2026-12-10.**
 - Where: J/source/engine/ui/include/jettison/ui/UiSystem.h:31 (DocumentHandle; its generations start at 0);
   J/source/engine/audio/include/jettison/audio/AudioSystem.h:41 (SourceHandle);
   J/source/engine/resource/src/ResourceManager.cpp:37.

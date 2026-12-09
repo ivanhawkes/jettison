@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 namespace Jettison::Core
 {
@@ -21,4 +22,11 @@ template <typename Tag> struct Handle
 
 	friend constexpr bool operator==(const Handle &, const Handle &) = default;
 };
+
+// The generation a slot takes when what it held goes: the next one, skipping 0, the null handle's, so
+// a slot reused 2^32 times never gives out a handle that reads as null.
+constexpr std::uint32_t NextGeneration(std::uint32_t generation)
+{
+	return generation == std::numeric_limits<std::uint32_t>::max() ? 1 : generation + 1;
+}
 } // namespace Jettison::Core

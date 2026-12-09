@@ -276,8 +276,8 @@ DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath)
 			return {index, slot.generation};
 		}
 	}
-	m_pState->documents.push_back({pDocument, 0});
-	return {static_cast<std::uint32_t>(m_pState->documents.size() - 1), 0};
+	const Detail::DocumentSlot &slot = m_pState->documents.emplace_back(pDocument);
+	return {static_cast<std::uint32_t>(m_pState->documents.size() - 1), slot.generation};
 }
 
 
@@ -303,7 +303,7 @@ void UiSystem::Close(DocumentHandle document)
 	pDocument->Close();
 	Detail::DocumentSlot &slot = m_pState->documents[document.index];
 	slot.pDocument = nullptr;
-	++slot.generation;
+	slot.generation = Core::NextGeneration(slot.generation);
 }
 
 

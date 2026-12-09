@@ -8,7 +8,6 @@
 #include <exception>
 #include <filesystem>
 #include <format>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <system_error>
@@ -31,13 +30,6 @@ using Stamp = std::optional<Vfs::FileInfo>;
 Stamp StampOf(const Vfs::FileSystem &fileSystem, const std::string &virtualPath)
 {
 	return fileSystem.Find(virtualPath);
-}
-
-
-std::uint32_t NextGeneration(std::uint32_t generation)
-{
-	// 0 is the null handle's, so a slot reused 2^32 times skips it.
-	return generation == std::numeric_limits<std::uint32_t>::max() ? 1 : generation + 1;
 }
 } // namespace
 
@@ -554,7 +546,7 @@ void ResourceManager::ReleaseRaw(std::type_index type, RawHandle handle)
 
 	// A load still in flight finds the generation changed and drops its result.
 	State::Slot freed;
-	freed.generation = NextGeneration(slot.generation);
+	freed.generation = Core::NextGeneration(slot.generation);
 	slot = std::move(freed);
 	pool.free.push_back(handle.index);
 	if (pool.loader->source)

@@ -278,6 +278,7 @@ TEST_CASE("Audio: a sound plays on its bus until it ends, and its handle then na
 
 	const Audio::SourceHandle sound = audio.PlayFlat(kFilled, Bus::Ui);
 	REQUIRE(sound != Audio::SourceHandle{});
+	CHECK_FALSE(sound.IsNull());
 	CHECK(audio.IsPlaying(sound));
 	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Ui)] == 1);
 
