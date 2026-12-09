@@ -44,16 +44,6 @@ struct Claim
 	bool operator==(const Claim &) const = default;
 };
 
-// The entities of a component in entity order, so what is done to them is the same however the
-// storage happens to be laid out, as it is not after a load.
-template <typename Component> std::vector<entt::entity> InOrder(const entt::registry &registry)
-{
-	const auto view = registry.view<const Component>();
-	std::vector<entt::entity> entities{view.begin(), view.end()};
-	std::ranges::sort(entities, {}, [](entt::entity entity) { return entt::to_integral(entity); });
-	return entities;
-}
-
 // Whether none holds the slot and none waits for it.
 inline bool Free(const Slot &slot)
 {

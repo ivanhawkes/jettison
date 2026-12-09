@@ -7,6 +7,7 @@
 #include <jettison/physics/Flight.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/DefinitionRegistry.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/spatial/FrameIndices.h>
 
@@ -171,7 +172,7 @@ bool Take(Sim::SimWorld &world, const TakeHelm &command)
 	for (const auto [vehicle, helm] : registry.view<const Sim::Helm>().each())
 		if (vehicle != command.vehicle && helm.controller == command.sender)
 			held.push_back(vehicle);
-	std::ranges::sort(held, {}, [](entt::entity vehicle) { return entt::to_integral(vehicle); });
+	Sim::SortByEntity(held);
 	for (const entt::entity vehicle : held)
 		Leave(world, vehicle);
 	registry.emplace_or_replace<Sim::Helm>(command.vehicle, command.sender);
@@ -463,7 +464,6 @@ void Behaviours::Step(Sim::SimWorld &world)
 {
 	entt::registry &registry = world.Registry();
 	const std::uint64_t now = world.Clock().Step();
-	const auto order = [](entt::entity entity) { return entt::to_integral(entity); };
 	const auto due = [&](entt::entity entity)
 	{
 		if (!registry.valid(entity) || registry.all_of<Sim::Helm>(entity))
@@ -485,18 +485,18 @@ void Behaviours::Step(Sim::SimWorld &world)
 		std::vector<entt::entity> entities;
 		for (const auto [entity, behaviour] :
 		     registry.view<const Behaviour>(entt::exclude<Sim::Helm>).each())
-			if (!std::ranges::binary_search(ticked, order(entity), {}, order) && due(entity))
+			if (!std::ranges::binary_search(ticked, entity) && due(entity))
 				entities.push_back(entity);
 		if (entities.empty())
 			return;
-		std::ranges::sort(entities, {}, order);
+		Sim::SortByEntity(entities);
 		for (const entt::entity entity : entities)
 			if (due(entity))
 			{
 				Tick(world, entity);
 				ticked.push_back(entity);
 			}
-		std::ranges::sort(ticked, {}, order);
+		Sim::SortByEntity(ticked);
 	}
 }
 

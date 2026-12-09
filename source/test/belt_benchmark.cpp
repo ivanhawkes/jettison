@@ -25,6 +25,7 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
@@ -232,11 +233,7 @@ class BeltGame final : public App::Game
 	{
 		const entt::registry &world = shell.World().Registry();
 		entt::registry &scene = shell.Scene().Registry();
-		std::vector<entt::entity> rocks;
-		for (const entt::entity entity : world.view<const Physics::Body>())
-			rocks.push_back(entity);
-		std::ranges::sort(rocks, {}, [](entt::entity entity) { return entt::to_integral(entity); });
-		for (const entt::entity rock : rocks)
+		for (const entt::entity rock : Sim::InEntityOrder<Physics::Body>(world))
 		{
 			const std::string &shape = world.get<Physics::Body>(rock).shape;
 			const std::size_t split = shape.rfind('-');

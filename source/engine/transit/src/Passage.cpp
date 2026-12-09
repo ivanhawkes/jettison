@@ -3,6 +3,7 @@
 #include <jettison/ai/Steering.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/transit/Path.h>
 #include <jettison/transit/Types.h>
@@ -180,12 +181,9 @@ void Passages::Skip(Sim::SimWorld &world) const
 void Passages::Place(Sim::SimWorld &world) const
 {
 	entt::registry &registry = world.Registry();
-	std::vector<entt::entity> entities;
-	for (const entt::entity entity : registry.view<const Passage>())
-		entities.push_back(entity);
+	const std::vector<entt::entity> entities = Sim::InEntityOrder<Passage>(registry);
 	if (entities.empty())
 		return;
-	std::ranges::sort(entities, {}, [](entt::entity entity) { return entt::to_integral(entity); });
 
 	// The step being run ends at the next count, and at this time.
 	const std::uint64_t ending = world.Clock().Step() + 1;

@@ -5,6 +5,7 @@
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/transit/Path.h>
@@ -125,7 +126,7 @@ struct Fixture
 	void Run()
 	{
 		entt::registry &registry = world.Registry();
-		const std::vector<entt::entity> slots = Transit::InOrder<Transit::Slot>(registry);
+		const std::vector<entt::entity> slots = Sim::InEntityOrder<Transit::Slot>(registry);
 		for (const auto [car, slot] : Transit::DropGone<Transit::Slot>(registry, slots))
 			Log("gone", car, slot);
 		const Transit::Crossings crossings = Transit::Crossed<Transit::Slot>(registry, physics, slots);

@@ -336,12 +336,11 @@ for (const entt::entity berth : registry.view<const Berth>())
 ```
 
 After, the entities are in identifier order, which no storage's history changes
-(`source/engine/dock/src/Sorted.h`):
+(`source/engine/sim/include/jettison/sim/Order.h`):
 
 ```cpp
-std::vector<entt::entity> entities;
-for (const entt::entity entity : registry.view<const Components...>())
-	entities.push_back(entity);
+const auto view = registry.view<const Components...>();
+std::vector<entt::entity> entities{view.begin(), view.end()};
 std::ranges::sort(entities, {}, [](entt::entity entity) { return entt::to_integral(entity); });
 ```
 

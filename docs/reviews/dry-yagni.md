@@ -443,6 +443,7 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H11. Sim entity order: `InEntityOrder<C...>(const entt::registry &)` and
  `SortByEntity(std::vector<entt::entity> &)` [high]** (j4, m2, m3)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
 - Where: 17 inline `sort(..., to_integral)` sites (rg) and 2 more through BehaviourTree's `order` lambda.
   Jettison has 7: J/source/engine/dock/src/Sorted.h:18,
   J/source/engine/transit/include/jettison/transit/Slot.h:53, Portal.h:55, transit/src/Passage.cpp:188,

@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
@@ -52,7 +53,7 @@ std::vector<entt::entity> Arriving(const entt::registry &registry, std::uint64_t
 	for (const auto [entity, kept] : registry.view<const Kept>().each())
 		if (kept.arrivalStep <= ending)
 			arriving.push_back(entity);
-	std::ranges::sort(arriving, {}, [](entt::entity entity) { return entt::to_integral(entity); });
+	Sim::SortByEntity(arriving);
 	return arriving;
 }
 

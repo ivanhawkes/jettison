@@ -12,6 +12,7 @@ jettison_add_module(sim
 		include/jettison/sim/CommandQueue.h
 		include/jettison/sim/Controller.h
 		include/jettison/sim/Events.h
+		include/jettison/sim/Order.h
 		include/jettison/sim/Reason.h
 		include/jettison/sim/SaveGame.h
 		include/jettison/sim/SimWorld.h

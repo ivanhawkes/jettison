@@ -2,6 +2,7 @@
 #include <jettison/sim/CommandQueue.h>
 #include <jettison/sim/Controller.h>
 #include <jettison/sim/Events.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 
 #include <jettison/reflect/Reflect.h>
@@ -959,4 +960,30 @@ TEST_CASE("Events: the events of one type are picked out of those taken, in thei
 	CHECK(docked[1].berth == 2);
 	CHECK(Sim::EventsOf<Filled>(taken).size() == 1);
 	CHECK(Sim::EventsOf<Filled>({}).empty());
+}
+
+
+TEST_CASE(
+    "Sim: InEntityOrder gives the entities with every component in identifier order, not storage order")
+{
+	entt::registry registry;
+	std::vector<entt::entity> entities;
+	for (int index = 0; index < 5; ++index)
+		entities.push_back(registry.create());
+
+	// Added last first, so the storages hold them backwards; entities[2] has no Velocity.
+	for (auto entity = entities.rbegin(); entity != entities.rend(); ++entity)
+	{
+		registry.emplace<Position>(*entity);
+		if (*entity != entities[2])
+			registry.emplace<Velocity>(*entity);
+	}
+	CHECK(Sim::InEntityOrder<Position>(registry) == entities);
+	CHECK(
+	    Sim::InEntityOrder<Position, Velocity>(registry) ==
+	    std::vector<entt::entity>{entities[0], entities[1], entities[3], entities[4]});
+
+	std::vector<entt::entity> reversed{entities.rbegin(), entities.rend()};
+	Sim::SortByEntity(reversed);
+	CHECK(reversed == entities);
 }

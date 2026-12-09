@@ -219,7 +219,7 @@ A game's slot system usually runs these, in this order, each step:
 
 | Call | Does |
 | --- | --- |
-| `InOrder<Slot>(registry)` | The slots in entity order, so the result does not depend on storage order, which a load changes |
+| `Sim::InEntityOrder<Slot>(registry)` | The slots in entity order, so the result does not depend on storage order, which a load changes |
 | `DropGone<Slot>(registry, slots)` | Removes holders and waiting entities that no longer exist; returns them |
 | `Crossed<Slot>(registry, physics, slots)` | For gated portals: `through` (each holder touching its sensor, one already inside included) and `passed` (every other body that began to touch one) |
 | `Lapse<Slot, Claim>(registry, slots, ending)` | Gives up every hold that lapses as the step ending at that count ends |
@@ -357,7 +357,7 @@ Its system, ordered after physics, runs the parts in the order of the table abov
 touches the booth's barrier, a kinematic sensor, goes through a portal to the motorway beyond:
 
 ```cpp
-const std::vector<entt::entity> slots = Transit::InOrder<Transit::Slot>(registry);
+const std::vector<entt::entity> slots = Sim::InEntityOrder<Transit::Slot>(registry);
 Transit::DropGone<Transit::Slot>(registry, slots);
 const Transit::Crossings crossings = Transit::Crossed<Transit::Slot>(registry, physics, slots);
 for (const auto [slot, car] : crossings.through)
@@ -416,7 +416,7 @@ The settled choices are in [decisions](decisions.md#transit).
   `GiveUpDestination`, `Occupant`, `Occupants`, `ClearPlace`.
 - `transit/Portal.h`: `Exit`, `InPortal`, `PortalLeft`, `Portals`, `Depart`, `Arriving`,
   `NextArrival`, `ComeOut`.
-- `transit/Slot.h`: `Slot`, `Claim`, `Free`, `Hold`, `Wait`, `GiveUp`, `InOrder`, `DropGone`,
+- `transit/Slot.h`: `Slot`, `Claim`, `Free`, `Hold`, `Wait`, `GiveUp`, `DropGone`,
   `Lapse`, `Serve`, `NextLapse`, `Crossings`, `Crossed`.
 - `transit/Types.h`: `RegisterTypes`, which registers every type above with Reflect, all fields
   saved. `Passages::Attach` and `Portals::Attach` call it.

@@ -6,6 +6,7 @@
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/profile/Profile.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/spatial/FrameIndices.h>
@@ -437,13 +438,9 @@ void Steering::Step(Sim::SimWorld &world)
 	JETTISON_PROFILE_ZONE("Ai::Steering::Step");
 	entt::registry &registry = world.Registry();
 	const double now = world.Clock().Now();
-	std::vector<entt::entity> vehicles;
-	for (const entt::entity vehicle :
-	     registry.view<
-	         const Steered, Destination, const Physics::Handling, const Physics::FlightControls,
-	         const Physics::Velocity, const Physics::Body, const Sim::Transform, const Sim::InFrame>())
-		vehicles.push_back(vehicle);
-	std::ranges::sort(vehicles, {}, [](entt::entity vehicle) { return entt::to_integral(vehicle); });
+	const std::vector<entt::entity> vehicles = Sim::InEntityOrder<
+	    Steered, Destination, Physics::Handling, Physics::FlightControls, Physics::Velocity,
+	    Physics::Body, Sim::Transform, Sim::InFrame>(registry);
 
 	// Each frame's origin as the step begins, as it is asked for.
 	std::map<std::pair<std::uint64_t, std::string>, glm::dvec3> origins;

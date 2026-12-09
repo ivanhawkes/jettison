@@ -23,10 +23,9 @@
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/DefinitionRegistry.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
-
-#include "Sorted.h"
 
 namespace Jettison::Dock
 {
@@ -80,8 +79,6 @@ constexpr Core::Category kDock{"dock"};
 // How far past the point above a berth its corridor's mouth is, as a share of the platform's radius:
 // room out along the normal for a vehicle that came round the sphere to turn down the corridor.
 constexpr double kMouthShare = 1.0;
-
-using Detail::Sorted;
 
 
 std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity)
@@ -475,7 +472,7 @@ void Docks::Step(Sim::SimWorld &world)
 
 	// 1. What can no longer be held: a berth whose vehicle has gone or holds it no more, and a
 	// vehicle's business with a platform that has gone, or that it is no longer beside.
-	for (const entt::entity berthEntity : Sorted<Berth>(registry))
+	for (const entt::entity berthEntity : Sim::InEntityOrder<Berth>(registry))
 	{
 		Berth &berth = registry.get<Berth>(berthEntity);
 		if (berth.state == BerthState::Free)
@@ -488,7 +485,7 @@ void Docks::Step(Sim::SimWorld &world)
 			berth.vehicle = entt::null;
 		}
 	}
-	for (const entt::entity vehicle : Sorted<Docking>(registry))
+	for (const entt::entity vehicle : Sim::InEntityOrder<Docking>(registry))
 	{
 		const Docking &docking = registry.get<Docking>(vehicle);
 		const entt::entity platform = docking.platform;
@@ -497,7 +494,7 @@ void Docks::Step(Sim::SimWorld &world)
 		    LocalFrameOf(registry, vehicle) != LocalFrameOf(registry, platform))
 			GiveUp(world, vehicle, true);
 	}
-	for (const entt::entity platformEntity : Sorted<Platform>(registry))
+	for (const entt::entity platformEntity : Sim::InEntityOrder<Platform>(registry))
 		std::erase_if(
 		    registry.get<Platform>(platformEntity).queue,
 		    [&](entt::entity vehicle)
@@ -509,7 +506,7 @@ void Docks::Step(Sim::SimWorld &world)
 		    });
 
 	// 2. Reservations that have lapsed.
-	for (const entt::entity berthEntity : Sorted<Berth>(registry))
+	for (const entt::entity berthEntity : Sim::InEntityOrder<Berth>(registry))
 	{
 		Berth &berth = registry.get<Berth>(berthEntity);
 		if (berth.state != BerthState::Reserved)
@@ -535,7 +532,7 @@ void Docks::Step(Sim::SimWorld &world)
 
 	// 3. Each vehicle on: clamped once it is on its berth, down from above it, and clear of it once it
 	// has lifted away.
-	for (const entt::entity vehicle : Sorted<Docking>(registry))
+	for (const entt::entity vehicle : Sim::InEntityOrder<Docking>(registry))
 	{
 		Docking &docking = registry.get<Docking>(vehicle);
 		const auto *destination = registry.try_get<Ai::Destination>(vehicle);
@@ -590,7 +587,7 @@ void Docks::Step(Sim::SimWorld &world)
 	}
 
 	// 4. The queues, from the front.
-	for (const entt::entity platform : Sorted<Platform>(registry))
+	for (const entt::entity platform : Sim::InEntityOrder<Platform>(registry))
 		Serve(world, platform, time);
 }
 
