@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 #include <jettison/core/Assert.h>
@@ -77,7 +78,13 @@ Octree::Octree() : Octree(Settings{})
 }
 
 
-Octree::Octree(const Settings &settings) : m_settings(settings)
+Octree::Octree(const Settings &settings) : Octree(settings, std::make_shared<Detail::EntitySlots>())
+{
+}
+
+
+Octree::Octree(const Settings &settings, std::shared_ptr<Detail::EntitySlots> pSlots)
+    : m_settings(settings), m_pSlots(std::move(pSlots))
 {
 	JETTISON_VERIFY(settings.halfExtent > 0.0 && std::isfinite(settings.halfExtent));
 	JETTISON_VERIFY(settings.leafCapacity > 0);
@@ -92,8 +99,9 @@ void Octree::Clear()
 {
 	m_nodes.clear();
 	m_freeBlocks.clear();
+	for (const Item &item : m_items)
+		m_pSlots->Clear(item.entity);
 	m_items.clear();
-	m_slots.ClearAll();
 	m_nodes.resize(2);
 	MakeNode(kRoot, kNone, glm::dvec3{0.0}, m_settings.halfExtent);
 }
@@ -117,8 +125,9 @@ void Octree::MakeNode(
 
 bool Octree::Contains(entt::entity entity) const
 {
-	const std::uint32_t slot = m_slots.Find(entity);
-	return slot != kNone && m_items[slot].entity == entity;
+	// Another octree's entity has a slot too, which may be past this one's.
+	const std::uint32_t slot = m_pSlots->Find(entity);
+	return slot < m_items.size() && m_items[slot].entity == entity;
 }
 
 
@@ -131,10 +140,10 @@ bool Octree::InRootCube(const glm::dvec3 &position) const
 void Octree::Insert(entt::entity entity, const glm::dvec3 &position)
 {
 	JETTISON_ASSERT(!Contains(entity));
-	JETTISON_ASSERT(m_slots.Find(entity) == kNone);
+	JETTISON_ASSERT(m_pSlots->Find(entity) == kNone);
 	const auto index = static_cast<std::uint32_t>(m_items.size());
 	m_items.push_back({entity, position, kNone, 0});
-	m_slots.Set(entity, index);
+	m_pSlots->Set(entity, index);
 	Place(index);
 }
 
@@ -142,7 +151,7 @@ void Octree::Insert(entt::entity entity, const glm::dvec3 &position)
 void Octree::Update(entt::entity entity, const glm::dvec3 &position)
 {
 	JETTISON_ASSERT(Contains(entity));
-	const std::uint32_t index = m_slots.Find(entity);
+	const std::uint32_t index = m_pSlots->At(entity);
 	Item &item = m_items[index];
 	const bool stays =
 	    item.node == kOutside ? !InRootCube(position) : InBox(position, m_nodes[item.node].loose);
@@ -160,7 +169,7 @@ void Octree::Update(entt::entity entity, const glm::dvec3 &position)
 void Octree::Remove(entt::entity entity)
 {
 	JETTISON_ASSERT(Contains(entity));
-	const std::uint32_t index = m_slots.Find(entity);
+	const std::uint32_t index = m_pSlots->At(entity);
 	Unplace(index);
 	const auto last = static_cast<std::uint32_t>(m_items.size() - 1);
 	if (index != last)
@@ -168,10 +177,10 @@ void Octree::Remove(entt::entity entity)
 		m_items[index] = m_items[last];
 		const Item &moved = m_items[index];
 		m_nodes[moved.node].items[moved.indexInNode] = index;
-		m_slots.Set(moved.entity, index);
+		m_pSlots->Set(moved.entity, index);
 	}
 	m_items.pop_back();
-	m_slots.Clear(entity);
+	m_pSlots->Clear(entity);
 }
 
 

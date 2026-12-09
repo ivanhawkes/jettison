@@ -27,6 +27,8 @@ is to separate the root's overflow points from the points that drive splits and 
 
 ### 2. [speed] [medium] Each frame pays for entity slots up to its highest world identifier
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/spatial/include/jettison/spatial/Queries.h:101-134`, `EntitySlots`;
   `source/engine/spatial/src/FrameIndices.cpp:65-79`, `FrameIndices::Update`.
 - **Now:** EnTT assigns indices across the world. Each frame's octree separately grows a slot vector to its

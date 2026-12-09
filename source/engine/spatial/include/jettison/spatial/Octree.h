@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include <jettison/math/Bounds.h>
@@ -52,6 +53,23 @@ class Octree
 	Octree();
 
 	explicit Octree(const Settings &settings);
+
+	// For octrees of one world that no entity is in two of at once, which then share the table of
+	// where each entity is: one made for each is as long as the world's highest index (measured, 39 MB
+	// for 100,000 entities over 100 octrees), and a hash map in each made updates a quarter slower. An
+	// octree still holding entities is not destroyed before the table.
+	Octree(const Settings &settings, std::shared_ptr<Detail::EntitySlots> pSlots);
+
+	// Moved, not copied: a copy would share its table.
+	Octree(const Octree &) = delete;
+
+	Octree &operator=(const Octree &) = delete;
+
+	Octree(Octree &&) noexcept = default;
+
+	Octree &operator=(Octree &&) noexcept = default;
+
+	~Octree() = default;
 
 	// An entity is inserted once and removed once; inserting one already indexed, or updating or
 	// removing one that is not, is a programming error (JETTISON_ASSERT). A point a step moves within
@@ -174,6 +192,6 @@ class Octree
 
 	// Dense: a removed item's place is taken by the last.
 	std::vector<Item> m_items;
-	Detail::EntitySlots m_slots;
+	std::shared_ptr<Detail::EntitySlots> m_pSlots;
 };
 } // namespace Jettison::Spatial

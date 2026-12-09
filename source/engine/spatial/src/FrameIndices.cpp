@@ -75,7 +75,7 @@ void FrameIndices::Update(const entt::registry &registry)
 				remove(entry);
 			auto index = m_indices.find(inFrame.frame);
 			if (index == m_indices.end())
-				index = m_indices.emplace(inFrame.frame, SpatialIndex{m_settings}).first;
+				index = m_indices.emplace(inFrame.frame, SpatialIndex{m_settings, m_pSlots}).first;
 			index->second.Insert(entity, transform.position);
 			entry.entity = entity;
 			entry.frame = inFrame.frame;

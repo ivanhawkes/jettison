@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -64,6 +65,9 @@ class FrameIndices
 	};
 
 	Octree::Settings m_settings;
+
+	// The indices' one table, as an entity is in one frame at a time.
+	std::shared_ptr<Detail::EntitySlots> m_pSlots{std::make_shared<Detail::EntitySlots>()};
 	std::map<std::uint64_t, SpatialIndex> m_indices;
 	std::vector<Entry> m_entries;
 	std::uint64_t m_pass{0};

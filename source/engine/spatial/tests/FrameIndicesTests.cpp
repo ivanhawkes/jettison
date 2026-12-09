@@ -140,6 +140,53 @@ TEST_CASE("System indices: each system's entities are in its own index, as the s
 }
 
 
+TEST_CASE("System indices: many systems' entities, interleaved, are each in their own index alone")
+{
+	constexpr std::uint64_t kSystems = 8;
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	Math::Random random{5};
+	std::vector<entt::entity> ships;
+	ships.reserve(400);
+	for (std::uint64_t ship = 0; ship < 400; ++ship)
+		ships.push_back(fixture.Add(
+		    {Coordinate(random), Coordinate(random), Coordinate(random)}, 1 + (ship % kSystems)));
+
+	// Each round, ships change system, and others are destroyed, their indices reused in another.
+	for (int round = 0; round < 10; ++round)
+	{
+		CAPTURE(round);
+		for (entt::entity &ship : ships)
+		{
+			const double roll = random.NextDouble();
+			const auto system = 1 + static_cast<std::uint64_t>(random.Range(0, kSystems - 1));
+			if (roll < 0.2)
+				registry.replace<Sim::InFrame>(ship, system);
+			else if (roll < 0.4)
+			{
+				registry.destroy(ship);
+				ship = fixture.Add({Coordinate(random), 0.0, 0.0}, system);
+			}
+		}
+		fixture.world.Step();
+		for (std::uint64_t system = 1; system <= kSystems; ++system)
+		{
+			CHECK(fixture.Found(system, {}, 1.0e5) == fixture.Expected(system, {}, 1.0e5));
+			const Spatial::SpatialIndex *pIndex = fixture.indices.Find(system);
+			REQUIRE(pIndex != nullptr);
+			CHECK(
+			    std::ranges::all_of(
+			        ships,
+			        [&](entt::entity ship)
+			        {
+				        return pIndex->Contains(ship) ==
+				               (registry.get<Sim::InFrame>(ship).frame == system);
+			        }));
+		}
+	}
+}
+
+
 TEST_CASE("System indices: a world loaded from a save is indexed from its next step")
 {
 	Fixture saved;

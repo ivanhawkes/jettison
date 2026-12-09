@@ -100,7 +100,8 @@ void SortByIdentifier(std::vector<entt::entity> &entities);
 
 // Where each entity's record is, by the entity's index: EnTT keeps indices dense, so this is a
 // vector, not a hash map, and a lookup is one load. The record keeps the whole identifier, which is
-// how a stale one (an index reused at a later version) is told from the entity indexed.
+// how a stale one (an index reused at a later version) is told from the entity indexed. The vector
+// is as long as the world's highest index, so FrameIndices' octrees share one.
 class EntitySlots
 {
   public:
@@ -110,6 +111,12 @@ class EntitySlots
 	{
 		const auto index = static_cast<std::size_t>(entt::to_entity(entity));
 		return index < m_slots.size() ? m_slots[index] : kNone;
+	}
+
+	// Find for an entity known to have a record.
+	std::uint32_t At(entt::entity entity) const
+	{
+		return m_slots[static_cast<std::size_t>(entt::to_entity(entity))];
 	}
 
 	void Set(entt::entity entity, std::uint32_t slot)
@@ -123,11 +130,6 @@ class EntitySlots
 	void Clear(entt::entity entity)
 	{
 		m_slots[static_cast<std::size_t>(entt::to_entity(entity))] = kNone;
-	}
-
-	void ClearAll()
-	{
-		m_slots.clear();
 	}
 
   private:
