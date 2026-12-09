@@ -11,7 +11,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -22,6 +21,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
@@ -642,8 +642,7 @@ TEST_CASE("Game: what the shell reports after its teardown is in the run's log f
 		constexpr Core::Category kTest{"test"};
 		Core::Log(Core::Severity::Info, kTest, "Reported after the teardown");
 	}
-	std::ifstream log{user / "state" / App::kRunLogFile};
-	const std::string text{std::istreambuf_iterator<char>{log}, {}};
+	const std::string text = Core::ReadTextFile(user / "state" / App::kRunLogFile);
 	CHECK(text.find("Reported after the teardown") != std::string::npos);
 	std::filesystem::remove_all(user, error);
 }
@@ -809,10 +808,11 @@ TEST_CASE("Game: the first start takes the locale's language and keeps it; a tes
 	    std::filesystem::temp_directory_path() / ("jettison-locale-tests-" + std::to_string(getpid()));
 	std::error_code error;
 	std::filesystem::remove_all(root, error);
+	// A run that wrote no settings has none to read.
 	const auto settings = [](const std::filesystem::path &user)
 	{
-		std::ifstream file{user / "config" / "settings.yaml"};
-		return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+		const std::filesystem::path file = user / "config" / "settings.yaml";
+		return std::filesystem::exists(file) ? Core::ReadTextFile(file) : std::string{};
 	};
 
 	// LC_ALL over LANG, the language's table for a region with none, and the choice kept.

@@ -22,7 +22,6 @@
 #include <format>
 #include <fstream>
 #include <functional>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -40,6 +39,7 @@
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
+#include <jettison/core/File.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
@@ -49,21 +49,9 @@ namespace fs = std::filesystem;
 
 namespace
 {
-std::vector<std::byte> Read(const fs::path &path)
-{
-	std::ifstream stream{path, std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
-	return bytes;
-}
-
-
 std::string ReadText(const fs::path &path)
 {
-	const auto bytes = Read(path);
+	const auto bytes = Core::ReadFile(path);
 	return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
 }
 
@@ -203,7 +191,8 @@ struct Fixture
 
 	std::unique_ptr<Geometry::GltfFile> Model() const
 	{
-		return Geometry::GltfFile::Parse(Read(output / "models" / "terrain.glb"), "terrain.glb");
+		return Geometry::GltfFile::Parse(
+		    Core::ReadFile(output / "models" / "terrain.glb"), "terrain.glb");
 	}
 
 	fs::path root;
@@ -419,9 +408,9 @@ TEST_CASE(
 	      "models/textures/terrain-color.png", "models/textures/terrain-color.ktx2"})
 		CHECK_MESSAGE(!fs::exists(fixture.output / notOutput), notOutput);
 	CHECK(
-	    Read(fixture.output / "notes" / "read-me.txt") ==
-	    Read(fixture.source / "notes" / "read-me.txt"));
-	CHECK(IsKtx2(Read(fixture.output / "textures" / "panel-color.ktx2")));
+	    Core::ReadFile(fixture.output / "notes" / "read-me.txt") ==
+	    Core::ReadFile(fixture.source / "notes" / "read-me.txt"));
+	CHECK(IsKtx2(Core::ReadFile(fixture.output / "textures" / "panel-color.ktx2")));
 
 	const auto model = fixture.Model();
 	const auto &asset = model->Asset();
@@ -441,12 +430,13 @@ TEST_CASE(
 	CHECK(ReadText(fixture.output / "cook-record.yaml").find(model->CookKey()) != std::string::npos);
 
 	const auto shape = Physics::ReadCollisionFile(
-	    Read(fixture.output / "collision" / "terrain.collision"), "collision/terrain.collision");
+	    Core::ReadFile(fixture.output / "collision" / "terrain.collision"),
+	    "collision/terrain.collision");
 	CHECK(shape.parts.size() == 1);
 
 	// The page file repeats the GLB's key, so a reader can tell the two are one cook's.
 	const auto meshlets = Geometry::ReadMeshletFile(
-	    Read(fixture.output / "models" / "terrain.meshlets"), "models/terrain.meshlets");
+	    Core::ReadFile(fixture.output / "models" / "terrain.meshlets"), "models/terrain.meshlets");
 	CHECK(meshlets.cookKey == model->CookKey());
 	CHECK(meshlets.parts.size() == asset.meshes.size());
 }
@@ -557,7 +547,8 @@ TEST_CASE("The same tree cooks to the same bytes twice")
 		{
 			const fs::path relative = entry.path().lexically_relative(fixture.root / "first");
 			CHECK_MESSAGE(
-			    Read(entry.path()) == Read(fixture.root / "second" / relative), relative.string());
+			    Core::ReadFile(entry.path()) == Core::ReadFile(fixture.root / "second" / relative),
+			    relative.string());
 			++compared;
 		}
 	CHECK(compared == 7);
@@ -598,7 +589,8 @@ TEST_CASE("Two sources with one output are refused, a file a model references be
 	CHECK(!fs::exists(fixture.output / "models" / "textures" / "terrain-color.ktx2"));
 	CHECK_NOTHROW(
 	    Physics::ReadCollisionFile(
-	        Read(fixture.output / "collision" / "terrain.collision"), "collision/terrain.collision"));
+	        Core::ReadFile(fixture.output / "collision" / "terrain.collision"),
+	        "collision/terrain.collision"));
 }
 
 
@@ -693,8 +685,8 @@ TEST_CASE("A material naming an image the cook encodes names its KTX 2, and one 
 	CHECK(hull.find("slot: emissive") != std::string::npos);
 	CHECK(hull.find("program: mesh") != std::string::npos);
 	CHECK(
-	    Read(fixture.output / "materials" / "panel.material.yaml") ==
-	    Read(fixture.source / "materials" / "panel.material.yaml"));
+	    Core::ReadFile(fixture.output / "materials" / "panel.material.yaml") ==
+	    Core::ReadFile(fixture.source / "materials" / "panel.material.yaml"));
 
 	// An image the model references as well is cooked loose too, for the material to read.
 	WriteText(
@@ -736,8 +728,8 @@ TEST_CASE("A font keeps its upstream name and is copied, though its directory fo
 	CHECK(report.refusals.size() == 1);
 	CHECK(Mentions(report.refusals, "Fonts/inter.otf"));
 	CHECK(
-	    Read(fixture.output / "fonts" / "Roboto-Medium.ttf") ==
-	    Read(fixture.source / "fonts" / "Roboto-Medium.ttf"));
+	    Core::ReadFile(fixture.output / "fonts" / "Roboto-Medium.ttf") ==
+	    Core::ReadFile(fixture.source / "fonts" / "Roboto-Medium.ttf"));
 }
 
 
@@ -845,7 +837,7 @@ TEST_CASE("A model's image whose sides are not multiples of 4 is refused, naming
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 
 	// A loose image is no model's, so KHR_texture_basisu's rule is not its.
-	CHECK(IsKtx2(Read(fixture.output / "textures" / "odd-color.ktx2")));
+	CHECK(IsKtx2(Core::ReadFile(fixture.output / "textures" / "odd-color.ktx2")));
 }
 
 
@@ -860,8 +852,8 @@ TEST_CASE("A data image's colour primaries are unspecified, in a model and loose
 	const Fixture fixture{"primaries"};
 	WritePng(fixture.source / "textures" / "panel-normal.png", 64);
 	REQUIRE(fixture.Run().refusals.empty());
-	CHECK(Primaries(Read(fixture.output / "textures" / "panel-color.ktx2")) == 1);
-	CHECK(Primaries(Read(fixture.output / "textures" / "panel-normal.ktx2")) == 0);
+	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-color.ktx2")) == 1);
+	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-normal.ktx2")) == 0);
 	CHECK(Primaries(ModelImage(fixture)) == 1);
 
 	EditModel(fixture, kPanelPbr, R"("normalTexture":{"index":0})");
@@ -878,8 +870,8 @@ TEST_CASE("A model's KTX 2 image is kept only as KHR_texture_basisu allows, and 
 
 	// The cook's own UASTC, its primaries BT.709, kept as it is for a base colour.
 	const auto uastc = Cook::EncodeTexture(
-	    Read(fixture.source / "models" / "textures" / "terrain-color.png"), "given-color.ktx2",
-	    Cook::ColourSpace::Srgb, {});
+	    Core::ReadFile(fixture.source / "models" / "textures" / "terrain-color.png"),
+	    "given-color.ktx2", Cook::ColourSpace::Srgb, {});
 	Write(image, uastc.data(), uastc.size());
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(ModelImage(fixture) == uastc);
@@ -1179,9 +1171,9 @@ TEST_CASE("A loose image's map word sets its colour space, and one whose name ha
 	CHECK(report.refusals.size() == 1);
 	CHECK(Mentions(report.refusals, "textures/panel.png: its name ends in no map word"));
 	CHECK(!fs::exists(fixture.output / "textures" / "panel.ktx2"));
-	CHECK(Primaries(Read(fixture.output / "textures" / "panel-detail-color.ktx2")) == 0);
-	CHECK(Primaries(Read(fixture.output / "textures" / "panel-mask-b.ktx2")) == 0);
-	CHECK(Primaries(Read(fixture.output / "textures" / "panel-color.ktx2")) == 1);
+	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-detail-color.ktx2")) == 0);
+	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-mask-b.ktx2")) == 0);
+	CHECK(Primaries(Core::ReadFile(fixture.output / "textures" / "panel-color.ktx2")) == 1);
 }
 
 
@@ -1192,7 +1184,7 @@ TEST_CASE("A 16-bit data image is rounded to the 8 bits it is encoded in, not tr
 	// 0x10F0 is 16.88 in 8 bits: rounded, 17, where stb_image's 8-bit read truncates it to 16.
 	WriteGreyPng16(fixture.source / "textures" / "plate-height.png", 0x10F0, 4);
 	REQUIRE(fixture.Run().refusals.empty());
-	CHECK(FirstRed(Read(fixture.output / "textures" / "plate-height.ktx2")) == 17);
+	CHECK(FirstRed(Core::ReadFile(fixture.output / "textures" / "plate-height.ktx2")) == 17);
 }
 
 
@@ -1328,11 +1320,11 @@ TEST_CASE(
 	for (const auto &[slot, path] : library.paths)
 	{
 		CAPTURE(slot);
-		CHECK(IsKtx2(Read(fixture.output / path)));
+		CHECK(IsKtx2(Core::ReadFile(fixture.output / path)));
 		CHECK(library.roles.at(slot).empty());
 	}
-	CHECK(Primaries(Read(fixture.output / library.paths.at("normal"))) == 0);
-	CHECK(Primaries(Read(fixture.output / library.paths.at("sheenColor"))) == 1);
+	CHECK(Primaries(Core::ReadFile(fixture.output / library.paths.at("normal"))) == 0);
+	CHECK(Primaries(Core::ReadFile(fixture.output / library.paths.at("sheenColor"))) == 1);
 
 	// Unchanged, nothing is cooked again; with the extensions gone, the material is the file's, and the
 	// one the cook made is deleted.
@@ -1496,7 +1488,7 @@ TEST_CASE(
 	const double alpha = 0.25;
 	const double aspect = std::sqrt(1.0 - (0.9 * 0.8));
 	const double across = alpha * aspect;
-	const auto file = Geometry::GltfFile::Parse(Read(source), "export-conversion.glb");
+	const auto file = Geometry::GltfFile::Parse(Core::ReadFile(source), "export-conversion.glb");
 	CHECK(file->Asset().materials[0].pbrData.roughnessFactor == doctest::Approx(std::sqrt(across)));
 	CHECK(
 	    library.parameters.at("anisotropy")[0] ==
@@ -1633,7 +1625,7 @@ TEST_CASE(
 	{
 		CHECK(fixture.Model()->LibraryMaterial(0) == "models/terrain--panel.trim.material.yaml");
 		const auto other = Geometry::GltfFile::Parse(
-		    Read(fixture.output / "models" / "terrain.panel.glb"), "terrain.panel.glb");
+		    Core::ReadFile(fixture.output / "models" / "terrain.panel.glb"), "terrain.panel.glb");
 		CHECK(other->LibraryMaterial(0) == "models/terrain.panel--trim.material.yaml");
 		using Values = std::vector<float>;
 		CHECK(
@@ -1726,7 +1718,8 @@ TEST_CASE(
 	CHECK(library.roles.at("normal") == "unique");
 
 	// An image inside the file has no path for a library material to name.
-	const std::vector<std::byte> png = Read(fixture.source / "models" / "textures" / "trim-normal.png");
+	const std::vector<std::byte> png =
+	    Core::ReadFile(fixture.source / "models" / "textures" / "trim-normal.png");
 	constexpr std::string_view kDigits =
 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 	std::string encoded;
@@ -1760,8 +1753,8 @@ TEST_CASE(
 	const auto walk = [&]
 	{
 		REQUIRE(fixture.Run().refusals.empty());
-		const auto model =
-		    Geometry::GltfFile::Parse(Read(fixture.output / "models" / "walker.glb"), "walker.glb");
+		const auto model = Geometry::GltfFile::Parse(
+		    Core::ReadFile(fixture.output / "models" / "walker.glb"), "walker.glb");
 		const auto &animations = model->Asset().animations;
 		const auto found = std::ranges::find(animations, "Walk", &fastgltf::Animation::name);
 		REQUIRE(found != animations.end());
@@ -2140,7 +2133,7 @@ TEST_CASE("A MetaHuman's body and head DNA cook to one model, its joints merged 
 	    std::ranges::find(report.cooked, "models/person/person.metahuman.yaml") != report.cooked.end());
 	CHECK(!fs::exists(fixture.output / "models" / "person" / "person-head.dna"));
 	const auto file = Geometry::GltfFile::Parse(
-	    Read(fixture.output / "models" / "person" / "person.glb"), "person.glb");
+	    Core::ReadFile(fixture.output / "models" / "person" / "person.glb"), "person.glb");
 	const fastgltf::Asset &asset = file->Asset();
 
 	// The head's pelvis is the body's: one node, where the body's pose puts it, a metre up.
@@ -2238,8 +2231,10 @@ TEST_CASE(
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
 	const fs::path output = fixture.output / "models" / "person";
-	const auto pHead = Animation::ControlRig::Read(Read(output / "person.head.rig"), "person.head.rig");
-	const auto pBody = Animation::ControlRig::Read(Read(output / "person.body.rig"), "person.body.rig");
+	const auto pHead =
+	    Animation::ControlRig::Read(Core::ReadFile(output / "person.head.rig"), "person.head.rig");
+	const auto pBody =
+	    Animation::ControlRig::Read(Core::ReadFile(output / "person.body.rig"), "person.body.rig");
 	CHECK(pHead->Controls() == std::vector<std::string>{"CTRL_expressions.jawOpen"});
 	CHECK(pHead->Shapes() == std::vector<std::string>{"jaw_open"});
 	CHECK(pHead->Joints().size() == 10);
@@ -2263,7 +2258,7 @@ TEST_CASE(
 	// The same DNA gives the same bytes.
 	CHECK(
 	    Cook::MetaHumanRig(person / "person-head.dna", "person-head.dna", "person.metahuman.yaml") ==
-	    Read(output / "person.head.rig"));
+	    Core::ReadFile(output / "person.head.rig"));
 }
 
 TEST_CASE(
@@ -2281,8 +2276,8 @@ TEST_CASE(
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
 	const fs::path output = fixture.output / "models" / "person";
-	const Animation::Rig rig =
-	    Animation::ReadGltfRig(*Animation::ModelFile::Parse(Read(output / "person.glb"), "person.glb"));
+	const Animation::Rig rig = Animation::ReadGltfRig(
+	    *Animation::ModelFile::Parse(Core::ReadFile(output / "person.glb"), "person.glb"));
 	const auto named = [&](std::string_view name)
 	{
 		return static_cast<std::size_t>(std::ranges::find(rig.nodeNames, name) - rig.nodeNames.begin());
@@ -2298,7 +2293,9 @@ TEST_CASE(
 	Animation::ControlRigComponent controlRigs;
 	controlRigs.rigs.push_back(
 	    Animation::BindControlRig(
-	        rig, Animation::ControlRig::Read(Read(output / "person.head.rig"), "person.head.rig"), 1));
+	        rig,
+	        Animation::ControlRig::Read(Core::ReadFile(output / "person.head.rig"), "person.head.rig"),
+	        1));
 	Animation::AnimationPlayerComponent player;
 	player.clipName = "talk";
 	Animation::SkeletonComponent skeleton;
@@ -2371,7 +2368,7 @@ TEST_CASE("A clip that does not key a quaternion's w leaves it at 1, where the r
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
 	const Animation::Rig rig = Animation::ReadGltfRig(*Animation::ModelFile::Parse(
-	    Read(fixture.output / "models" / "person" / "person.glb"), "person.glb"));
+	    Core::ReadFile(fixture.output / "models" / "person" / "person.glb"), "person.glb"));
 	const auto head = std::ranges::find_if(
 	    rig.meshes, [](const Animation::RigMesh &mesh) { return !mesh.shapes.empty(); });
 	REQUIRE(head != rig.meshes.end());
@@ -2401,7 +2398,8 @@ TEST_CASE(
 	WriteMetaHumanLevels(person);
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
-	const std::vector<std::byte> bytes = Read(fixture.output / "models" / "person" / "person.glb");
+	const std::vector<std::byte> bytes =
+	    Core::ReadFile(fixture.output / "models" / "person" / "person.glb");
 	const auto file = Geometry::GltfFile::Parse(bytes, "person.glb");
 	const fastgltf::Asset &asset = file->Asset();
 	const auto nodeOf = [&](std::string_view name)
@@ -2578,7 +2576,7 @@ TEST_CASE("A MetaHuman's model edited in Blender is cooked as its model, its rig
 	CHECK(!fs::exists(output / "person-model.glb"));
 	CHECK(fs::exists(output / "person.head.rig"));
 	CHECK(fs::exists(output / "person.body.rig"));
-	const auto file = Geometry::GltfFile::Parse(Read(output / "person.glb"), "person.glb");
+	const auto file = Geometry::GltfFile::Parse(Core::ReadFile(output / "person.glb"), "person.glb");
 	const auto head = std::ranges::find(file->Asset().meshes, "head_lod0_mesh", &fastgltf::Mesh::name);
 	REQUIRE(head != file->Asset().meshes.end());
 	CHECK(

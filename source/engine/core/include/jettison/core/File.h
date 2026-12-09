@@ -2,9 +2,12 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace Jettison::Core
 {
@@ -22,6 +25,20 @@ inline constexpr std::string_view kPartialPrefix = ":partial";
 inline constexpr std::filesystem::perms kFilePermissions =
     std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
     std::filesystem::perms::group_read | std::filesystem::perms::others_read;
+
+// 0600, for a secret: its owner's to read and write, and no one else's.
+inline constexpr std::filesystem::perms kOwnerOnlyPermissions =
+    std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+
+// The whole of a file. Throws std::runtime_error naming the path when it cannot be opened or read.
+std::vector<std::byte> ReadFile(const std::filesystem::path &path);
+
+// The same as text.
+std::string ReadTextFile(const std::filesystem::path &path);
+
+// ReadFile for a file whose absence is not an error: nothing when it cannot be opened, and a throw,
+// as ReadFile's, when it opens and then does not read.
+std::optional<std::vector<std::byte>> TryReadFile(const std::filesystem::path &path);
 
 // Writes a whole file, replacing any file there, so that a reader, a crash or a power cut finds
 // either the old file or the new one and never part of either: the bytes go to the partial file

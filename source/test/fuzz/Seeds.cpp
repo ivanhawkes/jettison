@@ -11,7 +11,6 @@
 #include <fstream>
 #include <initializer_list>
 #include <iostream>
-#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -19,6 +18,7 @@
 #include <vector>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
@@ -40,15 +40,6 @@ namespace
 constexpr std::uintmax_t kMaxSeedBytes = 256 * Core::kKibibyte;
 
 constexpr int kSteps = 10;
-
-
-std::vector<std::byte> ReadFile(const fs::path &path)
-{
-	std::ifstream in{path, std::ios::binary};
-	const std::string text{std::istreambuf_iterator<char>{in}, {}};
-	const auto bytes = std::as_bytes(std::span{text.data(), text.size()});
-	return {bytes.begin(), bytes.end()};
-}
 
 
 void WriteFile(const fs::path &path, std::span<const std::byte> bytes)
@@ -102,7 +93,7 @@ void Models(const fs::path &repository, const fs::path &corpus)
 		Copy(directory, {".glb", ".gltf"}, corpus);
 		for (const fs::path &model : FilesUnder(directory, {".glb", ".gltf"}))
 		{
-			const std::vector<std::byte> bytes = ReadFile(model);
+			const std::vector<std::byte> bytes = Core::ReadFile(model);
 			const std::unique_ptr<Geometry::GltfFile> pSource =
 			    Geometry::GltfFile::Parse(bytes, model.filename().string(), model.parent_path());
 			WriteFile(

@@ -3,6 +3,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <jettison/ai/Steering.h>
+#include <jettison/core/File.h>
 #include <jettison/dock/Docks.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
@@ -15,9 +16,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include <cmath>
-#include <fstream>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,10 +54,7 @@ class Harbour final : public Physics::FrameModel
 
 inline std::string ReadAsset(std::string_view path)
 {
-	std::ifstream file{std::string{JETTISON_DOCK_FIXTURE_DIR} + "/" + std::string{path}};
-	std::stringstream text;
-	text << file.rdbuf();
-	return text.str();
+	return Jettison::Core::ReadTextFile(std::filesystem::path{JETTISON_DOCK_FIXTURE_DIR} / path);
 }
 
 // The fixtures' berth classes (defs/berths), one a size class, as a suite that defines its own

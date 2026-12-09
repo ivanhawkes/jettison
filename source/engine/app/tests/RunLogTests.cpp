@@ -3,11 +3,11 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <system_error>
 #include <unistd.h>
+
+#include <jettison/core/File.h>
 
 using namespace Jettison;
 
@@ -28,8 +28,7 @@ TEST_CASE("RunLog: the log is one file in the run's state directory, written by 
 	Core::Log(Core::Severity::Debug, category, "{}", "a line below the minimum");
 	Core::ShutdownLogging();
 
-	std::ifstream in(App::RunLogPath(paths));
-	const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+	const std::string text = Core::ReadTextFile(App::RunLogPath(paths));
 	CHECK(text.find("a line a player sends") != std::string::npos);
 	CHECK(text.find("below the minimum") == std::string::npos);
 	std::filesystem::remove_all(root, error);

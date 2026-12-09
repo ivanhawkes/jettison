@@ -4,13 +4,13 @@
 
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <unistd.h>
 #include <vector>
 
+#include <jettison/core/File.h>
 #include <jettison/input/Actions.h>
 
 using namespace Jettison;
@@ -139,8 +139,7 @@ TEST_CASE("Settings: a file that does not read leaves the defaults, and a bind t
 	std::filesystem::path aside = file;
 	aside += ".unread";
 	REQUIRE(std::filesystem::exists(aside));
-	std::ifstream kept{aside};
-	const std::string text{std::istreambuf_iterator<char>{kept}, std::istreambuf_iterator<char>{}};
+	const std::string text = Core::ReadTextFile(aside);
 	CHECK(text.find("Key.Banana") != std::string::npos);
 	Shell next;
 	App::Settings again{file};

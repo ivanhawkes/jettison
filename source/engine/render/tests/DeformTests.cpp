@@ -14,9 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <functional>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -25,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include <jettison/core/File.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -356,18 +355,6 @@ Vertex Morphed(const Vertex &vertex, std::span<const MorphDelta> deltas, std::sp
 }
 
 
-std::vector<std::byte> ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream stream{path, std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
-	return bytes;
-}
-
-
 // An attribute of the file as three floats a vertex.
 std::vector<glm::vec3> Vec3s(const fastgltf::Asset &asset, std::size_t accessor)
 {
@@ -493,8 +480,8 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 	// their tangent deltas the cook's, and the forehead's wrinkle channel, a target with no deltas. Its
 	// file's own deltas are found for each of the model's vertices by its rest position and tangent,
 	// which the cook's vertices are unique by.
-	const auto bytes =
-	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb");
+	const auto bytes = Core::ReadFile(
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb");
 	const auto file = Geometry::GltfFile::Parse(bytes, "face.glb");
 	std::array<std::unique_ptr<Model>, 2> models;
 	models[0] = Model::FromGltf(*file, 0, 0, "face.glb");
@@ -672,7 +659,8 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 TEST_CASE("Deform: a morphed draw's bounds hold its vertices at any weight, below 0 and past 1")
 {
 	const auto file = Geometry::GltfFile::Parse(
-	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb"),
+	    Core::ReadFile(
+	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/face.glb"),
 	    "face.glb");
 	const auto model = Model::FromGltf(*file, 0, 0, "face.glb");
 	const std::vector<Vertex> &rest = model->Vertices();

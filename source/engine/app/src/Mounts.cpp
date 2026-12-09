@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <exception>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <optional>
 #include <stdexcept>
@@ -93,11 +92,10 @@ std::optional<ModList> ReadList(const std::filesystem::path &path, bool &readabl
 	std::error_code error;
 	if (!std::filesystem::exists(path, error))
 		return std::nullopt;
-	std::ifstream file{path, std::ios::binary};
-	const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 	try
 	{
-		auto list = Serialise::YamlArchive::Read<ModList>(text, {kModFormatVersion});
+		auto list =
+		    Serialise::YamlArchive::Read<ModList>(Core::ReadTextFile(path), {kModFormatVersion});
 		std::vector<std::string_view> seen;
 		for (const ModEntry &entry : list.mods)
 		{

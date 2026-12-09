@@ -15,13 +15,12 @@
 
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <limits>
-#include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
 
+#include <jettison/core/File.h>
 #include <jettison/render/Material.h>
 #include <jettison/serialise/Archive.h>
 
@@ -404,14 +403,10 @@ TEST_CASE("BRDF: multiple scattering is compensated, a white mirror keeping all 
 
 TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bits, then the wrinkles")
 {
-	std::ifstream file{
-	    std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "mesh.program.yaml",
-	    std::ios::binary};
-	REQUIRE(file);
-	std::ostringstream contents;
-	contents << file.rdbuf();
-	const Jettison::Render::ProgramDefinition program =
-	    Jettison::Render::ReadProgram(contents.str(), "mesh");
+	const Jettison::Render::ProgramDefinition program = Jettison::Render::ReadProgram(
+	    Jettison::Core::ReadTextFile(
+	        std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "mesh.program.yaml"),
+	    "mesh");
 	REQUIRE(program.variants.size() == 12);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");

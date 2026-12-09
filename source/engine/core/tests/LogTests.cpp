@@ -5,13 +5,13 @@
 #include <array>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <unistd.h>
 #include <vector>
+
+#include <jettison/core/File.h>
 
 using namespace Jettison::Core;
 
@@ -89,11 +89,6 @@ std::filesystem::path TemporaryPath(const std::string &name)
 }
 
 
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path};
-	return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-}
 } // namespace
 
 
@@ -167,7 +162,7 @@ TEST_CASE("Log: the file sink writes the date, severity, category and source loc
 	Log(Severity::Fatal, kTestLog, "the word the engine uses");
 	ShutdownLogging();
 
-	const std::string contents = ReadFile(path);
+	const std::string contents = ReadTextFile(path);
 	CHECK(contents.find("[warning] [test] dock 7 refused (LogTests.cpp:") != std::string::npos);
 	CHECK(contents.find("[fatal] [test] the word the engine uses") != std::string::npos);
 	CHECK(contents.starts_with("[20"));
@@ -220,7 +215,7 @@ TEST_CASE("Log: an error is in the file as soon as it is logged")
 	const auto path = TemporaryPath("log/flushed.log");
 	InitLogging(Severity::Debug, path);
 	Log(Severity::Error, kTestLog, "flushed");
-	CHECK(ReadFile(path).find("[error] [test] flushed") != std::string::npos);
+	CHECK(ReadTextFile(path).find("[error] [test] flushed") != std::string::npos);
 	ShutdownLogging();
 	std::filesystem::remove_all(path.parent_path().parent_path());
 }

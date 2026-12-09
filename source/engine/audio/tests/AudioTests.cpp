@@ -3,6 +3,7 @@
 #include <jettison/audio/SoundSources.h>
 #include <jettison/core/Bytes.h>
 
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/scene/Components.h>
@@ -25,7 +26,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -216,12 +216,6 @@ std::string LittleEndian(std::uint32_t value, std::size_t bytes)
 	return std::string{Core::AsText(out)};
 }
 
-
-std::string Contents(const std::filesystem::path &path)
-{
-	std::ifstream in{path, std::ios::binary};
-	return {std::istreambuf_iterator<char>{in}, {}};
-}
 
 // miniaudio's allocations, counted, each held by its address until released, and every one from
 // failFrom on refused, as a machine out of memory would.
@@ -833,9 +827,8 @@ TEST_CASE("Audio: a sound longer than a read is decoded as it was read whole, ac
 TEST_CASE("Audio: music whose file changes as it streams ends there, the failed read logged")
 {
 	Scratch scratch;
-	std::ifstream in{
-	    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic, std::ios::binary};
-	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	const std::string whole =
+	    Core::ReadTextFile(std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic);
 	scratch.Put("changing.flac", whole);
 	AudioSystem audio(scratch.Files(), NoDevice());
 	const Audio::SourceHandle music = audio.PlayMusic("changing.flac", false);
@@ -864,9 +857,8 @@ TEST_CASE("Audio: music whose file changes as it streams ends there, the failed 
 TEST_CASE("Audio: music whose file is removed as it streams is counted as a problem")
 {
 	Scratch scratch;
-	std::ifstream in{
-	    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic, std::ios::binary};
-	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	const std::string whole =
+	    Core::ReadTextFile(std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic);
 	scratch.Put("vanishing.flac", whole);
 	AudioSystem audio(scratch.Files(), NoDevice());
 	const Audio::SourceHandle music = audio.PlayMusic("vanishing.flac", false);
@@ -907,7 +899,7 @@ TEST_CASE("Audio: a log sink that throws as a file fails loses the line, not the
 	Scratch scratch;
 	scratch.Put(
 	    "vanishing.flac",
-	    Contents(std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic));
+	    Core::ReadTextFile(std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / kMusic));
 	scratch.Put("text.wav", "not a sound");
 	std::optional<AudioSystem> audio{std::in_place, scratch.Files(), NoDevice()};
 	const Audio::SourceHandle music = audio->PlayMusic("vanishing.flac", false);
@@ -1066,9 +1058,8 @@ TEST_CASE(
 	Scratch scratch;
 	const auto read = [](const char *path, std::size_t most)
 	{
-		std::ifstream in{
-		    std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / path, std::ios::binary};
-		std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+		std::string bytes =
+		    Core::ReadTextFile(std::filesystem::path(JETTISON_TEST_CONTENT_DIR) / "audio" / path);
 		bytes.resize(std::min(bytes.size(), most));
 		return bytes;
 	};

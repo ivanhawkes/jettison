@@ -1,6 +1,7 @@
 #include "TestTypes.h"
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/host/Session.h>
 #include <jettison/script/ScriptHost.h>
@@ -18,7 +19,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -492,9 +492,8 @@ TEST_CASE(
     "Script: a module cut short or with any byte changed is refused or loads, and reads nothing past "
     "it")
 {
-	std::ifstream in{
-	    std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / "limits.wasm", std::ios::binary};
-	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	const std::string whole =
+	    Core::ReadTextFile(std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / "limits.wasm");
 	REQUIRE(whole.size() > 8);
 	const std::filesystem::path scratch =
 	    std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / "malformed-scripts";

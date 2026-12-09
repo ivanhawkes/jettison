@@ -6,9 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
-#include <fstream>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -864,16 +862,6 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	return record;
 }
 
-
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path};
-	if (!file)
-		throw std::runtime_error("Failed to open scene file: " + path.string());
-	std::stringstream text;
-	text << file.rdbuf();
-	return text.str();
-}
 } // namespace
 
 
@@ -941,7 +929,7 @@ void Scene::Load(const std::filesystem::path &path)
 {
 	try
 	{
-		LoadText(ReadFile(path));
+		LoadText(Core::ReadTextFile(path));
 	}
 	catch (const std::exception &error)
 	{
@@ -1199,9 +1187,7 @@ std::string Scene::SaveText() const
 void Scene::Save(const std::filesystem::path &path) const
 {
 	const std::string text = SaveText();
-	const auto scenePath = std::filesystem::absolute(path).lexically_normal();
-	std::filesystem::create_directories(scenePath.parent_path());
-	Core::WriteFileDurably(scenePath, text);
+	Core::WriteFileDurably(std::filesystem::absolute(path).lexically_normal(), text);
 }
 
 

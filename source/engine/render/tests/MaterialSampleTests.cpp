@@ -5,12 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include <jettison/core/File.h>
 #include <jettison/render/Texture.h>
 
 #include "DeviceFixture.h"
@@ -63,14 +62,8 @@ TextureData LevelColours()
 
 std::vector<std::byte> ReadProbeShader()
 {
-	std::ifstream file{
-	    std::filesystem::path{JETTISON_RENDER_TEST_SHADER_DIR} / "material_sample.comp.spv",
-	    std::ios::binary};
-	REQUIRE(file);
-	std::vector<std::byte> code;
-	for (auto it = std::istreambuf_iterator<char>{file}; it != std::istreambuf_iterator<char>{}; ++it)
-		code.push_back(static_cast<std::byte>(*it));
-	return code;
+	return Core::ReadFile(
+	    std::filesystem::path{JETTISON_RENDER_TEST_SHADER_DIR} / "material_sample.comp.spv");
 }
 
 

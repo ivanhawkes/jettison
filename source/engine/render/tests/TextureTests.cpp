@@ -1,6 +1,7 @@
 #include <jettison/render/Texture.h>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
@@ -14,7 +15,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -28,18 +28,6 @@ using namespace Jettison::Render;
 
 namespace
 {
-std::vector<std::byte> ReadBytes(const std::filesystem::path &path)
-{
-	std::ifstream file{path, std::ios::binary};
-	REQUIRE(file);
-	const std::vector<char> chars{std::istreambuf_iterator<char>{file}, {}};
-	std::vector<std::byte> bytes(chars.size());
-	for (std::size_t index = 0; index < chars.size(); ++index)
-		bytes[index] = static_cast<std::byte>(chars[index]);
-	return bytes;
-}
-
-
 // A binary PPM, which stb_image reads like a PNG and a test can write by hand: RGB triples, row by
 // row from the top.
 std::vector<std::byte> Ppm(
@@ -138,7 +126,7 @@ TEST_CASE("Texture: the test content's KTX 2 files transcode from UASTC and ETC1
 	for (const char *name : {"panels-color.ktx2", "panels-emissive.ktx2"})
 	{
 		CAPTURE(name);
-		const std::vector<std::byte> bytes = ReadBytes(Sample(name));
+		const std::vector<std::byte> bytes = Core::ReadFile(Sample(name));
 
 		const TextureData bc7 = DecodeKtx2(bytes, TranscodeTarget::Bc7, name);
 		CHECK(bc7.format == TextureFormat::Bc7Srgb);
@@ -168,7 +156,7 @@ TEST_CASE("Texture: a KTX 2 file's levels decode from their range alone as from 
 	      Case{content / "textures/debug/floor-grid/floor-grid-color.ktx2", 4}})
 	{
 		CAPTURE(sample.path);
-		const std::vector<std::byte> bytes = ReadBytes(sample.path);
+		const std::vector<std::byte> bytes = Core::ReadFile(sample.path);
 		const std::span<const std::byte> file{bytes};
 		const std::uint64_t headBytes =
 		    Ktx2HeadBytes(file.first(kKtx2HeaderBytes), bytes.size(), "sample");
@@ -271,7 +259,7 @@ TEST_CASE("Texture: a run of one RGBA8 level cut from a partial chain is that le
 
 TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels, is read whole")
 {
-	const std::vector<std::byte> emissive = ReadBytes(Sample("panels-emissive.ktx2"));
+	const std::vector<std::byte> emissive = Core::ReadFile(Sample("panels-emissive.ktx2"));
 	CHECK_FALSE(ReadKtx2Levels(
 	    std::span<const std::byte>{emissive}.first(Ktx2HeadBytes(
 	        std::span<const std::byte>{emissive}.first(kKtx2HeaderBytes), emissive.size(), "e")),
@@ -280,7 +268,7 @@ TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels
 	CHECK_FALSE(ReadKtx2Levels(small, small.size(), "small"));
 
 	// A header naming data past the file's end is refused before anything past it is read.
-	const std::vector<std::byte> panels = ReadBytes(Sample("panels-color.ktx2"));
+	const std::vector<std::byte> panels = Core::ReadFile(Sample("panels-color.ktx2"));
 	CHECK_THROWS_WITH_AS(
 	    Ktx2HeadBytes(std::span<const std::byte>{panels}.first(kKtx2HeaderBytes), 200, "cut.ktx2"),
 	    doctest::Contains("cut.ktx2"), std::runtime_error);
@@ -313,8 +301,8 @@ TEST_CASE("Texture: the level a streamed texture keeps is the finest sampled, le
 
 TEST_CASE("Texture: the panels' seams survive the transcode, dark against the plate")
 {
-	const TextureData texture =
-	    DecodeKtx2(ReadBytes(Sample("panels-color.ktx2")), TranscodeTarget::Rgba8, "hull-panels-color");
+	const TextureData texture = DecodeKtx2(
+	    Core::ReadFile(Sample("panels-color.ktx2")), TranscodeTarget::Rgba8, "hull-panels-color");
 
 	// Texel (0, 0) is on a seam, (16, 16) in the middle of a plate.
 	const std::size_t plate = (std::size_t{16} * 256 + 16) * 4;
@@ -337,7 +325,7 @@ TEST_CASE("Texture: KTX 2 data it cannot use is refused with the file's name")
 
 TEST_CASE("Texture: a file claiming more than it holds is refused before its claim is allocated")
 {
-	const std::vector<std::byte> panels = ReadBytes(Sample("panels-color.ktx2"));
+	const std::vector<std::byte> panels = Core::ReadFile(Sample("panels-color.ktx2"));
 	const auto put =
 	    [](std::vector<std::byte> bytes, std::size_t at, std::uint64_t value, std::size_t width)
 	{
@@ -367,7 +355,7 @@ TEST_CASE("Texture: a file claiming more than it holds is refused before its cla
 	// Universal asserting. The global data's header is 20 bytes, then 20 for each of its images (a
 	// level each here), then the endpoints and the selectors, then the tables.
 	{
-		std::vector<std::byte> emissive = ReadBytes(Sample("panels-emissive.ktx2"));
+		std::vector<std::byte> emissive = Core::ReadFile(Sample("panels-emissive.ktx2"));
 		const auto read = [&emissive](std::size_t at, int width)
 		{
 			std::uint64_t value = 0;
@@ -463,7 +451,7 @@ TEST_CASE("Texture: the decoder is chosen by extension, and the map word sets th
 	    DecodeTexture(image, "textures/plate.ktx2", TranscodeTarget::Bc7), std::runtime_error);
 
 	TextureData compressed =
-	    DecodeKtx2(ReadBytes(Sample("panels-emissive.ktx2")), TranscodeTarget::Bc7, "lights");
+	    DecodeKtx2(Core::ReadFile(Sample("panels-emissive.ktx2")), TranscodeTarget::Bc7, "lights");
 	CHECK_THROWS_AS(BuildMipChain(compressed), std::logic_error);
 
 	const TextureData solid = SolidTexture(1, 2, 3, 4, false);

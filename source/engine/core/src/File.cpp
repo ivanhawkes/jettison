@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <fstream>
+#include <ios>
 #include <mutex>
 #include <random>
 #include <ranges>
@@ -23,6 +25,7 @@
 #include <string>
 #include <system_error>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Jettison::Core
@@ -193,6 +196,24 @@ int RenameWithoutReplacing(const std::filesystem::path &from, const std::filesys
 }
 
 
+// The whole of a file, in a string or a vector of bytes, or nothing when it does not open.
+template <typename Container> std::optional<Container> ReadWhole(const std::filesystem::path &path)
+{
+	std::ifstream file{path, std::ios::binary | std::ios::ate};
+	if (!file)
+		return std::nullopt;
+	const std::streamoff size = file.tellg();
+	if (size < 0)
+		throw std::runtime_error{std::format("{} could not be read", path.string())};
+	Container contents(static_cast<std::size_t>(size), {});
+	file.seekg(0);
+	file.read(reinterpret_cast<char *>(contents.data()), size);
+	if (file.gcount() != size)
+		throw std::runtime_error{std::format("{} could not be read", path.string())};
+	return contents;
+}
+
+
 // Zero, or the errno of what failed.
 int FlushDirectory(const std::filesystem::path &directory)
 {
@@ -206,6 +227,30 @@ int FlushDirectory(const std::filesystem::path &directory)
 SystemCalls &FileSystemCalls()
 {
 	return systemCalls;
+}
+
+
+std::vector<std::byte> ReadFile(const std::filesystem::path &path)
+{
+	std::optional<std::vector<std::byte>> bytes = ReadWhole<std::vector<std::byte>>(path);
+	if (!bytes)
+		throw std::runtime_error{std::format("{} could not be opened", path.string())};
+	return std::move(*bytes);
+}
+
+
+std::string ReadTextFile(const std::filesystem::path &path)
+{
+	std::optional<std::string> text = ReadWhole<std::string>(path);
+	if (!text)
+		throw std::runtime_error{std::format("{} could not be opened", path.string())};
+	return std::move(*text);
+}
+
+
+std::optional<std::vector<std::byte>> TryReadFile(const std::filesystem::path &path)
+{
+	return ReadWhole<std::vector<std::byte>>(path);
 }
 
 

@@ -7,7 +7,6 @@
 #include <array>
 #include <atomic>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -241,27 +240,6 @@ void RegisterTypes()
 }
 
 
-std::optional<Bytes> TryReadFile(const fs::path &path)
-{
-	std::ifstream stream{path, std::ios::binary};
-	if (!stream)
-		return std::nullopt;
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	const auto *pBytes = reinterpret_cast<const std::byte *>(chars.data());
-	return Bytes{pBytes, pBytes + chars.size()};
-}
-
-
-Bytes ReadFile(const fs::path &path)
-{
-	std::optional<Bytes> bytes = TryReadFile(path);
-	if (!bytes)
-		throw std::runtime_error("Cannot read " + path.string());
-	return std::move(*bytes);
-}
-
-
 // Whether a material file's parameters make it skin that lets light through: its skin parameter's
 // fourth value, the share of the diffuse light that scatters, above 0 (mesh.program.yaml), for whose
 // meshes the cook bakes the thickness (J105). A value that is not a number throws, which the caller
@@ -431,7 +409,7 @@ ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::s
 	{
 		const std::string model = MetaHumanModelPath(source, root, path);
 		references.insert(model);
-		ModelNames own = GltfNames(ReadFile(root / model), root, model);
+		ModelNames own = GltfNames(Core::ReadFile(root / model), root, model);
 		references.insert(own.references.begin(), own.references.end());
 		names.materials = std::move(own.materials);
 	}
@@ -488,7 +466,7 @@ std::string CookKey(
 		// The record's list is not parsed again, so a link changed since to lead out of the tree is
 		// not read: it hashes as missing, and the model, parsed again, is refused.
 		const std::optional<fs::path> within = Geometry::FileWithin(root, reference);
-		const std::optional<Bytes> referenced = within ? TryReadFile(*within) : std::nullopt;
+		const std::optional<Bytes> referenced = within ? Core::TryReadFile(*within) : std::nullopt;
 		hash = Core::HashCombine(hash, referenced ? Core::Fnv1a64(*referenced) : kMissingFile);
 	}
 	for (const std::string &material : materials)
@@ -499,7 +477,7 @@ std::string CookKey(
 			continue;
 		for (const std::string &path : found->second)
 		{
-			const std::optional<Bytes> file = TryReadFile(root / path);
+			const std::optional<Bytes> file = Core::TryReadFile(root / path);
 			hash = Core::HashCombine(hash, Core::Fnv1a64(path));
 			hash = Core::HashCombine(hash, file ? Core::Fnv1a64(*file) : kMissingFile);
 		}
@@ -763,7 +741,7 @@ Bytes ImageBytes(
 	    {
 		    using Data = std::decay_t<decltype(data)>;
 		    if constexpr (std::is_same_v<Data, fastgltf::sources::URI>)
-			    return ReadFile(root / ReferencePath(root, path, *data.uri));
+			    return Core::ReadFile(root / ReferencePath(root, path, *data.uri));
 		    else if constexpr (std::is_same_v<Data, fastgltf::sources::BufferView>)
 		    {
 			    const auto bytes = fastgltf::DefaultBufferDataAdapter{}(asset, data.bufferViewIndex);
@@ -842,7 +820,7 @@ class TreeCook
 		std::set<std::string> materialImages = std::move(looseImages);
 		for (const Source &source : sources)
 			if (source.kind == Kind::Material)
-				for (std::string &image : MaterialImages(ReadFile(m_source / source.path)))
+				for (std::string &image : MaterialImages(Core::ReadFile(m_source / source.path)))
 					materialImages.insert(std::move(image));
 		std::vector<const Source *> others;
 		for (const Source &source : sources)
@@ -896,7 +874,7 @@ class TreeCook
 		try
 		{
 			const MetaHumanSource source =
-			    ReadMetaHumanSource(Core::AsText(ReadFile(m_source / path)), path);
+			    ReadMetaHumanSource(Core::AsText(Core::ReadFile(m_source / path)), path);
 			return source.model.empty() ? std::nullopt
 			                            : std::optional{MetaHumanModelPath(source, m_source, path)};
 		}
@@ -910,7 +888,7 @@ class TreeCook
 	void ReadRecord()
 	{
 		RegisterTypes();
-		const std::optional<Bytes> bytes = TryReadFile(m_output / kRecordName);
+		const std::optional<Bytes> bytes = Core::TryReadFile(m_output / kRecordName);
 		if (!bytes)
 			return;
 		try
@@ -959,7 +937,7 @@ class TreeCook
 		if (m_present.contains(std::string{kGameSettingsName}))
 			m_gameSettings = SettingsLayer{
 			    std::string{kGameSettingsName},
-			    std::string{Core::AsText(ReadFile(m_source / kGameSettingsName))}};
+			    std::string{Core::AsText(Core::ReadFile(m_source / kGameSettingsName))}};
 
 		std::vector<Source> sources;
 		for (const std::string &path : files)
@@ -1057,7 +1035,7 @@ class TreeCook
 			layers.push_back(*m_gameSettings);
 		const std::string own = path + std::string{kSettingsExtension};
 		if (m_present.contains(own))
-			layers.push_back({own, std::string{Core::AsText(ReadFile(m_source / own))}});
+			layers.push_back({own, std::string{Core::AsText(Core::ReadFile(m_source / own))}});
 		return layers;
 	}
 
@@ -1132,7 +1110,7 @@ class TreeCook
 		std::vector<std::string> &materials = outcome.materials;
 		try
 		{
-			const Bytes bytes = ReadFile(m_source / source.path);
+			const Bytes bytes = Core::ReadFile(m_source / source.path);
 			const std::vector<SettingsLayer> layers =
 			    source.kind == Kind::Model || source.kind == Kind::Image ? LayersFor(source.path)
 			                                                             : std::vector<SettingsLayer>{};
@@ -1254,7 +1232,8 @@ class TreeCook
 		{
 			if (ownModel)
 				return Geometry::GltfFile::Parse(
-				    ReadFile(m_source / modelPath), modelPath, (m_source / modelPath).parent_path());
+				    Core::ReadFile(m_source / modelPath), modelPath,
+				    (m_source / modelPath).parent_path());
 			if (metaHuman)
 				return Geometry::GltfFile::Parse(converted, source.outputs.front(), directory);
 			return Geometry::GltfFile::Parse(bytes, source.path, directory);
@@ -1387,7 +1366,7 @@ class TreeCook
 			    use.texCoord < settings.uvSets.size() ? settings.uvSets[use.texCoord] : std::string{}};
 		};
 		std::optional<FilledMaterial> filled =
-		    FillMaterial(ReadFile(m_source / bound.path), values, textures, resolve);
+		    FillMaterial(Core::ReadFile(m_source / bound.path), values, textures, resolve);
 		if (!filled)
 			return std::nullopt;
 		const std::string path = std::format(
@@ -1427,7 +1406,7 @@ class TreeCook
 			// Each field the cook checks is of the type the material cache reads it as, or absent: a
 			// list of textures, each a map, and roles that are names.
 			const YAML::Node node =
-			    YAML::Load(std::string{Core::AsText(ReadFile(m_source / material.path))});
+			    YAML::Load(std::string{Core::AsText(Core::ReadFile(m_source / material.path))});
 			if (!node.IsMap())
 				throw std::runtime_error("it is not a map of fields");
 			const YAML::Node textures = node[kTexturesField];

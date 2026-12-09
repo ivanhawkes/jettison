@@ -12,7 +12,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -20,6 +19,7 @@
 #include <vector>
 
 #include <jettison/core/Assert.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 
 namespace
@@ -43,13 +43,6 @@ std::filesystem::path TemporaryDirectory(const std::string &name)
 {
 	return std::filesystem::temp_directory_path() /
 	       ("jettison-platform-tests-" + std::to_string(getpid())) / name;
-}
-
-
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path};
-	return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
 
 
@@ -88,7 +81,7 @@ template <typename Crash> Crashed CrashInChild(const std::string &name, Crash cr
 	for (const auto &entry : std::filesystem::directory_iterator{directory, error})
 	{
 		++crashed.reports;
-		crashed.report = ReadFile(entry.path());
+		crashed.report = Jettison::Core::ReadTextFile(entry.path());
 		CHECK(entry.path().filename().string().starts_with("crash-20"));
 		CHECK(entry.path().filename().string().ends_with("-" + std::to_string(child) + ".txt"));
 	}

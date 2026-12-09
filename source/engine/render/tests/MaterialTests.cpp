@@ -1,5 +1,6 @@
 #include <jettison/render/Material.h>
 
+#include <jettison/core/File.h>
 #include <jettison/serialise/Archive.h>
 
 #include <doctest/doctest.h>
@@ -7,9 +8,7 @@
 #include <glm/glm.hpp>
 
 #include <filesystem>
-#include <fstream>
 #include <limits>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -29,15 +28,6 @@ using namespace glm;
 
 namespace
 {
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path, std::ios::binary};
-	REQUIRE(file);
-	std::ostringstream contents;
-	contents << file.rdbuf();
-	return contents.str();
-}
-
 constexpr const char *kProgram = R"(version: 1
 parameters:
   - name: baseColor
@@ -411,15 +401,16 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 		CAPTURE(name);
 		CHECK(entry.path().parent_path().parent_path() == content / "materials"); // In a class folder.
 		// As the game reads it: cooked, a source image it names renamed to its KTX 2.
-		const MaterialDefinition material =
-		    ReadMaterial(ReadFile(cooked / entry.path().lexically_relative(content)), name);
+		const MaterialDefinition material = ReadMaterial(
+		    Jettison::Core::ReadTextFile(cooked / entry.path().lexically_relative(content)), name);
 
 		// The engine's programs, or a fixture of the test content's (the sixteen-slot one).
 		auto programPath = assets / "shaders" / (material.program + ".program.yaml");
 		if (!std::filesystem::is_regular_file(programPath))
 			programPath = content / "shaders" / (material.program + ".program.yaml");
 		REQUIRE(std::filesystem::is_regular_file(programPath));
-		const ProgramDefinition program = ReadProgram(ReadFile(programPath), material.program);
+		const ProgramDefinition program =
+		    ReadProgram(Jettison::Core::ReadTextFile(programPath), material.program);
 		const ResolvedMaterial resolved = ResolveMaterial(program, material, name);
 		for (const std::string &texture : resolved.textures)
 			if (!texture.empty())
@@ -435,7 +426,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 {
 	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
 	const ProgramDefinition program =
-	    ReadProgram(ReadFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
+	    ReadProgram(Jettison::Core::ReadTextFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
@@ -567,7 +558,7 @@ TEST_CASE("Material: the default program's normal map is empty and flat, at a sc
 	constexpr std::size_t kNormalSlot = 3;
 	const std::filesystem::path assets{JETTISON_ASSET_SOURCE_DIR};
 	const ProgramDefinition program =
-	    ReadProgram(ReadFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
+	    ReadProgram(Jettison::Core::ReadTextFile(assets / "shaders" / "mesh.program.yaml"), "mesh");
 	REQUIRE(program.textures.size() > kNormalSlot);
 	CHECK(program.textures[kNormalSlot].name == "normal");
 	REQUIRE(program.parameters.size() > kNormalSlot);

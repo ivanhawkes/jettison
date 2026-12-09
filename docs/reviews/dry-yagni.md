@@ -32,6 +32,7 @@ text in core). YAGNI. No wrapper or facade over a dependency without a compellin
 
 **B2. jettison_pack writes a secret key file under the umask, then chmods it, after an exists() check (a race)
  [medium]** (j9, confirmed)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
 - Where: J/source/tools/pack/main.cpp:41-72 (NewKey).
 - Evidence: `ofstream`, then `permissions()`. Core::WriteNewFileDurably(path, text, perms) exists for exactly
   this case ("a secret is never open to others") and has no caller.
@@ -152,6 +153,7 @@ partial names, Package's version).
 
 **H2. Core file reading: `ReadFile`, `ReadTextFile`, `TryReadFile`, beside the durable writers [high]** (j1,
  j2, j5, j7, j8, j9, m3, m4)
+**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
 - Where: 45 `istreambuf_iterator` uses in 36 files (rg).
   - Production copies:
     - J/source/engine/app/src/Mounts.cpp:96

@@ -1,5 +1,6 @@
 #include "TestTypes.h"
 
+#include <jettison/core/File.h>
 #include <jettison/script/Bindings.h>
 #include <jettison/script/ScriptDefinition.h>
 
@@ -9,7 +10,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <vector>
 
 using namespace Jettison;
@@ -30,13 +30,6 @@ std::uint32_t OffsetOf(const Script::TypeLayout &layout, std::string_view field)
 }
 
 
-std::string ReadText(const std::filesystem::path &path)
-{
-	std::ifstream file{path, std::ios::binary};
-	std::ostringstream text;
-	text << file.rdbuf();
-	return text.str();
-}
 } // namespace
 
 
@@ -208,7 +201,7 @@ TEST_CASE(
 		const std::filesystem::path checked =
 		    std::filesystem::path{JETTISON_SCRIPT_TEST_SOURCES} / name;
 		const std::filesystem::path written = std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / name;
-		if (ReadText(checked) != text)
+		if (Core::ReadTextFile(checked) != text)
 		{
 			std::ofstream{written, std::ios::binary} << text;
 			FAIL_CHECK(

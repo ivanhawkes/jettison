@@ -3,6 +3,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <jettison/core/File.h>
 #include <jettison/geometry/Meshlets.h>
 
 #include <doctest/doctest.h>
@@ -13,7 +14,6 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <map>
 #include <random>
@@ -41,15 +41,9 @@ struct Rock
 
 Rock LoadRock(std::string_view name = "asteroid-small")
 {
-	std::ifstream stream{
+	const std::vector<std::byte> bytes = Core::ReadFile(
 	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
-	        ("models/asteroids/" + std::string{name} + ".meshlets"),
-	    std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
+	    ("models/asteroids/" + std::string{name} + ".meshlets"));
 
 	Rock rock;
 	rock.file = Geometry::ReadMeshletFile(bytes, name);

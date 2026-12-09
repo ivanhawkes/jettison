@@ -1,10 +1,10 @@
 #include <jettison/core/Config.h>
+#include <jettison/core/File.h>
 
 #include <doctest/doctest.h>
 
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
@@ -57,11 +57,6 @@ class Scratch
 };
 
 
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path};
-	return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-}
 } // namespace
 
 
@@ -192,8 +187,8 @@ TEST_CASE(
 
 	const auto path = scratch.Path("user.yaml");
 	saved.SaveUserLayer(path);
-	CAPTURE(ReadFile(path));
-	CHECK(ReadFile(path).find("music") == std::string::npos);
+	CAPTURE(ReadTextFile(path));
+	CHECK(ReadTextFile(path).find("music") == std::string::npos);
 
 	Config loaded;
 	loaded.LoadLayer(ConfigLayer::User, path);
@@ -214,7 +209,7 @@ TEST_CASE(
 	// Saving what was loaded writes the same file: the writer and the loader agree.
 	const auto again = scratch.Path("again.yaml");
 	loaded.SaveUserLayer(again);
-	CHECK(ReadFile(again) == ReadFile(path));
+	CHECK(ReadTextFile(again) == ReadTextFile(path));
 }
 
 

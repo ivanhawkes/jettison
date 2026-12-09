@@ -5,13 +5,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
-#include <fstream>
-#include <iterator>
-#include <stdexcept>
-#include <string>
 #include <vector>
 
 #include <jettison/animation/ControlRig.h>
+#include <jettison/core/File.h>
 #include <jettison/jobs/WorkerPool.h>
 
 // The control rig benchmark (docs/characters.md, "RigLogic in the engine"; J81): the CPU time a
@@ -37,18 +34,6 @@ constexpr float kWaveStep = 0.1f;
 
 // Characters a worker takes at a time, as the scene's update hands rigs out (kRigsAChunk).
 constexpr std::size_t kHeadsAChunk = 1;
-
-
-std::vector<std::byte> ReadFile(const char *path)
-{
-	std::ifstream file{path, std::ios::binary};
-	if (!file)
-		throw std::runtime_error{std::string{"cannot read "} + path};
-	std::vector<char> bytes{std::istreambuf_iterator<char>{file}, {}};
-	std::vector<std::byte> result(bytes.size());
-	std::memcpy(result.data(), bytes.data(), bytes.size());
-	return result;
-}
 
 
 void Drive(
@@ -115,7 +100,7 @@ int main(int argc, char **argv)
 	}
 	try
 	{
-		const auto pRig = Animation::ControlRig::Read(ReadFile(argv[1]), argv[1]);
+		const auto pRig = Animation::ControlRig::Read(Core::ReadFile(argv[1]), argv[1]);
 		const std::size_t heads = argc == 3 ? std::stoul(argv[2]) : kDefaultHeads;
 		std::vector<std::size_t> controls;
 		for (const char *name : kControls)

@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <new>
 #include <optional>
@@ -20,6 +19,8 @@
 #include <unistd.h>
 #include <utility>
 #include <vector>
+
+#include <jettison/core/File.h>
 
 // A sanitiser's runtime defines operator new itself, so the allocations are counted (the operator
 // new at the end) only without one.
@@ -84,8 +85,7 @@ class Scratch
 
 	std::string Contents(const std::string &name) const
 	{
-		std::ifstream file{Path(name), std::ios::binary};
-		return {std::istreambuf_iterator<char>{file}, {}};
+		return Jettison::Core::ReadTextFile(Path(name));
 	}
 
   private:

@@ -6,13 +6,13 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <string>
 #include <system_error>
 #include <unistd.h>
 #include <vector>
 
 #include <jettison/audio/EventSounds.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/host/Session.h>
 #include <jettison/serialise/Archive.h>
@@ -165,11 +165,6 @@ class Reported
 };
 
 
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path, std::ios::binary};
-	return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-}
 } // namespace
 
 
@@ -201,7 +196,7 @@ TEST_CASE("Mounts: the player's list orders the mods and enables them, and a mod
 
 	// Delta, found and not listed, is added at the end, enabled, and the missing mod keeps its place.
 	App::RegisterModTypes();
-	const auto written = Serialise::YamlArchive::Read<App::ModList>(ReadFile(list), {1});
+	const auto written = Serialise::YamlArchive::Read<App::ModList>(Core::ReadTextFile(list), {1});
 	REQUIRE(written.mods.size() == 5);
 	CHECK(written.mods[1].mod == "gone");
 	CHECK_FALSE(written.mods[3].enabled);
@@ -209,10 +204,10 @@ TEST_CASE("Mounts: the player's list orders the mods and enables them, and a mod
 	CHECK(written.mods[4].enabled);
 
 	// Read again, the list is what the directory has, and nothing is written.
-	const std::string before = ReadFile(list);
+	const std::string before = Core::ReadTextFile(list);
 	Vfs::FileSystem again;
 	CHECK(App::MountAssets(again, scratch.Path("assets"), {}, scratch.Path("user"), list) == mounted);
-	CHECK(ReadFile(list) == before);
+	CHECK(Core::ReadTextFile(list) == before);
 
 	// A list that does not read is said, every mod mounts by name, and the player's file is kept.
 	scratch.Put("config/mods.yaml", "version: 1\nmods: [{mod: alpha}, {mod: alpha}]\n");
@@ -223,7 +218,7 @@ TEST_CASE("Mounts: the player's list orders the mods and enables them, and a mod
 	CHECK(
 	    NamesOf(unlisted) ==
 	    std::vector<std::string>{"engine", "mod:alpha", "mod:beta", "mod:delta", "mod:gamma", "user"});
-	CHECK(ReadFile(list) == "version: 1\nmods: [{mod: alpha}, {mod: alpha}]\n");
+	CHECK(Core::ReadTextFile(list) == "version: 1\nmods: [{mod: alpha}, {mod: alpha}]\n");
 }
 
 
@@ -453,7 +448,9 @@ TEST_CASE(
 	CHECK(mountsOf() == withMead);
 	App::RegisterModTypes();
 	const auto keyOf = [&]
-	{ return Serialise::YamlArchive::Read<App::ModList>(ReadFile(list), {1}).mods.at(0).key; };
+	{
+		return Serialise::YamlArchive::Read<App::ModList>(Core::ReadTextFile(list), {1}).mods.at(0).key;
+	};
 	CHECK(keyOf() == Vfs::PackKeyText(author.signer->publicKey));
 	Vfs::WritePack(scratch.Path("mod-source"), pack, author);
 	CHECK(mountsOf() == withMead);

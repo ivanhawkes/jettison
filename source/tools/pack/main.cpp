@@ -1,3 +1,4 @@
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/host/Package.h>
@@ -5,9 +6,8 @@
 
 #include <exception>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -42,28 +42,20 @@ int NewKey(const std::filesystem::path &path)
 {
 	using Jettison::Core::Log;
 	using Jettison::Core::Severity;
-	std::error_code error;
-	if (std::filesystem::exists(path, error))
+	const Jettison::Vfs::PackSigningKey key = Jettison::Vfs::MakePackSigningKey();
+	try
+	{
+		Jettison::Core::WriteNewFileDurably(
+		    path, Jettison::Vfs::PackKeyText(key.seed) + "\n", Jettison::Core::kOwnerOnlyPermissions);
+	}
+	catch (const Jettison::Core::FileExistsError &)
 	{
 		Log(Severity::Error, kPack, "{} exists already, and is not written over", path.string());
 		return 1;
 	}
-	const Jettison::Vfs::PackSigningKey key = Jettison::Vfs::MakePackSigningKey();
+	catch (const std::runtime_error &error)
 	{
-		std::ofstream out{path, std::ios::binary};
-		out << Jettison::Vfs::PackKeyText(key.seed) << '\n';
-		if (!out)
-		{
-			Log(Severity::Error, kPack, "{} could not be written", path.string());
-			return 1;
-		}
-	}
-	std::filesystem::permissions(
-	    path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-	    std::filesystem::perm_options::replace, error);
-	if (error)
-	{
-		Log(Severity::Error, kPack, "{} could not be made private: {}", path.string(), error.message());
+		Log(Severity::Error, kPack, "{}", error.what());
 		return 1;
 	}
 	Log(Severity::Info, kPack, "{} holds a new key; its public key is {}", path.string(),
@@ -75,8 +67,16 @@ int NewKey(const std::filesystem::path &path)
 // The key a key file's seed makes (NewKey's), or nothing, logged, for a file that is not one.
 std::optional<Jettison::Vfs::PackSigningKey> ReadKey(const std::filesystem::path &path)
 {
-	std::ifstream in{path, std::ios::binary};
-	std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+	std::string text;
+	try
+	{
+		text = Jettison::Core::ReadTextFile(path);
+	}
+	catch (const std::runtime_error &error)
+	{
+		Jettison::Core::Log(Jettison::Core::Severity::Error, kPack, "{}", error.what());
+		return std::nullopt;
+	}
 	while (!text.empty() && (text.back() == '\n' || text.back() == '\r'))
 		text.pop_back();
 	const std::optional<Jettison::Vfs::PackKey> seed = Jettison::Vfs::ParsePackKey(text);

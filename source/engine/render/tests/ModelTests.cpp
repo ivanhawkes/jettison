@@ -7,6 +7,7 @@
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
@@ -31,7 +32,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <ranges>
@@ -47,21 +47,9 @@ using namespace Jettison::Render;
 
 namespace
 {
-std::vector<std::byte> ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream stream{path, std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
-	return bytes;
-}
-
-
 std::vector<std::byte> ReadContent(const std::filesystem::path &relative)
 {
-	return ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / relative);
+	return Core::ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / relative);
 }
 
 
@@ -298,7 +286,8 @@ TEST_CASE(
 	// Every mesh of a file binds its own: the cooked figure's three, each the copy its glTF's colours
 	// filled beside it.
 	const auto figure = Geometry::GltfFile::Parse(
-	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb"),
+	    Core::ReadFile(
+	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb"),
 	    "figure.glb");
 	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*figure);
 	REQUIRE(set->meshes.size() == 3);
@@ -429,7 +418,7 @@ TEST_CASE("Model: a skin a primitive's joints do not fit is refused as the model
 TEST_CASE("Model: the generated asteroid at the reference views' distances, each at its level")
 {
 	const auto file = Geometry::GltfFile::Parse(
-	    ReadFile(
+	    Core::ReadFile(
 	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/asteroids/asteroid-large.glb"),
 	    "asteroid-large.glb");
 	const auto model = OnlyMesh(*file);
@@ -502,7 +491,7 @@ TEST_CASE("Model: the generated asteroid at the reference views' distances, each
 TEST_CASE("Model: its levels laid out coarsest first, each count of them a run from the start")
 {
 	const auto file = Geometry::GltfFile::Parse(
-	    ReadFile(
+	    Core::ReadFile(
 	        std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/asteroids/asteroid-large.glb"),
 	    "asteroid-large.glb");
 	const auto model = OnlyMesh(*file);
@@ -812,8 +801,8 @@ TEST_CASE(
 
 TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each skin its own range")
 {
-	const auto bytes =
-	    ReadFile(std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb");
+	const auto bytes = Core::ReadFile(
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure.glb");
 	const auto file = Geometry::GltfFile::Parse(bytes, "figure.glb");
 	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
 	REQUIRE(set->meshes.size() == 3);
@@ -931,7 +920,7 @@ TEST_CASE("Model: the generated figure is a model a mesh, posed by one rig, each
 TEST_CASE(
     "Model: the generated figure of authored levels is three meshes, each of fewer joints and shapes")
 {
-	const auto bytes = ReadFile(
+	const auto bytes = Core::ReadFile(
 	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure-levels.glb");
 	const auto file = Geometry::GltfFile::Parse(bytes, "figure-levels.glb");
 	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
@@ -975,7 +964,7 @@ TEST_CASE(
 
 TEST_CASE("Model: an entity's authored levels draw one at a time, each at the distance it is picked at")
 {
-	const auto bytes = ReadFile(
+	const auto bytes = Core::ReadFile(
 	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure-levels.glb");
 	const auto file = Geometry::GltfFile::Parse(bytes, "figure-levels.glb");
 	const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
@@ -1116,8 +1105,8 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 		stream.write(
 		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 	};
-	const std::vector<std::byte> glb = ReadFile(cooked / "models/crate.glb");
-	const std::vector<std::byte> pages = ReadFile(cooked / "models/crate.meshlets");
+	const std::vector<std::byte> glb = Core::ReadFile(cooked / "models/crate.glb");
+	const std::vector<std::byte> pages = Core::ReadFile(cooked / "models/crate.meshlets");
 	const auto meshlets = [&]
 	{
 		Vfs::FileSystem files;
@@ -1178,7 +1167,7 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 	put("mod", "crate.meshlets", Geometry::WriteMeshletFile(other, "crate.meshlets"));
 	CHECK(meshlets() == nullptr);
 	Geometry::MeshletFile rock = Geometry::ReadMeshletFile(
-	    ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
+	    Core::ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
 	rock.cookKey = Geometry::GltfFile::Parse(glb, "crate.glb")->CookKey();
 	put("mod", "crate.meshlets", Geometry::WriteMeshletFile(rock, "crate.meshlets"));
 	CHECK(meshlets() == nullptr);
@@ -1216,7 +1205,7 @@ TEST_CASE("Model: a cooked model's page file is read as its head and its pinned 
 		const auto model = Geometry::GltfFile::Parse(*glb, glbPath);
 
 		// What the load may read: the head, and the pinned pages (each once).
-		const std::vector<std::byte> bytes = ReadFile(cooked / path);
+		const std::vector<std::byte> bytes = Core::ReadFile(cooked / path);
 		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(bytes, path);
 		std::uint64_t expected = bytes.size() - file.pageData.size();
 		for (std::size_t page = 0; page < file.pages.size(); ++page)
@@ -1242,12 +1231,13 @@ TEST_CASE("Model: a cooked model's page file is read as its head and its pinned 
 TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest level's triangles")
 {
 	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
-	const std::vector<std::byte> glbBytes = ReadFile(cooked / "models/asteroids/asteroid-small.glb");
+	const std::vector<std::byte> glbBytes =
+	    Core::ReadFile(cooked / "models/asteroids/asteroid-small.glb");
 	const auto pGlb = Geometry::GltfFile::Parse(glbBytes, "asteroid-small.glb");
 	REQUIRE(pGlb);
 	ModelMeshlets meshlets;
 	meshlets.file = Geometry::ReadMeshletFile(
-	    ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
+	    Core::ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
 	DecodeMeshletPages(meshlets, "asteroid-small.meshlets", true);
 	const MeshletGeometry geometry = PackMeshlets(meshlets, *pGlb, 0);
 	const fastgltf::Asset &asset = pGlb->Asset();

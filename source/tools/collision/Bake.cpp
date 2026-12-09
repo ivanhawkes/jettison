@@ -1,5 +1,6 @@
 #include "Bake.h"
 
+#include <jettison/core/File.h>
 #include <jettison/geometry/GltfFile.h>
 
 #include <fastgltf/core.hpp>
@@ -13,9 +14,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -85,14 +85,11 @@ void ReadTriangles(
 
 Physics::ShapeDefinition CollisionShape(const std::filesystem::path &model)
 {
-	std::ifstream stream{model, std::ios::binary};
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	if (!stream)
+	const std::optional<std::vector<std::byte>> bytes = Core::TryReadFile(model);
+	if (!bytes)
 		Refuse(model, "does not read");
-	const auto *pBytes = reinterpret_cast<const std::byte *>(chars.data());
 	return CollisionShape(*Geometry::GltfFile::Parse(
-	    {pBytes, chars.size()}, model.string(), std::filesystem::absolute(model).parent_path()));
+	    *bytes, model.string(), std::filesystem::absolute(model).parent_path()));
 }
 
 

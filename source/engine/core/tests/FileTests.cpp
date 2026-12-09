@@ -39,12 +39,6 @@ std::filesystem::path Scratch()
 }
 
 
-std::string ReadFile(const std::filesystem::path &path)
-{
-	std::ifstream file{path, std::ios::binary};
-	return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-}
-
 // Puts the system's own calls back when a test that failed one is done, however it ends.
 class Restore
 {
@@ -169,9 +163,9 @@ TEST_CASE("File: a durable write makes its directory, replaces the file whole, a
 	const std::filesystem::path directory = Scratch();
 	const std::filesystem::path path = directory / "saves" / "slot.save";
 	WriteFileDurably(path, std::string_view{"first, and longer"});
-	CHECK(ReadFile(path) == "first, and longer");
+	CHECK(ReadTextFile(path) == "first, and longer");
 	WriteFileDurably(path, std::string_view{"second"});
-	CHECK(ReadFile(path) == "second");
+	CHECK(ReadTextFile(path) == "second");
 	CHECK(std::distance(std::filesystem::directory_iterator{path.parent_path()}, {}) == 1);
 
 	// Nothing at all is a file too.
@@ -200,13 +194,13 @@ TEST_CASE("File: a write that fails says where, and leaves the old file and no p
 		CHECK(std::string{error.what()}.find(path.string()) != std::string::npos);
 	}
 	std::filesystem::permissions(directory, perms::owner_all);
-	CHECK(ReadFile(path) == "kept");
+	CHECK(ReadTextFile(path) == "kept");
 	CHECK(std::distance(std::filesystem::directory_iterator{directory}, {}) == 1);
 
 	// A file where its directory would be.
 	CHECK_THROWS_AS(
 	    WriteFileDurably(path / "under-a-file.save", std::string_view{"x"}), std::runtime_error);
-	CHECK(ReadFile(path) == "kept");
+	CHECK(ReadTextFile(path) == "kept");
 	std::filesystem::remove_all(directory);
 }
 
@@ -265,7 +259,7 @@ TEST_CASE("File: a file is written with the permissions given, over a file and a
 
 	// Its partial is new, so made private, whatever is open to everyone beside it.
 	WriteFileDurably(path, std::string_view{"private"}, kPrivate);
-	CHECK(ReadFile(path) == "private");
+	CHECK(ReadTextFile(path) == "private");
 	CHECK(mode(path) == kPrivate);
 	std::filesystem::remove_all(directory);
 }
@@ -303,15 +297,15 @@ TEST_CASE("File: partials writers that are gone left are removed, and nothing el
 	    put(directory / std::format("{}.{}.{:016x}.00", kPartialPrefix, gone, 0)),
 	    put(directory / std::format("{}.{}.{:016X}.0", kPartialPrefix, gone, 0xabcdefULL))};
 	WriteFileDurably(directory / "slot.save", std::string_view{"written"});
-	CHECK(ReadFile(directory / "slot.save") == "written");
+	CHECK(ReadTextFile(directory / "slot.save") == "written");
 	CHECK_FALSE(std::filesystem::exists(abandoned));
-	CHECK(ReadFile(running) == "left");
-	CHECK(ReadFile(notes) == "left");
-	CHECK(ReadFile(shorter) == "left");
+	CHECK(ReadTextFile(running) == "left");
+	CHECK(ReadTextFile(notes) == "left");
+	CHECK(ReadTextFile(shorter) == "left");
 	for (const std::filesystem::path &kept : near)
 	{
 		CAPTURE(kept);
-		CHECK(ReadFile(kept) == "left");
+		CHECK(ReadTextFile(kept) == "left");
 	}
 
 	// A file named as a gone writer's partial is never taken for one when it is the file written.
@@ -319,7 +313,7 @@ TEST_CASE("File: partials writers that are gone left are removed, and nothing el
 	std::filesystem::create_directories(own);
 	const std::filesystem::path target = put(own / partialName(gone));
 	CHECK_THROWS_AS(WriteNewFileDurably(target, std::string_view{"over"}), FileExistsError);
-	CHECK(ReadFile(target) == "left");
+	CHECK(ReadTextFile(target) == "left");
 	std::filesystem::remove_all(directory.parent_path());
 }
 
@@ -331,10 +325,10 @@ TEST_CASE("File: a file of a name as long as a file system allows is written, by
 	const std::filesystem::path directory = Scratch();
 	const std::filesystem::path path = directory / std::string(kLongestName, 'n');
 	WriteFileDurably(path, std::string_view{"replaced"});
-	CHECK(ReadFile(path) == "replaced");
+	CHECK(ReadTextFile(path) == "replaced");
 	std::filesystem::remove(path);
 	WriteNewFileDurably(path, std::string_view{"new"});
-	CHECK(ReadFile(path) == "new");
+	CHECK(ReadTextFile(path) == "new");
 	std::filesystem::remove_all(directory);
 }
 
@@ -344,7 +338,7 @@ TEST_CASE("File: a new file is written, and one already there is refused and lef
 	const std::filesystem::path directory = Scratch();
 	const std::filesystem::path path = directory / "new";
 	WriteNewFileDurably(path, std::string_view{"first"});
-	CHECK(ReadFile(path) == "first");
+	CHECK(ReadTextFile(path) == "first");
 
 	try
 	{
@@ -355,7 +349,7 @@ TEST_CASE("File: a new file is written, and one already there is refused and lef
 	{
 		CHECK(std::string{refused.what()}.find(path.string()) != std::string::npos);
 	}
-	CHECK(ReadFile(path) == "first");
+	CHECK(ReadTextFile(path) == "first");
 	CHECK(std::distance(std::filesystem::directory_iterator{directory}, {}) == 1);
 
 	// A directory is a file in the way too.
@@ -365,7 +359,7 @@ TEST_CASE("File: a new file is written, and one already there is refused and lef
 
 	// The write that replaces still does.
 	WriteFileDurably(path, std::string_view{"replaced"});
-	CHECK(ReadFile(path) == "replaced");
+	CHECK(ReadTextFile(path) == "replaced");
 	std::filesystem::remove_all(directory);
 }
 
@@ -402,7 +396,7 @@ TEST_CASE("File: of writers making the same new file at once, one wins whole and
 			writer.join();
 		CHECK(won == 1);
 		CHECK(refused == kWriters - 1);
-		const std::string content = ReadFile(path);
+		const std::string content = ReadTextFile(path);
 		CHECK(content == std::string(kSize, content.empty() ? '\0' : content.front()));
 	}
 
@@ -449,9 +443,9 @@ TEST_CASE(
 				}
 			}
 			if (fault.afterRename)
-				CHECK(ReadFile(path) == "new");
+				CHECK(ReadTextFile(path) == "new");
 			else if (replacing)
-				CHECK(ReadFile(path) == "kept");
+				CHECK(ReadTextFile(path) == "kept");
 			else
 				CHECK_FALSE(std::filesystem::exists(path));
 			CHECK(
@@ -473,7 +467,7 @@ TEST_CASE("File: writes cut short are carried on until the file is whole")
 		{ return ::write(descriptor, bytes, 1); };
 		WriteFileDurably(path, std::string_view{"whole, a byte at a time"});
 	}
-	CHECK(ReadFile(path) == "whole, a byte at a time");
+	CHECK(ReadTextFile(path) == "whole, a byte at a time");
 	CHECK(std::distance(std::filesystem::directory_iterator{directory}, {}) == 1);
 	std::filesystem::remove_all(directory);
 }
@@ -511,6 +505,31 @@ TEST_CASE("File: a directory that cannot be made or flushed is named, and the on
 		CHECK(std::filesystem::is_directory(outer));
 		CHECK_FALSE(std::filesystem::exists(path));
 	}
+	std::filesystem::remove_all(directory);
+}
+
+
+TEST_CASE("File: a file reads whole, as bytes or text, and one that is not there is named or nothing")
+{
+	const std::filesystem::path directory = Scratch();
+	const std::filesystem::path path = directory / "read.bin";
+	const std::string text{"line\n\0binary", 12};
+	WriteFileDurably(path, text);
+
+	const std::vector<std::byte> bytes = ReadFile(path);
+	REQUIRE(bytes.size() == text.size());
+	CHECK(std::string(reinterpret_cast<const char *>(bytes.data()), bytes.size()) == text);
+	CHECK(ReadTextFile(path) == text);
+	CHECK(TryReadFile(path) == bytes);
+
+	WriteFileDurably(directory / "empty", std::string_view{});
+	CHECK(ReadFile(directory / "empty").empty());
+	CHECK(ReadTextFile(directory / "empty").empty());
+
+	const std::filesystem::path absent = directory / "absent";
+	CHECK_FALSE(TryReadFile(absent).has_value());
+	CHECK_THROWS_WITH_AS(ReadFile(absent), doctest::Contains("absent"), std::runtime_error);
+	CHECK_THROWS_WITH_AS(ReadTextFile(absent), doctest::Contains("absent"), std::runtime_error);
 	std::filesystem::remove_all(directory);
 }
 

@@ -18,8 +18,6 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -28,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/core/File.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/jobs/IoWorker.h>
@@ -276,13 +275,8 @@ TEST_CASE(
 {
 	// models/walker.glb's Walk, one second long, its events written in Blender as its action's
 	// custom property (scripts/make-test-models.py).
-	std::ifstream stream{
-	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb", std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
+	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb");
 	const auto source = ModelFile::Parse(bytes, "models/walker.glb");
 	const Rig rig =
 	    ReadGltfRig(*ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "walker.glb"));
@@ -703,13 +697,8 @@ TEST_CASE("Rig loader: a file whose mesh nodes take too many joints from one ski
 
 TEST_CASE("Rig loader: a cooked model's rig is the file's it was cooked from")
 {
-	std::ifstream stream{
-	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "arm.glb", std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
+	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "arm.glb");
 
 	const auto source = ModelFile::Parse(bytes, "models/arm.glb");
 	const auto cooked = ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "arm.glb");
@@ -1591,13 +1580,8 @@ namespace
 // contacts and the velocity the cook finds (FindStride), as its cooked file has them.
 Rig WalkerRig()
 {
-	std::ifstream stream{
-	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb", std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
+	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb");
 	Rig rig = ReadGltfRig(*ModelFile::Parse(bytes, "models/walker.glb"));
 	for (std::size_t index = 0; index < rig.clips.size(); ++index)
 	{

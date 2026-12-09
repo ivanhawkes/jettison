@@ -112,7 +112,7 @@ class DirectorySource final : public Detail::Source
 		std::error_code error;
 		if (!std::filesystem::is_regular_file(path, error))
 			return std::nullopt;
-		return Detail::ReadWhole(path);
+		return Core::ReadFile(path);
 	}
 
 

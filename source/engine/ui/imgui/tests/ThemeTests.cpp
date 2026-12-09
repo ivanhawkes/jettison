@@ -2,6 +2,7 @@
 #include <jettison/devtools/Theme.h>
 #include <jettison/devtools/Views.h>
 
+#include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
 
 #include <doctest/doctest.h>
@@ -17,7 +18,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
@@ -514,9 +514,8 @@ TEST_CASE("Theme: the game UI's stylesheets colour with the dev tools' palette, 
 	std::map<Palette, int> colours;
 	for (const char *name : {"base.rcss", "saves.rcss"})
 	{
-		std::ifstream stream{std::filesystem::path{JETTISON_ASSET_SOURCE_DIR "/ui/"} / name};
-		REQUIRE(stream);
-		const std::string text{std::istreambuf_iterator<char>{stream}, {}};
+		const std::string text =
+		    Core::ReadTextFile(std::filesystem::path{JETTISON_ASSET_SOURCE_DIR "/ui/"} / name);
 
 		// Each block's palette, from its opening brace to its closing one.
 		struct Block

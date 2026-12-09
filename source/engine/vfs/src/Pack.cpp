@@ -1,6 +1,7 @@
 #include <jettison/vfs/Pack.h>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -695,21 +696,6 @@ std::shared_ptr<const Detail::Source> Detail::MakePackSource(const std::filesyst
 }
 
 
-std::vector<std::byte> Detail::ReadWhole(const std::filesystem::path &path)
-{
-	std::ifstream file{path, std::ios::binary | std::ios::ate};
-	const std::streamoff size = file ? static_cast<std::streamoff>(file.tellg()) : -1;
-	if (size < 0)
-		throw std::runtime_error{std::format("Vfs: {} could not be opened", path.string())};
-	std::vector<std::byte> bytes(static_cast<std::size_t>(size));
-	file.seekg(0);
-	file.read(reinterpret_cast<char *>(bytes.data()), size);
-	if (file.gcount() != size)
-		throw std::runtime_error{std::format("Vfs: {} could not be read", path.string())};
-	return bytes;
-}
-
-
 PackSummary WritePack(
     const std::filesystem::path &directory, const std::filesystem::path &pack, PackOptions options)
 {
@@ -805,7 +791,7 @@ PackSummary WritePack(
 	std::uint64_t offset = kHeaderSize;
 	for (const auto &[path, source] : files)
 	{
-		std::vector<std::byte> bytes = Detail::ReadWhole(source);
+		std::vector<std::byte> bytes = Core::ReadFile(source);
 		const std::uint64_t size = bytes.size();
 		Method method = Method::Stored;
 		std::vector<std::byte> stored;

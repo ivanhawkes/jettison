@@ -6,8 +6,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -20,6 +18,7 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/app/AppArguments.h>
 #include <jettison/app/Game.h>
+#include <jettison/core/File.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
 #include <jettison/jobs/IoWorker.h>
@@ -463,9 +462,8 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 	}
 
 	// The blend space as the game plays it, to say which clip leads at the walker's speed.
-	std::ifstream stream{std::string{JETTISON_GROUND_COOKED} + "/animations/walker.blendspace.yaml"};
-	REQUIRE(stream);
-	const std::string text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	const std::string text =
+	    Core::ReadTextFile(std::string{JETTISON_GROUND_COOKED} + "/animations/walker.blendspace.yaml");
 	const Animation::BlendSpace space = Animation::ReadBlendSpace(text, "walker.blendspace.yaml");
 	const auto velocity = [&] { return scene.get<Animation::LocomotionComponent>(model).velocity; };
 	const auto leading = [&]

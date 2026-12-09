@@ -1,5 +1,6 @@
 #include <jettison/ui/UiSystem.h>
 
+#include <jettison/core/File.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/render/Overlay.h>
@@ -15,7 +16,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -1004,9 +1004,8 @@ TEST_CASE("Ui: a font whose header or tables do not fit it is refused before Fre
 
 TEST_CASE("Ui: a font cut short or with bytes changed is refused or draws, and reads nothing past it")
 {
-	std::ifstream in{
-	    std::filesystem::path(JETTISON_ASSET_SOURCE_DIR) / "fonts/Karla-Regular.ttf", std::ios::binary};
-	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	const std::string whole = Core::ReadTextFile(
+	    std::filesystem::path(JETTISON_ASSET_SOURCE_DIR) / "fonts/Karla-Regular.ttf");
 	REQUIRE(!whole.empty());
 	Scratch scratch;
 	scratch.Put(
@@ -1078,9 +1077,8 @@ TEST_CASE("Ui: a document too large or nested too deep is refused before RmlUi p
 TEST_CASE(
     "Ui: a document cut short or with bytes changed is refused or loads, and reads nothing past it")
 {
-	std::ifstream in{
-	    std::filesystem::path(JETTISON_ASSET_SOURCE_DIR) / "ui/saves.rml", std::ios::binary};
-	const std::string whole{std::istreambuf_iterator<char>{in}, {}};
+	const std::string whole =
+	    Core::ReadTextFile(std::filesystem::path(JETTISON_ASSET_SOURCE_DIR) / "ui/saves.rml");
 	REQUIRE(!whole.empty());
 	Scratch scratch;
 	Ui::UiSystem ui{scratch.Files(), 640, 480};

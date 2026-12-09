@@ -14,7 +14,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -26,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
@@ -39,13 +39,7 @@ namespace
 {
 std::vector<std::byte> ReadContent(const char *relative)
 {
-	std::ifstream stream{std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / relative, std::ios::binary};
-	REQUIRE(stream);
-	const std::vector<char> chars{
-	    std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
-	std::vector<std::byte> bytes(chars.size());
-	std::memcpy(bytes.data(), chars.data(), chars.size());
-	return bytes;
+	return Core::ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / relative);
 }
 
 

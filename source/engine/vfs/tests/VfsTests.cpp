@@ -8,7 +8,6 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -16,6 +15,8 @@
 #include <unistd.h>
 #include <utility>
 #include <vector>
+
+#include <jettison/core/File.h>
 
 using Jettison::Vfs::FileSystem;
 
@@ -418,8 +419,7 @@ TEST_CASE("Vfs: writes go to the user mount, replace a file whole, and shadow th
 	CHECK_FALSE(std::filesystem::exists(scratch.Path("user/saves/slot1.bin:partial")));
 
 	// The base file is untouched.
-	std::ifstream base{scratch.Path("base/settings.yaml")};
-	CHECK(std::string{std::istreambuf_iterator<char>{base}, {}} == "base settings");
+	CHECK(Jettison::Core::ReadTextFile(scratch.Path("base/settings.yaml")) == "base settings");
 }
 
 

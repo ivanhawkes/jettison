@@ -1,11 +1,11 @@
 #include "Bake.h"
 
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/physics/CollisionFile.h>
 
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <vector>
 
 // jettison_bake_collision <model> <collision file>: a glTF or GLB model's collision shape
@@ -35,16 +35,7 @@ int main(int argc, char **argv)
 		const Jettison::Physics::ShapeDefinition shape = Jettison::Bake::CollisionShape(model);
 		const std::vector<std::byte> bytes =
 		    Jettison::Physics::WriteCollisionFile(shape, output.string());
-		if (output.has_parent_path())
-			std::filesystem::create_directories(output.parent_path());
-		std::ofstream file{output, std::ios::binary};
-		file.write(
-		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-		if (!file.flush())
-		{
-			Log(Severity::Error, kBake, "{} could not be written", output.string());
-			return 1;
-		}
+		Jettison::Core::WriteFileDurably(output, bytes);
 		Log(Severity::Info, kBake, "{}: {} parts from {}, {} bytes", output.string(),
 		    shape.parts.size(), model.string(), bytes.size());
 	}

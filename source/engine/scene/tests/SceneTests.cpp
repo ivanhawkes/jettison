@@ -19,6 +19,7 @@
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
@@ -265,11 +266,7 @@ TEST_CASE("Scene: a save that cannot be written whole throws, and leaves the fil
 	    std::filesystem::temp_directory_path() / ("jettison-scene-save-" + std::to_string(getpid()));
 	std::filesystem::remove_all(directory);
 	const auto path = directory / "scene.yaml";
-	const auto read = [&path]
-	{
-		std::ifstream input{path, std::ios::binary};
-		return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
-	};
+	const auto read = [&path] { return Jettison::Core::ReadTextFile(path); };
 	Scene scene;
 	scene.LoadText(kSceneWithoutModels);
 	scene.Save(path);

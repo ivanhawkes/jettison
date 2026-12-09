@@ -7,7 +7,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -17,6 +16,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include <jettison/core/File.h>
 #include <jettison/render/Material.h>
 
 using namespace Jettison;
@@ -38,12 +38,7 @@ std::vector<std::uint32_t> Module(std::uint32_t executionModel, int nops = 0)
 // An engine stage as the build wrote it (assets/shaders).
 std::vector<std::byte> ReadEngineShader(const char *name)
 {
-	std::ifstream file{
-	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / name, std::ios::binary};
-	const std::vector<char> bytes{std::istreambuf_iterator<char>{file}, {}};
-	std::vector<std::byte> code(bytes.size());
-	std::memcpy(code.data(), bytes.data(), bytes.size());
-	return code;
+	return Core::ReadFile(std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / name);
 }
 
 
@@ -270,10 +265,8 @@ TEST_CASE("Program files: mesh's fragment stage declares the bit of its descript
 {
 	// Specialisation constant 2 (kAlphaTestVariantConstant), a uint: mesh.frag's default is the bit of
 	// mesh.program.yaml's alphaTest, the one variant it masks; a signed int or none is no bit.
-	std::ifstream file{
-	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / "mesh.program.yaml",
-	    std::ios::binary};
-	const std::string text{std::istreambuf_iterator<char>{file}, {}};
+	const std::string text = Core::ReadTextFile(
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / "mesh.program.yaml");
 	const ProgramDefinition program = ReadProgram(text, "mesh.program.yaml");
 	const auto masked =
 	    std::ranges::find(program.variants, ProgramBlend::Masked, &ProgramVariant::blend);
