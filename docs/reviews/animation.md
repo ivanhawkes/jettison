@@ -31,6 +31,8 @@ rest of the run.
 
 ### 2. [bug] [high] Matrix-authored glTF mirrors lose their transform before posing
 
+**Fixed 2026-12-09.**
+
 - **Where:** `source/engine/geometry/src/GltfFile.cpp:1737` (`GltfFile::Parse`),
   `source/engine/animation/src/RigLoader.cpp:55-74` (`ReadNode`) and
   `source/engine/animation/src/Rig.cpp:39-44` (`LocalTransform`).

@@ -8,6 +8,9 @@
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <meshoptimizer.h>
 #include <simdjson.h>
 
@@ -1490,6 +1493,35 @@ void CheckUses(const fastgltf::Asset &asset, const std::string &name)
 }
 
 
+// A node's matrix as the translation, rotation and scale every reader takes, which glTF holds it to
+// being. A mirror is a negative X scale. Not by fastgltf's decomposition, whose scale is never
+// negative, so it loses a mirror, and which turns a half turn about a diagonal such as (1, -1, 0) the
+// wrong way.
+fastgltf::TRS Decompose(const fastgltf::math::fmat4x4 &source)
+{
+	const glm::dmat4 matrix{glm::make_mat4(source.data())};
+	glm::dmat3 axes{matrix};
+	glm::dvec3 scale{glm::length(axes[0]), glm::length(axes[1]), glm::length(axes[2])};
+	if (glm::determinant(axes) < 0.0)
+		scale.x = -scale.x;
+
+	// shortcut: a matrix flattened to no size along an axis loses its rotation, until content has one.
+	glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+	if (scale.x != 0.0 && scale.y != 0.0 && scale.z != 0.0)
+	{
+		for (glm::length_t axis = 0; axis < 3; ++axis)
+			axes[axis] /= scale[axis];
+		rotation = glm::quat{glm::normalize(glm::quat_cast(axes))};
+	}
+	const glm::vec3 translation{matrix[3]};
+	const glm::vec3 size{scale};
+	return {
+	    {translation.x, translation.y, translation.z},
+	    fastgltf::math::nquat{rotation.x, rotation.y, rotation.z, rotation.w},
+	    {size.x, size.y, size.z}};
+}
+
+
 // A node's level and the name of its group: "_lod<N>" in its name, N in decimal, at its end or before
 // an
 // "_", the first such mark if there are several. A level too large for 32 bits is no level.
@@ -1734,13 +1766,16 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	fastgltf::Parser parser{kExtensions};
 	parser.setExtrasParseCallback(&ReadExtras);
 	parser.setUserPointer(&extras);
-	auto parsed = parser.loadGltf(data.get(), {}, fastgltf::Options::DecomposeNodeMatrices);
+	auto parsed = parser.loadGltf(data.get(), {});
 	if (parsed.error() != fastgltf::Error::None)
 		throw std::runtime_error(
 		    std::format(
 		        "Failed to parse glTF model ({}): {}", fastgltf::getErrorMessage(parsed.error()),
 		        label));
 	auto &asset = parsed.get();
+	for (fastgltf::Node &node : asset.nodes)
+		if (const auto *pMatrix = std::get_if<fastgltf::math::fmat4x4>(&node.transform))
+			node.transform = Decompose(*pMatrix);
 
 	if (extras.malformed)
 		throw std::runtime_error("glTF model's cook extras are malformed: " + label);

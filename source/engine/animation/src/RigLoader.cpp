@@ -54,23 +54,11 @@ Interpolation ReadInterpolation(const fastgltf::AnimationSampler &sampler)
 
 RigNode ReadNode(const fastgltf::Node &source)
 {
+	const auto &trs = std::get<fastgltf::TRS>(source.transform);
 	RigNode result;
-	if (const auto *trs = std::get_if<fastgltf::TRS>(&source.transform))
-	{
-		result.translation = ToGlm(trs->translation);
-		result.rotation = ToGlm(trs->rotation);
-		result.scale = ToGlm(trs->scale);
-		return result;
-	}
-
-	const auto &matrix = std::get<fastgltf::math::nmat4x4>(source.transform);
-	fastgltf::math::nvec3 scale;
-	fastgltf::math::nquat rotation;
-	fastgltf::math::nvec3 translation;
-	fastgltf::math::decomposeTransformMatrix(matrix, scale, rotation, translation);
-	result.translation = ToGlm(translation);
-	result.rotation = ToGlm(rotation);
-	result.scale = ToGlm(scale);
+	result.translation = ToGlm(trs.translation);
+	result.rotation = ToGlm(trs.rotation);
+	result.scale = ToGlm(trs.scale);
 	return result;
 }
 

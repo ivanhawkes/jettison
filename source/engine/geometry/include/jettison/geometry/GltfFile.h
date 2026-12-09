@@ -160,7 +160,8 @@ inline constexpr std::size_t kMaxGroupLevels = 16;
 
 // A glTF model file, cooked (Cook.h) or not, parsed once. A cooked file's compressed buffer views are
 // decoded here, so fastgltf's accessor tools read them as any other's, and its meshes' levels are
-// read from their extras.
+// read from their extras. Every node's transform is a fastgltf::TRS, one given as a matrix decomposed,
+// a mirror's X scale negative.
 class GltfFile
 {
   public:

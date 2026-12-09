@@ -797,6 +797,50 @@ TEST_CASE("Rig loader: a socket- node is found by name, at rest in the model's s
 }
 
 
+TEST_CASE("Rig loader: a node's matrix places its mesh and its children as authored, mirrored or not")
+{
+	// A plain mirror; one turned, stretched and moved; and a half turn about a diagonal.
+	const glm::mat4 turned = glm::rotate(
+	                             glm::translate(glm::mat4{1.0f}, {3.0f, -2.0f, 5.0f}), 2.5f,
+	                             glm::normalize(glm::vec3{1.0f, -2.0f, 0.5f})) *
+	                         glm::scale(glm::mat4{1.0f}, {2.0f, -3.0f, 0.5f});
+	const glm::mat4 halfTurn{0.0f, -1.0f, 0.0f,  0.0f, -1.0f, 0.0f, 0.0f, 0.0f,
+	                         0.0f, 0.0f,  -1.0f, 0.0f, 0.0f,  0.0f, 0.0f, 1.0f};
+	for (const glm::mat4 &matrix : {glm::scale(glm::mat4{1.0f}, {-1.0f, 1.0f, 1.0f}), turned, halfTurn})
+	{
+		std::string elements;
+		for (glm::length_t column = 0; column < 4; ++column)
+			for (glm::length_t row = 0; row < 4; ++row)
+				elements += std::format("{}{}", elements.empty() ? "" : ", ", matrix[column][row]);
+		CAPTURE(elements);
+		const auto source = ModelFile::Parse(
+		    TriangleFile(
+		        R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+			"nodes": [{"matrix": [)" +
+		        elements + R"(], "children": [1, 2]}, {"mesh": 0, "translation": [2, 1, 0]},
+				{"name": "socket-hatch", "translation": [0, 4, 1]}],
+			"scenes": [{"nodes": [0]}], "scene": 0)"),
+		    "models/mirror.gltf");
+		const auto cooked =
+		    ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "mirror.glb");
+		const auto checkSame = [](const glm::mat4 &posed, const glm::mat4 &authored)
+		{
+			for (glm::length_t column = 0; column < 4; ++column)
+				for (glm::length_t row = 0; row < 4; ++row)
+					CHECK(posed[column][row] == doctest::Approx(authored[column][row]).epsilon(1e-5));
+		};
+		for (const Rig &rig : {ReadGltfRig(*source), ReadGltfRig(*cooked)})
+		{
+			std::vector<MeshPose> poses;
+			rig.EvaluatePose("", 0.0f, poses);
+			REQUIRE(poses.size() == 1);
+			checkSame(poses[0].transform, glm::translate(matrix, {2.0f, 1.0f, 0.0f}));
+			checkSame(rig.SocketTransform("hatch").value(), glm::translate(matrix, {0.0f, 4.0f, 1.0f}));
+		}
+	}
+}
+
+
 TEST_CASE("Rig: a hierarchy as deep as the reader allows is posed without recursion")
 {
 	// A chain of 100,000 nodes stored leaf first, each a centimetre along X from its parent, with a
