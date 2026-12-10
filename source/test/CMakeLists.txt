@@ -124,10 +124,10 @@ if(JETTISON_FUZZ)
 	add_subdirectory(fuzz)
 endif()
 
-# One executable linking the engine and every third-party library it has or plans to have (see
+# One executable linking the engine and every third-party library it has (see
 # source/external/CMakeLists.txt). The gate runs it after the Debug build. The libraries the
 # engine links privately are named here as well, because the probe calls each of them directly.
-if(JETTISON_PLANNED_DEPENDENCIES)
+if(JETTISON_DEPENDENCY_PROBE)
 	add_executable(dependency_probe dependency_probe.cpp)
 	target_link_libraries(dependency_probe PRIVATE
 		Jettison::App

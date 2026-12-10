@@ -13,7 +13,7 @@
 				"JETTISON_BUILD_TESTS": "ON",
 				"JETTISON_PRESENTATION": "ON",
 				"JETTISON_GLFW_X11": "OFF",
-				"JETTISON_PLANNED_DEPENDENCIES": "ON"
+				"JETTISON_DEPENDENCY_PROBE": "ON"
 			}
 		},
 		{
@@ -43,7 +43,7 @@
 			"binaryDir": "${sourceDir}/build/clang-headless",
 			"cacheVariables": {
 				"JETTISON_GLFW_X11": "ON",
-				"JETTISON_PLANNED_DEPENDENCIES": "OFF"
+				"JETTISON_DEPENDENCY_PROBE": "OFF"
 			}
 		},
 		{
@@ -82,7 +82,7 @@
 			"cacheVariables": {
 				"JETTISON_PRESENTATION": "OFF",
 				"CMAKE_DISABLE_FIND_PACKAGE_Vulkan": "ON",
-				"JETTISON_PLANNED_DEPENDENCIES": "OFF"
+				"JETTISON_DEPENDENCY_PROBE": "OFF"
 			}
 		},
 		{

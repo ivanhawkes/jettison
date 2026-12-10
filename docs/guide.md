@@ -213,7 +213,7 @@ set(JETTISON_BUILD_TESTS OFF)
 # No window, renderer or sample content: the CPU engine a server builds.
 set(JETTISON_PRESENTATION OFF)
 set(CMAKE_DISABLE_FIND_PACKAGE_Vulkan ON)
-set(JETTISON_PLANNED_DEPENDENCIES OFF)
+set(JETTISON_DEPENDENCY_PROBE OFF)
 FetchContent_MakeAvailable(jettison)
 
 add_executable(consumer main.cpp)

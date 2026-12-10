@@ -89,14 +89,10 @@ generate. On a difference it writes the generated files into the build tree, to 
 generated C header is left out of the format check. How bindings are generated is in
 [scripts](scripts.md#what-a-script-sees-is-generated-from-reflection).
 
-### Planned dependencies and the probe
+### The dependency probe
 
-`JETTISON_PLANNED_DEPENDENCIES` (ON by default) proves a library links with the rest before any
-module depends on it: the library is fetched early, `EXCLUDE_FROM_ALL`, and built only for
-`dependency_probe` until the engine links it. The planned set is empty today (WAMR was the last to
-leave it); the option still builds the probe.
-
-`dependency_probe` (`source/test/dependency_probe.cpp`) is one executable that links
+`dependency_probe` (`source/test/dependency_probe.cpp`), built while `JETTISON_DEPENDENCY_PROBE` is on
+(the default), is one executable that links
 `Jettison::App`, `Jettison::Physics` and every third-party library, ENet and libsodium included. It
 makes at least one real call into each (it runs a WebAssembly function, creates a Jolt shape and a
 KTX texture, generates tangents) and asserts the GLM geometry ABI. The gate runs it with the Debug
@@ -148,7 +144,7 @@ has a test preset; for another tree, use `ctest --test-dir build/<preset>`.
 |---|---|---|
 | `JETTISON_BUILD_TESTS` | ON when Jettison is the top-level project, OFF as a dependency | Builds each module's doctest suite and registers it with CTest. A game's build does not compile the engine's tests. |
 | `JETTISON_PRESENTATION` | ON | Builds the renderer, UI, audio and the shell (`render`, `audio`, `ui`, `devtools`, `app`), the assets and shaders, Flotsam, the ground sample and the render harness, and fetches what only they use (Vulkan and `glslc`, GLFW, FreeType, RmlUi, miniaudio, ImGui, VMA). OFF leaves the CPU modules, the host, their suites, the packer, the collision baker and the cook. |
-| `JETTISON_PLANNED_DEPENDENCIES` | ON | Fetches libraries planned for later work and builds `dependency_probe` ([above](#planned-dependencies-and-the-probe)). |
+| `JETTISON_DEPENDENCY_PROBE` | ON | Builds `dependency_probe` ([above](#the-dependency-probe)). |
 | `JETTISON_FUZZ` | OFF | Builds the fuzz targets (`source/test/fuzz`) and registers their corpus replays with CTest ([fuzzing](#fuzzing)); the `clang-fuzz` preset sets it |
 | `JETTISON_SANITIZE` | empty | The sanitisers for the project's own code, a list (`address;undefined`), and their runtime linked into every executable; the dependencies build without them ([sanitisers](#sanitisers)). `clang-asan`, `clang-tsan` and `clang-fuzz` set it |
 | `JETTISON_WERROR` | OFF | Adds `-Werror` to the project's warnings ([warnings](#warnings)). `ci.sh --werror` sets it. |
@@ -402,7 +398,7 @@ also has:
 |---|---|
 | `sample-ground` | The ground sample's suite (`source/samples/ground`) |
 | `neutral_words`, `devtools_alone` | [Separation checks](#separation-checks) |
-| `dependency_probe` | [The probe](#planned-dependencies-and-the-probe) |
+| `dependency_probe` | [The probe](#the-dependency-probe) |
 
 The gate runs `ctest --test-dir build/<preset> --output-on-failure --no-tests=error -j <nproc>`, so
 a tree that registered nothing fails. Each suite writes only under a temporary directory named for

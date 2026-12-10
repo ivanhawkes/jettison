@@ -310,8 +310,7 @@ target_compile_definitions(openriglogic PRIVATE
 target_link_libraries(openriglogic PUBLIC openriglogic_dna)
 
 # Unit tests: every engine module's suite links doctest_with_main, and the dependency probe links
-# doctest. Fetched in every tree, planned dependencies or not, because the headless trees run the
-# unit tests too.
+# doctest. Fetched in every tree, probe or not, because the headless trees run the unit tests too.
 block()
 	set(DOCTEST_WITH_TESTS OFF)
 	set(DOCTEST_NO_INSTALL ON)
@@ -696,15 +695,11 @@ block()
 	FetchContent_MakeAvailable(sodium)
 endblock()
 
-# Planned: the libraries docs/build-and-gates.md ("Planned dependencies and the probe") names for later
-# work, fetched before a phase depends on them so the whole set is proven to link together, and
-# EXCLUDE_FROM_ALL, so a tree builds only what something links. WAMR was the last of them, and left as phase 11b began to use it; the set is
-# empty, and the option is what builds the dependency probe, which links every library the engine
-# has (source/test/CMakeLists.txt).
+# The dependency probe (source/test/CMakeLists.txt; docs/build-and-gates.md, "The dependency probe")
+# links every library the engine has, so the whole set is proven to link together.
 #
 # A library added here is configured inside a block(), as Jolt is above, because option names are
 # generic (Jolt's DOUBLE_PRECISION, INTERPROCEDURAL_OPTIMIZATION and ENABLE_INSTALL) and a cache
 # entry for one of them would configure whichever other dependency reads the same name. Plain
 # variables in a block reach the dependency added inside it and nothing after it.
-option(JETTISON_PLANNED_DEPENDENCIES
-	"Fetch the libraries later roadmap phases use, and build the probe that links them all" ON)
+option(JETTISON_DEPENDENCY_PROBE "Build the probe that links every library the engine has" ON)

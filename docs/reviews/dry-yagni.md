@@ -919,6 +919,8 @@ Jettison:
     the engine's reasons.yaml tables (shipped for every game, the user's 2026-11-27), with their check.
 - **Y13. Tools [low]** (j9). Fuzz Scratch::Remove and Directory (confirmed). Rename
   JETTISON_PLANNED_DEPENDENCIES to JETTISON_DEPENDENCY_PROBE.
+  - **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Fuzz's Scratch lost both when it
+    became Test::Scratch. Manifest's external/CMakeLists.txt sets the old name, now inert.
 
 Manifest:
 - **Y14. Space leftovers from the retired sample [medium]** (m3, confirmed):

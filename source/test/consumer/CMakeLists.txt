@@ -42,7 +42,7 @@ else()
 	set(JETTISON_PRESENTATION OFF)
 	set(CMAKE_DISABLE_FIND_PACKAGE_Vulkan ON)
 endif()
-set(JETTISON_PLANNED_DEPENDENCIES OFF)
+set(JETTISON_DEPENDENCY_PROBE OFF)
 FetchContent_MakeAvailable(jettison)
 
 add_executable(consumer main.cpp)
