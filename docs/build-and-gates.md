@@ -294,7 +294,9 @@ flowchart TD
   [below](#a-gate-that-passed-is-not-run-again).
 - **Kanban cards**: `scripts/kanban.py check` holds every card to the front matter's definition, its
   file name and its folder, and the cards its `dependencies` and `references` name, and
-  `scripts/test_kanban.py` tests the check and `move` ([kanban](kanban/README.md)).
+  the scripts' own tests (`scripts/test_*.py`) run beside it: the check and `move` ([kanban](kanban/README.md)),
+  the gate's key and a failure before the first stage, tidy's selection of units, fuzz's discovery of
+  targets, the reading of a run's validation log and the sanitised suites' list.
 - **clang-tidy** checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
   inlining, and the same source's diagnostics are not wanted twice. It runs straight after the build
   that makes its database, before the suites: its findings are the gate's commonest failure.
@@ -303,7 +305,8 @@ flowchart TD
 - **Smoke test**: from the packed assets, offscreen on the GPU or on lavapipe ([headless render
   test](#headless-render-test)). The reference frames always use lavapipe.
 - **Sanitised run** (`--asan`): the smoke test under ASan and UBSan on lavapipe, then these suites,
-  built in `clang-asan`:
+  built in `clang-asan`. `scripts/lib/asan.sh` lists them once, and the stage's title, its build
+  targets and the CTest pattern are made from that list:
 
 | Sanitised suite | Why it runs under the sanitisers |
 |---|---|
@@ -324,6 +327,8 @@ flowchart TD
 
 The run ends with a summary, a line per stage (`ok` with its seconds, `skip` or `FAIL`), then
 `gate passed` or `gate FAILED`. With `--log <file>` the build's own output goes to the file alone,
+opened before the first check, so a failed check at the start leaves its own text there and not a
+earlier run's,
 and the terminal gets the stages, the summary and, for a failed stage, its error lines (a compiler's
 `error:`, Ninja's `FAILED:`, an assertion, a `[vulkan:error]`) and its last lines. That is the form
 for when only the verdict matters, as for an agent: a passing `--werror --asan` gate is about 20
@@ -441,9 +446,11 @@ standards](coding-standards.md#language-and-toolchain)). `scripts/tidy.sh` runs 
 `scripts/tidy.py`, over the project's own sources from a built tree's compile database.
 
 **What is checked.** A *unit* is one translation unit: a source file and its compile command.
-`tidy.py` checks only the units whose path from the root matches `source/(engine|tools|samples|test)/.*\.(cpp|h)$`,
+`tidy.py` checks only the units whose path from the root matches `source/(engine|tools|samples|test)/.*\.(cpp|h)$`
+(its `OWN`, the one place that says: checking and `--fix` both select through it),
 about a quarter of a tree's units, never those under `build/<preset>/_deps`; `--root` and `--sources`
-name another repository and its pattern, as Manifest's tidy gives them. `HeaderFilterRegex` in
+name another repository and its pattern, as Manifest's tidy gives them. A selection of no unit (an empty
+database, a pattern that matches nothing) fails, naming the pattern and the database, and is never read as a clean tree. `HeaderFilterRegex` in
 `.clang-tidy` keeps findings in dependency headers out of the output, though each unit is still
 parsed through the headers it includes.
 
@@ -470,7 +477,7 @@ run names. The gate uses `--summary`: one line when clean.
 | `--all` | Check every unit, cached as clean or not |
 | `--show N` | Print at most N distinct diagnostic lines (default 20; 0 for none) |
 | `--full` | Print clang-tidy's whole output |
-| `--fix` | Apply safe fixes over every unit through `run-clang-tidy`, so two units' fixes to one header apply once; start from a clean tree to review them |
+| `--fix` | Apply safe fixes over every unit checking selects, through `run-clang-tidy`, so two units' fixes to one header apply once; start from a clean tree to review them |
 
 Environment: `JETTISON_TIDY_JOBS` (default: one copy per thread), `JETTISON_TIDY_CACHE`.
 
@@ -797,7 +804,7 @@ and builds the tree as needed, and fuzzes the target over its working corpus,
 `build/clang-fuzz/fuzz/<target>/corpus`, which keeps each input that reached new code for the next run,
 and its seeds. An input that fails is written beside it as `crash-<sha1>`, `leak-`, `oom-` or
 `timeout-`; the target given that file alone runs it again. The sanitisers and libFuzzer name its stack's frames
-through the devenv's `llvm-symbolizer`. `--list` lists the targets. `--root` and `--sources` name another
+through the devenv's `llvm-symbolizer`. `--list` lists the targets, and fails where the directory has no `CMakeLists.txt` or it declares none; the build's target name takes the prefix of the declaring function (`jettison_`, `manifest_`), not the checkout's name. `--root` and `--sources` name another
 repository and its targets' directory, so Manifest fuzzes its own with the same script.
 
 **A crash becomes a test.** The defect is fixed at its cause, in the loader's one check function,
@@ -1090,7 +1097,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/space-declarations.py` | [Declaration spacing](#declaration-spacing) |
 | `scripts/fuzz.sh <target> [seconds]` | Fuzzes one target for a while ([fuzzing](#fuzzing)) |
 | `scripts/symbolise-crash.sh <report> [build dir]` | Names the frames of a crash report written with no symboliser (a player's machine), with `addr2line` against the build that wrote it ([runtime](runtime.md)) |
-| `scripts/lib/headless.sh` | Sourced by `smoke-test.sh` and `capture.sh`: finds and pins lavapipe (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`), starts Xvfb on a free display from `:99`, stopping it on exit, and reads a run's validation reports from its log (`headless_validation_issues`) |
+| `scripts/lib/headless.sh` | Sourced by `smoke-test.sh` and `capture.sh`: finds and pins lavapipe (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`), starts Xvfb on a free display from `:99`, stopping it on exit, and reads a run's validation reports from its log (`headless_validation_issues`, which fails on a log it cannot read) |
 | `scripts/import-planet-textures.sh <source-dir> <name>` | Encodes a planet's TGA maps as KTX 2 (UASTC, zstd, mipmapped) under `source/test/content/textures/planets/<name>/` |
 | `scripts/make-grid.py`, `make-sample-textures.py` | Rebuild the debug floor grid and the panel textures as PNG; the header of each gives the `ktx create` line that encodes them |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
