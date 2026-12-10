@@ -34,6 +34,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 2. [resilience] [high] Rejected GPU uploads are published as ready
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/DeviceContext.cpp:1047` (`BeginSingleTimeCommands`)
   and `:1068` (`EndSingleTimeCommands`), `source/engine/render/src/vulkan/Memory.cpp:132`
   (`CreateDeviceBuffer`) and `source/engine/render/src/vulkan/TextureUpload.cpp:70` (`UploadTexture`).

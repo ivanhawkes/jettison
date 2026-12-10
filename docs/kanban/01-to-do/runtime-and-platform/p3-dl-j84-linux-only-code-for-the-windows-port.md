@@ -36,7 +36,8 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
   - the cook's signal handling (`source/tools/cook/main.cpp`).
 - **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
   `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable
-  paths under `/proc`.
+  paths under `/proc`; the render suite's refused one-off submissions (`OneOffSubmitTests.cpp`),
+  whose own Vulkan calls stand in front of the loader's and find it by `dlsym`'s `RTLD_NEXT`.
 - **Tools:** the gate, captures and reference frames run in bash under Xvfb on lavapipe
   ([build and gates](../../../build-and-gates.md)).
 

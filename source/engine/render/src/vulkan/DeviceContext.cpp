@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -852,31 +853,53 @@ VkCommandBuffer DeviceContext::BeginSingleTimeCommands()
 	allocInfo.commandPool = m_commandPool;
 	allocInfo.commandBufferCount = 1;
 
-	VkCommandBuffer commandBuffer;
-	vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, &commandBuffer);
+	VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+	if (const VkResult result = vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, &commandBuffer);
+	    result != VK_SUCCESS)
+		throw std::runtime_error(
+		    std::format("failed to allocate a one-off command buffer (VkResult {})", int{result}));
 
 	VkCommandBufferBeginInfo beginInfo{};
 	beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-	vkBeginCommandBuffer(commandBuffer, &beginInfo);
-
+	if (const VkResult result = vkBeginCommandBuffer(commandBuffer, &beginInfo); result != VK_SUCCESS)
+	{
+		vkFreeCommandBuffers(m_logicalDevice, m_commandPool, 1, &commandBuffer);
+		throw std::runtime_error(
+		    std::format("failed to begin a one-off command buffer (VkResult {})", int{result}));
+	}
 	return commandBuffer;
 }
 
 
 void DeviceContext::EndSingleTimeCommands(VkCommandBuffer commandBuffer)
 {
-	vkEndCommandBuffer(commandBuffer);
+	// Until it is submitted, nothing on the device holds the command buffer or what it names, so a
+	// failure frees it and throws, and the caller frees the rest (a refused submission leaves every
+	// resource it names untouched, as vkQueueSubmit's specification has it). A device lost is the
+	// fault report's, as everywhere.
+	const auto refuse = [&](const char *stage, VkResult result)
+	{
+		if (result == VK_ERROR_DEVICE_LOST)
+			check_vk_result(result);
+		vkFreeCommandBuffers(m_logicalDevice, m_commandPool, 1, &commandBuffer);
+		throw std::runtime_error(
+		    std::format("failed to {} a one-off command buffer (VkResult {})", stage, int{result}));
+	};
+	if (const VkResult result = vkEndCommandBuffer(commandBuffer); result != VK_SUCCESS)
+		refuse("end", result);
 
 	VkSubmitInfo submitInfo{};
 	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	submitInfo.commandBufferCount = 1;
 	submitInfo.pCommandBuffers = &commandBuffer;
+	if (const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
+	    result != VK_SUCCESS)
+		refuse("submit", result);
 
-	vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
-	vkQueueWaitIdle(m_graphicsQueue);
-
+	// Submitted, the work may still be running where the wait fails, so nothing it uses can be freed
+	// and the run stops (check_vk_result).
+	check_vk_result(vkQueueWaitIdle(m_graphicsQueue));
 	vkFreeCommandBuffers(m_logicalDevice, m_commandPool, 1, &commandBuffer);
 }
 
