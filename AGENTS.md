@@ -28,14 +28,12 @@ Before running any C++ code analysis, refactoring, or LSP queries:
 2. If missing, inspect `CMakeLists.txt` (and `CMakePresets.json` if present) and ensure `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` is enabled during CMake configuration (e.g., `cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` or `set(CMAKE_EXPORT_COMPILE_COMMANDS ON)` in `CMakeLists.txt`).
 3. Symlink or copy `build/compile_commands.json` to the project root (`ln -sf build/compile_commands.json compile_commands.json`) if it is not already accessible there so LSPs and static analyzers detect it automatically.
 
-### 3. Language Services (LSP) & Code Intelligence
+### 3. Finding code
 
-You are running in a terminal TUI environment (Claude Code, Codex CLI, or Pi). Enable and prioritize native LSP / code-intelligence tools over brute-force text `grep` across our 100K-line codebase whenever those capabilities or extensions are available in your harness:
-
-- **C++:** Use `clangd` (backed by `compile_commands.json`) for symbol definitions, references, type hierarchy, and diagnostics.
-- **YAML:** Use `yaml-language-server` for schema validation and key/structure checks on engine configuration and entity definitions.
-- **CMake:** Use `cmake-language-server` / `neocmakelsp` for target, variable, and dependency resolution.
-- If your current TUI agent lacks direct MCP/LSP tool bindings in this session, run `clangd --check=<file>` or use `compile_commands.json` flags directly via bash before falling back to targeted `rg` searches on `.hpp` headers.
+Search with `rg` by default: it is fast and reliable over this codebase. Use `clangd` (the LSP
+tool, backed by `build/clang-debug`'s compile database) where text search is ambiguous or blind:
+the references to an overloaded or common name, a type's hierarchy, a file's diagnostics without a
+build.
 
 ## Coding standards
 
@@ -92,50 +90,16 @@ ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure  # one sui
 ./scripts/tidy.sh --summary                                        # the checks, one line when clean
 ```
 
-For one unit, `clang-tidy -p build/clang-debug <file> 2>&1 | grep -E ': (warning|error): .*\['`:
-raw clang-tidy prints hundreds of thousands of warnings generated, macro-expanded and suppressed
-included. Dependency code is already out of the checks — the path filter in `scripts/tidy.py` picks
-252 of the 894 units, and `.clang-tidy`'s `HeaderFilterRegex` suppresses findings located in
-dependency headers — so what survives that grep is the project's own. A plain `scripts/tidy.sh`
-prints at most 20 distinct diagnostics and names `build/clang-debug/tidy-diagnostics.log`, which
-holds the whole text; `--full` prints everything, `--summary` the tally.
-
-Work happens in kept worktrees, the lanes: the primary checkout (`~/projects/jettison`, and
-Manifest's) stays on `feature-base` for merges and orchestration, and each task is written and
-checked in `jettison.lane-b`, `jettison.lane-c` or `jettison.lane-d` (Manifest's likewise), cut from `feature-base` and
-merged back by fast-forward. `scripts/lanes.sh` picks a free lane and shows what the other lanes
-change; a task's plan warns of any clash with them before the work begins. Builds and gates take
-turns through `scripts/heavy.sh`'s lock, which `scripts/ci.sh` takes itself
-([lanes](docs/build-and-gates.md#lanes)).
-
-Run the gate as a background task and wait for it to finish rather than polling with `sleep`.
-With `--log` it prints the stages and a summary, and for a failed stage its errors; the full output
-is in the log. Warm, it takes 3 to 4 minutes (223 s on 2026-11-14), two thirds of it the
-lavapipe smoke tests and reference frames; with both caches cold, several minutes more. Work runs in
-batches across the lanes: once a batch is merged, clang-tidy on its changed files and the format
-check run on `feature-base` before the push, and the full gate, with `--werror --asan`, runs only
-when a large section of work is finished, such as a card or a stage
-([batches](docs/build-and-gates.md#batches)).
-
-Nothing bounds parallelism: the builds, the suites and clang-tidy take the machine's cores. Free
-memory here is a question of whether the user's local AI is resident (`strata-host`, about 57 GiB,
-not always running): when it is not, the build is free to take the machine, and when it is, read
-`MemAvailable` first — 3.4 GiB free with it up, measured 2026-11-17, is a full run that thrashes.
-The per-copy peaks and the arithmetic are in
-[build and gates](docs/build-and-gates.md#the-gate).
-
-After the gate, Codex reviews the change adversarially with `scripts/cross-review.sh` (a
-background task, about ten minutes a round, no edits while it runs); answer each finding with a
-fix or evidence, in up to three rounds (the user's, 2026-12-03), then the user settles what is open
-([build and gates](docs/build-and-gates.md#cross-review)).
-
-Presets: `clang-debug` (Wayland), `clang-release`, `clang-headless` (X11 GLFW, for Xvfb),
-`clang-asan` (headless plus sanitisers), `clang-tsan` (headless plus ThreadSanitizer) and `clang-cpu` (no presentation: the CPU-only SDK). The sanitised and Xvfb runs use lavapipe.
+Work happens in kept worktrees, the lanes (`jettison.lane-b`, `-c`, `-d`, and Manifest's
+likewise), cut from `feature-base` and merged back by fast-forward; the primary checkout stays on
+`feature-base` for merges. The gate runs as a background task, only when a large section of work is
+finished; before it, read `MemAvailable` if the user's local AI (`strata-host`) is up. After it,
+Codex cross-reviews the change in up to three rounds. All of it — lanes, batches, the gate's stages
+and timings, memory, clang-tidy for one unit, the presets and the cross-review — is in
+[build and gates](docs/build-and-gates.md).
 
 ## Finding things
 
-- **clangd** is available through the LSP tool (the compile database is `build/clang-debug`). Use
-  it for definitions, references and diagnostics before grepping or building to find out.
 - **Dependency sources** are in `build/clang-debug/_deps/<name>-src` (entt, joltphysics, imgui,
   rmlui, fastgltf, ...), at the pinned versions. Their headers are the authority on their APIs.
 - **Context7** (`.mcp.json`) gives library documentation for anything not on disk, or for prose

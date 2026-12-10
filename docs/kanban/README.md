@@ -32,7 +32,7 @@ A card's file is `p<priority>-<kind>-<id>-<slug>.md`, for example
 `dependencies` and `references` name it. The name without its priority is unique.
 
 - **The ID** is the item's J number, `j07`, with a step's letter, `j81f`. A number is given once,
-  when an item is added, and never reused: the next is J113. Parts of one item done apart share its
+  when an item is added, and never reused: the next is J114. Parts of one item done apart share its
   number and differ in their slug (`p2-ft-j07-collision-filtering`, `p2-ft-j07-layers-in-the-picker-and-steering`).
   Work from before the J numbers keeps its labels: the phases, `ph05a` (a
   [phase label](../glossary.md#phase-label)), and the neutral SDK's rows, by the Manifest task each

@@ -278,9 +278,9 @@ flowchart TD
     cached -- "yes (no --force)" --> done0["exit 0 at once"]
     cached -- no --> format["Format check"]
     format --> debug["clang-debug: configure and build"]
-    debug --> dtests["clang-debug: CTest (suites, probe, separation checks)"]
-    dtests --> tidy["clang-tidy over the Debug database (--skip-tidy)"]
-    tidy --> release["clang-release: build and CTest (--skip-release)"]
+    debug --> tidy["clang-tidy over the Debug database (--skip-tidy)"]
+    tidy --> dtests["clang-debug: CTest (suites, probe, separation checks)"]
+    dtests --> release["clang-release: build and CTest (--skip-release)"]
     release --> cpu["clang-cpu: configure, build and CTest"]
     cpu --> smoke["Smoke test, clang-headless, packed (--skip-smoke)"]
     smoke --> frames["Reference frames, lavapipe (--skip-smoke)"]
@@ -296,7 +296,8 @@ flowchart TD
   file name and its folder, and the cards its `dependencies` and `references` name, and
   `scripts/test_kanban.py` tests the check and `move` ([kanban](kanban/README.md)).
 - **clang-tidy** checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
-  inlining, and the same source's diagnostics are not wanted twice.
+  inlining, and the same source's diagnostics are not wanted twice. It runs straight after the build
+  that makes its database, before the suites: its findings are the gate's commonest failure.
 - **Release**: the simulation's state hashes are [pinned](glossary.md#pin) in the suites, so running
   them in Release holds Release to the Debug build's results.
 - **Smoke test**: from the packed assets, offscreen on the GPU or on lavapipe ([headless render
@@ -328,9 +329,9 @@ and the terminal gets the stages, the summary and, for a failed stage, its error
 for when only the verdict matters, as for an agent: a passing `--werror --asan` gate is about 20
 lines.
 
-Run the gate as a background task and wait for it to end. Warm, it takes three to four minutes, two
-thirds of it the lavapipe smoke tests and reference frames (223 s on 2026-11-14); with cold caches,
-several minutes more.
+Run the gate as a background task and wait for it to end, rather than polling with `sleep`. Warm,
+with `--werror --asan`, it takes about eight minutes (497 s on 2026-12-10), over half of it the smoke
+tests and reference frames; with cold caches, several minutes more.
 
 ### A gate that passed is not run again
 
@@ -462,7 +463,6 @@ second; with one source changed, it checks that unit.
 most 20 distinct ones, since every unit that includes a header reports its finding. The whole text
 (notes, source excerpts, every unit's copy) goes to `<build-dir>/tidy-diagnostics.log`, which the
 run names. The gate uses `--summary`: one line when clean.
-
 | `tidy.sh` flag | Effect |
 |---|---|
 | `--build-dir DIR` | The built tree with `compile_commands.json` (default `build/clang-debug`) |
@@ -566,8 +566,8 @@ ctest --preset clang-tsan -j 12                     # every suite; the preset se
 ## Declaration spacing
 
 The blank lines above declarations and above a comment that follows code
-([coding standards](coding-standards.md#declaration-spacing)) are not in the gate: the check took about 50 s a run, for whitespace. Run it by hand from time to time,
-after a Debug build, whose compile database and module maps it reads:
+([coding standards](coding-standards.md#declaration-spacing)) are not in the gate: the check took about 50 s a run, for whitespace. The user runs it by hand when they review the code
+themselves, after a Debug build, whose compile database and module maps it reads; agents do not:
 
 ```bash
 ./scripts/space-declarations.py --check            # names the files missing them; exit 1 if any

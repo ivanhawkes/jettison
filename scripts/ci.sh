@@ -161,15 +161,17 @@ stage "format gate (.clang-format, clang-format $(clang-format --version | awk '
 stage "configure + build: $preset"
 cmake --preset "$preset" ${werror[@]+"${werror[@]}"}
 cmake --build --preset "$preset"
-stage "unit tests: $preset (CTest)"
-ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs"
-
+# clang-tidy straight after the build that makes its database and generated headers: its findings
+# are the gate's commonest failure, and the suites' time is not spent before it.
 if [ "$tidy" -eq 1 ]; then
 	stage "clang-tidy (.clang-tidy, $preset database)"
 	./scripts/tidy.sh --summary --build-dir "build/$preset"
 else
 	skip "clang-tidy (--skip-tidy)"
 fi
+
+stage "unit tests: $preset (CTest)"
+ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs"
 
 if [ "$release" -eq 1 ]; then
 	stage "configure + build: clang-release"
