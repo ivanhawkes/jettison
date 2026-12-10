@@ -390,9 +390,15 @@ settings file cooks every source that uses it, and a refused source (a glTF half
 is logged with its outputs kept while the watch goes on. A change under a hidden path starts no
 cook and holds none back. An editor's save, written to a temporary name and renamed, is a change like any other.
 
-- **Threads.** `CookTree` cooks its sources on as many threads as the machine runs, one source a
-  thread, in the watch and once alike: the models first, then the rest, each source's outcome taken
-  into the report and the record in the sources' order, so neither depends on which thread finished
+- **Threads.** `CookTree` cooks its sources on the cook's thread budget (`Cook::ThreadBudget`), one
+  thread a core, one source a thread, in the watch and once alike. A model's morph targets, each
+  target's tangent deltas a MikkTSpace run over its whole primitive, share the same budget
+  (`Geometry::ParallelFor`): a loop borrows the threads free as it starts and as they come free, so
+  a cold cook stays at one thread a core and a character cooked alone takes the cores the other
+  sources leave idle. Betty's model (her DNA and materials, without her textures) cooked in 87.2 s
+  before and 19.5 s after, Release, the median of three each, run in turn on the 3900X while other
+  lanes built (2026-12-10), to the same bytes. The models go first, then the rest, each source's
+  outcome taken into the report and the record in the sources' order, so neither depends on which thread finished
   first and the outputs are the same bytes. The types the threads read are registered before they
   start, and libktx's first compression, which starts Basis Universal's encoder behind an unlocked
   flag, runs alone.

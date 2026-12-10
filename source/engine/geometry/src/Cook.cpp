@@ -377,8 +377,10 @@ void AddTangents(const GltfFile &source, Primitive &primitive, std::size_t set)
 // over the primitive's vertices as they are, so a target's tangent moves only as its shape does,
 // whatever tangents the base was given. A vertex MikkTSpace would split on a shape takes the first of
 // its tangents: the targets' vertices are the base's. Made on the set the base's tangents are; none
-// for a primitive without tangents, normals or that set.
-void AddTargetTangents(const GltfFile &source, Primitive &primitive, std::size_t set)
+// for a primitive without tangents, normals or that set. Each target through parallelFor, writing only
+// its own streams.
+void AddTargetTangents(
+    const GltfFile &source, Primitive &primitive, std::size_t set, const ParallelFor &parallelFor)
 {
 	const Stream *pNormals = FindStream(primitive.streams, "NORMAL");
 	const Stream *pTexCoords = FindStream(primitive.streams, std::format("TEXCOORD_{}", set));
@@ -416,13 +418,16 @@ void AddTargetTangents(const GltfFile &source, Primitive &primitive, std::size_t
 		return byVertex;
 	};
 
-	std::optional<std::vector<glm::vec3>> base;
-	for (std::vector<Stream> &target : primitive.targets)
+	std::vector<std::size_t> missing;
+	for (std::size_t target = 0; target < primitive.targets.size(); ++target)
+		if (!primitive.targets[target].empty() && !FindStream(primitive.targets[target], "TANGENT"))
+			missing.push_back(target);
+	if (missing.empty())
+		return;
+	const std::vector<glm::vec3> base = tangents(positions, normals);
+	const auto addTangents = [&](std::size_t index)
 	{
-		if (target.empty() || FindStream(target, "TANGENT"))
-			continue;
-		if (!base)
-			base = tangents(positions, normals);
+		std::vector<Stream> &target = primitive.targets[missing[index]];
 		std::vector<glm::vec3> shape = positions;
 		std::vector<glm::vec3> shading = normals;
 		if (const Stream *pDeltas = FindStream(target, "POSITION"))
@@ -439,11 +444,16 @@ void AddTargetTangents(const GltfFile &source, Primitive &primitive, std::size_t
 		Stream stream{"TANGENT", kTargetComponents, std::vector<float>(shaped.size() * 3)};
 		for (std::size_t vertex = 0; vertex < shaped.size(); ++vertex)
 		{
-			const glm::vec3 delta = shaped[vertex] - (*base)[vertex];
+			const glm::vec3 delta = shaped[vertex] - base[vertex];
 			std::memcpy(stream.values.data() + (vertex * 3), &delta, sizeof delta);
 		}
 		target.push_back(std::move(stream));
-	}
+	};
+	if (parallelFor)
+		parallelFor(missing.size(), addTangents);
+	else
+		for (std::size_t index = 0; index < missing.size(); ++index)
+			addTangents(index);
 }
 
 
@@ -1073,8 +1083,8 @@ std::vector<TexCoordSet> TexCoordRanges(
 
 fastgltf::Mesh CookMesh(
     const GltfFile &source, std::size_t meshIndex, const LodSettings &settings, const SetRoles &roles,
-    std::span<const LibraryMaterial> library, fastgltf::Asset &out, GltfBuilder &writer,
-    std::string &extras)
+    std::span<const LibraryMaterial> library, const ParallelFor &parallelFor, fastgltf::Asset &out,
+    GltfBuilder &writer, std::string &extras)
 {
 	const fastgltf::Mesh &mesh = source.Asset().meshes[meshIndex];
 	const std::string settingsName =
@@ -1133,7 +1143,7 @@ fastgltf::Mesh CookMesh(
 	{
 		const std::size_t set = TangentSet(source, *read.pSource, library, texCoordRoles);
 		AddTangents(source, read, set);
-		AddTargetTangents(source, read, set);
+		AddTargetTangents(source, read, set, parallelFor);
 		Optimise(read);
 	}
 	const std::vector<Level> levels = BuildLevels(primitives, settings);
@@ -1231,7 +1241,8 @@ bool IsValid(const LodSettings &settings)
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
     std::span<const std::vector<std::byte>> ktxImages, const SetRoles &roles,
-    std::span<const LibraryMaterial> library, std::span<const ClipMarks> clips)
+    std::span<const LibraryMaterial> library, std::span<const ClipMarks> clips,
+    const ParallelFor &parallelFor)
 {
 	if (!IsValid(settings))
 		throw Error(source, "its level-of-detail settings are out of range");
@@ -1362,8 +1373,8 @@ std::vector<std::byte> CookModel(
 	for (std::size_t index = 0; index < asset.meshes.size(); ++index)
 		if (cookedMesh[index])
 			out.meshes.push_back(CookMesh(
-			    source, index, authored[index] ? authoredSettings : settings, roles, library, out,
-			    writer, extras.meshes[*cookedMesh[index]]));
+			    source, index, authored[index] ? authoredSettings : settings, roles, library,
+			    parallelFor, out, writer, extras.meshes[*cookedMesh[index]]));
 
 	// Each authored level's error against the finest, never less than the finer level's, since a level
 	// that lies nearer the finest than the one before it is still the coarser to draw.

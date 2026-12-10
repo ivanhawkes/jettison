@@ -1148,6 +1148,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   must be whole and name it, an unreadable one pinning nothing as before; of two caches at the last
   level, which Linux never writes, the lower group is taken, so the directory's order changes nothing.
   [Architecture](architecture.md#threading)
+- **The cook's threads are a budget of its own, shared between its sources and a model's morph
+  targets** (2026-12-10, the user's; geometry review, finding 1). A MetaHuman's head has 737 shapes,
+  and each target's tangent deltas are a MikkTSpace run over the whole head, which were made one
+  after another on the thread cooking the model. The worker pool keeps its rule of one caller and no
+  loop inside another's body; the cook's loops run on `Cook::ThreadBudget` instead, a count of
+  threads, one a core, which a loop borrows from as it starts and as they come free, so a cold cook
+  of many sources is held to the cores and one character cooked alone takes those the others leave.
+  Rejected: letting the pool's loops nest, which would take a pass's state per caller where the
+  frame's loops need none, and a pool for each model, which puts more threads than cores on a cold
+  cook. Betty's model cooked in 87.2 s before and 19.5 s after, Release, to the same bytes.
+  [The cook](dense-geometry-and-ray-tracing.md#the-cook)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
   not spdlog's bundled fmt as well. Engine code logs through `Core::Log`, never spdlog directly, so

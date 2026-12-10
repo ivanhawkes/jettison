@@ -5,7 +5,7 @@
 # implementation in Texture.cpp.
 add_library(jettison_cook_tree STATIC
 	CookLog.h CookTree.cpp CookTree.h MaterialValues.cpp MaterialValues.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Texture.cpp Texture.h
-	Watch.cpp Watch.h)
+	ThreadBudget.cpp ThreadBudget.h Watch.cpp Watch.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(jettison_cook_tree
 	PUBLIC Jettison::Geometry

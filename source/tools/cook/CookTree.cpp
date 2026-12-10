@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -23,6 +24,7 @@
 #include "MetaHuman.h"
 #include "Settings.h"
 #include "Texture.h"
+#include "ThreadBudget.h"
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
@@ -1011,19 +1013,15 @@ class TreeCook
 	}
 
 
-	// Each source processed on the worker pool, one a chunk, as sources differ widely in their cost,
-	// its outcome taken in the order given.
+	// Each source processed on the cook's threads, one a core, which a model's morph targets share
+	// with the sources, its outcome taken in the order given.
 	std::vector<Outcome> ProcessAll(std::span<const Source *const> sources)
 	{
 		std::vector<Outcome> outcomes(sources.size());
-		Jobs::WorkerPool pool;
-		pool.ParallelFor(
-		    sources.size(), 1,
-		    [&](std::size_t begin, std::size_t end)
-		    {
-			    for (std::size_t index = begin; index < end; ++index)
-				    outcomes[index] = Process(*sources[index]);
-		    });
+		ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
+		threads.ParallelFor(
+		    sources.size(),
+		    [&](std::size_t index) { outcomes[index] = Process(*sources[index], threads); });
 		for (std::size_t index = 0; index < sources.size(); ++index)
 			Take(*sources[index], outcomes[index]);
 		return outcomes;
@@ -1049,7 +1047,7 @@ class TreeCook
 
 
 	// Reads only what no thread writes: the record read, the trees and the settings found.
-	Outcome Process(const Source &source) const
+	Outcome Process(const Source &source, ThreadBudget &threads) const
 	{
 		Outcome outcome;
 		std::vector<std::string> &references = outcome.references;
@@ -1099,7 +1097,7 @@ class TreeCook
 			{
 				case Kind::Model:
 				{
-					ModelOutputs written = CookModel(source, bytes, layers, key);
+					ModelOutputs written = CookModel(source, bytes, layers, key, threads);
 					outputs.insert(outputs.end(), written.materials.begin(), written.materials.end());
 					outcome.looseImages = std::move(written.images);
 					break;
@@ -1146,7 +1144,7 @@ class TreeCook
 	// others whole (docs/dense-geometry-and-ray-tracing.md, "The pair").
 	ModelOutputs CookModel(
 	    const Source &source, const Bytes &bytes, std::span<const SettingsLayer> layers,
-	    const std::string &key) const
+	    const std::string &key, ThreadBudget &threads) const
 	{
 		const Settings settings = ReadSettings(layers);
 		const fs::path directory = (m_source / source.path).parent_path();
@@ -1244,7 +1242,8 @@ class TreeCook
 		    {settings.uvSets, settings.colorSets, source.path + std::string{kSettingsExtension}},
 		    library,
 		    asset.animations.empty() ? std::vector<Geometry::ClipMarks>{}
-		                             : ClipMarks(*pFile, settings.feet));
+		                             : ClipMarks(*pFile, settings.feet),
+		    std::bind_front(&ThreadBudget::ParallelFor, &threads));
 		const std::string &meshlets = source.outputs[2];
 		const Bytes meshletFile = Geometry::WriteMeshletFile(
 		    Geometry::CookMeshlets(

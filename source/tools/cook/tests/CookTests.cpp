@@ -34,6 +34,7 @@
 #include "CookTree.h"
 #include "MetaHuman.h"
 #include "Texture.h"
+#include "ThreadBudget.h"
 #include "Watch.h"
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlRig.h>
@@ -2753,4 +2754,43 @@ TEST_CASE("A MetaHuman's model whose names depart from its DNA is refused, namin
 	WriteText(
 	    person / "person.metahuman.yaml", "body: person-body.dna\nhead: person-head.dna\nmodel: ''\n");
 	CHECK(Test::Contains(fixture.Run().refusals, "its model is empty"));
+}
+
+
+TEST_CASE("The cook's thread budget lends a loop inside another the threads left free, and no more")
+{
+	// Each body waits, up to a second, for another under way beside it, and the most under way at once
+	// is counted.
+	std::atomic<int> inside{0};
+	std::atomic<int> most{0};
+	const auto body = [&](std::size_t)
+	{
+		const int now = ++inside;
+		for (int seen = most; seen < now && !most.compare_exchange_weak(seen, now);) {}
+		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{1};
+		while (inside < 2 && std::chrono::steady_clock::now() < until)
+			std::this_thread::yield();
+		std::this_thread::sleep_for(std::chrono::milliseconds{2});
+		--inside;
+	};
+	Cook::ThreadBudget budget{3};
+
+	// Four sources of eight targets each: never more under way than the budget and its caller.
+	budget.ParallelFor(4, [&](std::size_t) { budget.ParallelFor(8, body); });
+	CHECK(most <= 4);
+
+	// One source alone takes no thread for itself, and its targets borrow those returned.
+	most = 0;
+	budget.ParallelFor(1, [&](std::size_t) { budget.ParallelFor(8, body); });
+	CHECK(most >= 2);
+
+	CHECK_THROWS_WITH_AS(
+	    budget.ParallelFor(
+	        8,
+	        [](std::size_t index)
+	        {
+		        if (index == 3)
+			        throw std::runtime_error{"target 3"};
+	        }),
+	    "target 3", std::runtime_error);
 }

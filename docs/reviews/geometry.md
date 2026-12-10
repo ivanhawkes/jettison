@@ -10,6 +10,13 @@ scenes. Sharing tangent generation across workers is still the biggest improveme
 
 ### 1. [speed] [high] Serial tangent generation dominates a dense character's model cook
 
+**Fixed 2026-12-10.** The developer's option (b): the worker pool keeps its no-nesting rule, and the
+cook's sources and each model's targets share `Cook::ThreadBudget`, one thread a core. Betty's model
+(her DNA and materials, no textures) cooked in 107.6, 73.8 and 87.2 s before and 16.0, 19.5 and
+23.6 s after, Release, run in turn while other lanes built (load 21 to 32 on 24 threads): medians
+87.2 s and 19.5 s, 4.5 times as fast. Cooked fresh into empty directories, her 22 files and the
+test content's 150 are the same bytes before and after.
+
 - **Where:** `source/engine/geometry/src/Cook.cpp:395`, `AddTargetTangents`, and its loop at `:434`.
   The tool splits work by source in `source/tools/cook/CookTree.cpp:1094` and calls the cook at `:1323`.
 - **Now:** Each target without tangent deltas copies the base positions and normals, applies its own

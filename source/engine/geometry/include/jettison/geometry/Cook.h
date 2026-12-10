@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -64,6 +65,12 @@ struct LibraryMaterial
 	bool thickness{false};
 };
 
+// Runs body once for each index in [0, count) on whatever threads it has, returning once each has run
+// and rethrowing an exception a body threw. The cook tool's is its thread budget, shared between its
+// sources and each source's morph targets.
+using ParallelFor =
+    std::function<void(std::size_t count, const std::function<void(std::size_t index)> &body)>;
+
 // The engine's cooked GLB for a model (docs/rendering.md, "The cooked model"): every mesh with its
 // normals, its tangents by MikkTSpace where it has normals and no tangents, on the texture coordinate
 // set its normal map reads (LibraryMaterial::normalRole, or else the glTF's normal texture's set),
@@ -101,6 +108,9 @@ struct LibraryMaterial
 // their place as image/ktx2, and every texture then names its image through KHR_texture_basisu (used
 // and required) with no fallback; without them the images are copied as they are.
 //
+// parallelFor, when given, makes the morph targets' tangent deltas, each target's apart, so the bytes
+// are the same on any number of threads; without it they are made one after another.
+//
 // The same source, settings, key and images give the same bytes. Throws std::runtime_error naming the
 // source for what it cannot cook: a primitive that is not triangles, a model
 // with no scene, an image that is not embedded and not replaced, ktxImages not one for each image,
@@ -115,5 +125,6 @@ struct LibraryMaterial
 std::vector<std::byte> CookModel(
     const GltfFile &source, const LodSettings &settings, std::string_view cookKey,
     std::span<const std::vector<std::byte>> ktxImages = {}, const SetRoles &roles = {},
-    std::span<const LibraryMaterial> library = {}, std::span<const ClipMarks> clips = {});
+    std::span<const LibraryMaterial> library = {}, std::span<const ClipMarks> clips = {},
+    const ParallelFor &parallelFor = {});
 } // namespace Jettison::Geometry

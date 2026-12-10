@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -21,6 +22,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -2596,6 +2598,27 @@ TEST_CASE("Morph targets, sparse or dense, cook to every level and morph as the 
 			}
 		}
 	}
+}
+
+
+TEST_CASE("A mesh's targets' tangents are made through the parallel-for given, to the same bytes")
+{
+	const auto source = Geometry::GltfFile::Parse(MakeFace(true), "face.glb");
+
+	// Each target on a thread of its own, the last started first, as a budget's threads may take them.
+	std::size_t asked = 0;
+	const Geometry::ParallelFor reversed =
+	    [&](std::size_t count, const std::function<void(std::size_t index)> &body)
+	{
+		asked += count;
+		std::vector<std::jthread> threads;
+		for (std::size_t index = count; index-- > 0;)
+			threads.emplace_back(body, index);
+	};
+	CHECK(
+	    Geometry::CookModel(*source, {}, "key", {}, {}, {}, {}, reversed) ==
+	    Geometry::CookModel(*source, {}, "key"));
+	CHECK(asked == 2);
 }
 
 
