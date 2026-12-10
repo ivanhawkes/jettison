@@ -963,6 +963,13 @@ on the gate or a cross-review while the next tasks start in the others.
 - **Starting a task.** `scripts/lanes.sh` lists every lane of both repositories: its branch, how
   far it is from `feature-base`, the files its work changes and its note. A task goes to a free lane
   (detached at `feature-base`, nothing changed), with `git switch -c <task> feature-base`.
+- **Refreshed before every build** (the user's, 2026-12-11). A lane's files and build trees go
+  stale while others merge, so before any build in a lane its tree is brought up to
+  `feature-base`: a parked lane with `git switch --detach feature-base`, a task's branch with
+  `git rebase --autostash feature-base`, and a Manifest lane's engine lane likewise when it builds
+  against one. The build tree is then configured from its preset (`cmake --preset <preset>`), so
+  no cache from an older configure is built against, as lane C's `clang-asan` was on 2026-12-11,
+  its C flags still sanitising ktx.
 - **Clashes, before the work starts.** The task's plan names the files and modules it will change
   and compares them with what `lanes.sh` lists for the other lane, the same repository's and the
   other repository's: the same file, the same module or a public header the other's work includes.
