@@ -13,16 +13,12 @@
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
-#include <jettison/resource/ResourceHandle.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Sequence.h>
 
 namespace Jettison::Jobs
 {
 class WorkerPool;
-}
-namespace Jettison::Resource
-{
-class ResourceManager;
 }
 
 namespace Jettison::Scene
@@ -63,8 +59,6 @@ class SceneUpdateSystem
 	{
 	}
 
-	~SceneUpdateSystem();
-
 	SceneUpdateSystem(const SceneUpdateSystem &) = delete;
 
 	SceneUpdateSystem &operator=(const SceneUpdateSystem &) = delete;
@@ -91,16 +85,13 @@ class SceneUpdateSystem
 	// Each clip file a player has named, loaded as it is first named and held while the system
 	// lives: a handful of small files a game, which a rig built again plays without waiting. A cache,
 	// so an update that fills it is still const.
-	mutable std::map<std::string, Resource::ResourceHandle<Animation::ClipFile>, std::less<>>
-	    m_clipFiles;
+	mutable std::map<std::string, Resource::Held<Animation::ClipFile>, std::less<>> m_clipFiles;
 
 	// Each control file an entity has named (Animation::AnimationControlComponent), held likewise.
-	mutable std::map<std::string, Resource::ResourceHandle<Animation::ControlFile>, std::less<>>
-	    m_controlFiles;
+	mutable std::map<std::string, Resource::Held<Animation::ControlFile>, std::less<>> m_controlFiles;
 
 	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
-	mutable std::map<std::string, Resource::ResourceHandle<Animation::BlendSpace>, std::less<>>
-	    m_blendSpaces;
+	mutable std::map<std::string, Resource::Held<Animation::BlendSpace>, std::less<>> m_blendSpaces;
 
 	// A rigged model's control rigs: its body's and then its head's, those of the two beside it
 	// (Animation::kBodyRigExtension), none for most models; and the revision of the model's rig they
@@ -112,7 +103,7 @@ class SceneUpdateSystem
 		std::uint32_t revision{0};
 		std::uint64_t checks{0};
 		std::vector<std::string> paths;
-		std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
+		std::vector<Resource::Held<Animation::ControlRigFile>> files;
 	};
 
 	// Each rigged model's, by the model's path; held likewise.
@@ -155,8 +146,6 @@ class SequenceSystem
 	{
 	}
 
-	~SequenceSystem();
-
 	SequenceSystem(const SequenceSystem &) = delete;
 
 	SequenceSystem &operator=(const SequenceSystem &) = delete;
@@ -168,7 +157,7 @@ class SequenceSystem
 
   private:
 	Resource::ResourceManager &m_resources;
-	std::map<std::string, Resource::ResourceHandle<Sequence>, std::less<>> m_sequences;
+	std::map<std::string, Resource::Held<Sequence>, std::less<>> m_sequences;
 
 	// The tags the players held on the last update, and on which entities, let go on the next.
 	std::vector<std::pair<entt::entity, std::string>> m_held;

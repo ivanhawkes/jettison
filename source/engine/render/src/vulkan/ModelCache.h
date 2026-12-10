@@ -12,7 +12,7 @@
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/GeometryBudget.h>
-#include <jettison/resource/ResourceHandle.h>
+#include <jettison/resource/ResourceManager.h>
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/MeshletStreamer.h"
@@ -152,7 +152,7 @@ class ModelCache
   private:
 	struct FileModel
 	{
-		Resource::ResourceHandle<ModelSet> handle;
+		Resource::Held<ModelSet> handle;
 		std::uint64_t resolvedFrame{0};
 
 		// Its library materials and their textures have loaded or failed, once; a reload that names

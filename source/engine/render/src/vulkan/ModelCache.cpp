@@ -150,11 +150,6 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 
 void ModelCache::Destroy()
 {
-	for (auto &[path, file] : m_files)
-	{
-		(void)path;
-		m_resources.Release(file.handle);
-	}
 	m_files.clear();
 	for (auto &[key, shape] : m_shapes)
 	{
@@ -218,8 +213,7 @@ const ModelSet *ModelCache::Resolve(const Scene::MeshComponent &mesh)
 	}
 	auto found = m_files.find(mesh.model);
 	if (found == m_files.end())
-		found = m_files.emplace(mesh.model, FileModel{m_resources.Load<ModelSet>(mesh.model), m_frame})
-		            .first;
+		found = m_files.emplace(mesh.model, FileModel{{m_resources, mesh.model}, m_frame}).first;
 	found->second.resolvedFrame = m_frame;
 	return Settled(found->second);
 }
@@ -239,7 +233,7 @@ bool ModelCache::MaterialsIn(const ModelSet &set)
 
 const ModelSet *ModelCache::Settled(FileModel &file)
 {
-	const ModelSet *pSet = m_resources.TryGet(file.handle);
+	const ModelSet *pSet = m_resources.TryGet(file.handle.Handle());
 	if (pSet == nullptr || file.materialsSettled)
 		return pSet;
 	file.materialsSettled = MaterialsIn(*pSet);
@@ -269,7 +263,7 @@ void ModelCache::ResolveAll(
 				    {
 					    found[index] = &entry->second;
 					    if (entry->second.materialsSettled)
-						    sets[index] = m_resources.TryGet(entry->second.handle);
+						    sets[index] = m_resources.TryGet(entry->second.handle.Handle());
 				    }
 		    }
 	    });
@@ -293,16 +287,15 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 		return true;
 	auto found = m_files.find(mesh.model);
 	if (found == m_files.end())
-		found = m_files.emplace(mesh.model, FileModel{m_resources.Load<ModelSet>(mesh.model), m_frame})
-		            .first;
+		found = m_files.emplace(mesh.model, FileModel{{m_resources, mesh.model}, m_frame}).first;
 	found->second.resolvedFrame = m_frame;
-	const Resource::Status status = m_resources.StatusOf(found->second.handle);
+	const Resource::Status status = m_resources.StatusOf(found->second.handle.Handle());
 	if (status != Resource::Status::Ready)
 		return status == Resource::Status::Failed;
 
 	// The materials its primitives bind now, every time: the hold Settled latches is the first
 	// drawing's, and a scene shown again waits for what has changed since.
-	const ModelSet *pSet = m_resources.TryGet(found->second.handle);
+	const ModelSet *pSet = m_resources.TryGet(found->second.handle.Handle());
 	const bool in = pSet != nullptr && MaterialsIn(*pSet);
 	found->second.materialsSettled = found->second.materialsSettled || in;
 	return in;
@@ -311,15 +304,7 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 
 void ModelCache::ReleaseUnresolved()
 {
-	std::erase_if(
-	    m_files,
-	    [this](auto &entry)
-	    {
-		    if (entry.second.resolvedFrame >= m_frame)
-			    return false;
-		    m_resources.Release(entry.second.handle);
-		    return true;
-	    });
+	std::erase_if(m_files, [this](auto &entry) { return entry.second.resolvedFrame < m_frame; });
 	std::erase_if(
 	    m_shapes,
 	    [this](auto &entry)
@@ -354,7 +339,6 @@ bool ModelCache::EvictIdle(std::string_view keep)
 	}
 	if (file == m_files.end())
 		return false;
-	m_resources.Release(file->second.handle);
 	m_files.erase(file);
 	return true;
 }
@@ -411,7 +395,7 @@ bool ModelCache::Streaming() const
 template <typename Function> void ModelCache::ForEachModel(Function function) const
 {
 	for (const auto &[path, file] : m_files)
-		if (const ModelSet *pSet = m_resources.TryGet(file.handle))
+		if (const ModelSet *pSet = m_resources.TryGet(file.handle.Handle()))
 			for (const std::unique_ptr<Model> &pModel : pSet->meshes)
 				if (pModel)
 					function(*pModel);

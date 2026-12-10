@@ -40,7 +40,7 @@
 #include <jettison/render/PostProcess.h>
 #include <jettison/render/SceneView.h>
 #include <jettison/render/Shadows.h>
-#include <jettison/resource/ResourceHandle.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Resource
@@ -799,14 +799,14 @@ class Renderer : private GradeTables
 
 	// The table the scene names.
 	std::string m_gradePath;
-	Resource::ResourceHandle<ColourLut> m_gradeHandle;
+	Resource::Held<ColourLut> m_gradeHandle;
 	bool m_gradeReported{false};
 
 	// The sequence's grade: the table it is given and the one loaded, its strength and weight this
 	// frame.
 	std::string m_sequenceGradeWanted;
 	std::string m_sequenceGradePath;
-	Resource::ResourceHandle<ColourLut> m_sequenceGradeHandle;
+	Resource::Held<ColourLut> m_sequenceGradeHandle;
 	float m_sequenceGradeStrength{0.0f};
 	float m_sequenceGradeWeight{0.0f};
 	bool m_sequenceGradeReported{false};

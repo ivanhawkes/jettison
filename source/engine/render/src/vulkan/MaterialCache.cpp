@@ -306,11 +306,6 @@ void MaterialCache::Destroy()
 	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / static_cast<double>(Core::kMebibyte),
 	    static_cast<double>(m_textureBudget) / static_cast<double>(Core::kMebibyte));
 	ForgetAll();
-	for (auto &[path, material] : m_named)
-	{
-		(void)path;
-		ReleaseNamed(material);
-	}
 	m_named.clear();
 	for (Retired &retired : m_retired)
 		Free(retired);
@@ -365,16 +360,7 @@ void MaterialCache::ForgetAll()
 
 void MaterialCache::ReleaseUnresolved()
 {
-	for (auto entry = m_named.begin(); entry != m_named.end();)
-	{
-		if (entry->second.resolvedFrame == m_frame)
-		{
-			++entry;
-			continue;
-		}
-		ReleaseNamed(entry->second);
-		entry = m_named.erase(entry);
-	}
+	std::erase_if(m_named, [this](const auto &entry) { return entry.second.resolvedFrame != m_frame; });
 }
 
 
@@ -601,7 +587,7 @@ MaterialCache::NamedMaterial &MaterialCache::Named(const std::string &virtualPat
 	auto [entry, inserted] = m_named.try_emplace(virtualPath);
 	NamedMaterial &material = entry->second;
 	if (inserted)
-		material.definition = m_resources.Load<Geometry::MaterialDefinition>(virtualPath);
+		material.definition = Resource::Held<Geometry::MaterialDefinition>{m_resources, virtualPath};
 	material.resolvedFrame = m_frame;
 	return material;
 }
@@ -611,7 +597,7 @@ bool MaterialCache::Prefetch(const std::string &virtualPath)
 {
 	NamedMaterial &material = Named(virtualPath);
 	return Refresh(virtualPath, material) || material.failed ||
-	       m_resources.StatusOf(material.definition) == Resource::Status::Failed;
+	       m_resources.StatusOf(material.definition.Handle()) == Resource::Status::Failed;
 }
 
 
@@ -659,10 +645,10 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &material)
 {
 	// A reload in flight keeps the last value Ready, so Loading and Failed are a first load's.
-	if (m_resources.StatusOf(material.definition) != Resource::Status::Ready)
+	if (m_resources.StatusOf(material.definition.Handle()) != Resource::Status::Ready)
 		return false;
 
-	const std::uint32_t revision = m_resources.RevisionOf(material.definition);
+	const std::uint32_t revision = m_resources.RevisionOf(material.definition.Handle());
 	if (revision != material.definitionRevision || m_programsRevision != material.programsRevision)
 	{
 		material.definitionRevision = revision;
@@ -670,7 +656,8 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 		material.failed = false;
 		try
 		{
-			const Geometry::MaterialDefinition &definition = *m_resources.TryGet(material.definition);
+			const Geometry::MaterialDefinition &definition =
+			    *m_resources.TryGet(material.definition.Handle());
 			const Program &program = GetProgram(definition.program);
 			Geometry::ResolvedMaterial resolved =
 			    Geometry::ResolveMaterial(program.definition, definition, virtualPath);
@@ -686,15 +673,12 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 
 			// The new textures are loaded before the old ones are released, so one both name keeps
 			// its slot rather than being freed and read again.
-			std::array<Resource::ResourceHandle<TextureResource>, Geometry::kMaterialTextureSlots>
-			    textures{};
+			std::array<Resource::Held<TextureResource>, Geometry::kMaterialTextureSlots> textures{};
 			for (std::size_t binding = 0; binding < Geometry::kMaterialTextureSlots; ++binding)
 				if (!resolved.textures[binding].empty())
-					textures[binding] = m_resources.Load<TextureResource>(resolved.textures[binding]);
-			for (const auto &texture : material.textures)
-				if (!texture.IsNull())
-					m_resources.Release(texture);
-			material.textures = textures;
+					textures[binding] =
+					    Resource::Held<TextureResource>{m_resources, resolved.textures[binding]};
+			material.textures = std::move(textures);
 			material.resolved = std::move(resolved);
 			material.bound.clear();
 			material.pipelines = pipelines;
@@ -718,7 +702,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	TextureSlots slots = FallbackSlots(material.resolved);
 	for (std::size_t slot = 0; slot < Geometry::kMaterialTextureSlots; ++slot)
 	{
-		const auto &texture = material.textures[slot];
+		const Resource::ResourceHandle<TextureResource> texture = material.textures[slot].Handle();
 		if (texture.IsNull())
 			continue;
 		const Resource::Status status = m_resources.StatusOf(texture);
@@ -733,17 +717,6 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	material.slots = slots;
 	material.binding = material.pipelines;
 	return true;
-}
-
-
-void MaterialCache::ReleaseNamed(NamedMaterial &material)
-{
-	for (const auto &texture : material.textures)
-		if (!texture.IsNull())
-			m_resources.Release(texture);
-	if (!material.definition.IsNull())
-		m_resources.Release(material.definition);
-	material = {};
 }
 
 
@@ -961,9 +934,9 @@ void MaterialCache::WantLevels(
 		const double pixels = material.masked && slot == Glsl::kAlphaTestBaseColorTexture
 		                          ? std::max(pixelsPerUnit, castPixelsPerUnit)
 		                          : pixelsPerUnit;
-		if (material.textures[slot].IsNull() || !(pixels > 0.0))
+		if (material.textures[slot].Handle().IsNull() || !(pixels > 0.0))
 			continue;
-		const TextureResource *pTexture = m_resources.TryGet(material.textures[slot]);
+		const TextureResource *pTexture = m_resources.TryGet(material.textures[slot].Handle());
 		if (pTexture == nullptr || !pTexture->pStream)
 			continue;
 		TextureStream &stream = *pTexture->pStream;

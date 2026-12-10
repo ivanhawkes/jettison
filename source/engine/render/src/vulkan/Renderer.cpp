@@ -354,13 +354,9 @@ void Renderer::Destroy()
 		table->view = VK_NULL_HANDLE;
 		m_pDeviceContext->DestroyImage(table->image);
 	}
-	if (!m_gradeHandle.IsNull())
-		m_resources.Release(m_gradeHandle);
 	m_gradeHandle = {};
 	m_gradePath.clear();
 	m_grade = {};
-	if (!m_sequenceGradeHandle.IsNull())
-		m_resources.Release(m_sequenceGradeHandle);
 	m_sequenceGradeHandle = {};
 	m_sequenceGradePath.clear();
 	if (m_pProfiler)
@@ -1585,21 +1581,19 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 	const std::string_view path = pGrade != nullptr ? std::string_view{pGrade->lut} : "";
 	if (path != m_gradePath)
 	{
-		if (!m_gradeHandle.IsNull())
-			m_resources.Release(m_gradeHandle);
 		m_gradeHandle =
-		    path.empty() ? Resource::ResourceHandle<ColourLut>{} : m_resources.Load<ColourLut>(path);
+		    path.empty() ? Resource::Held<ColourLut>{} : Resource::Held<ColourLut>{m_resources, path};
 		m_gradePath = path;
 		m_gradeReported = false;
 		m_grade.SceneTableChanged();
 	}
 	GradeOffer scene{nullptr, m_gradePath};
 	if (!path.empty())
-		switch (m_resources.StatusOf(m_gradeHandle))
+		switch (m_resources.StatusOf(m_gradeHandle.Handle()))
 		{
 			case Resource::Status::Ready:
-				scene.pLut = m_resources.TryGet(m_gradeHandle);
-				scene.revision = m_resources.RevisionOf(m_gradeHandle);
+				scene.pLut = m_resources.TryGet(m_gradeHandle.Handle());
+				scene.revision = m_resources.RevisionOf(m_gradeHandle.Handle());
 				scene.strength = std::clamp(pGrade->strength, 0.0f, 1.0f);
 				m_gradeReported = false;
 				break;
@@ -1607,7 +1601,7 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 				if (!m_gradeReported)
 					Core::Log(
 					    Core::Severity::Warning, kRender, "The scene's colour grade is not applied: {}",
-					    m_resources.ErrorOf(m_gradeHandle));
+					    m_resources.ErrorOf(m_gradeHandle.Handle()));
 				m_gradeReported = true;
 				break;
 			default: scene.loading = true; break;
@@ -1615,11 +1609,9 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 
 	if (m_sequenceGradeWanted != m_sequenceGradePath)
 	{
-		if (!m_sequenceGradeHandle.IsNull())
-			m_resources.Release(m_sequenceGradeHandle);
 		m_sequenceGradeHandle = m_sequenceGradeWanted.empty()
-		                            ? Resource::ResourceHandle<ColourLut>{}
-		                            : m_resources.Load<ColourLut>(m_sequenceGradeWanted);
+		                            ? Resource::Held<ColourLut>{}
+		                            : Resource::Held<ColourLut>{m_resources, m_sequenceGradeWanted};
 		m_sequenceGradePath = m_sequenceGradeWanted;
 		m_sequenceGradeReported = false;
 		m_grade.SequenceTableChanged();
@@ -1627,18 +1619,18 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 	GradeOffer sequence{nullptr, m_sequenceGradePath};
 	if (!m_sequenceGradePath.empty())
 	{
-		const Resource::Status status = m_resources.StatusOf(m_sequenceGradeHandle);
+		const Resource::Status status = m_resources.StatusOf(m_sequenceGradeHandle.Handle());
 		if (status == Resource::Status::Failed && !m_sequenceGradeReported)
 		{
 			Core::Log(
 			    Core::Severity::Warning, kRender, "The sequence's colour grade is not applied: {}",
-			    m_resources.ErrorOf(m_sequenceGradeHandle));
+			    m_resources.ErrorOf(m_sequenceGradeHandle.Handle()));
 			m_sequenceGradeReported = true;
 		}
 		if (status == Resource::Status::Ready)
 		{
-			sequence.pLut = m_resources.TryGet(m_sequenceGradeHandle);
-			sequence.revision = m_resources.RevisionOf(m_sequenceGradeHandle);
+			sequence.pLut = m_resources.TryGet(m_sequenceGradeHandle.Handle());
+			sequence.revision = m_resources.RevisionOf(m_sequenceGradeHandle.Handle());
 			sequence.strength = m_sequenceGradeStrength;
 		}
 	}

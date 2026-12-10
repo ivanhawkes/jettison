@@ -272,20 +272,6 @@ void ApplyLayerVisibility(entt::registry &registry)
 } // namespace
 
 
-SceneUpdateSystem::~SceneUpdateSystem()
-{
-	for (const auto &[path, handle] : m_clipFiles)
-		m_pResources->Release(handle);
-	for (const auto &[path, handle] : m_controlFiles)
-		m_pResources->Release(handle);
-	for (const auto &[path, handle] : m_blendSpaces)
-		m_pResources->Release(handle);
-	for (const auto &[path, found] : m_controlRigs)
-		for (const auto &handle : found.files)
-			m_pResources->Release(handle);
-}
-
-
 void SceneUpdateSystem::Update(
     entt::registry &registry, float deltaTime, std::vector<ClipEventFired> *pEvents) const
 {
@@ -314,11 +300,11 @@ void SceneUpdateSystem::Update(
 		for (const auto &control : controls)
 			if (!m_controlFiles.contains(control.file))
 				m_controlFiles.emplace(
-				    control.file, m_pResources->Load<Animation::ControlFile>(control.file));
+				    control.file, Resource::Held<Animation::ControlFile>{*m_pResources, control.file});
 		const auto want = [&](const std::string &path)
 		{
 			if (!path.empty() && !m_blendSpaces.contains(path))
-				m_blendSpaces.emplace(path, m_pResources->Load<Animation::BlendSpace>(path));
+				m_blendSpaces.emplace(path, Resource::Held<Animation::BlendSpace>{*m_pResources, path});
 		};
 		for (const auto &player : players)
 			want(player.blendSpace);
@@ -326,14 +312,15 @@ void SceneUpdateSystem::Update(
 			for (const auto &layer : stack.layers)
 				want(layer.player.blendSpace);
 		for (const auto &[path, handle] : m_controlFiles)
-			if (const Animation::ControlFile *file = m_pResources->TryGet(handle))
+			if (const Animation::ControlFile *file = m_pResources->TryGet(handle.Handle()))
 				for (const Animation::ControlRule &rule : file->rules)
 					want(rule.blend);
 		const std::function<const Animation::BlendSpace *(std::string_view)> findBlend =
 		    [this](std::string_view path) -> const Animation::BlendSpace *
 		{
 			const auto found = m_blendSpaces.find(path);
-			return found != m_blendSpaces.end() ? m_pResources->TryGet(found->second) : nullptr;
+			return found != m_blendSpaces.end() ? m_pResources->TryGet(found->second.Handle())
+			                                    : nullptr;
 		};
 		const auto rigged = registry.view<RigComponent>();
 		m_rigged.assign(rigged.begin(), rigged.end());
@@ -380,12 +367,10 @@ void SceneUpdateSystem::Update(
 
 				// The new handles are loaded before the old are let go, so a rig both have is not
 				// dropped.
-				std::vector<Resource::ResourceHandle<Animation::ControlRigFile>> files;
+				std::vector<Resource::Held<Animation::ControlRigFile>> files;
 				files.reserve(paths.size());
 				for (const std::string &path : paths)
-					files.push_back(m_pResources->Load<Animation::ControlRigFile>(path));
-				for (const auto &handle : found->second.files)
-					m_pResources->Release(handle);
+					files.emplace_back(*m_pResources, path);
 				found->second.revision = revision;
 				found->second.paths = std::move(paths);
 				found->second.files = std::move(files);
@@ -400,9 +385,9 @@ void SceneUpdateSystem::Update(
 			}
 			Animation::ControlRigComponent *pBound =
 			    controlRigs.contains(entity) ? &controlRigs.get(entity) : nullptr;
-			if (rig == nullptr ||
-			    !std::ranges::all_of(
-			        files, [&](const auto &handle) { return m_pResources->TryGet(handle) != nullptr; }))
+			if (rig == nullptr || !std::ranges::all_of(
+			                          files, [&](const auto &held)
+			                          { return m_pResources->TryGet(held.Handle()) != nullptr; }))
 			{
 				// A rig of a sidecar the model has no longer stops posing at once, not when its
 				// replacement loads, which may be never; the binding keeps the level drawn.
@@ -422,8 +407,9 @@ void SceneUpdateSystem::Update(
 			// are not the same rig, and one swapped for another in a poll keeps the count.
 			for (std::size_t index = 0; current && index < files.size(); ++index)
 				current =
-				    pBound->rigs[index].revision == m_pResources->RevisionOf(files[index]) &&
-				    &pBound->rigs[index].state.Rig() == m_pResources->TryGet(files[index])->pRig.get();
+				    pBound->rigs[index].revision == m_pResources->RevisionOf(files[index].Handle()) &&
+				    &pBound->rigs[index].state.Rig() ==
+				        m_pResources->TryGet(files[index].Handle())->pRig.get();
 			if (current)
 				return;
 			Animation::ControlRigComponent bound;
@@ -434,8 +420,8 @@ void SceneUpdateSystem::Update(
 			{
 				bound.rigs.push_back(
 				    Animation::BindControlRig(
-				        *rig, m_pResources->TryGet(files[index])->pRig,
-				        m_pResources->RevisionOf(files[index])));
+				        *rig, m_pResources->TryGet(files[index].Handle())->pRig,
+				        m_pResources->RevisionOf(files[index].Handle())));
 				bound.rigs.back().file = found->second.paths[index];
 			}
 			registry.emplace_or_replace<Animation::ControlRigComponent>(entity, std::move(bound));
@@ -488,10 +474,10 @@ void SceneUpdateSystem::Update(
 			{
 				Animation::AnimationControlComponent &control = controls.get(entity);
 				const auto &handle = m_controlFiles.find(control.file)->second;
-				if (const Animation::ControlFile *file = m_pResources->TryGet(handle))
+				if (const Animation::ControlFile *file = m_pResources->TryGet(handle.Handle()))
 				{
 					Animation::RunControl(
-					    *file, m_pResources->RevisionOf(handle),
+					    *file, m_pResources->RevisionOf(handle.Handle()),
 					    tags.contains(entity) ? &tags.get(entity) : nullptr, control, frameTime);
 					pControl = &control;
 				}
@@ -557,9 +543,11 @@ void SceneUpdateSystem::Update(
 			auto found = m_clipFiles.find(player.file);
 			if (found == m_clipFiles.end())
 				found = m_clipFiles
-				            .emplace(player.file, m_pResources->Load<Animation::ClipFile>(player.file))
+				            .emplace(
+				                player.file,
+				                Resource::Held<Animation::ClipFile>{*m_pResources, player.file})
 				            .first;
-			const Animation::ClipFile *file = m_pResources->TryGet(found->second);
+			const Animation::ClipFile *file = m_pResources->TryGet(found->second.Handle());
 			if (file == nullptr)
 				continue;
 
@@ -690,13 +678,6 @@ void UpdatePilotCameras(entt::registry &registry, double deltaTime)
 
 namespace Jettison::Scene
 {
-SequenceSystem::~SequenceSystem()
-{
-	for (const auto &[path, handle] : m_sequences)
-		m_resources.Release(handle);
-}
-
-
 void SequenceSystem::Update(
     entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents)
 {
@@ -713,19 +694,20 @@ void SequenceSystem::Update(
 	{
 		auto found = m_sequences.find(player.file);
 		if (found == m_sequences.end())
-			found = m_sequences.emplace(player.file, m_resources.Load<Sequence>(player.file)).first;
-		const Resource::Status status = m_resources.StatusOf(found->second);
+			found = m_sequences.emplace(player.file, Resource::Held<Sequence>{m_resources, player.file})
+			            .first;
+		const Resource::Status status = m_resources.StatusOf(found->second.Handle());
 		if (status == Resource::Status::Failed)
 		{
 			Core::Log(
 			    Core::Severity::Warning, kScene, "Sequence '{}' is not played: {}", player.file,
-			    m_resources.ErrorOf(found->second));
+			    m_resources.ErrorOf(found->second.Handle()));
 			ended.push_back(camera);
 			continue;
 		}
 		if (status != Resource::Status::Ready)
 			continue;
-		const Sequence &sequence = *m_resources.TryGet(found->second);
+		const Sequence &sequence = *m_resources.TryGet(found->second.Handle());
 
 		// Where each role is this frame, after the world transforms.
 		std::vector<glm::dmat4> frames;

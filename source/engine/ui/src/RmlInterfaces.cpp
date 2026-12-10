@@ -426,13 +426,6 @@ void RegisterImageLoader(Resource::ResourceManager &resources)
 }
 
 
-RenderInterface::~RenderInterface()
-{
-	for (const auto &[texture, image] : m_images)
-		m_pResources->Release(image.handle);
-}
-
-
 Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source)
 {
 	try
@@ -455,7 +448,7 @@ Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const
 		dimensions = {static_cast<int>(width), static_cast<int>(height)};
 		const Rml::TextureHandle texture = m_nextTexture++;
 		m_textures.emplace(texture, Render::kNoOverlayTexture);
-		m_images.emplace(texture, ImageLoad{m_pResources->Load<DecodedImage>(source), source});
+		m_images.emplace(texture, ImageLoad{{*m_pResources, source}, source});
 		return texture;
 	}
 	catch (const std::exception &error)
@@ -482,16 +475,16 @@ void RenderInterface::TakeArrived()
 	    [this](const auto &entry)
 	    {
 		    const auto &[texture, image] = entry;
-		    const Resource::Status status = m_pResources->StatusOf(image.handle);
+		    const Resource::Status status = m_pResources->StatusOf(image.handle.Handle());
 		    if (status == Resource::Status::Ready)
-			    m_textures[texture] = m_overlay.AddTexture(m_pResources->TryGet(image.handle)->texture);
+			    m_textures[texture] =
+			        m_overlay.AddTexture(m_pResources->TryGet(image.handle.Handle())->texture);
 		    else if (status == Resource::Status::Failed)
 			    Rml::Log::Message(
 			        Rml::Log::LT_WARNING, "Image '%s' not loaded: %s", image.source.c_str(),
-			        std::string{m_pResources->ErrorOf(image.handle)}.c_str());
+			        std::string{m_pResources->ErrorOf(image.handle.Handle())}.c_str());
 		    else
 			    return false;
-		    m_pResources->Release(image.handle);
 		    return true;
 	    });
 }
@@ -515,11 +508,7 @@ void RenderInterface::ReleaseTexture(Rml::TextureHandle texture)
 		m_overlay.RemoveTexture(found->second);
 		m_textures.erase(found);
 	}
-	if (const auto found = m_images.find(texture); found != m_images.end())
-	{
-		m_pResources->Release(found->second.handle);
-		m_images.erase(found);
-	}
+	m_images.erase(texture);
 }
 
 

@@ -771,6 +771,41 @@ TEST_CASE("Resource: Update checks the files once a poll interval, not every fra
 }
 
 
+TEST_CASE("Resource: a held reference is released as it goes, and a new one loads before the old goes")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	const auto reads = std::make_shared<std::atomic<int>>(0);
+	RegisterMadeFromText(manager, reads, true);
+
+	Resource::Held<Text> first{manager, "greeting.txt"};
+	Settle(worker, manager);
+	const Resource::ResourceHandle<Text> handle = first.Handle();
+	CHECK(manager.StatusOf(handle) == Status::Ready);
+
+	// Moved, the reference goes with it.
+	Resource::Held<Text> held = std::move(first);
+	CHECK(first.Handle().IsNull()); // NOLINT(bugprone-use-after-move): a moved-from one holds none.
+	CHECK(held.Handle() == handle);
+
+	// The same path assigned over it keeps the slot, its value and its one read.
+	held = Resource::Held<Text>{manager, "greeting.txt"};
+	CHECK(held.Handle() == handle);
+	CHECK(manager.StatusOf(handle) == Status::Ready);
+	CHECK(*reads == 1);
+
+	held = {};
+	CHECK(manager.StatusOf(handle) == Status::Invalid);
+	{
+		const Resource::Held<Text> scoped{manager, "greeting.txt"};
+		CHECK(manager.Loading() == 1);
+	}
+	CHECK(manager.Loading() == 0);
+}
+
+
 TEST_CASE("Resource: a source that fails fails what is made from it, with its error, until it reloads")
 {
 	const Scratch scratch;

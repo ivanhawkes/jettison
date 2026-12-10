@@ -21,7 +21,7 @@
 #include "vulkan/PipelineCache.h"
 #include <jettison/geometry/Material.h>
 #include <jettison/render/Texture.h>
-#include <jettison/resource/ResourceHandle.h>
+#include <jettison/resource/ResourceManager.h>
 
 namespace Jettison::Resource
 {
@@ -350,13 +350,12 @@ class MaterialCache
 
 	struct NamedMaterial
 	{
-		Resource::ResourceHandle<Geometry::MaterialDefinition> definition;
+		Resource::Held<Geometry::MaterialDefinition> definition;
 
 		// What the resolution was built from; a revision that moves rebuilds it.
 		std::uint32_t definitionRevision{0};
 		std::uint32_t programsRevision{0};
-		std::array<Resource::ResourceHandle<TextureResource>, Geometry::kMaterialTextureSlots>
-		    textures{};
+		std::array<Resource::Held<TextureResource>, Geometry::kMaterialTextureSlots> textures{};
 		Geometry::ResolvedMaterial resolved;
 
 		// Its pipelines and what its program and variants make of it (Pipelines), which its binding
@@ -430,8 +429,6 @@ class MaterialCache
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.
 	bool Refresh(const std::string &virtualPath, NamedMaterial &material);
-
-	void ReleaseNamed(NamedMaterial &material);
 
 	// Uploads the texture and gives it an element of the table, which this writes. Throws, having
 	// freed what it made, when either fails: the table is full when every element is held.

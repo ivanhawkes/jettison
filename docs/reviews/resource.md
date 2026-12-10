@@ -60,6 +60,8 @@ late a read of its own, which takes those flags out.
 
 ### 2. [structure] [medium] A reference is released by hand, at twenty-two places in seven owners
 
+**Fixed 2026-12-10.** `Resource::Held<T>` owns the reference in render (`Renderer`'s grades, `ModelCache`, `MaterialCache`), scene's update and sequence systems and ui's images; `Scene::RigComponent` keeps its plain handle, the record's "developer's call", released by `Scene::Destroy` and `Clear` as before.
+
 - **Where:** `source/engine/resource/include/jettison/resource/ResourceManager.h:112-115` and `:213-217`.
   The owners: `ui/src/RmlInterfaces.cpp:407-412`, `:430`, `:475-476`, `:492`;
   `scene/src/SceneSystems.cpp:308-319`, `:413-420`, `:717-721`; `scene/src/Scene.cpp:1166-1170`,

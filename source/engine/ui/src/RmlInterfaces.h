@@ -16,15 +16,10 @@
 #include <vector>
 
 #include <jettison/render/Overlay.h>
-#include <jettison/resource/ResourceHandle.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/ui/StringTable.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
-
-namespace Jettison::Resource
-{
-class ResourceManager;
-}
 
 // What RmlUi is given to reach the engine: files through the VFS, time and messages through the
 // engine's clock and log, and drawing into a Render::Overlay.
@@ -188,8 +183,6 @@ class RenderInterface final : public Rml::RenderInterface
 	{
 	}
 
-	~RenderInterface() override;
-
 	RenderInterface(const RenderInterface &) = delete;
 
 	RenderInterface &operator=(const RenderInterface &) = delete;
@@ -244,7 +237,7 @@ class RenderInterface final : public Rml::RenderInterface
 
 	struct ImageLoad
 	{
-		Resource::ResourceHandle<DecodedImage> handle;
+		Resource::Held<DecodedImage> handle;
 		std::string source;
 	};
 

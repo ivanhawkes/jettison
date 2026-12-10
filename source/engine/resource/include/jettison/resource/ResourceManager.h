@@ -11,6 +11,7 @@
 #include <string_view>
 #include <type_traits>
 #include <typeindex>
+#include <utility>
 
 #include <jettison/core/Bytes.h>
 #include <jettison/resource/ResourceHandle.h>
@@ -113,7 +114,7 @@ struct ResourceOptions
 // Each Load is paired with one Release. Loading a path already loaded for the same type returns
 // the same handle and counts one more reference; the last Release destroys the value and frees
 // the slot, which makes every handle to it stale. A handle is a plain value: copying one does not
-// count a reference.
+// count a reference. An owner holds a Held (below), which pairs them for it.
 //
 // The file system and the worker outlive the manager. Work in flight when the manager goes still
 // reads its file, and its result is dropped.
@@ -322,5 +323,54 @@ class ResourceManager
 
 	// Shared so a completion can tell, through a weak pointer, that the manager has gone.
 	std::shared_ptr<State> m_pState;
+};
+
+// A counted reference held: loaded as it is made, released when it goes or is assigned over, so an
+// owner keeps no pairing of Load and Release of its own. Assigning a new one over an old loads the new
+// before the old is let go. It goes before the manager does. The plain handle stays for a key or a
+// component.
+template <typename T> class Held
+{
+  public:
+	Held() = default;
+
+	Held(ResourceManager &manager, std::string_view virtualPath)
+	    : m_pManager{&manager}, m_handle{manager.Load<T>(virtualPath)}
+	{
+	}
+
+	Held(Held &&other) noexcept
+	    : m_pManager{std::exchange(other.m_pManager, nullptr)},
+	      m_handle{std::exchange(other.m_handle, {})}
+	{
+	}
+
+	Held &operator=(Held &&other) noexcept
+	{
+		Held taken{std::move(other)};
+		std::swap(m_pManager, taken.m_pManager);
+		std::swap(m_handle, taken.m_handle);
+		return *this;
+	}
+
+	~Held()
+	{
+		if (m_pManager != nullptr)
+			m_pManager->Release(m_handle);
+	}
+
+	Held(const Held &) = delete;
+
+	Held &operator=(const Held &) = delete;
+
+	// Null when it holds none.
+	ResourceHandle<T> Handle() const
+	{
+		return m_handle;
+	}
+
+  private:
+	ResourceManager *m_pManager{nullptr};
+	ResourceHandle<T> m_handle;
 };
 } // namespace Jettison::Resource

@@ -421,8 +421,9 @@ Today render registers models, materials and colour grades, animation registers 
 parse, rigs and clips, scene registers sequences, and ui a document's images.
 
 `Load<T>(path)` returns a `ResourceHandle<T>` at once, and the value appears after a later
-`Update()`. Each `Load` is paired with one `Release`; loading a path already loaded returns the
-same handle and counts a reference. The last release frees the slot under a new generation, so old
+`Update()`. Each `Load` is paired with one `Release`, which an owner leaves to a `Held<T>`: it loads
+as it is made and releases as it goes or is assigned over, the new loaded before the old is let go.
+Loading a path already loaded returns the same handle and counts a reference. The last release frees the slot under a new generation, so old
 handles go stale rather than name the next resource
 ([handles](runtime.md#hashes-string-ids-and-handles)). A
 missing file or a throw in `decode` or `finish` fails the resource, and `ErrorOf` keeps the
