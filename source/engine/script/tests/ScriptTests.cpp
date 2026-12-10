@@ -847,6 +847,26 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Script: an answer that is no number is counted every time and logged the first ten")
+{
+	World world;
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptHost host{files};
+	host.SendCommandsTo(world.world, kScripts);
+	host.Load("events", Events());
+	const Script::Inputs game = [](std::string_view) { return 1.0; };
+	const Said said;
+	for (int call = 0; call < 25; ++call)
+		CHECK(host.Input("not-a-number", game) == 0.0);
+	CHECK(Traps(host, "events") == 25);
+	std::size_t logged = 0;
+	for (const std::string &message : said.Messages())
+		logged += message.find("answered nan") != std::string::npos ? 1 : 0;
+	CHECK(logged == 10);
+	CHECK(said.Contains("its further traps are counted and not logged"));
+}
+
+
 TEST_CASE("Script: every script the registry defines loads, and one that does not is left out")
 {
 	World world;

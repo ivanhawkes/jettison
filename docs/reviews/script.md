@@ -83,6 +83,8 @@ The current loader accepts an old module even when it will silently read the wro
 
 ### 5. [resilience] [medium] A non-finite score logs on every evaluation
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/script/src/ScriptHost.cpp:974`, `Run`'s trap accounting, and `:1404`,
   `Input`'s non-finite result path. The ten-trap rule is in `docs/scripts.md:341`.
 - **Now:** A normal scoring formula can produce NaN, for example when it divides by a candidate's zero

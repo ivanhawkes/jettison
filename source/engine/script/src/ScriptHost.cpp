@@ -563,6 +563,20 @@ HostScript *CallingScript(wasm_exec_env_t environment)
 }
 
 
+// A trap or a rejected answer: the last reason, counted, and logged for a script's first kTrapsLogged
+// alone, so a script that fails on every call costs a count and not the log.
+void RecordTrap(HostScript &script, std::string lastTrap, std::string_view message)
+{
+	script.status.lastTrap = std::move(lastTrap);
+	if (++script.status.traps <= kTrapsLogged)
+		Core::Log(Core::Severity::Error, kScript, "Script '{}': {}", script.name, message);
+	if (script.status.traps == kTrapsLogged)
+		Core::Log(
+		    Core::Severity::Error, kScript, "Script '{}': its further traps are counted and not logged",
+		    script.name);
+}
+
+
 // Traps the call with a host function's refusal, keeping the whole message for the log.
 void Refuse(wasm_exec_env_t environment, HostScript &script, std::string message)
 {
@@ -940,10 +954,10 @@ bool Run(
 	const std::string why =
 	    !script.refusal.empty() ? script.refusal : (pException ? pException : "it trapped");
 	wasm_runtime_clear_exception(instance.instance);
-	script.status.lastTrap = std::format("{}: {}", function, why);
 	if (stopped)
 	{
 		script.status.stopped = true;
+		script.status.lastTrap = std::format("{}: {}", function, why);
 		Core::Log(
 		    Core::Severity::Error, kScript,
 		    "Script '{}': {} ran past the time limit of {} ms, and the script is not called again this "
@@ -951,13 +965,8 @@ bool Run(
 		    script.name, function, limit.count());
 		return false;
 	}
-	if (++script.status.traps <= kTrapsLogged)
-		Core::Log(
-		    Core::Severity::Error, kScript, "Script '{}': {} trapped: {}", script.name, function, why);
-	if (script.status.traps == kTrapsLogged)
-		Core::Log(
-		    Core::Severity::Error, kScript, "Script '{}': its further traps are counted and not logged",
-		    script.name);
+	RecordTrap(
+	    script, std::format("{}: {}", function, why), std::format("{} trapped: {}", function, why));
 	return false;
 }
 } // namespace
@@ -1253,12 +1262,9 @@ void ScriptHost::Dispatch(const Sim::SimEvent &event)
 			const std::uint64_t offset = wasm_runtime_module_malloc(instance.instance, size, &pNative);
 			if (offset == 0)
 			{
-				++script.status.traps;
-				script.status.lastTrap =
+				const std::string trap =
 				    std::format("no room in its heap for a {} of {} bytes", type.name(), size);
-				Core::Log(
-				    Core::Severity::Error, kScript, "Script '{}': {}", script.name,
-				    script.status.lastTrap);
+				RecordTrap(script, trap, trap);
 				continue;
 			}
 			m_bindings.Write(
@@ -1336,11 +1342,9 @@ double ScriptHost::Input(std::string_view input, const Inputs &game)
 	std::memcpy(&value, cells.data(), sizeof(value));
 	if (!std::isfinite(value))
 	{
-		++script.status.traps;
-		script.status.lastTrap = std::format("{}: answered {}", answer->function, value);
-		Core::Log(
-		    Core::Severity::Error, kScript, "Script '{}': input '{}' answered {}, read as 0",
-		    script.name, input, value);
+		RecordTrap(
+		    script, std::format("{}: answered {}", answer->function, value),
+		    std::format("input '{}' answered {}, read as 0", input, value));
 		return 0.0;
 	}
 	return value;
