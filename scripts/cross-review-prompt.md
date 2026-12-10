@@ -65,6 +65,11 @@ Check for these as well as bugs, in the change and in what it touches (the devel
   miniaudio, ENet, libsodium, yaml-cpp, RmlUi, ImGui, Tracy, ...) with no compelling reason of its own; a
   library is used through its own interface (`docs/coding-standards.md`, "Dependencies").
 
+- **Errors dropped:** a returned `VkResult`, errno, `std::error_code` or failed call's result the change
+  ignores with no comment saying why its failure cannot matter (`docs/coding-standards.md`, "Errors").
+- **Vulkan outside render:** a `Vk` type or Vulkan header in a public header outside the render module
+  (`docs/coding-standards.md`, "GPU code").
+
 Each is a **major** finding: name every copy, or show the rg that finds no caller.
 
 What counts:

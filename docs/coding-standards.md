@@ -269,6 +269,8 @@ struct RotationAnimationComponent
   library parses is checked before the library reads it. What each format's loader checks is in
   [files and mods](files-and-mods.md#what-a-loader-checks).
 - No exceptions inside per-frame or per-step hot paths. Programming errors there are assertions.
+- No returned error is dropped. Every `VkResult`, errno, `std::error_code` or failed call's result
+  is checked, or a comment beside the call says why its failure cannot matter there.
 - Outcomes that are expected and recoverable, such as a lookup that can miss or a command the
   simulation refuses, return `std::optional` or a small result type naming the
   [reason](glossary.md#reason). C++20 has no `std::expected`, and no stand-in library is added
@@ -383,6 +385,8 @@ hold.
 
 ## GPU code
 
+- **Vulkan stays inside render.** No `Vk` type or Vulkan header appears in a public header outside
+  the render module, so the rest of the engine and the game never reach the device.
 - **Optional device features go through one capability table.** A path that needs a feature not
   every device has (mesh shaders, ray queries) asks the table, a setting or flag can turn it off,
   and the log says why it is off, as device choice logs a device's reasons. Its fallback is kept

@@ -28,7 +28,8 @@ What this work is, which every review shares, is in `scripts/review-context.md`:
 2. **Implementation:** what could be deleted, simpler, clearer or measurably faster; a long function or a
    tangled state that would read better another way; a hand-written thing the standard library or a
    dependency already does.
-3. **What is wrong in ordinary play:** real bugs, races, lifetimes, errors swallowed, anything that breaks
+3. **What is wrong in ordinary play:** real bugs, races, lifetimes, errors swallowed (a
+   returned error dropped with no comment saying why, `docs/coding-standards.md`, "Errors"), anything that breaks
    determinism in a simulation module, and what the module does when something it relies on fails.
 4. **Tests:** behaviour that matters and is untested, and tests that would pass with the code broken.
 5. **Documents:** where they mislead someone about how the module works.
