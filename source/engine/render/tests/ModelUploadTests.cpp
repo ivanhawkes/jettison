@@ -2,7 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <dlfcn.h>
+
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -19,6 +22,23 @@
 #include "DeviceFixture.h"
 #include "vulkan/MaterialCache.h"
 #include "vulkan/PipelineCache.h"
+
+namespace
+{
+// The command buffers begun, each a submission's: this binary's own vkBeginCommandBuffer stands in
+// front of the loader's, which it finds by RTLD_NEXT, and counts them.
+std::atomic<int> begun{0};
+} // namespace
+
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL
+vkBeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBeginInfo *pBeginInfo)
+{
+	static const auto next =
+	    reinterpret_cast<PFN_vkBeginCommandBuffer>(dlsym(RTLD_NEXT, "vkBeginCommandBuffer"));
+	++begun;
+	return next(commandBuffer, pBeginInfo);
+}
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -182,4 +202,23 @@ TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slo
 
 	cache.Destroy();
 	materials.Destroy();
+}
+
+
+TEST_CASE("Model: a model's vertex, index and stream buffers are uploaded in one submission")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::unique_ptr<Model> pModel = Triangle("one-submission");
+	const std::uint32_t before = device.context->LiveAllocations();
+	const int submissions = begun;
+	pModel->Upload(*device.context, "one-submission");
+	CHECK(begun - submissions == 1);
+	CHECK(device.context->LiveAllocations() == before + kBuffersAModel);
+	ReleaseModel(*device.context, *pModel);
+	CHECK(device.context->LiveAllocations() == before);
 }

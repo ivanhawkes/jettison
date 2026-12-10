@@ -300,15 +300,6 @@ std::unique_ptr<Model> Model::FromMeshes(
 void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 {
 	const LevelExtent &extent = m_levelExtents.at(levels - 1);
-	m_vertexBuffer = deviceContext.CreateDeviceBuffer(
-	    m_vertices.data(), VkDeviceSize{sizeof(Vertex)} * extent.vertices,
-	    VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-	    m_bufferName + "-vertex");
-	m_vertexAddress = deviceContext.GetBufferAddress(m_vertexBuffer);
-	m_vertexCount = extent.vertices;
-	m_indexBuffer = deviceContext.CreateDeviceBuffer(
-	    m_indices.data(), VkDeviceSize{sizeof(std::uint32_t)} * extent.indices,
-	    VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m_bufferName + "-index");
 	std::vector<std::byte> streams =
 	    PackStreams(m_texCoordSets, m_colorSets, extent.vertices, m_bufferName);
 	const std::uint64_t morphOffset = MorphOffset(m_texCoordSets, m_colorSets, extent.vertices);
@@ -318,9 +309,21 @@ void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 		streams.resize(morphOffset);
 		streams.insert(streams.end(), morph.begin(), morph.end());
 	}
-	m_streamBuffer = deviceContext.CreateDeviceBuffer(
-	    streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-	    m_bufferName + "-streams", kStreamTableAlignment);
+	const std::array<DeviceContext::DeviceBufferData, 3> data{{
+	    {m_vertices.data(), VkDeviceSize{sizeof(Vertex)} * extent.vertices,
+	     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	     m_bufferName + "-vertex"},
+	    {m_indices.data(), VkDeviceSize{sizeof(std::uint32_t)} * extent.indices,
+	     VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m_bufferName + "-index"},
+	    {streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	     m_bufferName + "-streams", kStreamTableAlignment},
+	}};
+	const std::vector<Buffer> made = deviceContext.CreateDeviceBuffers(data);
+	m_vertexBuffer = made[0];
+	m_indexBuffer = made[1];
+	m_streamBuffer = made[2];
+	m_vertexAddress = deviceContext.GetBufferAddress(m_vertexBuffer);
+	m_vertexCount = extent.vertices;
 	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
 	JETTISON_VERIFY(IsStreamTableAligned(m_streamAddress));
 	m_morphAddress = m_morph.targets != 0 ? m_streamAddress + morphOffset : 0;

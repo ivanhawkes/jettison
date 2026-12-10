@@ -238,6 +238,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 13. [simplify] [medium] One model stops the graphics queue for each of its level buffers
 
+**Fixed 2026-12-10.** One staging buffer and one submission for the three; the submission still waits on the queue, whose checking is finding 2's.
+
 - **Where:** `source/engine/render/src/vulkan/Model.cpp:309` (`MakeLevelBuffers`),
   `source/engine/render/src/vulkan/Memory.cpp:132` (`CreateDeviceBuffer`) and
   `source/engine/render/src/vulkan/DeviceContext.cpp:1068` (`EndSingleTimeCommands`).

@@ -299,15 +299,29 @@ class DeviceContext
 	    const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name,
 	    VkDeviceSize minAlignment = 0);
 
+	// The bytes of one of CreateDeviceBuffers' buffers, and how it is made, as CreateDeviceBuffer's.
+	struct DeviceBufferData
+	{
+		const void *data{nullptr};
+		VkDeviceSize size{0};
+		VkBufferUsageFlags usage{0};
+		std::string name;
+		VkDeviceSize minAlignment{0};
+	};
+
+	// Device-local buffers holding the bytes given, in order, filled through one staging buffer in one
+	// submission, so their uploads wait for the queue once; none is left made where any fails.
+	std::vector<Buffer> CreateDeviceBuffers(std::span<const DeviceBufferData> buffers);
+
 	// Where a buffer made with VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT is on the device, for a
 	// shader that reads it by address.
 	VkDeviceAddress GetBufferAddress(const Buffer &buffer) const;
 
-	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
-
-	// Each region copied after the work queued before it, the queue waited on, and the writes made
-	// visible to what reads the buffer after.
 	void CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions);
+
+	// Each region copied to its buffer after the work queued before it, the queue waited on, and the
+	// writes made visible to what reads the buffers after.
+	void CopyBuffers(VkBuffer srcBuffer, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies);
 
 	VkCommandBuffer BeginSingleTimeCommands();
 

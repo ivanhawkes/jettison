@@ -10,6 +10,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Jettison::Render
 {
@@ -133,26 +135,49 @@ Buffer DeviceContext::CreateDeviceBuffer(
     const void *data, VkDeviceSize size, VkBufferUsageFlags usage, const std::string &name,
     VkDeviceSize minAlignment)
 {
-	Buffer staging =
-	    CreateBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload, name + "-staging");
-	Buffer buffer{};
+	const DeviceBufferData buffer{data, size, usage, name, minAlignment};
+	return CreateDeviceBuffers(std::span{&buffer, 1}).front();
+}
+
+
+std::vector<Buffer> DeviceContext::CreateDeviceBuffers(std::span<const DeviceBufferData> buffers)
+{
+	// One after another in the staging buffer: a copy's source offset needs no alignment.
+	std::vector<std::pair<VkBuffer, VkBufferCopy>> copies;
+	VkDeviceSize total = 0;
+	for (const DeviceBufferData &buffer : buffers)
+	{
+		copies.push_back({VK_NULL_HANDLE, {total, 0, buffer.size}});
+		total += buffer.size;
+	}
+	Buffer staging = CreateBuffer(
+	    total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload, buffers.front().name + "-staging");
+	std::vector<Buffer> made;
+	made.reserve(buffers.size());
 	try
 	{
-		WriteBuffer(staging, data, size);
-		buffer = CreateBuffer(
-		    size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device, name, minAlignment);
+		for (std::size_t index = 0; index < buffers.size(); ++index)
+		{
+			const DeviceBufferData &buffer = buffers[index];
+			WriteBuffer(staging, buffer.data, buffer.size, copies[index].second.srcOffset);
+			made.push_back(CreateBuffer(
+			    buffer.size, buffer.usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
+			    buffer.name, buffer.minAlignment));
+			copies[index].first = made.back().handle;
+		}
 
-		// CopyBuffer waits for the queue, so the staging buffer is free to go when it returns.
-		CopyBuffer(staging.handle, buffer.handle, size);
+		// CopyBuffers waits for the queue, so the staging buffer is free to go when it returns.
+		CopyBuffers(staging.handle, copies);
 	}
 	catch (...)
 	{
-		DestroyBuffer(buffer);
+		for (Buffer &buffer : made)
+			DestroyBuffer(buffer);
 		DestroyBuffer(staging);
 		throw;
 	}
 	DestroyBuffer(staging);
-	return buffer;
+	return made;
 }
 
 

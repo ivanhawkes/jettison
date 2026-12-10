@@ -906,16 +906,19 @@ void DeviceContext::TransitionImageLayout(
 }
 
 
-void DeviceContext::CopyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size)
+void DeviceContext::CopyBuffer(
+    VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
 {
-	VkBufferCopy copyRegion{};
-	copyRegion.size = size;
-	CopyBuffer(srcBuffer, dstBuffer, std::span{&copyRegion, 1});
+	std::vector<std::pair<VkBuffer, VkBufferCopy>> copies;
+	copies.reserve(regions.size());
+	for (const VkBufferCopy &region : regions)
+		copies.emplace_back(dstBuffer, region);
+	CopyBuffers(srcBuffer, copies);
 }
 
 
-void DeviceContext::CopyBuffer(
-    VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
+void DeviceContext::CopyBuffers(
+    VkBuffer srcBuffer, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies)
 {
 	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
 
@@ -930,9 +933,8 @@ void DeviceContext::CopyBuffer(
 	before.memoryBarrierCount = 1;
 	before.pMemoryBarriers = &read;
 	vkCmdPipelineBarrier2(commandBuffer, &before);
-	vkCmdCopyBuffer(
-	    commandBuffer, srcBuffer, dstBuffer, static_cast<std::uint32_t>(regions.size()),
-	    regions.data());
+	for (const auto &[dstBuffer, region] : copies)
+		vkCmdCopyBuffer(commandBuffer, srcBuffer, dstBuffer, 1, &region);
 
 	// The queue's wait finishes the copy but does not make its writes visible to what reads the
 	// buffer later (a vertex fetch, an index read, a shader through its address): this barrier
