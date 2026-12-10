@@ -178,12 +178,6 @@ std::optional<Offer> ReadOffer(const ENetPacket &packet)
 }
 
 
-std::optional<std::vector<std::byte>> Open(Seal::Keys &keys, Channel channel, const ENetPacket &packet)
-{
-	return keys.Open(channel, {reinterpret_cast<const std::byte *>(packet.data), packet.dataLength});
-}
-
-
 bool SendPacket(
     ENetPeer *pPeer, Channel channel, ENetPacket *pPacket, std::initializer_list<Traffic *> traffic)
 {

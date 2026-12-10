@@ -237,8 +237,9 @@ struct Server::Impl
 			return Answer(session, *event.packet);
 
 		// The first sealed message is the hello: one that does not open was sealed to another key.
-		std::optional<std::vector<std::byte>> message =
-		    Wire::Open(*session.keys, *channel, *event.packet);
+		std::optional<std::vector<std::byte>> message = session.keys->Open(
+		    *channel,
+		    {reinterpret_cast<const std::byte *>(event.packet->data), event.packet->dataLength});
 		if (!message)
 			return Close(session, session.admitted ? Reason::BadMessage : Reason::KeyMismatch, &events);
 		// A client's messages are never packed: a Packed one, an engine kind, is closed below, so a

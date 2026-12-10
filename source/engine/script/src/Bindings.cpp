@@ -117,30 +117,6 @@ bool IsEnumerator(const entt::meta_type &type, std::uint64_t bits)
 }
 
 
-void *FieldIn(const FieldLayout &field, void *pObject)
-{
-	return Reflect::AddressOf(field.field, pObject);
-}
-
-
-const void *FieldIn(const FieldLayout &field, const void *pObject)
-{
-	return Reflect::AddressOf(field.field, const_cast<void *>(pObject));
-}
-
-
-entt::meta_sequence_container Sequence(const entt::meta_type &type, const void *pObject)
-{
-	return type.from_void(pObject).as_sequence_container();
-}
-
-
-entt::meta_sequence_container Sequence(const entt::meta_type &type, void *pObject)
-{
-	return type.from_void(pObject).as_sequence_container();
-}
-
-
 // Out-of-line bytes: what a value's strings and arrays need after its struct.
 std::uint64_t Extra(const ValueLayout &value, const void *pValue);
 
@@ -149,7 +125,7 @@ std::uint64_t ExtraOfStruct(const TypeLayout &layout, const void *pObject)
 {
 	std::uint64_t extra = 0;
 	for (const FieldLayout &field : layout.fields)
-		extra += Extra(field.value, FieldIn(field, pObject));
+		extra += Extra(field.value, Reflect::AddressOf(field.field, pObject));
 	return extra;
 }
 
@@ -162,7 +138,8 @@ std::uint64_t Extra(const ValueLayout &value, const void *pValue)
 		case ValueKind::Struct: return ExtraOfStruct(*value.pStruct, pValue);
 		case ValueKind::Array:
 		{
-			entt::meta_sequence_container elements = Sequence(value.type, pValue);
+			entt::meta_sequence_container elements =
+			    value.type.from_void(pValue).as_sequence_container();
 
 			// The elements' block at its alignment, then what each element points at.
 			std::uint64_t extra =
@@ -188,7 +165,7 @@ class Writer
 	void Struct(const TypeLayout &layout, const void *pObject, std::uint32_t at)
 	{
 		for (const FieldLayout &field : layout.fields)
-			Value(field.value, FieldIn(field, pObject), at + field.offset, field.name);
+			Value(field.value, Reflect::AddressOf(field.field, pObject), at + field.offset, field.name);
 	}
 
   private:
@@ -232,7 +209,8 @@ class Writer
 			case ValueKind::Struct: Struct(*value.pStruct, pValue, at); return;
 			case ValueKind::Array:
 			{
-				entt::meta_sequence_container elements = Sequence(value.type, pValue);
+				entt::meta_sequence_container elements =
+				    value.type.from_void(pValue).as_sequence_container();
 				const std::uint32_t count = Count32(elements.size(), path);
 				const std::uint32_t data =
 				    Take(std::uint64_t{count} * value.element->size, value.element->align);
@@ -268,7 +246,7 @@ class Reader
 	{
 		for (const FieldLayout &field : layout.fields)
 			Value(
-			    field.value, at + field.offset, FieldIn(field, pObject),
+			    field.value, at + field.offset, Reflect::AddressOf(field.field, pObject),
 			    std::format("{}.{}", path, field.name));
 	}
 
@@ -314,7 +292,8 @@ class Reader
 				// Checked whole before anything is added, so a wild count allocates nothing.
 				Extent(m_memory, data, count, value.element->size, path);
 				Spend(std::uint64_t{count} * std::max(value.element->size, 1U), path);
-				entt::meta_sequence_container elements = Sequence(value.type, pValue);
+				entt::meta_sequence_container elements =
+				    value.type.from_void(pValue).as_sequence_container();
 				elements.clear();
 				const entt::meta_type type = elements.value_type();
 				for (std::uint32_t index = 0; index < count; ++index)

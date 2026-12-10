@@ -122,7 +122,7 @@ class Writer
 		for (const entt::meta_data &field : Reflect::Fields(value.type(), Attribute::Saved))
 		{
 			const auto scope = m_path.Field(field.name());
-			const void *address = Reflect::AddressOf(field, const_cast<void *>(object));
+			const void *address = Reflect::AddressOf(field, object);
 			const entt::meta_any member = field.type().from_void(address);
 			const Shape shape = Detail::ShapeOf(member.type(), m_path);
 			if (shape.kind == Kind::Optional && !shape.optional->hasValue(member))

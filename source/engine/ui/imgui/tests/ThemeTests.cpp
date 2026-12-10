@@ -61,15 +61,15 @@ TEST_CASE("Theme: every palette colours every role, and the palette is what is a
 	{
 		for (std::size_t token = 0; token < kTokenCount; ++token)
 		{
-			const Rgba colour = PaletteColour(palette, Token(token), 0.75f);
-			CHECK(colour.a == doctest::Approx(0.75f));
-			for (const float channel : {colour.r, colour.g, colour.b})
+			const ImVec4 colour = PaletteColour(palette, Token(token), 0.75f);
+			CHECK(colour.w == doctest::Approx(0.75f));
+			for (const float channel : {colour.x, colour.y, colour.z})
 			{
 				CHECK(std::isfinite(channel));
 				CHECK(channel >= 0.0f);
 				CHECK(channel <= 1.0f);
 			}
-			CHECK(Math::UnitToByte(colour.r) == ByteOf(palette, Token(token), 0));
+			CHECK(Math::UnitToByte(colour.x) == ByteOf(palette, Token(token), 0));
 		}
 
 		// A role is not a copy of its neighbour's colour by accident: the panels are distinguishable.
@@ -83,25 +83,25 @@ TEST_CASE("Theme: every palette colours every role, and the palette is what is a
 	// table is read by index, so an entry out of step with the enum shows up as a control drawn in
 	// the wrong colour, and these are the ones that would be missed.
 	CHECK(
-	    PaletteColour(Palette::Mocha, Token::Background, 1.0f).r ==
+	    PaletteColour(Palette::Mocha, Token::Background, 1.0f).x ==
 	    doctest::Approx(0x1e / 255.0f)); // #1e1e2e base
 	CHECK(
-	    PaletteColour(Palette::Mocha, Token::Foreground, 1.0f).g ==
+	    PaletteColour(Palette::Mocha, Token::Foreground, 1.0f).y ==
 	    doctest::Approx(0xd6 / 255.0f)); // #cdd6f4 text
 	CHECK(
-	    PaletteColour(Palette::Mocha, Token::Primary, 1.0f).b ==
+	    PaletteColour(Palette::Mocha, Token::Primary, 1.0f).z ==
 	    doctest::Approx(0xfa / 255.0f)); // #89b4fa blue
 	CHECK(
-	    PaletteColour(Palette::Mocha, Token::OnPrimary, 1.0f).b ==
+	    PaletteColour(Palette::Mocha, Token::OnPrimary, 1.0f).z ==
 	    doctest::Approx(0x1b / 255.0f)); // #11111b crust, what sits on the blue
 	CHECK(
-	    PaletteColour(Palette::Mocha, Token::Focus, 1.0f).b ==
+	    PaletteColour(Palette::Mocha, Token::Focus, 1.0f).z ==
 	    doctest::Approx(0xfe / 255.0f)); // #b4befe lavender
 	CHECK(
-	    PaletteColour(Palette::Mocha, Token::Danger, 1.0f).r ==
+	    PaletteColour(Palette::Mocha, Token::Danger, 1.0f).x ==
 	    doctest::Approx(0xf3 / 255.0f)); // #f38ba8 red
 	CHECK(
-	    PaletteColour(Palette::Latte, Token::OnPrimary, 1.0f).r ==
+	    PaletteColour(Palette::Latte, Token::OnPrimary, 1.0f).x ==
 	    doctest::Approx(0xef / 255.0f)); // #eff1f5 base, the light variety writes pale on dark
 	CHECK(PaletteName(Palette::Mocha) == "mocha");
 	CHECK(PaletteVariants()[0] == Palette::Mocha); // the darkest first, one press to the next step
@@ -123,8 +123,8 @@ TEST_CASE("Theme: the palette goes to ImGui as written, and every hex lands on t
 	int channels = 0;
 	const auto packed = [](Palette palette, Token token)
 	{
-		const Rgba colour = PaletteColour(palette, token, 1.0f);
-		const ImU32 vertex = ImGui::ColorConvertFloat4ToU32({colour.r, colour.g, colour.b, 1.0f});
+		const ImVec4 colour = PaletteColour(palette, token, 1.0f);
+		const ImU32 vertex = ImGui::ColorConvertFloat4ToU32({colour.x, colour.y, colour.z, 1.0f});
 		return std::array<std::uint8_t, 3>{
 		    static_cast<std::uint8_t>(vertex & 0xff), static_cast<std::uint8_t>((vertex >> 8) & 0xff),
 		    static_cast<std::uint8_t>((vertex >> 16) & 0xff)};
@@ -331,7 +331,7 @@ TEST_CASE("Theme: a console line has a colour for every kind and every severity"
 		ThemeSettings settings;
 		settings.palette = Palette::Frappe;
 		ApplyTheme(settings);
-		CHECK(ColourOf(Token::Danger).r == doctest::Approx(0xe7 / 255.0f));
+		CHECK(ColourOf(Token::Danger).x == doctest::Approx(0xe7 / 255.0f));
 	}
 }
 

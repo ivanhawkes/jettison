@@ -232,8 +232,9 @@ struct Client::Impl
 			return;
 		if (!keys)
 			return Answer(*event.packet, events);
-		const std::optional<std::vector<std::byte>> message =
-		    Wire::Open(*keys, *channel, *event.packet);
+		const std::optional<std::vector<std::byte>> message = keys->Open(
+		    *channel,
+		    {reinterpret_cast<const std::byte *>(event.packet->data), event.packet->dataLength});
 
 		// The welcome is the first sealed message, and only the pinned key's holder can seal it.
 		if (!message && state == State::Connecting)

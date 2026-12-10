@@ -103,8 +103,6 @@ struct Offer
 // Nullopt for a packet that is not an offer.
 std::optional<Offer> ReadOffer(const ENetPacket &packet);
 
-// The packet's bytes opened, or nullopt (Seal::Keys::Open).
-std::optional<std::vector<std::byte>> Open(Seal::Keys &keys, Channel channel, const ENetPacket &packet);
 
 // Sends the packet, destroying it if the peer will not take it (false then), and adds it to each
 // traffic's sent once taken.

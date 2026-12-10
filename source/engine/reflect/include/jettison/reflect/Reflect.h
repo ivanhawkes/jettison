@@ -127,6 +127,11 @@ struct FieldAddress
 // is null, or a field not registered through TypeBuilder::Field.
 void *AddressOf(const entt::meta_data &field, void *object);
 
+inline const void *AddressOf(const entt::meta_data &field, const void *object)
+{
+	return AddressOf(field, const_cast<void *>(object));
+}
+
 namespace Detail
 {
 template <typename T, auto Member> void *MemberAddress(void *object)

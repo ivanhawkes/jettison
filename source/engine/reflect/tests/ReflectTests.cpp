@@ -173,7 +173,9 @@ TEST_CASE("Reflect: a field's address is found in the object, so a reader can wa
 	CHECK(AddressOf(FindField(type, "length"), &berth) == &berth.length);
 	*static_cast<int *>(AddressOf(FindField(type, "number"), &berth)) = 9;
 	CHECK(berth.number == 9);
-	CHECK(AddressOf(FindField(type, "number"), nullptr) == nullptr);
+	const Berth &viewed = berth;
+	CHECK(AddressOf(FindField(type, "length"), &viewed) == &berth.length);
+	CHECK(AddressOf(FindField(type, "number"), static_cast<void *>(nullptr)) == nullptr);
 	CHECK(AddressOf(entt::meta_data{}, &berth) == nullptr);
 }
 

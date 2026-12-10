@@ -51,21 +51,15 @@ class FontScope
 };
 
 
-ImVec4 ToImVec4(Rgba colour)
-{
-	return {colour.r, colour.g, colour.b, colour.a};
-}
-
-
 ImVec4 LineColour(const ConsoleLine &line)
 {
-	return ToImVec4(ColourOf(LineToken(line)));
+	return ColourOf(LineToken(line));
 }
 
 
 ImVec4 CategoryColour()
 {
-	return ToImVec4(ColourOf(Token::Accent));
+	return ColourOf(Token::Accent);
 }
 
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <imgui.h>
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -52,21 +54,12 @@ enum class Palette : std::uint8_t
 
 inline constexpr std::size_t kTokenCount = static_cast<std::size_t>(Token::Count);
 
-// One of the palette's colours as the palette publishes it, and as an alpha'd colour. Plain
-// numbers, so no header of the dev tools has to name ImGui (Views.h is the model).
+// One of the palette's colours as the palette publishes it.
 struct Rgb
 {
 	std::uint8_t r{0};
 	std::uint8_t g{0};
 	std::uint8_t b{0};
-};
-
-struct Rgba
-{
-	float r{0.0f};
-	float g{0.0f};
-	float b{0.0f};
-	float a{1.0f};
 };
 
 // What the theme is set to. The console binds these as `dev.*` variables and the dev tools' own
@@ -105,7 +98,7 @@ std::span<const Palette> PaletteVariants();
 // built from it as it is: ImGui packs a vertex colour into 8-bit bytes, which then hold the
 // palette's own, and the UI's fragment stage decodes them where the attachment encodes sRGB itself
 // (render/src/vulkan/imgui/ImGuiRenderer.cpp), so a hex lands on the frame as written.
-Rgba PaletteColour(Palette palette, Token token, float alpha);
+ImVec4 PaletteColour(Palette palette, Token token, float alpha);
 
 // The style: colours, spacing, rounding, sizes. It is applied over ImGui's dark style, and names
 // every colour role a window of the dev tools can show, which ThemeTests checks, so no part of a
@@ -131,5 +124,5 @@ Token LineToken(const ConsoleLine &line);
 
 // A role in the palette the last ApplyTheme applied: what a view draws with, so the console's lines
 // and the style cannot drift apart.
-Rgba ColourOf(Token token, float alpha = 1.0f);
+ImVec4 ColourOf(Token token, float alpha = 1.0f);
 } // namespace Jettison::DevTools

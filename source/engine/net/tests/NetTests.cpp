@@ -888,8 +888,9 @@ TEST_CASE("a hello recorded on one connection does not open on another")
 		}
 		else if (event.peer == pFirst && pSecond == nullptr)
 		{
-			const std::optional<std::vector<std::byte>> welcome =
-			    Wire::Open(*keys, Channel::Reliable, *event.packet);
+			const std::optional<std::vector<std::byte>> welcome = keys->Open(
+			    Channel::Reliable,
+			    {reinterpret_cast<const std::byte *>(event.packet->data), event.packet->dataLength});
 			welcomed = welcome && Wire::ReadMessage(*welcome)->kind ==
 			                          static_cast<MessageKind>(Wire::EngineKind::Welcome);
 			pSecond = enet_host_connect(pHost, &address, 2, 0);

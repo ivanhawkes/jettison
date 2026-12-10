@@ -219,13 +219,13 @@ bool StyleIsApplied(const ThemeSettings &settings)
 {
 	const ImGuiStyle &style = ImGui::GetStyle();
 	const float scale = ScaleFor(settings);
-	const Rgba ground = PaletteColour(settings.palette, Token::Background, kPanelAlpha);
+	const ImVec4 ground = PaletteColour(settings.palette, Token::Background, kPanelAlpha);
 
 	// The same expressions ApplyTheme writes, so the comparison is exact; a fresh context fails it,
 	// measured, at padding 8 against 12 and a colour of its own against the palette's.
 	return style.WindowPadding.x == kPanelPadding * scale && style.WindowRounding == kRound * scale &&
-	       style.Colors[ImGuiCol_WindowBg].x == ground.r &&
-	       style.Colors[ImGuiCol_WindowBg].w == ground.a;
+	       style.Colors[ImGuiCol_WindowBg].x == ground.x &&
+	       style.Colors[ImGuiCol_WindowBg].w == ground.w;
 }
 } // namespace
 
@@ -268,7 +268,7 @@ std::span<const Palette> PaletteVariants()
 }
 
 
-Rgba PaletteColour(Palette palette, Token token, float alpha)
+ImVec4 PaletteColour(Palette palette, Token token, float alpha)
 {
 	const Rgb &rgb = Tokens(palette)[static_cast<std::size_t>(token)];
 	const auto encoded = [](std::uint8_t byte) { return static_cast<float>(byte) / 255.0f; };
@@ -298,7 +298,7 @@ Token LineToken(const ConsoleLine &line)
 }
 
 
-Rgba ColourOf(Token token, float alpha)
+ImVec4 ColourOf(Token token, float alpha)
 {
 	return PaletteColour(GetApplied().settings.palette, token, alpha);
 }
@@ -312,10 +312,7 @@ void ApplyTheme(const ThemeSettings &settings)
 	const float scale = ScaleFor(settings);
 
 	const auto set = [palette, &style](ImGuiCol colour, Token token, float alpha = 1.0f)
-	{
-		const Rgba rgba = PaletteColour(palette, token, alpha);
-		style.Colors[colour] = {rgba.r, rgba.g, rgba.b, rgba.a};
-	};
+	{ style.Colors[colour] = PaletteColour(palette, token, alpha); };
 
 	style.FontSizeBase = kFont * scale;
 	style.FontScaleMain = 1.0f;
