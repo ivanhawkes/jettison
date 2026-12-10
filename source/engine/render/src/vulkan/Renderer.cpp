@@ -3070,7 +3070,8 @@ std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 
 std::size_t Renderer::ReloadChangedPrograms()
 {
-	return m_pPipelines->ReloadChanged() + m_pMaterials->ReloadChangedPrograms();
+	const std::vector<std::string> rebuilt = m_pPipelines->ReloadChanged();
+	return rebuilt.size() + m_pMaterials->ReloadChangedPrograms(rebuilt);
 }
 
 

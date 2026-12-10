@@ -516,8 +516,10 @@ is given once it has settled, and `MaterialCache` replaces the program's definit
 pipelines where they are, so every named material and model material that draws with it resolves
 again on its next use (`MaterialCache::ReloadChangedPrograms`). A descriptor that is refused leaves
 the program as it was, logged once, naming the file; a material the new one cannot draw, a parameter
-gone or out of the new range, falls back as a material that fails to load does, logged once. The dev
-tools' own shader (`imgui.frag`) is not read again.
+gone or out of the new range, falls back as a material that fails to load does, logged once. A
+material that failed on a stage or a descriptor resolves again once the program is rebuilt from its
+stages or its descriptor changes, even where no pipeline or program of it had been made, so a repaired
+shader draws without the material changing. The dev tools' own shader (`imgui.frag`) is not read again.
 
 `MaterialCache` loads materials and their textures through the resource manager, and takes a
 texture's new element into the material's block when it reloads. A material that cannot be drawn (its program missing,

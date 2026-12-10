@@ -18,6 +18,8 @@
 #include <jettison/scene/Components.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <jettison/test/Scratch.h>
+
 #include "DeviceFixture.h"
 #include "vulkan/ModelCache.h"
 #include "vulkan/PipelineCache.h"
@@ -1116,6 +1118,91 @@ TEST_CASE("MaterialCache: a program's descriptor is read again, and its material
 	CHECK_NOTHROW(materials.Destroy());
 	pipelines.Destroy();
 	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("MaterialCache: a material whose program could not be made resolves once it is repaired")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const Jettison::Test::Scratch scratch{"program-repair"};
+	const std::filesystem::path root = scratch.Directory();
+	WriteProbe(root);
+	const std::filesystem::path shaders = root / "shaders";
+
+	// Two programs of the probe's stages, each with a material: the first without its fragment stage,
+	// the second with its descriptor refused.
+	const auto program = [&](const std::string &name, const std::string &descriptor)
+	{
+		WriteText(shaders / (name + ".program.yaml"), descriptor);
+		for (const char *stage : {"vert", "frag"})
+			std::filesystem::copy_file(
+			    shaders / (std::string{"mesh."} + stage + ".spv"),
+			    shaders / (name + "." + stage + ".spv"));
+		WriteText(
+		    root / ("materials/" + name + ".material.yaml"), "version: 1\nprogram: " + name + "\n");
+		return "materials/" + name + ".material.yaml";
+	};
+	const std::string first = program("first", kProgram);
+	const std::string second = program("second", "parameters: [");
+	const std::filesystem::path fragment = shaders / "first.frag.spv";
+	std::filesystem::rename(fragment, root / "kept.frag.spv");
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	const Model model;
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	const auto drawn = [&](const std::string &material)
+	{
+		for (int attempt = 0; attempt < 100; ++attempt)
+		{
+			materials.BeginFrame(++frame, parameters);
+			manager.Update();
+			if (materials.Prefetch(material))
+				break;
+		}
+		return materials.Resolve(material, model, 0.0, parameters, 0.0) != nullptr;
+	};
+
+	// The renderer's reload, polled until a change has settled.
+	const auto reload = [&]
+	{
+		std::size_t reloaded = 0;
+		for (int poll = 0; poll < 3 && reloaded == 0; ++poll)
+		{
+			const std::vector<std::string> rebuilt = pipelines.ReloadChanged();
+			reloaded = rebuilt.size() + materials.ReloadChangedPrograms(rebuilt);
+		}
+		return reloaded;
+	};
+	CHECK_FALSE(drawn(first));
+	CHECK_FALSE(drawn(second));
+
+	// The stage put back, which no pipeline was built from, and the descriptor corrected, which no
+	// program was made from: each material is drawn, with neither material changed.
+	std::filesystem::rename(root / "kept.frag.spv", fragment);
+	CHECK(reload() > 0);
+	CHECK(drawn(first));
+	WriteText(shaders / "second.program.yaml", kProgram);
+	CHECK(reload() > 0);
+	CHECK(drawn(second));
+
+	CHECK_NOTHROW(materials.Destroy());
+	pipelines.Destroy();
 }
 
 

@@ -274,6 +274,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 15. [bug] [medium] A repaired shader can leave its material stuck on fallback
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/MaterialCache.cpp:495` (`ReloadChangedPrograms`) and
   `:650` (`Refresh`), and `source/engine/render/src/vulkan/PipelineCache.cpp:47` (`ReloadChanged`).
 - **Now:** Resolving a material while its program is missing a stage marks the material failed.

@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -301,9 +302,11 @@ class MaterialCache
 	// the models' own, which take the default program's as it is each frame. A descriptor that is
 	// refused leaves the program as it was, logged once, naming the file, and is tried again when it
 	// changes again. Nothing a frame in flight reads is destroyed: the pipelines are the pipeline
-	// cache's, and the textures a material lets go of wait in the retired queue. Between frames only,
-	// before BeginFrame.
-	std::size_t ReloadChangedPrograms();
+	// cache's, and the textures a material lets go of wait in the retired queue. The programs the
+	// pipeline cache built again (PipelineCache::ReloadChanged), and a descriptor no program could be
+	// made from that changed, resolve the materials again too, so one that failed on a stage or a
+	// descriptor since repaired is drawn. Between frames only, before BeginFrame.
+	std::size_t ReloadChangedPrograms(std::span<const std::string> rebuilt = {});
 
 	// Releases every named material this frame did not resolve: after a scene reload, the ones the
 	// new scene does not draw. What they bound waits out the frames in flight.

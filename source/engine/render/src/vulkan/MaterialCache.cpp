@@ -488,15 +488,26 @@ std::optional<std::string> MaterialCache::UnpairedCoverage(
 }
 
 
-std::size_t MaterialCache::ReloadChangedPrograms()
+std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> rebuilt)
 {
+	// A program built again from its stages, or one whose descriptor changed when none could be made
+	// from it, is a change a material that failed on it may now resolve with: every material resolves
+	// again, as for a descriptor read again.
 	std::size_t reloaded = 0;
+	if (!rebuilt.empty())
+		++m_programsRevision;
 	for (const auto &[name, path] : m_descriptors.TakeChanged())
 	{
-		// Only a program asked for is recorded, but Destroy forgets them while the records stay.
 		const auto found = m_programs.find(name);
 		if (found == m_programs.end())
+		{
+			++m_programsRevision;
+			++reloaded;
+			Core::Log(
+			    Core::Severity::Info, kRender,
+			    "'{}' changed, and program '{}' is made again where it is next used", path, name);
 			continue;
+		}
 		try
 		{
 			found->second = MakeProgram(name);

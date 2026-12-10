@@ -39,11 +39,11 @@ PipelineRef PipelineCache::GetCompute(const std::string &program, VkPipelineLayo
 }
 
 
-std::size_t PipelineCache::ReloadChanged()
+std::vector<std::string> PipelineCache::ReloadChanged()
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	std::vector<VkPipeline> replaced;
-	std::size_t reloaded = 0;
+	std::vector<std::string> reloaded;
 	for (const auto &[program, path] : m_files.TakeChanged())
 	{
 		// Every pipeline of the program built before any is replaced, so one that fails leaves the
@@ -75,7 +75,7 @@ std::size_t PipelineCache::ReloadChanged()
 			replaced.push_back(*pSlot);
 			*pSlot = pipeline;
 		}
-		++reloaded;
+		reloaded.push_back(program);
 		Core::Log(
 		    Core::Severity::Info, kRender,
 		    "'{}' changed, and program '{}' was built again: {} pipelines", path, program,

@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "vulkan/ProgramFiles.h"
 
@@ -182,12 +183,12 @@ class PipelineCache
 		return m_files.Has(program, ShaderStage::Mesh);
 	}
 
-	// Builds again every pipeline of each program whose SPIR-V changed on the disk, and returns how
-	// many programs were. A program's pipelines are replaced together once all of them build, and
-	// the old ones destroyed after the device is idle; one that does not build keeps those it had,
-	// logged once, naming the file, and is tried again when a file of it changes again. Between
-	// frames only: no command buffer may be being recorded.
-	std::size_t ReloadChanged();
+	// Builds again every pipeline of each program whose SPIR-V changed on the disk, and returns the
+	// programs that were, a program with no pipeline built yet among them. A program's pipelines are
+	// replaced together once all of them build, and the old ones destroyed after the device is idle;
+	// one that does not build keeps those it had, logged once, naming the file, and is tried again when
+	// a file of it changes again. Between frames only: no command buffer may be being recorded.
+	std::vector<std::string> ReloadChanged();
 
 	std::size_t Size() const
 	{
