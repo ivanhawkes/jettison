@@ -321,6 +321,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 18. [speed] [medium] Sorting morph deltas nearly doubles Betty's model decode time
 
+**Fixed 2026-12-10.** The order is unchanged, so no test fails first; the face shape case (`DeformTests.cpp`), sparse and dense targets against the file's deltas on a device, holds it.
+
 - **Where:** `source/engine/render/src/vulkan/ModelGltf.cpp:161` and `:202` (`ReadTargets`), called
   at `:491` by `ReadGltf` on the I/O worker (`source/engine/render/src/vulkan/ModelCache.cpp:65`).
 - **Now:** Deltas are gathered in target order and then stable-sorted by vertex to build one run per

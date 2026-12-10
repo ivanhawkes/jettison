@@ -165,7 +165,10 @@ void ReadTargets(
 	constexpr std::array<std::string_view, 3> kMorphed{"POSITION", "NORMAL", "TANGENT"};
 	constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
 
-	// Gathered target by target, so a stable sort by vertex leaves each vertex's in target order.
+	// Gathered target by target, then placed by vertex in gathering order, so each vertex's stay in
+	// target order: a count and a scatter, as the vertices are a dense range already known, where a
+	// stable sort took most of a large face's decode (Betty's: 800 ms, and 421 ms so, measured
+	// by the render review, 2026-12-09).
 	std::vector<std::pair<std::uint32_t, MorphDelta>> moved;
 	std::vector<std::uint32_t> slot(vertexCount, kNone);
 	for (std::size_t target = 0; target < primitive.targets.size(); ++target)
@@ -199,16 +202,24 @@ void ReadTargets(
 		for (std::size_t at = first; at < moved.size(); ++at)
 			slot[moved[at].first] = kNone;
 	}
-	std::ranges::stable_sort(moved, {}, &std::pair<std::uint32_t, MorphDelta>::first);
 	if (morph.first.empty())
 		morph.first.push_back(0);
-	std::size_t at = 0;
-	for (std::size_t vertex = 0; vertex < vertexCount; ++vertex)
+
+	// slot is each vertex's count, then where its next delta goes.
+	std::ranges::fill(slot, 0);
+	for (const auto &[vertex, delta] : moved)
+		++slot[vertex];
+	auto next = static_cast<std::uint32_t>(morph.deltas.size());
+	for (std::uint32_t &at : slot)
 	{
-		for (; at < moved.size() && moved[at].first == vertex; ++at)
-			morph.deltas.push_back(moved[at].second);
-		morph.first.push_back(static_cast<std::uint32_t>(morph.deltas.size()));
+		const std::uint32_t count = at;
+		at = next;
+		next += count;
+		morph.first.push_back(next);
 	}
+	morph.deltas.resize(next);
+	for (const auto &[vertex, delta] : moved)
+		morph.deltas[slot[vertex]++] = delta;
 }
 
 
