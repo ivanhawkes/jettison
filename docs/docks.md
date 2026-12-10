@@ -94,7 +94,7 @@ already be defined in physics ([frame models](physics.md#frame-models-rails-and-
 
 ### Asking for a berth and giving it up
 
-Two commands drive the docks. Each carries its sender, a [controller](glossary.md#controller): a
+Three commands drive the docks. Each carries its sender, a [controller](glossary.md#controller): a
 player, the AI, or no one in particular (the game's own rules). A vehicle with a
 `Sim::ControlledBy` takes them only from its controller or from no one in particular
 (`Sim::MayCommand`).
@@ -103,6 +103,7 @@ player, the AI, or no one in particular (the game's own rules). A vehicle with a
 | --- | --- | --- |
 | `Dock::RequestBerth` | `sender`, `vehicle`, `platform`, `fly` (default true), `feature` | Gives the vehicle the best free berth it fits, or a place at the back of the platform's queue. With `fly`, the docks fly it in. |
 | `Dock::ReleaseBerth` | `sender`, `vehicle`, `fly` (default true) | Gives up a place in the queue or a reservation, which frees the berth for the next vehicle. A docked vehicle is let go and lifted; it gives the berth up once clear. |
+| `Dock::FlyApproach` | `sender`, `vehicle`, `fly` (default true) | Sets whether the docks fly a vehicle that has a place, a reservation or a berth to leave, which the two above set only as they are made, and a vehicle holding a place cannot ask again. [Below](#handing-the-helm-over-and-back). |
 
 A request is refused when:
 
@@ -115,7 +116,9 @@ A request is refused when:
 - no berth on the platform fits it, or none that fits offers the feature asked for.
 
 A release is refused for a vehicle with nothing to give up, a sender that does not control it, or a
-vehicle already leaving.
+vehicle already leaving. A `FlyApproach` is refused, with `reason.dock.holds_nothing` or
+`reason.dock.not_controller`, for a vehicle with no business with a platform or a sender that does not
+control it.
 
 The docks answer with [events](glossary.md#event), each naming the vehicle and the platform:
 
@@ -140,6 +143,24 @@ berth than it has been (`Dock::kProgress`), its lapse is put off by the layout's
 (`Time::StepRounding::Up`, a millionth of a step forgiven). A vehicle that
 comes no nearer for that long, stuck or circling, loses the berth to the next in the queue. The queue is served from the front as berths come free, each vehicle given the best free
 berth it fits, so a small vehicle behind a large one can take a berth the large one does not fit.
+
+### Handing the helm over and back
+
+`Dock::FlyApproach` is for a player who takes the helm of a ship the docks are flying in, and
+leaves it. It sets `Dock::Docking::fly` for a vehicle whatever its stage, and raises nothing but a
+`BerthRefused` when refused: the flag is in the vehicle's `Docking`, which [snapshots](#saves-and-snapshots)
+show. Setting what it already is changes nothing.
+
+- **To its pilot** (`fly` false): the destination by its berth that the docks set is removed and the
+  controls left neutral, and the docks no longer act on it. It keeps its berth, stage and reservation
+  and is clamped when in reach, as one with `fly` false from the first. Leaving, it is lifted by its
+  thrusters from the next step. A destination of the game's or the pilot's is left alone.
+- **Back to the docks** (`fly` true): flown on from where it is, at once: round the sphere to the
+  corridor's mouth if inbound, down onto the berth if descending, out if leaving, any destination of
+  the game's or the pilot's replaced. Queued, it is flown in when it is given a berth. A departure's
+  stall is counted afresh from the hand-over, as what it leaves to changes with it.
+
+A docked vehicle takes the flag for its release, which sets it again.
 
 ### Dock control a game decides
 
@@ -460,6 +481,7 @@ not free or a vehicle that does not fit it. From `PadTests.cpp`:
 yard.docks.Park(yard.world, yard.Waiting("hauler"), yard.BerthNumbered(yard.platform, 1));
 ```
 
+`Dock::FlyApproach{sender, vehicle, false}` hands a ship on its way in to its pilot, and `true` hands it back.
 Manifest docks every ship through these commands, in its travel module
 (`source/game/travel/src/Travel.cpp` in the Manifest repository).
 

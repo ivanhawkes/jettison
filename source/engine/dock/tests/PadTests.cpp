@@ -516,6 +516,46 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Docks: who flies a ship is set while it waits, and refused for a ship that is not its sender's")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity first = yard.Waiting("destroyer");
+	const entt::entity second = yard.Waiting("destroyer");
+	const entt::entity idle = yard.Waiting("skiff");
+	const Sim::Controller one{Sim::ControllerKind::Player, 1};
+	const Sim::Controller two{Sim::ControllerKind::Player, 2};
+	registry.emplace<Sim::ControlledBy>(second, one);
+	yard.Ask(first);
+	yard.Ask(second, one);
+	yard.Step();
+	REQUIRE(registry.get<Dock::Docking>(second).stage == Dock::Stage::Queued);
+	yard.events.clear();
+
+	yard.world.Commands().Push(Dock::FlyApproach{two, second, true});
+	yard.world.Commands().Push(Dock::FlyApproach{{}, idle, true});
+	yard.world.Commands().Push(Dock::FlyApproach{{}, entt::null, true});
+	yard.world.Commands().Push(Dock::FlyApproach{one, second, true});
+	yard.world.Commands().Push(Dock::FlyApproach{one, second, true});
+	yard.Step();
+	CHECK(
+	    yard.Refusals() == std::vector<std::string>{
+	                           "reason.dock.not_controller()", "reason.dock.holds_nothing()",
+	                           "reason.dock.holds_nothing()"});
+	REQUIRE(registry.get<Dock::Docking>(second).fly);
+	CHECK(registry.get<Dock::Docking>(second).stage == Dock::Stage::Queued);
+	CHECK_FALSE(registry.get<Dock::Docking>(first).fly);
+
+	// Given the berth when the one ahead gives it up, it is flown in.
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, first});
+	yard.Step();
+	REQUIRE(yard.NumberOf(second) == 3);
+	REQUIRE(registry.all_of<Ai::Destination>(second));
+	CHECK(registry.get<Ai::Destination>(second).entity == yard.BerthNumbered(yard.platform, 3));
+}
+
+
 TEST_CASE("Docks: a pad clamps only the ship it was given to")
 {
 	Yard yard;

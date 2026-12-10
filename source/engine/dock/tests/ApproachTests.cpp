@@ -612,6 +612,131 @@ TEST_CASE("Docks: a ship moving with its pad on a turning station is clamped the
 }
 
 
+TEST_CASE(
+    "Docks: a ship handed to its pilot over the pad is no longer flown, and is clamped when landed by "
+    "hand")
+{
+	Approach approach{DockTests::kWheel};
+	entt::registry &registry = approach.world.Registry();
+	REQUIRE(approach.RunUntil(Dock::Stage::Descending, 300.0));
+	REQUIRE(registry.all_of<Ai::Destination>(approach.vehicle));
+	approach.world.Commands().Push(Dock::FlyApproach{{}, approach.vehicle, false});
+	approach.Step();
+
+	// What the docks set is gone and the controls neutral, and the berth is still its own.
+	REQUIRE(approach.Docking());
+	CHECK_FALSE(approach.Docking()->fly);
+	CHECK(approach.Docking()->stage == Dock::Stage::Descending);
+	CHECK_FALSE(registry.all_of<Ai::Destination>(approach.vehicle));
+	CHECK(registry.get<Physics::FlightControls>(approach.vehicle) == Physics::FlightControls{});
+	approach.Run(1.0);
+	CHECK_FALSE(registry.all_of<Ai::Destination>(approach.vehicle));
+	CHECK(registry.get<Physics::FlightControls>(approach.vehicle) == Physics::FlightControls{});
+	CHECK(approach.Events<Dock::BerthRefused>().empty());
+	CHECK(
+	    approach.BerthOf(approach.BerthNumbered(approach.platform, 1)).state ==
+	    Dock::BerthState::Reserved);
+
+	// Set down a hand's breadth over the berth, moving as the place it would rest at does: clamped.
+	const Sim::Transform &berth =
+	    registry.get<Sim::Transform>(approach.BerthNumbered(approach.platform, 1));
+	const glm::dvec3 over =
+	    berth.position + berth.orientation * glm::dvec3{0.0, kShuttleHeight * 0.5 + 0.25, 0.0};
+	registry.replace<Sim::Transform>(approach.vehicle, Sim::Transform{over, berth.orientation});
+	const glm::dvec3 across = glm::cross(glm::dvec3{0.0, DockTests::kWheelSpin, 0.0}, over);
+	registry.replace<Physics::Velocity>(approach.vehicle, Physics::Velocity{glm::vec3{across}, {}});
+	approach.Step();
+	CHECK(approach.Events<Dock::Landed>().size() == 1);
+	CHECK(approach.Docking()->stage == Dock::Stage::Docked);
+	CHECK(registry.get<Physics::Body>(approach.vehicle).kind == Physics::BodyKind::Kinematic);
+}
+
+
+TEST_CASE("Docks: a ship handed to its pilot and back on its way in is flown on from where it is")
+{
+	for (const auto [seconds, expected] :
+	     {std::pair{20.0, Dock::Stage::Inbound}, std::pair{95.0, Dock::Stage::Descending}})
+	{
+		Approach approach;
+		entt::registry &registry = approach.world.Registry();
+		approach.Run(seconds);
+		REQUIRE(approach.Docking());
+		const Dock::Stage stage = approach.Docking()->stage;
+		REQUIRE(stage == expected);
+		approach.world.Commands().Push(Dock::FlyApproach{{}, approach.vehicle, false});
+		approach.Run(5.0);
+		REQUIRE(approach.Docking());
+		CHECK_FALSE(registry.all_of<Ai::Destination>(approach.vehicle));
+		CHECK(registry.get<Physics::FlightControls>(approach.vehicle) == Physics::FlightControls{});
+
+		// Back, it is flown at once, by a destination by its berth, and the docks finish it.
+		const glm::dvec3 handedBack = registry.get<Sim::Transform>(approach.vehicle).position;
+		approach.world.Commands().Push(Dock::FlyApproach{{}, approach.vehicle, true});
+		approach.Step();
+		REQUIRE(registry.all_of<Ai::Destination>(approach.vehicle));
+		CHECK(
+		    registry.get<Ai::Destination>(approach.vehicle).entity ==
+		    approach.BerthNumbered(approach.platform, 1));
+		CHECK(approach.Docking()->fly);
+		CHECK(approach.Docking()->stage == stage);
+		CHECK(glm::distance(registry.get<Sim::Transform>(approach.vehicle).position, handedBack) < 5.0);
+		REQUIRE(approach.RunUntil(Dock::Stage::Docked, 420.0));
+		CHECK(approach.Events<Dock::Landed>().size() == 1);
+		CHECK(approach.Events<Dock::BerthLapsed>().empty());
+		CHECK(approach.Events<Dock::BerthRefused>().empty());
+	}
+}
+
+
+TEST_CASE("Docks: a ship leaving is handed to its pilot, lifted, and back to the docks, flown out")
+{
+	const auto leave = [](Approach &approach, bool fly)
+	{
+		approach.docks.Park(
+		    approach.world, approach.vehicle, approach.BerthNumbered(approach.platform, 1));
+		approach.world.Commands().Push(Dock::ReleaseBerth{{}, approach.vehicle, fly});
+		approach.Step();
+		REQUIRE(approach.Docking());
+		REQUIRE(approach.Docking()->stage == Dock::Stage::Leaving);
+		approach.world.Commands().Push(Dock::FlyApproach{{}, approach.vehicle, !fly});
+		approach.Step();
+	};
+	{
+		// Flown out, then lifted by its thrusters: no destination, a lift, the pilot's at kLiftHeight.
+		Approach approach;
+		leave(approach, true);
+		entt::registry &registry = approach.world.Registry();
+		CHECK_FALSE(registry.all_of<Ai::Destination>(approach.vehicle));
+		CHECK(registry.get<Physics::FlightControls>(approach.vehicle).linear.y > 0.0f);
+		for (int step = 0; step < 60 * 30 && approach.Docking(); ++step)
+			approach.Step();
+		REQUIRE_FALSE(approach.Docking());
+		CHECK(approach.FromRest(kShuttleHeight).y >= Dock::kLiftHeight);
+		CHECK(approach.Events<Dock::BerthReleased>().size() == 1);
+		CHECK(registry.get<Physics::FlightControls>(approach.vehicle) == Physics::FlightControls{});
+	}
+	{
+		// Lifted, then flown out: by a destination by the berth, to the point above it outside the
+		// sphere.
+		Approach approach;
+		leave(approach, false);
+		entt::registry &registry = approach.world.Registry();
+		REQUIRE(registry.all_of<Ai::Destination>(approach.vehicle));
+		CHECK(
+		    registry.get<Ai::Destination>(approach.vehicle).entity ==
+		    approach.BerthNumbered(approach.platform, 1));
+		for (int step = 0; step < 60 * 120 && approach.Docking(); ++step)
+			approach.Step();
+		REQUIRE_FALSE(approach.Docking());
+		CHECK(approach.Events<Dock::BerthReleased>().size() == 1);
+		CHECK(
+		    glm::distance(
+		        registry.get<Sim::Transform>(approach.vehicle).position,
+		        registry.get<Sim::Transform>(approach.platform).position) > 762.4);
+	}
+}
+
+
 TEST_CASE("Docks: a ship let go by its pilot on a turning station moves with its pad, and lifts off it")
 {
 	Approach approach{DockTests::kWheel};

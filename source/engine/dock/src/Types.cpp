@@ -117,6 +117,11 @@ void RegisterTypes()
 		    .Field<&ReleaseBerth::vehicle>("vehicle", Attribute::Saved)
 		    .Field<&ReleaseBerth::fly>("fly", Attribute::Saved);
 
+		RegisterType<FlyApproach>("Dock.FlyApproach")
+		    .Field<&FlyApproach::sender>("sender", Attribute::Saved)
+		    .Field<&FlyApproach::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&FlyApproach::fly>("fly", Attribute::Saved);
+
 		RegisterEnum<Reason>("Dock.Reason")
 		    .Value<Reason::VehicleGone>("vehicle_gone")
 		    .Value<Reason::NotController>("not_controller")

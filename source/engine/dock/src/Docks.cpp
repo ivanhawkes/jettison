@@ -158,6 +158,8 @@ Docks &Docks::Attach(Sim::SimWorld &world, Physics::PhysicsWorld &physics)
 	                                    { docks->Request(target, command); });
 	world.RegisterCommand<ReleaseBerth>([docks](Sim::SimWorld &target, const ReleaseBerth &command)
 	                                    { docks->Release(target, command); });
+	world.RegisterCommand<FlyApproach>([docks](Sim::SimWorld &target, const FlyApproach &command)
+	                                   { docks->SetFly(target, command); });
 	world.RegisterSystem(
 	    {std::string{kSystemName},
 	     Ecs::TickPhase::Simulation,
@@ -484,6 +486,68 @@ void Docks::Release(Sim::SimWorld &world, const ReleaseBerth &command)
 			return;
 		case Stage::Leaving: return refuse(Reason::AlreadyLeaving);
 	}
+}
+
+
+void Docks::SetFly(Sim::SimWorld &world, const FlyApproach &command)
+{
+	entt::registry &registry = world.Registry();
+	const entt::entity vehicle = command.vehicle;
+	auto *docking = registry.valid(vehicle) ? registry.try_get<Docking>(vehicle) : nullptr;
+	const auto refuse = [&](Reason reason)
+	{
+		world.Events().Emit(
+		    BerthRefused{
+		        vehicle, docking ? docking->platform : entt::entity{entt::null},
+		        Sim::MakeReason(reason)});
+	};
+	if (!docking)
+		return refuse(Reason::HoldsNothing);
+	if (!Sim::MayCommand(registry, vehicle, command.sender))
+		return refuse(Reason::NotController);
+
+	// A platform gone, or one the vehicle has left, is given up as the step would.
+	if (!Beside(registry, vehicle, docking->platform))
+		return GiveUp(world, vehicle, true);
+	if (docking->fly == command.fly)
+		return;
+	docking->fly = command.fly;
+
+	// To its pilot: what the docks set is cleared and the controls are neutral. Left alone, a
+	// destination that is not by the berth is its pilot's or the game's, which took it from the docks.
+	if (!command.fly)
+	{
+		if (DocksDestination(registry, vehicle, *docking))
+			Ai::StopSteering(registry, vehicle);
+	}
+
+	// Back to the docks: flown on from where it is, as the step flies one that has no destination.
+	else
+		switch (docking->stage)
+		{
+			case Stage::Queued:
+			case Stage::Docked: break;
+			case Stage::Inbound: FlyInbound(world, vehicle); break;
+			case Stage::Descending: FlyDown(world, vehicle); break;
+			case Stage::Leaving:
+				Ai::LetGo(registry, vehicle);
+				FlyUp(world, vehicle);
+				break;
+		}
+
+	// Leaving to somewhere else now, a stall counted from here.
+	if (docking->stage == Stage::Leaving)
+		StartStall(world, vehicle);
+}
+
+
+void Docks::StartStall(Sim::SimWorld &world, entt::entity vehicle) const
+{
+	entt::registry &registry = world.Registry();
+	Berth &berth = registry.get<Berth>(registry.get<Docking>(vehicle).berth);
+	berth.nearest =
+	    glm::distance(registry.get<Sim::Transform>(vehicle).position, LeavingTo(registry, vehicle));
+	berth.lapses = world.Clock().Step() + StallSteps(world);
 }
 
 
@@ -1015,10 +1079,7 @@ void Docks::Unclamp(Sim::SimWorld &world, entt::entity vehicle)
 		(void)Lift(world, vehicle, world.Clock().Now());
 
 	// Stalled if it comes no nearer where it leaves to (Step).
-	Berth &berth = registry.get<Berth>(docking.berth);
-	berth.nearest =
-	    glm::distance(registry.get<Sim::Transform>(vehicle).position, LeavingTo(registry, vehicle));
-	berth.lapses = world.Clock().Step() + StallSteps(world);
+	StartStall(world, vehicle);
 }
 
 

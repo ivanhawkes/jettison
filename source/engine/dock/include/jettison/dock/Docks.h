@@ -201,6 +201,24 @@ struct ReleaseBerth
 	bool fly{true};
 };
 
+// The command that hands a vehicle's way in, or its way out, to its pilot or back to the docks: whether
+// the docks fly it (Docking::fly), for a vehicle queued, on its way to its berth or leaving it, which
+// RequestBerth and ReleaseBerth otherwise set only as they are made (a vehicle that holds a place
+// cannot request again). Handed to its pilot, a vehicle the docks were flying loses the destination by
+// its berth the docks set, and its controls are left neutral (and lifted by its thrusters, if leaving);
+// it is clamped on its berth once in reach as ever, and the berth is its own until it lands or lapses.
+// Handed back, the docks fly it on from where it is, a destination of the game's or the pilot's
+// replaced. A vehicle docked takes it for its release, which sets it again. Refused, with a
+// BerthRefused, for a sender that does not control the vehicle (Sim::MayCommand) and for one with no
+// business with a platform. Setting what it already is changes nothing. Registered with Reflect, every
+// field Saved, by RegisterTypes.
+struct FlyApproach
+{
+	Sim::Controller sender;
+	entt::entity vehicle{entt::null};
+	bool fly{true};
+};
+
 // How far a vehicle its pilot flies is lifted off its berth, from where it rests, before the berth is
 // given up and the controls are the pilot's: clear of the clamps and of a vehicle on the next berth,
 // and at the lift's 20 m/s about three seconds from the clamps opening.
@@ -448,6 +466,12 @@ class Docks
 	void Request(Sim::SimWorld &world, const RequestBerth &command);
 
 	void Release(Sim::SimWorld &world, const ReleaseBerth &command);
+
+	void SetFly(Sim::SimWorld &world, const FlyApproach &command);
+
+	// Starts the departure's stall afresh (kStallSeconds) from where the vehicle leaving is, to where
+	// it leaves to (LeavingTo).
+	void StartStall(Sim::SimWorld &world, entt::entity vehicle) const;
 
 	void Step(Sim::SimWorld &world);
 
