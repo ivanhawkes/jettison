@@ -78,11 +78,13 @@ class SmokeSequence
 
 	// One frame. frameResized says this frame recreated the swapchain, which is the only way the
 	// sequence can see a resize the engine handled; windowWidth and windowHeight are the window's
-	// current size, which the resize stages move relative to.
+	// current size, which the resize stages move relative to. now is the steady clock's, which the
+	// watchdog reads: a fixed frame step's clock stands still while anything loads.
 	void Advance(bool frameResized, int windowWidth, int windowHeight, TimePoint now);
 
 	// The gate. Reaching the last stage is not enough: a stage that ran with its action refused
-	// by a window manager is a stage the engine was not tested on.
+	// by a window manager is a stage the engine was not tested on, a pick sent and never answered is a
+	// pick not tested, and a run the watchdog closed before the last stage settled has not finished.
 	bool Passed() const;
 
 	// The counters in the words the failure report uses: "resizes=1, reloads=1, pilots=2, picks=1,
@@ -108,9 +110,11 @@ class SmokeSequence
 	// The piloting stages that had something to fly. Not a verdict: the shell has nothing to pilot.
 	int m_pilots{0};
 
-	// The picks answered. Not a verdict either: a pick needs a physics frame to be cast in.
+	// The picks answered. Not a verdict either: a pick needs a physics frame to be cast in. One sent
+	// and never answered is.
 	int m_picks{0};
 	bool m_pickPending{false};
+	bool m_pickLost{false};
 
 	// A piloting stage's action is pending until the game says what it flew has shown it moved.
 	bool m_pilotPending{false};
@@ -124,5 +128,8 @@ class SmokeSequence
 	int m_answers{0};
 	bool m_gameUiPending{false};
 	bool m_screenWrong{false};
+
+	// Whether the last stage settled and closed the run, before the watchdog could.
+	bool m_settled{false};
 };
 } // namespace Jettison::App

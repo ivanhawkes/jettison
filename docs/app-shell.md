@@ -340,8 +340,10 @@ The saves screen is shown from the first frame, so the UI overlay is drawn throu
 the reload, and the save stage lists its save on it. Each stage acts, waits for its frames, then
 advances. The validation layers and the
 sanitisers judge what the frames did, so the sequence only has to reach the end. It must reach it
-honestly: `Passed` is false if a stage ran with its action refused, and `Summary` names the
-counters in the failure report.
+honestly: `Passed` is false if a stage ran with its action refused, if a pick was sent and not
+answered within its frames, or if the watchdog closed the run before the last stage settled; the
+watchdog reads the steady clock, since a fixed frame step's clock stands still while content loads.
+`Summary` names the counters in the failure report.
 
 The shell alone has nothing to pilot, pick or drive, so those stages pass with nothing done; a game
 fills them in with `Game::DriveSmoke`. The ground sample drives its rover ahead and then turning,

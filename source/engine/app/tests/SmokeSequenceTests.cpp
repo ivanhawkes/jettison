@@ -156,3 +156,62 @@ TEST_CASE("Smoke sequence: a piloting stage waits for what it flew to show it mo
 	CHECK(RunSequence(true, true, true, {}, 40));
 	CHECK(RunSequence(true, true, true, {.present = false}, 40));
 }
+
+
+namespace
+{
+// Actions that do what they are asked at once, a pick that never answers if lost, and a close the
+// run notes.
+SmokeActions Prompt(bool &closed, bool pickLost = false)
+{
+	SmokeActions actions;
+	actions.resize = [](int, int) {};
+	actions.iconify = [] {};
+	actions.restore = [] {};
+	actions.reload = [] {};
+	actions.pilot = [](bool) { return false; };
+	actions.pick = [] { return true; };
+	actions.picking = [pickLost] { return pickLost; };
+	actions.saveAndLoad = [] { return true; };
+	actions.gameUi = [] { return std::optional<bool>{}; };
+	actions.gameUiWaiting = [] { return false; };
+	actions.gameUiAnswered = [] { return true; };
+	actions.close = [&closed] { closed = true; };
+	return actions;
+}
+} // namespace
+
+
+TEST_CASE("Smoke sequence: a pick sent and never answered is a failure")
+{
+	bool closed = false;
+	SmokeSequence sequence{Prompt(closed, true), true};
+	for (int frame = 0; frame < 400 && !closed; ++frame)
+		sequence.Advance(frame == 5 || frame == 15, 640, 480, SmokeSequence::Clock::now());
+	REQUIRE(closed);
+	CHECK(sequence.Summary().find("picks=0") != std::string::npos);
+	CHECK_FALSE(sequence.Passed());
+}
+
+
+TEST_CASE("Smoke sequence: a run the watchdog closes during the last settle is a failure")
+{
+	bool closed = false;
+	SmokeSequence sequence{Prompt(closed), true};
+	int frame = 0;
+	for (; frame < 400 && sequence.Summary().find("stage=10") == std::string::npos; ++frame)
+		sequence.Advance(frame == 5 || frame == 15, 640, 480, SmokeSequence::Clock::now());
+	REQUIRE_FALSE(closed);
+	sequence.Advance(false, 640, 480, SmokeSequence::Clock::now() + std::chrono::minutes(3));
+	CHECK(closed);
+	CHECK_FALSE(sequence.Passed());
+
+	// Settled before the watchdog, the run passes, and the watchdog after it changes nothing.
+	closed = false;
+	SmokeSequence settled{Prompt(closed), true};
+	for (frame = 0; frame < 400 && !closed; ++frame)
+		settled.Advance(frame == 5 || frame == 15, 640, 480, SmokeSequence::Clock::now());
+	REQUIRE(closed);
+	settled.Advance(false, 640, 480, SmokeSequence::Clock::now() + std::chrono::minutes(3));
+	CHECK(settled.Passed());
+}

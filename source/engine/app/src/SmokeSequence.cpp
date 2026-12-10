@@ -28,7 +28,7 @@ constexpr auto kWatchdog = std::chrono::seconds(120);
 constexpr int kFinalStage = 10;
 
 // The frames a pick is given to be answered: the next simulation step answers it, which is a frame
-// or two at most, unless the world is not stepping, and then the sequence moves on without it.
+// or two at most. One sent and not answered in them fails the run.
 constexpr int kPickFrames = 60;
 
 // The game's command is answered by the next step, as a pick is.
@@ -82,6 +82,8 @@ void SmokeSequence::Advance(bool frameResized, int windowWidth, int windowHeight
 		{
 			if (answered)
 				++m_picks;
+			else
+				m_pickLost = true;
 			m_pickPending = false;
 			m_actionPending = false;
 			m_frames = 0;
@@ -121,12 +123,16 @@ void SmokeSequence::Advance(bool frameResized, int windowWidth, int windowHeight
 		++m_stage;
 	}
 
-	if (m_stage == kFinalStage && m_frames >= kStageFrames && !m_actionPending)
+	if (m_stage == kFinalStage && m_frames >= kStageFrames && !m_actionPending && !m_settled)
+	{
+		m_settled = true;
 		m_actions.close();
+	}
 
 	// A stage that cannot finish is a hung engine, and a hung engine under CI is a hung CI. The
-	// watchdog closes the window and the gate fails on the stage the run stopped at.
-	if (now - m_start > kWatchdog)
+	// watchdog closes the window and the gate fails on the stage the run stopped at, the settle
+	// included.
+	if (!m_settled && now - m_start > kWatchdog)
 		m_actions.close();
 }
 
@@ -220,7 +226,7 @@ bool SmokeSequence::Passed() const
 	// A game's screen that showed something other than the snapshot, or whose command was never
 	// answered on it, is a screen not bound to the simulation.
 	return m_resizes >= 1 && m_reloads == 1 && m_saves == 1 && m_answers == m_screens &&
-	       !m_screenWrong && m_stage == kFinalStage;
+	       !m_screenWrong && !m_pickLost && m_settled;
 }
 
 

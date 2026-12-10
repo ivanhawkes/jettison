@@ -72,6 +72,10 @@ a different button.
 
 ### 4. [tests] [medium] The smoke run accepts a timed-out pick and can pass before its final settle
 
+**Fixed 2026-12-10.** The sequence's part: a lost pick and a watchdog close during the settle
+fail, and the watchdog reads the steady clock. Left: Ground naming its fixture's expected hit, which
+needs the centre hit read from a ground smoke run (Xvfb), not run here.
+
 - **Where:** `source/engine/app/src/SmokeSequence.cpp:56`, `Advance`, and `:213`, `Passed`;
   `source/engine/app/src/Application.cpp:1084`, the time sent to the sequence, and `:2505`,
   the pick action. The stage promises are in `docs/app-shell.md:327` and `:344`.

@@ -1046,7 +1046,7 @@ void Application::RegisterFrameSystems()
 		     int width = 0;
 		     int height = 0;
 		     glfwGetWindowSize(m_pRenderer->GetGLFWWindow(), &width, &height);
-		     m_smokeSequence->Advance(m_frameResized, width, height, m_frameStart);
+		     m_smokeSequence->Advance(m_frameResized, width, height, SmokeSequence::Clock::now());
 	     }});
 	m_frame.Register(
 	    {"shell.benchmark",
