@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -288,6 +289,18 @@ class MaterialCache
 	// what the plan gives that a texture lacks, finer or coarser. Planned in the order of the
 	// textures' paths, so the same wants give the same levels.
 	void PlanTextures();
+
+	// A model's own base-colour images, decoded as it loaded (ModelPrimitive::baseColor), each uploaded
+	// into an element of the texture table, and freed from the model: on the main thread, with the
+	// model's buffers. One the device or the table refuses is logged, naming the model's path and the
+	// primitive, and its primitive draws white.
+	void PlaceBaseColors(Model &model, std::string_view path);
+
+	// The format a texture is transcoded to for the device: BC7 where it samples it.
+	TranscodeTarget Target() const
+	{
+		return m_transcodeTarget;
+	}
 
 	// A model's own material for one primitive, which EnsureModel made and placed this frame.
 	Binding Ensure(const Model &model, std::size_t primitiveIndex) const;

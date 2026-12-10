@@ -215,11 +215,16 @@ struct ModelPrimitive
 	uint32_t firstIndex{};
 	uint32_t indexCount{};
 
-	// The primitive's own base colour image, encoded as the file had it, until the material cache
-	// makes the primitive's material from it: a KTX 2 file where its texture names one through
-	// KHR_texture_basisu, as a cooked file's does.
+	// The primitive's own base colour image, encoded as the file had it, until the model cache decodes
+	// it as the model loads: a KTX 2 file where its texture names one through KHR_texture_basisu, as a
+	// cooked file's does.
 	std::vector<std::byte> baseColorImageData;
 	bool baseColorKtx2{false};
+
+	// The image decoded on the I/O worker as the model loads, which the material cache uploads with
+	// the model and then frees (MaterialCache::PlaceBaseColors); no levels for none, or for one that
+	// was refused, which draws white.
+	TextureData baseColor{};
 
 	// The texture coordinate set its base colour texture reads, by index, as glTF names it.
 	std::size_t baseColorTexCoord{0};
@@ -363,6 +368,16 @@ class Model
 	void TakeBuffers(
 	    Buffer &vertexBuffer, Buffer &indexBuffer, Buffer &streamBuffer, Buffer &meshletBuffer,
 	    std::uint64_t &meshletStream);
+
+	// How many primitives have a material of their own: the most a level has, as each level's draws
+	// with the one at its place among the first (MaterialPrimitive).
+	std::size_t MaterialPrimitiveCount() const
+	{
+		std::size_t count = 0;
+		for (const ModelLod &lod : m_lods)
+			count = std::max<std::size_t>(count, lod.primitiveCount);
+		return count;
+	}
 
 	// The primitive whose material a primitive of any level draws with.
 	uint32_t MaterialPrimitive(uint32_t primitive) const

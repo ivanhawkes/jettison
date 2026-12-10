@@ -1020,7 +1020,10 @@ file's same levels do, and to no more: a run of one RGBA8 level is given no chai
 whole file of one level is, so it takes the bytes the budget counts for it. A file read whole instead: BasisLZ (ETC1S), whose levels share one global
 table; one whose levels are not laid out smallest first; one no larger than 128; and one whose level
 of 128 is not its largest halved exactly, since a device samples a smaller base image at other
-weights. PNG and JPEG are read whole, as are a model's own embedded images.
+weights. PNG and JPEG are read whole, as are a model's own embedded images: decoded as the model loads, on
+the I/O worker, and uploaded with its buffers (`MaterialCache::PlaceBaseColors`), so a frame only reads
+the slot each was given. One refused (past the decoder's limits, not an image, or with no element of the
+texture table left) is logged, naming the model and the primitive, and its primitive draws white.
 
 Each frame, every draw in the view of a named material, or of a library material its model binds,
 says which level of each streamed texture it samples at its finest (`MaterialCache::Resolve`,

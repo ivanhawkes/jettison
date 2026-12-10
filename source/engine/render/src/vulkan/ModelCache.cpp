@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <format>
 #include <memory>
 #include <string>
 #include <utility>
@@ -30,6 +31,35 @@ std::string ShapeKey(const Scene::MeshComponent &mesh)
 	if (*mesh.shape == Scene::Shape::Ring)
 		key += ":" + std::to_string(mesh.innerRadius);
 	return key;
+}
+
+
+// Each primitive's embedded base colour decoded as the model loads, on the I/O worker, so a frame
+// only reads the texture slot its upload placed (MaterialCache::PlaceBaseColors). An image refused
+// (one past the decoder's limits, or not an image) is logged, naming the model's path and the
+// primitive, and its primitive draws white.
+void DecodeBaseColors(Model &model, TranscodeTarget target, std::string_view path)
+{
+	const std::size_t count = std::min(model.MaterialPrimitiveCount(), model.m_primitives.size());
+	for (std::size_t index = 0; index < count; ++index)
+	{
+		ModelPrimitive &primitive = model.m_primitives[index];
+		if (primitive.baseColorImageData.empty())
+			continue;
+		try
+		{
+			primitive.baseColor =
+			    primitive.DecodeBaseColor(target, std::format("{} primitive {}", path, index));
+		}
+		catch (const std::exception &error)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "model '{}' primitive {} draws white: its base colour image was refused: {}", path,
+			    index, error.what());
+		}
+		primitive.baseColorImageData = {};
+	}
 }
 } // namespace
 
@@ -60,9 +90,13 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budg
 		    m_framesInFlight);
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Geometry::GltfFile>{
-	        [&files = m_fileSystem, meshlets](const Geometry::GltfFile &file, std::string_view)
+	        [&files = m_fileSystem, meshlets,
+	         target = m_materials.Target()](const Geometry::GltfFile &file, std::string_view path)
 	        {
 		        std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(file);
+		        for (const std::unique_ptr<Model> &pModel : pSet->meshes)
+			        if (pModel)
+				        DecodeBaseColors(*pModel, target, path);
 		        if (!meshlets)
 			        return pSet;
 		        const std::unique_ptr<const ModelMeshlets> pMeshlets = ReadModelMeshlets(files, file);
@@ -145,6 +179,9 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 		}
 		throw;
 	}
+	for (const std::unique_ptr<Model> &pModel : models.meshes)
+		if (pModel)
+			m_materials.PlaceBaseColors(*pModel, path);
 }
 
 

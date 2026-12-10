@@ -74,14 +74,17 @@ class ModelCache
 	// is first resolved. What the models hold on the device is within budget bytes (0 for
 	// kDefaultGeometryBudget): where the meshlet path is on, it makes the streamer, whose page pool has
 	// poolSlots slots, or kMeshletPoolShare of the budget for 0, which the models' pages stream into;
-	// where it is off, no page file is read, decoded or uploaded.
+	// where it is off, no page file is read, decoded or uploaded. A model's embedded base-colour images
+	// are decoded as it loads, for the material cache's transcode target, so the material cache's Init
+	// comes first.
 	void Init(bool meshlets, std::uint32_t poolSlots = 0, std::uint64_t budget = 0);
 
 	// The model loader's finish: makes the buffers of every model of the set, the file at path's,
 	// first evicting idle models other than that file's while the page pool has no free slots for
 	// their pinned pages. When one throws, the set is left with none, those the models before it made
 	// freed on the spot (no frame has drawn it, and the resource manager never retires a set it
-	// refused), and the exception goes on.
+	// refused), and the exception goes on. Once they are made, their base-colour images are placed
+	// (MaterialCache::PlaceBaseColors).
 	void Upload(ModelSet &models, std::string_view path = {});
 
 	// Releases every model and frees everything, queued or not: the device has to be idle.

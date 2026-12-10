@@ -11,13 +11,17 @@
 #include <string>
 #include <unistd.h>
 
+#include <glm/glm.hpp>
+
 #include <jettison/animation/RigLoader.h>
+#include <jettison/core/File.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 
 #include "DeviceFixture.h"
@@ -1300,4 +1304,66 @@ TEST_CASE("ModelCache: models binding a library material are drawn once its text
 		pipelines.Destroy();
 	}
 	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("MaterialCache: a model whose embedded base colour is refused loads, and draws it white")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+
+	// The test content's arm, its embedded PNG's header saying 8192 a side, past the decoder's limit.
+	const Test::Scratch scratch{"embedded-base-colour"};
+	WriteProbe(scratch.Directory());
+	std::vector<std::byte> arm =
+	    Core::ReadFile(std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models/arm.glb");
+	constexpr std::array<std::uint8_t, 8> kPngSignature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+	const auto png = std::ranges::search(
+	    arm, kPngSignature, {}, {}, [](std::uint8_t value) { return std::byte{value}; });
+	REQUIRE_FALSE(png.empty());
+	const auto width = static_cast<std::size_t>(png.begin() - arm.begin()) + 16;
+	for (std::size_t byte = 0; byte < 4; ++byte)
+		arm[width + byte] = std::byte{byte == 2 ? std::uint8_t{0x20} : std::uint8_t{0}};
+	scratch.Put("models/oversized.glb", arm);
+
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", scratch.Directory(), false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+
+	const Test::LogCapture log{"render", Core::Severity::Warning};
+	Scene::MeshComponent mesh;
+	mesh.model = "models/oversized.glb";
+	const ModelSet *pSet = nullptr;
+	for (std::uint64_t frame = 1; frame < 100 && pSet == nullptr; ++frame)
+	{
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		manager.Update();
+		pSet = cache.Resolve(mesh);
+	}
+	REQUIRE(pSet != nullptr);
+	REQUIRE_FALSE(pSet->meshes.empty());
+	CHECK(log.Contains("model 'models/oversized.glb' primitive 0 draws white"));
+
+	// Its first frame places its material with the white fallback, and does not throw.
+	std::vector<glm::vec4> parameters;
+	materials.BeginFrame(1, parameters);
+	CHECK_NOTHROW(materials.EnsureModel(*pSet->meshes.front(), 0.0, parameters, 0.0));
+
+	cache.Destroy();
+	materials.Destroy();
+	pipelines.Destroy();
 }

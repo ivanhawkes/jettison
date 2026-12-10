@@ -71,12 +71,6 @@ static_assert(DeviceContext::kTextureTableSize <= (1u << kSlotLodShift));
 // The address of a Model is the key its materials live under, so it is the identifier a reader of
 // a validation message has to go look up. Names built from it point at the same model from the
 // set, the texture and the vertex buffer.
-std::string ModelKey(const Model *pModel)
-{
-	return "model-" + std::to_string(reinterpret_cast<uintptr_t>(pModel));
-}
-
-
 // The streamed textures' reads in flight at once: each is a texture's levels, up to a whole 4K
 // texture's in a read, so a few keep the worker busy without queueing a scene's worth of them before a
 // model's file.
@@ -727,24 +721,13 @@ void MaterialCache::EnsureModel(
 	ModelMaterials &materials = m_models[&model];
 	if (materials.parameterFrame == m_frame)
 		return;
-	std::size_t count = 0;
-	for (const ModelLod &lod : model.m_lods)
-		count = std::max<std::size_t>(count, lod.primitiveCount);
+	const std::size_t count = model.MaterialPrimitiveCount();
 	if (count > model.m_primitives.size())
 		throw std::runtime_error("Model primitive index is out of range");
-	while (materials.primitives.size() < count)
-	{
-		const std::size_t primitive = materials.primitives.size();
-		const std::string name = ModelKey(&model) + "-p" + std::to_string(primitive);
-		ModelMaterial material;
-		const ModelPrimitive &source = model.m_primitives[primitive];
-		if (!source.baseColorImageData.empty())
-		{
-			const TextureData texture = source.DecodeBaseColor(m_transcodeTarget, name);
-			material.texture = Upload(texture, "texture-" + name, material.image, material.view);
-		}
-		materials.primitives.push_back(material);
-	}
+
+	// Their base-colour textures were placed as the model loaded (PlaceBaseColors), if it had any.
+	if (materials.primitives.size() < count)
+		materials.primitives.resize(count);
 
 	// The primitive's base colour reads the set its glTF texture names, and its colour is the model's
 	// colour set of the default role, as glTF's COLOR_0 and a shape's colour are.
@@ -784,6 +767,36 @@ void MaterialCache::EnsureModel(
 		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}
 	materials.parameterFrame = m_frame;
+}
+
+
+void MaterialCache::PlaceBaseColors(Model &model, std::string_view path)
+{
+	ModelMaterials &materials = m_models[&model];
+	const std::size_t count = std::min(model.MaterialPrimitiveCount(), model.m_primitives.size());
+	if (materials.primitives.size() < count)
+		materials.primitives.resize(count);
+	for (std::size_t primitive = 0; primitive < count; ++primitive)
+	{
+		TextureData &texture = model.m_primitives[primitive].baseColor;
+		if (texture.levels.empty())
+			continue;
+		ModelMaterial &material = materials.primitives[primitive];
+		try
+		{
+			material.texture = Upload(
+			    texture, std::format("texture-{}-p{}", model.Name(), primitive), material.image,
+			    material.view);
+		}
+		catch (const std::exception &error)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "model '{}' primitive {} draws white: its base colour image was not placed: {}", path,
+			    primitive, error.what());
+		}
+		texture = {};
+	}
 }
 
 

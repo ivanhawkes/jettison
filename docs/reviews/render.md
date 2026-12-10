@@ -56,6 +56,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 3. [resilience] [high] An embedded texture that cannot load ends the run
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/MaterialCache.cpp:739` (`EnsureModel`),
   `source/engine/render/src/Texture.cpp:489` (`DecodeImage`) and
   `source/engine/app/src/RenderApplication.cpp:32` (`RunRenderApplication`).
