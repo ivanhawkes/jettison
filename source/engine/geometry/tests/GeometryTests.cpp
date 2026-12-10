@@ -893,6 +893,95 @@ TEST_CASE("A cooked mesh of several primitives has each, with its material, in e
 }
 
 
+namespace
+{
+// A grid of 24 by 24 vertices, its left half bumped and its right flat, and its two halves' triangles.
+std::pair<std::vector<glm::vec3>, std::array<std::vector<std::uint32_t>, 2>> Halves()
+{
+	constexpr std::uint32_t side = 24;
+	constexpr std::uint32_t middle = side / 2;
+	std::vector<glm::vec3> positions;
+	for (std::uint32_t row = 0; row < side; ++row)
+		for (std::uint32_t column = 0; column < side; ++column)
+		{
+			const auto x = static_cast<float>(column);
+			const auto z = static_cast<float>(row);
+			const float y = column < middle ? 0.3f * std::sin(0.5f * x) * std::cos(0.5f * z) : 0.0f;
+			positions.emplace_back(x, y, z);
+		}
+	std::array<std::vector<std::uint32_t>, 2> halves;
+	for (std::uint32_t row = 0; row + 1 < side; ++row)
+		for (std::uint32_t column = 0; column + 1 < side; ++column)
+		{
+			const std::uint32_t corner = (row * side) + column;
+			halves[column < middle ? 0 : 1].insert(
+			    halves[column < middle ? 0 : 1].end(),
+			    {corner, corner + side, corner + 1, corner + 1, corner + side, corner + side + 1});
+		}
+	return {positions, halves};
+}
+} // namespace
+
+
+TEST_CASE("Primitives that meet stay joined at every cooked level")
+{
+	// An edge only one triangle uses lies on the grid's outline; one inside it is a crack.
+	const auto [positions, halves] = Halves();
+	const auto file = Cook(MakeParts(positions, {halves[0], halves[1]}), "halves.glb");
+	const fastgltf::Asset &asset = file->Asset();
+	const fastgltf::Mesh &mesh = asset.meshes[0];
+	REQUIRE(file->Levels(0).size() > 1);
+	for (const Geometry::MeshLevel &level : file->Levels(0))
+	{
+		std::map<std::array<float, 6>, int> edges;
+		for (std::uint32_t index = 0; index < level.primitiveCount; ++index)
+		{
+			const fastgltf::Primitive &primitive = mesh.primitives[level.firstPrimitive + index];
+			const std::vector<glm::vec3> corners = Positions(asset, primitive);
+			std::vector<std::uint32_t> indices;
+			fastgltf::iterateAccessor<std::uint32_t>(
+			    asset, asset.accessors[*primitive.indicesAccessor],
+			    [&](std::uint32_t at) { indices.push_back(at); });
+			for (std::size_t first = 0; first < indices.size(); first += 3)
+				for (std::size_t side = 0; side < 3; ++side)
+				{
+					glm::vec3 a = corners[indices[first + side]];
+					glm::vec3 b = corners[indices[first + ((side + 1) % 3)]];
+					if (std::tie(b.x, b.z) < std::tie(a.x, a.z))
+						std::swap(a, b);
+					++edges[{a.x, a.y, a.z, b.x, b.y, b.z}];
+				}
+		}
+		CAPTURE(level.firstPrimitive);
+		for (const auto &[edge, uses] : edges)
+		{
+			const auto outline = [&](std::size_t axis, float at)
+			{ return edge[axis] == at && edge[axis + 3] == at; };
+			if (uses == 1)
+				CHECK((outline(0, 0.0f) || outline(0, 23.0f) || outline(2, 0.0f) || outline(2, 23.0f)));
+		}
+	}
+}
+
+
+TEST_CASE("A cooked level's error is its primitives' largest, whatever their order")
+{
+	const auto [positions, halves] = Halves();
+	const auto errors = [&](const std::vector<std::vector<std::uint32_t>> &parts)
+	{
+		const auto file = Cook(MakeParts(positions, parts), "halves.glb");
+		std::vector<float> found;
+		for (const Geometry::MeshLevel &level : file->Levels(0))
+			found.push_back(level.error);
+		return found;
+	};
+	const std::vector<float> curvedFirst = errors({halves[0], halves[1]});
+	REQUIRE(curvedFirst.size() > 1);
+	CHECK(curvedFirst.back() > 0.0f);
+	CHECK(errors({halves[1], halves[0]}) == curvedFirst);
+}
+
+
 TEST_CASE("A file that was not cooked is one level of error 0, with no cook key")
 {
 	const auto file = Geometry::GltfFile::Parse(ReadContent("models/crate.glb"), "crate.glb");
@@ -2691,6 +2780,8 @@ struct Piece
 	std::optional<std::size_t> sharesMeshOf;
 	bool empty{false};
 	bool aside{false};
+	bool spiked{false};
+	std::optional<std::pair<std::vector<glm::vec3>, std::vector<std::uint32_t>>> surface;
 	Shape shape{Shape::Cube};
 	float scale{1.0f};
 	glm::vec3 translation{0.0f};
@@ -2710,6 +2801,20 @@ struct Piece
 	Piece Empty() &&
 	{
 		empty = true;
+		return std::move(*this);
+	}
+
+	// These triangles in place of the shape's.
+	Piece Of(std::vector<glm::vec3> positions, std::vector<std::uint32_t> indices) &&
+	{
+		surface.emplace(std::move(positions), std::move(indices));
+		return std::move(*this);
+	}
+
+	// A cube's corner at (0.5, 0.5, 0.5) pulled out to (1.5, 1.5, 1.5).
+	Piece Spiked() &&
+	{
+		spiked = true;
 		return std::move(*this);
 	}
 
@@ -2789,7 +2894,9 @@ std::vector<std::byte> MakePieces(const std::vector<Piece> &pieces)
 	std::vector<std::byte> bytes;
 	for (const Piece &piece : pieces)
 	{
-		const auto [positions, indices] = ShapeOf(piece.shape, piece.scale);
+		auto [positions, indices] = piece.surface ? *piece.surface : ShapeOf(piece.shape, piece.scale);
+		if (piece.spiked)
+			positions[7] = glm::vec3{1.5f};
 		fastgltf::BufferView positionView{};
 		positionView.byteOffset = bytes.size();
 		positionView.byteLength = positions.size() * sizeof(glm::vec3);
@@ -3066,6 +3173,100 @@ TEST_CASE("The cook measures an authored level against the finest, and its error
 	const auto source = Geometry::GltfFile::Parse(MakePieces(pieces), "levels.glb");
 	CHECK(source->LevelGroups()[0].errors[1] == std::numeric_limits<float>::max());
 	CHECK(cooked->Asset().nodes[1].name == "cube_lod1");
+}
+
+
+TEST_CASE("The cook measures an authored level both ways, so one missing a spike strays by it")
+{
+	// The plain cube's corners all lie near the spiked one's surface; the spike's tip lies sqrt(3)
+	// from the plain cube.
+	const auto cooked = Geometry::GltfFile::Parse(
+	    CookPieces({Piece{"cube_lod0"}.Spiked(), Piece{"cube_lod1"}}), "levels.glb");
+	REQUIRE(cooked->LevelGroups().size() == 1);
+	CHECK(cooked->LevelGroups()[0].errors[1] == doctest::Approx(std::sqrt(3.0)).epsilon(0.001));
+}
+
+
+TEST_CASE("The cook's level error is the furthest any vertex of either surface lies from the other")
+{
+	// The nearest point of a triangle to a point, from its regions (Ericson, "Real-Time Collision
+	// Detection", 5.1.5).
+	const auto nearest = [](glm::dvec3 p, glm::dvec3 a, glm::dvec3 b, glm::dvec3 c)
+	{
+		const glm::dvec3 ab = b - a;
+		const glm::dvec3 ac = c - a;
+		const glm::dvec3 ap = p - a;
+		const double d1 = glm::dot(ab, ap);
+		const double d2 = glm::dot(ac, ap);
+		if (d1 <= 0.0 && d2 <= 0.0)
+			return a;
+		const glm::dvec3 bp = p - b;
+		const double d3 = glm::dot(ab, bp);
+		const double d4 = glm::dot(ac, bp);
+		if (d3 >= 0.0 && d4 <= d3)
+			return b;
+		const double vc = (d1 * d4) - (d3 * d2);
+		if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0)
+			return a + (ab * (d1 / (d1 - d3)));
+		const glm::dvec3 cp = p - c;
+		const double d5 = glm::dot(ab, cp);
+		const double d6 = glm::dot(ac, cp);
+		if (d6 >= 0.0 && d5 <= d6)
+			return c;
+		const double vb = (d5 * d2) - (d1 * d6);
+		if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0)
+			return a + (ac * (d2 / (d2 - d6)));
+		const double va = (d3 * d6) - (d5 * d4);
+		if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0)
+			return b + ((c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))));
+		const double denominator = 1.0 / (va + vb + vc);
+		return a + (ab * (vb * denominator)) + (ac * (vc * denominator));
+	};
+	using Surface = std::pair<std::vector<glm::vec3>, std::vector<std::uint32_t>>;
+	const auto furthest = [&](const Surface &from, const Surface &to)
+	{
+		double most = 0.0;
+		for (const glm::vec3 &vertex : from.first)
+		{
+			double least = std::numeric_limits<double>::max();
+			for (std::size_t corner = 0; corner < to.second.size(); corner += 3)
+				least = std::min(
+				    least, glm::distance(
+				               glm::dvec3{vertex},
+				               nearest(
+				                   vertex, to.first[to.second[corner]], to.first[to.second[corner + 1]],
+				                   to.first[to.second[corner + 2]])));
+			most = std::max(most, least);
+		}
+		return most;
+	};
+
+	// The rock, and the rock with each vertex jittered 3 cm: a vertex near a cell's side has its
+	// nearest triangle in the cell beside it often enough, where a search that stopped at the first
+	// triangle it met would not look.
+	const auto rock = Geometry::GltfFile::Parse(MakeRock(), "rock.glb");
+	const fastgltf::Primitive &primitive = rock->Asset().meshes[0].primitives[0];
+	Surface fine{Positions(rock->Asset(), primitive), {}};
+	fastgltf::iterateAccessor<std::uint32_t>(
+	    rock->Asset(), rock->Asset().accessors[*primitive.indicesAccessor],
+	    [&](std::uint32_t index) { fine.second.push_back(index); });
+	Surface coarse = fine;
+	for (std::size_t vertex = 0; vertex < coarse.first.size(); ++vertex)
+	{
+		const auto at = static_cast<float>(vertex + 1);
+		coarse.first[vertex] +=
+		    0.03f *
+		    glm::normalize(
+		        glm::vec3{std::sin(at * 12.9898f), std::sin(at * 78.233f), std::sin(at * 37.719f)});
+	}
+	const double expected = std::max(furthest(fine, coarse), furthest(coarse, fine));
+	const auto cooked = Geometry::GltfFile::Parse(
+	    CookPieces(
+	        {Piece{"rock_lod0"}.Of(fine.first, fine.second),
+	         Piece{"rock_lod1"}.Of(coarse.first, coarse.second)}),
+	    "levels.glb");
+	REQUIRE(cooked->LevelGroups().size() == 1);
+	CHECK(cooked->LevelGroups()[0].errors[1] == doctest::Approx(expected).epsilon(1e-5));
 }
 
 

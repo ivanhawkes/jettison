@@ -73,6 +73,8 @@ player testing), so no reading of older file-wide groups was added.
 
 ### 2. [tests] [medium] The suite misses four breaks in level errors and joins
 
+**Fixed 2026-12-10.** Each of the four breaks, applied to the source, fails its new test.
+
 - **Where:** `source/engine/geometry/src/LevelError.cpp:192` and `:279` (`NearestSquared` and
   `MeshDistance`), and `source/engine/geometry/src/Cook.cpp:555` and `:569` (`BuildLevels`).
 - **Now:** The authored-level test uses enlarged cubes
