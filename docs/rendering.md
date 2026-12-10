@@ -1639,10 +1639,12 @@ copy that waits for the frames queued before it, and its meshlet buffer is made 
 marked resident as those alone make them. Streamed pages give way to pinned ones, the least recently
 used first, in use or not, their models' group tables copied in before the slots are written, so
 every model draws its coarsest cut (`MeshletResidency::Add`). A model retired gives its slots back
-once no frame in flight reads them, with its buffers; but a reload retires the models it replaces
-just before uploading theirs, so an upload first frees all that is retired once the device is idle,
-which its copies wait for anyway. A model whose pinned pages the pool cannot hold even so draws
-indexed, with a warning saying how many slots were free. The pool takes `kMeshletPoolShare`, an eighth, of the
+once no frame in flight reads them, with its buffers, so an upload first frees all that is retired
+once the device is idle, which its copies wait for anyway. A reload uploads the new models before it
+retires the old ones (the resource manager publishes, then retires), so a new model whose pinned pages
+the pool has no room for yet keeps its meshlets and draws indexed until a frame's start finds the slots
+the old revision gave back, and then by meshlets (`Model::PlaceMeshlets`). A model whose pinned pages
+are more than the whole pool holds draws indexed, with a warning. The pool takes `kMeshletPoolShare`, an eighth, of the
 [geometry budget](#the-geometry-budget), 1,019 slots (128 MiB) of the default, unless
 `--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`).
 

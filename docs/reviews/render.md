@@ -78,6 +78,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 4. [bug] [high] Reloading a model into a full pool permanently drops its meshlets
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/ModelCache.cpp:96` (`Upload`),
   `source/engine/resource/src/ResourceManager.cpp:351` and `:369` (`Finish`),
   `source/engine/render/src/vulkan/Model.cpp:397` and `:429` (`Upload`).

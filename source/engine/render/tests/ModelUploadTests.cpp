@@ -19,6 +19,9 @@
 #include <jettison/scene/Components.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <jettison/core/File.h>
+#include <jettison/test/Scratch.h>
+
 #include "DeviceFixture.h"
 #include "vulkan/MaterialCache.h"
 #include "vulkan/PipelineCache.h"
@@ -221,4 +224,118 @@ TEST_CASE("Model: a model's vertex, index and stream buffers are uploaded in one
 	CHECK(device.context->LiveAllocations() == before + kBuffersAModel);
 	ReleaseModel(*device.context, *pModel);
 	CHECK(device.context->LiveAllocations() == before);
+}
+
+
+TEST_CASE(
+    "ModelCache: a reload into a pool with room for one revision draws by meshlets once the old goes")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	materials.RegisterLoaders();
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(true, 1);
+
+	Scene::MeshComponent mesh;
+	mesh.model = kModels.front();
+	std::uint64_t frame = 0;
+	const auto step = [&]
+	{
+		++frame;
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		manager.Update();
+		return cache.Resolve(mesh);
+	};
+	const ModelSet *pFirst = nullptr;
+	for (int update = 0; update < 100 && pFirst == nullptr; ++update)
+		pFirst = step();
+	REQUIRE(pFirst != nullptr);
+	CHECK(pFirst->meshes.front()->HasMeshlets());
+
+	// The new revision is uploaded while the old one holds the slot: it draws indexed until the old
+	// one is retired and its slot freed, frames in flight later, and then by meshlets.
+	manager.ReloadAll();
+	const ModelSet *pSecond = pFirst;
+	for (int update = 0; update < 100 && pSecond == pFirst; ++update)
+		pSecond = step();
+	REQUIRE(pSecond != pFirst);
+	for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)
+		pSecond = step();
+	REQUIRE(pSecond != nullptr);
+	CHECK(pSecond->meshes.front()->HasMeshlets());
+	CHECK(pSecond->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE);
+
+	cache.Destroy();
+	materials.Destroy();
+}
+
+
+TEST_CASE("ModelCache: a reload that fails keeps the model it would have replaced drawing by meshlets")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+
+	// The model and its page file in a mount of the test's own, over the cooked content.
+	const Test::Scratch scratch{"failed-model-reload"};
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	const std::filesystem::path model{kModels.front()};
+	std::filesystem::path pages = model;
+	pages.replace_extension(".meshlets");
+	scratch.Put(model, Core::ReadFile(cooked / model));
+	scratch.Put(pages, Core::ReadFile(cooked / pages));
+	Vfs::FileSystem files;
+	files.AddMount({"base", cooked, false});
+	files.AddMount({"probe", scratch.Directory(), false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	materials.RegisterLoaders();
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(true, 1);
+
+	Scene::MeshComponent mesh;
+	mesh.model = kModels.front();
+	std::uint64_t frame = 0;
+	const auto step = [&]
+	{
+		++frame;
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		manager.Update();
+		return cache.Resolve(mesh);
+	};
+	const ModelSet *pFirst = nullptr;
+	for (int update = 0; update < 100 && pFirst == nullptr; ++update)
+		pFirst = step();
+	REQUIRE(pFirst != nullptr);
+
+	scratch.Put(model, "not a model");
+	manager.ReloadAll();
+	for (int update = 0; update < 100 && manager.Loading() != 0; ++update)
+		step();
+	for (std::uint32_t wait = 0; wait <= kFramesInFlight; ++wait)
+		CHECK(step() == pFirst);
+	CHECK(pFirst->meshes.front()->HasMeshlets());
+	CHECK(pFirst->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE);
+
+	cache.Destroy();
+	materials.Destroy();
 }

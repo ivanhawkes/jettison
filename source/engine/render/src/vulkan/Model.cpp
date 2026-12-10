@@ -379,63 +379,7 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 	m_bufferName = name;
 	MakeLevelBuffers(deviceContext, 1);
 	if (!m_meshletBytes.empty())
-	{
-		// The meshlets are a second way to draw what the buffers above already draw: one that does
-		// not fit on the device leaves the model drawing indexed.
-		try
-		{
-			if (pStreamer == nullptr)
-				throw std::runtime_error("no streamer to place its pages");
-			const std::size_t pinned =
-			    static_cast<std::size_t>(std::ranges::count(m_meshletMap.pinned, true));
-			std::optional<MeshletStreamer::Added> added =
-			    pStreamer->Add(*this, std::move(m_meshletMap), m_meshletPages, m_meshletSource);
-			if (!added)
-				throw std::runtime_error(
-				    std::format(
-				        "the page pool has {} of its {} slots free or evictable, not the {} its "
-				        "pinned pages take",
-				        pStreamer->SlotCount() - pStreamer->UsedSlots(), pStreamer->SlotCount(),
-				        pinned));
-			m_meshletStream = added->id;
-			m_meshletTables = std::move(added->tables);
-			// Its pinned pages' places, and its groups resident as those alone make them: the pages
-			// that are not have no place for the stages to read.
-			GpuMeshletHeader header;
-			std::memcpy(&header, m_meshletBytes.data(), sizeof header);
-			std::memcpy(
-			    m_meshletBytes.data() + header.pageOffset, added->addresses.data(),
-			    added->addresses.size() * sizeof(GpuMeshletPage));
-			std::memcpy(
-			    m_meshletBytes.data() + header.groupOffset, m_meshletTables->groups.data(),
-			    m_meshletTables->groups.size() * sizeof(GpuMeshletGroup));
-
-			// The streamer copies pages' entries and group tables in, and the feedback out.
-			m_meshletBuffer = deviceContext.CreateDeviceBuffer(
-			    m_meshletBytes.data(), m_meshletBytes.size(),
-			    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-			        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-			    name + "-meshlets", kStreamTableAlignment);
-			m_meshletAddress = deviceContext.GetBufferAddress(m_meshletBuffer);
-			JETTISON_VERIFY(IsStreamTableAligned(m_meshletAddress));
-			pStreamer->Attach(m_meshletStream, m_meshletBuffer.handle, header);
-		}
-		catch (const std::exception &error)
-		{
-			deviceContext.DestroyBuffer(m_meshletBuffer);
-
-			// No frame has drawn from its slots.
-			if (m_meshletStream != 0)
-				pStreamer->Free(pStreamer->Remove(m_meshletStream));
-			m_meshletStream = 0;
-			m_meshletAddress = 0;
-			m_meshletRanges.clear();
-			m_meshletTables.reset();
-			Core::Log(
-			    Core::Severity::Warning, kRender, "model {} draws on the indexed path: {}", name,
-			    error.what());
-		}
-	}
+		m_meshletsWaiting = !PlaceMeshlets(deviceContext, pStreamer);
 
 	// The device has its copy; the primitives keep their index counts, and the bounds are made. A
 	// model of finer levels keeps the vertices and sets for them.
@@ -450,10 +394,76 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 		m_morph.first = {};
 		m_morph.deltas = {};
 	}
+}
+
+
+bool Model::PlaceMeshlets(DeviceContext &deviceContext, MeshletStreamer *pStreamer)
+{
+	const std::string &name = m_bufferName;
+
+	// The meshlets are a second way to draw what the buffers above already draw: one that does
+	// not fit on the device leaves the model drawing indexed.
+	try
+	{
+		if (pStreamer == nullptr)
+			throw std::runtime_error("no streamer to place its pages");
+		const std::size_t pinned =
+		    static_cast<std::size_t>(std::ranges::count(m_meshletMap.pinned, true));
+
+		// The map is copied, as one the pool has no room for yet is kept to place later.
+		std::optional<MeshletStreamer::Added> added =
+		    pStreamer->Add(*this, m_meshletMap, m_meshletPages, m_meshletSource);
+		if (!added && pinned <= pStreamer->SlotCount())
+			return false;
+		if (!added)
+			throw std::runtime_error(
+			    std::format(
+			        "the page pool's {} slots cannot hold the {} its pinned pages take",
+			        pStreamer->SlotCount(), pinned));
+		m_meshletStream = added->id;
+		m_meshletTables = std::move(added->tables);
+		// Its pinned pages' places, and its groups resident as those alone make them: the pages
+		// that are not have no place for the stages to read.
+		GpuMeshletHeader header;
+		std::memcpy(&header, m_meshletBytes.data(), sizeof header);
+		std::memcpy(
+		    m_meshletBytes.data() + header.pageOffset, added->addresses.data(),
+		    added->addresses.size() * sizeof(GpuMeshletPage));
+		std::memcpy(
+		    m_meshletBytes.data() + header.groupOffset, m_meshletTables->groups.data(),
+		    m_meshletTables->groups.size() * sizeof(GpuMeshletGroup));
+
+		// The streamer copies pages' entries and group tables in, and the feedback out.
+		m_meshletBuffer = deviceContext.CreateDeviceBuffer(
+		    m_meshletBytes.data(), m_meshletBytes.size(),
+		    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+		        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+		    name + "-meshlets", kStreamTableAlignment);
+		m_meshletAddress = deviceContext.GetBufferAddress(m_meshletBuffer);
+		JETTISON_VERIFY(IsStreamTableAligned(m_meshletAddress));
+		pStreamer->Attach(m_meshletStream, m_meshletBuffer.handle, header);
+	}
+	catch (const std::exception &error)
+	{
+		deviceContext.DestroyBuffer(m_meshletBuffer);
+
+		// No frame has drawn from its slots.
+		if (m_meshletStream != 0)
+			pStreamer->Free(pStreamer->Remove(m_meshletStream));
+		m_meshletStream = 0;
+		m_meshletAddress = 0;
+		m_meshletRanges.clear();
+		m_meshletTables.reset();
+		Core::Log(
+		    Core::Severity::Warning, kRender, "model {} draws on the indexed path: {}", name,
+		    error.what());
+	}
+	m_meshletsWaiting = false;
 	std::vector<std::byte>{}.swap(m_meshletBytes);
 	std::vector<std::vector<std::byte>>{}.swap(m_meshletPages);
 	m_meshletMap = {};
 	m_meshletSource.reset();
+	return true;
 }
 
 

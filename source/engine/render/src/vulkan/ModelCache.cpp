@@ -141,9 +141,11 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 		}
 	}
 
-	// A reload retires the models it replaces just before, between frames, and their meshlet slots
-	// would wait out the frames in flight, leaving the new models' pinned pages no room. An upload
-	// waits on the queue for its copies anyway: once the device is idle, all that is retired is free.
+	// Models retired before (evicted, or an earlier reload's) wait out the frames in flight, and their
+	// meshlet slots would leave the new models' pinned pages no room. An upload waits on the queue for
+	// its copies anyway: once the device is idle, all that is retired is free. A reload's own previous
+	// revision is retired after this, as the resource manager publishes before it retires, so a model
+	// that needs its slots waits for them (BeginFrame).
 	if (m_pStreamer &&
 	    std::ranges::any_of(
 	        m_retired, [](const Retired &retired) { return !retired.meshletSlots.empty(); }))
@@ -181,7 +183,11 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 	}
 	for (const std::unique_ptr<Model> &pModel : models.meshes)
 		if (pModel)
+		{
 			m_materials.PlaceBaseColors(*pModel, path);
+			if (pModel->MeshletsWaiting())
+				m_waiting.push_back(pModel.get());
+		}
 }
 
 
@@ -198,6 +204,7 @@ void ModelCache::Destroy()
 		Free(retired);
 	m_retired.clear();
 	m_levelUse.clear();
+	m_waiting.clear();
 	if (m_loaderRegistered)
 		Core::Log(
 		    Core::Severity::Info, kRender, "Geometry: at most {:.1f} MiB of the budget's {:.1f} MiB",
@@ -223,6 +230,9 @@ void ModelCache::BeginFrame(std::uint64_t frameNumber, std::uint32_t slot)
 	for (auto item = done; item != m_retired.end(); ++item)
 		Free(*item);
 	m_retired.erase(done, m_retired.end());
+	std::erase_if(
+	    m_waiting,
+	    [&](Model *pModel) { return pModel->PlaceMeshlets(*m_pDeviceContext, m_pStreamer.get()); });
 }
 
 
@@ -549,6 +559,7 @@ void ModelCache::Retire(ModelSet &models)
 		// this one is gone, so they go with it, now.
 		m_materials.Forget(*pModel);
 		m_levelUse.erase(pModel.get());
+		std::erase(m_waiting, pModel.get());
 		Retired retired{m_frame};
 		std::uint64_t stream = 0;
 		pModel->TakeBuffers(

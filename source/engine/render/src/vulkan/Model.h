@@ -294,18 +294,31 @@ class Model
 	// of a model of one level; one of more keeps them for its finer levels. Throws for sets past what
 	// the stream table's offsets reach. The vertex buffer has a device address, which the deform pass
 	// reads a skinned model's vertices through. A model whose meshlet buffer the device cannot hold, or
-	// whose pinned pages the pool has no room for, or given no streamer, draws on the indexed path.
+	// whose pinned pages the whole pool could not hold, or given no streamer, draws on the indexed
+	// path. One whose pinned pages the pool has no room for now keeps its meshlets, waiting
+	// (MeshletsWaiting), and draws indexed until PlaceMeshlets places them.
 	void Upload(
 	    DeviceContext &deviceContext, const std::string &name, MeshletStreamer *pStreamer = nullptr);
+
+	// Places the meshlets Upload kept waiting, as Upload would have: true once they are placed or have
+	// failed (logged, the model drawing indexed), the CPU copy freed; false while the pool still has no
+	// room for its pinned pages, which a model retired from it frees (docs/rendering.md, "Streaming
+	// meshlets").
+	bool PlaceMeshlets(DeviceContext &deviceContext, MeshletStreamer *pStreamer);
+
+	bool MeshletsWaiting() const
+	{
+		return m_meshletsWaiting;
+	}
 
 	// Its meshlets, for Upload to make the meshlet buffer of: a model with them draws by meshlets
 	// where the device and the draw can (docs/rendering.md, "Culling meshlets").
 	void SetMeshlets(MeshletGeometry geometry);
 
-	// Whether every primitive of its finest level has meshlets to draw by.
+	// Whether every primitive of its finest level has meshlets to draw by, placed on the device.
 	bool HasMeshlets() const
 	{
-		return !m_meshletRanges.empty();
+		return !m_meshletRanges.empty() && !m_meshletsWaiting;
 	}
 
 	// How many of its levels of detail, coarsest first, its buffers hold (docs/rendering.md, "The
@@ -488,6 +501,9 @@ class Model
 
 	// What Upload names its buffers for the validation layer.
 	std::string m_bufferName;
+
+	// Its meshlets were kept for a pool with no room yet for its pinned pages (PlaceMeshlets).
+	bool m_meshletsWaiting{false};
 
 	std::vector<Vertex> m_vertices{};
 	std::vector<uint32_t> m_indices{};

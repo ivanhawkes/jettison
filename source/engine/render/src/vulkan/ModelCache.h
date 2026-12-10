@@ -92,7 +92,9 @@ class ModelCache
 
 	// The frame's start, after its fence, slot the frame's in flight: what was retired kFramesInFlight
 	// frames before is no longer read by any submission, and is freed, and the slot's last feedback is
-	// read (MeshletStreamer::BeginFrame).
+	// read (MeshletStreamer::BeginFrame); then the meshlets of models uploaded when the pool had no
+	// room for their pinned pages are placed where the slots freed now make it (Model::PlaceMeshlets):
+	// a reload's, whose previous revision held its slots until it was retired after the upload.
 	void BeginFrame(std::uint64_t frameNumber, std::uint32_t slot);
 
 	// The meshlet pages read, placed and marked for the frame, once it is sure to be recorded; then
@@ -213,6 +215,9 @@ class ModelCache
 	std::vector<FileModel *> m_found;
 	std::map<std::string, ShapeModel> m_shapes;
 	std::vector<Retired> m_retired;
+
+	// The models whose meshlets wait for room in the pool (Model::MeshletsWaiting), in upload order.
+	std::vector<Model *> m_waiting;
 
 	// Null where the meshlet path is off.
 	std::unique_ptr<MeshletStreamer> m_pStreamer;
