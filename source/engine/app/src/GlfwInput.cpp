@@ -1,6 +1,7 @@
 #include "GlfwInput.h"
 
 #include <GLFW/glfw3.h>
+#include <RmlUi/Core/Context.h>
 
 #include <array>
 #include <optional>
@@ -31,6 +32,12 @@ WindowEvent Pressed(WindowEvent::Kind kind, int code, int action, int mods)
 	return event;
 }
 
+int RmlModifiers(const WindowEvent &event)
+{
+	return (event.shift ? Rml::Input::KM_SHIFT : 0) | (event.control ? Rml::Input::KM_CTRL : 0) |
+	       (event.alt ? Rml::Input::KM_ALT : 0);
+}
+
 // One joystick's raw state, read once a feed: nothing for a slot with no joystick in it.
 struct JoystickState
 {
@@ -58,6 +65,76 @@ static_assert(GLFW_MOUSE_BUTTON_LEFT == 0 && GLFW_MOUSE_BUTTON_MIDDLE == 2);
 static_assert(GLFW_GAMEPAD_BUTTON_A == 0 && GLFW_GAMEPAD_BUTTON_DPAD_LEFT == 14);
 static_assert(GLFW_GAMEPAD_AXIS_LEFT_Y == 1 && GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER == 5);
 static_assert(GLFW_JOYSTICK_1 == 0 && GLFW_JOYSTICK_LAST + 1 == Input::kJoystickCount);
+
+
+Rml::Input::KeyIdentifier RmlKey(int glfwKey)
+{
+	using namespace Rml::Input;
+	if (glfwKey >= GLFW_KEY_A && glfwKey <= GLFW_KEY_Z)
+		return static_cast<KeyIdentifier>(KI_A + (glfwKey - GLFW_KEY_A));
+	if (glfwKey >= GLFW_KEY_0 && glfwKey <= GLFW_KEY_9)
+		return static_cast<KeyIdentifier>(KI_0 + (glfwKey - GLFW_KEY_0));
+	if (glfwKey >= GLFW_KEY_F1 && glfwKey <= GLFW_KEY_F12)
+		return static_cast<KeyIdentifier>(KI_F1 + (glfwKey - GLFW_KEY_F1));
+	switch (glfwKey)
+	{
+		case GLFW_KEY_SPACE: return KI_SPACE;
+		case GLFW_KEY_ESCAPE: return KI_ESCAPE;
+		case GLFW_KEY_ENTER: return KI_RETURN;
+		case GLFW_KEY_TAB: return KI_TAB;
+		case GLFW_KEY_BACKSPACE: return KI_BACK;
+		case GLFW_KEY_INSERT: return KI_INSERT;
+		case GLFW_KEY_DELETE: return KI_DELETE;
+		case GLFW_KEY_RIGHT: return KI_RIGHT;
+		case GLFW_KEY_LEFT: return KI_LEFT;
+		case GLFW_KEY_DOWN: return KI_DOWN;
+		case GLFW_KEY_UP: return KI_UP;
+		case GLFW_KEY_PAGE_UP: return KI_PRIOR;
+		case GLFW_KEY_PAGE_DOWN: return KI_NEXT;
+		case GLFW_KEY_HOME: return KI_HOME;
+		case GLFW_KEY_END: return KI_END;
+		case GLFW_KEY_KP_ENTER: return KI_NUMPADENTER;
+		case GLFW_KEY_LEFT_SHIFT: return KI_LSHIFT;
+		case GLFW_KEY_LEFT_CONTROL: return KI_LCONTROL;
+		case GLFW_KEY_LEFT_ALT: return KI_LMENU;
+		case GLFW_KEY_RIGHT_SHIFT: return KI_RSHIFT;
+		case GLFW_KEY_RIGHT_CONTROL: return KI_RCONTROL;
+		case GLFW_KEY_RIGHT_ALT: return KI_RMENU;
+		default: return KI_UNKNOWN;
+	}
+}
+
+
+void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused)
+{
+	const int modifiers = RmlModifiers(event);
+	switch (event.kind)
+	{
+		case WindowEvent::Kind::MouseButton:
+			if (event.pressed)
+				context.ProcessMouseButtonDown(event.code, modifiers);
+			else
+				context.ProcessMouseButtonUp(event.code, modifiers);
+			break;
+		case WindowEvent::Kind::Wheel:
+			// RmlUi scrolls down for a positive delta, and GLFW's wheel is positive away from the user.
+			context.ProcessMouseWheel(-event.wheel, 0);
+			break;
+		case WindowEvent::Kind::Key:
+		{
+			const Rml::Input::KeyIdentifier key = RmlKey(event.code);
+			if (key != Rml::Input::KI_UNKNOWN && event.pressed)
+				context.ProcessKeyDown(key, modifiers);
+			else if (key != Rml::Input::KI_UNKNOWN)
+				context.ProcessKeyUp(key, modifiers);
+			break;
+		}
+		case WindowEvent::Kind::Text:
+			if (textFocused)
+				context.ProcessTextInput(static_cast<Rml::Character>(event.character));
+			break;
+	}
+}
 static_assert(Input::Keys::LeftShift.code == GLFW_KEY_LEFT_SHIFT);
 static_assert(Input::Keys::LeftControl.code == GLFW_KEY_LEFT_CONTROL);
 

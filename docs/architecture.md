@@ -147,9 +147,9 @@ jettison_add_module(jobs
 A game fetches the engine with `FetchContent` at a pinned commit and links `Jettison::Engine`, an
 interface target over every module, or only the `Jettison::<Module>` targets it needs. Public
 headers are the `include/jettison/` trees; anything under `src/` is private. Third-party headers
-that appear in public engine headers (GLM, EnTT, Tracy's client, ImGui for `devtools`) are public
-dependencies. The rest (Vulkan, Jolt, RmlUi, miniaudio, ENet, WAMR) stay private, so a game does
-not compile against the backends. A game's server builds the CPU engine alone, with
+that appear in public engine headers (GLM, EnTT, Tracy's client, ImGui for `devtools`, RmlUi for
+`ui`) are public dependencies. The rest (Vulkan, Jolt, miniaudio, ENet, WAMR) stay private, so a
+game does not compile against the backends. A game's server builds the CPU engine alone, with
 `JETTISON_PRESENTATION=OFF` ([consuming the engine](build-and-gates.md#consuming-the-engine)).
 
 ## Module dependencies
@@ -184,12 +184,12 @@ flowchart TB
     render --> profile
     render --> scene
     audio --> scene
-    ui --> input
     ui --> render
     devtools --> reflect
     app --> audio
     app --> devtools
     app --> host
+    app --> input
     app --> physics
     app --> platform
     app --> ui

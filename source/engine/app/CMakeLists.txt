@@ -50,6 +50,7 @@ jettison_add_module(app
 	TESTS
 		tests/AppArgumentsTests.cpp
 		tests/GameTests.cpp
+		tests/GlfwInputTests.cpp
 		tests/MountsTests.cpp
 		tests/ReasonsTests.cpp
 		tests/RunLogTests.cpp

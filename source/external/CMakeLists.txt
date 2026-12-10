@@ -146,7 +146,7 @@ if(JETTISON_PRESENTATION)
 
 	# Game UI, behind ui (phase 8b). The samples, Lua, Tracy and the plugins are off; RmlUi's own
 	# warnings are not this project's gate. Its containers stay the third-party ones it bundles
-	# (robin_hood maps), private to its library: no RmlUi type crosses ui's public headers. In every
+	# (robin_hood maps), which its public headers carry to the shell and a game through ui. In every
 	# presentation tree since 8b. One patch, rmlui-null-glyphs.patch, for two null pointers FreeType
 	# hands over that FreeTypeInterface.cpp follows, each found by the font fuzz target (2026-11-28):
 	# a face whose file names no family has a null family_name, which was copied into a string, a

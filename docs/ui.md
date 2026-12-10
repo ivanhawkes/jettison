@@ -42,7 +42,7 @@ flowchart TD
     W[GLFW window] -->|callbacks: keys, buttons, text, wheel| E[GlfwInput event queue]
     W -->|polled: every bound input, the cursor| F[GlfwInput::Feed]
     E --> I{ImGui wants the mouse or keyboard?}
-    I -->|no| U[UiSystem: MouseMove, MouseButton, Key, Text]
+    I -->|no| U["RmlUi's context (UiSystem::Context): ProcessMouseMove, ProcessKeyDown..."]
     I -->|yes| X[the game UI is not given it]
     U --> M{"WantsMouse()?"}
     M --> F
@@ -56,7 +56,8 @@ flowchart TD
 rather than listens because an action wants a level ("is W held?"). The cost is that a key pressed
 and released inside one frame, shorter than a keypress at the shell's frame rates, can be missed.
 The wheel has no state to poll, and the UI wants each key, button and character in order, so those
-come from GLFW callbacks, installed over the ImGui backend's and passing every event on to it.
+come from GLFW callbacks, installed over the ImGui backend's and passing every event on to it. The
+shell hands them to RmlUi's context itself (`App::FeedRml`), a GLFW key as RmlUi names it.
 
 The dev tools come first: what ImGui wants, the game UI is not given. The game UI comes next: a
 click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`), so it is not a
@@ -124,8 +125,11 @@ share a GUID; a name then takes the first of them still free.
 
 ### The game UI
 
-`Ui::UiSystem` (`ui/UiSystem.h`) is RmlUi behind an engine interface that names no RmlUi type, so
-neither the game nor the shell includes RmlUi. RmlUi is one library-wide instance, so a process has
+`Ui::UiSystem` (`ui/UiSystem.h`) is RmlUi with what RmlUi cannot keep by itself: the adapters that
+read its files through the VFS, log and translate through the engine and draw into the overlay; data
+models bound by reflection; and the generational `DocumentHandle`, as a closed document's pointer
+dangles. The rest is RmlUi's own interface, reached through `UiSystem::Context` by the shell, which
+gives it the window's input, and by a game. RmlUi is one library-wide instance, so a process has
 one `UiSystem` at a time; a second throws `std::logic_error`. It runs on the main
 thread, in the presentation phase. Its messages go to the log under the `ui` category, and its
 warnings and errors are counted as problems.
@@ -665,7 +669,7 @@ to be is in [history](history.md).
 - Module `input` (`source/engine/input`): `input/Actions.h` (`InputSystem`, actions and
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
   (`JoystickMap`). Tests: `InputTests.cpp`, `JoystickTests.cpp`.
-- Module `ui` (`source/engine/ui`), with RmlUi private to it: `ui/UiSystem.h`,
+- Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
   `ui/DataModel.h`, `ui/StringTable.h`; `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
   `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on

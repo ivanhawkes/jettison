@@ -2,6 +2,7 @@
 
 // The window's input and size; the renderer behind IRenderer owns the window itself.
 #include <GLFW/glfw3.h>
+#include <RmlUi/Core/Context.h>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
@@ -1583,34 +1584,21 @@ void Application::FeedGameUi()
 	    windowHeight > 0 ? static_cast<double>(m_pRenderer->FrameHeight()) / windowHeight : 1.0};
 	glm::dvec2 cursor{0.0};
 	glfwGetCursorPos(window, &cursor.x, &cursor.y);
-	const Ui::Modifiers none{};
+	Rml::Context &context = m_pUi->Context();
 	if (imguiMouse)
-		m_pUi->MouseLeave();
+		context.ProcessMouseLeave();
 	else
-		m_pUi->MouseMove(glm::vec2{cursor * scale}, none);
+	{
+		const glm::vec2 position{cursor * scale};
+		context.ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), 0);
+	}
 
 	for (const WindowEvent &event : events)
 	{
-		const Ui::Modifiers modifiers{event.shift, event.control, event.alt};
-		switch (event.kind)
-		{
-			case WindowEvent::Kind::MouseButton:
-				if (!imguiMouse)
-					m_pUi->MouseButton(event.code, event.pressed, modifiers);
-				break;
-			case WindowEvent::Kind::Wheel:
-				if (!imguiMouse)
-					m_pUi->MouseWheel(event.wheel, none);
-				break;
-			case WindowEvent::Kind::Key:
-				if (!imguiKeyboard)
-					m_pUi->Key({Input::Device::Keyboard, event.code}, event.pressed, modifiers);
-				break;
-			case WindowEvent::Kind::Text:
-				if (!imguiKeyboard)
-					m_pUi->Text(event.character);
-				break;
-		}
+		const bool mouse =
+		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
+		if (!(mouse ? imguiMouse : imguiKeyboard))
+			FeedRml(context, event, m_pUi->WantsKeyboard());
 	}
 }
 

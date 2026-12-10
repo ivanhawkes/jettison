@@ -903,8 +903,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   localisation](ui.md)
 - **The UI draws into an overlay the renderer reads** (2026-11-12), not a Vulkan render interface
   for RmlUi inside `render`, nor RmlUi's own backend. The overlay (`render/Overlay.h`) is a plain
-  draw list, so RmlUi stays private to `ui`, Vulkan to `render`, and the UI suite reads what a
-  document drew without a device. [UI, input and localisation](ui.md)
+  draw list, so Vulkan stays private to `render`, and the UI suite reads what a document drew
+  without a device. [UI, input and localisation](ui.md)
+- **RmlUi is used through its own interface** (2026-12-10, the user's). The shell and a game reach
+  RmlUi's context (`UiSystem::Context`); `ui` keeps only what RmlUi cannot: its adapters to the
+  VFS, the log, the string tables and the overlay, data models bound by reflection, and the
+  generational document handle. [UI, input and localisation](ui.md)
 - **Data models read reflected types in place, from snapshots** (2026-11-12). A screen binds any
   type registered with Reflect, with no code per type, and reads presentation's copy of what a
   snapshot carries, never the world (`SimWorld::ShowInSnapshots`). The model is told only when what

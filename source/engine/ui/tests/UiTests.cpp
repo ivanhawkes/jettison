@@ -8,8 +8,8 @@
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <RmlUi/Core/Context.h>
 #include <doctest/doctest.h>
-
 
 #include <algorithm>
 #include <array>
@@ -860,18 +860,17 @@ TEST_CASE("Ui: the mouse over a shown document's element is the UI's, and elsewh
 	ui.Show(document);
 	ui.Update(0.0);
 
-	ui.MouseMove({50.0f, 50.0f}, {});
+	ui.Context().ProcessMouseMove(50, 50, 0);
 	CHECK(ui.WantsMouse());
-	ui.MouseMove({400.0f, 400.0f}, {});
+	ui.Context().ProcessMouseMove(400, 400, 0);
 	CHECK_FALSE(ui.WantsMouse());
 
 	// No element that takes text has focus, so keys are the game's.
 	CHECK_FALSE(ui.WantsKeyboard());
-	CHECK_FALSE(ui.Text(U'x'));
 
 	ui.Hide(document);
 	ui.Update(0.1);
-	ui.MouseMove({50.0f, 50.0f}, {});
+	ui.Context().ProcessMouseMove(50, 50, 0);
 	CHECK_FALSE(ui.WantsMouse());
 }
 

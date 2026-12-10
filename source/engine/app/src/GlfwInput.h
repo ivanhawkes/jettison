@@ -5,12 +5,18 @@
 #include <utility>
 #include <vector>
 
+#include <RmlUi/Core/Input.h>
 #include <glm/vec2.hpp>
 
 #include <jettison/input/Actions.h>
 #include <jettison/input/Joysticks.h>
 
 struct GLFWwindow;
+
+namespace Rml
+{
+class Context;
+}
 
 namespace Jettison::App
 {
@@ -36,6 +42,15 @@ struct WindowEvent
 	char32_t character{0};
 	float wheel{0.0f};
 };
+
+// GLFW's key to RmlUi's, for the keys a document's text fields and navigation read; KI_UNKNOWN for any
+// other.
+Rml::Input::KeyIdentifier RmlKey(int glfwKey);
+
+// A key, button, character or wheel event to RmlUi's context the game UI's documents are in
+// (Ui::UiSystem::Context), a character only while an element that takes text has focus
+// (Ui::UiSystem::WantsKeyboard), as RmlUi takes text into nothing else.
+void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused);
 
 // Feeds an InputSystem from GLFW by polling, once per frame, every input a context binds: keys,
 // mouse buttons, the first gamepad, every joystick's axes and buttons (each binding's joystick the

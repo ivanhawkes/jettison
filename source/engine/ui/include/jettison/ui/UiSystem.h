@@ -1,7 +1,5 @@
 #pragma once
 
-#include <glm/vec2.hpp>
-
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -9,10 +7,13 @@
 #include <string_view>
 
 #include <jettison/core/Handle.h>
-#include <jettison/input/InputCode.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/StringTable.h>
 
+namespace Rml
+{
+class Context;
+}
 namespace Jettison::Render
 {
 class Overlay;
@@ -31,25 +32,17 @@ namespace Jettison::Ui
 // A document the UI has loaded; a handle to one closed names nothing.
 using DocumentHandle = Core::Handle<struct DocumentTag>;
 
-// The keys held with an input.
-struct Modifiers
-{
-	bool shift{false};
-	bool control{false};
-	bool alt{false};
-};
-
 namespace Detail
 {
 class UiState;
 }
 
-// The game UI (docs/ui.md): RmlUi behind an engine interface, so nothing above it
-// includes RmlUi. Documents, stylesheets, templates, fonts and images are read through the VFS, so a
-// mod's mount over the base restyles a screen by shadowing its stylesheet. What it draws goes into a
-// Render::Overlay, which the renderer draws over the tonemapped scene and under the dev tools; the
-// dev tools and the console stay on ImGui. Documents read the game's data through data models
-// (DataModel.h), bound to presentation's copies of the simulation's snapshots.
+// The game UI (docs/ui.md): RmlUi, with what RmlUi cannot keep by itself. Documents, stylesheets,
+// templates, fonts and images are read through the VFS, so a mod's mount over the base restyles a
+// screen by shadowing its stylesheet. What it draws goes into a Render::Overlay, which the renderer
+// draws over the tonemapped scene and under the dev tools; the dev tools and the console stay on ImGui.
+// Documents read the game's data through data models (DataModel.h), bound to presentation's copies of
+// the simulation's snapshots.
 //
 // RmlUi is one library-wide instance, so there is one UiSystem at a time in a process; a second
 // throws std::logic_error. Main thread only. Its messages go to the log under the "ui" category, and
@@ -135,20 +128,11 @@ class UiSystem
 	// The frame's size in pixels, and how many pixels a density-independent pixel (dp) is.
 	void SetSize(int width, int height, float pixelsPerDp = 1.0f);
 
-	// Input, in the frame's pixels from its top left. Each says whether the UI took it: the mouse
-	// over a shown document's element, a key into the element with focus. A key is GLFW's, as
-	// Input::InputCode has it; a button 0 for the left, 1 the right, 2 the middle.
-	bool MouseMove(const glm::vec2 &position, Modifiers modifiers);
-
-	bool MouseButton(int button, bool pressed, Modifiers modifiers);
-
-	bool MouseWheel(float steps, Modifiers modifiers);
-
-	void MouseLeave();
-
-	bool Key(Input::InputCode key, bool pressed, Modifiers modifiers);
-
-	bool Text(char32_t character);
+	// RmlUi's context the documents are in, used through RmlUi's own interface: the shell gives it the
+	// window's input (ProcessMouseMove and the rest, in the frame's pixels), and a game may read or
+	// drive what RmlUi offers. A document is loaded, shown and closed through UiSystem, whose handle
+	// would otherwise name a document RmlUi has freed.
+	Rml::Context &Context();
 
 	// Whether the mouse is over a shown document's element, so a click there is not a click on the
 	// scene behind it.

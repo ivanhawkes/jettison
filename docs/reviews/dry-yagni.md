@@ -1036,6 +1036,11 @@ Weak (developer's call):
   generational handle are compelling. Modifiers, EventArgument and the input forwarders exist only to hide
   RmlUi. Either expose RmlUi to the shell and ClientGame, or record in decisions.md why RmlUi stays private
   (decisions.md:906 already makes it private to ui).
+  - **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** The user's call: exposed. RmlUi::Core is
+    public through ui, UiSystem::Context gives its context, and Modifiers and the six input forwarders are
+    gone; the shell feeds RmlUi itself (App::FeedRml, its key table on GLFW's names). decisions.md:906 is
+    corrected and the decision recorded. EventArgument, AsInteger and AsText stay until the pin: Manifest's
+    ClientGame binds its events through them.
 - **W10. Small ones**:
   - MANIFEST_CHECK_CONTAINS (m4): keep, and print the haystack on failure.
   - Wire::StartEnet (j3): keep, since it is where Windows start-up goes.

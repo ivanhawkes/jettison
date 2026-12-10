@@ -57,53 +57,6 @@ std::vector<char32_t> Characters(const std::vector<std::byte> &bytes)
 }
 
 
-int KeyModifiers(Modifiers modifiers)
-{
-	return (modifiers.shift ? Rml::Input::KM_SHIFT : 0) |
-	       (modifiers.control ? Rml::Input::KM_CTRL : 0) | (modifiers.alt ? Rml::Input::KM_ALT : 0);
-}
-
-
-// GLFW's key numbers, as Input::InputCode has them (the shell checks a sample against GLFW's own
-// header), to RmlUi's: the keys a document's text fields and navigation read.
-Rml::Input::KeyIdentifier ToRmlKey(std::int32_t code)
-{
-	using namespace Rml::Input;
-	if (code >= 'A' && code <= 'Z')
-		return static_cast<KeyIdentifier>(KI_A + (code - 'A'));
-	if (code >= '0' && code <= '9')
-		return static_cast<KeyIdentifier>(KI_0 + (code - '0'));
-	if (code >= 290 && code <= 301)
-		return static_cast<KeyIdentifier>(KI_F1 + (code - 290));
-	switch (code)
-	{
-		case 32: return KI_SPACE;
-		case 256: return KI_ESCAPE;
-		case 257: return KI_RETURN;
-		case 258: return KI_TAB;
-		case 259: return KI_BACK;
-		case 260: return KI_INSERT;
-		case 261: return KI_DELETE;
-		case 262: return KI_RIGHT;
-		case 263: return KI_LEFT;
-		case 264: return KI_DOWN;
-		case 265: return KI_UP;
-		case 266: return KI_PRIOR;
-		case 267: return KI_NEXT;
-		case 268: return KI_HOME;
-		case 269: return KI_END;
-		case 335: return KI_NUMPADENTER;
-		case 340: return KI_LSHIFT;
-		case 341: return KI_LCONTROL;
-		case 342: return KI_LMENU;
-		case 344: return KI_RSHIFT;
-		case 345: return KI_RCONTROL;
-		case 346: return KI_RMENU;
-		default: return KI_UNKNOWN;
-	}
-}
-
-
 // The slot's document read again in place, shown if it was. False, and the document as it was, for
 // one that does not load.
 bool ReadAgain(Rml::Context &context, Detail::DocumentSlot &slot)
@@ -377,56 +330,9 @@ void UiSystem::SetSize(int width, int height, float pixelsPerDp)
 }
 
 
-bool UiSystem::MouseMove(const glm::vec2 &position, Modifiers modifiers)
+Rml::Context &UiSystem::Context()
 {
-	return !m_pState->pContext->ProcessMouseMove(
-	    static_cast<int>(position.x), static_cast<int>(position.y), KeyModifiers(modifiers));
-}
-
-
-bool UiSystem::MouseButton(int button, bool pressed, Modifiers modifiers)
-{
-	return pressed ? !m_pState->pContext->ProcessMouseButtonDown(button, KeyModifiers(modifiers))
-	               : !m_pState->pContext->ProcessMouseButtonUp(button, KeyModifiers(modifiers));
-}
-
-
-bool UiSystem::MouseWheel(float steps, Modifiers modifiers)
-{
-	// RmlUi scrolls down for a positive delta, and GLFW's wheel is positive away from the user.
-	return !m_pState->pContext->ProcessMouseWheel(-steps, KeyModifiers(modifiers));
-}
-
-
-void UiSystem::MouseLeave()
-{
-	m_pState->pContext->ProcessMouseLeave();
-}
-
-
-bool UiSystem::Key(Input::InputCode key, bool pressed, Modifiers modifiers)
-{
-	if (key.device != Input::Device::Keyboard)
-		return false;
-	const Rml::Input::KeyIdentifier identifier = ToRmlKey(key.code);
-	if (identifier == Rml::Input::KI_UNKNOWN)
-		return false;
-
-	// RmlUi answers whether the key went on to the context's default handling, so a key that a
-	// focused element consumed reads false; what the game asks is whether the UI took it.
-	const bool propagated =
-	    pressed ? m_pState->pContext->ProcessKeyDown(identifier, KeyModifiers(modifiers))
-	            : m_pState->pContext->ProcessKeyUp(identifier, KeyModifiers(modifiers));
-	return !propagated || WantsKeyboard();
-}
-
-
-bool UiSystem::Text(char32_t character)
-{
-	if (!WantsKeyboard())
-		return false;
-	m_pState->pContext->ProcessTextInput(static_cast<Rml::Character>(character));
-	return true;
+	return *m_pState->pContext;
 }
 
 
