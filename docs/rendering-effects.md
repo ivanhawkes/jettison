@@ -12,7 +12,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 
 | Term | What it is |
 | --- | --- |
-| Program blend | How a shader program's surfaces meet what is behind them: `Opaque` or `Transparent` (`ProgramBlend`, `geometry/Material.h`). A program's descriptor (`shaders/<name>.program.yaml`) names it. |
+| Program blend | How a shader program's surfaces meet what is behind them: `Opaque`, `Transparent`, `Refractive` (a transparent draw that reads a copy of the opaque surfaces, [refraction](#refraction)) or `Masked` (opaque where its alpha passes a test, [alpha-tested materials](rendering.md#alpha-tested-materials)) (`ProgramBlend`, [`geometry/Material.h`](../source/engine/geometry/include/jettison/geometry/Material.h)). A program's descriptor (`shaders/<name>.program.yaml`) names it. |
 | Transparent draw | A draw, or the primitives of a draw, whose material's program is transparent, or a particle emitter's sprites. Drawn after the opaque surfaces, furthest first. |
 | Transmissive blending | The one blend every transparent draw uses: it writes the light it adds and, as a second colour, the share of what is behind that it lets through, by colour (`BlendMode::Transmissive`). |
 | Particle emitter | An entity that sends out sprites (`Scene::ParticleEmitterComponent`, a scene file's `particles`). |
@@ -632,7 +632,7 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 
 | Where | What |
 | --- | --- |
-| `source/engine/render/include/jettison/geometry/Material.h` | `ProgramBlend`, a program's descriptor |
+| [`source/engine/geometry/include/jettison/geometry/Material.h`](../source/engine/geometry/include/jettison/geometry/Material.h) | `ProgramBlend`, a program's descriptor |
 | `source/engine/render/include/jettison/render/DrawBatches.h` | `BuildBackToFront`, the transparent order |
 | `source/engine/render/include/jettison/render/Particles.h` | `ParticlePool`, and `particles.glsl` as C++ |
 | `source/engine/render/include/jettison/render/PostProcess.h` | Stencil bits, `ObjectId`, `BloomExtents`, and `post.glsl` as C++ (`Render::Post`) |
