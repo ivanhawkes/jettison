@@ -172,6 +172,10 @@ class Application final : private Shell
 	// The frame loop, and one frame of it: the scheduler's phases in order (Ecs::kTickPhases).
 	void RunFrameLoop();
 
+	// What the run did, read after its teardown: throws std::runtime_error naming a screenshot that
+	// was not written, or the headless sequence's or a check's failure, which the exit status says.
+	void JudgeRun() const;
+
 	void Tick();
 
 	// Runs a --run line as typed into the console; a line the console refuses throws, since a frame
@@ -309,9 +313,17 @@ class Application final : private Shell
 
 	// Saves (docs/persistence.md): the world, the scripts' store and the game's
 	// sections and details (Game::WriteSave), as a Sim::SaveGame on the user mount under
-	// saves/<name>.save. Each says whether it did, and logs why not: a save that cannot be written, or
-	// one that does not load (one the game refuses, of a version this build cannot read, of a world
-	// that does not fit), which leaves the world as it was.
+	// saves/<name>.save. Each throws std::runtime_error saying why it did not: a save that cannot be
+	// written, or one that does not load (one the game refuses, of a version this build cannot read,
+	// of a world that does not fit), which leaves the world as it was. A game's restore that fails
+	// once the world is the save's (Game::Loaded) fails every later reach for the world too, as a
+	// failed step does. The console's save and load throw, so a --run line that fails fails the run.
+	void Save(std::string_view name);
+
+	void Load(std::string_view name);
+
+	// Save and Load for the keys and the saves screen, which the player can try again: whether it
+	// did, and why not logged.
 	bool SaveTo(std::string_view name);
 
 	bool LoadFrom(std::string_view name);
@@ -620,6 +632,9 @@ class Application final : private Shell
 
 	// The warnings and errors RmlUi logged over the run, which the headless run holds at none.
 	std::size_t m_uiProblems{0};
+
+	// The screenshots asked for that the renderer did not write, read as it is destroyed.
+	std::size_t m_screenshotsFailed{0};
 
 	// The frame's size the UI was last given, in pixels.
 	glm::ivec2 m_uiSize{0};

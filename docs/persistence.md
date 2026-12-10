@@ -283,21 +283,25 @@ sequenceDiagram
     Shell->>Shell: read the Script.Store section
     Shell->>Game: ReadSave(save): check details, read sections, may throw
     Shell->>World: Load(save.world): migrate, check, commit at the end
+    Shell->>Shell: give the scripts their keys, clear the pick, Stepper::Resync
     Shell->>Game: Loaded(): apply what ReadSave read
-    Shell->>Shell: give the scripts their keys
+    Shell->>Shell: Resync: publish what Loaded changed
     Shell->>Shell: log each mod difference
-    Shell->>Shell: clear the pick, Stepper::Resync
 ```
 
-The diagram shows `Application::LoadFrom`. A load replaces the world only once the whole save has
-read: any throw before `SimWorld::Load` commits changes nothing, and the shell logs why ("Not
-loaded: ..."). A save made with other mods than the run's still loads: `Sim::ModDifferences` gives
-one line for each mod saved with and not enabled, enabled and not saved with, at another version,
-or in another order, and the shell logs each as a warning. Refusing is the game's, through
-`Game::ReadSave`. Last,
-`Stepper::Resync` takes the [snapshots](glossary.md#snapshot) again, since a loaded world's entity
-identifiers may name other entities than they did, and the game rebuilds its own presentation in
-`Game::Loaded`.
+The diagram shows `Application::Load`. A load replaces the world only once the whole save has
+read: any throw before `SimWorld::Load` commits changes nothing, and the shell says why ("Not
+loaded: ..." in the log, from the keys and the saves screen; the console's `load` refuses with it,
+so a `--run` line fails the run). A save made with other mods than the run's still loads:
+`Sim::ModDifferences` gives one line for each mod saved with and not enabled, enabled and not saved
+with, at another version, or in another order, and the shell logs each as a warning. Refusing is the
+game's, through `Game::ReadSave`. Once the world is committed the shell gives the scripts the
+save's keys, clears the pick and takes the [snapshots](glossary.md#snapshot) again with
+`Stepper::Resync`, since a loaded world's entity identifiers may name other entities than they did,
+so the game's `Game::Loaded` rebuilds its presentation from the loaded world's snapshots, not the
+last world's; what it changes in the world is published once it returns. An exception from
+`Loaded` cannot be undone, since the world before it is gone: it fails every later reach for the
+world, and so the run, as a failed step does.
 
 ### Reading data of an older version
 

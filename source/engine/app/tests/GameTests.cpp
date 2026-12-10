@@ -75,6 +75,24 @@ struct ApplicationProbe
 	}
 
 
+	static void RunLine(Application &shell, const std::string &line)
+	{
+		shell.RunCommandLine(line);
+	}
+
+
+	static void Judge(const Application &shell)
+	{
+		shell.JudgeRun();
+	}
+
+
+	static void Resync(Application &shell)
+	{
+		shell.Resync();
+	}
+
+
 	static std::vector<std::string> Order(const Application &shell, Ecs::TickPhase phase)
 	{
 		return shell.m_frame.Order(phase);
@@ -205,6 +223,17 @@ class SeamGame final : public App::Game
 		read = found ? found->data : std::vector<std::byte>{};
 	}
 
+
+	void Loaded(App::Shell & /*shell*/) override
+	{
+		if (pApplication)
+			restored.emplace_back(
+			    App::ApplicationProbe::World(*pApplication).Clock().Now(),
+			    App::ApplicationProbe::Stepper(*pApplication).Current().time);
+		if (failRestore)
+			throw std::runtime_error("no company to restore");
+	}
+
 	std::string after{"sim.sync"};
 	std::string owner{"seams"};
 	std::vector<std::byte> section{std::byte{7}, std::byte{0}, std::byte{42}};
@@ -212,6 +241,12 @@ class SeamGame final : public App::Game
 	int loaded{0};
 	int unloading{0};
 	std::vector<bool> readyWhenLoaded;
+
+	// The shell whose world and snapshots a restore reads, and the times it read: the world's, then
+	// the snapshot's.
+	App::Application *pApplication{nullptr};
+	std::vector<std::pair<double, double>> restored;
+	bool failRestore{false};
 };
 
 
@@ -521,6 +556,12 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	std::size_t ScreenshotsFailed() const override
+	{
+		return screenshotsFailed;
+	}
+
+
 	const std::string &DeviceName() const override
 	{
 		return device;
@@ -549,6 +590,7 @@ class FadeRenderer final : public Render::IRenderer
 	Render::ClusterCheckTotals checks;
 	Render::MeshletCheckTotals meshletChecks;
 	std::string device;
+	std::size_t screenshotsFailed{0};
 };
 
 struct VehicleEvent
@@ -703,6 +745,64 @@ TEST_CASE("Game: a game's frame system, save section and scene hooks run on the 
 		CHECK_FALSE(App::ApplicationProbe::Load(shell, "seams"));
 		CHECK(game.read.empty());
 		CHECK(world.StateHash() == stepped);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a game's restore sees the loaded world's snapshots, and its failure ends the run")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-restore-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	SeamGame game;
+	{
+		App::Application shell{WindowlessArguments(user), "Restores", &game};
+		game.pApplication = &shell;
+		App::ApplicationProbe::Start(shell);
+		REQUIRE(App::ApplicationProbe::Save(shell, "restore"));
+		App::ApplicationProbe::World(shell).Step();
+		App::ApplicationProbe::Resync(shell);
+		REQUIRE(App::ApplicationProbe::Stepper(shell).Current().time > 0.0);
+
+		REQUIRE(App::ApplicationProbe::Load(shell, "restore"));
+		REQUIRE(game.restored.size() == 1);
+		CHECK(game.restored[0].first == 0.0);
+		CHECK(game.restored[0].second == 0.0);
+
+		game.failRestore = true;
+		CHECK_FALSE(App::ApplicationProbe::Load(shell, "restore"));
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::FinishedWorld(shell),
+		    doctest::Contains("the game's restore of the save 'restore' failed"), std::runtime_error);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a scripted run fails on a save or load refused, and on a screenshot not written")
+{
+	const auto user = std::filesystem::temp_directory_path() /
+	                  ("jettison-scripted-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::Application shell{WindowlessArguments(user), "Scripted"};
+		App::ApplicationProbe::Start(shell);
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::RunLine(shell, "load missing"),
+		    doctest::Contains("there is no save 'missing'"), std::runtime_error);
+		App::ApplicationProbe::RunLine(shell, "save kept");
+		App::ApplicationProbe::RunLine(shell, "load kept");
+
+		auto owned = std::make_unique<FadeRenderer>();
+		owned->screenshotsFailed = 1;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		App::ApplicationProbe::Shutdown(shell);
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::Judge(shell), doctest::Contains("1 screenshot(s) were not written"),
+		    std::runtime_error);
 	}
 	std::filesystem::remove_all(user, error);
 }

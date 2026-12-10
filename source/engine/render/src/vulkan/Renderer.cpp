@@ -3778,6 +3778,7 @@ void Renderer::RequestScreenshot(std::filesystem::path path)
 		    Core::Severity::Error, kRender,
 		    "screenshot {}: the swapchain ({}) cannot be read back as 8-bit RGB", path.string(),
 		    m_screenshotPass == kNoPass ? "no transfer source" : "format " + std::to_string(format));
+		++m_screenshotsFailed;
 		return;
 	}
 	m_screenshotRequest = std::move(path);
@@ -3820,7 +3821,8 @@ void Renderer::SaveScreenshot(FrameData &frame)
 	shot.order = ScreenshotOrder(m_pSwapchain->GetImageFormat()).value_or(PixelOrder::Rgba);
 	shot.pixels.resize(std::size_t{shot.width} * shot.height * 4);
 	m_pDeviceContext->ReadBuffer(frame.screenshotReadback, shot.pixels.data(), shot.pixels.size());
-	WriteScreenshot(frame.screenshotPath, shot);
+	if (!WriteScreenshot(frame.screenshotPath, shot))
+		++m_screenshotsFailed;
 	frame.screenshotPending = false;
 	frame.screenshotPath.clear();
 }

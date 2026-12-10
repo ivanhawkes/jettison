@@ -449,11 +449,11 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "save", "Saves the game: save [name], quicksave when none is given",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
-	    { SaveTo(arguments.empty() ? "quicksave" : arguments[0]); });
+	    { Save(arguments.empty() ? "quicksave" : arguments[0]); });
 	m_console.RegisterCommand(
 	    "load", "Loads a saved game: load [name], quicksave when none is given",
 	    [this](DevTools::Console &, std::span<const std::string> arguments)
-	    { LoadFrom(arguments.empty() ? "quicksave" : arguments[0]); });
+	    { Load(arguments.empty() ? "quicksave" : arguments[0]); });
 	m_console.RegisterCommand(
 	    "saves", "Lists the saved games, or shows or hides their screen, as L does: saves [on|off]",
 	    [this](DevTools::Console &console, std::span<const std::string> arguments)
@@ -1086,6 +1086,16 @@ void Application::Run()
 {
 	Init();
 	RunFrameLoop();
+	JudgeRun();
+}
+
+
+void Application::JudgeRun() const
+{
+	// A capture that was not written is a run that did not do what it was asked.
+	if (m_screenshotsFailed != 0)
+		throw std::runtime_error(
+		    std::to_string(m_screenshotsFailed) + " screenshot(s) were not written (see the log)");
 
 	// The verdict is read after teardown: the counters are the sequence's own, so nothing of the
 	// engine has to stay alive to read them, and a run that fails the gate is a run that should
@@ -2366,21 +2376,7 @@ bool Application::SaveTo(std::string_view name)
 {
 	try
 	{
-		const std::string path = SavePath(name);
-		Sim::SaveGame save = Sim::SaveGame::Of(World(), std::string{name});
-		save.info.writtenAt = std::chrono::duration_cast<std::chrono::seconds>(
-		                          std::chrono::system_clock::now().time_since_epoch())
-		                          .count();
-		save.info.mods = m_mods;
-		save.AddSection(std::string{Script::kStoreSection}, Script::WriteStore(Scripts().Store()));
-		m_pGame->WriteSave(save, *this);
-		const std::vector<std::byte> bytes = save.Write();
-		m_assets.Write(path, bytes);
-		if (m_showSaves)
-			ShowSaves(true);
-		Core::Log(
-		    Core::Severity::Info, kShell, "Saved '{}' at step {}, {} bytes, to {}", name,
-		    save.info.step, bytes.size(), (m_userPaths.userData / path).string());
+		Save(name);
 		return true;
 	}
 	catch (const std::exception &error)
@@ -2391,38 +2387,31 @@ bool Application::SaveTo(std::string_view name)
 }
 
 
+void Application::Save(std::string_view name)
+{
+	const std::string path = SavePath(name);
+	Sim::SaveGame save = Sim::SaveGame::Of(World(), std::string{name});
+	save.info.writtenAt = std::chrono::duration_cast<std::chrono::seconds>(
+	                          std::chrono::system_clock::now().time_since_epoch())
+	                          .count();
+	save.info.mods = m_mods;
+	save.AddSection(std::string{Script::kStoreSection}, Script::WriteStore(Scripts().Store()));
+	m_pGame->WriteSave(save, *this);
+	const std::vector<std::byte> bytes = save.Write();
+	m_assets.Write(path, bytes);
+	if (m_showSaves)
+		ShowSaves(true);
+	Core::Log(
+	    Core::Severity::Info, kShell, "Saved '{}' at step {}, {} bytes, to {}", name, save.info.step,
+	    bytes.size(), (m_userPaths.userData / path).string());
+}
+
+
 bool Application::LoadFrom(std::string_view name)
 {
 	try
 	{
-		const std::string path = SavePath(name);
-		const auto bytes = m_assets.Read(path);
-		if (!bytes)
-			throw std::runtime_error(std::format("there is no save '{}'", name));
-		const Sim::SaveGame save = Sim::SaveGame::Read(*bytes);
-
-		// Everything read before the world is replaced, so a save that does not fit changes nothing.
-		// A save from before scripts kept keys holds none.
-		const Sim::SaveSection *keys = save.FindSection(Script::kStoreSection);
-		Script::ScriptStore store = keys ? Script::ReadStore(keys->data) : Script::ScriptStore{};
-		m_pGame->ReadSave(save, *this);
-		// What the last steps beside the frame made is heard before the world it belongs to goes.
-		PublishStep();
-		World().Load(save.world);
-		m_pGame->Loaded(*this);
-		Scripts().SetStore(std::move(store));
-
-		// Other mods may make another game of the save, which is the player's to judge: it loads.
-		for (const std::string &difference : Sim::ModDifferences(save.info.mods, m_mods))
-			Core::Log(
-			    Core::Severity::Warning, kShell, "'{}' was saved with other mods: {}", name,
-			    difference);
-
-		ClearPick();
-		m_simStepper->Resync();
-		Core::Log(
-		    Core::Severity::Info, kShell, "Loaded '{}' at step {}, saved by engine {}", name,
-		    save.info.step, save.info.engineVersion);
+		Load(name);
 		return true;
 	}
 	catch (const std::exception &error)
@@ -2430,6 +2419,53 @@ bool Application::LoadFrom(std::string_view name)
 		Core::Log(Core::Severity::Error, kShell, "Not loaded: {}", error.what());
 		return false;
 	}
+}
+
+
+void Application::Load(std::string_view name)
+{
+	const std::string path = SavePath(name);
+	const auto bytes = m_assets.Read(path);
+	if (!bytes)
+		throw std::runtime_error(std::format("there is no save '{}'", name));
+	const Sim::SaveGame save = Sim::SaveGame::Read(*bytes);
+
+	// Everything read before the world is replaced, so a save that does not fit changes nothing.
+	// A save from before scripts kept keys holds none.
+	const Sim::SaveSection *keys = save.FindSection(Script::kStoreSection);
+	Script::ScriptStore store = keys ? Script::ReadStore(keys->data) : Script::ScriptStore{};
+	m_pGame->ReadSave(save, *this);
+
+	// What the last steps beside the frame made is heard before the world it belongs to goes.
+	PublishStep();
+	World().Load(save.world);
+	Scripts().SetStore(std::move(store));
+	ClearPick();
+	m_simStepper->Resync();
+
+	// The world is the save's now, so a restore that fails leaves no world to go back to: it ends the
+	// run, at the next reach for the world, as a failed step does.
+	try
+	{
+		m_pGame->Loaded(*this);
+		Resync();
+	}
+	catch (const std::exception &error)
+	{
+		m_stepError = std::make_exception_ptr(
+		    std::runtime_error{std::format(
+		        "the game's restore of the save '{}' failed after its world was loaded: {}", name,
+		        error.what())});
+		std::rethrow_exception(m_stepError);
+	}
+
+	// Other mods may make another game of the save, which is the player's to judge: it loads.
+	for (const std::string &difference : Sim::ModDifferences(save.info.mods, m_mods))
+		Core::Log(
+		    Core::Severity::Warning, kShell, "'{}' was saved with other mods: {}", name, difference);
+	Core::Log(
+	    Core::Severity::Info, kShell, "Loaded '{}' at step {}, saved by engine {}", name,
+	    save.info.step, save.info.engineVersion);
 }
 
 
@@ -2526,7 +2562,10 @@ void Application::Shutdown() noexcept
 		m_pSavesModel = nullptr;
 		m_pUi.reset();
 		if (m_pRenderer)
+		{
 			m_pRenderer->Destroy();
+			m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
+		}
 	}
 	catch (const std::exception &e)
 	{

@@ -29,6 +29,8 @@ a different button.
 
 ### 2. [resilience] [medium] A load can report failure after replacing the world
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/app/src/Application.cpp:2443`, `LoadFrom`;
   `source/engine/app/include/jettison/app/Game.h:211`, `Game::Loaded`;
   `../manifest/source/apps/client/ClientGame.cpp:574`, Manifest's restore hook.
@@ -47,6 +49,8 @@ a different button.
   Ground and Manifest should each exercise their restore hook after the change.
 
 ### 3. [resilience] [medium] Scripted runs can succeed after a refused load or a failed capture
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/app/src/Application.cpp:469`, save and load commands, `:1694`,
   `RunCommandLine`, and `:1732`, the capture check. The renderer's request and write are in

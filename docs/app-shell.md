@@ -250,7 +250,10 @@ included. A transfer pass copies it, and it is written as a PNG through stb once
 has been waited on, or as the renderer is destroyed, so a run can end on the next frame.
 
 A `--run` line the console refuses fails the run, since a frame captured from the wrong place is
-worse than none. Lines due on one frame run in the order given.
+worse than none: a `save` or `load` that does not happen is refused so (the keys and the saves
+screen only log it, for the player to try again). A screenshot that was refused, or whose PNG could
+not be written, fails the run too, at its end, once the renderer has written its last frames
+(`IRenderer::ScreenshotsFailed`). Lines due on one frame run in the order given.
 
 ### Keys
 

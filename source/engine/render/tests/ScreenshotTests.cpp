@@ -73,4 +73,7 @@ TEST_CASE("a screenshot whose bytes do not fill its size is refused")
 	CHECK_FALSE(WriteScreenshot(scratch.Directory() / "short.png", frame));
 	CHECK_FALSE(std::filesystem::exists(scratch.Directory() / "short.png"));
 	CHECK_FALSE(WriteScreenshot(scratch.Directory() / "empty.png", Screenshot{}));
+
+	// A path that names a directory cannot be written, and says so.
+	CHECK_FALSE(WriteScreenshot(scratch.Directory(), Frame(PixelOrder::Rgba)));
 }

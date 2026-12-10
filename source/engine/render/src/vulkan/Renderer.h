@@ -370,6 +370,11 @@ class Renderer : private GradeTables
 		return !m_screenshotRequest.empty();
 	}
 
+	std::size_t ScreenshotsFailed() const
+	{
+		return m_screenshotsFailed;
+	}
+
   private:
 	struct FrameData
 	{
@@ -1128,6 +1133,7 @@ class Renderer : private GradeTables
 
 	// The file the next frame is to be written to, or empty.
 	std::filesystem::path m_screenshotRequest;
+	std::size_t m_screenshotsFailed{0};
 
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};
 	VkFormat m_uiStencilFormat{VK_FORMAT_UNDEFINED};

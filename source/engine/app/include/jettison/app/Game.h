@@ -154,7 +154,10 @@ class Game
 	virtual void Register(Shell &shell);
 
 	// A save loaded into the world: what an older save of the game lacks, and what the game read of it
-	// (ReadSave) applied.
+	// (ReadSave) applied. The world, the scripts' keys and the snapshots are the save's already; what
+	// it changes in the world is published to the snapshots once it returns. A save the game refuses
+	// is refused in ReadSave, before the world is replaced: an exception from here ends the run, as a
+	// failed step does, since the world before it is gone.
 	virtual void Loaded(Shell &shell);
 
 	// The game's console commands, which run with the shell they are given.

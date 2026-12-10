@@ -84,7 +84,10 @@ class VulkanRenderer final : public IRenderer
 		if (m_pImGuiRenderer)
 			m_pImGuiRenderer->Destroy();
 		if (m_pRenderer)
+		{
 			m_pRenderer->Destroy();
+			m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
+		}
 		if (m_pSwapchain)
 			m_pSwapchain->Destroy();
 		if (m_pDeviceContext)
@@ -292,6 +295,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	std::size_t ScreenshotsFailed() const override
+	{
+		return m_pRenderer ? m_pRenderer->ScreenshotsFailed() : m_screenshotsFailed;
+	}
+
+
 	const std::string &DeviceName() const override
 	{
 		return m_pDeviceContext->GetDeviceName();
@@ -321,6 +330,9 @@ class VulkanRenderer final : public IRenderer
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	std::shared_ptr<Swapchain> m_pSwapchain;
 	std::unique_ptr<Renderer> m_pRenderer;
+
+	// The renderer's count once Destroy has written its last screenshots and let it go.
+	std::size_t m_screenshotsFailed{0};
 	std::unique_ptr<ImGuiRenderer> m_pImGuiRenderer;
 };
 } // namespace

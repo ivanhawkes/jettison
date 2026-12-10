@@ -289,6 +289,11 @@ class IRenderer
 	// swapchain out of date twice draws nothing, and the request stays for the next.
 	virtual bool ScreenshotRequested() const = 0;
 
+	// The screenshots asked for that were not written, refused as they were asked for or failing as
+	// they were written: read after Destroy too, which writes the last frames', so a run's verdict
+	// covers every one.
+	virtual std::size_t ScreenshotsFailed() const = 0;
+
 	// What the frames are drawn on, and their size in pixels.
 	virtual const std::string &DeviceName() const = 0;
 
