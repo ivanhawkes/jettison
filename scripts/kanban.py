@@ -2,9 +2,11 @@
 """The kanban's cards (docs/kanban/README.md): check them, or move one.
 
 Usage:
-  scripts/kanban.py check
-  scripts/kanban.py new <group> <title> <description> [--kind K] [--priority N] [--stage S] [--epic CARD]
-  scripts/kanban.py move <card> <stage> [--priority N]
+  scripts/kanban.py [--root R] check
+  scripts/kanban.py [--root R] new <group> <title> <description> [--kind K] [--priority N] [--stage S] [--epic CARD]
+  scripts/kanban.py [--root R] move <card> <stage> [--priority N]
+
+--root is the repository whose kanban it is, this one by default: Manifest calls this script with its own.
 
 check holds every card to the front matter definition in docs/kanban/card-front-matter.yaml (the
 website's, copied), to its file name and folder, and to the cards its dependencies and references
@@ -261,6 +263,7 @@ def relink_from(text, old, new):
 
 def main():
     parser = argparse.ArgumentParser(description="The kanban's cards: check them, or move one.")
+    parser.add_argument("--root", default=ROOT, help="the repository whose kanban it is")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check")
     adding = sub.add_parser("new")
@@ -276,17 +279,18 @@ def main():
     moving.add_argument("stage")
     moving.add_argument("--priority", type=int, choices=range(10))
     args = parser.parse_args()
+    root = os.path.abspath(args.root)
     if args.command == "check":
-        problems = check(ROOT)
+        problems = check(root)
         for problem in problems:
             print(problem, file=sys.stderr)
         if problems:
             sys.exit(f"kanban: {len(problems)} problems in the cards")
-        print(f"kanban: {len(card_paths(ROOT))} cards checked")
+        print(f"kanban: {len(card_paths(root))} cards checked")
     elif args.command == "new":
-        new(ROOT, args.group, args.title, args.description, args.kind, args.priority, args.stage, args.epic)
+        new(root, args.group, args.title, args.description, args.kind, args.priority, args.stage, args.epic)
     else:
-        move(ROOT, args.card, args.stage, args.priority)
+        move(root, args.card, args.stage, args.priority)
 
 
 if __name__ == "__main__":

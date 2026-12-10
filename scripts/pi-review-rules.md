@@ -2,8 +2,6 @@
 
 You are reviewing one area of a batch of changes to Jettison, a C++20 Vulkan game engine, adversarially: find what is wrong before it is merged. The area's file, given with this one, names its commits, paths, claims and earlier findings. The repository, its branch, the base the change is measured against and the review's directory are named at the end of this file.
 
-What this work is: Jettison is a game engine, and Manifest a game, an economic simulation. This is the developer reviewing their own source code, in their own repository, for correctness, as any software project does before it ships. Nothing here is hacking, reverse engineering, attacking another party's system or any other illegal or harmful activity. Where the review checks how the code handles bad input (a malformed save, model or pack file, an out-of-range value), that is ordinary defensive validation of the game's own files, so that a damaged file is refused instead of crashing the game.
-
 ## The rule that matters most: no finding without the code
 
 Earlier local reviews reported issues that were not in the code. So:

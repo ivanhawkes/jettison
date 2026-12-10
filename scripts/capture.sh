@@ -97,12 +97,6 @@ capture() {
 	return "$status"
 }
 
-# The validation layer's reports in a run's log, less the loader's noise smoke-test.sh describes.
-loader_noise='Loader Message: Removing layer VK_LAYER_MESA_.*because it is a duplicate of VK_LAYER_MESA_|Loader Message: terminator_CreateInstance: Received return code -9 from call to vkCreateInstance in ICD [^ ]*/libvulkan_dzn\.so\. Skipping this driver\.'
-validation_issues() {
-	grep -E 'Validation Error:|^\[vulkan:error|^\[vulkan:warning' "$1" | grep -Ev "$loader_noise" || true
-}
-
 if [ "$references" -eq 0 ]; then
 	out="$(realpath -m "$1")"
 	shift
@@ -112,7 +106,7 @@ if [ "$references" -eq 0 ]; then
 		echo "capture: $(basename "$executable") failed (log: $log)" >&2
 		exit 1
 	fi
-	issues="$(validation_issues "$log")"
+	issues="$(headless_validation_issues "$log")"
 	[ -z "$issues" ] || { echo "$issues" >&2; echo "capture: the validation layer reported the above" >&2; exit 1; }
 	echo "capture: $out"
 	exit 0
@@ -158,7 +152,7 @@ for index in "${!names[@]}"; do
 		status=1
 		continue
 	fi
-	issues="$(validation_issues "$out_dir/$name.log")"
+	issues="$(headless_validation_issues "$out_dir/$name.log")"
 	if [ -n "$issues" ]; then
 		echo "$issues" | head -n 10 >&2
 		echo "capture: $name: the validation layer reported the above" >&2

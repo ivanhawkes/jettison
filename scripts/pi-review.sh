@@ -25,6 +25,8 @@ base="$(git rev-parse --verify "$2^{commit}")" || exit 2
 shift 2
 mkdir -p "$dir/scratch" "$dir/sessions"
 {
+	cat scripts/review-context.md
+	echo
 	cat scripts/pi-review-rules.md
 	echo
 	echo "## This review"

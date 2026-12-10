@@ -753,6 +753,13 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
   `scripts/lib/gate.sh`; `M/scripts/lib/serve.sh`; `headless_validation_issues`; `scripts/review-context.md`;
   `source/tools/unreal/jettison_unreal.py`.
 - Effort: medium.
+- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** kanban.py and tidy.py take `--root`
+  (tidy.py `--sources` too, a pattern of paths from that root), fuzz.sh `--root` and `--sources` (its
+  targets read from `*_add_fuzz_target`, dictionaries under `dictionaries/`, as Jettison lays them out);
+  heavy.sh needed nothing. scripts/lib/gate.sh holds gate_key, the doc checks and the gate-passed record;
+  headless.sh holds headless_validation_issues; scripts/review-context.md the context statement the three
+  prompts open with; source/tools/unreal/jettison_unreal.py the Unreal helpers (with W7). Manifest's
+  switch, its serve.sh and its fuzz layout are the pin batch's.
 
 **D12. Render internals [medium]** (j6, j7)
 **Fixed 2026-12-10.** The device's required features are DeviceChoice.cpp's kRequiredFeatures; extensions are enumerated by DeviceExtensions, and deviceFault is a capability. The DRM query stays per candidate, since capabilities are read only from a 1.4 device. TanHalfFov serves the double-precision sites; the projection and the environment's pixel angle keep their float tangent, so no frame moves. The stencil formats are StencilChoices' one list since W5.

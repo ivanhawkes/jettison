@@ -134,6 +134,8 @@ echo "$snap" >"$dir/round-$round.snap"
 
 prompt="$dir/round-$round.prompt"
 {
+	cat scripts/review-context.md
+	echo
 	cat scripts/cross-review-prompt.md
 	echo
 	echo "# This review: round $round of at most $max_rounds"

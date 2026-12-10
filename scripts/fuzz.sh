@@ -7,14 +7,32 @@
 # timeout is written beside the corpus as crash-<sha1>, leak-<sha1> or timeout-<sha1>; the target
 # given that file alone runs it again.
 #
-# Usage: scripts/fuzz.sh <target> [seconds]    the target for that long (default 60)
-#        scripts/fuzz.sh --list                 the targets
+# Usage: scripts/fuzz.sh [--root R] [--sources S] <target> [seconds] [libFuzzer options...]
+#        scripts/fuzz.sh [--root R] [--sources S] --list
+#
+# --root is the repository, this one by default, and --sources its fuzz targets' directory from that
+# root, source/test/fuzz by default: Manifest calls this script with its own. A target is a name its
+# CMakeLists.txt gives *_add_fuzz_target, built as <project>_fuzz_<target> in that directory of the
+# tree, <project> the root's name (jettison, manifest); its dictionary, where it has one, is
+# dictionaries/<target>.dict there, and its seeds seeds/<target>, in the tree where the build writes
+# them and in the sources otherwise. A run is 60 seconds unless given.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
-
-targets=(gltf pack save net collision clip strings)
-usage() { echo "usage: scripts/fuzz.sh <target> [seconds] | --list" >&2; exit 2; }
+script="$(realpath "${BASH_SOURCE[0]}")"
+root="$(dirname "$script")/.."
+sources=source/test/fuzz
+usage() { echo "usage: scripts/fuzz.sh [--root R] [--sources S] <target> [seconds] [options...] | --list" >&2; exit 2; }
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--root) [ "$#" -ge 2 ] || usage; root="$2"; shift 2 ;;
+	--sources) [ "$#" -ge 2 ] || usage; sources="$2"; shift 2 ;;
+	*) break ;;
+	esac
+done
 [ "$#" -ge 1 ] || usage
+cd "$root"
+project="$(basename "$PWD")"
+project="${project%%.*}"
+mapfile -t targets < <(sed -n 's/^[a-z_]*add_fuzz_target(\([a-z_]*\).*/\1/p' "$sources/CMakeLists.txt")
 if [ "$1" = "--list" ]; then
 	printf '%s\n' "${targets[@]}"
 	exit 0
@@ -25,18 +43,20 @@ seconds="${2:-60}"
 [[ "$seconds" =~ ^[0-9]+$ ]] || usage
 
 # One gate or build at a time across every worktree (scripts/heavy.sh).
-[ -n "${JETTISON_HEAVY_HELD:-}" ] || exec scripts/heavy.sh scripts/fuzz.sh "$@"
+[ -n "${JETTISON_HEAVY_HELD:-}" ] ||
+	exec "$(dirname "$script")/heavy.sh" "$script" --root "$PWD" --sources "$sources" "$@"
 
 tree=build/clang-fuzz
 [ -f "$tree/CMakeCache.txt" ] || cmake --preset clang-fuzz
-cmake --build --preset clang-fuzz --target "jettison_fuzz_$target"
+cmake --build --preset clang-fuzz --target "${project}_fuzz_$target"
 
 work="$tree/fuzz/$target"
 mkdir -p "$work/corpus"
 # Ten seconds an input is far past what any seed takes; a slower one is a hang, reported as a timeout.
 options=(-max_total_time="$seconds" -timeout=10 -rss_limit_mb=2048 -print_final_stats=1
 	-artifact_prefix="$work/")
-dictionary="source/test/fuzz/dictionaries/$target.dict"
+dictionary="$sources/dictionaries/$target.dict"
 [ -f "$dictionary" ] && options+=(-dict="$dictionary")
-"$tree/source/test/fuzz/jettison_fuzz_$target" "${options[@]}" "$work/corpus" \
-	"$tree/source/test/fuzz/seeds/$target"
+seeds="$tree/$sources/seeds/$target"
+[ -d "$seeds" ] || seeds="$sources/seeds/$target"
+"$tree/$sources/${project}_fuzz_$target" "${options[@]}" "${@:3}" "$work/corpus" "$seeds"

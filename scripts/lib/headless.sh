@@ -81,3 +81,12 @@ headless_stop_xvfb() {
 	[ -n "${HEADLESS_XVFB_LOCK:-}" ] && rm -f "$HEADLESS_XVFB_LOCK"
 	return 0
 }
+
+# The validation layer's reports in a run's log, one a line, less two of the loader's messages that
+# are the environment's, not this project's: duplicate Mesa layer manifests (the shell's Mesa against
+# /run/opengl-driver), and Mesa's D3D12 driver (dzn), which exists for WSL and declines to start
+# anywhere else, skipped whenever every driver is loaded rather than one pinned.
+headless_validation_issues() {
+	local noise='Loader Message: Removing layer VK_LAYER_MESA_.*because it is a duplicate of VK_LAYER_MESA_|Loader Message: terminator_CreateInstance: Received return code -9 from call to vkCreateInstance in ICD [^ ]*/libvulkan_dzn\.so\. Skipping this driver\.'
+	grep -E 'Validation Error:|^\[vulkan:error|^\[vulkan:warning' "$1" | grep -Ev "$noise" || true
+}

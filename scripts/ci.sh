@@ -20,11 +20,7 @@
 #                   stage fails, its errors and last lines
 #  --force          Run even when the inputs are those of a gate that passed
 #
-# A gate that passed is not run again on the same inputs: the files of the working tree, tracked or
-# untracked and not ignored, *.md aside, the toolchain and the options. Its key is kept under
-# build/gate-passed when the inputs are the same at the end of the run as at its start. The Markdown's
-# links and the kanban's cards, the checks that read *.md, take under a second and run first on every
-# run.
+# A gate that passed is not run again on the same inputs (scripts/lib/gate.sh).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -33,6 +29,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # shellcheck source=lib/gpus.sh
 source scripts/lib/gpus.sh
+# shellcheck source=lib/gate.sh
+source scripts/lib/gate.sh
 
 # The suites are separate processes, each writing only under a temporary directory named for its
 # process, so they run side by side, at the machine's core count; CTEST_PARALLEL_LEVEL overrides.
@@ -68,41 +66,14 @@ done
 # No GPU device nodes (Claude Code's sandbox): the hardware drivers fail to enumerate, noisily.
 [ -e /dev/dri ] || software=(--llvmpipe)
 
-# The working tree's contents through a scratch copy of the index, which the real one never sees.
-# The presets set every option a stage depends on, so a build's cache cannot hold one the key misses.
-gate_key() {
-	local index tree
-	index="$(mktemp "${TMPDIR:-/tmp}/jettison-gate-index.XXXXXX")"
-	cp "$(git rev-parse --git-path index)" "$index"
-	GIT_INDEX_FILE="$index" git add -A
-	tree="$(GIT_INDEX_FILE="$index" git write-tree)"
-	rm -f "$index"
-	{
-		git ls-tree -r "$tree" | grep -v '\.md$'
-		clang --version
-		clang-format --version
-		clang-tidy --version
-		cmake --version
-		echo "$preset $headless_preset $smoke $release $tidy $asan ${software[*]-} ${werror[*]-}"
-	} | sha256sum | cut -d' ' -f1
+# The options every stage depends on, in the gate's key.
+options() {
+	echo "$preset $headless_preset $smoke $release $tidy $asan ${software[*]-} ${werror[*]-}"
 }
-# Links between the repository's own files and to their headings; --offline leaves web links alone.
-echo "==> markdown links (lychee $(lychee --version | awk '{print $NF}'), offline)"
-if ! git ls-files -z '*.md' | xargs -0 lychee --offline --include-fragments --no-progress; then
-	echo "gate FAILED: broken markdown links" >&2
-	exit 1
-fi
-# Every card held to the website's front matter, its name and its folder (docs/kanban/README.md).
-echo "==> kanban cards"
-if ! python3 scripts/kanban.py check || ! python3 -m pytest -q -p no:cacheprovider scripts/test_kanban.py; then
-	echo "gate FAILED: kanban cards" >&2
-	exit 1
-fi
+gate_doc_checks source/tools/unreal/test_jettison_unreal.py
 
-gate_passed="build/gate-passed"
-key="$(gate_key)"
-if [ "$force" -eq 0 ] && [ -e "$gate_passed/$key" ]; then
-	message="gate passed: the inputs are those of the gate passed $(date -r "$gate_passed/$key" '+%F %T') (--force runs it)"
+key="$(gate_key "$(options)")"
+if [ "$force" -eq 0 ] && message="$(gate_passed_before "$key")"; then
 	[ -n "$log" ] && mkdir -p "$(dirname "$log")" && echo "$message" >"$log"
 	echo "$message"
 	exit 0
@@ -177,11 +148,8 @@ finish() {
 		printf '%s\n' "${summary[@]}"
 		if [ "$status" -ne 0 ]; then
 			echo "gate FAILED (exit $status)"
-		elif [ "$(gate_key)" = "$key" ]; then
-			mkdir -p "$gate_passed" && touch "$gate_passed/$key"
-			echo "gate passed"
 		else
-			echo "gate passed, on inputs that changed while it ran: not recorded as passed"
+			gate_record_passed "$key" "$(options)"
 		fi
 	} | if [ -n "$log" ]; then tee -a "$log" >&3; else cat; fi
 }

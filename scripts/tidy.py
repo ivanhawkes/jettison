@@ -13,6 +13,9 @@ Paths under the repository are made relative before they are hashed, and the cac
 the tree (~/.cache/jettison/tidy), so a worktree of the same sources reuses another's results.
 Paths under /nix/store are hashed by name alone: the store is immutable, so the name is the content.
 
+--root and --sources name another repository and the pattern of its own units' paths from its root,
+as Manifest's tidy gives its own; the build directory is under that root.
+
 Prints what tidy.sh printed: the diagnostics, then a summary. Exit 0 when clean, 1 with
 diagnostics, and clang-tidy's own status when it fails without any.
 """
@@ -27,7 +30,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OWN = re.compile(r"source/(engine|tools|samples|test)/.*\.(cpp|h)$")
+# The project's own units, by their path from the repository's root: Manifest gives its own with --sources.
+OWN = r"source/(engine|tools|samples|test)/.*\.(cpp|h)$"
 DIAGNOSTIC = re.compile(r"^[^ ].*: (warning|error): .*\[([a-z0-9.,-]+)\]$")
 
 
@@ -39,8 +43,8 @@ def cache_directory():
     return Path(base) / "jettison" / "tidy"
 
 
-def relative(text):
-    return text.replace(str(ROOT) + "/", "<root>/")
+def relative(text, root):
+    return text.replace(str(root) + "/", "<root>/")
 
 
 def dependencies(build_dir):
@@ -68,8 +72,9 @@ class Digests:
     """Each file's name, made relative to the repository, and a digest of its contents, worked out
     once however many units include it."""
 
-    def __init__(self, build_dir):
+    def __init__(self, build_dir, root):
         self.build_dir = build_dir
+        self.root = root
         self.known = {}
         self.times = {}
 
@@ -94,15 +99,15 @@ class Digests:
                     digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 except OSError:
                     digest = "missing"
-            self.known[name] = relative(resolved) + "\0" + digest
+            self.known[name] = relative(resolved, self.root) + "\0" + digest
         return self.known[name]
 
 
-def unit_key(entry, deps, digests, preamble):
+def unit_key(entry, deps, digests, preamble, root):
     digest = hashlib.sha256(preamble)
     command = entry.get("arguments") or entry["command"]
-    digest.update(relative(json.dumps(command)).encode())
-    digest.update(relative(entry["file"]).encode())
+    digest.update(relative(json.dumps(command), root).encode())
+    digest.update(relative(entry["file"], root).encode())
     for dep in deps:
         digest.update(digests.of(dep).encode())
     return digest.hexdigest()
@@ -117,6 +122,8 @@ def check(file, build_dir):
 
 def main():
     parser = argparse.ArgumentParser(description="clang-tidy over the units that changed since they were clean")
+    parser.add_argument("--root", default=str(ROOT), help="the repository whose units are checked")
+    parser.add_argument("--sources", default=OWN, help="its own units, a pattern of their paths from the root")
     parser.add_argument("--build-dir", default="build/clang-debug")
     parser.add_argument("--summary", action="store_true")
     parser.add_argument("--all", action="store_true", help="check every unit, cached or not")
@@ -134,17 +141,21 @@ def main():
     )
     arguments = parser.parse_args()
 
-    build_dir = (ROOT / arguments.build_dir).resolve()
+    root = Path(arguments.root).resolve()
+    build_dir = (root / arguments.build_dir).resolve()
     database = build_dir / "compile_commands.json"
     if not database.is_file():
         print(f"tidy: {arguments.build_dir} has no compile_commands.json; run 'cmake --preset clang-debug'", file=sys.stderr)
         return 1
 
-    entries = [entry for entry in json.loads(database.read_text()) if OWN.search(entry["file"])]
+    own = re.compile(arguments.sources)
+    entries = [entry for entry in json.loads(database.read_text())
+               if Path(entry["file"]).resolve().is_relative_to(root)
+               and own.match(str(Path(entry["file"]).resolve().relative_to(root)))]
     version = subprocess.run(["clang-tidy", "--version"], capture_output=True, text=True, check=True).stdout
-    preamble = (version + (ROOT / ".clang-tidy").read_text()).encode()
+    preamble = (version + (root / ".clang-tidy").read_text()).encode()
     records = dependencies(build_dir)
-    digests = Digests(build_dir)
+    digests = Digests(build_dir, root)
     cache = cache_directory()
     cache.mkdir(parents=True, exist_ok=True)
 
@@ -160,7 +171,7 @@ def main():
             changed = [digests.modified(dep) for dep in deps]
             if built is None or any(time is None or time > built for time in changed):
                 deps = None
-        key = unit_key(entry, deps, digests, preamble) if deps is not None else None
+        key = unit_key(entry, deps, digests, preamble, root) if deps is not None else None
         if key and not arguments.all and (cache / key).exists():
             skipped += 1
             continue

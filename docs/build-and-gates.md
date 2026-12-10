@@ -347,7 +347,9 @@ The key is a SHA-256 over:
   the key.
 
 The key is recorded under `build/gate-passed` only if it is the same at the end of the run as at the
-start, so a tree edited while the gate ran is not recorded. CI's checkout has none.
+start, so a tree edited while the gate ran is not recorded. CI's checkout has none. The key, the
+Markdown and kanban checks and the record are `scripts/lib/gate.sh`'s, which Manifest's gate sources
+too.
 
 ### `ci.sh` options
 
@@ -442,8 +444,9 @@ standards](coding-standards.md#language-and-toolchain)). `scripts/tidy.sh` runs 
 `scripts/tidy.py`, over the project's own sources from a built tree's compile database.
 
 **What is checked.** A *unit* is one translation unit: a source file and its compile command.
-`tidy.py` checks only the units matching `source/(engine|tools|samples|test)/.*\.(cpp|h)$`, about a
-quarter of a tree's units, never those under `build/<preset>/_deps`. `HeaderFilterRegex` in
+`tidy.py` checks only the units whose path from the root matches `source/(engine|tools|samples|test)/.*\.(cpp|h)$`,
+about a quarter of a tree's units, never those under `build/<preset>/_deps`; `--root` and `--sources`
+name another repository and its pattern, as Manifest's tidy gives them. `HeaderFilterRegex` in
 `.clang-tidy` keeps findings in dependency headers out of the output, though each unit is still
 parsed through the headers it includes.
 
@@ -793,12 +796,13 @@ of the format's words is in `dictionaries/<target>.dict` where mutating text or 
 `source/test/fuzz/regressions/<target>`, with no fuzzing (`-runs=0`), so the same every run, in about
 a second. A target with no seeds fails. Nothing runs it by itself.
 
-**Fuzzing.** `scripts/fuzz.sh <target> [seconds]` (default 60) takes the heavy lock, configures
+**Fuzzing.** `scripts/fuzz.sh <target> [seconds] [libFuzzer options...]` (default 60) takes the heavy lock, configures
 and builds the tree as needed, and fuzzes the target over its working corpus,
 `build/clang-fuzz/fuzz/<target>/corpus`, which keeps each input that reached new code for the next run,
 and its seeds. An input that fails is written beside it as `crash-<sha1>`, `leak-`, `oom-` or
 `timeout-`; the target given that file alone runs it again. The sanitisers and libFuzzer name its stack's frames
-through the devenv's `llvm-symbolizer`. `--list` lists the targets.
+through the devenv's `llvm-symbolizer`. `--list` lists the targets. `--root` and `--sources` name another
+repository and its targets' directory, so Manifest fuzzes its own with the same script.
 
 **A crash becomes a test.** The defect is fixed at its cause, in the loader's one check function,
 and the input becomes a case of the module's suite: built in the test when it
@@ -1001,7 +1005,8 @@ files and permissions, the documents against the code), which a review of one di
 Codex runs with `workspace-write`, so it can build and run suites in `build/` but not change the
 source tree; pi has no sandbox, and the tree check after the round is its only guard. Rounds are kept in `build/reviews/<branch>/`: `brief.md`, `round-N.md` (the review),
 `round-N.log` (the transcript; pi's is its session in `pi-sessions/`), `reply-N.md` and `scratch/` (the reviewer's reproductions). The
-prompt is `scripts/cross-review-prompt.md`. A Discord webhook in `JETTISON_REVIEW_WEBHOOK` or
+prompt is `scripts/review-context.md`, the statement of what the work is that every review's prompt
+opens with, then `scripts/cross-review-prompt.md`. A Discord webhook in `JETTISON_REVIEW_WEBHOOK` or
 `~/.config/jettison/review-webhook` gets each round's verdict and finding titles. Each round, a
 discarded one too, adds its model, effort, tokens, verdict and number of findings to one ledger for
 every worktree, `~/.local/share/jettison/review-usage.tsv` (`JETTISON_REVIEW_USAGE` names another) ([measuring it](model-policy.md#measuring-it)).
@@ -1017,8 +1022,9 @@ bad input (the user's, 2026-12-08). It suggests; the fixes are chosen afterwards
    their record names. `--all` lists every one, and `--repo ../manifest` Manifest's.
 2. In a lane at `feature-base`, for each module in the list's order, one at a time, the session starts a
    `general-purpose` agent on `fable` at high effort (medium to save the week's tokens), told the repository's
-   root, the module and its path, and to follow `scripts/module-review-prompt.md`. A module past some 8,000
-   lines is given in parts, by directory, to one record.
+   root, the module and its path, and to follow `scripts/review-context.md` and
+   `scripts/module-review-prompt.md`. A module past some 8,000 lines is given in parts, by directory, to one
+   record.
 3. The agent writes `docs/reviews/<module>.md`. The session checks that nothing else in the tree changed, and
    commits it.
 4. It goes on until no module is due, the week's tokens run out or the user says stop. The records say where it
@@ -1083,12 +1089,12 @@ gh run watch <id> --interval 30 --exit-status
 | Script | What it does |
 |---|---|
 | `scripts/format-check.sh` | The format check ([formatting](#formatting)) |
-| `scripts/kanban.py check`, `move <card> <stage> [--priority N]` | Checks the cards, in the gate; moves one, with its `completionDate` and every link to it ([kanban](kanban/README.md#stages)) |
+| `scripts/kanban.py [--root R] check`, `move <card> <stage> [--priority N]` | Checks the cards, in the gate; moves one, with its `completionDate` and every link to it ([kanban](kanban/README.md#stages)); `--root` names Manifest's |
 | `scripts/comment-only.sh [revision] [pathspec...]` | Fails, naming each line, if the diff against a revision (default `HEAD`) changes anything but comments and blank lines. A comment-only change runs this and the format check instead of the gate. Markdown is left out unless named. |
 | `scripts/space-declarations.py` | [Declaration spacing](#declaration-spacing) |
 | `scripts/fuzz.sh <target> [seconds]` | Fuzzes one target for a while ([fuzzing](#fuzzing)) |
 | `scripts/symbolise-crash.sh <report> [build dir]` | Names the frames of a crash report written with no symboliser (a player's machine), with `addr2line` against the build that wrote it ([runtime](runtime.md)) |
-| `scripts/lib/headless.sh` | Sourced by `smoke-test.sh` and `capture.sh`: finds and pins lavapipe (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`), and starts Xvfb on a free display from `:99`, stopping it on exit |
+| `scripts/lib/headless.sh` | Sourced by `smoke-test.sh` and `capture.sh`: finds and pins lavapipe (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`), starts Xvfb on a free display from `:99`, stopping it on exit, and reads a run's validation reports from its log (`headless_validation_issues`) |
 | `scripts/import-planet-textures.sh <source-dir> <name>` | Encodes a planet's TGA maps as KTX 2 (UASTC, zstd, mipmapped) under `source/test/content/textures/planets/<name>/` |
 | `scripts/make-grid.py`, `make-sample-textures.py` | Rebuild the debug floor grid and the panel textures as PNG; the header of each gives the `ktx create` line that encodes them |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |

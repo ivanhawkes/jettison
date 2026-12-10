@@ -107,3 +107,12 @@ def test_a_new_card_takes_the_next_number_and_joins_its_epic(tmp_path):
     assert kanban.check(root) == []
     kanban.move(root, "ft-j10-thirds-title", "done", None)
     assert "- [x] [Third's title](../../03-done/render/p4-ft-j10-thirds-title.md)" in read(root, epic)
+
+
+def test_another_repository_is_checked_by_its_root(tmp_path):
+    root = jettison(tmp_path)
+    kanban_of_three(root)
+    run = subprocess.run(["python3", os.path.join(HERE, "kanban.py"), "--root", root, "check"],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout == "kanban: 2 cards checked\n"

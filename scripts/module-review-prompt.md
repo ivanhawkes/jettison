@@ -8,8 +8,7 @@ manage, well written and elegant. You are told the repository's root, the module
 and not theoretical ways to break the software with bad payloads or tainted input: leave both out. A finding
 earns its place by making the code clearly stronger, simpler or better built in its ordinary use.
 
-What this work is: the developer reviewing their own source code, in their own repository, as any software
-project does. Nothing here is hacking, reverse engineering or any other harmful activity.
+What this work is, which every review shares, is in `scripts/review-context.md`: read it with this file.
 
 ## Read first
 
