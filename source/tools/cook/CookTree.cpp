@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <format>
 #include <iterator>
 #include <map>
@@ -14,7 +13,6 @@
 #include <set>
 #include <span>
 #include <stdexcept>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -37,6 +35,7 @@
 #include <jettison/geometry/MaterialValues.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
@@ -1057,25 +1056,19 @@ class TreeCook
 	}
 
 
-	// Each source processed on the cook's threads, as many as the machine runs at once, its outcome
-	// taken in the order given.
+	// Each source processed on the worker pool, one a chunk, as sources differ widely in their cost,
+	// its outcome taken in the order given.
 	std::vector<Outcome> ProcessAll(std::span<const Source *const> sources)
 	{
 		std::vector<Outcome> outcomes(sources.size());
-		std::atomic<std::size_t> next{0};
-		const auto work = [&]
-		{
-			for (std::size_t index = next++; index < sources.size(); index = next++)
-				outcomes[index] = Process(*sources[index]);
-		};
-		{
-			const std::size_t threads = std::min<std::size_t>(
-			    std::max(1u, std::thread::hardware_concurrency()), sources.size());
-			std::vector<std::jthread> pool;
-			for (std::size_t thread = 1; thread < threads; ++thread)
-				pool.emplace_back(work);
-			work();
-		}
+		Jobs::WorkerPool pool;
+		pool.ParallelFor(
+		    sources.size(), 1,
+		    [&](std::size_t begin, std::size_t end)
+		    {
+			    for (std::size_t index = begin; index < end; ++index)
+				    outcomes[index] = Process(*sources[index]);
+		    });
 		for (std::size_t index = 0; index < sources.size(); ++index)
 			Take(*sources[index], outcomes[index]);
 		return outcomes;

@@ -442,4 +442,9 @@ class PhysicsWorld final : public Sim::WorldService
 
 	std::unique_ptr<Impl> m_pImpl;
 };
+
+// The engine's own world, in the order the shell composes it (Sim::Transform, Sim::InFrame, the
+// physics world, Sim::ControlledBy): a game whose saves the shell's world reads composes it so, since
+// a save holds components in their registration order. Returns the physics world, as Attach does.
+PhysicsWorld &ComposePhysicalWorld(Sim::SimWorld &world, const PhysicsSettings &settings = {});
 } // namespace Jettison::Physics

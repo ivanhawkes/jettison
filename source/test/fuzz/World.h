@@ -19,10 +19,6 @@ inline constexpr const char *kCrate = "crate";
 inline void Compose(Sim::SimWorld &world)
 {
 	Sim::RegisterTypes();
-	world.RegisterComponent<Sim::Transform>();
-	world.RegisterComponent<Sim::InFrame>();
-	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
-	world.RegisterComponent<Sim::ControlledBy>();
-	physics.DefineShape(kCrate, Physics::ShapeDefinition{});
+	Physics::ComposePhysicalWorld(world).DefineShape(kCrate, Physics::ShapeDefinition{});
 }
 } // namespace Jettison::Fuzz

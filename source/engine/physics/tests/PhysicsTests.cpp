@@ -1248,3 +1248,13 @@ TEST_CASE("Physics: a capability is a positive number or none, and a local frame
 	CHECK(Physics::LocalFrameOf(registry, carried) == "deck");
 	CHECK(Physics::LocalFrameOf(registry, free).empty());
 }
+
+
+TEST_CASE("Physics: the engine's world is composed in the shell's order, once")
+{
+	Sim::SimWorld world{kStep, 1};
+	Physics::ComposePhysicalWorld(world);
+	CHECK_THROWS_AS(world.RegisterComponent<Sim::Transform>(), std::logic_error);
+	CHECK_THROWS_AS(world.RegisterComponent<Sim::ControlledBy>(), std::logic_error);
+	CHECK_THROWS_AS(Physics::PhysicsWorld::Attach(world), std::logic_error);
+}

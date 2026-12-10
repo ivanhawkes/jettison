@@ -59,10 +59,7 @@ void GroundWorld::RegisterTypes()
 // In the order the shell registered its own before a game's, so a save from before the session reads.
 void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry & /*definitions*/)
 {
-	world.RegisterComponent<Sim::Transform>();
-	world.RegisterComponent<Sim::InFrame>();
-	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
-	world.RegisterComponent<Sim::ControlledBy>();
+	Physics::PhysicsWorld &physics = Physics::ComposePhysicalWorld(world);
 	world.RegisterComponent<Sim::Helm>();
 	physics.AttachCharacters(world);
 	DefineGround(physics);

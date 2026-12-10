@@ -118,10 +118,7 @@ class EngineWorld final : public Host::Game
 
 	void RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry & /*definitions*/) override
 	{
-		world.RegisterComponent<Sim::Transform>();
-		world.RegisterComponent<Sim::InFrame>();
-		Physics::PhysicsWorld::Attach(world);
-		world.RegisterComponent<Sim::ControlledBy>();
+		Physics::ComposePhysicalWorld(world);
 	}
 };
 

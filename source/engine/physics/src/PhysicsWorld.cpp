@@ -2472,4 +2472,14 @@ std::function<void()> PhysicsWorld::Load(
 		m_pImpl->placedAt.reset();
 	};
 }
+
+
+PhysicsWorld &ComposePhysicalWorld(Sim::SimWorld &world, const PhysicsSettings &settings)
+{
+	world.RegisterComponent<Sim::Transform>();
+	world.RegisterComponent<Sim::InFrame>();
+	PhysicsWorld &physics = PhysicsWorld::Attach(world, settings);
+	world.RegisterComponent<Sim::ControlledBy>();
+	return physics;
+}
 } // namespace Jettison::Physics

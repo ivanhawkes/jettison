@@ -876,6 +876,12 @@ being built and the other a small table edited in place.
 - Proposed: `Physics::ComposePhysicalWorld`, `ParallelFor`, `Physics::FixedFrame`, `Geometry::IcoSphere`, and
   one private DNA header.
 - Effort: small to medium.
+- **Partly fixed 2026-12-10.** Physics::ComposePhysicalWorld is the shell's, the ground sample's and the fuzz
+  world's composition (Manifest's follows its pin; the belt benchmark registers no ControlledBy, so it keeps its
+  own), and the cook processes its sources on a Jobs::WorkerPool. Open: FixedFrame, a shared
+  kStandardGravity (the engine's 9.81 is in pinned physics tests), test_meshes' icosphere, the DNA adapter
+  (std::string in animation, std::string_view in the cook) and the libktx deleter (render links ktx_read, the
+  cook ktx, which no shared header can name both of).
 
 **D18. Net and host restate values [low]** (j3)
 **Fixed 2026-12-10.** The step check is `Time::IsFixedStep` at all four sites; Session keeps its
