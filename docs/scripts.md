@@ -108,8 +108,10 @@ read: its answer is the option's inputs' alone, so a read while answering one tr
 
 A call may be made from inside another, through an import: an input asks the game for another input
 that a script answers. The inner call is held to its own rules, and the outer call's are put back as
-it returns; the watchdog watches the inner call
-in the outer's place, by the earlier of their deadlines, and each call frees only its own reads.
+it returns; each call keeps its own deadline, the watchdog stops the call running when any passes,
+and an outer call whose deadline passed while the inner one ran is stopped as the inner returns,
+before it resumes with what the inner answered. A call that returns past its deadline is stopped,
+not answered. Each call frees only its own reads.
 
 WAMR is built without its libc (`printf`, `malloc` and the rest) and without WASI, so a script
 has no files, clock or environment beyond what is granted. It is built with bulk memory and

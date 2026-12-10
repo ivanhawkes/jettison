@@ -24,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Jettison;
@@ -212,6 +213,42 @@ TEST_CASE("Script: a call past the time limit is stopped, and its script is not 
 	CHECK(host.Scripts().front().stopped);
 	const std::array arguments{1, 2};
 	CHECK_FALSE(host.Call("limits", "add", arguments).has_value());
+}
+
+
+TEST_CASE("Script: a call whose deadline passes inside a nested call is stopped before it resumes")
+{
+	World world;
+	const Vfs::FileSystem files = Modules();
+	Script::HostLimits limits;
+	limits.time = std::chrono::milliseconds{30};
+	Script::ScriptHost host{files, limits};
+	host.SendCommandsTo(world.world, kScripts);
+	Script::ScriptDefinition outer = Events(kEventModules[0]);
+	outer.inputs = {{"outer", "doubled"}};
+	Script::ScriptDefinition inner = Events(kEventModules[1]);
+	inner.events.clear();
+	inner.inputs = {{"inner", "doubled"}};
+	host.Load("outer", outer);
+	host.Load("inner", inner);
+
+	// The outer's base asks the inner's, whose base takes 80 ms: past both calls' 30 ms.
+	const Script::Inputs slow = [](std::string_view)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds{80});
+		return 1.0;
+	};
+	const Script::Inputs game = [&host, &slow](std::string_view)
+	{
+		(void)host.Input("inner", slow);
+		return 7.0;
+	};
+	CHECK(host.Input("outer", game) == 0.0);
+	for (const Script::ScriptStatus &status : host.Scripts())
+	{
+		CAPTURE(status.name);
+		CHECK(status.stopped);
+	}
 }
 
 

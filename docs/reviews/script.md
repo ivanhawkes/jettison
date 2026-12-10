@@ -31,6 +31,8 @@ The current loader accepts an old module even when it will silently read the wro
 
 ### 2. [bug] [medium] A nested input can leave its caller running past the watchdog deadline
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/script/src/ScriptHost.cpp:319`, `Watchdog::Arm`, `:330`, `Disarm`,
   `:347`, `Watch`, and `:939`, `Run`. The settled stop rule is in `docs/decisions.md:387`.
 - **Now:** The nested call inherits the earlier deadline, and expiry is recorded only on the innermost

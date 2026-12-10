@@ -318,24 +318,29 @@ class Watchdog
 
 
 	// A call made from inside another, through an import (an input asking the game for another
-	// input a script answers), is watched in its place until it returns, and is held to the outer
-	// call's deadline as well as its own.
+	// input a script answers), keeps a deadline of its own beside the outer call's: whichever passes
+	// stops the call running then, the innermost.
 	void Arm(wasm_module_inst_t instance, std::chrono::milliseconds limit)
 	{
 		const std::scoped_lock lock{m_mutex};
-		std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + limit;
-		if (!m_calls.empty())
-			deadline = std::min(deadline, m_calls.back().deadline);
-		m_calls.push_back({instance, deadline, false});
+		m_calls.push_back({instance, std::chrono::steady_clock::now() + limit, false});
 	}
 
 
-	// Whether it stopped the call; the call it was made from, if any, is watched again.
+	// Whether the call ran past its deadline, as it ran or as it returned: a call that returned past
+	// it is stopped all the same. The call it was made from, if its own deadline has passed, is
+	// stopped before it resumes, so it cannot go on with what this one answered.
 	bool Disarm()
 	{
 		const std::scoped_lock lock{m_mutex};
-		const bool fired = m_calls.back().fired;
+		const auto now = std::chrono::steady_clock::now();
+		const bool fired = m_calls.back().fired || now >= m_calls.back().deadline;
 		m_calls.pop_back();
+		if (!m_calls.empty() && (m_calls.back().fired || now >= m_calls.back().deadline))
+		{
+			m_calls.back().fired = true;
+			wasm_runtime_terminate(m_calls.back().instance);
+		}
 		return fired;
 	}
 
@@ -355,12 +360,13 @@ class Watchdog
 		while (!m_stop)
 		{
 			m_wake.wait_for(lock, kWatchPeriod);
-			if (!m_calls.empty() && !m_calls.back().fired &&
-			    std::chrono::steady_clock::now() >= m_calls.back().deadline)
-			{
-				wasm_runtime_terminate(m_calls.back().instance);
-				m_calls.back().fired = true;
-			}
+			const auto now = std::chrono::steady_clock::now();
+			for (Watched &call : m_calls)
+				if (!call.fired && now >= call.deadline)
+				{
+					call.fired = true;
+					wasm_runtime_terminate(m_calls.back().instance);
+				}
 		}
 	}
 
@@ -942,14 +948,11 @@ bool Run(
 	const int left = wasm_runtime_get_instruction_count_left(instance.environment);
 	script.status.lastFuel = fuel - static_cast<std::uint32_t>(std::max(left, 0));
 	script.status.mostFuel = std::max(script.status.mostFuel, script.status.lastFuel);
-	if (returned)
-	{
-		// The watchdog may have looked as the call returned: what it set would end the next call.
-		if (stopped)
-			wasm_runtime_clear_exception(instance.instance);
+	if (returned && !stopped)
 		return true;
-	}
 
+	// A call stopped as it returned is stopped, not answered; what the watchdog set would otherwise
+	// end the next call.
 	const char *pException = wasm_runtime_get_exception(instance.instance);
 	const std::string why =
 	    !script.refusal.empty() ? script.refusal : (pException ? pException : "it trapped");
