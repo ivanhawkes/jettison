@@ -293,6 +293,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 16. [bug] [medium] Reloading a bake shader leaves its lighting textures stale
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3061` (`ReloadChangedPrograms`) and
   `:1711` (`UpdateEnvironment`), and `source/engine/render/src/vulkan/Environment.cpp:190` (`Init`).
 - **Now:** Reload switches the pipelines, but the sky and prefilter changes leave the old

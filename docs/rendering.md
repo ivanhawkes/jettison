@@ -519,7 +519,9 @@ the program as it was, logged once, naming the file; a material the new one cann
 gone or out of the new range, falls back as a material that fails to load does, logged once. A
 material that failed on a stage or a descriptor resolves again once the program is rebuilt from its
 stages or its descriptor changes, even where no pipeline or program of it had been made, so a repaired
-shader draws without the material changing. The dev tools' own shader (`imgui.frag`) is not read again.
+shader draws without the material changing. A bake's program is seen through what it bakes: the
+split sum's or skin's lookup table rebuilt is baked again at once, and the sky capture or a prefilter
+rebuilt makes the next frame bake the cubes, whatever has moved (`Environment::ProgramsRebuilt`). The dev tools' own shader (`imgui.frag`) is not read again.
 
 `MaterialCache` loads materials and their textures through the resource manager, and takes a
 texture's new element into the material's block when it reloads. A material that cannot be drawn (its program missing,

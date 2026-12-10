@@ -1767,9 +1767,10 @@ void Renderer::UpdateEnvironment(
 	constexpr std::uint64_t kFramesBetweenBakes = 16;
 	const bool moved =
 	    CaptureMoved(m_bakedLight, light) && m_frameNumber >= m_bakedFrame + kFramesBetweenBakes;
-	if (!sceneReplaced && sky == m_bakedSky && !moved)
+	if (!sceneReplaced && sky == m_bakedSky && !moved && !m_environmentStale)
 		return;
 	m_pEnvironment->Bake(pSky, light);
+	m_environmentStale = false;
 	m_bakedSky = sky;
 	m_bakedLight = std::move(light);
 	m_bakedFrame = m_frameNumber;
@@ -3071,6 +3072,15 @@ std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 std::size_t Renderer::ReloadChangedPrograms()
 {
 	const std::vector<std::string> rebuilt = m_pPipelines->ReloadChanged();
+
+	// A bake's program changes the frame only through what it bakes: its lookup table at once, here,
+	// and its cubes at the next frame's bake (UpdateEnvironment). The reload left the device idle, so
+	// no submission reads the sets rewritten.
+	const Environment::Rebuilt baked = m_pEnvironment->ProgramsRebuilt(rebuilt);
+	if (baked.tables)
+		for (FrameData &frame : m_frames)
+			WriteFrameSet(frame);
+	m_environmentStale = m_environmentStale || baked.cubes;
 	return rebuilt.size() + m_pMaterials->ReloadChangedPrograms(rebuilt);
 }
 

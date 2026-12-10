@@ -778,6 +778,9 @@ class Renderer : private GradeTables
 	CaptureLight m_bakedLight;
 	std::uint64_t m_bakedFrame{0};
 
+	// A program the cubes are baked with was built again, so the next frame bakes them whatever moved.
+	bool m_environmentStale{false};
+
 	// One of the output pass's grade tables, a 3D image of a table's entries: the identity's until a
 	// grade has loaded, and then the last such, since a frame not graded reads none of it.
 	struct GradeTable

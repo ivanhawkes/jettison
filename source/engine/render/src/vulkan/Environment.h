@@ -4,6 +4,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <string>
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
@@ -113,6 +115,20 @@ class Environment
 
 	// Replaces the environment with the sky's and the bodies', or with black for no sky.
 	void Bake(const Scene::SkyComponent *pSky, const CaptureLight &light = {});
+
+	// What a reload of its programs changed (ProgramsRebuilt): a lookup table, baked again, whose view
+	// the sets that name it have to be given; and the programs the cubes are baked with, so they are
+	// due a bake.
+	struct Rebuilt
+	{
+		bool tables{false};
+		bool cubes{false};
+	};
+
+	// After the pipeline cache built these programs again (PipelineCache::ReloadChanged), which left
+	// the device idle where it replaced a bake's pipeline: bakes again the lookup tables whose programs
+	// are among them, at once, as Init does, the old ones freed on the spot.
+	Rebuilt ProgramsRebuilt(std::span<const std::string> programs);
 
 	VkSampler GetSampler() const
 	{

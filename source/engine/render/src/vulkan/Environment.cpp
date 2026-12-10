@@ -1,5 +1,6 @@
 #include "vulkan/Environment.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -45,6 +46,12 @@ struct BrdfLutPushConstants
 // more.
 constexpr std::uint32_t kSpecularSamples = 128;
 constexpr std::uint32_t kIrradianceSamples = 128;
+constexpr const char *kCaptureProgram = "sky_capture";
+constexpr const char *kSpecularProgram = "prefilter_specular";
+constexpr const char *kIrradianceProgram = "prefilter_irradiance";
+constexpr const char *kBrdfLutProgram = "brdf_lut";
+constexpr const char *kSkinLutProgram = "skin_lut";
+
 constexpr std::uint32_t kBrdfLutSamples = 512;
 
 // The skin's diffusion along a ring, by IntegrateSkinDiffusion's cubic spacing: within 0.002 of the
@@ -156,17 +163,42 @@ void Environment::Init()
 	m_pDeviceContext->SetDebugName(m_sampler, "environment-sampler");
 
 	CreateLayouts();
-	m_capturePipeline = m_pipelines.Get({"sky_capture", BakeState(kCubeFormat), m_captureLayout});
-	m_specularPipeline =
-	    m_pipelines.Get({"prefilter_specular", BakeState(kCubeFormat), m_prefilterLayout});
+	m_capturePipeline = m_pipelines.Get({kCaptureProgram, BakeState(kCubeFormat), m_captureLayout});
+	m_specularPipeline = m_pipelines.Get({kSpecularProgram, BakeState(kCubeFormat), m_prefilterLayout});
 	m_irradiancePipeline =
-	    m_pipelines.Get({"prefilter_irradiance", BakeState(kCubeFormat), m_prefilterLayout});
-	m_brdfLutPipeline = m_pipelines.Get({"brdf_lut", BakeState(kBrdfLutFormat), m_brdfLutLayout});
-	m_skinLutPipeline = m_pipelines.Get({"skin_lut", BakeState(kBrdfLutFormat), m_brdfLutLayout});
+	    m_pipelines.Get({kIrradianceProgram, BakeState(kCubeFormat), m_prefilterLayout});
+	m_brdfLutPipeline = m_pipelines.Get({kBrdfLutProgram, BakeState(kBrdfLutFormat), m_brdfLutLayout});
+	m_skinLutPipeline = m_pipelines.Get({kSkinLutProgram, BakeState(kBrdfLutFormat), m_brdfLutLayout});
 
 	BakeLut(m_brdfLutPipeline, kBrdfLutSize, kBrdfLutSamples, "brdf-lut", m_brdfLut, m_brdfLutView);
 	BakeLut(m_skinLutPipeline, kSkinLutSize, kSkinLutSamples, "skin-lut", m_skinLut, m_skinLutView);
 	Bake(nullptr);
+}
+
+
+Environment::Rebuilt Environment::ProgramsRebuilt(std::span<const std::string> programs)
+{
+	const auto named = [&](const char *program)
+	{ return std::ranges::find(programs, program) != programs.end(); };
+	Rebuilt rebuilt;
+	rebuilt.cubes = named(kCaptureProgram) || named(kSpecularProgram) || named(kIrradianceProgram);
+
+	// The device is idle, so no submission reads the table replaced.
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	const auto rebake = [&](PipelineRef pipeline, std::uint32_t size, std::uint32_t samples,
+	                        const char *name, Image &image, VkImageView &view)
+	{
+		vkDestroyImageView(device, view, nullptr);
+		view = VK_NULL_HANDLE;
+		m_pDeviceContext->DestroyImage(image);
+		BakeLut(pipeline, size, samples, name, image, view);
+		rebuilt.tables = true;
+	};
+	if (named(kBrdfLutProgram))
+		rebake(m_brdfLutPipeline, kBrdfLutSize, kBrdfLutSamples, "brdf-lut", m_brdfLut, m_brdfLutView);
+	if (named(kSkinLutProgram))
+		rebake(m_skinLutPipeline, kSkinLutSize, kSkinLutSamples, "skin-lut", m_skinLut, m_skinLutView);
+	return rebuilt;
 }
 
 

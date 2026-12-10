@@ -8,7 +8,14 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <string>
+#include <vector>
 
+#include <jettison/vfs/FileSystem.h>
+
+#include "DeviceFixture.h"
+
+using namespace Jettison;
 using namespace Jettison::Render;
 
 namespace
@@ -52,4 +59,47 @@ TEST_CASE("the capture is rebaked when a body or the sun has moved by more than 
 	CaptureLight dark = baked;
 	dark.sunDirection = glm::vec4{0.0f};
 	CHECK(CaptureMoved(baked, dark));
+}
+
+
+TEST_CASE(
+    "Environment: a lookup table's program built again bakes the table again, and a cube's is due")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_ENGINE_ASSET_DIR, false});
+	PipelineCache pipelines{device.context, assets};
+	Environment environment{device.context, pipelines};
+	environment.Init();
+
+	const VkImageView brdf = environment.GetBrdfLutView();
+	const VkImageView skin = environment.GetSkinLutView();
+	const auto rebuilt = [&](std::vector<std::string> programs)
+	{ return environment.ProgramsRebuilt(programs); };
+
+	// Another program's changes nothing of it.
+	Environment::Rebuilt changed = rebuilt({"mesh"});
+	CHECK_FALSE(changed.tables);
+	CHECK_FALSE(changed.cubes);
+	CHECK(environment.GetBrdfLutView() == brdf);
+
+	// The split sum's table baked again, and the skin's left; the capture's program makes the cubes
+	// due.
+	changed = rebuilt({"brdf_lut", "sky_capture"});
+	CHECK(changed.tables);
+	CHECK(changed.cubes);
+	CHECK(environment.GetBrdfLutView() != VK_NULL_HANDLE);
+	CHECK(environment.GetSkinLutView() == skin);
+	for (const char *program : {"prefilter_specular", "prefilter_irradiance"})
+		CHECK(rebuilt({program}).cubes);
+	CHECK(rebuilt({"skin_lut"}).tables);
+
+	device.context->WaitIdle();
+	environment.Destroy();
+	pipelines.Destroy();
 }
