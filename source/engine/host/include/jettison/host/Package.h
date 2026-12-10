@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -11,6 +12,11 @@
 
 #include <jettison/vfs/Mount.h>
 #include <jettison/vfs/Pack.h>
+
+namespace Jettison::Vfs
+{
+class FileSystem;
+}
 
 namespace Jettison::Host
 {
@@ -66,11 +72,11 @@ struct PackageDescription
 // Reflects PackageDescription. Safe to call any number of times, by any number of sessions.
 void RegisterPackageTypes();
 
-// The description at the root of a directory or pack, read through a mount of it alone, or none for
-// a package with no mod.yaml. Throws for a source that cannot be mounted or a description that does
-// not read, one requiring a mod by its mount name among them. A field the file omits is left empty:
+// The description at the root of one mount of the file system (Vfs::FileSystem::ReadInMount), read
+// as it was mounted, or none for a package with no mod.yaml. Throws for a description that does not
+// read, one requiring a mod by its mount name among them. A field the file omits is left empty:
 // whether one is required is the caller's policy.
-std::optional<PackageDescription> DescribePackage(const std::filesystem::path &source);
+std::optional<PackageDescription> DescribePackage(const Vfs::FileSystem &files, std::size_t mount);
 
 // A mod's identifier: its directory's name, or its pack's without Vfs::kPackExtension, so a mod is the
 // same mod to a save, to another's requirement and to a server and its client whether it is packed or
@@ -85,19 +91,15 @@ bool Fulfils(std::string_view mount, std::string_view required);
 // not one to three numbers separated by dots.
 bool EngineAtLeast(std::string_view engine, std::string_view required);
 
-// Whether a directory or pack holds a file under any of kWorldDirectories. Throws as
-// DescribePackage does for a source that cannot be mounted.
-bool HoldsWorld(const std::filesystem::path &source);
+// Whether one mount of the file system holds a file under any of kWorldDirectories.
+bool HoldsWorld(const Vfs::FileSystem &files, std::size_t mount);
 
-// Throws std::runtime_error, saying why, for a description that cannot be mounted as it says: one
-// for the client alone whose source holds world content.
-void CheckSide(const PackageDescription &description, const std::filesystem::path &source);
-
-// The package rules, which a session's content phase and the shell's mounts both keep: throws
-// std::runtime_error, saying why, for a description for a newer engine than this build, one requiring
-// a package that none of the mounts before it is (Fulfils), and one CheckSide refuses.
+// The package rules, which a session's content phase and the shell's mounts both keep, of the package
+// one mount of the file system holds: throws std::runtime_error, saying why, for a description for a
+// newer engine than this build, one requiring a package that none of the mounts before it is
+// (Fulfils), and one for the client alone whose mount holds world content.
 void CheckPackage(
-    const PackageDescription &description, const std::filesystem::path &source,
+    const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount,
     std::span<const Vfs::Mount> before);
 
 // Packs what a server reads of a package directory, its mod.yaml and its world directories, and

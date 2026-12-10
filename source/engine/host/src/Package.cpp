@@ -44,12 +44,13 @@ std::array<unsigned, 3> VersionNumbers(std::string_view version)
 }
 
 
-// The world directories that hold a file in the file system, which a server pack is made of.
-std::vector<std::string> HeldWorld(const Vfs::FileSystem &files)
+// The world directories that hold a file in one mount of the file system, which a server pack is
+// made of.
+std::vector<std::string> HeldWorld(const Vfs::FileSystem &files, std::size_t mount)
 {
 	std::vector<std::string> held;
 	for (const std::string_view directory : kWorldDirectories)
-		if (!files.Enumerate(directory).empty())
+		if (!files.EnumerateInMount(mount, directory).empty())
 			held.emplace_back(directory);
 	return held;
 }
@@ -93,12 +94,11 @@ std::string PackageIdentifier(const std::filesystem::path &source)
 }
 
 
-std::optional<PackageDescription> DescribePackage(const std::filesystem::path &source)
+std::optional<PackageDescription> DescribePackage(const Vfs::FileSystem &files, std::size_t mount)
 {
 	RegisterPackageTypes();
-	Vfs::FileSystem alone;
-	alone.AddMount({"package", source});
-	const std::optional<std::vector<std::byte>> bytes = alone.Read(kPackageDescriptionFile);
+	const std::optional<std::vector<std::byte>> bytes =
+	    files.ReadInMount(mount, kPackageDescriptionFile);
 	if (!bytes)
 		return std::nullopt;
 	auto description =
@@ -125,25 +125,23 @@ bool EngineAtLeast(std::string_view engine, std::string_view required)
 }
 
 
-bool HoldsWorld(const std::filesystem::path &source)
+bool HoldsWorld(const Vfs::FileSystem &files, std::size_t mount)
 {
-	Vfs::FileSystem alone;
-	alone.AddMount({"package", source});
-	return !HeldWorld(alone).empty();
+	return !HeldWorld(files, mount).empty();
 }
 
 
 Vfs::PackSummary WriteServerPack(
     const std::filesystem::path &directory, const std::filesystem::path &pack, int level)
 {
-	const std::optional<PackageDescription> description = DescribePackage(directory);
+	Vfs::FileSystem alone;
+	alone.AddMount({"package", directory});
+	const std::optional<PackageDescription> description = DescribePackage(alone, 0);
 	if (description && description->side == Side::Client)
 		throw std::runtime_error{std::format(
 		    "{} is for the client alone (side: client): a server has no use for it",
 		    directory.string())};
-	Vfs::FileSystem alone;
-	alone.AddMount({"package", directory});
-	Vfs::PackOptions options{.level = level, .paths = HeldWorld(alone)};
+	Vfs::PackOptions options{.level = level, .paths = HeldWorld(alone, 0)};
 	if (options.paths.empty())
 		throw std::runtime_error{std::format(
 		    "{} holds no world content, under {}, for a server", directory.string(),
@@ -155,7 +153,7 @@ Vfs::PackSummary WriteServerPack(
 
 
 void CheckPackage(
-    const PackageDescription &description, const std::filesystem::path &source,
+    const PackageDescription &description, const Vfs::FileSystem &files, std::size_t mount,
     std::span<const Vfs::Mount> before)
 {
 	if (!description.engine.empty() && !EngineAtLeast(Core::EngineVersion(), description.engine))
@@ -164,16 +162,10 @@ void CheckPackage(
 		    Core::EngineVersion())};
 	for (const std::string &required : description.required)
 		if (std::ranges::none_of(
-		        before, [&](const Vfs::Mount &mount) { return Fulfils(mount.name, required); }))
+		        before, [&](const Vfs::Mount &other) { return Fulfils(other.name, required); }))
 			throw std::runtime_error{
 			    std::format("it requires the package '{}', which is not mounted before it", required)};
-	CheckSide(description, source);
-}
-
-
-void CheckSide(const PackageDescription &description, const std::filesystem::path &source)
-{
-	if (description.side == Side::Client && HoldsWorld(source))
+	if (description.side == Side::Client && HoldsWorld(files, mount))
 		throw std::runtime_error{std::format(
 		    "it is for the client alone (side: client) yet holds world content, under {}",
 		    WorldDirectories())};

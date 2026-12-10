@@ -44,6 +44,7 @@ whether a mount is a directory or a pack.
 | `Exists`, `Find` | Whether a file is there; `Find` also gives its mount index, time and size, a loose file's device, inode and inode change time, and whether its pack holds it compressed |
 | `Read` | The topmost file's bytes, or none |
 | `FindInMount` | `Find` in one mount alone, absent though another mount has it: for a file used only with another from the same mount, as a model's [meshlet page file](rendering.md#the-meshlet-page-file) is with its GLB |
+| `ReadInMount`, `EnumerateInMount` | A file's bytes, and the files under a directory, in one mount alone, as it was mounted: what a package's own description and world are (`Host::DescribePackage`, `Host::DescribeWorldContent`), where mounting its source again could read another pack put in its place |
 | `ReadRangeInMount` | A range of the file's bytes in one mount alone, from an offset, for a size, without reading the rest ([packs](#packs)); a range past the file's end is refused, naming it |
 | `ReadRangeOf` | A range of the file `Find` gave the info of, from that file alone, in its mount: none once the path there names another file or none, or the file has changed: a loose file whose size, time, inode or inode change time, read from the descriptor read, differs, or which is no longer a regular file (opened without blocking, so a FIFO is refused, not waited on); a pack opened again, or written over in place as the range was read (one unlinked is still the pack read), so what a reader checked and what it reads next are one file, as `Find` and then `ReadRangeInMount` need not be ([audio](audio.md#files-and-formats)) |
 | `BytesRead` | The bytes every read of every mount has returned so far, for a test or a profile to take the difference of |
@@ -155,9 +156,11 @@ content phase checks the rest, so a world package that requires a cosmetic one f
 
 A client must run on the definitions its server plays by. `Host::DescribeWorldContent` lists the
 packages a file system's world comes from, in mount order: each package holding world content, by
-its mount name, its release and a digest of its world files' paths and bytes. A package of
-presentation alone (the engine's assets, a client's cosmetic mod) is not listed, so it need not
-match. A server's game sends the list, `Host::EncodeWorldContent`'s bytes, in its own welcome to a
+its mount name, its release and a digest of its world files' paths and bytes, each read from the
+mount as it was mounted, so a pack replaced on the disk since does not change what a session says
+it runs on. A package of presentation alone (the engine's assets, a client's cosmetic mod) is not
+listed, so it need not match, and nor is the writable mount, the player's own, which no session runs
+on. A server's game sends the list, `Host::EncodeWorldContent`'s bytes, in its own welcome to a
 client it admits; the client compares it with its own, and `Host::ContentDifference` names the first
 package that differs (one the server runs on and the client lacks, another release, other world
 files, one only the client holds, or another order), which the client shows rather than a world it
@@ -277,7 +280,7 @@ signed mounts as before, and the log says it is not signed.
 The signature is checked as the pack mounts, not as each file is read, so a pack written over in
 place after its mount is not checked again until it is opened again. Checking reads the whole pack:
 512 MiB took 1.1 s on the debug build (2026-12-02), and the shell checks a mod's pack twice, once to
-read its description and once to mount it.
+read its description and check it, mounted alone, and once to mount it.
 
 ### What a loader checks
 

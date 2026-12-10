@@ -75,9 +75,9 @@ std::vector<Package> DescribePackages(const Vfs::FileSystem &files)
 		Run(Phase::Content, mounts[index].source,
 		    [&]
 		    {
-			    Package package{mounts[index].name, DescribePackage(mounts[index].source)};
+			    Package package{mounts[index].name, DescribePackage(files, index)};
 			    if (package.description)
-				    CheckPackage(*package.description, mounts[index].source, mounts.first(index));
+				    CheckPackage(*package.description, files, index, mounts.first(index));
 			    packages.push_back(std::move(package));
 		    });
 	return packages;
@@ -166,10 +166,11 @@ Session::~Session()
 void Session::LeaveOutClientPackages()
 {
 	auto kept = std::make_unique<Vfs::FileSystem>();
-	for (const Vfs::Mount &mount : m_pFiles->Mounts())
+	for (std::size_t index = 0; index < m_pFiles->Mounts().size(); ++index)
 	{
+		const Vfs::Mount &mount = m_pFiles->Mounts()[index];
 		std::optional<PackageDescription> description;
-		Run(Phase::Content, mount.source, [&] { description = DescribePackage(mount.source); });
+		Run(Phase::Content, mount.source, [&] { description = DescribePackage(*m_pFiles, index); });
 		if (description && description->side == Side::Client)
 			Core::Log(
 			    Core::Severity::Info, kHost, "{} is for the client alone and left out of the server",

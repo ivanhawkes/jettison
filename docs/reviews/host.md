@@ -10,6 +10,11 @@ A pack replaced on disk can currently make a server advertise a different releas
 
 ### 1. [bug] [high] A server can advertise a pack revision its world never loaded
 
+**Fixed 2026-12-10.** In Jettison: `Vfs::FileSystem::EnumerateInMount` and `ReadInMount`; a package's description, side
+check and world digest read from the open mount; `DescribeWorldContent` leaves out the writable mount. Not done here:
+a server session's filtering still mounts the kept sources again (the opens are vfs finding 1), and Manifest's client
+should describe its session's files rather than `Shell::Assets()`, a Manifest change.
+
 - **Where:** `source/engine/host/src/WorldContent.cpp:24` and `:69`, `Describe` and `DescribeWorldContent`.
   The same reopen is in `source/engine/host/src/Session.cpp:67` and `:176`, and
   `source/engine/host/src/Package.cpp:67` and `:99`. Manifest sends the result from

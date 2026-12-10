@@ -183,6 +183,17 @@ class FileSystem
 	// virtual path is not listed, since nothing could name it.
 	std::vector<std::string> Enumerate(std::string_view virtualDirectory) const;
 
+	// Read in one mount alone, an index into Mounts(): nullopt when that mount has no such file, though
+	// another may. Throws std::out_of_range for a mount past Mounts(), and as Read does.
+	std::optional<std::vector<std::byte>> ReadInMount(
+	    std::size_t mount, std::string_view virtualPath) const;
+
+	// Enumerate in one mount alone, an index into Mounts(): what a package's own files are, read as
+	// it was mounted, where mounting its source again could read another pack put in its place.
+	// Throws std::out_of_range for a mount past Mounts().
+	std::vector<std::string> EnumerateInMount(
+	    std::size_t mount, std::string_view virtualDirectory) const;
+
 	// Whether text follows the rules above.
 	static bool IsValidPath(std::string_view virtualPath);
 

@@ -178,6 +178,23 @@ void PutContent(const Scratch &scratch)
 }
 
 
+// A source's description and whether it holds world content, through a mount of it alone.
+std::optional<Host::PackageDescription> Described(const std::filesystem::path &source)
+{
+	Vfs::FileSystem alone;
+	alone.AddMount({"package", source});
+	return Host::DescribePackage(alone, 0);
+}
+
+
+bool HoldsWorld(const std::filesystem::path &source)
+{
+	Vfs::FileSystem alone;
+	alone.AddMount({"package", source});
+	return Host::HoldsWorld(alone, 0);
+}
+
+
 Host::Options OptionsFor(const std::filesystem::path &content)
 {
 	return {{{"farm", content}}, 1.0 / 60.0, 42};
@@ -394,7 +411,7 @@ TEST_CASE("Host: a package requires a mod by its identifier, not by its mount na
 	            "requires 'mod:copper', a mod's mount name; a mod is required by its identifier, "
 	            "'copper'") != std::string::npos);
 	CHECK_THROWS_WITH(
-	    (void)Host::DescribePackage(scratch.Path("old-form")),
+	    (void)Described(scratch.Path("old-form")),
 	    doctest::Contains("a mod is required by its identifier, 'copper'"));
 
 	// The engine's assets by their mount's name, as the shell mounts them first (App::MountAssets).
@@ -427,16 +444,43 @@ TEST_CASE("Host: a mod's script whose definition does not read is left out, and 
 }
 
 
+TEST_CASE("Host: a session's world content is what it mounted, though its pack is replaced on the disk")
+{
+	const Scratch scratch;
+	PutContent(scratch);
+	Vfs::WritePack(scratch.Path("content"), scratch.Path("farm.pack"));
+	std::vector<std::string> log;
+	Host::Session session{OptionsFor(scratch.Path("farm.pack")), std::make_unique<Recorder>(log)};
+	const Host::WorldContent mounted = Host::DescribeWorldContent(session.Files());
+
+	// The next release written beside it and renamed over it, as a packer replaces a pack.
+	scratch.Put("next/mod.yaml", "version: 1\nname: Farm\nrelease: 2.0.0\n");
+	scratch.Put("next/defs/crops/wheat.yaml", "version: 1\ndisplayName: Wheat\nyield: 9\n");
+	Vfs::WritePack(scratch.Path("next"), scratch.Path("next.pack"));
+	std::filesystem::rename(scratch.Path("next.pack"), scratch.Path("farm.pack"));
+	CHECK(session.Definitions().Find<Crop>("wheat")->yield == 7);
+	const Host::WorldContent described = Host::DescribeWorldContent(session.Files());
+	CHECK(described == mounted);
+	REQUIRE(described.packages.size() == 1);
+	CHECK(described.packages[0].release == "1.2.0");
+
+	// The player's writable directory is no package a session runs on, whatever it holds.
+	scratch.Put("user/defs/crops/rye.yaml", "version: 1\ndisplayName: Rye\nyield: 3\n");
+	Vfs::FileSystem shell;
+	shell.AddMount({"farm", scratch.Path("content")});
+	shell.AddMount({"user", scratch.Path("user"), true});
+	CHECK(Host::DescribeWorldContent(shell).packages.size() == 1);
+}
+
+
 TEST_CASE("Host: a package reads the same from its directory and its pack")
 {
 	const Scratch scratch;
 	PutContent(scratch);
 	Vfs::WritePack(scratch.Path("content"), scratch.Path("farm.pack"));
 
-	const std::optional<Host::PackageDescription> fromDirectory =
-	    Host::DescribePackage(scratch.Path("content"));
-	const std::optional<Host::PackageDescription> fromPack =
-	    Host::DescribePackage(scratch.Path("farm.pack"));
+	const std::optional<Host::PackageDescription> fromDirectory = Described(scratch.Path("content"));
+	const std::optional<Host::PackageDescription> fromPack = Described(scratch.Path("farm.pack"));
 	REQUIRE(fromDirectory.has_value());
 	REQUIRE(fromPack.has_value());
 	CHECK(fromDirectory->name == "Farm");
@@ -449,7 +493,7 @@ TEST_CASE("Host: a package reads the same from its directory and its pack")
 	CHECK(session.Definitions().Find<Crop>("wheat")->displayName == "Wheat");
 
 	scratch.Put("bare/defs/crops/wheat.yaml", "version: 1\n");
-	CHECK_FALSE(Host::DescribePackage(scratch.Path("bare")).has_value());
+	CHECK_FALSE(Described(scratch.Path("bare")).has_value());
 }
 
 
@@ -466,12 +510,12 @@ TEST_CASE("Host: a server's session leaves out a package for the client alone, w
 	scratch.Put("needs-paint/mod.yaml", "version: 1\nrequires: [paint]\n");
 	scratch.Put("elsewhere/mod.yaml", "version: 1\nside: elsewhere\n");
 
-	CHECK_FALSE(Host::HoldsWorld(scratch.Path("paint")));
-	CHECK(Host::HoldsWorld(scratch.Path("both")));
-	CHECK(Host::HoldsWorld(scratch.Path("sneaky")));
-	CHECK(Host::DescribePackage(scratch.Path("paint"))->side == Host::Side::Client);
-	CHECK(Host::DescribePackage(scratch.Path("both"))->side == Host::Side::Both);
-	CHECK(Host::DescribePackage(scratch.Path("content"))->side == Host::Side::Both);
+	CHECK_FALSE(HoldsWorld(scratch.Path("paint")));
+	CHECK(HoldsWorld(scratch.Path("both")));
+	CHECK(HoldsWorld(scratch.Path("sneaky")));
+	CHECK(Described(scratch.Path("paint"))->side == Host::Side::Client);
+	CHECK(Described(scratch.Path("both"))->side == Host::Side::Both);
+	CHECK(Described(scratch.Path("content"))->side == Host::Side::Both);
 
 	const auto optionsWith = [&](std::vector<std::string> sources, bool server)
 	{
@@ -558,9 +602,9 @@ TEST_CASE("Host: a server pack holds a package's description and world, and none
 	    std::vector<std::string>{
 	        "collision/barn.collision", "defs/crops/wheat.yaml", "mod.yaml", "scripts/rain.wasm"});
 	scratch.Put("shapes/collision/barn.collision", "barn's shape");
-	CHECK(Host::HoldsWorld(scratch.Path("shapes")));
+	CHECK(HoldsWorld(scratch.Path("shapes")));
 	CHECK(Host::WriteServerPack(scratch.Path("shapes"), scratch.Path("shapes.pack")).files == 1);
-	CHECK(Host::DescribePackage(scratch.Path("server.pack"))->name == "Farm");
+	CHECK(Described(scratch.Path("server.pack"))->name == "Farm");
 
 	// A server session runs on it as on the directory.
 	std::vector<std::string> log;

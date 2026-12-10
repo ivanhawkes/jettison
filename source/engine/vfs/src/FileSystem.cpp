@@ -543,4 +543,33 @@ std::vector<std::string> FileSystem::Enumerate(std::string_view virtualDirectory
 	paths.erase(duplicates.begin(), duplicates.end());
 	return paths;
 }
+
+
+std::optional<std::vector<std::byte>> FileSystem::ReadInMount(
+    std::size_t mount, std::string_view virtualPath) const
+{
+	Validate(virtualPath);
+	if (mount >= m_sources.size())
+		throw std::out_of_range(
+		    std::format(
+		        "no mount {} to read {} from: {} are mounted", mount, virtualPath, m_sources.size()));
+	return m_sources[mount]->Read(virtualPath);
+}
+
+
+std::vector<std::string> FileSystem::EnumerateInMount(
+    std::size_t mount, std::string_view virtualDirectory) const
+{
+	if (!virtualDirectory.empty())
+		Validate(virtualDirectory);
+	if (mount >= m_sources.size())
+		throw std::out_of_range(
+		    std::format(
+		        "no mount {} to list {} in: {} are mounted", mount, virtualDirectory,
+		        m_sources.size()));
+	std::vector<std::string> paths;
+	m_sources[mount]->List(virtualDirectory, paths);
+	std::ranges::sort(paths);
+	return paths;
+}
 } // namespace Jettison::Vfs

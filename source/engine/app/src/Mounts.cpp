@@ -113,9 +113,11 @@ std::optional<ModList> ReadList(const std::filesystem::path &path, bool &readabl
 Host::PackageDescription Describe(
     const Vfs::FileSystem &files, const std::filesystem::path &source, std::string_view mount)
 {
+	Vfs::FileSystem alone;
+	alone.AddMount({"package", source});
 	const Host::PackageDescription description =
-	    Host::DescribePackage(source).value_or(Host::PackageDescription{});
-	Host::CheckPackage(description, source, files.Mounts());
+	    Host::DescribePackage(alone, 0).value_or(Host::PackageDescription{});
+	Host::CheckPackage(description, alone, 0, files.Mounts());
 	if (!description.name.empty())
 		Core::Log(
 		    Core::Severity::Info, kMounts, "{} is {}{}", mount, description.name,

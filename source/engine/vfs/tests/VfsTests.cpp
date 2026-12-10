@@ -103,6 +103,28 @@ TEST_CASE("Vfs: a later mount shadows an earlier one path by path")
 }
 
 
+TEST_CASE("Vfs: one mount's files are listed and read alone, whatever the others hold")
+{
+	const Scratch scratch;
+	scratch.Put("base/defs/a.yaml", "base a");
+	scratch.Put("base/defs/b.yaml", "base b");
+	scratch.Put("mod/defs/b.yaml", "mod b");
+	scratch.Put("mod/defs/sub/c.yaml", "mod c");
+	const FileSystem fileSystem = scratch.Mounted();
+
+	CHECK(
+	    fileSystem.EnumerateInMount(0, "defs") ==
+	    std::vector<std::string>{"defs/a.yaml", "defs/b.yaml"});
+	CHECK(
+	    fileSystem.EnumerateInMount(1, "") ==
+	    std::vector<std::string>{"defs/b.yaml", "defs/sub/c.yaml"});
+	CHECK(Text(fileSystem.ReadInMount(0, "defs/b.yaml")) == "base b");
+	CHECK_FALSE(fileSystem.ReadInMount(1, "defs/a.yaml"));
+	CHECK_THROWS_AS((void)fileSystem.EnumerateInMount(3, "defs"), std::out_of_range);
+	CHECK_THROWS_AS((void)fileSystem.ReadInMount(3, "defs/a.yaml"), std::out_of_range);
+}
+
+
 TEST_CASE("Vfs: a range of a mount's file is read, and one past its end refused, naming it")
 {
 	const Scratch scratch;

@@ -15,24 +15,23 @@ namespace Jettison::Host
 {
 namespace
 {
-// The package's world, or none for a source that holds none.
-std::optional<WorldPackage> Describe(const Vfs::Mount &mount)
+// The world of the package one mount holds, read as it was mounted, or none for one that holds none.
+std::optional<WorldPackage> Describe(const Vfs::FileSystem &files, std::size_t mount)
 {
-	Vfs::FileSystem alone;
-	alone.AddMount({mount.name, mount.source});
 	std::uint64_t digest = Core::Fnv1a64("");
 	bool holdsWorld = false;
 	for (const std::string_view directory : kWorldDirectories)
-		for (const std::string &path : alone.Enumerate(directory))
+		for (const std::string &path : files.EnumerateInMount(mount, directory))
 		{
 			holdsWorld = true;
 			digest = Core::HashCombine(digest, Core::Fnv1a64(path));
-			digest = Core::HashCombine(digest, Core::Fnv1a64(*alone.Read(path)));
+			digest = Core::HashCombine(digest, Core::Fnv1a64(*files.ReadInMount(mount, path)));
 		}
 	if (!holdsWorld)
 		return std::nullopt;
-	const std::optional<PackageDescription> description = DescribePackage(mount.source);
-	return WorldPackage{mount.name, description ? description->release : std::string{}, digest};
+	const std::optional<PackageDescription> description = DescribePackage(files, mount);
+	return WorldPackage{
+	    files.Mounts()[mount].name, description ? description->release : std::string{}, digest};
 }
 
 
@@ -65,9 +64,10 @@ WorldContent DescribeWorldContent(const Vfs::FileSystem &files)
 {
 	RegisterPackageTypes();
 	WorldContent content;
-	for (const Vfs::Mount &mount : files.Mounts())
-		if (std::optional<WorldPackage> package = Describe(mount))
-			content.packages.push_back(std::move(*package));
+	for (std::size_t mount = 0; mount < files.Mounts().size(); ++mount)
+		if (!files.Mounts()[mount].writable)
+			if (std::optional<WorldPackage> package = Describe(files, mount))
+				content.packages.push_back(std::move(*package));
 	return content;
 }
 

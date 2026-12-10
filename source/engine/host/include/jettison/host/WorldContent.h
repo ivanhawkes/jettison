@@ -42,8 +42,11 @@ struct WorldContent
 // Reflects WorldContent. Safe to call any number of times.
 void RegisterWorldContentTypes();
 
-// The world content of a file system's mounts, each read alone. Throws as Vfs::FileSystem does for a
-// source that cannot be read, and as DescribePackage does for a description that does not read.
+// The world content of a file system's read-only mounts, each read as it was mounted, so what a
+// session describes is what its world was read from, though a pack be replaced on the disk since.
+// The writable mount, the player's own, is no package and no session runs on it (App::SessionMounts).
+// Throws as Vfs::FileSystem does for a source that cannot be read, and as DescribePackage does for a
+// description that does not read.
 WorldContent DescribeWorldContent(const Vfs::FileSystem &files);
 
 std::vector<std::byte> EncodeWorldContent(const WorldContent &content);
