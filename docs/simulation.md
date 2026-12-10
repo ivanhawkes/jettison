@@ -287,7 +287,9 @@ under a directory. A definition's name is its path under the directory without `
 `defs/vehicles/military/corvette.yaml` loaded from `defs/vehicles` is `military/corvette`.
 
 `Load` replaces the type's set only once every file has read; a bad file throws `FormatError` naming
-it and its mount, and the previous set stays. `Find<T>(name)` returns the definition or null, and
+it and its mount, and the previous set stays. A type whose definitions are each optional, a mod's
+scripts, passes a `Refused` callback instead: a bad file is given to it and left out, and the rest
+load (`Script::LoadDefinitions` logs it). `Find<T>(name)` returns the definition or null, and
 `Names<T>()` the sorted names. The sets are ordered maps, so any walk over them is the same every
 run. A save refers to definitions by name and holds none. The files come through the virtual file
 system, so a mod replaces, patches or adds a definition by its mounts

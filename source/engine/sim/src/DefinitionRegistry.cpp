@@ -40,11 +40,12 @@ DefinitionRegistry::DefinitionRegistry(const Vfs::FileSystem &fileSystem) : m_fi
 
 
 void DefinitionRegistry::Load(
-    const entt::meta_type &type, std::string_view virtualDirectory, Serialise::FormatVersion version)
+    const entt::meta_type &type, std::string_view virtualDirectory, Serialise::FormatVersion version,
+    const Refused &refused)
 {
 	LoadWith(
 	    type, virtualDirectory, [&type, version](std::span<const Serialise::YamlLayer> layers)
-	    { return Serialise::YamlArchive::ReadLayered(layers, type, version); });
+	    { return Serialise::YamlArchive::ReadLayered(layers, type, version); }, refused);
 }
 
 
@@ -60,7 +61,8 @@ void DefinitionRegistry::Load(
 
 void DefinitionRegistry::LoadWith(
     const entt::meta_type &type, std::string_view virtualDirectory,
-    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read)
+    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
+    const Refused &refused)
 {
 	if (!Reflect::IsRegistered(type) || !type.is_class())
 		throw Serialise::UnsupportedTypeError{std::format(
@@ -84,30 +86,27 @@ void DefinitionRegistry::LoadWith(
 	Definitions definitions;
 	for (const std::string &name : names)
 	{
-		// The shared rules of a layered file (Vfs::FileSystem::ReadPatched).
+		// The shared rules of a layered file (Vfs::FileSystem::ReadPatched), and a definition of a
+		// version the type's migrations do not reach, are refused like any file that does not fit. The
+		// archive's errors name the layers, each a file and its mount.
 		std::optional<Vfs::PatchedFile> file;
 		try
 		{
 			file = m_fileSystem.ReadPatched(prefix + name + std::string{kExtension});
+			if (file)
+				definitions.emplace(name, read(Serialise::LayersOf(*file)));
 		}
 		catch (const std::runtime_error &error)
 		{
-			throw Serialise::FormatError{std::format("Definitions: {}", error.what())};
+			const Serialise::FormatError refusal{std::format("Definitions: {}", error.what())};
+			if (!refused)
+				throw refusal;
+			refused(refusal);
+			continue;
 		}
 		if (!file)
 			continue;
 		const std::span<const Vfs::PatchedLayer> layered{file->layers};
-		try
-		{
-			definitions.emplace(name, read(Serialise::LayersOf(*file)));
-		}
-
-		// A definition of a version the type's migrations do not reach is refused like any file that
-		// does not fit. The archive's errors name the layers, each a file and its mount.
-		catch (const std::runtime_error &error)
-		{
-			throw Serialise::FormatError{std::format("Definitions: {}", error.what())};
-		}
 
 		// What a mod changes is said, so a player whose game differs can see which mod did it.
 		if (file->replaced || layered.size() > 1)

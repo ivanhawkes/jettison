@@ -15,9 +15,11 @@
 #include <vector>
 
 #include <jettison/reflect/Reflect.h>
+#include <jettison/script/ScriptDefinition.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
@@ -403,6 +405,25 @@ TEST_CASE("Host: a package requires a mod by its identifier, not by its mount na
 	options.content.push_back({"mod:copper", scratch.Path("copper")});
 	options.content.push_back({"mod:needs-engine", scratch.Path("needs-engine")});
 	CHECK_NOTHROW(Host::Session{std::move(options), std::make_unique<Host::Game>()});
+}
+
+
+TEST_CASE("Host: a mod's script whose definition does not read is left out, and the session starts")
+{
+	const Scratch scratch;
+	PutContent(scratch);
+	scratch.Put("content/defs/scripts/rain.yaml", "version: 1\nmodule: scripts/rain.wasm\n");
+	scratch.Put("content/defs/scripts/sun.yaml", "version: 1\nmodule: scripts/sun.wasm\n");
+	scratch.Put("drizzle/defs/scripts/rain.patch.yaml", "version: 1\nmoduel: scripts/drizzle.wasm\n");
+	Host::Options options = OptionsFor(scratch.Path("content"));
+	options.content.push_back({"mod:drizzle", scratch.Path("drizzle")});
+	options.scripts = Script::HostLimits{};
+
+	const Test::LogCapture log;
+	Host::Session session{std::move(options), std::make_unique<Host::Game>()};
+	CHECK(session.Definitions().Names<Script::ScriptDefinition>() == std::vector<std::string>{"sun"});
+	CHECK(log.Contains("rain.patch.yaml in 'mod:drizzle'"));
+	CHECK(log.Contains("the script is left out"));
 }
 
 

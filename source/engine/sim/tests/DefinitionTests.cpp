@@ -174,6 +174,27 @@ TEST_CASE("Definitions: a bad file is refused naming it, and the previous set st
 }
 
 
+TEST_CASE("Definitions: a type of optional definitions leaves a bad one out and keeps the rest")
+{
+	RegisterTypes();
+	const Scratch scratch;
+	PutBase(scratch);
+	Sim::DefinitionRegistry registry{scratch.Files()};
+
+	// A mod's patch misspells a field of one, and another's patch has no file under it.
+	scratch.Put("mod/defs/ships/fighter.patch.yaml", "version: 1\nmas: 1.0\n");
+	scratch.Put("later/defs/ships/ghost.patch.yaml", "version: 1\nmass: 1.0\n");
+	std::vector<std::string> refused;
+	registry.Load<ShipClass>(
+	    "defs/ships", {1},
+	    [&](const Serialise::FormatError &error) { refused.emplace_back(error.what()); });
+	CHECK(registry.Names<ShipClass>() == std::vector<std::string>{"hauler", "military/corvette"});
+	REQUIRE(refused.size() == 2);
+	CHECK(refused[0].find("fighter.patch.yaml in 'mod'") != std::string::npos);
+	CHECK(refused[1].find("ghost") != std::string::npos);
+}
+
+
 TEST_CASE("Definitions: a file of an earlier version is migrated, so an old mod still loads")
 {
 	RegisterTypes();

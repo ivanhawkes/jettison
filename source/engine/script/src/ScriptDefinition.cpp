@@ -1,11 +1,18 @@
 #include <jettison/script/ScriptDefinition.h>
 
+#include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/DefinitionRegistry.h>
 
 namespace Jettison::Script
 {
+namespace
+{
+constexpr Core::Category kScript{"script"};
+} // namespace
+
+
 void RegisterTypes()
 {
 	static const bool registered = []
@@ -34,6 +41,9 @@ void RegisterTypes()
 void LoadDefinitions(Sim::DefinitionRegistry &definitions)
 {
 	RegisterTypes();
-	definitions.Load<ScriptDefinition>(kScriptDirectory, Serialise::FormatVersion{kScriptVersion});
+	definitions.Load<ScriptDefinition>(
+	    kScriptDirectory, Serialise::FormatVersion{kScriptVersion},
+	    [](const Serialise::FormatError &error)
+	    { Core::Log(Core::Severity::Error, kScript, "{}; the script is left out", error.what()); });
 }
 } // namespace Jettison::Script

@@ -415,7 +415,9 @@ the world's queue as any other's. A session whose `Host::Options::scripts` holds
 loads the scripts' definitions after the game's content (`Script::LoadDefinitions`), then, in its
 scripts phase once the world is registered, makes the `ScriptHost` over its own file system, gives
 it the world and the game's `Host::Game::ScriptSender`, and loads every script
-(`source/engine/host/src/Session.cpp`). A script that does not load is logged and left out; the
+(`source/engine/host/src/Session.cpp`). A script that does not load is logged and left out, one
+whose definition does not read as much as one whose module does not, so a mod's misspelt field
+does not stop the game; the
 host goes before the world on shutdown. A server's session loads the scripts of the packages it
 keeps, the client's alone left out.
 

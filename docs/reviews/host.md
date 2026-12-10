@@ -74,6 +74,8 @@ A pack replaced on disk can currently make a server advertise a different releas
 
 ### 4. [resilience] [medium] A script definition error stops the session before scripts can be skipped
 
+**Fixed 2026-12-10.** The documented recovery was kept: an optional script's bad definition is left out.
+
 - **Where:** `source/engine/host/src/Session.cpp:140` and `:157`, the content and scripts phases;
   `source/engine/script/src/ScriptDefinition.cpp:49`, `LoadDefinitions`;
   `source/engine/script/src/ScriptHost.cpp:1213`, `LoadAll`.

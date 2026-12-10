@@ -75,6 +75,9 @@ inline constexpr std::string_view kInputImport = "input";
 // Registers the types with Reflect, once however often it is called.
 void RegisterTypes();
 
-// Every script definition under defs/scripts into the registry. Throws as the registry's Load does.
+// Every script definition under defs/scripts into the registry. One that does not read, as a misspelt
+// field, is logged, naming its file and mount, and left out, as a script whose module does not load
+// is (ScriptHost::LoadAll), since a mod's script is optional to the game. Throws UnsupportedTypeError
+// as the registry's Load does.
 void LoadDefinitions(Sim::DefinitionRegistry &definitions);
 } // namespace Jettison::Script

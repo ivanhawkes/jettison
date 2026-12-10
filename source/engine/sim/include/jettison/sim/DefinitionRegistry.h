@@ -61,17 +61,25 @@ class DefinitionRegistry
   public:
 	explicit DefinitionRegistry(const Vfs::FileSystem &fileSystem);
 
+	// What a load does with a definition that does not read: none, for a type the game cannot run
+	// without, throws, and the type's previous set stays; one, for a type whose definitions are each
+	// optional (a mod's script), is given the error and the definition is left out of the set.
+	using Refused = std::function<void(const Serialise::FormatError &error)>;
+
 	// Loads every definition of the type under the directory, replacing the type's previous set.
-	// A file or a patch that does not fit the type, or is of another version, throws FormatError
-	// naming the file and its mount, and the previous set stays. Throws UnsupportedTypeError for a type
-	// Reflect does not know as a class.
+	// A file or a patch that does not fit the type, or is of another version, is refused as the
+	// policy says, with a FormatError naming the file and its mount. Throws UnsupportedTypeError for a
+	// type Reflect does not know as a class.
 	void Load(
 	    const entt::meta_type &type, std::string_view virtualDirectory,
-	    Serialise::FormatVersion version);
+	    Serialise::FormatVersion version, const Refused &refused = {});
 
-	template <typename T> void Load(std::string_view virtualDirectory, Serialise::FormatVersion version)
+	template <typename T>
+	void Load(
+	    std::string_view virtualDirectory, Serialise::FormatVersion version,
+	    const Refused &refused = {})
 	{
-		Load(entt::resolve<T>(), virtualDirectory, version);
+		Load(entt::resolve<T>(), virtualDirectory, version, refused);
 	}
 
 	// The same, with a file of an earlier version migrated first; one of a version the chain does
@@ -115,7 +123,8 @@ class DefinitionRegistry
 
 	void LoadWith(
 	    const entt::meta_type &type, std::string_view virtualDirectory,
-	    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read);
+	    const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
+	    const Refused &refused = {});
 
 	const Vfs::FileSystem &m_fileSystem;
 	std::map<entt::id_type, Definitions> m_types;
