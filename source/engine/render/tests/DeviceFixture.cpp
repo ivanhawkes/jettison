@@ -28,10 +28,8 @@ TestDevice::TestDevice(std::initializer_list<const char *> requested)
 		catch (const std::exception &error)
 		{
 			why = error.what();
-			context->Destroy();
-			window->Destroy();
-			window.reset();
 			context.reset();
+			window.reset();
 		}
 	}
 
@@ -42,7 +40,7 @@ TestDevice::TestDevice(std::initializer_list<const char *> requested)
 }
 
 
-void ReleaseModel(DeviceContext &context, Model &model)
+void ReleaseModel(Model &model)
 {
 	Buffer vertices;
 	Buffer indices;
@@ -50,17 +48,14 @@ void ReleaseModel(DeviceContext &context, Model &model)
 	Buffer meshlets;
 	std::uint64_t stream = 0;
 	model.TakeBuffers(vertices, indices, streams, meshlets, stream);
-	for (Buffer *pBuffer : {&vertices, &indices, &streams, &meshlets})
-		context.DestroyBuffer(*pBuffer);
 }
 
 
+// The device before the window, which its surface, where it has one, is made on.
 TestDevice::~TestDevice()
 {
-	if (!context)
-		return;
-	context->WaitIdle();
-	context->Destroy();
-	window->Destroy();
+	if (context)
+		check_vk_result(context->WaitIdle());
+	context.reset();
 }
 } // namespace Jettison::Render

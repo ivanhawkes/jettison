@@ -25,30 +25,29 @@ void DeviceContext::CreateAllocator()
 
 	// The model streams are read by address (Model.h), which their memory has to allow.
 	createInfo.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
-	if (vmaCreateAllocator(&createInfo, &m_allocator) != VK_SUCCESS)
+	VmaAllocator allocator = nullptr;
+	if (vmaCreateAllocator(&createInfo, &allocator) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the Vulkan Memory Allocator");
+	m_allocator = {nullptr, allocator};
 }
 
 
-void DeviceContext::DestroyAllocator()
+void OwnedFree::Free(std::nullptr_t, VmaAllocator_T *allocator)
 {
-	if (m_allocator == nullptr)
-		return;
 	VmaTotalStatistics statistics{};
-	vmaCalculateStatistics(m_allocator, &statistics);
+	vmaCalculateStatistics(allocator, &statistics);
 	if (const auto live = statistics.total.statistics.allocationCount; live != 0)
 	{
 		// The detailed map lists each live allocation with the name CreateBuffer or CreateImage
 		// gave it. VMA asserts on destroying an allocator with allocations left, which ends a
 		// Debug run here, so the report is written first, where the render test reads it.
 		char *map = nullptr;
-		vmaBuildStatsString(m_allocator, &map, VK_TRUE);
+		vmaBuildStatsString(allocator, &map, VK_TRUE);
 		std::fprintf(
 		    stderr, "[vulkan:error] VMA: %u allocation(s) still live at teardown: %s\n", live, map);
-		vmaFreeStatsString(m_allocator, map);
+		vmaFreeStatsString(allocator, map);
 	}
-	vmaDestroyAllocator(m_allocator);
-	m_allocator = nullptr;
+	vmaDestroyAllocator(allocator);
 }
 
 
@@ -81,6 +80,7 @@ Buffer DeviceContext::CreateBuffer(
 		    VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
 	Buffer buffer;
+	buffer.allocator = m_allocator;
 	VmaAllocationInfo allocated{};
 	if (vmaCreateBuffer(
 	        m_allocator, &bufferInfo, &allocationInfo, &buffer.handle, &buffer.allocation,
@@ -94,11 +94,55 @@ Buffer DeviceContext::CreateBuffer(
 }
 
 
-void DeviceContext::DestroyBuffer(Buffer &buffer)
+Buffer::Buffer(Buffer &&other) noexcept
+    : handle{std::exchange(other.handle, VK_NULL_HANDLE)},
+      allocation{std::exchange(other.allocation, nullptr)}, size{std::exchange(other.size, 0)},
+      mapped{std::exchange(other.mapped, nullptr)}, allocator{other.allocator}
 {
-	if (buffer.handle != VK_NULL_HANDLE)
-		vmaDestroyBuffer(m_allocator, buffer.handle, buffer.allocation);
-	buffer = {};
+}
+
+
+// What this held goes to taken, which frees it; a buffer moved into itself is taken and given back.
+Buffer &Buffer::operator=(Buffer &&other) noexcept
+{
+	Buffer taken{std::move(other)};
+	std::swap(handle, taken.handle);
+	std::swap(allocation, taken.allocation);
+	std::swap(size, taken.size);
+	std::swap(mapped, taken.mapped);
+	std::swap(allocator, taken.allocator);
+	return *this;
+}
+
+
+Buffer::~Buffer()
+{
+	if (handle != VK_NULL_HANDLE)
+		vmaDestroyBuffer(allocator, handle, allocation);
+}
+
+
+Image::Image(Image &&other) noexcept
+    : handle{std::exchange(other.handle, VK_NULL_HANDLE)},
+      allocation{std::exchange(other.allocation, nullptr)}, allocator{other.allocator}
+{
+}
+
+
+Image &Image::operator=(Image &&other) noexcept
+{
+	Image taken{std::move(other)};
+	std::swap(handle, taken.handle);
+	std::swap(allocation, taken.allocation);
+	std::swap(allocator, taken.allocator);
+	return *this;
+}
+
+
+Image::~Image()
+{
+	if (handle != VK_NULL_HANDLE)
+		vmaDestroyImage(allocator, handle, allocation);
 }
 
 
@@ -136,7 +180,7 @@ Buffer DeviceContext::CreateDeviceBuffer(
     VkDeviceSize minAlignment)
 {
 	const DeviceBufferData buffer{data, size, usage, name, minAlignment};
-	return CreateDeviceBuffers(std::span{&buffer, 1}).front();
+	return std::move(CreateDeviceBuffers(std::span{&buffer, 1}).front());
 }
 
 
@@ -154,29 +198,18 @@ std::vector<Buffer> DeviceContext::CreateDeviceBuffers(std::span<const DeviceBuf
 	    total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload, buffers.front().name + "-staging");
 	std::vector<Buffer> made;
 	made.reserve(buffers.size());
-	try
+	for (std::size_t index = 0; index < buffers.size(); ++index)
 	{
-		for (std::size_t index = 0; index < buffers.size(); ++index)
-		{
-			const DeviceBufferData &buffer = buffers[index];
-			WriteBuffer(staging, buffer.data, buffer.size, copies[index].second.srcOffset);
-			made.push_back(CreateBuffer(
-			    buffer.size, buffer.usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
-			    buffer.name, buffer.minAlignment));
-			copies[index].first = made.back().handle;
-		}
+		const DeviceBufferData &buffer = buffers[index];
+		WriteBuffer(staging, buffer.data, buffer.size, copies[index].second.srcOffset);
+		made.push_back(CreateBuffer(
+		    buffer.size, buffer.usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
+		    buffer.name, buffer.minAlignment));
+		copies[index].first = made.back().handle;
+	}
 
-		// CopyBuffers waits for the queue, so the staging buffer is free to go when it returns.
-		CopyBuffers(staging.handle, copies);
-	}
-	catch (...)
-	{
-		for (Buffer &buffer : made)
-			DestroyBuffer(buffer);
-		DestroyBuffer(staging);
-		throw;
-	}
-	DestroyBuffer(staging);
+	// CopyBuffers waits for the queue, so the staging buffer is free to go when it returns.
+	CopyBuffers(staging.handle, copies);
 	return made;
 }
 
@@ -202,6 +235,7 @@ Image CreateDeviceImage(
 		allocationInfo.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
 
 	Image image;
+	image.allocator = allocator;
 	if (vmaCreateImage(
 	        allocator, &imageInfo, &allocationInfo, &image.handle, &image.allocation, nullptr) !=
 	    VK_SUCCESS)
@@ -231,7 +265,7 @@ Image DeviceContext::CreateImage(
 	imageInfo.samples = numSamples;
 	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-	const Image image = CreateDeviceImage(m_allocator, imageInfo, name);
+	Image image = CreateDeviceImage(m_allocator, imageInfo, name);
 	SetDebugName(image.handle, name);
 	return image;
 }
@@ -254,7 +288,7 @@ Image DeviceContext::CreateArrayImage(
 	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
 	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-	const Image image = CreateDeviceImage(m_allocator, imageInfo, name);
+	Image image = CreateDeviceImage(m_allocator, imageInfo, name);
 	SetDebugName(image.handle, name);
 	return image;
 }
@@ -278,7 +312,7 @@ Image DeviceContext::CreateCubeImage(
 	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
 	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-	const Image image = CreateDeviceImage(m_allocator, imageInfo, name);
+	Image image = CreateDeviceImage(m_allocator, imageInfo, name);
 	SetDebugName(image.handle, name);
 	return image;
 }
@@ -300,16 +334,8 @@ Image DeviceContext::CreateVolumeImage(
 	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
 	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-	const Image image = CreateDeviceImage(m_allocator, imageInfo, name);
+	Image image = CreateDeviceImage(m_allocator, imageInfo, name);
 	SetDebugName(image.handle, name);
 	return image;
-}
-
-
-void DeviceContext::DestroyImage(Image &image)
-{
-	if (image.handle != VK_NULL_HANDLE)
-		vmaDestroyImage(m_allocator, image.handle, image.allocation);
-	image = {};
 }
 } // namespace Jettison::Render

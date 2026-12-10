@@ -87,8 +87,9 @@ class ModelCache
 	// (MaterialCache::PlaceBaseColors).
 	void Upload(ModelSet &models, std::string_view path = {});
 
-	// Releases every model and frees everything, queued or not: the device has to be idle.
-	void Destroy();
+	// Releases every model and frees everything, queued or not, once no frame in flight reads any of
+	// it: its owner (Renderer) waits for the device first.
+	~ModelCache();
 
 	// The frame's start, after its fence, slot the frame's in flight: what was retired kFramesInFlight
 	// frames before is no longer read by any submission, and is freed, and the slot's last feedback is
@@ -169,6 +170,7 @@ class ModelCache
 		std::unique_ptr<ModelSet> models;
 		std::uint64_t resolvedFrame{0};
 	};
+	// Drawn last by frame, so freed by the BeginFrame whose slot's fence says frame is done.
 	struct Retired
 	{
 		std::uint64_t frame{0};
@@ -200,6 +202,7 @@ class ModelCache
 	// Every model drawn now, a file's or a shape's.
 	template <typename Function> void ForEachModel(Function function) const;
 
+	// The retired model's meshlet slots given back to the streamer; its buffers go with it.
 	void Free(Retired &retired);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;

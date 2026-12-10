@@ -98,10 +98,6 @@ TEST_CASE(
 	for (const char *program : {"prefilter_specular", "prefilter_irradiance"})
 		CHECK(rebuilt({program}).cubes);
 	CHECK(rebuilt({"skin_lut"}).tables);
-
-	device.context->WaitIdle();
-	environment.Destroy();
-	pipelines.Destroy();
 }
 
 

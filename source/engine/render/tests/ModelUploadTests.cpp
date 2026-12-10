@@ -101,7 +101,7 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 		cache.Upload(whole);
 		CHECK(device.context->LiveAllocations() == before + (2 * kBuffersAModel));
 		for (const std::unique_ptr<Model> &pModel : whole.meshes)
-			ReleaseModel(*device.context, *pModel);
+			ReleaseModel(*pModel);
 		CHECK(device.context->LiveAllocations() == before);
 	}
 
@@ -115,9 +115,6 @@ TEST_CASE("ModelCache: a set whose upload throws partway frees every buffer its 
 	CHECK(device.context->LiveAllocations() == before);
 	for (const std::unique_ptr<Model> &pModel : broken.meshes)
 		CHECK(pModel->m_vertexBuffer.handle == VK_NULL_HANDLE);
-
-	cache.Destroy();
-	CHECK(device.context->LiveAllocations() == before);
 }
 
 
@@ -202,9 +199,6 @@ TEST_CASE("ModelCache: idle models stay loaded until a new model needs their slo
 	CHECK(drawsByMeshlets(kBeyondPool));
 	CHECK(drawsByMeshlets(kModels.front()));
 	CHECK(usedSlots() == kPoolSlots);
-
-	cache.Destroy();
-	materials.Destroy();
 }
 
 
@@ -222,7 +216,7 @@ TEST_CASE("Model: a model's vertex, index and stream buffers are uploaded in one
 	pModel->Upload(*device.context, "one-submission");
 	CHECK(begun - submissions == 1);
 	CHECK(device.context->LiveAllocations() == before + kBuffersAModel);
-	ReleaseModel(*device.context, *pModel);
+	ReleaseModel(*pModel);
 	CHECK(device.context->LiveAllocations() == before);
 }
 
@@ -276,9 +270,6 @@ TEST_CASE(
 	REQUIRE(pSecond != nullptr);
 	CHECK(pSecond->meshes.front()->HasMeshlets());
 	CHECK(pSecond->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE);
-
-	cache.Destroy();
-	materials.Destroy();
 }
 
 
@@ -335,7 +326,4 @@ TEST_CASE("ModelCache: a reload that fails keeps the model it would have replace
 		CHECK(step() == pFirst);
 	CHECK(pFirst->meshes.front()->HasMeshlets());
 	CHECK(pFirst->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE);
-
-	cache.Destroy();
-	materials.Destroy();
 }

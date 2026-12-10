@@ -95,29 +95,15 @@ void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, VkFormat stencilForm
 }
 
 
-void ImGuiRenderer::ShutdownVulkanBackend()
+ImGuiRenderer::~ImGuiRenderer()
 {
 	if (m_vulkanBackendInitialized)
-	{
 		ImGui_ImplVulkan_Shutdown();
-		m_vulkanBackendInitialized = false;
-	}
-}
-
-
-void ImGuiRenderer::Destroy()
-{
-	ShutdownVulkanBackend();
 	if (m_glfwBackendInitialized)
-	{
 		ImGui_ImplGlfw_Shutdown();
-		m_glfwBackendInitialized = false;
-	}
+
+	// The faces' bytes, a member, go after the context (FontFaces.h).
 	if (m_contextCreated)
-	{
 		ImGui::DestroyContext();
-		m_contextCreated = false;
-	}
-	m_faces = DevToolFaces{}; // the faces' bytes go with the context, after it (FontFaces.h)
 }
 } // namespace Jettison::Render

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "vulkan/DeviceCapabilities.h"
+#include "vulkan/Owned.h"
 #include "vulkan/Window.h"
 
 // The Vulkan Memory Allocator's handles, declared as it declares them (VK_DEFINE_HANDLE), so this
@@ -65,20 +66,48 @@ enum class MemoryUse
 	Readback
 };
 
-// A buffer and the allocation it is bound to. Empty when the handle is null; DestroyBuffer empties
-// it. An upload buffer is mapped from creation to destruction.
+// A buffer and the allocation it is bound to, both freed by its destructor, through the allocator
+// that made them; empty when the handle is null, and assigning one frees what it held. An upload
+// buffer is mapped from creation to destruction.
 struct Buffer
 {
+	Buffer() = default;
+
+	Buffer(Buffer &&other) noexcept;
+
+	Buffer &operator=(Buffer &&other) noexcept;
+
+	Buffer(const Buffer &) = delete;
+
+	Buffer &operator=(const Buffer &) = delete;
+
+	~Buffer();
+
 	VkBuffer handle{VK_NULL_HANDLE};
 	VmaAllocation_T *allocation{nullptr};
 	VkDeviceSize size{0};
 	void *mapped{nullptr};
+	VmaAllocator_T *allocator{nullptr};
 };
 
+// An image and its allocation, owned as Buffer owns a buffer.
 struct Image
 {
+	Image() = default;
+
+	Image(Image &&other) noexcept;
+
+	Image &operator=(Image &&other) noexcept;
+
+	Image(const Image &) = delete;
+
+	Image &operator=(const Image &) = delete;
+
+	~Image();
+
 	VkImage handle{VK_NULL_HANDLE};
 	VmaAllocation_T *allocation{nullptr};
+	VmaAllocator_T *allocator{nullptr};
 };
 
 
@@ -135,6 +164,10 @@ class DeviceContext
 	{
 	}
 
+	// Waits for nothing: what was made on the device is gone, and its owners waited on the fences of
+	// the work that read it, before this runs.
+	~DeviceContext();
+
 	DeviceContext(const DeviceContext &) = delete;
 
 	DeviceContext &operator=(const DeviceContext &) = delete;
@@ -154,8 +187,6 @@ class DeviceContext
 
 	void Init();
 
-	void Destroy();
-
 	VkResult WaitIdle()
 	{
 		return m_logicalDevice != VK_NULL_HANDLE ? vkDeviceWaitIdle(m_logicalDevice) : VK_SUCCESS;
@@ -170,6 +201,12 @@ class DeviceContext
 		static_assert(
 		    kObjectType<Handle> != VK_OBJECT_TYPE_UNKNOWN, "a handle kObjectType has no type for");
 		SetObjectName(kObjectType<Handle>, reinterpret_cast<uint64_t>(object), name);
+	}
+
+	template <typename Handle>
+	void SetDebugName(const Owned<Handle> &object, const std::string &name) const
+	{
+		SetDebugName(static_cast<Handle>(object), name);
 	}
 
 	// Marks a labelled region of a command buffer, so a layer message raised while a command
@@ -281,8 +318,6 @@ class DeviceContext
 	    VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse memory, const std::string &name,
 	    VkDeviceSize minAlignment = 0);
 
-	void DestroyBuffer(Buffer &buffer);
-
 	// How many buffers and images are live, as the allocator counts them: what a test compares before
 	// and after work that has to give back all it made.
 	std::uint32_t LiveAllocations() const;
@@ -327,9 +362,11 @@ class DeviceContext
 	// writes made visible to what reads the buffers after.
 	void CopyBuffers(VkBuffer srcBuffer, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies);
 
-	VkCommandBuffer BeginSingleTimeCommands();
+	// A command buffer for work done at once, freed when it goes: recorded, then given to
+	// EndSingleTimeCommands, which submits it and waits for the queue.
+	Owned<VkCommandBuffer> BeginSingleTimeCommands();
 
-	void EndSingleTimeCommands(VkCommandBuffer commandBuffer);
+	void EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer);
 
 	// A device-local 2D image. Attachments get memory of their own (VMA's dedicated allocation),
 	// as drivers prefer for render targets.
@@ -351,16 +388,14 @@ class DeviceContext
 	Image CreateVolumeImage(
 	    uint32_t size, VkFormat format, VkImageUsageFlags usage, const std::string &name);
 
-	void DestroyImage(Image &image);
-
-	VkImageView CreateImageView(
+	Owned<VkImageView> CreateImageView(
 	    VkImage image, VkFormat format, VkImageAspectFlags aspectFlags, uint32_t mipLevels);
 
 	// A view of any part of an image: a cube, or one level of one face to render into.
-	VkImageView CreateImageView(
+	Owned<VkImageView> CreateImageView(
 	    VkImage image, VkFormat format, VkImageViewType viewType, const VkImageSubresourceRange &range);
 
-	VkShaderModule CreateShaderModule(std::span<const std::byte> code, const std::string &name);
+	Owned<VkShaderModule> CreateShaderModule(std::span<const std::byte> code, const std::string &name);
 
 	VkSurfaceKHR GetSurface() const
 	{
@@ -409,10 +444,6 @@ class DeviceContext
 
 	void CreateAllocator();
 
-	// Reports every allocation still live, as a validation error would be reported, then
-	// destroys the allocator: a leak fails the headless render test, which reads that stream.
-	void DestroyAllocator();
-
 	VkSampleCountFlagBits GetMaxUsableSampleCount();
 
 	VkFormat FindSupportedFormat(
@@ -429,13 +460,19 @@ class DeviceContext
 
 	void SetObjectName(VkObjectType type, uint64_t handle, const std::string &name) const;
 
+	// The window first, so it outlives its surface; then the handles in the order they are made, each
+	// freed before what it was made from.
 	std::shared_ptr<Window> m_pWindow{nullptr};
-
-	VkInstance m_instance{VK_NULL_HANDLE};
-
+	Owned<VkInstance> m_instance;
+	Owned<VkDebugUtilsMessengerEXT> m_debugMessenger;
+	Owned<VkSurfaceKHR> m_surface;
 	VkPhysicalDevice m_physicalDevice{VK_NULL_HANDLE};
+	Owned<VkDevice> m_logicalDevice;
 
-	VkDevice m_logicalDevice{VK_NULL_HANDLE};
+	// Its teardown reports every allocation still live, as a validation error would be reported: a
+	// leak fails the headless render test, which reads that stream.
+	Owned<VmaAllocator_T *> m_allocator;
+	Owned<VkCommandPool> m_commandPool;
 
 	VkQueue m_graphicsQueue{VK_NULL_HANDLE};
 
@@ -451,15 +488,6 @@ class DeviceContext
 	DevicePaths m_paths;
 	bool m_blockCompression{false};
 	bool m_cpu{false};
-
-	VkSurfaceKHR m_surface{VK_NULL_HANDLE};
-
-	VkCommandPool m_commandPool{VK_NULL_HANDLE};
-
-	VmaAllocator_T *m_allocator{nullptr};
-
-	VkDebugUtilsMessengerEXT m_debugMessenger{VK_NULL_HANDLE};
-	PFN_vkDestroyDebugUtilsMessengerEXT m_pfnDestroyDebugUtilsMessenger{nullptr};
 	PFN_vkSetDebugUtilsObjectNameEXT m_pfnSetDebugUtilsObjectName{nullptr};
 	PFN_vkCmdBeginDebugUtilsLabelEXT m_pfnCmdBeginDebugLabel{nullptr};
 	PFN_vkCmdEndDebugUtilsLabelEXT m_pfnCmdEndDebugLabel{nullptr};

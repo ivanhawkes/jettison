@@ -108,34 +108,10 @@ void DeviceContext::Init()
 }
 
 
-void DeviceContext::Destroy()
+DeviceContext::~DeviceContext()
 {
-	if (m_logicalDevice != VK_NULL_HANDLE)
-	{
-		if (pFaultReporter == this)
-			pFaultReporter = nullptr;
-		vkDestroyCommandPool(m_logicalDevice, m_commandPool, nullptr);
-		DestroyAllocator();
-		vkDestroyDevice(m_logicalDevice, nullptr);
-		m_logicalDevice = VK_NULL_HANDLE;
-	}
-	if (m_instance != VK_NULL_HANDLE)
-	{
-		if (m_surface != VK_NULL_HANDLE)
-			vkDestroySurfaceKHR(m_instance, m_surface, nullptr);
-		if (m_debugMessenger != VK_NULL_HANDLE)
-			m_pfnDestroyDebugUtilsMessenger(m_instance, m_debugMessenger, nullptr);
-		vkDestroyInstance(m_instance, nullptr);
-		m_instance = VK_NULL_HANDLE;
-	}
-	m_commandPool = VK_NULL_HANDLE;
-	m_surface = VK_NULL_HANDLE;
-	m_debugMessenger = VK_NULL_HANDLE;
-	m_pfnDestroyDebugUtilsMessenger = nullptr;
-	m_pfnSetDebugUtilsObjectName = nullptr;
-	m_pfnCmdBeginDebugLabel = nullptr;
-	m_pfnCmdEndDebugLabel = nullptr;
-	m_debugUtilsActive = false;
+	if (pFaultReporter == this)
+		pFaultReporter = nullptr;
 }
 
 
@@ -263,10 +239,12 @@ void DeviceContext::CreateInstance()
 		createInfo.enabledLayerCount = 0;
 	}
 
-	if (vkCreateInstance(&createInfo, nullptr, &m_instance) != VK_SUCCESS)
+	VkInstance instance = VK_NULL_HANDLE;
+	if (vkCreateInstance(&createInfo, nullptr, &instance) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create m_instance");
 	}
+	m_instance = {nullptr, instance};
 
 	// Resolved through the loader: the promoted entry points of VK_EXT_debug_utils are absent
 	// from a Vulkan 1.0 loader, and linking against them would make this project unbuildable
@@ -276,11 +254,13 @@ void DeviceContext::CreateInstance()
 	{
 		const auto createMessenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
 		    vkGetInstanceProcAddr(m_instance, "vkCreateDebugUtilsMessengerEXT"));
-		m_pfnDestroyDebugUtilsMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+		const auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
 		    vkGetInstanceProcAddr(m_instance, "vkDestroyDebugUtilsMessengerEXT"));
-		if (!createMessenger || !m_pfnDestroyDebugUtilsMessenger ||
-		    createMessenger(m_instance, &messengerInfo, nullptr, &m_debugMessenger) != VK_SUCCESS)
+		VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
+		if (!createMessenger || !destroyMessenger ||
+		    createMessenger(m_instance, &messengerInfo, nullptr, &messenger) != VK_SUCCESS)
 			throw std::runtime_error("failed to create Vulkan debug messenger");
+		m_debugMessenger = {{m_instance, destroyMessenger}, messenger};
 		m_pfnSetDebugUtilsObjectName = reinterpret_cast<PFN_vkSetDebugUtilsObjectNameEXT>(
 		    vkGetInstanceProcAddr(m_instance, "vkSetDebugUtilsObjectNameEXT"));
 		m_pfnCmdBeginDebugLabel = reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(
@@ -668,10 +648,12 @@ void DeviceContext::CreateLogicalDevice()
 	createInfo.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 	createInfo.ppEnabledExtensionNames = extensions.data();
 
-	if (vkCreateDevice(m_physicalDevice, &createInfo, nullptr, &m_logicalDevice) != VK_SUCCESS)
+	VkDevice device = VK_NULL_HANDLE;
+	if (vkCreateDevice(m_physicalDevice, &createInfo, nullptr, &device) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create logical m_logicalDevice");
 	}
+	m_logicalDevice = {nullptr, device};
 	if (m_paths.meshlets.enabled)
 	{
 		m_pfnCmdDrawMeshTasks = reinterpret_cast<PFN_vkCmdDrawMeshTasksEXT>(
@@ -788,7 +770,7 @@ VkSampleCountFlagBits DeviceContext::GetMaxUsableSampleCount()
 }
 
 
-VkImageView DeviceContext::CreateImageView(
+Owned<VkImageView> DeviceContext::CreateImageView(
     VkImage image, VkFormat format, VkImageAspectFlags aspectFlags, uint32_t mipLevels)
 {
 	VkImageViewCreateInfo viewInfo{};
@@ -802,17 +784,17 @@ VkImageView DeviceContext::CreateImageView(
 	viewInfo.subresourceRange.baseArrayLayer = 0;
 	viewInfo.subresourceRange.layerCount = 1;
 
-	VkImageView imageView;
+	VkImageView imageView = VK_NULL_HANDLE;
 	if (vkCreateImageView(m_logicalDevice, &viewInfo, nullptr, &imageView) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create texture image view!");
 	}
 
-	return imageView;
+	return {m_logicalDevice, imageView};
 }
 
 
-VkImageView DeviceContext::CreateImageView(
+Owned<VkImageView> DeviceContext::CreateImageView(
     VkImage image, VkFormat format, VkImageViewType viewType, const VkImageSubresourceRange &range)
 {
 	VkImageViewCreateInfo viewInfo{};
@@ -825,11 +807,11 @@ VkImageView DeviceContext::CreateImageView(
 	VkImageView imageView = VK_NULL_HANDLE;
 	if (vkCreateImageView(m_logicalDevice, &viewInfo, nullptr, &imageView) != VK_SUCCESS)
 		throw std::runtime_error("failed to create an image view");
-	return imageView;
+	return {m_logicalDevice, imageView};
 }
 
 
-VkShaderModule DeviceContext::CreateShaderModule(
+Owned<VkShaderModule> DeviceContext::CreateShaderModule(
     std::span<const std::byte> code, const std::string &name)
 {
 	// SPIR-V is a stream of 32-bit words, and pCode is read as one: a file whose size is not a
@@ -843,17 +825,17 @@ VkShaderModule DeviceContext::CreateShaderModule(
 	createInfo.codeSize = code.size();
 	createInfo.pCode = reinterpret_cast<const uint32_t *>(code.data());
 
-	VkShaderModule shaderModule;
+	VkShaderModule shaderModule = VK_NULL_HANDLE;
 	if (vkCreateShaderModule(m_logicalDevice, &createInfo, nullptr, &shaderModule) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create shader module '" + name + "'");
 	}
 
-	return shaderModule;
+	return {m_logicalDevice, shaderModule};
 }
 
 
-VkCommandBuffer DeviceContext::BeginSingleTimeCommands()
+Owned<VkCommandBuffer> DeviceContext::BeginSingleTimeCommands()
 {
 	VkCommandBufferAllocateInfo allocInfo{};
 	allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -861,36 +843,33 @@ VkCommandBuffer DeviceContext::BeginSingleTimeCommands()
 	allocInfo.commandPool = m_commandPool;
 	allocInfo.commandBufferCount = 1;
 
-	VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-	if (const VkResult result = vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, &commandBuffer);
+	VkCommandBuffer allocated = VK_NULL_HANDLE;
+	if (const VkResult result = vkAllocateCommandBuffers(m_logicalDevice, &allocInfo, &allocated);
 	    result != VK_SUCCESS)
 		throw std::runtime_error(
 		    std::format("failed to allocate a one-off command buffer (VkResult {})", int{result}));
+	Owned<VkCommandBuffer> commandBuffer{{m_logicalDevice, m_commandPool}, allocated};
 
 	VkCommandBufferBeginInfo beginInfo{};
 	beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	if (const VkResult result = vkBeginCommandBuffer(commandBuffer, &beginInfo); result != VK_SUCCESS)
-	{
-		vkFreeCommandBuffers(m_logicalDevice, m_commandPool, 1, &commandBuffer);
 		throw std::runtime_error(
 		    std::format("failed to begin a one-off command buffer (VkResult {})", int{result}));
-	}
 	return commandBuffer;
 }
 
 
-void DeviceContext::EndSingleTimeCommands(VkCommandBuffer commandBuffer)
+void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 {
 	// Until it is submitted, nothing on the device holds the command buffer or what it names, so a
-	// failure frees it and throws, and the caller frees the rest (a refused submission leaves every
+	// failure throws, which frees it, and the caller frees the rest (a refused submission leaves every
 	// resource it names untouched, as vkQueueSubmit's specification has it). A device lost is the
 	// fault report's, as everywhere.
 	const auto refuse = [&](const char *stage, VkResult result)
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
 			check_vk_result(result);
-		vkFreeCommandBuffers(m_logicalDevice, m_commandPool, 1, &commandBuffer);
 		throw std::runtime_error(
 		    std::format("failed to {} a one-off command buffer (VkResult {})", stage, int{result}));
 	};
@@ -900,15 +879,14 @@ void DeviceContext::EndSingleTimeCommands(VkCommandBuffer commandBuffer)
 	VkSubmitInfo submitInfo{};
 	submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = &commandBuffer;
+	submitInfo.pCommandBuffers = commandBuffer.Address();
 	if (const VkResult result = vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, VK_NULL_HANDLE);
 	    result != VK_SUCCESS)
 		refuse("submit", result);
 
 	// Submitted, the work may still be running where the wait fails, so nothing it uses can be freed
-	// and the run stops (check_vk_result).
+	// and the run stops (check_vk_result). Once the queue is idle, the command buffer goes.
 	check_vk_result(vkQueueWaitIdle(m_graphicsQueue));
-	vkFreeCommandBuffers(m_logicalDevice, m_commandPool, 1, &commandBuffer);
 }
 
 
@@ -926,7 +904,7 @@ void DeviceContext::CopyBuffer(
 void DeviceContext::CopyBuffers(
     VkBuffer srcBuffer, std::span<const std::pair<VkBuffer, VkBufferCopy>> copies)
 {
-	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
+	Owned<VkCommandBuffer> commandBuffer = BeginSingleTimeCommands();
 
 	// After whatever was queued before it has read the destination: a meshlet page placed in a slot
 	// another was evicted from, which a frame in flight may still draw.
@@ -957,17 +935,19 @@ void DeviceContext::CopyBuffers(
 	dependency.pMemoryBarriers = &written;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
 
-	EndSingleTimeCommands(commandBuffer);
+	EndSingleTimeCommands(std::move(commandBuffer));
 }
 
 
 void DeviceContext::CreateSurface()
 {
-	if (glfwCreateWindowSurface(m_instance, GetWindow()->GetGLFWWindow(), nullptr, &m_surface) !=
+	VkSurfaceKHR surface = VK_NULL_HANDLE;
+	if (glfwCreateWindowSurface(m_instance, GetWindow()->GetGLFWWindow(), nullptr, &surface) !=
 	    VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create window surface");
 	}
+	m_surface = {m_instance, surface};
 }
 
 
@@ -980,9 +960,11 @@ void DeviceContext::CreateCommandPool()
 	poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 	poolInfo.queueFamilyIndex = queueFamilyIndices.graphicsFamily.value();
 
-	if (vkCreateCommandPool(m_logicalDevice, &poolInfo, nullptr, &m_commandPool) != VK_SUCCESS)
+	VkCommandPool pool = VK_NULL_HANDLE;
+	if (vkCreateCommandPool(m_logicalDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create command pool");
 	}
+	m_commandPool = {m_logicalDevice, pool};
 }
 } // namespace Jettison::Render

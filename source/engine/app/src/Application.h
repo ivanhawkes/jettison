@@ -78,9 +78,9 @@ namespace Jettison::App
 //
 // The lifecycle is explicit and total. Init() builds the subsystems in stages that each have a
 // name, so a start-up that fails says which stage it failed in; RunFrameLoop() is the frame loop;
-// Shutdown() releases in the reverse order, from the destructor as well as from the loop. Nothing
-// in this tree has a destructor of its own - every Vulkan object is released by a Destroy() call -
-// so that destructor is the whole safety net.
+// Shutdown() releases in the reverse order, from the destructor as well as from the loop: the
+// threads and the session that step the world are stopped in an order the members' destructors
+// alone do not give. GPU objects free themselves: the renderer waits for its last frame as it goes.
 //
 // The state machine is private and exists for one reason: Shutdown() is guarded by it, so the
 // loop and ~Application can both ask for teardown and the second one is free.

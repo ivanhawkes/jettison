@@ -21,13 +21,6 @@ MeshletPagePool::MeshletPagePool(std::shared_ptr<DeviceContext> pDeviceContext, 
 }
 
 
-void MeshletPagePool::Destroy()
-{
-	m_pDeviceContext->DestroyBuffer(m_buffer);
-	m_address = 0;
-}
-
-
 void MeshletPagePool::Write(
     std::span<const std::uint32_t> slots, std::span<const std::span<const std::byte>> pages)
 {
@@ -45,21 +38,12 @@ void MeshletPagePool::Write(
 		return;
 	Buffer staging = m_pDeviceContext->CreateBuffer(
 	    total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload, "meshlet-pages-staging");
-	try
-	{
-		for (std::size_t index = 0; index < pages.size(); ++index)
-			m_pDeviceContext->WriteBuffer(
-			    staging, pages[index].data(), pages[index].size(), regions[index].srcOffset);
+	for (std::size_t index = 0; index < pages.size(); ++index)
+		m_pDeviceContext->WriteBuffer(
+		    staging, pages[index].data(), pages[index].size(), regions[index].srcOffset);
 
-		// CopyBuffer waits for the queue, so the staging buffer is free to go when it returns.
-		m_pDeviceContext->CopyBuffer(staging.handle, m_buffer.handle, regions);
-	}
-	catch (...)
-	{
-		m_pDeviceContext->DestroyBuffer(staging);
-		throw;
-	}
-	m_pDeviceContext->DestroyBuffer(staging);
+	// CopyBuffer waits for the queue, so the staging buffer is free to go when it returns.
+	m_pDeviceContext->CopyBuffer(staging.handle, m_buffer.handle, regions);
 }
 
 

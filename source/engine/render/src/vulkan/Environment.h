@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
 #include <jettison/render/FrameData.h>
 
@@ -80,6 +81,8 @@ bool CaptureMoved(const CaptureLight &baked, const CaptureLight &now);
 // upload is, not a node of the frame's pass list, and like an upload it waits for the queue: when
 // Bake returns, no submission reads the cubes it replaced, and they are freed on the spot. The
 // caller rewrites whatever descriptor sets named them, which no submission reads either.
+//
+// Destroyed once no frame in flight samples it: its owner (Renderer) waits for the device first.
 class Environment
 {
   public:
@@ -110,9 +113,6 @@ class Environment
 	// The sampler, the bake's layouts and pipelines, the lookup table, and a black environment, so
 	// there is always one to bind. A bake program missing from the asset tree throws here.
 	void Init();
-
-	// The device has to be idle. Safe after an Init that threw part-way, and twice.
-	void Destroy();
 
 	// Replaces the environment with the sky's and the bodies', or with black for no sky. Throws
 	// std::invalid_argument for more than kCaptureBodies bodies.
@@ -167,7 +167,7 @@ class Environment
 	struct Cube
 	{
 		Image image{};
-		VkImageView view{VK_NULL_HANDLE};
+		Owned<VkImageView> view;
 	};
 
 	void CreateLayouts();
@@ -175,12 +175,10 @@ class Environment
 	// Renders a lookup table's program once into a square image of its own, which it makes.
 	void BakeLut(
 	    PipelineRef pipeline, std::uint32_t size, std::uint32_t sampleCount, const char *name,
-	    Image &image, VkImageView &view);
+	    Image &image, Owned<VkImageView> &view);
 
 	Cube CreateCube(
 	    std::uint32_t size, std::uint32_t levels, VkImageUsageFlags usage, const char *name);
-
-	void DestroyCube(Cube &cube);
 
 	// One fullscreen draw into a square target, with the program's set and push constants.
 	void RenderFace(
@@ -191,12 +189,12 @@ class Environment
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	PipelineCache &m_pipelines;
 
-	VkSampler m_sampler{VK_NULL_HANDLE};
-	VkDescriptorSetLayout m_captureSetLayout{VK_NULL_HANDLE};
-	VkDescriptorSetLayout m_prefilterSetLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_captureLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_prefilterLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_brdfLutLayout{VK_NULL_HANDLE};
+	Owned<VkSampler> m_sampler;
+	Owned<VkDescriptorSetLayout> m_captureSetLayout;
+	Owned<VkDescriptorSetLayout> m_prefilterSetLayout;
+	Owned<VkPipelineLayout> m_captureLayout;
+	Owned<VkPipelineLayout> m_prefilterLayout;
+	Owned<VkPipelineLayout> m_brdfLutLayout;
 	PipelineRef m_capturePipeline;
 	PipelineRef m_specularPipeline;
 	PipelineRef m_irradiancePipeline;
@@ -204,9 +202,9 @@ class Environment
 	PipelineRef m_skinLutPipeline;
 
 	Image m_brdfLut{};
-	VkImageView m_brdfLutView{VK_NULL_HANDLE};
+	Owned<VkImageView> m_brdfLutView;
 	Image m_skinLut{};
-	VkImageView m_skinLutView{VK_NULL_HANDLE};
+	Owned<VkImageView> m_skinLutView;
 	Cube m_specular;
 	Cube m_irradiance;
 };

@@ -43,8 +43,11 @@ void Window::Init(bool offscreen)
 }
 
 
-void Window::Destroy()
+Window::~Window()
 {
+	// Init leaves GLFW terminated where it made no window.
+	if (m_glfwWindow == nullptr)
+		return;
 	glfwDestroyWindow(m_glfwWindow);
 	glfwTerminate();
 }

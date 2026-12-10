@@ -2542,10 +2542,9 @@ void Application::Shutdown() noexcept
 	m_stepError = nullptr;
 	m_stepping = false;
 
-	// Teardown in the reverse order of Init(), which is not decoration: the order is the only
-	// thing between a submitted command buffer and the VUID that reports destroying the buffer it
-	// references, and the headless sequence walks that path on purpose. The renderer waits for the
-	// frame loop's last frame before it releases anything.
+	// Teardown in the reverse order of Init(). The renderer waits for the frame loop's last frame and
+	// writes its last screenshots (Finish), and frees its GPU objects as it goes, after its own wait
+	// for the device: no submitted command buffer outlives what it references.
 	try
 	{
 		// The window's callbacks go before the window does.
@@ -2560,7 +2559,7 @@ void Application::Shutdown() noexcept
 		m_pUi.reset();
 		if (m_pRenderer)
 		{
-			m_pRenderer->Destroy();
+			m_pRenderer->Finish();
 			m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
 		}
 	}

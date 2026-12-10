@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <exception>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/packing.hpp>
@@ -19,7 +20,7 @@ void CopyToImage(
     DeviceContext &deviceContext, const Buffer &staging, const Image &image, uint32_t levels,
     const std::vector<VkBufferImageCopy> &regions)
 {
-	const VkCommandBuffer commandBuffer = deviceContext.BeginSingleTimeCommands();
+	Owned<VkCommandBuffer> commandBuffer = deviceContext.BeginSingleTimeCommands();
 	RecordImageBarrier(
 	    commandBuffer, image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1},
 	    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
@@ -36,7 +37,7 @@ void CopyToImage(
 	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 	// Waits for the queue, so the staging buffer is free to go after it.
-	deviceContext.EndSingleTimeCommands(commandBuffer);
+	deviceContext.EndSingleTimeCommands(std::move(commandBuffer));
 }
 } // namespace
 
@@ -56,7 +57,7 @@ VkFormat ToVkFormat(TextureFormat format)
 
 void UploadTexture(
     DeviceContext &deviceContext, const TextureData &data, const std::string &name, Image &image,
-    VkImageView &view)
+    Owned<VkImageView> &view)
 {
 	const VkFormat format = ToVkFormat(data.format);
 	if (IsBlockCompressed(data.format) && !deviceContext.HasBlockCompression())
@@ -91,19 +92,16 @@ void UploadTexture(
 	}
 	catch (...)
 	{
-		vkDestroyImageView(deviceContext.GetLogicalDevice(), view, nullptr);
-		view = VK_NULL_HANDLE;
-		deviceContext.DestroyImage(image);
-		deviceContext.DestroyBuffer(staging);
+		view = {};
+		image = {};
 		throw;
 	}
-	deviceContext.DestroyBuffer(staging);
 }
 
 
 void UploadGrade(
     DeviceContext &deviceContext, const ColourLut &lut, const std::string &name, Image &image,
-    VkImageView &view)
+    Owned<VkImageView> &view)
 {
 	constexpr VkFormat kFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 	std::vector<std::uint16_t> texels;
@@ -130,12 +128,9 @@ void UploadGrade(
 	}
 	catch (...)
 	{
-		vkDestroyImageView(deviceContext.GetLogicalDevice(), view, nullptr);
-		view = VK_NULL_HANDLE;
-		deviceContext.DestroyImage(image);
-		deviceContext.DestroyBuffer(staging);
+		view = {};
+		image = {};
 		throw;
 	}
-	deviceContext.DestroyBuffer(staging);
 }
 } // namespace Jettison::Render

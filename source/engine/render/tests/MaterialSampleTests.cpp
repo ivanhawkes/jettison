@@ -73,7 +73,7 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 {
 	const VkDevice device = context.GetLogicalDevice();
 	Image image;
-	VkImageView view = VK_NULL_HANDLE;
+	Owned<VkImageView> view;
 	UploadTexture(context, LevelColours(), "level-colours", image, view);
 
 	VkSamplerCreateInfo samplerInfo{};
@@ -84,8 +84,9 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	samplerInfo.anisotropyEnable = VK_TRUE;
 	samplerInfo.maxAnisotropy = kMaterialAnisotropy;
 	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-	VkSampler sampler = VK_NULL_HANDLE;
-	REQUIRE(vkCreateSampler(device, &samplerInfo, nullptr, &sampler) == VK_SUCCESS);
+	VkSampler madeSampler = VK_NULL_HANDLE;
+	REQUIRE(vkCreateSampler(device, &samplerInfo, nullptr, &madeSampler) == VK_SUCCESS);
+	const Owned<VkSampler> sampler{device, madeSampler};
 
 	// Set 0: the derivatives, the samples, and the material block's slot words at binding 3, as
 	// material_block.glsl declares it; set 1: the texture table of one element and the sampler.
@@ -101,6 +102,7 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	    binding(1, VK_DESCRIPTOR_TYPE_SAMPLER),
 	}};
 	std::array<VkDescriptorSetLayout, 2> layouts{};
+	std::array<Owned<VkDescriptorSetLayout>, 2> layoutsOwned;
 	for (std::size_t set = 0; set < layouts.size(); ++set)
 	{
 		VkDescriptorSetLayoutCreateInfo layoutInfo{};
@@ -109,6 +111,7 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 		layoutInfo.pBindings = set == 0 ? buffersBindings.data() : textureBindings.data();
 		REQUIRE(
 		    vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &layouts.at(set)) == VK_SUCCESS);
+		layoutsOwned.at(set) = {device, layouts.at(set)};
 	}
 
 	// draw.glsl's push constants: the material's offset, 0, and what the probe does not read.
@@ -120,12 +123,12 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	pipelineLayoutInfo.pSetLayouts = layouts.data();
 	pipelineLayoutInfo.pushConstantRangeCount = 1;
 	pipelineLayoutInfo.pPushConstantRanges = &pushRange;
-	VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
-	REQUIRE(
-	    vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &pipelineLayout) == VK_SUCCESS);
+	VkPipelineLayout madeLayout = VK_NULL_HANDLE;
+	REQUIRE(vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &madeLayout) == VK_SUCCESS);
+	const Owned<VkPipelineLayout> pipelineLayout{device, madeLayout};
 
 	const std::vector<std::byte> code = ReadProbeShader();
-	const VkShaderModule module = context.CreateShaderModule(code, "material_sample.comp");
+	const Owned<VkShaderModule> module = context.CreateShaderModule(code, "material_sample.comp");
 	VkComputePipelineCreateInfo pipelineInfo{};
 	pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 	pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -133,11 +136,11 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	pipelineInfo.stage.module = module;
 	pipelineInfo.stage.pName = "main";
 	pipelineInfo.layout = pipelineLayout;
-	VkPipeline pipeline = VK_NULL_HANDLE;
+	VkPipeline madePipeline = VK_NULL_HANDLE;
 	REQUIRE(
-	    vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) ==
+	    vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &madePipeline) ==
 	    VK_SUCCESS);
-	vkDestroyShaderModule(device, module, nullptr);
+	const Owned<VkPipeline> pipeline{device, madePipeline};
 
 	// Each slot's word: the texture's element, 0, and above it the clamp in 256ths of a level
 	// (MaterialCache::SlotWord); the block's slots take eight uvec4s.
@@ -175,8 +178,9 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	poolInfo.maxSets = layouts.size();
 	poolInfo.poolSizeCount = poolSizes.size();
 	poolInfo.pPoolSizes = poolSizes.data();
-	VkDescriptorPool pool = VK_NULL_HANDLE;
-	REQUIRE(vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool) == VK_SUCCESS);
+	VkDescriptorPool madePool = VK_NULL_HANDLE;
+	REQUIRE(vkCreateDescriptorPool(device, &poolInfo, nullptr, &madePool) == VK_SUCCESS);
+	const Owned<VkDescriptorPool> pool{device, madePool};
 	VkDescriptorSetAllocateInfo allocInfo{};
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	allocInfo.descriptorPool = pool;
@@ -217,7 +221,7 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	}
 	vkUpdateDescriptorSets(device, writes.size(), writes.data(), 0, nullptr);
 
-	const VkCommandBuffer commands = context.BeginSingleTimeCommands();
+	Owned<VkCommandBuffer> commands = context.BeginSingleTimeCommands();
 	vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	vkCmdBindDescriptorSets(
 	    commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, sets.size(), sets.data(), 0,
@@ -233,21 +237,10 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	vkCmdPipelineBarrier(
 	    commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &toHost, 0,
 	    nullptr, 0, nullptr);
-	context.EndSingleTimeCommands(commands);
+	context.EndSingleTimeCommands(std::move(commands));
 
 	std::vector<glm::vec4> samples(probes.size());
 	context.ReadBuffer(sampleBuffer, samples.data(), sampleBytes);
-
-	vkDestroyDescriptorPool(device, pool, nullptr);
-	vkDestroyPipeline(device, pipeline, nullptr);
-	vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
-	for (const VkDescriptorSetLayout layout : layouts)
-		vkDestroyDescriptorSetLayout(device, layout, nullptr);
-	vkDestroySampler(device, sampler, nullptr);
-	vkDestroyImageView(device, view, nullptr);
-	context.DestroyImage(image);
-	for (Buffer *pBuffer : {&derivativeBuffer, &wordBuffer, &sampleBuffer})
-		context.DestroyBuffer(*pBuffer);
 	return samples;
 }
 } // namespace

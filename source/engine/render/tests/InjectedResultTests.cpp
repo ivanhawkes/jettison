@@ -137,7 +137,7 @@ TEST_CASE(
 	texture.levels.push_back({4, 4, 0, texture.bytes.size()});
 	refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
 	Image image;
-	VkImageView view = VK_NULL_HANDLE;
+	Owned<VkImageView> view;
 	CHECK_THROWS_AS(UploadTexture(context, texture, "refused", image, view), std::runtime_error);
 	CHECK(view == VK_NULL_HANDLE);
 	CHECK(context.LiveAllocations() == before);
@@ -146,7 +146,6 @@ TEST_CASE(
 	Buffer buffer =
 	    context.CreateDeviceBuffer(data.data(), bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "kept");
 	CHECK(buffer.handle != VK_NULL_HANDLE);
-	context.DestroyBuffer(buffer);
 }
 
 

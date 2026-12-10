@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/Owned.h"
 #include <jettison/render/FrameStats.h>
 
 namespace tracy
@@ -33,6 +34,7 @@ class GpuProfiler
 	    std::shared_ptr<DeviceContext> pDeviceContext, std::uint32_t framesInFlight,
 	    std::vector<std::string> passNames);
 
+	// Once no frame in flight writes its queries: its owner (Renderer) waits for the device first.
 	~GpuProfiler();
 
 	GpuProfiler(const GpuProfiler &) = delete;
@@ -41,8 +43,6 @@ class GpuProfiler
 
 	// A device whose graphics queue has no timestamps measures nothing, and says so once.
 	void Init();
-
-	void Destroy();
 
 	// After the slot's fence: what the slot's last frame measured joins the timings.
 	void Collect(std::uint32_t slot);
@@ -82,7 +82,7 @@ class GpuProfiler
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	std::uint32_t m_framesInFlight{0};
 	std::vector<std::string> m_passNames;
-	VkQueryPool m_pool{VK_NULL_HANDLE};
+	Owned<VkQueryPool> m_pool;
 
 	// Nanoseconds a timestamp tick is, and the bits of it that count.
 	double m_period{1.0};

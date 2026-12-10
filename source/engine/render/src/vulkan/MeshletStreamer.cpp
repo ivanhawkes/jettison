@@ -49,7 +49,7 @@ void Ensure(
 {
 	if (buffer.handle != VK_NULL_HANDLE && buffer.size >= size)
 		return;
-	deviceContext.DestroyBuffer(buffer);
+	buffer = {};
 	buffer = deviceContext.CreateBuffer(size, usage, use, name);
 }
 } // namespace
@@ -65,20 +65,13 @@ MeshletStreamer::MeshletStreamer(
 }
 
 
-void MeshletStreamer::Destroy()
+MeshletStreamer::~MeshletStreamer()
 {
 	Core::Log(
 	    Core::Severity::Info, kRender,
 	    "Meshlet streaming: {} pages read and placed, {} evicted; at most {} of the pool's {} slots in "
 	    "use",
 	    m_placed, m_residency.Evicted(), m_mostUsed, m_residency.SlotCount());
-	m_pool.Destroy();
-	for (FrameSlot &frame : m_frames)
-	{
-		m_pDeviceContext->DestroyBuffer(frame.staging);
-		m_pDeviceContext->DestroyBuffer(frame.readback);
-	}
-	m_models.clear();
 }
 
 
@@ -123,7 +116,6 @@ std::optional<MeshletStreamer::Added> MeshletStreamer::Add(
 				m_pDeviceContext->WriteBuffer(staging, pTables->groups.data(), size);
 				const VkBufferCopy region{0, streamed.header.groupOffset, size};
 				m_pDeviceContext->CopyBuffer(staging.handle, streamed.buffer, std::span{&region, 1});
-				m_pDeviceContext->DestroyBuffer(staging);
 				streamed.pModel->m_meshletTables = std::move(pTables);
 			}
 		m_pool.Write(slots, written);

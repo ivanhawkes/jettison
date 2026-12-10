@@ -262,9 +262,12 @@ Renderer::Renderer(
 }
 
 
-// Out of line, where PipelineCache and MaterialCache are complete types. It releases no GPU
-// object: Destroy() does, in the order the shell calls it.
-Renderer::~Renderer() = default;
+// Out of line, where PipelineCache and MaterialCache are complete types.
+Renderer::~Renderer()
+{
+	if (m_pDeviceContext)
+		check_vk_result(m_pDeviceContext->WaitIdle());
+}
 
 
 void Renderer::Init()
@@ -319,124 +322,14 @@ void Renderer::Init()
 }
 
 
-void Renderer::Destroy()
+void Renderer::Finish()
 {
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	DestroyRenderFinishedSemaphores();
+	// The device is idle, so the last frames' screenshots are drawn: a run that asks for one and ends
+	// on the next frame still writes it.
+	check_vk_result(m_pDeviceContext->WaitIdle());
 	for (FrameData &frame : m_frames)
-	{
-		if (frame.commandBuffer != VK_NULL_HANDLE)
-			vkFreeCommandBuffers(device, m_pDeviceContext->GetCommandPool(), 1, &frame.commandBuffer);
-		vkDestroyFence(device, frame.inFlight, nullptr);
-		vkDestroySemaphore(device, frame.imageAvailable, nullptr);
-		m_pDeviceContext->DestroyBuffer(frame.constants);
-		m_pDeviceContext->DestroyBuffer(frame.joints);
-		m_pDeviceContext->DestroyBuffer(frame.deformed);
-		m_pDeviceContext->DestroyBuffer(frame.lights);
-		m_pDeviceContext->DestroyBuffer(frame.lines);
-		m_pDeviceContext->DestroyBuffer(frame.materials);
-		m_pDeviceContext->DestroyBuffer(frame.instances);
-		m_pDeviceContext->DestroyBuffer(frame.bodies);
-		m_pDeviceContext->DestroyBuffer(frame.emitters);
-		m_pDeviceContext->DestroyBuffer(frame.outlines);
-		m_pDeviceContext->DestroyBuffer(frame.gridReadback);
-		m_pDeviceContext->DestroyBuffer(frame.indexReadback);
-		m_pDeviceContext->DestroyBuffer(frame.meshletKept);
-		m_pDeviceContext->DestroyBuffer(frame.meshletCounts);
-
-		// The device is idle, so the last frames' screenshots are drawn: a run that asks for one and
-		// ends on the next frame still writes it.
 		if (frame.screenshotPending)
 			SaveScreenshot(frame);
-		m_pDeviceContext->DestroyBuffer(frame.screenshotReadback);
-		frame = {};
-	}
-	DestroyClusterBuffers();
-	m_pDeviceContext->DestroyBuffer(m_particles);
-	m_particlePool.Clear();
-	m_lastPresentationTime.reset();
-	DestroyShadowMap();
-	DestroyTargets();
-	for (GradeTable *table : {&m_gradeFrom, &m_gradeTo, &m_gradeSequence})
-	{
-		vkDestroyImageView(device, table->view, nullptr);
-		table->view = VK_NULL_HANDLE;
-		m_pDeviceContext->DestroyImage(table->image);
-	}
-	m_gradeHandle = {};
-	m_gradePath.clear();
-	m_grade = {};
-	m_sequenceGradeHandle = {};
-	m_sequenceGradePath.clear();
-	if (m_pProfiler)
-		m_pProfiler->Destroy();
-
-	// Before the pipelines, one of which is its.
-	if (m_pOverlay)
-		m_pOverlay->Destroy();
-	if (m_pEnvironment)
-		m_pEnvironment->Destroy();
-	m_bakedSky.reset();
-
-	// Before the materials: a model going takes its own materials with it.
-	if (m_pModels)
-		m_pModels->Destroy();
-	if (m_pMaterials)
-		m_pMaterials->Destroy();
-	if (m_pPipelines)
-		m_pPipelines->Destroy();
-	m_drawMaterials.clear();
-	m_outputPipeline = VK_NULL_HANDLE;
-	m_ssaoPipeline = VK_NULL_HANDLE;
-	m_ssaoBlurPipeline = VK_NULL_HANDLE;
-	m_bloomDownPipeline = VK_NULL_HANDLE;
-	m_bloomUpPipeline = VK_NULL_HANDLE;
-	m_outlineSeedPipeline = VK_NULL_HANDLE;
-	m_outlineFloodPipeline = VK_NULL_HANDLE;
-	m_outlinesPipeline = VK_NULL_HANDLE;
-	m_depthOfFieldPipeline = VK_NULL_HANDLE;
-	m_skyPipeline = VK_NULL_HANDLE;
-	m_atmospherePipeline = VK_NULL_HANDLE;
-	m_linePipeline = VK_NULL_HANDLE;
-	m_lineOverlayPipeline = VK_NULL_HANDLE;
-	m_clusterBoundsPipeline = VK_NULL_HANDLE;
-	m_clusterLightsPipeline = VK_NULL_HANDLE;
-	m_shadowPipeline = VK_NULL_HANDLE;
-	m_prepassPipeline = VK_NULL_HANDLE;
-	m_meshletShadowPipeline = VK_NULL_HANDLE;
-	m_meshletPrepassPipeline = VK_NULL_HANDLE;
-	m_particleStepPipeline = VK_NULL_HANDLE;
-	m_particlePipeline = VK_NULL_HANDLE;
-	m_deformPipeline = VK_NULL_HANDLE;
-
-	vkDestroySampler(device, m_outputSampler, nullptr);
-	vkDestroySampler(device, m_linearSampler, nullptr);
-	vkDestroySampler(device, m_opaqueCopySampler, nullptr);
-	vkDestroyDescriptorPool(device, m_descriptorPool, nullptr);
-	vkDestroyPipelineLayout(device, m_deformLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_particleLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_clusterLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_lineLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_postLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_meshLayout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_postSetLayout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_textureSetLayout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_frameSetLayout, nullptr);
-	m_outputSampler = VK_NULL_HANDLE;
-	m_linearSampler = VK_NULL_HANDLE;
-	m_opaqueCopySampler = VK_NULL_HANDLE;
-	m_descriptorPool = VK_NULL_HANDLE;
-	m_postSets = {};
-	m_postLayout = VK_NULL_HANDLE;
-	m_lineLayout = VK_NULL_HANDLE;
-	m_clusterLayout = VK_NULL_HANDLE;
-	m_particleLayout = VK_NULL_HANDLE;
-	m_deformLayout = VK_NULL_HANDLE;
-	m_meshLayout = VK_NULL_HANDLE;
-	m_postSetLayout = VK_NULL_HANDLE;
-	m_textureSetLayout = VK_NULL_HANDLE;
-	m_frameSetLayout = VK_NULL_HANDLE;
-	m_imagesInFlight.clear();
 }
 
 
@@ -457,7 +350,7 @@ void Renderer::CreateLayouts()
 		if (vkCreateDescriptorSetLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
 			throw std::runtime_error(std::string{"failed to create descriptor set layout "} + name);
 		m_pDeviceContext->SetDebugName(layout, name);
-		return layout;
+		return Owned<VkDescriptorSetLayout>{device, layout};
 	};
 
 	// assets/shaders/include/frame.glsl, the environment's bindings in lighting.glsl, the cluster
@@ -540,26 +433,32 @@ void Renderer::CreateLayouts()
 	meshInfo.pSetLayouts = meshSets.data();
 	meshInfo.pushConstantRangeCount = 1;
 	meshInfo.pPushConstantRanges = &drawRange;
-	if (vkCreatePipelineLayout(device, &meshInfo, nullptr, &m_meshLayout) != VK_SUCCESS)
+	VkPipelineLayout meshLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &meshInfo, nullptr, &meshLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the mesh pipeline layout");
+	m_meshLayout = {device, meshLayout};
 	m_pDeviceContext->SetDebugName(m_meshLayout, "mesh-pipeline-layout");
 
 	// The debug lines read the frame's view and projection, and nothing else.
 	VkPipelineLayoutCreateInfo lineInfo{};
 	lineInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	lineInfo.setLayoutCount = 1;
-	lineInfo.pSetLayouts = &m_frameSetLayout;
-	if (vkCreatePipelineLayout(device, &lineInfo, nullptr, &m_lineLayout) != VK_SUCCESS)
+	lineInfo.pSetLayouts = m_frameSetLayout.Address();
+	VkPipelineLayout lineLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &lineInfo, nullptr, &lineLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the debug line pipeline layout");
+	m_lineLayout = {device, lineLayout};
 	m_pDeviceContext->SetDebugName(m_lineLayout, "debug-line-pipeline-layout");
 
 	// The cluster programs read the frame set and nothing else.
 	VkPipelineLayoutCreateInfo clusterInfo{};
 	clusterInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	clusterInfo.setLayoutCount = 1;
-	clusterInfo.pSetLayouts = &m_frameSetLayout;
-	if (vkCreatePipelineLayout(device, &clusterInfo, nullptr, &m_clusterLayout) != VK_SUCCESS)
+	clusterInfo.pSetLayouts = m_frameSetLayout.Address();
+	VkPipelineLayout clusterLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &clusterInfo, nullptr, &clusterLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the cluster pipeline layout");
+	m_clusterLayout = {device, clusterLayout};
 	m_pDeviceContext->SetDebugName(m_clusterLayout, "cluster-pipeline-layout");
 
 	const VkPushConstantRange particleRange{
@@ -567,22 +466,26 @@ void Renderer::CreateLayouts()
 	VkPipelineLayoutCreateInfo particleInfo{};
 	particleInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	particleInfo.setLayoutCount = 1;
-	particleInfo.pSetLayouts = &m_frameSetLayout;
+	particleInfo.pSetLayouts = m_frameSetLayout.Address();
 	particleInfo.pushConstantRangeCount = 1;
 	particleInfo.pPushConstantRanges = &particleRange;
-	if (vkCreatePipelineLayout(device, &particleInfo, nullptr, &m_particleLayout) != VK_SUCCESS)
+	VkPipelineLayout particleLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &particleInfo, nullptr, &particleLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the particle pipeline layout");
+	m_particleLayout = {device, particleLayout};
 	m_pDeviceContext->SetDebugName(m_particleLayout, "particle-pipeline-layout");
 
 	const VkPushConstantRange deformRange{VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes};
 	VkPipelineLayoutCreateInfo deformInfo{};
 	deformInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	deformInfo.setLayoutCount = 1;
-	deformInfo.pSetLayouts = &m_frameSetLayout;
+	deformInfo.pSetLayouts = m_frameSetLayout.Address();
 	deformInfo.pushConstantRangeCount = 1;
 	deformInfo.pPushConstantRanges = &deformRange;
-	if (vkCreatePipelineLayout(device, &deformInfo, nullptr, &m_deformLayout) != VK_SUCCESS)
+	VkPipelineLayout deformLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &deformInfo, nullptr, &deformLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the deform pipeline layout");
+	m_deformLayout = {device, deformLayout};
 	m_pDeviceContext->SetDebugName(m_deformLayout, "deform-pipeline-layout");
 
 	const std::array<VkDescriptorSetLayout, 2> postSets{m_frameSetLayout, m_postSetLayout};
@@ -593,8 +496,10 @@ void Renderer::CreateLayouts()
 	postInfo.pSetLayouts = postSets.data();
 	postInfo.pushConstantRangeCount = 1;
 	postInfo.pPushConstantRanges = &postRange;
-	if (vkCreatePipelineLayout(device, &postInfo, nullptr, &m_postLayout) != VK_SUCCESS)
+	VkPipelineLayout postLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &postInfo, nullptr, &postLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the post pipeline layout");
+	m_postLayout = {device, postLayout};
 	m_pDeviceContext->SetDebugName(m_postLayout, "post-pipeline-layout");
 
 	// One frame set per frame in flight, and a set for each post pass.
@@ -609,8 +514,10 @@ void Renderer::CreateLayouts()
 	poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
 	poolInfo.pPoolSizes = poolSizes.data();
 	poolInfo.maxSets = kFramesInFlight + kPostSetCount;
-	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &m_descriptorPool) != VK_SUCCESS)
+	VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the frame descriptor pool");
+	m_descriptorPool = {device, descriptorPool};
 	m_pDeviceContext->SetDebugName(m_descriptorPool, "frame-descriptor-pool");
 
 	// The output pass reads the resolved target texel for texel.
@@ -622,23 +529,29 @@ void Renderer::CreateLayouts()
 	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_outputSampler) != VK_SUCCESS)
+	VkSampler outputSampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &outputSampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the output sampler");
+	m_outputSampler = {device, outputSampler};
 	m_pDeviceContext->SetDebugName(m_outputSampler, "output-sampler");
 
 	// The bloom chain's taps fall between texels, and filter four of them each.
 	samplerInfo.magFilter = VK_FILTER_LINEAR;
 	samplerInfo.minFilter = VK_FILTER_LINEAR;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_linearSampler) != VK_SUCCESS)
+	VkSampler linearSampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &linearSampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the post sampler");
+	m_linearSampler = {device, linearSampler};
 	m_pDeviceContext->SetDebugName(m_linearSampler, "post-linear-sampler");
 
 	// The refractive draws read the copy of the opaque surfaces at a level by their roughness, between
 	// levels as between texels.
 	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
 	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_opaqueCopySampler) != VK_SUCCESS)
+	VkSampler opaqueCopySampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &opaqueCopySampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the opaque copy's sampler");
+	m_opaqueCopySampler = {device, opaqueCopySampler};
 	m_pDeviceContext->SetDebugName(m_opaqueCopySampler, "opaque-copy-sampler");
 
 	const std::array<VkDescriptorSetLayout, kPostSetCount> postLayouts = [&]
@@ -989,42 +902,6 @@ void Renderer::EnsureOpaqueCopy(FrameData &frame)
 }
 
 
-void Renderer::DestroyTargets()
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	const auto destroy = [&](Target &target)
-	{
-		vkDestroyImageView(device, target.view, nullptr);
-		m_pDeviceContext->DestroyImage(target.image);
-	};
-	vkDestroyImageView(device, m_targets.hdrView, nullptr);
-	vkDestroyImageView(device, m_targets.depthView, nullptr);
-	vkDestroyImageView(device, m_targets.depthSampleView, nullptr);
-	vkDestroyImageView(device, m_targets.hdrMsaaView, nullptr);
-	vkDestroyImageView(device, m_targets.opaqueCopyView, nullptr);
-	vkDestroyImageView(device, m_targets.resolvedView, nullptr);
-	vkDestroyImageView(device, m_targets.resolvedStencilView, nullptr);
-	vkDestroyImageView(device, m_targets.resolvedDepthView, nullptr);
-	vkDestroyImageView(device, m_targets.uiStencilView, nullptr);
-	m_pDeviceContext->DestroyImage(m_targets.hdr);
-	m_pDeviceContext->DestroyImage(m_targets.depth);
-	m_pDeviceContext->DestroyImage(m_targets.hdrMsaa);
-	m_pDeviceContext->DestroyImage(m_targets.opaqueCopy);
-	m_pDeviceContext->DestroyImage(m_targets.resolved);
-	m_pDeviceContext->DestroyImage(m_targets.uiStencil);
-	destroy(m_targets.normals);
-	destroy(m_targets.objectIds);
-	destroy(m_targets.access);
-	destroy(m_targets.accessBlurred);
-	for (Target &level : m_targets.bloom)
-		destroy(level);
-	for (Target &flood : m_targets.flood)
-		destroy(flood);
-	destroy(m_targets.depthOfField);
-	m_targets = {};
-}
-
-
 void Renderer::CreateClusterBuffers()
 {
 	// The grid's size does not depend on the resolution, so a resize keeps these; only the bounds
@@ -1041,15 +918,6 @@ void Renderer::CreateClusterBuffers()
 	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
 	        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    MemoryUse::Device, "light-indices");
-	m_clusterBoundsView.reset();
-}
-
-
-void Renderer::DestroyClusterBuffers()
-{
-	m_pDeviceContext->DestroyBuffer(m_lightIndices);
-	m_pDeviceContext->DestroyBuffer(m_clusterGrid);
-	m_pDeviceContext->DestroyBuffer(m_clusterBounds);
 	m_clusterBoundsView.reset();
 }
 
@@ -1088,35 +956,21 @@ void Renderer::CreateShadowMap()
 	samplerInfo.compareEnable = VK_TRUE;
 	samplerInfo.compareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
 	samplerInfo.maxLod = 0.0f;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_shadowSampler) != VK_SUCCESS)
+	VkSampler shadowSampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &shadowSampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the shadow sampler");
+	m_shadowSampler = {device, shadowSampler};
 	m_pDeviceContext->SetDebugName(m_shadowSampler, "sun-shadows-sampler");
 
 	// The depths themselves, gathered unfiltered: how far behind its casters a point lies.
 	samplerInfo.magFilter = VK_FILTER_NEAREST;
 	samplerInfo.minFilter = VK_FILTER_NEAREST;
 	samplerInfo.compareEnable = VK_FALSE;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_shadowDepthSampler) != VK_SUCCESS)
+	VkSampler shadowDepthSampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &shadowDepthSampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the shadow depth sampler");
+	m_shadowDepthSampler = {device, shadowDepthSampler};
 	m_pDeviceContext->SetDebugName(m_shadowDepthSampler, "sun-shadow-depths-sampler");
-}
-
-
-void Renderer::DestroyShadowMap()
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	vkDestroySampler(device, m_shadowSampler, nullptr);
-	vkDestroySampler(device, m_shadowDepthSampler, nullptr);
-	m_shadowDepthSampler = VK_NULL_HANDLE;
-	for (VkImageView &view : m_shadowLayerViews)
-	{
-		vkDestroyImageView(device, view, nullptr);
-		view = VK_NULL_HANDLE;
-	}
-	vkDestroyImageView(device, m_shadowArrayView, nullptr);
-	m_pDeviceContext->DestroyImage(m_shadowMap);
-	m_shadowSampler = VK_NULL_HANDLE;
-	m_shadowArrayView = VK_NULL_HANDLE;
 }
 
 
@@ -1133,8 +987,10 @@ void Renderer::CreateFrames()
 		commandInfo.commandPool = m_pDeviceContext->GetCommandPool();
 		commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 		commandInfo.commandBufferCount = 1;
-		if (vkAllocateCommandBuffers(device, &commandInfo, &frame.commandBuffer) != VK_SUCCESS)
+		VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+		if (vkAllocateCommandBuffers(device, &commandInfo, &commandBuffer) != VK_SUCCESS)
 			throw std::runtime_error("failed to allocate a frame's command buffer");
+		frame.commandBuffer = {{device, m_pDeviceContext->GetCommandPool()}, commandBuffer};
 		m_pDeviceContext->SetDebugName(frame.commandBuffer, "command-buffer-" + slot);
 
 		VkSemaphoreCreateInfo semaphoreInfo{};
@@ -1142,9 +998,14 @@ void Renderer::CreateFrames()
 		VkFenceCreateInfo fenceInfo{};
 		fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 		fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-		if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &frame.imageAvailable) != VK_SUCCESS ||
-		    vkCreateFence(device, &fenceInfo, nullptr, &frame.inFlight) != VK_SUCCESS)
-			throw std::runtime_error("failed to create a frame's semaphore and fence");
+		VkSemaphore imageAvailable = VK_NULL_HANDLE;
+		if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailable) != VK_SUCCESS)
+			throw std::runtime_error("failed to create a frame's semaphore");
+		frame.imageAvailable = {device, imageAvailable};
+		VkFence inFlight = VK_NULL_HANDLE;
+		if (vkCreateFence(device, &fenceInfo, nullptr, &inFlight) != VK_SUCCESS)
+			throw std::runtime_error("failed to create a frame's fence");
+		frame.inFlight = {device, inFlight};
 
 		// The two frame-loop waits in Render read differently, one per frame and one per image,
 		// and a message that names the fence is how a reader tells which one fired.
@@ -1185,7 +1046,7 @@ void Renderer::CreateFrames()
 		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 		allocInfo.descriptorPool = m_descriptorPool;
 		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &m_frameSetLayout;
+		allocInfo.pSetLayouts = m_frameSetLayout.Address();
 		if (vkAllocateDescriptorSets(device, &allocInfo, &frame.frameSet) != VK_SUCCESS)
 			throw std::runtime_error("failed to allocate a frame descriptor set");
 		m_pDeviceContext->SetDebugName(frame.frameSet, "frame-set-" + slot);
@@ -1531,26 +1392,20 @@ void Renderer::CreatePipelines()
 
 void Renderer::CreateRenderFinishedSemaphores()
 {
-	m_renderFinished.resize(m_pSwapchain->GetImageCount(), VK_NULL_HANDLE);
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	m_renderFinished.clear();
+	m_renderFinished.resize(m_pSwapchain->GetImageCount());
 	m_imagesInFlight.assign(m_pSwapchain->GetImageCount(), VK_NULL_HANDLE);
 	VkSemaphoreCreateInfo semaphoreInfo{};
 	semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 	for (size_t i = 0; i < m_renderFinished.size(); ++i)
 	{
-		if (vkCreateSemaphore(
-		        m_pDeviceContext->GetLogicalDevice(), &semaphoreInfo, nullptr, &m_renderFinished[i]) !=
-		    VK_SUCCESS)
+		VkSemaphore semaphore = VK_NULL_HANDLE;
+		if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &semaphore) != VK_SUCCESS)
 			throw std::runtime_error("failed to create render-finished semaphore");
+		m_renderFinished[i] = {device, semaphore};
 		m_pDeviceContext->SetDebugName(m_renderFinished[i], "render-finished-" + std::to_string(i));
 	}
-}
-
-
-void Renderer::DestroyRenderFinishedSemaphores()
-{
-	for (const VkSemaphore semaphore : m_renderFinished)
-		vkDestroySemaphore(m_pDeviceContext->GetLogicalDevice(), semaphore, nullptr);
-	m_renderFinished.clear();
 }
 
 
@@ -1565,7 +1420,7 @@ bool Renderer::RecreateSwapchain()
 	// the format is too; a surface that changed its mind would need them rebuilt.
 	if (m_pSwapchain->GetImageFormat() != format)
 		throw std::runtime_error("the swapchain's format changed when it was recreated");
-	DestroyTargets();
+	m_targets = {};
 	CreateTargets();
 	WritePostSets();
 
@@ -1573,7 +1428,6 @@ bool Renderer::RecreateSwapchain()
 	// again by the next frame with a refractive draw.
 	for (FrameData &frame : m_frames)
 		WriteFrameSet(frame);
-	DestroyRenderFinishedSemaphores();
 	CreateRenderFinishedSemaphores();
 	m_pWindow->HasBeenResized(false);
 	return true;
@@ -1660,19 +1514,9 @@ void Renderer::Replace(const ColourLut &lut, std::string_view name, bool keepAsF
 
 	// The upload waited for the queue, so no submission in flight reads the grades it replaces, and
 	// the output set may name the new ones.
-	VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	if (keepAsFrom)
-	{
-		vkDestroyImageView(device, m_gradeFrom.view, nullptr);
-		m_pDeviceContext->DestroyImage(m_gradeFrom.image);
-		m_gradeFrom = m_gradeTo;
-	}
-	else
-	{
-		vkDestroyImageView(device, m_gradeTo.view, nullptr);
-		m_pDeviceContext->DestroyImage(m_gradeTo.image);
-	}
-	m_gradeTo = table;
+		m_gradeFrom = std::move(m_gradeTo);
+	m_gradeTo = std::move(table);
 	WriteGradeSet();
 }
 
@@ -1683,9 +1527,7 @@ void Renderer::ReplaceSequence(const ColourLut &lut, std::string_view name)
 	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
 
 	// After the upload's wait for the queue, as in Replace.
-	vkDestroyImageView(m_pDeviceContext->GetLogicalDevice(), m_gradeSequence.view, nullptr);
-	m_pDeviceContext->DestroyImage(m_gradeSequence.image);
-	m_gradeSequence = table;
+	m_gradeSequence = std::move(table);
 	WriteGradeSet();
 }
 
@@ -1794,7 +1636,7 @@ void Renderer::EnsureCapacity(
 	// The slot's fence has been waited on, so no submission in flight reads this buffer or the
 	// frame set that points at it; the set is rewritten before this frame records against it.
 	const VkDeviceSize size = std::min(GrownCapacity(buffer.size, bytes), std::max(most, bytes));
-	m_pDeviceContext->DestroyBuffer(buffer);
+	buffer = {};
 	buffer = m_pDeviceContext->CreateBuffer(
 	    size, usage, use,
 	    std::string{name} + "-" + std::to_string(m_currentFrame) + "-" + std::to_string(size));
@@ -3141,7 +2983,7 @@ bool Renderer::Render(
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	{
 		ZoneScopedN("render.wait");
-		vkWaitForFences(device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX);
+		vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX);
 	}
 
 	// The slot's last frame is done, and with it everything retired long enough ago to free.
@@ -3299,7 +3141,7 @@ bool Renderer::Render(
 		const VkDeviceSize bytes = VkDeviceSize{extent.width} * extent.height * 4;
 		if (frame.screenshotReadback.size < bytes)
 		{
-			m_pDeviceContext->DestroyBuffer(frame.screenshotReadback);
+			frame.screenshotReadback = {};
 			frame.screenshotReadback = m_pDeviceContext->CreateBuffer(
 			    bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 			    "screenshot-readback-" + std::to_string(m_currentFrame));
@@ -3322,14 +3164,14 @@ bool Renderer::Render(
 
 	// Offscreen nothing was acquired and nothing presents, so the frame's fence orders it alone.
 	submitInfo.waitSemaphoreCount = offscreen ? 0 : 1;
-	submitInfo.pWaitSemaphores = &frame.imageAvailable;
+	submitInfo.pWaitSemaphores = frame.imageAvailable.Address();
 	submitInfo.pWaitDstStageMask = &waitStage;
 	submitInfo.commandBufferCount = 1;
-	submitInfo.pCommandBuffers = &frame.commandBuffer;
+	submitInfo.pCommandBuffers = frame.commandBuffer.Address();
 	submitInfo.signalSemaphoreCount = offscreen ? 0 : 1;
-	submitInfo.pSignalSemaphores = &m_renderFinished[imageIndex];
+	submitInfo.pSignalSemaphores = m_renderFinished[imageIndex].Address();
 
-	vkResetFences(device, 1, &frame.inFlight);
+	vkResetFences(device, 1, frame.inFlight.Address());
 	if (vkQueueSubmit(m_pDeviceContext->GetGraphicsQueue(), 1, &submitInfo, frame.inFlight) !=
 	    VK_SUCCESS)
 		throw std::runtime_error("failed to submit the frame's command buffer");
@@ -3344,7 +3186,7 @@ bool Renderer::Present()
 	VkPresentInfoKHR presentInfo{};
 	presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 	presentInfo.waitSemaphoreCount = 1;
-	presentInfo.pWaitSemaphores = &m_renderFinished[imageIndex];
+	presentInfo.pWaitSemaphores = m_renderFinished[imageIndex].Address();
 	const VkSwapchainKHR swapchain = m_pSwapchain->GetVkSwapchainHandle();
 	presentInfo.swapchainCount = 1;
 	presentInfo.pSwapchains = &swapchain;

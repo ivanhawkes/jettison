@@ -153,8 +153,8 @@ struct RendererOptions
 // frame of a scene, the UI drawn over it, and what the frame cost. No Vulkan type crosses it; the
 // backend's objects are made and destroyed behind it (render/src/vulkan).
 //
-// Nothing behind it releases a GPU object in a destructor: Destroy does, in order, after the last
-// frame's fence.
+// Its destructor waits for the last frame's fence and releases everything Init made, the handles the
+// renderer took from the resource manager among them; safe after an Init that threw part-way.
 class IRenderer
 {
   public:
@@ -165,15 +165,15 @@ class IRenderer
 	// asset tree throws here, naming it.
 	virtual void Init() = 0;
 
-	// Waits for the device, then releases everything Init made, and every handle the renderer took
-	// from the resource manager. Safe after an Init that threw part-way, and twice.
-	virtual void Destroy() = 0;
+	// Waits for the device, then writes the screenshots the last frames drew, so ScreenshotsFailed is
+	// final before the renderer goes. Frees nothing.
+	virtual void Finish() = 0;
 
 	// The window the frames are drawn into; the shell reads its input and sizes it.
 	virtual GLFWwindow *GetGLFWWindow() const = 0;
 
-	// The mono face the console's lines are set in, from Init until Destroy; null where none is
-	// loaded, and by default, so a renderer that draws no dev tools need not answer.
+	// The mono face the console's lines are set in, from Init until the renderer goes; null where none
+	// is loaded, and by default, so a renderer that draws no dev tools need not answer.
 	virtual ImFont *ConsoleFace() const
 	{
 		return nullptr;
@@ -302,7 +302,7 @@ class IRenderer
 	virtual bool ScreenshotRequested() const = 0;
 
 	// The screenshots asked for that were not written, refused as they were asked for or failing as
-	// they were written: read after Destroy too, which writes the last frames', so a run's verdict
+	// they were written: read after Finish too, which writes the last frames', so a run's verdict
 	// covers every one.
 	virtual std::size_t ScreenshotsFailed() const = 0;
 

@@ -171,8 +171,10 @@ void Environment::Init()
 	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_sampler) != VK_SUCCESS)
+	VkSampler sampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the environment sampler");
+	m_sampler = {device, sampler};
 	m_pDeviceContext->SetDebugName(m_sampler, "environment-sampler");
 
 	CreateLayouts();
@@ -197,13 +199,11 @@ Environment::Rebuilt Environment::ProgramsRebuilt(std::span<const std::string> p
 	rebuilt.cubes = named(kCaptureProgram) || named(kSpecularProgram) || named(kIrradianceProgram);
 
 	// The device is idle, so no submission reads the table replaced.
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const auto rebake = [&](PipelineRef pipeline, std::uint32_t size, std::uint32_t samples,
-	                        const char *name, Image &image, VkImageView &view)
+	                        const char *name, Image &image, Owned<VkImageView> &view)
 	{
-		vkDestroyImageView(device, view, nullptr);
-		view = VK_NULL_HANDLE;
-		m_pDeviceContext->DestroyImage(image);
+		view = {};
+		image = {};
 		BakeLut(pipeline, size, samples, name, image, view);
 		rebuilt.tables = true;
 	};
@@ -212,39 +212,6 @@ Environment::Rebuilt Environment::ProgramsRebuilt(std::span<const std::string> p
 	if (named(kSkinLutProgram))
 		rebake(m_skinLutPipeline, kSkinLutSize, kSkinLutSamples, "skin-lut", m_skinLut, m_skinLutView);
 	return rebuilt;
-}
-
-
-void Environment::Destroy()
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	DestroyCube(m_specular);
-	DestroyCube(m_irradiance);
-	vkDestroyImageView(device, m_brdfLutView, nullptr);
-	m_brdfLutView = VK_NULL_HANDLE;
-	m_pDeviceContext->DestroyImage(m_brdfLut);
-	vkDestroyImageView(device, m_skinLutView, nullptr);
-	m_skinLutView = VK_NULL_HANDLE;
-	m_pDeviceContext->DestroyImage(m_skinLut);
-
-	// The pipelines are the pipeline cache's, which destroys them.
-	m_capturePipeline = VK_NULL_HANDLE;
-	m_specularPipeline = VK_NULL_HANDLE;
-	m_irradiancePipeline = VK_NULL_HANDLE;
-	m_brdfLutPipeline = VK_NULL_HANDLE;
-	m_skinLutPipeline = VK_NULL_HANDLE;
-	vkDestroyPipelineLayout(device, m_brdfLutLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_prefilterLayout, nullptr);
-	vkDestroyPipelineLayout(device, m_captureLayout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_prefilterSetLayout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_captureSetLayout, nullptr);
-	vkDestroySampler(device, m_sampler, nullptr);
-	m_brdfLutLayout = VK_NULL_HANDLE;
-	m_prefilterLayout = VK_NULL_HANDLE;
-	m_captureLayout = VK_NULL_HANDLE;
-	m_prefilterSetLayout = VK_NULL_HANDLE;
-	m_captureSetLayout = VK_NULL_HANDLE;
-	m_sampler = VK_NULL_HANDLE;
 }
 
 
@@ -262,7 +229,7 @@ void Environment::CreateLayouts()
 		if (vkCreateDescriptorSetLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
 			throw std::runtime_error(std::string{"failed to create descriptor set layout "} + name);
 		m_pDeviceContext->SetDebugName(layout, name);
-		return layout;
+		return Owned<VkDescriptorSetLayout>{device, layout};
 	};
 	const auto createLayout =
 	    [&](VkDescriptorSetLayout setLayout, std::uint32_t pushSize, const char *name)
@@ -278,7 +245,7 @@ void Environment::CreateLayouts()
 		if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
 			throw std::runtime_error(std::string{"failed to create pipeline layout "} + name);
 		m_pDeviceContext->SetDebugName(layout, name);
-		return layout;
+		return Owned<VkPipelineLayout>{device, layout};
 	};
 
 	m_captureSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, "sky-capture-set-layout");
@@ -298,27 +265,11 @@ Environment::Cube Environment::CreateCube(
 {
 	Cube cube;
 	cube.image = m_pDeviceContext->CreateCubeImage(size, levels, kCubeFormat, usage, name);
-	try
-	{
-		cube.view = m_pDeviceContext->CreateImageView(
-		    cube.image.handle, kCubeFormat, VK_IMAGE_VIEW_TYPE_CUBE,
-		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6});
-	}
-	catch (...)
-	{
-		m_pDeviceContext->DestroyImage(cube.image);
-		throw;
-	}
+	cube.view = m_pDeviceContext->CreateImageView(
+	    cube.image.handle, kCubeFormat, VK_IMAGE_VIEW_TYPE_CUBE,
+	    {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6});
 	m_pDeviceContext->SetDebugName(cube.view, std::string{name} + "-view");
 	return cube;
-}
-
-
-void Environment::DestroyCube(Cube &cube)
-{
-	vkDestroyImageView(m_pDeviceContext->GetLogicalDevice(), cube.view, nullptr);
-	m_pDeviceContext->DestroyImage(cube.image);
-	cube = {};
 }
 
 
@@ -361,7 +312,7 @@ void Environment::RenderFace(
 
 void Environment::BakeLut(
     PipelineRef pipeline, std::uint32_t size, std::uint32_t sampleCount, const char *name, Image &image,
-    VkImageView &view)
+    Owned<VkImageView> &view)
 {
 	image = m_pDeviceContext->CreateImage(
 	    size, size, 1, VK_SAMPLE_COUNT_1_BIT, kBrdfLutFormat, VK_IMAGE_TILING_OPTIMAL,
@@ -370,7 +321,7 @@ void Environment::BakeLut(
 	    m_pDeviceContext->CreateImageView(image.handle, kBrdfLutFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(view, std::string{name} + "-view");
 
-	const VkCommandBuffer commandBuffer = m_pDeviceContext->BeginSingleTimeCommands();
+	Owned<VkCommandBuffer> commandBuffer = m_pDeviceContext->BeginSingleTimeCommands();
 	m_pDeviceContext->BeginDebugLabel(commandBuffer, name);
 	ToAttachment(commandBuffer, image.handle, 1, 1);
 	const BrdfLutPushConstants push{sampleCount};
@@ -378,7 +329,7 @@ void Environment::BakeLut(
 	    commandBuffer, view, size, pipeline, m_brdfLutLayout, VK_NULL_HANDLE, &push, sizeof(push));
 	AttachmentToSampled(commandBuffer, image.handle, 1, 1);
 	m_pDeviceContext->EndDebugLabel(commandBuffer);
-	m_pDeviceContext->EndSingleTimeCommands(commandBuffer);
+	m_pDeviceContext->EndSingleTimeCommands(std::move(commandBuffer));
 }
 
 
@@ -393,21 +344,11 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 	Cube specular;
 	Cube irradiance;
 
-	// What only the bake uses, freed when it is done.
+	// What only the bake uses, freed when it is done, the views first.
 	Cube capture;
 	Buffer skyBuffer{};
-	VkDescriptorPool pool = VK_NULL_HANDLE;
-	std::vector<VkImageView> faceViews;
-	const auto release = [&]
-	{
-		for (const VkImageView view : faceViews)
-			vkDestroyImageView(device, view, nullptr);
-		faceViews.clear();
-		vkDestroyDescriptorPool(device, pool, nullptr);
-		pool = VK_NULL_HANDLE;
-		m_pDeviceContext->DestroyBuffer(skyBuffer);
-		DestroyCube(capture);
-	};
+	Owned<VkDescriptorPool> pool;
+	std::vector<Owned<VkImageView>> faceViews;
 
 	// 2D views of each level of each face of a cube, to render into, made before recording begins
 	// so nothing between the begin and the submit can throw. By level, then face.
@@ -422,198 +363,183 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 		return first;
 	};
 
-	try
+	specular = CreateCube(kSpecularSize, kSpecularLevels, kTargetUsage, "environment-specular");
+	irradiance = CreateCube(kIrradianceSize, 1, kTargetUsage, "environment-irradiance");
+	VkDescriptorSet captureSet = VK_NULL_HANDLE;
+	VkDescriptorSet prefilterSet = VK_NULL_HANDLE;
+	if (pSky != nullptr)
 	{
-		specular = CreateCube(kSpecularSize, kSpecularLevels, kTargetUsage, "environment-specular");
-		irradiance = CreateCube(kIrradianceSize, 1, kTargetUsage, "environment-irradiance");
-		VkDescriptorSet captureSet = VK_NULL_HANDLE;
-		VkDescriptorSet prefilterSet = VK_NULL_HANDLE;
-		if (pSky != nullptr)
+		capture = CreateCube(
+		    kCaptureSize, captureLevels, kTargetUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+		    "environment-capture");
+		GpuCapture sky;
+		sky.sky = PackSky(*pSky);
+		sky.sunDirection = light.sunDirection;
+		sky.sunLight = light.sunLight;
+
+		if (light.bodies.size() > kCaptureBodies)
+			throw std::invalid_argument("a capture is given more bodies than it draws");
+		std::ranges::copy(light.bodies, sky.bodies);
+		sky.counts.x = static_cast<std::uint32_t>(light.bodies.size());
+		skyBuffer = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuCapture), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MemoryUse::Upload, "sky-capture");
+		m_pDeviceContext->WriteBuffer(skyBuffer, &sky, sizeof(sky));
+
+		const std::array<VkDescriptorPoolSize, 2> poolSizes{{
+		    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+		    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
+		}};
+		VkDescriptorPoolCreateInfo poolInfo{};
+		poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		poolInfo.poolSizeCount = static_cast<std::uint32_t>(poolSizes.size());
+		poolInfo.pPoolSizes = poolSizes.data();
+		poolInfo.maxSets = 2;
+		VkDescriptorPool madePool = VK_NULL_HANDLE;
+		if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &madePool) != VK_SUCCESS)
+			throw std::runtime_error("failed to create the environment bake's descriptor pool");
+		pool = {device, madePool};
+		m_pDeviceContext->SetDebugName(pool, "environment-bake-pool");
+		const std::array<VkDescriptorSetLayout, 2> setLayouts{m_captureSetLayout, m_prefilterSetLayout};
+		std::array<VkDescriptorSet, 2> sets{};
+		VkDescriptorSetAllocateInfo allocInfo{};
+		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		allocInfo.descriptorPool = pool;
+		allocInfo.descriptorSetCount = static_cast<std::uint32_t>(sets.size());
+		allocInfo.pSetLayouts = setLayouts.data();
+		if (vkAllocateDescriptorSets(device, &allocInfo, sets.data()) != VK_SUCCESS)
+			throw std::runtime_error("failed to allocate the environment bake's descriptor sets");
+		captureSet = sets[0];
+		prefilterSet = sets[1];
+		const VkDescriptorBufferInfo skyInfo{skyBuffer.handle, 0, sizeof(GpuCapture)};
+		const VkDescriptorImageInfo captureInfo{
+		    m_sampler, capture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+		std::array<VkWriteDescriptorSet, 2> writes{};
+		writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		writes[0].dstSet = captureSet;
+		writes[0].descriptorCount = 1;
+		writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		writes[0].pBufferInfo = &skyInfo;
+		writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		writes[1].dstSet = prefilterSet;
+		writes[1].descriptorCount = 1;
+		writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		writes[1].pImageInfo = &captureInfo;
+		vkUpdateDescriptorSets(
+		    device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+	}
+	const std::size_t captureFaces = pSky != nullptr ? faceViewsOf(capture, 1) : 0;
+	const std::size_t specularFaces = pSky != nullptr ? faceViewsOf(specular, kSpecularLevels) : 0;
+	const std::size_t irradianceFaces = pSky != nullptr ? faceViewsOf(irradiance, 1) : 0;
+
+	Owned<VkCommandBuffer> commandBuffer = m_pDeviceContext->BeginSingleTimeCommands();
+	m_pDeviceContext->BeginDebugLabel(commandBuffer, "environment-bake");
+	if (pSky == nullptr)
+	{
+		// No sky: black, which lights nothing.
+		const VkClearColorValue black{{0.0f, 0.0f, 0.0f, 1.0f}};
+		for (const auto &[cube, levels] :
+		     {std::pair{&specular, kSpecularLevels}, std::pair{&irradiance, 1u}})
 		{
-			capture = CreateCube(
-			    kCaptureSize, captureLevels, kTargetUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-			    "environment-capture");
-			GpuCapture sky;
-			sky.sky = PackSky(*pSky);
-			sky.sunDirection = light.sunDirection;
-			sky.sunLight = light.sunLight;
-
-			if (light.bodies.size() > kCaptureBodies)
-				throw std::invalid_argument("a capture is given more bodies than it draws");
-			std::ranges::copy(light.bodies, sky.bodies);
-			sky.counts.x = static_cast<std::uint32_t>(light.bodies.size());
-			skyBuffer = m_pDeviceContext->CreateBuffer(
-			    sizeof(GpuCapture), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MemoryUse::Upload,
-			    "sky-capture");
-			m_pDeviceContext->WriteBuffer(skyBuffer, &sky, sizeof(sky));
-
-			const std::array<VkDescriptorPoolSize, 2> poolSizes{{
-			    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-			    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1},
-			}};
-			VkDescriptorPoolCreateInfo poolInfo{};
-			poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-			poolInfo.poolSizeCount = static_cast<std::uint32_t>(poolSizes.size());
-			poolInfo.pPoolSizes = poolSizes.data();
-			poolInfo.maxSets = 2;
-			if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
-				throw std::runtime_error("failed to create the environment bake's descriptor pool");
-			m_pDeviceContext->SetDebugName(pool, "environment-bake-pool");
-			const std::array<VkDescriptorSetLayout, 2> setLayouts{
-			    m_captureSetLayout, m_prefilterSetLayout};
-			std::array<VkDescriptorSet, 2> sets{};
-			VkDescriptorSetAllocateInfo allocInfo{};
-			allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-			allocInfo.descriptorPool = pool;
-			allocInfo.descriptorSetCount = static_cast<std::uint32_t>(sets.size());
-			allocInfo.pSetLayouts = setLayouts.data();
-			if (vkAllocateDescriptorSets(device, &allocInfo, sets.data()) != VK_SUCCESS)
-				throw std::runtime_error("failed to allocate the environment bake's descriptor sets");
-			captureSet = sets[0];
-			prefilterSet = sets[1];
-			const VkDescriptorBufferInfo skyInfo{skyBuffer.handle, 0, sizeof(GpuCapture)};
-			const VkDescriptorImageInfo captureInfo{
-			    m_sampler, capture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-			std::array<VkWriteDescriptorSet, 2> writes{};
-			writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			writes[0].dstSet = captureSet;
-			writes[0].descriptorCount = 1;
-			writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-			writes[0].pBufferInfo = &skyInfo;
-			writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			writes[1].dstSet = prefilterSet;
-			writes[1].descriptorCount = 1;
-			writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-			writes[1].pImageInfo = &captureInfo;
-			vkUpdateDescriptorSets(
-			    device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
-		}
-		const std::size_t captureFaces = pSky != nullptr ? faceViewsOf(capture, 1) : 0;
-		const std::size_t specularFaces = pSky != nullptr ? faceViewsOf(specular, kSpecularLevels) : 0;
-		const std::size_t irradianceFaces = pSky != nullptr ? faceViewsOf(irradiance, 1) : 0;
-
-		const VkCommandBuffer commandBuffer = m_pDeviceContext->BeginSingleTimeCommands();
-		m_pDeviceContext->BeginDebugLabel(commandBuffer, "environment-bake");
-		if (pSky == nullptr)
-		{
-			// No sky: black, which lights nothing.
-			const VkClearColorValue black{{0.0f, 0.0f, 0.0f, 1.0f}};
-			for (const auto &[cube, levels] :
-			     {std::pair{&specular, kSpecularLevels}, std::pair{&irradiance, 1u}})
-			{
-				RecordImageBarrier(
-				    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
-				    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-				    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT,
-				    VK_ACCESS_2_TRANSFER_WRITE_BIT);
-				const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6};
-				vkCmdClearColorImage(
-				    commandBuffer, cube->image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1,
-				    &range);
-				RecordImageBarrier(
-				    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
-				    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-				    VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-				    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-			}
-		}
-		else
-		{
-			// The sky, face by face, into the capture's first level.
-			ToAttachment(commandBuffer, capture.image.handle, 1, 6);
-			for (std::uint32_t face = 0; face < 6; ++face)
-			{
-				const CapturePushConstants push{face, 2.0f / static_cast<float>(kCaptureSize)};
-				RenderFace(
-				    commandBuffer, faceViews[captureFaces + face], kCaptureSize, m_capturePipeline,
-				    m_captureLayout, captureSet, &push, sizeof(push));
-			}
-
-			// Its mip chain, each level a linear blit of the one before, all six faces at once.
 			RecordImageBarrier(
-			    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6},
-			    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-			    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
+			    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+			    VK_ACCESS_2_TRANSFER_WRITE_BIT);
+			const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6};
+			vkCmdClearColorImage(
+			    commandBuffer, cube->image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1,
+			    &range);
 			RecordImageBarrier(
-			    commandBuffer, capture.image.handle,
-			    {VK_IMAGE_ASPECT_COLOR_BIT, 1, captureLevels - 1, 0, 6}, VK_IMAGE_LAYOUT_UNDEFINED,
-			    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-			for (std::uint32_t level = 1; level < captureLevels; ++level)
-			{
-				const auto source = static_cast<std::int32_t>(kCaptureSize >> (level - 1));
-				const auto target = static_cast<std::int32_t>(kCaptureSize >> level);
-				VkImageBlit blit{};
-				blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 6};
-				blit.srcOffsets[1] = {source, source, 1};
-				blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 6};
-				blit.dstOffsets[1] = {target, target, 1};
-				vkCmdBlitImage(
-				    commandBuffer, capture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-				    capture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
-				    VK_FILTER_LINEAR);
-				RecordImageBarrier(
-				    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 6},
-				    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-				    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-				    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-			}
-			RecordImageBarrier(
-			    commandBuffer, capture.image.handle,
-			    {VK_IMAGE_ASPECT_COLOR_BIT, 0, captureLevels, 0, 6},
-			    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+			    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
+			    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			    VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 			    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+		}
+	}
+	else
+	{
+		// The sky, face by face, into the capture's first level.
+		ToAttachment(commandBuffer, capture.image.handle, 1, 6);
+		for (std::uint32_t face = 0; face < 6; ++face)
+		{
+			const CapturePushConstants push{face, 2.0f / static_cast<float>(kCaptureSize)};
+			RenderFace(
+			    commandBuffer, faceViews[captureFaces + face], kCaptureSize, m_capturePipeline,
+			    m_captureLayout, captureSet, &push, sizeof(push));
+		}
 
-			// Each specular level at its roughness, from a mirror at the first to 1 at the last.
-			PrefilterPushConstants push{};
-			push.sourceSize = static_cast<float>(kCaptureSize);
-			push.sourceMaxLevel = static_cast<float>(captureLevels - 1);
-			ToAttachment(commandBuffer, specular.image.handle, kSpecularLevels, 6);
-			for (std::uint32_t level = 0; level < kSpecularLevels; ++level)
-			{
-				push.sampleCount = level == 0 ? 1u : kSpecularSamples;
-				push.roughness = static_cast<float>(level) / GetMaxSpecularLevel();
-				for (std::uint32_t face = 0; face < 6; ++face)
-				{
-					push.face = face;
-					RenderFace(
-					    commandBuffer, faceViews[specularFaces + std::size_t{level} * 6 + face],
-					    kSpecularSize >> level, m_specularPipeline, m_prefilterLayout, prefilterSet,
-					    &push, sizeof(push));
-				}
-			}
-			AttachmentToSampled(commandBuffer, specular.image.handle, kSpecularLevels, 6);
+		// Its mip chain, each level a linear blit of the one before, all six faces at once.
+		RecordImageBarrier(
+		    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6},
+		    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+		    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		RecordImageBarrier(
+		    commandBuffer, capture.image.handle,
+		    {VK_IMAGE_ASPECT_COLOR_BIT, 1, captureLevels - 1, 0, 6}, VK_IMAGE_LAYOUT_UNDEFINED,
+		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+		    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		for (std::uint32_t level = 1; level < captureLevels; ++level)
+		{
+			const auto source = static_cast<std::int32_t>(kCaptureSize >> (level - 1));
+			const auto target = static_cast<std::int32_t>(kCaptureSize >> level);
+			VkImageBlit blit{};
+			blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 6};
+			blit.srcOffsets[1] = {source, source, 1};
+			blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 6};
+			blit.dstOffsets[1] = {target, target, 1};
+			vkCmdBlitImage(
+			    commandBuffer, capture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			    capture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+			RecordImageBarrier(
+			    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 6},
+			    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		}
+		RecordImageBarrier(
+		    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, captureLevels, 0, 6},
+		    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+		    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-			push.sampleCount = kIrradianceSamples;
-			push.roughness = 1.0f;
-			ToAttachment(commandBuffer, irradiance.image.handle, 1, 6);
+		// Each specular level at its roughness, from a mirror at the first to 1 at the last.
+		PrefilterPushConstants push{};
+		push.sourceSize = static_cast<float>(kCaptureSize);
+		push.sourceMaxLevel = static_cast<float>(captureLevels - 1);
+		ToAttachment(commandBuffer, specular.image.handle, kSpecularLevels, 6);
+		for (std::uint32_t level = 0; level < kSpecularLevels; ++level)
+		{
+			push.sampleCount = level == 0 ? 1u : kSpecularSamples;
+			push.roughness = static_cast<float>(level) / GetMaxSpecularLevel();
 			for (std::uint32_t face = 0; face < 6; ++face)
 			{
 				push.face = face;
 				RenderFace(
-				    commandBuffer, faceViews[irradianceFaces + face], kIrradianceSize,
-				    m_irradiancePipeline, m_prefilterLayout, prefilterSet, &push, sizeof(push));
+				    commandBuffer, faceViews[specularFaces + std::size_t{level} * 6 + face],
+				    kSpecularSize >> level, m_specularPipeline, m_prefilterLayout, prefilterSet, &push,
+				    sizeof(push));
 			}
-			AttachmentToSampled(commandBuffer, irradiance.image.handle, 1, 6);
 		}
-		m_pDeviceContext->EndDebugLabel(commandBuffer);
+		AttachmentToSampled(commandBuffer, specular.image.handle, kSpecularLevels, 6);
 
-		// Waits for the queue: every frame submitted before this one is done with it too.
-		m_pDeviceContext->EndSingleTimeCommands(commandBuffer);
+		push.sampleCount = kIrradianceSamples;
+		push.roughness = 1.0f;
+		ToAttachment(commandBuffer, irradiance.image.handle, 1, 6);
+		for (std::uint32_t face = 0; face < 6; ++face)
+		{
+			push.face = face;
+			RenderFace(
+			    commandBuffer, faceViews[irradianceFaces + face], kIrradianceSize, m_irradiancePipeline,
+			    m_prefilterLayout, prefilterSet, &push, sizeof(push));
+		}
+		AttachmentToSampled(commandBuffer, irradiance.image.handle, 1, 6);
 	}
-	catch (...)
-	{
-		release();
-		DestroyCube(specular);
-		DestroyCube(irradiance);
-		throw;
-	}
-	release();
-	DestroyCube(m_specular);
-	DestroyCube(m_irradiance);
-	m_specular = specular;
-	m_irradiance = irradiance;
+	m_pDeviceContext->EndDebugLabel(commandBuffer);
+
+	// Waits for the queue: every frame submitted before this one is done with it too.
+	m_pDeviceContext->EndSingleTimeCommands(std::move(commandBuffer));
+	m_specular = std::move(specular);
+	m_irradiance = std::move(irradiance);
 }
 } // namespace Jettison::Render

@@ -187,12 +187,13 @@ void MaterialCache::Init(
 	samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
 	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
 	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-	if (vkCreateSampler(m_pDeviceContext->GetLogicalDevice(), &samplerInfo, nullptr, &m_sampler) !=
-	    VK_SUCCESS)
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	VkSampler sampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create texture sampler");
+	m_sampler = {device, sampler};
 	m_pDeviceContext->SetDebugName(m_sampler, "material-sampler");
 
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const std::array<VkDescriptorPoolSize, 2> poolSizes{{
 	    {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize},
 	    {VK_DESCRIPTOR_TYPE_SAMPLER, 1},
@@ -203,8 +204,10 @@ void MaterialCache::Init(
 	poolInfo.maxSets = 1;
 	poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
 	poolInfo.pPoolSizes = poolSizes.data();
-	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &m_texturePool) != VK_SUCCESS)
+	VkDescriptorPool pool = VK_NULL_HANDLE;
+	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the texture table's descriptor pool");
+	m_texturePool = {device, pool};
 	m_pDeviceContext->SetDebugName(m_texturePool, "texture-table-pool");
 	VkDescriptorSetAllocateInfo allocInfo{};
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -263,15 +266,13 @@ void MaterialCache::RegisterLoaders()
 	        .retire =
 	            [this](TextureResource &texture)
 	        {
-		        Retire({m_frame, texture.image, texture.view, texture.texture});
-		        texture.image = {};
-		        texture.view = VK_NULL_HANDLE;
+		        Retire({m_frame, std::move(texture.image), std::move(texture.view), texture.texture});
 		        texture.texture = kNoTexture;
 		        if (TextureStream *pStream = texture.pStream.get())
 		        {
-			        Retire({m_frame, pStream->image, pStream->view, pStream->texture});
-			        pStream->image = {};
-			        pStream->view = VK_NULL_HANDLE;
+			        Retire(
+			            {m_frame, std::move(pStream->image), std::move(pStream->view),
+			             pStream->texture});
 			        pStream->texture = kNoTexture;
 		        }
 	        },
@@ -291,7 +292,7 @@ void MaterialCache::RegisterLoaders()
 }
 
 
-void MaterialCache::Destroy()
+MaterialCache::~MaterialCache()
 {
 	Core::Log(
 	    Core::Severity::Info, kRender,
@@ -299,29 +300,10 @@ void MaterialCache::Destroy()
 	    "in a budget of {:.1f} MiB",
 	    m_streamedReads, static_cast<double>(m_mostTextureBytes) / static_cast<double>(Core::kMebibyte),
 	    static_cast<double>(m_textureBudget) / static_cast<double>(Core::kMebibyte));
-	ForgetAll();
-	m_named.clear();
-	for (Retired &retired : m_retired)
-		Free(retired);
-	m_retired.clear();
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	for (std::size_t index = 0; index < m_fallbackImages.size(); ++index)
-	{
-		vkDestroyImageView(device, m_fallbackViews[index], nullptr);
-		m_pDeviceContext->DestroyImage(m_fallbackImages[index]);
-		m_fallbackViews[index] = VK_NULL_HANDLE;
-	}
-	vkDestroySampler(device, m_sampler, nullptr);
-	m_sampler = VK_NULL_HANDLE;
-	vkDestroyDescriptorPool(device, m_texturePool, nullptr);
-	m_texturePool = VK_NULL_HANDLE;
-	m_textureSet = VK_NULL_HANDLE;
-	m_freeTextures.clear();
-	m_nextTexture = 0;
 
-	// The pipelines are the pipeline cache's, which destroys them.
-	m_programs.clear();
-	m_pDefaultProgram = nullptr;
+	// The named materials first: their textures' release retires them into the queue, which goes
+	// before them.
+	m_named.clear();
 }
 
 
@@ -330,25 +312,9 @@ void MaterialCache::Forget(const Model &model)
 	const auto found = m_models.find(&model);
 	if (found == m_models.end())
 		return;
-	for (const ModelMaterial &material : found->second.primitives)
-		Retire({m_frame, material.image, material.view, material.texture});
+	for (ModelMaterial &material : found->second.primitives)
+		Retire({m_frame, std::move(material.image), std::move(material.view), material.texture});
 	m_models.erase(found);
-}
-
-
-void MaterialCache::ForgetAll()
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	for (auto &[model, materials] : m_models)
-	{
-		(void)model;
-		for (ModelMaterial &material : materials.primitives)
-		{
-			vkDestroyImageView(device, material.view, nullptr);
-			m_pDeviceContext->DestroyImage(material.image);
-		}
-	}
-	m_models.clear();
 }
 
 
@@ -811,7 +777,7 @@ MaterialCache::Binding MaterialCache::Ensure(const Model &model, std::size_t pri
 
 
 std::uint32_t MaterialCache::Upload(
-    const TextureData &data, const std::string &name, Image &image, VkImageView &view)
+    const TextureData &data, const std::string &name, Image &image, Owned<VkImageView> &view)
 {
 	UploadTexture(*m_pDeviceContext, data, name, image, view);
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
@@ -825,10 +791,8 @@ std::uint32_t MaterialCache::Upload(
 		++m_nextTexture;
 	else
 	{
-		vkDestroyImageView(device, view, nullptr);
-		m_pDeviceContext->DestroyImage(image);
+		view = {};
 		image = {};
-		view = VK_NULL_HANDLE;
 		throw std::runtime_error(
 		    std::format(
 		        "the texture table's {} elements are all held, and '{}' needs one",
@@ -919,15 +883,12 @@ MaterialCache::TextureSlots MaterialCache::FallbackSlots(const Geometry::Resolve
 
 void MaterialCache::Retire(Retired retired)
 {
-	m_retired.push_back(retired);
+	m_retired.push_back(std::move(retired));
 }
 
 
 void MaterialCache::Free(Retired &retired)
 {
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	vkDestroyImageView(device, retired.view, nullptr);
-	m_pDeviceContext->DestroyImage(retired.image);
 	if (retired.texture != kNoTexture)
 	{
 		m_freeTextures.push_back(retired.texture);
@@ -1062,9 +1023,10 @@ void MaterialCache::StreamTextures()
 			try
 			{
 				Image image{};
-				VkImageView view{VK_NULL_HANDLE};
+				Owned<VkImageView> view;
 				const std::uint32_t texture = Upload(read.data, "texture-" + path, image, view);
-				Retire({m_frame, pStream->image, pStream->view, pStream->texture});
+				Retire(
+				    {m_frame, std::move(pStream->image), std::move(pStream->view), pStream->texture});
 
 				// The image it had sampled from no finer than its level lodClamp, which is the new
 				// one's that many levels coarser: from there the finer levels fade in.
@@ -1073,8 +1035,8 @@ void MaterialCache::StreamTextures()
 				pStream->lodFrom = std::max(pStream->lodClamp + levels, 0.0f);
 				pStream->lodClamp = pStream->lodFrom;
 				pStream->fadeBegan = std::numeric_limits<double>::quiet_NaN();
-				pStream->image = image;
-				pStream->view = view;
+				pStream->image = std::move(image);
+				pStream->view = std::move(view);
 				pStream->texture = texture;
 				pStream->first = read.first;
 				++m_streamedReads;

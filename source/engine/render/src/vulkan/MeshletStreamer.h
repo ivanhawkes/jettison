@@ -48,9 +48,10 @@ class MeshletStreamer
 
 	MeshletStreamer &operator=(const MeshletStreamer &) = delete;
 
-	// Frees the pool and the frames' buffers: the device has to be idle. Reads in flight complete
-	// into nothing. Logs what was streamed: the pages read, evicted, and the most slots in use.
-	void Destroy();
+	// Once no frame in flight reads the pool or the frames' buffers: its owner (ModelCache, then
+	// Renderer) waits for the device first. Reads in flight complete into nothing. Logs what was
+	// streamed: the pages read, evicted, and the most slots in use.
+	~MeshletStreamer();
 
 	// A model added: its id, each page's address for its page table (0 for a page left to stream), and
 	// its tables.

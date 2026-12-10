@@ -13,7 +13,7 @@ namespace Jettison::Render
 {
 // The meshlet pages on the device (docs/rendering.md, "The meshlet page pool"): one buffer of slots of
 // kMeshletSlotBytes, each holding one page whole, which a model's page table names by address. Which
-// slot holds which page is MeshletResidency's to say.
+// slot holds which page is MeshletResidency's to say. Destroyed once no frame in flight reads it.
 class MeshletPagePool
 {
   public:
@@ -23,9 +23,6 @@ class MeshletPagePool
 	MeshletPagePool(const MeshletPagePool &) = delete;
 
 	MeshletPagePool &operator=(const MeshletPagePool &) = delete;
-
-	// Frees the buffer: no frame in flight may read it.
-	void Destroy();
 
 	// Each page copied into its slot, through a staging buffer, after the work queued before it and
 	// with the queue waited on. A page is at most kMeshletSlotBytes.

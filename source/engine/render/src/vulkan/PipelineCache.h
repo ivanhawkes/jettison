@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "vulkan/Owned.h"
 #include "vulkan/ProgramFiles.h"
 
 namespace Jettison::Render
@@ -136,7 +137,7 @@ struct PipelineKey
 
 // A pipeline of the cache's, read through the cache's slot each time it is bound, so the one a
 // program's reload builds (PipelineCache::ReloadChanged) is what every holder binds from then on.
-// Valid until the cache's Destroy.
+// Valid while the cache is.
 class PipelineRef
 {
   public:
@@ -147,22 +148,23 @@ class PipelineRef
 	{
 	}
 
-	explicit PipelineRef(const VkPipeline &slot) : m_pSlot{&slot}
+	explicit PipelineRef(const Owned<VkPipeline> &slot) : m_pSlot{&slot}
 	{
 	}
 
 	operator VkPipeline() const
 	{
-		return m_pSlot != nullptr ? *m_pSlot : VK_NULL_HANDLE;
+		return m_pSlot != nullptr ? static_cast<VkPipeline>(*m_pSlot) : VK_NULL_HANDLE;
 	}
 
   private:
-	const VkPipeline *m_pSlot{nullptr};
+	const Owned<VkPipeline> *m_pSlot{nullptr};
 };
 
-// Pipelines by program and render state, made the first time each is asked for and kept until
-// Destroy. The renderer asks for its passes' pipelines at start-up, so a missing or broken program
-// is a start-up error naming its file, not a frame that throws.
+// Pipelines by program and render state, made the first time each is asked for and kept while the
+// cache is; it goes once no frame in flight draws with them. The renderer asks for its passes'
+// pipelines at start-up, so a missing or broken program is a start-up error naming its file, not a
+// frame that throws.
 class PipelineCache
 {
   public:
@@ -195,20 +197,18 @@ class PipelineCache
 		return m_pipelines.size() + m_computePipelines.size();
 	}
 
-	void Destroy();
-
   private:
-	VkShaderModule LoadModule(const std::string &program, ShaderStage stage);
+	Owned<VkShaderModule> LoadModule(const std::string &program, ShaderStage stage);
 
-	VkPipeline Create(const PipelineKey &key);
+	Owned<VkPipeline> Create(const PipelineKey &key);
 
-	VkPipeline CreateCompute(const std::string &program, VkPipelineLayout layout);
+	Owned<VkPipeline> CreateCompute(const std::string &program, VkPipelineLayout layout);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	ProgramFiles m_files;
 
 	// A map's elements stay where they are as others are added, so a PipelineRef can hold one.
-	std::map<PipelineKey, VkPipeline> m_pipelines;
-	std::map<std::pair<std::string, VkPipelineLayout>, VkPipeline> m_computePipelines;
+	std::map<PipelineKey, Owned<VkPipeline>> m_pipelines;
+	std::map<std::pair<std::string, VkPipelineLayout>, Owned<VkPipeline>> m_computePipelines;
 };
 } // namespace Jettison::Render

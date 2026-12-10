@@ -223,25 +223,15 @@ std::vector<GpuDeformedVertex> RunDeform(
 	const VkDevice vkDevice = context.GetLogicalDevice();
 	// What the test makes, freed however it ends: a failed REQUIRE leaves the device with nothing live,
 	// which its teardown would report.
-	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
-	VkPipelineLayout layout = VK_NULL_HANDLE;
-	VkDescriptorPool pool = VK_NULL_HANDLE;
+	Owned<VkDescriptorSetLayout> setLayout;
+	Owned<VkPipelineLayout> layout;
+	Owned<VkDescriptorPool> pool;
 	Buffer paletteBuffer;
 	Buffer deformedBuffer;
 	Buffer readbackBuffer;
 	Vfs::FileSystem assets;
 	assets.AddMount({"base", JETTISON_ENGINE_ASSET_DIR, false});
 	PipelineCache pipelines{device.context, assets};
-	const Cleanup cleanup{[&]
-	                      {
-		                      pipelines.Destroy();
-		                      vkDestroyDescriptorPool(vkDevice, pool, nullptr);
-		                      vkDestroyPipelineLayout(vkDevice, layout, nullptr);
-		                      vkDestroyDescriptorSetLayout(vkDevice, setLayout, nullptr);
-		                      context.DestroyBuffer(readbackBuffer);
-		                      context.DestroyBuffer(deformedBuffer);
-		                      context.DestroyBuffer(paletteBuffer);
-	                      }};
 
 	// The program as the frame's descriptor set binds it: the palette and the deformed vertices, the
 	// two bindings deform.comp reads and writes, and the push constants the production recording uses.
@@ -253,15 +243,20 @@ std::vector<GpuDeformedVertex> RunDeform(
 	setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 	setLayoutInfo.bindingCount = static_cast<std::uint32_t>(bindings.size());
 	setLayoutInfo.pBindings = bindings.data();
-	REQUIRE(vkCreateDescriptorSetLayout(vkDevice, &setLayoutInfo, nullptr, &setLayout) == VK_SUCCESS);
+	VkDescriptorSetLayout madeSetLayout = VK_NULL_HANDLE;
+	REQUIRE(
+	    vkCreateDescriptorSetLayout(vkDevice, &setLayoutInfo, nullptr, &madeSetLayout) == VK_SUCCESS);
+	setLayout = {vkDevice, madeSetLayout};
 	const VkPushConstantRange pushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0, kDeformPushBytes};
 	VkPipelineLayoutCreateInfo layoutInfo{};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	layoutInfo.setLayoutCount = 1;
-	layoutInfo.pSetLayouts = &setLayout;
+	layoutInfo.pSetLayouts = setLayout.Address();
 	layoutInfo.pushConstantRangeCount = 1;
 	layoutInfo.pPushConstantRanges = &pushRange;
-	REQUIRE(vkCreatePipelineLayout(vkDevice, &layoutInfo, nullptr, &layout) == VK_SUCCESS);
+	VkPipelineLayout madeLayout = VK_NULL_HANDLE;
+	REQUIRE(vkCreatePipelineLayout(vkDevice, &layoutInfo, nullptr, &madeLayout) == VK_SUCCESS);
+	layout = {vkDevice, madeLayout};
 	const PipelineRef pipeline = pipelines.GetCompute("deform", layout);
 
 	const VkDescriptorPoolSize poolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};
@@ -270,12 +265,14 @@ std::vector<GpuDeformedVertex> RunDeform(
 	poolInfo.maxSets = 1;
 	poolInfo.poolSizeCount = 1;
 	poolInfo.pPoolSizes = &poolSize;
-	REQUIRE(vkCreateDescriptorPool(vkDevice, &poolInfo, nullptr, &pool) == VK_SUCCESS);
+	VkDescriptorPool madePool = VK_NULL_HANDLE;
+	REQUIRE(vkCreateDescriptorPool(vkDevice, &poolInfo, nullptr, &madePool) == VK_SUCCESS);
+	pool = {vkDevice, madePool};
 	VkDescriptorSetAllocateInfo setInfo{};
 	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	setInfo.descriptorPool = pool;
 	setInfo.descriptorSetCount = 1;
-	setInfo.pSetLayouts = &setLayout;
+	setInfo.pSetLayouts = setLayout.Address();
 	VkDescriptorSet set = VK_NULL_HANDLE;
 	REQUIRE(vkAllocateDescriptorSets(vkDevice, &setInfo, &set) == VK_SUCCESS);
 
@@ -319,7 +316,7 @@ std::vector<GpuDeformedVertex> RunDeform(
 		memory.dstAccessMask = to;
 		vkCmdPipelineBarrier(commandBuffer, fromStage, toStage, 0, 1, &memory, 0, nullptr, 0, nullptr);
 	};
-	const VkCommandBuffer commands = context.BeginSingleTimeCommands();
+	Owned<VkCommandBuffer> commands = context.BeginSingleTimeCommands();
 	vkCmdFillBuffer(commands, deformedBuffer.handle, 0, VK_WHOLE_SIZE, kUnwritten);
 	barrier(
 	    commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -335,7 +332,7 @@ std::vector<GpuDeformedVertex> RunDeform(
 	barrier(
 	    commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
 	    VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
-	context.EndSingleTimeCommands(commands);
+	context.EndSingleTimeCommands(std::move(commands));
 	std::vector<GpuDeformedVertex> written(vertices + kPaddingVertices);
 	context.ReadBuffer(readbackBuffer, written.data(), deformedBytes);
 	return written;
@@ -401,7 +398,7 @@ TEST_CASE("Deform: the compute pass poses every draw's vertices as a CPU calcula
 	const Cleanup cleanup{[&]
 	                      {
 		                      for (const std::unique_ptr<Model> &pModel : models)
-			                      ReleaseModel(*device.context, *pModel);
+			                      ReleaseModel(*pModel);
 	                      }};
 	std::array<Animation::MeshPose, 3> poses;
 	poses[0].jointMatrices = Pose(skins[0].joints, values);
@@ -568,7 +565,7 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 	const Cleanup cleanup{[&]
 	                      {
 		                      for (const std::unique_ptr<Model> &pModel : models)
-			                      ReleaseModel(*device.context, *pModel);
+			                      ReleaseModel(*pModel);
 	                      }};
 
 	// The face's shapes move its vertices, so it is cooked at its finest level alone.
@@ -727,7 +724,7 @@ TEST_CASE("Deform: a joint that stretches a face keeps its normal square to the 
 	    Model::FromMeshes(std::move(levels), {1.0f, 1.0f, 1.0f}, "stretched");
 	model->m_skinJoints = 1;
 	model->Upload(*device.context, "deform-stretched");
-	const Cleanup cleanup{[&] { ReleaseModel(*device.context, *model); }};
+	const Cleanup cleanup{[&] { ReleaseModel(*model); }};
 	Animation::MeshPose pose;
 	pose.jointMatrices = {glm::scale(glm::mat4{1.0f}, {2.0f, 1.0f, 1.0f})};
 	std::vector<SceneDrawCommand> draws(1);

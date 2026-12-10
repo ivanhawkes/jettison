@@ -94,12 +94,13 @@ void Swapchain::Create()
 
 	createInfo.oldSwapchain = VK_NULL_HANDLE;
 
-	if (vkCreateSwapchainKHR(
-	        m_pDeviceContext->GetLogicalDevice(), &createInfo, nullptr, &m_vkSwapchainHandle) !=
-	    VK_SUCCESS)
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+	if (vkCreateSwapchainKHR(device, &createInfo, nullptr, &swapchain) != VK_SUCCESS)
 	{
 		throw std::runtime_error("failed to create swap chain");
 	}
+	m_vkSwapchainHandle = {device, swapchain};
 	m_images = Enumerate<VkImage>(
 	    "vkGetSwapchainImagesKHR",
 	    [this](uint32_t *pCount, VkImage *pImages)
@@ -157,24 +158,14 @@ bool Swapchain::Recreate()
 {
 	if (!m_pDeviceContext->WaitOnWindowResized())
 		return false;
-	Destroy();
-	Create();
-	return true;
-}
 
-
-void Swapchain::Destroy()
-{
-	for (const VkImageView view : m_imageViews)
-		vkDestroyImageView(m_pDeviceContext->GetLogicalDevice(), view, nullptr);
+	// The old swapchain goes before the new one is made (no oldSwapchain is passed), its views first.
 	m_imageViews.clear();
 	m_images.clear();
-	for (Image &image : m_offscreenImages)
-		m_pDeviceContext->DestroyImage(image);
 	m_offscreenImages.clear();
-	if (m_vkSwapchainHandle != VK_NULL_HANDLE)
-		vkDestroySwapchainKHR(m_pDeviceContext->GetLogicalDevice(), m_vkSwapchainHandle, nullptr);
-	m_vkSwapchainHandle = VK_NULL_HANDLE;
+	m_vkSwapchainHandle = {};
+	Create();
+	return true;
 }
 
 

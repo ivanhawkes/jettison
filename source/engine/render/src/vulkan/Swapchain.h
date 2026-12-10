@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/Owned.h"
 
 
 namespace Jettison::Render
@@ -17,6 +18,7 @@ inline bool IsSrgbFormat(VkFormat format)
 }
 
 
+// Destroyed once no frame in flight draws into its images: its owner waits for the device first.
 class Swapchain
 {
   public:
@@ -36,8 +38,6 @@ class Swapchain
 	// WaitOnWindowResized); false, the swapchain left as it was, when the window was asked to close
 	// while it had none.
 	bool Recreate();
-
-	void Destroy();
 
 	inline VkSwapchainKHR GetVkSwapchainHandle() const
 	{
@@ -139,7 +139,8 @@ class Swapchain
 
 	QueueFamilyIndices m_indicies;
 
-	VkSwapchainKHR m_vkSwapchainHandle{VK_NULL_HANDLE};
+	// Freed after the images and views below, which are its own or drawn into in its place.
+	Owned<VkSwapchainKHR> m_vkSwapchainHandle;
 
 	uint32_t m_minImageCount{0};
 	uint32_t m_maxImageCount{0};
@@ -149,7 +150,7 @@ class Swapchain
 	bool m_canReadBack{false};
 	VkExtent2D m_extents{0, 0};
 	std::vector<VkImage> m_images;
-	std::vector<VkImageView> m_imageViews;
+	std::vector<Owned<VkImageView>> m_imageViews;
 
 	// The images when offscreen, which m_images then lists the handles of.
 	std::vector<Image> m_offscreenImages;

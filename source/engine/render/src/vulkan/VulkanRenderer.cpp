@@ -23,6 +23,7 @@ namespace
 {
 // The backend's objects, in the order Init makes them: the window carries the surface, the device
 // context the device the rest allocate on, and the renderer the output format the UI draws into.
+// They go in the reverse order, as members.
 class VulkanRenderer final : public IRenderer
 {
   public:
@@ -38,6 +39,16 @@ class VulkanRenderer final : public IRenderer
 
 
 	VulkanRenderer &operator=(const VulkanRenderer &) = delete;
+
+
+	// The frame loop's last frame is submitted, not waited on: Renderer::Render returns once the work
+	// is in the queue, so this wait is its last fence, and the members, freed in the reverse of their
+	// order below, go with nothing in flight.
+	~VulkanRenderer() override
+	{
+		if (m_pDeviceContext)
+			check_vk_result(m_pDeviceContext->WaitIdle());
+	}
 
 
 	void Init() override
@@ -74,34 +85,10 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
-	void Destroy() override
+	void Finish() override
 	{
-		// The frame loop's last frame is submitted, not waited on: Renderer::Render returns once
-		// the work is in the queue, so this wait is its last fence, and nothing below is destroyed
-		// while a command buffer that references it is in flight.
-		if (m_pDeviceContext)
-			check_vk_result(m_pDeviceContext->WaitIdle());
-		if (m_pImGuiRenderer)
-			m_pImGuiRenderer->Destroy();
 		if (m_pRenderer)
-		{
-			m_pRenderer->Destroy();
-			m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
-		}
-		if (m_pSwapchain)
-			m_pSwapchain->Destroy();
-		if (m_pDeviceContext)
-			m_pDeviceContext->Destroy();
-		if (m_pWindow)
-			m_pWindow->Destroy();
-
-		// The references go after the calls: nothing in the backend releases a GPU object in a
-		// destructor, so the order of the resets carries nothing.
-		m_pImGuiRenderer.reset();
-		m_pRenderer.reset();
-		m_pSwapchain.reset();
-		m_pDeviceContext.reset();
-		m_pWindow.reset();
+			m_pRenderer->Finish();
 	}
 
 
@@ -309,7 +296,7 @@ class VulkanRenderer final : public IRenderer
 
 	std::size_t ScreenshotsFailed() const override
 	{
-		return m_pRenderer ? m_pRenderer->ScreenshotsFailed() : m_screenshotsFailed;
+		return m_pRenderer ? m_pRenderer->ScreenshotsFailed() : 0;
 	}
 
 
@@ -337,14 +324,13 @@ class VulkanRenderer final : public IRenderer
 	RendererOptions m_options;
 
 	// Shared where the backend hands one object to several of its neighbours: the device context to
-	// all of them, the window to the device context and the renderer.
+	// all of them, the window to the device context and the renderer. In the order Init makes them,
+	// so each is freed before what it was made on: the UI, the renderer, the swapchain, the device
+	// and its surface, then the window.
 	std::shared_ptr<Window> m_pWindow;
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	std::shared_ptr<Swapchain> m_pSwapchain;
 	std::unique_ptr<Renderer> m_pRenderer;
-
-	// The renderer's count once Destroy has written its last screenshots and let it go.
-	std::size_t m_screenshotsFailed{0};
 	std::unique_ptr<ImGuiRenderer> m_pImGuiRenderer;
 };
 } // namespace

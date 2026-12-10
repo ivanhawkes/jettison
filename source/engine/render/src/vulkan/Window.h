@@ -21,7 +21,8 @@ class Window
 	// platform has no surface any NVIDIA driver can make (it would need VK_EXT_headless_surface).
 	void Init(bool offscreen);
 
-	void Destroy();
+	// The window, and GLFW with it: one window a process at a time.
+	~Window();
 
 	GLFWwindow *GetGLFWWindow() const
 	{

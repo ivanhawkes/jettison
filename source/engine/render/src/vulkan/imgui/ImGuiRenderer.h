@@ -44,9 +44,8 @@ class ImGuiRenderer
 	// against: the two have to agree, so one number is stated here and Theme.cpp says why 16 px.
 	static constexpr float kFontSize = 16.0f;
 
-	void ShutdownVulkanBackend();
-
-	void Destroy();
+	// Once no frame in flight draws the UI: its owner waits for the device first.
+	~ImGuiRenderer();
 
 	// The dev tools' mono face, the console's; null where the assets have none.
 	ImFont *MonoFace() const

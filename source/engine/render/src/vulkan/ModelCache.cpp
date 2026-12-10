@@ -191,28 +191,16 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 }
 
 
-void ModelCache::Destroy()
+ModelCache::~ModelCache()
 {
+	// The files' handles first: their release retires the models into the queue, the material cache
+	// and the streamer, which the members after them are, and which go before them.
 	m_files.clear();
-	for (auto &[key, shape] : m_shapes)
-	{
-		(void)key;
-		Retire(*shape.models);
-	}
-	m_shapes.clear();
-	for (Retired &retired : m_retired)
-		Free(retired);
-	m_retired.clear();
-	m_levelUse.clear();
-	m_waiting.clear();
 	if (m_loaderRegistered)
 		Core::Log(
 		    Core::Severity::Info, kRender, "Geometry: at most {:.1f} MiB of the budget's {:.1f} MiB",
 		    static_cast<double>(m_peakBytes) / static_cast<double>(Core::kMebibyte),
 		    static_cast<double>(m_budget) / static_cast<double>(Core::kMebibyte));
-	if (m_pStreamer)
-		m_pStreamer->Destroy();
-	m_pStreamer.reset();
 }
 
 
@@ -574,11 +562,7 @@ void ModelCache::Retire(ModelSet &models)
 
 void ModelCache::Free(Retired &retired)
 {
-	m_pDeviceContext->DestroyBuffer(retired.meshletBuffer);
 	if (m_pStreamer)
 		m_pStreamer->Free(retired.meshletSlots);
-	m_pDeviceContext->DestroyBuffer(retired.streamBuffer);
-	m_pDeviceContext->DestroyBuffer(retired.indexBuffer);
-	m_pDeviceContext->DestroyBuffer(retired.vertexBuffer);
 }
 } // namespace Jettison::Render

@@ -413,7 +413,7 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
-	void Destroy() override
+	void Finish() override
 	{
 	}
 

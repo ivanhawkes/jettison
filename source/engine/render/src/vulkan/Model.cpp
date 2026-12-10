@@ -318,10 +318,10 @@ void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 	    {streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 	     m_bufferName + "-streams", kStreamTableAlignment},
 	}};
-	const std::vector<Buffer> made = deviceContext.CreateDeviceBuffers(data);
-	m_vertexBuffer = made[0];
-	m_indexBuffer = made[1];
-	m_streamBuffer = made[2];
+	std::vector<Buffer> made = deviceContext.CreateDeviceBuffers(data);
+	m_vertexBuffer = std::move(made[0]);
+	m_indexBuffer = std::move(made[1]);
+	m_streamBuffer = std::move(made[2]);
 	m_vertexAddress = deviceContext.GetBufferAddress(m_vertexBuffer);
 	m_vertexCount = extent.vertices;
 	m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
@@ -339,20 +339,17 @@ void Model::LoadLevels(
 	    m_vertices.size() < m_levelExtents[levels - 1].vertices)
 		throw std::logic_error(
 		    std::format("model {} has no CPU copy of its coarsest {} levels", m_name, levels));
-	const Buffer vertex = std::exchange(m_vertexBuffer, {});
-	const Buffer index = std::exchange(m_indexBuffer, {});
-	const Buffer stream = std::exchange(m_streamBuffer, {});
+	Buffer vertex = std::exchange(m_vertexBuffer, {});
+	Buffer index = std::exchange(m_indexBuffer, {});
+	Buffer stream = std::exchange(m_streamBuffer, {});
 	const std::uint32_t loaded = m_levelsLoaded;
 	const auto restore = [&]
 	{
-		deviceContext.DestroyBuffer(m_vertexBuffer);
-		deviceContext.DestroyBuffer(m_indexBuffer);
-		deviceContext.DestroyBuffer(m_streamBuffer);
-		m_vertexBuffer = vertex;
-		m_indexBuffer = index;
-		m_streamBuffer = stream;
-		m_vertexAddress = deviceContext.GetBufferAddress(vertex);
-		m_streamAddress = deviceContext.GetBufferAddress(stream);
+		m_vertexBuffer = std::move(vertex);
+		m_indexBuffer = std::move(index);
+		m_streamBuffer = std::move(stream);
+		m_vertexAddress = deviceContext.GetBufferAddress(m_vertexBuffer);
+		m_streamAddress = deviceContext.GetBufferAddress(m_streamBuffer);
 		m_vertexCount = m_levelExtents[loaded - 1].vertices;
 		m_morphAddress = m_morph.targets != 0
 		                     ? m_streamAddress + MorphOffset(m_texCoordSets, m_colorSets, m_vertexCount)
@@ -368,9 +365,9 @@ void Model::LoadLevels(
 		restore();
 		throw;
 	}
-	vertexBuffer = vertex;
-	indexBuffer = index;
-	streamBuffer = stream;
+	vertexBuffer = std::move(vertex);
+	indexBuffer = std::move(index);
+	streamBuffer = std::move(stream);
 }
 
 
@@ -445,7 +442,7 @@ bool Model::PlaceMeshlets(DeviceContext &deviceContext, MeshletStreamer *pStream
 	}
 	catch (const std::exception &error)
 	{
-		deviceContext.DestroyBuffer(m_meshletBuffer);
+		m_meshletBuffer = {};
 
 		// No frame has drawn from its slots.
 		if (m_meshletStream != 0)

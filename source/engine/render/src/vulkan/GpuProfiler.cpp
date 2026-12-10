@@ -21,7 +21,15 @@ GpuProfiler::GpuProfiler(
 }
 
 
-GpuProfiler::~GpuProfiler() = default;
+GpuProfiler::~GpuProfiler()
+{
+#ifdef TRACY_ENABLE
+	if (m_pTracyContext != nullptr)
+	{
+		TracyVkDestroy(m_pTracyContext);
+	}
+#endif
+}
 
 
 void GpuProfiler::Init()
@@ -59,8 +67,10 @@ void GpuProfiler::Init()
 	poolInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
 	poolInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
 	poolInfo.queryCount = m_framesInFlight * 2 * static_cast<std::uint32_t>(m_passNames.size());
-	if (vkCreateQueryPool(device, &poolInfo, nullptr, &m_pool) != VK_SUCCESS)
+	VkQueryPool pool = VK_NULL_HANDLE;
+	if (vkCreateQueryPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the pass timestamp query pool");
+	m_pool = {device, pool};
 	m_pDeviceContext->SetDebugName(m_pool, "pass-timestamps");
 
 #ifdef TRACY_ENABLE
@@ -71,30 +81,16 @@ void GpuProfiler::Init()
 	commandInfo.commandPool = m_pDeviceContext->GetCommandPool();
 	commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 	commandInfo.commandBufferCount = 1;
-	VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-	if (vkAllocateCommandBuffers(device, &commandInfo, &commandBuffer) != VK_SUCCESS)
+	VkCommandBuffer allocated = VK_NULL_HANDLE;
+	if (vkAllocateCommandBuffers(device, &commandInfo, &allocated) != VK_SUCCESS)
 		throw std::runtime_error("failed to allocate Tracy's calibration command buffer");
+	const Owned<VkCommandBuffer> commandBuffer{{device, m_pDeviceContext->GetCommandPool()}, allocated};
 	TracyVkCtx context =
 	    TracyVkContext(physicalDevice, device, m_pDeviceContext->GetGraphicsQueue(), commandBuffer);
-	vkFreeCommandBuffers(device, m_pDeviceContext->GetCommandPool(), 1, &commandBuffer);
 	constexpr std::string_view kName{"graphics"};
 	TracyVkContextName(context, kName.data(), static_cast<std::uint16_t>(kName.size()));
 	m_pTracyContext = context;
 #endif
-}
-
-
-void GpuProfiler::Destroy()
-{
-#ifdef TRACY_ENABLE
-	if (m_pTracyContext != nullptr)
-	{
-		TracyVkDestroy(m_pTracyContext);
-	}
-#endif
-	m_pTracyContext = nullptr;
-	vkDestroyQueryPool(m_pDeviceContext->GetLogicalDevice(), m_pool, nullptr);
-	m_pool = VK_NULL_HANDLE;
 }
 
 

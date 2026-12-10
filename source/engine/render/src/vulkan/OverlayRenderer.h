@@ -11,6 +11,7 @@
 #include <jettison/render/Overlay.h>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
 
 namespace Jettison::Render
@@ -19,6 +20,9 @@ namespace Jettison::Render
 // tools: the overlay program, its vertices and indices copied into the frame slot's buffers, and a
 // device copy of each texture it names, made the first time a draw names it. A texture the overlay
 // no longer holds is released once the frames in flight that may read it are done.
+//
+// Destroyed once no frame in flight reads what it holds: its owner (Renderer) waits for the device
+// first.
 class OverlayRenderer
 {
   public:
@@ -36,9 +40,6 @@ class OverlayRenderer
 	// The layouts, the sampler, the white texture an untextured draw reads, and the pipeline: a
 	// missing program throws here, naming it.
 	void Init();
-
-	// The device has to be idle. Safe after an Init that threw part-way, and twice.
-	void Destroy();
 
 	// Once a frame, after the slot's fence and before its commands are recorded: textures the
 	// overlay gained are uploaded, ones it lost are retired, and the draws' vertices and indices are
@@ -58,8 +59,8 @@ class OverlayRenderer
 	struct DeviceTexture
 	{
 		Image image{};
-		VkImageView view{VK_NULL_HANDLE};
-		VkDescriptorSet set{VK_NULL_HANDLE};
+		Owned<VkImageView> view;
+		Owned<VkDescriptorSet> set;
 	};
 	struct Retired
 	{
@@ -81,8 +82,6 @@ class OverlayRenderer
 
 	DeviceTexture Upload(const OverlayTexture &texture, const std::string &name);
 
-	void Free(DeviceTexture &texture);
-
 	void EnsureCapacity(Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name);
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
@@ -92,10 +91,10 @@ class OverlayRenderer
 	bool m_encodesSrgb{false};
 	std::uint32_t m_framesInFlight{0};
 
-	VkDescriptorSetLayout m_setLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_layout{VK_NULL_HANDLE};
-	VkDescriptorPool m_pool{VK_NULL_HANDLE};
-	VkSampler m_sampler{VK_NULL_HANDLE};
+	Owned<VkDescriptorSetLayout> m_setLayout;
+	Owned<VkPipelineLayout> m_layout;
+	Owned<VkDescriptorPool> m_pool;
+	Owned<VkSampler> m_sampler;
 	PipelineRef m_pipeline;
 
 	// A draw under the clip mask, and the mask's draws: a Set or SetInverse writing its reference,

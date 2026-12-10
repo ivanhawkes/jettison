@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <exception>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "RenderLog.h"
@@ -41,14 +42,13 @@ PipelineRef PipelineCache::GetCompute(const std::string &program, VkPipelineLayo
 
 std::vector<std::string> PipelineCache::ReloadChanged()
 {
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	std::vector<VkPipeline> replaced;
+	std::vector<Owned<VkPipeline>> replaced;
 	std::vector<std::string> reloaded;
 	for (const auto &[program, path] : m_files.TakeChanged())
 	{
 		// Every pipeline of the program built before any is replaced, so one that fails leaves the
 		// program as it was rather than half new.
-		std::vector<std::pair<VkPipeline *, VkPipeline>> built;
+		std::vector<std::pair<Owned<VkPipeline> *, Owned<VkPipeline>>> built;
 		try
 		{
 			// The task stage is every meshlet program's.
@@ -62,18 +62,16 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 		}
 		catch (const std::exception &error)
 		{
-			for (const auto &[pSlot, pipeline] : built)
-				vkDestroyPipeline(device, pipeline, nullptr);
 			Core::Log(
 			    Core::Severity::Warning, kRender,
 			    "'{}' changed, and program '{}' did not build again ({}); it keeps its pipelines", path,
 			    program, error.what());
 			continue;
 		}
-		for (const auto &[pSlot, pipeline] : built)
+		for (auto &[pSlot, pipeline] : built)
 		{
-			replaced.push_back(*pSlot);
-			*pSlot = pipeline;
+			replaced.push_back(std::move(*pSlot));
+			*pSlot = std::move(pipeline);
 		}
 		reloaded.push_back(program);
 		Core::Log(
@@ -86,34 +84,22 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 	// edit, rare enough for a wait on the device rather than a queue of retired pipelines.
 	if (!replaced.empty())
 		check_vk_result(m_pDeviceContext->WaitIdle());
-	for (const VkPipeline pipeline : replaced)
-		vkDestroyPipeline(device, pipeline, nullptr);
+	replaced.clear();
 	return reloaded;
 }
 
 
-void PipelineCache::Destroy()
-{
-	for (const auto &[key, pipeline] : m_pipelines)
-		vkDestroyPipeline(m_pDeviceContext->GetLogicalDevice(), pipeline, nullptr);
-	for (const auto &[key, pipeline] : m_computePipelines)
-		vkDestroyPipeline(m_pDeviceContext->GetLogicalDevice(), pipeline, nullptr);
-	m_pipelines.clear();
-	m_computePipelines.clear();
-}
-
-
-VkShaderModule PipelineCache::LoadModule(const std::string &program, ShaderStage stage)
+Owned<VkShaderModule> PipelineCache::LoadModule(const std::string &program, ShaderStage stage)
 {
 	const auto code = m_files.Read(program, stage);
 	const std::string path = ProgramFilePath(program, stage);
-	const VkShaderModule module = m_pDeviceContext->CreateShaderModule(code, path);
+	Owned<VkShaderModule> module = m_pDeviceContext->CreateShaderModule(code, path);
 	m_pDeviceContext->SetDebugName(module, path);
 	return module;
 }
 
 
-VkPipeline PipelineCache::Create(const PipelineKey &key)
+Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 {
 	const RenderState &state = key.state;
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
@@ -123,27 +109,18 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	// stand where the vertex stage would.
 	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
 	const bool meshlets = state.vertices == VertexLayout::Meshlets;
-	std::vector<std::pair<VkShaderStageFlagBits, VkShaderModule>> modules;
+	std::vector<std::pair<VkShaderStageFlagBits, Owned<VkShaderModule>>> modules;
 	const auto load = [&](const std::string &program, ShaderStage stage, VkShaderStageFlagBits bit)
 	{ modules.emplace_back(bit, LoadModule(program, stage)); };
-	try
+	if (meshlets)
 	{
-		if (meshlets)
-		{
-			load(kMeshletTaskProgram, ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
-			load(key.program, ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
-		}
-		else
-			load(key.program, ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
-		if (!depthOnly || m_files.Has(key.program, ShaderStage::Fragment))
-			load(key.program, ShaderStage::Fragment, VK_SHADER_STAGE_FRAGMENT_BIT);
+		load(kMeshletTaskProgram, ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
+		load(key.program, ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
 	}
-	catch (...)
-	{
-		for (const auto &[stage, module] : modules)
-			vkDestroyShaderModule(device, module, nullptr);
-		throw;
-	}
+	else
+		load(key.program, ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
+	if (!depthOnly || m_files.Has(key.program, ShaderStage::Fragment))
+		load(key.program, ShaderStage::Fragment, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 	// A stage that declares no such constant ignores it.
 	const std::array<std::uint32_t, 2> constants{key.variants, key.depthLaid ? VK_TRUE : VK_FALSE};
@@ -349,21 +326,18 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	pipelineInfo.layout = key.layout;
 
 	VkPipeline pipeline = VK_NULL_HANDLE;
-	const VkResult result =
-	    vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
-	for (const auto &[stage, module] : modules)
-		vkDestroyShaderModule(device, module, nullptr);
-	if (result != VK_SUCCESS)
+	if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) !=
+	    VK_SUCCESS)
 		throw std::runtime_error("failed to create the pipeline for program '" + key.program + "'");
 	m_pDeviceContext->SetDebugName(pipeline, "pipeline-" + key.program);
-	return pipeline;
+	return {device, pipeline};
 }
 
 
-VkPipeline PipelineCache::CreateCompute(const std::string &program, VkPipelineLayout layout)
+Owned<VkPipeline> PipelineCache::CreateCompute(const std::string &program, VkPipelineLayout layout)
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	const VkShaderModule module = LoadModule(program, ShaderStage::Compute);
+	const Owned<VkShaderModule> module = LoadModule(program, ShaderStage::Compute);
 
 	VkComputePipelineCreateInfo pipelineInfo{};
 	pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -374,12 +348,10 @@ VkPipeline PipelineCache::CreateCompute(const std::string &program, VkPipelineLa
 	pipelineInfo.layout = layout;
 
 	VkPipeline pipeline = VK_NULL_HANDLE;
-	const VkResult result =
-	    vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
-	vkDestroyShaderModule(device, module, nullptr);
-	if (result != VK_SUCCESS)
+	if (vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) !=
+	    VK_SUCCESS)
 		throw std::runtime_error("failed to create the compute pipeline for program '" + program + "'");
 	m_pDeviceContext->SetDebugName(pipeline, "pipeline-" + program);
-	return pipeline;
+	return {device, pipeline};
 }
 } // namespace Jettison::Render

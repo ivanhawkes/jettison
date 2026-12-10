@@ -20,6 +20,7 @@
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Environment.h"
 #include "vulkan/GpuProfiler.h"
+#include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
 #include "vulkan/SceneDraws.h"
 #include "vulkan/Swapchain.h"
@@ -148,13 +149,15 @@ class Renderer : private GradeTables
 	static constexpr std::uint32_t kBloomLevelCount = kBloomLevels;
 	static constexpr std::uint32_t kFloodStepCount = kFloodSteps;
 
-	// The resource manager loads the models, materials and textures, and outlives the renderer;
-	// Destroy releases everything the renderer loaded through it.
+	// The resource manager loads the models, materials and textures, and outlives the renderer, which
+	// releases everything it loaded through it as it goes.
 	Renderer(
 	    std::shared_ptr<DeviceContext> pDeviceContext, std::shared_ptr<Window> pWindow,
 	    std::shared_ptr<Swapchain> pSwapchain, const Vfs::FileSystem &assets,
 	    Resource::ResourceManager &resources, Jobs::WorkerPool &workers);
 
+	// Waits for the device, every frame's fence and every present, before any member goes; then the
+	// members free themselves, the frames' and the targets' first and the pipelines last.
 	~Renderer() override;
 
 	Renderer(const Renderer &) = delete;
@@ -167,9 +170,9 @@ class Renderer : private GradeTables
 	// first draws, and one that is missing fails that material alone.
 	void Init();
 
-	// Releases everything Init made, and every model, material and texture handle. The device has to
-	// be idle. Safe on a renderer whose Init threw part-way, and twice.
-	void Destroy();
+	// Waits for the device, then writes the screenshots the last frames drew, so ScreenshotsFailed is
+	// final; frees nothing, and may be followed by more frames.
+	void Finish();
 
 	// Records and submits the scene as it stands: the presentation phase has already animated it
 	// and computed its world transforms (SceneUpdateSystem), so this frame only reads it. The
@@ -380,9 +383,9 @@ class Renderer : private GradeTables
   private:
 	struct FrameData
 	{
-		VkCommandBuffer commandBuffer{VK_NULL_HANDLE};
-		VkFence inFlight{VK_NULL_HANDLE};
-		VkSemaphore imageAvailable{VK_NULL_HANDLE};
+		Owned<VkCommandBuffer> commandBuffer;
+		Owned<VkFence> inFlight;
+		Owned<VkSemaphore> imageAvailable;
 		Buffer constants{};
 		Buffer joints{};
 
@@ -453,7 +456,7 @@ class Renderer : private GradeTables
 	struct Target
 	{
 		Image image{};
-		VkImageView view{VK_NULL_HANDLE};
+		Owned<VkImageView> view;
 	};
 
 	// The post passes, each with its own set of the images it reads (WritePostSets).
@@ -477,21 +480,21 @@ class Renderer : private GradeTables
 	{
 		VkExtent2D extent{0, 0};
 		Image hdrMsaa{};
-		VkImageView hdrMsaaView{VK_NULL_HANDLE};
+		Owned<VkImageView> hdrMsaaView;
 
 		// Multisampled depth and stencil: a view of both aspects to render with, and of the depth
 		// alone for ambient occlusion to read.
 		Image depth{};
-		VkImageView depthView{VK_NULL_HANDLE};
-		VkImageView depthSampleView{VK_NULL_HANDLE};
+		Owned<VkImageView> depthView;
+		Owned<VkImageView> depthSampleView;
 		Image hdr{};
-		VkImageView hdrView{VK_NULL_HANDLE};
+		Owned<VkImageView> hdrView;
 
 		// The resolved opaque surfaces with their mips, which the refractive draws read: made the first
 		// time a frame has one (EnsureOpaqueCopy), so a scene that never refracts does not hold it, and
-		// destroyed with the other targets.
+		// freed with the other targets.
 		Image opaqueCopy{};
-		VkImageView opaqueCopyView{VK_NULL_HANDLE};
+		Owned<VkImageView> opaqueCopyView;
 		std::uint32_t opaqueCopyLevels{0};
 
 		// The depth prepass's normals and object IDs, multisampled.
@@ -501,11 +504,11 @@ class Renderer : private GradeTables
 		// The depth and stencil resolved to sample zero as the opaque pass ends, for the post passes
 		// to test against, and a view of the stencil alone for them to read.
 		Image resolved{};
-		VkImageView resolvedView{VK_NULL_HANDLE};
-		VkImageView resolvedStencilView{VK_NULL_HANDLE};
+		Owned<VkImageView> resolvedView;
+		Owned<VkImageView> resolvedStencilView;
 
 		// Its depth alone, which depth of field reads.
-		VkImageView resolvedDepthView{VK_NULL_HANDLE};
+		Owned<VkImageView> resolvedDepthView;
 
 		// Ambient access, before and after its blur.
 		Target access;
@@ -520,24 +523,19 @@ class Renderer : private GradeTables
 		// The UI's clip mask, single-sampled at the swapchain's size: cleared as the output pass
 		// begins and never stored.
 		Image uiStencil{};
-		VkImageView uiStencilView{VK_NULL_HANDLE};
+		Owned<VkImageView> uiStencilView;
 	};
 
 	void CreateLayouts();
 
 	void CreatePassList();
 
+	// Made for the swapchain's size, after what was there is freed.
 	void CreateTargets();
-
-	void DestroyTargets();
 
 	void CreateClusterBuffers();
 
-	void DestroyClusterBuffers();
-
 	void CreateShadowMap();
-
-	void DestroyShadowMap();
 
 	void CreateFrames();
 
@@ -552,6 +550,7 @@ class Renderer : private GradeTables
 
 	void CreatePipelines();
 
+	// One a swapchain image, made again for its images, the old ones freed.
 	void CreateRenderFinishedSemaphores();
 
 	// The scene's sky, baked into the environment if it is not the one there already, or if the scene
@@ -571,8 +570,6 @@ class Renderer : private GradeTables
 	void ReplaceSequence(const ColourLut &lut, std::string_view name) override;
 
 	void WriteGradeSet();
-
-	void DestroyRenderFinishedSemaphores();
 
 	// False when the window was asked to close while minimized, the swapchain and targets left as
 	// they were for the frame loop to leave (Swapchain::Recreate).
@@ -790,7 +787,7 @@ class Renderer : private GradeTables
 	struct GradeTable
 	{
 		Image image;
-		VkImageView view{VK_NULL_HANDLE};
+		Owned<VkImageView> view;
 	};
 
 	// The output pass shows mix(grade of "from", grade of "to", the mix), each graded by its strength,
@@ -818,12 +815,12 @@ class Renderer : private GradeTables
 	// Set 0 of the scene and cluster programs (constants, skin palette, lights, material
 	// parameters, the environment, the cluster grid, the shadow map), set 1 of the scene programs
 	// (a material's textures), and set 0 of the output program (the resolved HDR target).
-	VkDescriptorSetLayout m_frameSetLayout{VK_NULL_HANDLE};
-	VkDescriptorSetLayout m_textureSetLayout{VK_NULL_HANDLE};
+	Owned<VkDescriptorSetLayout> m_frameSetLayout;
+	Owned<VkDescriptorSetLayout> m_textureSetLayout;
 
 	// Set 1 of the post programs: the images a post pass reads, by binding.
-	VkDescriptorSetLayout m_postSetLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_meshLayout{VK_NULL_HANDLE};
+	Owned<VkDescriptorSetLayout> m_postSetLayout;
+	Owned<VkPipelineLayout> m_meshLayout;
 
 	// The stages a scene program's push constants reach, one range for both paths, so a meshlet
 	// pipeline and an indexed one take the sets bound with either: the vertex and fragment stages,
@@ -832,24 +829,26 @@ class Renderer : private GradeTables
 	bool m_meshlets{false};
 
 	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
-	VkPipelineLayout m_postLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_lineLayout{VK_NULL_HANDLE};
-	VkPipelineLayout m_clusterLayout{VK_NULL_HANDLE};
+	Owned<VkPipelineLayout> m_postLayout;
+	Owned<VkPipelineLayout> m_lineLayout;
+	Owned<VkPipelineLayout> m_clusterLayout;
 
 	// The particles' step: the frame set, and the emitter's index as a push constant.
-	VkPipelineLayout m_particleLayout{VK_NULL_HANDLE};
+	Owned<VkPipelineLayout> m_particleLayout;
 
 	// The deform pass: the frame set, and a draw's vertices and ranges as push constants.
-	VkPipelineLayout m_deformLayout{VK_NULL_HANDLE};
-	VkDescriptorPool m_descriptorPool{VK_NULL_HANDLE};
+	Owned<VkPipelineLayout> m_deformLayout;
+
+	// The frame sets and the post sets are freed with it.
+	Owned<VkDescriptorPool> m_descriptorPool;
 	std::array<VkDescriptorSet, kPostSetCount> m_postSets{};
 
 	// Texel for texel, and filtered (the bloom chain).
-	VkSampler m_outputSampler{VK_NULL_HANDLE};
-	VkSampler m_linearSampler{VK_NULL_HANDLE};
+	Owned<VkSampler> m_outputSampler;
+	Owned<VkSampler> m_linearSampler;
 
 	// Filtered between levels too, and with every level: the opaque copy.
-	VkSampler m_opaqueCopySampler{VK_NULL_HANDLE};
+	Owned<VkSampler> m_opaqueCopySampler;
 	PipelineRef m_outputPipeline;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
@@ -882,10 +881,10 @@ class Renderer : private GradeTables
 	// flight; its size does not depend on the window's.
 	VkFormat m_shadowFormat{VK_FORMAT_UNDEFINED};
 	Image m_shadowMap{};
-	VkImageView m_shadowArrayView{VK_NULL_HANDLE};
-	std::array<VkImageView, kShadowMaps> m_shadowLayerViews{};
-	VkSampler m_shadowSampler{VK_NULL_HANDLE};
-	VkSampler m_shadowDepthSampler{VK_NULL_HANDLE};
+	Owned<VkImageView> m_shadowArrayView;
+	std::array<Owned<VkImageView>, kShadowMaps> m_shadowLayerViews{};
+	Owned<VkSampler> m_shadowSampler;
+	Owned<VkSampler> m_shadowDepthSampler;
 	ShadowSettings m_shadowSettings{.distance = kDefaultShadowDistance, .resolution = kShadowMapSize};
 
 	// Whether this frame's cascades have anything to draw: a scene with no sun clears them only.
@@ -1178,7 +1177,7 @@ class Renderer : private GradeTables
 
 	// Per swapchain image: the semaphore its present waits on, and the fence of the frame that last
 	// rendered into it.
-	std::vector<VkSemaphore> m_renderFinished;
+	std::vector<Owned<VkSemaphore>> m_renderFinished;
 	std::vector<VkFence> m_imagesInFlight;
 
 	// The generation of the scene the last frame drew (Scene::Scene::Generation): a change says its

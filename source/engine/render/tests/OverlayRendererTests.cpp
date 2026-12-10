@@ -4,7 +4,7 @@
 
 #include <array>
 #include <cstdint>
-#include <functional>
+#include <utility>
 #include <vector>
 
 #include <jettison/render/Overlay.h>
@@ -20,29 +20,6 @@ namespace
 {
 constexpr VkExtent2D kExtent{4, 4};
 constexpr VkFormat kColorFormat = VK_FORMAT_R8G8B8A8_UNORM;
-
-
-// Runs its work as it goes out of scope, so a failed REQUIRE leaves nothing live on the device, which
-// its teardown would report.
-class Cleanup
-{
-  public:
-	explicit Cleanup(std::function<void()> work) : m_work{std::move(work)}
-	{
-	}
-
-	~Cleanup()
-	{
-		m_work();
-	}
-
-	Cleanup(const Cleanup &) = delete;
-
-	Cleanup &operator=(const Cleanup &) = delete;
-
-  private:
-	std::function<void()> m_work;
-};
 
 
 void Transition(
@@ -95,9 +72,9 @@ TEST_CASE(
 	    kExtent.width, kExtent.height, 1, VK_SAMPLE_COUNT_1_BIT, stencilFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
 	    "overlay-test-stencil");
-	const VkImageView colorView =
+	const Owned<VkImageView> colorView =
 	    context.CreateImageView(color.handle, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-	const VkImageView stencilView = context.CreateImageView(
+	const Owned<VkImageView> stencilView = context.CreateImageView(
 	    stencil.handle, stencilFormat,
 	    stencilFormat == VK_FORMAT_S8_UINT ? VK_IMAGE_ASPECT_STENCIL_BIT
 	                                       : VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT,
@@ -105,17 +82,6 @@ TEST_CASE(
 	Buffer readback = context.CreateBuffer(
 	    VkDeviceSize{kExtent.width} * kExtent.height, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    MemoryUse::Readback, "overlay-test-readback");
-	const Cleanup cleanup{[&]
-	                      {
-		                      context.WaitIdle();
-		                      renderer.Destroy();
-		                      pipelines.Destroy();
-		                      vkDestroyImageView(context.GetLogicalDevice(), stencilView, nullptr);
-		                      vkDestroyImageView(context.GetLogicalDevice(), colorView, nullptr);
-		                      context.DestroyImage(stencil);
-		                      context.DestroyImage(color);
-		                      context.DestroyBuffer(readback);
-	                      }};
 	renderer.Init();
 
 	// One empty mask clear on a fresh slot, over a stencil cleared to initial as the rendering begins;
@@ -127,7 +93,7 @@ TEST_CASE(
 		REQUIRE(overlay.Draws().size() == 1);
 		REQUIRE_NOTHROW(renderer.Prepare(slot, overlay));
 
-		const VkCommandBuffer commands = context.BeginSingleTimeCommands();
+		Owned<VkCommandBuffer> commands = context.BeginSingleTimeCommands();
 		Transition(
 		    commands, color.handle, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
 		    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
@@ -177,7 +143,7 @@ TEST_CASE(
 		copy.imageExtent = {kExtent.width, kExtent.height, 1};
 		vkCmdCopyImageToBuffer(
 		    commands, stencil.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.handle, 1, &copy);
-		context.EndSingleTimeCommands(commands);
+		context.EndSingleTimeCommands(std::move(commands));
 
 		std::vector<std::uint8_t> values(std::size_t{kExtent.width} * kExtent.height);
 		context.ReadBuffer(readback, values.data(), values.size());

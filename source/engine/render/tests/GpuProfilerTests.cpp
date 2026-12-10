@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "DeviceFixture.h"
@@ -26,11 +27,11 @@ TEST_CASE("GPU profiler: a reset's means take no frame recorded before it")
 	profiler.Init();
 	const auto record = [&](std::uint32_t slot)
 	{
-		const VkCommandBuffer commandBuffer = device.context->BeginSingleTimeCommands();
+		Owned<VkCommandBuffer> commandBuffer = device.context->BeginSingleTimeCommands();
 		profiler.BeginFrame(commandBuffer, slot);
 		profiler.BeginPass(commandBuffer, slot, 0);
 		profiler.EndPass(commandBuffer, slot, 0);
-		device.context->EndSingleTimeCommands(commandBuffer);
+		device.context->EndSingleTimeCommands(std::move(commandBuffer));
 	};
 
 	// Both slots recorded in the warm-up and read after the reset count for nothing.
@@ -45,5 +46,4 @@ TEST_CASE("GPU profiler: a reset's means take no frame recorded before it")
 	record(0);
 	profiler.Collect(0);
 	CHECK(profiler.MeasuredFrames() == 1);
-	profiler.Destroy();
 }

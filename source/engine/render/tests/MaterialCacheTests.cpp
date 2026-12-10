@@ -266,8 +266,6 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 	manager.CheckForChanges();
 	REQUIRE(settle());
 
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -382,8 +380,6 @@ TEST_CASE("MaterialCache: a texture loads its coarsest levels, and its finer one
 	CHECK(materials.TextureBytes() == loaded - coarsest + whole.bytes.size());
 
 	manager.Release(handle);
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -526,8 +522,6 @@ TEST_CASE(
 
 	for (const auto &texture : textures)
 		manager.Release(texture);
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -663,8 +657,6 @@ TEST_CASE("MaterialCache: a texture grows into the room another's coarser read m
 
 	for (const auto &texture : textures)
 		manager.Release(texture);
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -803,8 +795,6 @@ TEST_CASE("MaterialCache: finer levels read as another texture loads are let go 
 	manager.Release(late);
 	for (const auto &texture : textures)
 		manager.Release(texture);
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -950,8 +940,6 @@ TEST_CASE("MaterialCache: a masked material is mesh's, and wants its levels for 
 	};
 	CHECK(first("textures/masked.ktx2") == 0);
 	CHECK(first("textures/masked-normal.ktx2") == kCoarsest);
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -1050,8 +1038,6 @@ TEST_CASE(
 	        variant);
 	REQUIRE(reload() == 1);
 	CHECK_FALSE(paired());
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -1119,8 +1105,6 @@ TEST_CASE("MaterialCache: a program's descriptor is read again, and its material
 	CHECK(reload(kProgram) == 1);
 	CHECK(drawn());
 
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 	std::filesystem::remove_all(root);
 }
 
@@ -1204,9 +1188,6 @@ TEST_CASE("MaterialCache: a material whose program could not be made resolves on
 	WriteText(shaders / "second.program.yaml", kProgram);
 	CHECK(reload() > 0);
 	CHECK(drawn(second));
-
-	CHECK_NOTHROW(materials.Destroy());
-	pipelines.Destroy();
 }
 
 
@@ -1299,9 +1280,6 @@ TEST_CASE("ModelCache: models binding a library material are drawn once its text
 			CHECK(waited);
 			CHECK(ready);
 		}
-		cache.Destroy();
-		materials.Destroy();
-		pipelines.Destroy();
 	}
 	std::filesystem::remove_all(root);
 }
@@ -1362,8 +1340,4 @@ TEST_CASE("MaterialCache: a model whose embedded base colour is refused loads, a
 	std::vector<glm::vec4> parameters;
 	materials.BeginFrame(1, parameters);
 	CHECK_NOTHROW(materials.EnsureModel(*pSet->meshes.front(), 0.0, parameters, 0.0));
-
-	cache.Destroy();
-	materials.Destroy();
-	pipelines.Destroy();
 }

@@ -64,8 +64,10 @@ void OverlayRenderer::Init()
 	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 	setInfo.bindingCount = 1;
 	setInfo.pBindings = &binding;
-	if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &m_setLayout) != VK_SUCCESS)
+	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+	if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &setLayout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the overlay's set layout");
+	m_setLayout = {device, setLayout};
 	m_pDeviceContext->SetDebugName(m_setLayout, "overlay-set-layout");
 
 	const VkPushConstantRange range{
@@ -73,11 +75,13 @@ void OverlayRenderer::Init()
 	VkPipelineLayoutCreateInfo layoutInfo{};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	layoutInfo.setLayoutCount = 1;
-	layoutInfo.pSetLayouts = &m_setLayout;
+	layoutInfo.pSetLayouts = m_setLayout.Address();
 	layoutInfo.pushConstantRangeCount = 1;
 	layoutInfo.pPushConstantRanges = &range;
-	if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &m_layout) != VK_SUCCESS)
+	VkPipelineLayout layout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the overlay's pipeline layout");
+	m_layout = {device, layout};
 	m_pDeviceContext->SetDebugName(m_layout, "overlay-pipeline-layout");
 
 	// One set a texture, freed with it.
@@ -88,8 +92,10 @@ void OverlayRenderer::Init()
 	poolInfo.maxSets = kMaxTextures;
 	poolInfo.poolSizeCount = 1;
 	poolInfo.pPoolSizes = &poolSize;
-	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &m_pool) != VK_SUCCESS)
+	VkDescriptorPool pool = VK_NULL_HANDLE;
+	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the overlay's descriptor pool");
+	m_pool = {device, pool};
 	m_pDeviceContext->SetDebugName(m_pool, "overlay-descriptor-pool");
 
 	// Linear, so a texture drawn at a fractional offset or scaled by a transform is filtered as a
@@ -103,8 +109,10 @@ void OverlayRenderer::Init()
 	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 	samplerInfo.maxLod = 0.0f;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &m_sampler) != VK_SUCCESS)
+	VkSampler sampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the overlay's sampler");
+	m_sampler = {device, sampler};
 	m_pDeviceContext->SetDebugName(m_sampler, "overlay-sampler");
 
 	m_white = Upload({1, 1, std::vector<std::byte>(4, std::byte{255})}, "overlay-white");
@@ -141,54 +149,11 @@ void OverlayRenderer::Init()
 }
 
 
-void OverlayRenderer::Destroy()
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	for (Slot &slot : m_slots)
-	{
-		m_pDeviceContext->DestroyBuffer(slot.vertices);
-		m_pDeviceContext->DestroyBuffer(slot.indices);
-	}
-	m_slots.clear();
-	for (auto &[id, texture] : m_textures)
-		Free(texture);
-	m_textures.clear();
-	for (Retired &retired : m_retired)
-		Free(retired.texture);
-	m_retired.clear();
-	Free(m_white);
-
-	// The pipelines are the cache's.
-	m_pipeline = VK_NULL_HANDLE;
-	m_clippedPipeline = VK_NULL_HANDLE;
-	m_maskSetPipeline = VK_NULL_HANDLE;
-	m_maskIntersectPipeline = VK_NULL_HANDLE;
-	if (device == VK_NULL_HANDLE)
-		return;
-	vkDestroySampler(device, m_sampler, nullptr);
-	vkDestroyDescriptorPool(device, m_pool, nullptr);
-	vkDestroyPipelineLayout(device, m_layout, nullptr);
-	vkDestroyDescriptorSetLayout(device, m_setLayout, nullptr);
-	m_sampler = VK_NULL_HANDLE;
-	m_pool = VK_NULL_HANDLE;
-	m_layout = VK_NULL_HANDLE;
-	m_setLayout = VK_NULL_HANDLE;
-}
-
-
 void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay)
 {
 	// The slot's fence has been waited on: a texture retired that many frames ago is read by
 	// nothing in flight.
-	std::erase_if(
-	    m_retired,
-	    [this](Retired &retired)
-	    {
-		    if (retired.frames-- > 0)
-			    return false;
-		    Free(retired.texture);
-		    return true;
-	    });
+	std::erase_if(m_retired, [](Retired &retired) { return retired.frames-- == 0; });
 	for (auto it = m_textures.begin(); it != m_textures.end();)
 	{
 		if (overlay.FindTexture(it->first) != nullptr)
@@ -196,7 +161,7 @@ void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay)
 			++it;
 			continue;
 		}
-		m_retired.push_back({it->second, m_framesInFlight});
+		m_retired.push_back({std::move(it->second), m_framesInFlight});
 		it = m_textures.erase(it);
 	}
 
@@ -336,15 +301,14 @@ OverlayRenderer::DeviceTexture OverlayRenderer::Upload(
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	allocInfo.descriptorPool = m_pool;
 	allocInfo.descriptorSetCount = 1;
-	allocInfo.pSetLayouts = &m_setLayout;
-	if (vkAllocateDescriptorSets(m_pDeviceContext->GetLogicalDevice(), &allocInfo, &uploaded.set) !=
-	    VK_SUCCESS)
-	{
-		Free(uploaded);
+	allocInfo.pSetLayouts = m_setLayout.Address();
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	VkDescriptorSet set = VK_NULL_HANDLE;
+	if (vkAllocateDescriptorSets(device, &allocInfo, &set) != VK_SUCCESS)
 		throw std::runtime_error(
 		    std::format(
 		        "the overlay holds more than {} textures; '{}' was not added", kMaxTextures, name));
-	}
+	uploaded.set = {{device, m_pool}, set};
 	m_pDeviceContext->SetDebugName(uploaded.set, name + "-set");
 	const VkDescriptorImageInfo imageInfo{
 	    m_sampler, uploaded.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -356,18 +320,6 @@ OverlayRenderer::DeviceTexture OverlayRenderer::Upload(
 	write.pImageInfo = &imageInfo;
 	vkUpdateDescriptorSets(m_pDeviceContext->GetLogicalDevice(), 1, &write, 0, nullptr);
 	return uploaded;
-}
-
-
-void OverlayRenderer::Free(DeviceTexture &texture)
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	if (texture.set != VK_NULL_HANDLE)
-		vkFreeDescriptorSets(device, m_pool, 1, &texture.set);
-	if (texture.view != VK_NULL_HANDLE)
-		vkDestroyImageView(device, texture.view, nullptr);
-	m_pDeviceContext->DestroyImage(texture.image);
-	texture = {};
 }
 
 
@@ -383,7 +335,7 @@ void OverlayRenderer::EnsureCapacity(
 	VkDeviceSize size = std::max<VkDeviceSize>(buffer.size, 4096);
 	while (size < bytes)
 		size *= 2;
-	m_pDeviceContext->DestroyBuffer(buffer);
+	buffer = {};
 	buffer = m_pDeviceContext->CreateBuffer(
 	    size, usage, MemoryUse::Upload, std::string{name} + "-" + std::to_string(size));
 }

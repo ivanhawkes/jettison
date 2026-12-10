@@ -20,8 +20,8 @@ inline constexpr const char *kRequireDevice = "JETTISON_REQUIRE_DEVICE";
 // (ci.sh's lavapipe) sets kRequireDevice, and a device that cannot be made then throws its reason
 // instead, so a device that fails to start does not pass the GPU tests with nothing checked.
 //
-// The device is checked for a leak as it is destroyed (DeviceContext::DestroyAllocator reports every
-// allocation still live), so a test frees what it makes.
+// The device is checked for a leak as it is destroyed (its allocator reports every allocation still
+// live as it goes), so a test frees what it makes, declaring it after the device.
 struct TestDevice
 {
 	// The devices asked for by name in turn, "" for the one device choice gives: lavapipe by
@@ -40,5 +40,5 @@ struct TestDevice
 };
 
 // Frees the buffers a model's Upload made, as the model cache does once no frame reads them.
-void ReleaseModel(DeviceContext &context, Model &model);
+void ReleaseModel(Model &model);
 } // namespace Jettison::Render

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
 #include <jettison/geometry/Material.h>
 #include <jettison/render/Texture.h>
@@ -83,7 +84,7 @@ struct TextureStream
 	float lodClamp{0.0f};
 	double fadeBegan{std::numeric_limits<double>::quiet_NaN()};
 	Image image{};
-	VkImageView view{VK_NULL_HANDLE};
+	Owned<VkImageView> view;
 	std::uint32_t texture{kNoTexture};
 };
 
@@ -97,7 +98,7 @@ struct TextureResource
 {
 	TextureData data;
 	Image image{};
-	VkImageView view{VK_NULL_HANDLE};
+	Owned<VkImageView> view;
 	std::uint32_t texture{kNoTexture};
 	std::shared_ptr<TextureStream> pStream;
 
@@ -205,9 +206,10 @@ class MaterialCache
 		return m_textureSet;
 	}
 
-	// Releases every handle and frees everything, queued or not: the device has to be idle. The
-	// resource manager outlives this, and its loaders must not run after it.
-	void Destroy();
+	// Releases every handle and frees everything, queued or not, once no frame in flight reads any of
+	// it: its owner (Renderer) waits for the device first. The resource manager outlives this, and
+	// its loaders must not run after it.
+	~MaterialCache();
 
 	// The frame's start, after its slot's fence: what was retired kFramesInFlight frames before is
 	// no longer read by any submission, and is freed. Places the streamed textures' levels read since
@@ -331,7 +333,7 @@ class MaterialCache
 	struct ModelMaterial
 	{
 		Image image{};
-		VkImageView view{VK_NULL_HANDLE};
+		Owned<VkImageView> view;
 		std::uint32_t texture{kNoTexture};
 
 		// What it binds this frame: the default program's, or its library material's.
@@ -398,12 +400,13 @@ class MaterialCache
 		std::map<SetRoles, BoundMaterial> bound;
 	};
 
-	// What waits for the frames in flight to be done with it.
+	// What waits for the frames in flight to be done with it: drawn last by frame, so freed by the
+	// BeginFrame whose slot's fence says frame is done.
 	struct Retired
 	{
 		std::uint64_t frame{0};
 		Image image{};
-		VkImageView view{VK_NULL_HANDLE};
+		Owned<VkImageView> view;
 		std::uint32_t texture{kNoTexture};
 	};
 
@@ -446,7 +449,7 @@ class MaterialCache
 	// Uploads the texture and gives it an element of the table, which this writes. Throws, having
 	// freed what it made, when either fails: the table is full when every element is held.
 	std::uint32_t Upload(
-	    const TextureData &data, const std::string &name, Image &image, VkImageView &view);
+	    const TextureData &data, const std::string &name, Image &image, Owned<VkImageView> &view);
 
 	// A material's block: its slots' elements, the sets it reads, then its parameters at a
 	// presentation time.
@@ -477,10 +480,8 @@ class MaterialCache
 
 	void Retire(Retired retired);
 
+	// The retired texture's element given back to the table; its image and view go with it.
 	void Free(Retired &retired);
-
-	// Frees every model's own material at once; the device has to be idle.
-	void ForgetAll();
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	Resource::ResourceManager &m_resources;
@@ -495,7 +496,7 @@ class MaterialCache
 	const std::uint32_t m_framesInFlight;
 	TranscodeTarget m_transcodeTarget{TranscodeTarget::Rgba8};
 
-	VkDescriptorPool m_texturePool{VK_NULL_HANDLE};
+	Owned<VkDescriptorPool> m_texturePool;
 	VkDescriptorSet m_textureSet{VK_NULL_HANDLE};
 
 	// The elements given back, reused before the table grows; and the first never yet given.
@@ -508,11 +509,11 @@ class MaterialCache
 	RenderState m_refractiveState;
 	RenderState m_prepassState;
 	RenderState m_shadowState;
-	VkSampler m_sampler{VK_NULL_HANDLE};
+	Owned<VkSampler> m_sampler;
 
 	// The empty-slot textures, by TextureFallback, which is also their element of the table.
 	std::array<Image, 3> m_fallbackImages{};
-	std::array<VkImageView, 3> m_fallbackViews{};
+	std::array<Owned<VkImageView>, 3> m_fallbackViews{};
 
 	// A program's descriptor read again moves it, so a named material built against the one before
 	// resolves again.
@@ -526,7 +527,7 @@ class MaterialCache
 	bool m_loadersRegistered{false};
 
 	// What each element of the table holds on the device, and all of them together; and the most they
-	// came to, which Destroy logs.
+	// came to, which the destructor logs.
 	std::vector<std::uint64_t> m_elementBytes;
 	std::uint64_t m_textureBytes{0};
 	std::uint64_t m_mostTextureBytes{0};
