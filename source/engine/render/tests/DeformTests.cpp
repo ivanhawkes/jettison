@@ -159,7 +159,14 @@ GpuDeformedVertex Reference(
 	}
 	GpuDeformedVertex expected;
 	expected.position = glm::vec3{skin * glm::dvec4{glm::dvec3{vertex.pos}, 1.0}};
-	expected.normal = glm::vec3{glm::dmat3{skin} * glm::dvec3{vertex.normal}};
+	// The normal follows the faces it is normal to: by the linear part's inverse transpose, scaled by
+	// the size of its determinant, as the pass leaves the length to the vertex stages.
+	const glm::dmat3 linear{skin};
+	const double determinant = glm::determinant(linear);
+	expected.normal = glm::vec3{
+	    determinant != 0.0
+	        ? std::abs(determinant) * (glm::transpose(glm::inverse(linear)) * glm::dvec3{vertex.normal})
+	        : linear * glm::dvec3{vertex.normal}};
 	expected.tangent = {
 	    glm::vec3{glm::dmat3{skin} * glm::dvec3{glm::vec3{vertex.tangent}}}, vertex.tangent.w};
 	return expected;
@@ -693,5 +700,60 @@ TEST_CASE("Deform: a morphed draw's bounds hold its vertices at any weight, belo
 		}
 		CHECK(furthest <= radius);
 		CHECK(rest.size() >= positions.size());
+	}
+}
+
+
+TEST_CASE("Deform: a joint that stretches a face keeps its normal square to the posed face")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+
+	// An oblique triangle wholly on one joint, which doubles X: its tangent along an edge, its normal
+	// the face's.
+	const std::array<glm::vec3, 3> corners{{{0, 0, 0}, {1, 1, 0}, {0, 0, 1}}};
+	std::vector<Vertex> source(corners.size());
+	for (std::size_t corner = 0; corner < corners.size(); ++corner)
+	{
+		source[corner].pos = corners[corner];
+		source[corner].normal = glm::normalize(glm::vec3{1, -1, 0});
+		source[corner].tangent = {glm::normalize(glm::vec3{1, 1, 0}), 1.0f};
+		source[corner].weights = {1, 0, 0, 0};
+	}
+	std::vector<Model::MeshLevel> levels(1);
+	levels[0].vertices = source;
+	levels[0].texCoords.resize(source.size());
+	levels[0].indices = {0, 1, 2};
+	const std::unique_ptr<Model> model =
+	    Model::FromMeshes(std::move(levels), {1.0f, 1.0f, 1.0f}, "stretched");
+	model->m_skinJoints = 1;
+	model->Upload(*device.context, "deform-stretched");
+	const Cleanup cleanup{[&] { ReleaseModel(*device.context, *model); }};
+	Animation::MeshPose pose;
+	pose.jointMatrices = {glm::scale(glm::mat4{1.0f}, {2.0f, 1.0f, 1.0f})};
+	std::vector<SceneDrawCommand> draws(1);
+	draws[0].model = model.get();
+	draws[0].pose = &pose;
+	std::vector<DeformRange> ranges;
+	std::vector<glm::mat4> palette{glm::mat4{1.0f}};
+	std::vector<std::uint32_t> lods(draws.size(), 0);
+	const std::uint32_t vertices = PlanDeforms(draws, lods, kMaxDeformedVertices, ranges, palette);
+	REQUIRE(vertices == 3);
+	const std::vector<GpuDeformedVertex> written = RunDeform(device, ranges, palette, vertices);
+
+	// The posed face's normal, from its posed edges.
+	const glm::vec3 face = glm::normalize(
+	    glm::cross(
+	        written[ranges[0].firstVertex + 1].position - written[ranges[0].firstVertex].position,
+	        written[ranges[0].firstVertex + 2].position - written[ranges[0].firstVertex].position));
+	for (std::uint32_t vertex = 0; vertex < vertices; ++vertex)
+	{
+		const GpuDeformedVertex &got = written[ranges[0].firstVertex + vertex];
+		CHECK(glm::dot(glm::normalize(got.normal), face) == doctest::Approx(1.0f).epsilon(1e-5));
+		CHECK(glm::dot(got.normal, glm::vec3{got.tangent}) == doctest::Approx(0.0f).epsilon(1e-5));
 	}
 }

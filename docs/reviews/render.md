@@ -122,6 +122,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 6. [bug] [medium] Skinning tilts normals incorrectly when a joint stretches a surface
 
+**Fixed 2026-12-10.**
+
 - **Where:** `assets/shaders/deform.comp:216` (skinning in `main`) and
   `source/engine/render/tests/DeformTests.cpp:147` (`Reference`).
 - **Now:** Skinning transforms the normal with the same linear matrix as the positions and tangent.

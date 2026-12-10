@@ -1224,7 +1224,7 @@ cascades, the depth prepass and the opaque pass read one pose, and ray tracing's
   (`Render::GpuDeformedVertex`, `Render::PlanDeforms`): the vertices of the level it is drawn at,
   which, its model's levels laid out coarsest first ([the geometry budget](#the-geometry-budget)),
   are the first of its model's and every coarser level's too (`Model::DrawnVertices`), as a
-  position, a normal and a tangent in the model's space (the tangent's xyz posed as the normal is, its w the vertex's), ten floats a vertex, at the model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
+  position, a normal and a tangent in the model's space (the normal by the blended skin's inverse transpose, so it stays square to a face a joint stretches, the linear part itself for a collapsed one; the tangent's xyz by the linear part, as a direction, its w the vertex's), ten floats a vertex, at the model's own vertex indices. The draw's instance says where its share starts (`GpuInstance::skin`),
   and `mesh.vert` reads the position, normal and tangent there in place of the vertex's, through the model's
   indices and stream table as they are; a triplanar program still projects the rest pose. One
   dispatch a draw, 64 vertices a workgroup.
