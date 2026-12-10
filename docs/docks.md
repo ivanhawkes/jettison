@@ -219,9 +219,10 @@ without stopping:
    (`Ai::ArriveAlong`): along it, as fast as it can still stop at the berth; across it, drawn back
    onto the line, and no faster along than it comes back onto it, so it is on the line before the
    end. Turned to the berth's heading about all three axes, and kept clear of the platform by its
-   shape (`Ai::Destination::byShape`), not its sphere. It slows to stop a quarter of a metre above
-   its resting height (`kHover`), since Jolt's contacts begin a little before two bodies meet. The
-   clamp takes it from there.
+   shape (`Ai::Destination::byShape`), not its sphere, and pushed apart from no other vehicle, only
+   braked for it, so one landing on the next berth does not push it off its line. It slows to stop
+   a quarter of a metre above its resting height (`kHover`), since Jolt's contacts begin a little
+   before two bodies meet. The clamp takes it from there.
 
 The course is in the berth's axes (`waypointsOnEntity`), so it turns with the platform. Flown in
 from all round Highport, 2 and 4 km out, still or going across at 150 m/s, every vehicle lands,

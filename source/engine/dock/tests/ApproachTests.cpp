@@ -536,6 +536,52 @@ TEST_CASE("Docks: two ships flown in together land on the next pads, each down i
 }
 
 
+TEST_CASE("Docks: two ships flown in together onto pads side by side settle on them, touching nothing")
+{
+	// Two skiff pads 20 m apart along a pier, as a dry dock's row of small pads has them, and two
+	// skiffs flown down onto them together, or the second 40 m behind, so that it comes down beside
+	// the first as that one settles. Before, each was pushed off its line by the other, nearer than
+	// its separation, into the deck: together, neither landed before its pad lapsed; 40 m behind,
+	// they struck the deck at 6 m/s.
+	for (const double behind : {0.0, 40.0})
+	{
+		Fixture fixture{false};
+		for (const auto &[name, berthClass] : DockTests::SampleClasses())
+			fixture.docks.DefineBerthClass(name, berthClass);
+		fixture.docks.DefineVehicle("skiff", {"Skiff", 9.8f, 6.4f, 1.8f, "skiff", {}});
+		Dock::PlatformLayout pier;
+		pier.displayName = "Pier";
+		pier.piers = {{{0.0, 0.0, 0.0}, {100.0, 20.0, 560.0}}};
+		pier.berths = {
+		    {"skiff", {0.0, 10.0, 190.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}},
+		    {"skiff", {0.0, 10.0, 210.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}},
+		};
+		fixture.docks.DefineLayout("pier", pier);
+		const entt::entity platform =
+		    fixture.docks.MakePlatform(fixture.world, DockTests::kHarbour, DockTests::kFerry, "pier");
+		entt::registry &registry = fixture.world.Registry();
+		const glm::dquat axes = registry.get<Sim::Transform>(platform).orientation;
+		const entt::entity first =
+		    fixture.Vehicle(platform, "skiff", axes * glm::dvec3{30.0, 1500.0, 190.0});
+		const entt::entity second =
+		    fixture.Vehicle(platform, "skiff", axes * glm::dvec3{30.0, 1500.0 + behind, 230.0});
+		fixture.world.Commands().Push(Dock::RequestBerth{{}, first, platform, true});
+		fixture.world.Commands().Push(Dock::RequestBerth{{}, second, platform, true});
+		const auto docked = [&](entt::entity vehicle)
+		{
+			const auto *docking = registry.try_get<Dock::Docking>(vehicle);
+			return docking && docking->stage == Dock::Stage::Docked;
+		};
+		for (int step = 0; step < 60 * 120 && !(docked(first) && docked(second)); ++step)
+			fixture.Step();
+		CHECK(docked(first));
+		CHECK(docked(second));
+		CHECK(fixture.Events<Dock::BerthLapsed>().empty());
+		CHECK(fixture.collisions.empty());
+	}
+}
+
+
 // The way in measured from all round Highport, 2 and 4 km out, still or going across at 150 m/s: the
 // seconds to the clamp, and the contacts on the way. Skipped in the gate; run it from a Release tree
 // with

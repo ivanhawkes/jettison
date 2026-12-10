@@ -128,8 +128,9 @@ to their own right, so they part.
    (`Physics::LayersMeet`), or one of its own group. The dynamic ones are also neighbours to
    separate from.
 3. Works out its velocity: `Seek` to a waypoint or `Arrive` at the destination, then `Avoid` and
-   `Separate`, then `Brake` for every obstacle together, held to the destination's speed relative to
-   how the place it flies to moves.
+   `Separate` (but past its waypoints to a destination kept clear by its shape, below), then `Brake`
+   for every obstacle together, held to the destination's speed relative to how the place it flies
+   to moves.
 4. Sets its controls, with assist on: that velocity in its own axes as a share of its top speed,
    and a turn of its nose (−Z) towards it, with no roll.
 
@@ -161,8 +162,11 @@ vehicle's local frame as its layer and group, so it meets only what the vehicle 
 under a berth, is not in its way. Within the clearance it backs out, unless the sweep back the
 other way is as near something, as between a deck and the roof over it, when it holds still and
 turns as it was going to. It comes to each waypoint no faster than its turn there allows, as a
-corridor does: a course among a structure turns close by it. The [docks](docks.md#the-way-in) use this, with `face` and
-`corridor`, for the way in onto a berth.
+corridor does: a course among a structure turns close by it. Past its waypoints, landing, it is not
+pushed apart from its neighbours, only braked for them: a vehicle landing on the next berth is always
+nearer than the separation, and the push away from it pointed into the deck, where the sweep turned
+it back hard (two skiffs on a dry dock's pads 20 m apart struck them at 3 to 6 m/s, 2026-12-11).
+The [docks](docks.md#the-way-in) use this, with `face` and `corridor`, for the way in onto a berth.
 
 **Commands and events.** `Ai::SetDestination` gives a vehicle a destination, from its first
 waypoint; `Ai::ClearDestination` takes it away, leaving the vehicle holding still where it is. Both

@@ -742,13 +742,19 @@ void Steering::Step(Sim::SimWorld &world)
 			    targetVelocity);
 		else
 			desired = Arrive(agent, target, targetVelocity);
+		// Past its waypoints to a destination kept clear by its shape, landing on a berth, it is not
+		// pushed apart from its neighbours, only braked for them: a vehicle landing on the next berth
+		// is always nearer than the separation, and the push away from it pointed into the deck, where
+		// the sweep turned it back hard, so that it struck its berth at 3 to 6 m/s (docs/ai.md).
+		const glm::dvec3 apart = destination.byShape && !onCourse
+		                             ? glm::dvec3{0.0}
+		                             : Separate(agent, neighbours, separation);
+
 		// Its speed is the destination's relative to where it is going, and only that place's motion
 		// takes it past what its thrusters hold it to, which a still one cannot.
 		glm::dvec3 velocity = Brake(
-		    agent,
-		    Avoid(agent, desired, obstacles, lookahead, clearance) +
-		        Separate(agent, neighbours, separation),
-		    obstacles, clearance, goalVelocity, Physics::Capability(handling.maxSpeed));
+		    agent, Avoid(agent, desired, obstacles, lookahead, clearance) + apart, obstacles, clearance,
+		    goalVelocity, Physics::Capability(handling.maxSpeed));
 		if (destination.byShape)
 			velocity = ShapeLimited(
 			    frame, localFrame, vehicle, own, transform, agent, velocity,

@@ -256,7 +256,8 @@ void StopSteering(entt::registry &registry, entt::entity vehicle);
 //      destination kept clear of by its shape leaves out (byShape) and what the vehicle would pass
 //      through: a body its layer does not meet (Physics::LayersMeet), or one of its own group. The
 //      dynamic bodies among them, vehicles, are its neighbours.
-//   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate, braked
+//   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate (but
+//      past its waypoints to a destination kept clear by its shape, which it lands on), braked
 //      for every obstacle together and held to the destination's speed relative to how the place it
 //      flies to moves (Brake, Destination); and, kept clear by its shape, slowed to stop short of what
 //      its shape swept along the way meets.
