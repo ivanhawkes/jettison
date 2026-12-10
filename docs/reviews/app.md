@@ -10,6 +10,8 @@ a different button.
 
 ### 1. [bug] [high] A queued click can activate the wrong button
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/app/src/GlfwInput.cpp:101` and `:125`, `OnScroll` and `OnMouseButton`;
   `source/engine/app/src/Application.cpp:1576`, `FeedGameUi`. Manifest's market binds each row's
   controls to that item's ID in `../manifest/mods/manifest/ui/manifest/market.rml:56` and `:65`.

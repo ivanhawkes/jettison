@@ -41,6 +41,10 @@ struct WindowEvent
 	bool alt{false};
 	char32_t character{0};
 	float wheel{0.0f};
+
+	// Where the cursor was when a button or the wheel moved, in window pixels from the top left: a
+	// click is the element's it was over then, not wherever the cursor is when the frame reads it.
+	glm::dvec2 cursor{0.0};
 };
 
 // GLFW's key to RmlUi's, for the keys a document's text fields and navigation read; KI_UNKNOWN for any
@@ -49,8 +53,10 @@ Rml::Input::KeyIdentifier RmlKey(int glfwKey);
 
 // A key, button, character or wheel event to RmlUi's context the game UI's documents are in
 // (Ui::UiSystem::Context), a character only while an element that takes text has focus
-// (Ui::UiSystem::WantsKeyboard), as RmlUi takes text into nothing else.
-void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused);
+// (Ui::UiSystem::WantsKeyboard), as RmlUi takes text into nothing else. A button or the wheel moves
+// RmlUi's cursor first to where it was then, by the scale from window to frame pixels.
+void FeedRml(
+    Rml::Context &context, const WindowEvent &event, bool textFocused, const glm::dvec2 &scale);
 
 // Feeds an InputSystem from GLFW by polling, once per frame, every input a context binds: keys,
 // mouse buttons, the first gamepad, every joystick's axes and buttons (each binding's joystick the
@@ -114,6 +120,8 @@ class GlfwInput
 
 	static void OnChar(GLFWwindow *window, unsigned int codepoint);
 
+	static void OnCursor(GLFWwindow *window, double x, double y);
+
 	GLFWwindow *m_pWindow{nullptr};
 	const Input::JoystickMap *m_pJoysticks{nullptr};
 
@@ -122,6 +130,9 @@ class GlfwInput
 
 	// The wheel's steps since the last feed.
 	glm::dvec2 m_wheel{0.0};
+
+	// Where GLFW's events last put the cursor, as each button and wheel event is queued.
+	glm::dvec2 m_pointer{0.0};
 	std::vector<WindowEvent> m_events;
 };
 } // namespace Jettison::App

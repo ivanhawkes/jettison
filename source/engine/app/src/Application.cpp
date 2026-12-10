@@ -1559,23 +1559,25 @@ void Application::FeedGameUi()
 	const glm::dvec2 scale{
 	    windowWidth > 0 ? static_cast<double>(m_pRenderer->FrameWidth()) / windowWidth : 1.0,
 	    windowHeight > 0 ? static_cast<double>(m_pRenderer->FrameHeight()) / windowHeight : 1.0};
+	Rml::Context &context = m_pUi->Context();
+	for (const WindowEvent &event : events)
+	{
+		const bool mouse =
+		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
+		if (!(mouse ? imguiMouse : imguiKeyboard))
+			FeedRml(context, event, m_pUi->WantsKeyboard(), scale);
+	}
+
+	// Each button and wheel event moved RmlUi's cursor to where it was then; the hover is where the
+	// cursor is now.
 	glm::dvec2 cursor{0.0};
 	glfwGetCursorPos(window, &cursor.x, &cursor.y);
-	Rml::Context &context = m_pUi->Context();
 	if (imguiMouse)
 		context.ProcessMouseLeave();
 	else
 	{
 		const glm::vec2 position{cursor * scale};
 		context.ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), 0);
-	}
-
-	for (const WindowEvent &event : events)
-	{
-		const bool mouse =
-		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
-		if (!(mouse ? imguiMouse : imguiKeyboard))
-			FeedRml(context, event, m_pUi->WantsKeyboard());
 	}
 }
 

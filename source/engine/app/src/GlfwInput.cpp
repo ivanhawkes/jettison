@@ -18,6 +18,7 @@ GLFWscrollfun g_previousScroll = nullptr;
 GLFWkeyfun g_previousKey = nullptr;
 GLFWmousebuttonfun g_previousButton = nullptr;
 GLFWcharfun g_previousChar = nullptr;
+GLFWcursorposfun g_previousCursor = nullptr;
 
 
 WindowEvent Pressed(WindowEvent::Kind kind, int code, int action, int mods)
@@ -149,9 +150,14 @@ Rml::Input::KeyIdentifier RmlKey(int glfwKey)
 }
 
 
-void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused)
+void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused, const glm::dvec2 &scale)
 {
 	const int modifiers = RmlModifiers(event);
+	if (event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel)
+	{
+		const glm::dvec2 position = event.cursor * scale;
+		context.ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
+	}
 	switch (event.kind)
 	{
 		case WindowEvent::Kind::MouseButton:
@@ -199,6 +205,8 @@ void GlfwInput::Attach(GLFWwindow *window)
 	g_previousKey = glfwSetKeyCallback(window, &GlfwInput::OnKey);
 	g_previousButton = glfwSetMouseButtonCallback(window, &GlfwInput::OnMouseButton);
 	g_previousChar = glfwSetCharCallback(window, &GlfwInput::OnChar);
+	g_previousCursor = glfwSetCursorPosCallback(window, &GlfwInput::OnCursor);
+	glfwGetCursorPos(window, &m_pointer.x, &m_pointer.y);
 }
 
 
@@ -210,10 +218,12 @@ void GlfwInput::Detach()
 	glfwSetKeyCallback(m_pWindow, g_previousKey);
 	glfwSetMouseButtonCallback(m_pWindow, g_previousButton);
 	glfwSetCharCallback(m_pWindow, g_previousChar);
+	glfwSetCursorPosCallback(m_pWindow, g_previousCursor);
 	g_previousScroll = nullptr;
 	g_previousKey = nullptr;
 	g_previousButton = nullptr;
 	g_previousChar = nullptr;
+	g_previousCursor = nullptr;
 	g_pTarget = nullptr;
 	m_pWindow = nullptr;
 }
@@ -229,6 +239,7 @@ void GlfwInput::OnScroll(GLFWwindow *window, double x, double y)
 		WindowEvent event;
 		event.kind = WindowEvent::Kind::Wheel;
 		event.wheel = static_cast<float>(y);
+		event.cursor = g_pTarget->m_pointer;
 		g_pTarget->m_events.push_back(event);
 	}
 }
@@ -248,7 +259,20 @@ void GlfwInput::OnMouseButton(GLFWwindow *window, int button, int action, int mo
 	if (g_previousButton)
 		g_previousButton(window, button, action, mods);
 	if (g_pTarget && g_pTarget->m_pWindow == window)
-		g_pTarget->m_events.push_back(Pressed(WindowEvent::Kind::MouseButton, button, action, mods));
+	{
+		WindowEvent event = Pressed(WindowEvent::Kind::MouseButton, button, action, mods);
+		event.cursor = g_pTarget->m_pointer;
+		g_pTarget->m_events.push_back(event);
+	}
+}
+
+
+void GlfwInput::OnCursor(GLFWwindow *window, double x, double y)
+{
+	if (g_previousCursor)
+		g_previousCursor(window, x, y);
+	if (g_pTarget && g_pTarget->m_pWindow == window)
+		g_pTarget->m_pointer = {x, y};
 }
 
 

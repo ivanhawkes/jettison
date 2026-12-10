@@ -57,7 +57,9 @@ rather than listens because an action wants a level ("is W held?"). The cost is 
 and released inside one frame, shorter than a keypress at the shell's frame rates, can be missed.
 The wheel has no state to poll, and the UI wants each key, button and character in order, so those
 come from GLFW callbacks, installed over the ImGui backend's and passing every event on to it. The
-shell hands them to RmlUi's context itself (`App::FeedRml`), a GLFW key as RmlUi names it.
+shell hands them to RmlUi's context itself (`App::FeedRml`), a GLFW key as RmlUi names it, and a
+button or the wheel at the cursor's position when it moved, which a cursor callback keeps, so a click
+is the element's the cursor was over then, however far it moved before the frame read the queue.
 
 The dev tools come first: what ImGui wants, the game UI is not given. The game UI comes next: a
 click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`), so it is not a
