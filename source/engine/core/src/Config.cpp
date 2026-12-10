@@ -6,7 +6,6 @@
 #include <format>
 #include <fstream>
 #include <memory>
-#include <ranges>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -56,7 +55,7 @@ bool IsPrefixPath(std::string_view shorter, std::string_view longer)
 }
 
 
-// The one place a value enters a layer, so Set and LoadLayer refuse the same keys.
+// The one place a value enters the map, so Set and Load refuse the same keys.
 void Insert(
     std::map<std::string, std::string, std::less<>> &values, std::string_view key, std::string value)
 {
@@ -75,12 +74,6 @@ void Insert(
 std::optional<std::string> ParseString(std::string_view text)
 {
 	return std::string{text};
-}
-
-
-std::size_t Index(ConfigLayer layer)
-{
-	return static_cast<std::size_t>(layer);
 }
 
 
@@ -112,9 +105,9 @@ void Flatten(
 } // namespace
 
 
-void Config::LoadLayer(ConfigLayer layer, const std::filesystem::path &path)
+void Config::Load(const std::filesystem::path &path)
 {
-	// Missing is an empty layer. Unreadable is not: a settings file the user cannot see would be
+	// Missing is nothing to load. Unreadable is not: a settings file the user cannot see would be
 	// replaced by the next save.
 	std::error_code error;
 	if (!std::filesystem::exists(path, error))
@@ -124,13 +117,13 @@ void Config::LoadLayer(ConfigLayer layer, const std::filesystem::path &path)
 		return;
 	}
 
-	// Into a copy, so a file that fails part of the way through leaves the layer as it was.
-	Values merged = m_layers[Index(layer)];
+	// Into a copy, so a file that fails part of the way through leaves the map as it was.
+	Values merged = m_values;
 	try
 	{
 		const YAML::Node root = YAML::LoadFile(path.string());
 		if (root.IsNull())
-			return; // An empty file is an empty layer.
+			return; // An empty file is nothing to load.
 		if (!root.IsMap())
 			ThrowMalformed(path, "the top level is not a map");
 		Values loaded;
@@ -146,7 +139,7 @@ void Config::LoadLayer(ConfigLayer layer, const std::filesystem::path &path)
 	{
 		ThrowMalformed(path, exception.what());
 	}
-	m_layers[Index(layer)] = std::move(merged);
+	m_values = std::move(merged);
 }
 
 
@@ -156,30 +149,23 @@ bool Config::IsKeySegment(std::string_view segment)
 }
 
 
-void Config::Set(ConfigLayer layer, std::string_view key, std::string value)
+void Config::Set(std::string_view key, std::string value)
 {
-	Insert(m_layers[Index(layer)], key, std::move(value));
+	Insert(m_values, key, std::move(value));
 }
 
 
-void Config::SetNumber(ConfigLayer layer, std::string_view key, double value)
+void Config::SetNumber(std::string_view key, double value)
 {
 	// std::format's default for a double is the shortest text that reads back as the same value.
-	Set(layer, key, std::format("{}", value));
+	Set(key, std::format("{}", value));
 }
 
 
-void Config::SetBool(ConfigLayer layer, std::string_view key, bool value)
+void Config::Unset(std::string_view key)
 {
-	Set(layer, key, value ? "true" : "false");
-}
-
-
-void Config::Unset(ConfigLayer layer, std::string_view key)
-{
-	Values &values = m_layers[Index(layer)];
-	if (const auto entry = values.find(key); entry != values.end())
-		values.erase(entry);
+	if (const auto entry = m_values.find(key); entry != m_values.end())
+		m_values.erase(entry);
 }
 
 
@@ -187,16 +173,13 @@ template <typename T>
 std::optional<T> Config::Find(
     std::string_view key, std::string_view type, std::optional<T> (*parse)(std::string_view)) const
 {
-	for (const Values &layer : std::views::reverse(m_layers))
-	{
-		const auto entry = layer.find(key);
-		if (entry == layer.end())
-			continue;
-		if (auto value = parse(entry->second))
-			return value;
-		Log(Severity::Warning, kConfigLog, "'{}' is '{}', which is not a {}; using the layer below",
-		    key, entry->second, type);
-	}
+	const auto entry = m_values.find(key);
+	if (entry == m_values.end())
+		return std::nullopt;
+	if (auto value = parse(entry->second))
+		return value;
+	Log(Severity::Warning, kConfigLog, "'{}' is '{}', which is not a {}; using the default", key,
+	    entry->second, type);
 	return std::nullopt;
 }
 
@@ -219,10 +202,8 @@ std::optional<bool> Config::GetBool(std::string_view key) const
 }
 
 
-void Config::SaveUserLayer(const std::filesystem::path &path) const
+void Config::Save(const std::filesystem::path &path) const
 {
-	const Values &defaults = m_layers[Index(ConfigLayer::Defaults)];
-
 	// The keys come out of the map sorted, and every character a key may hold sorts after '.', so
 	// the keys under one map are adjacent: the emitter opens a map when a key enters it and closes
 	// it when the next key leaves it. Insert has refused any key that would need one segment to be
@@ -230,11 +211,8 @@ void Config::SaveUserLayer(const std::filesystem::path &path) const
 	YAML::Emitter emitter;
 	emitter << YAML::BeginMap;
 	std::vector<std::string_view> open;
-	for (const auto &[key, value] : m_layers[Index(ConfigLayer::User)])
+	for (const auto &[key, value] : m_values)
 	{
-		if (const auto entry = defaults.find(key); entry != defaults.end() && entry->second == value)
-			continue;
-
 		std::vector<std::string_view> segments;
 		for (std::string_view rest = key;;)
 		{

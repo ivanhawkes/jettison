@@ -19,7 +19,6 @@ pointer with attributes:
 | Attribute | Read by |
 | --- | --- |
 | `Saved` | The archives: only Saved fields are written and read. |
-| `Editable` | The editor inspector. |
 | `Moddable` | The definition registry. |
 | `Console` | The console's variables. |
 | `Script` | The script host: a type scripts see, as an event or a command ([scripts](scripts.md)). |
@@ -238,14 +237,14 @@ one writes its own, and a file that does not read gives an empty string. Manifes
 saves](../../manifest/docs/persistence.md)).
 
 Saves reach these writes through `Vfs::FileSystem::Write` (the writable mount, the user's data
-directory), settings through `Core::Config::SaveUserLayer`, and the mod list through the shell's
+directory), settings through `Core::Config::Save`, and the mod list through the shell's
 mounts (`app/src/Mounts.cpp`).
 
 ### Settings apart from saves
 
 Settings and bindings are one file in the configuration directory,
 `~/.config/jettison/settings.yaml`, not in a save: loading a save changes none of them. The file is
-the config's user layer, with the input system's binding overrides in it and the devices the
+the shell's `Core::Config`, with the input system's binding overrides in it and the devices the
 player's joysticks were bound as ([bindings as settings](ui.md#bindings-as-settings)). It is written
 whole and durably each time the player changes a setting. If the file did not read at start-up, the
 first write keeps it beside the new one as `settings.yaml.unread`, so a mistake in an edit by hand

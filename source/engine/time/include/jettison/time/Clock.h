@@ -27,28 +27,13 @@ class RealClock
 	// frame and hands the same instant to everything that frame times.
 	Duration Tick(Clock::time_point now);
 
-	// Unclamped seconds since construction.
-	Duration Elapsed() const;
-
-	Duration MaxTick() const
-	{
-		return m_maxTick;
-	}
-
   private:
 	Duration m_maxTick;
-	Clock::time_point m_start;
 	Clock::time_point m_previous;
 };
 
-// Simulation time: paused or running, compressed by a factor, advanced in fixed steps by the
-// accumulator in FixedStep.h. Everything in the simulation reads time from here, so a replay runs
-// the same steps as the session that recorded it.
-//
-// Compression scales the real time fed to the accumulator, so it runs more fixed steps per frame,
-// not longer ones: the simulation's step stays the step its physics and AI were tuned for. The
-// accumulator's per-frame cap bounds how far that goes; past it, simulated time falls behind the
-// requested rate and the accumulator counts what it dropped.
+// Simulation time, advanced in fixed steps by the accumulator in FixedStep.h. Everything in the
+// simulation reads time from here, so a replay runs the same steps as the session that recorded it.
 //
 // The time is the count of steps times the step, rounded once whatever the world's age: a running sum
 // of them drifts, half a second in a year of 1/60 s steps.
@@ -81,37 +66,18 @@ class SimClock
 		return m_step;
 	}
 
-	bool Paused() const
-	{
-		return m_paused;
-	}
-
-	double Compression() const
-	{
-		return m_compression;
-	}
-
-	void SetPaused(bool paused);
-
 	// Where a loaded save left the clock.
 	void Restore(std::uint64_t step);
 
-	// 1 is real time. Must be positive and finite; pausing is SetPaused, not a factor of 0. Refused
-	// near platforms and other vehicles by the game, not here.
-	void SetCompression(double factor);
-
-	// A frame's real seconds as simulation seconds for the accumulator: 0 while paused, scaled by
-	// the compression factor otherwise.
+	// A frame's real seconds as simulation seconds for the accumulator: the same seconds. Kept only
+	// for Manifest's server, which calls it; it goes at Manifest's next pin of Jettison.
 	double ScaledDelta(double realSeconds) const;
 
-	// Steps forward. Called by the accumulator's owner once per step it hands out. Not refused while
-	// paused, so a debugger can single-step a paused simulation.
+	// Steps forward. Called by the accumulator's owner once per step it hands out.
 	void Advance(std::uint64_t steps = 1);
 
   private:
 	double m_fixedStep;
 	std::uint64_t m_step{0};
-	bool m_paused{false};
-	double m_compression{1.0};
 };
 } // namespace Jettison::Time

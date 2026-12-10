@@ -890,6 +890,9 @@ Jettison:
   SetBool; SimClock pause and compression; Reflect::Attribute::Editable; UninstallCrashHandler; Paths::cache;
   Profile::IsConnected; RealClock Elapsed and MaxTick; ecs Systems() and afterIfRegistered; vfs ReadRange and
   ReadInMount.
+  **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Config is one map (Load, Set, SetNumber,
+  Unset, Save); the rest is gone. SimClock::ScaledDelta stays, now the seconds it is given, because
+  Manifest's server calls it: it goes with Manifest's pin.
 - **Y4. Unused dependency edges [low]** (j1, j2, j3, j4, confirmed):
   - math in input, dock and physics; in ai, only the tests use it;
   - vfs and core in serialise;
@@ -1007,6 +1010,9 @@ Proposed to remove (no compelling reason):
   Profile.h includes Tracy publicly, and Tracy compiles to nothing without TRACY_ENABLE. Call ZoneScopedN,
   ZoneScoped and FrameMark natively. `_PLOT` is weak: it widens integers and keeps arguments "used"; casts at
   its sites would do the same.
+  **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Jettison calls Tracy's macros;
+  `JETTISON_PROFILE_ZONE` stays for Manifest's ten zones until its pin. `_PLOT` stays: compiled out, a value
+  only a plot reads (the shell's `steps`) would otherwise be an unused variable.
 - **W2. `Math::Noise` over FastNoiseLite [high]** (j2). No caller; goes with Y1.
   **Fixed 2026-12-10.** Noise and FastNoiseLite are gone, with its fetch and probe.
 - **W3. libsodium helpers in net and vfs [medium]** (j1, j3):

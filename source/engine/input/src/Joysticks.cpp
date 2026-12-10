@@ -119,9 +119,9 @@ void JoystickMap::Save(Core::Config &config) const
 	{
 		const std::string key = JoystickNameKey(joystick);
 		if (const auto found = m_names.find(joystick); found != m_names.end())
-			config.Set(Core::ConfigLayer::User, key, found->second);
+			config.Set(key, found->second);
 		else
-			config.Unset(Core::ConfigLayer::User, key);
+			config.Unset(key);
 	}
 }
 

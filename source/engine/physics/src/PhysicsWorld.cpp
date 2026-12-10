@@ -1580,7 +1580,7 @@ std::vector<entt::entity> PhysicsWorld::OverlapSphere(
 
 void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double stepEnd, double fixedStep)
 {
-	JETTISON_PROFILE_ZONE("Physics::Step");
+	ZoneScopedN("Physics::Step");
 	Impl &impl = *m_pImpl;
 
 	// 1. Where the rails put their entities as the step ends, every one found, and every body checked,

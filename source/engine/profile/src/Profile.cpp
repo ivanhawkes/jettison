@@ -10,10 +10,4 @@ bool IsEnabled()
 	return false;
 #endif
 }
-
-
-bool IsConnected()
-{
-	return TracyIsConnected;
-}
 } // namespace Jettison::Profile

@@ -12,7 +12,7 @@ namespace
 {
 int ProfiledFunction()
 {
-	JETTISON_PROFILE_FUNCTION();
+	ZoneScoped;
 	return 1;
 }
 } // namespace
@@ -24,7 +24,6 @@ TEST_CASE("Profile: the build says whether the client is compiled in")
 	CHECK(IsEnabled());
 #else
 	CHECK_FALSE(IsEnabled());
-	CHECK_FALSE(IsConnected());
 #endif
 }
 
@@ -32,7 +31,7 @@ TEST_CASE("Profile: the build says whether the client is compiled in")
 TEST_CASE("Profile: zones, plots and frame marks compile in either build")
 {
 	{
-		JETTISON_PROFILE_ZONE("test");
+		ZoneScopedN("test");
 		CHECK(ProfiledFunction() == 1);
 	}
 
@@ -43,7 +42,7 @@ TEST_CASE("Profile: zones, plots and frame marks compile in either build")
 	JETTISON_PROFILE_PLOT("bytes", bytes);
 	JETTISON_PROFILE_PLOT("ratio", 0.5f);
 	JETTISON_PROFILE_PLOT("seconds", 0.25);
-	JETTISON_PROFILE_FRAME();
+	FrameMark;
 }
 
 

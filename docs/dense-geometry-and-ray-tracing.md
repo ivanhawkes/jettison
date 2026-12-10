@@ -422,7 +422,7 @@ cook and holds none back. An editor's save, written to a temporary name and rena
   children), groups and meshlets, then pages, each meshlets with their vertices and local indices,
   decoding to at most a fixed size and compressed by meshoptimizer's codecs (built in J39:
   [the meshlet page file](rendering.md#the-meshlet-page-file)). Its pages are read by their offset and size
-  ([`Vfs::FileSystem::ReadRange`](files-and-mods.md#the-file-system)) as the view wants them, and a
+  ([`Vfs::FileSystem::ReadRangeInMount`](files-and-mods.md#the-file-system)) as the view wants them, and a
   pack stores it as it is, so a range is read in place. A model's first load reads its head and its
   pinned pages by range too, never the whole file.
   Its header repeats the GLB's cook key.

@@ -11,7 +11,6 @@
 
 using namespace Jettison::Input;
 using Jettison::Core::Config;
-using Jettison::Core::ConfigLayer;
 
 namespace
 {
@@ -103,7 +102,7 @@ TEST_CASE("Joysticks: a joystick the player binds is named after the device it i
 	map.Save(config);
 	CHECK_FALSE(config.GetString("input.devices.joystick2"));
 
-	config.Set(ConfigLayer::User, "input.devices.joystick3", "a throttle");
+	config.Set("input.devices.joystick3", "a throttle");
 	CHECK_THROWS_WITH_AS(
 	    loaded.Load(config), "Input: input.devices.joystick3 is 'a throttle', which is not a GUID",
 	    std::runtime_error);

@@ -71,9 +71,10 @@ struct PackOptions
 	std::vector<std::string> paths;
 
 	// The files stored as they are whatever compression would save, by the ends of their names: those
-	// read in ranges, which a compressed one is read whole for (FileSystem::ReadRange), as a model's
-	// meshlet page file is a page at a time (docs/rendering.md, "Streaming meshlets") and a sound file
-	// a read-ahead at a time (docs/audio.md, "Files and formats"). FLAC and MP3 barely shrink anyway.
+	// read in ranges, which a compressed one is read whole for (FileSystem::ReadRangeInMount), as a
+	// model's meshlet page file is a page at a time (docs/rendering.md, "Streaming meshlets") and a
+	// sound file a read-ahead at a time (docs/audio.md, "Files and formats"). FLAC and MP3 barely
+	// shrink anyway.
 	std::vector<std::string> storedSuffixes{".meshlets", ".wav", ".flac", ".mp3"};
 
 	// Signs the pack as a whole with the key when set, so a mount names who signed it and refuses it

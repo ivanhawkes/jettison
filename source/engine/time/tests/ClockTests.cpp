@@ -27,27 +27,14 @@ TEST_CASE("RealClock: a long frame is clamped, and an instant before the last is
 	// A breakpoint held for a minute.
 	CHECK(clock.Tick(start + 60s).count() == doctest::Approx(0.1));
 	CHECK(clock.Tick(start + 30s).count() == 0.0);
-	CHECK(clock.MaxTick().count() == doctest::Approx(0.1));
 }
 
 
-TEST_CASE("RealClock: elapsed time is unclamped and does not go backwards")
-{
-	const RealClock clock;
-	const RealClock::Duration first = clock.Elapsed();
-	const RealClock::Duration second = clock.Elapsed();
-	CHECK(first.count() >= 0.0);
-	CHECK(second >= first);
-}
-
-
-TEST_CASE("SimClock: a new clock is at zero, running, in real time")
+TEST_CASE("SimClock: a new clock is at zero")
 {
 	const SimClock clock{1.0 / 60.0};
 	CHECK(clock.Now() == 0.0);
 	CHECK(clock.Step() == 0);
-	CHECK_FALSE(clock.Paused());
-	CHECK(clock.Compression() == 1.0);
 }
 
 
@@ -58,32 +45,6 @@ TEST_CASE("SimClock: each step advances time by the step and counts it")
 		clock.Advance();
 	CHECK(clock.Step() == 60);
 	CHECK(clock.Now() == doctest::Approx(1.0));
-}
-
-
-TEST_CASE("SimClock: pausing stops the scaled delta, and compression multiplies it")
-{
-	SimClock clock{1.0 / 60.0};
-	CHECK(clock.ScaledDelta(0.5) == 0.5);
-	clock.SetCompression(4.0);
-	CHECK(clock.ScaledDelta(0.5) == 2.0);
-	clock.SetPaused(true);
-	CHECK(clock.Paused());
-	CHECK(clock.ScaledDelta(0.5) == 0.0);
-
-	// Compression survives a pause.
-	clock.SetPaused(false);
-	CHECK(clock.ScaledDelta(0.5) == 2.0);
-}
-
-
-TEST_CASE("SimClock: a paused clock can still be single-stepped")
-{
-	SimClock clock{0.25};
-	clock.SetPaused(true);
-	clock.Advance();
-	CHECK(clock.Step() == 1);
-	CHECK(clock.Now() == 0.25);
 }
 
 

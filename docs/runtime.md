@@ -19,7 +19,7 @@ renderer or a game.
 | Config layer | One source of settings: defaults, the user's file, or the command line. A higher layer overrides a lower one. |
 | `StringId` | A 64-bit hash of a name, compared as an integer. Part of the save format. |
 | `Handle` | An index into an owner's table and the slot's generation, so a stale handle is detected. |
-| User directories | The four XDG directories for saves, settings, logs and caches. |
+| User directories | The three XDG directories for saves, settings and logs. |
 | CPU baseline | x86-64 with AVX2, BMI1, LZCNT, POPCNT and F16C. A machine below it is refused at start-up. |
 | Crash report | A text file written on a fatal signal: the signal, the stack, the build and the log tail. |
 | I/O worker | One thread that runs file reads and decodes, and hands their results back on the main thread. |
@@ -115,29 +115,23 @@ standards](coding-standards.md#errors).
 
 ### Configuration
 
-`Core::Config` (`core/Config.h`) holds settings in three layers; a read takes the value from the
-highest layer that has the key.
-
-| Layer | Meant for |
-| --- | --- |
-| `CommandLine` | Values given for one run |
-| `User` | The player's settings file |
-| `Defaults` | The engine's and the game's defaults |
+`Core::Config` (`core/Config.h`) holds the player's settings, one map of values. What overrides a
+setting (a flag) and what stands in for a missing one (a default) is the caller's, at the read: the
+shell takes a flag over the setting over its default.
 
 Keys are dotted paths (`render.vsync`, `audio.music`), each segment a level of a YAML map in a
 file. Values are stored as text and read as the type asked for (`GetString`, `GetNumber`, or
-`GetBool`: `true` or `false` only). A layer whose value does not read as that type is skipped with a
-warning, so a bad edit to the user's file falls back to the default.
+`GetBool`: `true` or `false` only). A value that does not read as that type is nothing, with a
+warning, so a bad edit to the user's file falls back to the caller's default.
 
-The rules keep a layer writable as YAML:
+The rules keep the map writable as YAML:
 
 - A key is dotted segments of letters, digits and underscores. Anything else throws
   `std::invalid_argument`.
-- One layer cannot hold both `render` and `render.vsync`: a key cannot be a value and a map.
-- `LoadLayer` treats a missing file as an empty layer. A malformed file throws naming the path and
-  leaves the layer as it was.
-- `SaveUserLayer` writes the user layer through `Core::WriteFileDurably`, leaving out values equal
-  to the default's.
+- The map cannot hold both `render` and `render.vsync`: a key cannot be a value and a map.
+- `Load` treats a missing file as nothing to load. A malformed file throws naming the path and
+  leaves the values as they were.
+- `Save` writes the map through `Core::WriteFileDurably`.
 
 `Config` is not thread-safe; it is read and written on the main thread. It does not know where the
 file lives: the shell keeps it in `<config>/settings.yaml`
@@ -200,9 +194,7 @@ writes outside its asset tree. It follows the XDG base directory specification (
 | `userData` | `XDG_DATA_HOME` | `~/.local/share/<name>` | Saves, the user's mods |
 | `config` | `XDG_CONFIG_HOME` | `~/.config/<name>` | Settings, keybindings, the mod list |
 | `state` | `XDG_STATE_HOME` | `~/.local/state/<name>` | Logs, console history, crash reports |
-| `cache` | `XDG_CACHE_HOME` | `~/.cache/<name>` | Shader caches, thumbnails |
 
-Today the shell uses `userData`, `config` and, for the log and crash reports, `state`; nothing uses `cache` yet.
 A variable that is empty or relative is ignored, as the specification says; `HOME` is needed only
 then, and resolving throws without it. The name must be one path component. `ResolvePath(Directory,
 name)` resolves one directory alone. Resolving touches nothing on disk: a writer creates its
@@ -210,7 +202,7 @@ directory when it first writes. The environment can be passed as an `Environment
 not depend on the machine's. `ExecutablePath()` reads `/proc/self/exe`.
 
 The shell resolves the paths for `jettison`. With `--user-dir <directory>` it uses `data`,
-`config`, `state` and `cache` under that directory instead, which keeps a run's settings, saves
+`config` and `state` under that directory instead, which keeps a run's settings, saves
 and mods apart, as the smoke test's fresh temporary directory does.
 
 ### The CPU check
@@ -360,20 +352,22 @@ scene's update and the renderer.
 
 ### Profiling
 
-`profile/Profile.h` wraps Tracy in four macros:
+Code calls Tracy's own macros, which `profile/Profile.h` brings in:
 
 | Macro | What it records |
 | --- | --- |
-| `JETTISON_PROFILE_ZONE(name)` | A named zone, from here to the end of the block |
-| `JETTISON_PROFILE_FUNCTION()` | A zone named after the enclosing function |
-| `JETTISON_PROFILE_FRAME()` | The end of a frame |
+| `ZoneScopedN(name)` | A named zone, from here to the end of the block |
+| `ZoneScoped` | A zone named after the enclosing function |
+| `FrameMark` | The end of a frame |
 | `JETTISON_PROFILE_PLOT(name, value)` | A value plotted against time; integers plot as `int64_t` |
 
+The plot is the one macro of ours: it settles which of Tracy's three plot overloads an integer takes,
+and, compiled out, keeps a value only a plot reads from being an unused variable.
+
 Names are string literals, since Tracy keeps the pointer and identifies a zone by it. The CMake
-option `JETTISON_PROFILE` (off by default) compiles the client in. Off, the macros expand to nothing
-(a plotted value sits in an unevaluated operand, so it is not an unused variable). On, the client is
-on demand and listens on localhost only, costing nothing until a profiler connects.
-`Profile::IsEnabled()` and `IsConnected()` say which.
+option `JETTISON_PROFILE` (off by default) compiles the client in. Off, the macros expand to nothing.
+On, the client is on demand and listens on localhost only, costing nothing until a profiler connects.
+`Profile::IsEnabled()` says which.
 
 Tracy is a public dependency of `profile`, so its `TRACY_ENABLE` definition travels with the target
 and every unit agrees on it. Jolt's zones reach Tracy through its external-profile hooks
@@ -423,7 +417,7 @@ const auto path = scratch.Write(
     "settings.yaml",
     "render:\n  vsync: false\n  window:\n    width: 1280\naudio:\n  music: 0.25\n");
 Config config;
-config.LoadLayer(ConfigLayer::User, path);
+config.Load(path);
 CHECK(config.GetBool("render.vsync") == false);
 CHECK(config.GetNumber("render.window.width") == 1280.0);
 ```
@@ -437,7 +431,6 @@ const Paths paths = ResolvePaths("jettison", Environment({{"HOME", "/home/pilot"
 CHECK(paths.userData == "/home/pilot/.local/share/jettison");
 CHECK(paths.config == "/home/pilot/.config/jettison");
 CHECK(paths.state == "/home/pilot/.local/state/jettison");
-CHECK(paths.cache == "/home/pilot/.cache/jettison");
 ```
 
 ### Installing the crash handler
@@ -488,14 +481,13 @@ the steps a frame ran:
 ```cpp
 [this](entt::registry &, double deltaTime)
 {
-	JETTISON_PROFILE_ZONE("sim.step");
+	ZoneScopedN("sim.step");
 	const int steps = m_simStepper->Advance(deltaTime);
 	JETTISON_PROFILE_PLOT("sim.steps", steps);
 }
 ```
 
-`Application::Tick` opens with `JETTISON_PROFILE_FUNCTION()` and ends with
-`JETTISON_PROFILE_FRAME()`.
+`Application::Tick` opens with `ZoneScoped` and ends with `FrameMark`.
 
 ## Limits and open work
 

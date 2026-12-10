@@ -49,8 +49,8 @@ jettison/
     │   ├── math/               GLM additions: bounds and their tests, integers, vectors, colour,
     │   │                       splines, easing, random numbers
     │   ├── platform/           OS layer: paths, crash handling, CPU queries, directory watching
-    │   ├── profile/            Tracy wrapper (compiled out unless JETTISON_PROFILE is on)
-    │   ├── time/               clocks, fixed-step accumulator, time compression, calendar
+    │   ├── profile/            Tracy, and its plot (compiled out unless JETTISON_PROFILE is on)
+    │   ├── time/               clocks, fixed-step accumulator, calendar
     │   ├── jobs/               the I/O worker thread
     │   ├── reflect/            EnTT meta registration helpers
     │   ├── vfs/                virtual file system, mounts, packs
@@ -289,9 +289,8 @@ flowchart LR
 
 - **The [simulation](glossary.md#simulation)** (`Sim::SimWorld`) owns authoritative state: the
   game's entities and components, positions in double precision, physics' bodies. It advances in
-  [fixed steps](glossary.md#fixed-step) of simulation time (real time multiplied by the
-  time-compression factor), and the same save and commands give the same state in every build. A
-  save is the simulation's state and nothing else.
+  [fixed steps](glossary.md#fixed-step) of simulation time, and the same save and commands give the
+  same state in every build. A save is the simulation's state and nothing else.
 - **The [presentation](glossary.md#presentation)** (`Scene::Scene`) owns what is drawn and heard:
   proxies, cameras, lights, particles, sound sources, UI state. It runs once a frame and can be
   rebuilt from the simulation at any time.

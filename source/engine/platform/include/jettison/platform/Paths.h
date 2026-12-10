@@ -9,7 +9,7 @@ namespace Jettison::Platform
 {
 // Where the engine reads and writes outside its asset tree, following the XDG base directory
 // specification (0.8): user data (saves), configuration (settings, keybindings), state (logs,
-// console history) and cache (shader caches, thumbnails), each under an application name.
+// console history), each under an application name.
 //
 // Resolving touches nothing on disk. The specification has a writer create a directory that does
 // not exist yet, with mode 0700, when it first writes there, so that is the writer's job.
@@ -18,7 +18,6 @@ struct Paths
 	std::filesystem::path userData;
 	std::filesystem::path config;
 	std::filesystem::path state;
-	std::filesystem::path cache;
 };
 
 // An environment variable's value, or nothing when it is unset.
@@ -29,8 +28,7 @@ enum class Directory
 {
 	UserData,
 	Config,
-	State,
-	Cache
+	State
 };
 
 // The paths for applicationName, from the process environment. The name is one relative path

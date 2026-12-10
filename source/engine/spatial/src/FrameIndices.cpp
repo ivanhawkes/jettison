@@ -46,7 +46,7 @@ std::vector<std::uint64_t> FrameIndices::Frames() const
 
 void FrameIndices::Update(const entt::registry &registry)
 {
-	JETTISON_PROFILE_ZONE("Spatial::FrameIndices::Update");
+	ZoneScopedN("Spatial::FrameIndices::Update");
 	++m_pass;
 	const auto remove = [this](Entry &entry)
 	{

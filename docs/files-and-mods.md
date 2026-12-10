@@ -43,10 +43,9 @@ whether a mount is a directory or a pack.
 | `AddMount` | Adds a mount on top. A regular file is mounted as a pack. Names must be unique |
 | `Exists`, `Find` | Whether a file is there; `Find` also gives its mount index, time and size, a loose file's device, inode and inode change time, and whether its pack holds it compressed |
 | `Read` | The topmost file's bytes, or none |
-| `ReadRange` | A range of the topmost file's bytes, from an offset, for a size, without reading the rest ([packs](#packs)); a range past the file's end is refused, naming it |
-| `ReadInMount` | The file's bytes in one mount alone, absent though another mount has it: for a file used only with another from the same mount, as a model's [meshlet page file](rendering.md#the-meshlet-page-file) is with its GLB |
-| `FindInMount` | `Find` in one mount alone, as `ReadInMount` reads: the file's size there, for a ranged read of a file whose mount a model's GLB fixes |
-| `ReadRangeOf` | A range of the file `Find` gave the info of, from that file alone, in its mount: none once the path there names another file or none, or the file has changed: a loose file whose size, time, inode or inode change time, read from the descriptor read, differs, or which is no longer a regular file (opened without blocking, so a FIFO is refused, not waited on); a pack opened again, or written over in place as the range was read (one unlinked is still the pack read), so what a reader checked and what it reads next are one file, as `Find` and then `ReadRange` need not be ([audio](audio.md#files-and-formats)) |
+| `FindInMount` | `Find` in one mount alone, absent though another mount has it: for a file used only with another from the same mount, as a model's [meshlet page file](rendering.md#the-meshlet-page-file) is with its GLB |
+| `ReadRangeInMount` | A range of the file's bytes in one mount alone, from an offset, for a size, without reading the rest ([packs](#packs)); a range past the file's end is refused, naming it |
+| `ReadRangeOf` | A range of the file `Find` gave the info of, from that file alone, in its mount: none once the path there names another file or none, or the file has changed: a loose file whose size, time, inode or inode change time, read from the descriptor read, differs, or which is no longer a regular file (opened without blocking, so a FIFO is refused, not waited on); a pack opened again, or written over in place as the range was read (one unlinked is still the pack read), so what a reader checked and what it reads next are one file, as `Find` and then `ReadRangeInMount` need not be ([audio](audio.md#files-and-formats)) |
 | `BytesRead` | The bytes every read of every mount has returned so far, for a test or a profile to take the difference of |
 | `ReadLayers` | The file at the path in every mount that has one, the bottom mount's first |
 | `ReadPatched` | A file with its patches, by the layering rules below: the topmost whole file, then the patches over it in mount order |
@@ -211,7 +210,7 @@ truncated prefix included (but a signed pack's without its signature, a pack not
 file whose size is more than its stored bytes can hold: a zstd block regenerates at most 128 KiB
 and takes four bytes at the least, so a size past 32,768 times the stored bytes is never allocated.
 A compressed file's frame checksum and size are checked as it is read; a stored file is not checked.
-`ReadRange` reads a stored file's range in place, from the pack's file, and a loose file's from the
+`ReadRangeInMount` reads a stored file's range in place, from the pack's file, and a loose file's from the
 disk. A compressed file's frame cannot be entered part-way, so its range is cut from the whole
 file, decompressed: no cheaper than `Read`, and the whole file's range is `Read`'s buffer itself, not a
 copy of it. So the packer stores a file read in ranges as it is,
@@ -238,7 +237,7 @@ for a pack replaced by a new file, as `WritePack` writes one, renamed over the o
 still open, and read. A pack written over in place has no old file left to read, so its files fail
 to read until it is whole again, and the warning says so: every read checks the open file's device,
 inode, size and modification time against the pack opened, after its bytes are read, so `Read` and
-`ReadRange` throw and `ReadRangeOf` gives none. A known limit: a pack written over in place at the
+`ReadRangeInMount` throw and `ReadRangeOf` gives none. A known limit: a pack written over in place at the
 same size, its modification time put back, passes that check, since the change time, which
 unlinking a pack also moves, is left out.
 A pack removed from the disk is no change: the file still open is read, as it was, until a pack is

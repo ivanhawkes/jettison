@@ -100,7 +100,6 @@ for its simulation phase. A system is an `Ecs::SystemDescription`:
 | `after` | Systems it runs after, in its phase. They must exist by `Validate()`. |
 | `run` | `void(entt::registry &, double deltaTime)`. |
 | `before` | Systems it runs before: how a module goes ahead of one that cannot name it. |
-| `afterIfRegistered` | Systems it runs after only if they are registered: how an optional module orders itself against another it does not depend on. |
 
 The order is a stable topological sort, the constraints first and then registration order, so it is
 the same every run. `Register` refuses a system with no name or no `run`, a duplicate name, a
@@ -120,18 +119,15 @@ The `time` module has two clocks and an accumulator between them.
 - `Time::RealClock` is wall-clock time for presentation: frame deltas, UI animation, profiling. It
   is monotonic and clamps a tick to a quarter of a second, so a breakpoint held for a minute does
   not become a minute of animation.
-- `Time::SimClock` is the simulation's: its step count and time in seconds, paused or running, with
-  a compression factor. Pause and compression are the player's choice, not state, so a save leaves
-  them out. `Advance` works while paused, so a debugger can single-step.
-- `Time::FixedStepAccumulator` turns a frame's scaled seconds into whole steps and keeps the
-  remainder as `Alpha()`, the fraction of a step not yet simulated.
+- `Time::SimClock` is the simulation's: its step count and time in seconds.
+- `Time::FixedStepAccumulator` turns a frame's seconds into whole steps and keeps the remainder as
+  `Alpha()`, the fraction of a step not yet simulated.
 - `Time::StepsFor` turns a span authored in seconds into whole steps, rounded as its
   `StepRounding` says (`Up`, forgiving a millionth of a step; `Nearest`; or `Exact`, refusing a
   span that is not whole), and `FixedStep.h` holds the seconds a minute, an hour and a day.
 
-Compression runs more steps a frame, never longer ones, so the step stays the one physics and AI
-were tuned for. The accumulator caps the steps a frame (8 by default), so a slow frame cannot make
-the next slower still. Steps over the cap are dropped and counted in `DroppedTime()`; a growing
+The accumulator caps the steps a frame (8 by default), so a slow frame cannot make the next slower
+still. Steps over the cap are dropped and counted in `DroppedTime()`; a growing
 count says the simulation cannot keep up.
 
 `Time::Calendar` turns simulation seconds into an in-game date: a year, a day of the year and a time

@@ -245,16 +245,16 @@ TEST_CASE("Input: rebinds override the defaults, and only they are saved and loa
 	CHECK_FALSE(config.GetString("input.flight.fire"));
 
 	Jettison::Core::Config bad;
-	bad.Set(Jettison::Core::ConfigLayer::User, "input.flight.fire", "Key.Enter");
-	bad.Set(Jettison::Core::ConfigLayer::User, "input.map.pan", "y:Key.Banana");
+	bad.Set("input.flight.fire", "Key.Enter");
+	bad.Set("input.map.pan", "y:Key.Banana");
 	CHECK_THROWS_WITH_AS(
 	    other.input.LoadBindings(bad), "Input: input.map.pan is 'y:Key.Banana', which is not bindings",
 	    std::runtime_error);
 
 	// Nothing was applied, the good key included.
 	CHECK(other.input.Bindings("flight", other.fire).size() == 2);
-	bad.Set(Jettison::Core::ConfigLayer::User, "input.map.pan", "Key.W");
-	bad.Set(Jettison::Core::ConfigLayer::User, "input.flight.throttle", "y:Key.W");
+	bad.Set("input.map.pan", "Key.W");
+	bad.Set("input.flight.throttle", "y:Key.W");
 	CHECK_THROWS_WITH_AS(
 	    other.input.LoadBindings(bad),
 	    doctest::Contains("input.flight.throttle: Input: action 'throttle' has no component 1"),

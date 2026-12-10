@@ -18,7 +18,7 @@ TEST_CASE("RunLog: the log is one file in the run's state directory, written by 
 	    std::filesystem::temp_directory_path() / ("jettison-runlog-tests-" + std::to_string(getpid()));
 	std::error_code error;
 	std::filesystem::remove_all(root, error);
-	const Platform::Paths paths{root / "data", root / "config", root / "state", root / "cache"};
+	const Platform::Paths paths{root / "data", root / "config", root / "state"};
 	CHECK(App::RunLogPath(paths) == root / "state" / "jettison.log");
 
 	// The directory does not exist yet: initialising creates it, and the file holds what was logged.

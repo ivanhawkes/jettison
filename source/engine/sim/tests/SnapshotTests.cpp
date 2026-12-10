@@ -411,18 +411,8 @@ TEST_CASE("Sim: the stepper runs the frame's steps and keeps the states either s
 	CHECK(stepper.Current().step == 3);
 	CHECK(stepper.Previous().Find(entity)->position.x == doctest::Approx(2 * kStep));
 
-	// Paused, real time runs no steps; compressed, it runs more of them, not longer ones.
-	world.SetPaused(true);
-	CHECK(stepper.Advance(10 * kStep) == 0);
-	world.SetPaused(false);
-	world.SetCompression(4.0);
-	CHECK(stepper.Advance(kStep) == 4);
-	CHECK(stepper.Previous().step == 6);
-	CHECK(stepper.Current().step == 7);
-
-	// The accumulator's cap holds under compression too.
-	world.SetCompression(100.0);
-	CHECK(stepper.Advance(kStep) == stepper.Accumulator().MaxStepsPerFrame());
+	// The accumulator's cap holds for a long frame.
+	CHECK(stepper.Advance(100 * kStep) == stepper.Accumulator().MaxStepsPerFrame());
 	CHECK(stepper.Accumulator().DroppedTime() > 0.0);
 }
 

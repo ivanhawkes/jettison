@@ -1,4 +1,3 @@
-#include <jettison/time/Clock.h>
 #include <jettison/time/FixedStep.h>
 
 #include <doctest/doctest.h>
@@ -59,20 +58,6 @@ TEST_CASE("FixedStep: a delta too large for an int is still capped")
 	CHECK(accumulator.Accumulate(1.0e12) == 8);
 	CHECK(accumulator.Alpha() >= 0.0);
 	CHECK(accumulator.Alpha() < 1.0);
-}
-
-
-TEST_CASE("FixedStep: the simulation clock's compression runs more steps, not longer ones")
-{
-	SimClock clock{kStep};
-	clock.SetCompression(4.0);
-	FixedStepAccumulator accumulator{kStep};
-	const int steps = accumulator.Accumulate(clock.ScaledDelta(kStep));
-	CHECK(steps == 4);
-	for (int i = 0; i < steps; ++i)
-		clock.Advance();
-	CHECK(clock.Step() == 4);
-	CHECK(clock.Now() == doctest::Approx(4.0 * kStep));
 }
 
 

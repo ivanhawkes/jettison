@@ -103,7 +103,7 @@ TEST_CASE("Vfs: a later mount shadows an earlier one path by path")
 }
 
 
-TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refused, naming it")
+TEST_CASE("Vfs: a range of a mount's file is read, and one past its end refused, naming it")
 {
 	const Scratch scratch;
 	scratch.Put("base/pages.bin", "base pages");
@@ -111,12 +111,12 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 	const FileSystem fileSystem = scratch.Mounted();
 
 	const std::uint64_t before = fileSystem.BytesRead();
-	CHECK(Text(fileSystem.ReadRange("pages.bin", 2, 5)) == "23456");
+	CHECK(Text(fileSystem.ReadRangeInMount(1, "pages.bin", 2, 5)) == "23456");
 	CHECK(fileSystem.BytesRead() - before == 5);
-	CHECK(Text(fileSystem.ReadRange("pages.bin", 0, 10)) == "0123456789");
-	CHECK(fileSystem.ReadRange("pages.bin", 10, 0)->empty());
-	CHECK_FALSE(fileSystem.ReadRange("missing.bin", 0, 0));
-	CHECK_THROWS_AS((void)fileSystem.ReadRange("../pages.bin", 0, 1), std::invalid_argument);
+	CHECK(Text(fileSystem.ReadRangeInMount(1, "pages.bin", 0, 10)) == "0123456789");
+	CHECK(fileSystem.ReadRangeInMount(1, "pages.bin", 10, 0)->empty());
+	CHECK_FALSE(fileSystem.ReadRangeInMount(1, "missing.bin", 0, 0));
+	CHECK_THROWS_AS((void)fileSystem.ReadRangeInMount(1, "../pages.bin", 0, 1), std::invalid_argument);
 
 	// In one mount alone, whatever a mount above it holds.
 	CHECK(Text(fileSystem.ReadRangeInMount(0, "pages.bin", 0, 4)) == "base");
@@ -138,7 +138,7 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 		CAPTURE(size);
 		try
 		{
-			(void)fileSystem.ReadRange("pages.bin", offset, size);
+			(void)fileSystem.ReadRangeInMount(1, "pages.bin", offset, size);
 			FAIL("a range past the file's end was read");
 		}
 		catch (const std::runtime_error &error)
@@ -146,22 +146,6 @@ TEST_CASE("Vfs: a range of the topmost file is read, and one past its end refuse
 			CHECK(std::string{error.what()}.find("pages.bin holds 10 bytes") != std::string::npos);
 		}
 	}
-}
-
-
-TEST_CASE("Vfs: a file is read from one mount alone, though another mount has it")
-{
-	const Scratch scratch;
-	scratch.Put("base/models/rock.meshlets", "base pages");
-	scratch.Put("mod/models/rock.glb", "mod model");
-	const FileSystem fileSystem = scratch.Mounted();
-
-	CHECK(Text(fileSystem.ReadInMount(0, "models/rock.meshlets")) == "base pages");
-	CHECK_FALSE(fileSystem.ReadInMount(1, "models/rock.meshlets"));
-	CHECK(Text(fileSystem.ReadInMount(1, "models/rock.glb")) == "mod model");
-	CHECK_FALSE(fileSystem.ReadInMount(0, "models/rock.glb"));
-	CHECK_THROWS_AS((void)fileSystem.ReadInMount(3, "models/rock.glb"), std::out_of_range);
-	CHECK_THROWS_AS((void)fileSystem.ReadInMount(0, "../rock.glb"), std::invalid_argument);
 }
 
 
@@ -176,20 +160,20 @@ TEST_CASE("Vfs: a range of the file found is read from it alone, or not at all o
 	CHECK(Text(fileSystem.ReadRangeOf(*found, "song.bin", 2, 3)) == "234");
 
 	// Replaced at the same size after it was found, as between a reader's check and its next read:
-	// ReadRange reads the replacement, and the range of the file found is no longer there.
+	// Read reads the replacement, and the range of the file found is no longer there.
 	scratch.Put("mod/song.bin", "abcdefghij");
 	std::filesystem::last_write_time(
 	    scratch.Path("mod/song.bin"), found->time + std::chrono::seconds{1});
-	CHECK(Text(fileSystem.ReadRange("song.bin", 2, 3)) == "cde");
+	CHECK(Text(fileSystem.Read("song.bin")) == "abcdefghij");
 	CHECK_FALSE(fileSystem.ReadRangeOf(*found, "song.bin", 2, 3));
 
-	// Removed from the mount above: ReadRange falls through to the base's file, and the found one is
+	// Removed from the mount above: Read falls through to the base's file, and the found one is
 	// gone.
 	const std::optional<Jettison::Vfs::FileInfo> replaced = fileSystem.Find("song.bin");
 	REQUIRE(replaced);
 	CHECK(Text(fileSystem.ReadRangeOf(*replaced, "song.bin", 0, 3)) == "abc");
 	std::filesystem::remove(scratch.Path("mod/song.bin"));
-	CHECK(Text(fileSystem.ReadRange("song.bin", 0, 4)) == "base");
+	CHECK(Text(fileSystem.Read("song.bin")) == "base song!");
 	CHECK_FALSE(fileSystem.ReadRangeOf(*replaced, "song.bin", 0, 4));
 
 	Jettison::Vfs::FileInfo nowhere = *replaced;
@@ -234,7 +218,7 @@ TEST_CASE("Vfs: a loose file found that has become a FIFO is refused, not waited
 	std::filesystem::remove(scratch.Path("base/song.bin"));
 	REQUIRE(::mkfifo(scratch.Path("base/song.bin").c_str(), S_IRUSR | S_IWUSR) == 0);
 	CHECK_FALSE(fileSystem.ReadRangeOf(*found, "song.bin", 0, 4));
-	CHECK_FALSE(fileSystem.ReadRange("song.bin", 0, 4));
+	CHECK_FALSE(fileSystem.ReadRangeInMount(0, "song.bin", 0, 4));
 	CHECK_FALSE(fileSystem.Find("song.bin"));
 }
 

@@ -49,7 +49,7 @@ void Settings::Load(Input::InputSystem &input)
 {
 	try
 	{
-		m_config.LoadLayer(Core::ConfigLayer::User, m_file);
+		m_config.Load(m_file);
 
 		// Both parsed before either applies: the joysticks into a map of their own first.
 		Input::JoystickMap joysticks;
@@ -92,7 +92,7 @@ void Settings::Save(const Input::InputSystem &input)
 	}
 	input.SaveBindings(m_config);
 	m_joysticks.Save(m_config);
-	m_config.SaveUserLayer(m_file);
+	m_config.Save(m_file);
 }
 
 

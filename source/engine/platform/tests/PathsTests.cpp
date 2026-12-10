@@ -32,7 +32,6 @@ TEST_CASE("Paths: with only HOME set, each directory is the specification's defa
 	CHECK(paths.userData == "/home/pilot/.local/share/jettison");
 	CHECK(paths.config == "/home/pilot/.config/jettison");
 	CHECK(paths.state == "/home/pilot/.local/state/jettison");
-	CHECK(paths.cache == "/home/pilot/.cache/jettison");
 }
 
 
@@ -43,12 +42,10 @@ TEST_CASE("Paths: an XDG variable overrides its default")
 	                    {{"HOME", "/home/pilot"},
 	                     {"XDG_DATA_HOME", "/data"},
 	                     {"XDG_CONFIG_HOME", "/etc/pilot"},
-	                     {"XDG_STATE_HOME", "/var/pilot"},
-	                     {"XDG_CACHE_HOME", "/tmp/cache"}}));
+	                     {"XDG_STATE_HOME", "/var/pilot"}}));
 	CHECK(paths.userData == "/data/jettison");
 	CHECK(paths.config == "/etc/pilot/jettison");
 	CHECK(paths.state == "/var/pilot/jettison");
-	CHECK(paths.cache == "/tmp/cache/jettison");
 }
 
 
@@ -56,9 +53,9 @@ TEST_CASE("Paths: an XDG variable that is empty or relative is ignored, as the s
 {
 	const Paths paths = ResolvePaths(
 	    "jettison",
-	    Environment({{"HOME", "/home/pilot"}, {"XDG_DATA_HOME", ""}, {"XDG_CACHE_HOME", "cache"}}));
+	    Environment({{"HOME", "/home/pilot"}, {"XDG_DATA_HOME", ""}, {"XDG_STATE_HOME", "state"}}));
 	CHECK(paths.userData == "/home/pilot/.local/share/jettison");
-	CHECK(paths.cache == "/home/pilot/.cache/jettison");
+	CHECK(paths.state == "/home/pilot/.local/state/jettison");
 }
 
 
@@ -67,11 +64,8 @@ TEST_CASE("Paths: HOME is needed only for a directory with no XDG variable")
 	CHECK_THROWS_AS(ResolvePaths("jettison", Environment({})), std::runtime_error);
 	CHECK_THROWS_AS(ResolvePaths("jettison", Environment({{"HOME", "relative"}})), std::runtime_error);
 	const Paths paths = ResolvePaths(
-	    "jettison", Environment(
-	                    {{"XDG_DATA_HOME", "/d"},
-	                     {"XDG_CONFIG_HOME", "/c"},
-	                     {"XDG_STATE_HOME", "/s"},
-	                     {"XDG_CACHE_HOME", "/k"}}));
+	    "jettison",
+	    Environment({{"XDG_DATA_HOME", "/d"}, {"XDG_CONFIG_HOME", "/c"}, {"XDG_STATE_HOME", "/s"}}));
 	CHECK(paths.config == "/c/jettison");
 }
 
@@ -80,7 +74,7 @@ TEST_CASE("Paths: one directory alone needs HOME only when its own variable is n
 {
 	const EnvironmentLookup configOnly = Environment({{"XDG_CONFIG_HOME", "/c"}});
 	CHECK(ResolvePath(Directory::Config, "jettison", configOnly) == "/c/jettison");
-	CHECK_THROWS_AS(ResolvePath(Directory::Cache, "jettison", configOnly), std::runtime_error);
+	CHECK_THROWS_AS(ResolvePath(Directory::State, "jettison", configOnly), std::runtime_error);
 	CHECK_THROWS_AS(ResolvePaths("jettison", configOnly), std::runtime_error);
 	CHECK(
 	    ResolvePath(Directory::State, "jettison", Environment({{"HOME", "/home/a"}})) ==
@@ -103,7 +97,7 @@ TEST_CASE("Paths: the application name is one relative path component")
 TEST_CASE("Paths: the process environment resolves to absolute paths under the application name")
 {
 	const Paths paths = ResolvePaths("jettison");
-	for (const std::filesystem::path &path : {paths.userData, paths.config, paths.state, paths.cache})
+	for (const std::filesystem::path &path : {paths.userData, paths.config, paths.state})
 	{
 		CAPTURE(path);
 		CHECK(path.is_absolute());

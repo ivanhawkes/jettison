@@ -102,7 +102,7 @@ Change3 ChangeOf(
 
 void StepFlight(entt::registry &registry, double fixedStep)
 {
-	JETTISON_PROFILE_ZONE("Physics::StepFlight");
+	ZoneScopedN("Physics::StepFlight");
 	std::vector<Change3> changes;
 	const auto vehicles =
 	    registry.view<const Handling, const FlightControls, const Sim::Transform, const Velocity>();

@@ -7,16 +7,14 @@
 
 namespace Jettison::Profile
 {
-// Tracy, behind macros that expand to Tracy's when JETTISON_PROFILE is on and to nothing when it
-// is off. The client is on demand and listens on localhost only, so a build with profiling
-// compiled in costs nothing until a profiler connects. GPU zones for Vulkan are the renderer's, one
+// Tracy, whose macros (ZoneScopedN, ZoneScoped, FrameMark) are called as they are: they expand to
+// nothing when JETTISON_PROFILE is off, as TRACY_ENABLE goes with it. The client is on demand and
+// listens on localhost only, so a build with profiling compiled in costs nothing until a profiler
+// connects. GPU zones for Vulkan are the renderer's, one
 // per declared pass, through Tracy's own TracyVulkan.hpp (render/vulkan/GpuProfiler.h).
 
 // Whether this build has the Tracy client compiled in (JETTISON_PROFILE).
 bool IsEnabled();
-
-// Whether a profiler is connected now. Always false when profiling is compiled out.
-bool IsConnected();
 
 // Tracy has a plot overload for int64_t, float and double, so an int or a size_t is ambiguous
 // between the three. Every integer plots as int64_t.
@@ -39,12 +37,8 @@ constexpr double PlotValue(double value)
 // Names are string literals: Tracy keeps the pointer, not a copy, and identifies a zone or a plot
 // by it.
 
-// A named scope on the profiler's timeline, from here to the end of the enclosing block.
+// Manifest's zones still name it; it goes at Manifest's next pin of Jettison, its sites ZoneScopedN.
 #define JETTISON_PROFILE_ZONE(name) ZoneScopedN(name)
-// A zone named after the enclosing function.
-#define JETTISON_PROFILE_FUNCTION() ZoneScoped
-// The end of one frame.
-#define JETTISON_PROFILE_FRAME() FrameMark
 
 // A value plotted against time. Compiled out, the value is named in an unevaluated operand, so a
 // variable that only a plot reads does not become an unused-variable warning.

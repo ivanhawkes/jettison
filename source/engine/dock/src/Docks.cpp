@@ -464,7 +464,7 @@ void Docks::Release(Sim::SimWorld &world, const ReleaseBerth &command)
 
 void Docks::Step(Sim::SimWorld &world)
 {
-	JETTISON_PROFILE_ZONE("Dock::Docks::Step");
+	ZoneScopedN("Dock::Docks::Step");
 	entt::registry &registry = world.Registry();
 
 	// Physics has placed everything where it is as the step ends.

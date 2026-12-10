@@ -383,19 +383,6 @@ class SimWorld
 		return m_clock;
 	}
 
-	// How fast the world runs, which is the player's to choose and not part of the state: a save
-	// leaves them out, and a load keeps the ones the world had. The clock throws for a factor that
-	// is not positive and finite.
-	void SetPaused(bool paused)
-	{
-		m_clock.SetPaused(paused);
-	}
-
-	void SetCompression(double factor)
-	{
-		m_clock.SetCompression(factor);
-	}
-
 	double FixedStep() const
 	{
 		return m_clock.FixedStep();

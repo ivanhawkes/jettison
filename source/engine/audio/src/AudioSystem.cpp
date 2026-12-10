@@ -130,7 +130,7 @@ class OpenFile
 	// until the next call. A file compressed in its pack, as an older pack or one with other
 	// storedSuffixes holds a sound, would be decompressed whole for every read-ahead, so it is read
 	// whole once, at most kMaxSoundBytes, which SoundProblem checks before it reads. Throws
-	// std::runtime_error for a file changed or gone, and as ReadRange does.
+	// std::runtime_error for a file changed or gone, and as ReadRangeInMount does.
 	std::span<const std::byte> Bytes(std::uint64_t at, std::size_t count)
 	{
 		if (at < m_bufferAt || at + count > m_bufferAt + m_buffer.size())

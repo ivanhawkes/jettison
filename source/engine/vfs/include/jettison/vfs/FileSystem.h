@@ -33,7 +33,7 @@ struct FileInfo
 	std::uint64_t revision{0};
 
 	// Held compressed in its pack, so any range of it is cut from the whole file decompressed
-	// (ReadRange): a reader that would read it a range at a time reads it whole once instead.
+	// (ReadRangeInMount): a reader that would read it a range at a time reads it whole once instead.
 	bool compressed{false};
 
 	// A loose file's identity on the disk and the time its inode last changed, none for a file in a
@@ -115,44 +115,36 @@ class FileSystem
 	// or is damaged in its pack, or its pack was written over in place after it was opened.
 	std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const;
 
-	// The size bytes from the offset of the topmost file at the path, without reading the rest: a
-	// loose file and a file stored in a pack are read in place; a compressed one is read whole and
-	// cut, as its frame cannot be entered part-way. Throws std::runtime_error naming the file and the
-	// range for a range not within it, before anything is allocated, and as Read does.
-	std::optional<std::vector<std::byte>> ReadRange(
-	    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const;
-
-	// Find in one mount alone, an index into Mounts(), as ReadInMount reads: nullopt when that mount
-	// has no such file. Throws std::out_of_range for a mount past Mounts().
+	// Find in one mount alone, an index into Mounts(): nullopt when that mount has no such file,
+	// though another may. For a file that is used only with another from the same mount, as a
+	// model's meshlet page file is with its GLB (docs/rendering.md, "The meshlet page file").
+	// Throws std::out_of_range for a mount past Mounts().
 	std::optional<FileInfo> FindInMount(std::size_t mount, std::string_view virtualPath) const;
 
-	// The bytes of the file at the path in one mount alone, an index into Mounts(): nullopt when
-	// that mount has none, though another may. For a file that is used only with another from the
-	// same mount, as a model's meshlet page file is with its GLB (docs/rendering.md, "The meshlet
-	// page file").
-	// Throws std::out_of_range for a mount past Mounts(), and as Read does.
-	std::optional<std::vector<std::byte>> ReadInMount(
-	    std::size_t mount, std::string_view virtualPath) const;
-
-	// ReadRange in one mount alone, as ReadInMount reads.
+	// The size bytes from the offset of the file at the path in one mount alone, without reading the
+	// rest: a loose file and a file stored in a pack are read in place; a compressed one is read
+	// whole and cut, as its frame cannot be entered part-way. Throws std::out_of_range for a mount
+	// past Mounts(), std::runtime_error naming the file and the range for a range not within it,
+	// before anything is allocated, and as Read does.
 	std::optional<std::vector<std::byte>> ReadRangeInMount(
 	    std::size_t mount, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const;
 
-	// ReadRange of the file Find gave the info of, in the info's mount, from that file alone: nullopt
-	// once the path there names another file or none, or the file has changed: a loose file whose
-	// info, read from the descriptor read, differs, or which is no regular file (a FIFO is refused,
-	// not waited on); a pack opened again since, or written over in place as the range was read.
-	// What was checked of a file and the bytes read are of the same file, as they need not be when
-	// Find and ReadRange are called in turn and the file is replaced, or a mount's copy removed,
-	// between the two. Throws std::out_of_range for a mount past Mounts(), and as ReadRange does.
+	// ReadRangeInMount of the file Find gave the info of, in the info's mount, from that file alone:
+	// nullopt once the path there names another file or none, or the file has changed: a loose file
+	// whose info, read from the descriptor read, differs, or which is no regular file (a FIFO is
+	// refused, not waited on); a pack opened again since, or written over in place as the range was
+	// read. What was checked of a file and the bytes read are of the same file, as they need not be
+	// when Find and ReadRangeInMount are called in turn and the file is replaced, or a mount's copy
+	// removed, between the two. Throws std::out_of_range for a mount past Mounts(), and as
+	// ReadRangeInMount does.
 	std::optional<std::vector<std::byte>> ReadRangeOf(
 	    const FileInfo &info, std::string_view virtualPath, std::uint64_t offset,
 	    std::uint64_t size) const;
 
-	// The bytes the reads of every mount have returned so far (Read, ReadRange, the calls that read in
-	// a mount, and the layers and patches), a count a test or a profile takes the difference of to see
-	// what a load read: a file stored compressed in a pack counts what it returned, not its frame.
+	// The bytes the reads of every mount have returned so far (Read, the calls that read in a mount,
+	// and the layers and patches), a count a test or a profile takes the difference of to see what a
+	// load read: a file stored compressed in a pack counts what it returned, not its frame.
 	std::uint64_t BytesRead() const;
 
 	// The file at the path in every mount that has one, the bottom mount's first. Throws as Read

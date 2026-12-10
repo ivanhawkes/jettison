@@ -555,8 +555,7 @@ Application::Application(
 				    return;
 			    }
 			    m_pAudio->SetBusVolume(*bus, *volume);
-			    m_settings->Values().SetNumber(
-			        Core::ConfigLayer::User, VolumeKey(*bus), m_pAudio->BusVolume(*bus));
+			    m_settings->Values().SetNumber(VolumeKey(*bus), m_pAudio->BusVolume(*bus));
 			    SaveSettings();
 		    }
 		    console.Print(std::format("{} {:.2f}", Audio::BusName(*bus), m_pAudio->BusVolume(*bus)));
@@ -750,7 +749,7 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &, double)
 	     {
-		     JETTISON_PROFILE_ZONE("shell.input");
+		     ZoneScopedN("shell.input");
 		     m_debugDraw.Clear();
 		     glfwPollEvents();
 		     PollInput();
@@ -765,7 +764,7 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &, double)
 	     {
-		     JETTISON_PROFILE_ZONE("shell.pick");
+		     ZoneScopedN("shell.pick");
 		     if (m_clicked)
 			     Pick(*m_clicked);
 		     m_clicked.reset();
@@ -779,7 +778,7 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &, double deltaTime)
 	     {
-		     JETTISON_PROFILE_ZONE("sim.step");
+		     ZoneScopedN("sim.step");
 
 		     // Beside the frame, what the last frame's steps made is shown from here on, the same
 		     // snapshots the whole frame through.
@@ -824,7 +823,7 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &registry, double)
 	     {
-		     JETTISON_PROFILE_ZONE("sim.sync");
+		     ZoneScopedN("sim.sync");
 		     const Sim::Snapshot &previous = m_simStepper->Previous();
 		     const Sim::Snapshot &current = m_simStepper->Current();
 		     m_shownTime = previous.time + (current.time - previous.time) * m_simStepper->Alpha();
@@ -857,7 +856,7 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
-		     JETTISON_PROFILE_ZONE("scene.update");
+		     ZoneScopedN("scene.update");
 		     m_clipEvents.clear();
 		     m_sceneUpdateSystem->Update(registry, static_cast<float>(deltaTime), &m_clipEvents);
 	     }});
@@ -873,7 +872,7 @@ void Application::RegisterFrameSystems()
 	     {"scene.update"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
-		     JETTISON_PROFILE_ZONE("camera.rig");
+		     ZoneScopedN("camera.rig");
 		     DriveCameras(registry, deltaTime);
 		     Scene::UpdateOrbitCameras(registry, deltaTime);
 		     Scene::UpdatePilotCameras(registry, deltaTime);
@@ -890,7 +889,7 @@ void Application::RegisterFrameSystems()
 	     {"camera.rig"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
-		     JETTISON_PROFILE_ZONE("camera.sequence");
+		     ZoneScopedN("camera.sequence");
 		     m_sequenceEvents.clear();
 		     m_sequences->Update(registry, deltaTime, &m_sequenceEvents);
 		     ShowSequence(registry);
@@ -907,7 +906,7 @@ void Application::RegisterFrameSystems()
 	     {"camera.sequence", "scene.update"},
 	     [this](entt::registry &registry, double)
 	     {
-		     JETTISON_PROFILE_ZONE("audio.update");
+		     ZoneScopedN("audio.update");
 		     UpdateAudio(registry);
 	     }});
 	m_frame.Register(
@@ -954,7 +953,7 @@ void Application::RegisterFrameSystems()
 	     {"scene.debug"},
 	     [this](entt::registry &, double)
 	     {
-		     JETTISON_PROFILE_ZONE("resource.update");
+		     ZoneScopedN("resource.update");
 		     m_pResources->Update();
 	     }});
 
@@ -990,7 +989,7 @@ void Application::RegisterFrameSystems()
 	     {"resource.update"},
 	     [this](entt::registry &, double)
 	     {
-		     JETTISON_PROFILE_ZONE("shell.ui");
+		     ZoneScopedN("shell.ui");
 		     DrawUI();
 	     }});
 
@@ -1011,7 +1010,7 @@ void Application::RegisterFrameSystems()
 	     {"shell.marks"},
 	     [this](entt::registry &, double)
 	     {
-		     JETTISON_PROFILE_ZONE("ui.update");
+		     ZoneScopedN("ui.update");
 		     UpdateGameUi();
 	     }});
 
@@ -1211,9 +1210,8 @@ void Application::InitUser()
 		root = scratch;
 		m_scratchUser = root;
 	}
-	m_userPaths = root.empty()
-	                  ? Platform::ResolvePaths("jettison")
-	                  : Platform::Paths{root / "data", root / "config", root / "state", root / "cache"};
+	m_userPaths = root.empty() ? Platform::ResolvePaths("jettison")
+	                           : Platform::Paths{root / "data", root / "config", root / "state"};
 
 	// The state directory holds the crash reports and the log (Platform::Paths): made first, 0700 as
 	// the XDG directories below are, rather than with the umask's mode by whichever writes to it first.
@@ -1419,7 +1417,7 @@ void Application::InitUi()
 		{
 			try
 			{
-				m_settings->Values().Set(Core::ConfigLayer::User, kLanguageKey, *language);
+				m_settings->Values().Set(kLanguageKey, *language);
 				SaveSettings();
 			}
 			catch (const std::exception &e)
@@ -1674,7 +1672,7 @@ void Application::RunCommandLine(const std::string &line)
 
 void Application::Tick()
 {
-	JETTISON_PROFILE_FUNCTION();
+	ZoneScoped;
 	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
 	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)
 		std::this_thread::sleep_for(kOffscreenLoadingPause);
@@ -1724,7 +1722,7 @@ void Application::Tick()
 		    Core::Severity::Info, kShell, "Screenshot at frame {}, fixed time {:.6f} s{}", m_frameIndex,
 		    m_fixedTime, sequences);
 	}
-	JETTISON_PROFILE_FRAME();
+	FrameMark;
 }
 
 
@@ -2264,7 +2262,7 @@ void Application::SetLanguage(DevTools::Console &console, std::span<const std::s
 		return;
 	}
 	m_pUi->SetLanguage(arguments[0]);
-	m_settings->Values().Set(Core::ConfigLayer::User, kLanguageKey, arguments[0]);
+	m_settings->Values().Set(kLanguageKey, arguments[0]);
 	SaveSettings();
 	console.Print(std::format("The screens are in '{}'", arguments[0]));
 }
@@ -2727,7 +2725,7 @@ void Application::DrawBodies()
 	const std::optional<PickSpace> space = m_pGame->PickIn(*this);
 	if (!space)
 		return;
-	JETTISON_PROFILE_ZONE("shell.bodies");
+	ZoneScopedN("shell.bodies");
 
 	// The frame the game picks in is the scene's coordinates, as a pick's ray is cast in them; the
 	// snapshots and alpha are the ones the sync phase placed the proxies at.

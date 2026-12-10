@@ -435,7 +435,7 @@ double Steering::Radius(std::string_view shape)
 
 void Steering::Step(Sim::SimWorld &world)
 {
-	JETTISON_PROFILE_ZONE("Ai::Steering::Step");
+	ZoneScopedN("Ai::Steering::Step");
 	entt::registry &registry = world.Registry();
 	const double now = world.Clock().Now();
 	const std::vector<entt::entity> vehicles = Sim::InEntityOrder<

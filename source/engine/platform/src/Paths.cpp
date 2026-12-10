@@ -70,7 +70,6 @@ Paths ResolvePaths(const std::filesystem::path &applicationName, const Environme
 	    .userData = ResolvePath(Directory::UserData, applicationName, environment),
 	    .config = ResolvePath(Directory::Config, applicationName, environment),
 	    .state = ResolvePath(Directory::State, applicationName, environment),
-	    .cache = ResolvePath(Directory::Cache, applicationName, environment),
 	};
 }
 
@@ -94,8 +93,6 @@ std::filesystem::path ResolvePath(
 			return BaseDirectory(environment, "XDG_CONFIG_HOME", ".config") / applicationName;
 		case Directory::State:
 			return BaseDirectory(environment, "XDG_STATE_HOME", ".local/state") / applicationName;
-		case Directory::Cache:
-			return BaseDirectory(environment, "XDG_CACHE_HOME", ".cache") / applicationName;
 	}
 	throw std::invalid_argument{"Platform: not a directory of Paths"};
 }

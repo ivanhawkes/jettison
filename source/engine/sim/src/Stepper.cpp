@@ -23,7 +23,7 @@ int Stepper::Advance(double realSeconds)
 
 int Stepper::Accumulate(double realSeconds)
 {
-	m_steps = m_accumulator.Accumulate(m_world.Clock().ScaledDelta(realSeconds));
+	m_steps = m_accumulator.Accumulate(realSeconds);
 	m_nextAlpha = m_accumulator.Alpha();
 	return m_steps;
 }

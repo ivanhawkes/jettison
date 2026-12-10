@@ -176,10 +176,10 @@ TEST_CASE("Pack: a range of a stored or a compressed file reads as the loose fil
 			CAPTURE(path);
 			CAPTURE(offset);
 			CHECK(
-			    Text(packed.ReadRange(path, offset, size)) ==
-			    Text(loose.ReadRange(path, offset, size)));
+			    Text(packed.ReadRangeInMount(0, path, offset, size)) ==
+			    Text(loose.ReadRangeInMount(0, path, offset, size)));
 		}
-	CHECK_FALSE(packed.ReadRange("defs/goods/wine.yaml", 0, 0));
+	CHECK_FALSE(packed.ReadRangeInMount(0, "defs/goods/wine.yaml", 0, 0));
 
 	// Past a file's end, though not past the pack's: the next file's bytes are not read.
 	for (const std::string path : {"textures/noise.ktx2", "defs/goods/beer.yaml"})
@@ -187,27 +187,12 @@ TEST_CASE("Pack: a range of a stored or a compressed file reads as the loose fil
 		CAPTURE(path);
 		const std::uint64_t size = packed.Find(path)->size;
 		CHECK_THROWS_WITH_AS(
-		    (void)packed.ReadRange(path, size - 1, 2),
+		    (void)packed.ReadRangeInMount(0, path, size - 1, 2),
 		    doctest::Contains(path + " in the pack " + scratch.Path("base.pack").string()),
 		    std::runtime_error);
-		CHECK_THROWS_AS((void)packed.ReadRange(path, ~std::uint64_t{0}, 2), std::runtime_error);
+		CHECK_THROWS_AS(
+		    (void)packed.ReadRangeInMount(0, path, ~std::uint64_t{0}, 2), std::runtime_error);
 	}
-}
-
-
-TEST_CASE("Pack: a range is the topmost file's, a directory over a pack, though the pack's is longer")
-{
-	const Scratch scratch;
-	PutBase(scratch);
-	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
-	scratch.Put("mod/textures/noise.ktx2", "short");
-	FileSystem files;
-	files.AddMount({"base", scratch.Path("base.pack")});
-	files.AddMount({"mod", scratch.Path("mod")});
-	CHECK(Text(files.ReadRange("textures/noise.ktx2", 1, 3)) == "hor");
-	CHECK_THROWS_WITH_AS(
-	    (void)files.ReadRange("textures/noise.ktx2", 100, 10),
-	    doctest::Contains(scratch.Path("mod").string()), std::runtime_error);
 }
 
 
@@ -486,11 +471,11 @@ TEST_CASE("Pack: a range of the file found is not read from the pack opened agai
 	CHECK(Text(files.ReadRangeOf(*found, "note.txt", 1, 3)) == "irs");
 
 	// Opened again after the file was found, as between a reader's check and its next read:
-	// ReadRange reads the new pack, and the range of the file found is no longer there.
+	// ReadRangeInMount reads the new pack, and the range of the file found is no longer there.
 	scratch.Put("assets/note.txt", "other");
 	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
 	files.Refresh();
-	CHECK(Text(files.ReadRange("note.txt", 1, 3)) == "the");
+	CHECK(Text(files.ReadRangeInMount(0, "note.txt", 1, 3)) == "the");
 	CHECK_FALSE(files.ReadRangeOf(*found, "note.txt", 1, 3));
 	CHECK(Text(files.ReadRangeOf(*files.Find("note.txt"), "note.txt", 1, 3)) == "the");
 }
@@ -564,7 +549,7 @@ TEST_CASE("Pack: a pack written over in place fails every read, and one replaced
 	WritePack(scratch.Path("assets"), scratch.Path("base.pack"), forged);
 	files.Refresh();
 	CHECK(Text(files.Read("note.txt")) == "old!");
-	CHECK(Text(files.ReadRange("note.txt", 0, 4)) == "old!");
+	CHECK(Text(files.ReadRangeInMount(0, "note.txt", 0, 4)) == "old!");
 	CHECK(Text(files.ReadRangeOf(*found, "note.txt", 0, 4)) == "old!");
 
 	// Written over in place, which breaks its signature, so Refresh refuses it: the index read as it
@@ -586,7 +571,7 @@ TEST_CASE("Pack: a pack written over in place fails every read, and one replaced
 	CHECK_THROWS_WITH_AS(
 	    (void)edited.Read("note.txt"), doctest::Contains("written over in place"), std::runtime_error);
 	CHECK_THROWS_WITH_AS(
-	    (void)edited.ReadRange("note.txt", 0, 4), doctest::Contains("written over in place"),
+	    (void)edited.ReadRangeInMount(0, "note.txt", 0, 4), doctest::Contains("written over in place"),
 	    std::runtime_error);
 	CHECK_FALSE(edited.ReadRangeOf(*before, "note.txt", 0, 4));
 }
@@ -619,7 +604,7 @@ TEST_CASE("Pack: a compressed file's whole range is the one buffer it is decompr
 	REQUIRE(bytes);
 	CHECK(bytes->size() == size);
 	CHECK(Text(bytes).find_first_not_of('a') == std::string::npos);
-	CHECK(Text(files.ReadRange("sound.raw", 1, 3)) == "aaa");
+	CHECK(Text(files.ReadRangeInMount(0, "sound.raw", 1, 3)) == "aaa");
 }
 
 
@@ -691,7 +676,7 @@ TEST_CASE("Pack: a signed pack names its signer, and one changed since it was si
 	files.AddMount({"plain", scratch.Path("plain.pack")});
 	CHECK(files.SignerOf(0) == signer.publicKey);
 	CHECK_FALSE(files.SignerOf(1));
-	CHECK(Text(files.ReadInMount(0, "defs/goods/beer.yaml")) == Repetitive(4096));
+	CHECK(Text(files.ReadRangeInMount(0, "defs/goods/beer.yaml", 0, 4096)) == Repetitive(4096));
 
 	// A seed makes its key pair again, and a key reads back from its text.
 	CHECK(Jettison::Vfs::PackSigningKeyFrom(signer.seed).publicKey == signer.publicKey);

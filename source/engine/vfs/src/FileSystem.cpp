@@ -402,19 +402,6 @@ std::optional<std::vector<std::byte>> FileSystem::Read(std::string_view virtualP
 }
 
 
-std::optional<std::vector<std::byte>> FileSystem::ReadRange(
-    std::string_view virtualPath, std::uint64_t offset, std::uint64_t size) const
-{
-	Validate(virtualPath);
-	for (const auto &source : std::ranges::reverse_view(m_sources))
-	{
-		if (std::optional<std::vector<std::byte>> bytes = source->ReadRange(virtualPath, offset, size))
-			return bytes;
-	}
-	return std::nullopt;
-}
-
-
 std::optional<FileInfo> FileSystem::FindInMount(std::size_t mount, std::string_view virtualPath) const
 {
 	Validate(virtualPath);
@@ -426,18 +413,6 @@ std::optional<FileInfo> FileSystem::FindInMount(std::size_t mount, std::string_v
 	if (info)
 		info->mount = mount;
 	return info;
-}
-
-
-std::optional<std::vector<std::byte>> FileSystem::ReadInMount(
-    std::size_t mount, std::string_view virtualPath) const
-{
-	Validate(virtualPath);
-	if (mount >= m_sources.size())
-		throw std::out_of_range(
-		    std::format(
-		        "no mount {} to read {} from: {} are mounted", mount, virtualPath, m_sources.size()));
-	return m_sources[mount]->Read(virtualPath);
 }
 
 

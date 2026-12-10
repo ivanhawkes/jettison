@@ -69,8 +69,6 @@ struct Settings
 };
 Settings g_settings;
 bool g_installed = false;
-std::array<struct sigaction, kSignals.size()> g_previous{};
-std::terminate_handler g_previousTerminate = nullptr;
 alignas(16) std::array<std::byte, kStackBytes> g_stack{};
 
 // The thread writing a report: a second thread's fatal signal waits for the first to end the
@@ -927,8 +925,8 @@ bool InstallCrashHandler(const CrashOptions &options)
 		action.sa_flags = SA_SIGINFO | SA_ONSTACK;
 		sigemptyset(&action.sa_mask);
 		for (std::size_t index = 0; index < kSignals.size(); ++index)
-			::sigaction(kSignals[index], &action, &g_previous[index]);
-		g_previousTerminate = std::set_terminate(OnTerminate);
+			::sigaction(kSignals[index], &action, nullptr);
+		std::set_terminate(OnTerminate);
 		g_installed = true;
 	}
 	pthread_sigmask(SIG_SETMASK, &before, nullptr);
@@ -999,17 +997,4 @@ std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::pa
 	return reports;
 }
 
-
-void UninstallCrashHandler() noexcept
-{
-	if (!g_installed)
-		return;
-	for (std::size_t index = 0; index < kSignals.size(); ++index)
-		::sigaction(kSignals[index], &g_previous[index], nullptr);
-	std::set_terminate(g_previousTerminate);
-	stack_t stack{};
-	stack.ss_flags = SS_DISABLE;
-	::sigaltstack(&stack, nullptr);
-	g_installed = false;
-}
 } // namespace Jettison::Platform

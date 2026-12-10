@@ -1843,7 +1843,7 @@ void Renderer::WriteFrame(
 	m_frameStats.textureBudget = m_pMaterials->TextureBudget();
 	m_frameFrustum = ViewFrustum(camera, double{viewport.x} / double{std::max(viewport.y, 1.0f)});
 	{
-		JETTISON_PROFILE_ZONE("render.lods");
+		ZoneScopedN("render.lods");
 		SelectLods(draws);
 	}
 	WriteLights(frame, sceneRegistry, camera);
@@ -1887,7 +1887,7 @@ void Renderer::WriteFrame(
 	WriteDeforms(frame, draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
 	{
-		JETTISON_PROFILE_ZONE("render.instances");
+		ZoneScopedN("render.instances");
 		WriteInstances(frame, draws);
 	}
 	WriteOutlines(frame);
@@ -3123,7 +3123,7 @@ bool Renderer::Render(
 	FrameData &frame = m_frames[m_currentFrame];
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	{
-		JETTISON_PROFILE_ZONE("render.wait");
+		ZoneScopedN("render.wait");
 		vkWaitForFences(device, 1, &frame.inFlight, VK_TRUE, UINT64_MAX);
 	}
 
@@ -3195,7 +3195,7 @@ bool Renderer::Render(
 	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
 	// loads are what its draws are given; the deformed vertices are as the last frame had them.
 	{
-		JETTISON_PROFILE_ZONE("render.stream");
+		ZoneScopedN("render.stream");
 		m_pModels->Stream(presentationTime, m_fadeInSeconds);
 		m_pModels->LoadLevels(m_frameStats.deformedBytes);
 	}
@@ -3230,7 +3230,7 @@ bool Renderer::Render(
 
 	const CameraView camera = ActiveCameraView(scene.Registry());
 	{
-		JETTISON_PROFILE_ZONE("render.collect");
+		ZoneScopedN("render.collect");
 		CollectDraws(scene.Registry(), camera.position, *m_pModels, m_workers, m_drawCollection);
 	}
 
@@ -3249,7 +3249,7 @@ bool Renderer::Render(
 	// them, which a masked material's shadow samples its base colour in.
 	FitShadows(scene.Registry(), camera);
 	{
-		JETTISON_PROFILE_ZONE("render.materials");
+		ZoneScopedN("render.materials");
 		m_pMaterials->SetFadeClock(
 		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 		WriteMaterials(frame, draws, camera, presentationTime);
@@ -3260,7 +3260,7 @@ bool Renderer::Render(
 		m_pMaterials->ReleaseUnresolved();
 	}
 	{
-		JETTISON_PROFILE_ZONE("render.write");
+		ZoneScopedN("render.write");
 		WriteFrame(frame, scene.Registry(), camera, draws, seconds);
 	}
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
@@ -3291,7 +3291,7 @@ bool Renderer::Render(
 		m_screenshotRequest.clear();
 	}
 	{
-		JETTISON_PROFILE_ZONE("render.record");
+		ZoneScopedN("render.record");
 		Record(frame, imageIndex);
 	}
 

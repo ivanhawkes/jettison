@@ -329,9 +329,9 @@ void InputSystem::SaveBindings(Core::Config &config) const
 		{
 			const std::string key = Key(context.name, m_actions[index].name);
 			if (const auto found = context.overrides.find(index); found != context.overrides.end())
-				config.Set(Core::ConfigLayer::User, key, FormatBindings(found->second));
+				config.Set(key, FormatBindings(found->second));
 			else
-				config.Unset(Core::ConfigLayer::User, key);
+				config.Unset(key);
 		}
 	}
 }
