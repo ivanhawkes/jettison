@@ -1424,7 +1424,7 @@ stream of other than two components for texture coordinates, three or four for a
 meshlet buffer that does not fit on the device leaves the model drawing indexed, never unloaded.
 
 - **The pair.** A page file is used only when it is `<name>.meshlets` in the GLB's own mount
-  (`Vfs::FileSystem::FindInMount`, `ReadRangeInMount`), its cook key is the GLB's, and each of its parts is a primitive
+  (`Vfs::FileSystem::FindInMount`, `ReadRangeOf`), its cook key is the GLB's, and each of its parts is a primitive
   of the GLB's with no joints and as many vertices. Otherwise the model draws on the indexed path,
   with a warning naming both files: a mod's GLB over the base game's never draws the base's
   meshlets, and a hot reload that sees half a cook (the page file is written first) draws indexed
@@ -1648,9 +1648,10 @@ frame to the one its distance takes.
   that are in, which it holds as used until the rest are placed. A group read in part
   would draw nothing finer, and in a pool too small for the view its pages, unused, would be evicted
   for the next read, frame after frame. At most 64 pages are read at once, each on the I/O worker by
-  a ranged read of its page file in the mount its model's was read from, whatever a mount above it
-  holds, decoded, and put behind
-  its stream table; one that fails leaves its groups out, with a warning.
+  a ranged read of the very page file its model's head was read from (`Vfs::FileSystem::ReadRangeOf`),
+  whatever a mount above it holds, decoded, and put behind its stream table; one that fails leaves
+  its groups out, with a warning. A page file a cook has replaced since is refused, not read
+  against the old head, and the model draws the cut it has until the GLB's reload brings the pair.
 - **Placing.** At most 32 pages a frame are placed, once the frame is sure to be drawn: in a free
   slot, or in the slot of the least recently used page the last feedback did not use, which is
   evicted. A page placed counts as used in its frame, as do a group's pages already in while the

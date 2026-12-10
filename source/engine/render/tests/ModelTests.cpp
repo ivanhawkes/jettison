@@ -17,6 +17,9 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <jettison/test/Checks.h>
+#include <jettison/test/Scratch.h>
+
 #include <doctest/doctest.h>
 #include <fastgltf/core.hpp>
 #include <fastgltf/glm_element_traits.hpp>
@@ -1126,7 +1129,7 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 		CHECK_FALSE(pMeshlets->file.parts.empty());
 		CHECK(pMeshlets->file.pageData.empty());
 		CHECK(pMeshlets->path == "models/crate.meshlets");
-		CHECK(pMeshlets->mount == 0);
+		CHECK(pMeshlets->info.mount == 0);
 		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(pages, "crate.meshlets");
 		CHECK(pMeshlets->dataOffset == pages.size() - file.pageData.size());
 		REQUIRE(pMeshlets->decoded.size() == file.pages.size());
@@ -1224,6 +1227,33 @@ TEST_CASE("Model: a cooked model's page file is read as its head and its pinned 
 
 	// The streamed pages are in the files, so some of them read less than the whole file.
 	CHECK(anyUnpinned);
+}
+
+
+TEST_CASE("Model: a page file replaced since its model was read is refused, not read against its head")
+{
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	const Jettison::Test::Scratch scratch{"meshlet-recook"};
+	const std::vector<std::byte> pages = Core::ReadFile(cooked / "models/crate.meshlets");
+	scratch.Put("base/models/crate.glb", Core::ReadFile(cooked / "models/crate.glb"));
+	scratch.Put("base/models/crate.meshlets", pages);
+	Vfs::FileSystem files;
+	files.AddMount({"base", scratch.Path("base"), false});
+	const auto glb = Geometry::GltfFile::Parse(*files.Read("models/crate.glb"), "models/crate.glb");
+	const auto pMeshlets = ReadModelMeshlets(files, *glb);
+	REQUIRE(pMeshlets != nullptr);
+	const MeshletGeometry geometry = PackMeshlets(*pMeshlets, *glb, 0);
+	REQUIRE(geometry.source != nullptr);
+	CHECK_FALSE(ReadMeshletPageSlot(files, *geometry.source, 0).empty());
+
+	// The cook publishes a page file whole, by renaming a new one over it: the same bytes, here.
+	scratch.Put("base/models/crate.meshlets.new", pages);
+	std::filesystem::rename(
+	    scratch.Path("base/models/crate.meshlets.new"), scratch.Path("base/models/crate.meshlets"));
+	CHECK(
+	    Jettison::Test::Contains(
+	        Jettison::Test::Refusal([&] { ReadMeshletPageSlot(files, *geometry.source, 0); }),
+	        "has changed since its model was read"));
 }
 
 

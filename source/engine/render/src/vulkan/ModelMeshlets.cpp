@@ -142,10 +142,10 @@ void DecodePinnedPagesByRange(
 		std::size_t last = first;
 		while (last < pinned.size() && pages[pinned[last]].offset == end)
 			end += pages[pinned[last++]].size;
-		const std::optional<std::vector<std::byte>> bytes = files.ReadRangeInMount(
-		    meshlets.mount, meshlets.path, meshlets.dataOffset + start, end - start);
+		const std::optional<std::vector<std::byte>> bytes =
+		    files.ReadRangeOf(meshlets.info, meshlets.path, meshlets.dataOffset + start, end - start);
 		if (!bytes)
-			throw std::runtime_error(std::format("{}: its pages are no longer in its mount", name));
+			throw std::runtime_error(std::format("{}: it has changed since its head was read", name));
 		for (std::size_t index = first; index < last; ++index)
 		{
 			const Geometry::MeshletPage &entry = pages[pinned[index]];
@@ -160,6 +160,28 @@ void DecodePinnedPagesByRange(
 	}
 }
 } // namespace
+
+
+std::vector<std::byte> ReadMeshletPageSlot(
+    const Vfs::FileSystem &files, const MeshletPageSource &source, std::uint32_t page)
+{
+	const std::uint32_t filePage = source.filePages.at(page);
+	const Geometry::MeshletPage &entry = source.file.pages.at(filePage);
+	const std::optional<std::vector<std::byte>> encoded =
+	    files.ReadRangeOf(source.info, source.path, source.dataOffset + entry.offset, entry.size);
+	if (!encoded)
+		throw std::runtime_error(std::format("{} has changed since its model was read", source.path));
+	const std::vector<std::byte> decoded =
+	    Geometry::DecodeMeshletPage(source.file, filePage, *encoded, source.path);
+	const std::size_t dataBytes = source.dataBytes.at(page);
+	if (decoded.size() < dataBytes)
+		throw std::runtime_error(
+		    std::format(
+		        "{}: its page {} decodes to less than its meshlets hold", source.path, filePage));
+	std::vector<std::byte> slot = source.heads.at(page);
+	slot.insert(slot.end(), decoded.begin(), decoded.begin() + static_cast<std::ptrdiff_t>(dataBytes));
+	return slot;
+}
 
 
 bool IsPinnedMeshletPage(const Geometry::MeshletFile &file, std::size_t page)
@@ -265,7 +287,7 @@ MeshletGeometry PackMeshlets(
 	bytes.resize(feedbackOffset + ((pageCount + groups.size()) * sizeof(std::uint32_t)));
 	auto pSource = std::make_shared<MeshletPageSource>();
 	pSource->path = meshlets.path;
-	pSource->mount = meshlets.mount;
+	pSource->info = meshlets.info;
 	pSource->dataOffset = meshlets.dataOffset;
 	pSource->file = file;
 	pSource->file.pageData = {};
@@ -457,9 +479,9 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 		const auto readRange = [&](std::uint64_t offset, std::uint64_t size)
 		{
 			std::optional<std::vector<std::byte>> bytes =
-			    files.ReadRangeInMount(info->mount, pagePath, offset, size);
+			    files.ReadRangeOf(*pageInfo, pagePath, offset, size);
 			if (!bytes)
-				throw std::runtime_error("it is no longer in its mount");
+				throw std::runtime_error("it changed as it was read");
 			return std::move(*bytes);
 		};
 		std::vector<std::byte> head =
@@ -472,7 +494,7 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 		}
 		pMeshlets->file = Geometry::ReadMeshletHead(head, fileSize, pagePath);
 		pMeshlets->path = pagePath;
-		pMeshlets->mount = info->mount;
+		pMeshlets->info = *pageInfo;
 
 		// The page data is the file's last bytes (Geometry::WriteMeshletFile).
 		pMeshlets->dataOffset = headBytes;

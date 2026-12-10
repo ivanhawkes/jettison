@@ -24,34 +24,6 @@ constexpr std::size_t kMaxPagesReading = 64;
 constexpr std::size_t kMaxPagesPlaced = 32;
 
 
-// A page's slot bytes, read from its page file by range and decoded, on the worker. The page file is
-// read from the mount its model's was, whatever a mount above it holds, or not at all.
-// shortcut: a page file rewritten in place since its model was read (a cook during a hot reload) is
-// read as it now is until the model reloads, which the cook's GLB write brings; its cook key checked
-// on each read when a page file changes alone.
-std::vector<std::byte> ReadPageSlot(
-    const Vfs::FileSystem &files, const MeshletPageSource &source, std::uint32_t page)
-{
-	const std::uint32_t filePage = source.filePages.at(page);
-	const Geometry::MeshletPage &entry = source.file.pages.at(filePage);
-	const std::optional<std::vector<std::byte>> encoded =
-	    files.ReadRangeInMount(source.mount, source.path, source.dataOffset + entry.offset, entry.size);
-	if (!encoded)
-		throw std::runtime_error(
-		    std::format("{} is no longer in the mount its model was read from", source.path));
-	const std::vector<std::byte> decoded =
-	    Geometry::DecodeMeshletPage(source.file, filePage, *encoded, source.path);
-	const std::size_t dataBytes = source.dataBytes.at(page);
-	if (decoded.size() < dataBytes)
-		throw std::runtime_error(
-		    std::format(
-		        "{}: its page {} decodes to less than its meshlets hold", source.path, filePage));
-	std::vector<std::byte> slot = source.heads.at(page);
-	slot.insert(slot.end(), decoded.begin(), decoded.begin() + static_cast<std::ptrdiff_t>(dataBytes));
-	return slot;
-}
-
-
 void Barrier(
     VkCommandBuffer commandBuffer, VkPipelineStageFlags2 srcStages, VkAccessFlags2 srcAccess,
     VkPipelineStageFlags2 dstStages, VkAccessFlags2 dstAccess)
@@ -222,7 +194,7 @@ void MeshletStreamer::Stream(double now, float fadeSeconds)
 		    {
 			    try
 			    {
-				    pPage->bytes = ReadPageSlot(files, *pSource, pPage->page);
+				    pPage->bytes = ReadMeshletPageSlot(files, *pSource, pPage->page);
 			    }
 			    catch (const std::exception &error)
 			    {

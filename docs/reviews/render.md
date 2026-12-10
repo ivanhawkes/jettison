@@ -342,6 +342,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 19. [bug] [medium] A model can stream pages from the next cook
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/ModelMeshlets.cpp:129` and `:457`
   (`DecodePinnedPagesByRange`, `ReadModelMeshlets`),
   `source/engine/render/src/vulkan/MeshletStreamer.cpp:33` (`ReadPageSlot`), and

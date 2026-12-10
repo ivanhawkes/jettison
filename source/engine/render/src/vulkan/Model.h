@@ -17,6 +17,7 @@
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/MeshletResidency.h>
 #include <jettison/render/Texture.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include "vulkan/DeviceContext.h"
 
@@ -97,14 +98,15 @@ struct MeshletRange
 };
 
 // Where a model's meshlet pages are read from as the view wants them (MeshletStreamer), on the I/O
-// worker: its page file, in the mount its GLB was read from, whose page data starts dataOffset bytes
-// in; the file without that data; and for each of the model's pages, its page in the file, its
+// worker: its page file, the very file its head was read from (info, so a page file a cook has
+// replaced since is refused rather than read against the old head), whose page data starts dataOffset
+// bytes in; the file without that data; and for each of the model's pages, its page in the file, its
 // slot's bytes before its data (its stream table and the colour a set it lacks reads), and the bytes
 // of its data its meshlets read.
 struct MeshletPageSource
 {
 	std::string path;
-	std::size_t mount{0};
+	Vfs::FileInfo info;
 	std::uint64_t dataOffset{0};
 	Geometry::MeshletFile file;
 	std::vector<std::uint32_t> filePages;
@@ -486,16 +488,22 @@ class Model
 
 // A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, whose
 // encoded page data is dropped once read, and its pages decoded, a vector a page of the file's, empty
-// for one left to stream; and where the page file is, for the rest: its virtual path, its mount, by
-// index, and where its page data starts.
+// for one left to stream; and where the page file is, for the rest: its virtual path, the file its
+// head was read from, and where its page data starts.
 struct ModelMeshlets
 {
 	Geometry::MeshletFile file;
 	std::vector<std::vector<std::byte>> decoded;
 	std::string path;
-	std::size_t mount{0};
+	Vfs::FileInfo info;
 	std::uint64_t dataOffset{0};
 };
+
+// The slot's bytes of the source's page, read by range from the file the source's head was, and
+// decoded. Throws naming the page file when it is no longer that file, as after a cook replaced it,
+// or the page does not decode to what its meshlets hold.
+std::vector<std::byte> ReadMeshletPageSlot(
+    const Vfs::FileSystem &files, const MeshletPageSource &source, std::uint32_t page);
 
 // Whether the file's page is pinned: it holds a meshlet of a group simplified no further, so its part
 // always has a cut to draw (MeshletPageMap).
