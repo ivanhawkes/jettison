@@ -35,6 +35,94 @@ std::string MajorMinor(std::uint32_t version)
 }
 
 
+// A feature the engine requires, by its Vulkan name and where Vulkan keeps it: one of the three.
+struct RequiredFeature
+{
+	std::string_view name;
+	VkBool32 VkPhysicalDeviceFeatures::*core{nullptr};
+	VkBool32 VkPhysicalDeviceVulkan12Features::*v12{nullptr};
+	VkBool32 VkPhysicalDeviceVulkan13Features::*v13{nullptr};
+};
+
+
+// Every feature the engine requires, which Unsuitable checks and CreateLogicalDevice enables.
+constexpr std::array kRequiredFeatures{
+    // The material sampler filters anisotropically (MaterialCache).
+    RequiredFeature{.name = "samplerAnisotropy", .core = &VkPhysicalDeviceFeatures::samplerAnisotropy},
+
+    // The sun's shadow pass clamps the depth of casters nearer the sun than its maps reach.
+    RequiredFeature{.name = "depthClamp", .core = &VkPhysicalDeviceFeatures::depthClamp},
+
+    // The transparent pass blends what a surface lets through by colour (BlendMode::Transmissive).
+    RequiredFeature{.name = "dualSrcBlend", .core = &VkPhysicalDeviceFeatures::dualSrcBlend},
+
+    // A material's slot indexes the texture table by a value from the material buffer.
+    RequiredFeature{
+        .name = "shaderSampledImageArrayDynamicIndexing",
+        .core = &VkPhysicalDeviceFeatures::shaderSampledImageArrayDynamicIndexing},
+
+    // A texture whose finer levels fade in is sampled no finer than its clamp (material.glsl, the
+    // MinLod operand).
+    RequiredFeature{
+        .name = "shaderResourceMinLod", .core = &VkPhysicalDeviceFeatures::shaderResourceMinLod},
+
+    // The depth target's stencil is tested by the post passes while its depth is in another layout,
+    // or untouched (docs/rendering-effects.md, "Masks").
+    RequiredFeature{
+        .name = "separateDepthStencilLayouts",
+        .v12 = &VkPhysicalDeviceVulkan12Features::separateDepthStencilLayouts},
+
+    // The mesh programs fetch a model's texture coordinate and colour sets by address (Model.h).
+    RequiredFeature{
+        .name = "bufferDeviceAddress", .v12 = &VkPhysicalDeviceVulkan12Features::bufferDeviceAddress},
+
+    // The texture table (MaterialCache): one array of every material texture, partially bound, an
+    // element written as its texture finishes while a frame in flight reads others.
+    RequiredFeature{
+        .name = "runtimeDescriptorArray",
+        .v12 = &VkPhysicalDeviceVulkan12Features::runtimeDescriptorArray},
+    RequiredFeature{
+        .name = "descriptorBindingPartiallyBound",
+        .v12 = &VkPhysicalDeviceVulkan12Features::descriptorBindingPartiallyBound},
+    RequiredFeature{
+        .name = "descriptorBindingSampledImageUpdateAfterBind",
+        .v12 = &VkPhysicalDeviceVulkan12Features::descriptorBindingSampledImageUpdateAfterBind},
+    RequiredFeature{
+        .name = "descriptorBindingUpdateUnusedWhilePending",
+        .v12 = &VkPhysicalDeviceVulkan12Features::descriptorBindingUpdateUnusedWhilePending},
+    RequiredFeature{
+        .name = "shaderSampledImageArrayNonUniformIndexing",
+        .v12 = &VkPhysicalDeviceVulkan12Features::shaderSampledImageArrayNonUniformIndexing},
+
+    // The passes are recorded with dynamic rendering and their barriers in synchronization2.
+    RequiredFeature{
+        .name = "dynamicRendering", .v13 = &VkPhysicalDeviceVulkan13Features::dynamicRendering},
+    RequiredFeature{
+        .name = "synchronization2", .v13 = &VkPhysicalDeviceVulkan13Features::synchronization2},
+
+    // Required of every 1.3 device: a workgroup sized by a named constant, as the meshlet stages'
+    // are, which glslang writes as LocalSizeId.
+    RequiredFeature{.name = "maintenance4", .v13 = &VkPhysicalDeviceVulkan13Features::maintenance4},
+
+    // Required of every 1.3 device too: a fragment a fading draw leaves out (fade_in.glsl), which
+    // glslang writes as a demotion to a helper, so its quad's derivatives stay whole.
+    RequiredFeature{
+        .name = "shaderDemoteToHelperInvocation",
+        .v13 = &VkPhysicalDeviceVulkan13Features::shaderDemoteToHelperInvocation},
+};
+
+
+// The feature's flag in the chain.
+template <typename Features> auto &At(Features &features, const RequiredFeature &feature)
+{
+	if (feature.core != nullptr)
+		return features.core.features.*feature.core;
+	if (feature.v12 != nullptr)
+		return features.v12.*feature.v12;
+	return features.v13.*feature.v13;
+}
+
+
 std::string Describe(const DeviceCandidate &candidate)
 {
 	const std::string_view display = !candidate.drivesDisplay   ? "display unknown"
@@ -67,26 +155,40 @@ std::string ApiVersionUnsuitable(std::uint32_t reported, std::uint32_t required)
 }
 
 
-std::string DescriptorIndexingUnsuitable(const DescriptorIndexing &indexing, std::uint32_t textures)
+DeviceFeatures::DeviceFeatures()
 {
-	const std::array<std::pair<bool, std::string_view>, 6> features{{
-	    {indexing.runtimeDescriptorArray, "runtimeDescriptorArray"},
-	    {indexing.descriptorBindingPartiallyBound, "descriptorBindingPartiallyBound"},
-	    {indexing.descriptorBindingSampledImageUpdateAfterBind,
-	     "descriptorBindingSampledImageUpdateAfterBind"},
-	    {indexing.descriptorBindingUpdateUnusedWhilePending,
-	     "descriptorBindingUpdateUnusedWhilePending"},
-	    {indexing.shaderSampledImageArrayDynamicIndexing, "shaderSampledImageArrayDynamicIndexing"},
-	    {indexing.shaderSampledImageArrayNonUniformIndexing,
-	     "shaderSampledImageArrayNonUniformIndexing"},
-	}};
-	for (const auto &[offered, name] : features)
-		if (!offered)
-			return std::format("it lacks descriptor indexing's {}", name);
-	if (indexing.maxUpdateAfterBindSampledImages < textures)
+	v13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+	v12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+	v12.pNext = &v13;
+	core.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+	core.pNext = &v12;
+}
+
+
+void RequireFeatures(DeviceFeatures &features)
+{
+	for (const RequiredFeature &feature : kRequiredFeatures)
+		At(features, feature) = VK_TRUE;
+}
+
+
+std::string FeaturesUnsuitable(const DeviceFeatures &features)
+{
+	std::string lacking;
+	for (const RequiredFeature &feature : kRequiredFeatures)
+		if (At(features, feature) != VK_TRUE)
+			lacking += (lacking.empty() ? "it lacks " : ", ") + std::string{feature.name};
+	return lacking;
+}
+
+
+std::string TextureTableUnsuitable(
+    std::uint32_t maxUpdateAfterBindSampledImages, std::uint32_t textures)
+{
+	if (maxUpdateAfterBindSampledImages < textures)
 		return std::format(
 		    "it binds {} sampled images updated after bind, and the texture table needs {}",
-		    indexing.maxUpdateAfterBindSampledImages, textures);
+		    maxUpdateAfterBindSampledImages, textures);
 	return {};
 }
 

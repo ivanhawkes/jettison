@@ -45,6 +45,13 @@ struct VulkanBarriers
 // first use with nothing to wait on needs no barrier and gets none.
 VulkanBarriers Translate(std::span<const Barrier> barriers, std::span<const BoundResource> bound);
 
+// One image's barrier, recorded alone: the subresources from the layout and scope before to those
+// after.
+void RecordImageBarrier(
+    VkCommandBuffer commandBuffer, VkImage image, const VkImageSubresourceRange &range,
+    VkImageLayout oldLayout, VkImageLayout newLayout, VkPipelineStageFlags2 srcStage,
+    VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
+
 // Records them, as one vkCmdPipelineBarrier2. Nothing is recorded for an empty set.
 void RecordBarriers(
     VkCommandBuffer commandBuffer, std::span<const Barrier> barriers,

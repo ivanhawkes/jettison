@@ -66,7 +66,7 @@ SunShadows FitSunShadows(
 
 	// A slice of the view between two depths is symmetric about the view axis, and the corners of
 	// its cross-section at depth d are d * slope from the axis.
-	const double tanHalf = std::tan(double{camera.verticalFov} * 0.5);
+	const double tanHalf = TanHalfFov(camera);
 	const double slopeSquared = tanHalf * tanHalf * (1.0 + double{aspect} * double{aspect});
 	const glm::dvec3 forward = camera.orientation * glm::dvec3{0.0, 0.0, -1.0};
 

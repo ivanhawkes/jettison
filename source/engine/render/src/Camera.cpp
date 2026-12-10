@@ -20,10 +20,16 @@ glm::mat4 ReversedInfinitePerspective(float verticalFov, float aspect, float nea
 }
 
 
+double TanHalfFov(const CameraView &camera)
+{
+	return std::tan(double{camera.verticalFov} * 0.5);
+}
+
+
 Math::DRay ScreenRay(const CameraView &camera, const glm::dvec2 &point, const glm::dvec2 &windowSize)
 {
 	// The screen spans the vertical field of view top to bottom, and the same scale across.
-	const double extent = std::tan(static_cast<double>(camera.verticalFov) * 0.5);
+	const double extent = TanHalfFov(camera);
 	const double x = (2.0 * point.x / windowSize.x - 1.0) * extent * windowSize.x / windowSize.y;
 	const double y = (1.0 - 2.0 * point.y / windowSize.y) * extent;
 	return {camera.position, glm::normalize(camera.orientation * glm::dvec3{x, y, -1.0})};

@@ -16,14 +16,18 @@ struct CameraView
 {
 	glm::dvec3 position{0.0};
 	glm::dquat orientation{1.0, 0.0, 0.0, 0.0};
-	float verticalFov{0.785398163f};
-	float nearPlane{0.1f};
+	float verticalFov{glm::radians(Scene::kDefaultVerticalFovDegrees)};
+	float nearPlane{Scene::kDefaultNearPlane};
 
 	// The origin of the local frame the camera moves in (docs/coordinates.md), in the frame: the
 	// platform or body an orbit camera circles, or the system's origin. The sun's shadow maps keep
 	// their texel grid still in this frame (render/Shadows.h).
 	glm::dvec3 frameOrigin{0.0};
 };
+
+// The tangent of half the vertical field of view, in double precision: how far the screen's top edge
+// is from its centre, a unit in front of the camera.
+double TanHalfFov(const CameraView &camera);
 
 // The scene file's camera angles as a rotation, which the scene's camera rigs read too.
 using Scene::OrientationFromAngles;

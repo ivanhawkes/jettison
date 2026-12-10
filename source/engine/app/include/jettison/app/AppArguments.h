@@ -75,7 +75,7 @@ struct AppArguments
 	bool noMegaGeometry{false};
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
-	// the device would not choose (Render::RendererOptions::uiStencil); empty for the renderer's
+	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's
 	// choice.
 	std::string uiStencil;
 

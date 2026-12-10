@@ -18,15 +18,6 @@ namespace Jettison::Render
 {
 namespace
 {
-// A device's extension, as a name it lists.
-bool Lists(std::span<const VkExtensionProperties> extensions, std::string_view name)
-{
-	return std::ranges::any_of(
-	    extensions,
-	    [name](const VkExtensionProperties &extension) { return name == extension.extensionName; });
-}
-
-
 // A requirement and the name it is called by in the reason.
 using Requirement = std::pair<std::string_view, bool>;
 
@@ -126,12 +117,27 @@ void ChooseUiStencil(
 } // namespace
 
 
-DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
+std::vector<VkExtensionProperties> DeviceExtensions(VkPhysicalDevice device)
 {
 	uint32_t extensionCount = 0;
 	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
 	std::vector<VkExtensionProperties> extensions(extensionCount);
 	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, extensions.data());
+	return extensions;
+}
+
+
+bool Lists(std::span<const VkExtensionProperties> extensions, std::string_view name)
+{
+	return std::ranges::any_of(
+	    extensions,
+	    [name](const VkExtensionProperties &extension) { return name == extension.extensionName; });
+}
+
+
+DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
+{
+	const std::vector<VkExtensionProperties> extensions = DeviceExtensions(device);
 
 	// A structure is chained only for an extension the device lists: asking for one it does not is
 	// invalid, and the validation layer says so.
@@ -151,6 +157,8 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	VkPhysicalDeviceClusterAccelerationStructureFeaturesNV clusterFeatures{};
 	clusterFeatures.sType =
 	    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CLUSTER_ACCELERATION_STRUCTURE_FEATURES_NV;
+	VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
+	faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
 
 	VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties{};
 	meshProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT;
@@ -192,6 +200,8 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 		chain(featuresTail, clusterFeatures);
 		chain(propertiesTail, clusterProperties);
 	}
+	if (Lists(extensions, VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
+		chain(featuresTail, faultFeatures);
 	vkGetPhysicalDeviceFeatures2(device, &features);
 	vkGetPhysicalDeviceProperties2(device, &properties);
 
@@ -227,6 +237,7 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	capabilities.clusterAccelerationStructure = clusterFeatures.clusterAccelerationStructure == VK_TRUE;
 	capabilities.maxVerticesPerCluster = clusterProperties.maxVerticesPerCluster;
 	capabilities.maxTrianglesPerCluster = clusterProperties.maxTrianglesPerCluster;
+	capabilities.deviceFault = faultFeatures.deviceFault == VK_TRUE;
 
 	const auto attachment = [device](VkFormat format)
 	{

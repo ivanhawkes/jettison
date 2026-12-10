@@ -1,6 +1,7 @@
 #include "vulkan/Environment.h"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -8,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "vulkan/PassBarriers.h"
 #include "vulkan/PipelineCache.h"
 #include <jettison/scene/Components.h>
 
@@ -50,49 +52,15 @@ constexpr std::uint32_t kBrdfLutSamples = 512;
 constexpr std::uint32_t kSkinLutSamples = 256;
 
 
-std::uint32_t MipLevels(std::uint32_t size)
-{
-	std::uint32_t levels = 1;
-	while ((size >> levels) != 0)
-		++levels;
-	return levels;
-}
-
-
-void Barrier(
-    VkCommandBuffer commandBuffer, VkImage image, std::uint32_t baseLevel, std::uint32_t levels,
-    std::uint32_t layers, VkImageLayout oldLayout, VkImageLayout newLayout,
-    VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage,
-    VkAccessFlags2 dstAccess)
-{
-	VkImageMemoryBarrier2 barrier{};
-	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-	barrier.srcStageMask = srcStage;
-	barrier.srcAccessMask = srcAccess;
-	barrier.dstStageMask = dstStage;
-	barrier.dstAccessMask = dstAccess;
-	barrier.oldLayout = oldLayout;
-	barrier.newLayout = newLayout;
-	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.image = image;
-	barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, baseLevel, levels, 0, layers};
-	VkDependencyInfo dependency{};
-	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-	dependency.imageMemoryBarrierCount = 1;
-	dependency.pImageMemoryBarriers = &barrier;
-	vkCmdPipelineBarrier2(commandBuffer, &dependency);
-}
-
-
 // From nothing to a colour attachment, every level and layer.
 void ToAttachment(
     VkCommandBuffer commandBuffer, VkImage image, std::uint32_t levels, std::uint32_t layers)
 {
-	Barrier(
-	    commandBuffer, image, 0, levels, layers, VK_IMAGE_LAYOUT_UNDEFINED,
-	    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-	    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+	RecordImageBarrier(
+	    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, layers},
+	    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
+	    VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+	    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 }
 
 
@@ -100,11 +68,11 @@ void ToAttachment(
 void AttachmentToSampled(
     VkCommandBuffer commandBuffer, VkImage image, std::uint32_t levels, std::uint32_t layers)
 {
-	Barrier(
-	    commandBuffer, image, 0, levels, layers, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-	    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-	    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	RecordImageBarrier(
+	    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, layers},
+	    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+	    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 
@@ -375,7 +343,7 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 	constexpr VkImageUsageFlags kTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
 	                                           VK_IMAGE_USAGE_SAMPLED_BIT |
 	                                           VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-	const std::uint32_t captureLevels = MipLevels(kCaptureSize);
+	const std::uint32_t captureLevels = static_cast<std::uint32_t>(std::bit_width(kCaptureSize));
 
 	Cube specular;
 	Cube irradiance;
@@ -490,16 +458,17 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 			for (const auto &[cube, levels] :
 			     {std::pair{&specular, kSpecularLevels}, std::pair{&irradiance, 1u}})
 			{
-				Barrier(
-				    commandBuffer, cube->image.handle, 0, levels, 6, VK_IMAGE_LAYOUT_UNDEFINED,
-				    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-				    VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+				RecordImageBarrier(
+				    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
+				    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+				    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+				    VK_ACCESS_2_TRANSFER_WRITE_BIT);
 				const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6};
 				vkCmdClearColorImage(
 				    commandBuffer, cube->image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1,
 				    &range);
-				Barrier(
-				    commandBuffer, cube->image.handle, 0, levels, 6,
+				RecordImageBarrier(
+				    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
 				    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 				    VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 				    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -518,13 +487,14 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 			}
 
 			// Its mip chain, each level a linear blit of the one before, all six faces at once.
-			Barrier(
-			    commandBuffer, capture.image.handle, 0, 1, 6, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-			    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-			    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT,
-			    VK_ACCESS_2_TRANSFER_READ_BIT);
-			Barrier(
-			    commandBuffer, capture.image.handle, 1, captureLevels - 1, 6, VK_IMAGE_LAYOUT_UNDEFINED,
+			RecordImageBarrier(
+			    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6},
+			    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+			    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			RecordImageBarrier(
+			    commandBuffer, capture.image.handle,
+			    {VK_IMAGE_ASPECT_COLOR_BIT, 1, captureLevels - 1, 0, 6}, VK_IMAGE_LAYOUT_UNDEFINED,
 			    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
 			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 			for (std::uint32_t level = 1; level < captureLevels; ++level)
@@ -540,14 +510,15 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 				    commandBuffer, capture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				    capture.image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
 				    VK_FILTER_LINEAR);
-				Barrier(
-				    commandBuffer, capture.image.handle, level, 1, 6,
+				RecordImageBarrier(
+				    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 6},
 				    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
 				    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 			}
-			Barrier(
-			    commandBuffer, capture.image.handle, 0, captureLevels, 6,
+			RecordImageBarrier(
+			    commandBuffer, capture.image.handle,
+			    {VK_IMAGE_ASPECT_COLOR_BIT, 0, captureLevels, 0, 6},
 			    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
 			    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);

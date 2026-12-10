@@ -749,6 +749,7 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 - Effort: medium.
 
 **D12. Render internals [medium]** (j6, j7)
+**Fixed 2026-12-10.** The device's required features are DeviceChoice.cpp's kRequiredFeatures; extensions are enumerated by DeviceExtensions, and deviceFault is a capability. The DRM query stays per candidate, since capabilities are read only from a 1.4 device. TanHalfFov serves the double-precision sites; the projection and the environment's pixel angle keep their float tangent, so no frame moves. The stencil formats are StencilChoices' one list since W5.
 - Where:
   - The required device features are checked in one list and enabled in another (DeviceContext.cpp:539 and
     :663); device extensions are enumerated 4 times.

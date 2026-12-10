@@ -45,32 +45,31 @@ TEST_CASE("Device choice: a Vulkan 1.3 device is refused with the version it rep
 }
 
 
-TEST_CASE("Device choice: a device without descriptor indexing is refused with what it lacks")
+TEST_CASE("Device choice: a device without a required feature is refused with what it lacks")
 {
-	// Lavapipe's, from vulkaninfo (Mesa 26.2.5, 2026-11-27).
-	DescriptorIndexing indexing{true, true, true, true, true, true, 1'015'808};
-	CHECK(DescriptorIndexingUnsuitable(indexing, 4096).empty());
-
-	// Intel's hasvk on a Broadwell reports Vulkan 1.3 and none of descriptor indexing: the first
-	// feature missing is named.
-	const DescriptorIndexing none{};
-	const std::string reason = DescriptorIndexingUnsuitable(none, 4096);
-	CHECK(reason == "it lacks descriptor indexing's runtimeDescriptorArray");
-
-	indexing.descriptorBindingUpdateUnusedWhilePending = false;
+	// Lavapipe has every one, and a million sampled images updated after bind (vulkaninfo, Mesa 26.2.5,
+	// 2026-11-27).
+	DeviceFeatures features;
+	RequireFeatures(features);
+	CHECK(FeaturesUnsuitable(features).empty());
+	CHECK(TextureTableUnsuitable(1'015'808, 4096).empty());
 	CHECK(
-	    DescriptorIndexingUnsuitable(indexing, 4096) ==
-	    "it lacks descriptor indexing's descriptorBindingUpdateUnusedWhilePending");
-	indexing.descriptorBindingUpdateUnusedWhilePending = true;
-	indexing.shaderSampledImageArrayDynamicIndexing = false;
-	CHECK(
-	    DescriptorIndexingUnsuitable(indexing, 4096) ==
-	    "it lacks descriptor indexing's shaderSampledImageArrayDynamicIndexing");
-	indexing.shaderSampledImageArrayDynamicIndexing = true;
-	indexing.maxUpdateAfterBindSampledImages = 1024;
-	CHECK(
-	    DescriptorIndexingUnsuitable(indexing, 4096) ==
+	    TextureTableUnsuitable(1024, 4096) ==
 	    "it binds 1024 sampled images updated after bind, and the texture table needs 4096");
+
+	// Intel's hasvk on a Broadwell reports Vulkan 1.3 and none of descriptor indexing: each feature
+	// missing is named, wherever Vulkan keeps it.
+	features.v12.runtimeDescriptorArray = VK_FALSE;
+	features.v12.descriptorBindingUpdateUnusedWhilePending = VK_FALSE;
+	const std::string reason = FeaturesUnsuitable(features);
+	CHECK(reason == "it lacks runtimeDescriptorArray, descriptorBindingUpdateUnusedWhilePending");
+	features.v12.runtimeDescriptorArray = VK_TRUE;
+	features.v12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+	features.core.features.shaderSampledImageArrayDynamicIndexing = VK_FALSE;
+	features.v13.synchronization2 = VK_FALSE;
+	CHECK(
+	    FeaturesUnsuitable(features) ==
+	    "it lacks shaderSampledImageArrayDynamicIndexing, synchronization2");
 
 	// The reason is the candidate's, so the choice skips the device for the CPU one and says why.
 	const std::vector<DeviceCandidate> withSoftware{
@@ -81,8 +80,8 @@ TEST_CASE("Device choice: a device without descriptor indexing is refused with w
 	CHECK_FALSE(choice.index);
 	CHECK(
 	    choice.reason ==
-	    "no GPU can be drawn with; Intel HD Graphics 5500: it lacks descriptor indexing's "
-	    "runtimeDescriptorArray");
+	    "no GPU can be drawn with; Intel HD Graphics 5500: it lacks runtimeDescriptorArray, "
+	    "descriptorBindingUpdateUnusedWhilePending");
 }
 
 

@@ -18,6 +18,7 @@
 
 #include "RenderLog.h"
 #include "vulkan/DeviceChoice.h"
+#include "vulkan/PassBarriers.h"
 
 
 const std::vector<const char *> deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
@@ -435,20 +436,9 @@ SwapChainSupportDetails DeviceContext::QuerySwapChainSupport(VkPhysicalDevice de
 
 bool DeviceContext::CheckDeviceExtensionSupport(VkPhysicalDevice device)
 {
-	uint32_t extensionCount = 0;
-	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-
-	std::vector<VkExtensionProperties> availableExtensions(extensionCount);
-	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, availableExtensions.data());
-
-	std::set<std::string> requiredExtensions(deviceExtensions.begin(), deviceExtensions.end());
-
-	for (const auto &extension : availableExtensions)
-	{
-		requiredExtensions.erase(extension.extensionName);
-	}
-
-	return requiredExtensions.empty();
+	const std::vector<VkExtensionProperties> available = DeviceExtensions(device);
+	return std::ranges::all_of(
+	    deviceExtensions, [&available](const char *name) { return Lists(available, name); });
 }
 
 
@@ -525,22 +515,10 @@ std::string DeviceContext::Unsuitable(VkPhysicalDevice device)
 	vkGetPhysicalDeviceProperties(device, &properties);
 	if (std::string tooOld = ApiVersionUnsuitable(properties.apiVersion, kApiVersion); !tooOld.empty())
 		return tooOld;
-	VkPhysicalDeviceVulkan13Features features13{};
-	features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-	VkPhysicalDeviceVulkan12Features features12{};
-	features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-	features12.pNext = &features13;
-	VkPhysicalDeviceFeatures2 features{};
-	features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-	features.pNext = &features12;
-	vkGetPhysicalDeviceFeatures2(device, &features);
-	if (!features.features.samplerAnisotropy || !features.features.depthClamp ||
-	    !features.features.dualSrcBlend || !features.features.shaderResourceMinLod ||
-	    !features12.separateDepthStencilLayouts || !features12.bufferDeviceAddress ||
-	    !features13.dynamicRendering || !features13.synchronization2)
-		return "it lacks anisotropic sampling, depth clamp, dual-source blending, a sample's minimum "
-		       "level of detail, separate depth and stencil layouts, buffer device addresses, dynamic "
-		       "rendering or synchronization2";
+	DeviceFeatures features;
+	vkGetPhysicalDeviceFeatures2(device, &features.core);
+	if (std::string lacking = FeaturesUnsuitable(features); !lacking.empty())
+		return lacking;
 
 	VkPhysicalDeviceVulkan12Properties properties12{};
 	properties12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
@@ -548,33 +526,17 @@ std::string DeviceContext::Unsuitable(VkPhysicalDevice device)
 	properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
 	properties2.pNext = &properties12;
 	vkGetPhysicalDeviceProperties2(device, &properties2);
-	const DescriptorIndexing indexing{
-	    features12.runtimeDescriptorArray == VK_TRUE,
-	    features12.descriptorBindingPartiallyBound == VK_TRUE,
-	    features12.descriptorBindingSampledImageUpdateAfterBind == VK_TRUE,
-	    features12.descriptorBindingUpdateUnusedWhilePending == VK_TRUE,
-	    features.features.shaderSampledImageArrayDynamicIndexing == VK_TRUE,
-	    features12.shaderSampledImageArrayNonUniformIndexing == VK_TRUE,
+	return TextureTableUnsuitable(
 	    std::min(
 	        properties12.maxPerStageDescriptorUpdateAfterBindSampledImages,
-	        properties12.maxDescriptorSetUpdateAfterBindSampledImages)};
-	return DescriptorIndexingUnsuitable(indexing, kTextureTableSize);
+	        properties12.maxDescriptorSetUpdateAfterBindSampledImages),
+	    kTextureTableSize);
 }
 
 
 std::optional<bool> DeviceContext::DrivesDisplay(VkPhysicalDevice device)
 {
-	uint32_t extensionCount = 0;
-	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-	std::vector<VkExtensionProperties> extensions(extensionCount);
-	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, extensions.data());
-	const bool hasDrm = std::ranges::any_of(
-	    extensions,
-	    [](const VkExtensionProperties &extension)
-	    {
-		    return std::strcmp(extension.extensionName, VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME) == 0;
-	    });
-	if (!hasDrm)
+	if (!Lists(DeviceExtensions(device), VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME))
 		return std::nullopt;
 
 	VkPhysicalDeviceDrmPropertiesEXT drm{};
@@ -649,53 +611,9 @@ void DeviceContext::CreateLogicalDevice()
 		queueCreateInfos.push_back(queueCreateInfo);
 	}
 
-	VkPhysicalDeviceVulkan13Features features13{};
-	features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-	features13.dynamicRendering = VK_TRUE;
-	features13.synchronization2 = VK_TRUE;
-
-	// Required of every 1.3 device: a workgroup sized by a named constant, as the meshlet stages'
-	// are, which glslang writes as LocalSizeId.
-	features13.maintenance4 = VK_TRUE;
-
-	// Required of every 1.3 device too: a fragment a fading draw leaves out (fade_in.glsl), which
-	// glslang writes as a demotion to a helper, so its quad's derivatives stay whole.
-	features13.shaderDemoteToHelperInvocation = VK_TRUE;
-
-	// The depth target's stencil is tested by the post passes while its depth is in another layout,
-	// or untouched (docs/rendering-effects.md, "Masks").
-	VkPhysicalDeviceVulkan12Features features12{};
-	features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-	features12.pNext = &features13;
-	features12.separateDepthStencilLayouts = VK_TRUE;
-
-	// The mesh programs fetch a model's texture coordinate and colour sets by address (Model.h).
-	features12.bufferDeviceAddress = VK_TRUE;
-
-	// The texture table (MaterialCache): one array of every material texture, partially bound, an
-	// element written as its texture finishes while a frame in flight reads others.
-	features12.runtimeDescriptorArray = VK_TRUE;
-	features12.descriptorBindingPartiallyBound = VK_TRUE;
-	features12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
-	features12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
-	features12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-	VkPhysicalDeviceFeatures2 deviceFeatures{};
-	deviceFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-	deviceFeatures.pNext = &features12;
-	deviceFeatures.features.samplerAnisotropy = VK_TRUE;
-
-	// The sun's shadow pass clamps the depth of casters nearer the sun than its maps reach.
-	deviceFeatures.features.depthClamp = VK_TRUE;
-
-	// The transparent pass blends what a surface lets through by colour (BlendMode::Transmissive).
-	deviceFeatures.features.dualSrcBlend = VK_TRUE;
-
-	// A material's slot indexes the texture table by a value from the material buffer.
-	deviceFeatures.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
-
-	// A texture whose finer levels fade in is sampled no finer than its clamp (material.glsl, the
-	// MinLod operand).
-	deviceFeatures.features.shaderResourceMinLod = VK_TRUE;
+	DeviceFeatures features;
+	RequireFeatures(features);
+	VkPhysicalDeviceFeatures2 &deviceFeatures = features.core;
 
 	// Block compression where the device has it in hardware, which is every desktop GPU: Basis
 	// Universal textures transcode to BC7 then, and to RGBA8, four times the memory, without it. A CPU
@@ -733,28 +651,14 @@ void DeviceContext::CreateLogicalDevice()
 	}
 
 	// The device's account of a fault when it is lost (ReportDeviceLost), where it can give one.
-	std::uint32_t extensionCount = 0;
-	vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extensionCount, nullptr);
-	std::vector<VkExtensionProperties> available(extensionCount);
-	vkEnumerateDeviceExtensionProperties(m_physicalDevice, nullptr, &extensionCount, available.data());
 	VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
 	faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
-	if (std::ranges::any_of(
-	        available, [](const VkExtensionProperties &extension)
-	        { return std::strcmp(extension.extensionName, VK_EXT_DEVICE_FAULT_EXTENSION_NAME) == 0; }))
+	faultFeatures.deviceFault = VK_TRUE;
+	if (m_capabilities.deviceFault)
 	{
-		VkPhysicalDeviceFeatures2 query{};
-		query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-		query.pNext = &faultFeatures;
-		vkGetPhysicalDeviceFeatures2(m_physicalDevice, &query);
-		faultFeatures.pNext = nullptr;
-		faultFeatures.deviceFaultVendorBinary = VK_FALSE;
-		if (faultFeatures.deviceFault == VK_TRUE)
-		{
-			extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
-			faultFeatures.pNext = deviceFeatures.pNext;
-			deviceFeatures.pNext = &faultFeatures;
-		}
+		extensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
+		faultFeatures.pNext = deviceFeatures.pNext;
+		deviceFeatures.pNext = &faultFeatures;
 	}
 
 	VkDeviceCreateInfo createInfo{};
@@ -777,7 +681,7 @@ void DeviceContext::CreateLogicalDevice()
 			throw std::runtime_error("the device has VK_EXT_mesh_shader but no vkCmdDrawMeshTasksEXT");
 	}
 
-	if (faultFeatures.deviceFault == VK_TRUE)
+	if (m_capabilities.deviceFault)
 		m_pfnGetDeviceFaultInfo = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(
 		    vkGetDeviceProcAddr(m_logicalDevice, "vkGetDeviceFaultInfoEXT"));
 	pFaultReporter = this;
@@ -980,50 +884,24 @@ void DeviceContext::EndSingleTimeCommands(VkCommandBuffer commandBuffer)
 void DeviceContext::TransitionImageLayout(
     VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels)
 {
-	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-
-	VkImageMemoryBarrier barrier{};
-	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-	barrier.oldLayout = oldLayout;
-	barrier.newLayout = newLayout;
-	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.image = image;
-	barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	barrier.subresourceRange.baseMipLevel = 0;
-	barrier.subresourceRange.levelCount = mipLevels;
-	barrier.subresourceRange.baseArrayLayer = 0;
-	barrier.subresourceRange.layerCount = 1;
-
-	VkPipelineStageFlags sourceStage;
-	VkPipelineStageFlags destinationStage;
-
-	if (oldLayout == VK_IMAGE_LAYOUT_UNDEFINED && newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-	{
-		barrier.srcAccessMask = 0;
-		barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-
-		sourceStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-		destinationStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-	}
-	else if (
-	    oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL &&
-	    newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-	{
-		barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-		barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-
-		sourceStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
-		destinationStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-	}
-	else
-	{
+	const bool toTransfer =
+	    oldLayout == VK_IMAGE_LAYOUT_UNDEFINED && newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	const bool toSampled = oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL &&
+	                       newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	if (!toTransfer && !toSampled)
 		throw std::invalid_argument("unsupported layout transition");
-	}
 
-	vkCmdPipelineBarrier(
-	    commandBuffer, sourceStage, destinationStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
-
+	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
+	const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, 1};
+	if (toTransfer)
+		RecordImageBarrier(
+		    commandBuffer, image, range, oldLayout, newLayout, VK_PIPELINE_STAGE_2_NONE,
+		    VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	else
+		RecordImageBarrier(
+		    commandBuffer, image, range, oldLayout, newLayout, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+		    VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+		    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	EndSingleTimeCommands(commandBuffer);
 }
 

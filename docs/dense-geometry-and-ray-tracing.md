@@ -763,7 +763,7 @@ triangles, stays: timed drawn, neither of the others was 15% faster
 
 Done 2026-11-27 ([history](kanban/03-done/geometry-and-ray-tracing/p2-ft-j68-bindless-textures.md)). The table is `MaterialCache`'s
 ([rendering](rendering.md#the-texture-table)); the reason a device is refused is
-`DescriptorIndexingUnsuitable` (`render/src/vulkan/DeviceChoice.h`). No draw indexes it
+`FeaturesUnsuitable` and `TextureTableUnsuitable` (`render/src/vulkan/DeviceChoice.h`). No draw indexes it
 non-uniformly yet but the sixteen-slot fixture, `source/test/content/shaders/slots.frag`.
 
 ## Performance budgets

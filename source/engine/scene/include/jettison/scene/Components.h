@@ -142,8 +142,8 @@ struct CameraComponent
 	// Scene coordinates are right-handed and Y-up. Radians: pitch about X, roll about view, yaw about
 	// Y.
 	glm::vec3 rotation{-0.615479709f, 0.0f, 0.785398163f};
-	float verticalFovDegrees{45.0f};
-	float nearPlane{0.1f};
+	float verticalFovDegrees{kDefaultVerticalFovDegrees};
+	float nearPlane{kDefaultNearPlane};
 	bool active{true};
 };
 

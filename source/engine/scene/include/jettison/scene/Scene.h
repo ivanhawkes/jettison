@@ -56,6 +56,9 @@ class SceneFile
 // Registers what a scene file holds, as reading or writing one does. Safe to call again.
 void RegisterSceneTypes();
 
+// The first camera, in the registry's storage order, that is active; null for none.
+entt::entity ActiveCamera(const entt::registry &registry);
+
 // A presentation scene (docs/architecture.md, "Simulation and presentation"): an EnTT registry of
 // the components in scene/Components.h, loaded from and saved to a scene file. It names no device.
 // What it draws is by name, a model's virtual path or a procedural shape, and the renderer loads or

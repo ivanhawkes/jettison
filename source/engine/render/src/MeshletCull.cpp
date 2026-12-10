@@ -1,5 +1,7 @@
 #include <jettison/render/MeshletCull.h>
 
+#include <glm/gtc/matrix_access.hpp>
+
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/math/Integer.h>
 
@@ -155,8 +157,7 @@ GpuMeshletView MakeCascadeMeshletView(const ShadowCascade &cascade, const LodSel
 	// The map's x and y run from -1 to 1 and its depth from 1 on the sun's side to 0 on the far side;
 	// each row of the matrix is one of them, as CastsInto reads it.
 	const glm::dmat4 matrix{cascade.matrix};
-	const auto row = [&](int index)
-	{ return glm::dvec3{matrix[0][index], matrix[1][index], matrix[2][index]}; };
+	const auto row = [&](int index) { return glm::dvec3{glm::row(matrix, index)}; };
 	GpuMeshletView view = MakeMeshletView({}, selection);
 	view.planes[0] = Plane(-row(0), 1.0 - matrix[3][0]);
 	view.planes[1] = Plane(row(0), 1.0 + matrix[3][0]);

@@ -869,6 +869,15 @@ void RegisterSceneTypes()
 	RegisterTypes();
 }
 
+
+entt::entity ActiveCamera(const entt::registry &registry)
+{
+	for (const auto [entity, camera] : registry.view<const CameraComponent>().each())
+		if (camera.active)
+			return entity;
+	return entt::null;
+}
+
 struct SceneFile::Document
 {
 	SceneDocument document;

@@ -7,6 +7,8 @@
 
 #include <glm/gtc/packing.hpp>
 
+#include "vulkan/PassBarriers.h"
+
 namespace Jettison::Render
 {
 namespace
@@ -18,35 +20,20 @@ void CopyToImage(
     const std::vector<VkBufferImageCopy> &regions)
 {
 	const VkCommandBuffer commandBuffer = deviceContext.BeginSingleTimeCommands();
-	VkImageMemoryBarrier2 barrier{};
-	barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-	barrier.srcStageMask = VK_PIPELINE_STAGE_2_NONE;
-	barrier.srcAccessMask = VK_ACCESS_2_NONE;
-	barrier.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-	barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-	barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-	barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	barrier.image = image.handle;
-	barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
-	VkDependencyInfo dependency{};
-	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-	dependency.imageMemoryBarrierCount = 1;
-	dependency.pImageMemoryBarriers = &barrier;
-	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	RecordImageBarrier(
+	    commandBuffer, image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1},
+	    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
+	    VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 
 	vkCmdCopyBufferToImage(
 	    commandBuffer, staging.handle, image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 	    static_cast<uint32_t>(regions.size()), regions.data());
 
-	barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-	barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-	barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-	barrier.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-	barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	RecordImageBarrier(
+	    commandBuffer, image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1},
+	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+	    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 	// Waits for the queue, so the staging buffer is free to go after it.
 	deviceContext.EndSingleTimeCommands(commandBuffer);

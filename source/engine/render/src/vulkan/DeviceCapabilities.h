@@ -3,8 +3,12 @@
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include <jettison/render/PathSettings.h>
 
 namespace Jettison::Render
 {
@@ -59,6 +63,9 @@ struct DeviceCapabilities
 	std::uint32_t maxVerticesPerCluster{0};
 	std::uint32_t maxTrianglesPerCluster{0};
 
+	// VK_EXT_device_fault's deviceFault: the device's account of a fault when it is lost.
+	bool deviceFault{false};
+
 	// Each stencil format as an attachment with optimal tiling: S8_UINT, D24_UNORM_S8_UINT and
 	// D32_SFLOAT_S8_UINT, in the order the UI's stencil prefers them: the stencil alone, which is
 	// optional in Vulkan, then one beside a depth, of which the specification gives every device at
@@ -68,22 +75,14 @@ struct DeviceCapabilities
 	bool stencilD32S8{false};
 };
 
+// The device extensions the device lists.
+std::vector<VkExtensionProperties> DeviceExtensions(VkPhysicalDevice device);
+
+// Whether the list has the extension.
+bool Lists(std::span<const VkExtensionProperties> extensions, std::string_view name);
+
 // Asks the device what it offers. The device is at Vulkan 1.4, as the chosen one is.
 DeviceCapabilities ReadCapabilities(VkPhysicalDevice device);
-
-
-// Which optional paths the player allows (--no-meshlets, --no-ray-tracing, --no-mega-geometry, and
-// the settings of the same names): false turns a path off whatever the device offers.
-struct PathSettings
-{
-	bool meshlets{true};
-	bool rayTracing{true};
-	bool megaGeometry{true};
-
-	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
-	// device would not choose; empty for the first the device has.
-	std::string uiStencil{};
-};
 
 
 // Whether a path runs, and when it does not, why: what the device lacks, or that the player turned

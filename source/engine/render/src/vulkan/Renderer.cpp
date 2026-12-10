@@ -3968,23 +3968,10 @@ void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
 	const auto levels = [&](std::uint32_t first, std::uint32_t count, VkImageLayout from,
 	                        VkImageLayout to, VkAccessFlags2 written)
 	{
-		VkImageMemoryBarrier2 barrier{};
-		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-		barrier.srcAccessMask = written;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-		barrier.oldLayout = from;
-		barrier.newLayout = to;
-		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		barrier.image = copy;
-		barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, first, count, 0, 1};
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.imageMemoryBarrierCount = 1;
-		dependency.pImageMemoryBarriers = &barrier;
-		vkCmdPipelineBarrier2(commandBuffer, &dependency);
+		RecordImageBarrier(
+		    commandBuffer, copy, {VK_IMAGE_ASPECT_COLOR_BIT, first, count, 0, 1}, from, to,
+		    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, written, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+		    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 	};
 	auto width = static_cast<std::int32_t>(m_targets.extent.width);
 	auto height = static_cast<std::int32_t>(m_targets.extent.height);

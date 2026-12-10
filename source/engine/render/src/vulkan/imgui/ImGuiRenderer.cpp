@@ -6,25 +6,20 @@
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 
-#include <jettison/vfs/FileSystem.h>
-
 #include <algorithm>
 #include <optional>
 #include <stdexcept>
 #include <string>
+
+#include <jettison/vfs/FileSystem.h>
+
+#include "vulkan/Swapchain.h"
 
 
 namespace Jettison::Render
 {
 namespace
 {
-// Whether a format encodes the colour it is given, as the sRGB swapchain does. Spelt the same way
-// Swapchain.cpp reads the surface's format, so the two agree by construction.
-bool EncodesSrgb(VkFormat format)
-{
-	return format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
-}
-
 constexpr const char *kDecodingShader = "shaders/imgui.frag.spv";
 } // namespace
 
@@ -82,7 +77,7 @@ void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, VkFormat stencilForm
 	// after the packing, in the fragment stage: decoded before it, as the style once was, the darkest
 	// tones landed up to four steps off (#1e1e2e as #1c1c2e). A UNORM attachment stores the bytes as
 	// they are, which is ImGui's own stage.
-	if (EncodesSrgb(colorFormat))
+	if (IsSrgbFormat(colorFormat))
 	{
 		std::optional<std::vector<std::byte>> code = m_pAssets->Read(kDecodingShader);
 		if (!code)

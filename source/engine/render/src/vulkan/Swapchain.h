@@ -10,6 +10,13 @@
 
 namespace Jettison::Render
 {
+// Whether a format stores the linear values written to it sRGB-encoded, in hardware.
+inline bool IsSrgbFormat(VkFormat format)
+{
+	return format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB;
+}
+
+
 class Swapchain
 {
   public:

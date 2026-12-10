@@ -113,8 +113,7 @@ void Swapchain::Create()
 	}
 
 	m_imageFormat = surfaceFormat.format;
-	m_encodesSrgb = surfaceFormat.format == VK_FORMAT_B8G8R8A8_SRGB ||
-	                surfaceFormat.format == VK_FORMAT_R8G8B8A8_SRGB;
+	m_encodesSrgb = IsSrgbFormat(surfaceFormat.format);
 	m_extents = extent;
 
 	m_imageViews.resize(m_imageCount);

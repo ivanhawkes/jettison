@@ -1934,3 +1934,16 @@ entities:
 	}
 	std::filesystem::remove_all(root);
 }
+
+
+TEST_CASE("Scene: the active camera is the first camera marked active")
+{
+	entt::registry registry;
+	CHECK(Jettison::Scene::ActiveCamera(registry) == entt::null);
+	const entt::entity off = registry.create();
+	registry.emplace<Jettison::Scene::CameraComponent>(off).active = false;
+	CHECK(Jettison::Scene::ActiveCamera(registry) == entt::null);
+	const entt::entity on = registry.create();
+	registry.emplace<Jettison::Scene::CameraComponent>(on);
+	CHECK(Jettison::Scene::ActiveCamera(registry) == on);
+}

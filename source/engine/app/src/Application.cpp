@@ -232,7 +232,7 @@ constexpr float kMusicFadeSeconds = 1.0f;
 // The language the screens are in (StringTable), in the settings.
 constexpr std::string_view kLanguageKey = "ui.language";
 
-// The optional render paths the player turns off with false (RendererOptions::meshlets), in the
+// The optional render paths the player turns off with false (Render::PathSettings), in the
 // settings.
 constexpr std::string_view kMeshletsKey = "render.meshlets";
 constexpr std::string_view kRayTracingKey = "render.rayTracing";
@@ -1372,10 +1372,10 @@ void Application::InitRenderer()
 	// A flag turns a path off for the run; the setting, for every run.
 	const auto allowed = [this](bool flagged, std::string_view key)
 	{ return !flagged && m_settings->Values().GetBool(key).value_or(true); };
-	options.meshlets = allowed(m_arguments.noMeshlets, kMeshletsKey);
-	options.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
-	options.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
-	options.uiStencil = m_arguments.uiStencil;
+	options.paths.meshlets = allowed(m_arguments.noMeshlets, kMeshletsKey);
+	options.paths.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
+	options.paths.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
+	options.paths.uiStencil = m_arguments.uiStencil;
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
 	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
 
@@ -2230,13 +2230,7 @@ void Application::PlaceOrbitCamera(std::span<const std::string> arguments)
 void Application::PlaySequence(std::string_view name, double from)
 {
 	entt::registry &registry = m_pScene->Registry();
-	entt::entity camera = entt::null;
-	for (const auto [entity, component] : registry.view<const Scene::CameraComponent>().each())
-		if (component.active)
-		{
-			camera = entity;
-			break;
-		}
+	const entt::entity camera = Scene::ActiveCamera(registry);
 	if (camera == entt::null)
 	{
 		Core::Log(Core::Severity::Warning, kShell, "No camera to play sequence '{}' on", name);
@@ -2346,13 +2340,10 @@ void Application::SetGrade(std::span<const std::string> arguments)
 	}
 
 	// The scene's own grade, on its active camera, which a scene saved from the Scene panel keeps.
-	for (const auto [entity, camera] : registry.view<const Scene::CameraComponent>().each())
-		if (camera.active)
-		{
-			registry.emplace<Scene::ColourGradeComponent>(entity, std::move(grade));
-			return;
-		}
-	throw std::invalid_argument{"the scene has no active camera to grade"};
+	const entt::entity camera = Scene::ActiveCamera(registry);
+	if (camera == entt::null)
+		throw std::invalid_argument{"the scene has no active camera to grade"};
+	registry.emplace<Scene::ColourGradeComponent>(camera, std::move(grade));
 }
 
 
@@ -2889,10 +2880,7 @@ double Application::Alpha() const
 
 entt::entity Application::ActiveCamera() const
 {
-	for (const auto [entity, camera] : m_pScene->Registry().view<const Scene::CameraComponent>().each())
-		if (camera.active)
-			return entity;
-	return entt::null;
+	return Scene::ActiveCamera(m_pScene->Registry());
 }
 
 

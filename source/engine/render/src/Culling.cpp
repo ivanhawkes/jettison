@@ -1,5 +1,7 @@
 #include <jettison/render/Culling.h>
 
+#include <glm/gtc/matrix_access.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -63,7 +65,7 @@ Frustum ViewFrustum(const CameraView &camera, double aspect)
 	const glm::dvec3 right = camera.orientation * glm::dvec3{1.0, 0.0, 0.0};
 	const glm::dvec3 up = camera.orientation * glm::dvec3{0.0, 1.0, 0.0};
 	const glm::dvec3 forward = camera.orientation * glm::dvec3{0.0, 0.0, -1.0};
-	const double tanY = std::tan(double{camera.verticalFov} * 0.5);
+	const double tanY = TanHalfFov(camera);
 	const double tanX = tanY * aspect;
 
 	// A point at depth d along the view is inside the left side when its offset to the right is more
@@ -109,8 +111,7 @@ bool CastsInto(const ShadowCascade &cascade, const Math::DSphere &sphere)
 	// shadow the map is what reaches into the prism of its square, from its far side sunwards without
 	// end, since the shadow pass clamps the depth of what is beyond its sun side.
 	const glm::dmat4 matrix{cascade.matrix};
-	const auto row = [&](int index)
-	{ return glm::dvec3{matrix[0][index], matrix[1][index], matrix[2][index]}; };
+	const auto row = [&](int index) { return glm::dvec3{glm::row(matrix, index)}; };
 
 	// How far outside the square the sphere's centre is across the sun, in metres.
 	double outsideSquared = 0.0;
@@ -135,9 +136,7 @@ bool CastsInto(const ShadowCascade &cascade, const Math::DSphere &sphere)
 
 LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, double thresholdPixels)
 {
-	return {
-	    viewportHeight / (2.0 * std::tan(double{camera.verticalFov} * 0.5)), thresholdPixels,
-	    double{camera.nearPlane}};
+	return {viewportHeight / (2.0 * TanHalfFov(camera)), thresholdPixels, double{camera.nearPlane}};
 }
 
 
@@ -181,7 +180,7 @@ TexelView MakeTexelView(const CameraView &camera, double width, double height)
 {
 	const double rows = std::max(height, 1.0);
 	const double aspect = width / rows;
-	const double tangent = std::tan(0.5 * double{camera.verticalFov});
+	const double tangent = TanHalfFov(camera);
 	TexelView view;
 	view.frustum = ViewFrustum(camera, aspect);
 	view.rotation = glm::dmat3{glm::mat3{RenderViewMatrix(camera)}};

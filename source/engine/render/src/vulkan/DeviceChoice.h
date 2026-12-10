@@ -65,25 +65,31 @@ std::string_view DeviceTypeName(VkPhysicalDeviceType type);
 // it is not.
 std::string ApiVersionUnsuitable(std::uint32_t reported, std::uint32_t required);
 
-// What of descriptor indexing a device offers, as its features and limits name it: what the texture
-// table (render/vulkan/MaterialCache.h) needs, one array of sampled images partially bound, written
-// while a frame in flight reads other elements of it, and indexed by an expression rather than a
-// constant.
-struct DescriptorIndexing
+// The features the engine requires of every device it draws with (docs/rendering.md, "The device"),
+// in the structures Vulkan keeps them in, chained: a query fills them, and a device is made with them.
+struct DeviceFeatures
 {
-	bool runtimeDescriptorArray{false};
-	bool descriptorBindingPartiallyBound{false};
-	bool descriptorBindingSampledImageUpdateAfterBind{false};
-	bool descriptorBindingUpdateUnusedWhilePending{false};
-	bool shaderSampledImageArrayDynamicIndexing{false};
-	bool shaderSampledImageArrayNonUniformIndexing{false};
+	VkPhysicalDeviceVulkan13Features v13{};
+	VkPhysicalDeviceVulkan12Features v12{};
+	VkPhysicalDeviceFeatures2 core{};
 
-	// The lesser of maxPerStageDescriptorUpdateAfterBindSampledImages and
-	// maxDescriptorSetUpdateAfterBindSampledImages.
-	std::uint32_t maxUpdateAfterBindSampledImages{0};
+	DeviceFeatures();
+
+	DeviceFeatures(const DeviceFeatures &) = delete;
+
+	DeviceFeatures &operator=(const DeviceFeatures &) = delete;
 };
 
-// Why a device with this descriptor indexing cannot hold a texture table of `textures` images: the
-// first feature it lacks, by its Vulkan name, or the limit too low; empty when it can.
-std::string DescriptorIndexingUnsuitable(const DescriptorIndexing &indexing, std::uint32_t textures);
+// Turns on every required feature, for the device to be made with.
+void RequireFeatures(DeviceFeatures &features);
+
+// Why a device with these features cannot be drawn with: the required ones it lacks, by their Vulkan
+// names; empty when it has them all.
+std::string FeaturesUnsuitable(const DeviceFeatures &features);
+
+// Why a device that binds this many sampled images updated after bind (the lesser of
+// maxPerStageDescriptorUpdateAfterBindSampledImages and maxDescriptorSetUpdateAfterBindSampledImages)
+// cannot hold a texture table (render/vulkan/MaterialCache.h) of `textures` images; empty when it can.
+std::string TextureTableUnsuitable(
+    std::uint32_t maxUpdateAfterBindSampledImages, std::uint32_t textures);
 } // namespace Jettison::Render

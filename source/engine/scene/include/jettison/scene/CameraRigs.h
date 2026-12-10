@@ -9,6 +9,11 @@
 
 namespace Jettison::Scene
 {
+// A camera's field of view and near plane when nothing says otherwise: the authored camera's
+// (CameraComponent) and the view the renderer draws with when the scene has none.
+inline constexpr float kDefaultVerticalFovDegrees = 45.0f;
+inline constexpr float kDefaultNearPlane = 0.1f;
+
 // Where a camera rig puts the camera: what CameraPoseComponent holds.
 struct CameraPose
 {

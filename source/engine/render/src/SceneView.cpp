@@ -1,6 +1,7 @@
 #include <jettison/render/SceneView.h>
 
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
 
 namespace Jettison::Render
 {
@@ -10,14 +11,9 @@ CameraView ActiveCameraView(const entt::registry &registry)
 	CameraView view;
 	const CameraComponent fallback;
 	const CameraComponent *camera = &fallback;
-	entt::entity cameraEntity = entt::null;
-	for (const entt::entity entity : registry.view<const CameraComponent>())
-		if (registry.get<CameraComponent>(entity).active)
-		{
-			camera = &registry.get<CameraComponent>(entity);
-			cameraEntity = entity;
-			break;
-		}
+	const entt::entity cameraEntity = Scene::ActiveCamera(registry);
+	if (cameraEntity != entt::null)
+		camera = &registry.get<CameraComponent>(cameraEntity);
 	view.verticalFov = glm::radians(camera->verticalFovDegrees);
 	view.nearPlane = camera->nearPlane;
 	const auto *player = cameraEntity == entt::null

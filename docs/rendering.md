@@ -1756,8 +1756,9 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `runtimeDescriptorArray`, `descriptorBindingPartiallyBound`,
   `descriptorBindingSampledImageUpdateAfterBind`, `descriptorBindingUpdateUnusedWhilePending`,
   `shaderSampledImageArrayDynamicIndexing` and `shaderSampledImageArrayNonUniformIndexing`, with
-  `kTextureTableSize` sampled images a stage. A device without one is ruled out naming it ("it lacks
-  descriptor indexing's runtimeDescriptorArray"). Lavapipe has them all, so the headless render test
+  `kTextureTableSize` sampled images a stage; these are one table (`DeviceChoice.cpp`'s
+  `kRequiredFeatures`), which device choice checks and the device is made with. A device without one is
+  ruled out naming each it lacks ("it lacks runtimeDescriptorArray"). Lavapipe has them all, so the headless render test
   on lavapipe covers every pass.
 - <a id="the-device-and-its-capabilities"></a>**Its capabilities** (`DeviceCapabilities.h`) are read once
   when the device is chosen and logged: the 1.4 features, `multiDrawIndirect`, `drawIndirectCount`,

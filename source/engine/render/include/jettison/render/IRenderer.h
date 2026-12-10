@@ -17,6 +17,7 @@
 #include <jettison/render/Clusters.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/MeshletCull.h>
+#include <jettison/render/PathSettings.h>
 
 struct GLFWwindow;
 
@@ -119,16 +120,8 @@ struct RendererOptions
 	// (render/src/vulkan/DeviceChoice.h); Init fails, listing the GPUs, when no usable one has it.
 	std::string gpu;
 
-	// The optional paths the player allows (--no-meshlets, --no-ray-tracing, --no-mega-geometry, and
-	// the settings render.meshlets, render.rayTracing and render.megaGeometry): false turns one off on
-	// a device that offers it, and the log says so. A path the device lacks is off whatever these say.
-	bool meshlets{true};
-	bool rayTracing{true};
-	bool megaGeometry{true};
-
-	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
-	// device would not choose; empty for the first the device has. Init fails for one it lacks.
-	std::string uiStencil;
+	// The optional paths the player allows, and the UI stencil's format forced.
+	PathSettings paths;
 
 	// A frame whose acquire finds the swapchain out of date is recreated until it draws, rather than
 	// retried once and skipped: for a fixed-step run, whose frames must not follow the display
