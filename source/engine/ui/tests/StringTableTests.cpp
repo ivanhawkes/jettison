@@ -314,6 +314,40 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Strings: a translation that fails to format reads the text below it, and a plural its rule")
+{
+	const Scratch scratch;
+	scratch.Put("base/strings/en/market.yaml", kEnglish);
+	scratch.Put(
+	    "base/strings/de/market.yaml", "version: 1\nmarket:\n  docked: \"Verbunden mit {0:d}\"\n");
+	StringTable strings;
+	strings.Load(scratch.Files(), "de");
+	CHECK(strings.Problems() == 0);
+	CHECK(strings.Format("market.docked", std::string{"Ostra"}) == "Docked at Ostra");
+	CHECK(
+	    strings.FormatArguments("market.docked", std::vector<std::string>{"Ostra"}) ==
+	    "Docked at Ostra");
+	CHECK(strings.Problems() == 1);
+
+	// A date form is known to be given numbers, and one that formats none is refused as it is read.
+	using namespace std::chrono;
+	scratch.Put("base/strings/en/numbers.yaml", "version: 1\nnumbers:\n  date: \"{1}/{2}/{0}\"\n");
+	scratch.Put("base/strings/de/numbers.yaml", "version: 1\nnumbers:\n  date: \"{0:s}\"\n");
+	strings.Load(scratch.Files(), "de");
+	CHECK(strings.Problems() == 1);
+	CHECK(strings.Date(2026y / March / 4d) == "3/4/2026");
+
+	// Japanese has one form, but a table that lacks the key reads English's form for English's rule.
+	scratch.Put("base/strings/ja/market.yaml", "version: 1\nmarket:\n  title: 市場\n");
+	strings.Load(scratch.Files(), "ja");
+	CHECK(strings.Plural("market.crossing", 1) == "; 1 crate crossing the deck");
+	CHECK(
+	    strings.PluralArguments("market.crossing", 1, std::vector<std::string>{"1"}) ==
+	    "; 1 crate crossing the deck");
+	CHECK(strings.Problems() == 0);
+}
+
+
 TEST_CASE("Strings: an argument past the most a text formats is refused, however many its digits")
 {
 	const Scratch scratch;

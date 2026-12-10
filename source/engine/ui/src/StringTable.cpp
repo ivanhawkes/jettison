@@ -33,6 +33,10 @@ constexpr std::string_view kTwelveHourClock = "12";
 // Digits grouped in threes, the thousands; the lakh's grouping of Indian languages is not read.
 constexpr std::ptrdiff_t kGroupDigits = 3;
 
+// The keys of the forms Date and Time format, whose arguments are known as a table is read.
+constexpr std::string_view kDateKey = "numbers.date";
+constexpr std::string_view kTimeKey = "numbers.time";
+
 
 // The first Count arguments, as std::vformat takes them: the store make_format_args returns refers
 // to them, so it lives only as long as the call.
@@ -265,6 +269,35 @@ bool Within(const References &translation, const References &base)
 	return std::ranges::includes(base.arguments, translation.arguments) &&
 	       std::ranges::includes(base.expressions, translation.expressions);
 }
+
+
+// Whether the text formats the arguments StringTable::Date or Time gives its key: true for any other
+// key, whose arguments are known only at a call.
+bool FormatsKnownArguments(std::string_view key, std::string_view text)
+{
+	try
+	{
+		if (key == kDateKey)
+		{
+			const int year = 0;
+			const unsigned month = 1;
+			const unsigned day = 1;
+			(void)std::vformat(text, std::make_format_args(year, month, day));
+		}
+		else if (key == kTimeKey)
+		{
+			const std::chrono::hours::rep hour = 0;
+			const std::chrono::minutes::rep minute = 0;
+			const std::string_view period;
+			(void)std::vformat(text, std::make_format_args(hour, minute, period));
+		}
+		return true;
+	}
+	catch (const std::format_error &)
+	{
+		return false;
+	}
+}
 } // namespace
 
 
@@ -321,15 +354,25 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 	if (language != primary)
 		chain.emplace_back(language);
 
-	std::map<std::string, std::string, std::less<>> texts;
+	// The most specific level first: the regional, the primary, then the base.
+	std::vector<Level> levels;
+	for (auto level = chain.rbegin(); level != chain.rend(); ++level)
+		levels.push_back({*level, {}});
+	Level &baseLevel = levels.emplace_back(Level{std::string{kBaseLanguage}, {}});
+	std::set<std::string, std::less<>> keys;
 	for (auto &[key, entry] : base)
-		texts.emplace(key, entry.text);
+	{
+		baseLevel.texts.emplace(key, entry.text);
+		keys.insert(key);
+	}
 	std::size_t problems = 0;
 	std::set<std::string, std::less<>> translated;
 	bool any = chain.empty();
-	for (const std::string &level : chain)
+	for (Level &level : levels)
 	{
-		EntryMap entries = ReadLanguage(files, level);
+		if (&level == &baseLevel)
+			continue;
+		EntryMap entries = ReadLanguage(files, level.language);
 		any = any || !entries.empty();
 		for (auto &[key, entry] : entries)
 		{
@@ -342,6 +385,8 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 				refusal = "has a brace that is not an argument or a data expression";
 			else if (!Within(*references, *FindReferences(pBase->text)))
 				refusal = "names an argument or a data expression its base text does not";
+			else if (!FormatsKnownArguments(key, entry.text))
+				refusal = "does not format the arguments its key is given";
 			if (!refusal.empty())
 			{
 				Core::Log(
@@ -352,12 +397,14 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 			}
 			if (base.contains(key))
 				translated.insert(key);
-			texts.insert_or_assign(key, std::move(entry.text));
+			keys.insert(key);
+			level.texts.emplace(key, std::move(entry.text));
 		}
 	}
 
 	m_language = std::string{language};
-	m_texts = std::move(texts);
+	m_levels = std::move(levels);
+	m_count = keys.size();
 	m_missing.clear();
 	m_problems = problems;
 	if (!any)
@@ -366,7 +413,7 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 		    language, kBaseLanguage);
 	else
 		Core::Log(
-		    Core::Severity::Info, kStrings, "{} string(s) in '{}'{}", m_texts.size(), m_language,
+		    Core::Severity::Info, kStrings, "{} string(s) in '{}'{}", m_count, m_language,
 		    chain.empty()
 		        ? std::string{}
 		        : std::format(", {} of them translated from '{}'", translated.size(), kBaseLanguage));
@@ -389,17 +436,17 @@ std::vector<std::string> StringTable::Languages(const Vfs::FileSystem &files)
 
 std::optional<std::string_view> StringTable::Find(std::string_view key) const
 {
-	const auto found = m_texts.find(key);
-	if (found == m_texts.end())
-		return std::nullopt;
-	return found->second;
+	for (const Level &level : m_levels)
+		if (const auto found = level.texts.find(key); found != level.texts.end())
+			return found->second;
+	return std::nullopt;
 }
 
 
 std::string_view StringTable::Text(std::string_view key) const
 {
-	if (const auto found = m_texts.find(key); found != m_texts.end())
-		return found->second;
+	if (const std::optional<std::string_view> found = Find(key))
+		return *found;
 	if (m_missing.emplace(key).second)
 	{
 		++m_problems;
@@ -409,59 +456,84 @@ std::string_view StringTable::Text(std::string_view key) const
 }
 
 
-std::string_view StringTable::PluralText(std::string_view key, std::int64_t count) const
+std::vector<std::string_view> StringTable::Candidates(
+    std::string_view key, std::optional<std::int64_t> count,
+    std::optional<std::string_view> fallback) const
 {
-	const std::string form = std::format("{}.{}", key, PluralCategory(m_language, count));
-	if (const auto found = m_texts.find(form); found != m_texts.end())
-		return found->second;
-	return Text(std::format("{}.other", key));
+	std::vector<std::string_view> texts;
+	for (const Level &level : m_levels)
+	{
+		auto found = level.texts.end();
+		if (count)
+		{
+			found = level.texts.find(std::format("{}.{}", key, PluralCategory(level.language, *count)));
+			if (found == level.texts.end())
+				found = level.texts.find(std::format("{}.other", key));
+		}
+		else
+			found = level.texts.find(key);
+		if (found != level.texts.end())
+			texts.push_back(found->second);
+	}
+	if (fallback)
+		texts.push_back(*fallback);
+	else if (texts.empty())
+		texts.push_back(count ? Text(std::format("{}.other", key)) : Text(key));
+	return texts;
+}
+
+
+template <typename Call>
+std::string StringTable::FirstFormatted(
+    std::string_view key, std::span<const std::string_view> texts, Call &&format) const
+{
+	for (const std::string_view text : texts)
+	{
+		try
+		{
+			return format(text);
+		}
+		catch (const std::format_error &error)
+		{
+			if (m_missing.emplace(std::format("{} (format)", key)).second)
+			{
+				++m_problems;
+				Core::Log(
+				    Core::Severity::Warning, kStrings,
+				    "The string '{}' as '{}' does not format its arguments: {}", key, text,
+				    error.what());
+			}
+		}
+	}
+	return std::string{texts.front()};
 }
 
 
 std::string StringTable::FormatText(
-    std::string_view key, std::string_view text, std::format_args arguments) const
+    std::string_view key, std::span<const std::string_view> texts, std::format_args arguments) const
 {
-	try
-	{
-		return std::vformat(text, arguments);
-	}
-	catch (const std::format_error &error)
-	{
-		return Unformatted(key, text, error);
-	}
-}
-
-
-std::string StringTable::Unformatted(
-    std::string_view key, std::string_view text, const std::format_error &error) const
-{
-	if (m_missing.emplace(std::format("{} (format)", key)).second)
-	{
-		++m_problems;
-		Core::Log(
-		    Core::Severity::Warning, kStrings, "The string '{}' does not format its arguments: {}", key,
-		    error.what());
-	}
-	return std::string{text};
+	return FirstFormatted(
+	    key, texts, [arguments](std::string_view text) { return std::vformat(text, arguments); });
 }
 
 
 std::string StringTable::FormatArguments(
     std::string_view key, std::span<const std::string> arguments) const
 {
-	return FormatSpan(key, Text(key), arguments);
+	return FormatSpan(key, Candidates(key, std::nullopt), arguments);
 }
 
 
 std::string StringTable::PluralArguments(
     std::string_view key, std::int64_t count, std::span<const std::string> arguments) const
 {
-	return FormatSpan(key, PluralText(key, count), arguments);
+	return FormatSpan(key, Candidates(key, count), arguments);
 }
 
 
 std::string StringTable::FormatSpan(
-    std::string_view key, std::string_view text, std::span<const std::string> arguments) const
+    std::string_view key, std::span<const std::string_view> texts,
+    std::span<const std::string> arguments) const
 {
 	if (arguments.size() > kMaxArguments)
 	{
@@ -478,14 +550,9 @@ std::string StringTable::FormatSpan(
 	static constexpr std::array<Formatter, kMaxArguments + 1> kFormatters{
 	    FormatFirst<0>, FormatFirst<1>, FormatFirst<2>, FormatFirst<3>, FormatFirst<4>,
 	    FormatFirst<5>, FormatFirst<6>, FormatFirst<7>, FormatFirst<8>};
-	try
-	{
-		return kFormatters[arguments.size()](text, arguments);
-	}
-	catch (const std::format_error &error)
-	{
-		return Unformatted(key, text, error);
-	}
+	return FirstFormatted(
+	    key, texts,
+	    [arguments](std::string_view text) { return kFormatters[arguments.size()](text, arguments); });
 }
 
 
@@ -519,7 +586,7 @@ std::string StringTable::Date(std::chrono::year_month_day date) const
 	const unsigned month{date.month()};
 	const unsigned day{date.day()};
 	return FormatText(
-	    "numbers.date", Find("numbers.date").value_or(kIsoDate),
+	    kDateKey, Candidates(kDateKey, std::nullopt, kIsoDate),
 	    std::make_format_args(year, month, day));
 }
 
@@ -534,7 +601,7 @@ std::string StringTable::Time(std::chrono::minutes timeOfDay) const
 	    twelveHour ? Find(std::chrono::is_pm(clock.hours()) ? "numbers.pm" : "numbers.am").value_or("")
 	               : "";
 	return FormatText(
-	    "numbers.time", Find("numbers.time").value_or(kIsoTime),
+	    kTimeKey, Candidates(kTimeKey, std::nullopt, kIsoTime),
 	    std::make_format_args(hour, minute, period));
 }
 

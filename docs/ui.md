@@ -369,7 +369,8 @@ every machine), and a value that rounds to nothing has no minus sign. `numbers.d
 year `{0}`, the month `{1}` and the day `{2}`; `numbers.time` the hour `{0}` on the clock
 `numbers.clock` counts (`"12"` or `"24"`), the minute `{1}`, and on a 12-hour clock `numbers.am` or
 `numbers.pm` as `{2}`. These are held to the base's text as every translation is, which is why the
-base, English, names all three. A document's `date` takes days since 1970-01-01, its `time` minutes
+base, English, names all three, and since their arguments are known a translated form that cannot
+format them (`{0:s}` for the year) is refused as it is read. A document's `date` takes days since 1970-01-01, its `time` minutes
 since midnight, and `decimal` with no digits asked writes none. A table with none of these keys
 writes English's separators and ISO 8601's `2026-11-27` and `15:05`. Month and weekday names are
 not written.
@@ -377,8 +378,12 @@ not written.
 **Refused translations.** A translation that names an argument or a data expression its base text
 does not, or holds a brace that is neither, is refused as it is read, and the base's text stands. An
 argument past the eight a text formats (`StringTable::kMaxArguments`) is no argument, in a base text
-too.
-No translation can make a format throw or make a document read a variable its screen does not bind.
+too. The table keeps the regional, primary and base texts apart, so a translation whose format the
+call's arguments do not suit (`{0:d}` given a station's name), which only a call can show, is logged
+once and the text below it is formatted instead, down to the base; a plural form a translation
+lacks is chosen again by the rule of the language whose table has the key, so a Japanese table
+with no entry reads English's `one` for one. No translation can show a player a pattern in place of
+its text or make a document read a variable its screen does not bind.
 
 ### The language
 

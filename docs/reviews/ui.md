@@ -71,6 +71,8 @@ Image loading and language changes also have cases where the screen keeps the wr
 
 ### 4. [bug] [medium] Localisation loses the information needed to fall back to usable text
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ui/src/StringTable.cpp:80`, `:299`, `:387` and `:396`
   (`FindReferences`, `Load`, `PluralText`, `FormatText`).
 - **Now:** Loading checks argument positions and data expressions, then overwrites each lower

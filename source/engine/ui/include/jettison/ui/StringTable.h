@@ -48,8 +48,10 @@ namespace Jettison::Ui
 // can put them in its own order; a document's text may hold RmlUi's data expressions, {{screen.used}},
 // and markup, both of which RmlUi reads after the text replaces the key. A translation that names an
 // argument or a data expression its base text does not is refused as it is read, and the base's
-// text stands, so a translation cannot make a format fail or a document read what the screen does
-// not bind.
+// text stands, so a document never reads what the screen does not bind. A translation whose format does
+// not suit the arguments a call gives (a {0:d} given a name) reads the text below it, logged, so a
+// player never sees a pattern for a text; the date and time forms, whose arguments are known, are
+// checked as they are read.
 class StringTable
 {
   public:
@@ -88,20 +90,22 @@ class StringTable
 	// The key's text, or the key, counted and logged once, when no table has it.
 	std::string_view Text(std::string_view key) const;
 
-	// The key's text with the arguments formatted into it. A text whose arguments do not suit the
-	// call, which only the base's own can be, is logged and read unformatted.
+	// The key's text with the arguments formatted into it. A translation whose format does not suit
+	// the arguments (a {0:d} given a name) is logged once and the language below it is tried, down to
+	// the base; a text none of them formats is read unformatted.
 	template <typename... Args> std::string Format(std::string_view key, const Args &...args) const
 	{
-		return FormatText(key, Text(key), std::make_format_args(args...));
+		return FormatText(key, Candidates(key, std::nullopt), std::make_format_args(args...));
 	}
 
-	// The form of the key for the count, key.one or key.few, as the language's plural rule has it for
-	// a whole number (the CLDR's), or key.other when the table has no such form; the count is {0}
-	// and the arguments follow it.
+	// The form of the key for the count, key.one or key.few, as the plural rule of the language whose
+	// table has the key says for a whole number (the CLDR's), or that table's key.other when it has no
+	// such form, so a translation that lacks the key reads the base's form for the base's rule; the
+	// count is {0} and the arguments follow it.
 	template <typename... Args>
 	std::string Plural(std::string_view key, std::int64_t count, const Args &...args) const
 	{
-		return FormatText(key, PluralText(key, count), std::make_format_args(count, args...));
+		return FormatText(key, Candidates(key, count), std::make_format_args(count, args...));
 	}
 
 	// Format and Plural for arguments known only as the game runs, each already words, as a
@@ -142,7 +146,7 @@ class StringTable
 
 	std::size_t Count() const
 	{
-		return m_texts.size();
+		return m_count;
 	}
 
 	// Keys asked for that no table has, and translations refused.
@@ -156,20 +160,38 @@ class StringTable
 	static std::string_view PluralCategory(std::string_view language, std::int64_t count);
 
   private:
+	// A language's texts: the regional, the primary and the base, each read on its own, so a text
+	// that fails to format or a plural form a translation lacks falls back to the one below it.
+	struct Level
+	{
+		std::string language;
+		std::map<std::string, std::string, std::less<>> texts;
+	};
+
+	// The key's texts, the most specific language's first and the base's last; a plural's form is
+	// chosen by each level's own rule. Then the fallback, when there is one, or with none the key's
+	// missing text, counted once, when no level has it.
+	std::vector<std::string_view> Candidates(
+	    std::string_view key, std::optional<std::int64_t> count,
+	    std::optional<std::string_view> fallback = std::nullopt) const;
+
 	std::string FormatText(
-	    std::string_view key, std::string_view text, std::format_args arguments) const;
-
-	std::string_view PluralText(std::string_view key, std::int64_t count) const;
-
-	// The text as it is, for a call it does not format, logged and counted once.
-	std::string Unformatted(
-	    std::string_view key, std::string_view text, const std::format_error &error) const;
+	    std::string_view key, std::span<const std::string_view> texts,
+	    std::format_args arguments) const;
 
 	std::string FormatSpan(
-	    std::string_view key, std::string_view text, std::span<const std::string> arguments) const;
+	    std::string_view key, std::span<const std::string_view> texts,
+	    std::span<const std::string> arguments) const;
+
+	// The first of the texts the call formats, each that fails logged and counted once a key, and
+	// the first as it is when none does.
+	template <typename Call>
+	std::string FirstFormatted(
+	    std::string_view key, std::span<const std::string_view> texts, Call &&format) const;
 
 	std::string m_language{kBaseLanguage};
-	std::map<std::string, std::string, std::less<>> m_texts;
+	std::vector<Level> m_levels;
+	std::size_t m_count{0};
 	mutable std::set<std::string, std::less<>> m_missing;
 	mutable std::size_t m_problems{0};
 };
