@@ -355,6 +355,7 @@ void Docks::Park(Sim::SimWorld &world, entt::entity vehicle, entt::entity berthE
 	    Sim::FrameOf(registry, vehicle) != Sim::FrameOf(registry, berth->platform))
 		throw std::invalid_argument{
 		    "Dock: a vehicle parked is a dynamic body of a kind that fits the berth, in its frame"};
+	registry.remove<LetGo>(vehicle);
 	registry.emplace_or_replace<Docking>(
 	    vehicle, Docking{berth->platform, berthEntity, Stage::Docked, false});
 	Berth &held = registry.get<Berth>(berthEntity);

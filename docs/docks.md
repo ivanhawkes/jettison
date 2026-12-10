@@ -22,7 +22,7 @@ may land where, and what loitering on one means.
 | Feature | A name of the game's that a berth offers, such as `dry-dock`. The docks match it and know nothing of what it means. |
 | Display berth | A berth that is the layout's dressing. No vehicle is ever given it; the vehicle it shows is drawn by [presentation](glossary.md#presentation), never a body. |
 | Docking | A vehicle's business with a platform (`Dock::Docking`): its place in the queue, or its berth and its stage. |
-| Let go | A vehicle whose departure stalled, and the docks gave up: it carries `Dock::LetGo` until it next asks a platform for a berth. |
+| Let go | A vehicle whose departure stalled, and the docks gave up: it carries `Dock::LetGo` until it next asks a platform for a berth or is parked on one. |
 
 A berth holds at most one vehicle, and a vehicle holds at most one berth or place in a queue. A
 berth clamps only the vehicle it was given to.
@@ -301,7 +301,8 @@ One held back that long, behind a hoist or another hull, is let go where it is: 
 flying or lifting it, give the berth up and raise `DepartureStalled` rather than `BerthReleased`,
 and leave `Dock::LetGo` on it, naming the platform: the stall in the simulation's state, which a
 game's rules read (the event queue is for presentation, and a re-simulated step sees it twice). The
-docks remove it when the vehicle next asks a platform for a berth; the game does not. What the vehicle
+docks remove it when the vehicle next asks a platform for a berth or is parked on one; the game does
+not. What the vehicle
 does next is the game's, which flies it on by its own rules.
 
 ### What the step does

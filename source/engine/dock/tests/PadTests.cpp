@@ -658,7 +658,11 @@ TEST_CASE("Docks: a departure that comes no nearer its way out for half a minute
 	entt::registry &registry = yard.world.Registry();
 	const entt::entity skiff = yard.Waiting("skiff");
 	const entt::entity berth = yard.BerthNumbered(yard.platform, 2);
+
+	// Parking clears a let-go left from before, as a request for a berth does below.
+	registry.emplace<Dock::LetGo>(skiff, Dock::LetGo{yard.platform});
 	yard.docks.Park(yard.world, skiff, berth);
+	CHECK_FALSE(registry.all_of<Dock::LetGo>(skiff));
 
 	// A hoist on the yard's rails, a frigate's hull 20 m over the pad, in the way of the lift.
 	const entt::entity hoist = registry.create();
