@@ -6,6 +6,8 @@
 #ifndef JETTISON_NORMAL_MAP_GLSL
 #define JETTISON_NORMAL_MAP_GLSL
 
+#include "gradient_tangent.glsl"
+
 // The bitangent of a normal and a tangent (xyz, and w the bitangent's sign), as MikkTSpace makes it.
 vec3 Bitangent(vec3 normal, vec4 tangent)
 {

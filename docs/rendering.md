@@ -626,6 +626,9 @@ channels:
 - **Clear coat** (`KHR_materials_clearcoat`): a dielectric of IOR 1.5 with a GGX lobe of its own
   roughness, over its own normal (its map's, or the vertex's, not the base's map); it takes, of the
   light the base would send, the share `clearcoat` times its Fresnel term at the view and that normal.
+  Its map is turned by the vertices' tangents where it reads the set they were made on (the base
+  normal map's, or set 0), and elsewhere by a frame of its own set's derivatives across the pixel
+  (`GradientTangent`, `gradient_tangent.glsl`), made as the cook's MikkTSpace tangents would be on it.
 - **Sheen** (`KHR_materials_sheen`): Estevez and Kulla's Charlie distribution with their fitted
   visibility, over the base, which keeps one less the sheen colour's peak times the sheen's albedo
   at the view.

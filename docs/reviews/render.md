@@ -257,6 +257,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 14. [bug] [medium] Clearcoat normal maps use the wrong tangent basis on rotated UV sets
 
+**Fixed 2026-12-10.** No reference view was added: the probe below, a coat on a turned set beside the same coordinates with a baked frame, was the before-and-after check.
+
 - **Where:** `assets/shaders/mesh.frag:193` (`PrincipledLobes`),
   `source/engine/geometry/src/Cook.cpp:467` (`TangentSet`) and
   `source/engine/render/tests/MaterialTests.cpp:434` (glTF material extensions).

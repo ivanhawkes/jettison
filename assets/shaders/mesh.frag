@@ -198,10 +198,26 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		    clamp(clearcoat.y * LobeTexture(kClearcoatRoughnessTexture).g, 0.0, 1.0);
 
 		// The coat has a normal of its own, the vertex's where it has no map, not the base's.
+		// Its map is turned by the vertices' tangents where it reads the set they were made on (its base's
+		// normal map's, or set 0: Geometry's TangentSet), and by a frame of its own set's derivatives
+		// where it reads another, whose axes may turn against that one's.
 		lobes.clearcoatNormal = normalize(fragNormal);
 		if (MaterialTextureIndex(kClearcoatNormalTexture) != kFlatNormalTexture)
+		{
+			uint tangentSet = MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture
+			                      ? MaterialSlotSet(kNormalTexture)
+			                      : 0u;
+			vec4 tangent = fragTangent;
+			if (MaterialSlotSet(kClearcoatNormalTexture) != tangentSet)
+			{
+				vec2 coord = MaterialTexCoord(kClearcoatNormalTexture);
+				tangent = GradientTangent(
+				    normalize(fragNormal), dFdx(fragRenderPosition), dFdy(fragRenderPosition),
+				    dFdx(coord), dFdy(coord));
+			}
 			lobes.clearcoatNormal = MappedNormal(
-			    fragNormal, fragTangent, LobeTexture(kClearcoatNormalTexture).xyz, clearcoat.z);
+			    fragNormal, tangent, LobeTexture(kClearcoatNormalTexture).xyz, clearcoat.z);
+		}
 	}
 	if ((kVariants & kLobeSheen) != 0u)
 	{

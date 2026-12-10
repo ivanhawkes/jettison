@@ -14,14 +14,17 @@
 #include <glm/gtc/constants.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include <jettison/core/File.h>
 #include <jettison/geometry/Material.h>
+#include <jettison/geometry/Tangents.h>
 #include <jettison/serialise/Archive.h>
 
 namespace Glsl
@@ -29,6 +32,7 @@ namespace Glsl
 using namespace glm;
 #include "brdf.glsl"
 #include "eye.glsl"
+#include "gradient_tangent.glsl"
 #include "tonemap.glsl"
 } // namespace Glsl
 
@@ -936,4 +940,39 @@ TEST_CASE("BRDF: hair scatters about its fibre as scripts/brdf-reference.py's Ma
 	// back.
 	reflection.hairSpecular = 0.0f;
 	CHECK(Glsl::HairScattering(black, reflection, v, l).x < 1e-3f);
+}
+
+
+TEST_CASE("Normal maps: a set the vertices carry no tangent for takes the frame the cook would make")
+{
+	// A square facing +Z, its second set turned a quarter against its first; the cook's tangents
+	// (MikkTSpace, Geometry::GenerateTangents) made on each set in turn are what the gradient frame of
+	// that set is held to, sign included.
+	const std::vector<glm::vec3> positions{{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}};
+	const std::vector<glm::vec3> normals(4, glm::vec3{0, 0, 1});
+	const std::vector<std::uint32_t> indices{0, 1, 2, 0, 2, 3};
+	for (const std::vector<glm::vec2> &set :
+	     {std::vector<glm::vec2>{{0, 1}, {1, 1}, {1, 0}, {0, 0}},
+	      std::vector<glm::vec2>{{0, 0}, {0, 1}, {1, 1}, {1, 0}},
+	      std::vector<glm::vec2>{{1, 0}, {0, 0}, {0, 1}, {1, 1}}})
+	{
+		const Jettison::Geometry::TangentMesh cooked =
+		    Jettison::Geometry::GenerateTangents(positions, normals, set, indices);
+		const glm::vec4 want = cooked.tangents.front();
+
+		// A pixel's steps along the screen's axes, the square's own, with y up and, as Vulkan's, down.
+		for (const float down : {1.0f, -1.0f})
+		{
+			CAPTURE(down);
+			const glm::vec3 dpdx = positions[1] - positions[0];
+			const glm::vec3 dpdy = down * (positions[3] - positions[0]);
+			const glm::vec4 got = Glsl::GradientTangent(
+			    normals[0], dpdx, dpdy, set[1] - set[0], down * (set[3] - set[0]));
+			CHECK(got.x == Approx(want.x).epsilon(1e-5));
+			CHECK(got.y == Approx(want.y).epsilon(1e-5));
+			CHECK(got.z == Approx(want.z).epsilon(1e-5));
+			CHECK(got.w == want.w);
+		}
+	}
+	CHECK(Glsl::GradientTangent({0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {0, 0}, {0, 0}) == glm::vec4{0.0f});
 }
