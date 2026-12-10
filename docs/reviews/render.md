@@ -376,6 +376,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 21. [bug] [medium] A later burst can bring expired particles back
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/Particles.cpp:219` and `:244` (`ParticlePool::Update`),
   `assets/shaders/particles.comp:41` (slot clear and step), and
   `source/engine/render/tests/ParticleTests.cpp:144` (the stop and restart case).

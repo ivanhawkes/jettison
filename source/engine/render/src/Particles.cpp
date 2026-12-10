@@ -206,12 +206,15 @@ void ParticlePool::Update(
 		const auto born = static_cast<std::uint32_t>(std::min<std::uint64_t>(births, state.capacity));
 
 		// One with nothing alive is neither stepped nor drawn: a parked vehicle's plume costs nothing.
-		// What it last made dies within its lifetime, which the jitter only shortens.
+		// What it made dies within the longest lifetime it was born with, which the jitter only
+		// shortens. The step that would end the last of them is not dispatched, so its slots are
+		// emptied when it is born into again.
 		if (born != 0)
-			state.liveUntil = m_clock + double{emitter.lifetime};
+			state.liveUntil = std::max(state.liveUntil, m_clock + double{emitter.lifetime});
 		if (born == 0 && m_clock >= state.liveUntil)
 		{
 			state.previous = at;
+			state.fresh = true;
 			continue;
 		}
 

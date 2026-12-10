@@ -62,7 +62,8 @@ class ParticlePool
 	// loses them in a frame that leaves it out; one asking for another capacity is given new ones. One
 	// that does not fit is left out, and counted. `draws` gets one for each emitter with slots and
 	// something alive in them, or born this frame, in the inputs' order, its positions taken off the
-	// camera's in double precision; one with nothing alive keeps its slots, unstepped.
+	// camera's in double precision; one with nothing alive keeps its slots, unstepped, and has them
+	// emptied before it is born into again.
 	void Update(
 	    std::span<const EmitterInput> inputs, const glm::dvec3 &camera, double seconds,
 	    std::vector<EmitterDraw> &draws);
@@ -109,7 +110,8 @@ class ParticlePool
 		// Its burst has been made, on its first frame active.
 		bool burst{false};
 
-		// Its slots have not yet been emptied.
+		// Its slots are to be emptied before its next births: they are new, or were left unstepped
+		// holding what was alive.
 		bool fresh{true};
 
 		// The pool's clock when the last particle it made dies.

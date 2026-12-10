@@ -198,7 +198,9 @@ The pool's rules, from `render/Particles.h`:
   workgroup (64). A birth past the capacity takes the oldest particle's slot.
 - A new emitter empties its share before its first births, so the pool is never cleared whole.
 - An emitter keeps its share while every frame lists it, and loses it in a frame that does not.
-- An emitter with nothing alive keeps its slots but is neither stepped nor drawn.
+- An emitter with nothing alive keeps its slots but is neither stepped nor drawn. Nothing is alive
+  once the longest lifetime any of its births was given has passed; the step that would have ended
+  the last of them is not dispatched, so its share is emptied again before its next births.
 - An emitter that does not fit is left out and counted (`Refused()`); the renderer logs it once.
 - A frame longer than a quarter of a second counts as a quarter, so a hitch does not release a flood
   of births.

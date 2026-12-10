@@ -59,6 +59,24 @@ EmitterInput At(std::uint64_t key, const ParticleEmitterComponent &emitter, cons
 }
 
 
+// particles.comp's main over a pool held here: an emitter's slots emptied when it says so, then each
+// born into or stepped.
+void Dispatch(std::vector<GpuParticle> &slots, const GpuEmitter &emitter)
+{
+	for (std::uint32_t local = 0; local < emitter.slots.y; ++local)
+	{
+		GpuParticle &particle = slots[emitter.slots.x + local];
+		if (emitter.spawn.z != 0u)
+			particle.velocityLifetime.w = 0.0f;
+		const std::uint32_t birth = Glsl::BirthOf(local, emitter.slots.z, emitter.slots.y);
+		if (birth < emitter.slots.w)
+			particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
+		else if (particle.velocityLifetime.w > 0.0f)
+			particle = StepParticle(particle, glm::uintBitsToFloat(emitter.spawn.w), emitter.motion.z);
+	}
+}
+
+
 std::vector<EmitterDraw> Step(
     ParticlePool &pool, const std::vector<EmitterInput> &inputs, double seconds)
 {
@@ -177,12 +195,56 @@ TEST_CASE("Particles: births follow the rate across frames, with a burst first a
 	CHECK(Step(pool, {At(1, emitter, {})}, 0.1).empty());
 	CHECK(pool.UsedSlots() == 128u);
 
-	// Born into again, its slots are not emptied: nothing has been stepped since they were.
+	// Born into again, its slots are emptied: the step that would have ended what they held was never
+	// dispatched.
 	emitter.pulses = 3;
 	draws = Step(pool, {At(1, emitter, {})}, 0.1);
 	REQUIRE(draws.size() == 1);
 	CHECK(draws[0].gpu.slots.w == 5u);
-	CHECK(draws[0].gpu.spawn.z == 0u);
+	CHECK(draws[0].gpu.spawn.z == 1u);
+}
+
+
+TEST_CASE("Particles: a pulse after a pause leaves every slot it does not reach empty")
+{
+	ParticlePool pool{kParticleGroupSize};
+	std::vector<GpuParticle> slots(kParticleGroupSize);
+	ParticleEmitterComponent emitter;
+	emitter.active = false;
+	emitter.capacity = 2;
+	emitter.burst = 1;
+	emitter.lifetime = 1.0f;
+	emitter.lifetimeJitter = 0.0f;
+	const auto frame = [&](double seconds)
+	{
+		const auto draws = Step(pool, {At(1, emitter, {})}, seconds);
+		for (const EmitterDraw &draw : draws)
+			Dispatch(slots, draw.gpu);
+		return draws.size();
+	};
+
+	// One particle, in the first slot, through its second; the frame that reaches its end is not
+	// dispatched, so the slot still holds it, three quarters of a second old.
+	frame(0.25);
+	emitter.pulses = 1;
+	CHECK(frame(0.25) == 1);
+	for (int step = 0; step < 3; ++step)
+		CHECK(frame(0.25) == 1);
+	CHECK(frame(0.25) == 0);
+	CHECK(slots[0].velocityLifetime.w > 0.0f);
+
+	// The next pulse's particle goes in the second slot, and the first is not alive again.
+	emitter.pulses = 2;
+	CHECK(frame(0.1) == 1);
+	CHECK(slots[1].velocityLifetime.w > 0.0f);
+	CHECK(slots[0].velocityLifetime.w == 0.0f);
+
+	// A shorter lifetime for the next births does not end the one alive: it is drawn to its end.
+	emitter.lifetime = 0.1f;
+	emitter.pulses = 3;
+	CHECK(frame(0.25) == 1);
+	CHECK(frame(0.25) == 1);
+	CHECK(slots[1].velocityLifetime.w > 0.0f);
 }
 
 
