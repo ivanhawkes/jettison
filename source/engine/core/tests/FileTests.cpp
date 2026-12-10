@@ -505,6 +505,25 @@ TEST_CASE("File: a directory that cannot be made or flushed is named, and the on
 		CHECK(std::filesystem::is_directory(outer));
 		CHECK_FALSE(std::filesystem::exists(path));
 	}
+	{
+		// Asked again, the parent whose flush failed is flushed before the call succeeds.
+		const Restore restore;
+		static std::vector<std::string> flushed;
+		FileSystemCalls().open = [](const char *opened, int flags, mode_t mode)
+		{
+			if ((flags & O_DIRECTORY) != 0)
+				flushed.emplace_back(opened);
+			return ::open(opened, flags, mode);
+		};
+		CHECK(CreateDirectoriesDurably(path));
+		CHECK(std::ranges::find(flushed, directory.string()) != flushed.end());
+		CHECK(std::ranges::find(flushed, outer.string()) != flushed.end());
+
+		// And once flushed, not again.
+		flushed.clear();
+		CHECK_FALSE(CreateDirectoriesDurably(path));
+		CHECK(flushed.empty());
+	}
 	std::filesystem::remove_all(directory);
 }
 

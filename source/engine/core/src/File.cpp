@@ -21,6 +21,7 @@
 #include <mutex>
 #include <random>
 #include <ranges>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -217,17 +218,34 @@ std::optional<std::vector<std::byte>> TryReadFile(const std::filesystem::path &p
 
 bool CreateDirectoriesDurably(const std::filesystem::path &path, std::filesystem::perms permissions)
 {
+	// The directories this process made whose parents' flushes have not yet succeeded. Held for the
+	// whole of a provisioning, so another caller finds a directory made and flushed, or listed here
+	// and flushed again by it: one already there is otherwise taken to be on the disk.
+	static std::mutex provisioning;
+	static std::set<std::filesystem::path> unflushed;
+	const std::scoped_lock lock{provisioning};
+
 	std::error_code error;
 	std::vector<std::filesystem::path> missing;
-	for (std::filesystem::path directory = path;
-	     !directory.empty() && !std::filesystem::exists(directory, error);
-	     directory = directory.parent_path())
-		missing.push_back(directory);
+	std::vector<std::filesystem::path> provisioned;
+	bool missingPart = true;
+	for (std::filesystem::path directory = path; !directory.empty();
+	     directory = directory.has_relative_path() ? directory.parent_path() : std::filesystem::path{})
+	{
+		missingPart = missingPart && !std::filesystem::exists(directory, error);
+		if (missingPart)
+			missing.push_back(directory);
+		if (missingPart || unflushed.contains(directory))
+			provisioned.push_back(directory);
+		if (!missingPart && unflushed.empty())
+			break;
+	}
 
 	// Outermost first: a directory flushed into a parent that is not on the disk is lost with it.
-	for (const std::filesystem::path &directory : std::views::reverse(missing))
+	for (const std::filesystem::path &directory : std::views::reverse(provisioned))
 	{
-		// One already there is a path through a directory just made and back out, as new/..
+		// One already there is a path through a directory just made and back out, as new/.., or one
+		// whose flush failed before.
 		if (systemCalls.mkdir(directory.c_str(), static_cast<mode_t>(permissions)) != 0)
 		{
 			const int made = errno;
@@ -235,11 +253,13 @@ bool CreateDirectoriesDurably(const std::filesystem::path &path, std::filesystem
 				throw std::runtime_error{
 				    std::format("{} could not be made: {}", directory.string(), ErrnoText(made))};
 		}
+		unflushed.insert(directory);
 		const int problem = FlushDirectory(directory.has_parent_path() ? directory.parent_path() : ".");
 		if (problem != 0)
 			throw std::runtime_error{std::format(
 			    "{} was made, but its directory could not be flushed: {}", directory.string(),
 			    ErrnoText(problem))};
+		unflushed.erase(directory);
 	}
 	if (!std::filesystem::is_directory(path, error))
 		throw std::runtime_error{std::format("{} is not a directory", path.string())};

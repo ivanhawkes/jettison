@@ -34,6 +34,8 @@ can put later lines into an earlier snapshot.
 
 ### 5. [resilience] [medium] A save retry can succeed while its new directory still needs a flush
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/core/src/File.cpp:212-240` (`CreateDirectoriesDurably`) and `:262-264`,
   `:306-312` (`WriteDurably`). The shell reports success at
   `source/engine/app/src/Application.cpp:2426-2439` after `source/engine/vfs/src/FileSystem.cpp:572-579`.
