@@ -14,8 +14,11 @@ UniqueDescriptor::UniqueDescriptor(int descriptor) noexcept : m_descriptor{descr
 
 UniqueDescriptor::~UniqueDescriptor()
 {
+	// The close's failure is not looked at: what it can report is a write's that failed late, and a
+	// caller that wrote through the descriptor and must know closes it itself (Release). Linux frees
+	// the descriptor even when close fails, so there is nothing to try again.
 	if (m_descriptor >= 0)
-		::close(m_descriptor);
+		(void)::close(m_descriptor);
 }
 
 

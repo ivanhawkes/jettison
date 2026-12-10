@@ -230,7 +230,10 @@ bool PinThread(unsigned processor)
 
 void NameThread(std::string_view name)
 {
-	pthread_setname_np(pthread_self(), std::string{name.substr(0, kThreadNameBytes)}.c_str());
+	// Its result is not looked at: what reads the name (Cores.h) shows a thread without one, and the
+	// only failure Linux gives for the calling thread, ERANGE for a name past kThreadNameBytes, the
+	// cut rules out.
+	(void)pthread_setname_np(pthread_self(), std::string{name.substr(0, kThreadNameBytes)}.c_str());
 }
 #else
 std::vector<unsigned> CoresByCache(std::optional<unsigned> /*near*/)
