@@ -96,7 +96,7 @@ for its simulation phase. A system is an `Ecs::SystemDescription`:
 | --- | --- |
 | `name` | Unique; what others order themselves by. |
 | `phase` | One of `Ecs::kTickPhases`: Input, Commands, Simulation, Sync, Presentation, Render. A world accepts Simulation only. |
-| `access` | The components it reads and writes: `Access::Of<Reads...>().Writing<Writes...>()`. |
+| `access` | The components it reads and writes: `Access::Of<Reads...>().Writing<Writes...>()`. Left out (`{}`), the system may touch anything, and conflicts with every other. |
 | `after` | Systems it runs after, in its phase. They must exist by `Validate()`. |
 | `run` | `void(entt::registry &, double deltaTime)`. |
 | `before` | Systems it runs before: how a module goes ahead of one that cannot name it. |
@@ -110,8 +110,10 @@ validates after registration, so the error comes at start-up.
 
 Declared access does not change the order. `Ambiguities(phase)` lists the pairs whose access
 conflicts and which no constraint orders: what registration order decides now, and what a parallel
-scheduler would have to keep apart. The shell's frame systems are in [the app
-shell](app-shell.md#the-frame).
+scheduler would have to keep apart. A system that declares nothing conflicts with every other, so it
+is listed against each system nothing orders it with. The app suite holds the shell's frame and world
+to none, and the dock suite a world of spatial, steering, physics and the docks. The shell's frame
+systems are in [the app shell](app-shell.md#the-frame).
 
 ### Time
 

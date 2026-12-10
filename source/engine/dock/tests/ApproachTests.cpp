@@ -630,3 +630,10 @@ TEST_CASE("Docks: a ship let go by its pilot on a turning station moves with its
 	CHECK(std::hypot(at.x, at.z) < 1.0);
 	CHECK(at.y >= Dock::kLiftHeight);
 }
+
+
+TEST_CASE("Docks: spatial, steering, physics and the docks leave no conflict to registration order")
+{
+	const Fixture fixture{false};
+	CHECK(fixture.world.Scheduler().Ambiguities(Ecs::TickPhase::Simulation).empty());
+}

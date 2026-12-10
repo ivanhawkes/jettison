@@ -218,6 +218,24 @@ TEST_CASE("Ecs: access conflicts that no constraint orders are reported, in run 
 }
 
 
+TEST_CASE("Ecs: a system that declares no access conflicts with every system, one that touches nothing")
+{
+	std::vector<std::string> log;
+	Scheduler scheduler;
+	scheduler.Register(
+	    Recording(log, "write", TickPhase::Simulation, {}, Access::Of<>().Writing<Position>()));
+	scheduler.Register(Recording(log, "undeclared"));
+	scheduler.Register(Recording(log, "nothing", TickPhase::Simulation, {}, Access::Of<>()));
+
+	CHECK(Access{}.ConflictsWith(Access::Of<>()));
+	CHECK(Access::Of<>().ConflictsWith(Access{}));
+	CHECK_FALSE(Access::Of<>().ConflictsWith(Access::Of<>().Writing<Position>()));
+	const std::vector<std::pair<std::string, std::string>> expected{
+	    {"write", "undeclared"}, {"undeclared", "nothing"}};
+	CHECK(scheduler.Ambiguities(TickPhase::Simulation) == expected);
+}
+
+
 TEST_CASE("Ecs: an ordering chain resolves an ambiguity even through a system that touches nothing")
 {
 	std::vector<std::string> log;

@@ -31,15 +31,18 @@ inline constexpr std::array kTickPhases{TickPhase::Input,        TickPhase::Comm
 // What a system touches, declared up front, by component type: Access::Of<Reads...>() with
 // .Writing<Writes...>(). It does not change the order systems run in today; it is what the job
 // system (deferred, docs/architecture.md, "Threading") will read to run systems in parallel, and
-// what Scheduler::Ambiguities reports on now.
+// what Scheduler::Ambiguities reports on now. A default Access, {}, is a system that declared
+// nothing: it may touch anything, so it conflicts with every system; Access::Of<>() is one that
+// touches no component.
 struct Access
 {
 	std::vector<entt::id_type> reads;
 	std::vector<entt::id_type> writes;
+	bool declared{false};
 
 	template <typename... Components> static Access Of()
 	{
-		return {{entt::type_hash<Components>::value()...}, {}};
+		return {{entt::type_hash<Components>::value()...}, {}, true};
 	}
 
 	template <typename... Components> Access Writing() &&
@@ -49,7 +52,7 @@ struct Access
 	}
 
 	// Whether running the two in either order could give different results: one writes what
-	// the other reads or writes.
+	// the other reads or writes, or either declared nothing.
 	bool ConflictsWith(const Access &other) const;
 };
 

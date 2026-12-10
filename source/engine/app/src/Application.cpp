@@ -931,7 +931,7 @@ void Application::RegisterFrameSystems()
 	    {"resource.update",
 	     TickPhase::Presentation,
 	     {},
-	     {"scene.debug"},
+	     {"shell.bodies"},
 	     [this](entt::registry &, double)
 	     {
 		     ZoneScopedN("resource.update");
@@ -957,7 +957,7 @@ void Application::RegisterFrameSystems()
 	    {"render.reload",
 	     TickPhase::Presentation,
 	     {},
-	     {"resource.update"},
+	     {"scripts.reload"},
 	     [this](entt::registry &, double)
 	     {
 		     if (ReloadDue(m_lastProgramPoll))
@@ -967,7 +967,7 @@ void Application::RegisterFrameSystems()
 	    {"shell.ui",
 	     TickPhase::Presentation,
 	     {},
-	     {"resource.update"},
+	     {"render.reload"},
 	     [this](entt::registry &, double)
 	     {
 		     ZoneScopedN("shell.ui");
@@ -1037,7 +1037,7 @@ void Application::RegisterFrameSystems()
 	    {"shell.smoke",
 	     TickPhase::Render,
 	     {},
-	     {"render"},
+	     {"shell.levels"},
 	     [this](entt::registry &, double)
 	     {
 		     if (!m_smokeSequence)
@@ -1051,7 +1051,7 @@ void Application::RegisterFrameSystems()
 	    {"shell.benchmark",
 	     TickPhase::Render,
 	     {},
-	     {"render"},
+	     {"shell.smoke"},
 	     [this](entt::registry &, double)
 	     {
 		     if (m_arguments.benchmarkFrames != 0)

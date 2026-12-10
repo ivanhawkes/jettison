@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <jettison/animation/Components.h>
@@ -96,6 +97,13 @@ struct ApplicationProbe
 	static std::vector<std::string> Order(const Application &shell, Ecs::TickPhase phase)
 	{
 		return shell.m_frame.Order(phase);
+	}
+
+
+	static std::vector<std::pair<std::string, std::string>> Ambiguities(
+	    const Application &shell, Ecs::TickPhase phase)
+	{
+		return shell.m_frame.Ambiguities(phase);
 	}
 
 
@@ -640,6 +648,35 @@ TEST_CASE("Game: the shell with no game composed into it registers no market, tr
 	for (const std::string_view name : kSample)
 		CHECK(std::ranges::find(components, name) == components.end());
 	CHECK(world.ServiceNames() == std::vector<std::string>{"physics"});
+	App::ApplicationProbe::Shutdown(shell);
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: no two of the shell's systems that conflict are left to registration order")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-order-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	App::Application shell{WindowlessArguments(user), "Order"};
+	App::ApplicationProbe::Start(shell);
+	const auto named = [](const std::vector<std::pair<std::string, std::string>> &pairs)
+	{
+		std::vector<std::string> names;
+		for (const auto &[first, second] : pairs)
+			names.push_back(first + " / " + second);
+		return names;
+	};
+	for (const Ecs::TickPhase phase : Ecs::kTickPhases)
+	{
+		CAPTURE(static_cast<int>(phase));
+		CHECK(named(App::ApplicationProbe::Ambiguities(shell, phase)) == std::vector<std::string>{});
+	}
+	CHECK(
+	    named(
+	        App::ApplicationProbe::World(shell).Scheduler().Ambiguities(Ecs::TickPhase::Simulation)) ==
+	    std::vector<std::string>{});
 	App::ApplicationProbe::Shutdown(shell);
 	std::filesystem::remove_all(user, error);
 }

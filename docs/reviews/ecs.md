@@ -13,6 +13,8 @@ in the engine's own suites.
 
 ### 1. [structure] [medium] A system declaring no access is taken to touch nothing, and `Ambiguities` skips it
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ecs/include/jettison/ecs/Scheduler.h:35-54`, `Access`;
   `source/engine/ecs/src/Scheduler.cpp:57-61`, `Access::ConflictsWith`; the shell's frame systems,
   `source/engine/app/src/Application.cpp:749-1093`.

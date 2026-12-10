@@ -154,13 +154,12 @@ flowchart LR
     end
     subgraph Presentation
         p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> p4["audio.update"]
-        p4 --> p5["scene.debug"] --> p6["resource.update"] --> p7["shell.ui"] --> p8["shell.marks"]
-        p8 --> p9["ui.update"]
+        p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
+        p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
+        p11 --> p12["ui.update"]
     end
     subgraph Render
-        r1["render"] --> r2["shell.smoke"]
-        r1 --> r3["shell.benchmark"]
-        r1 --> r4["shell.levels"]
+        r1["render"] --> r2["shell.levels"] --> r3["shell.smoke"] --> r4["shell.benchmark"]
     end
     Input --> Commands --> Simulation --> Sync --> Presentation --> Render
 ```
@@ -182,8 +181,8 @@ flowchart LR
 | `render.reload` | Builds again the pipelines of a program whose SPIR-V changed, where resources hot-reload ([programs reloaded](rendering.md#programs-reloaded)) |
 | `shell.ui`, `shell.marks`, `ui.update` | The dev tools and the pick's marker (where it hit, the surface's normal, and an overlay naming it and its distance); the outline on what is picked; the game UI: a document whose files changed read again, where resources hot-reload, then `Game::UpdateUi` ([reloading](ui.md#reloading-and-the-debugger)) |
 | `render` | Draws the scene, the debug lines and the UI overlay |
-| `shell.smoke`, `shell.benchmark` | Advance the render test's sequence and the benchmark, when asked for |
 | `shell.levels` | Sets each character's control rigs' level to the finest of its authored levels the frame drew, for the next frame's posing ([the level drawn](characters.md#riglogic-in-the-engine)) |
+| `shell.smoke`, `shell.benchmark` | Advance the render test's sequence and the benchmark, when asked for |
 
 A game's system names its place. The ground sample's camera runs after `camera.rig` and before
 `camera.sequence`, so a cinematic still wins over it:

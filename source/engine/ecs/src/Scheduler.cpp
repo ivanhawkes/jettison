@@ -56,8 +56,8 @@ bool Precedes(const SystemDescription &first, const SystemDescription &second)
 
 bool Access::ConflictsWith(const Access &other) const
 {
-	return Intersects(writes, other.writes) || Intersects(writes, other.reads) ||
-	       Intersects(reads, other.writes);
+	return !declared || !other.declared || Intersects(writes, other.writes) ||
+	       Intersects(writes, other.reads) || Intersects(reads, other.writes);
 }
 
 
