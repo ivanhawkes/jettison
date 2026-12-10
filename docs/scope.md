@@ -37,7 +37,7 @@ How: [simulation](simulation.md).
 | Snapshots for presentation | In | Presentation reads copies of simulation state, never the world itself |
 | Definition registry | In | Typed, reflected [definitions](glossary.md#definition) loaded from data, which mods change in layers |
 | Finite state machines | Deferred | A game keeps its own; the unused `Ecs::StateMachine` was deleted on 2026-11-26, to be written again when one is shared |
-| Time | In | A wall clock for presentation; a simulation clock with pause and compression; a calendar whose shape the game supplies |
+| Time | In | A wall clock for presentation; a simulation clock counted in fixed steps |
 | Quiet steps and fast-forward | In | A world with nothing due skips steps it can prove do nothing |
 | Time of day, seasons | Reframed | Bodies turn and move on rails driven by simulation time; seasons are a game's |
 | Host and session | In | A [session](glossary.md#session) runs a game's start-up phases over its [packages](glossary.md#package), and fails naming the phase and the source |

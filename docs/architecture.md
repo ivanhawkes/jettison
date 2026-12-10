@@ -50,7 +50,7 @@ jettison/
     │   │                       splines, easing, random numbers
     │   ├── platform/           OS layer: paths, crash handling, CPU queries, directory watching
     │   ├── profile/            Tracy, and its plot (compiled out unless JETTISON_PROFILE is on)
-    │   ├── time/               clocks, fixed-step accumulator, calendar
+    │   ├── time/               clocks, fixed-step accumulator
     │   ├── jobs/               the I/O worker thread and the worker pool
     │   ├── reflect/            EnTT meta registration helpers
     │   ├── vfs/                virtual file system, mounts, packs
@@ -226,7 +226,7 @@ flowchart TB
     resource --> vfs
     platform --> core
     profile --> core
-    time --> math
+    time --> core
     jobs --> core
     jobs --> platform
     jobs --> profile

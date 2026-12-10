@@ -133,10 +133,6 @@ The accumulator caps the steps a frame (8 by default), so a slow frame cannot ma
 still. Steps over the cap are dropped and counted in `DroppedTime()`; a growing
 count says the simulation cannot keep up.
 
-`Time::Calendar` turns simulation seconds into an in-game date: a year, a day of the year and a time
-of day. The game supplies the shape (seconds a day, days a year, the epoch's year), and `Format`
-writes an ISO 8601 ordinal date such as `3301-043 14:05:09`.
-
 ### Snapshots and the stepper
 
 `Sim::Capture(world)` takes a `Sim::Snapshot`: the clock's step and time, every entity with a
@@ -249,7 +245,8 @@ Each system may be registered with a `Sim::Quiet`:
   quiet.
 
 A system registered without a `next` runs every step, so no step is passed over while it is
-registered. The diagram shows one call.
+registered. The diagram shows one call. The clock moves to `to` in one addition, however many steps
+that passes, so the cost of a skip is finding the next step due and running the systems' skips.
 
 ```mermaid
 flowchart TD
@@ -260,7 +257,7 @@ flowchart TD
     C -- no --> D["to = min(until, each system's next)"]
     D --> E{"to beyond the current step?"}
     E -- no --> S
-    E -- yes --> F["advance the clock one step at a time to 'to'"]
+    E -- yes --> F["advance the clock to 'to', one addition"]
     F --> G["run each skip, in step order"]
     G --> R["return the steps passed"]
 ```
@@ -465,7 +462,6 @@ CHECK(replay.StateHash() == session.StateHash());
 
 - Systems run on the main thread; a parallel scheduler is deferred until a profile shows the need:
   [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
-- `Time::Calendar` has no months until a game needs them.
 
 ## Decisions
 
@@ -479,7 +475,7 @@ The settled decisions on stepping, reasons, controllers and quiet steps are in
 | --- | --- |
 | `sim` | `source/engine/sim/include/jettison/sim/SimWorld.h` (the world, `Quiet`, `WorldService`), `CommandQueue.h`, `Events.h`, `Reason.h`, `Controller.h`, `Snapshot.h`, `Stepper.h`, `DefinitionRegistry.h`, `SaveGame.h` ([persistence](persistence.md)) |
 | `ecs` | `source/engine/ecs/include/jettison/ecs/Scheduler.h` |
-| `time` | `source/engine/time/include/jettison/time/Clock.h`, `FixedStep.h`, `Calendar.h` |
+| `time` | `source/engine/time/include/jettison/time/Clock.h`, `FixedStep.h` |
 | `host` | `source/engine/host/include/jettison/host/Session.h`, `Package.h` |
 
 `sim` and `time` are `DETERMINISTIC` modules

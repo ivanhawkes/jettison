@@ -10,6 +10,10 @@ from elapsed time, so the world's clock can hold just the fixed step and its cou
 
 ### 2. [structure] [medium] Pause and compression belong to the step budget
 
+**No longer holds 2026-12-10:** SimClock's pause, compression and `ScaledDelta` went with the DRY and
+YAGNI audit (Y3); the world's clock holds only the step and its count, and Manifest paces its own
+server loop.
+
 - **Where:** `source/engine/time/include/jettison/time/Clock.h:84-115` (`SimClock` pacing API and state),
   `source/engine/sim/include/jettison/sim/SimWorld.h:386-397` (forwarding methods),
   `source/engine/sim/src/Stepper.cpp:25-29` (`Accumulate`), and
@@ -29,6 +33,8 @@ from elapsed time, so the world's clock can hold just the fixed step and its cou
 
 ### 3. [structure] [medium] The engine ships a calendar with no consumer
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/time/include/jettison/time/Calendar.h:8-65` (`Date` and `Calendar`),
   `source/engine/time/src/Calendar.cpp:48-91` (construction, conversion and formatting),
   `../manifest/source/apps/client/src/ClientModel.cpp:432-436` (`MakeScreen`), and
@@ -44,6 +50,8 @@ from elapsed time, so the world's clock can hold just the fixed step and its cou
 - **Effort:** small, confined to the time target and its feature document.
 
 ### 4. [docs] [medium] The fast-forward guide still describes a clock loop over every skipped step
+
+**Fixed 2026-12-10.**
 
 - **Where:** `docs/simulation.md:252-263` (fast-forward flowchart) and
   `source/engine/sim/src/SimWorld.cpp:245-268` (`FastForward`).
