@@ -56,8 +56,10 @@ class JoystickMap
 	    std::span<const JoystickDevice> connected) const;
 
 	// Names each joystick a binding the player chose binds (the input system's overrides, not its
-	// defaults), and that has no name yet, after the device that answers to it now. A number bound
-	// with nothing connected to answer stays unnamed. Returns whether a name was added.
+	// defaults), and that has no name yet, after the device that answers to it now, and each lower
+	// unnamed number whose device is of the same model with it, so two of one model keep their
+	// numbers. A number bound with nothing connected to answer stays unnamed. Returns whether a name
+	// was added.
 	bool NameBound(const InputSystem &input, std::span<const JoystickDevice> connected);
 
 	// The names into the user layer, replacing what it has under input.devices.

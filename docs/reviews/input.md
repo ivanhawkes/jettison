@@ -33,6 +33,8 @@ two joystick bugs, each of which leaves a binding reading the wrong device or no
 
 ### 2. [bug] [medium] Naming one of two sticks of a model hands its binding to the other stick
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/input/src/Joysticks.cpp:97-113`, `JoystickMap::NameBound`, against `Assign` at
   `:66-78`.
 - **Now:** `NameBound` names a bound number after the device that answers to it now. `Assign` then gives a

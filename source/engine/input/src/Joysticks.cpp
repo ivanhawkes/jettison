@@ -98,17 +98,33 @@ std::array<std::optional<std::uint8_t>, kJoystickCount> JoystickMap::Assign(
 bool JoystickMap::NameBound(const InputSystem &input, std::span<const JoystickDevice> connected)
 {
 	const auto slots = Assign(connected);
+	const auto deviceOf = [&](std::uint8_t joystick) -> const JoystickDevice *
+	{
+		if (!slots[joystick])
+			return nullptr;
+		const auto device = std::ranges::find(connected, *slots[joystick], &JoystickDevice::slot);
+		return device == connected.end() ? nullptr : &*device;
+	};
 	bool named = false;
 	for (const InputCode &code : input.OverriddenInputs())
 	{
 		if ((code.device != Device::JoystickAxis && code.device != Device::JoystickButton) ||
-		    code.joystick >= kJoystickCount || m_names.contains(code.joystick) || !slots[code.joystick])
+		    code.joystick >= kJoystickCount || m_names.contains(code.joystick))
 			continue;
-		const auto device = std::ranges::find(connected, *slots[code.joystick], &JoystickDevice::slot);
-		if (device == connected.end() || !IsGuid(device->guid))
+		const JoystickDevice *device = deviceOf(code.joystick);
+		if (device == nullptr || !IsGuid(device->guid))
 			continue;
 		m_names[code.joystick] = device->guid;
 		named = true;
+
+		// A twin under a lower number is named too, or this name would take the twin's device: a name
+		// claims the first device of its model in slot order.
+		for (std::uint8_t lower = 0; lower < code.joystick; ++lower)
+		{
+			const JoystickDevice *twin = deviceOf(lower);
+			if (!m_names.contains(lower) && twin != nullptr && twin->guid == device->guid)
+				m_names[lower] = device->guid;
+		}
 	}
 	return named;
 }

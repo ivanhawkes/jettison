@@ -113,3 +113,20 @@ TEST_CASE("Joysticks: a joystick the player binds is named after the device it i
 	JoystickMap empty;
 	CHECK_FALSE(empty.NameBound(input, {}));
 }
+
+
+TEST_CASE("Joysticks: naming the second of two sticks of one model leaves each where it was")
+{
+	InputSystem input;
+	const ActionId roll = input.DefineAction("roll", ActionType::Axis);
+	input.DefineContext("flight");
+	input.Rebind("flight", roll, {{Joysticks::Axis(1, 0)}});
+
+	JoystickMap map;
+	const std::vector<JoystickDevice> twins{{0, kStick}, {1, kStick}};
+	const auto before = map.Assign(twins);
+	CHECK(before[0] == 0);
+	CHECK(before[1] == 1);
+	CHECK(map.NameBound(input, twins));
+	CHECK(map.Assign(twins) == before);
+}
