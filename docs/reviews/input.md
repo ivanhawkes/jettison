@@ -140,6 +140,8 @@ two joystick bugs, each of which leaves a binding reading the wrong device or no
 
 ### 7. [tests] [medium] Three of the claim rules are held by no test
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/input/tests/InputTests.cpp:185-219`, the one test of claiming.
 - **Now:** the suite passes with each of these broken, one at a time (`run.sh`'s mutants):
   a binding's negative input no longer claims it (`Actions.cpp:269-270` removed); a lower binding whose

@@ -236,6 +236,40 @@ TEST_CASE("Input: a higher context claims its inputs, and an opaque one hides ev
 }
 
 
+TEST_CASE("Input: a binding's negative input is claimed, and a claimed one silences the binding below")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	constexpr InputCode Q = Keys::Character('q');
+	constexpr InputCode L = Keys::Character('l');
+
+	// The map's pan claims space as its negative x, so flight's fire, below it, does not see it.
+	input.Bind("map", fixture.pan, {L, Keys::Space});
+	input.PushContext("map");
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.Vector(fixture.pan) == glm::vec2{-1.0f, 0.0f});
+	CHECK_FALSE(input.IsPressed(fixture.fire));
+
+	// Flight's Q/W pair has the map's W as its negative, so it reads nothing while the map is up.
+	input.Bind("flight", fixture.throttle, {Q, W});
+	input.SetButton(Keys::Space, false);
+	input.SetButton(Q, true);
+	input.Poll();
+	CHECK(input.Axis(fixture.throttle) == 0.0f);
+	input.PopContext();
+	input.Poll();
+	CHECK(input.Axis(fixture.throttle) == 1.0f);
+
+	// An action the map binds only by an override is read there all the same.
+	input.Rebind("map", fixture.fire, {{Keys::Enter}});
+	input.PushContext("map");
+	input.SetButton(Keys::Enter, true);
+	input.Poll();
+	CHECK(input.IsPressed(fixture.fire));
+}
+
+
 TEST_CASE("Input: rebinds override the defaults, and only they are saved and loaded")
 {
 	Fixture fixture;
