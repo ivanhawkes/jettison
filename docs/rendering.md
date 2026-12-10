@@ -311,8 +311,10 @@ with their air and rings (`body.glsl`), so a surface over a planet reflects it a
 lit by the planet's day side. A body smaller on the sky than a fifth of a texel of the capture is
 left out, since it would light nothing. The capture is of where the camera is, so it is baked again
 when what lights it moves by about a texel (`CaptureMoved`): a body's or the sun's direction by a
-hundredth of a radian, a body's size by 2%, or a body come or gone. It is baked at most every 16
-frames, since a bake waits for the queue.
+hundredth of a radian, a body's size by 2%, or a body come or gone; or when what it reads changes
+where it stands, the sun's irradiance or size, or a body's colour, air or rings. It is baked at most
+every 16 frames, since a bake waits for the queue. With no sky the bake is black, and is not made
+again for the sun or the bodies.
 
 ### Atmospheres and rings
 

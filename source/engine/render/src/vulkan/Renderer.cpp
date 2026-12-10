@@ -1755,18 +1755,21 @@ void Renderer::UpdateEnvironment(
 		bodies.emplace_back(distance, body);
 	}
 
-	// Furthest first, and the draws' order behind that, so the list is the same from frame to frame.
+	// Furthest first, and the draws' order behind that, so the list is the same from frame to frame;
+	// the nearest kCaptureBodies, last, are the ones the bake draws, and so the ones compared.
 	std::ranges::stable_sort(bodies, std::greater{}, &std::pair<double, GpuCaptureBody>::first);
-	for (const auto &[distance, body] : bodies)
-		light.bodies.push_back(body);
+	const std::size_t first = bodies.size() > kCaptureBodies ? bodies.size() - kCaptureBodies : 0;
+	for (std::size_t index = first; index < bodies.size(); ++index)
+		light.bodies.push_back(bodies[index].second);
 
 	// A replaced scene is rebaked even when its sky is the same, so a reload proves the whole path:
 	// a scene of another place loads another sky anyway. Otherwise the bodies are rebaked as they
 	// move, but no more than every sixteen frames: easing the camera to another body turns the whole
 	// sky, and a bake waits for the queue.
+	// With no sky the bake is black, whatever the sun and the bodies do.
 	constexpr std::uint64_t kFramesBetweenBakes = 16;
 	const bool moved =
-	    CaptureMoved(m_bakedLight, light) && m_frameNumber >= m_bakedFrame + kFramesBetweenBakes;
+	    sky && CaptureMoved(m_bakedLight, light) && m_frameNumber >= m_bakedFrame + kFramesBetweenBakes;
 	if (!sceneReplaced && sky == m_bakedSky && !moved && !m_environmentStale)
 		return;
 	m_pEnvironment->Bake(pSky, light);

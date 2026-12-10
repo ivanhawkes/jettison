@@ -120,15 +120,28 @@ bool CaptureMoved(const CaptureLight &baked, const CaptureLight &now)
 		const float lengths = glm::length(from) * glm::length(to);
 		return lengths <= 0.0f || glm::dot(from, to) < lengths * std::cos(kTurn);
 	};
-	if (baked.sunDirection.w != now.sunDirection.w || baked.bodies.size() != now.bodies.size())
+	if (baked.sunDirection.w != now.sunDirection.w || baked.sunLight != now.sunLight ||
+	    baked.bodies.size() != now.bodies.size())
 		return true;
 	if (now.sunDirection.w != 0.0f &&
 	    turned(glm::vec3{baked.sunDirection}, glm::vec3{now.sunDirection}))
 		return true;
 	for (std::size_t index = 0; index < now.bodies.size(); ++index)
 	{
-		const glm::vec4 &was = baked.bodies[index].body.atmosphere.centreRadius;
-		const glm::vec4 &is = now.bodies[index].body.atmosphere.centreRadius;
+		// What it looks like, where it stands: its albedo, its air and its rings, as the bake draws
+		// them.
+		const GpuCaptureBody &before = baked.bodies[index];
+		const GpuCaptureBody &after = now.bodies[index];
+		const GpuAtmosphere &air = before.body.atmosphere;
+		const GpuAtmosphere &airNow = after.body.atmosphere;
+		const GpuRings &rings = before.body.rings;
+		const GpuRings &ringsNow = after.body.rings;
+		if (before.albedo != after.albedo || air.rayleigh != airNow.rayleigh || air.mie != airNow.mie ||
+		    air.shell != airNow.shell || rings.normalInner != ringsNow.normalInner ||
+		    rings.colorOuter != ringsNow.colorOuter || rings.shape != ringsNow.shape)
+			return true;
+		const glm::vec4 &was = air.centreRadius;
+		const glm::vec4 &is = airNow.centreRadius;
 		if (turned(glm::vec3{was}, glm::vec3{is}))
 			return true;
 		const float wasSize = was.w / glm::length(glm::vec3{was});
@@ -425,12 +438,10 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 			sky.sunDirection = light.sunDirection;
 			sky.sunLight = light.sunLight;
 
-			// The nearest, last in the list, are the ones kept.
-			const std::size_t first =
-			    light.bodies.size() > kCaptureBodies ? light.bodies.size() - kCaptureBodies : 0;
-			for (std::size_t body = first; body < light.bodies.size(); ++body)
-				sky.bodies[body - first] = light.bodies[body];
-			sky.counts.x = static_cast<std::uint32_t>(light.bodies.size() - first);
+			if (light.bodies.size() > kCaptureBodies)
+				throw std::invalid_argument("a capture is given more bodies than it draws");
+			std::ranges::copy(light.bodies, sky.bodies);
+			sky.counts.x = static_cast<std::uint32_t>(light.bodies.size());
 			skyBuffer = m_pDeviceContext->CreateBuffer(
 			    sizeof(GpuCapture), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, MemoryUse::Upload,
 			    "sky-capture");

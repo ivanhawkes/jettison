@@ -35,8 +35,8 @@ struct GpuCaptureBody
 };
 static_assert(sizeof(GpuCaptureBody) == 128);
 
-// What lights the capture besides the sky: the sun, and the bodies about the camera, in
-// render space at the moment of the bake, furthest first so the nearer are drawn over them.
+// What lights the capture besides the sky: the sun, and the nearest kCaptureBodies bodies about the
+// camera, in render space at the moment of the bake, furthest first so the nearer are drawn over them.
 struct CaptureLight
 {
 	// xyz: towards the sun, w: 1 when there is one.
@@ -61,10 +61,11 @@ struct GpuCapture
 };
 static_assert(sizeof(GpuCapture) == 80 + 48 + kCaptureBodies * 128);
 
-// Whether what lights the capture has moved since it was baked by more than a texel of it shows: a
-// body's direction or the sun's by more than a hundredth of a radian (a texel of the 128-square
-// capture is 0.016), a body's size on the sky by more than 2%, or a body come or gone. The platform
-// in low orbit turns a degree against the planet in fifteen seconds.
+// Whether what lights the capture has changed since it was baked: moved by more than a texel of it
+// shows, a body's direction or the sun's by more than a hundredth of a radian (a texel of the
+// 128-square capture is 0.016), a body's size on the sky by more than 2%, or a body come or gone (the
+// platform in low orbit turns a degree against the planet in fifteen seconds); or changed in what the
+// bake reads where it stands, the sun's irradiance or size, or a body's albedo, air or rings.
 bool CaptureMoved(const CaptureLight &baked, const CaptureLight &now);
 
 // The image-based lighting of a scene (docs/rendering.md, "The frame"): the sky captured
@@ -113,7 +114,8 @@ class Environment
 	// The device has to be idle. Safe after an Init that threw part-way, and twice.
 	void Destroy();
 
-	// Replaces the environment with the sky's and the bodies', or with black for no sky.
+	// Replaces the environment with the sky's and the bodies', or with black for no sky. Throws
+	// std::invalid_argument for more than kCaptureBodies bodies.
 	void Bake(const Scene::SkyComponent *pSky, const CaptureLight &light = {});
 
 	// What a reload of its programs changed (ProgramsRebuilt): a lookup table, baked again, whose view

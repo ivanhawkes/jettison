@@ -229,6 +229,8 @@ commands instead, with no submission or wait of its own.
 
 ### 11. [bug] [medium] The environment keeps old light when a stationary body's appearance changes
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/Environment.cpp:139` (`CaptureMoved`),
   `source/engine/render/src/vulkan/Renderer.cpp:1711` (`UpdateEnvironment`) and
   `assets/shaders/sky.frag:55` (the capture draw).

@@ -103,3 +103,28 @@ TEST_CASE(
 	environment.Destroy();
 	pipelines.Destroy();
 }
+
+
+TEST_CASE("the capture is rebaked when the sun's light or a body's look changes where they stand")
+{
+	const CaptureLight baked = PlanetAt({0.0f, -6.791e6f, 0.0f}, 6.371e6f);
+
+	// The sun's irradiance doubled, and its size on the sky.
+	CaptureLight brighter = baked;
+	brighter.sunLight = {2.0f, 2.0f, 2.0f, 0.0f};
+	CHECK(CaptureMoved(baked, brighter));
+	CaptureLight wider = baked;
+	wider.sunLight.w = 0.01f;
+	CHECK(CaptureMoved(baked, wider));
+
+	// A body's albedo, its air and its rings, at the same place and size.
+	CaptureLight paler = baked;
+	paler.bodies.front().albedo = {0.5f, 0.5f, 0.5f, 1.0f};
+	CHECK(CaptureMoved(baked, paler));
+	CaptureLight hazier = baked;
+	hazier.bodies.front().body.atmosphere.rayleigh = {5.8e-6f, 1.35e-5f, 3.31e-5f, 8000.0f};
+	CHECK(CaptureMoved(baked, hazier));
+	CaptureLight ringed = baked;
+	ringed.bodies.front().body.rings.shape = {0.8f, 3.0f, 1.0f, 0.0f};
+	CHECK(CaptureMoved(baked, ringed));
+}
