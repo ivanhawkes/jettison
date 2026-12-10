@@ -5,6 +5,7 @@
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -252,6 +253,15 @@ std::optional<std::string> Deliver(
 }
 
 
+// Says on stderr, allocating nothing, that a line could not be logged: memory ran out for it, or a
+// sink threw what is not a std::exception.
+void ReportLostLine() noexcept
+{
+	constexpr std::string_view kLost = "[log] a line could not be logged\n";
+	WriteAll(STDERR_FILENO, kLost.data(), kLost.size());
+}
+
+
 // Says once, to the tail, stderr and the callbacks, that a file sink failed and was dropped. The
 // log's lock is held.
 void Report(State &state, const std::optional<std::string> &failure) noexcept
@@ -264,8 +274,9 @@ void Report(State &state, const std::optional<std::string> &failure) noexcept
 		    state, Severity::Warning, kLog, "the log file stopped taking writes: " + *failure,
 		    std::source_location::current());
 	}
-	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the line, so it is lost.
+	catch (...)
 	{
+		ReportLostLine();
 	}
 }
 
@@ -276,8 +287,9 @@ std::optional<std::string> Flush(State &state) noexcept
 	{
 		return UseSinks(state, [](spdlog::sinks::sink &sink) { sink.flush(); });
 	}
-	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the failure's text.
+	catch (...)
 	{
+		ReportLostLine();
 		return std::nullopt;
 	}
 }
@@ -303,8 +315,9 @@ void LogMessage(
 	{
 		Report(state, Deliver(state, severity, category, message, location));
 	}
-	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the line, so it is lost.
+	catch (...)
 	{
+		ReportLostLine();
 	}
 }
 

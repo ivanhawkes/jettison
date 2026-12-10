@@ -780,15 +780,18 @@ TEST_CASE("Resource: a held reference is released as it goes, and a new one load
 	const auto reads = std::make_shared<std::atomic<int>>(0);
 	RegisterMadeFromText(manager, reads, true);
 
-	Resource::Held<Text> first{manager, "greeting.txt"};
-	Settle(worker, manager);
-	const Resource::ResourceHandle<Text> handle = first.Handle();
-	CHECK(manager.StatusOf(handle) == Status::Ready);
-
-	// Moved, the reference goes with it.
-	Resource::Held<Text> held = std::move(first);
-	CHECK(first.Handle().IsNull()); // NOLINT(bugprone-use-after-move): a moved-from one holds none.
+	// Moved, the reference goes with it: the one moved from releases nothing as it goes.
+	Resource::Held<Text> held;
+	Resource::ResourceHandle<Text> handle;
+	{
+		Resource::Held<Text> first{manager, "greeting.txt"};
+		Settle(worker, manager);
+		handle = first.Handle();
+		CHECK(manager.StatusOf(handle) == Status::Ready);
+		held = std::move(first);
+	}
 	CHECK(held.Handle() == handle);
+	CHECK(manager.StatusOf(handle) == Status::Ready);
 
 	// The same path assigned over it keeps the slot, its value and its one read.
 	held = Resource::Held<Text>{manager, "greeting.txt"};
