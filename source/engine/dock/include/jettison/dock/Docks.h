@@ -245,6 +245,16 @@ inline constexpr double kClampGripHeight = 0.34;
 // its side.
 inline constexpr double kClampTravel = 0.25;
 
+// A clamp's reach (docs/docks.md, "The clamp"): how far across the berth from where the vehicle rests,
+// and above or below it, a vehicle can be and be clamped, how far it can be turned from the berth, in
+// degrees, and how fast it can be moving, in metres a second. Clamping puts it where it rests, so
+// these are what it may be moved by.
+inline constexpr double kClampAcross = 2.0;
+inline constexpr double kClampAbove = 1.0;
+inline constexpr double kClampUpDegrees = 10.0;
+inline constexpr double kClampNoseDegrees = 15.0;
+inline constexpr double kClampSpeed = 0.5;
+
 // Where each of a berth's clamps meets the vehicle docked on it, in the berth's axes, the vehicle
 // resting on it as the docks clamp it: on the side of its box, or, for a vehicle that collides as a
 // collision file, the first of that shape its jaw meets coming in, which is the box's side for a

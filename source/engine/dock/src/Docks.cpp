@@ -33,14 +33,9 @@ namespace Jettison::Dock
 {
 namespace
 {
-// A clamp's reach: how far across the berth from where the vehicle rests, and above or below it, a
-// vehicle can be and be clamped, how far it can be turned from the berth, and how fast it can be
-// moving. Clamping puts it where it rests, so these are what it may be moved by.
-constexpr double kClampAcross = 2.0;
-constexpr double kClampAbove = 1.0;
-constexpr double kClampSpeed = 0.5;
-const double kClampUp = std::cos(glm::radians(10.0));
-const double kClampNose = std::cos(glm::radians(15.0));
+// The cosines of the clamp's angular limits (kClampUpDegrees, kClampNoseDegrees).
+const double kClampUp = std::cos(glm::radians(kClampUpDegrees));
+const double kClampNose = std::cos(glm::radians(kClampNoseDegrees));
 
 // How far above its resting height a vehicle flown down aims to stop, a hand's breadth: the clamp
 // takes it from there, and Jolt's contacts begin a couple of centimetres before two bodies meet, so

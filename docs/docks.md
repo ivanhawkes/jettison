@@ -254,6 +254,9 @@ it is within a clamp's reach, whether the docks flew it or its pilot did. No sen
 docks check the vehicle against its berth. Clamping moves the vehicle to where it rests, so the
 reach is how far it may be moved:
 
+The limits are public as `Dock::kClampAcross`, `kClampAbove`, `kClampUpDegrees`,
+`kClampNoseDegrees` and `kClampSpeed`, for a game's display to show.
+
 | Limit | Value |
 | --- | --- |
 | Across the berth, from where it rests | 2 m |
