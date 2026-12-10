@@ -1,27 +1,23 @@
 #include "DeviceFixture.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
+#include <format>
+#include <stdexcept>
 #include <utility>
 
 namespace Jettison::Render
 {
-namespace
+TestDevice::TestDevice(std::initializer_list<const char *> requested)
 {
-// Part of lavapipe's device name ("llvmpipe (LLVM 21.1.8, 256 bits)"), which DeviceContext matches.
-constexpr const char *kPreferredDevice = "llvmpipe";
-} // namespace
-
-
-TestDevice::TestDevice()
-{
-	// Lavapipe first, then whatever the loader and the device choice give; the second try's error is
-	// the one reported, since it is the device any driver would have been made with.
-	for (const char *requested : {kPreferredDevice, ""})
+	// The last try's error is the one reported: by default the device any driver would have been made
+	// with.
+	for (const char *name : requested)
 	{
 		window = std::make_shared<Window>();
 		context = std::make_shared<DeviceContext>(window);
-		context->SetRequestedDevice(requested);
+		context->SetRequestedDevice(name);
 		try
 		{
 			window->Init(true);
@@ -38,6 +34,11 @@ TestDevice::TestDevice()
 			context.reset();
 		}
 	}
+
+	const char *required = std::getenv(kRequireDevice);
+	if (required != nullptr && *required != '\0')
+		throw std::runtime_error(
+		    std::format("no Vulkan device, and {} asks for one: {}", kRequireDevice, why));
 }
 
 

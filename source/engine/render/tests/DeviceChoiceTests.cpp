@@ -2,12 +2,18 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <unistd.h>
 #include <vector>
+
+#include <jettison/test/Checks.h>
+
+#include "DeviceFixture.h"
 
 using namespace Jettison::Render;
 
@@ -187,4 +193,30 @@ TEST_CASE("Device choice: a monitor is connected when one of the card's connecto
 	    sysfs / "devices" / "input" / "event3", sysfs / "dev" / "char" / "13:67");
 	CHECK_FALSE(DrivesDisplay(13, 67, sysfs));
 	std::filesystem::remove_all(sysfs);
+}
+
+
+TEST_CASE("TestDevice: a runner that requires a device fails a test whose device cannot be made")
+{
+	const char *was = std::getenv(kRequireDevice);
+	const std::optional<std::string> kept =
+	    was != nullptr ? std::optional<std::string>{was} : std::nullopt;
+
+	// Not required, the test is reported not run, with the reason.
+	::unsetenv(kRequireDevice);
+	{
+		const TestDevice device({"no-such-device"});
+		CHECK(device.context == nullptr);
+		CHECK_FALSE(device.why.empty());
+	}
+
+	// Required, the reason fails the test.
+	::setenv(kRequireDevice, "1", 1);
+	const std::string refusal =
+	    Jettison::Test::Refusal([] { const TestDevice device({"no-such-device"}); });
+	if (kept)
+		::setenv(kRequireDevice, kept->c_str(), 1);
+	else
+		::unsetenv(kRequireDevice);
+	CHECK(Jettison::Test::Contains(refusal, kRequireDevice));
 }

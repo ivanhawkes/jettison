@@ -1,5 +1,6 @@
 #pragma once
 
+#include <initializer_list>
 #include <memory>
 #include <string>
 
@@ -8,17 +9,24 @@
 
 namespace Jettison::Render
 {
+// The environment variable that, set and not empty, makes a TestDevice that cannot be made throw.
+inline constexpr const char *kRequireDevice = "JETTISON_REQUIRE_DEVICE";
+
 // A device for a test that runs on one, made with no window shown and no surface (the offscreen
 // path the renderer's own --offscreen takes), and destroyed with it. Lavapipe where the loader lists
 // it, asked for by name, since it draws the same on every machine; any other usable device when it
 // does not. Where none can be made, context is null and why says what stopped it, so a machine with no
-// Vulkan driver reports the test as not run and does not fail it.
+// Vulkan driver reports the test as not run and does not fail it. A runner that provides a device
+// (ci.sh's lavapipe) sets kRequireDevice, and a device that cannot be made then throws its reason
+// instead, so a device that fails to start does not pass the GPU tests with nothing checked.
 //
 // The device is checked for a leak as it is destroyed (DeviceContext::DestroyAllocator reports every
 // allocation still live), so a test frees what it makes.
 struct TestDevice
 {
-	TestDevice();
+	// The devices asked for by name in turn, "" for the one device choice gives: lavapipe by
+	// preference, since it draws the same on every machine.
+	explicit TestDevice(std::initializer_list<const char *> requested = {"llvmpipe", ""});
 
 	~TestDevice();
 

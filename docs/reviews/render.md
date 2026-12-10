@@ -222,6 +222,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 12. [tests] [medium] Device creation failure can pass the GPU tests with zero assertions
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/tests/DeviceFixture.cpp:16` (`TestDevice::TestDevice`) and
   `source/engine/render/tests/MaterialSampleTests.cpp:265` (material sampling case).
 - **Now:** The fixture catches any start-up exception and retries. If both attempts fail, the GPU
