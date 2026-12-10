@@ -21,17 +21,17 @@ using DockTests::Fixture;
 
 namespace
 {
-// Ostra Highport built to its layout, and a shuttle 10 km below it, on the far side from its berths,
-// which face up its +Y, and off to one side.
+// Ostra Highport built to its layout, on the ferry or on the wheel, and a shuttle 10 km below it, on
+// the far side from its berths, which face up its +Y, and off to one side.
 struct Approach : Fixture
 {
 	entt::entity platform{entt::null};
 	entt::entity vehicle{entt::null};
 
 
-	Approach()
+	explicit Approach(std::string_view body = DockTests::kFerry)
 	{
-		platform = docks.MakePlatform(world, DockTests::kHarbour, DockTests::kFerry, "ostra-highport");
+		platform = docks.MakePlatform(world, DockTests::kHarbour, body, "ostra-highport");
 		const glm::dquat axes = world.Registry().get<Sim::Transform>(platform).orientation;
 		vehicle = Vehicle(platform, "skiff", axes * glm::dvec3{1500.0, -9800.0, 1200.0});
 		world.Commands().Push(Dock::RequestBerth{{}, vehicle, platform, true});
@@ -570,4 +570,63 @@ TEST_CASE("Docks benchmark: the way in from every side" * doctest::skip())
 				    distance, " m, side ", side, ", across ", across, " m/s: ", docked ? *docked : -1.0,
 				    " s, ", fixture.collisions.size(), " contacts");
 			}
+}
+
+
+TEST_CASE("Docks: a ship flown in to a pad on a turning station lands on it in time")
+{
+	// Berth 1, 220 m from the wheel's middle, moves across at 5.5 m/s.
+	Approach approach{DockTests::kWheel};
+	REQUIRE(approach.RunUntil(Dock::Stage::Descending, 300.0));
+	const std::optional<double> landed = approach.RunUntil(Dock::Stage::Docked, 120.0);
+	REQUIRE(landed);
+	MESSAGE("Clamped ", *landed, " s after it came over the pad");
+	CHECK(approach.Events<Dock::BerthLapsed>().empty());
+	CHECK(approach.OnlyOnTheBerth());
+}
+
+
+TEST_CASE("Docks: a ship moving with its pad on a turning station is clamped there")
+{
+	Approach approach{DockTests::kWheel};
+	entt::registry &registry = approach.world.Registry();
+	approach.Step();
+	REQUIRE(approach.NumberOf(approach.vehicle) == 1);
+
+	// Its pilot's to fly: set down a hand's breadth over the berth, turned to it, moving as the place
+	// it would rest at does, across at the wheel's turn.
+	Ai::StopSteering(registry, approach.vehicle);
+	registry.replace<Physics::FlightControls>(approach.vehicle, Physics::FlightControls{{}, {}, false});
+	registry.get<Dock::Docking>(approach.vehicle).fly = false;
+	const Sim::Transform &berth =
+	    registry.get<Sim::Transform>(approach.BerthNumbered(approach.platform, 1));
+	const glm::dvec3 over =
+	    berth.position + berth.orientation * glm::dvec3{0.0, kShuttleHeight * 0.5 + 0.25, 0.0};
+	registry.replace<Sim::Transform>(approach.vehicle, Sim::Transform{over, berth.orientation});
+	const glm::dvec3 across = glm::cross(glm::dvec3{0.0, DockTests::kWheelSpin, 0.0}, over);
+	REQUIRE(glm::length(across) > 5.0);
+	registry.replace<Physics::Velocity>(approach.vehicle, Physics::Velocity{glm::vec3{across}, {}});
+	approach.Step();
+	REQUIRE(approach.Events<Dock::Landed>().size() == 1);
+}
+
+
+TEST_CASE("Docks: a ship let go by its pilot on a turning station moves with its pad, and lifts off it")
+{
+	Approach approach{DockTests::kWheel};
+	entt::registry &registry = approach.world.Registry();
+	approach.docks.Park(approach.world, approach.vehicle, approach.BerthNumbered(approach.platform, 1));
+	approach.Run(1.0);
+
+	// It carries the berth's motion, across at the wheel's turn, and is lifted straight up off it.
+	approach.world.Commands().Push(Dock::ReleaseBerth{{}, approach.vehicle, false});
+	approach.Step();
+	CHECK(glm::length(glm::dvec3{registry.get<Physics::Velocity>(approach.vehicle).linear}) > 5.0);
+	for (int step = 0; step < 60 * 30 && approach.Docking(); ++step)
+		approach.Step();
+	REQUIRE_FALSE(approach.Docking());
+	const glm::dvec3 at = approach.FromRest(kShuttleHeight);
+	MESSAGE("Handed over ", std::hypot(at.x, at.z), " m across from the berth");
+	CHECK(std::hypot(at.x, at.z) < 1.0);
+	CHECK(at.y >= Dock::kLiftHeight);
 }

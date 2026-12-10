@@ -1401,6 +1401,32 @@ Sim::Transform PhysicsWorld::RailsPlace(
 }
 
 
+Velocity PhysicsWorld::RailsVelocity(
+    std::uint64_t frame, const OnRails &rails, std::string_view local, double simSeconds,
+    double fixedStep) const
+{
+	const WorldKey key{frame, std::string{local}};
+	if (const std::optional<std::string> problem = m_pImpl->UnknownRails(frame, rails))
+		throw std::invalid_argument{std::format("Physics: no velocity on rails: {}", *problem)};
+	if (const std::optional<std::string> problem = m_pImpl->UnknownFrame(key))
+		throw std::invalid_argument{
+		    std::format("Physics: no velocity on rails: a body there {}", *problem)};
+
+	// The body taken from the local frame's origin before the place is put on it, so a place on the
+	// body whose local frame it is moves only as the body turns, and not at all, to the bit, on one
+	// that does not.
+	const FrameModel &model = *m_pImpl->FindFrame(frame);
+	const auto place = [&](double time)
+	{
+		const Sim::Transform body = model.BodyAt(rails.body, time);
+		return OnBody({body.position - m_pImpl->Origin(key, time), body.orientation}, rails);
+	};
+	const Sim::Transform from = place(simSeconds);
+	const Sim::Transform to = place(simSeconds + fixedStep);
+	return ImpliedVelocity(from.position, from.orientation, to.position, to.orientation, fixedStep);
+}
+
+
 std::size_t PhysicsWorld::BodyCount() const
 {
 	return m_pImpl->records.size();

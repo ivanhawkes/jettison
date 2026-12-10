@@ -137,9 +137,11 @@ struct Steered
 // a holding point by a platform moves with it. The waypoints, in the vehicle's frame as a
 // point is, are flown through in order on the way, each passed within the pass radius: a course
 // (Courses.h, PlotCourse) made relative to the frame; or, with waypointsOnEntity, in the entity's
-// own axes as the offset is, so a course in among a platform's decks turns with it. It has arrived
-// within the arrival radius of the destination, moving no faster than the arrival speed relative to it,
-// and from then holds there. Registered with Reflect, every field Saved, by RegisterTypes;
+// own axes as the offset is, so a course in among a platform's decks turns with it. A place by an
+// entity moves as the entity carries it: with its Velocity, or, for an entity on rails that is no
+// body (a berth), as its rails do; the speed is taken relative to it. It has arrived within the
+// arrival radius of the destination, moving no faster than the arrival speed relative to it, and from
+// then holds there. Registered with Reflect, every field Saved, by RegisterTypes;
 // Steering::Attach registers it with its chain (Migrations).
 struct Destination
 {
@@ -243,8 +245,9 @@ void StopSteering(entt::registry &registry, entt::entity vehicle);
 //      ShapeRadius, but for what a destination kept clear of by its shape leaves out (byShape) and
 //      what the vehicle would pass through: a body its layer does not meet (Physics::LayersMeet),
 //      or one of its own group. The dynamic bodies among them, vehicles, are its neighbours.
-//   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate; and,
-//      kept clear by its shape, slowed to stop short of what its shape swept along the way meets.
+//   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate, held to
+//      the destination's speed relative to how the place it flies to moves (Destination); and, kept
+//      clear by its shape, slowed to stop short of what its shape swept along the way meets.
 //   4. Its controls, with assist on and taken against its frame: the velocity in its own axes as
 //      a share of its maxSpeed, and a turn towards it, nose (-Z) first, at the rate it can still
 //      stop the turn from at half its angular acceleration, rolling none; or, past its waypoints
@@ -272,6 +275,13 @@ class Steering
 	}
 
 	void Step(Sim::SimWorld &world);
+
+	// How a place in the entity's axes moves, relative to the vehicle's local frame, over the step:
+	// with the entity's Velocity, turned as it turns; or, for an entity on rails that is no body (a
+	// berth), as its rails carry the place (Physics::PhysicsWorld::RailsVelocity); still, for neither.
+	glm::dvec3 PlaceVelocity(
+	    const Sim::SimWorld &world, entt::entity entity, std::string_view localFrame,
+	    const glm::dvec3 &place) const;
 
 	// The velocity, slowed along its way to stop the clearance short of what the vehicle's shape, swept
 	// along it, would meet before its target (Destination::byShape), cast in the vehicle's local frame

@@ -51,6 +51,8 @@ change is to make command handlers share the step's checks for platforms and veh
 
 ### 3. [bug] [medium] Docking and lift-off lose the motion of a rotating berth
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:900-915` (`InClampReach`), `:945-986`
   (`Unclamp`, `Lift`), and `source/engine/physics/include/jettison/physics/Components.h:120-128`
   (the local frame moves with its body and keeps its axes).

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <jettison/ai/Steering.h>
 #include <jettison/core/File.h>
@@ -30,23 +31,33 @@ inline constexpr double kStep = 1.0 / 60.0;
 inline const std::uint64_t kHarbour = Sim::FrameId("Harbour");
 inline constexpr std::string_view kFerry = "ferry";
 
+inline constexpr std::string_view kWheel = "wheel";
+
 // The ferry's loop: a circle of 5 km radius, round in an hour, so it moves at 8.7 m/s.
 inline constexpr double kLoopRadius = 5000.0;
 inline constexpr double kLoopSeconds = 3600.0;
 
+// The wheel's turn about its +Y, in radians a second: a berth 220 m from its middle moves across at
+// 5.5 m/s.
+inline constexpr double kWheelSpin = 0.025;
+
 // The suites' frame, any game's: the ferry going round its loop, so a berth moves under a vehicle
-// flown to it, and keeping its heading, as the sample's station kept its axes in its orbit: turned,
-// it would carry a berth 200 m from its middle a metre under a vehicle lifted off it. No gravity.
+// flown to it, and keeping its heading, as the sample's station kept its axes in its orbit; and the
+// wheel, turning where it is, so a berth away from its middle moves across under a vehicle flown to it
+// or lifted off it. No gravity.
 class Harbour final : public Physics::FrameModel
 {
   public:
 	bool HasBody(std::string_view body) const override
 	{
-		return body == kFerry;
+		return body == kFerry || body == kWheel;
 	}
 
-	Sim::Transform BodyAt(std::string_view /*body*/, double simSeconds) const override
+	Sim::Transform BodyAt(std::string_view body, double simSeconds) const override
 	{
+		if (body == kWheel)
+			return {
+			    glm::dvec3{0.0}, glm::angleAxis(kWheelSpin * simSeconds, glm::dvec3{0.0, 1.0, 0.0})};
 		const double angle = glm::two_pi<double>() * simSeconds / kLoopSeconds;
 		return {{kLoopRadius * std::cos(angle), 0.0, kLoopRadius * std::sin(angle)}};
 	}
@@ -112,8 +123,8 @@ struct Fixture
 		return Physics::PhysicsWorld::Attach(world);
 	}
 
-	// A vehicle of the definition at rest, that far from the platform's centre in its frame, nose
-	// along -Z.
+	// A vehicle of the definition at rest, that far from the platform's centre in its frame and its
+	// local frame, nose along -Z.
 	entt::entity Vehicle(entt::entity platform, std::string_view definition, const glm::dvec3 &offset)
 	{
 		entt::registry &registry = world.Registry();
@@ -121,7 +132,7 @@ struct Fixture
 		registry.emplace<Sim::Transform>(
 		    vehicle, Sim::Transform{registry.get<Sim::Transform>(platform).position + offset});
 		registry.emplace<Sim::InFrame>(vehicle, kHarbour);
-		registry.emplace<Physics::LocalFrame>(vehicle, std::string{kFerry});
+		registry.emplace<Physics::LocalFrame>(vehicle, registry.get<Physics::LocalFrame>(platform));
 		Physics::Body body{Physics::BodyKind::Dynamic, Dock::Docks::VehicleShape(definition), 20000.0f};
 		body.continuous = true;
 		registry.emplace<Physics::Body>(vehicle, body);

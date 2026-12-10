@@ -237,11 +237,12 @@ reach is how far it may be moved:
 | Above or below its resting height (its centre half its height over the deck) | 1 m |
 | Its top from the berth's normal | 10° |
 | Its nose from the berth's heading | 15° |
-| Its speed | under 0.5 m/s |
+| Its speed, relative to where it would rest (which moves across on a turning deck) | under 0.5 m/s |
 
 Clamped, the vehicle's body becomes kinematic, on the platform's rails at its place on the berth:
 held exactly in the platform's frame, out of flight, and making no contacts with the deck. Its
-steering destination and flight controls are cleared.
+steering destination and flight controls are cleared. Let go, it moves as that place did
+(`PhysicsWorld::RailsVelocity`), so on a turning deck it does not slide off its berth.
 
 ### Where the clamps grip
 
@@ -278,7 +279,8 @@ berth stays held until the vehicle is clear, so no one else is given it meanwhil
 - **Flown out** (`fly` true): steered back up the normal at 20 m/s to the point above the berth,
   outside the sphere, where it gives the berth up. This suits a vehicle that goes on by steering or
   in [transit](transit.md).
-- **Lifted** (`fly` false): its own thrusters push it straight up at 20 m/s, against the platform;
+- **Lifted** (`fly` false): its own thrusters push it straight up at 20 m/s, against the platform,
+  and across as the berth under it moves on a turning deck;
   under a cover, slowing to stop at the point over the berth, where it gives the berth up, so it
   does not climb on into the roof.
   It gives the berth up `Dock::kLiftHeight` (40 m) above where it rested, clear of the clamps and of

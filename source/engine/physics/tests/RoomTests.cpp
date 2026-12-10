@@ -606,6 +606,38 @@ TEST_CASE("Physics: steps with nothing dynamic are passed over to the state step
 }
 
 
+TEST_CASE("Physics: a place on rails moves as a kinematic body on them is given its velocity")
+{
+	Fixture fixture;
+	Furnish(fixture);
+	fixture.Run(1.0);
+	const Physics::OnRails rails{.body = "turntable", .offset = {5.0, 0.0, 0.0}};
+	const double now = fixture.world.Clock().Now();
+
+	// Across at the turntable's half a radian a second, 5 m out, relative to its own local frame; the
+	// sensor on those rails was given the same over the step just gone.
+	const Physics::Velocity velocity =
+	    fixture.physics.RailsVelocity(kCarousel, rails, "turntable", now - kStep, kStep);
+	CHECK(glm::length(velocity.linear) == doctest::Approx(2.5).epsilon(1.0e-4));
+	CHECK(velocity.angular.y == doctest::Approx(0.5));
+	entt::registry &registry = fixture.world.Registry();
+	for (const auto [entity, onRails, moving] :
+	     registry.view<const Physics::OnRails, const Physics::Velocity>().each())
+		if (onRails.body == "turntable")
+			CHECK(glm::distance(moving.linear, velocity.linear) < 1.0e-4f);
+
+	// Relative to the frame's own, it drifts with the turntable too; and a place on a body that does
+	// not turn is still in that body's local frame, to the bit.
+	CHECK(
+	    fixture.physics.RailsVelocity(kCarousel, rails, "", now - kStep, kStep).linear.x ==
+	    doctest::Approx(1.0 + velocity.linear.x).epsilon(1.0e-3));
+	CHECK(
+	    fixture.physics.RailsVelocity(
+	        kRoom, {.body = "lift", .offset = {3.0, 1.0, 0.0}}, "lift", now, kStep) ==
+	    Physics::Velocity{});
+}
+
+
 TEST_CASE("Physics: rails changed after the physics step are a step to run, not to pass over")
 {
 	Fixture forwarded;

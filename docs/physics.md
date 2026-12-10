@@ -705,7 +705,10 @@ registry.emplace<Physics::LocalFrame>(crate, "lift");
 
 After two seconds both are 4 m along X, and the frame has two Jolt worlds, its own and the
 lift's (`FrameCount(kRoom) == 2`). `RailsPlace` and `FrameOrigin` say where rails and local
-frames are at any time without stepping, so a game can place an entity before its first step.
+frames are at any time without stepping, so a game can place an entity before its first step;
+`RailsVelocity` says how a place on rails moves relative to a local frame over a step, as a kinematic
+body on them is given its `Velocity`: a berth 220 m out on a deck turning at 0.025 rad/s moves across
+it at 5.5 m/s, though the deck's local frame does not turn.
 
 ### Shapes from data
 

@@ -424,6 +424,27 @@ glm::dvec3 Steering::ShapeLimited(
 }
 
 
+glm::dvec3 Steering::PlaceVelocity(
+    const Sim::SimWorld &world, entt::entity entity, std::string_view localFrame,
+    const glm::dvec3 &place) const
+{
+	const entt::registry &registry = world.Registry();
+	if (const auto *moving = registry.try_get<Physics::Velocity>(entity))
+		return glm::dvec3{moving->linear} +
+		       glm::cross(
+		           glm::dvec3{moving->angular},
+		           registry.get<const Sim::Transform>(entity).orientation * place);
+	if (const auto *rails = registry.try_get<Physics::OnRails>(entity))
+		return glm::dvec3{m_physics
+		                      .RailsVelocity(
+		                          registry.get<const Sim::InFrame>(entity).frame,
+		                          {rails->body, rails->offset + rails->turn * place, rails->turn},
+		                          localFrame, world.Clock().Now(), world.FixedStep())
+		                      .linear};
+	return glm::dvec3{0.0};
+}
+
+
 void Steering::Step(Sim::SimWorld &world)
 {
 	ZoneScopedN("Ai::Steering::Step");
@@ -501,9 +522,7 @@ void Steering::Step(Sim::SimWorld &world)
 			if (const auto *rails = registry.try_get<Physics::OnRails>(entity);
 			    rails && destination.byShape)
 				shapeRails = rails->body;
-			if (const auto *moving = registry.try_get<Physics::Velocity>(entity))
-				targetVelocity =
-				    glm::dvec3{moving->linear} + glm::cross(glm::dvec3{moving->angular}, offset);
+			targetVelocity = PlaceVelocity(world, entity, localFrame, destination.offset);
 		}
 		const auto waypoint = [&](std::uint32_t index)
 		{ return course + courseTurn * destination.waypoints[index]; };
@@ -560,6 +579,15 @@ void Steering::Step(Sim::SimWorld &world)
 		}
 
 		const bool onCourse = destination.next < destination.waypoints.size();
+
+		// How where it is flying to moves, which its speed is taken against: a waypoint on the entity
+		// moves with it, as the destination does.
+		const glm::dvec3 goalVelocity =
+		    !onCourse ? targetVelocity
+		    : destination.waypointsOnEntity && destination.entity != entt::null
+		        ? PlaceVelocity(
+		              world, destination.entity, localFrame, destination.waypoints[destination.next])
+		        : glm::dvec3{0.0};
 		glm::dvec3 desired{0.0};
 		if (onCourse)
 		{
@@ -593,6 +621,7 @@ void Steering::Step(Sim::SimWorld &world)
 				desired = Math::ClampLength(
 				    desired, std::sqrt(atCorner * atCorner + 2.0 * agent.maxAcceleration * toCorner));
 			}
+			desired += goalVelocity;
 		}
 		else if (destination.corridor && !destination.waypoints.empty())
 			desired = ArriveAlong(
@@ -600,10 +629,17 @@ void Steering::Step(Sim::SimWorld &world)
 			    targetVelocity);
 		else
 			desired = Arrive(agent, target, targetVelocity);
-		glm::dvec3 velocity = Math::ClampLength(
-		    Avoid(agent, desired, obstacles, lookahead, clearance) +
-		        Separate(agent, neighbours, separation),
-		    maxSpeed);
+		glm::dvec3 velocity = Avoid(agent, desired, obstacles, lookahead, clearance) +
+		                      Separate(agent, neighbours, separation);
+
+		// Its speed is the destination's relative to where it is going, and only that place's motion
+		// takes it past what its thrusters hold it to, which a still one cannot.
+		if (goalVelocity == glm::dvec3{0.0})
+			velocity = Math::ClampLength(velocity, maxSpeed);
+		else
+			velocity = Math::ClampLength(
+			    goalVelocity + Math::ClampLength(velocity - goalVelocity, maxSpeed),
+			    Physics::Capability(handling.maxSpeed));
 		if (destination.byShape)
 			velocity = ShapeLimited(
 			    frame, localFrame, vehicle, own, transform, agent, velocity,

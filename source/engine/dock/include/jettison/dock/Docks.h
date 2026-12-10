@@ -319,9 +319,10 @@ struct Control
 //   2. Lapses each reservation whose step has come, freeing the berth.
 //   3. Moves each vehicle on: one on its way to its berth, within a clamp's reach of it (2 m across it,
 //      a metre above or below the vehicle's resting height), turned to it (its top within 10° of the
-//      normal, its nose within 15° of the heading), and moving at under half a metre a second, is
-//      clamped there, docked; one flown in that has reached the point above its berth comes down onto
-//      it; and one leaving that has reached the point above its berth gives it up.
+//      normal, its nose within 15° of the heading), and moving at under half a metre a second relative
+//      to where it would rest (Physics::PhysicsWorld::RailsVelocity), is clamped there, docked; one
+//      flown in that has reached the point above its berth comes down onto it; and one leaving that
+//      has reached the point above its berth gives it up.
 //   4. Serves each platform's queue in the game's rank (Control) and then the order they asked,
 //      each vehicle the lowest-ranked free berth it fits.
 //
@@ -470,9 +471,10 @@ class Docks
 	    const entt::registry &registry, entt::entity vehicle, const Berth &berth) const;
 
 	// A vehicle its pilot flies, lifted off its berth by its own thrusters, straight up at the lift's
-	// speed against the platform, slowing under a cover to stop at the point over the berth; and
-	// whether it is as high as it is lifted, kLiftHeight off the berth or that point.
-	void Lift(entt::registry &registry, entt::entity vehicle) const;
+	// speed against the platform, and across as the berth under it moves, slowing under a cover to stop
+	// at the point over the berth; and whether it is as high as it is lifted, kLiftHeight off the berth
+	// or that point.
+	void Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const;
 
 	bool Lifted(const entt::registry &registry, entt::entity vehicle) const;
 
@@ -486,7 +488,14 @@ class Docks
 
 	double LiftHeight(const entt::registry &registry, entt::entity vehicle) const;
 
-	bool InClampReach(const entt::registry &registry, entt::entity vehicle) const;
+	// Whether the vehicle is within a clamp's reach of its berth at the time, moving as the place it
+	// would rest at does.
+	bool InClampReach(const Sim::SimWorld &world, entt::entity vehicle, double time) const;
+
+	// How the place that high over the berth, along its normal, moves as its platform carries it,
+	// over the step from the time (Physics::PhysicsWorld::RailsVelocity).
+	glm::dvec3 BerthVelocity(
+	    const Sim::SimWorld &world, entt::entity berth, double height, double time) const;
 
 	void Clamp(Sim::SimWorld &world, entt::entity vehicle, double time);
 

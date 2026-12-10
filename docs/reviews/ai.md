@@ -48,6 +48,8 @@ see fast traffic while flying a slow destination.
 
 ### 3. [bug] [medium] Steering trails a rotating berth and docking can time out
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ai/src/Steering.cpp:514-531` and `:582-634`, `Steering::Step`.
   `source/engine/dock/src/Docks.cpp:305-320`, `MakePlatform`, and `:900-915`, `InClampReach`.
 - **Now:** Steering turns a berth's target and waypoints with its rails, but only reads target motion

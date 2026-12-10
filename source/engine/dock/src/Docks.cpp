@@ -557,7 +557,7 @@ void Docks::Step(Sim::SimWorld &world)
 			case Stage::Descending:
 			{
 				const Berth &berth = registry.get<Berth>(docking.berth);
-				if (InClampReach(registry, vehicle))
+				if (InClampReach(world, vehicle, time))
 				{
 					Clamp(world, vehicle, time);
 					world.Events().Emit(Landed{vehicle, docking.platform, docking.berth, berth.number});
@@ -591,7 +591,7 @@ void Docks::Step(Sim::SimWorld &world)
 					if (Lifted(registry, vehicle))
 						GiveUp(world, vehicle, true);
 					else
-						Lift(registry, vehicle);
+						Lift(world, vehicle, time);
 				}
 				else if (!steered)
 					FlyUp(world, vehicle);
@@ -911,14 +911,16 @@ void Docks::FlyUp(Sim::SimWorld &world, entt::entity vehicle)
 }
 
 
-bool Docks::InClampReach(const entt::registry &registry, entt::entity vehicle) const
+bool Docks::InClampReach(const Sim::SimWorld &world, entt::entity vehicle, double time) const
 {
+	const entt::registry &registry = world.Registry();
 	const Docking &docking = registry.get<Docking>(vehicle);
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(docking.berth);
 	const Sim::Transform &vehicleAt = registry.get<Sim::Transform>(vehicle);
 	const glm::dquat inverse = glm::conjugate(berthAt.orientation);
-	const glm::dvec3 offset = inverse * (vehicleAt.position - berthAt.position) -
-	                          glm::dvec3{0.0, RestingHeight(*VehicleOf(registry, vehicle)), 0.0};
+	const double rest = RestingHeight(*VehicleOf(registry, vehicle));
+	const glm::dvec3 offset =
+	    inverse * (vehicleAt.position - berthAt.position) - glm::dvec3{0.0, rest, 0.0};
 	if (std::hypot(offset.x, offset.z) > kClampAcross || std::abs(offset.y) > kClampAbove)
 		return false;
 	const glm::dquat turned = inverse * vehicleAt.orientation;
@@ -926,7 +928,9 @@ bool Docks::InClampReach(const entt::registry &registry, entt::entity vehicle) c
 	    glm::dot(turned * glm::dvec3{0.0, 0.0, -1.0}, glm::dvec3{0.0, 0.0, -1.0}) < kClampNose)
 		return false;
 	const auto *velocity = registry.try_get<Physics::Velocity>(vehicle);
-	return !velocity || glm::length(glm::dvec3{velocity->linear}) <= kClampSpeed;
+	return !velocity || glm::length(
+	                        glm::dvec3{velocity->linear} -
+	                        BerthVelocity(world, docking.berth, rest, time)) <= kClampSpeed;
 }
 
 
@@ -963,20 +967,26 @@ void Docks::Unclamp(Sim::SimWorld &world, entt::entity vehicle)
 	Physics::Body body = registry.get<Physics::Body>(vehicle);
 	body.kind = Physics::BodyKind::Dynamic;
 	registry.replace<Physics::Body>(vehicle, body);
+
+	// Let go moving as the place it was held at does, so on a turning deck it does not slide off.
+	registry.emplace_or_replace<Physics::Velocity>(
+	    vehicle, m_physics.RailsVelocity(
+	                 Sim::FrameOf(registry, vehicle), registry.get<Physics::OnRails>(vehicle),
+	                 Physics::LocalFrameOf(registry, vehicle), world.Clock().Now(), world.FixedStep()));
 	registry.remove<Physics::OnRails>(vehicle);
-	registry.emplace_or_replace<Physics::Velocity>(vehicle);
 	docking.stage = Stage::Leaving;
 	world.Events().Emit(
 	    Left{vehicle, docking.platform, docking.berth, registry.get<Berth>(docking.berth).number});
 	if (docking.fly)
 		FlyUp(world, vehicle);
 	else
-		Lift(registry, vehicle);
+		Lift(world, vehicle, world.Clock().Now());
 }
 
 
-void Docks::Lift(entt::registry &registry, entt::entity vehicle) const
+void Docks::Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const
 {
+	entt::registry &registry = world.Registry();
 	const Docking &docking = registry.get<Docking>(vehicle);
 	const Physics::Handling &handling = registry.get<Physics::Handling>(vehicle);
 	registry.remove<Ai::Destination>(vehicle);
@@ -990,14 +1000,30 @@ void Docks::Lift(entt::registry &registry, entt::entity vehicle) const
 		               2.0 * Ai::BrakingAcceleration(handling) *
 		               std::max(0.0, LiftHeight(registry, vehicle) - HeightOver(registry, vehicle))));
 
-	// Clamped, the vehicle's up is its berth's; with assist, a demand along it is that share of
-	// maxSpeed.
+	// Clamped, the vehicle's axes are its berth's, in which the demand is: up at the lift's speed, and
+	// across as the place over the berth moves, so it rises straight off a berth on a turning deck.
+	// With assist, a demand is that share of maxSpeed.
+	const glm::dvec3 under = glm::conjugate(registry.get<Sim::Transform>(docking.berth).orientation) *
+	                         BerthVelocity(world, docking.berth, HeightOver(registry, vehicle), time);
+	glm::vec3 demand = glm::vec3{under} / handling.maxSpeed;
+	demand.y += static_cast<float>(speed) / handling.maxSpeed;
 	registry.replace<Physics::FlightControls>(
-	    vehicle, Physics::FlightControls{
-	                 {0.0f, std::min(static_cast<float>(speed) / handling.maxSpeed, 1.0f), 0.0f},
-	                 {},
-	                 true,
-	                 docking.platform});
+	    vehicle, Physics::FlightControls{glm::clamp(demand, -1.0f, 1.0f), {}, true, docking.platform});
+}
+
+
+glm::dvec3 Docks::BerthVelocity(
+    const Sim::SimWorld &world, entt::entity berth, double height, double time) const
+{
+	const entt::registry &registry = world.Registry();
+	const Physics::OnRails &rails = registry.get<Physics::OnRails>(berth);
+	return glm::dvec3{
+	    m_physics
+	        .RailsVelocity(
+	            Sim::FrameOf(registry, berth),
+	            {rails.body, rails.offset + rails.turn * glm::dvec3{0.0, height, 0.0}, rails.turn},
+	            Physics::LocalFrameOf(registry, berth), time, world.FixedStep())
+	        .linear};
 }
 
 

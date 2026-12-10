@@ -124,7 +124,7 @@ to their own right, so they part.
    (`Physics::LayersMeet`), or one of its own group. The dynamic ones are also neighbours to
    separate from.
 3. Works out its velocity: `Seek` to a waypoint or `Arrive` at the destination, then `Avoid` and
-   `Separate`.
+   `Separate`, held to the destination's speed relative to how the place it flies to moves.
 4. Sets its controls, with assist on: that velocity in its own axes as a share of its top speed,
    and a turn of its nose (−Z) towards it, with no roll.
 
@@ -136,7 +136,7 @@ since bodies in two frames never meet ([Coordinate frames and units](coordinates
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `entity` | none | With an entity, `offset` is in the entity's own axes, so the place turns and moves with it. Without one, `offset` is a point in the vehicle's frame, from the frame's body |
+| `entity` | none | With an entity, `offset` is in the entity's own axes, so the place turns and moves with it: at the entity's `Physics::Velocity`, or, for one on rails that is no body (a berth), as its rails carry the place (`PhysicsWorld::RailsVelocity`), and the speed is taken relative to it. Without one, `offset` is a point in the vehicle's frame, from the frame's body |
 | `offset` | 0 | Where, as above |
 | `waypoints` | none | Points flown through in order first, relative to the frame's origin: a course made relative to the frame |
 | `corridor` | false | Flown as a corridor: the course no faster than it can stop in the whole way left, each waypoint no faster than its turn allows, and past them down the line from the last waypoint (`ArriveAlong`); the docks' way in |

@@ -326,6 +326,16 @@ class PhysicsWorld final : public Sim::WorldService
 	// between. Throws std::invalid_argument for a frame not defined or a body it does not have.
 	Sim::Transform RailsPlace(std::uint64_t frame, const OnRails &rails, double simSeconds) const;
 
+	// The velocity of a place on those rails relative to a local frame of the frame (LocalFrame, empty
+	// for the frame's own) over the step that begins at a time: from where the rails have it then to
+	// where at the step's end, as a kinematic body on them is given its Velocity. So a vehicle can be
+	// flown onto a berth on a turning deck, and let go from it, moving as it does: a place away from
+	// the middle of a body that turns moves across, though the body's local frame does not turn. Throws
+	// std::invalid_argument as RailsPlace and FrameOrigin do.
+	Velocity RailsVelocity(
+	    std::uint64_t frame, const OnRails &rails, std::string_view local, double simSeconds,
+	    double fixedStep) const;
+
 	std::size_t BodyCount() const;
 
 	std::size_t BodyCount(std::uint64_t frame) const;
