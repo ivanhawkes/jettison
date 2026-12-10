@@ -26,8 +26,9 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
   `DirectoryWatcher.cpp`).
 - **Outside `platform`:**
   - the VFS's files (`vfs/src/FileSystem.cpp`, `Pack.cpp`): POSIX `open`/`fstat` in the one
-    `Detail::File` both sources read through, `O_NONBLOCK` to refuse a FIFO, and a file's identity by device, inode and change time in `Vfs::FileInfo`
-    (Windows has a volume serial and file ID, and no inode change time);
+    `Detail::File` both sources read through, `O_NONBLOCK` to refuse a FIFO, and a file's identity by
+    device, inode and change time in `Vfs::FileInfo` (Windows has a volume serial and file ID, and no
+    inode change time);
   - `core`: atomic writes and their partial files (`File.cpp`, `getpid`, signals), the file lock
     (`FileLock.cpp`, `flock`, glibc's `program_invocation_short_name`), file descriptors and their
     writes (`Descriptor.cpp`, `close`/`write`), `Log.cpp`, and the
