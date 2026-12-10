@@ -111,11 +111,16 @@ class Refusing final : public Sim::WorldService
 	}
 
 
-	std::function<void()> Load(
+	std::any Prepare(
 	    Serialise::BinaryReader &reader, const entt::registry & /*loaded*/,
-	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) override
+	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) const override
 	{
 		reader.Fail("the rules have changed");
+	}
+
+
+	void Commit(std::any & /*prepared*/) noexcept override
+	{
 	}
 };
 

@@ -557,7 +557,7 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
 - a velocity that is not finite or whose square a float cannot hold, on which Jolt asserts as it
   clamps it. One within that is clamped to Jolt's limits as the body is made;
 - a local frame's world more than a millimetre from where its rails put it at the save's time,
-  which `Sim::WorldService::Load` is given: the step leaves it there, so one elsewhere was saved
+  which `Sim::WorldService::Prepare` is given: the step leaves it there, so one elsewhere was saved
   under other rails or edited, and the next step would carry its bodies the whole way at once
   (`RoomTests.cpp`);
 - a pair said to touch that is not two bodies of one world, in order;

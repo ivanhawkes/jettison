@@ -91,11 +91,16 @@ class Probe : public Sim::WorldService
 	}
 
 
-	std::function<void()> Load(
+	std::any Prepare(
 	    Serialise::BinaryReader & /*reader*/, const entt::registry & /*loaded*/,
-	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) override
+	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) const override
 	{
-		return [] {};
+		return {};
+	}
+
+
+	void Commit(std::any & /*prepared*/) noexcept override
+	{
 	}
 
   private:

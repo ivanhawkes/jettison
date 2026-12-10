@@ -762,6 +762,16 @@ std::unique_ptr<JPH::JobSystem> MakeJobs(std::uint32_t threads)
 	pool->Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(threads));
 	return pool;
 }
+
+
+// A save's state as Prepare reads it. Shared, since std::any holds only what it can copy.
+struct Pending
+{
+	std::map<WorldKey, std::unique_ptr<Detail::FrameWorld>> worlds;
+	std::map<entt::entity, Record> records;
+	std::map<Pair, bool> touching;
+	std::vector<ContactEvent> contacts;
+};
 } // namespace
 
 struct PhysicsWorld::Impl
@@ -2311,9 +2321,9 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 }
 
 
-std::function<void()> PhysicsWorld::Load(
+std::any PhysicsWorld::Prepare(
     Serialise::BinaryReader &reader, const entt::registry &loaded,
-    std::span<const entt::meta_any> /*queued*/, double simSeconds)
+    std::span<const entt::meta_any> /*queued*/, double simSeconds) const
 {
 	// The records may name entities the save no longer has, or whose Body, frame or local frame changed
 	// after physics ran in the step the save was taken after: the next step deals with them as it
@@ -2323,13 +2333,6 @@ std::function<void()> PhysicsWorld::Load(
 	if (layout != kLayout)
 		reader.Fail(std::format("the physics state is layout {}, not {}", layout, kLayout));
 
-	struct Pending
-	{
-		std::map<WorldKey, std::unique_ptr<Detail::FrameWorld>> worlds;
-		std::map<entt::entity, Record> records;
-		std::map<Pair, bool> touching;
-		std::vector<ContactEvent> contacts;
-	};
 	auto pending = std::make_shared<Pending>();
 
 	const auto worldCount = static_cast<std::uint32_t>(reader.ReadUnsigned(4));
@@ -2488,15 +2491,19 @@ std::function<void()> PhysicsWorld::Load(
 				    std::format("{} stands on ground that is not finite", Sim::Describe(entity)));
 		}
 
-	return [this, pending]
-	{
-		m_pImpl->records = std::move(pending->records);
-		m_pImpl->worlds = std::move(pending->worlds);
-		m_pImpl->touching = std::move(pending->touching);
-		m_pImpl->contacts = std::move(pending->contacts);
-		m_pImpl->restingSteps = 0;
-		m_pImpl->placedAt.reset();
-	};
+	return pending;
+}
+
+
+void PhysicsWorld::Commit(std::any &prepared) noexcept
+{
+	Pending &pending = **std::any_cast<std::shared_ptr<Pending>>(&prepared);
+	m_pImpl->records = std::move(pending.records);
+	m_pImpl->worlds = std::move(pending.worlds);
+	m_pImpl->touching = std::move(pending.touching);
+	m_pImpl->contacts = std::move(pending.contacts);
+	m_pImpl->restingSteps = 0;
+	m_pImpl->placedAt.reset();
 }
 
 

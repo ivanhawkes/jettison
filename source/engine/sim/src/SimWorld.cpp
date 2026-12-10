@@ -413,7 +413,8 @@ void SimWorld::Load(std::span<const std::byte> save)
 
 	// A service reads its state against the registry and the queue it will have, and keeps it aside
 	// until they are committed.
-	std::vector<std::function<void()>> commits(m_services.size());
+	std::vector<std::any> prepared(m_services.size());
+	std::vector<bool> read(m_services.size());
 	const auto serviceCount = static_cast<std::uint32_t>(reader.ReadUnsigned(4));
 	for (std::uint32_t index = 0; index < serviceCount; ++index)
 	{
@@ -422,16 +423,15 @@ void SimWorld::Load(std::span<const std::byte> save)
 		if (service == m_services.end())
 			reader.Fail(
 			    std::format("the save holds service '{}', which this world does not have", name));
-		auto &commit = commits[static_cast<std::size_t>(service - m_services.begin())];
-		if (commit)
+		const auto at = static_cast<std::size_t>(service - m_services.begin());
+		if (read[at])
 			reader.Fail(std::format("the save holds service '{}' twice", name));
-		commit = service->service->Load(reader, registry, pending, m_clock.TimeAt(step));
-		if (!commit)
-			reader.Fail(std::format("service '{}' read its state and gave nothing to commit", name));
+		read[at] = true;
+		prepared[at] = service->service->Prepare(reader, registry, pending, m_clock.TimeAt(step));
 	}
 	for (std::size_t index = 0; index < m_services.size(); ++index)
 	{
-		if (!commits[index])
+		if (!read[index])
 			reader.Fail(std::format("the save has no state for service '{}'", m_services[index].name));
 	}
 	for (const LoadCheck &check : m_loadChecks)
@@ -451,8 +451,8 @@ void SimWorld::Load(std::span<const std::byte> save)
 	m_registry = std::move(registry);
 	m_clock.Restore(step);
 	m_commands = std::move(commands);
-	for (const std::function<void()> &commit : commits)
-		commit();
+	for (std::size_t index = 0; index < m_services.size(); ++index)
+		m_services[index].service->Commit(prepared[index]);
 
 	// What was recorded led to the state just replaced.
 	m_recorded.clear();

@@ -425,9 +425,11 @@ class PhysicsWorld final : public Sim::WorldService
 	// begin nothing. A record Jolt would assert on is refused, and so is a local frame's world that is
 	// not where its rails put it at the save's time, and a character's components (Character.h) it
 	// could not walk by. A character walks on from its record as the one saved did.
-	std::function<void()> Load(
+	std::any Prepare(
 	    Serialise::BinaryReader &reader, const entt::registry &loaded,
-	    std::span<const entt::meta_any> queued, double simSeconds) override;
+	    std::span<const entt::meta_any> queued, double simSeconds) const override;
+
+	void Commit(std::any &prepared) noexcept override;
 
   private:
 	struct Impl;

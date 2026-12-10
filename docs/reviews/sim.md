@@ -10,6 +10,8 @@ service's last step cannot fail after the world has been replaced.
 
 ### 1. [structure] [medium] Service commits can throw after the world has been replaced
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/sim/include/jettison/sim/SimWorld.h:151-160`, `WorldService::Load`;
   `source/engine/sim/src/SimWorld.cpp:408-446`, `SimWorld::Load`;
   `source/engine/sim/tests/SimTests.cpp:297-307`, `Expected::Load`.

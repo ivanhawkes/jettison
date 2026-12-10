@@ -265,9 +265,9 @@ class Tally final : public Sim::WorldService
 	}
 
 
-	std::function<void()> Load(
+	std::any Prepare(
 	    Serialise::BinaryReader &reader, const entt::registry &loaded,
-	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) override
+	    std::span<const entt::meta_any> /*queued*/, double /*simSeconds*/) const override
 	{
 		std::uint64_t saved = 0;
 		reader.Read(saved);
@@ -278,7 +278,13 @@ class Tally final : public Sim::WorldService
 			held += hold.ore;
 		if (saved < held)
 			reader.Fail("the tally is less than the holds have");
-		return [this, saved] { ore = saved; };
+		return saved;
+	}
+
+
+	void Commit(std::any &prepared) noexcept override
+	{
+		ore = *std::any_cast<std::uint64_t>(&prepared);
 	}
 };
 
@@ -297,9 +303,9 @@ class Expected final : public Sim::WorldService
 	}
 
 
-	std::function<void()> Load(
+	std::any Prepare(
 	    Serialise::BinaryReader &reader, const entt::registry & /*loaded*/,
-	    std::span<const entt::meta_any> queued, double /*simSeconds*/) override
+	    std::span<const entt::meta_any> queued, double /*simSeconds*/) const override
 	{
 		std::string saved{reader.ReadName()};
 		const auto spawn = std::ranges::find_if(
@@ -307,7 +313,14 @@ class Expected final : public Sim::WorldService
 		    [](const entt::meta_any &command) { return command.type() == entt::resolve<Spawn>(); });
 		if (spawn == queued.end() ? !saved.empty() : spawn->cast<const Spawn &>().name != saved)
 			reader.Fail("the queue is not the one the service expects");
-		return [this, saved = std::move(saved)] { first = saved; };
+		return saved;
+	}
+
+
+	// Moves the name the save gave, so the commit allocates nothing and cannot throw.
+	void Commit(std::any &prepared) noexcept override
+	{
+		first = std::move(*std::any_cast<std::string>(&prepared));
 	}
 };
 
@@ -845,9 +858,12 @@ TEST_CASE("Sim: a service is loaded with the commands the save queues, in order,
 	Expected &expected = *owned;
 	original.AddService("expected", std::move(owned));
 	original.Commands().Push(Scrap{});
-	original.Commands().Push(Spawn{"first", {}});
+	// Past a short string's buffer, so a commit that copied it would allocate.
+	const std::string longName(64, 'f');
+	static_assert(noexcept(expected.Commit(std::declval<std::any &>())));
+	original.Commands().Push(Spawn{longName, {}});
 	original.Commands().Push(Spawn{"second", {}});
-	expected.first = "first";
+	expected.first = longName;
 
 	Sim::SimWorld loaded{kStep, kSeed};
 	Populate(loaded);
@@ -855,7 +871,7 @@ TEST_CASE("Sim: a service is loaded with the commands the save queues, in order,
 	const Expected &loadedExpected = *loadedOwned;
 	loaded.AddService("expected", std::move(loadedOwned));
 	loaded.Load(original.Save());
-	CHECK(loadedExpected.first == "first");
+	CHECK(loadedExpected.first == longName);
 	CHECK(loaded.Commands().Pending().size() == 3);
 
 	// The service's state and the queue disagree: the world, and the service, are as they were.
@@ -865,7 +881,7 @@ TEST_CASE("Sim: a service is loaded with the commands the save queues, in order,
 	    loaded.Load(original.Save()), doctest::Contains("the queue is not the one the service expects"),
 	    Serialise::FormatError);
 	CHECK(loaded.StateHash() == before);
-	CHECK(loadedExpected.first == "first");
+	CHECK(loadedExpected.first == longName);
 }
 
 
