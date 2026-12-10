@@ -1270,14 +1270,7 @@ void Application::InitResources()
 	options.scripts = Script::HostLimits{};
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
-	Sim::SimWorld &world = m_pSession->World();
-	m_simStepper.emplace(world);
-	if (auto *physics = dynamic_cast<Physics::PhysicsWorld *>(
-	        world.FindService(Physics::PhysicsWorld::kServiceName)))
-		m_pPicker = std::make_unique<Physics::SnapshotPicker>(*physics);
-
-	// The stepper's current snapshot is the one after the step whose events the scripts are given.
-	Scripts().ReadFrom(m_simStepper->Current());
+	FollowWorld();
 	if (m_pGame->StepsBesideFrame())
 	{
 		const std::size_t scripts = Scripts().LoadedModules();
@@ -2587,6 +2580,7 @@ void Application::Shutdown() noexcept
 	m_stepThread.reset();
 	m_stepping = false;
 	m_simStepper.reset();
+	m_pShown = nullptr;
 	if (m_pSession)
 		m_pSession->Shutdown();
 
@@ -2651,7 +2645,8 @@ void Application::TakeEvents()
 {
 	for (const Sim::SimEvent &event : World().Events().Take())
 	{
-		Scripts().Dispatch(event);
+		if (m_pShown == nullptr)
+			Scripts().Dispatch(event);
 		PlayEventSound(event);
 	}
 }
@@ -2781,7 +2776,29 @@ std::string Application::Describe(entt::entity simEntity) const
 Sim::SimWorld &Application::World()
 {
 	FinishStep();
-	return m_pSession->World();
+	return m_pShown != nullptr ? *m_pShown : m_pSession->World();
+}
+
+
+void Application::Show(Sim::SimWorld *world)
+{
+	PublishStep();
+	m_pShown = world == &m_pSession->World() ? nullptr : world;
+	FollowWorld();
+}
+
+
+void Application::FollowWorld()
+{
+	Sim::SimWorld &world = World();
+	m_simStepper.emplace(world);
+	m_pPicker.reset();
+	if (auto *physics = dynamic_cast<Physics::PhysicsWorld *>(
+	        world.FindService(Physics::PhysicsWorld::kServiceName)))
+		m_pPicker = std::make_unique<Physics::SnapshotPicker>(*physics);
+
+	// The stepper's current snapshot is the one after the step whose events the scripts are given.
+	Scripts().ReadFrom(m_simStepper->Current());
 }
 
 

@@ -65,8 +65,9 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `DriveSmoke` | As the render test's sequence is made | Replaces the stages it drives itself |
 
 `App::Shell` gives the game what presentation needs: the world (and `Resync` after changing it
-outside a step), the scene, the newest two snapshots with `Alpha` (the fraction between them shown
-this frame), the active camera, a screen fade and whether the scene's models are in, the assets and
+outside a step, and `Show` to step, draw and pick in a world of the game's own in its place, such as
+a networked client's prediction of its server's, until it gives the session's back), the scene, the
+newest two snapshots with `Alpha` (the fraction between them shown this frame), the active camera, a screen fade and whether the scene's models are in, the assets and
 resources, input and the game's input context, the local player's
 [controller](glossary.md#controller) (`App::kLocalPlayer`, which a world's initial state seats where
 the player plays) and cinematics. A game is given the console and the game UI at their hooks

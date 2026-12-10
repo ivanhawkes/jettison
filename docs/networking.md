@@ -242,6 +242,20 @@ since the server started, closed and refused ones too; `Client::TotalTraffic()` 
 own. The engine's messages count as the game's do. ENet's headers, acknowledgements and resends are
 not counted: the host's own accounting (systemd's `IPAccounting`, say) has them.
 
+### Simulated conditions
+
+A test of a game over a network slower than loopback gives its client `ClientConfig::simulated`: a
+latency each way, a jitter, a loss rate and a seed. The client holds each message of the game's, and
+each snapshot, either way, the latency give or take up to the jitter before it sends it or gives it to
+the game, and loses an unreliable one at the rate; nothing on the wire changes, and the handshake and
+the engine's own messages, acknowledgements among them, are not held. Each channel keeps its promise:
+a reliable message is never lost and is held behind the one before it, and an unreliable one older
+than one already given is dropped (one the client sends is sealed as it is held, so the server's
+counter drops it). `Net::DelayLine` plays it, one a way and a channel, counted in the client's
+milliseconds; a test with no sockets plays its own line on one in steps, as the ground sample's
+prediction cases do ([prediction](simulation.md#prediction)). The net suite holds it to the latency,
+the loss rate and each channel's order.
+
 ### Closing
 
 | Call | What happens |
@@ -391,13 +405,16 @@ The settled choices are in [decisions](decisions.md#networking); the scope's ver
 
 ## Source
 
-- `source/engine/net`: the module, which depends on `core` and `serialise` and links ENet
-  and libsodium privately.
+- `source/engine/net`: the module, which depends on `core`, `math`, `serialise` and `vfs` and
+  links ENet and libsodium privately.
   - `include/jettison/net/Protocol.h`: `Channel`, `Reason`, `Protocol`, `MessageKind`,
     `Message`, `Limits`.
+  - `include/jettison/net/DelayLine.h`: `DelayLine`, a network's latency, jitter and loss played on
+    a channel.
   - `include/jettison/net/Server.h`: `Server`, `ServerConfig`, `ServerEvent`, `Verifier`,
     `SnapshotView`.
-  - `include/jettison/net/Client.h`: `Client`, `ClientConfig`, `ClientEvent`.
+  - `include/jettison/net/Client.h`: `Client`, `ClientConfig`, `ClientEvent`,
+    `SimulatedConditions`.
   - `include/jettison/net/Key.h`: `ServerKey`, `GenerateServerKey`, `PublicKeyOf`.
   - `include/jettison/net/Token.h`: `GenerateToken`, `DigestToken`, `TokenMatches`.
   - `src/Seal.h`: the key exchange and the sealed packet, on libsodium.

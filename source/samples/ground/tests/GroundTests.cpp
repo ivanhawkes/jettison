@@ -28,6 +28,7 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/math/Random.h>
+#include <jettison/net/DelayLine.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/resource/ResourceManager.h>
@@ -184,6 +185,12 @@ class TestShell final : public App::Shell
 	Sim::SimWorld &World() override
 	{
 		return world;
+	}
+
+
+	void Show(Sim::SimWorld * /*world*/) override
+	{
+		throw std::logic_error{"not read"};
 	}
 
 
@@ -440,61 +447,9 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 
 namespace
 {
-// A network between a client and its server as the prediction cases play it: what is sent at a step
-// arrives the delay later, give or take the jitter, in steps (10 is 167 ms, about the 160 ms each way
-// of a player across the world from their server), some never do, and, as on an unreliable channel,
-// one older than one already delivered is dropped. Seeded, so every run loses the same.
-template <typename T> class DelayLine
-{
-  public:
-	DelayLine(std::uint64_t seed, double loss, int jitter)
-	    : m_random{seed}, m_loss{loss}, m_jitter{jitter}
-	{
-	}
-
-
-	void Send(std::uint64_t step, T value)
-	{
-		const std::int32_t delay = 10 + m_random.Range(-m_jitter, m_jitter);
-		if (m_random.NextDouble() >= m_loss)
-			m_inFlight.push_back({step + static_cast<std::uint64_t>(delay), m_sent, std::move(value)});
-		++m_sent;
-	}
-
-
-	std::vector<T> Receive(std::uint64_t step)
-	{
-		const auto due =
-		    std::ranges::partition(m_inFlight, [&](const Packet &packet) { return packet.at > step; });
-		std::vector<Packet> arrived{
-		    std::make_move_iterator(due.begin()), std::make_move_iterator(due.end())};
-		m_inFlight.erase(due.begin(), due.end());
-		std::ranges::sort(arrived, {}, &Packet::sequence);
-		std::vector<T> delivered;
-		for (Packet &packet : arrived)
-			if (!m_delivered || packet.sequence > *m_delivered)
-			{
-				m_delivered = packet.sequence;
-				delivered.push_back(std::move(packet.value));
-			}
-		return delivered;
-	}
-
-  private:
-	struct Packet
-	{
-		std::uint64_t at{0};
-		std::uint64_t sequence{0};
-		T value;
-	};
-
-	Math::Random m_random;
-	double m_loss;
-	int m_jitter;
-	std::uint64_t m_sent{0};
-	std::optional<std::uint64_t> m_delivered;
-	std::vector<Packet> m_inFlight;
-};
+// The network between a client and its server, in steps: 10 is 167 ms, about the 160 ms each way of a
+// player across the world from their server.
+constexpr std::uint64_t kDelaySteps = 10;
 
 // The client's controls for a step of its world, stamped with it.
 struct Input
@@ -548,8 +503,8 @@ Flight Fly(double loss, int jitter)
 	Sim::SimWorld &client = clientSession->World();
 	REQUIRE(Sample::FindRover(client.Registry()) == rover);
 	Sim::Predictor predictor{client};
-	DelayLine<Input> up{1, loss, jitter};
-	DelayLine<Truth> down{2, loss, jitter};
+	Net::DelayLine<Input> up{Net::Channel::Unreliable, Math::Random{1}, kDelaySteps, jitter, loss};
+	Net::DelayLine<Truth> down{Net::Channel::Unreliable, Math::Random{2}, kDelaySteps, jitter, loss};
 	std::map<std::uint64_t, Physics::FlightControls> waiting;
 	std::map<std::uint64_t, glm::dvec3> serverAt;
 	std::map<std::uint64_t, glm::dvec3> clientAt;
@@ -562,7 +517,7 @@ Flight Fly(double loss, int jitter)
 	for (std::uint64_t tick = 0; tick < kTicks; ++tick)
 	{
 		// The server applies what has come for its step, the newest of any late, and waits for nothing.
-		for (Input &input : up.Receive(tick))
+		for (Input &input : up.Receive(static_cast<std::int64_t>(tick)))
 			waiting.insert_or_assign(input.step, input.controls);
 		const std::uint64_t step = server.Clock().Step();
 		if (const auto due = waiting.upper_bound(step); due != waiting.begin())
@@ -579,16 +534,16 @@ Flight Fly(double loss, int jitter)
 		server.Step();
 		if (server.Clock().Step() % kSnapshotSteps == 0)
 			down.Send(
-			    tick,
+			    static_cast<std::int64_t>(tick),
 			    {server.Clock().Step(), at(server), server.Registry().get<Physics::Velocity>(rover)});
 
 		// The client takes what the server says of its rover, at the step it says it of. It joins at
 		// the first: as far ahead of it as the snapshot's nominal delay and its lead.
-		for (const Truth &truth : down.Receive(tick))
+		for (const Truth &truth : down.Receive(static_cast<std::int64_t>(tick)))
 		{
 			if (!joined)
 			{
-				client.StartAt(truth.step + 10 + kLead);
+				client.StartAt(truth.step + kDelaySteps + kLead);
 				joined = tick;
 			}
 			const std::size_t replayed = predictor.Correct(
@@ -613,7 +568,7 @@ Flight Fly(double loss, int jitter)
 			controls.angular.y = 1.0f;
 		const std::uint64_t predicted = client.Clock().Step();
 		client.Commands().Push(Physics::SetFlightControls{kPlayer, rover, controls});
-		up.Send(tick, {predicted, controls});
+		up.Send(static_cast<std::int64_t>(tick), {predicted, controls});
 		clientAt[predicted] = at(client).position;
 		predictor.Step();
 	}

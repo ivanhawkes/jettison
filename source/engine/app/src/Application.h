@@ -288,6 +288,9 @@ class Application final : private Shell
 	// The sync phase: the steps' events, to the scripts and the sounds.
 	void TakeEvents();
 
+	// The stepper, the pick and the scripts' snapshot made over the world shown.
+	void FollowWorld();
+
 	// The steps under way beside the frame waited for (Game::StepsBesideFrame): before anything
 	// reaches the world. Nothing when none are; what a step threw, again each time once one has.
 	void FinishStep();
@@ -342,6 +345,8 @@ class Application final : private Shell
 
 	// The shell as the game reads it (Shell).
 	Sim::SimWorld &World() override;
+
+	void Show(Sim::SimWorld *world) override;
 
 	void Resync() override;
 
@@ -489,6 +494,9 @@ class Application final : private Shell
 	std::optional<Reflect::RegistrationClosed> m_registrationClosed;
 	std::unique_ptr<Host::Session> m_pSession;
 	std::optional<Sim::Stepper> m_simStepper;
+
+	// A world the game shows in place of the session's (Shell::Show), or null.
+	Sim::SimWorld *m_pShown{nullptr};
 
 	// The thread the world steps on beside the frame, where the game asks for it and no script is
 	// loaded, and whether steps started there are not yet taken in. Before the stepper and the session

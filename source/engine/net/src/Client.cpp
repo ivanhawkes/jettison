@@ -4,9 +4,11 @@
 #include <sodium.h>
 
 #include <algorithm>
+#include <array>
 #include <condition_variable>
 #include <deque>
 #include <format>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -14,6 +16,8 @@
 #include <utility>
 
 #include <jettison/core/Log.h>
+#include <jettison/math/Random.h>
+#include <jettison/net/DelayLine.h>
 
 #include "NetLog.h"
 #include "Wire.h"
@@ -50,6 +54,42 @@ std::shared_ptr<Lookup> LookUp(const std::string &host, std::uint16_t port)
 	    .detach();
 	return pLookup;
 }
+
+using HeldPacket = std::unique_ptr<ENetPacket, decltype(&enet_packet_destroy)>;
+
+// The simulated conditions' lines (ClientConfig::simulated), each way, indexed by channel.
+struct Lines
+{
+	std::array<DelayLine<HeldPacket>, kChannelCount> out;
+	std::array<DelayLine<ClientEvent>, kChannelCount> in;
+};
+
+
+template <typename T>
+DelayLine<T> MakeLine(const SimulatedConditions &conditions, Channel channel, std::uint64_t stream)
+{
+	return {
+	    channel, Math::Random{conditions.seed, stream}, conditions.latency.count(),
+	    static_cast<std::int32_t>(conditions.jitter.count()), conditions.loss};
+}
+
+
+Lines MakeLines(const SimulatedConditions &conditions)
+{
+	return {
+	    {MakeLine<HeldPacket>(conditions, Channel::Reliable, 0),
+	     MakeLine<HeldPacket>(conditions, Channel::Unreliable, 1)},
+	    {MakeLine<ClientEvent>(conditions, Channel::Reliable, 2),
+	     MakeLine<ClientEvent>(conditions, Channel::Unreliable, 3)}};
+}
+
+
+std::int64_t NowMilliseconds()
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds>(
+	           std::chrono::steady_clock::now().time_since_epoch())
+	    .count();
+}
 } // namespace
 
 
@@ -82,6 +122,52 @@ struct Client::Impl
 
 	// The last views received, oldest first, by sequence: what a delta's baseline is found in.
 	std::deque<std::pair<Wire::SnapshotSequence, std::vector<std::byte>>> views;
+	std::optional<Lines> lines;
+
+
+	// What is held to be sent by the time given, sent.
+	void SendHeld(std::int64_t by)
+	{
+		for (std::size_t index = 0; index < kChannelCount; ++index)
+			for (HeldPacket &pPacket : lines->out.at(index).Receive(by))
+				// One the peer no longer takes is lost, as on the line.
+				Wire::SendPacket(pPeer, static_cast<Channel>(index), pPacket.release(), {&traffic});
+	}
+
+
+	// The game's messages and snapshots among the events held, and what of them has arrived by now
+	// put after the rest, unless the client has closed.
+	void Hold(std::vector<ClientEvent> &events, std::int64_t now)
+	{
+		std::vector<ClientEvent> passed;
+		for (ClientEvent &event : events)
+			if (event.type == ClientEvent::Type::Message || event.type == ClientEvent::Type::Snapshot)
+				lines->in.at(static_cast<std::size_t>(event.message.channel))
+				    .Send(now, std::move(event));
+			else
+				passed.push_back(std::move(event));
+		events = std::move(passed);
+		if (state == State::Closed)
+			return;
+		for (DelayLine<ClientEvent> &line : lines->in)
+			for (ClientEvent &event : line.Receive(now))
+				events.push_back(std::move(event));
+	}
+
+
+	std::optional<std::int64_t> NextArrival() const
+	{
+		std::optional<std::int64_t> next;
+		const auto earliest = [&next](const auto &line)
+		{
+			const std::optional<std::int64_t> at = line.NextArrival();
+			if (at && (!next || *at < *next))
+				next = at;
+		};
+		std::ranges::for_each(lines->out, earliest);
+		std::ranges::for_each(lines->in, earliest);
+		return next;
+	}
 
 
 	bool Connect(const ENetAddress &address)
@@ -282,6 +368,8 @@ Client::Client(ClientConfig config) : m_pImpl{std::make_unique<Impl>()}
 	if (m_pImpl->pHost == nullptr)
 		throw std::runtime_error("net: cannot open a client socket");
 	m_pImpl->pHost->maximumPacketSize = config.limits.maxMessageBytes + Seal::kOverhead;
+	if (config.simulated)
+		m_pImpl->lines = MakeLines(*config.simulated);
 	m_pImpl->config = std::move(config);
 	const ClientConfig &kept = m_pImpl->config;
 	ENetAddress address{};
@@ -327,6 +415,14 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 	}
 	ENetEvent event{};
 	auto timeout = static_cast<enet_uint32>(std::max<std::int64_t>(wait.count(), 0));
+	if (m_pImpl->lines)
+	{
+		const std::int64_t now = NowMilliseconds();
+		m_pImpl->SendHeld(now);
+		if (const std::optional<std::int64_t> next = m_pImpl->NextArrival())
+			timeout =
+			    std::min(timeout, static_cast<enet_uint32>(std::max<std::int64_t>(*next - now, 0)));
+	}
 	int result = 0;
 	while (m_pImpl->state != Impl::State::Closed &&
 	       (result = enet_host_service(m_pImpl->pHost, &event, timeout)) > 0)
@@ -351,6 +447,8 @@ std::vector<ClientEvent> Client::Poll(std::chrono::milliseconds wait)
 	}
 	if (result < 0)
 		Core::Log(Core::Severity::Error, kNet, "the client's socket failed");
+	if (m_pImpl->lines)
+		m_pImpl->Hold(events, NowMilliseconds());
 	return events;
 }
 
@@ -374,8 +472,18 @@ bool Client::Send(Channel channel, MessageKind kind, std::span<const std::byte> 
 	// Sent as it is: the server expands nothing a client sends (Server.cpp's Take).
 	ENetPacket *pPacket =
 	    Wire::MakePacket(*m_pImpl->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
-	return pPacket != nullptr &&
-	       Wire::SendPacket(m_pImpl->pPeer, channel, pPacket, {&m_pImpl->traffic});
+	if (pPacket == nullptr)
+		return false;
+
+	// Sealed as it is held, so its counter keeps its place in the order sent, and the server drops an
+	// unreliable one held past a newer one, as a late packet is dropped.
+	if (m_pImpl->lines)
+	{
+		m_pImpl->lines->out.at(static_cast<std::size_t>(channel))
+		    .Send(NowMilliseconds(), HeldPacket{pPacket, &enet_packet_destroy});
+		return true;
+	}
+	return Wire::SendPacket(m_pImpl->pPeer, channel, pPacket, {&m_pImpl->traffic});
 }
 
 
@@ -391,6 +499,8 @@ void Client::Disconnect()
 		return;
 	if (m_pImpl->pPeer != nullptr && m_pImpl->pPeer->state == ENET_PEER_STATE_CONNECTED)
 	{
+		if (m_pImpl->lines)
+			m_pImpl->SendHeld(std::numeric_limits<std::int64_t>::max());
 		enet_peer_disconnect_later(m_pImpl->pPeer, static_cast<enet_uint32>(Reason::Closed));
 		return;
 	}

@@ -10,12 +10,14 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <jettison/net/Client.h>
@@ -448,6 +450,116 @@ TEST_CASE("an admitted client exchanges messages and is sent its own snapshot at
 	CHECK(snapshot.step == 41);
 	CHECK(Text(snapshot.message.body) == "seen by good");
 	CHECK(Text(fixture.Last(second, ClientEvent::Type::Snapshot)->message.body) == "seen by other");
+}
+
+
+TEST_CASE("simulated conditions hold a client's messages each way, lose unreliable ones and keep order")
+{
+	Fixture fixture;
+	ClientConfig steadyConfig = fixture.Config("good");
+	steadyConfig.simulated =
+	    SimulatedConditions{.latency = 50ms, .jitter = 0ms, .loss = 0.25, .seed = 1};
+	ClientConfig jitteryConfig = fixture.Config("other");
+	jitteryConfig.simulated =
+	    SimulatedConditions{.latency = 30ms, .jitter = 25ms, .loss = 0.0, .seed = 2};
+	Client steady{steadyConfig};
+	Client jittery{jitteryConfig};
+	fixture.Until([&] { return steady.Admitted() && jittery.Admitted(); }, {&steady, &jittery});
+	std::map<Client *, SessionId> sessions;
+	for (const auto &[session, actor] : fixture.actors)
+		sessions[actor == "good" ? &steady : &jittery] = session;
+
+	// What each end has been given, by client and channel, as the numbers sent.
+	std::map<Client *, std::map<Channel, std::vector<int>>> atServer;
+	std::map<Client *, std::map<Channel, std::vector<int>>> atClient;
+	const auto take = [&]
+	{
+		for (auto &[pClient, session] : sessions)
+		{
+			while (const std::optional<Message> message = fixture.pServer->Receive(session))
+				atServer[pClient][message->channel].push_back(std::stoi(Text(message->body)));
+			for (const ClientEvent &event : std::exchange(fixture.clientEvents[pClient], {}))
+				if (event.type == ClientEvent::Type::Message)
+					atClient[pClient][event.message.channel].push_back(
+					    std::stoi(Text(event.message.body)));
+		}
+	};
+	const auto send = [&](int number)
+	{
+		for (auto &[pClient, session] : sessions)
+			for (const Channel channel : {Channel::Reliable, Channel::Unreliable})
+			{
+				CHECK(pClient->Send(channel, 1, Bytes(std::to_string(number))));
+				CHECK(fixture.pServer->Send(session, channel, 1, Bytes(std::to_string(number))));
+			}
+	};
+
+	// Held the latency each way, less the part of a millisecond the client's count rounds off: on
+	// loopback with none, a message takes well under a millisecond.
+	const auto sent = std::chrono::steady_clock::now();
+	send(0);
+	fixture.Until(
+	    [&]
+	    {
+		    take();
+		    return !atServer[&steady][Channel::Reliable].empty();
+	    },
+	    {&steady, &jittery});
+	CHECK(std::chrono::steady_clock::now() - sent >= 49ms);
+	fixture.Until(
+	    [&]
+	    {
+		    take();
+		    return !atClient[&steady][Channel::Reliable].empty();
+	    },
+	    {&steady, &jittery});
+	CHECK(std::chrono::steady_clock::now() - sent >= 49ms);
+
+	// A message a millisecond or more, each way on each channel, until the last has had time to arrive.
+	constexpr int kMessages = 200;
+	for (int number = 1; number < kMessages; ++number)
+	{
+		send(number);
+		const auto next = std::chrono::steady_clock::now() + 1ms;
+		fixture.Until(
+		    [&]
+		    {
+			    take();
+			    return std::chrono::steady_clock::now() >= next;
+		    },
+		    {&steady, &jittery});
+	}
+	const auto settled = std::chrono::steady_clock::now() + 200ms;
+	fixture.Until(
+	    [&]
+	    {
+		    take();
+		    return std::chrono::steady_clock::now() >= settled;
+	    },
+	    {&steady, &jittery});
+
+	std::vector<int> all(kMessages);
+	std::iota(all.begin(), all.end(), 0);
+	for (auto *pGiven : {&atServer, &atClient})
+	{
+		std::map<Client *, std::map<Channel, std::vector<int>>> &given = *pGiven;
+
+		// Reliable: every one, in order, the jitter notwithstanding.
+		CHECK(given[&steady][Channel::Reliable] == all);
+		CHECK(given[&jittery][Channel::Reliable] == all);
+
+		// Unreliable: never one older than one given before it. A quarter lost with no jitter; none
+		// lost with jitter, but those a newer one overtook dropped.
+		for (Client *pClient : {&steady, &jittery})
+		{
+			const std::vector<int> &unreliable = given[pClient][Channel::Unreliable];
+			CHECK(std::ranges::adjacent_find(unreliable, std::greater_equal{}) == unreliable.end());
+		}
+		CHECK(given[&steady][Channel::Unreliable].size() > 120);
+		CHECK(given[&steady][Channel::Unreliable].size() < 180);
+		CHECK(given[&jittery][Channel::Unreliable].size() > 0);
+		CHECK(given[&jittery][Channel::Unreliable].size() < kMessages);
+	}
 }
 
 

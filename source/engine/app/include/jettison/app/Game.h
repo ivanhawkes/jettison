@@ -86,9 +86,18 @@ struct PickSpace
 class Shell
 {
   public:
-	// The world the game's Host::Game composed, which the shell starts through a Host::Session in its
-	// resources stage: not there before it.
+	// The world the shell steps and shows: the one the game's Host::Game composed, which the shell
+	// starts through a Host::Session in its resources stage (not there before it), or one the game
+	// shows in its place.
 	virtual Sim::SimWorld &World() = 0;
+
+	// A world the shell steps, shows and picks in from now on in place of its session's, or the
+	// session's again for null: one of the same content, whose entities the scene's proxies name, such
+	// as a networked client's prediction of its server's. The steps under way beside the frame are
+	// taken in first, and the snapshots are taken from the world given. The session's scripts act on
+	// the session's world, so they are not given its events. The shell holds the world until it is
+	// shown another or none, or the shell is shut down, so the game destroys it no sooner.
+	virtual void Show(Sim::SimWorld *world) = 0;
 
 	// The snapshots taken again from the world, after a game changed it outside a step.
 	virtual void Resync() = 0;

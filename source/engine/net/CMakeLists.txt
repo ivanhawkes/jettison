@@ -4,10 +4,12 @@
 jettison_add_module(net
 	DEPENDS
 		core
+		math
 		serialise
 		vfs
 	HEADERS
 		include/jettison/net/Client.h
+		include/jettison/net/DelayLine.h
 		include/jettison/net/Key.h
 		include/jettison/net/Protocol.h
 		include/jettison/net/Server.h

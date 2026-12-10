@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -12,6 +13,19 @@
 
 namespace Jettison::Net
 {
+// A network's conditions played at the client, for a test of a game over one slower than loopback:
+// each message of the game's and each snapshot, either way, is held the latency, give or take up to the
+// jitter, before it is sent or given to the game, and an unreliable one is lost at the rate, as a
+// DelayLine (DelayLine.h) plays it. Nothing on the wire changes, and the handshake and the engine's own
+// messages are not held.
+struct SimulatedConditions
+{
+	std::chrono::milliseconds latency{};
+	std::chrono::milliseconds jitter{};
+	double loss{0.0};
+	std::uint64_t seed{0};
+};
+
 struct ClientConfig
 {
 	// A host name or dotted IPv4.
@@ -27,6 +41,7 @@ struct ClientConfig
 	// Opaque to the engine: what the server's verifier is given, sealed.
 	std::vector<std::byte> credential;
 	Limits limits;
+	std::optional<SimulatedConditions> simulated;
 };
 
 struct ClientEvent
@@ -66,7 +81,9 @@ class Client
 
 	Client &operator=(const Client &) = delete;
 
-	// As Server::Poll: what happened, in order, waiting up to wait for the first of it.
+	// As Server::Poll: what happened, in order, waiting up to wait for the first of it. Under simulated
+	// conditions it may return sooner with nothing, when what arrived is held, and what is held when
+	// the client closes is lost with it.
 	std::vector<ClientEvent> Poll(std::chrono::milliseconds wait = std::chrono::milliseconds{0});
 
 	bool Admitted() const;
@@ -80,8 +97,9 @@ class Client
 	// What this client has sent and received since it was made, its handshake included.
 	Traffic TotalTraffic() const;
 
-	// Closes the connection, sending what is queued first; the server sees Reason::Closed. One not yet
-	// connected is given up, its Closed event the next Poll's. A call while closing changes nothing.
+	// Closes the connection, sending what is queued first, held or not; the server sees Reason::Closed.
+	// One not yet connected is given up, its Closed event the next Poll's. A call while closing changes
+	// nothing.
 	void Disconnect();
 
   private:

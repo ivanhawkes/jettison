@@ -196,6 +196,7 @@ flowchart TB
     app --> platform
     app --> ui
     host --> script
+    net --> math
     net --> serialise
     physics --> platform
     physics --> profile

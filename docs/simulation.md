@@ -256,10 +256,13 @@ forward again. The server's world stays the truth and waits for no client (Manif
 
 A correction moves the client's vehicle outside a step: its proxy is drawn pulled back to it rather
 than jumping ([scenes](scene.md#proxies-of-the-simulation)), and the client resyncs its stepper
-(`Stepper::Resync`) so the snapshots are not interpolated across it.
+(`Stepper::Resync`) so the snapshots are not interpolated across it. A client in the shell has it
+step and draw its predicted world in place of the session's with `App::Shell::Show`
+([the app shell](app-shell.md#the-game-a-program-composes)).
 
 The ground sample's suite flies a client's rover against a server's world over a line in the
-process, 150 to 183 ms each way and one packet in twenty lost, the client 12 steps ahead
+process (`Net::DelayLine`, [networking](networking.md#simulated-conditions)), 150 to 183 ms each way
+and one packet in twenty lost, the client 12 steps ahead
 ([its tests](sample-game.md#its-tests); measured 2026-12-10). The server steps every step and waits on
 nothing. The client joins with a snap, snaps until it has kept steps to go back to, and then goes
 back for every snapshot. With every input in time its predictions, made from a load with the

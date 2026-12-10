@@ -46,8 +46,9 @@ target_link_libraries(ground PRIVATE jettison_sample_ground jettison_warnings)
 if(JETTISON_BUILD_TESTS)
 	add_executable(jettison_sample_ground_tests tests/GroundTests.cpp)
 	target_include_directories(jettison_sample_ground_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+	# The prediction cases play their network on the net module's DelayLine.
 	target_link_libraries(jettison_sample_ground_tests PRIVATE
-		jettison_sample_ground doctest::doctest_with_main jettison_warnings)
+		jettison_sample_ground jettison_net doctest::doctest_with_main jettison_warnings)
 	# The walker's case reads the cooked tree, its clips' foot contacts and speeds the cook's.
 	target_compile_definitions(jettison_sample_ground_tests PRIVATE
 		JETTISON_GROUND_CONTENT="${CMAKE_CURRENT_SOURCE_DIR}/assets"

@@ -115,6 +115,12 @@ struct ApplicationProbe
 	}
 
 
+	static void Show(Application &shell, Sim::SimWorld *world)
+	{
+		shell.Show(world);
+	}
+
+
 	// The world once any steps under way beside the frame are taken in, as a game reaches it.
 	static Sim::SimWorld &FinishedWorld(Application &shell)
 	{
@@ -1229,6 +1235,49 @@ TEST_CASE(
 	// Each frame shows what the frame before showed stepping in the frame.
 	CHECK(besideShown.front() == 0.0);
 	CHECK(std::equal(inShown.begin(), inShown.end() - 1, besideShown.begin() + 1));
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a world the game shows is stepped and shown in place of the session's, and given back")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-shown-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		BesideGame game{true};
+		App::Application shell{
+		    WindowlessArguments(user), "Shown", &game, std::make_unique<BallsWorld>()};
+		App::ApplicationProbe::Start(shell);
+		Sim::SimWorld &own = App::ApplicationProbe::World(shell);
+		Host::Session replica{
+		    {{{"engine", JETTISON_ASSET_SOURCE_DIR}}, 1.0 / 60.0, 0}, std::make_unique<BallsWorld>()};
+
+		// The step under way beside the frame is taken in before the shell lets go of the world.
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		App::ApplicationProbe::Show(shell, &replica.World());
+		CHECK(own.Clock().Step() == 1);
+		CHECK(&App::ApplicationProbe::FinishedWorld(shell) == &replica.World());
+		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 0);
+
+		// The replica steps, beside the frame and shown a frame later; the session's world waits.
+		for (int frame = 0; frame < 3; ++frame)
+			App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 2);
+		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 3);
+		CHECK(own.Clock().Step() == 1);
+
+		// Given back, the session's world steps on from where it was, and the replica is let go.
+		App::ApplicationProbe::Show(shell, nullptr);
+		CHECK(&App::ApplicationProbe::FinishedWorld(shell) == &own);
+		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 1);
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 3);
+		CHECK(replica.World().Clock().Step() == 3);
+		App::ApplicationProbe::Shutdown(shell);
+	}
 	std::filesystem::remove_all(user, error);
 }
 
