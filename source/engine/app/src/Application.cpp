@@ -1385,6 +1385,17 @@ void Application::InitUi()
 	    static_cast<int>(m_pRenderer->FrameHeight()), m_pResources.get());
 	LoadShellFonts(*m_pUi);
 
+	// The desktop's clipboard, as the dev tools' ImGui backend uses it; an offscreen run has no window
+	// and keeps the UI's own.
+	if (GLFWwindow *const window = m_pRenderer->GetGLFWWindow())
+		m_pUi->SetClipboard(
+		    {[window]
+		     {
+			     const char *text = glfwGetClipboardString(window);
+			     return std::string{text != nullptr ? text : ""};
+		     },
+		     [window](const std::string &text) { glfwSetClipboardString(window, text.c_str()); }});
+
 	// The player's language: the setting; at the first start with none, the environment's locale's,
 	// kept as the setting from then on. A test's run (the smoke test, a fixed frame step) reads the
 	// base's on every machine until it is set.

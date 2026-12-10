@@ -10,6 +10,8 @@ Image loading and language changes also have cases where the screen keeps the wr
 
 ### 1. [bug] [high] The server picker cannot paste keys or tokens from the desktop
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ui/src/RmlInterfaces.h:82` (`SystemInterface`) and
   `source/engine/app/src/Application.cpp:1417` (`InitUi`). Manifest's fields are in
   `../manifest/mods/manifest/ui/manifest/servers.rml:26`.

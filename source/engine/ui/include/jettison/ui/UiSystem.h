@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -36,6 +37,14 @@ namespace Detail
 {
 class UiState;
 }
+
+// The desktop's clipboard, which a focused text field's Ctrl+V reads and Ctrl+C and Ctrl+X write, so a
+// player pastes a key or a token from elsewhere. Called on the main thread.
+struct Clipboard
+{
+	std::function<std::string()> read;
+	std::function<void(const std::string &)> write;
+};
 
 // The game UI (docs/ui.md): RmlUi, with what RmlUi cannot keep by itself. Documents, stylesheets,
 // templates, fonts and images are read through the VFS, so a mod's mount over the base restyles a
@@ -138,6 +147,10 @@ class UiSystem
 	// Whether the mouse is over a shown document's element, so a click there is not a click on the
 	// scene behind it.
 	bool WantsMouse() const;
+
+	// The clipboard text fields copy to and paste from; until one is set (a test's, a run with no
+	// window), the UI keeps one of its own.
+	void SetClipboard(Clipboard clipboard);
 
 	// Whether an element that takes text has focus, so keys typed are not the game's bindings.
 	bool WantsKeyboard() const;

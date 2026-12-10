@@ -372,6 +372,12 @@ bool UiSystem::WantsMouse() const
 }
 
 
+void UiSystem::SetClipboard(Clipboard clipboard)
+{
+	m_pState->system.SetClipboard(std::move(clipboard));
+}
+
+
 bool UiSystem::WantsKeyboard() const
 {
 	const Rml::Element *pFocus = m_pState->pContext->GetFocusElement();

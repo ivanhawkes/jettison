@@ -876,6 +876,51 @@ TEST_CASE("Ui: the mouse over a shown document's element is the UI's, and elsewh
 }
 
 
+TEST_CASE("Ui: a text field pastes from the clipboard the UI is given, and copies to it")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "base/ui/fields.rml",
+	    "<rml><head><style>body { font-family: Droid Sans; font-size: 16px; }"
+	    " input { display: block; position: absolute; left: 10px; width: 300px; height: 20px; }"
+	    " #key { top: 10px; } #token { top: 50px; }</style></head><body>"
+	    "<input id=\"key\" type=\"text\"/><input id=\"token\" type=\"password\"/></body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.LoadFont("fonts/DroidSans.ttf");
+	std::string desktop = "4f2a9c";
+	ui.SetClipboard(
+	    {[&desktop] { return desktop; }, [&desktop](const std::string &text) { desktop = text; }});
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/fields.rml");
+	ui.Show(document);
+	ui.Update(0.0);
+	Rml::Context &context = ui.Context();
+	const auto click = [&context](int x, int y)
+	{
+		context.ProcessMouseMove(x, y, 0);
+		context.ProcessMouseButtonDown(0, 0);
+		context.ProcessMouseButtonUp(0, 0);
+	};
+
+	click(50, 20);
+	REQUIRE(ui.WantsKeyboard());
+	context.ProcessKeyDown(Rml::Input::KI_V, Rml::Input::KM_CTRL);
+	ui.Update(0.1);
+	CHECK(ui.ElementAttribute(document, "key", "value") == "4f2a9c");
+
+	// The masked field pastes as well, and a selection copied goes to the desktop's clipboard.
+	click(50, 60);
+	context.ProcessKeyDown(Rml::Input::KI_V, Rml::Input::KM_CTRL);
+	ui.Update(0.2);
+	CHECK(ui.ElementAttribute(document, "token", "value") == "4f2a9c");
+	desktop = "none";
+	click(50, 20);
+	context.ProcessKeyDown(Rml::Input::KI_A, Rml::Input::KM_CTRL);
+	context.ProcessKeyDown(Rml::Input::KI_C, Rml::Input::KM_CTRL);
+	CHECK(desktop == "4f2a9c");
+	CHECK(ui.Problems() == 0);
+}
+
+
 TEST_CASE("Ui: what cannot work is refused when it is set up, by name")
 {
 	RegisterTypes();

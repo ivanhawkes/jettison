@@ -64,7 +64,9 @@ click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`)
 pick or a camera drag. A document covers the frame but lets the mouse through everywhere except its
 panels, so a click beside a panel still reaches the scene. `UiSystem::WantsKeyboard` says a text
 field has focus; the shell checks it before L toggles the saves screen, and a game checks it for
-its own keys.
+its own keys. A text field's Ctrl+V reads the desktop's clipboard and its Ctrl+C and Ctrl+X write it
+(`UiSystem::SetClipboard`, which the shell binds to GLFW's, as the ImGui backend's is), so a player
+pastes a server's key or a token; a UI given none, a suite's or an offscreen run's, keeps RmlUi's own.
 
 ### Actions, contexts and bindings
 

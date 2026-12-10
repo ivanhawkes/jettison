@@ -18,6 +18,7 @@
 #include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/ui/StringTable.h>
+#include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 
 namespace Jettison::Resource
@@ -89,6 +90,16 @@ class SystemInterface final : public Rml::SystemInterface
 
 	bool LogMessage(Rml::Log::Type type, const Rml::String &message) override;
 
+	// A text field's Ctrl+C and Ctrl+V: the clipboard the UI was given, or RmlUi's own with none.
+	void SetClipboardText(const Rml::String &text) override;
+
+	void GetClipboardText(Rml::String &text) override;
+
+	void SetClipboard(Clipboard clipboard)
+	{
+		m_clipboard = std::move(clipboard);
+	}
+
 	// Every text RmlUi reads passes here, a data view's included, so a character no face loaded maps
 	// is found here too: logged once a character, naming the language, and counted a problem.
 	int TranslateString(Rml::String &translated, const Rml::String &input) override;
@@ -126,6 +137,7 @@ class SystemInterface final : public Rml::SystemInterface
 	double m_time{0.0};
 	std::size_t m_problems{0};
 	StringTable m_strings;
+	Clipboard m_clipboard;
 	std::unordered_set<char32_t> m_covered;
 	std::unordered_set<char32_t> m_uncovered;
 };

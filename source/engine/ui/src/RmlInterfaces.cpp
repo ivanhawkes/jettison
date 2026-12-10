@@ -309,6 +309,24 @@ bool SystemInterface::LogMessage(Rml::Log::Type type, const Rml::String &message
 }
 
 
+void SystemInterface::SetClipboardText(const Rml::String &text)
+{
+	if (m_clipboard.write)
+		m_clipboard.write(text);
+	else
+		Rml::SystemInterface::SetClipboardText(text);
+}
+
+
+void SystemInterface::GetClipboardText(Rml::String &text)
+{
+	if (m_clipboard.read)
+		text = m_clipboard.read();
+	else
+		Rml::SystemInterface::GetClipboardText(text);
+}
+
+
 int SystemInterface::TranslateString(Rml::String &translated, const Rml::String &input)
 {
 	// Most of a document's text has no key, and is the same text back.
