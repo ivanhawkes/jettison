@@ -15,7 +15,6 @@
 #include <string_view>
 #include <vector>
 
-#include <jettison/script/Bindings.h>
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/sim/Controller.h>
 
@@ -228,9 +227,6 @@ class ScriptHost
 
 	std::string WriteRustModule();
 
-	// The types Reflect marks Script, in name order.
-	static std::vector<entt::meta_type> ScriptTypes();
-
 	struct Script;
 
   private:
@@ -247,7 +243,6 @@ class ScriptHost
 
 	// The sender the call running now sends as.
 	std::optional<Sim::Controller> m_calling;
-	Bindings m_bindings;
 	struct Impl;
 	std::unique_ptr<Impl> m_pImpl;
 };

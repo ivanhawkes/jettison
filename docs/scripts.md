@@ -493,7 +493,7 @@ The settled choices are in [decisions](decisions.md#scripts).
 | `source/engine/script/include/jettison/script/ScriptHost.h` | `ScriptHost`, `HostLimits`, `ScriptStore`, `ScriptStatus`, `ScriptError` |
 | `source/engine/script/include/jettison/script/ScriptDefinition.h` | `ScriptDefinition`, `EventHandler`, `InputFunction` |
 | `source/external/wamr/fuel-left.patch` | The change to WAMR that hands back the fuel a call left |
-| `source/engine/script/include/jettison/script/Bindings.h` | The layouts, `Header` and `RustModule` |
+| `source/engine/script/src/Bindings.h` | The layouts, `Header` and `RustModule`, private to the module: the host's `WriteHeader` and `WriteRustModule` generate the bindings |
 | `source/engine/script/tests/` | The suite, its types (`TestTypes.h`) and its C and Rust modules (`scripts/`) |
 | `source/external/wamr/CMakeLists.txt` | WAMR's build options, and why each |
 | `source/CMakeLists.txt` | `jettison_add_script` |

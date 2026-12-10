@@ -1,8 +1,8 @@
+#include "../src/Bindings.h"
 #include "TestTypes.h"
 
 #include <jettison/core/File.h>
 #include <jettison/reflect/Reflect.h>
-#include <jettison/script/Bindings.h>
 #include <jettison/script/ScriptDefinition.h>
 
 #include <doctest/doctest.h>

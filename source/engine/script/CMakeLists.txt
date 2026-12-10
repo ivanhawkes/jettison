@@ -9,11 +9,11 @@ jettison_add_module(script
 		sim
 		vfs
 	HEADERS
-		include/jettison/script/Bindings.h
 		include/jettison/script/ScriptDefinition.h
 		include/jettison/script/ScriptHost.h
 	SOURCES
 		src/Bindings.cpp
+		src/Bindings.h
 		src/ScriptDefinition.cpp
 		src/ScriptHost.cpp
 		src/Severities.h

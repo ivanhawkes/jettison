@@ -30,6 +30,7 @@
 #include <set>
 #include <thread>
 
+#include "Bindings.h"
 #include "Severities.h"
 
 namespace Jettison::Script
@@ -459,6 +460,7 @@ struct ScriptHost::Impl
 
 	// Every script's keys, loaded or not.
 	ScriptStore store;
+	Bindings bindings;
 
 
 	const HostLimits &Limits() const
@@ -1016,7 +1018,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 				throw fail(std::format("'{}' grants a type scripts do not see", capability));
 			if (m_pWorld == nullptr || !m_pWorld->Shows(type.info().hash()))
 				throw fail(std::format("'{}' grants a component the world does not show", capability));
-			m_bindings.Layout(type);
+			m_pImpl->bindings.Layout(type);
 			Runtime::Get().EnsureRead(type);
 			allowed.insert(capability);
 			continue;
@@ -1032,7 +1034,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			throw fail(std::format("'{}' grants a type scripts do not see", capability));
 		if (m_pWorld == nullptr || !m_pWorld->Accepts(type))
 			throw fail(std::format("'{}' grants a command nothing applies", capability));
-		m_bindings.Layout(type);
+		m_pImpl->bindings.Layout(type);
 		Runtime::Get().EnsureSend(type);
 		allowed.insert(capability);
 	}
@@ -1053,7 +1055,8 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			    std::format("it handles '{}', which is not an event scripts see", handler.event));
 		if (handler.function.empty())
 			throw fail(std::format("its handler of '{}' names no function", handler.event));
-		pScript->handlers.push_back({type.info().hash(), handler.function, &m_bindings.Layout(type)});
+		pScript->handlers.push_back(
+		    {type.info().hash(), handler.function, &m_pImpl->bindings.Layout(type)});
 	}
 	std::set<std::string_view> inputs;
 	for (const InputFunction &input : definition.inputs)
@@ -1260,7 +1263,8 @@ void ScriptHost::Dispatch(const Sim::SimEvent &event)
 
 			// A trap made the instance again; the handlers' instance is whatever it is now.
 			Instance &instance = *script.pHandlers;
-			const std::uint32_t size = m_bindings.SizeOf(*handler.pLayout, ObjectOf(event.event));
+			const std::uint32_t size =
+			    m_pImpl->bindings.SizeOf(*handler.pLayout, ObjectOf(event.event));
 			void *pNative = nullptr;
 			const std::uint64_t offset = wasm_runtime_module_malloc(instance.instance, size, &pNative);
 			if (offset == 0)
@@ -1270,7 +1274,7 @@ void ScriptHost::Dispatch(const Sim::SimEvent &event)
 				RecordTrap(script, trap, trap);
 				continue;
 			}
-			m_bindings.Write(
+			m_pImpl->bindings.Write(
 			    *handler.pLayout, ObjectOf(event.event), instance.Memory(),
 			    static_cast<std::uint32_t>(offset));
 			std::array<std::uint32_t, 1> cells{static_cast<std::uint32_t>(offset)};
@@ -1408,14 +1412,14 @@ void ScriptHost::Impl::Send(
 {
 	if (host.m_pWorld == nullptr)
 		throw std::logic_error{std::format("sent a '{}' with no world to send it to", type.name())};
-	const TypeLayout &layout = host.m_bindings.Layout(type);
+	const TypeLayout &layout = bindings.Layout(type);
 	wasm_memory_inst_t memory =
 	    wasm_runtime_get_default_memory(wasm_runtime_get_module_inst(environment));
 	if (memory == nullptr)
 		throw BindingError{"Script: the module has no memory to send from"};
 	const std::span<const std::byte> bytes = MemoryOf(memory);
 	entt::meta_any command = type.construct();
-	host.m_bindings.Read(layout, bytes, offset, ObjectOf(command));
+	bindings.Read(layout, bytes, offset, ObjectOf(command));
 	const HostScript &script = *CallingScript(environment);
 	Stamp(command, {host.m_calling, script.name, type.name()});
 	host.m_pWorld->Commands().Push(std::move(command));
@@ -1432,8 +1436,8 @@ std::uint32_t ScriptHost::Impl::Read(
 		return 0;
 	HostScript &script = *CallingScript(environment);
 	wasm_module_inst_t instance = wasm_runtime_get_module_inst(environment);
-	const TypeLayout &layout = host.m_bindings.Layout(type);
-	const std::uint32_t size = host.m_bindings.SizeOf(layout, pComponent);
+	const TypeLayout &layout = bindings.Layout(type);
+	const std::uint32_t size = bindings.SizeOf(layout, pComponent);
 	void *pNative = nullptr;
 	const std::uint64_t offset = wasm_runtime_module_malloc(instance, size, &pNative);
 	if (offset == 0)
@@ -1441,7 +1445,7 @@ std::uint32_t ScriptHost::Impl::Read(
 		    std::format("Script: no room in its heap for a '{}' of {} bytes", type.name(), size)};
 	script.reads.push_back(offset);
 	const std::span<std::byte> bytes = MemoryOf(wasm_runtime_get_default_memory(instance));
-	host.m_bindings.Write(layout, pComponent, bytes, static_cast<std::uint32_t>(offset));
+	bindings.Write(layout, pComponent, bytes, static_cast<std::uint32_t>(offset));
 	return static_cast<std::uint32_t>(offset);
 }
 
@@ -1551,7 +1555,10 @@ std::size_t ScriptHost::LoadedModules() const
 }
 
 
-std::vector<entt::meta_type> ScriptHost::ScriptTypes()
+namespace
+{
+// The types Reflect marks Script, in name order.
+std::vector<entt::meta_type> ScriptTypes()
 {
 	std::vector<entt::meta_type> types;
 	for (const auto &[id, type] : entt::resolve())
@@ -1560,19 +1567,20 @@ std::vector<entt::meta_type> ScriptHost::ScriptTypes()
 	std::ranges::sort(types, {}, [](const entt::meta_type &type) { return type.name(); });
 	return types;
 }
+} // namespace
 
 
 std::string ScriptHost::WriteHeader()
 {
 	const std::vector<entt::meta_type> types = ScriptTypes();
-	return Header(m_bindings, types, Commands(types), Reads(types));
+	return Header(m_pImpl->bindings, types, Commands(types), Reads(types));
 }
 
 
 std::string ScriptHost::WriteRustModule()
 {
 	const std::vector<entt::meta_type> types = ScriptTypes();
-	return RustModule(m_bindings, types, Commands(types), Reads(types));
+	return RustModule(m_pImpl->bindings, types, Commands(types), Reads(types));
 }
 
 

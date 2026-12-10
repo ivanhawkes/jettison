@@ -104,6 +104,9 @@ The current loader accepts an old module even when it will silently read the wro
 
 ### 6. [structure] [medium] The SDK exposes the marshaller and the host's private types
 
+**Fixed 2026-12-10.** The script record stays declared in `ScriptHost.h`, opaque: the module's
+free functions name it, and a declaration exposes nothing of it.
+
 - **Where:** `source/engine/script/CMakeLists.txt:10`, `Bindings.h` in the public headers, and
   `source/engine/script/include/jettison/script/ScriptHost.h:271`, `ScriptTypes`, `Script` and the
   private layout cache.

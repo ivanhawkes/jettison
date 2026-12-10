@@ -1,4 +1,4 @@
-#include <jettison/script/Bindings.h>
+#include "Bindings.h"
 
 #include <jettison/core/Bytes.h>
 #include <jettison/math/Integer.h>
