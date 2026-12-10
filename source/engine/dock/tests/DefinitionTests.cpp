@@ -163,6 +163,11 @@ TEST_CASE(
 	    Dock::Headroom(overhung, overhung.berths[0], {50.0f, 90.0f}) ==
 	    doctest::Approx(185.01).epsilon(1e-4));
 	CHECK(std::isinf(Dock::Headroom(Slab(), Slab().berths[0], {50.0f, 90.0f})));
+
+	// The check gives each berth's headroom, which it finds, so the docks keep them.
+	CHECK(
+	    Dock::CheckLayout("slab", overhung, DockTests::SampleClasses()) ==
+	    std::vector<double>{Dock::Headroom(overhung, overhung.berths[0], {50.0f, 90.0f})});
 	overhung.decks.back().centre.y = 30.0;
 	CHECK(
 	    Refusal(overhung) ==

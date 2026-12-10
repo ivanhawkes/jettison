@@ -218,10 +218,11 @@ void Docks::DefineVehicle(std::string name, VehicleDefinition vehicle, const Vfs
 
 void Docks::DefineLayout(std::string name, PlatformLayout layout)
 {
-	CheckLayout(name, layout, m_berthClasses);
+	std::vector<double> headrooms = CheckLayout(name, layout, m_berthClasses);
 	if (m_layouts.contains(name))
 		throw std::invalid_argument{std::format("Dock: platform layout '{}' is already defined", name)};
 	m_physics.DefineShape(PlatformShape(name), DeckShape(layout));
+	m_headrooms.emplace(name, std::move(headrooms));
 	m_layouts.emplace(std::move(name), std::move(layout));
 }
 
@@ -588,10 +589,8 @@ void Docks::Step(Sim::SimWorld &world)
 				if (!docking.fly)
 				{
 					// Lifted again each step, as a SetFlightControls between would leave it.
-					if (Lifted(registry, vehicle))
+					if (!Lift(world, vehicle, time))
 						GiveUp(world, vehicle, true);
-					else
-						Lift(world, vehicle, time);
 				}
 				else if (!steered)
 					FlyUp(world, vehicle);
@@ -979,14 +978,19 @@ void Docks::Unclamp(Sim::SimWorld &world, entt::entity vehicle)
 	    Left{vehicle, docking.platform, docking.berth, registry.get<Berth>(docking.berth).number});
 	if (docking.fly)
 		FlyUp(world, vehicle);
+
+	// Given up by the step if it is already as high as it is lifted.
 	else
-		Lift(world, vehicle, world.Clock().Now());
+		(void)Lift(world, vehicle, world.Clock().Now());
 }
 
 
-void Docks::Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const
+bool Docks::Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const
 {
 	entt::registry &registry = world.Registry();
+	const Lifting lifting = LiftOf(registry, vehicle);
+	if (lifting.lifted)
+		return false;
 	const Docking &docking = registry.get<Docking>(vehicle);
 	const Physics::Handling &handling = registry.get<Physics::Handling>(vehicle);
 	registry.remove<Ai::Destination>(vehicle);
@@ -994,21 +998,22 @@ void Docks::Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const
 	// Under a cover, slowing to stop at the point over the berth, braking as steering brakes, so it
 	// does not climb on into the roof once it is let go there.
 	double speed = kLiftSpeed;
-	if (CoveredHeight(registry, vehicle, registry.get<Berth>(docking.berth)))
+	if (lifting.covered)
 		speed = std::min(
-		    speed, std::sqrt(
-		               2.0 * Ai::BrakingAcceleration(handling) *
-		               std::max(0.0, LiftHeight(registry, vehicle) - HeightOver(registry, vehicle))));
+		    speed,
+		    std::sqrt(
+		        2.0 * Ai::BrakingAcceleration(handling) * std::max(0.0, lifting.to - lifting.height)));
 
 	// Clamped, the vehicle's axes are its berth's, in which the demand is: up at the lift's speed, and
 	// across as the place over the berth moves, so it rises straight off a berth on a turning deck.
 	// With assist, a demand is that share of maxSpeed.
 	const glm::dvec3 under = glm::conjugate(registry.get<Sim::Transform>(docking.berth).orientation) *
-	                         BerthVelocity(world, docking.berth, HeightOver(registry, vehicle), time);
+	                         BerthVelocity(world, docking.berth, lifting.height, time);
 	glm::vec3 demand = glm::vec3{under} / handling.maxSpeed;
 	demand.y += static_cast<float>(speed) / handling.maxSpeed;
 	registry.replace<Physics::FlightControls>(
 	    vehicle, Physics::FlightControls{glm::clamp(demand, -1.0f, 1.0f), {}, true, docking.platform});
+	return true;
 }
 
 
@@ -1040,40 +1045,32 @@ bool Docks::Cleared(const entt::registry &registry, entt::entity vehicle) const
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(registry.get<Docking>(vehicle).berth);
 	const glm::dvec3 rest =
 	    Sim::ToWorld(berthAt, glm::dvec3{0.0, RestingHeight(*VehicleOf(registry, vehicle)), 0.0});
-	return Lifted(registry, vehicle) ||
+	return LiftOf(registry, vehicle).lifted ||
 	       glm::distance(registry.get<Sim::Transform>(vehicle).position, rest) >= kLiftHeight;
 }
 
 
-double Docks::LiftHeight(const entt::registry &registry, entt::entity vehicle) const
+Docks::Lifting Docks::LiftOf(const entt::registry &registry, entt::entity vehicle) const
 {
 	const double rest = RestingHeight(*VehicleOf(registry, vehicle));
+	const std::optional<double> covered =
+	    CoveredHeight(registry, vehicle, registry.get<Berth>(registry.get<Docking>(vehicle).berth));
+	Lifting lifting;
+	lifting.height = HeightOver(registry, vehicle);
+	lifting.to = covered ? std::min(*covered, rest + kLiftHeight) : rest + kLiftHeight;
+	lifting.covered = covered.has_value();
 
-	// Under a cover, as high as the point over the berth, which is as far as straight up goes.
-	if (const std::optional<double> covered =
-	        CoveredHeight(registry, vehicle, registry.get<Berth>(registry.get<Docking>(vehicle).berth)))
-		return std::min(*covered, rest + kLiftHeight);
-	return rest + kLiftHeight;
-}
-
-
-bool Docks::Lifted(const entt::registry &registry, entt::entity vehicle) const
-{
 	// Under a cover it slows to the point over the berth, so it is there once within a hover of it.
-	const bool covered =
-	    CoveredHeight(registry, vehicle, registry.get<Berth>(registry.get<Docking>(vehicle).berth))
-	        .has_value();
-	return HeightOver(registry, vehicle) >= LiftHeight(registry, vehicle) - (covered ? kHover : 0.0);
+	lifting.lifted = lifting.height >= lifting.to - (covered ? kHover : 0.0);
+	return lifting;
 }
 
 
 std::optional<double> Docks::CoveredHeight(
     const entt::registry &registry, entt::entity vehicle, const Berth &berth) const
 {
-	const BerthLayout &place = PlaceOf(registry, berth);
-	const double headroom = Headroom(
-	    m_layouts.at(registry.get<Platform>(berth.platform).layout), place,
-	    m_berthClasses.at(place.berthClass).berthSize);
+	const double headroom =
+	    m_headrooms.at(registry.get<Platform>(berth.platform).layout).at(berth.number - 1);
 	if (!std::isfinite(headroom))
 		return std::nullopt;
 	return std::max(RestingHeight(*VehicleOf(registry, vehicle)) + kHover, headroom * kCoveredShare);

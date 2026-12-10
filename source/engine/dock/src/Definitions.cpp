@@ -212,9 +212,11 @@ double Radius(const PlatformLayout &layout)
 }
 
 
-void CheckLayout(std::string_view name, const PlatformLayout &layout, const BerthClasses &classes)
+std::vector<double> CheckLayout(
+    std::string_view name, const PlatformLayout &layout, const BerthClasses &classes)
 {
 	constexpr std::string_view kWhat = "Platform layout";
+	std::vector<double> headrooms;
 	const std::vector<Box> boxes = Structure(layout);
 	if (boxes.empty())
 		Refuse(kWhat, name, "has no decks or piers");
@@ -263,7 +265,7 @@ void CheckLayout(std::string_view name, const PlatformLayout &layout, const Bert
 
 		// Clear above, from just over its face to beyond anything of the platform, or covered with room
 		// under the cover to be flown in among the decks and piers.
-		const double headroom = Headroom(layout, berth, size);
+		const double headroom = headrooms.emplace_back(Headroom(layout, berth, size));
 		const double needed =
 		    2.0 * double{classes.at(berth.berthClass).largestVehicle.z} + kCoverMargin;
 		if (headroom < needed)
@@ -282,6 +284,7 @@ void CheckLayout(std::string_view name, const PlatformLayout &layout, const Bert
 			            -kProbe, kProbe, kTouching)))
 				Refuse(kWhat, name, std::format("{} overlaps {}", berthName, BerthName(other)));
 	}
+	return headrooms;
 }
 
 

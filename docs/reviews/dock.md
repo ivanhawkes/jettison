@@ -90,6 +90,8 @@ change is to make command handlers share the step's checks for platforms and veh
 
 ### 5. [simplify] [medium] A lift recalculates fixed berth geometry up to four times per step
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:964-1029` (`Lift`, `Lifted`, `CoveredHeight`),
   `source/engine/dock/src/Definitions.cpp:136-156` (`Headroom`) and `:305-315` (`CheckLayout`).
 - **Now:** The cover over a berth depends entirely on the layout and berth class. Layout validation

@@ -155,8 +155,11 @@ bool Fits(const BerthClasses &classes, const VehicleDefinition &vehicle, std::st
 // with nothing of the platform over it, between it and the sphere about the platform that holds it all
 // (Radius), is come down onto from outside that sphere; one covered, under a pier say, is flown to
 // among the decks and piers, and needs headroom for it: twice its class's largest vehicle's height and
-// kCoverMargin more. Throws Serialise::FormatError naming the layout and what does not fit.
-void CheckLayout(std::string_view name, const PlatformLayout &layout, const BerthClasses &classes);
+// kCoverMargin more. Throws Serialise::FormatError naming the layout and what does not fit. Returns
+// each berth's Headroom, in the berths' order, which the check finds: the layout's alone, so a platform
+// built to it keeps them rather than finding them again.
+std::vector<double> CheckLayout(
+    std::string_view name, const PlatformLayout &layout, const BerthClasses &classes);
 
 // How much nearer its berth a vehicle has to come than it has been for its reservation to be put off.
 inline constexpr double kProgress = 1.0;

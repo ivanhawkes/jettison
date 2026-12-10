@@ -472,21 +472,29 @@ class Docks
 
 	// A vehicle its pilot flies, lifted off its berth by its own thrusters, straight up at the lift's
 	// speed against the platform, and across as the berth under it moves, slowing under a cover to stop
-	// at the point over the berth; and whether it is as high as it is lifted, kLiftHeight off the berth
-	// or that point.
-	void Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const;
+	// at the point over the berth; false, lifting it no further, once it is as high as it is lifted.
+	bool Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const;
 
-	bool Lifted(const entt::registry &registry, entt::entity vehicle) const;
+	// How a vehicle leaving is lifted: how high its centre is over its berth, along the berth's normal;
+	// how high it is lifted to, kLiftHeight off the berth or, under a cover, no higher than the point
+	// over it, which is as far as straight up goes; and whether it is there, under a cover once within
+	// a hover of it, as it slows to stop there.
+	struct Lifting
+	{
+		double height{0.0};
+		double to{0.0};
+		bool covered{false};
+		bool lifted{false};
+	};
+
+	Lifting LiftOf(const entt::registry &registry, entt::entity vehicle) const;
 
 	// Whether a vehicle leaving, flown by the game or its pilot rather than the docks, is clear of its
 	// berth: lifted, or kLiftHeight from where it rested any way.
 	bool Cleared(const entt::registry &registry, entt::entity vehicle) const;
 
-	// How high the vehicle's centre is over its berth, along the berth's normal, and how high it is
-	// lifted to.
+	// How high the vehicle's centre is over its berth, along the berth's normal.
 	double HeightOver(const entt::registry &registry, entt::entity vehicle) const;
-
-	double LiftHeight(const entt::registry &registry, entt::entity vehicle) const;
 
 	// Whether the vehicle is within a clamp's reach of its berth at the time, moving as the place it
 	// would rest at does.
@@ -526,6 +534,9 @@ class Docks
 	std::map<std::string, VehicleDefinition, std::less<>> m_vehicles;
 	std::map<std::string, ClampGrips, std::less<>> m_clampGrips;
 	std::map<std::string, PlatformLayout, std::less<>> m_layouts;
+
+	// Each layout's berths' Headroom, in their order, found as it is checked.
+	std::map<std::string, std::vector<double>, std::less<>> m_headrooms;
 	Control m_control;
 };
 } // namespace Jettison::Dock
