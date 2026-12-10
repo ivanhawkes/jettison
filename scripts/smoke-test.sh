@@ -301,7 +301,7 @@ fi
 
 # A run that renders, resizes and exits cleanly is not a run the layer is happy about.
 issues=0
-if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
+if [ -n "${app_log:-}" ]; then
 	found="$(headless_validation_issues "$app_log")"
 	[ -z "$found" ] || issues=$(printf '%s\n' "$found" | wc -l)
 	if [ "$issues" -gt 0 ]; then

@@ -86,7 +86,17 @@ headless_stop_xvfb() {
 # are the environment's, not this project's: duplicate Mesa layer manifests (the shell's Mesa against
 # /run/opengl-driver), and Mesa's D3D12 driver (dzn), which exists for WSL and declines to start
 # anywhere else, skipped whenever every driver is loaded rather than one pinned.
+#
+# A log that cannot be read is no result: the helper fails (status 2, saying so) rather than print
+# nothing, as a log with no reports does. grep's status 1, no line matched, is the clean answer.
 headless_validation_issues() {
+	local log="$1" found status=0
 	local noise='Loader Message: Removing layer VK_LAYER_MESA_.*because it is a duplicate of VK_LAYER_MESA_|Loader Message: terminator_CreateInstance: Received return code -9 from call to vkCreateInstance in ICD [^ ]*/libvulkan_dzn\.so\. Skipping this driver\.'
-	grep -E 'Validation Error:|^\[vulkan:error|^\[vulkan:warning' "$1" | grep -Ev "$noise" || true
+	found="$(grep -E 'Validation Error:|^\[vulkan:error|^\[vulkan:warning' "$log")" || status=$?
+	if [ "$status" -gt 1 ]; then
+		echo "headless: cannot read the validation log $log" >&2
+		return 2
+	fi
+	[ -n "$found" ] || return 0
+	printf '%s\n' "$found" | grep -Ev "$noise" || [ "$?" -eq 1 ]
 }
