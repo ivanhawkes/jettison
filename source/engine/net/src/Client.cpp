@@ -395,6 +395,14 @@ void Client::Disconnect()
 		return;
 	}
 
+	// A close under way is left to finish: a reset would drop it and what was queued before it.
+	if (m_pImpl->pPeer != nullptr &&
+	    (m_pImpl->pPeer->state == ENET_PEER_STATE_DISCONNECT_LATER ||
+	     m_pImpl->pPeer->state == ENET_PEER_STATE_DISCONNECTING ||
+	     m_pImpl->pPeer->state == ENET_PEER_STATE_ACKNOWLEDGING_DISCONNECT ||
+	     m_pImpl->pPeer->state == ENET_PEER_STATE_ZOMBIE))
+		return;
+
 	// ENet reports no end of a connection that never was, so the next Poll does.
 	if (m_pImpl->pPeer != nullptr)
 		enet_peer_reset(m_pImpl->pPeer);

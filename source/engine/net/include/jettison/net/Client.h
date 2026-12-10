@@ -81,7 +81,7 @@ class Client
 	Traffic TotalTraffic() const;
 
 	// Closes the connection, sending what is queued first; the server sees Reason::Closed. One not yet
-	// connected is given up, its Closed event the next Poll's.
+	// connected is given up, its Closed event the next Poll's. A call while closing changes nothing.
 	void Disconnect();
 
   private:

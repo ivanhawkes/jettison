@@ -690,6 +690,26 @@ TEST_CASE("a view that fits whole but not as a delta on the acknowledged one goe
 }
 
 
+TEST_CASE("a second disconnect leaves the first's close to finish, with what was queued before it")
+{
+	Fixture fixture;
+	Client client{fixture.Config()};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+	const SessionId session = fixture.pServer->Sessions().front();
+	const auto reliable = static_cast<std::size_t>(Channel::Reliable);
+	const auto before = fixture.pServer->TotalTraffic().received[reliable].messages;
+	CHECK(client.Send(Channel::Reliable, 7, Bytes("bye")));
+	client.Disconnect();
+	client.Disconnect();
+	fixture.Until([&] { return fixture.pServer->Sessions().empty() && client.Closed(); }, {&client});
+	CHECK(fixture.pServer->TotalTraffic().received[reliable].messages == before + 1);
+	REQUIRE(fixture.serverEvents.back().type == ServerEvent::Type::Closed);
+	CHECK(fixture.serverEvents.back().session == session);
+	CHECK(fixture.serverEvents.back().reason == Reason::Closed);
+	CHECK(fixture.Last(client, ClientEvent::Type::Closed)->reason == Reason::Closed);
+}
+
+
 TEST_CASE("a hello is refused for its protocol, its version, its credential or a full server")
 {
 	ServerConfig config;

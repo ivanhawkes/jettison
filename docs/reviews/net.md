@@ -30,6 +30,8 @@ persists.
 
 ### 6. [bug] [medium] A second client disconnect cancels an orderly close
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/net/src/Client.cpp:388-403` (`Disconnect`) and
   `source/engine/net/include/jettison/net/Client.h:83-85` (queued messages go before the close).
 - **Now:** The first call starts a graceful ENet close. The next call sees a peer in
