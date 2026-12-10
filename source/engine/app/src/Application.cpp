@@ -1638,6 +1638,7 @@ void Application::RunFrameLoop()
 
 	m_clusterChecks = m_pRenderer->GetClusterChecks();
 	m_meshletChecks = m_pRenderer->GetMeshletChecks();
+	m_pRenderer->CollectPassTimings();
 	m_passTimings = m_pRenderer->GetPassTimings();
 	m_benchmarkAmbientOcclusion = m_pRenderer->GetAmbientOcclusion();
 	m_frameStats = m_pRenderer->GetFrameStats();

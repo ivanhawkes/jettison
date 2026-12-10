@@ -327,6 +327,8 @@ class Renderer : private GradeTables
 
 	void ResetPassTimings();
 
+	void CollectPassTimings();
+
 	// Each frame's light assignment copied out and compared with the CPU's (CheckClusterAssignment),
 	// once the frame's fence says it is done. The smoke test turns it on; it costs a copy of the grid
 	// and the index list a frame.

@@ -277,6 +277,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void CollectPassTimings() override
+	{
+		m_pRenderer->CollectPassTimings();
+	}
+
+
 	const ClusterCheckTotals &GetClusterChecks() const override
 	{
 		return m_pRenderer->GetClusterChecks();

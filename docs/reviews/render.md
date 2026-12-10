@@ -210,6 +210,8 @@ commands instead, with no submission or wait of its own.
 
 ### 10. [bug] [medium] GPU benchmarks count warm-up frames and miss the final timed frames
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/GpuProfiler.cpp:104` (`Collect`) and `:173`
   (`ResetMeans`), and `source/engine/app/src/Application.cpp:1884` (`AdvanceBenchmark`) and
   `:1681` (`RunFrameLoop`).

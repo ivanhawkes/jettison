@@ -125,6 +125,7 @@ jettison_add_module(render
 		tests/DeviceFixture.h
 		tests/FontFacesTests.cpp
 		tests/GeometryBudgetTests.cpp
+		tests/GpuProfilerTests.cpp
 		tests/GradeBlendTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp

@@ -74,7 +74,8 @@ class GpuProfiler
 		return m_measuredFrames;
 	}
 
-	// Starts the means again: a benchmark's warm-up is not part of what it measures.
+	// Starts the means again: a benchmark's warm-up is not part of what it measures. A frame recorded
+	// before it, read after, joins neither the means nor the count.
 	void ResetMeans();
 
   private:
@@ -87,6 +88,10 @@ class GpuProfiler
 	double m_period{1.0};
 	std::uint64_t m_validMask{~std::uint64_t{0}};
 	std::vector<bool> m_slotRecorded;
+
+	// The means a slot's last frame was recorded for: ResetMeans starts the next.
+	std::vector<std::uint64_t> m_slotMeans;
+	std::uint64_t m_means{0};
 	std::vector<PassTiming> m_timings;
 	std::vector<double> m_sums;
 	std::uint64_t m_measuredFrames{0};

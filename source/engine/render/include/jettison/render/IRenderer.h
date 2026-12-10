@@ -282,6 +282,10 @@ class IRenderer
 
 	virtual void ResetPassTimings() = 0;
 
+	// Waits for the frames in flight and adds what they measured to the timings: before a benchmark's
+	// report is taken, whose last frames would otherwise be left out.
+	virtual void CollectPassTimings() = 0;
+
 	// What the cluster check has found over the run (RendererOptions::clusterCheck).
 	virtual const ClusterCheckTotals &GetClusterChecks() const = 0;
 

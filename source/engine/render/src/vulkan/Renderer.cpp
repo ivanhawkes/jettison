@@ -4369,4 +4369,13 @@ void Renderer::ResetPassTimings()
 {
 	m_pProfiler->ResetMeans();
 }
+
+
+void Renderer::CollectPassTimings()
+{
+	// Oldest first, from the slot the next frame would take, so the last timing is the last frame's.
+	check_vk_result(m_pDeviceContext->WaitIdle());
+	for (std::uint32_t offset = 0; offset < kFramesInFlight; ++offset)
+		m_pProfiler->Collect((m_currentFrame + offset) % kFramesInFlight);
+}
 } // namespace Jettison::Render

@@ -32,6 +32,7 @@ void GpuProfiler::Init()
 	m_timings.push_back({"frame"});
 	m_sums.assign(m_timings.size(), 0.0);
 	m_slotRecorded.assign(m_framesInFlight, false);
+	m_slotMeans.assign(m_framesInFlight, 0);
 	m_measuredFrames = 0;
 
 	const VkPhysicalDevice physicalDevice = m_pDeviceContext->GetPhysicalDevice();
@@ -102,8 +103,11 @@ void GpuProfiler::Collect(std::uint32_t slot)
 	if (m_pool == VK_NULL_HANDLE || !m_slotRecorded[slot])
 		return;
 
-	// Once: a slot waited on again before it records another frame has nothing new.
+	// Once: a slot waited on again before it records another frame has nothing new. A frame recorded
+	// before the means were last reset is no part of them.
 	m_slotRecorded[slot] = false;
+	if (m_slotMeans[slot] != m_means)
+		return;
 	const auto passes = static_cast<std::uint32_t>(m_passNames.size());
 	std::vector<std::uint64_t> stamps(std::size_t{2} * passes);
 
@@ -136,6 +140,7 @@ void GpuProfiler::BeginFrame(VkCommandBuffer commandBuffer, std::uint32_t slot)
 		const auto passes = static_cast<std::uint32_t>(m_passNames.size());
 		vkCmdResetQueryPool(commandBuffer, m_pool, slot * 2 * passes, 2 * passes);
 		m_slotRecorded[slot] = true;
+		m_slotMeans[slot] = m_means;
 	}
 #ifdef TRACY_ENABLE
 	if (m_pTracyContext != nullptr)
@@ -168,6 +173,7 @@ void GpuProfiler::EndPass(VkCommandBuffer commandBuffer, std::uint32_t slot, std
 
 void GpuProfiler::ResetMeans()
 {
+	++m_means;
 	m_sums.assign(m_timings.size(), 0.0);
 	m_measuredFrames = 0;
 	for (PassTiming &timing : m_timings)
