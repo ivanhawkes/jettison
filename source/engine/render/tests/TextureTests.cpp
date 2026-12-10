@@ -435,6 +435,19 @@ TEST_CASE("Texture: a development image gets a mip chain, filtered in linear lig
 }
 
 
+TEST_CASE("Texture: an image's top level alone is the chain's first, with no chain built")
+{
+	const std::vector<std::byte> pair = Ppm(2, 1, {0, 0, 0, 255, 255, 255});
+	const TextureData top = DecodeImageTopLevel(pair, true, "pair.png");
+	const TextureData chain = DecodeImage(pair, true, "pair.png");
+	REQUIRE(top.levels.size() == 1);
+	CHECK(top.width == 2);
+	CHECK(top.height == 1);
+	CHECK(top.bytes.size() == chain.levels[0].size);
+	CHECK(std::equal(top.bytes.begin(), top.bytes.end(), chain.bytes.begin()));
+}
+
+
 TEST_CASE("Texture: the decoder is chosen by extension, and the map word sets the colour space")
 {
 	const std::vector<std::byte> image = Ppm(1, 1, {10, 20, 30});

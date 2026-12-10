@@ -69,6 +69,16 @@ TextureData DecodeKtx2(std::span<const std::byte> bytes, TranscodeTarget target,
 // mip chain. sRGB unless the caller says it holds linear data (a normal or a mask).
 TextureData DecodeImage(std::span<const std::byte> bytes, bool srgb, std::string_view name);
 
+// An image file's width and height as its header gives them, checked as DecodeImage checks them,
+// without decoding a texel: what a texture drawn at its own size is laid out by before it is decoded.
+// Throws std::runtime_error naming the file.
+std::pair<std::uint32_t, std::uint32_t> ImageSize(
+    std::span<const std::byte> bytes, std::string_view name);
+
+// DecodeImage's top level alone, for a texture drawn at its own size (the UI's images), which would
+// throw the rest of the chain away.
+TextureData DecodeImageTopLevel(std::span<const std::byte> bytes, bool srgb, std::string_view name);
+
 // By the virtual path's extension: ".ktx2" is DecodeKtx2, anything else DecodeImage, sRGB unless its
 // map word is data (Geometry::MapWord: "panels-normal.png" is linear); a name with no map word is sRGB.
 TextureData DecodeTexture(

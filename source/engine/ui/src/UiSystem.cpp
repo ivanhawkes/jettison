@@ -79,16 +79,15 @@ void Replace(Detail::DocumentSlot &slot, Rml::ElementDocument &document)
 }
 
 
-// Each image element's source set again as it is, so RmlUi asks for its texture again and lays the
-// document out: an image that arrived from the I/O worker takes its size, and its texture
-// coordinates (a rect's) are made again from it.
-void AskForImagesAgain(Rml::ElementDocument &document)
+// The slot's document read again in place, shown if it was. False, and the document as it was, for
+// one that does not load.
+bool ReadAgain(Rml::Context &context, Detail::DocumentSlot &slot)
 {
-	Rml::ElementList images;
-	document.GetElementsByTagName(images, "img");
-	for (Rml::Element *pImage : images)
-		if (pImage->HasAttribute("src"))
-			pImage->SetAttribute("src", pImage->GetAttribute<Rml::String>("src", ""));
+	Rml::ElementDocument *pDocument = LoadHidden(context, slot.path);
+	if (!pDocument)
+		return false;
+	Replace(slot, *pDocument);
+	return true;
 }
 } // namespace
 
@@ -249,8 +248,8 @@ DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath)
 		Detail::DocumentSlot &slot = m_pState->documents[index];
 		if (slot.pDocument == nullptr)
 		{
-			slot.path = virtualPath;
 			slot.pDocument = pDocument;
+			slot.path = virtualPath;
 			return {index, slot.generation};
 		}
 	}
@@ -281,8 +280,8 @@ void UiSystem::Close(DocumentHandle document)
 		return;
 	pDocument->Close();
 	Detail::DocumentSlot &slot = m_pState->documents[document.index];
-	slot.path.clear();
 	slot.pDocument = nullptr;
+	slot.path.clear();
 	slot.generation = Core::NextGeneration(slot.generation);
 }
 
@@ -392,20 +391,10 @@ void UiSystem::Update(double presentationSeconds)
 {
 	m_pState->system.SetTime(presentationSeconds);
 
-	// RmlUi keeps the texture and size it was given for a path until it is released.
-	const std::vector<std::string> arrived = m_pState->render.TakeArrived();
-	for (const std::string &source : arrived)
-		Rml::ReleaseTexture(source, &m_pState->render);
-	if (!arrived.empty())
-		for (const Detail::DocumentSlot &slot : m_pState->documents)
-			if (slot.pDocument != nullptr)
-				AskForImagesAgain(*slot.pDocument);
+	m_pState->render.TakeArrived();
 	m_pState->pContext->Update();
-	m_pState->render.DropUnclaimed();
 	m_pState->overlay.Clear();
-	m_pState->render.SetDrawing(true);
 	m_pState->pContext->Render();
-	m_pState->render.SetDrawing(false);
 }
 
 

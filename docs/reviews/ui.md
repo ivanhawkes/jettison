@@ -32,6 +32,8 @@ Image loading and language changes also have cases where the screen keeps the wr
 
 ### 2. [bug] [medium] Sharing a pending image atlas leaves sprites and decorators sampling the wrong texels
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ui/src/RmlInterfaces.cpp:415` (`LoadTexture`) and
   `source/engine/ui/src/UiSystem.cpp:127` and `:453` (`AskForImagesAgain`, `Update`).
 - **Now:** If an `img` requests an atlas during layout, RmlUi caches a placeholder with zero
@@ -96,6 +98,8 @@ Image loading and language changes also have cases where the screen keeps the wr
 - **Effort:** Medium. Table storage and selection, plus a format and a plural fallback case.
 
 ### 5. [speed] [medium] UI image decode builds a mip chain and throws it away
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/ui/src/RmlInterfaces.cpp:87` (`DecodeForOverlay`),
   `source/engine/render/src/Texture.cpp:489` (`DecodeImage`) and

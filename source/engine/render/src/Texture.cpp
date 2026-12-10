@@ -438,7 +438,8 @@ std::uint32_t WantedTextureLevel(
 }
 
 
-TextureData DecodeImage(std::span<const std::byte> bytes, bool srgb, std::string_view name)
+std::pair<std::uint32_t, std::uint32_t> ImageSize(
+    std::span<const std::byte> bytes, std::string_view name)
 {
 	ProbeSize(bytes, name);
 	int width = 0;
@@ -453,6 +454,16 @@ TextureData DecodeImage(std::span<const std::byte> bytes, bool srgb, std::string
 	CheckDimensions(
 	    static_cast<std::uint64_t>(width), static_cast<std::uint64_t>(height), name,
 	    kMaxImageDimension);
+	return {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
+}
+
+
+TextureData DecodeImageTopLevel(std::span<const std::byte> bytes, bool srgb, std::string_view name)
+{
+	(void)ImageSize(bytes, name);
+	int width = 0;
+	int height = 0;
+	int channels = 0;
 	stbi_uc *pPixels = stbi_load_from_memory(
 	    reinterpret_cast<const stbi_uc *>(bytes.data()), static_cast<int>(bytes.size()), &width,
 	    &height, &channels, STBI_rgb_alpha);
@@ -468,6 +479,13 @@ TextureData DecodeImage(std::span<const std::byte> bytes, bool srgb, std::string
 	const auto *pBytes = reinterpret_cast<const std::byte *>(pPixels);
 	texture.bytes.assign(pBytes, pBytes + size);
 	texture.levels.push_back({texture.width, texture.height, 0, size});
+	return texture;
+}
+
+
+TextureData DecodeImage(std::span<const std::byte> bytes, bool srgb, std::string_view name)
+{
+	TextureData texture = DecodeImageTopLevel(bytes, srgb, name);
 	BuildMipChain(texture);
 	return texture;
 }

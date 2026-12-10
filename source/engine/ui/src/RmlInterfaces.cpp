@@ -59,9 +59,10 @@ constexpr std::string_view kDataAttributePrefix = "data-";
 // RmlUi draws no character below the space, so none of them needs a face.
 constexpr char32_t kFirstDrawnCharacter = U' ';
 
-// What RmlUi is given for an image still decoding, or one that failed: not 0, which RmlUi takes as a
-// failure for good and logs a second time, and never an overlay's identifier, which counts up from 1.
-constexpr Rml::TextureHandle kPendingTexture = std::numeric_limits<Rml::TextureHandle>::max();
+// What RmlUi is given for an image that failed, which draws nothing: not 0, which RmlUi takes as a
+// failure for good and logs a second time, and never a texture of the interface's, which count up
+// from 1.
+constexpr Rml::TextureHandle kFailedTexture = std::numeric_limits<Rml::TextureHandle>::max();
 
 
 // The stylesheet as the mounts layer it (Vfs::FileSystem::ReadPatched): the topmost whole file,
@@ -87,12 +88,8 @@ std::optional<std::vector<std::byte>> ReadStylesheet(
 // std::runtime_error naming the file for one stb_image cannot read.
 Render::OverlayTexture DecodeForOverlay(std::span<const std::byte> bytes, std::string_view source)
 {
-	const Render::TextureData decoded = Render::DecodeImage(bytes, true, source);
-	const Render::TextureLevel &top = decoded.levels.front();
-	Render::OverlayTexture texture{top.width, top.height, {}};
-	texture.texels.assign(
-	    decoded.bytes.begin() + static_cast<std::ptrdiff_t>(top.offset),
-	    decoded.bytes.begin() + static_cast<std::ptrdiff_t>(top.offset + top.size));
+	Render::TextureData decoded = Render::DecodeImageTopLevel(bytes, true, source);
+	Render::OverlayTexture texture{decoded.width, decoded.height, std::move(decoded.bytes)};
 	for (std::size_t texel = 0; texel + 3 < texture.texels.size(); texel += 4)
 	{
 		const auto alpha = static_cast<unsigned>(texture.texels[texel + 3]);
@@ -397,11 +394,18 @@ void RenderInterface::RenderGeometry(
     Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture)
 {
 	const auto found = m_geometry.find(geometry);
-	if (found == m_geometry.end() || texture == kPendingTexture)
+	if (found == m_geometry.end())
 		return;
+	Render::OverlayTextureId drawn = Render::kNoOverlayTexture;
+	if (texture != 0)
+	{
+		const auto named = m_textures.find(texture);
+		if (named == m_textures.end() || named->second == Render::kNoOverlayTexture)
+			return;
+		drawn = named->second;
+	}
 	m_overlay.Draw(
-	    found->second.vertices, found->second.indices, {translation.x, translation.y},
-	    static_cast<Render::OverlayTextureId>(texture));
+	    found->second.vertices, found->second.indices, {translation.x, translation.y}, drawn);
 }
 
 
@@ -424,9 +428,8 @@ void RegisterImageLoader(Resource::ResourceManager &resources)
 
 RenderInterface::~RenderInterface()
 {
-	for (const auto &[source, image] : m_images)
-		if (!image.failed)
-			m_pResources->Release(image.handle);
+	for (const auto &[texture, image] : m_images)
+		m_pResources->Release(image.handle);
 }
 
 
@@ -436,76 +439,57 @@ Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const
 	{
 		if (!Vfs::FileSystem::IsValidPath(source))
 			throw std::runtime_error("it is not a path in the asset tree");
-
-		// RmlUi asks again once TakeArrived has named it: the texture is the overlay's from here on.
-		if (const auto found = m_images.find(source); found != m_images.end())
-		{
-			const ImageLoad image = found->second;
-			if (image.failed || m_pResources->StatusOf(image.handle) != Resource::Status::Ready)
-				return kPendingTexture;
-			const Rml::TextureHandle texture =
-			    Add(dimensions, m_pResources->TryGet(image.handle)->texture);
-			m_pResources->Release(image.handle);
-			m_images.erase(found);
-			return texture;
-		}
-		if (m_pResources && !m_drawing)
-		{
-			m_images.emplace(source, ImageLoad{m_pResources->Load<DecodedImage>(source)});
-			return kPendingTexture;
-		}
 		const auto bytes = m_files.Read(source);
 		if (!bytes)
 			throw std::runtime_error("there is no such file");
-		return Add(dimensions, DecodeForOverlay(*bytes, source));
+		if (!m_pResources)
+		{
+			Render::OverlayTexture texture = DecodeForOverlay(*bytes, source);
+			dimensions = {static_cast<int>(texture.width), static_cast<int>(texture.height)};
+			return Add(std::move(texture));
+		}
+
+		// The worker reads the file again: the header read here is little beside the decode the
+		// frame is spared.
+		const auto [width, height] = Render::ImageSize(*bytes, source);
+		dimensions = {static_cast<int>(width), static_cast<int>(height)};
+		const Rml::TextureHandle texture = m_nextTexture++;
+		m_textures.emplace(texture, Render::kNoOverlayTexture);
+		m_images.emplace(texture, ImageLoad{m_pResources->Load<DecodedImage>(source), source});
+		return texture;
 	}
 	catch (const std::exception &error)
 	{
 		Rml::Log::Message(
 		    Rml::Log::LT_WARNING, "Image '%s' not loaded: %s", source.c_str(), error.what());
-		return kPendingTexture;
+		return kFailedTexture;
 	}
 }
 
 
-Rml::TextureHandle RenderInterface::Add(Rml::Vector2i &dimensions, Render::OverlayTexture texture)
+Rml::TextureHandle RenderInterface::Add(Render::OverlayTexture texture)
 {
-	dimensions = {static_cast<int>(texture.width), static_cast<int>(texture.height)};
-	return static_cast<Rml::TextureHandle>(m_overlay.AddTexture(std::move(texture)));
+	const Rml::TextureHandle handle = m_nextTexture++;
+	m_textures.emplace(handle, m_overlay.AddTexture(std::move(texture)));
+	return handle;
 }
 
 
-std::vector<std::string> RenderInterface::TakeArrived()
-{
-	std::vector<std::string> arrived;
-	for (auto &[source, image] : m_images)
-	{
-		if (image.failed)
-			continue;
-		const Resource::Status status = m_pResources->StatusOf(image.handle);
-		if (status == Resource::Status::Ready)
-			arrived.push_back(source);
-		else if (status == Resource::Status::Failed)
-		{
-			Rml::Log::Message(
-			    Rml::Log::LT_WARNING, "Image '%s' not loaded: %s", source.c_str(),
-			    std::string{m_pResources->ErrorOf(image.handle)}.c_str());
-			m_pResources->Release(image.handle);
-			image.failed = true;
-		}
-	}
-	return arrived;
-}
-
-
-void RenderInterface::DropUnclaimed()
+void RenderInterface::TakeArrived()
 {
 	std::erase_if(
 	    m_images,
 	    [this](const auto &entry)
 	    {
-		    const ImageLoad &image = entry.second;
-		    if (image.failed || m_pResources->StatusOf(image.handle) != Resource::Status::Ready)
+		    const auto &[texture, image] = entry;
+		    const Resource::Status status = m_pResources->StatusOf(image.handle);
+		    if (status == Resource::Status::Ready)
+			    m_textures[texture] = m_overlay.AddTexture(m_pResources->TryGet(image.handle)->texture);
+		    else if (status == Resource::Status::Failed)
+			    Rml::Log::Message(
+			        Rml::Log::LT_WARNING, "Image '%s' not loaded: %s", image.source.c_str(),
+			        std::string{m_pResources->ErrorOf(image.handle)}.c_str());
+		    else
 			    return false;
 		    m_pResources->Release(image.handle);
 		    return true;
@@ -520,13 +504,22 @@ Rml::TextureHandle RenderInterface::GenerateTexture(
 	    static_cast<std::uint32_t>(dimensions.x), static_cast<std::uint32_t>(dimensions.y),
 	    std::vector<std::byte>(source.size())};
 	std::memcpy(texture.texels.data(), source.data(), source.size());
-	return static_cast<Rml::TextureHandle>(m_overlay.AddTexture(std::move(texture)));
+	return Add(std::move(texture));
 }
 
 
 void RenderInterface::ReleaseTexture(Rml::TextureHandle texture)
 {
-	m_overlay.RemoveTexture(static_cast<Render::OverlayTextureId>(texture));
+	if (const auto found = m_textures.find(texture); found != m_textures.end())
+	{
+		m_overlay.RemoveTexture(found->second);
+		m_textures.erase(found);
+	}
+	if (const auto found = m_images.find(texture); found != m_images.end())
+	{
+		m_pResources->Release(found->second.handle);
+		m_images.erase(found);
+	}
 }
 
 

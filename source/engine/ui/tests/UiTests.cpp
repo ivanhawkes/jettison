@@ -758,12 +758,12 @@ TEST_CASE("Ui: a document's image is decoded on the I/O worker, and drawn once i
 	ui.Show(document);
 	ui.Update(0.0);
 
-	// Until the manager has them the images draw nothing. A decorator's is decoded as its element is
-	// first drawn, since RmlUi keeps the size it reads then.
-	CHECK(resources.Loading() == 2);
+	// Until the manager has them the images draw nothing, and each is laid out at its size from the
+	// first, read from its header.
+	CHECK(resources.Loading() == 3);
 	CHECK(DrawnWidth(ui.Overlay(), 4) == 0.0f);
 	CHECK(DrawnWidth(ui.Overlay(), 3) == 0.0f);
-	CHECK(DrawnWidth(ui.Overlay(), 5) == doctest::Approx(40.0f));
+	CHECK(DrawnWidth(ui.Overlay(), 5) == 0.0f);
 	ui.Update(0.1);
 	CHECK(DrawnWidth(ui.Overlay(), 4) == 0.0f);
 
@@ -772,8 +772,6 @@ TEST_CASE("Ui: a document's image is decoded on the I/O worker, and drawn once i
 	CHECK(resources.Loading() == 0);
 	ui.Update(0.2);
 	CHECK(DrawnWidth(ui.Overlay(), 4) == doctest::Approx(64.0f));
-
-	// Laid out again: with no size of its own, it has the image's.
 	CHECK(DrawnWidth(ui.Overlay(), 3) == doctest::Approx(3.0f));
 	CHECK(DrawnWidth(ui.Overlay(), 5) == doctest::Approx(40.0f));
 
@@ -801,7 +799,7 @@ TEST_CASE("Ui: an image still decoding when its document is read again is drawn 
 	const Ui::DocumentHandle document = ui.LoadDocument("ui/gallery.rml");
 	ui.Show(document);
 	ui.Update(0.0);
-	CHECK(resources.Loading() == 2);
+	CHECK(resources.Loading() == 3);
 
 	scratch.Put("base/ui/gallery.rml", std::string{kGalleryDocument} + "\n");
 	CHECK(ui.ReloadChanged() == 1);
@@ -812,6 +810,52 @@ TEST_CASE("Ui: an image still decoding when its document is read again is drawn 
 	CHECK(ui.IsShown(document));
 	CHECK(DrawnWidth(ui.Overlay(), 4) == doctest::Approx(64.0f));
 	CHECK(DrawnWidth(ui.Overlay(), 3) == doctest::Approx(3.0f));
+	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE("Ui: an image, a sprite and a decorator sharing an atlas each draw their own texels of it")
+{
+	Scratch scratch;
+	scratch.Put("base/ui/atlas.ppm", Ppm(8, 8));
+	scratch.Put(
+	    "base/ui/atlas.rml",
+	    "<rml><head><style>@spritesheet sheet { src: atlas.ppm; tile: 2px 0px 3px 8px; }"
+	    " img { display: block; } #framed { display: block; width: 30px; height: 80px;"
+	    " decorator: image(tile); }</style></head><body><img id=\"plain\" src=\"atlas.ppm\"/>"
+	    "<img id=\"sprite\" sprite=\"tile\"/><div id=\"framed\"/></body></rml>");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{scratch.Files(), worker, {.hotReload = false}};
+	Ui::UiSystem ui{scratch.Files(), 640, 480, &resources};
+	ui.Show(ui.LoadDocument("ui/atlas.rml"));
+	ui.Update(0.0);
+	CHECK(resources.Loading() == 1);
+	worker.WaitIdle();
+	resources.Update();
+	ui.Update(0.1);
+
+	// The furthest across each draw of the atlas reaches in it: all of it, then the tile's columns 2
+	// to 4, twice.
+	std::vector<float> reaches;
+	for (const Render::OverlayDraw &draw : ui.Overlay().Draws())
+	{
+		const Render::OverlayTexture *pTexture = ui.Overlay().FindTexture(draw.texture);
+		if (pTexture == nullptr || pTexture->width != 8)
+			continue;
+		float reach = 0.0f;
+		for (std::uint32_t index = 0; index < draw.indexCount; ++index)
+			reach = std::max(
+			    reach, ui.Overlay()
+			               .Vertices()
+			                   [static_cast<std::size_t>(draw.vertexOffset) +
+			                    ui.Overlay().Indices()[draw.firstIndex + index]]
+			               .uv.x);
+		reaches.push_back(reach);
+	}
+	REQUIRE(reaches.size() == 3);
+	CHECK(reaches[0] == doctest::Approx(1.0f));
+	CHECK(reaches[1] == doctest::Approx(0.625f));
+	CHECK(reaches[2] == doctest::Approx(0.625f));
 	CHECK(ui.Problems() == 0);
 }
 

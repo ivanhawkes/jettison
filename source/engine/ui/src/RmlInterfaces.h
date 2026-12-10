@@ -204,8 +204,9 @@ class RenderInterface final : public Rml::RenderInterface
 	void ReleaseGeometry(Rml::CompiledGeometryHandle geometry) override;
 
 	// An image file by its path, PNG, JPEG or anything else stb_image reads. With a resource manager it
-	// is read and decoded on the I/O worker, and until it is there RmlUi is given a texture that
-	// draws nothing, of no size; one that fails is logged once and stays so.
+	// is decoded on the I/O worker: RmlUi is given its size, read from its header here, so an image,
+	// a sprite and a decorator sharing it are laid out once, and a texture that draws nothing until
+	// the texels arrive. One that fails is logged once and draws nothing.
 	Rml::TextureHandle LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source) override;
 
 	Rml::TextureHandle GenerateTexture(
@@ -230,21 +231,9 @@ class RenderInterface final : public Rml::RenderInterface
 		return m_geometry.size();
 	}
 
-	// The images the worker has decoded since RmlUi asked for them, by path, which RmlUi is to ask
-	// for again. One that failed is logged here, once, and stays blank.
-	std::vector<std::string> TakeArrived();
-
-	// After the documents are laid out: lets go of the images that arrived and that no element asked
-	// for again (its source changed while it decoded, say), so none is held for the run. One asked
-	// for later is read again.
-	void DropUnclaimed();
-
-	// Whether RmlUi is drawing: an image first asked for then is decoded on the spot, since a
-	// decorator reads its image's size once, as its element is first drawn, and keeps it.
-	void SetDrawing(bool drawing)
-	{
-		m_drawing = drawing;
-	}
+	// The images the worker has decoded since the last call, each now drawn under the texture RmlUi
+	// has for it. One that failed is logged here, once, and stays blank.
+	void TakeArrived();
 
   private:
 	struct Geometry
@@ -256,18 +245,23 @@ class RenderInterface final : public Rml::RenderInterface
 	struct ImageLoad
 	{
 		Resource::ResourceHandle<DecodedImage> handle;
-		bool failed{false};
+		std::string source;
 	};
 
 	void ApplyScissor();
 
-	Rml::TextureHandle Add(Rml::Vector2i &dimensions, Render::OverlayTexture texture);
+	Rml::TextureHandle Add(Render::OverlayTexture texture);
 
 	Render::Overlay &m_overlay;
 	const Vfs::FileSystem &m_files;
 	Resource::ResourceManager *m_pResources;
-	std::map<std::string, ImageLoad, std::less<>> m_images;
-	bool m_drawing{false};
+
+	// What each texture RmlUi holds draws: an overlay texture, or none yet for an image still decoding.
+	std::unordered_map<Rml::TextureHandle, Render::OverlayTextureId> m_textures;
+	Rml::TextureHandle m_nextTexture{1};
+
+	// The images the worker is decoding, by the texture RmlUi has for each.
+	std::map<Rml::TextureHandle, ImageLoad> m_images;
 	std::unordered_map<Rml::CompiledGeometryHandle, Geometry> m_geometry;
 	Rml::CompiledGeometryHandle m_nextGeometry{1};
 	bool m_scissorEnabled{false};
