@@ -138,6 +138,11 @@ struct Behaviour
 	std::vector<NodeState> nodes;
 	Status last{Status::Running};
 
+	// The fingerprint of the tree the nodes are a state of: a hash of its flattened nodes (each one's
+	// kind, task, arguments, count, wait and children) and its interval, so a state saved of a tree
+	// since changed, even to as many nodes, is not one for it.
+	std::uint64_t fingerprint{0};
+
 	bool operator==(const Behaviour &) const = default;
 };
 
@@ -322,11 +327,13 @@ class Behaviours
 		std::uint32_t end{0};
 	};
 
-	// A tree's nodes in depth-first order, and the steps from one of its ticks to the next.
+	// A tree's nodes in depth-first order, the steps from one of its ticks to the next, and its
+	// fingerprint (Behaviour::fingerprint).
 	struct Tree
 	{
 		std::vector<Node> nodes;
 		std::uint64_t every{1};
+		std::uint64_t fingerprint{0};
 	};
 
 	Behaviours() = default;
@@ -334,6 +341,9 @@ class Behaviours
 	void Step(Sim::SimWorld &world);
 
 	void Assign(Sim::SimWorld &world, const AssignBehaviour &command);
+
+	// Whether the entity's state is one of the tree: as many nodes, of a tree of its fingerprint.
+	static bool Fits(const Behaviour &behaviour, const Tree &tree);
 
 	// The first step from this one that the tree is due in for the entity.
 	static std::uint64_t DueFrom(std::uint64_t step, entt::entity entity, const Tree &tree);

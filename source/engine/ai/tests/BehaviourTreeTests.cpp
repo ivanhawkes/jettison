@@ -987,3 +987,28 @@ TEST_CASE(
 	CHECK_FALSE(trees.world.Registry().all_of<Tally>(second));
 	CHECK_FALSE(trees.world.Registry().all_of<Tally>(third));
 }
+
+
+TEST_CASE("Behaviour trees: a save's state of a tree since changed, to as many nodes, starts it afresh")
+{
+	Trees original;
+	original.behaviours.DefineTree("watch", {TaskNode("hold", {"w"})});
+	(void)original.Follow("watch");
+	original.world.Step();
+	original.world.Step();
+	const std::vector<std::byte> save = original.world.Save();
+
+	// The same name and one node, a different task: it starts, and is not handed the old one's memory.
+	Trees loaded;
+	loaded.behaviours.DefineTree("watch", {TaskNode("run", {"r", "3"})});
+	loaded.world.Load(save);
+	loaded.world.Step();
+	CHECK(loaded.trace == std::vector<std::string>{"r^"});
+
+	// The tree it was saved with carries on from where it was.
+	Trees same;
+	same.behaviours.DefineTree("watch", {TaskNode("hold", {"w"})});
+	same.world.Load(save);
+	same.world.Step();
+	CHECK(same.trace == std::vector<std::string>{"w."});
+}

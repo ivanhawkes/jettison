@@ -300,7 +300,10 @@ with no wake is ticked every step its tree is.
 **Saved state.** Where an entity is in its tree is one `Ai::NodeState` a node, in depth-first order:
 a running flag and a memory (a composite's running child, a repeat's runs, a wait's end step, a
 task's own). It is saved with the world, so a loaded world carries on from the same nodes; a saved
-state that no longer fits a changed tree starts it from the top. Tasks and trees are the game's
+state that no longer fits a changed tree starts it from the top. The state carries its tree's
+fingerprint (`Ai::Behaviour::fingerprint`), a hash of the flattened nodes (each one's kind, task,
+arguments, count, wait and children) and the interval, so a tree changed to as many nodes, a task
+swapped for another, is changed too; its blackboard is kept. Tasks and trees are the game's
 start-up, as physics' shapes are, not state: a world loaded from a save must be given the same ones.
 
 ### The helm

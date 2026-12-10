@@ -3,6 +3,7 @@
 #include <jettison/ai/Types.h>
 
 #include <jettison/core/Assert.h>
+#include <jettison/core/Hash.h>
 #include <jettison/core/Log.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/serialise/Archive.h>
@@ -246,6 +247,7 @@ void Behaviours::DefineTree(std::string name, const BehaviourDefinition &tree)
 		    name, "root",
 		    std::format("an interval of {} s, more steps than a run counts", tree.interval));
 	flat.every = std::max<std::uint64_t>(1, *every);
+	flat.fingerprint = Core::HashCombine(Core::kFnvOffset, flat.every);
 	Flatten(tree.root, flat, name, "root");
 	m_trees.emplace(name, std::move(flat));
 	m_definitions.emplace(std::move(name), tree);
@@ -302,6 +304,17 @@ void Behaviours::Flatten(
 			    name, path, std::format("a wait of {} s, more steps than a run counts", node.seconds));
 		flat.steps = *steps;
 	}
+
+	// What a state of the node means: a node that was something else, or held something else, in its
+	// place is not the one a saved state was of.
+	std::uint64_t &fingerprint = tree.fingerprint;
+	for (const std::uint64_t part :
+	     {std::uint64_t{static_cast<std::uint8_t>(node.kind)}, Core::Fnv1a64(node.task),
+	      std::uint64_t{node.arguments.size()}, std::uint64_t{node.count}, flat.steps,
+	      std::uint64_t{node.children.size()}})
+		fingerprint = Core::HashCombine(fingerprint, part);
+	for (const std::string &argument : node.arguments)
+		fingerprint = Core::HashCombine(fingerprint, Core::Fnv1a64(argument));
 	nodes.push_back(std::move(flat));
 	for (std::size_t child = 0; child < node.children.size(); ++child)
 	{
@@ -331,8 +344,9 @@ Status Behaviours::Tick(Sim::SimWorld &world, entt::entity entity)
 	const Tree &tree = found->second;
 
 	// Its own copy while it is ticked: a task may add or take components, the Behaviour among them.
+	const bool fits = Fits(*behaviour, tree);
 	std::vector<NodeState> states = std::move(behaviour->nodes);
-	if (states.size() != tree.nodes.size())
+	if (!fits)
 		states.assign(tree.nodes.size(), NodeState{});
 	m_ticking.push_back({entity, false});
 	const Status status = TickNode(world, entity, tree, states, 0);
@@ -350,6 +364,7 @@ Status Behaviours::Tick(Sim::SimWorld &world, entt::entity entity)
 	{
 		after->nodes = std::move(states);
 		after->last = status;
+		after->fingerprint = tree.fingerprint;
 	}
 	return status;
 }
@@ -388,10 +403,11 @@ void Behaviours::Stop(Sim::SimWorld &world, entt::entity entity)
 		return;
 
 	// Its own copy while its tasks are halted, as in Tick.
+	const auto found = m_trees.find(behaviour->tree);
+	const bool fits = found != m_trees.end() && Fits(*behaviour, found->second);
 	std::vector<NodeState> states = std::move(behaviour->nodes);
 	behaviour->nodes.clear();
-	const auto found = m_trees.find(behaviour->tree);
-	if (found != m_trees.end() && states.size() == found->second.nodes.size())
+	if (fits)
 		Halt(world, entity, found->second, states, 0);
 }
 
@@ -479,6 +495,12 @@ void Behaviours::Step(Sim::SimWorld &world)
 }
 
 
+bool Behaviours::Fits(const Behaviour &behaviour, const Tree &tree)
+{
+	return behaviour.nodes.size() == tree.nodes.size() && behaviour.fingerprint == tree.fingerprint;
+}
+
+
 std::uint64_t Behaviours::QuietFrom(const Sim::SimWorld &world) const
 {
 	const entt::registry &registry = world.Registry();
@@ -493,10 +515,9 @@ std::uint64_t Behaviours::QuietFrom(const Sim::SimWorld &world) const
 		if (found == m_trees.end())
 			continue;
 		const Tree &tree = found->second;
-		const std::uint64_t wake =
-		    behaviour.nodes.size() != tree.nodes.size() || behaviour.last != Status::Running
-		        ? now
-		        : WakeOf(world, entity, tree, behaviour.nodes, 0);
+		const std::uint64_t wake = !Fits(behaviour, tree) || behaviour.last != Status::Running
+		                               ? now
+		                               : WakeOf(world, entity, tree, behaviour.nodes, 0);
 		next = std::min(next, DueFrom(std::max(wake, now), entity, tree));
 		if (next <= now)
 			return now;

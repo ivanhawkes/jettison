@@ -92,7 +92,8 @@ void RegisterTypes()
 		RegisterType<Behaviour>("Ai.Behaviour")
 		    .Field<&Behaviour::tree>("tree", Attribute::Saved)
 		    .Field<&Behaviour::nodes>("nodes", Attribute::Saved)
-		    .Field<&Behaviour::last>("last", Attribute::Saved);
+		    .Field<&Behaviour::last>("last", Attribute::Saved)
+		    .Field<&Behaviour::fingerprint>("fingerprint", Attribute::Saved);
 		RegisterType<Blackboard>("Ai.Blackboard")
 		    .Field<&Blackboard::integers>("integers", Attribute::Saved)
 		    .Field<&Blackboard::entities>("entities", Attribute::Saved);

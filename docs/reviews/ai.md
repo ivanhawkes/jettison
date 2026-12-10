@@ -72,6 +72,8 @@ see fast traffic while flying a slow destination.
 
 ### 4. [bug] [medium] A same-size tree edit resumes the replacement task with the old task's memory
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ai/src/BehaviourTree.cpp:352-359` and `:517-522`, `Tick` and `QuietFrom`.
   `source/engine/ai/src/Ai.cpp:89-95`, the saved behaviour state.
 - **Now:** The tree's name and the number of saved nodes are enough to reuse its memory. A mod
