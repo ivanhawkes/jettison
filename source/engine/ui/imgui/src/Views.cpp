@@ -110,27 +110,16 @@ int OnInput(ImGuiInputTextCallbackData *data)
 		case ImGuiInputTextFlags_CallbackCompletion:
 		{
 			const std::string line{data->Buf, static_cast<std::size_t>(data->BufTextLen)};
-			const std::string completed = context.console.CompleteLine(line);
-			if (completed != line)
+			if (const std::string completed = context.console.Tab(line); completed != line)
 				Replace(data, completed);
-			else if (const std::vector<std::string> candidates = context.console.Complete(line);
-			         candidates.size() > 1)
-			{
-				context.console.Print(Core::Join(candidates, "  "));
-			}
 			return 0;
 		}
 		case ImGuiInputTextFlags_CallbackHistory:
 		{
-			const auto &history = context.console.History();
-			const int count = static_cast<int>(history.size());
-			int &index = context.state.historyIndex;
-			if (data->EventKey == ImGuiKey_UpArrow)
-				index = std::min(index + 1, count - 1);
-			else if (data->EventKey == ImGuiKey_DownArrow)
-				index = std::max(index - 1, -1);
-			Replace(
-			    data, index < 0 ? std::string{} : history[static_cast<std::size_t>(count - 1 - index)]);
+			const int step = data->EventKey == ImGuiKey_UpArrow     ? 1
+			                 : data->EventKey == ImGuiKey_DownArrow ? -1
+			                                                        : 0;
+			Replace(data, context.console.Recall(context.state.historyIndex, step));
 			return 0;
 		}
 		default: return 0;

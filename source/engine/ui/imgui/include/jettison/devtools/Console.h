@@ -105,6 +105,14 @@ class Console
 	// it if only one candidate is left. Arguments are not completed.
 	std::string CompleteLine(std::string_view line) const;
 
+	// The Tab key on the line being typed: the line completed (CompleteLine), or where that adds
+	// nothing, the line as it was, with the candidates printed when there is more than one.
+	std::string Tab(std::string_view line);
+
+	// The arrow keys over the history: the index moved by the step (1 an older line, -1 a newer), kept
+	// from -1, the line being typed, which reads empty, to the oldest line; and the line it names.
+	std::string Recall(int &historyIndex, int step) const;
+
 	// A variable's value as text, or nothing for a name that is not a variable.
 	std::optional<std::string> Value(std::string_view variable) const;
 

@@ -47,18 +47,62 @@ struct JoystickState
 };
 } // namespace
 
-// The input module names inputs by GLFW's numbers without including GLFW; these hold it to them.
+// The input module names inputs by GLFW's numbers without including GLFW; these hold it to them, every
+// key Input::Keys names, and the rules the letters, digits, F-keys and keypad digits are made by.
 static_assert(Input::Keys::Space.code == GLFW_KEY_SPACE);
+static_assert(Input::Keys::Apostrophe.code == GLFW_KEY_APOSTROPHE);
+static_assert(Input::Keys::Comma.code == GLFW_KEY_COMMA);
+static_assert(Input::Keys::Minus.code == GLFW_KEY_MINUS);
+static_assert(Input::Keys::Period.code == GLFW_KEY_PERIOD);
+static_assert(Input::Keys::Slash.code == GLFW_KEY_SLASH);
+static_assert(Input::Keys::Semicolon.code == GLFW_KEY_SEMICOLON);
+static_assert(Input::Keys::Equal.code == GLFW_KEY_EQUAL);
+static_assert(Input::Keys::LeftBracket.code == GLFW_KEY_LEFT_BRACKET);
+static_assert(Input::Keys::Backslash.code == GLFW_KEY_BACKSLASH);
+static_assert(Input::Keys::RightBracket.code == GLFW_KEY_RIGHT_BRACKET);
+static_assert(Input::Keys::GraveAccent.code == GLFW_KEY_GRAVE_ACCENT);
 static_assert(Input::Keys::Escape.code == GLFW_KEY_ESCAPE);
 static_assert(Input::Keys::Enter.code == GLFW_KEY_ENTER);
 static_assert(Input::Keys::Tab.code == GLFW_KEY_TAB);
-static_assert(Input::Keys::Up.code == GLFW_KEY_UP && Input::Keys::Down.code == GLFW_KEY_DOWN);
-static_assert(Input::Keys::Left.code == GLFW_KEY_LEFT && Input::Keys::Right.code == GLFW_KEY_RIGHT);
-static_assert(Input::Keys::GraveAccent.code == GLFW_KEY_GRAVE_ACCENT);
-static_assert(Input::Keys::F1.code == GLFW_KEY_F1);
-static_assert(Input::Keys::F2.code == GLFW_KEY_F2);
-static_assert(Input::Keys::F5.code == GLFW_KEY_F5 && Input::Keys::F9.code == GLFW_KEY_F9);
-static_assert(GLFW_KEY_F25 == GLFW_KEY_F1 + 24 && GLFW_KEY_KP_0 == 320 && GLFW_KEY_MENU == 348);
+static_assert(Input::Keys::Backspace.code == GLFW_KEY_BACKSPACE);
+static_assert(Input::Keys::Insert.code == GLFW_KEY_INSERT);
+static_assert(Input::Keys::Delete.code == GLFW_KEY_DELETE);
+static_assert(Input::Keys::Right.code == GLFW_KEY_RIGHT);
+static_assert(Input::Keys::Left.code == GLFW_KEY_LEFT);
+static_assert(Input::Keys::Down.code == GLFW_KEY_DOWN);
+static_assert(Input::Keys::Up.code == GLFW_KEY_UP);
+static_assert(Input::Keys::PageUp.code == GLFW_KEY_PAGE_UP);
+static_assert(Input::Keys::PageDown.code == GLFW_KEY_PAGE_DOWN);
+static_assert(Input::Keys::Home.code == GLFW_KEY_HOME);
+static_assert(Input::Keys::End.code == GLFW_KEY_END);
+static_assert(Input::Keys::CapsLock.code == GLFW_KEY_CAPS_LOCK);
+static_assert(Input::Keys::ScrollLock.code == GLFW_KEY_SCROLL_LOCK);
+static_assert(Input::Keys::NumLock.code == GLFW_KEY_NUM_LOCK);
+static_assert(Input::Keys::PrintScreen.code == GLFW_KEY_PRINT_SCREEN);
+static_assert(Input::Keys::Pause.code == GLFW_KEY_PAUSE);
+static_assert(Input::Keys::KeypadDecimal.code == GLFW_KEY_KP_DECIMAL);
+static_assert(Input::Keys::KeypadDivide.code == GLFW_KEY_KP_DIVIDE);
+static_assert(Input::Keys::KeypadMultiply.code == GLFW_KEY_KP_MULTIPLY);
+static_assert(Input::Keys::KeypadSubtract.code == GLFW_KEY_KP_SUBTRACT);
+static_assert(Input::Keys::KeypadAdd.code == GLFW_KEY_KP_ADD);
+static_assert(Input::Keys::KeypadEnter.code == GLFW_KEY_KP_ENTER);
+static_assert(Input::Keys::KeypadEqual.code == GLFW_KEY_KP_EQUAL);
+static_assert(Input::Keys::LeftShift.code == GLFW_KEY_LEFT_SHIFT);
+static_assert(Input::Keys::LeftControl.code == GLFW_KEY_LEFT_CONTROL);
+static_assert(Input::Keys::LeftAlt.code == GLFW_KEY_LEFT_ALT);
+static_assert(Input::Keys::LeftSuper.code == GLFW_KEY_LEFT_SUPER);
+static_assert(Input::Keys::RightShift.code == GLFW_KEY_RIGHT_SHIFT);
+static_assert(Input::Keys::RightControl.code == GLFW_KEY_RIGHT_CONTROL);
+static_assert(Input::Keys::RightAlt.code == GLFW_KEY_RIGHT_ALT);
+static_assert(Input::Keys::RightSuper.code == GLFW_KEY_RIGHT_SUPER);
+static_assert(Input::Keys::Menu.code == GLFW_KEY_MENU);
+static_assert(Input::Keys::F1.code == GLFW_KEY_F1 && Input::Keys::F2.code == GLFW_KEY_F2);
+static_assert(Input::Keys::F3.code == GLFW_KEY_F3 && Input::Keys::F4.code == GLFW_KEY_F4);
+static_assert(Input::Keys::F5.code == GLFW_KEY_F5 && Input::Keys::F6.code == GLFW_KEY_F6);
+static_assert(Input::Keys::F9.code == GLFW_KEY_F9);
+static_assert(GLFW_KEY_F25 == Input::Keys::F1.code + Input::Keys::kFunctionKeys - 1);
+static_assert(
+    GLFW_KEY_KP_0 == Input::Keys::Keypad0.code && GLFW_KEY_KP_9 == Input::Keys::Keypad0.code + 9);
 static_assert(
     Input::Keys::Character('w').code == GLFW_KEY_W && Input::Keys::Character('7').code == GLFW_KEY_7);
 static_assert(GLFW_MOUSE_BUTTON_LEFT == 0 && GLFW_MOUSE_BUTTON_MIDDLE == 2);

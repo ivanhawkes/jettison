@@ -171,6 +171,11 @@ inline void *ObjectOf(entt::meta_any &value)
 	return const_cast<void *>(value.base().data());
 }
 
+// The prefixes of the imports, and the capabilities granting them, that send a command and read a
+// component, before the type's registered name.
+inline constexpr std::string_view kSendPrefix = "send:";
+inline constexpr std::string_view kReadPrefix = "read:";
+
 // The import a script sends a command of the type with, which is also the capability that grants
 // it: "send:Dock.RequestBerth".
 std::string SendImport(const entt::meta_type &command);

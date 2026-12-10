@@ -32,8 +32,6 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
     (`FileLock.cpp`, `flock`, glibc's `program_invocation_short_name`), file descriptors and their
     writes (`Descriptor.cpp`, `close`/`write`), `Log.cpp`, and the
     assertion's debugger check by `/proc/self/status` (`Assert.cpp`; `IsDebuggerPresent` there);
-  - the default asset path by `/proc/self/exe` (`app/src/AppArguments.cpp`, behind `__linux__`,
-    falling back to `argv[0]`);
   - the cook's signal handling (`source/tools/cook/main.cpp`).
 - **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
   `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <jettison/core/Text.h>
+#include <jettison/platform/Paths.h>
 #include <jettison/vfs/Pack.h>
 
 namespace Jettison::App
@@ -16,18 +17,20 @@ namespace Jettison::App
 namespace
 {
 // The asset tree the build stages beside the executable, or where there is none the pack of it a
-// shipped build has. /proc/self/exe wins over argv[0] where it exists: argv[0] is the name the
-// caller used, so a symlink - a launcher, an installed wrapper - points the default at a directory
-// the assets are not in.
+// shipped build has. The executable the platform names wins over argv[0] where it can name one:
+// argv[0] is the name the caller used, so a symlink - a launcher, an installed wrapper - points the
+// default at a directory the assets are not in.
 std::filesystem::path DefaultAssets(const char *argv0, const std::filesystem::path &assetSubdirectory)
 {
-	std::filesystem::path executable = std::filesystem::absolute(argv0);
-#ifdef __linux__
-	std::error_code error;
-	const auto actual = std::filesystem::canonical("/proc/self/exe", error);
-	if (!error)
-		executable = actual;
-#endif
+	std::filesystem::path executable;
+	try
+	{
+		executable = Platform::ExecutablePath();
+	}
+	catch (const std::filesystem::filesystem_error &)
+	{
+		executable = std::filesystem::absolute(argv0);
+	}
 	const std::filesystem::path directory =
 	    (executable.parent_path() / assetSubdirectory).lexically_normal();
 	std::filesystem::path pack = directory;

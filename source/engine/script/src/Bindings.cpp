@@ -4,6 +4,8 @@
 #include <jettison/math/Integer.h>
 #include <jettison/reflect/Reflect.h>
 
+#include "Severities.h"
+
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -497,13 +499,13 @@ void Bindings::Read(
 
 std::string SendImport(const entt::meta_type &command)
 {
-	return std::format("send:{}", command.name());
+	return std::format("{}{}", kSendPrefix, command.name());
 }
 
 
 std::string ReadImport(const entt::meta_type &component)
 {
-	return std::format("read:{}", component.name());
+	return std::format("{}{}", kReadPrefix, component.name());
 }
 
 namespace
@@ -626,14 +628,10 @@ typedef struct jettison_dvec4 { double x, y, z, w; } jettison_dvec4;
 typedef struct jettison_quat { float x, y, z, w; } jettison_quat;
 typedef struct jettison_dquat { double x, y, z, w; } jettison_dquat;
 
-enum
-{
-	JETTISON_DEBUG = 0,
-	JETTISON_INFO = 1,
-	JETTISON_WARNING = 2,
-	JETTISON_ERROR = 3
-};
+)";
 
+// The C bindings after the severities (kScriptSeverities).
+constexpr std::string_view kPreambleAfterSeverities = R"(
 /* Granted by "log": a line in the game's log, under the script's name. */
 JETTISON_IMPORT("log") void jettison_log(int32_t severity, const char *text, uint32_t size);
 
@@ -883,11 +881,10 @@ impl<'a> jettison_string<'a> {
 #[repr(C)] #[derive(Clone, Copy)] pub struct jettison_quat { pub x: f32, pub y: f32, pub z: f32, pub w: f32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct jettison_dquat { pub x: f64, pub y: f64, pub z: f64, pub w: f64 }
 
-pub const JETTISON_DEBUG: i32 = 0;
-pub const JETTISON_INFO: i32 = 1;
-pub const JETTISON_WARNING: i32 = 2;
-pub const JETTISON_ERROR: i32 = 3;
+)";
 
+// The Rust bindings after the severities (kScriptSeverities).
+constexpr std::string_view kRustPreambleAfterSeverities = R"(
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     core::arch::wasm32::unreachable()
@@ -906,6 +903,13 @@ std::string Header(
 		writer.Type(*pLayout);
 
 	std::string text{kPreamble};
+	text += "enum\n{\n";
+	for (std::size_t value = 0; value < kScriptSeverities.size(); ++value)
+		text += std::format(
+		    "\t{} = {}{}\n", kScriptSeverities[value].name, value,
+		    value + 1 < kScriptSeverities.size() ? "," : "");
+	text += "};\n";
+	text += kPreambleAfterSeverities;
 	text += writer.Take();
 	for (const TypeLayout *pLayout : Sorted(bindings, commands))
 		text += std::format(
@@ -935,6 +939,9 @@ std::string RustModule(
 	const std::vector<const TypeLayout *> read = Sorted(bindings, reads);
 
 	std::string text{kRustPreamble};
+	for (std::size_t value = 0; value < kScriptSeverities.size(); ++value)
+		text += std::format("pub const {}: i32 = {};\n", kScriptSeverities[value].name, value);
+	text += kRustPreambleAfterSeverities;
 	text += writer.Take();
 	text += "#[link(wasm_import_module = \"jettison\")]\nunsafe extern \"C\" {\n";
 	text += "    /// Granted by \"log\": a line in the game's log, under the script's name.\n";

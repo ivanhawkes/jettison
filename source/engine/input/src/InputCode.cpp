@@ -12,6 +12,9 @@ namespace Jettison::Input
 {
 namespace
 {
+// The keypad's digit keys, 0 to 9.
+constexpr std::int32_t kDigits = 10;
+
 struct Named
 {
 	std::int32_t code;
@@ -20,53 +23,53 @@ struct Named
 
 // GLFW's names, without the prefixes. Letters, digits and F-keys are made by rule below.
 constexpr std::array kKeys{
-    Named{32, "Space"},
-    Named{39, "Apostrophe"},
-    Named{44, "Comma"},
-    Named{45, "Minus"},
-    Named{46, "Period"},
-    Named{47, "Slash"},
-    Named{59, "Semicolon"},
-    Named{61, "Equal"},
-    Named{91, "LeftBracket"},
-    Named{92, "Backslash"},
-    Named{93, "RightBracket"},
-    Named{96, "GraveAccent"},
-    Named{256, "Escape"},
-    Named{257, "Enter"},
-    Named{258, "Tab"},
-    Named{259, "Backspace"},
-    Named{260, "Insert"},
-    Named{261, "Delete"},
-    Named{262, "Right"},
-    Named{263, "Left"},
-    Named{264, "Down"},
-    Named{265, "Up"},
-    Named{266, "PageUp"},
-    Named{267, "PageDown"},
-    Named{268, "Home"},
-    Named{269, "End"},
-    Named{280, "CapsLock"},
-    Named{281, "ScrollLock"},
-    Named{282, "NumLock"},
-    Named{283, "PrintScreen"},
-    Named{284, "Pause"},
-    Named{330, "KeypadDecimal"},
-    Named{331, "KeypadDivide"},
-    Named{332, "KeypadMultiply"},
-    Named{333, "KeypadSubtract"},
-    Named{334, "KeypadAdd"},
-    Named{335, "KeypadEnter"},
-    Named{336, "KeypadEqual"},
-    Named{340, "LeftShift"},
-    Named{341, "LeftControl"},
-    Named{342, "LeftAlt"},
-    Named{343, "LeftSuper"},
-    Named{344, "RightShift"},
-    Named{345, "RightControl"},
-    Named{346, "RightAlt"},
-    Named{347, "RightSuper"},
-    Named{348, "Menu"},
+    Named{Keys::Space.code, "Space"},
+    Named{Keys::Apostrophe.code, "Apostrophe"},
+    Named{Keys::Comma.code, "Comma"},
+    Named{Keys::Minus.code, "Minus"},
+    Named{Keys::Period.code, "Period"},
+    Named{Keys::Slash.code, "Slash"},
+    Named{Keys::Semicolon.code, "Semicolon"},
+    Named{Keys::Equal.code, "Equal"},
+    Named{Keys::LeftBracket.code, "LeftBracket"},
+    Named{Keys::Backslash.code, "Backslash"},
+    Named{Keys::RightBracket.code, "RightBracket"},
+    Named{Keys::GraveAccent.code, "GraveAccent"},
+    Named{Keys::Escape.code, "Escape"},
+    Named{Keys::Enter.code, "Enter"},
+    Named{Keys::Tab.code, "Tab"},
+    Named{Keys::Backspace.code, "Backspace"},
+    Named{Keys::Insert.code, "Insert"},
+    Named{Keys::Delete.code, "Delete"},
+    Named{Keys::Right.code, "Right"},
+    Named{Keys::Left.code, "Left"},
+    Named{Keys::Down.code, "Down"},
+    Named{Keys::Up.code, "Up"},
+    Named{Keys::PageUp.code, "PageUp"},
+    Named{Keys::PageDown.code, "PageDown"},
+    Named{Keys::Home.code, "Home"},
+    Named{Keys::End.code, "End"},
+    Named{Keys::CapsLock.code, "CapsLock"},
+    Named{Keys::ScrollLock.code, "ScrollLock"},
+    Named{Keys::NumLock.code, "NumLock"},
+    Named{Keys::PrintScreen.code, "PrintScreen"},
+    Named{Keys::Pause.code, "Pause"},
+    Named{Keys::KeypadDecimal.code, "KeypadDecimal"},
+    Named{Keys::KeypadDivide.code, "KeypadDivide"},
+    Named{Keys::KeypadMultiply.code, "KeypadMultiply"},
+    Named{Keys::KeypadSubtract.code, "KeypadSubtract"},
+    Named{Keys::KeypadAdd.code, "KeypadAdd"},
+    Named{Keys::KeypadEnter.code, "KeypadEnter"},
+    Named{Keys::KeypadEqual.code, "KeypadEqual"},
+    Named{Keys::LeftShift.code, "LeftShift"},
+    Named{Keys::LeftControl.code, "LeftControl"},
+    Named{Keys::LeftAlt.code, "LeftAlt"},
+    Named{Keys::LeftSuper.code, "LeftSuper"},
+    Named{Keys::RightShift.code, "RightShift"},
+    Named{Keys::RightControl.code, "RightControl"},
+    Named{Keys::RightAlt.code, "RightAlt"},
+    Named{Keys::RightSuper.code, "RightSuper"},
+    Named{Keys::Menu.code, "Menu"},
 };
 constexpr std::array kMouseButtons{Named{0, "Left"}, Named{1, "Right"}, Named{2, "Middle"}};
 constexpr std::array kMouseAxes{Named{0, "X"}, Named{1, "Y"}, Named{2, "WheelX"}, Named{3, "WheelY"}};
@@ -150,10 +153,10 @@ std::string FormatInput(InputCode input)
 		{
 			if ((input.code >= 'A' && input.code <= 'Z') || (input.code >= '0' && input.code <= '9'))
 				return std::format("Key.{}", static_cast<char>(input.code));
-			if (input.code >= 290 && input.code <= 314)
-				return std::format("Key.F{}", input.code - 289);
-			if (input.code >= 320 && input.code <= 329)
-				return std::format("Key.Keypad{}", input.code - 320);
+			if (input.code >= Keys::F1.code && input.code < Keys::F1.code + Keys::kFunctionKeys)
+				return std::format("Key.F{}", input.code - Keys::F1.code + 1);
+			if (input.code >= Keys::Keypad0.code && input.code < Keys::Keypad0.code + kDigits)
+				return std::format("Key.Keypad{}", input.code - Keys::Keypad0.code);
 		}
 		for (const Named &named : device.names)
 		{
@@ -210,10 +213,10 @@ std::optional<InputCode> ParseInput(std::string_view text)
 			if (const auto number = name.starts_with('F')
 			                            ? Core::ParseNumber<std::int32_t>(name.substr(1))
 			                            : std::nullopt;
-			    number && *number >= 1 && *number <= 25)
-				return InputCode{Device::Keyboard, 289 + *number};
+			    number && *number >= 1 && *number <= Keys::kFunctionKeys)
+				return InputCode{Device::Keyboard, Keys::F1.code + *number - 1};
 			if (name.starts_with("Keypad") && name.size() == 7 && name[6] >= '0' && name[6] <= '9')
-				return InputCode{Device::Keyboard, 320 + (name[6] - '0')};
+				return InputCode{Device::Keyboard, Keys::Keypad0.code + (name[6] - '0')};
 		}
 		for (const Named &named : device.names)
 		{

@@ -30,6 +30,8 @@
 #include <set>
 #include <thread>
 
+#include "Severities.h"
+
 namespace Jettison::Script
 {
 namespace
@@ -271,10 +273,10 @@ class Runtime
 
 	Runtime()
 	    : m_fixed{{
-	          {"log", reinterpret_cast<void *>(&LogNative), "(i*~)", nullptr},
-	          {"input", reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
-	          {"store", reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
-	          {"load", reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
+	          {kLogCapability.data(), reinterpret_cast<void *>(&LogNative), "(i*~)", nullptr},
+	          {kInputImport.data(), reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
+	          {kStoreImport.data(), reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
+	          {kLoadImport.data(), reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
 	      }}
 	{
 	}
@@ -398,6 +400,17 @@ bool HasSignature(
 
 constexpr std::array<wasm_valkind_t, 1> kOneI32{WASM_I32};
 constexpr std::array<wasm_valkind_t, 1> kOneF64{WASM_F64};
+
+
+// A module's linear memory as bytes, every page it has.
+std::span<std::byte> MemoryOf(wasm_memory_inst_t memory)
+{
+	const std::uint64_t bytes =
+	    wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory);
+	return {
+	    static_cast<std::byte *>(wasm_memory_get_base_address(memory)),
+	    static_cast<std::size_t>(bytes)};
+}
 } // namespace
 
 // One instance of a module and the environment its calls run in.
@@ -428,13 +441,7 @@ struct Instance
 	std::span<std::byte> Memory() const
 	{
 		wasm_memory_inst_t memory = wasm_runtime_get_default_memory(instance);
-		if (memory == nullptr)
-			return {};
-		const std::uint64_t bytes =
-		    wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory);
-		return {
-		    static_cast<std::byte *>(wasm_memory_get_base_address(memory)),
-		    static_cast<std::size_t>(bytes)};
+		return memory != nullptr ? MemoryOf(memory) : std::span<std::byte>{};
 	}
 };
 
@@ -568,10 +575,10 @@ void LogNative(
     wasm_exec_env_t environment, std::int32_t severity, const char *pText, std::uint32_t size)
 {
 	const HostScript *pScript = CallingScript(environment);
-	const Core::Severity level = severity <= 0   ? Core::Severity::Debug
-	                             : severity == 1 ? Core::Severity::Info
-	                             : severity == 2 ? Core::Severity::Warning
-	                                             : Core::Severity::Error;
+	const Core::Severity level =
+	    kScriptSeverities[static_cast<std::size_t>(std::clamp(
+	                          severity, 0, static_cast<std::int32_t>(kScriptSeverities.size()) - 1))]
+	        .severity;
 	Core::Log(level, kScript, "{}: {}", pScript ? pScript->name : "?", Text(pText, size));
 }
 
@@ -989,11 +996,10 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			allowed.emplace(kLoadImport);
 			continue;
 		}
-		constexpr std::string_view kRead = "read:";
-		if (capability.starts_with(kRead))
+		if (capability.starts_with(kReadPrefix))
 		{
 			const entt::meta_type type =
-			    Reflect::Resolve(std::string_view{capability}.substr(kRead.size()));
+			    Reflect::Resolve(std::string_view{capability}.substr(kReadPrefix.size()));
 			if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
 				throw fail(std::format("'{}' grants a type scripts do not see", capability));
 			if (m_pWorld == nullptr || !m_pWorld->Shows(type.info().hash()))
@@ -1003,14 +1009,13 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			allowed.insert(capability);
 			continue;
 		}
-		constexpr std::string_view kSend = "send:";
-		if (!capability.starts_with(kSend))
+		if (!capability.starts_with(kSendPrefix))
 			throw fail(
 			    std::format(
 			        "'{}' is not a capability: log, store, send:<command> or read:<component>",
 			        capability));
 		const entt::meta_type type =
-		    Reflect::Resolve(std::string_view{capability}.substr(kSend.size()));
+		    Reflect::Resolve(std::string_view{capability}.substr(kSendPrefix.size()));
 		if (!type || !Reflect::HasAll(Reflect::AttributesOf(type), Reflect::Attribute::Script))
 			throw fail(std::format("'{}' grants a type scripts do not see", capability));
 		if (m_pWorld == nullptr || !m_pWorld->Accepts(type))
@@ -1401,10 +1406,7 @@ void ScriptHost::Impl::Send(
 	    wasm_runtime_get_default_memory(wasm_runtime_get_module_inst(environment));
 	if (memory == nullptr)
 		throw BindingError{"Script: the module has no memory to send from"};
-	const std::span<const std::byte> bytes{
-	    static_cast<const std::byte *>(wasm_memory_get_base_address(memory)),
-	    static_cast<std::size_t>(
-	        wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory))};
+	const std::span<const std::byte> bytes = MemoryOf(memory);
 	entt::meta_any command = type.construct();
 	host.m_bindings.Read(layout, bytes, offset, ObjectOf(command));
 	const HostScript &script = *CallingScript(environment);
@@ -1431,11 +1433,7 @@ std::uint32_t ScriptHost::Impl::Read(
 		throw BindingError{
 		    std::format("Script: no room in its heap for a '{}' of {} bytes", type.name(), size)};
 	script.reads.push_back(offset);
-	wasm_memory_inst_t memory = wasm_runtime_get_default_memory(instance);
-	const std::span<std::byte> bytes{
-	    static_cast<std::byte *>(wasm_memory_get_base_address(memory)),
-	    static_cast<std::size_t>(
-	        wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory))};
+	const std::span<std::byte> bytes = MemoryOf(wasm_runtime_get_default_memory(instance));
 	host.m_bindings.Write(layout, pComponent, bytes, static_cast<std::uint32_t>(offset));
 	return static_cast<std::uint32_t>(offset);
 }

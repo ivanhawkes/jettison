@@ -1,6 +1,7 @@
 #include <jettison/devtools/Console.h>
 
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 
 #include <doctest/doctest.h>
@@ -213,6 +214,31 @@ TEST_CASE("Console: history keeps each line once in a row, and completion extend
 	CHECK(console.CompleteLine("render.m") == "render.max_frames ");
 	CHECK(console.CompleteLine("zzz") == "zzz");
 	CHECK(console.CompleteLine("render.vsync of") == "render.vsync of");
+}
+
+
+TEST_CASE("Console: Tab completes the line or prints the candidates, and the arrows walk the history")
+{
+	RegisterTypes();
+	Console console;
+	RenderSettings settings;
+	console.BindVariables("render", settings);
+	CHECK(console.Tab("render.e") == "render.exposure ");
+	CHECK(console.Tab("render.") == "render.");
+	CHECK(Last(console) == Core::Join(console.Complete("render."), "  "));
+	CHECK(console.Tab("zzz") == "zzz");
+
+	console.Execute("help");
+	console.Execute("vars");
+	int index = -1;
+	CHECK(console.Recall(index, 1) == "vars");
+	CHECK(console.Recall(index, 1) == "help");
+	CHECK(console.Recall(index, 1) == "help");
+	CHECK(index == 1);
+	CHECK(console.Recall(index, -1) == "vars");
+	CHECK(console.Recall(index, -1).empty());
+	CHECK(console.Recall(index, -1).empty());
+	CHECK(index == -1);
 }
 
 

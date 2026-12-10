@@ -60,14 +60,52 @@ constexpr InputCode Button(std::uint8_t joystick, std::int32_t button)
 namespace Keys
 {
 inline constexpr InputCode Space{Device::Keyboard, 32};
+inline constexpr InputCode Apostrophe{Device::Keyboard, 39};
+inline constexpr InputCode Comma{Device::Keyboard, 44};
+inline constexpr InputCode Minus{Device::Keyboard, 45};
+inline constexpr InputCode Period{Device::Keyboard, 46};
+inline constexpr InputCode Slash{Device::Keyboard, 47};
+inline constexpr InputCode Semicolon{Device::Keyboard, 59};
+inline constexpr InputCode Equal{Device::Keyboard, 61};
+inline constexpr InputCode LeftBracket{Device::Keyboard, 91};
+inline constexpr InputCode Backslash{Device::Keyboard, 92};
+inline constexpr InputCode RightBracket{Device::Keyboard, 93};
+inline constexpr InputCode GraveAccent{Device::Keyboard, 96};
 inline constexpr InputCode Escape{Device::Keyboard, 256};
 inline constexpr InputCode Enter{Device::Keyboard, 257};
 inline constexpr InputCode Tab{Device::Keyboard, 258};
+inline constexpr InputCode Backspace{Device::Keyboard, 259};
+inline constexpr InputCode Insert{Device::Keyboard, 260};
+inline constexpr InputCode Delete{Device::Keyboard, 261};
 inline constexpr InputCode Right{Device::Keyboard, 262};
 inline constexpr InputCode Left{Device::Keyboard, 263};
 inline constexpr InputCode Down{Device::Keyboard, 264};
 inline constexpr InputCode Up{Device::Keyboard, 265};
-inline constexpr InputCode GraveAccent{Device::Keyboard, 96};
+inline constexpr InputCode PageUp{Device::Keyboard, 266};
+inline constexpr InputCode PageDown{Device::Keyboard, 267};
+inline constexpr InputCode Home{Device::Keyboard, 268};
+inline constexpr InputCode End{Device::Keyboard, 269};
+inline constexpr InputCode CapsLock{Device::Keyboard, 280};
+inline constexpr InputCode ScrollLock{Device::Keyboard, 281};
+inline constexpr InputCode NumLock{Device::Keyboard, 282};
+inline constexpr InputCode PrintScreen{Device::Keyboard, 283};
+inline constexpr InputCode Pause{Device::Keyboard, 284};
+inline constexpr InputCode KeypadDecimal{Device::Keyboard, 330};
+inline constexpr InputCode KeypadDivide{Device::Keyboard, 331};
+inline constexpr InputCode KeypadMultiply{Device::Keyboard, 332};
+inline constexpr InputCode KeypadSubtract{Device::Keyboard, 333};
+inline constexpr InputCode KeypadAdd{Device::Keyboard, 334};
+inline constexpr InputCode KeypadEnter{Device::Keyboard, 335};
+inline constexpr InputCode KeypadEqual{Device::Keyboard, 336};
+inline constexpr InputCode LeftShift{Device::Keyboard, 340};
+inline constexpr InputCode LeftControl{Device::Keyboard, 341};
+inline constexpr InputCode LeftAlt{Device::Keyboard, 342};
+inline constexpr InputCode LeftSuper{Device::Keyboard, 343};
+inline constexpr InputCode RightShift{Device::Keyboard, 344};
+inline constexpr InputCode RightControl{Device::Keyboard, 345};
+inline constexpr InputCode RightAlt{Device::Keyboard, 346};
+inline constexpr InputCode RightSuper{Device::Keyboard, 347};
+inline constexpr InputCode Menu{Device::Keyboard, 348};
 inline constexpr InputCode F1{Device::Keyboard, 290};
 inline constexpr InputCode F2{Device::Keyboard, 291};
 inline constexpr InputCode F3{Device::Keyboard, 292};
@@ -75,8 +113,10 @@ inline constexpr InputCode F4{Device::Keyboard, 293};
 inline constexpr InputCode F5{Device::Keyboard, 294};
 inline constexpr InputCode F6{Device::Keyboard, 295};
 inline constexpr InputCode F9{Device::Keyboard, 298};
-inline constexpr InputCode LeftShift{Device::Keyboard, 340};
-inline constexpr InputCode LeftControl{Device::Keyboard, 341};
+inline constexpr InputCode Keypad0{Device::Keyboard, 320};
+
+// The F-keys GLFW numbers in order from F1; the keypad's digits run likewise from Keypad0.
+inline constexpr std::int32_t kFunctionKeys = 25;
 
 // A letter or digit key: GLFW's code for one is its ASCII, upper case for a letter.
 constexpr InputCode Character(char character)

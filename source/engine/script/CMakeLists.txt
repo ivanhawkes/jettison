@@ -16,6 +16,7 @@ jettison_add_module(script
 		src/Bindings.cpp
 		src/ScriptDefinition.cpp
 		src/ScriptHost.cpp
+		src/Severities.h
 	PRIVATE_LIBRARIES
 		wamr
 	TESTS

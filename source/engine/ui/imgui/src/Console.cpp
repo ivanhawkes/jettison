@@ -444,4 +444,24 @@ std::string Console::CompleteLine(std::string_view line) const
 	}
 	return std::format("{}{}{}", line.substr(0, start), common, candidates.size() == 1 ? " " : "");
 }
+
+
+std::string Console::Tab(std::string_view line)
+{
+	std::string completed = CompleteLine(line);
+	if (completed != line)
+		return completed;
+	if (const std::vector<std::string> candidates = Complete(line); candidates.size() > 1)
+		Print(Core::Join(candidates, "  "));
+	return std::string{line};
+}
+
+
+std::string Console::Recall(int &historyIndex, int step) const
+{
+	const int count = static_cast<int>(m_history.size());
+	historyIndex = std::clamp(historyIndex + step, -1, count - 1);
+	return historyIndex < 0 ? std::string{}
+	                        : m_history[static_cast<std::size_t>(count - 1 - historyIndex)];
+}
 } // namespace Jettison::DevTools
