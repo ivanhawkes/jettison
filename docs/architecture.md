@@ -73,11 +73,12 @@ jettison/
     │   ├── script/             the WebAssembly host: scripts, their limits, bindings
     │   ├── host/               the CPU session a game starts through: content, definitions, world, scripts
     │   ├── net/                ENet server and client: handshake, tokens, framing, snapshots
+    │   ├── console/            the developer console as text: commands, variables, the log, history
     │   ├── render/             renderer interface, frame data, cameras, materials, debug draw
     │   │   └── src/vulkan/     the Vulkan backend, private, behind IRenderer.h
     │   ├── audio/              miniaudio integration
     │   ├── ui/                 RmlUi integration, data binding, string tables
-    │   │   └── imgui/          the devtools module: ImGui console, views and theme
+    │   │   └── imgui/          the devtools module: the console's ImGui window, the views, the theme
     │   └── app/                the shell: Application, arguments, mounts, smoke sequence, and
     │                           the game a program composes into it (App::Game, app/Game.h)
     ├── tools/
@@ -163,8 +164,8 @@ flowchart TB
     subgraph presentation["Presentation (JETTISON_PRESENTATION)"]
         render; audio; ui; devtools; app
     end
-    subgraph session["Session and transport"]
-        host; net
+    subgraph session["Session, transport and console"]
+        host; net; console
     end
     subgraph simservices["Simulation services"]
         physics; ai; transit; dock; script
@@ -185,7 +186,7 @@ flowchart TB
     render --> scene
     audio --> scene
     ui --> render
-    devtools --> reflect
+    devtools --> console
     app --> audio
     app --> devtools
     app --> host
@@ -231,6 +232,7 @@ flowchart TB
     jobs --> platform
     jobs --> profile
     jobs --> math
+    console --> reflect
     reflect --> core
     vfs --> core
     math --> core
@@ -408,7 +410,7 @@ choices in [decisions](decisions.md), one heading per feature.
 | [Networking](networking.md) | The ENet server and client: handshake, tokens, framing, snapshots | `net` |
 | [Rendering](rendering.md) | The Vulkan frame: clustered forward lighting, shadows, environment, atmospheres, the budget | `render` |
 | [Transparency, particles and post-processing](rendering-effects.md) | Glass, particles, ambient occlusion, bloom, masks, outlines, grading | `render` |
-| [UI, input and localisation](ui.md) | RmlUi screens, the dev tools and console, input actions, string tables | `ui`, `devtools`, `input` |
+| [UI, input and localisation](ui.md) | RmlUi screens, the dev tools and console, input actions, string tables | `ui`, `console`, `devtools`, `input` |
 | [Audio](audio.md) | miniaudio: sound sources, event sounds, the listener | `audio` |
 | [Animation and cinematics](animation.md) | Rigs, clips and sequences | `animation`, `scene` |
 | [Runtime: core and platform](runtime.md) | Logging, asserts, config, handles, paths, crashes, the I/O worker, profiling | `core`, `platform`, `jobs`, `profile` |

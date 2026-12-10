@@ -1,6 +1,6 @@
 #include <jettison/devtools/Theme.h>
 
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 
 #include <imgui.h>
 
@@ -193,7 +193,7 @@ float ScaleFor(const ThemeSettings &settings)
 }
 
 // What the theme was last asked for, so a change is noticed. Dev tools are main-thread only, as the
-// console is (Console.h).
+// console is (console/Console.h).
 struct Applied
 {
 	ThemeSettings settings;
@@ -276,14 +276,15 @@ ImVec4 PaletteColour(Palette palette, Token token, float alpha)
 }
 
 
-Token LineToken(const ConsoleLine &line)
+Token LineToken(const Console::ConsoleLine &line)
 {
 	switch (line.kind)
 	{
-		case ConsoleLine::Kind::Input: return Token::Primary;     // an echoed command: what was sent
-		case ConsoleLine::Kind::Error: return Token::Danger;      // a refusal, in the danger colour
-		case ConsoleLine::Kind::Output: return Token::Foreground; // what the command answered
-		case ConsoleLine::Kind::Log: break;
+		case Console::ConsoleLine::Kind::Input:
+			return Token::Primary; // an echoed command: what was sent
+		case Console::ConsoleLine::Kind::Error: return Token::Danger; // a refusal, in the danger colour
+		case Console::ConsoleLine::Kind::Output: return Token::Foreground; // what the command answered
+		case Console::ConsoleLine::Kind::Log: break;
 	}
 	switch (line.severity)
 	{

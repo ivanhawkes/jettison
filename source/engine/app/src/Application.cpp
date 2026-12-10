@@ -371,24 +371,24 @@ Application::Application(
 	m_console.CaptureLog();
 	m_console.RegisterCommand(
 	    "quit", "Closes the window and ends the run",
-	    [this](DevTools::Console &, std::span<const std::string>) { RequestClose(); });
+	    [this](Console::Console &, std::span<const std::string>) { RequestClose(); });
 	m_console.RegisterCommand(
 	    "language",
 	    "Says the language the screens are in and those there are tables for, or reads them in "
 	    "another, "
 	    "kept in the settings: language [tag]",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { SetLanguage(console, arguments); });
 	m_console.RegisterCommand(
 	    "crash",
 	    "Ends the shell as a defect would, to see the crash report it writes: crash fault | assert | "
 	    "exception",
-	    [](DevTools::Console &, std::span<const std::string> arguments) { Crash(arguments); });
+	    [](Console::Console &, std::span<const std::string> arguments) { Crash(arguments); });
 	m_console.RegisterCommand(
 	    "scripts",
 	    "Says which mods' scripts are loaded, how often each was called, the fuel its calls used, and "
 	    "how it trapped",
-	    [this](DevTools::Console &console, std::span<const std::string>)
+	    [this](Console::Console &console, std::span<const std::string>)
 	    {
 		    const std::vector<Script::ScriptStatus> scripts = Scripts().Scripts();
 		    if (scripts.empty())
@@ -406,7 +406,7 @@ Application::Application(
 	    "Writes the bindings a mod's scripts are built against, from this build's types, into a "
 	    "directory: jettison_script.h for C and jettison_script.rs for Rust: script_bindings "
 	    "<directory>",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() != 1)
 			    throw std::invalid_argument{"takes the directory to write into"};
@@ -431,7 +431,7 @@ Application::Application(
 	    "bind",
 	    "Binds an action, or says what it is bound to, and saves the settings: bind <context> <action> "
 	    "[bindings...], as Key.W/Key.S or y:GamepadAxis.LeftY*-1~0.15",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    const BindResult result = Bind(m_input, arguments);
 		    if (result.changed)
@@ -440,7 +440,7 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "unbind", "Puts an action back to its default bindings: unbind <context> <action>",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    const BindResult result = Unbind(m_input, arguments);
 		    SaveSettings();
@@ -448,15 +448,15 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "save", "Saves the game: save [name], quicksave when none is given",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { Save(arguments.empty() ? "quicksave" : arguments[0]); });
 	m_console.RegisterCommand(
 	    "load", "Loads a saved game: load [name], quicksave when none is given",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { Load(arguments.empty() ? "quicksave" : arguments[0]); });
 	m_console.RegisterCommand(
 	    "saves", "Lists the saved games, or shows or hides their screen, as L does: saves [on|off]",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (!arguments.empty())
 		    {
@@ -488,7 +488,7 @@ Application::Application(
 	    "document",
 	    "Shows a UI document by its path in the asset tree, loaded the first time, or hides it: "
 	    "document <path> [on|off]",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    const std::optional<bool> on =
 		        arguments.size() == 2 ? Core::ParseSwitch(arguments[1]) : std::optional{true};
@@ -509,7 +509,7 @@ Application::Application(
 	    "volume",
 	    "Sets a bus's volume and saves the settings, or says what the volumes are: volume [bus] [0 to "
 	    "4], a bus being master, music, effects, ui or voice",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (!m_pAudio)
 			    return;
@@ -543,7 +543,7 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "music", "Starts or stops the music: music [on|off]",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (!m_pAudio)
 			    return;
@@ -556,7 +556,7 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "screenshot", "Writes the next frame to a PNG, with the UI over it: screenshot <file.png>",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (arguments.size() != 1)
 			    throw std::invalid_argument{"takes the file to write"};
@@ -566,7 +566,7 @@ Application::Application(
 	    "view",
 	    "Shows the shaded scene or a debug view of it, the one F3 steps to next: view " +
 	        DebugViewNames(),
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    const auto found = std::ranges::find_if(
 		        Render::kDebugViews,
@@ -579,7 +579,7 @@ Application::Application(
 	    "lod_threshold",
 	    "Sets the pixels a level of detail's error may cover where it is drawn, or says what it is: "
 	    "lod_threshold [pixels]",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (!arguments.empty())
 		    {
@@ -595,7 +595,7 @@ Application::Application(
 	    "fade_in",
 	    "Sets how many seconds a model first drawn after its scene is shown takes to fade in, 0 for "
 	    "none, or says what it is: fade_in [seconds]",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (!arguments.empty())
 		    {
@@ -611,7 +611,7 @@ Application::Application(
 	    "layer",
 	    "Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is "
 	    "drawn: layer <environment|traffic|effects> [on|off]",
-	    [this](DevTools::Console &console, std::span<const std::string> arguments)
+	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    const entt::meta_any named =
 		        arguments.empty() ? entt::meta_any{}
@@ -629,7 +629,7 @@ Application::Application(
 	    "bodies",
 	    "Draws the physics bodies of the frame the game picks in as Jolt has their shapes, as the "
 	    "Scene panel's Physics bodies does, or stops: bodies [on|off]",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    const std::optional<bool> on =
 		        arguments.empty() ? std::optional{!m_showBodies} : Core::ParseSwitch(arguments[0]);
@@ -641,7 +641,7 @@ Application::Application(
 	    "sequence",
 	    "Plays a cinematic in cinematics/ from a time in seconds, on the active camera, or stops "
 	    "the one playing: sequence <name> [seconds] | stop",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
 		    if (arguments.empty() || arguments.size() > 2)
 			    throw std::invalid_argument{"takes a sequence's name and a time, or stop"};
@@ -666,32 +666,32 @@ Application::Application(
 	    "Grades the frame by a .cube's table in grades/, by a strength from 0 to 1, cross-faded from "
 	    "the grade before over a blend in seconds, or stops grading it: grade <name> [strength] "
 	    "[blend] | off",
-	    [this](DevTools::Console &, std::span<const std::string> arguments) { SetGrade(arguments); });
+	    [this](Console::Console &, std::span<const std::string> arguments) { SetGrade(arguments); });
 	m_console.RegisterCommand(
 	    "orbit",
 	    "Places the orbit camera at once, in radians and metres, about the target named, or the "
 	    "scene's entity of that id, or the one it is on: orbit <yaw> <pitch> <distance> [target]",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { PlaceOrbitCamera(arguments); });
 	m_console.RegisterCommand(
 	    "shape",
 	    "Sets a shape's weight by its name on the scene's entity of that id, over what its clip gives, "
 	    "or gives it back to the clip, a control rig's control as ctrl.<control>: "
 	    "shape <entity> <name> <weight> | off",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { SetShapeWeight(arguments); });
 	m_console.RegisterCommand(
 	    "tag",
 	    "Holds an animation tag on the scene's entity of that id, which its control file reads, or "
 	    "lets "
 	    "one hold on it go: tag <entity> <tag> [off]",
-	    [this](DevTools::Console &, std::span<const std::string> arguments) { SetTag(arguments); });
+	    [this](Console::Console &, std::span<const std::string> arguments) { SetTag(arguments); });
 	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
 	    "of the scene's entity of that id play by, or takes it away: locomotion <entity> <x> <y> <z> | "
 	    "off",
-	    [this](DevTools::Console &, std::span<const std::string> arguments)
+	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { SetLocomotion(arguments); });
 
 	DevTools::RegisterThemeTypes();
@@ -2228,7 +2228,7 @@ void Application::ShowSequence(entt::registry &registry)
 }
 
 
-void Application::SetLanguage(DevTools::Console &console, std::span<const std::string> arguments)
+void Application::SetLanguage(Console::Console &console, std::span<const std::string> arguments)
 {
 	if (arguments.size() > 1)
 		throw std::invalid_argument{"takes a language, as de or pt-BR"};

@@ -10,7 +10,7 @@
 
 #include <jettison/sim/Controller.h>
 
-namespace Jettison::DevTools
+namespace Jettison::Console
 {
 class Console;
 }
@@ -161,7 +161,7 @@ class Game
 	virtual void Loaded(Shell &shell);
 
 	// The game's console commands, which run with the shell they are given.
-	virtual void AddCommands(DevTools::Console &console, Shell &shell);
+	virtual void AddCommands(Console::Console &console, Shell &shell);
 
 	// As the shell is made, once its own frame systems are registered: the game's, in the shell's
 	// phases, ordered against the shell's by name (Ecs::SystemDescription::after and before). The

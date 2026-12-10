@@ -106,8 +106,8 @@ with Reflect and the world (`SimWorld::RegisterComponent`), and its `Saved` fiel
 
 ### Console
 
-The developer console (`DevTools::Console`): the log, commands and console variables bound through
-reflection, opened in the running app. Its lines also drive tests and captures, as in
+The developer console (`Console::Console`, the `console` module): the log, commands and console
+variables bound through reflection, opened in the running app. Its lines also drive tests and captures, as in
 `--run "orbit 0.8 -0.1 2.0e7 ostra"`. Its text is English and never goes through the [string
 tables](#string-table). See [UI, input and localisation](ui.md) and [The app shell and
 tools](app-shell.md).

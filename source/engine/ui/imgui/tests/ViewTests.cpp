@@ -1,4 +1,4 @@
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 #include <jettison/devtools/Views.h>
 
 #include <doctest/doctest.h>
@@ -13,6 +13,7 @@
 #include <jettison/test/HeadlessImGui.h>
 
 using namespace Jettison::DevTools;
+using Jettison::Console::Console;
 
 TEST_CASE("Views: the dev tools and every tool they open draw a frame")
 {

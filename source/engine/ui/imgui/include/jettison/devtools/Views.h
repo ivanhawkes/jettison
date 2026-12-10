@@ -1,6 +1,6 @@
 #pragma once
 
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 #include <jettison/devtools/Theme.h>
 
 #include <array>
@@ -15,7 +15,7 @@ struct ConsoleViewState
 {
 	std::array<char, 512> input{};
 
-	HistoryWalk history;
+	Console::HistoryWalk history;
 
 	// Set when the window opens, so typing goes straight to the input.
 	bool focusInput{true};
@@ -42,9 +42,10 @@ struct DevToolsState
 // scrolled to the bottom as lines arrive unless the reader has scrolled up, and an input line
 // with history on Up and Down and completion on Tab. The lines are a code block, in the mono face
 // on the sunken ground when settings says so. *open goes false when it is closed.
-void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings &settings, bool *open);
+void DrawConsole(
+    Console::Console &console, ConsoleViewState &state, const ThemeSettings &settings, bool *open);
 
 // The dev tools menu, the window F1 opens: a checkbox per tool, and the tools that are on, and the
 // theme's controls, which write settings as the console's variables do (Theme.h).
-void DrawDevTools(Console &console, DevToolsState &state, ThemeSettings &settings, bool *open);
+void DrawDevTools(Console::Console &console, DevToolsState &state, ThemeSettings &settings, bool *open);
 } // namespace Jettison::DevTools

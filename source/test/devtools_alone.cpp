@@ -7,13 +7,13 @@
 #include <fstream>
 #include <string>
 
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 #include <jettison/devtools/Views.h>
 
 
 int main()
 {
-	Jettison::DevTools::Console console;
+	Jettison::Console::Console console;
 	console.Print("devtools alone");
 	ImGuiContext *context = ImGui::CreateContext();
 	ImGuiIO &io = ImGui::GetIO();

@@ -1,4 +1,4 @@
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 
 #include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace Jettison::DevTools
+namespace Jettison::Console
 {
 namespace
 {
@@ -468,4 +468,4 @@ std::optional<std::string> Console::Recall(HistoryWalk &walk, int step, std::str
 	walk.index = index;
 	return index < 0 ? walk.typed : m_history[static_cast<std::size_t>(count - 1 - index)];
 }
-} // namespace Jettison::DevTools
+} // namespace Jettison::Console

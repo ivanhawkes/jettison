@@ -7,10 +7,13 @@
 #include <span>
 #include <string_view>
 
-namespace Jettison::DevTools
+namespace Jettison::Console
 {
 struct ConsoleLine;
+} // namespace Jettison::Console
 
+namespace Jettison::DevTools
+{
 // The style's colour roles, named as a Tailwind/shadcn stylesheet names them, so a palette is a
 // table of colour and not a scattering of literals, and the same word means the same thing in the
 // style, the console's lines and the dev tools' own controls (docs/ui.md, "The dev tools' theme").
@@ -120,7 +123,7 @@ const ThemeSettings &AppliedTheme();
 // A console line's colour, as a log's severity and the line's kind: an echoed command in Primary,
 // a refusal in Danger, a warning in Warning, what is only there to orient by in Faint. Total:
 // every kind and every severity has a role.
-Token LineToken(const ConsoleLine &line);
+Token LineToken(const Console::ConsoleLine &line);
 
 // A role in the palette the last ApplyTheme applied: what a view draws with, so the console's lines
 // and the style cannot drift apart.

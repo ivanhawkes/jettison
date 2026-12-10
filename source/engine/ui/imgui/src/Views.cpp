@@ -1,6 +1,6 @@
 #include <jettison/devtools/Views.h>
 
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 #include <jettison/devtools/Theme.h>
 
 #include <imgui.h>
@@ -17,7 +17,7 @@ namespace
 {
 struct InputContext
 {
-	Console &console;
+	Console::Console &console;
 	ConsoleViewState &state;
 };
 
@@ -49,7 +49,7 @@ class FontScope
 };
 
 
-ImVec4 LineColour(const ConsoleLine &line)
+ImVec4 LineColour(const Console::ConsoleLine &line)
 {
 	return ColourOf(LineToken(line));
 }
@@ -123,7 +123,8 @@ int OnInput(ImGuiInputTextCallbackData *data)
 } // namespace
 
 
-void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings &settings, bool *open)
+void DrawConsole(
+    Console::Console &console, ConsoleViewState &state, const ThemeSettings &settings, bool *open)
 {
 	ImGui::SetNextWindowSize({720.0f, 360.0f}, ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin("Console", open))
@@ -150,7 +151,7 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 		        "lines", {0.0f, -inputHeight}, ImGuiChildFlags_Borders,
 		        ImGuiWindowFlags_HorizontalScrollbar))
 		{
-			for (const ConsoleLine &line : console.Lines())
+			for (const Console::ConsoleLine &line : console.Lines())
 			{
 				if (!line.category.empty())
 				{
@@ -204,7 +205,7 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 }
 
 
-void DrawDevTools(Console &console, DevToolsState &state, ThemeSettings &settings, bool *open)
+void DrawDevTools(Console::Console &console, DevToolsState &state, ThemeSettings &settings, bool *open)
 {
 	ImGui::SetNextWindowSize({240.0f, 0.0f}, ImGuiCond_FirstUseEver);
 	if (ImGui::Begin("Dev tools", open, ImGuiWindowFlags_AlwaysAutoResize))

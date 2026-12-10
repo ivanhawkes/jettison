@@ -6,6 +6,7 @@ jettison_add_module(app
 	DEPENDS
 		animation
 		audio
+		console
 		core
 		devtools
 		ecs

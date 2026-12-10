@@ -12,6 +12,9 @@ a server and Manifest's terminal console can have it on the CPU engine.
 
 ### 1. [structure] [high] The text console is shut inside the ImGui module, so the CPU engine has no console
 
+**Fixed 2026-12-10.** The module `console`, namespace `Jettison::Console`; the palette's second step
+not taken.
+
 - **Where:** `source/engine/ui/imgui/CMakeLists.txt:4-22` (one target for `Console`, `Theme` and `Views`,
   linking `imgui` publicly) and `source/engine/CMakeLists.txt:44-50` (added only under
   `JETTISON_PRESENTATION`). In Manifest: `source/CMakeLists.txt:12-15`,

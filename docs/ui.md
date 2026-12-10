@@ -423,9 +423,10 @@ so the check that holds a translation to its base text holds it to the reason's 
 
 ### The console
 
-`DevTools::Console` (`devtools/Console.h`) is the developer's command line. It draws nothing:
-`DrawConsole` and `DrawDevTools` (`devtools/Views.h`) put it on screen with ImGui, and the
-tests drive it as text. It captures the log through a log callback, under its own lock because a
+`Console::Console` (`console/Console.h`, the `console` module) is the developer's command line. It
+draws nothing and needs no presentation, so the CPU engine, a server's, has it too: `DrawConsole`
+and `DrawDevTools` (`devtools/Views.h`) put it on screen with ImGui, and the tests drive it as
+text. It captures the log through a log callback, under its own lock because a
 message can come from any thread, and keeps the most recent lines (2000 by default).
 
 A line is a command or a variable followed by its arguments, separated by spaces; double quotes
@@ -688,9 +689,10 @@ to be is in [history](history.md).
   `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
-- Module `devtools` (`source/engine/ui/imgui`): `devtools/Console.h`, `devtools/Views.h`,
-  `devtools/Theme.h`. Tests: `ConsoleTests.cpp`, `ViewTests.cpp`, `ThemeTests.cpp`, which run
-  ImGui with no renderer.
+- Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:
+  `ConsoleTests.cpp`, which drive it as text.
+- Module `devtools` (`source/engine/ui/imgui`), on `console`: `devtools/Views.h`,
+  `devtools/Theme.h`. Tests: `ViewTests.cpp`, `ThemeTests.cpp`, which run ImGui with no renderer.
 - Rendering side: `source/engine/render/include/jettison/render/Overlay.h`,
   `source/engine/render/src/vulkan/OverlayRenderer.h`,
   `source/engine/render/src/vulkan/imgui/FontFaces.h`.

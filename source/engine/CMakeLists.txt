@@ -41,6 +41,9 @@ add_subdirectory(host)
 # The network transport a game's server and clients are built on.
 add_subdirectory(net)
 
+# The developer console as text, which a server has as well as the dev tools.
+add_subdirectory(console)
+
 # Presentation, and the render shell on it.
 if(JETTISON_PRESENTATION)
 	add_subdirectory(render)

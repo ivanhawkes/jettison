@@ -1,4 +1,4 @@
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 #include <jettison/devtools/Theme.h>
 #include <jettison/devtools/Views.h>
 #include <jettison/math/Colour.h>
@@ -25,8 +25,14 @@
 #include <string_view>
 #include <vector>
 
-using namespace Jettison;
+// Named one by one: the class Console and the namespace Console would both be in reach.
+namespace Core = Jettison::Core;
+namespace Math = Jettison::Math;
+namespace Reflect = Jettison::Reflect;
+namespace Test = Jettison::Test;
 using namespace Jettison::DevTools;
+using Jettison::Console::Console;
+using Jettison::Console::ConsoleLine;
 using Reflect::Attribute;
 
 namespace

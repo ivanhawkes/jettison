@@ -76,7 +76,7 @@ source location.
 stderr, because a report that goes nowhere is lost. Every function in `Log.h` is thread-safe.
 
 A callback (`AddLogCallback`) sees each `LogRecord` on the thread that logged it, with the lock
-held, so it must not log and should return quickly. The devtools console registers one for its log
+held, so it must not log and should return quickly. The console (`console`) registers one for its log
 view ([the console](ui.md#the-console)).
 
 The shell calls `InitLogging` when it resolves the user directories (`Application::InitUser`), with
@@ -495,7 +495,7 @@ simulation system, in `source/engine/app/src/Application.cpp`, plots the steps a
 - Another thread's stack overflow goes unreported, and reports carry no build IDs, are sent nowhere
   and have no minidump: [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md).
 - The shell fills only the user configuration layer. Defaults live in the code that reads each key;
-  the console's variables are the devtools' ([console variables](ui.md#console-variables)).
+  the console's variables are the `console` module's ([console variables](ui.md#console-variables)).
 - `StringId` is used little so far; most of the engine still keys on strings.
 - Paths, the CPU check, the crash handler and the directory watcher are Linux and x86-64 only, as
   the engine is.

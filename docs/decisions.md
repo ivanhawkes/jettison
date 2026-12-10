@@ -964,6 +964,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   carry a colour, activated by the palette's name; Mocha has no block, so a run that never changes
   the palette draws as before. RmlUi 6.3 has no variables, so the blocks are the cascade's.
   [UI, input and localisation](ui.md#the-game-uis-palette)
+- **The console is a CPU module of its own** (2026-12-10, the user's; devtools review, finding 1).
+  `console`, namespace `Jettison::Console`, holds the text console, which needs only `core` and
+  `reflect`; `devtools` keeps the ImGui window, the views and the theme, on it. Inside the ImGui
+  module it was in no build without presentation, so a server and Manifest's terminal console on
+  the CPU engine had none. The palette's plain half stays in `devtools` for now.
+  [UI, input and localisation](ui.md#the-console)
 
 ## Audio
 

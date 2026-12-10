@@ -15,7 +15,7 @@ void Game::Loaded(Shell & /*shell*/)
 }
 
 
-void Game::AddCommands(DevTools::Console & /*console*/, Shell & /*shell*/)
+void Game::AddCommands(Console::Console & /*console*/, Shell & /*shell*/)
 {
 }
 

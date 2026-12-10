@@ -1,4 +1,4 @@
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
@@ -10,10 +10,12 @@
 #include <string>
 #include <vector>
 
-using namespace Jettison;
-using DevTools::Console;
-using DevTools::ConsoleLine;
-using DevTools::HistoryWalk;
+// Named one by one: the class Console and the namespace Console would both be in reach.
+namespace Core = Jettison::Core;
+namespace Reflect = Jettison::Reflect;
+using Jettison::Console::Console;
+using Jettison::Console::ConsoleLine;
+using Jettison::Console::HistoryWalk;
 using Reflect::Attribute;
 
 namespace
@@ -85,7 +87,7 @@ std::string Last(const Console &console)
 
 TEST_CASE("Console: a line splits on spaces, with quotes for spaces inside a word")
 {
-	using DevTools::SplitLine;
+	using Jettison::Console::SplitLine;
 	CHECK(SplitLine("  set  a   b ") == std::vector<std::string>{"set", "a", "b"});
 	CHECK(
 	    SplitLine(R"(say "hello there" "a \"b\" \\ c" "")") ==

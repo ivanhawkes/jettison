@@ -16,7 +16,7 @@
 
 #include <jettison/core/Log.h>
 
-namespace Jettison::DevTools
+namespace Jettison::Console
 {
 // One line of the console's view: a log message, a command echoed, or a command's output.
 struct ConsoleLine
@@ -46,8 +46,8 @@ struct HistoryWalk
 };
 
 // The developer console: the log, commands, console variables bound through reflection, history
-// and completion. It draws nothing; Views.h puts it on screen with ImGui, and the tests drive it
-// as text.
+// and completion. It draws nothing, so the CPU engine has it too; the dev tools put it on screen
+// with ImGui (devtools/Views.h), and the tests drive it as text.
 //
 // A line is a command or a variable followed by arguments, separated by spaces; an argument in
 // double quotes may hold spaces, and \" and \\ inside quotes are a quote and a backslash. A
@@ -163,4 +163,4 @@ class Console
 
 // The words of a line, as Execute splits it; nothing for an unterminated quote.
 std::optional<std::vector<std::string>> SplitLine(std::string_view line);
-} // namespace Jettison::DevTools
+} // namespace Jettison::Console

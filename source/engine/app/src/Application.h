@@ -19,7 +19,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
-#include <jettison/devtools/Console.h>
+#include <jettison/console/Console.h>
 #include <jettison/devtools/Theme.h>
 #include <jettison/devtools/Views.h>
 #include <jettison/ecs/Scheduler.h>
@@ -221,7 +221,7 @@ class Application final : private Shell
 
 	// The console's language: the screens read again in the language given, kept in the settings, or
 	// with none, the language they are in and those there are tables for.
-	void SetLanguage(DevTools::Console &console, std::span<const std::string> arguments);
+	void SetLanguage(Console::Console &console, std::span<const std::string> arguments);
 
 	void DrawUI();
 
@@ -588,7 +588,7 @@ class Application final : private Shell
 	DevTools::ThemeSettings m_theme;
 
 	// The console captures the log from construction, so start-up's messages are in it.
-	DevTools::Console m_console;
+	Console::Console m_console;
 	DevTools::DevToolsState m_devTools;
 
 	// The dev tools window. On by default in the headless run, with the demo and the console,
