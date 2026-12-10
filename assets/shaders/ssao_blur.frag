@@ -15,7 +15,7 @@ layout(location = 0) out float outAccess;
 
 float ViewDepthAt(ivec2 pixel)
 {
-	return frame.clusterDepth.x / max(texelFetch(sceneDepth, pixel, 0).r, 1e-30);
+	return ViewDepthOfReversed(texelFetch(sceneDepth, pixel, 0).r, frame.clusterDepth.x);
 }
 
 void main()
@@ -27,7 +27,7 @@ void main()
 		outAccess = 1.0;
 		return;
 	}
-	float depth = frame.clusterDepth.x / centre;
+	float depth = ViewDepthOfReversed(centre, frame.clusterDepth.x);
 	ivec2 last = ivec2(frame.clusterTile.zw) - 1;
 	float sum = 0.0;
 	float weights = 0.0;

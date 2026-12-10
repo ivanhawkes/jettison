@@ -272,18 +272,11 @@ void main()
 			lit = lit * ray.transmittance + ray.inscattered * sunIrradiance;
 		}
 		// The rings, where the camera's ray meets them before the surface.
-		RingHit hit = RingIntersect(body.rings, centre, vec3(0.0), view);
-		if (hit.distance > 0.0 && hit.distance < distance)
-		{
-			float width = body.rings.colorOuter.w - body.rings.normalInner.w;
-			float ringFootprint =
-			    frame.environment.y * hit.distance / max(abs(hit.cosine), 0.02) / width;
-			float opacity = RingOpacity(RingCoverage(body.rings, hit.radius, ringFootprint), hit.cosine);
-			vec3 ring = RingRadiance(
-			    body.rings, body.atmosphere.centreRadius, view * hit.distance, view, toSun,
-			    frame.sunDisc.y);
-			lit = mix(lit, ring * sunIrradiance, opacity);
-		}
+		RingSample ring = RingAlong(
+		    body.rings, body.atmosphere.centreRadius, view, distance, frame.environment.y, toSun,
+		    frame.sunDisc.y);
+		if (ring.distance > 0.0)
+			lit = mix(lit, ring.radiance * sunIrradiance, ring.opacity);
 	}
 	outColor = vec4(lit, 1.0);
 	// Last, so every derivative above is taken with the whole quad.

@@ -19,6 +19,8 @@
 #ifndef JETTISON_CLUSTERS_GLSL
 #define JETTISON_CLUSTERS_GLSL
 
+#include "view.glsl"
+
 // Tuned in 5e against a station with 265 lights (scripts/make-light-budget-scene.py): from 16 x 9 x
 // 24, doubling the tiles each way and the slices took the opaque pass from 0.43 ms to 0.34 ms on an
 // RTX 5060 Ti and from 47 ms to 36 ms on lavapipe, the assignment costing no more. At 1080p a tile is
@@ -86,16 +88,6 @@ uint ClusterAt(vec2 pixel, float depth, vec2 tileSize, float nearPlane, float ra
 	uint x = min(uint(max(pixel.x, 0.0f) / tileSize.x), kClusterTilesX - 1u);
 	uint y = min(uint(max(pixel.y, 0.0f) / tileSize.y), kClusterTilesY - 1u);
 	return ClusterIndex(x, y, slice);
-}
-
-// The view-space point on the ray through a framebuffer position, at a view depth. The projection
-// scale is the projection matrix's [0][0] and [1][1]: clip x is scale.x times view x, clip w is the
-// depth, and [1][1] is negative because Vulkan's framebuffer y runs down.
-vec3 ViewPointAtDepth(vec2 pixel, vec2 viewport, vec2 projectionScale, float depth)
-{
-	float ndcX = 2.0f * pixel.x / viewport.x - 1.0f;
-	float ndcY = 2.0f * pixel.y / viewport.y - 1.0f;
-	return vec3(ndcX * depth / projectionScale.x, ndcY * depth / projectionScale.y, -depth);
 }
 
 // A cluster's bounds: the box around its tile's four corner rays between its slice's two depths.

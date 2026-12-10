@@ -63,22 +63,13 @@ BodyLight LightAlong(
 		surfaceThrough = vec3(0.0);
 	}
 
-	vec3 ringColor = vec3(0.0);
-	float ringOpacity = 0.0;
-	bool ringInFront = false;
-	RingHit hit = RingIntersect(body.rings, centre, vec3(0.0), direction);
-	if (hit.distance > 0.0 && (ground <= 0.0 || hit.distance < ground))
-	{
-		float width = body.rings.colorOuter.w - body.rings.normalInner.w;
-		float footprint = pixelAngle * hit.distance / max(abs(hit.cosine), 0.02) / width;
-		ringOpacity = RingOpacity(RingCoverage(body.rings, hit.radius, footprint), hit.cosine);
-		ringColor = RingRadiance(
-		                body.rings, centreRadius, direction * hit.distance, direction, toSun,
-		                sunAngularRadius) *
-		            sunIrradiance;
-		// In front of the air when it is nearer than the ray's closest approach to the body.
-		ringInFront = hit.distance < along;
-	}
+	RingSample ring =
+	    RingAlong(body.rings, centreRadius, direction, ground, pixelAngle, toSun, sunAngularRadius);
+	vec3 ringColor = ring.radiance * sunIrradiance;
+	float ringOpacity = ring.opacity;
+
+	// In front of the air when it is nearer than the ray's closest approach to the body.
+	bool ringInFront = ring.distance > 0.0 && ring.distance < along;
 
 	// The surface behind the air, then the rings in front of both or between the air and what is
 	// behind it.

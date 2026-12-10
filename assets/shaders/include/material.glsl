@@ -51,3 +51,14 @@ vec4 MaterialTextureGrad(uint slot, vec2 uv, vec2 uvDx, vec2 uvDy)
 	return textureGradClampARB(
 	    sampler2D(materialTextures[index], materialSampler), uv, uvDx, uvDy, minLod);
 }
+
+#ifdef JETTISON_ALPHA_TEST_GLSL
+// A masked material's coverage of a texel of its base colour, by its base colour and alphaTest
+// (alpha_test.glsl), which the opaque pass and the masked depth programs read alike.
+float MaterialMaskedCoverage(vec4 texel, vec4 vertexColor)
+{
+	return MaskedCoverage(
+	    texel, MaterialParameter(kAlphaTestBaseColor), vertexColor,
+	    MaterialParameter(kAlphaTestCutoff).xy);
+}
+#endif

@@ -793,6 +793,12 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: medium.
 
 **D13. Shaders [medium, low]** (j7)
+**Fixed 2026-12-10**, noise and hashing kept apart as below. π, luminance and the post push block are
+constants.glsl, colour.glsl and post_pass.glsl; the bitangent is normal_map.glsl's Bitangent and a tangent-space
+vector its FromTangentSpace; the rings along a ray are RingAlong; a light's arrival ArrivalOf; view reconstruction
+view.glsl's ViewPointAtDepth and ViewDepthOfReversed, and the view ray frame.glsl's ViewDirection; d'Eon's table
+SkinGaussians; the masked coverage MaterialMaskedCoverage. The anisotropy's tangent-plane direction keeps its two
+terms, a third of zero being a different sum to the driver. Every reference frame is byte-identical.
 - Where:
   - π under 4 names, and 6 literals.
   - Hash functions 4 times, value noise and fbm 3 times.

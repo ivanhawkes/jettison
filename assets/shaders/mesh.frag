@@ -228,7 +228,7 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 			vec3 vertexNormal = normalize(fragNormal);
 			vec3 tangent = normalize(fragTangent.xyz);
 			vec3 bitangent = Bitangent(vertexNormal, vec4(tangent, fragTangent.w));
-			vec3 along = tangent * local.x + bitangent * local.y + vertexNormal * local.z;
+			vec3 along = FromTangentSpace(local, vertexNormal, vec4(tangent, fragTangent.w));
 			lobes.hairTangent = dot(along, along) > 0.0 ? normalize(along) : bitangent;
 			lobes.hairSpecular = max(hair.x, 0.0) * LobeTexture(kOrmTexture).b;
 			lobes.hairBacklit = max(hair.y, 0.0);
@@ -461,9 +461,7 @@ void main()
 		                               kAlphaTestBaseColorTexture,
 		                               MaterialTexCoord(kAlphaTestBaseColorTexture))
 		                         : baseTexel;
-		albedo.a = MaskedCoverage(
-		    coverageTexel, MaterialParameter(kAlphaTestBaseColor), fragColor,
-		    MaterialParameter(kAlphaTestCutoff).xy);
+		albedo.a = MaterialMaskedCoverage(coverageTexel, fragColor);
 	}
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion

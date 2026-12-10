@@ -41,9 +41,9 @@ void main()
 		normal = -normal;
 	float coverage = 1.0;
 #ifdef ALPHA_TEST
-	coverage = MaskedCoverage(
+	coverage = MaterialMaskedCoverage(
 	    MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
-	    MaterialParameter(kAlphaTestBaseColor), fragColor, MaterialParameter(kAlphaTestCutoff).xy);
+	    fragColor);
 #endif
 	outNormal = vec4(normal * 0.5 + 0.5, coverage);
 	outObject = float(fragObject);

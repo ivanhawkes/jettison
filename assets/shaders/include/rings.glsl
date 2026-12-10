@@ -173,4 +173,29 @@ vec3 RingRadiance(
 	return vec3(rings.colorOuter) * (sameFace * lit / kPi);
 }
 
+
+// The rings where a ray from the camera, which is at the origin, meets them nearer than a limit, or
+// anywhere for a limit not above 0: how far along the ray, -1 where it does not; their opacity to a
+// pixel of the angle given; and the light they send back along it, per unit of the sun's irradiance.
+struct RingSample
+{
+	float distance;
+	float opacity;
+	vec3 radiance;
+};
+
+RingSample RingAlong(
+    Rings rings, vec4 centreRadius, vec3 direction, float limit, float pixelAngle, vec3 toSun,
+    float sunAngularRadius)
+{
+	RingHit hit = RingIntersect(rings, vec3(centreRadius), vec3(0.0f), direction);
+	if (hit.distance <= 0.0f || (limit > 0.0f && hit.distance >= limit))
+		return RingSample(-1.0f, 0.0f, vec3(0.0f));
+	float width = rings.colorOuter.w - rings.normalInner.w;
+	float footprint = pixelAngle * hit.distance / max(abs(hit.cosine), 0.02f) / width;
+	return RingSample(
+	    hit.distance, RingOpacity(RingCoverage(rings, hit.radius, footprint), hit.cosine),
+	    RingRadiance(rings, centreRadius, direction * hit.distance, direction, toSun, sunAngularRadius));
+}
+
 #endif

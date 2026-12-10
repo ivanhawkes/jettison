@@ -12,17 +12,21 @@ vec3 Bitangent(vec3 normal, vec4 tangent)
 	return tangent.w * cross(normal, tangent.xyz);
 }
 
+// A tangent-space vector in the surface's frame: x along the tangent, y the bitangent, z the normal.
+vec3 FromTangentSpace(vec3 vector, vec3 normal, vec4 tangent)
+{
+	return vector.x * tangent.xyz + vector.y * Bitangent(normal, tangent) + vector.z * normal;
+}
+
 // The unit normal a texel makes of the surface's: normal and tangent.xyz interpolated from the vertex
 // stage, tangent.w the bitangent's sign. A vertex with no tangent (zero) leaves the normal as it is.
 vec3 MappedNormal(vec3 normal, vec4 tangent, vec3 texel, float scale)
 {
 	if (dot(tangent.xyz, tangent.xyz) == 0.0)
 		return normalize(normal);
-	vec3 bitangent = Bitangent(normal, tangent);
 	vec3 tangentSpace = texel * 2.0 - 1.0;
 	tangentSpace.xy *= scale;
-	return normalize(tangentSpace.x * tangent.xyz + tangentSpace.y * bitangent +
-	                 tangentSpace.z * normal);
+	return normalize(FromTangentSpace(tangentSpace, normal, tangent));
 }
 
 #endif

@@ -111,9 +111,8 @@ Wrinkles ReadWrinkles(
 	result.kernel =
 	    min(2.0 * kSpecularAaVariance * (dot(dx, dx) + dot(dy, dy)), kSpecularAaMaxKernel);
 
-	vec3 bitangent = Bitangent(normal, tangent);
 	slope += baseSlope;
-	result.normal = normalize(slope.x * tangent.xyz + slope.y * bitangent + normal);
+	result.normal = normalize(FromTangentSpace(vec3(slope, 1.0), normal, tangent));
 	return result;
 }
 

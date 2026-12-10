@@ -60,11 +60,7 @@ void main()
 		}
 	outColor = vec4(radiance, 1.0);
 #else
-	// The view ray through this pixel. The view matrix is a rotation, the camera being the origin
-	// of render space, so its transpose takes a view-space direction back to render space.
-	vec2 ndc = fragUv * 2.0 - 1.0;
-	vec3 viewRay = vec3(ndc.x / frame.projection[0][0], ndc.y / frame.projection[1][1], -1.0);
-	vec3 direction = normalize(transpose(mat3(frame.view)) * viewRay);
+	vec3 direction = ViewDirection(fragUv);
 	vec3 radiance = SkyRadiance(frame.sky, direction, frame.environment.y);
 
 	if (frame.sunDirection.w != 0.0)

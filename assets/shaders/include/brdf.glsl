@@ -578,15 +578,28 @@ vec3 SkinGaussian(float variance, vec3 distance2)
 	return exp(-distance2 / (2.0f * variance)) / sqrt(2.0f * kPi * variance);
 }
 
+// One of the six Gaussians at a squared distance, its variance in square millimetres: normalised as
+// above, or unnormalised, exp(-d^2 / v), as the transmittance through a slab reads it.
+vec3 SkinTerm(float variance, vec3 distance2, bool normalised)
+{
+	return normalised ? SkinGaussian(variance, distance2) : exp(-distance2 / variance);
+}
+
+// The six Gaussians by their weights in red, green and blue (d'Eon and Luebke, GPU Gems 3, chapter
+// 14, table 14-1), at a squared distance in square millimetres.
+vec3 SkinGaussians(vec3 distance2, bool normalised)
+{
+	return vec3(0.233f, 0.455f, 0.649f) * SkinTerm(0.0064f, distance2, normalised) +
+	       vec3(0.100f, 0.336f, 0.344f) * SkinTerm(0.0484f, distance2, normalised) +
+	       vec3(0.118f, 0.198f, 0.0f) * SkinTerm(0.187f, distance2, normalised) +
+	       vec3(0.113f, 0.007f, 0.007f) * SkinTerm(0.567f, distance2, normalised) +
+	       vec3(0.358f, 0.004f, 0.0f) * SkinTerm(1.99f, distance2, normalised) +
+	       vec3(0.078f, 0.0f, 0.0f) * SkinTerm(7.41f, distance2, normalised);
+}
+
 vec3 SkinProfile(vec3 distance)
 {
-	vec3 d2 = distance * distance;
-	return vec3(0.233f, 0.455f, 0.649f) * SkinGaussian(0.0064f, d2) +
-	       vec3(0.100f, 0.336f, 0.344f) * SkinGaussian(0.0484f, d2) +
-	       vec3(0.118f, 0.198f, 0.0f) * SkinGaussian(0.187f, d2) +
-	       vec3(0.113f, 0.007f, 0.007f) * SkinGaussian(0.567f, d2) +
-	       vec3(0.358f, 0.004f, 0.0f) * SkinGaussian(1.99f, d2) +
-	       vec3(0.078f, 0.0f, 0.0f) * SkinGaussian(7.41f, d2);
+	return SkinGaussians(distance * distance, true);
 }
 
 // The share of the light a thickness of skin lets through, by colour (J105): d'Eon and Luebke's
@@ -597,13 +610,7 @@ vec3 SkinProfile(vec3 distance)
 vec3 SkinTransmittance(float thickness)
 {
 	float millimetres = thickness * kSkinProfileRadius.x;
-	vec3 d2 = vec3(millimetres * millimetres);
-	return vec3(0.233f, 0.455f, 0.649f) * exp(-d2 / 0.0064f) +
-	       vec3(0.100f, 0.336f, 0.344f) * exp(-d2 / 0.0484f) +
-	       vec3(0.118f, 0.198f, 0.0f) * exp(-d2 / 0.187f) +
-	       vec3(0.113f, 0.007f, 0.007f) * exp(-d2 / 0.567f) +
-	       vec3(0.358f, 0.004f, 0.0f) * exp(-d2 / 1.99f) +
-	       vec3(0.078f, 0.0f, 0.0f) * exp(-d2 / 7.41f);
+	return SkinGaussians(vec3(millimetres * millimetres), false);
 }
 
 // How thick skin may be, in its widest scattering radius, and still let light through: past four the

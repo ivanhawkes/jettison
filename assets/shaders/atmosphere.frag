@@ -21,9 +21,7 @@ void main()
 		outColor = vec4(0.0);
 		return;
 	}
-	vec2 ndc = fragUv * 2.0 - 1.0;
-	vec3 viewRay = vec3(ndc.x / frame.projection[0][0], ndc.y / frame.projection[1][1], -1.0);
-	vec3 direction = normalize(transpose(mat3(frame.view)) * viewRay);
+	vec3 direction = ViewDirection(fragUv);
 	vec3 toSun = frame.sunDirection.xyz;
 	vec3 sunIrradiance = frame.sunColorIntensity.rgb * frame.sunColorIntensity.a;
 

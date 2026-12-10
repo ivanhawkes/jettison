@@ -22,9 +22,9 @@ const float kSoftCovered = 0.2;
 void main()
 {
 	vec2 test = MaterialParameter(kAlphaTestCutoff).xy;
-	float coverage = MaskedCoverage(
+	float coverage = MaterialMaskedCoverage(
 	    MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
-	    MaterialParameter(kAlphaTestBaseColor), fragColor, test);
+	    fragColor);
 	if (coverage < (test.y > 0.0 ? kSoftCovered : kHalfCovered))
 		discard;
 }

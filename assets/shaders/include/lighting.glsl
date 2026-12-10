@@ -307,22 +307,34 @@ float SunDepthPastCasters(vec3 renderPosition, float depth)
 	return max(nearest - coordinate.z, 0.0) * metresPerDepth;
 }
 
-// One local light's share: inverse square inside its range, windowed to zero at it, and for a spot
-// shaped by its cone.
-vec3 LocalLighting(
-    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
+// Where a local light reaches a point from, and the share of it that does: inverse square inside its
+// range, windowed to zero at it, and for a spot shaped by its cone.
+struct LightArrival
+{
+	vec3 direction;
+	float attenuation;
+};
+
+LightArrival ArrivalOf(Light light, vec3 renderPosition)
 {
 	vec3 toLight = light.positionRange.xyz - renderPosition;
 	float distanceSquared = dot(toLight, toLight);
-	vec3 lightDirection = toLight * inversesqrt(max(distanceSquared, 1e-12));
-	float attenuation = RangeAttenuation(distanceSquared, light.positionRange.w) *
-	                    SpotAttenuation(light.directionType.xyz, -lightDirection, light.cone.x,
-	                                    light.cone.y);
+	vec3 direction = toLight * inversesqrt(max(distanceSquared, 1e-12));
+	return LightArrival(
+	    direction, RangeAttenuation(distanceSquared, light.positionRange.w) *
+	                   SpotAttenuation(light.directionType.xyz, -direction, light.cone.x, light.cone.y));
+}
+
+// One local light's share.
+vec3 LocalLighting(
+    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
+{
+	LightArrival arrival = ArrivalOf(light, renderPosition);
 	if ((lobes.mask & kLobeSkin) != 0u)
-		lobes.skinDiffusion = SkinDiffusion(lobes, normal, lightDirection);
-	return (EvaluatePrincipled(surface, lobes, normal, toViewer, lightDirection) +
-	        SkinThrough(surface, lobes, toViewer, lightDirection)) *
-	       light.colorIntensity.rgb * (light.colorIntensity.a * attenuation);
+		lobes.skinDiffusion = SkinDiffusion(lobes, normal, arrival.direction);
+	return (EvaluatePrincipled(surface, lobes, normal, toViewer, arrival.direction) +
+	        SkinThrough(surface, lobes, toViewer, arrival.direction)) *
+	       light.colorIntensity.rgb * (light.colorIntensity.a * arrival.attenuation);
 }
 
 // The heat map's colour for a cluster's light count: dark blue for none, through cyan, green and
@@ -529,15 +541,10 @@ vec3 ShadeVolume(vec3 renderPosition)
 		for (uint index = 0u; index < entry.y; ++index)
 		{
 			Light light = lights[lightIndices[entry.x + index]];
-			vec3 toLight = light.positionRange.xyz - renderPosition;
-			float distanceSquared = dot(toLight, toLight);
-			vec3 lightDirection = toLight * inversesqrt(max(distanceSquared, 1e-12));
-			float attenuation = RangeAttenuation(distanceSquared, light.positionRange.w) *
-			                    SpotAttenuation(light.directionType.xyz, -lightDirection, light.cone.x,
-			                                    light.cone.y);
+			LightArrival arrival = ArrivalOf(light, renderPosition);
 			radiance += light.colorIntensity.rgb *
-			            (light.colorIntensity.a * attenuation *
-			             LambertSpherePhase(dot(lightDirection, toViewer)) / kPi);
+			            (light.colorIntensity.a * arrival.attenuation *
+			             LambertSpherePhase(dot(arrival.direction, toViewer)) / kPi);
 		}
 	}
 	return radiance + textureLod(environmentIrradiance, toViewer, 0.0).rgb;

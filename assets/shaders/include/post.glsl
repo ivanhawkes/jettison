@@ -13,6 +13,7 @@
 
 #include "colour.glsl"
 #include "constants.glsl"
+#include "view.glsl"
 
 // The depth target's stencil bits the post passes test: Render::kStencilOutlined and
 // kStencilUnprocessed (render/PostProcess.h).
@@ -33,15 +34,11 @@ const float kAoSpiralTurns = 7.0f;
 const float kAoBias = 0.002f;
 const float kAoEpsilon = 0.01f;
 
-// The view-space position of a pixel's centre at a reversed, infinite depth: the projection
-// (Render::ReversedInfinitePerspective) puts a point at view z as depth near / -z, and its x and y on
-// the screen at the projection's scale over -z, with y down.
+// The view-space position of a pixel's centre at a reversed, infinite depth.
 vec3 ViewPositionAt(vec2 pixel, float depth, vec2 viewport, vec2 projectionScale, float nearPlane)
 {
-	float viewZ = -nearPlane / max(depth, 1e-30f);
-	float ndcX = (pixel[0] + 0.5f) / viewport[0] * 2.0f - 1.0f;
-	float ndcY = (pixel[1] + 0.5f) / viewport[1] * 2.0f - 1.0f;
-	return vec3(ndcX * -viewZ / projectionScale[0], ndcY * -viewZ / projectionScale[1], viewZ);
+	return ViewPointAtDepth(
+	    pixel + 0.5f, viewport, projectionScale, ViewDepthOfReversed(depth, nearPlane));
 }
 
 // The pixels a view-space radius covers on the screen at a view depth: the projection's vertical

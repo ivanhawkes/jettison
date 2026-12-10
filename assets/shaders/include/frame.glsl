@@ -92,4 +92,14 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 
 const uint kDeformedVertexFloats = 10u;
 
+// The render-space direction of the view ray through a point on the screen, from 0 to 1 across it.
+// The view matrix is a rotation, the camera being the origin of render space, so its transpose takes
+// a view-space direction back to render space.
+vec3 ViewDirection(vec2 uv)
+{
+	vec2 ndc = uv * 2.0 - 1.0;
+	vec3 viewRay = vec3(ndc.x / frame.projection[0][0], ndc.y / frame.projection[1][1], -1.0);
+	return normalize(transpose(mat3(frame.view)) * viewRay);
+}
+
 #endif
