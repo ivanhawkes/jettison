@@ -10,6 +10,8 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 8. [resilience] [high] A closed stderr pipe cuts the crash report short and replaces its signal
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/platform/src/Crash.cpp:122-133` (`WriteAll`), `:205-219`
   (`Writer::Flush` and `Echo`), `:730-763` (`WriteReport`) and `:849-854` (`OnSignal`).
 - **Now:** When a game's stderr is piped to a log reader that has exited, echoing the head raises

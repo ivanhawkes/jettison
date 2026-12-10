@@ -148,6 +148,28 @@ TEST_CASE("Crash: a fault writes a report of the signal, the frames and the log'
 }
 
 
+TEST_CASE("Crash: a stderr whose reader has gone costs the report nothing, and the signal stands")
+{
+	const Crashed crashed = CrashInChild(
+	    "closed-stderr",
+	    []
+	    {
+		    std::array<int, 2> ends{};
+		    if (pipe(ends.data()) != 0 || close(ends[0]) != 0 || dup2(ends[1], STDERR_FILENO) < 0)
+			    _exit(2);
+		    WriteThroughNull();
+	    });
+	if (crashed.exitStatus == kNotInstalled)
+		return;
+	INFO("The report:\n", crashed.report);
+	CHECK(crashed.signal == SIGSEGV);
+	REQUIRE(crashed.reports == 1);
+	CHECK(Jettison::Test::Contains(crashed.report, "[info] [test] the line before the closed-stderr"));
+	CHECK(Jettison::Test::Contains(crashed.report, "/jettison_platform_tests+0x"));
+	CHECK(Jettison::Test::Contains(crashed.report, "The crash report is "));
+}
+
+
 // Not inlined, and using its frame after the call, so each call takes stack and none is a jump.
 [[gnu::noinline]] int Recurse(int depth)
 {

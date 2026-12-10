@@ -249,11 +249,12 @@ from signal to exit.
 flowchart TD
     S["Fatal signal"] --> R{"First thread to report?"}
     R -- "no, another thread" --> W["Wait; the report ends the process"]
-    R -- yes --> T["Arm SIGALRM for 30 s"]
+    R -- yes --> T["Arm SIGALRM for 30 s; ignore SIGPIPE"]
     T --> H["Write the head: signal and cause, thread, time, build, command line"]
     H --> L["Append the log tail"]
     L --> F["Frames from backtrace, as module+offset from /proc/self/maps; fsync"]
-    F --> Q{"Symboliser found at installation?"}
+    F --> E["Copy the head and frames from the file to stderr"]
+    E --> Q{"Symboliser found at installation?"}
     Q -- yes --> N["Per module: vfork and exec addr2line; append the named frames"]
     Q -- no --> D
     N --> D["Restore the default action and raise the signal again"]
@@ -270,8 +271,10 @@ Each step has a reason:
   core dump it would have had without a handler.
 - **The handler runs on a stack of its own** (`sigaltstack`, 128 KiB), so the main thread's stack
   overflowing is reported too.
-- **The report's head and frames go to stderr as well**, then the line `The crash report is <path>`.
-  The tail goes only to the file.
+- **The report's head and frames go to stderr as well**, then the line `The crash report is <path>`,
+  copied from the file once it is written, so a stderr that blocks or whose reader has gone cannot cut
+  the file short; SIGPIPE is ignored, so a lost reader fails the copy rather than ending the process
+  under another signal. The tail goes only to the file. With no file, the report goes to stderr alone.
 
 The report is `crash-<UTC time>-<process id>.txt` in the directory given, which installing the
 handler makes if it is missing, through `Core::CreateDirectoriesDurably`, and refuses with

@@ -197,13 +197,6 @@ class Writer
 		m_used = 0;
 	}
 
-
-	void Echo(bool echo) noexcept
-	{
-		Flush();
-		m_echo = echo;
-	}
-
   private:
 	int m_report;
 	bool m_echo;
@@ -655,11 +648,13 @@ void WriteBuildId(Writer &writer, const Module &module) noexcept
 }
 
 
-void CopyToStderr(int report, off_t from) noexcept
+// The report's bytes from the offset up to the end one.
+void CopyToStderr(int report, off_t from, off_t to) noexcept
 {
-	for (;;)
+	while (from < to)
 	{
-		const ssize_t count = ::pread(report, g_scratch.read.data(), g_scratch.read.size(), from);
+		const auto want = std::min(g_scratch.read.size(), static_cast<std::size_t>(to - from));
+		const ssize_t count = ::pread(report, g_scratch.read.data(), want, from);
 		if (count < 0 && errno == EINTR)
 			continue;
 		if (count <= 0)
@@ -713,7 +708,9 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	const int report =
 	    ::open(g_scratch.reportPath.data(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, S_IRUSR | S_IWUSR);
 
-	Writer writer{report, true};
+	// The file first, whole, and stderr after from it: a stderr whose reader has gone, or that is not
+	// read, cannot cut the file short. With no file, stderr is all there is.
+	Writer writer{report, report < 0};
 	writer.Text("\nFatal signal ")
 	    .Text(SignalName(signal))
 	    .Text(" (")
@@ -736,12 +733,13 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	writer.Text("\nInstruction ").Hex(pc).Text("\n");
 
 	// What cannot fail first: walking a damaged stack can fault, which ends the process here.
-	writer.Echo(false);
+	writer.Flush();
+	const off_t head = report >= 0 ? ::lseek(report, 0, SEEK_END) : 0;
 	writer.Text("\nThe log's tail:\n");
 	writer.Flush();
 	if (report >= 0)
 		Core::WriteLogTail(report);
-	writer.Echo(true);
+	const off_t frames = report >= 0 ? ::lseek(report, 0, SEEK_END) : 0;
 
 	// The frames from the handler's own up to the signal's are the handler's and the kernel's
 	// trampoline: the report starts at the instruction the signal stopped, its frame 0. Where the
@@ -796,6 +794,8 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	if (report < 0)
 		return;
 	::fsync(report);
+	CopyToStderr(report, 0, head);
+	CopyToStderr(report, frames, ::lseek(report, 0, SEEK_END));
 	if (g_settings.symboliser[0] != '\0')
 	{
 		writer.Text("\nFrames, named by ").Text(g_settings.symboliser.data()).Text(":\n");
@@ -804,7 +804,7 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 		for (std::size_t module = 0; module < g_scratch.moduleCount; ++module)
 			if (g_scratch.modules[module].frames != 0)
 				Symbolise(report, module);
-		CopyToStderr(report, named);
+		CopyToStderr(report, named, ::lseek(report, 0, SEEK_END));
 	}
 	::close(report);
 }
@@ -828,6 +828,12 @@ void OnSignal(int signal, siginfo_t *pInfo, void *pContext)
 		struct sigaction alarm{};
 		alarm.sa_handler = SIG_DFL;
 		::sigaction(SIGALRM, &alarm, nullptr);
+
+		// A stderr whose reader has gone fails its writes rather than ending the process by SIGPIPE,
+		// so the report is finished and the signal it is about raised.
+		struct sigaction ignored{};
+		ignored.sa_handler = SIG_IGN;
+		::sigaction(SIGPIPE, &ignored, nullptr);
 		::alarm(kTimeLimitSeconds);
 		WriteReport(signal, *pInfo, *static_cast<const ucontext_t *>(pContext));
 	}
