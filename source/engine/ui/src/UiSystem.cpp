@@ -57,19 +57,25 @@ std::vector<char32_t> Characters(const std::vector<std::byte> &bytes)
 }
 
 
-// The slot's document read again in place, shown if it was. False, and the document as it was, for
-// one that does not load.
-bool ReadAgain(Rml::Context &context, Detail::DocumentSlot &slot)
+// The document at the path, hidden, or null for one that does not load. RmlUi hides a document as it
+// reads its head, so one with no head would otherwise be shown.
+Rml::ElementDocument *LoadHidden(Rml::Context &context, const std::string &path)
+{
+	Rml::ElementDocument *pDocument = context.LoadDocument(path);
+	if (pDocument)
+		pDocument->Hide();
+	return pDocument;
+}
+
+
+// The slot's document replaced by the one read again, shown if it was.
+void Replace(Detail::DocumentSlot &slot, Rml::ElementDocument &document)
 {
 	const bool shown = slot.pDocument->IsVisible();
-	Rml::ElementDocument *pDocument = context.LoadDocument(slot.pDocument->GetSourceURL());
-	if (!pDocument)
-		return false;
 	slot.pDocument->Close();
-	slot.pDocument = pDocument;
+	slot.pDocument = &document;
 	if (shown)
-		pDocument->Show();
-	return true;
+		document.Show();
 }
 
 
@@ -195,12 +201,30 @@ void UiSystem::SetLanguage(std::string_view language)
 {
 	StringTable strings;
 	strings.Load(m_pState->files, language);
-	m_pState->system.Strings() = std::move(strings);
-	for (Detail::DocumentSlot &slot : m_pState->documents)
-		if (slot.pDocument != nullptr && !ReadAgain(*m_pState->pContext, slot))
+
+	// Every document is read in the new language before any is replaced, so one that fails leaves
+	// them all, and the table, in the old. The table is swapped in place, since the transforms hold it.
+	std::swap(m_pState->system.Strings(), strings);
+	std::vector<Rml::ElementDocument *> staged;
+	for (const Detail::DocumentSlot &slot : m_pState->documents)
+	{
+		if (slot.pDocument == nullptr)
+			continue;
+		Rml::ElementDocument *pDocument = LoadHidden(*m_pState->pContext, slot.path);
+		if (!pDocument)
+		{
+			for (Rml::ElementDocument *pStaged : staged)
+				pStaged->Close();
+			std::swap(m_pState->system.Strings(), strings);
 			throw std::runtime_error(
-			    std::format(
-			        "UiSystem: the document '{}' did not load again", slot.pDocument->GetSourceURL()));
+			    std::format("UiSystem: the document '{}' did not load again", slot.path));
+		}
+		staged.push_back(pDocument);
+	}
+	auto next = staged.begin();
+	for (Detail::DocumentSlot &slot : m_pState->documents)
+		if (slot.pDocument != nullptr)
+			Replace(slot, **next++);
 }
 
 
@@ -213,7 +237,7 @@ const StringTable &UiSystem::Strings() const
 DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath)
 {
 	const std::size_t problems = m_pState->system.Problems();
-	Rml::ElementDocument *pDocument = m_pState->pContext->LoadDocument(std::string{virtualPath});
+	Rml::ElementDocument *pDocument = LoadHidden(*m_pState->pContext, std::string{virtualPath});
 	if (!pDocument)
 		throw std::runtime_error(std::format("UiSystem: the document '{}' did not load", virtualPath));
 	if (m_pState->system.Problems() != problems)
@@ -225,11 +249,13 @@ DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath)
 		Detail::DocumentSlot &slot = m_pState->documents[index];
 		if (slot.pDocument == nullptr)
 		{
+			slot.path = virtualPath;
 			slot.pDocument = pDocument;
 			return {index, slot.generation};
 		}
 	}
-	const Detail::DocumentSlot &slot = m_pState->documents.emplace_back(pDocument);
+	const Detail::DocumentSlot &slot = m_pState->documents.emplace_back(
+	    Detail::DocumentSlot{.pDocument = pDocument, .path = std::string{virtualPath}});
 	return {static_cast<std::uint32_t>(m_pState->documents.size() - 1), slot.generation};
 }
 
@@ -255,6 +281,7 @@ void UiSystem::Close(DocumentHandle document)
 		return;
 	pDocument->Close();
 	Detail::DocumentSlot &slot = m_pState->documents[document.index];
+	slot.path.clear();
 	slot.pDocument = nullptr;
 	slot.generation = Core::NextGeneration(slot.generation);
 }
@@ -282,7 +309,7 @@ std::size_t UiSystem::ReloadChanged()
 		else
 			Core::Log(
 			    Core::Severity::Warning, kUi, "'{}' did not load again; the document read before stays",
-			    slot.pDocument->GetSourceURL());
+			    slot.path);
 	}
 	Core::Log(
 	    Core::Severity::Info, kUi, "'{}' changed, and {} documents were read again", changed.front(),

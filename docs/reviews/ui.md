@@ -51,6 +51,8 @@ Image loading and language changes also have cases where the screen keeps the wr
 
 ### 3. [resilience] [medium] A failed language switch leaves documents in different languages
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ui/src/UiSystem.cpp:110` and `:242` (`ReadAgain`, `SetLanguage`), and
   `source/engine/app/src/Application.cpp:2303` (`SetLanguage`).
 - **Now:** The new table is installed before any screen is reloaded, and screens are replaced one

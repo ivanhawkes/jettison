@@ -395,9 +395,10 @@ The smoke test and a run of a fixed frame step never read the locale, so a
 [reference frame](glossary.md#reference-frame-image) or the smoke test reads the same on every
 machine. `UiSystem::SetLanguage` reads the
 tables and reloads every open document, each keeping its handle and whether it is shown, because
-RmlUi translates a document's text as it reads it. If the tables fail to load, it throws and the
-language before it stays. The console's `language [tag]` lists the languages or sets one and saves
-the setting. The engine ships English, German, French and Japanese tables for its own text: the saves screen,
+RmlUi translates a document's text as it reads it. Every document is read in the new language,
+hidden and from the path it was loaded from, before any is replaced; if the tables or one document
+fail to load, it throws, and the language and every document before it stay. The console's
+`language [tag]` lists the languages or sets one and saves the setting. The engine ships English, German, French and Japanese tables for its own text: the saves screen,
 the number format and the engine's reasons (the user's, 2026-11-27, so every game has them; a game
 adds its own languages beside them). Japanese draws only with a font that has its characters, which a
 game supplies.

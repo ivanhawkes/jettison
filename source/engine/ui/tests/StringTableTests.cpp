@@ -504,6 +504,46 @@ TEST_CASE("Ui: a document's keys read in the language set, and again in another,
 }
 
 
+TEST_CASE(
+    "Ui: a language one document fails to load in leaves every document and the table as they were")
+{
+	const Scratch scratch;
+	scratch.Put("base/strings/en/test.yaml", "version: 1\ntest:\n  title: Market\n");
+	scratch.Put("base/strings/de/test.yaml", "version: 1\ntest:\n  title: Markt\n");
+	const std::string titled =
+	    "<rml><head><title>t</title></head><body><p id=\"title\">[[test.title]]</p></body></rml>";
+	const std::string headless = "<rml><body><p id=\"title\">[[test.title]]</p></body></rml>";
+	scratch.Put("base/first.rml", titled);
+	scratch.Put("base/second.rml", headless);
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.SetLanguage("en");
+	const Ui::DocumentHandle first = ui.LoadDocument("first.rml");
+	const Ui::DocumentHandle second = ui.LoadDocument("second.rml");
+	ui.Show(first);
+	ui.Update(0.0);
+
+	scratch.Remove("base/second.rml");
+	CHECK_THROWS_WITH_AS(
+	    ui.SetLanguage("de"), doctest::Contains("'second.rml' did not load again"), std::runtime_error);
+	ui.Update(0.1);
+	CHECK(ui.Strings().Language() == "en");
+	CHECK(ui.OpenDocuments() == 2);
+	CHECK(ui.IsShown(first));
+	CHECK(ui.ElementText(first, "title") == "Market");
+	CHECK(ui.ElementText(second, "title") == "Market");
+
+	// Tried again with the file back, a document with no head is read from where it was loaded.
+	scratch.Put("base/second.rml", headless);
+	ui.SetLanguage("de");
+	ui.Update(0.2);
+	CHECK(ui.Strings().Language() == "de");
+	CHECK(ui.IsShown(first));
+	CHECK_FALSE(ui.IsShown(second));
+	CHECK(ui.ElementText(first, "title") == "Markt");
+	CHECK(ui.ElementText(second, "title") == "Markt");
+}
+
+
 TEST_CASE("Settings: the locale's language is the region's table, else the language's, else none")
 {
 	const std::vector<std::string> languages{"de", "en", "pt-BR"};

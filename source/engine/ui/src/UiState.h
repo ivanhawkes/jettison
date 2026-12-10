@@ -81,6 +81,10 @@ struct DocumentSlot
 {
 	Rml::ElementDocument *pDocument{nullptr};
 	std::uint32_t generation{1};
+
+	// The virtual path it was loaded from, which it is read again from: RmlUi's source URL is set by
+	// a document's head, and a document with none has none.
+	std::string path;
 };
 
 // Everything a UiSystem holds, in the order it is made; RmlUi is shut down before any of it goes.

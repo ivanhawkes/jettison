@@ -91,7 +91,8 @@ class UiSystem
 	// The language the documents are read in and the game's code formats its text in (StringTable),
 	// its tables read through the file system. Documents already open are read again, each keeping
 	// its handle and whether it is shown, since RmlUi translates a document's text as it reads it.
-	// Throws as StringTable::Load does, and the language before it stays. Until it is called the
+	// Throws as StringTable::Load does, or std::runtime_error naming a document that does not load
+	// again, and the language and every document before it stay. Until it is called the
 	// table is empty, and every [[key]] reads as its key.
 	void SetLanguage(std::string_view language);
 
