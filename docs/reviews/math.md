@@ -60,6 +60,11 @@ separating axis test came to math, and the rest of the unused half is gone with 
 
 ### 2. [bug] [medium] Generators made from neighbouring seeds and streams share their first draw
 
+**Fixed 2026-12-10.** `Random::FromKeys(first, second)` puts each key through SplitMix64's finaliser
+first, pinned by a recorded output; the constructor's comment says its seeds are taken as they are. On
+Manifest's side, `Policy.cpp`'s two `Random{step, ship}` sites become `Random::FromKeys(step, ship)`,
+and any outcome pinned on an autopilot's pick moves with them.
+
 - **Where:** `source/engine/math/src/Random.cpp:16-21`, the constructor; what the header offers the stream
   for, `include/jettison/math/Random.h:23-25`. Manifest's `game/policy/src/Policy.cpp:1166` and `:1365`.
 - **Now:** PCG32 starts at `(increment + seed) * multiplier + increment`, where the increment is twice the

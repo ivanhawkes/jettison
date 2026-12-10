@@ -26,7 +26,14 @@ struct RandomState
 class Random
 {
   public:
+	// The seed and stream are taken as they are: generators whose seeds differ by twice what their
+	// streams differ by the other way, as {step, entity} and {step + 2, entity - 1} do, give the same
+	// first draw.
 	explicit Random(std::uint64_t seed = 0, std::uint64_t stream = 0);
+
+	// A generator for one decision, from keys that sit side by side (a step, an entity): each goes
+	// through SplitMix64's finaliser first, so neighbouring keys start nowhere near one another.
+	static Random FromKeys(std::uint64_t first, std::uint64_t second);
 
 	static Random FromState(const RandomState &state);
 

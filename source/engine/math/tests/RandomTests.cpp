@@ -75,6 +75,28 @@ TEST_CASE("Random: a seed and stream decide the sequence")
 }
 
 
+// One generator per decision, keyed by a step and an entity, as a game makes them: the plain
+// constructor's {step, entity} and {step + 2, entity - 1} share their first draw, and FromKeys's do
+// not.
+TEST_CASE("Random: generators from neighbouring keys do not share their first draw")
+{
+	CHECK(Random{1002, 6}.NextU32() == Random{1000, 7}.NextU32());
+	int shared = 0;
+	for (std::uint64_t step = 1000; step < 1100; ++step)
+		for (std::uint64_t entity = 1; entity < 100; ++entity)
+			if (Random::FromKeys(step + 2, entity - 1).NextU32() ==
+			    Random::FromKeys(step, entity).NextU32())
+				++shared;
+	CHECK(shared == 0);
+
+	// Recorded from this implementation on 2026-12-10, its finaliser checked against SplitMix64's
+	// first output from seed 0 (0xe220a8397b1dcdaf); a failure moves every keyed decision.
+	Random keyed = Random::FromKeys(1000, 7);
+	for (const std::uint32_t value : {0xac1f7cefU, 0x8f6552a1U, 0x35b1c144U, 0x93585961U})
+		CHECK(keyed.NextU32() == value);
+}
+
+
 TEST_CASE("Random: a restored state carries on where the saved one was")
 {
 	Random original{5, 3};

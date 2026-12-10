@@ -8,6 +8,19 @@ namespace
 {
 // The 64-bit LCG multiplier PCG32 advances by, from the reference implementation.
 constexpr std::uint64_t kMultiplier = 6364136223846793005ULL;
+
+// SplitMix64's two finalising multipliers (Steele, Lea and Flood, 2014, as in Java's SplittableRandom).
+constexpr std::uint64_t kSplitMixFirst = 0xbf58476d1ce4e5b9ULL;
+constexpr std::uint64_t kSplitMixSecond = 0x94d049bb133111ebULL;
+
+
+// SplitMix64's finaliser: each bit of the key changes about half of the result's.
+std::uint64_t Mix(std::uint64_t key)
+{
+	key = (key ^ (key >> 30U)) * kSplitMixFirst;
+	key = (key ^ (key >> 27U)) * kSplitMixSecond;
+	return key ^ (key >> 31U);
+}
 } // namespace
 
 
@@ -18,6 +31,12 @@ Random::Random(std::uint64_t seed, std::uint64_t stream) : m_state{0, (stream <<
 	NextU32();
 	m_state.state += seed;
 	NextU32();
+}
+
+
+Random Random::FromKeys(std::uint64_t first, std::uint64_t second)
+{
+	return Random{Mix(first), Mix(second)};
 }
 
 
