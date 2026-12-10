@@ -44,6 +44,8 @@ the main thread and little else. The one thing most worth doing is to name the t
 
 ### 2. [structure] [medium] The pool's workers open no zone, so their share of a loop is in no export
 
+**Fixed 2026-12-10.** Not seen in a capture: no profiling tree was built here.
+
 - **Where:** `source/engine/jobs/src/WorkerPool.cpp:258`, `Work(work, seat)` in `Serve`; the eleven
   loops handed to it (`render/src/vulkan/SceneDraws.cpp:179`, `:209`, `:255`, `Renderer.cpp:2071`,
   `:2122`, `:2365`, `:2549`, `:2665`, `ModelCache.cpp:260`, `scene/src/SceneSystems.cpp:543`, `:656`).

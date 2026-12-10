@@ -229,6 +229,7 @@ flowchart TB
     time --> math
     jobs --> core
     jobs --> platform
+    jobs --> profile
     jobs --> math
     reflect --> core
     vfs --> core

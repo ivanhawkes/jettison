@@ -5,6 +5,7 @@ jettison_add_module(jobs
 		core
 		math
 		platform
+		profile
 	HEADERS
 		include/jettison/jobs/IoWorker.h
 		include/jettison/jobs/WorkerPool.h

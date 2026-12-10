@@ -5,6 +5,7 @@
 #include <jettison/math/Integer.h>
 #include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
+#include <jettison/profile/Profile.h>
 
 #include <algorithm>
 #include <atomic>
@@ -252,7 +253,10 @@ struct WorkerPool::State
 				seen(seat - 1, admit);
 			if (!admit)
 				continue;
-			Work(work, seat);
+			{
+				ZoneScopedN("jobs.work");
+				Work(work, seat);
+			}
 			const std::scoped_lock lock{mutex};
 			if (--inside == 0)
 				left.notify_one();
