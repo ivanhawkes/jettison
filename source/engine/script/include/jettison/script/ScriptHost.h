@@ -186,8 +186,6 @@ class ScriptHost
 
 	void Unload(std::string_view name);
 
-	void UnloadAll();
-
 	// Gives the event to each script with a handler for its type, in the scripts' name order.
 	void Dispatch(const Sim::SimEvent &event);
 

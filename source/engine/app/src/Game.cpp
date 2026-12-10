@@ -41,20 +41,9 @@ void Game::SceneUnloading(Shell & /*shell*/)
 }
 
 
-bool Game::SyncProxies(Shell & /*shell*/)
-{
-	return false;
-}
-
-
 bool Game::StepsBesideFrame() const
 {
 	return false;
-}
-
-
-void Game::ShuttingDown(Shell & /*shell*/) noexcept
-{
 }
 
 
@@ -89,16 +78,6 @@ void Game::UpdateUi(Shell & /*shell*/)
 }
 
 
-void Game::DrawPanels(Shell & /*shell*/, bool /*devTools*/)
-{
-}
-
-
-void Game::TakeEvent(const Sim::SimEvent & /*event*/, Shell & /*shell*/)
-{
-}
-
-
 bool Game::Hears(const Sim::SimEvent & /*event*/) const
 {
 	return false;
@@ -112,27 +91,6 @@ std::optional<std::string> Game::Describe(entt::entity /*entity*/) const
 
 
 std::optional<PickSpace> Game::PickIn(const Shell & /*shell*/) const
-{
-	return std::nullopt;
-}
-
-
-glm::dvec3 Game::PickOrigin(const Shell & /*shell*/, double /*simSeconds*/) const
-{
-	return glm::dvec3{0.0};
-}
-
-
-std::optional<std::string> Game::NameEntity(
-    const Sim::Snapshot & /*snapshot*/, entt::entity /*entity*/) const
-{
-	return std::nullopt;
-}
-
-
-std::optional<std::string> Game::NameIdentifier(
-    std::string_view /*definition*/, const std::string & /*identifier*/,
-    const Sim::DefinitionRegistry & /*definitions*/, const Ui::StringTable & /*strings*/) const
 {
 	return std::nullopt;
 }

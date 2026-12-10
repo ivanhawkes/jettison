@@ -22,7 +22,7 @@ files through the virtual file system, and the rule that a screen never reads th
 | Base language | English, `en`. It must have every key; every other language falls back to it. |
 | Problem | A warning or error RmlUi logged, a key no table has, a translation refused, or a character in a document's text that no font loaded has. The [smoke test](glossary.md#smoke-test) holds the count at none. |
 | Console | The developer's command line: the log, commands, and variables bound through reflection. |
-| Dev tools | The ImGui windows F1 opens: the Dev tools window (checkboxes for the console, ImGui's demo and metrics and the game UI's debugger, and the theme's palette, console mono face and scale), the Renderer and Scene panels, and a game's own panels (`Game::DrawPanels`). |
+| Dev tools | The ImGui windows F1 opens: the Dev tools window (checkboxes for the console, ImGui's demo and metrics and the game UI's debugger, and the theme's palette, console mono face and scale), and the Renderer and Scene panels. |
 
 Two UI libraries are in use, each for one audience. The game UI, which a player sees, is
 [RmlUi](https://github.com/mikke89/RmlUi): HTML-like documents and CSS-like stylesheets, which a
@@ -398,18 +398,11 @@ game supplies.
 A [reason](glossary.md#reason) is the simulation's explanation of a refusal: a key such as
 `reason.dock.no_berth_fits` and a list of typed arguments (an integer, an entity, an identifier).
 The simulation does not word it, because wording depends on the player's language and on names only
-presentation knows. `App::WordReason` (`app/Reasons.h`) words it from the table under its key,
-in `strings/<language>/reasons.yaml`. Each argument is put in words first:
-
-| Argument | Worded as |
-| --- | --- |
-| Integer | `StringTable::Number`, so 1200 is `1,200` in English and `1.200` in German. |
-| Entity | Its name in the snapshot: the game's name for it (`Game::NameEntity`), else the body a platform or a portal rides the rails of, else `reason.entity` ("something"). |
-| Identifier | The game's name for it (`Game::NameIdentifier`), a vehicle by its definition's name, any other as the data gives it. |
-
-The words then go into the text by position (`FormatArguments`). A key with plural forms is
-chosen by its first integer (`PluralArguments`). The arguments are positional, as the tables'
-are, so the check that holds a translation to its base text holds it to the reason's arguments.
+presentation knows. The engine's reasons have their words in `strings/<language>/reasons.yaml`, and
+a game words one from the table under its key: each argument put in words first, as only it can
+name its entities and identifiers, then into the text by position (`FormatArguments`), or by the
+first integer's plural form (`PluralArguments`). The arguments are positional, as the tables' are,
+so the check that holds a translation to its base text holds it to the reason's arguments.
 
 ### The console
 
@@ -613,8 +606,8 @@ CHECK(strings.Plural("market.crossing", 12) == "; 12 crates crossing the deck");
 
 A Russian table there gives `one`, `few` and `many` forms and moves the arguments
 (`pays: "{1} платит {0}"`), and the same calls read correctly in Russian. Inside a running shell,
-use the UI's table, `shell.GameUi()->Strings()`, so the code and the documents read the same
-language.
+use the game UI's table (`UiSystem::Strings`, of the UI a game is given at `Game::OpenUi`), so the
+code and the documents read the same language.
 
 ### Adding a language, or changing words in a mod
 
@@ -637,20 +630,6 @@ numbers:
 
 To change words, a mod ships the same file path holding only the keys it changes. `language de`
 then shows the screens in German ([the language](#the-language)).
-
-### A reason in words
-
-From `source/engine/app/tests/ReasonsTests.cpp`, a docks reason naming a berth number and a
-platform entity:
-
-```cpp
-word(Sim::MakeReason(
-    Dock::Reason::AlreadyHoldsBerth, {Argument::Integer(12), Argument::Entity(platform)}))
-// "the vehicle already holds berth 12 at North Quay"
-// in German, with 1200: "das Fahrzeug hat bereits Stellplatz 1.200 an North Quay"
-```
-
-A game gets the same through `Shell::Word(reason)`.
 
 ### Console variables
 
@@ -700,7 +679,7 @@ to be is in [history](history.md).
   `source/engine/render/src/vulkan/imgui/FontFaces.h`.
 - Shell side: `source/engine/app/src/GlfwInput.h` (the window's input),
   `source/engine/app/src/Settings.h` (`bind`, `unbind`, the settings file),
-  `source/engine/app/include/jettison/app/Reasons.h` (`WordReason`), `source/engine/app/src/Saves.h`
+  `source/engine/app/src/Saves.h`
   (the saves screen's data).
 - Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`), `assets/strings/en`,
   `assets/strings/de`, `assets/strings/fr`, `assets/strings/ja`.

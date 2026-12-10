@@ -28,7 +28,6 @@ jettison_add_module(app
 		include/jettison/app/AppArguments.h
 		include/jettison/app/Game.h
 		include/jettison/app/Mounts.h
-		include/jettison/app/Reasons.h
 		include/jettison/app/RenderApplication.h
 		include/jettison/app/SmokeSequence.h
 	SOURCES
@@ -39,7 +38,6 @@ jettison_add_module(app
 		src/GlfwInput.cpp
 		src/GlfwInput.h
 		src/Mounts.cpp
-		src/Reasons.cpp
 		src/RenderApplication.cpp
 		src/RunLog.h
 		src/Saves.cpp
@@ -67,6 +65,6 @@ if(TARGET jettison_app_tests)
 	target_compile_definitions(jettison_app_tests PRIVATE
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
-	# The reasons' words are checked for every module's reasons, which the shell words.
+	# The reasons' words are checked for every module's reasons.
 	target_link_libraries(jettison_app_tests PRIVATE jettison_ai jettison_dock)
 endif()

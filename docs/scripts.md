@@ -432,7 +432,7 @@ m_pSession->Scripts().ReadFrom(m_simStepper->Current());
 It gives the host every event it takes from the simulation (`Dispatch`), writes the keys into
 each save (`AddSection(Script::kStoreSection, Script::WriteStore(...))`), and restores them on a
 load (`SetStore(Script::ReadStore(...))`). A game reaches the host through
-`Host::Session::Scripts()`, or in the shell `App::Shell::Scripts()`. The script suite starts a
+`Host::Session::Scripts()`. The script suite starts a
 session with a both-side mod's script, as a client and as a server, and the world applies the
 command its handler sends, from the game's sender.
 

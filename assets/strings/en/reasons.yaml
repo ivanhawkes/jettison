@@ -1,7 +1,7 @@
 # Why the simulation refused something or gave it up (sim/Reason.h): a key a module's reason
-# enumerator names, reason.<module>.<name>, worded by app/src/Reasons.cpp. Arguments are {0}, {1}, by
-# position, as the module's enumeration lists them; a key with "one" and "other" is chosen by its first
-# number.
+# enumerator names, reason.<module>.<name>, which a game words (docs/ui.md, "Wording a reason").
+# Arguments are {0}, {1}, by position, as the module's enumeration lists them; a key with "one" and
+# "other" is chosen by its first number.
 version: 1
 reason:
   # An entity a reason names that has no name to show.

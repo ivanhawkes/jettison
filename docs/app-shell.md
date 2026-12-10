@@ -54,25 +54,23 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `RegisterFrame` | As the shell is made, after the shell's frame systems | Adds frame systems, ordered against the shell's by name |
 | `DefaultScene` | Each scene load with no `--scene` | Names the scene to load; `scene/main.yaml` by default |
 | `SceneLoaded`, `SceneUnloading` | After each scene loads, and before one is replaced | Builds onto the scene; releases what it built |
-| `SyncProxies` | Each frame, in the sync phase | Places the scene's proxies itself, returning true; false leaves it to the shell |
 | `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
 | `PollInput`, `Back` | Each frame's input phase; on Escape | Reads its actions and sends commands; closes what it has open |
-| `UpdateUi`, `DrawPanels` | Each frame's presentation phase | Refreshes its screens; draws its ImGui panels |
-| `TakeEvent`, `Hears` | Each event of the steps | Reacts to the event; says whether the player hears its sound |
-| `Describe`, `NameEntity`, `NameIdentifier` | When the log or a [reason](glossary.md#reason) names something | Gives the name; none leaves it to the shell |
-| `PickIn`, `PickOrigin` | On a click, and when a hit is kept | Says which physics frame a click picks in; none means the shell does not pick |
+| `UpdateUi` | Each frame's presentation phase | Refreshes its screens |
+| `Hears` | Each event of the steps | Says whether the player hears its sound |
+| `Describe` | When the log names an entity | Gives the name; none leaves it to the shell |
+| `PickIn` | On a click | Says which physics frame a click picks in; none means the shell does not pick |
 | `WriteSave`, `ReadSave`, `Loaded` | Saving; before a load replaces the world; after it has | Adds its sections and details; refuses a save not its own; applies what it read |
 | `DriveSmoke` | As the render test's sequence is made | Replaces the stages it drives itself |
-| `ShuttingDown` | Before the shell releases the scene and resources | Releases what it holds of either; must not throw |
 
-`App::Shell` gives the game what presentation needs: the command line, the world (and `Resync`
-after changing it outside a step), the scene, the newest two snapshots with `Alpha` (the fraction
-between them shown this frame), the active camera, debug lines, a screen fade, the assets and
-resources, the console, input and the game's input context, the session's definitions, the scripts,
-the local player's [controller](glossary.md#controller) (`App::kLocalPlayer`, which a world's
-initial state seats where the player plays), the orbit framing, cinematics, the pick and the game
-UI. What it returns is not kept past the call, but the shell outlives everything a hook registers
+`App::Shell` gives the game what presentation needs: the world (and `Resync` after changing it
+outside a step), the scene, the newest two snapshots with `Alpha` (the fraction between them shown
+this frame), the active camera, a screen fade and whether the scene's models are in, the assets and
+resources, input and the game's input context, the local player's
+[controller](glossary.md#controller) (`App::kLocalPlayer`, which a world's initial state seats where
+the player plays) and cinematics. A game is given the console and the game UI at their hooks
+(`AddCommands`, `OpenUi`). What it returns is not kept past the call, but the shell outlives everything a hook registers
 with it, so a frame system or a console command may keep a reference to it.
 
 A program with no window starts the same `Host::Game` through `Host::Session` itself, with no
@@ -172,8 +170,8 @@ flowchart LR
 | `shell.input` | Clears the debug lines, polls the window, reads the shell's keys, then `Game::PollInput` |
 | `shell.pick` | Picks a click, and what the cursor is over for its outline, against the snapshots, reaching 50 km ([picking](physics.md#picking)) |
 | `sim.step` | Advances the stepper by the frame's time: zero or more [fixed steps](glossary.md#fixed-step) |
-| `sim.sync` | Places the proxies between the last two snapshots (`Game::SyncProxies` or `Scene::SyncSimProxies`) |
-| `sim.events` | Gives each event to the scripts, the event sounds, the pick (logged as `Picked … at … m` or `Picked nothing`) and `Game::TakeEvent` |
+| `sim.sync` | Places the proxies between the last two snapshots (`Scene::SyncSimProxies`) |
+| `sim.events` | Gives each event to the scripts, the event sounds and the pick (logged as `Picked … at … m` or `Picked nothing`) |
 | `scene.update` | World transforms, animation and rigs ([scenes](scene.md), [animation](animation.md)) |
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
 | `audio.update` | The listener at the camera, clip events, sources and the mixer ([audio](audio.md)) |
@@ -207,7 +205,7 @@ The scheduler's ordering rules are in [simulation](simulation.md#the-scheduler).
 ### Shutdown
 
 `Shutdown` releases everything in the reverse order of `Init`: the input callbacks, the sound, the
-UI and the renderer (which waits for the last frame first), then `Game::ShuttingDown`, the scene,
+UI and the renderer (which waits for the last frame first), then the scene,
 the resource manager and the I/O worker. It is idempotent and `noexcept`, and runs from the frame
 loop's end and from the destructor, so a run that throws out of a frame is torn down too. No other
 destructor in the shell releases a device object, so this order is the whole safety net.
@@ -316,12 +314,6 @@ under `--user-dir`. `settings.yaml` holds the bindings, the joysticks' names, th
 the language ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
 written and read as [saving in the shell](persistence.md#saving-in-the-shell) describes.
 
-### Reasons in words
-
-`App::WordReason` (`app/Reasons.h`) words a refused command's `Sim::Reason` in the player's
-language, naming entities and identifiers through `Game::NameEntity` and `Game::NameIdentifier`
-([wording a reason](ui.md#wording-a-reason)).
-
 ### The render test
 
 `--smoke-test` runs `App::SmokeSequence` (`app/SmokeSequence.h`): eleven stages that walk the paths
@@ -421,7 +413,7 @@ for a frame of a game's world, such as its bodies with `--run "bodies on"`.
 
 ## Limits and open work
 
-- The shell gives scripts no sender: a game names its own through `Scripts().SendCommandsTo`
+- The shell gives scripts no sender of its own: a game names one through `Host::Game::ScriptSender`
   ([scripts](scripts.md#who-a-scripts-commands-are-from)).
 - There is no prebuilt SDK, so a game builds the engine from source: [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md).
 - No reference view holds the ground sample's frames: [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md).
@@ -437,7 +429,7 @@ be is in [history](history.md).
 
 | Module or tool | Key files |
 | --- | --- |
-| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/Reasons.h`, `app/SmokeSequence.h`; private `src/Application.h`, `src/Settings.h`, `src/Saves.h` |
+| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; private `src/Application.h`, `src/Settings.h`, `src/Saves.h` |
 | Flotsam | `source/tools/flotsam/main.cpp` |
 | The packer | `source/tools/pack/main.cpp`, `vfs/Pack.h` ([files, packs and mods](files-and-mods.md#packs)) |
 | The render test | `source/test/main.cpp`, `source/test/CMakeLists.txt`, `scripts/smoke-test.sh`, `scripts/capture.sh` |

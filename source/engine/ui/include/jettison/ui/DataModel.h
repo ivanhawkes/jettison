@@ -70,8 +70,6 @@ class DataModel
 	// The variable's value has moved: what reads it is updated as the UI next updates.
 	void Changed(std::string_view name);
 
-	void ChangedAll();
-
   private:
 	void BindValue(std::string_view name, const entt::meta_type &type, void *pValue);
 

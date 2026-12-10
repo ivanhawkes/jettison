@@ -400,10 +400,4 @@ void DataModel::Changed(std::string_view name)
 {
 	m_pState->handle.DirtyVariable(std::string{name});
 }
-
-
-void DataModel::ChangedAll()
-{
-	m_pState->handle.DirtyAllVariables();
-}
 } // namespace Jettison::Ui

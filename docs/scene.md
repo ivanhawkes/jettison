@@ -149,9 +149,7 @@ search. A proxy whose entity
 is not in the snapshots stays where it was; the events that say why are presentation's to act on.
 
 The engine does not make proxies. Only the game knows what a vehicle looks like, so the game builds
-each proxy, tags it `BuiltComponent`, and gives it a `SimProxyComponent`. A game that makes and
-unmakes its proxies as entities come and go does it in `Game::SyncProxies` and returns true; the
-shell then skips its own `SyncSimProxies`.
+each proxy, tags it `BuiltComponent`, and gives it a `SimProxyComponent`.
 
 ### The frame
 
@@ -353,8 +351,7 @@ scene.emplace<Scene::MeshComponent>(proxy, std::move(mesh));
 scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
 ```
 
-The shell's `SyncSimProxies` then places it every frame, since the ground sample leaves
-`Game::SyncProxies` at its default.
+The shell's `SyncSimProxies` then places it every frame.
 
 ### A game's camera
 

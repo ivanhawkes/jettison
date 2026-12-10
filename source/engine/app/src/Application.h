@@ -165,9 +165,6 @@ class Application final : private Shell
 	// Plays what the data maps the event to, when the game says the player hears it (Game::Hears).
 	void PlayEventSound(const Sim::SimEvent &event);
 
-	// Sounds started on the UI bus, which the smoke run's trade has to add to.
-	std::uint64_t UiSounds() const override;
-
 	// The frame's systems, one or two to a phase; registered in the constructor, so a mistake in
 	// the order is a start-up error, before a window opens.
 	void RegisterFrameSystems();
@@ -223,7 +220,7 @@ class Application final : private Shell
 
 	// The presentation phase: the game's screens made again (Game::UpdateUi), and the game UI laid
 	// out and drawn into its overlay.
-	void UpdateGameUi() override;
+	void UpdateGameUi();
 
 	// The window's events since the last frame, to the game UI, unless the dev tools have the mouse or
 	// the keyboard.
@@ -274,9 +271,10 @@ class Application final : private Shell
 	// What the cursor is over, each frame, for its outline.
 	void Hover();
 
-	void ClearPick() override;
+	// What was picked forgotten, and the pick waiting for its answer too.
+	void ClearPick();
 
-	// The sync phase: the steps' events, to the scripts, the sounds, the pick and the game.
+	// The sync phase: the steps' events, to the scripts and the sounds.
 	void TakeEvents();
 
 	// The steps under way beside the frame waited for (Game::StepsBesideFrame): before anything
@@ -294,10 +292,11 @@ class Application final : private Shell
 	// them (SnapshotPicker::DrawBodies): the dev tools' Physics bodies, or the console's bodies.
 	void DrawBodies();
 
-	std::string Describe(entt::entity simEntity) const override;
+	// An entity as the log names it: the game's name for it (Game::Describe), or its number.
+	std::string Describe(entt::entity simEntity) const;
 
-	// A reason the step gave, as the player reads it, from the newest snapshot (Reasons.h).
-	std::string Word(const Sim::Reason &reason) const override;
+	// The session's scripts, once the steps under way are waited for.
+	Script::ScriptHost &Scripts();
 
 	void RequestClose();
 
@@ -323,8 +322,6 @@ class Application final : private Shell
 	SmokeActions MakeSmokeActions();
 
 	// The shell as the game reads it (Shell).
-	const AppArguments &Arguments() const override;
-
 	Sim::SimWorld &World() override;
 
 	void Resync() override;
@@ -339,10 +336,6 @@ class Application final : private Shell
 
 	entt::entity ActiveCamera() const override;
 
-	Render::DebugDraw &DebugLines() override;
-
-	bool DebugShown() const override;
-
 	void SetFade(const glm::vec3 &colour, float amount) override;
 
 	bool SceneReady() const override;
@@ -351,23 +344,11 @@ class Application final : private Shell
 
 	Resource::ResourceManager &Resources() override;
 
-	DevTools::Console &Console() override;
-
 	Input::InputSystem &Input() override;
 
 	void SetGameContext(std::string_view context) override;
 
-	const Sim::DefinitionRegistry &Definitions() const override;
-
-	Script::ScriptHost &Scripts() override;
-
 	Sim::Controller Player() const override;
-
-	void Frame(entt::entity target) override;
-
-	Ui::UiSystem *GameUi() override;
-
-	bool SmokeTest() const override;
 
 	AppArguments m_arguments;
 	std::string m_windowTitle;
@@ -514,11 +495,9 @@ class Application final : private Shell
 	// showed, and which the pick is cast at.
 	double m_shownTime{0.0};
 
-	// A click this frame, picked in the commands phase, and the time the last pick was drawn at;
-	// where the cursor is over the scene, not a window over it, for the hover; what it is over, and
-	// the proxy outlined for it.
+	// A click this frame, picked in the commands phase; where the cursor is over the scene, not a
+	// window over it, for the hover; what it is over, and the proxy outlined for it.
 	std::optional<glm::dvec2> m_clicked;
-	double m_pickTime{0.0};
 	std::optional<glm::dvec2> m_hoverCursor;
 	entt::entity m_hovered{entt::null};
 	entt::entity m_hoverOutlined{entt::null};
@@ -527,13 +506,12 @@ class Application final : private Shell
 	// for a world with no physics, which nothing picks in.
 	std::unique_ptr<Physics::SnapshotPicker> m_pPicker;
 
-	// What the last answer hit, where relative to the origin of its frame (Game::PickOrigin), and its
-	// normal.
+	// What the last answer hit, where, and its normal.
 	struct PickedMark
 	{
 		entt::entity entity{entt::null};
 		double distance{0.0};
-		glm::dvec3 local{0.0};
+		glm::dvec3 point{0.0};
 		glm::vec3 normal{0.0f};
 	};
 	std::optional<PickedMark> m_picked;

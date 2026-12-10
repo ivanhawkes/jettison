@@ -914,6 +914,9 @@ Jettison:
   - DataModel::ChangedAll and ScriptHost::UnloadAll.
 
   Keep PlaySequence, SetFade and SceneReady if Manifest's L70 is to use them (section 5).
+  - **Fixed 2026-12-10.** The seven hooks, fourteen Shell methods, Reasons.h and Reasons.cpp, ChangedAll and
+    UnloadAll are gone, and the shell no longer shows OnRails in snapshots for the reasons. Kept: PlaySequence, SetFade, SceneReady, and
+    the engine's reasons.yaml tables (shipped for every game, the user's 2026-11-27), with their check.
 - **Y13. Tools [low]** (j9). Fuzz Scratch::Remove and Directory (confirmed). Rename
   JETTISON_PLANNED_DEPENDENCIES to JETTISON_DEPENDENCY_PROBE.
 

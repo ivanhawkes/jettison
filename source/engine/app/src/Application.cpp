@@ -68,7 +68,6 @@
 #include "Saves.h"
 #include <jettison/app/Game.h>
 #include <jettison/app/Mounts.h>
-#include <jettison/app/Reasons.h>
 
 namespace Jettison::App
 {
@@ -156,7 +155,6 @@ class ShellComposition final : public Host::Game
 		m_pGame->RegisterWorld(world, definitions);
 		if (world.FindService(Physics::PhysicsWorld::kServiceName) == nullptr)
 			return;
-		ShowOnce<Physics::OnRails>(world);
 		ShowOnce<Physics::LocalFrame>(world);
 		ShowOnce<Physics::Body>(world);
 	}
@@ -174,9 +172,9 @@ class ShellComposition final : public Host::Game
 	}
 
   private:
-	// For what a reason says of an entity on rails, by its body's name (Reasons.h); for the frame an
-	// entity's physics is in, which a game's presentation reads; and for what a pick against the
-	// snapshots meets: each body and its shape's name. Unless the game's world shows it already.
+	// For the frame an entity's physics is in, which a game's presentation reads, and for what a pick
+	// against the snapshots meets: each body and its shape's name. Unless the game's world shows it
+	// already.
 	template <typename T> static void ShowOnce(Sim::SimWorld &world)
 	{
 		if (!world.Shows(entt::type_hash<T>::value()))
@@ -832,11 +830,7 @@ void Application::RegisterFrameSystems()
 		     const Sim::Snapshot &previous = m_simStepper->Previous();
 		     const Sim::Snapshot &current = m_simStepper->Current();
 		     m_shownTime = previous.time + (current.time - previous.time) * m_simStepper->Alpha();
-
-		     // A game that keeps the proxies itself makes and unmakes them; otherwise the scene shows
-		     // only the proxies it has.
-		     if (!m_pGame->SyncProxies(*this))
-			     Scene::SyncSimProxies(registry, previous, current, m_simStepper->Alpha());
+		     Scene::SyncSimProxies(registry, previous, current, m_simStepper->Alpha());
 	     }});
 
 	// Every frame, so the queue does not grow with events nothing turns into sound or UI; a game's
@@ -1501,12 +1495,6 @@ float Application::SettingVolume(Audio::Bus bus)
 }
 
 
-std::uint64_t Application::UiSounds() const
-{
-	return m_pAudio ? m_pAudio->Counters().started[static_cast<std::size_t>(Audio::Bus::Ui)] : 0;
-}
-
-
 void Application::UpdateAudio(entt::registry &registry)
 {
 	if (!m_pAudio)
@@ -1777,7 +1765,6 @@ void Application::DrawUI()
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
 	DrawPicked();
-	m_pGame->DrawPanels(*this, m_showUI);
 	m_pRenderer->EndUi();
 }
 
@@ -2580,10 +2567,8 @@ void Application::Shutdown() noexcept
 
 	m_pRenderer.reset();
 
-	// What the game holds of the scene and the resources goes first. The scene's rigs are resource
-	// handles, released as it goes; then the manager, which holds no GPU object once the renderer
-	// has released its handles, goes before the worker it posts to.
-	m_pGame->ShuttingDown(*this);
+	// The scene's rigs are resource handles, released as it goes; then the manager, which holds no GPU
+	// object once the renderer has released its handles, goes before the worker it posts to.
 	m_pScene.reset();
 	m_sceneUpdateSystem.reset();
 	m_sequences.reset();
@@ -2637,7 +2622,6 @@ bool Application::Pick(const glm::dvec2 &point)
 {
 	if (!m_pGame->PickIn(*this))
 		return false;
-	m_pickTime = m_shownTime;
 	const std::optional<Physics::CastHit> hit = CastThrough(point);
 	if (!hit)
 	{
@@ -2645,8 +2629,7 @@ bool Application::Pick(const glm::dvec2 &point)
 		Core::Log(Core::Severity::Info, kShell, "Picked nothing");
 		return true;
 	}
-	m_picked = PickedMark{
-	    hit->entity, hit->distance, hit->point - m_pGame->PickOrigin(*this, m_pickTime), hit->normal};
+	m_picked = PickedMark{hit->entity, hit->distance, hit->point, hit->normal};
 	Core::Log(
 	    Core::Severity::Info, kShell, "Picked {} at {:.0f} m", Describe(hit->entity), hit->distance);
 	return true;
@@ -2667,7 +2650,6 @@ void Application::TakeEvents()
 	{
 		Scripts().Dispatch(event);
 		PlayEventSound(event);
-		m_pGame->TakeEvent(event, *this);
 	}
 }
 
@@ -2730,9 +2712,9 @@ void Application::DrawPicked()
 	if (!m_picked)
 		return;
 
-	// Where it was hit, carried with its frame (Game::PickOrigin), and the surface's normal there; a
-	// marker that keeps its size on the screen, about a hundredth of the distance across.
-	const glm::dvec3 at = m_pGame->PickOrigin(*this, m_shownTime) + m_picked->local;
+	// Where it was hit and the surface's normal there; a marker that keeps its size on the screen,
+	// about a hundredth of the distance across.
+	const glm::dvec3 at = m_picked->point;
 	const double size = std::max(0.25, m_picked->distance * 0.01);
 	constexpr glm::vec4 kMarker{1.0f, 0.8f, 0.2f, 1.0f};
 	m_debugDraw.Sphere(at, size, kMarker, 24, Render::DebugDepth::Overlay);
@@ -2772,13 +2754,6 @@ void Application::DrawBodies()
 }
 
 
-std::string Application::Word(const Sim::Reason &reason) const
-{
-	return WordReason(
-	    reason, m_simStepper->Current(), m_pSession->Definitions(), m_pUi->Strings(), m_pGame);
-}
-
-
 void Application::ClearPick()
 {
 	// Its outline off now, as a game clears it before it replaces the scene.
@@ -2798,12 +2773,6 @@ std::string Application::Describe(entt::entity simEntity) const
 	if (std::optional<std::string> name = m_pGame->Describe(simEntity))
 		return *std::move(name);
 	return std::format("Entity {:#x}", entt::to_integral(simEntity));
-}
-
-
-const AppArguments &Application::Arguments() const
-{
-	return m_arguments;
 }
 
 
@@ -2881,18 +2850,6 @@ double Application::Alpha() const
 entt::entity Application::ActiveCamera() const
 {
 	return Scene::ActiveCamera(m_pScene->Registry());
-}
-
-
-Render::DebugDraw &Application::DebugLines()
-{
-	return m_debugDraw;
-}
-
-
-bool Application::DebugShown() const
-{
-	return m_showSceneDebug;
 }
 
 
@@ -2974,12 +2931,6 @@ Resource::ResourceManager &Application::Resources()
 }
 
 
-DevTools::Console &Application::Console()
-{
-	return m_console;
-}
-
-
 Input::InputSystem &Application::Input()
 {
 	return m_input;
@@ -2990,12 +2941,6 @@ void Application::SetGameContext(std::string_view context)
 {
 	m_gameContext = context;
 	SyncContexts();
-}
-
-
-const Sim::DefinitionRegistry &Application::Definitions() const
-{
-	return m_pSession->Definitions();
 }
 
 
@@ -3011,23 +2956,4 @@ Sim::Controller Application::Player() const
 	return kLocalPlayer;
 }
 
-
-void Application::Frame(entt::entity target)
-{
-	entt::registry &registry = m_pScene->Registry();
-	for (const entt::entity camera : registry.view<const Scene::OrbitCameraComponent>())
-		FrameTarget(registry, camera, target);
-}
-
-
-Ui::UiSystem *Application::GameUi()
-{
-	return m_pUi.get();
-}
-
-
-bool Application::SmokeTest() const
-{
-	return m_arguments.smokeTest;
-}
 } // namespace Jettison::App

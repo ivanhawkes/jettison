@@ -16,7 +16,6 @@
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
-#include <jettison/app/AppArguments.h>
 #include <jettison/app/Game.h>
 #include <jettison/core/File.h>
 #include <jettison/host/Session.h>
@@ -175,12 +174,6 @@ class TestShell final : public App::Shell
 	}
 
 
-	const App::AppArguments &Arguments() const override
-	{
-		return arguments;
-	}
-
-
 	Sim::SimWorld &World() override
 	{
 		return world;
@@ -223,18 +216,6 @@ class TestShell final : public App::Shell
 	}
 
 
-	Render::DebugDraw &DebugLines() override
-	{
-		throw std::logic_error{"not read"};
-	}
-
-
-	bool DebugShown() const override
-	{
-		return false;
-	}
-
-
 	void SetFade(const glm::vec3 & /*colour*/, float /*amount*/) override
 	{
 	}
@@ -258,12 +239,6 @@ class TestShell final : public App::Shell
 	}
 
 
-	DevTools::Console &Console() override
-	{
-		throw std::logic_error{"not read"};
-	}
-
-
 	Input::InputSystem &Input() override
 	{
 		return input;
@@ -276,26 +251,9 @@ class TestShell final : public App::Shell
 	}
 
 
-	const Sim::DefinitionRegistry &Definitions() const override
-	{
-		throw std::logic_error{"not read"};
-	}
-
-
-	Script::ScriptHost &Scripts() override
-	{
-		throw std::logic_error{"not read"};
-	}
-
-
 	Sim::Controller Player() const override
 	{
 		return kPlayer;
-	}
-
-
-	void Frame(entt::entity /*target*/) override
-	{
 	}
 
 
@@ -303,47 +261,6 @@ class TestShell final : public App::Shell
 	{
 	}
 
-
-	void ClearPick() override
-	{
-	}
-
-
-	Ui::UiSystem *GameUi() override
-	{
-		return nullptr;
-	}
-
-
-	void UpdateGameUi() override
-	{
-	}
-
-
-	std::string Word(const Sim::Reason & /*reason*/) const override
-	{
-		throw std::logic_error{"not read"};
-	}
-
-
-	std::string Describe(entt::entity /*entity*/) const override
-	{
-		return {};
-	}
-
-
-	std::uint64_t UiSounds() const override
-	{
-		return 0;
-	}
-
-
-	bool SmokeTest() const override
-	{
-		return false;
-	}
-
-	App::AppArguments arguments;
 	std::unique_ptr<Host::Session> session{StartGround()};
 	Sim::SimWorld &world{session->World()};
 	Vfs::FileSystem assets;

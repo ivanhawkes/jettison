@@ -1221,13 +1221,6 @@ void ScriptHost::Unload(std::string_view name)
 }
 
 
-void ScriptHost::UnloadAll()
-{
-	m_pImpl->answers.clear();
-	m_pImpl->scripts.clear();
-}
-
-
 void ScriptHost::Dispatch(const Sim::SimEvent &event)
 {
 	const entt::meta_type type = event.event.type();
