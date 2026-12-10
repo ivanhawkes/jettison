@@ -15,10 +15,10 @@
 #include <vector>
 
 #include <jettison/animation/Rig.h>
+#include <jettison/math/Wave.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Shape.h>
-#include <jettison/scene/Wave.h>
 
 // The presentation scene's components (docs/architecture.md, "Simulation and presentation"): what is
 // drawn, lit and looked through, in the scene's own registry. They name no device: the renderer
@@ -175,11 +175,11 @@ enum class LightType
 // reach zero at the range. The sun's light is SunComponent's, and the ambient light the sky's.
 //
 // Its intensity can move with presentation time, as a beacon's blinks: scaled from one share of it
-// to another along a wave, as a material's animated parameter moves (render/Material.h), so a lamp's
+// to another along a wave, as a material's animated parameter moves (geometry/Material.h), so a lamp's
 // light and its glow, given the same wave, period and phase, keep in step.
 struct LightAnimation
 {
-	Wave wave{Wave::Square};
+	Math::Wave wave{Math::Wave::Square};
 
 	// Seconds per cycle, above zero, and where in its cycle the wave starts, in cycles.
 	double period{1.0};

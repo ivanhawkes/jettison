@@ -1,5 +1,7 @@
 #pragma once
 
+#include <fastgltf/parser.hpp>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +22,19 @@ struct Primitive;
 
 namespace Jettison::Geometry
 {
+// The extensions a file may use (Cook.h writes some of them), which the reader enables, and the cook
+// too, so a source it reads lists its references as the reader would. A file that does not use them
+// parses the same. The parser fills only these extensions' fields, so one added here whose indices it
+// fills needs them in GltfFile.cpp's CheckIndices.
+inline constexpr auto kGltfExtensions =
+    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::KHR_mesh_quantization |
+    fastgltf::Extensions::KHR_texture_basisu | fastgltf::Extensions::KHR_materials_emissive_strength |
+    fastgltf::Extensions::KHR_materials_ior | fastgltf::Extensions::KHR_materials_specular |
+    fastgltf::Extensions::KHR_materials_clearcoat | fastgltf::Extensions::KHR_materials_sheen |
+    fastgltf::Extensions::KHR_materials_anisotropy | fastgltf::Extensions::KHR_materials_transmission |
+    fastgltf::Extensions::KHR_materials_volume |
+    fastgltf::Extensions::KHR_materials_diffuse_transmission;
+
 // The most vertices, and indices, a file's primitives give its readers together, each primitive
 // counted as often as a reader reads it: once for each node naming its mesh, as the bake reads them,
 // and once for a mesh no node names, which the cook still cooks; primitives that share their vertices

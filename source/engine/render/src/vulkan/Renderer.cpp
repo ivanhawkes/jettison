@@ -1392,8 +1392,8 @@ void Renderer::CreatePipelines()
 	// What a transparent program draws with (ProgramBlend::Transparent), after the sky: tested
 	// against the opaque surfaces' depth and writing none, so what is behind it is still drawn and
 	// blended; its back faces culled, as an opaque surface's are, unless its material is double-sided
-	// (Render::DoubleSided), as glass is, so a canopy is seen from inside; and what it adds and what it
-	// lets through by colour (BlendMode::Transmissive).
+	// (Geometry::DoubleSided), as glass is, so a canopy is seen from inside; and what it adds and what
+	// it lets through by colour (BlendMode::Transmissive).
 	RenderState transparent = base;
 	transparent.depthWrite = false;
 	transparent.blend = BlendMode::Transmissive;

@@ -17,7 +17,7 @@
 #include <vector>
 
 #include <jettison/core/File.h>
-#include <jettison/render/Material.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/test/Scratch.h>
 
 using namespace Jettison;
@@ -254,9 +254,9 @@ TEST_CASE("Program files: mesh's fragment stage declares the bit of its descript
 	// mesh.program.yaml's alphaTest, the one variant it masks; a signed int or none is no bit.
 	const std::string text = Core::ReadTextFile(
 	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / "mesh.program.yaml");
-	const ProgramDefinition program = ReadProgram(text, "mesh.program.yaml");
-	const auto masked =
-	    std::ranges::find(program.variants, ProgramBlend::Masked, &ProgramVariant::blend);
+	const Geometry::ProgramDefinition program = Geometry::ReadProgram(text, "mesh.program.yaml");
+	const auto masked = std::ranges::find(
+	    program.variants, Geometry::ProgramBlend::Masked, &Geometry::ProgramVariant::blend);
 	REQUIRE(masked != program.variants.end());
 	CHECK(masked->name == "alphaTest");
 	const auto bit = static_cast<std::uint32_t>(masked - program.variants.begin());
@@ -302,8 +302,8 @@ TEST_CASE(
 	for (const std::string name : {"mesh", "planet", "unlit", "glass"})
 	{
 		CAPTURE(name);
-		const ProgramDefinition program =
-		    ReadProgram(Core::ReadTextFile(shaders / (name + ".program.yaml")), name);
+		const Geometry::ProgramDefinition program =
+		    Geometry::ReadProgram(Core::ReadTextFile(shaders / (name + ".program.yaml")), name);
 		const std::string stage = Core::ReadTextFile(shaders / (name + ".frag"));
 		const auto indexOf = [](const auto &items,
 		                        std::string_view wanted) -> std::optional<std::size_t>

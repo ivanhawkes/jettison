@@ -13,9 +13,10 @@ add_subdirectory(jobs)
 add_subdirectory(reflect)
 add_subdirectory(vfs)
 
-# Data. geometry is the cook's and the model loaders' reading of a glTF file.
-add_subdirectory(geometry)
+# Data. geometry is the cook's and the model loaders' reading of a glTF file, and the material files
+# both read through serialise.
 add_subdirectory(serialise)
+add_subdirectory(geometry)
 add_subdirectory(resource)
 add_subdirectory(ecs)
 

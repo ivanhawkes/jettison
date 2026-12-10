@@ -578,7 +578,7 @@ TEST_CASE("Scene: a light's intensity can move with time, and is saved with its 
 	REQUIRE(lights.size() == 1);
 	const LightComponent &light = lights.get<const LightComponent>(lights.front());
 	REQUIRE(light.animation);
-	CHECK(light.animation->wave == Wave::Square);
+	CHECK(light.animation->wave == Jettison::Math::Wave::Square);
 	CHECK(light.animation->period == 1.2);
 
 	// A quarter of a cycle in, the square is low until halfway, then high; a whole cycle on, the same.

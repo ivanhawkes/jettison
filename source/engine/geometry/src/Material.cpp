@@ -1,4 +1,4 @@
-#include <jettison/render/Material.h>
+#include <jettison/geometry/Material.h>
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +11,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 
-namespace Jettison::Render
+namespace Jettison::Geometry
 {
 namespace
 {
@@ -31,31 +31,31 @@ void RegisterTypes()
 	static const bool registered = []
 	{
 		using namespace Reflect;
-		RegisterEnum<TextureFallback>("Render.TextureFallback")
+		RegisterEnum<TextureFallback>("Geometry.TextureFallback")
 		    .Value<TextureFallback::White>("White")
 		    .Value<TextureFallback::Black>("Black")
 		    .Value<TextureFallback::FlatNormal>("FlatNormal");
-		RegisterEnum<ProgramBlend>("Render.ProgramBlend")
+		RegisterEnum<ProgramBlend>("Geometry.ProgramBlend")
 		    .Value<ProgramBlend::Opaque>("Opaque")
 		    .Value<ProgramBlend::Transparent>("Transparent")
 		    .Value<ProgramBlend::Refractive>("Refractive")
 		    .Value<ProgramBlend::Masked>("Masked");
-		Scene::RegisterWave();
-		RegisterType<ProgramParameter>("Render.ProgramParameter")
+		RegisterWave();
+		RegisterType<ProgramParameter>("Geometry.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
 		    .Field<&ProgramParameter::defaultValue>("default", Attribute::Saved)
 		    .Field<&ProgramParameter::components>("components", Attribute::Saved)
 		    .Field<&ProgramParameter::range>("range", Attribute::Saved);
-		RegisterType<ProgramTexture>("Render.ProgramTexture")
+		RegisterType<ProgramTexture>("Geometry.ProgramTexture")
 		    .Field<&ProgramTexture::name>("name", Attribute::Saved)
 		    .Field<&ProgramTexture::fallback>("fallback", Attribute::Saved);
-		RegisterType<ProgramVariant>("Render.ProgramVariant")
+		RegisterType<ProgramVariant>("Geometry.ProgramVariant")
 		    .Field<&ProgramVariant::name>("name", Attribute::Saved)
 		    .Field<&ProgramVariant::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramVariant::textures>("textures", Attribute::Saved)
 		    .Field<&ProgramVariant::blend>("blend", Attribute::Saved)
 		    .Field<&ProgramVariant::doubleSided>("doubleSided", Attribute::Saved);
-		RegisterType<ProgramDefinition>("Render.ProgramDefinition")
+		RegisterType<ProgramDefinition>("Geometry.ProgramDefinition")
 		    .Field<&ProgramDefinition::blend>("blend", Attribute::Saved)
 		    .Field<&ProgramDefinition::fades>("fades", Attribute::Saved)
 		    .Field<&ProgramDefinition::streams>("streams", Attribute::Saved)
@@ -63,21 +63,21 @@ void RegisterTypes()
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
 		    .Field<&ProgramDefinition::variants>("variants", Attribute::Saved);
-		RegisterType<MaterialParameter>("Render.MaterialParameter")
+		RegisterType<MaterialParameter>("Geometry.MaterialParameter")
 		    .Field<&MaterialParameter::name>("name", Attribute::Saved)
 		    .Field<&MaterialParameter::value>("value", Attribute::Saved);
-		RegisterType<MaterialTexture>("Render.MaterialTexture")
+		RegisterType<MaterialTexture>("Geometry.MaterialTexture")
 		    .Field<&MaterialTexture::slot>("slot", Attribute::Saved)
 		    .Field<&MaterialTexture::path>("path", Attribute::Saved)
 		    .Field<&MaterialTexture::uv>("uv", Attribute::Saved);
-		RegisterType<AnimatedParameter>("Render.AnimatedParameter")
+		RegisterType<AnimatedParameter>("Geometry.AnimatedParameter")
 		    .Field<&AnimatedParameter::name>("name", Attribute::Saved)
 		    .Field<&AnimatedParameter::wave>("wave", Attribute::Saved)
 		    .Field<&AnimatedParameter::period>("period", Attribute::Saved)
 		    .Field<&AnimatedParameter::phase>("phase", Attribute::Saved)
 		    .Field<&AnimatedParameter::from>("from", Attribute::Saved)
 		    .Field<&AnimatedParameter::to>("to", Attribute::Saved);
-		RegisterType<MaterialDefinition>("Render.MaterialDefinition", Attribute::Moddable)
+		RegisterType<MaterialDefinition>("Geometry.MaterialDefinition", Attribute::Moddable)
 		    .Field<&MaterialDefinition::program>("program", Attribute::Saved)
 		    .Field<&MaterialDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&MaterialDefinition::textures>("textures", Attribute::Saved)
@@ -140,6 +140,21 @@ template <typename T> std::size_t IndexOf(const std::vector<T> &items, std::stri
 void RegisterMaterialTypes()
 {
 	RegisterTypes();
+}
+
+
+void RegisterWave()
+{
+	static const bool registered = []
+	{
+		Reflect::RegisterEnum<Math::Wave>("Math.Wave")
+		    .Value<Math::Wave::Sine>("Sine")
+		    .Value<Math::Wave::Triangle>("Triangle")
+		    .Value<Math::Wave::Saw>("Saw")
+		    .Value<Math::Wave::Square>("Square");
+		return true;
+	}();
+	(void)registered;
 }
 
 
@@ -436,17 +451,15 @@ MaterialSets ResolveSets(
 	{
 		if (material.textures[slot].empty())
 			continue;
-		const auto set = find(
-		    texCoordRoles, material.uvRoles[slot], Geometry::kDefaultTexCoordRole,
-		    "texture coordinate");
+		const auto set =
+		    find(texCoordRoles, material.uvRoles[slot], kDefaultTexCoordRole, "texture coordinate");
 		if (!set)
 			continue;
 		sets.slotSets[slot] = static_cast<std::uint8_t>(*set);
 		sets.texCoordMask |= 1u << *set;
 	}
-	sets.color = find(colorRoles, material.vertexColorRole, Geometry::kDefaultColorRole, "colour");
-	if (const auto found = std::ranges::find(colorRoles, Geometry::kThicknessRole);
-	    found != colorRoles.end())
+	sets.color = find(colorRoles, material.vertexColorRole, kDefaultColorRole, "colour");
+	if (const auto found = std::ranges::find(colorRoles, kThicknessRole); found != colorRoles.end())
 		sets.thickness = static_cast<std::uint32_t>(found - colorRoles.begin());
 	return sets;
 }
@@ -458,8 +471,8 @@ void EvaluateParameters(const ResolvedMaterial &material, double time, std::vect
 	out.insert(out.end(), material.parameters.begin(), material.parameters.end());
 	for (const ResolvedMaterial::Animation &animation : material.animations)
 	{
-		const float at = EvaluateWave(animation.wave, time / animation.period + animation.phase);
+		const float at = Math::EvaluateWave(animation.wave, time / animation.period + animation.phase);
 		out[first + animation.parameter] = glm::mix(animation.from, animation.to, at);
 	}
 }
-} // namespace Jettison::Render
+} // namespace Jettison::Geometry

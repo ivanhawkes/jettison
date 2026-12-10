@@ -42,6 +42,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/core/Version.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/host/WorldContent.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
@@ -53,7 +54,6 @@
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/IRenderer.h>
-#include <jettison/render/Material.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/render/SceneView.h>
 #include <jettison/resource/ResourceManager.h>
@@ -1301,7 +1301,7 @@ void Application::InitResources()
 	// Every type first used after this, before the I/O worker's first load: it decodes materials, clips
 	// and sequences through the reflection tables.
 	Scene::RegisterSceneTypes();
-	Render::RegisterMaterialTypes();
+	Geometry::RegisterMaterialTypes();
 	Sim::RegisterSaveTypes();
 	Host::RegisterWorldContentTypes();
 	Audio::RegisterTypes();

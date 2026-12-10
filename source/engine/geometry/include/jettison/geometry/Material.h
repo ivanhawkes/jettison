@@ -11,14 +11,15 @@
 #include <string_view>
 #include <vector>
 
-#include <jettison/scene/Wave.h>
+#include <jettison/math/Wave.h>
 
-namespace Jettison::Render
+namespace Jettison::Geometry
 {
 // Materials are data (docs/rendering.md, "Materials and programs"): a file names a shader
 // program, sets its parameters, fills its texture slots, and may drive parameters from time. The
 // program says what it takes in a descriptor beside its SPIR-V, shaders/<program>.program.yaml, so
-// a material is checked against the program it names when it loads, not when it draws.
+// a material is checked against the program it names when it loads, not when it draws. They are
+// geometry's, not the renderer's, so the cook reads a material file as the renderer does.
 //
 // The program format's limits. On the device a material is a block in the frame's material buffer:
 // an index into the texture table for each of its kMaterialTextureSlots slots, in the program's slot
@@ -125,10 +126,6 @@ struct ProgramDefinition
 	std::vector<ProgramVariant> variants;
 };
 
-// A time-driven parameter's shape over its period, which a light's intensity shares.
-using Scene::EvaluateWave;
-using Scene::Wave;
-
 struct MaterialParameter
 {
 	std::string name;
@@ -143,7 +140,7 @@ struct MaterialTexture
 	std::string path;
 
 	// The role of the mesh's texture coordinate set it is read through (docs/rendering.md, "Texture
-	// coordinate sets"); Geometry::kDefaultTexCoordRole when empty.
+	// coordinate sets"); kDefaultTexCoordRole when empty.
 	std::string uv;
 };
 
@@ -152,7 +149,7 @@ struct MaterialTexture
 struct AnimatedParameter
 {
 	std::string name;
-	Wave wave{Wave::Sine};
+	Math::Wave wave{Math::Wave::Sine};
 
 	// Seconds per cycle, above zero.
 	double period{1.0};
@@ -171,13 +168,17 @@ struct MaterialDefinition
 	std::vector<MaterialTexture> textures;
 	std::vector<AnimatedParameter> animated;
 
-	// The role of the mesh's colour set the program multiplies by; Geometry::kDefaultColorRole when
+	// The role of the mesh's colour set the program multiplies by; kDefaultColorRole when
 	// empty.
 	std::string vertexColor;
 };
 
 // Registers what a material or program file holds, as reading or writing one does. Safe to call again.
 void RegisterMaterialTypes();
+
+// Registers Math::Wave for the files that name one, a material's and a scene's, under "Math.Wave", once
+// however often it is called.
+void RegisterWave();
 
 // Read and written through Serialise::YamlArchive; reading also checks what the format alone does
 // not: a program is named, names are not repeated, periods are positive, a program is within the
@@ -228,7 +229,7 @@ struct ResolvedMaterial
 	struct Animation
 	{
 		std::size_t parameter{0};
-		Wave wave{Wave::Sine};
+		Math::Wave wave{Math::Wave::Sine};
 		double period{1.0};
 		double phase{0.0};
 		glm::vec4 from{0.0f};
@@ -253,7 +254,7 @@ struct ResolvedMaterial
 // Which of a mesh's sets a material reads, as its block holds them (material_block.glsl): the texture
 // coordinate set each slot samples through, the sets the vertex stage fetches, one bit a set, the
 // colour set it multiplies by, none for white, and the colour set that holds the skin's thickness
-// behind each vertex (Geometry::kThicknessRole, J105), none where the cook baked none.
+// behind each vertex (kThicknessRole, J105), none where the cook baked none.
 struct MaterialSets
 {
 	// What a slot that reads no set holds, which the shader reads as zeros.
@@ -291,4 +292,4 @@ ResolvedMaterial ResolveMaterial(
 // double, and the wave is reduced to its cycle in double before anything is a float, so a session
 // hours long moves as smoothly as its first minute.
 void EvaluateParameters(const ResolvedMaterial &material, double time, std::vector<glm::vec4> &out);
-} // namespace Jettison::Render
+} // namespace Jettison::Geometry

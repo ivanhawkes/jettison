@@ -639,6 +639,11 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 
 **D2. The material file has two readers and two writers: render's, and the cook's yaml-cpp node code [high]**
  (j7, j9)
+**Fixed 2026-12-10.** The material and program files are geometry's (geometry/Material.h, the wave Math::Wave),
+read by render and the cook with Geometry::ReadMaterial, so the cook refuses what the material cache would. The
+cook still edits the material it writes in place through yaml-cpp: WriteMaterial writes the fields in its own
+order, which would move cooked bytes. Geometry::kGltfExtensions, kTakenMaterialExtensions, MeshExtras and
+GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the generated meshes are unchanged.
 - Where: J/source/engine/render/src/Material.cpp:65-84, :247, :275; J/source/tools/cook/CookTree.cpp:90-113,
   :600 (FillMaterial), :1409 (Bind). The cook keeps glTF lists in step with geometry: kGltfExtensions at :145
   against GltfFile.cpp:47, and kTakenMaterialExtensions. MetaHuman.cpp:614 writes the GLB extras JSON a second

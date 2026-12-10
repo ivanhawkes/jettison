@@ -15,6 +15,19 @@ struct Material;
 
 namespace Jettison::Geometry
 {
+// The material extensions MaterialValues and MaterialTextures read, which the cook takes; it refuses a
+// model that uses any other. _diffuse_transmission is taken and ignored, so a file carrying it reads.
+inline constexpr std::array kTakenMaterialExtensions{
+    std::string_view{"KHR_materials_emissive_strength"},
+    std::string_view{"KHR_materials_ior"},
+    std::string_view{"KHR_materials_specular"},
+    std::string_view{"KHR_materials_clearcoat"},
+    std::string_view{"KHR_materials_sheen"},
+    std::string_view{"KHR_materials_anisotropy"},
+    std::string_view{"KHR_materials_transmission"},
+    std::string_view{"KHR_materials_volume"},
+    std::string_view{"KHR_materials_diffuse_transmission"}};
+
 // What a glTF material gives the library material it is bound to (docs/rendering.md, "The material
 // library"): its core's base colour, metallic and roughness and emissive factors, where they are not
 // the mesh program's defaults; its normalTexture and scale, and KHR_materials_emissive_strength, _ior,
@@ -22,7 +35,7 @@ namespace Jettison::Geometry
 // which no shader reads), and the subsurface Blender's custom properties carry (GltfFile::Subsurface)
 // as pre-integrated skin, and its alphaMode BLEND as alphaBlend, MASK and its alphaCutoff as alphaTest,
 // and doubleSided as doubleSided, as the parameters and texture slots of the mesh program
-// (assets/shaders/mesh.program.yaml) and a material file (Render::MaterialDefinition) name them. Each
+// (assets/shaders/mesh.program.yaml) and a material file (MaterialDefinition) name them. Each
 // parameter is a vec4, its meaning listed with the program's descriptor; a value a material lacks is
 // the glTF specification's default, which is the program's too, so nothing is given for an extension
 // the material does not use.

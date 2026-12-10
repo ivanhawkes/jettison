@@ -18,7 +18,7 @@
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/PipelineCache.h"
-#include <jettison/render/Material.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceHandle.h>
 
@@ -126,13 +126,14 @@ struct MaterialBinding
 	PipelineRef meshletPipeline;
 
 	// It reads the copy of the opaque surfaces a frame with one takes before the transparent draws
-	// (Render::ReadsOpaqueCopy): transparent, drawn refractive or, where a variant blends it, blended.
+	// (Geometry::ReadsOpaqueCopy): transparent, drawn refractive or, where a variant blends it,
+	// blended.
 	bool refractive{false};
 
 	// Its program fades (ProgramDefinition::fades).
 	bool fades{false};
 
-	// Its back faces are drawn (Render::DoubleSided), so a draw of it by meshlets culls none by their
+	// Its back faces are drawn (Geometry::DoubleSided), so a draw of it by meshlets culls none by their
 	// cones.
 	bool doubleSided{false};
 
@@ -309,7 +310,7 @@ class MaterialCache
 	void ReleaseUnresolved();
 
   private:
-	using TextureSlots = std::array<std::uint32_t, kMaterialTextureSlots>;
+	using TextureSlots = std::array<std::uint32_t, Geometry::kMaterialTextureSlots>;
 
 	struct ModelMaterial
 	{
@@ -332,7 +333,7 @@ class MaterialCache
 	// A named material on the meshes whose sets have one set of roles.
 	struct BoundMaterial
 	{
-		MaterialSets sets;
+		Geometry::MaterialSets sets;
 
 		// Set when a role it reads is not among them; a reload of the material clears it.
 		bool failed{false};
@@ -346,13 +347,14 @@ class MaterialCache
 
 	struct NamedMaterial
 	{
-		Resource::ResourceHandle<MaterialDefinition> definition;
+		Resource::ResourceHandle<Geometry::MaterialDefinition> definition;
 
 		// What the resolution was built from; a revision that moves rebuilds it.
 		std::uint32_t definitionRevision{0};
 		std::uint32_t programsRevision{0};
-		std::array<Resource::ResourceHandle<TextureResource>, kMaterialTextureSlots> textures{};
-		ResolvedMaterial resolved;
+		std::array<Resource::ResourceHandle<TextureResource>, Geometry::kMaterialTextureSlots>
+		    textures{};
+		Geometry::ResolvedMaterial resolved;
 
 		// Its pipelines and what its program and variants make of it (Pipelines), which its binding
 		// takes once its textures are ready.
@@ -392,8 +394,8 @@ class MaterialCache
 
 	struct Program
 	{
-		ProgramDefinition definition;
-		ResolvedMaterial defaults;
+		Geometry::ProgramDefinition definition;
+		Geometry::ResolvedMaterial defaults;
 		PipelineRef pipeline;
 		PipelineRef meshletPipeline;
 	};
@@ -415,12 +417,12 @@ class MaterialCache
 	// when it can be. Records the files, so a change to one makes the program again. Throws as
 	// ProgramFiles::Read does for its fragment stage.
 	std::optional<std::string> UnpairedCoverage(
-	    const std::string &name, const ProgramDefinition &definition);
+	    const std::string &name, const Geometry::ProgramDefinition &definition);
 
 	// The pipelines of a program built with a set of its variants, made the first time they are
 	// asked for: what a binding binds but its block.
 	Binding Pipelines(
-	    const std::string &name, const ProgramDefinition &definition, std::uint32_t variants);
+	    const std::string &name, const Geometry::ProgramDefinition &definition, std::uint32_t variants);
 
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.
@@ -436,10 +438,10 @@ class MaterialCache
 	// A material's block: its slots' elements, the sets it reads, then its parameters at a
 	// presentation time.
 	static void AppendBlock(
-	    const TextureSlots &slots, const MaterialSets &sets, const ResolvedMaterial &material,
-	    double time, std::vector<glm::vec4> &parameters);
+	    const TextureSlots &slots, const Geometry::MaterialSets &sets,
+	    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters);
 
-	static TextureSlots FallbackSlots(const ResolvedMaterial &material);
+	static TextureSlots FallbackSlots(const Geometry::ResolvedMaterial &material);
 
 	// A slot's word in a material's block for the texture: its element of the table, and above it, for
 	// a streamed texture whose finer levels are fading in, the level its draws sample no finer than
@@ -450,7 +452,7 @@ class MaterialCache
 	// pixelsPerUnit pixels a unit of the model, or castPixelsPerUnit for a masked material's base
 	// colour where more.
 	void WantLevels(
-	    const NamedMaterial &material, const MaterialSets &sets, const Model &model,
+	    const NamedMaterial &material, const Geometry::MaterialSets &sets, const Model &model,
 	    double pixelsPerUnit, double castPixelsPerUnit) const;
 
 	// Places the levels read, then asks for those wanted (BeginFrame).

@@ -407,13 +407,14 @@ The settled decisions on the spatial index (the octree, the index made each step
 
 | Module | Key headers |
 | --- | --- |
-| `engine/scene` | `scene/Scene.h` (the scene and its file), `scene/Components.h` (every component), `scene/SceneSystems.h` (the update, the camera systems, the sequence system), `scene/SimProxies.h`, `scene/CameraRigs.h`, `scene/Shape.h`, `scene/Wave.h`, `scene/Sequence.h` ([animation](animation.md)) |
+| `engine/scene` | `scene/Scene.h` (the scene and its file), `scene/Components.h` (every component), `scene/SceneSystems.h` (the update, the camera systems, the sequence system), `scene/SimProxies.h`, `scene/CameraRigs.h`, `scene/Shape.h`, `scene/Sequence.h` ([animation](animation.md)) |
 | `engine/spatial` | `spatial/Octree.h` (structure and settings), `spatial/Queries.h` (membership and order), `spatial/FrameIndices.h` |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
 `source/engine/scene/tests` and `source/engine/spatial/tests`; `SpatialBenchmark.cpp` measures the
 octree.
 
-`scene` depends on `animation`, `core`, `ecs`, `math`, `reflect`, `resource`, `serialise`, `sim` and
+`scene` depends on `animation`, `core`, `ecs`, `geometry` (the wave a light moves by is registered there,
+as a material's is), `math`, `reflect`, `resource`, `serialise`, `sim` and
 `vfs`. `spatial` depends on `core`, `math`, `profile` and `sim`, and is `DETERMINISTIC`
 ([coding standards](coding-standards.md#simulation-code)). Neither depends on `render`.

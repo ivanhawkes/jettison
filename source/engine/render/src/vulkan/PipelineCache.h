@@ -123,7 +123,7 @@ struct PipelineKey
 	RenderState state;
 	VkPipelineLayout layout{VK_NULL_HANDLE};
 
-	// The program's variants (Render::ProgramVariant), given to every stage as specialisation
+	// The program's variants (Geometry::ProgramVariant), given to every stage as specialisation
 	// constant kVariantsConstant, so each set of them is a pipeline of its own.
 	std::uint32_t variants{0};
 

@@ -1,4 +1,4 @@
-# The default scene program: Render::ProgramDefinition (render/Material.h). Every procedural shape
+# The default scene program: Geometry::ProgramDefinition (geometry/Material.h). Every procedural shape
 # without a material of its own, and every primitive of a model that was not cooked, draws with it, at
 # these defaults and with the model's own base-colour texture. Its parameters are vec4s; a material file sets them by name. It
 # is glTF's metallic-roughness model with the principled BSDF's lobes, lit through

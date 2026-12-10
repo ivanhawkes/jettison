@@ -1,4 +1,4 @@
-# glass.frag, with mesh.vert as its vertex stage: Render::ProgramDefinition (render/Material.h). A
+# glass.frag, with mesh.vert as its vertex stage: Geometry::ProgramDefinition (geometry/Material.h). A
 # thin pane of glass, transparent: drawn after the opaque surfaces and the sky, sorted back to front,
 # reflecting the lights and the environment and letting the rest through, tinted. The mesh's colour
 # is not used: it is what the mesh shows while the material loads.

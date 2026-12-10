@@ -23,7 +23,7 @@
 
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
-#include <jettison/math/Integer.h>
+#include <jettison/geometry/GltfBuilder.h>
 #include <jettison/math/Vector.h>
 
 // jettison_test_meshes <directory>: the dense test meshes, written as GLB files under <directory>, the
@@ -358,8 +358,6 @@ constexpr float kLeanDepth = 0.06f;
 constexpr std::array kBreatheWeights{0.0f, 1.0f, 0.0f, 1.0f, 0.0f};
 
 constexpr std::array kLeanWeights{0.0f, 0.5f, 1.0f, 0.5f, 0.0f};
-
-constexpr std::size_t kWordBytes = 4;
 
 // The glTF material: its name, which binds the test content's library material of that name
 // (materials/), and its own values, which a reader of the cooked file does not take.
@@ -707,62 +705,23 @@ Mesh MakePanel()
 }
 
 
-template <typename T> void Append(std::vector<std::byte> &bytes, const std::vector<T> &values)
-{
-	const auto *pBytes = reinterpret_cast<const std::byte *>(values.data());
-	bytes.insert(bytes.end(), pBytes, pBytes + (values.size() * sizeof(T)));
-}
-
-
 // The mesh as a GLB of one node and one primitive, named as its file, and its surface's material.
 std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const Surface &surface)
 {
 	fastgltf::Asset asset;
-	std::vector<std::byte> bytes;
-	Append(bytes, mesh.positions);
-	Append(bytes, mesh.texCoords);
-	Append(bytes, mesh.indices);
-	Append(bytes, mesh.trimCoords);
-	fastgltf::Buffer buffer{};
-	buffer.byteLength = bytes.size();
-	buffer.data = fastgltf::sources::Vector{std::move(bytes)};
-	asset.buffers.push_back(std::move(buffer));
-
-	const std::size_t positionBytes = mesh.positions.size() * sizeof(glm::vec3);
-	const std::size_t texCoordBytes = mesh.texCoords.size() * sizeof(glm::vec2);
-	const std::size_t indexBytes = mesh.indices.size() * sizeof(std::uint32_t);
-	const std::size_t trimBytes = mesh.trimCoords.size() * sizeof(glm::vec2);
-	std::vector<std::pair<std::size_t, std::size_t>> views{
-	    {0, positionBytes},
-	    {positionBytes, texCoordBytes},
-	    {positionBytes + texCoordBytes, indexBytes}};
-	if (trimBytes != 0)
-		views.emplace_back(positionBytes + texCoordBytes + indexBytes, trimBytes);
-	for (const auto [offset, length] : views)
-	{
-		fastgltf::BufferView view{};
-		view.bufferIndex = 0;
-		view.byteOffset = offset;
-		view.byteLength = length;
-		asset.bufferViews.push_back(std::move(view));
-	}
-	const auto accessor = [&](std::size_t view, std::size_t count, fastgltf::AccessorType type,
-	                          fastgltf::ComponentType componentType)
-	{
-		fastgltf::Accessor made{};
-		made.bufferViewIndex = view;
-		made.count = count;
-		made.type = type;
-		made.componentType = componentType;
-		asset.accessors.push_back(std::move(made));
-	};
-	accessor(0, mesh.positions.size(), fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
-	accessor(1, mesh.texCoords.size(), fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
-	accessor(
-	    2, mesh.indices.size(), fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
-	if (!mesh.trimCoords.empty())
-		accessor(
-		    3, mesh.trimCoords.size(), fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	Geometry::GltfBuilder gltf{asset};
+	const std::size_t positions =
+	    gltf.Add(mesh.positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	const std::size_t texCoords =
+	    gltf.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	const std::size_t indices =
+	    gltf.Add(mesh.indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+	const std::optional<std::size_t> trimCoords =
+	    mesh.trimCoords.empty()
+	        ? std::nullopt
+	        : std::optional{gltf.Add(
+	              mesh.trimCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float)};
+	gltf.Finish();
 
 	// glTF requires a position accessor's bounds.
 	glm::vec3 low = mesh.positions.front();
@@ -772,15 +731,7 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 		low = glm::min(low, position);
 		high = glm::max(high, position);
 	}
-	auto min = fastgltf::AccessorBoundsArray::ForType<double>(3);
-	auto max = fastgltf::AccessorBoundsArray::ForType<double>(3);
-	for (int axis = 0; axis < 3; ++axis)
-	{
-		min.data<double>()[axis] = double{low[axis]};
-		max.data<double>()[axis] = double{high[axis]};
-	}
-	asset.accessors[0].min = std::move(min);
-	asset.accessors[0].max = std::move(max);
+	Geometry::SetBounds(asset.accessors[positions], {&low.x, 3}, {&high.x, 3});
 
 	fastgltf::Material material{};
 	material.name = surface.material;
@@ -791,10 +742,10 @@ std::vector<std::byte> WriteGlb(const Mesh &mesh, const std::string &name, const
 	asset.materials.push_back(std::move(material));
 
 	fastgltf::Primitive primitive{};
-	primitive.attributes = {{"POSITION", 0}, {"TEXCOORD_0", 1}};
-	if (!mesh.trimCoords.empty())
-		primitive.attributes.push_back({"TEXCOORD_1", 3});
-	primitive.indicesAccessor = 2;
+	primitive.attributes = {{"POSITION", positions}, {"TEXCOORD_0", texCoords}};
+	if (trimCoords)
+		primitive.attributes.push_back({"TEXCOORD_1", *trimCoords});
+	primitive.indicesAccessor = indices;
 	primitive.materialIndex = 0;
 	fastgltf::Mesh gltfMesh{};
 	gltfMesh.name = name;
@@ -1249,7 +1200,7 @@ Mesh MakeWindowPane()
 struct GlbBuilder
 {
 	fastgltf::Asset asset;
-	std::vector<std::byte> bytes;
+	Geometry::GltfBuilder gltf{asset};
 
 	// Every mesh's extras, as JSON, or none for empty, and the extras of a mesh by its index that stand
 	// in place of them.
@@ -1257,57 +1208,12 @@ struct GlbBuilder
 	std::map<std::size_t, std::string> extrasOfMesh;
 
 
-	// A view of the values, with no accessor: a sparse accessor's indices or values.
-	template <typename T> std::size_t AddView(const std::vector<T> &values)
-	{
-		// Every view starts on a word, the alignment of every component type used here.
-		bytes.resize(Math::AlignUp(bytes.size(), kWordBytes));
-		fastgltf::BufferView view{};
-		view.bufferIndex = 0;
-		view.byteOffset = bytes.size();
-		view.byteLength = values.size() * sizeof(T);
-		Append(bytes, values);
-		asset.bufferViews.push_back(std::move(view));
-		return asset.bufferViews.size() - 1;
-	}
-
-
-	template <typename T>
-	std::size_t Add(
-	    const std::vector<T> &values, fastgltf::AccessorType type,
-	    fastgltf::ComponentType componentType)
-	{
-		fastgltf::Accessor accessor{};
-		accessor.bufferViewIndex = AddView(values);
-		accessor.count = values.size();
-		accessor.type = type;
-		accessor.componentType = componentType;
-		asset.accessors.push_back(std::move(accessor));
-		return asset.accessors.size() - 1;
-	}
-
-
-	// The accessor's bounds, which glTF requires of a position and of a clip's times.
-	void Bound(std::size_t accessor, std::span<const float> low, std::span<const float> high)
-	{
-		auto min = fastgltf::AccessorBoundsArray::ForType<double>(low.size());
-		auto max = fastgltf::AccessorBoundsArray::ForType<double>(high.size());
-		for (std::size_t component = 0; component < low.size(); ++component)
-		{
-			min.data<double>()[component] = double{low[component]};
-			max.data<double>()[component] = double{high[component]};
-		}
-		asset.accessors[accessor].min = std::move(min);
-		asset.accessors[accessor].max = std::move(max);
-	}
-
-
 	// The mesh's positions with their bounds and its indices, as a primitive with a material of its
 	// own, which the caller places in a mesh.
 	fastgltf::Primitive AddPrimitive(const Mesh &mesh, const Surface &surface)
 	{
 		const std::size_t positions =
-		    Add(mesh.positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+		    gltf.Add(mesh.positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
 		glm::vec3 low = mesh.positions.front();
 		glm::vec3 high = low;
 		for (const glm::vec3 &position : mesh.positions)
@@ -1315,9 +1221,9 @@ struct GlbBuilder
 			low = glm::min(low, position);
 			high = glm::max(high, position);
 		}
-		Bound(positions, {&low.x, 3}, {&high.x, 3});
-		const std::size_t indices =
-		    Add(mesh.indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+		Geometry::SetBounds(asset.accessors[positions], {&low.x, 3}, {&high.x, 3});
+		const std::size_t indices = gltf.Add(
+		    mesh.indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
 
 		fastgltf::Material material{};
 		material.name = surface.material;
@@ -1351,10 +1257,10 @@ struct GlbBuilder
 
 	void AddSkinned(const SkinnedMesh &skinned, const std::string &name, const Surface &surface)
 	{
-		const std::size_t joints =
-		    Add(skinned.joints, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::UnsignedShort);
+		const std::size_t joints = gltf.Add(
+		    skinned.joints, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::UnsignedShort);
 		const std::size_t weights =
-		    Add(skinned.weights, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+		    gltf.Add(skinned.weights, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
 		fastgltf::Primitive &primitive = AddMesh(skinned.mesh, name, surface);
 		primitive.attributes.push_back({"JOINTS_0", joints});
 		primitive.attributes.push_back({"WEIGHTS_0", weights});
@@ -1371,7 +1277,7 @@ struct GlbBuilder
 		fastgltf::Skin skin{};
 		skin.joints = std::move(joints);
 		skin.inverseBindMatrices =
-		    Add(inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
+		    gltf.Add(inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
 		asset.skins.push_back(std::move(skin));
 		return asset.skins.size() - 1;
 	}
@@ -1392,10 +1298,7 @@ struct GlbBuilder
 	// The GLB, its buffer the arrays added and its one scene the root node's, named.
 	std::vector<std::byte> Export(std::size_t root, const std::string &name)
 	{
-		fastgltf::Buffer buffer{};
-		buffer.byteLength = bytes.size();
-		buffer.data = fastgltf::sources::Vector{std::move(bytes)};
-		asset.buffers.push_back(std::move(buffer));
+		gltf.Finish();
 		asset.scenes.push_back({{root}, name});
 		asset.defaultScene = 0;
 
@@ -1462,16 +1365,16 @@ std::vector<std::byte> WriteFigure()
 
 	const std::vector<float> times{kSwayTimes.begin(), kSwayTimes.end()};
 	const std::size_t input =
-	    glb.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
-	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
+	    glb.gltf.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	Geometry::SetBounds(glb.asset.accessors[input], {&times.front(), 1}, {&times.back(), 1});
 	fastgltf::Animation sway{};
 	sway.name = kFigureClip;
 	for (const auto &[node, axis, angles] :
 	     {std::tuple{chest, glm::vec3{0, 0, 1}, std::span<const float>{kChestLean}},
 	      std::tuple{neck, glm::vec3{1, 0, 0}, std::span<const float>{kNeckNod}}})
 	{
-		const std::size_t output =
-		    glb.Add(Turns(axis, angles), fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+		const std::size_t output = glb.gltf.Add(
+		    Turns(axis, angles), fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
 		sway.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
 		sway.channels.push_back({sway.samplers.size() - 1, node, fastgltf::AnimationPath::Rotation});
 	}
@@ -1549,8 +1452,8 @@ std::vector<std::byte> WriteFigureLevels()
 				high = glm::max(high, delta);
 			}
 			const std::size_t accessor =
-			    glb.Add(deltas, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
-			glb.Bound(accessor, {&low.x, 3}, {&high.x, 3});
+			    glb.gltf.Add(deltas, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+			Geometry::SetBounds(glb.asset.accessors[accessor], {&low.x, 3}, {&high.x, 3});
 			mesh.primitives.front().targets.push_back({{"POSITION", accessor}});
 			names += std::format("{}\"{}\"", index == 0 ? "" : ",", kLevelShapes[index]);
 		}
@@ -1583,16 +1486,16 @@ std::vector<std::byte> WriteFigureLevels()
 	// The clip: the chest and neck turned as the figure's are, and each level's shapes weighed.
 	const std::vector<float> times{kSwayTimes.begin(), kSwayTimes.end()};
 	const std::size_t input =
-	    glb.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
-	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
+	    glb.gltf.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	Geometry::SetBounds(glb.asset.accessors[input], {&times.front(), 1}, {&times.back(), 1});
 	fastgltf::Animation sway{};
 	sway.name = kFigureClip;
 	for (const auto &[node, axis, angles] :
 	     {std::tuple{chest, glm::vec3{0, 0, 1}, std::span<const float>{kChestLean}},
 	      std::tuple{neck, glm::vec3{1, 0, 0}, std::span<const float>{kNeckNod}}})
 	{
-		const std::size_t output =
-		    glb.Add(Turns(axis, angles), fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+		const std::size_t output = glb.gltf.Add(
+		    Turns(axis, angles), fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
 		sway.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
 		sway.channels.push_back({sway.samplers.size() - 1, node, fastgltf::AnimationPath::Rotation});
 	}
@@ -1606,7 +1509,7 @@ std::vector<std::byte> WriteFigureLevels()
 			for (std::size_t shape = 0; shape < shapes; ++shape)
 				weights.push_back(shape == 0 ? kBreatheWeights[key] : kLeanWeights[key]);
 		const std::size_t output =
-		    glb.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+		    glb.gltf.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
 		sway.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
 		sway.channels.push_back(
 		    {sway.samplers.size() - 1, levelNodes[level], fastgltf::AnimationPath::Weights});
@@ -1625,9 +1528,9 @@ std::vector<std::byte> WriteBall()
 	for (const glm::vec3 &position : mesh.positions)
 		normals.push_back(glm::normalize(position));
 	const std::size_t normalAccessor =
-	    glb.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
 	const std::size_t texCoordAccessor =
-	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 	fastgltf::Primitive &primitive = glb.AddMesh(mesh, "material-ball", kBall);
 	primitive.attributes.push_back({"NORMAL", normalAccessor});
 	primitive.attributes.push_back({"TEXCOORD_0", texCoordAccessor});
@@ -1649,9 +1552,9 @@ std::vector<std::byte> WriteFadeSheet()
 	for (const glm::vec2 &at : mesh.texCoords)
 		colours.emplace_back(1.0f, 1.0f, 1.0f, 1.0f - at.x);
 	const std::size_t texCoords =
-	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 	const std::size_t colourAccessor =
-	    glb.Add(colours, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(colours, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float);
 	fastgltf::Primitive &primitive = glb.AddMesh(mesh, "fade-sheet", kFade);
 	primitive.attributes.push_back({"TEXCOORD_0", texCoords});
 	primitive.attributes.push_back({"COLOR_0", colourAccessor});
@@ -1681,7 +1584,7 @@ std::vector<std::byte> WriteHairCards()
 		    });
 	}
 	const std::size_t texCoords =
-	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 	glb.AddMesh(mesh, "hair-cards", kHairCardSurface).attributes.push_back({"TEXCOORD_0", texCoords});
 	const std::size_t root = glb.AddNode("hair-cards", glm::vec3{0.0f}, {});
 	glb.asset.nodes[root].meshIndex = 0;
@@ -1911,9 +1814,9 @@ std::vector<std::byte> WriteFace()
 	GlbBuilder glb;
 	glb.AddMesh(mesh, "face", kFaceSkin);
 	const std::size_t normalAccessor =
-	    glb.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
 	const std::size_t texCoordAccessor =
-	    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 	std::vector<std::vector<fastgltf::Attribute>> targets;
 	std::size_t sparseTargets = 0;
 	for (std::size_t shape = 0; shape < kArkitShapes.size(); ++shape)
@@ -1941,8 +1844,8 @@ std::vector<std::byte> WriteFace()
 				values.reserve(moved.size());
 				for (const std::uint32_t vertex : moved)
 					values.push_back(deltas[vertex]);
-				const std::size_t indices = glb.AddView(moved);
-				const std::size_t valuesView = glb.AddView(values);
+				const std::size_t indices = glb.gltf.AddView(std::as_bytes(std::span{moved}));
+				const std::size_t valuesView = glb.gltf.AddView(std::as_bytes(std::span{values}));
 
 				// No view of its own: the zeros the sparse values replace.
 				accessor = glb.asset.accessors.size();
@@ -1956,7 +1859,7 @@ std::vector<std::byte> WriteFace()
 			}
 			else
 				accessor =
-				    glb.Add(deltas, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+				    glb.gltf.Add(deltas, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
 			if (bounded)
 			{
 				glm::vec3 low{0.0f};
@@ -1966,7 +1869,7 @@ std::vector<std::byte> WriteFace()
 					low = glm::min(low, delta);
 					high = glm::max(high, delta);
 				}
-				glb.Bound(accessor, {&low.x, 3}, {&high.x, 3});
+				Geometry::SetBounds(glb.asset.accessors[accessor], {&low.x, 3}, {&high.x, 3});
 			}
 			return accessor;
 		};
@@ -1986,7 +1889,8 @@ std::vector<std::byte> WriteFace()
 	targets.push_back({{"POSITION", glb.asset.accessors.size()}});
 	glb.asset.accessors.push_back(std::move(zeros));
 	const glm::vec3 none{0.0f};
-	glb.Bound(targets.back()[0].accessorIndex, {&none.x, 3}, {&none.x, 3});
+	Geometry::SetBounds(
+	    glb.asset.accessors[targets.back()[0].accessorIndex], {&none.x, 3}, {&none.x, 3});
 	const std::size_t targetCount = targets.size();
 	fastgltf::Primitive &primitive = glb.asset.meshes.back().primitives.back();
 	primitive.attributes.push_back({"NORMAL", normalAccessor});
@@ -2000,8 +1904,8 @@ std::vector<std::byte> WriteFace()
 	// Talk: a weight for every shape at each key, glTF's layout, the jaw's and the blinks' moving.
 	const std::vector<float> times{kTalkTimes.begin(), kTalkTimes.end()};
 	const std::size_t input =
-	    glb.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
-	glb.Bound(input, {&times.front(), 1}, {&times.back(), 1});
+	    glb.gltf.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	Geometry::SetBounds(glb.asset.accessors[input], {&times.front(), 1}, {&times.back(), 1});
 	std::vector<float> weights;
 	for (std::size_t key = 0; key < times.size(); ++key)
 	{
@@ -2013,7 +1917,7 @@ std::vector<std::byte> WriteFace()
 		weights.push_back(kTalkForehead.at(key));
 	}
 	const std::size_t output =
-	    glb.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+	    glb.gltf.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
 	fastgltf::Animation talk{};
 	talk.name = kFaceClip;
 	talk.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
@@ -2025,8 +1929,8 @@ std::vector<std::byte> WriteFace()
 	for (const Expression &expression : kExpressions)
 	{
 		const std::size_t at =
-		    glb.Add(start, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
-		glb.Bound(at, {&start.front(), 1}, {&start.front(), 1});
+		    glb.gltf.Add(start, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+		Geometry::SetBounds(glb.asset.accessors[at], {&start.front(), 1}, {&start.front(), 1});
 		std::vector<float> held(targetCount, 0.0f);
 		for (std::size_t shape = 0; shape < kArkitShapes.size(); ++shape)
 			if (std::ranges::find(expression.shapes, kArkitShapes[shape]) != expression.shapes.end())
@@ -2034,7 +1938,7 @@ std::vector<std::byte> WriteFace()
 		fastgltf::Animation clip{};
 		clip.name = expression.clip;
 		clip.samplers.push_back(
-		    {at, glb.Add(held, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float),
+		    {at, glb.gltf.Add(held, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float),
 		     fastgltf::AnimationInterpolation::Step});
 		clip.channels.push_back({0, root, fastgltf::AnimationPath::Weights});
 		glb.asset.animations.push_back(std::move(clip));
@@ -2239,7 +2143,7 @@ std::vector<std::byte> WriteEye()
 	for (const auto &[mesh, name, surface] : parts)
 	{
 		const std::size_t texCoords =
-		    glb.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
+		    glb.gltf.Add(mesh.texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float);
 		glb.AddMesh(mesh, name, surface).attributes.push_back({"TEXCOORD_0", texCoords});
 		nodes.push_back(glb.AddNode(name, glm::vec3{0.0f}, {}));
 		glb.asset.nodes.back().meshIndex = glb.asset.meshes.size() - 1;

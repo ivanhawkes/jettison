@@ -16,6 +16,7 @@
 
 #include <jettison/animation/Components.h>
 #include <jettison/core/File.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
@@ -226,7 +227,7 @@ void RegisterTypes()
 		RegisterEnum<LightType>("Scene.LightType")
 		    .Value<LightType::Point>("point")
 		    .Value<LightType::Spot>("spot");
-		RegisterWave();
+		Geometry::RegisterWave();
 		RegisterEnum<OutlineStyle>("Scene.OutlineStyle")
 		    .Value<OutlineStyle::Selected>("selected")
 		    .Value<OutlineStyle::Targeted>("targeted");

@@ -55,7 +55,7 @@ jettison/
     │   ├── reflect/            EnTT meta registration helpers
     │   ├── vfs/                virtual file system, mounts, packs
     │   ├── geometry/           glTF models read, cooked or not; a model cooked: levels of detail,
-    │   │                       quantised and compressed; tangents
+    │   │                       quantised and compressed; tangents; material and program files
     │   ├── serialise/          YAML and binary archives over reflection, migrations
     │   ├── resource/           resource handles, asynchronous loads, reference counts, reloads
     │   ├── ecs/                the scheduler, tick phases, the state machine utility
@@ -218,6 +218,7 @@ flowchart TB
     scene --> sim
     input --> core
     geometry --> math
+    geometry --> serialise
     serialise --> reflect
     serialise --> vfs
     resource --> jobs
@@ -245,6 +246,7 @@ why each exists:
 | Edge | Why |
 | --- | --- |
 | `math` → `core` | The foundation's two modules; `math` uses `core`'s asserts |
+| `geometry` → `serialise` | A material file and a program's descriptor (`geometry/Material.h`), which the cook and the renderer both read, are read and written through the YAML archive |
 | `scene` → `animation` | The scene's update drives the animation clip players |
 | `scene` → `sim` | The scene's proxies of simulation entities are made from `Sim::Snapshot` (`scene/SimProxies.h`) |
 | `spatial` → `sim` | A simulation system keeps each frame's spatial index from the world's components |

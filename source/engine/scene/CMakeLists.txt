@@ -7,6 +7,7 @@ jettison_add_module(scene
 		animation
 		core
 		ecs
+		geometry
 		jobs
 		math
 		reflect
@@ -22,15 +23,14 @@ jettison_add_module(scene
 		include/jettison/scene/Sequence.h
 		include/jettison/scene/Shape.h
 		include/jettison/scene/SimProxies.h
-		include/jettison/scene/Wave.h
 	SOURCES
 		src/CameraRigs.cpp
+		src/Light.cpp
 		src/Rail.h
 		src/Scene.cpp
 		src/SceneSystems.cpp
 		src/Sequence.cpp
 		src/SimProxies.cpp
-		src/Wave.cpp
 	TESTS
 		tests/CameraRigTests.cpp
 		tests/SceneTests.cpp

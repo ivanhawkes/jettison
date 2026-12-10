@@ -28,10 +28,9 @@
 
 #include <jettison/animation/ControlRig.h>
 #include <jettison/core/Log.h>
-#include <jettison/core/Text.h>
+#include <jettison/geometry/GltfBuilder.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
-#include <jettison/math/Integer.h>
 #include <jettison/math/Vector.h>
 
 #include "CookLog.h"
@@ -75,9 +74,6 @@ const dna::DataLayer kModelLayers =
 // The most wrong names CheckMetaHumanModel gives, so a model with no skin is refused in a line and
 // not a page; the rest are counted.
 constexpr std::size_t kMaxNamedProblems = 20;
-
-// Every view starts on a word, the alignment of every component type written here.
-constexpr std::size_t kWordBytes = 4;
 
 
 std::runtime_error Error(const std::string &path, std::string_view what)
@@ -259,45 +255,10 @@ class Builder
 	}
 
 
-	std::size_t AddView(std::span<const std::byte> bytes)
-	{
-		m_bytes.resize(Math::AlignUp(m_bytes.size(), kWordBytes));
-		fastgltf::BufferView view{};
-		view.bufferIndex = 0;
-		view.byteOffset = m_bytes.size();
-		view.byteLength = bytes.size();
-		m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
-		m_asset.bufferViews.push_back(std::move(view));
-		return m_asset.bufferViews.size() - 1;
-	}
-
-
-	template <typename T>
-	std::size_t Add(
-	    std::span<const T> values, fastgltf::AccessorType type, fastgltf::ComponentType componentType)
-	{
-		fastgltf::Accessor accessor{};
-		accessor.bufferViewIndex = AddView(std::as_bytes(values));
-		accessor.count = values.size();
-		accessor.type = type;
-		accessor.componentType = componentType;
-		m_asset.accessors.push_back(std::move(accessor));
-		return m_asset.accessors.size() - 1;
-	}
-
-
 	// glTF requires a position's bounds, a morph target's included.
 	void Bound(std::size_t accessor, const glm::vec3 &low, const glm::vec3 &high)
 	{
-		auto min = fastgltf::AccessorBoundsArray::ForType<double>(3);
-		auto max = fastgltf::AccessorBoundsArray::ForType<double>(3);
-		for (glm::length_t axis = 0; axis < 3; ++axis)
-		{
-			min.data<double>()[axis] = double{low[axis]};
-			max.data<double>()[axis] = double{high[axis]};
-		}
-		m_asset.accessors[accessor].min = std::move(min);
-		m_asset.accessors[accessor].max = std::move(max);
+		Geometry::SetBounds(m_asset.accessors[accessor], {&low.x, 3}, {&high.x, 3});
 	}
 
 
@@ -422,8 +383,8 @@ class Builder
 				    m_path, file.Name(), level, weighed.size());
 			if (inverseBinds.empty())
 				throw refuse(std::format("level {} lists meshes and no joints", level));
-			skin.inverseBindMatrices = Add<glm::mat4>(
-			    inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
+			skin.inverseBindMatrices =
+			    m_gltf.Add(inverseBinds, fastgltf::AccessorType::Mat4, fastgltf::ComponentType::Float);
 			m_asset.skins.push_back(std::move(skin));
 			for (const std::uint16_t mesh : meshes)
 				AddMesh(file, mesh, m_asset.skins.size() - 1, skinJoints, scale, materials, bound);
@@ -529,17 +490,10 @@ class Builder
 
 			// glTF requires an animation's input's bounds.
 			const std::size_t input =
-			    Add(std::span<const float>{times}, fastgltf::AccessorType::Scalar,
-			        fastgltf::ComponentType::Float);
-			auto min = fastgltf::AccessorBoundsArray::ForType<double>(1);
-			auto max = fastgltf::AccessorBoundsArray::ForType<double>(1);
-			min.data<double>()[0] = double{times.front()};
-			max.data<double>()[0] = double{times.back()};
-			m_asset.accessors[input].min = std::move(min);
-			m_asset.accessors[input].max = std::move(max);
+			    m_gltf.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+			Geometry::SetBounds(m_asset.accessors[input], {&times.front(), 1}, {&times.back(), 1});
 			const std::size_t output =
-			    Add(std::span<const float>{weights}, fastgltf::AccessorType::Scalar,
-			        fastgltf::ComponentType::Float);
+			    m_gltf.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
 			fastgltf::Animation animation{};
 			animation.name = clip.name;
 			animation.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
@@ -583,10 +537,7 @@ class Builder
 		root.children = std::move(rootChildren);
 		m_asset.nodes.push_back(std::move(root));
 
-		fastgltf::Buffer buffer{};
-		buffer.byteLength = m_bytes.size();
-		buffer.data = fastgltf::sources::Vector{std::move(m_bytes)};
-		m_asset.buffers.push_back(std::move(buffer));
+		m_gltf.Finish();
 		m_asset.scenes.push_back({{m_asset.nodes.size() - 1}, name});
 		m_asset.defaultScene = 0;
 
@@ -595,24 +546,10 @@ class Builder
 		m_wrinkleRegions.resize(m_targetNames.size());
 		for (std::size_t mesh = 0; mesh < m_targetNames.size(); ++mesh)
 		{
-			std::string &extras = m_meshExtras.emplace_back();
-			for (const std::string &target : m_targetNames[mesh])
-				extras += std::format(
-				    "{}{}", extras.empty() ? "\"targetNames\":[" : ",", Core::JsonQuote(target));
-			if (!extras.empty())
-				extras += "]";
-			const std::vector<std::string> &regions = m_wrinkleRegions[mesh];
-			if (!regions.empty())
-			{
-				extras += std::format("{}\"wrinkleRegions\":[", extras.empty() ? "" : ",");
-				for (std::size_t region = 0; region < regions.size(); ++region)
-					extras += std::format(
-					    "{}{{\"name\":{},\"drivers\":{{}}}}", region == 0 ? "" : ",",
-					    Core::JsonQuote(regions[region]));
-				extras += "]";
-			}
-			if (!extras.empty())
-				extras = std::format("{{{}}}", extras);
+			std::vector<Geometry::WrinkleRegion> regions;
+			for (const std::string &region : m_wrinkleRegions[mesh])
+				regions.push_back({.name = region, .drivers = {}});
+			m_meshExtras.push_back(Geometry::MeshExtras(m_targetNames[mesh], regions));
 		}
 
 		fastgltf::Exporter exporter;
@@ -781,32 +718,31 @@ class Builder
 
 		fastgltf::Primitive primitive{};
 		const std::size_t positionAccessor =
-		    Add<glm::vec3>(positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+		    m_gltf.Add(positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
 		Bound(positionAccessor, low, high);
 		primitive.attributes.push_back({"POSITION", positionAccessor});
 		primitive.attributes.push_back(
 		    {"NORMAL",
-		     Add<glm::vec3>(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float)});
+		     m_gltf.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float)});
 		primitive.attributes.push_back(
 		    {"TEXCOORD_0",
-		     Add<glm::vec2>(texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float)});
+		     m_gltf.Add(texCoords, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float)});
 		const auto addInfluences =
 		    [&](std::string_view set, const auto &setJoints, const auto &setWeights)
 		{
 			primitive.attributes.push_back(
 			    {std::format("JOINTS_{}", set),
-			     Add<std::array<std::uint16_t, kInfluencesPerSet>>(
+			     m_gltf.Add(
 			         setJoints, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::UnsignedShort)});
 			primitive.attributes.push_back(
 			    {std::format("WEIGHTS_{}", set),
-			     Add<std::array<float, kInfluencesPerSet>>(
-			         setWeights, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float)});
+			     m_gltf.Add(setWeights, fastgltf::AccessorType::Vec4, fastgltf::ComponentType::Float)});
 		};
 		addInfluences("0", joints0, weights0);
 		if (twoSets)
 			addInfluences("1", joints1, weights1);
-		primitive.indicesAccessor = Add<std::uint32_t>(
-		    indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+		primitive.indicesAccessor =
+		    m_gltf.Add(indices, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
 		const std::string key = name.substr(0, name.find(kLevelMark));
 		if (const auto found = materials.find(key); found != materials.end())
 		{
@@ -909,8 +845,8 @@ class Builder
 					low = glm::min(low, delta);
 					high = glm::max(high, delta);
 				}
-				const std::size_t indicesView = AddView(std::as_bytes(std::span{at}));
-				const std::size_t valuesView = AddView(std::as_bytes(std::span{values}));
+				const std::size_t indicesView = m_gltf.AddView(std::as_bytes(std::span{at}));
+				const std::size_t valuesView = m_gltf.AddView(std::as_bytes(std::span{values}));
 				accessor.sparse = fastgltf::SparseAccessor{
 				    moved.size(), indicesView, 0, valuesView, 0, fastgltf::ComponentType::UnsignedInt};
 			}
@@ -922,7 +858,7 @@ class Builder
 
 	std::string m_path;
 	fastgltf::Asset m_asset;
-	std::vector<std::byte> m_bytes;
+	Geometry::GltfBuilder m_gltf{m_asset};
 	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::vector<std::string>> m_wrinkleRegions;
 	std::vector<std::string> m_meshExtras;

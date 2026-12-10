@@ -27,7 +27,6 @@ jettison_add_module(render
 		include/jettison/render/FrameStats.h
 		include/jettison/render/GeometryBudget.h
 		include/jettison/render/IRenderer.h
-		include/jettison/render/Material.h
 		include/jettison/render/Mesh.h
 		include/jettison/render/MeshletCull.h
 		include/jettison/render/MeshletResidency.h
@@ -52,7 +51,6 @@ jettison_add_module(render
 		src/GeometryBudget.cpp
 		src/GradeBlend.cpp
 		src/GradeBlend.h
-		src/Material.cpp
 		src/MeshletCull.cpp
 		src/MeshletResidency.cpp
 		src/Overlay.cpp

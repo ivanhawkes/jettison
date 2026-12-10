@@ -12,7 +12,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 
 | Term | What it is |
 | --- | --- |
-| Program blend | How a shader program's surfaces meet what is behind them: `Opaque` or `Transparent` (`ProgramBlend`, `render/Material.h`). A program's descriptor (`shaders/<name>.program.yaml`) names it. |
+| Program blend | How a shader program's surfaces meet what is behind them: `Opaque` or `Transparent` (`ProgramBlend`, `geometry/Material.h`). A program's descriptor (`shaders/<name>.program.yaml`) names it. |
 | Transparent draw | A draw, or the primitives of a draw, whose material's program is transparent, or a particle emitter's sprites. Drawn after the opaque surfaces, furthest first. |
 | Transmissive blending | The one blend every transparent draw uses: it writes the light it adds and, as a second colour, the share of what is behind that it lets through, by colour (`BlendMode::Transmissive`). |
 | Particle emitter | An entity that sends out sprites (`Scene::ParticleEmitterComponent`, a scene file's `particles`). |
@@ -98,8 +98,8 @@ transparent, its back faces culled unless it is double-sided, as glTF's `doubleS
 ([alpha-tested materials and back faces](rendering.md#alpha-tested-materials)). It is shaded as any `mesh` material and covers its base colour's alpha, times its
 colour set's where it has one, of what is behind it, as glTF has it: its light times the alpha is *A*,
 and one less the alpha, in every colour, *T*. One that lets light through as well
-(`KHR_materials_transmission`) is blended, not refractive (`Render::BlendOf`: a blend over a
-refraction), and still reads the opaque copy (`Render::ReadsOpaqueCopy`), so its frame takes the copy
+(`KHR_materials_transmission`) is blended, not refractive (`Geometry::BlendOf`: a blend over a
+refraction), and still reads the opaque copy (`Geometry::ReadsOpaqueCopy`), so its frame takes the copy
 ([refraction](#refraction)) and it covers its alpha of what is behind it with what it refracts. One that reflects nothing, a black dielectric with no specular, only darkens what is behind it,
 and gathers no light, which would come to none: MetaHuman's eye occlusion shell is such, darkening the
 eye towards the lids. The generated eye's occlusion and tear line are blended so
@@ -627,7 +627,7 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 
 | Where | What |
 | --- | --- |
-| `source/engine/render/include/jettison/render/Material.h` | `ProgramBlend`, a program's descriptor |
+| `source/engine/render/include/jettison/geometry/Material.h` | `ProgramBlend`, a program's descriptor |
 | `source/engine/render/include/jettison/render/DrawBatches.h` | `BuildBackToFront`, the transparent order |
 | `source/engine/render/include/jettison/render/Particles.h` | `ParticlePool`, and `particles.glsl` as C++ |
 | `source/engine/render/include/jettison/render/PostProcess.h` | Stencil bits, `ObjectId`, `BloomExtents`, and `post.glsl` as C++ (`Render::Post`) |

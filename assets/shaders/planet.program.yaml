@@ -1,5 +1,5 @@
-# planet.frag, with mesh.vert built with PLANET as its vertex stage: Render::ProgramDefinition
-# (render/Material.h). A planet's maps by longitude and latitude, a detail layer repeated over them on
+# planet.frag, with mesh.vert built with PLANET as its vertex stage: Geometry::ProgramDefinition
+# (geometry/Material.h). A planet's maps by longitude and latitude, a detail layer repeated over them on
 # the land, and clouds and the lights of cities drawn from noise. The parameters' channels are
 # described in planet.frag; the clouds and the lights are off by default.
 version: 1

@@ -97,7 +97,7 @@ const float kMinSkinFootprint = 1.0e-9;
 const float kSkinScattersWhole = 0.1;
 
 // The lobes this variant of the program is built with (brdf.glsl's kLobe*): the mask the material's
-// variants make (Render::ProgramVariant), set when the pipeline is built, so the lobes it is built
+// variants make (Geometry::ProgramVariant), set when the pipeline is built, so the lobes it is built
 // without are left out of the shader altogether.
 layout(constant_id = 0) const uint kVariants = 0u;
 

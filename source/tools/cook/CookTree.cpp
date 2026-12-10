@@ -32,6 +32,7 @@
 #include <jettison/core/Text.h>
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/geometry/MaterialValues.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
@@ -85,19 +86,14 @@ constexpr std::string_view kMaterialExtension = ".material.yaml";
 // and neither name holds, so no source and no other model's material has that path.
 constexpr std::string_view kFilledMaterialJoin = "--";
 
-// The fields of a material file the cook reads: its textures, each texture's uv role, and its
-// vertexColor role.
+// The fields of a material file the cook writes, in place, so the rest of the file stays as it was:
+// each texture's path, renamed to its .ktx2, and what it fills from a glTF material
+// (Geometry::MaterialValues). It reads a material file as the renderer does (Geometry::ReadMaterial).
 constexpr const char *kTexturesField = "textures";
 
 constexpr const char *kUvField = "uv";
 
 constexpr const char *kPathField = "path";
-
-constexpr const char *kVertexColorField = "vertexColor";
-
-// The fields it fills from a glTF material (Geometry::MaterialValues), and the program whose names
-// those are.
-constexpr const char *kProgramField = "program";
 
 constexpr const char *kParametersField = "parameters";
 
@@ -107,6 +103,7 @@ constexpr const char *kValueField = "value";
 
 constexpr const char *kSlotField = "slot";
 
+// The program whose names those are.
 constexpr std::string_view kMeshProgram = "mesh";
 
 // The slot of a material's normal map, whose set its model's tangents are made on.
@@ -114,8 +111,7 @@ constexpr std::string_view kNormalSlot = "normal";
 
 // The skin parameter (mesh.program.yaml): its radii and, fourth, its weight.
 constexpr std::string_view kSkinParameter = "skin";
-constexpr std::size_t kSkinValues = 4;
-constexpr std::size_t kSkinWeight = 3;
+constexpr glm::length_t kSkinWeight = 3;
 
 constexpr std::array kImageExtensions{
     std::string_view{".png"}, std::string_view{".jpg"}, std::string_view{".jpeg"},
@@ -126,28 +122,6 @@ constexpr std::array kFontExtensions{std::string_view{".ttf"}, std::string_view{
 
 // What names a glTF material extension (KHR_materials_clearcoat, EXT_materials_..., a vendor's).
 constexpr std::string_view kMaterialExtensionWord = "_materials_";
-
-// The material extensions a library material takes (Geometry::MaterialValues); any other is refused.
-constexpr std::array kTakenMaterialExtensions{
-    std::string_view{"KHR_materials_emissive_strength"},
-    std::string_view{"KHR_materials_ior"},
-    std::string_view{"KHR_materials_specular"},
-    std::string_view{"KHR_materials_clearcoat"},
-    std::string_view{"KHR_materials_sheen"},
-    std::string_view{"KHR_materials_anisotropy"},
-    std::string_view{"KHR_materials_transmission"},
-    std::string_view{"KHR_materials_volume"},
-    std::string_view{"KHR_materials_diffuse_transmission"}};
-
-// What geometry's reader enables (GltfFile.cpp), so a source it reads lists its references too.
-constexpr auto kGltfExtensions =
-    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::KHR_mesh_quantization |
-    fastgltf::Extensions::KHR_texture_basisu | fastgltf::Extensions::KHR_materials_emissive_strength |
-    fastgltf::Extensions::KHR_materials_ior | fastgltf::Extensions::KHR_materials_specular |
-    fastgltf::Extensions::KHR_materials_clearcoat | fastgltf::Extensions::KHR_materials_sheen |
-    fastgltf::Extensions::KHR_materials_anisotropy | fastgltf::Extensions::KHR_materials_transmission |
-    fastgltf::Extensions::KHR_materials_volume |
-    fastgltf::Extensions::KHR_materials_diffuse_transmission;
 
 // Folded into a key for a referenced file that is not there, which no file's hash stands for.
 constexpr std::uint64_t kMissingFile = 0;
@@ -237,25 +211,14 @@ void RegisterTypes()
 }
 
 
-// Whether a material file's parameters make it skin that lets light through: its skin parameter's
-// fourth value, the share of the diffuse light that scatters, above 0 (mesh.program.yaml), for whose
-// meshes the cook bakes the thickness (J105). A value that is not a number throws, which the caller
-// reports as a file that does not read.
-bool LetsLightThrough(const YAML::Node &node)
+// Whether a material's parameters make it skin that lets light through: its skin parameter's fourth
+// value, the share of the diffuse light that scatters, above 0 (mesh.program.yaml), for whose meshes
+// the cook bakes the thickness (J105).
+bool LetsLightThrough(const Geometry::MaterialDefinition &material)
 {
-	const YAML::Node parameters = node[kParametersField];
-	if (!parameters || !parameters.IsSequence())
-		return false;
-	for (const YAML::Node &parameter : parameters)
-	{
-		if (!parameter.IsMap() || !parameter[kNameField] || !parameter[kNameField].IsScalar() ||
-		    parameter[kNameField].Scalar() != kSkinParameter)
-			continue;
-		const YAML::Node value = parameter[kValueField];
-		return value && value.IsSequence() && value.size() == kSkinValues &&
-		       value[kSkinWeight].as<double>() > 0.0;
-	}
-	return false;
+	const auto skin =
+	    std::ranges::find(material.parameters, kSkinParameter, &Geometry::MaterialParameter::name);
+	return skin != material.parameters.end() && skin->value[kSkinWeight] > 0.0f;
 }
 
 
@@ -357,7 +320,7 @@ ModelNames GltfNames(const Bytes &bytes, const fs::path &root, const std::string
 	auto data = fastgltf::GltfDataBuffer::FromBytes(bytes.data(), bytes.size());
 	if (data.error() != fastgltf::Error::None)
 		throw std::runtime_error(std::format("{}: it is not a glTF model the cook can read", path));
-	fastgltf::Parser parser{kGltfExtensions};
+	fastgltf::Parser parser{Geometry::kGltfExtensions};
 	auto parsed = parser.loadGltf(data.get(), {});
 	if (parsed.error() != fastgltf::Error::None)
 		throw std::runtime_error(
@@ -563,28 +526,18 @@ struct FilledMaterial
 // these are, or that has nothing to fill.
 template <typename Resolve>
 std::optional<FilledMaterial> FillMaterial(
-    const Bytes &bytes, std::span<const Geometry::MaterialValue> values,
+    const Bytes &bytes, const Geometry::MaterialDefinition &material,
+    std::span<const Geometry::MaterialValue> values,
     std::span<const Geometry::MaterialTextureUse> textures, const Resolve &resolve)
 {
-	YAML::Node node = YAML::Load(std::string{Core::AsText(bytes)});
-	const YAML::Node &view = node;
-	const YAML::Node program = view[kProgramField];
-	if (!node.IsMap() || (program && program.Scalar() != kMeshProgram))
+	if (material.program != kMeshProgram)
 		return std::nullopt;
-	const auto setNames = [&](const char *list, const char *key)
-	{
-		std::set<std::string> names;
-		for (const YAML::Node &entry : view[list])
-			if (entry.IsMap() && entry[key].IsScalar())
-				names.insert(entry[key].Scalar());
-		return names;
-	};
-	const std::set<std::string> slots = setNames(kTexturesField, kSlotField);
-	const std::set<std::string> parameters = setNames(kParametersField, kNameField);
+	YAML::Node node = YAML::Load(std::string{Core::AsText(bytes)});
 	FilledMaterial filled;
 	for (const Geometry::MaterialTextureUse &use : textures)
 	{
-		if (slots.contains(std::string{use.slot}))
+		if (std::ranges::find(material.textures, use.slot, &Geometry::MaterialTexture::slot) !=
+		    material.textures.end())
 			continue;
 		FillTexture texture = resolve(use);
 		YAML::Node entry;
@@ -601,7 +554,9 @@ std::optional<FilledMaterial> FillMaterial(
 		const std::string name{value.name};
 		const auto taken = [&](const FillTexture &texture) { return texture.slot == value.slot; };
 		const bool notTheGltfsMap = !value.slot.empty() && std::ranges::none_of(filled.textures, taken);
-		if (parameters.contains(name) || (notTheGltfsMap && !value.slotComponent))
+		if (std::ranges::find(material.parameters, name, &Geometry::MaterialParameter::name) !=
+		        material.parameters.end() ||
+		    (notTheGltfsMap && !value.slotComponent))
 			continue;
 		std::array<float, 4> given = value.value;
 		if (notTheGltfsMap)
@@ -625,20 +580,17 @@ std::optional<FilledMaterial> FillMaterial(
 
 // The paths of the images a material names, as the source tree has them; none for a material that
 // does not read, which the material cache refuses as it loads.
-std::vector<std::string> MaterialImages(const Bytes &bytes)
+std::vector<std::string> MaterialImages(const Bytes &bytes, const std::string &path)
 {
 	std::vector<std::string> images;
 	try
 	{
-		const YAML::Node node = YAML::Load(std::string{Core::AsText(bytes)});
-		if (!node.IsMap() || !node[kTexturesField].IsSequence())
-			return images;
-		for (const YAML::Node &texture : node[kTexturesField])
-			if (texture.IsMap() && texture[kPathField].IsScalar() &&
-			    HasExtension(texture[kPathField].Scalar(), kImageExtensions))
-				images.push_back(texture[kPathField].Scalar());
+		for (const Geometry::MaterialTexture &texture :
+		     Geometry::ReadMaterial(Core::AsText(bytes), path).textures)
+			if (HasExtension(texture.path, kImageExtensions))
+				images.push_back(texture.path);
 	}
-	catch (const YAML::Exception &)
+	catch (const Serialise::FormatError &)
 	{
 		images.clear();
 	}
@@ -679,7 +631,8 @@ void RefuseMaterialExtensions(const fastgltf::Asset &asset, const std::string &p
 {
 	for (const std::string &extension : asset.extensionsUsed)
 		if (extension.find(kMaterialExtensionWord) != std::string::npos &&
-		    std::ranges::find(kTakenMaterialExtensions, extension) == kTakenMaterialExtensions.end())
+		    std::ranges::find(Geometry::kTakenMaterialExtensions, extension) ==
+		        Geometry::kTakenMaterialExtensions.end())
 			throw std::runtime_error(
 			    std::format(
 			        "{}: it uses the material extension {}, which the engine does not draw; export it "
@@ -817,7 +770,8 @@ class TreeCook
 		std::set<std::string> materialImages = std::move(looseImages);
 		for (const Source &source : sources)
 			if (source.kind == Kind::Material)
-				for (std::string &image : MaterialImages(Core::ReadFile(m_source / source.path)))
+				for (std::string &image :
+				     MaterialImages(Core::ReadFile(m_source / source.path), source.path))
 					materialImages.insert(std::move(image));
 		std::vector<const Source *> others;
 		for (const Source &source : sources)
@@ -1256,7 +1210,7 @@ class TreeCook
 				library.back().path = filled->path;
 				// The skin the glTF gives, Blender's subsurface, makes it let light through too.
 				library.back().thickness =
-				    LetsLightThrough(YAML::Load(std::string{Core::AsText(filled->bytes)}));
+				    LetsLightThrough(Geometry::ReadMaterial(Core::AsText(filled->bytes), filled->path));
 				for (const FillTexture &texture : filled->textures)
 				{
 					library.back().texCoordRoles.push_back(texture.uv);
@@ -1356,8 +1310,9 @@ class TreeCook
 			    std::string{use.slot}, ReferencePath(m_source, source.path, *pUri->uri),
 			    use.texCoord < settings.uvSets.size() ? settings.uvSets[use.texCoord] : std::string{}};
 		};
-		std::optional<FilledMaterial> filled =
-		    FillMaterial(Core::ReadFile(m_source / bound.path), values, textures, resolve);
+		const Bytes bytes = Core::ReadFile(m_source / bound.path);
+		std::optional<FilledMaterial> filled = FillMaterial(
+		    bytes, Geometry::ReadMaterial(Core::AsText(bytes), bound.path), values, textures, resolve);
 		if (!filled)
 			return std::nullopt;
 		const std::string path = std::format(
@@ -1368,8 +1323,8 @@ class TreeCook
 
 
 	// The library material a model's material binds by its name, and the roles it reads: each texture's
-	// uv and its vertexColor, the fields of a material file (Render::MaterialDefinition) the cook
-	// checks, the rest being the renderer's to read.
+	// uv and its vertexColor. The file is read as the renderer reads it (Geometry::ReadMaterial), so
+	// one it would refuse is refused here.
 	Geometry::LibraryMaterial Bind(
 	    const std::string &model, std::size_t index, std::string_view name) const
 	{
@@ -1394,33 +1349,16 @@ class TreeCook
 		Geometry::LibraryMaterial material{found->second.front(), {}, {}, {}};
 		try
 		{
-			// Each field the cook checks is of the type the material cache reads it as, or absent: a
-			// list of textures, each a map, and roles that are names.
-			const YAML::Node node =
-			    YAML::Load(std::string{Core::AsText(Core::ReadFile(m_source / material.path))});
-			if (!node.IsMap())
-				throw std::runtime_error("it is not a map of fields");
-			const YAML::Node textures = node[kTexturesField];
-			if (textures && !textures.IsSequence())
-				throw std::runtime_error(std::format("its {} are not a list", kTexturesField));
-			for (const YAML::Node &texture : textures)
+			const Geometry::MaterialDefinition definition = Geometry::ReadMaterial(
+			    Core::AsText(Core::ReadFile(m_source / material.path)), material.path);
+			for (const Geometry::MaterialTexture &texture : definition.textures)
 			{
-				if (!texture.IsMap())
-					throw std::runtime_error("a texture of it is not a map of fields");
-				const YAML::Node uv = texture[kUvField];
-				if (uv && !uv.IsScalar())
-					throw std::runtime_error(
-					    std::format("a texture's {} is not a role's name", kUvField));
-				material.texCoordRoles.push_back(uv ? uv.Scalar() : std::string{});
-				const YAML::Node slot = texture[kSlotField];
-				if (slot && slot.IsScalar() && slot.Scalar() == kNormalSlot)
-					material.normalRole = material.texCoordRoles.back();
+				material.texCoordRoles.push_back(texture.uv);
+				if (texture.slot == kNormalSlot)
+					material.normalRole = texture.uv;
 			}
-			const YAML::Node color = node[kVertexColorField];
-			if (color && !color.IsScalar())
-				throw std::runtime_error(std::format("its {} is not a role's name", kVertexColorField));
-			material.colorRole = color ? color.Scalar() : std::string{};
-			material.thickness = LetsLightThrough(node);
+			material.colorRole = definition.vertexColor;
+			material.thickness = LetsLightThrough(definition);
 		}
 		catch (const std::exception &error)
 		{

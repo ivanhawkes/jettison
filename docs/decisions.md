@@ -630,10 +630,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The library is found by the cook, and its path carried in the material's extras** (2026-11-29,
   J65). The cook knows the source tree, so a name found twice or not at all is refused there, naming
   the model, rather than at draw time; the GLB carries the virtual path, so a mod can shadow the
-  file, and the loader reads no directory. The cook reads only a material file's roles (each
-  texture's `uv`, its `vertexColor`) through yaml-cpp, since the material format's reader is in
-  render, which the CPU-only cook does not link; moving the material format out of render was
-  rejected as an interface change beyond the item. A transparent library material on a model's
+  file, and the loader reads no directory. The cook first read only a material file's roles
+  through yaml-cpp, since the material format's reader was render's, which the CPU-only cook does not
+  link. Since 2026-12-10 (the DRY audit's D2) the format is geometry's (`geometry/Material.h`), and
+  the cook reads a material file with `Geometry::ReadMaterial`, refusing what the material cache
+  would; it still edits the file it writes in place through yaml-cpp, so a cooked material keeps the
+  source's fields and their order, and its bytes. A transparent library material on a model's
   primitive draws in the transparent pass: since J70 (2026-11-29) a draw whose level has primitives
   of both passes is a batch in each, which replaced drawing the default there, logged. [The material
   library](rendering.md#the-material-library)

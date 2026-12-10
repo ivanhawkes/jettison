@@ -346,7 +346,7 @@ or rings overlap on screen ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-
 
 ### Materials and programs
 
-Materials are data (`render/Material.h`): a file names a program and sets its parameters and
+Materials are data (`geometry/Material.h`): a file names a program and sets its parameters and
 texture slots. A parameter may move with presentation time along a wave (sine, triangle, saw or
 square) between two values. The time is reduced to the wave's cycle in double precision, so a
 session hours long animates as smoothly as its first minute.
@@ -426,7 +426,7 @@ SPIR-V through the asset VFS.
 
 <a id="program-variants"></a>**Program variants.** A program's descriptor may list `variants`, parts
 a material pays for only when it uses them, each naming the parameters and texture slots it reads
-(`Render::ProgramVariant`, at most 32). A material uses one when it gives any of those parameters a
+(`Geometry::ProgramVariant`, at most 32). A material uses one when it gives any of those parameters a
 value other than the default, animates one, or fills any of those slots; `ResolveMaterial` makes
 the mask of those it uses, one bit a variant in the descriptor's order, and the material's pipelines,
 indexed and meshlet alike, are built with the mask as the stages' specialisation constant 0
@@ -436,8 +436,8 @@ made for each mask some material uses, the first time one does. A variant's para
 must therefore leave it nothing to do, as glTF's extensions' do. Unlike a define variant, it is one
 SPIR-V and one name, so it needs no build rule and no descriptor of its own, and a program's
 reload rebuilds every mask's pipelines. A variant may name a `blend`, which a material using it takes
-in place of its program's (`Render::BlendOf`), as `mesh`'s transmission makes it refractive, and
-may be `doubleSided`, which makes the material so (`Render::DoubleSided`).
+in place of its program's (`Geometry::BlendOf`), as `mesh`'s transmission makes it refractive, and
+may be `doubleSided`, which makes the material so (`Geometry::DoubleSided`).
 `mesh`'s variants are its lobes ([the principled lobes](#the-principled-lobes)), then its wrinkles
 (`wrinkles`, mesh.frag's `kVariantWrinkles`, [characters](characters.md#wrinkle-maps)), whose
 parameter `wrinkleMapMasks` and sixteen slots (`wrinkle0` to `wrinkle2`, `wrinkleMask0` to
@@ -453,7 +453,7 @@ A material using `mesh`'s `alphaTest` (x the cutoff, glTF's `alphaCutoff`) is ma
 (`ProgramBlend::Masked`, under a transparent blend, whose alpha blends it instead, and under a
 refractive one, which picks the pass but keeps the cut-out: a material with glTF's `MASK` and
 transmission refracts where it is covered and leaves what is behind its holes as it was,
-`Render::AlphaToCoverage`, drawn in the refractive pass alone, neither in the depth prepass nor in
+`Geometry::AlphaToCoverage`, drawn in the refractive pass alone, neither in the depth prepass nor in
 the cascades, as nothing that lets light through casts a shadow): opaque where its base colour's alpha, times the colour set's, reaches
 the cutoff, and absent elsewhere, everywhere for a cutoff past 1, which no alpha reaches (the cook
 keeps glTF's past 1, at most 2, rather than drawing an alpha of 1 at half its coverage). Unless refractive, it is drawn
@@ -468,9 +468,9 @@ computes its coverage, `precise`, which the opaque pass is then cut out by, and 
 cascades by `shadow_depth_masked`, which draws where the coverage is at least a half, or a fifth where it
 is soft, since strands thinner than a texel still stop their share of the light; both compute
 `mesh.frag`'s coverage from `mesh`'s base colour slot and parameter and `alphaTest`, so only `mesh`
-can be masked (`Render::kMaskedProgram`: the material cache refuses a masked program of another
+can be masked (`Geometry::kMaskedProgram`: the material cache refuses a masked program of another
 name, whose fragment stage nothing holds to their coverage, and a material of it falls back), it
-must lay them out as they read them (`Render::ReadProgram` refuses it otherwise), and `mesh.frag` takes
+must lay them out as they read them (`Geometry::ReadProgram` refuses it otherwise), and `mesh.frag` takes
 its coverage from the texel they read, where the eye's refracted coordinates would move it. The pairing
 holds for one build: `mesh`'s descriptor, its vertex and fragment stages and the two depth programs'
 stages come from one asset mount, and `mesh.frag` declares the bit it tests as specialisation constant
@@ -482,7 +482,7 @@ material's own (`MaterialBinding`'s `prepassPipeline` and `shadowPipeline`) is b
 primitives, the renderer's for the rest, the texture table bound in both passes. The opaque pass draws it cut out by the prepass's depth
 alone, its coverage off ([the depth prepass](#the-depth-prepass)); only a refractive one is cut out
 by alpha to coverage. A masked material has no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
-transparent, unless it is double-sided (`Render::DoubleSided`): its program says so (`glass`, so a
+transparent, unless it is double-sided (`Geometry::DoubleSided`): its program says so (`glass`, so a
 canopy is seen from inside) or a variant it uses does (`mesh`'s `doubleSided`, glTF's), and then
 both faces are drawn in the opaque or transparent pass and the prepass, and `mesh.frag` turns a back
 face's normals over, the mapped one and the clear coat's and skin's alike, so it is lit from its own
@@ -540,11 +540,10 @@ no name, or whose name the library has no file for or more than one; and, naming
 and the role, a file that does not read as YAML, or whose texture's `uv` or whose `vertexColor`
 names a role the primitive it is on lacks, checked per primitive as glTF's own textures are
 ([texture coordinate sets](#texture-coordinate-sets)); a default role a primitive lacks is read as
-nothing; and a file whose `textures` are not a list of maps, or whose `uv` or `vertexColor` is not a
-name, as the material cache would refuse it. Those fields are all the cook checks of the file, the
-rest being the material cache's to check as it loads; a texture naming a source image it gives that
-image's `.ktx2` ([the cook](dense-geometry-and-ray-tracing.md#the-cook)), and cooks the image loose
-though a model references it too. A library material a model refused this cook binds keeps its last
+nothing; and a file the material cache would refuse, which the cook reads as the cache does
+(`Geometry::ReadMaterial`). For a texture naming a source image it writes that image's `.ktx2`
+([the cook](dense-geometry-and-ray-tracing.md#the-cook)), and cooks the image loose though a model
+references it too. A library material a model refused this cook binds keeps its last
 cooked file, logged, so the GLB the model keeps and the material it names stay of one cook. The file's virtual path goes into the material's extras ([the cooked
 model](#the-cooked-model)), and the files each of a model's names finds, and their bytes, into its cook
 key, so a library file edited, added or removed cooks the models that name it again. The model loader
@@ -1144,7 +1143,7 @@ reads the right set on another whose sets differ in number and order
 - **Reading them.** A material's texture slot names the role it reads, `uv: trim`, `unique` when it
   names none, and its `vertexColor` the colour set its program multiplies by, `base` when it names
   none. When a material binds to a model, the material cache finds its roles among the model's
-  (`Render::ResolveSets`) and writes what it found into a block of its own for each set of roles the
+  (`Geometry::ResolveSets`) and writes what it found into a block of its own for each set of roles the
   material is drawn on: each slot's set, the sets the vertex stage fetches, and the colour set. A role
   the material names and the model lacks makes the draw fall back to the model's own material,
   logged once, naming the material and the model; the default role the model lacks is read as zeros,

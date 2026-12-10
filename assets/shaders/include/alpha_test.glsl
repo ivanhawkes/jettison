@@ -14,12 +14,12 @@
 
 // mesh.program.yaml's: the base colour's slot and parameter, and alphaTest, whose x is the cutoff.
 // The masked depth programs read them as mesh.frag does, so a masked program lays them out as mesh
-// does, or it is refused (Render::ReadProgram).
+// does, or it is refused (Geometry::ReadProgram).
 const uint kAlphaTestBaseColorTexture = 0u;
 const uint kAlphaTestBaseColor = 0u;
 const uint kAlphaTestCutoff = 18u;
 
-// The C++ that holds a masked program to the layout above (Render::ReadProgram) reads it alone.
+// The C++ that holds a masked program to the layout above (Geometry::ReadProgram) reads it alone.
 #ifndef JETTISON_ALPHA_TEST_LAYOUT
 // The least the alpha is taken to change across a pixel for an edge: less is a texture flat across
 // the pixel, or a surface seen square on with no map, which glTF's test covers whole or not at all.

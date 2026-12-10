@@ -45,17 +45,6 @@ namespace Jettison::Geometry
 {
 namespace
 {
-// What a cooked file uses (Cook.h); a file that does not use them parses the same. The parser fills
-// only these extensions' fields, so one added here whose indices it fills needs them in CheckIndices.
-constexpr auto kExtensions =
-    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::KHR_mesh_quantization |
-    fastgltf::Extensions::KHR_texture_basisu | fastgltf::Extensions::KHR_materials_emissive_strength |
-    fastgltf::Extensions::KHR_materials_ior | fastgltf::Extensions::KHR_materials_specular |
-    fastgltf::Extensions::KHR_materials_clearcoat | fastgltf::Extensions::KHR_materials_sheen |
-    fastgltf::Extensions::KHR_materials_anisotropy | fastgltf::Extensions::KHR_materials_transmission |
-    fastgltf::Extensions::KHR_materials_volume |
-    fastgltf::Extensions::KHR_materials_diffuse_transmission;
-
 // EXT_meshopt_compression's limits on an attribute view's stride, which meshoptimizer asserts rather
 // than checks.
 constexpr std::size_t kAttributeStrideAlignment = 4;
@@ -893,7 +882,7 @@ void DecodeCompressedViews(fastgltf::Asset &asset, const std::string &name)
 
 
 // Every index the file holds names something it has, so a reader can follow one unchecked; only
-// what the parser fills is checked, the indices of the extensions in kExtensions with the core's.
+// what the parser fills is checked, the indices of the extensions in kGltfExtensions with the core's.
 void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 {
 	const auto check = [&](std::string_view holder, std::size_t at, std::size_t index,
@@ -1743,7 +1732,7 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		throw std::runtime_error("Failed to read glTF model: " + label);
 
 	ParsedExtras extras;
-	fastgltf::Parser parser{kExtensions};
+	fastgltf::Parser parser{kGltfExtensions};
 	parser.setExtrasParseCallback(&ReadExtras);
 	parser.setUserPointer(&extras);
 	auto parsed = parser.loadGltf(data.get(), {});

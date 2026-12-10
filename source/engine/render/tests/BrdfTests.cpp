@@ -21,7 +21,7 @@
 #include <utility>
 
 #include <jettison/core/File.h>
-#include <jettison/render/Material.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/serialise/Archive.h>
 
 namespace Glsl
@@ -403,7 +403,7 @@ TEST_CASE("BRDF: multiple scattering is compensated, a white mirror keeping all 
 
 TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bits, then the wrinkles")
 {
-	const Jettison::Render::ProgramDefinition program = Jettison::Render::ReadProgram(
+	const Jettison::Geometry::ProgramDefinition program = Jettison::Geometry::ReadProgram(
 	    Jettison::Core::ReadTextFile(
 	        std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "mesh.program.yaml"),
 	    "mesh");
@@ -421,11 +421,11 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(bit(4) == Glsl::kLobeTransmission);
 
 	// Transmission alone makes a material refractive, drawn over the opaque copy.
-	using Jettison::Render::ProgramBlend;
-	CHECK(Jettison::Render::BlendOf(program, 0) == ProgramBlend::Opaque);
-	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeSheen) == ProgramBlend::Opaque);
+	using Jettison::Geometry::ProgramBlend;
+	CHECK(Jettison::Geometry::BlendOf(program, 0) == ProgramBlend::Opaque);
+	CHECK(Jettison::Geometry::BlendOf(program, Glsl::kLobeSheen) == ProgramBlend::Opaque);
 	CHECK(
-	    Jettison::Render::BlendOf(program, Glsl::kLobeTransmission | Glsl::kLobeClearcoat) ==
+	    Jettison::Geometry::BlendOf(program, Glsl::kLobeTransmission | Glsl::kLobeClearcoat) ==
 	    ProgramBlend::Refractive);
 
 	// Then the wrinkles, mesh.frag's kVariantWrinkles, at the slots and parameter it reads them by.
@@ -439,17 +439,17 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 
 	// The field's meaning changed (masks to maps, to mask bits to a map), so its old name is no longer
 	// the program's: a material still giving it is refused rather than read as the new encoding.
-	Jettison::Render::MaterialDefinition oldKey;
+	Jettison::Geometry::MaterialDefinition oldKey;
 	oldKey.program = "mesh";
 	oldKey.parameters.push_back({"wrinkleMasks", glm::vec4{1.0f}});
 	using Jettison::Serialise::FormatError;
-	CHECK_THROWS_AS(Jettison::Render::ResolveMaterial(program, oldKey, "old-key"), FormatError);
+	CHECK_THROWS_AS(Jettison::Geometry::ResolveMaterial(program, oldKey, "old-key"), FormatError);
 
 	// Then pre-integrated skin, a lobe again, by mesh.frag's kSkin parameter.
 	CHECK(program.variants[6].name == "skin");
 	CHECK(bit(6) == Glsl::kLobeSkin);
 	CHECK(program.parameters.at(14).name == "skin");
-	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeSkin) == ProgramBlend::Opaque);
+	CHECK(Jettison::Geometry::BlendOf(program, Glsl::kLobeSkin) == ProgramBlend::Opaque);
 
 	// Then the eye, mesh.frag's kVariantEye, by its kIris and kLimbus parameters, and glTF's BLEND, its
 	// kVariantAlphaBlend, which alone makes a material transparent.
@@ -457,13 +457,13 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.parameters.at(15).name == "iris");
 	CHECK(program.parameters.at(16).name == "limbus");
 	CHECK(program.variants[8].name == "alphaBlend");
-	CHECK(Jettison::Render::BlendOf(program, bit(7)) == ProgramBlend::Opaque);
-	CHECK(Jettison::Render::BlendOf(program, bit(8) | Glsl::kLobeSkin) == ProgramBlend::Transparent);
+	CHECK(Jettison::Geometry::BlendOf(program, bit(7)) == ProgramBlend::Opaque);
+	CHECK(Jettison::Geometry::BlendOf(program, bit(8) | Glsl::kLobeSkin) == ProgramBlend::Transparent);
 
 	// Blended and letting light through, it blends, and still reads the opaque copy.
-	using Jettison::Render::ReadsOpaqueCopy;
+	using Jettison::Geometry::ReadsOpaqueCopy;
 	CHECK(
-	    Jettison::Render::BlendOf(program, bit(8) | Glsl::kLobeTransmission) ==
+	    Jettison::Geometry::BlendOf(program, bit(8) | Glsl::kLobeTransmission) ==
 	    ProgramBlend::Transparent);
 	CHECK(ReadsOpaqueCopy(program, bit(8) | Glsl::kLobeTransmission));
 	CHECK(ReadsOpaqueCopy(program, Glsl::kLobeTransmission));
@@ -477,20 +477,20 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.parameters.at(18).name == "alphaTest");
 	CHECK(program.parameters.at(0).name == "baseColor");
 	CHECK(program.textures.at(0).name == "baseColor");
-	CHECK(Jettison::Render::BlendOf(program, bit(9)) == ProgramBlend::Masked);
-	CHECK(Jettison::Render::BlendOf(program, bit(9) | bit(8)) == ProgramBlend::Transparent);
+	CHECK(Jettison::Geometry::BlendOf(program, bit(9)) == ProgramBlend::Masked);
+	CHECK(Jettison::Geometry::BlendOf(program, bit(9) | bit(8)) == ProgramBlend::Transparent);
 	CHECK(
-	    Jettison::Render::BlendOf(program, bit(9) | Glsl::kLobeTransmission) ==
+	    Jettison::Geometry::BlendOf(program, bit(9) | Glsl::kLobeTransmission) ==
 	    ProgramBlend::Refractive);
 
 	// Refracting, it is still cut out by its coverage; blended, its alpha blends it instead.
-	using Jettison::Render::AlphaToCoverage;
+	using Jettison::Geometry::AlphaToCoverage;
 	CHECK(AlphaToCoverage(program, bit(9)));
 	CHECK(AlphaToCoverage(program, bit(9) | Glsl::kLobeTransmission));
 	CHECK_FALSE(AlphaToCoverage(program, bit(9) | bit(8)));
 	CHECK_FALSE(AlphaToCoverage(program, Glsl::kLobeTransmission));
 	CHECK_FALSE(AlphaToCoverage(program, 0));
-	using Jettison::Render::DoubleSided;
+	using Jettison::Geometry::DoubleSided;
 	CHECK(program.variants[10].name == "doubleSided");
 	CHECK_FALSE(DoubleSided(program, 0));
 	CHECK_FALSE(DoubleSided(program, bit(8)));
@@ -506,9 +506,10 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(program.textures.at(30).name == "hairTangent");
 	CHECK(program.parameters.at(22).name == "skinLobes");
 	CHECK(program.textures.at(31).name == "skin");
-	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeHair) == ProgramBlend::Opaque);
+	CHECK(Jettison::Geometry::BlendOf(program, Glsl::kLobeHair) == ProgramBlend::Opaque);
 	CHECK(
-	    Jettison::Render::BlendOf(program, Glsl::kLobeHair | bit(9) | bit(10)) == ProgramBlend::Masked);
+	    Jettison::Geometry::BlendOf(program, Glsl::kLobeHair | bit(9) | bit(10)) ==
+	    ProgramBlend::Masked);
 }
 
 

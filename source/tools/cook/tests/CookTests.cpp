@@ -175,7 +175,7 @@ struct Fixture
 		WritePng(source / "models" / "textures" / "terrain-color.png", 0);
 		WriteText(source / "models" / "terrain.gltf.yaml", "version: 1\nlod:\n  maxLevels: 2\n");
 		WritePng(source / "textures" / "panel-color.png", 64);
-		WriteText(source / "materials" / "panel.material.yaml", "version: 1\n");
+		WriteText(source / "materials" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
 		WriteText(source / "notes" / "read-me.txt", "Not cooked, copied.\n");
 	}
 
@@ -1102,8 +1102,9 @@ TEST_CASE("A model's material binds the library material of its name, whose path
 	// Found below materials/, by its file's name alone; a file of that name elsewhere is not the
 	// library's.
 	fs::remove(fixture.source / "materials" / "panel.material.yaml");
-	WriteText(fixture.source / "materials" / "trims" / "panel.material.yaml", "version: 1\n");
-	WriteText(fixture.source / "notes" / "panel.material.yaml", "version: 1\n");
+	WriteText(
+	    fixture.source / "materials" / "trims" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
+	WriteText(fixture.source / "notes" / "panel.material.yaml", "version: 1\nprogram: mesh\n");
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(fixture.Model()->LibraryMaterial(0) == "materials/trims/panel.material.yaml");
 	CHECK(ModelKey(fixture) != key);
@@ -1111,7 +1112,8 @@ TEST_CASE("A model's material binds the library material of its name, whose path
 	// Its file edited cooks the model again.
 	const std::string moved = ModelKey(fixture);
 	WriteText(
-	    fixture.source / "materials" / "trims" / "panel.material.yaml", "version: 1\n# Edited.\n");
+	    fixture.source / "materials" / "trims" / "panel.material.yaml",
+	    "version: 1\nprogram: mesh\n# Edited.\n");
 	CHECK(
 	    fixture.Run().cooked ==
 	    std::vector<std::string>{"models/terrain.gltf", "materials/trims/panel.material.yaml"});
@@ -1158,8 +1160,9 @@ TEST_CASE(
 	CHECK(!fs::exists(fixture.output / "models" / "terrain.glb"));
 
 	// Found twice, in two directories of the library; and, once one goes, cooked.
-	WriteText(fixture.source / "materials" / "hull.material.yaml", "version: 1\n");
-	WriteText(fixture.source / "materials" / "ships" / "hull.material.yaml", "version: 1\n");
+	WriteText(fixture.source / "materials" / "hull.material.yaml", "version: 1\nprogram: mesh\n");
+	WriteText(
+	    fixture.source / "materials" / "ships" / "hull.material.yaml", "version: 1\nprogram: mesh\n");
 	report = fixture.Run();
 	REQUIRE(report.refusals.size() == 1);
 	CHECK(
@@ -1211,16 +1214,16 @@ TEST_CASE(
 	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n");
 	CHECK(fixture.Run().refusals.empty());
 
-	// Fields of the wrong type are refused, as the material cache would refuse them, not read as
-	// absent.
+	// Fields of the wrong type are refused, as the material cache refuses them
+	// (Geometry::ReadMaterial), not read as absent.
 	WriteText(material, "version: 1\nprogram: mesh\ntextures: broken\n");
-	CHECK(refusal().find("its textures are not a list") != std::string::npos);
+	CHECK(refusal().find("textures: expected a sequence") != std::string::npos);
 	WriteText(material, "version: 1\nprogram: mesh\nvertexColor: [wear]\n");
-	CHECK(refusal().find("its vertexColor is not a role's name") != std::string::npos);
+	CHECK(refusal().find("vertexColor: expected a string") != std::string::npos);
 	WriteText(
 	    material, "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: a.ktx2\n"
 	              "    uv: {set: trim}\n");
-	CHECK(refusal().find("a texture's uv is not a role's name") != std::string::npos);
+	CHECK(refusal().find("uv: expected a string") != std::string::npos);
 
 	// A file that does not read is refused, naming it.
 	WriteText(material, "textures: [");

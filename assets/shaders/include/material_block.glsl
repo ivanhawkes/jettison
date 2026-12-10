@@ -12,11 +12,11 @@ layout(std430, set = 0, binding = 3) readonly buffer MaterialBlocks
 	uvec4 materialWords[];
 };
 
-// Render::kMaterialTextureSlots (render/Material.h), and the uvec4s its indices take.
+// Geometry::kMaterialTextureSlots (geometry/Material.h), and the uvec4s its indices take.
 const uint kMaterialTextureSlots = 48u;
 const uint kMaterialSlotVectors = kMaterialTextureSlots / 4u;
 
-// Render::MaterialSets::kNoSet: a slot that reads no texture coordinate set. A slot's set takes
+// Geometry::MaterialSets::kNoSet: a slot that reads no texture coordinate set. A slot's set takes
 // kMaterialSetBits of a word, kMaterialSetsPerWord slots to one (MaterialCache::AppendBlock).
 const uint kMaterialNoSet = 15u;
 const uint kMaterialSetBits = 4u;
@@ -56,7 +56,7 @@ float MaterialTextureMinLod(uint slot)
 	return float(MaterialTextureWord(slot) >> kMaterialLodShift) * kMaterialLodStep;
 }
 
-// Render::MaterialSets: x, the sets the vertex stage fetches, a bit a set; y, one more than the colour
+// Geometry::MaterialSets: x, the sets the vertex stage fetches, a bit a set; y, one more than the colour
 // set the program multiplies by, 0 for white; z, one more than the colour set that holds the skin's
 // thickness, 0 for none (J105).
 uvec4 MaterialSets()

@@ -47,18 +47,18 @@ using namespace glm;
 
 // A material block's slot indices go four to a vec4 (assets/shaders/include/material_block.glsl).
 constexpr std::size_t kSlotsPerVector = 4;
-static_assert(kMaterialTextureSlots % kSlotsPerVector == 0);
+static_assert(Geometry::kMaterialTextureSlots % kSlotsPerVector == 0);
 
 // Each slot's texture coordinate set takes a nibble of the block's slot sets vector, eight to a word.
 constexpr std::uint32_t kSetBitsPerSlot = 4;
 
 constexpr std::size_t kSlotSetsPerWord = 8;
-static_assert(kMaterialTextureSlots % kSlotSetsPerWord == 0);
+static_assert(Geometry::kMaterialTextureSlots % kSlotSetsPerWord == 0);
 
 // The words the slots' sets take, and the vectors those take, the last padded.
-constexpr std::size_t kSlotSetWords = kMaterialTextureSlots / kSlotSetsPerWord;
+constexpr std::size_t kSlotSetWords = Geometry::kMaterialTextureSlots / kSlotSetsPerWord;
 constexpr std::size_t kSlotSetVectors = Math::DivideUp(kSlotSetWords, kSlotsPerVector);
-static_assert(MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
+static_assert(Geometry::MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 
 // A slot's word holds its texture's element of the table in its low bits and, above them, the level
 // the texture's draws sample no finer than, in steps of a 256th of a level
@@ -284,9 +284,12 @@ void MaterialCache::RegisterLoaders()
 	        .load = [target](const Vfs::FileSystem &files, std::string_view path)
 	        { return LoadTexture(files, path, target); }});
 	m_resources.RegisterLoader(
-	    Resource::Loader<MaterialDefinition>{
+	    Resource::Loader<Geometry::MaterialDefinition>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<MaterialDefinition>(ReadMaterial(Core::AsText(bytes), path)); },
+	        {
+		        return std::make_unique<Geometry::MaterialDefinition>(
+		            Geometry::ReadMaterial(Core::AsText(bytes), path));
+	        },
 	        {},
 	        {}});
 	m_loadersRegistered = true;
@@ -408,28 +411,28 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 {
 	const std::vector<std::byte> bytes = m_descriptors.ReadDescriptor(name);
 	Program program;
-	program.definition = ReadProgram(Core::AsText(bytes), ProgramDescriptorPath(name));
-	if (CanBeMasked(program.definition) && name != kMaskedProgram)
+	program.definition = Geometry::ReadProgram(Core::AsText(bytes), ProgramDescriptorPath(name));
+	if (Geometry::CanBeMasked(program.definition) && name != Geometry::kMaskedProgram)
 		throw std::runtime_error(
 		    std::format(
 		        "program '{}' is masked, and only '{}' may be: the masked depth programs cut out as "
 		        "its "
 		        "fragment stage does, which no other's is held to",
-		        name, kMaskedProgram));
-	if (CanBeMasked(program.definition))
+		        name, Geometry::kMaskedProgram));
+	if (Geometry::CanBeMasked(program.definition))
 		if (const std::optional<std::string> unpaired = UnpairedCoverage(name, program.definition))
 		{
 			// Drawn whole, its materials cover what their depth does.
 			Core::Log(
 			    Core::Severity::Warning, kRender, "program '{}' draws its masked materials opaque: {}",
 			    name, *unpaired);
-			if (program.definition.blend == ProgramBlend::Masked)
-				program.definition.blend = ProgramBlend::Opaque;
-			for (ProgramVariant &variant : program.definition.variants)
-				if (variant.blend == ProgramBlend::Masked)
-					variant.blend = ProgramBlend::Opaque;
+			if (program.definition.blend == Geometry::ProgramBlend::Masked)
+				program.definition.blend = Geometry::ProgramBlend::Opaque;
+			for (Geometry::ProgramVariant &variant : program.definition.variants)
+				if (variant.blend == Geometry::ProgramBlend::Masked)
+					variant.blend = Geometry::ProgramBlend::Opaque;
 		}
-	program.defaults = ResolveDefaults(program.definition);
+	program.defaults = Geometry::ResolveDefaults(program.definition);
 	const Binding pipelines = Pipelines(name, program.definition, 0);
 	program.pipeline = pipelines.pipeline;
 	program.meshletPipeline = pipelines.meshletPipeline;
@@ -438,7 +441,7 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 
 
 std::optional<std::string> MaterialCache::UnpairedCoverage(
-    const std::string &name, const ProgramDefinition &definition)
+    const std::string &name, const Geometry::ProgramDefinition &definition)
 {
 	// One mount's files are taken as one build's, whose fragment stage computes the coverage the masked
 	// depth programs do; a mount that replaces some of them alone is not.
@@ -473,11 +476,11 @@ std::optional<std::string> MaterialCache::UnpairedCoverage(
 		return std::format(
 		    "'{}' declares no masked variant's bit (specialisation constant {})", fragment,
 		    kAlphaTestVariantConstant);
-	if (definition.blend == ProgramBlend::Masked)
+	if (definition.blend == Geometry::ProgramBlend::Masked)
 		return std::format(
 		    "'{}' masks it whole, and '{}' tests bit {} alone", descriptor, fragment, *bit);
 	for (std::size_t variant = 0; variant < definition.variants.size(); ++variant)
-		if (definition.variants[variant].blend == ProgramBlend::Masked && variant != *bit)
+		if (definition.variants[variant].blend == Geometry::ProgramBlend::Masked && variant != *bit)
 			return std::format(
 			    "'{}' masks variant '{}', bit {}, and '{}' tests bit {}", descriptor,
 			    definition.variants[variant].name, variant, fragment, *bit);
@@ -516,21 +519,22 @@ std::size_t MaterialCache::ReloadChangedPrograms()
 
 
 MaterialCache::Binding MaterialCache::Pipelines(
-    const std::string &name, const ProgramDefinition &definition, std::uint32_t variants)
+    const std::string &name, const Geometry::ProgramDefinition &definition, std::uint32_t variants)
 {
-	const ProgramBlend blend = BlendOf(definition, variants);
-	const bool masked = blend == ProgramBlend::Masked;
+	const Geometry::ProgramBlend blend = Geometry::BlendOf(definition, variants);
+	const bool masked = blend == Geometry::ProgramBlend::Masked;
 	Binding binding;
-	binding.transparent = blend == ProgramBlend::Transparent || blend == ProgramBlend::Refractive;
-	binding.refractive = ReadsOpaqueCopy(definition, variants);
+	binding.transparent =
+	    blend == Geometry::ProgramBlend::Transparent || blend == Geometry::ProgramBlend::Refractive;
+	binding.refractive = Geometry::ReadsOpaqueCopy(definition, variants);
 	binding.fades = definition.fades;
-	binding.doubleSided = DoubleSided(definition, variants);
-	RenderState state = blend == ProgramBlend::Refractive ? m_refractiveState
-	                    : binding.transparent             ? m_transparentState
-	                                                      : m_sceneState;
+	binding.doubleSided = Geometry::DoubleSided(definition, variants);
+	RenderState state = blend == Geometry::ProgramBlend::Refractive ? m_refractiveState
+	                    : binding.transparent                       ? m_transparentState
+	                                                                : m_sceneState;
 	if (binding.doubleSided)
 		state.cullMode = VK_CULL_MODE_NONE;
-	state.alphaToCoverage = AlphaToCoverage(definition, variants);
+	state.alphaToCoverage = Geometry::AlphaToCoverage(definition, variants);
 	if (binding.transparent)
 	{
 		binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
@@ -543,10 +547,10 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	// prepass made: the depth and stencil tests run before it, and a surface hidden behind another is
 	// not shaded. A program masked whole keeps its coverage, which no variant turns off.
 	std::uint32_t drawn = variants;
-	if (definition.blend != ProgramBlend::Masked)
+	if (definition.blend != Geometry::ProgramBlend::Masked)
 	{
 		for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
-			if (definition.variants[bit].blend == ProgramBlend::Masked)
+			if (definition.variants[bit].blend == Geometry::ProgramBlend::Masked)
 				drawn &= ~(1u << bit);
 		state.alphaToCoverage = false;
 	}
@@ -585,7 +589,7 @@ MaterialCache::NamedMaterial &MaterialCache::Named(const std::string &virtualPat
 	auto [entry, inserted] = m_named.try_emplace(virtualPath);
 	NamedMaterial &material = entry->second;
 	if (inserted)
-		material.definition = m_resources.Load<MaterialDefinition>(virtualPath);
+		material.definition = m_resources.Load<Geometry::MaterialDefinition>(virtualPath);
 	material.resolvedFrame = m_frame;
 	return material;
 }
@@ -614,8 +618,8 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	{
 		try
 		{
-			bound.sets =
-			    ResolveSets(material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
+			bound.sets = Geometry::ResolveSets(
+			    material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
 		}
 		catch (const std::exception &error)
 		{
@@ -654,9 +658,10 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 		material.failed = false;
 		try
 		{
-			const MaterialDefinition &definition = *m_resources.TryGet(material.definition);
+			const Geometry::MaterialDefinition &definition = *m_resources.TryGet(material.definition);
 			const Program &program = GetProgram(definition.program);
-			ResolvedMaterial resolved = ResolveMaterial(program.definition, definition, virtualPath);
+			Geometry::ResolvedMaterial resolved =
+			    Geometry::ResolveMaterial(program.definition, definition, virtualPath);
 
 			// Every path is checked, and the pipelines built (a variant's for the first time can fail,
 			// its SPIR-V mid-edit), before any texture is loaded or released, so a failure cannot
@@ -669,8 +674,9 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 
 			// The new textures are loaded before the old ones are released, so one both name keeps
 			// its slot rather than being freed and read again.
-			std::array<Resource::ResourceHandle<TextureResource>, kMaterialTextureSlots> textures{};
-			for (std::size_t binding = 0; binding < kMaterialTextureSlots; ++binding)
+			std::array<Resource::ResourceHandle<TextureResource>, Geometry::kMaterialTextureSlots>
+			    textures{};
+			for (std::size_t binding = 0; binding < Geometry::kMaterialTextureSlots; ++binding)
 				if (!resolved.textures[binding].empty())
 					textures[binding] = m_resources.Load<TextureResource>(resolved.textures[binding]);
 			for (const auto &texture : material.textures)
@@ -681,8 +687,8 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.bound.clear();
 			material.pipelines = pipelines;
 			material.streams = program.definition.streams;
-			material.masked =
-			    BlendOf(program.definition, material.resolved.variants) == ProgramBlend::Masked;
+			material.masked = Geometry::BlendOf(program.definition, material.resolved.variants) ==
+			                  Geometry::ProgramBlend::Masked;
 		}
 		catch (const std::exception &error)
 		{
@@ -698,7 +704,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	// A reload's texture replaces its old one's element in the slot, which the old one keeps until no
 	// frame in flight reads it.
 	TextureSlots slots = FallbackSlots(material.resolved);
-	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	for (std::size_t slot = 0; slot < Geometry::kMaterialTextureSlots; ++slot)
 	{
 		const auto &texture = material.textures[slot];
 		if (texture.IsNull())
@@ -757,8 +763,8 @@ void MaterialCache::EnsureModel(
 
 	// The primitive's base colour reads the set its glTF texture names, and its colour is the model's
 	// colour set of the default role, as glTF's COLOR_0 and a shape's colour are.
-	const ResolvedMaterial &defaults = m_pDefaultProgram->defaults;
-	MaterialSets sets;
+	const Geometry::ResolvedMaterial &defaults = m_pDefaultProgram->defaults;
+	Geometry::MaterialSets sets;
 	const auto color = std::ranges::find(model.m_colorRoles, Geometry::kDefaultColorRole);
 	if (color != model.m_colorRoles.end())
 		sets.color = static_cast<std::uint32_t>(color - model.m_colorRoles.begin());
@@ -774,7 +780,7 @@ void MaterialCache::EnsureModel(
 				continue;
 			}
 		TextureSlots slots = FallbackSlots(defaults);
-		MaterialSets primitiveSets = sets;
+		Geometry::MaterialSets primitiveSets = sets;
 		const std::size_t texCoords = model.m_primitives[primitive].baseColorTexCoord;
 		if (material.texture != kNoTexture)
 		{
@@ -851,8 +857,8 @@ std::uint32_t MaterialCache::Upload(
 
 
 void MaterialCache::AppendBlock(
-    const TextureSlots &slots, const MaterialSets &sets, const ResolvedMaterial &material, double time,
-    std::vector<glm::vec4> &parameters)
+    const TextureSlots &slots, const Geometry::MaterialSets &sets,
+    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters)
 {
 	// The indices' bits in floats' places, since the buffer is the parameters' vec4s: the shader
 	// reads them back as uints, and nothing on the way does arithmetic on them.
@@ -864,7 +870,7 @@ void MaterialCache::AppendBlock(
 	// The sets: each slot's, eight to a word, then the ones the vertex stage fetches and one more than
 	// the colour set, 0 for none.
 	std::array<std::uint32_t, kSlotSetVectors * kSlotsPerVector> slotSets{};
-	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	for (std::size_t slot = 0; slot < Geometry::kMaterialTextureSlots; ++slot)
 		slotSets.at(slot / kSlotSetsPerWord) |=
 		    std::uint32_t{sets.slotSets[slot]}
 		    << (kSetBitsPerSlot * static_cast<std::uint32_t>(slot % kSlotSetsPerWord));
@@ -876,7 +882,7 @@ void MaterialCache::AppendBlock(
 	    std::bit_cast<float>(sets.texCoordMask),
 	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u),
 	    std::bit_cast<float>(sets.thickness ? *sets.thickness + 1 : 0u), 0.0f);
-	EvaluateParameters(material, time, parameters);
+	Geometry::EvaluateParameters(material, time, parameters);
 }
 
 
@@ -904,10 +910,10 @@ void MaterialCache::RetimeFades(double now, float from, float to)
 }
 
 
-MaterialCache::TextureSlots MaterialCache::FallbackSlots(const ResolvedMaterial &material)
+MaterialCache::TextureSlots MaterialCache::FallbackSlots(const Geometry::ResolvedMaterial &material)
 {
 	TextureSlots slots{};
-	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	for (std::size_t slot = 0; slot < Geometry::kMaterialTextureSlots; ++slot)
 		slots[slot] = static_cast<std::uint32_t>(material.fallbacks[slot]);
 	return slots;
 }
@@ -934,10 +940,10 @@ void MaterialCache::Free(Retired &retired)
 
 
 void MaterialCache::WantLevels(
-    const NamedMaterial &material, const MaterialSets &sets, const Model &model, double pixelsPerUnit,
-    double castPixelsPerUnit) const
+    const NamedMaterial &material, const Geometry::MaterialSets &sets, const Model &model,
+    double pixelsPerUnit, double castPixelsPerUnit) const
 {
-	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
+	for (std::size_t slot = 0; slot < Geometry::kMaterialTextureSlots; ++slot)
 	{
 		// A masked material's shadow samples its base colour alone (shadow_depth_masked.frag).
 		const double pixels = material.masked && slot == Glsl::kAlphaTestBaseColorTexture

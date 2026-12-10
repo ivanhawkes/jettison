@@ -28,6 +28,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
+#include <jettison/geometry/GltfBuilder.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
 #include <jettison/geometry/Tangents.h>
@@ -40,12 +41,6 @@ namespace
 {
 // glTF aligns an accessor to its component's size; 4 bytes is the largest the cook stores.
 constexpr std::size_t kAlignment = 4;
-
-// The binary chunk, which holds every view's stored bytes, compressed or not.
-constexpr std::size_t kBinBuffer = 0;
-
-// The fallback buffer that compressed views decode into: it has a length and no bytes.
-constexpr std::size_t kFallbackBuffer = 1;
 
 // EXT_meshopt_compression's vertex codec is version 0; version 1 is KHR_meshopt_compression's, which
 // fastgltf 1.0.1 cannot write. Version 0 has one compression level, so the level passed is unused.
@@ -595,82 +590,6 @@ std::optional<std::string> WriteExtras(std::size_t index, fastgltf::Category cat
 }
 
 
-// The output asset's buffers as the cook fills them.
-class Writer
-{
-  public:
-	explicit Writer(fastgltf::Asset &asset) : m_asset{asset}
-	{
-	}
-
-
-	std::size_t AddView(
-	    std::span<const std::byte> bytes, std::optional<std::size_t> stride = {},
-	    std::optional<fastgltf::BufferTarget> target = {})
-	{
-		m_bin.resize(Math::AlignUp(m_bin.size(), kAlignment));
-		fastgltf::BufferView view{};
-		view.bufferIndex = kBinBuffer;
-		view.byteOffset = m_bin.size();
-		view.byteLength = bytes.size();
-		if (stride)
-			view.byteStride = *stride;
-		if (target)
-			view.target = *target;
-		m_bin.insert(m_bin.end(), bytes.begin(), bytes.end());
-		m_asset.bufferViews.push_back(std::move(view));
-		return m_asset.bufferViews.size() - 1;
-	}
-
-
-	// encoded is the codec's output, which decodes into count elements of stride bytes.
-	std::size_t AddCompressedView(
-	    std::span<const unsigned char> encoded, std::size_t count, std::size_t stride,
-	    fastgltf::MeshoptCompressionMode mode, fastgltf::BufferTarget target)
-	{
-		m_bin.resize(Math::AlignUp(m_bin.size(), kAlignment));
-		m_fallbackLength = Math::AlignUp(m_fallbackLength, kAlignment);
-		fastgltf::BufferView view{};
-		view.bufferIndex = kFallbackBuffer;
-		view.byteOffset = m_fallbackLength;
-		view.byteLength = count * stride;
-		if (mode == fastgltf::MeshoptCompressionMode::Attributes)
-			view.byteStride = stride;
-		view.target = target;
-		view.meshoptCompression = fastgltf::CompressedBufferView{
-		    kBinBuffer, m_bin.size(), encoded.size(),
-		    count,      mode,         fastgltf::MeshoptCompressionFilter::None,
-		    stride};
-		const auto *pEncoded = reinterpret_cast<const std::byte *>(encoded.data());
-		m_bin.insert(m_bin.end(), pEncoded, pEncoded + encoded.size());
-		m_fallbackLength += view.byteLength;
-		m_asset.bufferViews.push_back(std::move(view));
-		return m_asset.bufferViews.size() - 1;
-	}
-
-
-	void Finish()
-	{
-		m_bin.resize(Math::AlignUp(m_bin.size(), kAlignment));
-		fastgltf::Buffer bin{};
-		bin.byteLength = m_bin.size();
-		bin.data = fastgltf::sources::Vector{std::move(m_bin)};
-		m_asset.buffers.push_back(std::move(bin));
-		if (m_fallbackLength == 0)
-			return;
-		fastgltf::Buffer fallback{};
-		fallback.byteLength = m_fallbackLength;
-		fallback.data = fastgltf::sources::Fallback{};
-		m_asset.buffers.push_back(std::move(fallback));
-	}
-
-  private:
-	fastgltf::Asset &m_asset;
-	std::vector<std::byte> m_bin;
-	std::size_t m_fallbackLength{};
-};
-
-
 fastgltf::AccessorType VectorType(std::uint32_t components)
 {
 	switch (components)
@@ -684,53 +603,17 @@ fastgltf::AccessorType VectorType(std::uint32_t components)
 }
 
 
-std::size_t AddAccessor(
-    fastgltf::Asset &asset, std::size_t view, std::size_t count, fastgltf::AccessorType type,
-    fastgltf::ComponentType componentType, bool normalized)
-{
-	fastgltf::Accessor accessor{};
-	accessor.bufferViewIndex = view;
-	accessor.count = count;
-	accessor.type = type;
-	accessor.componentType = componentType;
-	accessor.normalized = normalized;
-	asset.accessors.push_back(std::move(accessor));
-	return asset.accessors.size() - 1;
-}
-
-
-void SetBounds(fastgltf::Accessor &accessor, std::span<const float> values, std::uint32_t components)
-{
-	auto min = fastgltf::AccessorBoundsArray::ForType<double>(components);
-	auto max = fastgltf::AccessorBoundsArray::ForType<double>(components);
-	for (std::uint32_t component = 0; component < components; ++component)
-	{
-		double low = std::numeric_limits<double>::infinity();
-		double high = -low;
-		for (std::size_t index = component; index < values.size(); index += components)
-		{
-			low = std::min(low, double{values[index]});
-			high = std::max(high, double{values[index]});
-		}
-		min.data<double>()[component] = low;
-		max.data<double>()[component] = high;
-	}
-	accessor.min = std::move(min);
-	accessor.max = std::move(max);
-}
-
-
 // An accessor that is not a vertex's (a skin's matrices, a clip's times and values) as plain floats.
 std::size_t CopyAccessor(
-    const GltfFile &source, fastgltf::Asset &out, Writer &writer, std::size_t index)
+    const GltfFile &source, fastgltf::Asset &out, GltfBuilder &writer, std::size_t index)
 {
 	const auto &accessor = source.Asset().accessors.at(index);
 	const std::vector<float> values = ReadFloats(source, accessor);
 	const std::uint32_t components = Components(source, accessor.type);
 	const std::size_t view = writer.AddView(std::as_bytes(std::span{values}));
 	const std::size_t copied =
-	    AddAccessor(out, view, accessor.count, accessor.type, fastgltf::ComponentType::Float, false);
-	SetBounds(out.accessors[copied], values, components);
+	    writer.AddAccessor(view, accessor.count, accessor.type, fastgltf::ComponentType::Float, false);
+	SetBoundsOf(out.accessors[copied], values, components);
 	out.accessors[copied].name = accessor.name;
 	return copied;
 }
@@ -838,7 +721,7 @@ StoredStream Store(const Stream &stream, std::size_t vertexCount, const TexCoord
 // A stream's quantised bytes as a compressed view and its accessor, a POSITION's with the bounds glTF
 // requires of it, a target's included.
 std::size_t AddStored(
-    fastgltf::Asset &out, Writer &writer, const Stream &stream, const StoredStream &stored,
+    fastgltf::Asset &out, GltfBuilder &writer, const Stream &stream, const StoredStream &stored,
     std::size_t vertexCount)
 {
 	std::vector<unsigned char> encoded(meshopt_encodeVertexBufferBound(vertexCount, stored.stride));
@@ -848,16 +731,16 @@ std::size_t AddStored(
 	const std::size_t view = writer.AddCompressedView(
 	    encoded, vertexCount, stored.stride, fastgltf::MeshoptCompressionMode::Attributes,
 	    fastgltf::BufferTarget::ArrayBuffer);
-	const std::size_t accessor = AddAccessor(
-	    out, view, vertexCount, VectorType(stream.components), stored.componentType, stored.normalized);
+	const std::size_t accessor = writer.AddAccessor(
+	    view, vertexCount, VectorType(stream.components), stored.componentType, stored.normalized);
 	if (stream.name == "POSITION")
-		SetBounds(out.accessors[accessor], stream.values, stream.components);
+		SetBoundsOf(out.accessors[accessor], stream.values, stream.components);
 	return accessor;
 }
 
 
 std::size_t AddVertexStream(
-    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount,
+    fastgltf::Asset &out, GltfBuilder &writer, const Stream &stream, std::size_t vertexCount,
     const TexCoordSet *pSet)
 {
 	return AddStored(out, writer, stream, Store(stream, vertexCount, pSet), vertexCount);
@@ -872,7 +755,7 @@ std::size_t AddVertexStream(
 // where it moves none: a MetaHuman's head moves an eighth of its 24,408 vertices a shape, on average,
 // over 737 shapes, 2.2 million deltas where a delta a vertex would be 18 million (J76).
 std::size_t AddTargetStream(
-    fastgltf::Asset &out, Writer &writer, const Stream &stream, std::size_t vertexCount)
+    fastgltf::Asset &out, GltfBuilder &writer, const Stream &stream, std::size_t vertexCount)
 {
 	const bool unit = stream.name != "POSITION" && Within(stream, -1.0f, 1.0f);
 	const StoredStream stored =
@@ -912,15 +795,14 @@ std::size_t AddTargetStream(
 		    0,
 		    fastgltf::ComponentType::UnsignedInt};
 	if (stream.name == "POSITION")
-		SetBounds(accessor, stream.values, stream.components);
+		SetBoundsOf(accessor, stream.values, stream.components);
 	out.accessors.push_back(std::move(accessor));
 	return out.accessors.size() - 1;
 }
 
 
 std::size_t AddIndices(
-    fastgltf::Asset &out, Writer &writer, std::span<const std::uint32_t> indices,
-    std::size_t vertexCount)
+    GltfBuilder &writer, std::span<const std::uint32_t> indices, std::size_t vertexCount)
 {
 	const bool shortIndices = vertexCount <= kMaxShortIndexVertices;
 	std::vector<unsigned char> encoded(meshopt_encodeIndexBufferBound(indices.size(), vertexCount));
@@ -929,8 +811,8 @@ std::size_t AddIndices(
 	const std::size_t view = writer.AddCompressedView(
 	    encoded, indices.size(), shortIndices ? sizeof(std::uint16_t) : sizeof(std::uint32_t),
 	    fastgltf::MeshoptCompressionMode::Triangles, fastgltf::BufferTarget::ElementArrayBuffer);
-	return AddAccessor(
-	    out, view, indices.size(), fastgltf::AccessorType::Scalar,
+	return writer.AddAccessor(
+	    view, indices.size(), fastgltf::AccessorType::Scalar,
 	    shortIndices ? fastgltf::ComponentType::UnsignedShort : fastgltf::ComponentType::UnsignedInt,
 	    false);
 }
@@ -944,19 +826,19 @@ std::size_t AddZeroTarget(fastgltf::Asset &out, std::size_t vertexCount)
 	zeros.count = vertexCount;
 	zeros.type = fastgltf::AccessorType::Vec3;
 	zeros.componentType = fastgltf::ComponentType::Float;
-	SetBounds(zeros, std::vector<float>(kTargetComponents, 0.0f), kTargetComponents);
+	SetBoundsOf(zeros, std::vector<float>(kTargetComponents, 0.0f), kTargetComponents);
 	out.accessors.push_back(std::move(zeros));
 	return out.accessors.size() - 1;
 }
 
 
 // The mesh's levels and its sets, and its target names and wrinkle regions (Extras.h).
-std::string MeshExtras(
+std::string CookedMeshExtras(
     const std::vector<Level> &levels, const std::vector<TexCoordSet> &texCoords,
     const std::vector<std::string> &colors, const std::vector<std::string> &targetNames,
     const std::vector<WrinkleRegion> &regions)
 {
-	std::string json = std::format("{{\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
+	std::string json = std::format("\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
 		json += std::format(
 		    "{}{{\"{}\":{},\"{}\":{}}}", index == 0 ? "" : ",", kPrimitivesName,
@@ -974,31 +856,7 @@ std::string MeshExtras(
 	for (std::size_t index = 0; index < colors.size(); ++index)
 		json += std::format("{}{}", index == 0 ? "" : ",", Core::JsonQuote(colors[index]));
 	json += "]}";
-	if (!targetNames.empty())
-	{
-		json += std::format(",\"{}\":[", kTargetNamesName);
-		for (std::size_t index = 0; index < targetNames.size(); ++index)
-			json += std::format("{}{}", index == 0 ? "" : ",", Core::JsonQuote(targetNames[index]));
-		json += "]";
-	}
-	if (!regions.empty())
-	{
-		json += std::format(",\"{}\":[", kWrinkleRegionsName);
-		for (std::size_t index = 0; index < regions.size(); ++index)
-		{
-			json += std::format(
-			    "{}{{\"{}\":{},\"{}\":{{", index == 0 ? "" : ",", kRegionName,
-			    Core::JsonQuote(regions[index].name), kDriversName);
-			for (std::size_t driver = 0; driver < regions[index].drivers.size(); ++driver)
-				json += std::format(
-				    "{}{}:{}", driver == 0 ? "" : ",",
-				    Core::JsonQuote(regions[index].drivers[driver].shape),
-				    regions[index].drivers[driver].gain);
-			json += "}}";
-		}
-		json += "]";
-	}
-	return json + "}";
+	return MeshExtras(targetNames, regions, json);
 }
 
 
@@ -1089,7 +947,7 @@ std::vector<std::string> MeshRoles(
 // Its glTF material's textures: a primitive with no set at all may read set 0, the one a texture reads
 // by default, which the renderer gives zeros. Its library material's roles, when library is given: a
 // role the mesh does not name, or whose set the primitive lacks; a default role either lacks is read
-// as nothing, zeros or white, as Render::ResolveSets reads it.
+// as nothing, zeros or white, as Geometry::ResolveSets reads it.
 void CheckMaterialSets(
     const GltfFile &source, const fastgltf::Mesh &mesh, std::span<const LibraryMaterial> library,
     std::span<const std::string> texCoordRoles, std::span<const std::string> colorRoles,
@@ -1203,7 +1061,8 @@ std::vector<TexCoordSet> TexCoordRanges(
 
 fastgltf::Mesh CookMesh(
     const GltfFile &source, std::size_t meshIndex, const LodSettings &settings, const SetRoles &roles,
-    std::span<const LibraryMaterial> library, fastgltf::Asset &out, Writer &writer, std::string &extras)
+    std::span<const LibraryMaterial> library, fastgltf::Asset &out, GltfBuilder &writer,
+    std::string &extras)
 {
 	const fastgltf::Mesh &mesh = source.Asset().meshes[meshIndex];
 	const std::string settingsName =
@@ -1307,16 +1166,17 @@ fastgltf::Mesh CookMesh(
 			primitive.materialIndex = primitives[index].pSource->materialIndex;
 			primitive.mappings = primitives[index].pSource->mappings;
 			primitive.indicesAccessor =
-			    AddIndices(out, writer, level.indices[index], primitives[index].vertexCount);
+			    AddIndices(writer, level.indices[index], primitives[index].vertexCount);
 			cooked.primitives.push_back(std::move(primitive));
 		}
-	extras = MeshExtras(levels, texCoords, colorRoles, targetNames, source.WrinkleRegions(meshIndex));
+	extras =
+	    CookedMeshExtras(levels, texCoords, colorRoles, targetNames, source.WrinkleRegions(meshIndex));
 	return cooked;
 }
 
 
 fastgltf::sources::BufferView CopyImage(
-    const GltfFile &source, const fastgltf::Image &image, Writer &writer)
+    const GltfFile &source, const fastgltf::Image &image, GltfBuilder &writer)
 {
 	const auto &asset = source.Asset();
 	return std::visit(
@@ -1477,7 +1337,7 @@ std::vector<std::byte> CookModel(
 			}
 	}
 	out.materialVariants = asset.materialVariants;
-	Writer writer{out};
+	GltfBuilder writer{out};
 
 	WrittenExtras extras;
 	extras.scene = asset.defaultScene.value_or(0);

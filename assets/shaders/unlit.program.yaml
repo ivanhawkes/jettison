@@ -1,4 +1,4 @@
-# unlit.frag, with mesh.vert as its vertex stage: Render::ProgramDefinition (render/Material.h).
+# unlit.frag, with mesh.vert as its vertex stage: Geometry::ProgramDefinition (geometry/Material.h).
 version: 1
 # Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
 fades: true
