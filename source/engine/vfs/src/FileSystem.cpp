@@ -138,10 +138,8 @@ class DirectorySource final : public Detail::Source
 class CountingSource final : public Detail::Source
 {
   public:
-	CountingSource(
-	    std::shared_ptr<const Detail::Source> pSource,
-	    std::shared_ptr<std::atomic<std::uint64_t>> pCount)
-	    : m_pSource{std::move(pSource)}, m_pCount{std::move(pCount)}
+	CountingSource(std::shared_ptr<const Detail::Source> pSource, std::atomic<std::uint64_t> &count)
+	    : m_pSource{std::move(pSource)}, m_count{count}
 	{
 	}
 
@@ -194,12 +192,12 @@ class CountingSource final : public Detail::Source
 	std::optional<std::vector<std::byte>> Counted(std::optional<std::vector<std::byte>> bytes) const
 	{
 		if (bytes)
-			m_pCount->fetch_add(bytes->size(), std::memory_order_relaxed);
+			m_count.fetch_add(bytes->size(), std::memory_order_relaxed);
 		return bytes;
 	}
 
 	std::shared_ptr<const Detail::Source> m_pSource;
-	std::shared_ptr<std::atomic<std::uint64_t>> m_pCount;
+	std::atomic<std::uint64_t> &m_count;
 };
 } // namespace
 
@@ -293,6 +291,18 @@ std::vector<std::byte> Detail::ReadAt(
 }
 
 
+FileSystem::FileSystem() = default;
+
+
+FileSystem::~FileSystem() = default;
+
+
+FileSystem::FileSystem(FileSystem &&) noexcept = default;
+
+
+FileSystem &FileSystem::operator=(FileSystem &&) noexcept = default;
+
+
 bool FileSystem::IsValidPath(std::string_view virtualPath)
 {
 	if (virtualPath.empty())
@@ -370,7 +380,7 @@ void FileSystem::AddMount(Mount mount)
 		    signer ? "signed by " + PackKeyText(*signer) : std::string{"not signed"})};
 	}
 	m_mounts.push_back(std::move(mount));
-	m_sources.push_back(std::make_shared<CountingSource>(std::move(source), m_pBytesRead));
+	m_sources.push_back(std::make_unique<CountingSource>(std::move(source), *m_pBytesRead));
 }
 
 

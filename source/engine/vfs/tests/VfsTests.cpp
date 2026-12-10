@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -119,6 +120,19 @@ TEST_CASE("Vfs: a file under a directory that cannot be searched fails to read, 
 		CHECK_THROWS_AS((void)fileSystem.ReadRangeInMount(1, "defs/a.txt", 0, 1), std::runtime_error);
 	}
 	std::filesystem::permissions(scratch.Path("mod/defs"), std::filesystem::perms::owner_all);
+}
+
+
+TEST_CASE("Vfs: a file system is moved, never copied, and reads and counts as it did after the move")
+{
+	static_assert(!std::is_copy_constructible_v<FileSystem> && !std::is_copy_assignable_v<FileSystem>);
+	static_assert(std::is_nothrow_move_constructible_v<FileSystem>);
+	const Scratch scratch;
+	scratch.Put("base/a.txt", "base");
+	FileSystem mounted = scratch.Mounted();
+	const FileSystem moved = std::move(mounted);
+	CHECK(Text(moved.Read("a.txt")) == "base");
+	CHECK(moved.BytesRead() == 4);
 }
 
 

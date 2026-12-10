@@ -12,6 +12,8 @@ has a question of one.
 
 ### 1. [structure] [medium] One mount cannot be listed, so `host` mounts each source again to ask about it
 
+**No longer holds 2026-12-10:** `65938176` gave vfs `EnumerateInMount` and `ReadInMount`, and `host` describes a package, its world and its digest from the mount it is given, mounting a candidate alone once.
+
 - **Where:** `source/engine/vfs/include/jettison/vfs/FileSystem.h:125-140`: the calls in one mount are
   `FindInMount`, `ReadInMount` and `ReadRangeInMount`, with no `Enumerate`. The callers that go round it:
   `host/src/Package.cpp:70-71` (`DescribePackage`) and `:101-102` (`HoldsWorld`),
@@ -158,6 +160,8 @@ has a question of one.
   `MaterialCache.cpp`.
 
 ### 6. [structure] [medium] `ReadRange` and `ReadInMount` have no caller, and nothing copies a file system
+
+**Fixed 2026-12-10.** `ReadRange` went in `176a1d18`, and `ReadInMount` has `host`'s callers since `65938176`; what was left, the copy, is deleted here.
 
 - **Where:** `source/engine/vfs/include/jettison/vfs/FileSystem.h:122-123`, `:134-135` and `:200-205`.
 - **Now:** Every ranged read outside the module's tests names its mount (`ReadRangeInMount`, five sites in

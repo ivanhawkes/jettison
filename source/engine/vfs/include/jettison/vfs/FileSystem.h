@@ -88,6 +88,19 @@ struct PatchedFile
 class FileSystem
 {
   public:
+	FileSystem();
+
+	~FileSystem();
+
+	// Moved, never copied: a mount's open pack is the one file system's.
+	FileSystem(FileSystem &&) noexcept;
+
+	FileSystem &operator=(FileSystem &&) noexcept;
+
+	FileSystem(const FileSystem &) = delete;
+
+	FileSystem &operator=(const FileSystem &) = delete;
+
 	// A source that is a regular file is mounted as a pack. Throws std::invalid_argument for a
 	// mount with no name, a name already mounted, a second writable mount or a mount after the
 	// writable one, and std::runtime_error for a read-only source that is neither a directory nor a
@@ -200,11 +213,11 @@ class FileSystem
   private:
 	std::vector<Mount> m_mounts;
 
-	// One a mount, in the same order; shared, so a file system copied reads the same open packs.
-	std::vector<std::shared_ptr<const Detail::Source>> m_sources;
+	// One a mount, in the same order.
+	std::vector<std::unique_ptr<const Detail::Source>> m_sources;
 
-	// What the sources have returned, shared by the copies as the sources are.
-	std::shared_ptr<std::atomic<std::uint64_t>> m_pBytesRead{
-	    std::make_shared<std::atomic<std::uint64_t>>(0)};
+	// What the sources have returned; held apart so it stays where they count it as this moves.
+	std::unique_ptr<std::atomic<std::uint64_t>> m_pBytesRead{
+	    std::make_unique<std::atomic<std::uint64_t>>(0)};
 };
 } // namespace Jettison::Vfs
