@@ -151,6 +151,8 @@ and the state machine in the layout go now.
 
 ### 5. [tests] [medium] Two rules can be broken with the suite still passing
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ecs/tests/EcsTests.cpp:196-218` and `:37-44`; `Scheduler.cpp:59`, `:104` and
   `:12`.
 - **Now:** Built against a `Scheduler.cpp` with one line changed, the suite passes all 38 assertions in two

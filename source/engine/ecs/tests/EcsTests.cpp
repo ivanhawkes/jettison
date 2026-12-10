@@ -34,16 +34,6 @@ SystemDescription Recording(
 } // namespace
 
 
-TEST_CASE("Ecs: the phases are in frame order")
-{
-	CHECK(TickPhase::Input < TickPhase::Commands);
-	CHECK(TickPhase::Commands < TickPhase::Simulation);
-	CHECK(TickPhase::Simulation < TickPhase::Sync);
-	CHECK(TickPhase::Sync < TickPhase::Presentation);
-	CHECK(TickPhase::Presentation < TickPhase::Render);
-}
-
-
 TEST_CASE("Ecs: a phase runs its own systems, in registration order when nothing constrains them")
 {
 	std::vector<std::string> log;
@@ -228,6 +218,7 @@ TEST_CASE("Ecs: access conflicts that no constraint orders are reported, in run 
 
 	CHECK(Access::Of<Position>().ConflictsWith(Access::Of<Velocity>().Writing<Position>()));
 	CHECK_FALSE(Access::Of<Position>().ConflictsWith(Access::Of<Position>()));
+	CHECK(Access::Of<>().Writing<Health>().ConflictsWith(Access::Of<>().Writing<Health>()));
 
 	// damage -> report is ordered; census reads what damage writes but nothing orders them.
 	const std::vector<std::pair<std::string, std::string>> expected{
@@ -298,6 +289,21 @@ TEST_CASE("Ecs: afterIfRegistered orders a system after one that is registered, 
 	    crossed.Register(follower),
 	    doctest::Contains("'follower' runs after 'leader', which is in another phase"),
 	    std::logic_error);
+}
+
+
+TEST_CASE("Ecs: a system registered after a validation is validated again before the next run")
+{
+	std::vector<std::string> log;
+	Scheduler scheduler;
+	scheduler.Register(Recording(log, "first"));
+	scheduler.Validate();
+	scheduler.Register(Recording(log, "late", TickPhase::Simulation, {"missing"}));
+	entt::registry registry;
+	CHECK_THROWS_WITH_AS(
+	    scheduler.Run(TickPhase::Simulation, registry, 0.0),
+	    "Scheduler: system 'late' runs after 'missing', which is not registered", std::logic_error);
+	CHECK(log.empty());
 }
 
 

@@ -11,7 +11,18 @@ namespace Jettison::Ecs
 {
 namespace
 {
-constexpr std::size_t kPhaseCount = static_cast<std::size_t>(TickPhase::Render) + 1;
+constexpr std::size_t kPhaseCount = kTickPhases.size();
+
+// Run indexes its orders by a phase's value, and the frame walks kTickPhases, so the two must agree.
+static_assert(
+    []
+    {
+	    for (std::size_t index = 0; index < kPhaseCount; ++index)
+		    if (static_cast<std::size_t>(kTickPhases[index]) != index)
+			    return false;
+	    return true;
+    }(),
+    "kTickPhases lists every phase in the order of its value");
 
 
 std::size_t Index(TickPhase phase)
