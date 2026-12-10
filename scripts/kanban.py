@@ -198,6 +198,7 @@ def move(root, given, stage, priority):
     stage = STAGE_NAMES.get(stage, stage)
     if stage not in STAGES:
         sys.exit(f"kanban: no stage '{stage}'")
+    other = repository(root)[1]  # before anything is written: a root of another name is refused whole
     old = resolve_card(root, given)
     group, name = old.split(os.sep)[3], os.path.basename(old)
     if (stage == "00-epics") != (name.split("-")[1] == "ep"):
@@ -238,7 +239,6 @@ def move(root, given, stage, priority):
         if changed != text:
             with open(os.path.join(root, path), "w", encoding="utf-8") as f:
                 f.write(changed)
-    other = repository(root)[1]
     sibling = os.path.join(os.path.dirname(root), other)
     if os.path.isdir(os.path.join(sibling, ".git")):
         hits = subprocess.run(["git", "-C", sibling, "grep", "-l", os.path.basename(old), "--", "*.md"],

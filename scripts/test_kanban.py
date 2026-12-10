@@ -116,3 +116,16 @@ def test_another_repository_is_checked_by_its_root(tmp_path):
                          capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     assert run.stdout == "kanban: 2 cards checked\n"
+
+
+def test_a_move_in_a_root_of_another_name_is_refused_before_it_writes(tmp_path):
+    root = str(tmp_path / "checkout")
+    os.mkdir(root)
+    kanban_of_three(root)
+    staged = subprocess.run(["git", "-C", root, "status", "--short"], capture_output=True, text=True).stdout
+    run = subprocess.run(["python3", os.path.join(HERE, "kanban.py"), "--root", root, "move", "ft-j01-first", "done"],
+                         capture_output=True, text=True)
+    assert run.returncode != 0 and "neither Jettison nor Manifest" in run.stderr
+    assert subprocess.run(["git", "-C", root, "status", "--short"], capture_output=True, text=True).stdout == staged
+    assert os.path.exists(os.path.join(root, FIRST))
+    assert "completionDate: null" in read(root, FIRST)
