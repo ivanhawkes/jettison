@@ -1134,7 +1134,7 @@ TEST_CASE("MaterialCache: a material whose program could not be made resolves on
 		return;
 	}
 	const Jettison::Test::Scratch scratch{"program-repair"};
-	const std::filesystem::path root = scratch.Directory();
+	const std::filesystem::path &root = scratch.Directory();
 	WriteProbe(root);
 	const std::filesystem::path shaders = root / "shaders";
 

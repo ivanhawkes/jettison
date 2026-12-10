@@ -25,8 +25,9 @@ std::optional<T> ParseNumber(std::string_view text)
 	if (text.empty())
 		return std::nullopt;
 	T value{};
-	const char *const last = text.data() + text.size();
-	const auto [stop, error] = std::from_chars(text.data(), last, value);
+	const char *const first = text.data();
+	const char *const last = first + text.size();
+	const auto [stop, error] = std::from_chars(first, last, value);
 	if (error != std::errc{} || stop != last)
 		return std::nullopt;
 	if constexpr (std::is_floating_point_v<T>)

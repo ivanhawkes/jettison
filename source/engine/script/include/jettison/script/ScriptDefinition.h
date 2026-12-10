@@ -66,11 +66,11 @@ struct ScriptDefinition
 
 inline constexpr std::uint32_t kScriptVersion = 1;
 inline constexpr std::string_view kScriptDirectory = "defs/scripts";
-inline constexpr std::string_view kLogCapability = "log";
-inline constexpr std::string_view kStoreCapability = "store";
-inline constexpr std::string_view kStoreImport = "store";
-inline constexpr std::string_view kLoadImport = "load";
-inline constexpr std::string_view kInputImport = "input";
+inline constexpr char kLogCapability[] = "log";
+inline constexpr char kStoreCapability[] = "store";
+inline constexpr char kStoreImport[] = "store";
+inline constexpr char kLoadImport[] = "load";
+inline constexpr char kInputImport[] = "input";
 
 // Registers the types with Reflect, once however often it is called.
 void RegisterTypes();

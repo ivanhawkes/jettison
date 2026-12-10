@@ -983,9 +983,8 @@ TEST_CASE(
     "Sim: InEntityOrder gives the entities with every component in identifier order, not storage order")
 {
 	entt::registry registry;
-	std::vector<entt::entity> entities;
-	for (int index = 0; index < 5; ++index)
-		entities.push_back(registry.create());
+	std::vector<entt::entity> entities(5);
+	std::ranges::generate(entities, [&] { return registry.create(); });
 
 	// Added last first, so the storages hold them backwards; entities[2] has no Velocity.
 	for (auto entity = entities.rbegin(); entity != entities.rend(); ++entity)

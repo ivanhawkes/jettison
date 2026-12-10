@@ -494,8 +494,8 @@ struct StreamRelease
 {
 	void operator()(ma_resource_manager_data_source *pStream) const
 	{
-		ma_resource_manager_data_source_uninit(pStream);
-		delete pStream;
+		const std::unique_ptr<ma_resource_manager_data_source> pOwned{pStream};
+		ma_resource_manager_data_source_uninit(pOwned.get());
 	}
 };
 

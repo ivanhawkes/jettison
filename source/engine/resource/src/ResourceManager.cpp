@@ -214,8 +214,12 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 			std::optional<std::vector<std::byte>> bytes;
 			if (loader.load)
 				result.value = loader.load(files, path);
-			else if ((bytes = files.Read(path)))
-				result.value = loader.decode(*bytes, path);
+			else
+			{
+				bytes = files.Read(path);
+				if (bytes)
+					result.value = loader.decode(*bytes, path);
+			}
 			if (!result.value)
 				result.error = std::format(
 				    "'{}' {}", path,

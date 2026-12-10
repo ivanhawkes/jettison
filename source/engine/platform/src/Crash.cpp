@@ -939,8 +939,8 @@ bool InstallCrashHandler(const CrashOptions &options)
 		action.sa_sigaction = OnSignal;
 		action.sa_flags = SA_SIGINFO | SA_ONSTACK;
 		sigemptyset(&action.sa_mask);
-		for (std::size_t index = 0; index < kSignals.size(); ++index)
-			::sigaction(kSignals[index], &action, nullptr);
+		for (const int number : kSignals)
+			::sigaction(number, &action, nullptr);
 		std::set_terminate(OnTerminate);
 		g_installed = true;
 	}

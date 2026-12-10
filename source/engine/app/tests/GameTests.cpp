@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -670,8 +671,9 @@ TEST_CASE("Game: no two of the shell's systems that conflict are left to registr
 	const auto named = [](const std::vector<std::pair<std::string, std::string>> &pairs)
 	{
 		std::vector<std::string> names;
+		names.reserve(pairs.size());
 		for (const auto &[first, second] : pairs)
-			names.push_back(first + " / " + second);
+			names.push_back(std::format("{} / {}", first, second));
 		return names;
 	};
 	for (const Ecs::TickPhase phase : Ecs::kTickPhases)

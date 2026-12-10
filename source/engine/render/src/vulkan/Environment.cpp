@@ -388,7 +388,7 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 	constexpr VkImageUsageFlags kTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
 	                                           VK_IMAGE_USAGE_SAMPLED_BIT |
 	                                           VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-	const std::uint32_t captureLevels = static_cast<std::uint32_t>(std::bit_width(kCaptureSize));
+	const auto captureLevels = static_cast<std::uint32_t>(std::bit_width(kCaptureSize));
 
 	Cube specular;
 	Cube irradiance;

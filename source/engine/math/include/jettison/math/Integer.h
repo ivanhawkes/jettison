@@ -63,8 +63,8 @@ template <std::integral T> T SaturatingCast(double value)
 {
 	// The type's bounds as doubles: the least is 0 or a power of two, exact, and one past the largest
 	// is a power of two, where the largest itself would round up to it.
-	constexpr double kLeast = static_cast<double>(std::numeric_limits<T>::min());
-	constexpr double kPastLargest = static_cast<double>((std::numeric_limits<T>::max() / 2) + 1) * 2.0;
+	constexpr auto kLeast = static_cast<double>(std::numeric_limits<T>::min());
+	constexpr double kPastLargest = static_cast<double>((std::numeric_limits<T>::max() >> 1) + 1) * 2.0;
 	if (std::isnan(value))
 		return T{0};
 	if (value < kLeast)

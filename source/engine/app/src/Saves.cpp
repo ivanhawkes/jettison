@@ -85,6 +85,13 @@ void RegisterSavesScreenTypes()
 Sim::SaveInfo ReadSaveInfo(const Vfs::FileSystem &fileSystem, std::string_view name)
 {
 	const std::string path = SavePath(name);
+	const auto readWhole = [&]
+	{
+		const auto bytes = fileSystem.Read(path);
+		if (!bytes)
+			throw std::runtime_error{std::format("there is no save '{}'", name)};
+		return Sim::SaveGame::ReadInfo(*bytes);
+	};
 	const std::optional<Vfs::FileInfo> found = fileSystem.Find(path);
 	if (found && found->size > kInfoBytes)
 	{
@@ -97,12 +104,10 @@ Sim::SaveInfo ReadSaveInfo(const Vfs::FileSystem &fileSystem, std::string_view n
 		}
 		catch (const std::exception &)
 		{
+			return readWhole();
 		}
 	}
-	const auto bytes = fileSystem.Read(path);
-	if (!bytes)
-		throw std::runtime_error{std::format("there is no save '{}'", name)};
-	return Sim::SaveGame::ReadInfo(*bytes);
+	return readWhole();
 }
 
 

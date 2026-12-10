@@ -28,9 +28,7 @@ std::optional<std::int64_t> MulDiv(std::int64_t a, std::int64_t b, std::int64_t 
 		quotient -= 1;
 		remainder += divisor;
 	}
-	if (round == Round::Up && remainder != 0)
-		quotient += 1;
-	else if (round == Round::HalfUp && 2 * remainder >= divisor)
+	if ((round == Round::Up && remainder != 0) || (round == Round::HalfUp && 2 * remainder >= divisor))
 		quotient += 1;
 	if (quotient < std::numeric_limits<std::int64_t>::min() ||
 	    quotient > std::numeric_limits<std::int64_t>::max())

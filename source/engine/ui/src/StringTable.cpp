@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -356,8 +357,8 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 
 	// The most specific level first: the regional, the primary, then the base.
 	std::vector<Level> levels;
-	for (auto level = chain.rbegin(); level != chain.rend(); ++level)
-		levels.push_back({*level, {}});
+	for (const std::string &level : std::views::reverse(chain))
+		levels.push_back({level, {}});
 	Level &baseLevel = levels.emplace_back(Level{std::string{kBaseLanguage}, {}});
 	std::set<std::string, std::less<>> keys;
 	for (auto &[key, entry] : base)

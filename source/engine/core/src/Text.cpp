@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 
 namespace Jettison::Core
 {
@@ -62,7 +63,7 @@ bool ContainsIgnoringCase(std::string_view text, std::string_view part)
 
 std::string Join(std::span<const std::string> items, std::string_view separator)
 {
-	return Join(items, separator, [](const std::string &item) -> const std::string & { return item; });
+	return Join(items, separator, std::identity{});
 }
 
 

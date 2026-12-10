@@ -61,7 +61,7 @@ void ParticlePool::Clear()
 
 bool ParticlePool::Allocate(std::uint32_t count, Range &range)
 {
-	const std::uint32_t rounded = Math::AlignUp<std::uint32_t>(count, kParticleGroupSize);
+	const auto rounded = Math::AlignUp<std::uint32_t>(count, kParticleGroupSize);
 	for (auto free = m_free.begin(); free != m_free.end(); ++free)
 	{
 		if (free->count < rounded)

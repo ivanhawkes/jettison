@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string_view>
-
 namespace Jettison::Scene
 {
 // The procedural shapes a scene file can name, which the renderer makes in code
@@ -19,7 +17,7 @@ enum class Shape
 
 // "sphere", "box", "icosphere", "cubesphere", "ring" or "cylinder": the shape's name in a scene file,
 // which Scene::RegisterTypes registers.
-constexpr std::string_view ShapeName(Shape shape)
+constexpr const char *ShapeName(Shape shape)
 {
 	switch (shape)
 	{

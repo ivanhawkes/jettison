@@ -280,10 +280,10 @@ class Runtime
 
 	Runtime()
 	    : m_fixed{{
-	          {kLogCapability.data(), reinterpret_cast<void *>(&LogNative), "(i*~)", nullptr},
-	          {kInputImport.data(), reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
-	          {kStoreImport.data(), reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
-	          {kLoadImport.data(), reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
+	          {kLogCapability, reinterpret_cast<void *>(&LogNative), "(i*~)", nullptr},
+	          {kInputImport, reinterpret_cast<void *>(&InputNative), "(*~)F", nullptr},
+	          {kStoreImport, reinterpret_cast<void *>(&StoreNative), "(*~*~)", nullptr},
+	          {kLoadImport, reinterpret_cast<void *>(&LoadNative), "(*~*~)i", nullptr},
 	      }}
 	{
 	}
