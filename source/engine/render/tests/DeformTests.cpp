@@ -571,13 +571,8 @@ TEST_CASE("Deform: shapes morph a draw's vertices before its skin, as a CPU calc
 			                      ReleaseModel(*device.context, *pModel);
 	                      }};
 
-	// Uploaded, the face holds its coarsest level alone; every level loaded, a draw deforms them all.
-	Buffer coarsest[3];
-	models[0]->LoadLevels(
-	    *device.context, static_cast<std::uint32_t>(models[0]->LevelBytes().size()), coarsest[0],
-	    coarsest[1], coarsest[2]);
-	for (Buffer &buffer : coarsest)
-		device.context->DestroyBuffer(buffer);
+	// The face's shapes move its vertices, so it is cooked at its finest level alone.
+	REQUIRE(models[0]->LevelBytes().size() == 1);
 	REQUIRE(models[0]->DrawnVertices(0) == faceVertices.size());
 
 	// The face morphed alone, its weights below 0 and past 1, every third of them 0 so its deltas are
