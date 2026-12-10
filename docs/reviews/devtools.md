@@ -75,6 +75,9 @@ a server and Manifest's terminal console can have it on the CPU engine.
 
 ### 3. [simplify] [medium] Tab and the history keys are written twice, and the engine's copy loses typed text
 
+**Fixed 2026-12-10.** `Console::Tab` and `Recall` had come with the DRY audit (dry-yagni.md D16); `Recall` now
+takes a `HistoryWalk` and gives nothing where it cannot move, so typed text is kept. Manifest's TUI follows its pin.
+
 - **Where:** `source/engine/ui/imgui/src/Views.cpp:110-138`, `OnInput`; Manifest's
   `source/tools/tui/ManifestTui.cpp:198-241`; `include/jettison/devtools/Views.h:19-20`.
 - **Now:** `Console` gives `Complete`, `CompleteLine` and `History`, and leaves what Tab and the arrows do

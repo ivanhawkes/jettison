@@ -35,6 +35,16 @@ struct ConsoleLine
 	std::string text;
 };
 
+// Where Up and Down have got to in a console's history.
+struct HistoryWalk
+{
+	// Counted back from the newest line; -1 is the line being typed.
+	int index{-1};
+
+	// The line being typed when the walk left it, given back when it returns.
+	std::string typed;
+};
+
 // The developer console: the log, commands, console variables bound through reflection, history
 // and completion. It draws nothing; Views.h puts it on screen with ImGui, and the tests drive it
 // as text.
@@ -109,9 +119,10 @@ class Console
 	// nothing, the line as it was, with the candidates printed when there is more than one.
 	std::string Tab(std::string_view line);
 
-	// The arrow keys over the history: the index moved by the step (1 an older line, -1 a newer), kept
-	// from -1, the line being typed, which reads empty, to the oldest line; and the line it names.
-	std::string Recall(int &historyIndex, int step) const;
+	// The arrow keys over the history: the walk moved by the step (1 is Up, an older line, and -1 is
+	// Down), and the line it shows; nothing when it cannot move, so what is typed stays. Leaving the
+	// line being typed, current, keeps it in the walk, and Down past the newest line gives it back.
+	std::optional<std::string> Recall(HistoryWalk &walk, int step, std::string_view current) const;
 
 	// A variable's value as text, or nothing for a name that is not a variable.
 	std::optional<std::string> Value(std::string_view variable) const;

@@ -434,7 +434,8 @@ prints its value; a variable and one argument sets it. `BindVariables(prefix, ob
 field of a reflected object that carries `Reflect::Attribute::Console` a variable named
 `<prefix>.<field>`. A field may be a bool, an integer, a float, a double, a string or a
 registered enumeration; any other type is refused before any field is bound. History keeps each
-line once in a row, Up and Down walk it, and Tab extends the first word as far as the candidates
+line once in a row, Up and Down walk it (`Console::Recall`, which keeps the line being typed and
+gives it back past the newest), and Tab extends the first word as far as the candidates
 agree. The console registers `help`, `clear` and `vars` itself; the shell's own commands are
 in [the app shell](app-shell.md).
 

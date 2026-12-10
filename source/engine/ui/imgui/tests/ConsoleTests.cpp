@@ -13,6 +13,7 @@
 using namespace Jettison;
 using DevTools::Console;
 using DevTools::ConsoleLine;
+using DevTools::HistoryWalk;
 using Reflect::Attribute;
 
 namespace
@@ -228,17 +229,22 @@ TEST_CASE("Console: Tab completes the line or prints the candidates, and the arr
 	CHECK(Last(console) == Core::Join(console.Complete("render."), "  "));
 	CHECK(console.Tab("zzz") == "zzz");
 
+	// With no history, Up has nowhere to go, and what is typed stays.
+	HistoryWalk walk;
+	CHECK_FALSE(console.Recall(walk, 1, "render.max_fr"));
+
 	console.Execute("help");
 	console.Execute("vars");
-	int index = -1;
-	CHECK(console.Recall(index, 1) == "vars");
-	CHECK(console.Recall(index, 1) == "help");
-	CHECK(console.Recall(index, 1) == "help");
-	CHECK(index == 1);
-	CHECK(console.Recall(index, -1) == "vars");
-	CHECK(console.Recall(index, -1).empty());
-	CHECK(console.Recall(index, -1).empty());
-	CHECK(index == -1);
+	CHECK(console.Recall(walk, 1, "vars and more") == "vars");
+	CHECK(console.Recall(walk, 1, "vars") == "help");
+	CHECK_FALSE(console.Recall(walk, 1, "help"));
+	CHECK(walk.index == 1);
+	CHECK(console.Recall(walk, -1, "help") == "vars");
+
+	// Down past the newest gives back the line that was being typed, and goes no further.
+	CHECK(console.Recall(walk, -1, "vars") == "vars and more");
+	CHECK_FALSE(console.Recall(walk, -1, "vars and more"));
+	CHECK(walk.index == -1);
 }
 
 

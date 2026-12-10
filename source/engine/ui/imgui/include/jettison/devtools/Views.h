@@ -1,5 +1,6 @@
 #pragma once
 
+#include <jettison/devtools/Console.h>
 #include <jettison/devtools/Theme.h>
 
 #include <array>
@@ -9,15 +10,12 @@ struct ImFont;
 
 namespace Jettison::DevTools
 {
-class Console;
-
 // What the console window keeps between frames.
 struct ConsoleViewState
 {
 	std::array<char, 512> input{};
 
-	// Into Console::History, counted back from the newest; -1 is the line being typed.
-	int historyIndex{-1};
+	HistoryWalk history;
 
 	// Set when the window opens, so typing goes straight to the input.
 	bool focusInput{true};

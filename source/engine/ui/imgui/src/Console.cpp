@@ -457,11 +457,15 @@ std::string Console::Tab(std::string_view line)
 }
 
 
-std::string Console::Recall(int &historyIndex, int step) const
+std::optional<std::string> Console::Recall(HistoryWalk &walk, int step, std::string_view current) const
 {
 	const int count = static_cast<int>(m_history.size());
-	historyIndex = std::clamp(historyIndex + step, -1, count - 1);
-	return historyIndex < 0 ? std::string{}
-	                        : m_history[static_cast<std::size_t>(count - 1 - historyIndex)];
+	const int index = std::clamp(walk.index + step, -1, count - 1);
+	if (index == walk.index)
+		return std::nullopt;
+	if (walk.index < 0)
+		walk.typed = current;
+	walk.index = index;
+	return index < 0 ? walk.typed : m_history[static_cast<std::size_t>(count - 1 - index)];
 }
 } // namespace Jettison::DevTools

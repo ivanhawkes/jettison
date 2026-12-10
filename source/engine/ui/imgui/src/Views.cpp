@@ -113,7 +113,10 @@ int OnInput(ImGuiInputTextCallbackData *data)
 			const int step = data->EventKey == ImGuiKey_UpArrow     ? 1
 			                 : data->EventKey == ImGuiKey_DownArrow ? -1
 			                                                        : 0;
-			Replace(data, context.console.Recall(context.state.historyIndex, step));
+			const std::string_view current{data->Buf, static_cast<std::size_t>(data->BufTextLen)};
+			if (const std::optional<std::string> line =
+			        context.console.Recall(context.state.history, step, current))
+				Replace(data, *line);
 			return 0;
 		}
 		default: return 0;
@@ -212,7 +215,7 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 		{
 			console.Execute(state.input.data());
 			state.input.fill('\0');
-			state.historyIndex = -1;
+			state.history = {};
 
 			// Enter takes the focus away; give it back for the next line.
 			ImGui::SetKeyboardFocusHere(-1);
