@@ -1,5 +1,6 @@
 #include "Wire.h"
 
+#include <sodium.h>
 #include <zstd.h>
 
 #include <cstring>
@@ -402,7 +403,8 @@ std::optional<Hello> DecodeHello(std::span<const std::byte> body)
 	catch (const std::runtime_error &)
 	{
 		// A peer's bytes: whatever the reader refuses is a bad hello, never the server's failure.
-		Seal::Wipe(hello.credential);
+		sodium_memzero(hello.credential.data(), hello.credential.size());
+		hello.credential.clear();
 		return std::nullopt;
 	}
 }

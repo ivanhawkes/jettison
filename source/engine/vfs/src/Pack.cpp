@@ -55,14 +55,6 @@ static_assert(kPackKeyBytes == crypto_sign_PUBLICKEYBYTES && kPackKeyBytes == cr
 constexpr std::size_t kSigningChunk = std::size_t{1} << 20;
 
 
-void StartSodium()
-{
-	static const bool started = sodium_init() >= 0;
-	if (!started)
-		throw std::runtime_error{"Vfs: libsodium could not start, so no pack can be signed or checked"};
-}
-
-
 const unsigned char *Bytes(const PackKey &key)
 {
 	return reinterpret_cast<const unsigned char *>(key.data());
@@ -421,7 +413,9 @@ class PackSource final : public Detail::Source
 		const std::vector<std::byte> trailer = ReadAt(signedSize, kTrailerSize, "the signature");
 		PackKey key{};
 		std::copy_n(trailer.begin(), kPackKeyBytes, key.begin());
-		StartSodium();
+		if (sodium_init() < 0)
+			throw std::runtime_error{
+			    "Vfs: libsodium could not start, so no pack can be signed or checked"};
 		crypto_sign_state state{};
 		crypto_sign_init(&state);
 		Digest(m_descriptor.Get(), signedSize, state, m_name);
@@ -590,7 +584,8 @@ std::vector<std::byte> Compress(ZSTD_CCtx &context, std::span<const std::byte> b
 void AppendSignature(
     const std::filesystem::path &pack, std::uint64_t size, const PackSigningKey &signer)
 {
-	StartSodium();
+	if (sodium_init() < 0)
+		throw std::runtime_error{"Vfs: libsodium could not start, so no pack can be signed or checked"};
 	crypto_sign_state state{};
 	crypto_sign_init(&state);
 	{
@@ -625,7 +620,8 @@ void AppendSignature(
 
 PackSigningKey PackSigningKeyFrom(const PackKey &seed)
 {
-	StartSodium();
+	if (sodium_init() < 0)
+		throw std::runtime_error{"Vfs: libsodium could not start, so no pack can be signed or checked"};
 	PackSigningKey key{seed, {}};
 	std::array<unsigned char, crypto_sign_SECRETKEYBYTES> secret{};
 	crypto_sign_seed_keypair(
@@ -637,7 +633,8 @@ PackSigningKey PackSigningKeyFrom(const PackKey &seed)
 
 PackSigningKey MakePackSigningKey()
 {
-	StartSodium();
+	if (sodium_init() < 0)
+		throw std::runtime_error{"Vfs: libsodium could not start, so no pack can be signed or checked"};
 	PackKey seed{};
 	randombytes_buf(seed.data(), seed.size());
 	return PackSigningKeyFrom(seed);

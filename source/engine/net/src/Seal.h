@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <jettison/net/Protocol.h>
+#include <jettison/vfs/Pack.h>
 
 namespace Jettison::Net::Seal
 {
@@ -24,20 +25,8 @@ inline constexpr std::size_t kCounterBytes = 8;
 inline constexpr std::size_t kTagBytes = 16;
 inline constexpr std::size_t kOverhead = kCounterBytes + kTagBytes;
 
-using Key = std::array<std::byte, kKeyBytes>;
-
-// Throws std::runtime_error when libsodium cannot start; once per process.
-void StartSodium();
-
-std::string Hex(std::span<const std::byte> bytes);
-
-// Nullopt for text that is not 64 hex characters.
-std::optional<Key> ParseKey(std::string_view hex);
-
-// Overwrites a secret, then empties it.
-void Wipe(std::string &secret);
-
-void Wipe(std::vector<std::byte> &secret);
+// As text, a key is Vfs::PackKeyText's and Vfs::ParsePackKey's: 64 hexadecimal digits.
+using Key = Vfs::PackKey;
 
 // The secret is wiped when the pair is destroyed.
 struct KeyPair

@@ -7,12 +7,12 @@ namespace Jettison::Net
 ServerKey GenerateServerKey()
 {
 	const Seal::KeyPair pair;
-	return {Seal::Hex(pair.publicKey), Seal::Hex(pair.secretKey)};
+	return {Vfs::PackKeyText(pair.publicKey), Vfs::PackKeyText(pair.secretKey)};
 }
 
 
 std::string PublicKeyOf(std::string_view secretKey)
 {
-	return Seal::Hex(Seal::KeyPair{secretKey}.publicKey);
+	return Vfs::PackKeyText(Seal::KeyPair{secretKey}.publicKey);
 }
 } // namespace Jettison::Net

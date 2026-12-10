@@ -1042,6 +1042,8 @@ Proposed to remove (no compelling reason):
   ParsePackKey): weak; keep one copy. M/source/apps/discord/src/Interactions.cpp:287, :292, :341 already calls
   libsodium natively. j3 withdrew its own proposal of a shared sodium module, and j1's core hex codec would be
   our own code rather than a wrapper, but it duplicates libsodium.
+  **Fixed 2026-12-10.** net and vfs call sodium_init, sodium_bin2hex and sodium_memzero themselves; the one key
+  text pair is Vfs::PackKeyText and ParsePackKey, which net's keys and tokens (32 bytes each) use too.
 - **W4. Manifest's EntityStore component pass-throughs [medium]** (m1, m2, m3). Add, Put, Get, Remove,
   HasComponent, View and ComponentCount are emplace, try_get and view renamed. World::Identities meets the
   same stable-ID rule with a native registry. Decide with Q1.

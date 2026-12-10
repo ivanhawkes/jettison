@@ -5,6 +5,7 @@ jettison_add_module(net
 	DEPENDS
 		core
 		serialise
+		vfs
 	HEADERS
 		include/jettison/net/Client.h
 		include/jettison/net/Key.h

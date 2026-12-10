@@ -263,7 +263,7 @@ TEST_CASE("a client sends no hello to a server whose offer does not prove the pi
 	ENetHost *pImpostor = enet_host_create(&listen, 4, 2, 0, 0);
 	REQUIRE(pImpostor != nullptr);
 	const ServerKey pinned = GenerateServerKey();
-	const std::optional<Seal::Key> pinnedKey = Seal::ParseKey(pinned.publicKey);
+	const std::optional<Seal::Key> pinnedKey = Jettison::Vfs::ParsePackKey(pinned.publicKey);
 	REQUIRE(pinnedKey);
 	const Seal::KeyPair own;
 	ClientConfig config;
@@ -859,7 +859,7 @@ TEST_CASE("a hello recorded on one connection does not open on another")
 	ENetAddress address{};
 	REQUIRE(enet_address_set_host_ip(&address, "127.0.0.1") == 0);
 	address.port = fixture.pServer->Port();
-	const std::optional<Seal::Key> serverKey = Seal::ParseKey(fixture.key.publicKey);
+	const std::optional<Seal::Key> serverKey = Jettison::Vfs::ParsePackKey(fixture.key.publicKey);
 	REQUIRE(serverKey);
 	const Seal::KeyPair ephemeral;
 	std::optional<Seal::Keys> keys;
@@ -935,7 +935,7 @@ TEST_CASE("a session that sends a packed message is closed, and nothing of it is
 	ENetAddress address{};
 	REQUIRE(enet_address_set_host_ip(&address, "127.0.0.1") == 0);
 	address.port = fixture.pServer->Port();
-	const std::optional<Seal::Key> serverKey = Seal::ParseKey(fixture.key.publicKey);
+	const std::optional<Seal::Key> serverKey = Jettison::Vfs::ParsePackKey(fixture.key.publicKey);
 	REQUIRE(serverKey);
 	const Seal::KeyPair ephemeral;
 	std::optional<Seal::Keys> keys;

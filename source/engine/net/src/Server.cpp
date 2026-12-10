@@ -1,6 +1,7 @@
 #include <jettison/net/Server.h>
 
 #include <enet/enet.h>
+#include <sodium.h>
 
 #include <algorithm>
 #include <array>
@@ -253,11 +254,14 @@ struct Server::Impl
 
 			// The credential is judged once, so no copy of it is kept past the verifier.
 			std::optional<Wire::Hello> hello = Wire::DecodeHello(received->body);
-			Seal::Wipe(*message);
+			sodium_memzero(message->data(), message->size());
+			message->clear();
 			if (!hello)
 				return Close(session, Reason::BadMessage, nullptr);
 			Greet(session, *hello, events);
-			return Seal::Wipe(hello->credential);
+			sodium_memzero(hello->credential.data(), hello->credential.size());
+			hello->credential.clear();
+			return;
 		}
 
 		if (received->kind == static_cast<MessageKind>(Wire::EngineKind::Acknowledge))
@@ -330,7 +334,8 @@ Server::Server(ServerConfig config, Verifier verifier) : m_pImpl{std::make_uniqu
 	if (!verifier)
 		throw std::invalid_argument("net: a server needs a verifier");
 	m_pImpl->key.emplace(config.secretKey);
-	Seal::Wipe(config.secretKey);
+	sodium_memzero(config.secretKey.data(), config.secretKey.size());
+	config.secretKey.clear();
 	ENetAddress address{};
 	address.host = ENET_HOST_ANY;
 	address.port = config.port;

@@ -13,6 +13,7 @@ namespace Jettison::Net::Seal
 {
 namespace
 {
+static_assert(kKeyBytes == Vfs::kPackKeyBytes);
 static_assert(kKeyBytes == crypto_kx_PUBLICKEYBYTES && kKeyBytes == crypto_kx_SECRETKEYBYTES);
 static_assert(kKeyBytes == crypto_kx_SESSIONKEYBYTES && kKeyBytes == crypto_generichash_BYTES);
 static_assert(kKeyBytes == crypto_aead_xchacha20poly1305_ietf_KEYBYTES);
@@ -54,66 +55,19 @@ Key Mix(const Key &ephemeral, const Key &fixed)
 } // namespace
 
 
-void StartSodium()
-{
-	static const bool started = []
-	{
-		if (sodium_init() < 0)
-			throw std::runtime_error("net: libsodium did not initialise");
-		return true;
-	}();
-	(void)started;
-}
-
-
-std::string Hex(std::span<const std::byte> bytes)
-{
-	std::string text(bytes.size() * 2 + 1, '\0');
-	sodium_bin2hex(
-	    text.data(), text.size(), reinterpret_cast<const unsigned char *>(bytes.data()), bytes.size());
-	text.pop_back();
-	return text;
-}
-
-
-std::optional<Key> ParseKey(std::string_view hex)
-{
-	Key key{};
-	std::size_t length = 0;
-	const char *pEnd = nullptr;
-	if (hex.size() != kKeyBytes * 2 ||
-	    sodium_hex2bin(Bytes(key), key.size(), hex.data(), hex.size(), nullptr, &length, &pEnd) != 0 ||
-	    length != key.size() || pEnd != hex.data() + hex.size())
-		return std::nullopt;
-	return key;
-}
-
-
 KeyPair::KeyPair()
 {
-	StartSodium();
+	if (sodium_init() < 0)
+		throw std::runtime_error("net: libsodium did not initialise");
 	crypto_kx_keypair(Bytes(publicKey), Bytes(secretKey));
-}
-
-
-void Wipe(std::string &secret)
-{
-	sodium_memzero(secret.data(), secret.size());
-	secret.clear();
-}
-
-
-void Wipe(std::vector<std::byte> &secret)
-{
-	sodium_memzero(secret.data(), secret.size());
-	secret.clear();
 }
 
 
 KeyPair::KeyPair(std::string_view secretHex)
 {
-	StartSodium();
-	std::optional<Key> secret = ParseKey(secretHex);
+	if (sodium_init() < 0)
+		throw std::runtime_error("net: libsodium did not initialise");
+	std::optional<Key> secret = Vfs::ParsePackKey(secretHex);
 	if (!secret)
 		throw std::invalid_argument("net: a secret key is 64 hex characters");
 	secretKey = *secret;

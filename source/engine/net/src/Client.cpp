@@ -1,6 +1,7 @@
 #include <jettison/net/Client.h>
 
 #include <enet/enet.h>
+#include <sodium.h>
 
 #include <algorithm>
 #include <condition_variable>
@@ -128,8 +129,10 @@ struct Client::Impl
 		    config.limits.maxMessageBytes);
 
 		// The credential is sent once, so no copy is kept past the hello.
-		Seal::Wipe(body);
-		Seal::Wipe(hello.credential);
+		sodium_memzero(body.data(), body.size());
+		body.clear();
+		sodium_memzero(hello.credential.data(), hello.credential.size());
+		hello.credential.clear();
 		if (pPacket != nullptr && Wire::SendPacket(pPeer, Channel::Reliable, pPacket, {&traffic}))
 			return;
 		Core::Log(Core::Severity::Error, kNet, "the hello is over the limit or could not be sent");
@@ -172,7 +175,8 @@ struct Client::Impl
 		pPeer = nullptr;
 		ephemeral.reset();
 		keys.reset();
-		Seal::Wipe(config.credential);
+		sodium_memzero(config.credential.data(), config.credential.size());
+		config.credential.clear();
 		events.push_back({.type = ClientEvent::Type::Closed, .message = {}, .reason = reason});
 	}
 
@@ -269,7 +273,7 @@ struct Client::Impl
 Client::Client(ClientConfig config) : m_pImpl{std::make_unique<Impl>()}
 {
 	Wire::StartEnet();
-	const std::optional<Seal::Key> serverKey = Seal::ParseKey(config.serverKey);
+	const std::optional<Seal::Key> serverKey = Vfs::ParsePackKey(config.serverKey);
 	if (!serverKey)
 		throw std::invalid_argument("net: a server's public key is 64 hex characters");
 	m_pImpl->serverKey = *serverKey;
@@ -293,7 +297,8 @@ Client::Client(ClientConfig config) : m_pImpl{std::make_unique<Impl>()}
 
 Client::~Client()
 {
-	Seal::Wipe(m_pImpl->config.credential);
+	sodium_memzero(m_pImpl->config.credential.data(), m_pImpl->config.credential.size());
+	m_pImpl->config.credential.clear();
 	if (m_pImpl->pPeer != nullptr)
 	{
 		enet_peer_disconnect_now(m_pImpl->pPeer, static_cast<enet_uint32>(Reason::Closed));
