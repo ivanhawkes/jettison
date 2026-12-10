@@ -104,6 +104,7 @@ void RegisterTypes()
 		    .Field<&Docking::stage>("stage", Attribute::Saved)
 		    .Field<&Docking::fly>("fly", Attribute::Saved)
 		    .Field<&Docking::feature>("feature", Attribute::Saved);
+		RegisterType<LetGo>("Dock.LetGo").Field<&LetGo::platform>("platform", Attribute::Saved);
 
 		RegisterType<RequestBerth>("Dock.RequestBerth")
 		    .Field<&RequestBerth::sender>("sender", Attribute::Saved)

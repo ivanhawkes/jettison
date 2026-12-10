@@ -147,6 +147,7 @@ Docks &Docks::Attach(Sim::SimWorld &world, Physics::PhysicsWorld &physics)
 	world.RegisterComponent<Platform>();
 	world.RegisterComponent<Berth>();
 	world.RegisterComponent<Docking>();
+	world.RegisterComponent<LetGo>();
 
 	// A berth's state is what its lamps show, a vehicle's stage and kind whether and how its berth's
 	// clamps close on it, and presentation reads snapshots.
@@ -162,7 +163,7 @@ Docks &Docks::Attach(Sim::SimWorld &world, Physics::PhysicsWorld &physics)
 	     Ecs::TickPhase::Simulation,
 	     Ecs::Access::Of<Vehicle, Physics::LocalFrame, Physics::Handling>()
 	         .Writing<
-	             Platform, Berth, Docking, Physics::Body, Physics::OnRails, Physics::Velocity,
+	             Platform, Berth, Docking, LetGo, Physics::Body, Physics::OnRails, Physics::Velocity,
 	             Physics::FlightControls, Sim::Transform, Sim::InFrame, Ai::Destination, Ai::Steered>(),
 	     {std::string{Physics::PhysicsWorld::kSystemName}},
 	     [docks, &world](entt::registry & /*registry*/, double /*fixedStep*/) { docks->Step(world); }},
@@ -432,6 +433,7 @@ void Docks::Request(Sim::SimWorld &world, const RequestBerth &command)
 			return world.Events().Emit(BerthRefused{vehicle, platformEntity, std::move(*refused)});
 
 	platform.queue.push_back(vehicle);
+	registry.remove<LetGo>(vehicle);
 	registry.emplace<Docking>(
 	    vehicle, Docking{platformEntity, entt::null, Stage::Queued, command.fly, command.feature});
 	Serve(world, platformEntity);
@@ -608,6 +610,7 @@ void Docks::Step(Sim::SimWorld &world)
 				{
 					world.Events().Emit(
 					    DepartureStalled{vehicle, docking.platform, docking.berth, berth.number});
+					registry.emplace_or_replace<LetGo>(vehicle, LetGo{docking.platform});
 					GiveUp(world, vehicle, false);
 					break;
 				}

@@ -692,4 +692,13 @@ TEST_CASE("Docks: a departure that comes no nearer its way out for half a minute
 	CHECK(stalled[0].number == 2);
 	CHECK(yard.Events<Dock::BerthReleased>().empty());
 	CHECK(yard.collisions.size() >= 1);
+
+	// The simulation keeps that it was let go, for the game to read; a new request for a berth clears
+	// it.
+	REQUIRE(registry.all_of<Dock::LetGo>(skiff));
+	CHECK(registry.get<Dock::LetGo>(skiff).platform == yard.platform);
+	yard.world.Commands().Push(Dock::RequestBerth{{}, skiff, yard.platform, false});
+	yard.Run(0.5);
+	CHECK(registry.all_of<Dock::Docking>(skiff));
+	CHECK_FALSE(registry.all_of<Dock::LetGo>(skiff));
 }

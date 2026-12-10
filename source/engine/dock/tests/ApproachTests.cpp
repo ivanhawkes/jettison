@@ -272,8 +272,9 @@ TEST_CASE(
 	// place of the shuttle of the same size, by its bytes alone: the old names put back, with the new
 	// classes and ranks, gave the hash before. Pinned again when saves stopped holding Jolt's state,
 	// for the saved bytes alone: with layout 5, Jolt's version and its state written back, it hashes as
-	// before.
-	CHECK(first == 0x5618f1d155f5754dull);
+	// before; and for the empty storage of the let-go marker a save now holds, by its bytes alone: with
+	// the storage not registered, the hash before.
+	CHECK(first == 0x500bccd2daafe287ull);
 
 	Approach loaded;
 	loaded.world.Load(*save);

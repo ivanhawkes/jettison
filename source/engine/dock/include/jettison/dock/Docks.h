@@ -153,6 +153,18 @@ struct Docking
 	static const Serialise::Migrations<Serialise::BinaryRecord> &Migrations();
 };
 
+// Left on a vehicle whose departure stalled and the docks let go (DepartureStalled), naming the
+// platform it left: the simulation's own record of it, for the game's rules to read (the event queue is
+// not to be), which flies the vehicle on. The docks remove it when the vehicle next asks a platform
+// for a berth (RequestBerth); the game does not. Registered with Reflect, every field Saved, by
+// RegisterTypes.
+struct LetGo
+{
+	entt::entity platform{entt::null};
+
+	bool operator==(const LetGo &) const = default;
+};
+
 bool IsDocked(const entt::registry &registry, entt::entity vehicle, entt::entity platform);
 
 // The command that asks a platform for a berth for a vehicle, applied in the order commands are: the
