@@ -17,6 +17,8 @@ text in core). YAGNI. No wrapper or facade over a dependency without a compellin
 ## 1. Bugs found on the way
 
 **B1. Command::Result::NotForSale is not registered with Reflect, so the first snapshot after a NotForSale
+**Fixed in Manifest 2026-12-10** (`NotForSale` registered; a ledger of every Result saved and loaded).
+
  refusal throws [high]** (m1, confirmed)
 - Where: M/source/game/command/include/manifest/command/Request.h:85 (the enumerator);
   M/source/game/command/src/Request.cpp:17-59 (RegisterEnum stops at NameNotPrintable); returned by
@@ -32,7 +34,7 @@ text in core). YAGNI. No wrapper or facade over a dependency without a compellin
 
 **B2. jettison_pack writes a secret key file under the umask, then chmods it, after an exists() check (a race)
  [medium]** (j9, confirmed)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.**
 - Where: J/source/tools/pack/main.cpp:41-72 (NewKey).
 - Evidence: `ofstream`, then `permissions()`. Core::WriteNewFileDurably(path, text, perms) exists for exactly
   this case ("a secret is never open to others") and has no caller.
@@ -44,6 +46,9 @@ WriteFileDurably.
 - Effort: small.
 
 **B3. Manifest's Discord JSON escaping turns UTF-8 into Latin-1 code points [medium]** (j2, confirmed)
+**Fixed in Manifest 2026-12-10** (the Discord reply quoted by `Core::JsonQuote`, tested in French, German and
+ Japanese).
+
 - Where: M/source/apps/discord/src/Interactions.cpp:109-123 (`Json`).
 - Evidence: `char c` is signed, so every UTF-8 byte satisfies `c < ' '` and is written as `\\u00XX` of that
   one byte. Any non-ASCII reply text (fr, de and ja are shipped) reaches Discord garbled.
@@ -93,7 +98,9 @@ WriteFileDurably.
 
 **B9. A PNG cooked and the same PNG loaded raw get different lower mips [low]** (j7, j9, confirmed on the cook
  side)
-**Fixed 2026-12-10.** One builder, Geometry::HalveImage, with the render rule: an odd side's last pixel takes three. A fresh cook of the test content is byte-identical to the old one and no reference view moves beyond the noise commit's.
+**Fixed 2026-12-10.** One builder, Geometry::HalveImage, with the render rule: an odd side's last pixel takes
+ three. A fresh cook of the test content is byte-identical to the old one and no reference view moves beyond
+ the noise commit's.
 - Where: J/source/tools/cook/Texture.cpp:94 (Halve repeats the edge texel);
   J/source/engine/render/src/Texture.cpp:106, :536 (Footprint folds an odd row or column in as a third tap).
 - Evidence: neither the code nor the docs says the difference is intended.
@@ -110,7 +117,8 @@ WriteFileDurably.
   "Music" in defs/sounds (EventSounds.cpp:19). Proposed: one table; formats rewritten in place.
 - A sequence's archive errors do not name the file, because Sequence.cpp has no catch around
   YamlArchive::Read; BlendSpace, ClipFile and ControlFile have one (j5).
-- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** App::LoadShellFonts loads the shell's faces
+- **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** App::LoadShellFonts loads the shell's
+  faces
   and a game's fallbacks (ScreensTests follows Manifest's pin); Audio.Bus is registered with the lower-case
   names, the one table BusName reads, and the sound files say "bus: effects"; ReadSequence reads through
   YamlArchive::ReadNamed. The device-feature message is render's, lane D's.
@@ -122,8 +130,9 @@ WriteFileDurably.
 ## 2. Shared helpers to create
 
 **H1. Core text: `ParseNumber<T>`, `FormatShortest<T>`, `ParseBool` [high]** (j1, j3, j5, j6, j8, m4)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Config's booleans and the shell's on/off
-commands now take ParseSwitch's six spellings; Config, the console and the shell's floats now refuse a value that
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Config's booleans and the shell's on/off
+commands now take ParseSwitch's six spellings; Config, the console and the shell's floats now refuse a value
+that
 is not finite. Left: the partial parses that read a number off the front of longer text (Cores' lists, File's
 partial names, Package's version).
 - Where: 41 `std::from_chars` calls in 24 files (rg; the audits said 25 to 46). The named copies:
@@ -162,7 +171,7 @@ partial names, Package's version).
 
 **H2. Core file reading: `ReadFile`, `ReadTextFile`, `TryReadFile`, beside the durable writers [high]** (j1,
  j2, j5, j7, j8, j9, m3, m4)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.**
 - Where: 45 `istreambuf_iterator` uses in 36 files (rg).
   - Production copies:
     - J/source/engine/app/src/Mounts.cpp:96
@@ -192,8 +201,9 @@ partial names, Package's version).
 
 **H3. Core bytes: `AsText`, `AsBytes` and `Fnv1a64(std::span<const std::byte>)` [high]** (j1, j3, j5, j8, j9,
  m1)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Left as they are: the file reads (H2's),
-casts to a dependency's pointer type (enet, libsodium, zstd, fastgltf, ostream::write), and AudioTests' MixHash,
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Left as they are: the file reads (H2's),
+casts to a dependency's pointer type (enet, libsodium, zstd, fastgltf, ostream::write), and AudioTests'
+MixHash,
 which hashes 32-bit words, not bytes.
 - Where: 57 `reinterpret_cast<const char *>(x.data())` sites in 42 files (rg; the audits said 41 to 55). The
   named copies:
@@ -223,7 +233,7 @@ which hashes 32-bit words, not bytes.
 - Effort: small per site, wide.
 
 **H4. Core byte order: little- and big-endian load, store and append [high]** (j1, j3, j5, j6, j7)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** UiTests keeps its big-endian writer,
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** UiTests keeps its big-endian writer,
 the only one.
 - Where: about 12 production copies.
   - J/source/engine/serialise/src/BinaryArchive.cpp: 4 copies (:119, :424, :813, :976)
@@ -245,8 +255,10 @@ the only one.
 
 **H5. Core strings: `Trim`, `ToLowerAscii`, `Join`, `JsonQuote`, `ContainsIgnoringCase`, `Utf8SequenceLength`
  [medium]** (j1, j2, j3, j5, j6, j8, m1, m2, m3, m4)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Utf8SequenceLength has only Manifest's two
-callers. Left: the loops that filter as they join (Scheduler's cycle, DeviceCapabilities' Lacking). Join puts the
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Utf8SequenceLength has only Manifest's
+ two
+callers. Left: the loops that filter as they join (Scheduler's cycle, DeviceCapabilities' Lacking). Join puts
+the
 separator after an empty item, where the loops it replaced left it out.
 - Where:
   - Trim, five named copies (rg). J/source/engine/input/src/InputCode.cpp:115 and
@@ -280,7 +292,8 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H6. Math integers: `DivideUp`, `AlignUp`, `FloorDivide`/`FloorModulo`, `MulDiv` with a rounding mode,
  `SaturatingAdd` [high]** (j1, j2, j7, m1, m2)
-- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** `Math/Integer.h` holds DivideUp, AlignUp,
+- **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** `Math/Integer.h` holds DivideUp,
+  AlignUp,
   FloorDivide, FloorModulo, MulDiv, SaturatingAdd and SaturatingCast; the engine's copies and inline ceilings
   call them. The word constant keeps its names, each the unit of its own format.
 - Where:
@@ -326,7 +339,7 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H7. Math finiteness: `IsFinite(glm::vec)`, `FiniteNonNegative`, `FinitePositive` [high]** (j2, j4, j5, j9,
  m1, m3)
-- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** `Math/Vector.h` holds IsFinite for
+- **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** `Math/Vector.h` holds IsFinite for
   vectors and quaternions, FiniteNonNegative, FinitePositive and FiniteWithin; the seven copies, the inline
   vector tests the entry names and Pathfinding's Admissible call them. Scalar checks written inline across the
   loaders stay as they are.
@@ -449,7 +462,7 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H11. Sim entity order: `InEntityOrder<C...>(const entt::registry &)` and
  `SortByEntity(std::vector<entt::entity> &)` [high]** (j4, m2, m3)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.**
 - Where: 17 inline `sort(..., to_integral)` sites (rg) and 2 more through BehaviourTree's `order` lambda.
   Jettison has 7: J/source/engine/dock/src/Sorted.h:18,
   J/source/engine/transit/include/jettison/transit/Slot.h:53, Portal.h:55, transit/src/Passage.cpp:188,
@@ -463,7 +476,7 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H12. Time: steps from seconds with an explicit rounding mode, and the time-unit constants [high]** (j1, j4,
  m1, m2, m4)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Up forgives a millionth of a step
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Up forgives a millionth of a step
 (transit's tolerance); ai's waits and intervals, which forgave a billionth, and dock's reservations (B7) take
 it too, and no pin moved. Transit throws std::invalid_argument for a span StepsFor refuses, where it
 had counted a NaN as one step.
@@ -497,7 +510,7 @@ had counted a NaN as one step.
 
 **H13. Reflect: `IsRegistered`, `LeafOf`, `EnumName<Enum>`, and an enumerator-count check [medium]** (j3, j8,
  m4, m1)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Shape and Bindings read
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Shape and Bindings read
 `Reflect::LeafOf`; the console's Codecs and DataModel's KindOf keep their own tables, since each maps a type
 to a function templated on it (a codec) or tells float from double and refuses vectors, which the leaf table
 does not say. The count check is `EnumBuilder::ExpectCount(declared)`, for Manifest's Result (B1).
@@ -522,7 +535,7 @@ does not say. The count check is `EnumBuilder::ExpectCount(declared)`, for Manif
 
 **H14. Test support: `jettison_test_support`, linked by Manifest's suites too [high]** (all audits except m2
  and m3; m2 and m3 cover Manifest's own fixtures)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.**
 - Where:
   - Scratch-directory classes: 18 (rg), 14 in Jettison and 4 in Manifest. Jettison: vfs (2), host, audio, app,
     core, resource, ui (2), render (2), sim, physics and fuzz. Manifest: FixtureTests.cpp:599,
@@ -560,7 +573,8 @@ does not say. The count check is `EnumBuilder::ExpectCount(declared)`, for Manif
 
 **H16. Core system and path helpers: descriptors, errno text, write-all, and path containment [medium]** (j1,
  j2; m1's and m4's tables)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.**
+**Fixed in Jettison 2026-12-10; Manifest's sites (the journal's `Within`, the Discord endpoint's socket and
+ errno text) still to move.**
 - Where:
   - RAII file descriptors:
     - J/source/engine/core/src/File.cpp:49
@@ -584,8 +598,10 @@ does not say. The count check is `EnumBuilder::ExpectCount(declared)`, for Manif
 - Effort: medium.
 
 **H17. Shared constants [low]** (j6, j8, j9)
-**Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** One log header per module that logged from
-several files: render's RenderLog.h, and likewise net, ui, physics (Jolt's trace joins kPhysics), geometry and the
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** One log header per module that logged
+ from
+several files: render's RenderLog.h, and likewise net, ui, physics (Jolt's trace joins kPhysics), geometry and
+the
 cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h); kUsageExitCode is in Log.h.
 - Where:
   - kMebibyte: 5 copies (rg), in Application.cpp:244, MaterialCache.cpp:85, ModelCache.cpp:24,
@@ -615,10 +631,12 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
   (j4, m3).
 - Checked narrowing, found across the tables: Bindings.cpp:175 (Count32), BinaryArchive.cpp:142
   (Writer::Count) and Calendar.cpp:38 (Narrow, which goes with Y2). Leave until a third copy appears.
-- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Storage lookups are written natively
+- **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10, but `ControlledBy`, which moved world
+  hashes in five suites.** Storage lookups are written natively
   (SceneSystems' Find is gone; render's SceneDraws copy is lane D's); Sim::ToWorld and ToLocal, in the
   expressions' own order, at the dock's and OnBody's sites (no Compose: one site); Sim::FrameOf,
-  Physics::LocalFrameOf and Sim::Describe; Ai::Join; Transit::StepBefore. LastStepOf, Random::Range and Shuffle,
+  Physics::LocalFrameOf and Sim::Describe; Ai::Join; Transit::StepBefore. LastStepOf, Random::Range and
+  Shuffle,
   and FindSorted have Manifest sites only, so they are Manifest's.
 
 ---
@@ -627,7 +645,10 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 
 **D1. Render: GPU constants are kept in step by hand between C++, GLSL and the program YAML, with no
  compile-time check [high]** (j7)
-**Fixed 2026-12-10.** The workgroups, the meshlet limits, the stencil bits the post passes test and the debug views are each one GLSL constant the C++ static_asserts (clusters.glsl, particles.glsl, deform.glsl, meshlet_cull.glsl, post.glsl, debug_view.glsl); a ProgramFilesTests case holds mesh, planet, unlit and glass's slot and parameter constants to their descriptors.
+**Fixed 2026-12-10.** The workgroups, the meshlet limits, the stencil bits the post passes test and the debug
+ views are each one GLSL constant the C++ static_asserts (clusters.glsl, particles.glsl, deform.glsl,
+ meshlet_cull.glsl, post.glsl, debug_view.glsl); a ProgramFilesTests case holds mesh, planet, unlit and
+ glass's slot and parameter constants to their descriptors.
 - Where: particle, cluster, deform and meshlet group sizes (particles.glsl:59 against Renderer.cpp:140 and a
   literal in particles.comp:14); the stencil bits; the DebugView enum (IRenderer.h:59 against
   lighting.glsl:18); the material texture slots; every slot and variant index of mesh.frag, planet.frag,
@@ -639,8 +660,10 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 
 **D2. The material file has two readers and two writers: render's, and the cook's yaml-cpp node code [high]**
  (j7, j9)
-**Fixed 2026-12-10.** The material and program files are geometry's (geometry/Material.h, the wave Math::Wave),
-read by render and the cook with Geometry::ReadMaterial, so the cook refuses what the material cache would. The
+**Fixed 2026-12-10.** The material and program files are geometry's (geometry/Material.h, the wave
+ Math::Wave),
+read by render and the cook with Geometry::ReadMaterial, so the cook refuses what the material cache would.
+The
 cook still edits the material it writes in place through yaml-cpp: WriteMaterial writes the fields in its own
 order, which would move cooked bytes. Geometry::kGltfExtensions, kTakenMaterialExtensions, MeshExtras and
 GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the generated meshes are unchanged.
@@ -656,6 +679,8 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: medium.
 
 **D3. Manifest money and unit constants are defined in every module [high]** (m1, m2, m3)
+**Fixed in Manifest 2026-12-10** (`types/Units.h`).
+
 - Where:
   - kMaxCredits: 5 definitions (rg), in Trade.cpp:45, Procurement.cpp:390, Policy.cpp:51, Company.cpp:46 and
     Travel.cpp:518.
@@ -668,6 +693,9 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: small.
 
 **D4. Manifest's remote session logic is written twice: the reconnect-and-resend ledger, dialling, admitting,
+**Fixed in Manifest 2026-12-10** (`Requests::Submit`, `Host::ForwardTo`, `Remote::ParseEndpoint`,
+ `Remote::Outbox`; no shared `Dial`, as the picker and console refuse differently).
+
  fast-forwarding [high]** (m4)
 - Where:
   - The ledger: ClientModel.cpp:561-673 against ManifestConsole.cpp:1059-1807. Same Unsettled vector, same
@@ -681,6 +709,8 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: medium.
 
 **D5. Manifest content lookups are re-done in each module [medium]** (m1, m2, m3)
+**Fixed in Manifest 2026-12-10.**
+
 - Where:
   - Item by id: 8 sites. Hull by id: 4. Venue: 4 (Travel.cpp:77 FindVenue and others).
   - "The selected scenario, or throw": 7 sites, about 21 reads in all.
@@ -692,6 +722,8 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: small to medium.
 
 **D6. Manifest world and identity reads [medium]** (m2, m3, m4)
+**Fixed in Manifest 2026-12-10.**
+
 - Where:
   - Identity lookups that cannot fail: Required or Require at 4 sites, plus 25 inline `JETTISON_VERIFY(x !=
     entt::null)`.
@@ -710,6 +742,9 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: small.
 
 **D7. Manifest enums are listed by hand beside their reflection [medium]** (m1, m4)
+**Fixed in Manifest 2026-12-10** (every registered enum checks its count; `EffectDomain`, unregistered, keeps
+ its switch).
+
 - Where: EffectStat 3 times (EffectTypes.h:69, EffectTypes.cpp:25, Definitions.cpp:78); World::Kind 4 times
   (State.h:16, State.cpp:15, :568, Identities.cpp:18); switches written by hand in EffectTypes.cpp:97 and ecs
   Components.cpp:6; the TenderState names in traders.cpp:346.
@@ -717,6 +752,9 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: small.
 
 **D8. Manifest space: each StarSystem is held four times, and command preambles and body walks repeat
+**Fixed in Manifest 2026-12-10** (`Ancestors`, `ShareOf`, `StarSystems`, `TravellerRefusal`, `Crosses`; gates
+ keep their own refusal order).
+
  [medium]** (m3)
 - Where:
   - The `m_systems`, Define and HasStarSystem code is copied in Lanes.cpp:68, Cruise.cpp:949 and
@@ -732,6 +770,9 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Effort: medium.
 
 **D9. Manifest test fixtures [medium]** (m2, m4)
+**Partly fixed in Manifest 2026-12-10** (`Hosted.h`, `Scenario.h`, `RemoteFixture.h`; no shared `Hosted` base,
+ each suite registering only what it may link).
+
 - Where: 11 `struct Hosted`, each with its own scenario loader, Run/Admit/Outcome and registration order;
   CompressedContent (ManifestConsoleTests.cpp:655, ClientModelTests.cpp:36); the loopback-served world
   (RemoteTests.cpp:72, written inline 8 more times).
@@ -749,7 +790,8 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 - Proposed: `Vfs::kPackExtension`, `Host::kEngineMount` and `Host::PackageIdentifier`; Transit::Length;
   `StringTable::Entries`.
 - Effort: small.
-- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** The three, with Manifest's trailing-slash
+- **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** The three, with Manifest's
+  trailing-slash
   case, and StringTable::Entries (a language's own texts, as Load reads them) are in; Transit::Length was
   public already. Manifest's Start.cpp, FixtureTests, RoutesTests, StringsTests and Frames.cpp change at its
   pin.
@@ -767,7 +809,7 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
   `scripts/lib/gate.sh`; `M/scripts/lib/serve.sh`; `headless_validation_issues`; `scripts/review-context.md`;
   `source/tools/unreal/jettison_unreal.py`.
 - Effort: medium.
-- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** kanban.py and tidy.py take `--root`
+- **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** kanban.py and tidy.py take `--root`
   (tidy.py `--sources` too, a pattern of paths from that root), fuzz.sh `--root` and `--sources` (its
   targets read from `*_add_fuzz_target`, dictionaries under `dictionaries/`, as Jettison lays them out);
   heavy.sh needed nothing. scripts/lib/gate.sh holds gate_key, the doc checks and the gate-passed record;
@@ -776,7 +818,11 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
   switch, its serve.sh and its fuzz layout are the pin batch's.
 
 **D12. Render internals [medium]** (j6, j7)
-**Fixed 2026-12-10.** The device's required features are DeviceChoice.cpp's kRequiredFeatures; extensions are enumerated by DeviceExtensions, and deviceFault is a capability. The DRM query stays per candidate, since capabilities are read only from a 1.4 device. TanHalfFov serves the double-precision sites; the projection and the environment's pixel angle keep their float tangent, so no frame moves. The stencil formats are StencilChoices' one list since W5.
+**Fixed 2026-12-10.** The device's required features are DeviceChoice.cpp's kRequiredFeatures; extensions are
+ enumerated by DeviceExtensions, and deviceFault is a capability. The DRM query stays per candidate, since
+ capabilities are read only from a 1.4 device. TanHalfFov serves the double-precision sites; the projection
+ and the environment's pixel angle keep their float tangent, so no frame moves. The stencil formats are
+ StencilChoices' one list since W5.
 - Where:
   - The required device features are checked in one list and enabled in another (DeviceContext.cpp:539 and
     :663); device extensions are enumerated 4 times.
@@ -794,10 +840,14 @@ GltfBuilder serve Cook.cpp, MetaHuman and test_meshes; cooked bytes and the gene
 
 **D13. Shaders [medium, low]** (j7)
 **Fixed 2026-12-10**, noise and hashing kept apart as below. π, luminance and the post push block are
-constants.glsl, colour.glsl and post_pass.glsl; the bitangent is normal_map.glsl's Bitangent and a tangent-space
-vector its FromTangentSpace; the rings along a ray are RingAlong; a light's arrival ArrivalOf; view reconstruction
-view.glsl's ViewPointAtDepth and ViewDepthOfReversed, and the view ray frame.glsl's ViewDirection; d'Eon's table
-SkinGaussians; the masked coverage MaterialMaskedCoverage. The anisotropy's tangent-plane direction keeps its two
+constants.glsl, colour.glsl and post_pass.glsl; the bitangent is normal_map.glsl's Bitangent and a
+tangent-space
+vector its FromTangentSpace; the rings along a ray are RingAlong; a light's arrival ArrivalOf; view
+reconstruction
+view.glsl's ViewPointAtDepth and ViewDepthOfReversed, and the view ray frame.glsl's ViewDirection; d'Eon's
+table
+SkinGaussians; the masked coverage MaterialMaskedCoverage. The anisotropy's tangent-plane direction keeps its
+two
 terms, a third of zero being a different sum to the driver. Every reference frame is byte-identical.
 - Where:
   - π under 4 names, and 6 literals.
@@ -829,10 +879,12 @@ terms, a third of zero being a different sum to the driver. Every reference fram
   - SnapshotPicker repeats PhysicsWorld's layer and shape set-up.
 - Proposed: `Ai::StopSteering` and `LetGo`, a public `Physics::Capability`, and the local fixes j4 lists.
 - Effort: small.
-- **Fixed 2026-12-10.** Ai::StopSteering and Ai::LetGo stand steering down (Transit::GiveUpDestination keeps its
+- **Fixed 2026-12-10.** Ai::StopSteering and Ai::LetGo stand steering down (Transit::GiveUpDestination keeps
+  its
   "only if it had a destination"); Physics::Capability is public; Passages' quiet is NextArrival<Passage>;
   Transit::kArrivalClearance is one constant; Docks' Steer is get_or_emplace, and its frame checks are
-  Sim::FrameOf, Physics::LocalFrameOf and, where two were the same test, Beside; SnapshotPicker checks a shape's
+  Sim::FrameOf, Physics::LocalFrameOf and, where two were the same test, Beside; SnapshotPicker checks a
+  shape's
   name and reads layers from definitions through the world's own (Detail::CheckNewShape, LayersIn).
 
 **D15. Serialise and sim internals [medium, low]** (j3, j5, j6, j7)
@@ -896,7 +948,8 @@ being built and the other a small table edited in place.
   one private DNA header.
 - Effort: small to medium.
 - **Partly fixed 2026-12-10.** Physics::ComposePhysicalWorld is the shell's, the ground sample's and the fuzz
-  world's composition (Manifest's follows its pin; the belt benchmark registers no ControlledBy, so it keeps its
+  world's composition (Manifest's follows its pin; the belt benchmark registers no ControlledBy, so it keeps
+  its
   own), and the cook processes its sources on a Jobs::WorkerPool. Open: FixedFrame, a shared
   kStandardGravity (the engine's 9.81 is in pinned physics tests), test_meshes' icosphere, the DNA adapter
   (std::string in animation, std::string_view in the cook) and the libktx deleter (render links ktx_read, the
@@ -924,12 +977,14 @@ Jettison:
   **Fixed 2026-12-10.** The ray tests, the float shapes and aliases, the plane, Transformed,
   FrustumFromMatrix, CubicBezier, the float CatmullRom and Noise are gone; what H10 converged on stays.
 - **Y2. Time::Calendar [medium]** (j1). No caller (rg). FloorDivide moves to H6, the constants to H12. m4's
+  **Removed 2026-12-10** (`Calendar` deleted).
   idea of using it in the client is dropped.
 - **Y3. Test-only or dead public API in the base modules [low, medium]** (j1). Config's two unused layers and
   SetBool; SimClock pause and compression; Reflect::Attribute::Editable; UninstallCrashHandler; Paths::cache;
   Profile::IsConnected; RealClock Elapsed and MaxTick; ecs Systems() and afterIfRegistered; vfs ReadRange and
   ReadInMount.
-  **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Config is one map (Load, Set, SetNumber,
+  **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Config is one map (Load, Set,
+   SetNumber,
   Unset, Save); the rest is gone. SimClock::ScaledDelta, the seconds it was
   given, went with Manifest's pin (2026-12-10). afterIfRegistered came back with that pin: Manifest's lanes
   and gates order themselves by it against the docks and the cruise.
@@ -943,14 +998,16 @@ Jettison:
 
   Re-check after H7 and H9, which add real math uses.
   Math's edges, 2026-12-10: input's is gone; dock, physics and ai now call math (H7, H9, H10), so theirs stay.
-  **Fixed 2026-12-10.** Dock's spatial and yaml-cpp and ecs's core and reflect are gone. Serialise's core and vfs
+  **Fixed 2026-12-10.** Dock's spatial and yaml-cpp and ecs's core and reflect are gone. Serialise's core and
+   vfs
   stay: YamlArchive now reads through Vfs and core's Bytes and Text.
 - **Y5. Spatial [medium, low]** (j2). Octree `looseness` and its unreachable wanderer path; QueryBox, Overlaps
   and FrameIndices::Frames; geometry's public constants used only inside it; the SpatialIndex alias.
   **Fixed 2026-12-10.** Looseness, the wanderers, QueryBox, Frames and the alias are gone; Overlaps had gone
   with Y1. Geometry's constants stay public: the ones only geometry reads (kMaxReadVertices, kMaxGroupLevels,
   kMaxThickness, the settings' defaults) are limits and defaults its public contracts name.
-- **Y6. Sim, serialise and net [low]** (j3). **Fixed 2026-12-10.** Stepper's maxStepsPerFrame parameter becomes a named constant.
+- **Y6. Sim, serialise and net [low]** (j3). **Fixed 2026-12-10.** Stepper's maxStepsPerFrame parameter
+  becomes a named constant.
   DefinitionRegistry::Count goes. Migrations::Reaches becomes private.
 - **Y7. Ai and dock [low]** (j4). Four Waypoints accessors (Legs, Obstacles, Boxes, Clearance: rg finds no
   caller); Steering's `m_radii` cache; Docks' unused `time` parameter, threaded through 3 functions.
@@ -978,7 +1035,9 @@ Jettison:
   **Fixed 2026-12-10.** The cook takes the extension and gives nothing from it.
 - **Y11. Shaders [low]** (j7, confirmed). `ShadeSurface` and `Luminance()` have no caller; Luminance moves to
   the constants include.
-  **Fixed 2026-12-10.** Luminance stays in colour.glsl, which post.glsl now includes for the Karis weight: a function in an include the render suite compiles as C++ has external linkage, so constants.glsl, which several of those include, holds constants only.
+  **Fixed 2026-12-10.** Luminance stays in colour.glsl, which post.glsl now includes for the Karis weight: a
+   function in an include the render suite compiles as C++ has external linkage, so constants.glsl, which
+   several of those include, holds constants only.
 - **Y12. App, ui and script [medium]** (j8, confirmed):
   - Game hooks with no override in either repository: SyncProxies, ShuttingDown, DrawPanels, TakeEvent,
     PickOrigin, NameEntity, NameIdentifier.
@@ -987,15 +1046,17 @@ Jettison:
 
   Keep PlaySequence, SetFade and SceneReady if Manifest's L70 is to use them (section 5).
   - **Fixed 2026-12-10.** The seven hooks, fourteen Shell methods, Reasons.h and Reasons.cpp, ChangedAll and
-    UnloadAll are gone, and the shell no longer shows OnRails in snapshots for the reasons. Kept: PlaySequence, SetFade, SceneReady, and
+    UnloadAll are gone, and the shell no longer shows OnRails in snapshots for the reasons. Kept:
+    PlaySequence, SetFade, SceneReady, and
     the engine's reasons.yaml tables (shipped for every game, the user's 2026-11-27), with their check.
 - **Y13. Tools [low]** (j9). Fuzz Scratch::Remove and Directory (confirmed). Rename
   JETTISON_PLANNED_DEPENDENCIES to JETTISON_DEPENDENCY_PROBE.
-  - **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Fuzz's Scratch lost both when it
+  - **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Fuzz's Scratch lost both when it
     became Test::Scratch. Manifest's external/CMakeLists.txt sets the old name, now inert.
 
 Manifest:
 - **Y14. Space leftovers from the retired sample [medium]** (m3, confirmed):
+  **Removed in Manifest 2026-12-10.**
   - the galaxy and star-system file readers and writers, RegisterGalaxyTypes, FindBySystemFile,
     GalaxySystem::system and scene, and CheckPath; Content stops making up paths;
   - the course-based crossing costs (CrossingByCourse, CourseTime, SystemObstacles);
@@ -1059,8 +1120,9 @@ Proposed to remove (no compelling reason):
   Profile.h includes Tracy publicly, and Tracy compiles to nothing without TRACY_ENABLE. Call ZoneScopedN,
   ZoneScoped and FrameMark natively. `_PLOT` is weak: it widens integers and keeps arguments "used"; casts at
   its sites would do the same.
-  **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Jettison calls Tracy's macros;
-  `JETTISON_PROFILE_ZONE` went with Manifest's pin (2026-12-10), its zones ZoneScopedN. `_PLOT` stays: compiled out, a value
+  **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** Jettison calls Tracy's macros;
+  `JETTISON_PROFILE_ZONE` went with Manifest's pin (2026-12-10), its zones ZoneScopedN. `_PLOT` stays:
+  compiled out, a value
   only a plot reads (the shell's `steps`) would otherwise be an unused variable.
 - **W2. `Math::Noise` over FastNoiseLite [high]** (j2). No caller; goes with Y1.
   **Fixed 2026-12-10.** Noise and FastNoiseLite are gone, with its fetch and probe.
@@ -1073,9 +1135,11 @@ Proposed to remove (no compelling reason):
   ParsePackKey): weak; keep one copy. M/source/apps/discord/src/Interactions.cpp:287, :292, :341 already calls
   libsodium natively. j3 withdrew its own proposal of a shared sodium module, and j1's core hex codec would be
   our own code rather than a wrapper, but it duplicates libsodium.
-  **Fixed 2026-12-10.** net and vfs call sodium_init, sodium_bin2hex and sodium_memzero themselves; the one key
+  **Fixed 2026-12-10.** net and vfs call sodium_init, sodium_bin2hex and sodium_memzero themselves; the one
+   key
   text pair is Vfs::PackKeyText and ParsePackKey, which net's keys and tokens (32 bytes each) use too.
 - **W4. Manifest's EntityStore component pass-throughs [medium]** (m1, m2, m3). Add, Put, Get, Remove,
+  **Removed in Manifest 2026-12-10** (with `market` and the effect engines, D-152).
   HasComponent, View and ComponentCount are emplace, try_get and view renamed. World::Identities meets the
   same stable-ID rule with a native registry. Decide with Q1.
 - **W5. DeviceType and StencilFormat restate Vulkan enums [low]** (j6). The stated reason, testing without a
@@ -1094,7 +1158,8 @@ Proposed to remove (no compelling reason):
   - DevTools Rgba and ToImVec4: devtools links imgui PUBLIC anyway (j8).
   - The EnumName wrappers (m4; H13).
   - ClientModel `Whole` is llround, and Http's two-argument `Matches` (m4).
-  **Fixed in Jettison 2026-12-10 (lane C's part): dock Steer, Wire::Open, FrameWorld::Bodies, script Sequence and
+  **Fixed in Jettison 2026-12-10 (lane C's part): dock Steer, Wire::Open, FrameWorld::Bodies, script Sequence
+   and
   FieldIn, DevTools Rgba and ToImVec4.** FieldIn's const form needed a cast, which is now Reflect::AddressOf's
   const overload, used by the binary archive too. Script ObjectOf stays: EnTT's meta_any gives its object
   only as const (base().data()), so the mutable form is a const_cast, kept in one place with its reason.
@@ -1107,6 +1172,7 @@ Proposed to remove (no compelling reason):
     parent and override_subsurface_profile, which a base material lacks, go through
     jettison_unreal.optional_property, which catches only Unreal's "Failed to find property".
 - **W8. Manifest's SystemPosition and LocalPosition wrap glm::dvec3, and every user unwraps them at once
+  **Removed in Manifest 2026-12-10** (positions are `glm::dvec3`).
   [low]** (m3). Goes with Y14.
 
 Weak (developer's call):
@@ -1114,7 +1180,8 @@ Weak (developer's call):
   generational handle are compelling. Modifiers, EventArgument and the input forwarders exist only to hide
   RmlUi. Either expose RmlUi to the shell and ClientGame, or record in decisions.md why RmlUi stays private
   (decisions.md:906 already makes it private to ui).
-  - **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** The user's call: exposed. RmlUi::Core is
+  - **Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10.** The user's call: exposed. RmlUi::Core
+    is
     public through ui, UiSystem::Context gives its context, and Modifiers and the six input forwarders are
     gone; the shell feeds RmlUi itself (App::FeedRml, its key table on GLFW's names). decisions.md:906 is
     corrected and the decision recorded. EventArgument, AsInteger and AsText went with Manifest's pin
