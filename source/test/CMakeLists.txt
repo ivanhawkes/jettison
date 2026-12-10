@@ -141,7 +141,6 @@ if(JETTISON_PLANNED_DEPENDENCIES)
 		spdlog::spdlog
 		Tracy::TracyClient
 		GPUOpen::VulkanMemoryAllocator
-		FastNoiseLite
 		mikktspace
 		meshoptimizer
 		Jolt

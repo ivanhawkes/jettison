@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 
+#include <jettison/math/Intersect.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/Mesh.h>
 #include <jettison/render/Shadows.h>
@@ -19,15 +20,9 @@ namespace Jettison::Render
 // render space, metres from the camera, in double precision: a planet's centre is ten thousand
 // kilometres off, and its horizon is tested against a platform a hundred metres away.
 
-struct BoundingSphere
-{
-	glm::dvec3 center{0.0};
-	double radius{0.0};
-};
-
 // A model's bounds through a transform into render space: the centre transformed, the radius scaled
 // by the transform's largest axis, so a sphere stretched to a vehicle's length still holds it.
-BoundingSphere TransformBounds(const ModelBounds &bounds, const glm::dmat4 &renderTransform);
+Math::DSphere TransformBounds(const ModelBounds &bounds, const glm::dmat4 &renderTransform);
 
 // The transform's largest, middle and smallest scale along its own axes.
 double MaxScale(const glm::dmat4 &transform);
@@ -36,40 +31,30 @@ double MiddleScale(const glm::dmat4 &transform);
 
 double MinScale(const glm::dmat4 &transform);
 
-// The view's planes in render space, each a unit normal pointing in and a distance (a point p is
-// inside when dot(normal, p) + w >= 0): the near plane and the four sides. There is no far plane;
-// the projection's is at infinity (ReversedInfinitePerspective).
-struct Frustum
-{
-	std::array<glm::dvec4, 5> planes{};
-};
+// The view's planes in render space: the near plane and the four sides. There is no far plane; the
+// projection's is at infinity (ReversedInfinitePerspective).
+using Frustum = Math::BasicFrustum<double, 5>;
 
 Frustum ViewFrustum(const CameraView &camera, double aspect);
-
-// False only when the sphere is wholly outside one of the planes. A sphere outside the frustum near
-// one of its edges, but inside every plane, is kept: the test is conservative, never wrong the other
-// way.
-bool Intersects(const Frustum &frustum, const BoundingSphere &sphere);
-
 // A planet as something that hides what is behind it: a sphere wholly inside the surface it draws,
 // so whatever it hides is hidden by the mesh too.
 struct HorizonOccluder
 {
-	BoundingSphere sphere;
+	Math::DSphere sphere;
 };
 
 // Whether the occluder hides the whole sphere from the camera, at the origin. It does when the sphere
 // is inside the cone the occluder's silhouette makes and beyond the plane of its horizon: the visible
 // cap of the occluder lies wholly in front of that plane, so every line of sight in the cone meets the
 // occluder before it reaches the plane. A camera inside the occluder is hidden from nothing.
-bool Occludes(const HorizonOccluder &occluder, const BoundingSphere &sphere);
+bool Occludes(const HorizonOccluder &occluder, const Math::DSphere &sphere);
 
 // Whether a caster can draw into a cascade's map: its sphere reaches into the prism the map's square
 // makes from its far side towards the sun, without end, since the shadow pass clamps the depth of a
 // caster further sunwards than the map to the map's sun side, and it still shadows the map. The test
 // is exact for the sphere: a planet beside the platform is left out unless some of it is sunwards of
 // the map's far side over the square itself.
-bool CastsInto(const ShadowCascade &cascade, const BoundingSphere &sphere);
+bool CastsInto(const ShadowCascade &cascade, const Math::DSphere &sphere);
 
 // What a level of detail is chosen against: how many pixels an error at one metre's distance covers,
 // at the centre of the view (the viewport's height over twice the tangent of half the vertical field
@@ -85,7 +70,7 @@ LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, d
 
 // The pixels an error of `error` metres covers on the sphere's nearest point to the camera, or at
 // the near plane for a camera inside it.
-double ProjectedError(double error, const BoundingSphere &sphere, const LodSelection &selection);
+double ProjectedError(double error, const Math::DSphere &sphere, const LodSelection &selection);
 
 // What a draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures"): the most
 // pixels a unit of its model covers anywhere in its bounds as the view draws it (TexelPixelsOf), 0
@@ -113,7 +98,7 @@ TexelView MakeTexelView(const CameraView &camera, double width, double height);
 // At the bounds' nearest depth, not nearer than the near plane, by the transform's largest scale, so a
 // unit along the axis it stretches most is counted at its most; 0 outside the view.
 double TexelPixelsOf(
-    const TexelView &view, const BoundingSphere &bounds, const glm::dmat4 &renderTransform);
+    const TexelView &view, const Math::DSphere &bounds, const glm::dmat4 &renderTransform);
 
 // The pixels a unit of a model covers in a cascade's map, by the transform's largest scale. A cascade
 // is orthographic, so it is the same at any distance along the sun's direction, and a caster far
@@ -126,7 +111,7 @@ double CascadeTexelPixels(const ShadowCascade &cascade, const glm::dmat4 &render
 // pixel in two of its three directions draws nothing a viewer could tell from its absence, and on a
 // software rasteriser each of its triangles still shades a whole block of pixels.
 bool TooSmallToSee(
-    double breadth, const BoundingSphere &sphere, const LodSelection &selection, double pixels);
+    double breadth, const Math::DSphere &sphere, const LodSelection &selection, double pixels);
 
 // The pixels a level of detail's error may cover where it is drawn, unless the renderer is told
 // otherwise (IRenderer::SetLodThreshold).
@@ -144,6 +129,6 @@ inline constexpr double kLodHysteresis = 1.25;
 // changes level once as it passes, not back and forth. A previous level the model does not have is
 // none.
 std::uint32_t SelectLod(
-    std::span<const ModelLod> lods, double scale, const BoundingSphere &sphere,
+    std::span<const ModelLod> lods, double scale, const Math::DSphere &sphere,
     const LodSelection &selection, std::optional<std::uint32_t> previous = std::nullopt);
 } // namespace Jettison::Render

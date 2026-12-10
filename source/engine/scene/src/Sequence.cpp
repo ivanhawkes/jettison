@@ -11,6 +11,7 @@
 
 #include <jettison/animation/ControlFile.h>
 #include <jettison/core/Bytes.h>
+#include <jettison/math/Spline.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
@@ -154,32 +155,6 @@ std::size_t RoleIndex(Sequence &sequence, const std::string &role)
 }
 
 
-// A point of the rail's span from point `span` to the next, a share u of the way by the spline's
-// parameter: centripetal Catmull-Rom (Barry and Goldman's pyramid, the knots spaced by the square
-// root of the distance between points), the ends' missing neighbours reflected through them so the
-// rail starts and ends heading at the next point.
-glm::dvec3 SplinePoint(const std::vector<glm::dvec3> &rail, std::size_t span, double u)
-{
-	const glm::dvec3 &p1 = rail[span];
-	const glm::dvec3 &p2 = rail[span + 1];
-	const glm::dvec3 p0 = span > 0 ? rail[span - 1] : 2.0 * p1 - p2;
-	const glm::dvec3 p3 = span + 2 < rail.size() ? rail[span + 2] : 2.0 * p2 - p1;
-	const auto knot = [](const glm::dvec3 &a, const glm::dvec3 &b)
-	{ return std::sqrt(glm::length(b - a)); };
-	const double t0 = 0.0;
-	const double t1 = t0 + knot(p0, p1);
-	const double t2 = t1 + knot(p1, p2);
-	const double t3 = t2 + knot(p2, p3);
-	const double t = t1 + (t2 - t1) * u;
-	const auto lerp = [t](const glm::dvec3 &a, const glm::dvec3 &b, double ta, double tb)
-	{ return a * ((tb - t) / (tb - ta)) + b * ((t - ta) / (tb - ta)); };
-	const glm::dvec3 a1 = lerp(p0, p1, t0, t1);
-	const glm::dvec3 a2 = lerp(p1, p2, t1, t2);
-	const glm::dvec3 a3 = lerp(p2, p3, t2, t3);
-	return lerp(lerp(a1, a2, t0, t2), lerp(a2, a3, t1, t3), t1, t2);
-}
-
-
 SequenceShot ToShot(
     Sequence &sequence, const ShotRecord &record, std::size_t index, std::string_view file)
 {
@@ -260,7 +235,7 @@ SequenceShot ToShot(
 		glm::dvec3 last = shot.rail[span];
 		for (std::size_t sample = 1; sample <= kRailSamples; ++sample)
 		{
-			const glm::dvec3 point = SplinePoint(
+			const glm::dvec3 point = Math::CatmullRomSpan(
 			    shot.rail, span, static_cast<double>(sample) / static_cast<double>(kRailSamples));
 			shot.lengths.push_back(shot.lengths.back() + glm::length(point - last));
 			last = point;
@@ -498,7 +473,7 @@ glm::dvec3 RailPoint(const SequenceShot &shot, double share)
 	const double parameter =
 	    (static_cast<double>(sample - 1) + between) / static_cast<double>(kRailSamples);
 	const std::size_t span = std::min(static_cast<std::size_t>(parameter), shot.rail.size() - 2);
-	return SplinePoint(shot.rail, span, parameter - static_cast<double>(span));
+	return Math::CatmullRomSpan(shot.rail, span, parameter - static_cast<double>(span));
 }
 
 

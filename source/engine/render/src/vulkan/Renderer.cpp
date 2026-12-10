@@ -1731,7 +1731,7 @@ void Renderer::UpdateEnvironment(
 	{
 		if (draw.occluderRadius <= 0.0)
 			continue;
-		const double distance = glm::length(draw.bounds.center);
+		const double distance = glm::length(draw.bounds.centre);
 		if (draw.occluderRadius < 0.003 * distance)
 			continue;
 		const glm::vec3 centre{draw.renderTransform[3]};
@@ -2232,7 +2232,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		const auto error = double{std::max(
 		    draw.model->m_lods[m_drawLods[drawIndex]].error,
 		    from != kNoLevel ? draw.model->m_lods[from].error : 0.0f)};
-		m_occluders.push_back({{draw.bounds.center, draw.occluderRadius * (1.0 - error - 1e-6)}});
+		m_occluders.push_back({{draw.bounds.centre, draw.occluderRadius * (1.0 - error - 1e-6)}});
 	}
 }
 
@@ -2257,8 +2257,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	for (auto &batches : m_shadowBatches)
 		batches.clear();
 
-	const auto nearest = [](const BoundingSphere &bounds)
-	{ return std::max(glm::length(bounds.center) - bounds.radius, 0.0); };
+	const auto nearest = [](const Math::DSphere &bounds)
+	{ return std::max(glm::length(bounds.centre) - bounds.radius, 0.0); };
 	const auto triangles = [this](const std::vector<DrawBatch> &batches)
 	{
 		std::uint64_t total = 0;
@@ -2494,7 +2494,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				m_sortedScratch.push_back(
 				    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent)},
 				     static_cast<std::uint32_t>(drawIndex),
-				     glm::length(draw.bounds.center),
+				     glm::length(draw.bounds.centre),
 				     false,
 				     !deformed && passes.transparent == 1});
 			if (passes.opaque == 0)
@@ -2589,13 +2589,13 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// The emitters in view, among the transparent draws, by their reach's centre: the emitter's place.
 	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
 	{
-		const BoundingSphere &reach = m_emitterDraws[emitter].bounds;
+		const Math::DSphere &reach = m_emitterDraws[emitter].bounds;
 		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
 		                                              m_occluders, [&](const HorizonOccluder &occluder)
 		                                              { return Occludes(occluder, reach); }))
 			continue;
 		m_sortedScratch.push_back(
-		    {{}, static_cast<std::uint32_t>(emitter), glm::length(reach.center), true, false});
+		    {{}, static_cast<std::uint32_t>(emitter), glm::length(reach.centre), true, false});
 	}
 	BuildBackToFront(m_sortedScratch, m_transparentBatches, m_instanceDraws);
 	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_transparentBatches.size());
@@ -2728,7 +2728,7 @@ void Renderer::WriteLights(
 		const glm::dvec3 relative = position - camera.position;
 		if (glm::length(relative) - double{light.range} > double{m_frameClusterView.range})
 			continue;
-		const BoundingSphere reach{relative, double{light.range}};
+		const Math::DSphere reach{relative, double{light.range}};
 		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
 		                                              m_occluders, [&](const HorizonOccluder &occluder)
 		                                              { return Occludes(occluder, reach); }))

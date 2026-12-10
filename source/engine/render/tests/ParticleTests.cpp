@@ -286,7 +286,7 @@ TEST_CASE("Particles: an emitter is placed in its particles' frame, and moves th
 	// Sent along the world's +X, the emitter's -Z: in the frame, turned a quarter about Y, that is +Z.
 	CHECK(gpu.axis.z == Approx(1.0).epsilon(1e-6));
 	CHECK(gpu.inherited.y == Approx(0.0));
-	CHECK(draws[0].bounds.center.z == Approx(-50.0));
+	CHECK(draws[0].bounds.centre.z == Approx(-50.0));
 
 	// Moved 2 m up through its frame in a tenth of a second: born at 20 m/s, spread from where it was.
 	input.world[3].y += 2.0;

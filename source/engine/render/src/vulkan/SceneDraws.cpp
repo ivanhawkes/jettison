@@ -440,7 +440,7 @@ std::uint32_t PlanDeforms(
 	if (total > most)
 	{
 		const auto distance = [&](std::size_t drawIndex)
-		{ return glm::length(draws[drawIndex].bounds.center); };
+		{ return glm::length(draws[drawIndex].bounds.centre); };
 		std::ranges::sort(
 		    deforming, [&](std::size_t left, std::size_t right)
 		    { return std::pair{distance(left), left} > std::pair{distance(right), right}; });

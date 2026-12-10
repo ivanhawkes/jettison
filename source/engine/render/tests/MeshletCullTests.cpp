@@ -850,7 +850,7 @@ TEST_CASE("Meshlet culling: a meshlet outside one of the view's planes is left o
 	for (const std::uint32_t meshlet : cut)
 	{
 		const glm::vec4 sphere = rock.tables.meshlets[meshlet].sphere;
-		const BoundingSphere bounds{
+		const Math::DSphere bounds{
 		    glm::dvec3{transform * glm::dvec4{glm::dvec3{sphere}, 1.0}}, double{sphere.w}};
 		CHECK(std::ranges::binary_search(visible, meshlet) == Intersects(frustum, bounds));
 	}

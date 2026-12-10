@@ -29,9 +29,9 @@ constexpr double kAspect = 16.0 / 9.0;
 
 
 // Points spread evenly over a sphere's surface (a Fibonacci lattice), and its centre.
-std::vector<glm::dvec3> SurfacePoints(const BoundingSphere &sphere, int count = 400)
+std::vector<glm::dvec3> SurfacePoints(const Jettison::Math::DSphere &sphere, int count = 400)
 {
-	std::vector<glm::dvec3> points{sphere.center};
+	std::vector<glm::dvec3> points{sphere.centre};
 	const double golden = std::numbers::pi * (3.0 - std::sqrt(5.0));
 	for (int index = 0; index < count; ++index)
 	{
@@ -39,7 +39,7 @@ std::vector<glm::dvec3> SurfacePoints(const BoundingSphere &sphere, int count = 
 		const double across = std::sqrt(1.0 - y * y);
 		const double angle = golden * index;
 		points.push_back(
-		    sphere.center +
+		    sphere.centre +
 		    sphere.radius * glm::dvec3{std::cos(angle) * across, y, std::sin(angle) * across});
 	}
 	return points;
@@ -47,11 +47,11 @@ std::vector<glm::dvec3> SurfacePoints(const BoundingSphere &sphere, int count = 
 
 
 // And through its volume, on concentric shells.
-std::vector<glm::dvec3> VolumePoints(const BoundingSphere &sphere)
+std::vector<glm::dvec3> VolumePoints(const Jettison::Math::DSphere &sphere)
 {
 	std::vector<glm::dvec3> points;
 	for (const double shell : {0.25, 0.5, 0.75, 1.0})
-		for (const glm::dvec3 &point : SurfacePoints({sphere.center, sphere.radius * shell}, 200))
+		for (const glm::dvec3 &point : SurfacePoints({sphere.centre, sphere.radius * shell}, 200))
 			points.push_back(point);
 	return points;
 }
@@ -81,12 +81,12 @@ bool InsideClipVolume(const CameraView &camera, const glm::dvec3 &point)
 
 
 // Whether the line of sight from the camera to a point meets the sphere before the point does.
-bool HiddenBy(const BoundingSphere &occluder, const glm::dvec3 &point)
+bool HiddenBy(const Jettison::Math::DSphere &occluder, const glm::dvec3 &point)
 {
 	const double length = glm::length(point);
 	const glm::dvec3 direction = point / length;
-	const double along = glm::dot(occluder.center, direction);
-	const double missSquared = glm::dot(occluder.center, occluder.center) - along * along;
+	const double along = glm::dot(occluder.centre, direction);
+	const double missSquared = glm::dot(occluder.centre, occluder.centre) - along * along;
 	const double radiusSquared = occluder.radius * occluder.radius;
 	if (missSquared > radiusSquared)
 		return false;
@@ -105,7 +105,7 @@ TEST_CASE("Culling: a sphere the frustum leaves out has no point inside the view
 	{
 		const CameraView camera = RandomCamera(random);
 		const Frustum frustum = ViewFrustum(camera, kAspect);
-		const BoundingSphere sphere{
+		const Jettison::Math::DSphere sphere{
 		    glm::dvec3{
 		        random.Range(-60.0f, 60.0f), random.Range(-60.0f, 60.0f), random.Range(-60.0f, 60.0f)},
 		    double{random.Range(0.1f, 15.0f)}};
@@ -135,7 +135,7 @@ TEST_CASE("Culling: a sphere whose centre is in view is kept, whatever its size"
 	{
 		const CameraView camera = RandomCamera(random);
 		const glm::dvec3 forward = camera.orientation * glm::dvec3{0.0, 0.0, -1.0};
-		const BoundingSphere sphere{
+		const Jettison::Math::DSphere sphere{
 		    forward * double{random.Range(1.0f, 1.0e7f)}, double{random.Range(0.0f, 1.0f)}};
 		CHECK(Intersects(ViewFrustum(camera, kAspect), sphere));
 	}
@@ -161,8 +161,8 @@ TEST_CASE("Culling: what a planet's horizon hides is behind the planet along eve
 		const HorizonOccluder planet{{axis * (radius + double{random.Range(1.0e3f, 2.0e6f)}), radius}};
 		const glm::dvec3 offset{
 		    random.Range(-1.0f, 1.0f), random.Range(-1.0f, 1.0f), random.Range(-1.0f, 1.0f)};
-		const BoundingSphere sphere{
-		    planet.sphere.center * double{random.Range(0.5f, 2.5f)} + offset * 8.0e6,
+		const Jettison::Math::DSphere sphere{
+		    planet.sphere.centre * double{random.Range(0.5f, 2.5f)} + offset * 8.0e6,
 		    double{random.Range(1.0f, 2.0e6f)}};
 		if (!Occludes(planet, sphere))
 			continue;
@@ -183,8 +183,8 @@ TEST_CASE("Culling: a station over the planet is hidden from the far side, and n
 
 	// The camera 400 km up; a station as high on the far side of the planet, and one beside the camera.
 	const HorizonOccluder planet{{{0.0, -(radius + 4.0e5), 0.0}, radius}};
-	const BoundingSphere farSide{{0.0, -2.0 * (radius + 4.0e5), 0.0}, 100.0};
-	const BoundingSphere beside{{200.0, 0.0, 0.0}, 100.0};
+	const Jettison::Math::DSphere farSide{{0.0, -2.0 * (radius + 4.0e5), 0.0}, 100.0};
+	const Jettison::Math::DSphere beside{{200.0, 0.0, 0.0}, 100.0};
 
 	// How far the horizon is from the camera.
 	const double horizon = std::sqrt((radius + 4.0e5) * (radius + 4.0e5) - radius * radius);
@@ -192,7 +192,7 @@ TEST_CASE("Culling: a station over the planet is hidden from the far side, and n
 	CHECK_FALSE(Occludes(planet, beside));
 
 	// The planet's own bounds are never hidden by itself, and a camera inside it hides nothing.
-	CHECK_FALSE(Occludes(planet, {planet.sphere.center, radius * 1.001}));
+	CHECK_FALSE(Occludes(planet, {planet.sphere.centre, radius * 1.001}));
 	CHECK_FALSE(Occludes({{{0.0, 0.0, 0.0}, 10.0}}, farSide));
 
 	// A sphere straddling the horizon's plane is not wholly behind it.
@@ -220,7 +220,7 @@ TEST_CASE("Culling: a caster a cascade leaves out has no point in the prism its 
 		for (int trial = 0; trial < 1500; ++trial)
 		{
 			const double reach = 4.0 * cascade.radius;
-			const BoundingSphere sphere{
+			const Jettison::Math::DSphere sphere{
 			    glm::dvec3{
 			        random.Range(-1.0f, 1.0f), random.Range(-1.0f, 1.0f), random.Range(-1.0f, 1.0f)} *
 			        reach,
@@ -279,7 +279,7 @@ TEST_CASE("Culling: a level of detail is the coarsest whose projected error is u
 	const double scale = 10.0;
 	for (const double distance : {1.0, 10.0, 50.0, 100.0, 500.0, 5000.0})
 	{
-		const BoundingSphere sphere{{0.0, 0.0, -(distance + 10.0)}, 10.0};
+		const Jettison::Math::DSphere sphere{{0.0, 0.0, -(distance + 10.0)}, 10.0};
 		const std::uint32_t chosen = SelectLod(lods, scale, sphere, selection);
 		CAPTURE(distance);
 		CHECK(ProjectedError(lods[chosen].error * scale, sphere, selection) <= 1.0 + 1e-9);
@@ -304,7 +304,7 @@ TEST_CASE("Culling: a level of detail is kept inside the hysteresis band and cha
 	const std::vector<ModelLod> lods{{0, 1, 0.0f}, {1, 1, 0.001f}, {2, 1, 0.004f}, {3, 1, 0.016f}};
 	const double scale = 10.0;
 	const auto at = [](double distance)
-	{ return BoundingSphere{{0.0, 0.0, -(distance + 10.0)}, 10.0}; };
+	{ return Jettison::Math::DSphere{{0.0, 0.0, -(distance + 10.0)}, 10.0}; };
 
 	// Where level 2's error covers the threshold: further off it is chosen afresh, nearer level 1.
 	const double switchDistance = double{lods[2].error} * scale * selection.pixelsPerRadian;
@@ -337,14 +337,14 @@ TEST_CASE("Culling: bounds through a transform keep every vertex inside")
 	transform = glm::translate(transform, glm::dvec3{1.0e7, -3.0, 4.0});
 	transform = glm::rotate(transform, 0.7, glm::normalize(glm::dvec3{1.0, 2.0, 3.0}));
 	transform = glm::scale(transform, glm::dvec3{30.0, 6.0, 6.0});
-	const BoundingSphere sphere = TransformBounds(bounds, transform);
+	const Jettison::Math::DSphere sphere = TransformBounds(bounds, transform);
 	CHECK(sphere.radius == doctest::Approx(60.0));
 	CHECK(MaxScale(transform) == doctest::Approx(30.0));
 	CHECK(MinScale(transform) == doctest::Approx(6.0));
 	for (const glm::dvec3 &local : SurfacePoints({glm::dvec3{bounds.center}, double{bounds.radius}}))
 	{
 		const glm::dvec3 world{transform * glm::dvec4{local, 1.0}};
-		CHECK(glm::length(world - sphere.center) <= sphere.radius * (1.0 + 1e-9));
+		CHECK(glm::length(world - sphere.centre) <= sphere.radius * (1.0 + 1e-9));
 	}
 
 	// A child turned under a parent scaled unevenly is sheared: its longest axis is sqrt(2.5) long,
@@ -352,11 +352,11 @@ TEST_CASE("Culling: bounds through a transform keep every vertex inside")
 	const glm::dmat4 sheared = glm::scale(glm::dmat4{1.0}, glm::dvec3{2.0, 1.0, 1.0}) *
 	                           glm::rotate(glm::dmat4{1.0}, glm::radians(45.0), glm::dvec3{0, 0, 1});
 	CHECK(MaxScale(sheared) >= 2.0);
-	const BoundingSphere shearedSphere = TransformBounds(bounds, sheared);
+	const Jettison::Math::DSphere shearedSphere = TransformBounds(bounds, sheared);
 	for (const glm::dvec3 &local : SurfacePoints({glm::dvec3{bounds.center}, double{bounds.radius}}))
 	{
 		const glm::dvec3 world{sheared * glm::dvec4{local, 1.0}};
-		CHECK(glm::length(world - shearedSphere.center) <= shearedSphere.radius * (1.0 + 1e-9));
+		CHECK(glm::length(world - shearedSphere.centre) <= shearedSphere.radius * (1.0 + 1e-9));
 	}
 }
 
@@ -370,7 +370,7 @@ TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and b
 
 	// A plane ahead scaled 64 across and 1 through: a unit along it covers 64 times the pixels one
 	// at a scale of 1 does, where its smallest scale took it for the same.
-	const BoundingSphere ahead{{0.0, 0.0, -10.0}, 1.0};
+	const Jettison::Math::DSphere ahead{{0.0, 0.0, -10.0}, 1.0};
 	const glm::dmat4 unit{1.0};
 	const double plain = TexelPixelsOf(view, ahead, unit);
 	CHECK(plain > 0.0);
@@ -385,7 +385,7 @@ TEST_CASE("Culling: a draw's texels are wanted by its most stretched axis, and b
 	const SunShadows shadows = FitSunShadows(
 	    camera, static_cast<float>(1920.0 / 1080.0), glm::dvec3{0.0, 0.0, 1.0}, ShadowSettings{});
 	const ShadowCascade &first = shadows.cascades[0];
-	const BoundingSphere card{{0.0, 0.0, 1.0e4}, 1.0};
+	const Jettison::Math::DSphere card{{0.0, 0.0, 1.0e4}, 1.0};
 	CHECK(TexelPixelsOf(view, card, unit) == 0.0);
 	REQUIRE(CastsInto(first, card));
 	const double cast = CascadeTexelPixels(first, unit);

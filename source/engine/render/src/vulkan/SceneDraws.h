@@ -52,7 +52,7 @@ struct SceneDrawCommand
 
 	// The model's bounds in render space, taken in double precision, and the transform's largest
 	// scale, which its levels' errors are measured in.
-	BoundingSphere bounds;
+	Math::DSphere bounds;
 	double scale{1.0};
 
 	// The model's radius times the transform's middle scale: how wide the draw is at its narrowest

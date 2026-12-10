@@ -1,6 +1,6 @@
-# DETERMINISTIC: Random and Noise are part of the save format, and the double-precision bounds
-# tests are called from simulation code, so their results must not depend on whether the compiler
-# fused a multiply and an add.
+# DETERMINISTIC: Random is part of the save format, and the bounds tests and the vector and integer
+# helpers are called from simulation code (the dock's berths, ai's courses), so their results must
+# not depend on whether the compiler fused a multiply and an add.
 jettison_add_module(math
 	DETERMINISTIC
 	DEPENDS
@@ -14,14 +14,11 @@ jettison_add_module(math
 		include/jettison/math/Integer.h
 		include/jettison/math/Vector.h
 		include/jettison/math/Random.h
-		include/jettison/math/Noise.h
 		include/jettison/math/Tangents.h
 	SOURCES
 		src/Colour.cpp
 		src/Easing.cpp
 		src/Integer.cpp
-		src/Intersect.cpp
-		src/Noise.cpp
 		src/Random.cpp
 		src/Spline.cpp
 		src/Tangents.cpp
@@ -32,12 +29,10 @@ jettison_add_module(math
 		tests/IntegerTests.cpp
 		tests/VectorTests.cpp
 		tests/IntersectTests.cpp
-		tests/NoiseTests.cpp
 		tests/RandomTests.cpp
 		tests/TangentTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 	PRIVATE_LIBRARIES
-		FastNoiseLite
 		mikktspace
 )

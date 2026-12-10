@@ -617,7 +617,7 @@ TEST_CASE("PlanDeforms: past the most, the farthest deform coarser levels, then 
 	{
 		draws[index].model = shape.get();
 		draws[index].pose = &pose;
-		draws[index].bounds.center = {0.0, 0.0, 30.0 - (10.0 * static_cast<double>(index))};
+		draws[index].bounds.centre = {0.0, 0.0, 30.0 - (10.0 * static_cast<double>(index))};
 	}
 	std::vector<DeformRange> ranges;
 	std::vector<glm::mat4> palette;

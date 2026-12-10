@@ -405,6 +405,13 @@ separator after an empty item, where the loops it replaced left it out.
 
 **H10. Math shapes: converge on math's types instead of keeping the copies (paired with deleting the unused
  half, Y1) [high]** (j2, j4, j5, j6)
+- **Fixed 2026-12-10.** Render's BoundingSphere and Ai::Sphere (an alias for now) are Math::DSphere; render's
+  Frustum is Math::BasicFrustum<double, 5>, its test Math::Intersects; dock's turned box and its separating
+  axis test are Math::DObb and Math::Intersects; the octree calls Math::Intersects for boxes, and
+  Spatial::Overlaps is gone; the rail's spline is Math::CatmullRomSpan. Each keeps its caller's arithmetic;
+  the knot floor applies only to rail points closer than 1e-8 m. Left: Ai::Box, whose quaternion a matrix
+  would round differently on ai's pinned courses, and the dock's point-in-box, whose centre-and-size test
+  rounds differently from Spatial::InBox's corners.
 - Where:
   - Sphere, three identical structs:
     - Math::DSphere (J/source/engine/math/include/jettison/math/Bounds.h:21), with no caller
@@ -832,6 +839,8 @@ Jettison:
   FrustumFromMatrix, CubicBezier, and Noise with its FastNoiseLite fetch and probe
   (J/source/engine/math/include/jettison/math/{Intersect,Bounds,Spline,Noise}.h). rg finds no caller outside
   math. Keep the sphere, frustum, box and spline that H10 converges on.
+  **Fixed 2026-12-10.** The ray tests, the float shapes and aliases, the plane, Transformed,
+  FrustumFromMatrix, CubicBezier, the float CatmullRom and Noise are gone; what H10 converged on stays.
 - **Y2. Time::Calendar [medium]** (j1). No caller (rg). FloorDivide moves to H6, the constants to H12. m4's
   idea of using it in the client is dropped.
 - **Y3. Test-only or dead public API in the base modules [low, medium]** (j1). Config's two unused layers and
@@ -947,6 +956,7 @@ Proposed to remove (no compelling reason):
   ZoneScoped and FrameMark natively. `_PLOT` is weak: it widens integers and keeps arguments "used"; casts at
   its sites would do the same.
 - **W2. `Math::Noise` over FastNoiseLite [high]** (j2). No caller; goes with Y1.
+  **Fixed 2026-12-10.** Noise and FastNoiseLite are gone, with its fetch and probe.
 - **W3. libsodium helpers in net and vfs [medium]** (j1, j3):
   - StartSodium twice (sodium_init is already idempotent and thread-safe);
   - Seal::Hex, PackKeyText, and Token.cpp's Hex over Seal::Hex;

@@ -46,7 +46,7 @@ jettison/
     ├── external/               every third-party dependency, pinned, through FetchContent
     ├── engine/
     │   ├── core/               assert, log, config, files, string IDs, handles, hashing
-    │   ├── math/               GLM additions: bounds, intersection, splines, easing, random
+    │   ├── math/               GLM additions: bounds and their tests, integers, vectors, colour, splines, easing, random
     │   │                       numbers, noise, tangents
     │   ├── platform/           OS layer: paths, crash handling, CPU queries, directory watching
     │   ├── profile/            Tracy wrapper (compiled out unless JETTISON_PROFILE is on)

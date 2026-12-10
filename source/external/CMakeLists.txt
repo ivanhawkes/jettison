@@ -345,19 +345,6 @@ block()
 	FetchContent_MakeAvailable(spdlog)
 endblock()
 
-# Noise, behind math's Noise.h. Header-only, so it compiles with math's flags, deterministic ones
-# included. In every tree since phase 2, because math links it.
-FetchContent_Declare(
-  FastNoiseLite
-  GIT_REPOSITORY https://github.com/Auburn/FastNoiseLite.git
-  GIT_TAG v1.1.1
-  GIT_SHALLOW TRUE
-  SOURCE_SUBDIR _fetchcontent_no_cmake
-)
-FetchContent_MakeAvailable(FastNoiseLite)
-add_library(FastNoiseLite INTERFACE)
-target_include_directories(FastNoiseLite SYSTEM INTERFACE "${fastnoiselite_SOURCE_DIR}/Cpp")
-
 # Tangent generation, behind math's Tangents.h: the reference MikkTSpace, which is what glTF
 # specifies. It has no releases and one commit. In every tree since phase 2, because math links it.
 # Unpatched: its patch step only undoes the patch a tree fetched before 2026-11-29 holds.

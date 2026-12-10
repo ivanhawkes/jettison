@@ -69,9 +69,8 @@ How: [coordinate frames and units](coordinates.md).
 | Double-precision positions in frames | In | Metres in a [frame](glossary.md#frame-coordinates), in double precision: dangerous to retrofit |
 | Camera-relative rendering, reversed-Z | In | Float precision is spent near the camera, and an infinite far plane holds a cockpit and a planet in one frame |
 | Vectors, matrices, quaternions | In | GLM, configured on its target, with `dvec3` and `dmat4` for simulation positions |
-| Bounds and intersection | In | AABBs, OBBs, spheres, rays and planes, for culling, picking and queries |
-| Splines and easing | In | Camera rails, approach paths and UI transitions |
-| Noise | In | FastNoiseLite on the CPU, deterministic, for procedural generation |
+| Bounds and intersection | In | AABBs, OBBs, spheres, rays and frustums in double, with the tests their callers use: culling, the dock's berths, the octree's queries |
+| Splines and easing | In | Camera rails and transitions |
 | Random numbers | In | The engine's seeded PCG32 and its own distributions, because the standard ones differ between libraries |
 | Tangents | In | MikkTSpace, which glTF specifies, when a model omits them |
 | Orbital mechanics | Manifest | Kepler orbits and transfer timing are Manifest's, on the engine's rails |

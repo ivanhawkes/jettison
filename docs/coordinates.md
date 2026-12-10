@@ -131,9 +131,10 @@ With the far plane at infinity, the renderer's culling frustum (`Render::ViewFru
 
 ### Precision in the maths library
 
-Each bounding shape in `source/engine/math/include/jettison/math/Bounds.h` comes in two
-precisions: the float ones (`Aabb`, `Sphere`, `Ray`, ...) for culling and picking in render space,
-the double ones (`DAabb`, `DSphere`, `DRay`, ...) for the simulation's frames.
+The bounding shapes in `source/engine/math/include/jettison/math/Bounds.h` (`DAabb`, `DSphere`,
+`DRay`, `DObb`, `BasicFrustum`) are in double, for the simulation's frames and for render space
+alike: render's culling tests a planet ten thousand kilometres off against a platform beside the
+camera.
 `Render::ScreenRay` returns a `Math::DRay` from the camera, in the frame, which is what a pick
 casts.
 

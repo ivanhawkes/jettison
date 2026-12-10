@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <jettison/ai/Pathfinding.h>
+#include <jettison/math/Bounds.h>
 
 namespace Jettison::Ai
 {
@@ -15,11 +16,7 @@ namespace Jettison::Ai
 // deterministic, so the same obstacles give the same course every run.
 
 // Something a course goes round, where it is: a hill, a building, a planet.
-struct Sphere
-{
-	glm::dvec3 centre{0.0};
-	double radius{0.0};
-};
+using Sphere = Math::DSphere;
 
 // Something a course goes round that is not round: a deck or a pier of a platform, turned as it is:
 // its centre, half its size along each of its axes, and how its axes are turned.

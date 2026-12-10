@@ -43,7 +43,7 @@ struct EmitterInput
 struct EmitterDraw
 {
 	GpuEmitter gpu;
-	BoundingSphere bounds;
+	Math::DSphere bounds;
 };
 
 class ParticlePool

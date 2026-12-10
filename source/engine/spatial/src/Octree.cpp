@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <jettison/core/Assert.h>
+#include <jettison/math/Intersect.h>
 
 namespace Jettison::Spatial
 {
@@ -355,7 +356,7 @@ void Octree::QueryBox(const Math::DAabb &box, std::vector<entt::entity> &out) co
 		for (std::uint32_t octant = 0; octant < 8; ++octant)
 		{
 			const Node &child = m_nodes[node.firstChild + octant];
-			if (child.subtreeCount > 0 && Overlaps(child.loose, box))
+			if (child.subtreeCount > 0 && Math::Intersects(child.loose, box))
 				stack.Push(node.firstChild + octant);
 		}
 	}

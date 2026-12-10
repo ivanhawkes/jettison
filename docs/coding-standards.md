@@ -292,7 +292,7 @@ state hash.
 
 These modules are deterministic: `sim`, `spatial`, `physics`, `ai`, `transit`, `dock`, `time`,
 `math` and `script`. `time` holds `SimClock`, which the simulation reads its time from. `math` is
-in because the simulation calls it, and its `Random` and `Noise` output is part of the save format.
+in because the simulation calls it, and its `Random` output is part of the save format.
 `script` is in because a script answers a decision inside the step
 ([scripts](scripts.md)).
 

@@ -13,7 +13,7 @@ constexpr double kShearTolerance = 1.0e-5;
 } // namespace
 
 
-BoundingSphere TransformBounds(const ModelBounds &bounds, const glm::dmat4 &renderTransform)
+Math::DSphere TransformBounds(const ModelBounds &bounds, const glm::dmat4 &renderTransform)
 {
 	const glm::dvec3 center{renderTransform * glm::dvec4{glm::dvec3{bounds.center}, 1.0}};
 	return {center, double{bounds.radius} * MaxScale(renderTransform)};
@@ -80,38 +80,29 @@ Frustum ViewFrustum(const CameraView &camera, double aspect)
 }
 
 
-bool Intersects(const Frustum &frustum, const BoundingSphere &sphere)
+bool Occludes(const HorizonOccluder &occluder, const Math::DSphere &sphere)
 {
-	for (const glm::dvec4 &plane : frustum.planes)
-		if (glm::dot(glm::dvec3{plane}, sphere.center) + plane.w < -sphere.radius)
-			return false;
-	return true;
-}
-
-
-bool Occludes(const HorizonOccluder &occluder, const BoundingSphere &sphere)
-{
-	const double distance = glm::length(occluder.sphere.center);
+	const double distance = glm::length(occluder.sphere.centre);
 	const double radius = occluder.sphere.radius;
 	if (distance <= radius || radius <= 0.0)
 		return false;
-	const glm::dvec3 axis = occluder.sphere.center / distance;
+	const glm::dvec3 axis = occluder.sphere.centre / distance;
 
 	// The horizon is the circle the lines of sight graze; its plane is this far along the axis.
 	const double horizon = (distance * distance - radius * radius) / distance;
-	const double along = glm::dot(sphere.center, axis);
+	const double along = glm::dot(sphere.centre, axis);
 	if (along - sphere.radius < horizon)
 		return false;
 
 	// Inside the cone: the sphere's angle off the axis, and its own angular radius, within the cone's.
-	const double offAxis = std::atan2(glm::length(glm::cross(sphere.center, axis)), along);
-	const double extent = std::asin(std::min(sphere.radius / glm::length(sphere.center), 1.0));
+	const double offAxis = std::atan2(glm::length(glm::cross(sphere.centre, axis)), along);
+	const double extent = std::asin(std::min(sphere.radius / glm::length(sphere.centre), 1.0));
 	const double cone = std::asin(radius / distance);
 	return offAxis + extent <= cone;
 }
 
 
-bool CastsInto(const ShadowCascade &cascade, const BoundingSphere &sphere)
+bool CastsInto(const ShadowCascade &cascade, const Math::DSphere &sphere)
 {
 	// The map's x and y run from -1 to 1 and its depth from 1 on the sun's side to 0 on the far side
 	// (Shadows.h); each row of the matrix is one of them, its length the units a metre is. What can
@@ -126,7 +117,7 @@ bool CastsInto(const ShadowCascade &cascade, const BoundingSphere &sphere)
 	for (int axis = 0; axis < 2; ++axis)
 	{
 		const double perMetre = glm::length(row(axis));
-		const double value = glm::dot(row(axis), sphere.center) + matrix[3][axis];
+		const double value = glm::dot(row(axis), sphere.centre) + matrix[3][axis];
 		const double outside = std::max(std::abs(value) - 1.0, 0.0) / perMetre;
 		outsideSquared += outside * outside;
 	}
@@ -136,7 +127,7 @@ bool CastsInto(const ShadowCascade &cascade, const BoundingSphere &sphere)
 
 	// Over the square, the sphere reaches furthest sunwards where it is nearest the square, by the
 	// half chord there; it shadows the map unless even that is beyond the far side.
-	const double depth = glm::dot(row(2), sphere.center) + matrix[3][2];
+	const double depth = glm::dot(row(2), sphere.centre) + matrix[3][2];
 	const double reach = std::sqrt(radiusSquared - outsideSquared) * glm::length(row(2));
 	return depth + reach >= 0.0;
 }
@@ -150,22 +141,22 @@ LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, d
 }
 
 
-double ProjectedError(double error, const BoundingSphere &sphere, const LodSelection &selection)
+double ProjectedError(double error, const Math::DSphere &sphere, const LodSelection &selection)
 {
-	const double distance = std::max(glm::length(sphere.center) - sphere.radius, selection.nearPlane);
+	const double distance = std::max(glm::length(sphere.centre) - sphere.radius, selection.nearPlane);
 	return error * selection.pixelsPerRadian / distance;
 }
 
 
 bool TooSmallToSee(
-    double breadth, const BoundingSphere &sphere, const LodSelection &selection, double pixels)
+    double breadth, const Math::DSphere &sphere, const LodSelection &selection, double pixels)
 {
 	return ProjectedError(2.0 * breadth, sphere, selection) < pixels;
 }
 
 
 std::uint32_t SelectLod(
-    std::span<const ModelLod> lods, double scale, const BoundingSphere &sphere,
+    std::span<const ModelLod> lods, double scale, const Math::DSphere &sphere,
     const LodSelection &selection, std::optional<std::uint32_t> previous)
 {
 	const auto projected = [&](std::size_t level)
@@ -202,11 +193,11 @@ TexelView MakeTexelView(const CameraView &camera, double width, double height)
 
 
 double TexelPixelsOf(
-    const TexelView &view, const BoundingSphere &bounds, const glm::dmat4 &renderTransform)
+    const TexelView &view, const Math::DSphere &bounds, const glm::dmat4 &renderTransform)
 {
 	if (!Intersects(view.frustum, bounds))
 		return 0.0;
-	const double depth = -(view.rotation * bounds.center).z - bounds.radius;
+	const double depth = -(view.rotation * bounds.centre).z - bounds.radius;
 	return view.pixelsAtMetre * MaxScale(renderTransform) / std::max(depth, view.nearPlane);
 }
 

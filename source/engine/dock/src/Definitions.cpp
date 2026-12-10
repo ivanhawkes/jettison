@@ -12,6 +12,7 @@
 #include <optional>
 
 #include <jettison/math/Bounds.h>
+#include <jettison/math/Intersect.h>
 #include <jettison/math/Vector.h>
 #include <jettison/serialise/Archive.h>
 
@@ -35,21 +36,12 @@ constexpr double kUnitTolerance = 1.0e-3;
 	throw Serialise::FormatError{std::format("{} '{}' {}", what, name, problem)};
 }
 
-// A box turned to its axes, by its centre and half its size along each: a berth's footprint, the
-// column of space above it, or a deck's box, square to the platform's axes.
-struct Oriented
+// A deck's box less the shrink on every side, square to the platform's axes.
+Math::DObb Square(const Box &box, double shrink)
 {
-	glm::dvec3 centre{0.0};
-	std::array<glm::dvec3, 3> axes{glm::dvec3{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
-	glm::dvec3 half{0.0};
-};
-
-
-Oriented Square(const Box &box, double shrink)
-{
-	Oriented oriented;
+	Math::DObb oriented;
 	oriented.centre = box.centre;
-	oriented.half = glm::max(box.size * 0.5 - shrink, glm::dvec3{0.0});
+	oriented.halfExtents = glm::max(box.size * 0.5 - shrink, glm::dvec3{0.0});
 	return oriented;
 }
 
@@ -64,43 +56,15 @@ std::array<glm::dvec3, 3> BerthAxes(const BerthLayout &berth)
 
 // The space from `from` to `to` above the berth along its normal, over its footprint, less the
 // shrink on every side.
-Oriented Above(const BerthLayout &berth, glm::vec2 size, double from, double to, double shrink)
+Math::DObb Above(const BerthLayout &berth, glm::vec2 size, double from, double to, double shrink)
 {
-	Oriented oriented;
-	oriented.axes = BerthAxes(berth);
+	Math::DObb oriented;
+	const std::array<glm::dvec3, 3> axes = BerthAxes(berth);
+	oriented.axes = glm::dmat3{axes[0], axes[1], axes[2]};
 	oriented.centre = berth.position + berth.normal * ((from + to) * 0.5);
-	oriented.half =
+	oriented.halfExtents =
 	    glm::max(glm::dvec3{size.x * 0.5, (to - from) * 0.5, size.y * 0.5} - shrink, glm::dvec3{0.0});
 	return oriented;
-}
-
-
-// Whether two turned boxes overlap: the separating axis test over their faces' normals and the
-// crosses of their edges, fifteen axes.
-bool Overlap(const Oriented &a, const Oriented &b)
-{
-	const glm::dvec3 between = b.centre - a.centre;
-	const auto separates = [&](const glm::dvec3 &axis)
-	{
-		const double length = glm::length(axis);
-		if (length < 1.0e-9)
-			return false;
-		const glm::dvec3 unit = axis / length;
-		double reach = 0.0;
-		for (std::size_t index = 0; index < 3; ++index)
-			reach +=
-			    a.half[static_cast<glm::length_t>(index)] * std::abs(glm::dot(a.axes[index], unit)) +
-			    b.half[static_cast<glm::length_t>(index)] * std::abs(glm::dot(b.axes[index], unit));
-		return std::abs(glm::dot(between, unit)) > reach;
-	};
-	for (std::size_t index = 0; index < 3; ++index)
-		if (separates(a.axes[index]) || separates(b.axes[index]))
-			return false;
-	for (const glm::dvec3 &first : a.axes)
-		for (const glm::dvec3 &second : b.axes)
-			if (separates(glm::cross(first, second)))
-				return false;
-	return true;
 }
 
 
@@ -136,9 +100,9 @@ double Headroom(const PlatformLayout &layout, const BerthLayout &berth, glm::vec
 	const std::vector<Box> boxes = Structure(layout);
 	const auto covered = [&](double to)
 	{
-		const Oriented column = Above(berth, berthSize, kProbe, to, kTouching);
+		const Math::DObb column = Above(berth, berthSize, kProbe, to, kTouching);
 		return std::ranges::any_of(
-		    boxes, [&](const Box &box) { return Overlap(column, Square(box, kTouching)); });
+		    boxes, [&](const Box &box) { return Math::Intersects(column, Square(box, kTouching)); });
 	};
 	double clear = kProbe;
 	double over = kProbe + 2.0 * Radius(layout);
@@ -311,9 +275,9 @@ void CheckLayout(std::string_view name, const PlatformLayout &layout, const Bert
 			        "{} has the platform {:.1f} m over it, where its class needs {:.1f} m", berthName,
 			        headroom, needed));
 
-		const Oriented footprint = Above(berth, size, -kProbe, kProbe, kTouching);
+		const Math::DObb footprint = Above(berth, size, -kProbe, kProbe, kTouching);
 		for (std::size_t other = 0; other < index; ++other)
-			if (Overlap(
+			if (Math::Intersects(
 			        footprint,
 			        Above(
 			            layout.berths[other], classes.at(layout.berths[other].berthClass).berthSize,

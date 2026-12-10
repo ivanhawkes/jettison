@@ -2,34 +2,61 @@
 
 #include <glm/glm.hpp>
 
-#include <optional>
+#include <cmath>
+#include <cstddef>
 
 #include <jettison/math/Bounds.h>
 
 namespace Jettison::Math
 {
-// Intersection tests for culling and picking, defined for float and double (Bounds.h). Touching
-// counts as intersecting. A ray test returns how far along the ray the first hit is, in multiples
-// of the ray's direction, or nothing; a ray that starts inside a solid hits it at 0.
-template <typename T> bool Intersects(const BasicAabb<T> &a, const BasicAabb<T> &b);
-template <typename T> bool Intersects(const BasicSphere<T> &a, const BasicSphere<T> &b);
-template <typename T> std::optional<T> Intersect(const BasicRay<T> &ray, const BasicAabb<T> &box);
-template <typename T> std::optional<T> Intersect(const BasicRay<T> &ray, const BasicObb<T> &box);
-template <typename T> std::optional<T> Intersect(const BasicRay<T> &ray, const BasicSphere<T> &sphere);
+// Overlap tests. Touching counts as overlapping.
+template <typename T> bool Intersects(const BasicAabb<T> &a, const BasicAabb<T> &b)
+{
+	return glm::all(glm::lessThanEqual(a.min, b.max)) && glm::all(glm::lessThanEqual(b.min, a.max));
+}
 
-// A ray parallel to the plane misses it, including one that lies in it.
-template <typename T> std::optional<T> Intersect(const BasicRay<T> &ray, const BasicPlane<T> &plane);
 
-// Conservative: a box near a corner of the frustum, outside it but not wholly behind any one
-// plane, is reported as intersecting. Culling can afford to draw it; it cannot afford a test
-// per box that is exact.
-bool Intersects(const Frustum &frustum, const Aabb &box);
+// False only when the sphere is wholly outside one of the planes. A sphere outside the frustum near
+// one of its edges, but inside every plane, is kept: the test is conservative, never wrong the other
+// way, and a NaN keeps the sphere.
+template <typename T, std::size_t N>
+bool Intersects(const BasicFrustum<T, N> &frustum, const BasicSphere<T> &sphere)
+{
+	for (const glm::vec<4, T> &plane : frustum.planes)
+		if (glm::dot(glm::vec<3, T>{plane}, sphere.centre) + plane.w < -sphere.radius)
+			return false;
+	return true;
+}
 
-bool Intersects(const Frustum &frustum, const Sphere &sphere);
 
-// The frustum of a view-projection matrix with zero-to-one depth (GLM_FORCE_DEPTH_ZERO_TO_ONE),
-// planes normalised. A plane at infinity - the far plane of an infinite projection, reversed-Z
-// included - has no normal to normalise, and comes back as a zero normal with distance 1, which
-// every point is in front of: the tests above need no case for it.
-Frustum FrustumFromMatrix(const glm::mat4 &viewProjection);
+// The separating axis test over the boxes' faces' normals and the crosses of their edges, fifteen
+// axes. Its arithmetic is the dock's, whose berths are simulation state: changing the order of
+// the sums moves its pinned hashes.
+template <typename T> bool Intersects(const BasicObb<T> &a, const BasicObb<T> &b)
+{
+	// Shorter than this, a cross of two edges is of two parallel ones, and separates nothing the
+	// faces' normals do not.
+	constexpr T kParallel = T(1.0e-9);
+	const glm::vec<3, T> between = b.centre - a.centre;
+	const auto separates = [&](const glm::vec<3, T> &axis)
+	{
+		const T length = glm::length(axis);
+		if (length < kParallel)
+			return false;
+		const glm::vec<3, T> unit = axis / length;
+		T reach = T(0);
+		for (glm::length_t index = 0; index < 3; ++index)
+			reach += a.halfExtents[index] * std::abs(glm::dot(a.axes[index], unit)) +
+			         b.halfExtents[index] * std::abs(glm::dot(b.axes[index], unit));
+		return std::abs(glm::dot(between, unit)) > reach;
+	};
+	for (glm::length_t index = 0; index < 3; ++index)
+		if (separates(a.axes[index]) || separates(b.axes[index]))
+			return false;
+	for (glm::length_t first = 0; first < 3; ++first)
+		for (glm::length_t second = 0; second < 3; ++second)
+			if (separates(glm::cross(a.axes[first], b.axes[second])))
+				return false;
+	return true;
+}
 } // namespace Jettison::Math

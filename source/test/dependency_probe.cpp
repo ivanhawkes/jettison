@@ -23,7 +23,6 @@
 #include <vk_mem_alloc.h>
 #include <yaml-cpp/yaml.h>
 
-#include <FastNoiseLite.h>
 #include <Jolt/Jolt.h>
 // Jolt.h has to come first.
 #include <Jolt/Core/Factory.h>
@@ -190,18 +189,6 @@ TEST_CASE("Vulkan Memory Allocator: the renderer's copy of the implementation li
 	CHECK(create != nullptr);
 }
 
-
-TEST_CASE("FastNoiseLite is deterministic for a seed")
-{
-	FastNoiseLite first(1337);
-	FastNoiseLite second(1337);
-	first.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-	second.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-	const float value = first.GetNoise(1.5f, 2.5f);
-	CHECK(value >= -1.0f);
-	CHECK(value <= 1.0f);
-	CHECK(value == second.GetNoise(1.5f, 2.5f));
-}
 
 namespace
 {

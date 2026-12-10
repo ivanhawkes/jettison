@@ -10,7 +10,7 @@ using namespace Jettison::Math;
 
 namespace
 {
-void CheckNear(const glm::vec3 &actual, const glm::vec3 &expected)
+void CheckNear(const glm::dvec3 &actual, const glm::dvec3 &expected)
 {
 	CHECK(actual.x == doctest::Approx(expected.x));
 	CHECK(actual.y == doctest::Approx(expected.y));
@@ -19,61 +19,60 @@ void CheckNear(const glm::vec3 &actual, const glm::vec3 &expected)
 } // namespace
 
 
-TEST_CASE("CubicBezier: starts and ends on its end points, and the Bernstein weights between")
+TEST_CASE("CatmullRomSpan: passes through every point, unevenly spaced ones included")
 {
-	const glm::vec3 p0{0.0f, 0.0f, 0.0f};
-	const glm::vec3 p1{0.0f, 1.0f, 0.0f};
-	const glm::vec3 p2{1.0f, 1.0f, 0.0f};
-	const glm::vec3 p3{1.0f, 0.0f, 0.0f};
-	CheckNear(CubicBezier(p0, p1, p2, p3, 0.0f), p0);
-	CheckNear(CubicBezier(p0, p1, p2, p3, 1.0f), p3);
-
-	// 1/8 p0 + 3/8 p1 + 3/8 p2 + 1/8 p3.
-	CheckNear(CubicBezier(p0, p1, p2, p3, 0.5f), glm::vec3{0.5f, 0.75f, 0.0f});
-	CheckNear(CubicBezier(p0, p1, p2, p3, 2.0f), p3);
-	CheckNear(CubicBezier(p0, p1, p2, p3, -1.0f), p0);
-}
-
-
-TEST_CASE("CatmullRom: passes through every point, unevenly spaced ones included")
-{
-	const std::array<glm::vec3, 5> points{
-	    glm::vec3{0.0f, 0.0f, 0.0f}, glm::vec3{10.0f, 0.0f, 0.0f}, glm::vec3{10.5f, 2.0f, 0.0f},
-	    glm::vec3{30.0f, 5.0f, -4.0f}, glm::vec3{31.0f, 5.0f, -4.0f}};
-	for (std::size_t index = 0; index < points.size(); ++index)
-		CheckNear(CatmullRom(points, static_cast<float>(index) / 4.0f), points[index]);
-	CheckNear(CatmullRom(points, -0.5f), points.front());
-	CheckNear(CatmullRom(points, 1.5f), points.back());
-}
-
-
-TEST_CASE("CatmullRom: evenly spaced points on a line give a straight, even path")
-{
-	const std::array<glm::vec3, 3> points{
-	    glm::vec3{0.0f, 0.0f, 0.0f}, glm::vec3{1.0f, 0.0f, 0.0f}, glm::vec3{2.0f, 0.0f, 0.0f}};
-	CheckNear(CatmullRom(points, 0.25f), glm::vec3{0.5f, 0.0f, 0.0f});
-	CheckNear(CatmullRom(points, 0.625f), glm::vec3{1.25f, 0.0f, 0.0f});
-
-	const std::array<glm::vec3, 2> two{glm::vec3{0.0f}, glm::vec3{4.0f, 0.0f, 0.0f}};
-	CheckNear(CatmullRom(two, 0.75f), glm::vec3{3.0f, 0.0f, 0.0f});
-}
-
-
-TEST_CASE("CatmullRom: one point, and a repeated point, are not divisions by zero")
-{
-	const std::array<glm::vec3, 1> one{glm::vec3{1.0f, 2.0f, 3.0f}};
-	CheckNear(CatmullRom(one, 0.5f), one.front());
-
-	const std::array<glm::vec3, 4> repeated{
-	    glm::vec3{0.0f}, glm::vec3{1.0f, 0.0f, 0.0f}, glm::vec3{1.0f, 0.0f, 0.0f},
-	    glm::vec3{2.0f, 0.0f, 0.0f}};
-	for (float t = 0.0f; t <= 1.0f; t += 1.0f / 64.0f)
+	const std::array<glm::dvec3, 5> points{
+	    glm::dvec3{0.0, 0.0, 0.0}, glm::dvec3{10.0, 0.0, 0.0}, glm::dvec3{10.5, 2.0, 0.0},
+	    glm::dvec3{30.0, 5.0, -4.0}, glm::dvec3{31.0, 5.0, -4.0}};
+	for (std::size_t span = 0; span + 1 < points.size(); ++span)
 	{
-		const glm::vec3 point = CatmullRom(repeated, t);
-		CHECK(std::isfinite(point.x));
-		CHECK(point.x >= -0.01f);
-		CHECK(point.x <= 2.01f);
+		CheckNear(CatmullRomSpan(points, span, 0.0), points[span]);
+		CheckNear(CatmullRomSpan(points, span, 1.0), points[span + 1]);
 	}
+}
+
+
+TEST_CASE("CatmullRomSpan: is centripetal, so a short span between long ones does not overshoot")
+{
+	// A uniform spline's second span here backs up to x = 9.25 before it turns; the centripetal one
+	// keeps between its ends.
+	const std::array<glm::dvec3, 5> points{
+	    glm::dvec3{0.0, 0.0, 0.0}, glm::dvec3{10.0, 0.0, 0.0}, glm::dvec3{10.5, 2.0, 0.0},
+	    glm::dvec3{30.0, 5.0, -4.0}, glm::dvec3{31.0, 5.0, -4.0}};
+	for (double u = 0.0; u <= 1.0; u += 1.0 / 64.0)
+	{
+		const glm::dvec3 point = CatmullRomSpan(points, 1, u);
+		CHECK(point.x >= 10.0 - 1e-9);
+		CHECK(point.x <= 10.5 + 1e-9);
+	}
+}
+
+
+TEST_CASE("CatmullRomSpan: evenly spaced points on a line give a straight, even path")
+{
+	const std::array<glm::dvec3, 3> points{
+	    glm::dvec3{0.0, 0.0, 0.0}, glm::dvec3{1.0, 0.0, 0.0}, glm::dvec3{2.0, 0.0, 0.0}};
+	CheckNear(CatmullRomSpan(points, 0, 0.5), glm::dvec3{0.5, 0.0, 0.0});
+	CheckNear(CatmullRomSpan(points, 1, 0.25), glm::dvec3{1.25, 0.0, 0.0});
+
+	const std::array<glm::dvec3, 2> two{glm::dvec3{0.0}, glm::dvec3{4.0, 0.0, 0.0}};
+	CheckNear(CatmullRomSpan(two, 0, 0.75), glm::dvec3{3.0, 0.0, 0.0});
+}
+
+
+TEST_CASE("CatmullRomSpan: a repeated point is a pause, not a division by zero")
+{
+	const std::array<glm::dvec3, 4> repeated{
+	    glm::dvec3{0.0}, glm::dvec3{1.0, 0.0, 0.0}, glm::dvec3{1.0, 0.0, 0.0},
+	    glm::dvec3{2.0, 0.0, 0.0}};
+	for (std::size_t span = 0; span < 3; ++span)
+		for (double u = 0.0; u <= 1.0; u += 1.0 / 64.0)
+		{
+			const glm::dvec3 point = CatmullRomSpan(repeated, span, u);
+			CHECK(std::isfinite(point.x));
+			CHECK(point.x >= -0.01);
+			CHECK(point.x <= 2.01);
+		}
 }
 
 

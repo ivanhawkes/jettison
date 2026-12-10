@@ -11,6 +11,10 @@ settle that: cut what nobody calls, or bring the copies home.
 
 ### 1. [structure] [high] Half the module has no caller, and the callers it was written for wrote their own
 
+**Fixed 2026-12-10**, converged and cut (dry-yagni.md H10, Y1, W2): the rail's spline is
+`Math::CatmullRomSpan` in double, the octree's box test and render's frustum test are math's, the dock's
+separating axis test came to math, and the rest of the unused half is gone with FastNoiseLite.
+
 - **Where:** `source/engine/math/include/jettison/math/Intersect.h:14-34` (all of it), `Bounds.h:49-72` (the
   float shapes, `DSphere`, `DPlane`, `DObb`, `Frustum`, `Transformed`), `Spline.h:11-19`, `Noise.h:17-45`.
   The copies: `render/include/jettison/render/Culling.h:42-52`, `scene/src/Sequence.cpp:165-183`
