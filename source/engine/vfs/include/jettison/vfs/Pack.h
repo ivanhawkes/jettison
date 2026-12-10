@@ -31,6 +31,9 @@ namespace Jettison::Vfs
 // it is mounted (docs/files-and-mods.md, "Signed packs").
 inline constexpr std::uint32_t kPackLayout = 1;
 
+// A pack's file name ends with it, which is how the shell tells a mod's pack from its directory.
+inline constexpr std::string_view kPackExtension = ".pack";
+
 inline constexpr std::size_t kPackKeyBytes = 32;
 
 // An Ed25519 public key, which a signed pack names as its signer, or the seed its secret is made from.

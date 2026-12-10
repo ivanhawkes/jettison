@@ -70,6 +70,12 @@ class StringTable
 	// The languages with tables under strings/, sorted.
 	static std::vector<std::string> Languages(const Vfs::FileSystem &files);
 
+	// The language's own texts by key, as Load reads its tables, with no other language's beneath
+	// them and no translation checked against the base: for a check of the tables themselves, as a
+	// game's that every language has every key. Throws as Load does for a file that is not a table.
+	static std::map<std::string, std::string, std::less<>> Entries(
+	    const Vfs::FileSystem &files, std::string_view language);
+
 	// The key's text, or nothing, without counting it missing: for text that falls back to the
 	// game's data, as a good's name falls back to its definition's.
 	std::optional<std::string_view> Find(std::string_view key) const;

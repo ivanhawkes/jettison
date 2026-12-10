@@ -610,6 +610,16 @@ TEST_CASE("Host: a client's world content is checked against its server's, namin
 }
 
 
+TEST_CASE("Host: a package's identifier is its directory's name, or its pack's without the extension")
+{
+	CHECK(Host::PackageIdentifier("/mods/copper") == "copper");
+	CHECK(Host::PackageIdentifier("/mods/copper/") == "copper");
+	CHECK(Host::PackageIdentifier("/mods/copper.pack") == "copper");
+	CHECK(Host::PackageIdentifier("/mods/copper.zip") == "copper.zip");
+	CHECK(Host::PackageIdentifier("/mods/v1.2") == "v1.2");
+}
+
+
 TEST_CASE("Host: an engine version is compared by its numbers")
 {
 	CHECK(Host::EngineAtLeast("0.1.0", "0.1"));

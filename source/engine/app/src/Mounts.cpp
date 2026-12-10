@@ -24,21 +24,11 @@ namespace Jettison::App
 namespace
 {
 constexpr Core::Category kMounts{"mounts"};
-constexpr std::string_view kPackExtension = ".pack";
 
-// The shell's own mounts' names, which a mod's identifier may not take: a mod requires them by
-// these names, and another mod by its identifier.
-constexpr std::string_view kEngineMount = "engine";
+// The shell's own mounts' names, beside Host::kEngineMount, which a mod's identifier may not take:
+// a mod requires them by these names, and another mod by its identifier.
 constexpr std::string_view kContentMount = "base";
 constexpr std::string_view kUserMount = "user";
-
-
-// A mod's identifier: its directory's name, or its pack's without the extension, so a mod is the same
-// mod to a save and to another's requirement whether it is packed or not.
-std::string IdentifierOf(const std::filesystem::path &mod)
-{
-	return mod.extension() == kPackExtension ? mod.stem().string() : mod.filename().string();
-}
 
 
 const char *KindOf(const std::filesystem::path &source)
@@ -60,24 +50,24 @@ std::vector<std::filesystem::path> FindMods(const std::filesystem::path &userDat
 	{
 		std::error_code entryError;
 		if (entry->is_directory(entryError) ||
-		    (entry->is_regular_file(entryError) && entry->path().extension() == kPackExtension))
+		    (entry->is_regular_file(entryError) && entry->path().extension() == Vfs::kPackExtension))
 			mods.push_back(entry->path());
 		else
 			Core::Log(
 			    Core::Severity::Warning, kMounts,
 			    "{} is not a mod, which is a directory or a {} file, and is ignored",
-			    entry->path().string(), kPackExtension);
+			    entry->path().string(), Vfs::kPackExtension);
 	}
 	std::ranges::sort(
 	    mods, {}, [](const std::filesystem::path &mod)
-	    { return std::pair{IdentifierOf(mod), mod.extension() == kPackExtension}; });
+	    { return std::pair{Host::PackageIdentifier(mod), mod.extension() == Vfs::kPackExtension}; });
 	std::vector<std::filesystem::path> unique;
 	for (std::filesystem::path &mod : mods)
 	{
-		if (!unique.empty() && IdentifierOf(unique.back()) == IdentifierOf(mod))
+		if (!unique.empty() && Host::PackageIdentifier(unique.back()) == Host::PackageIdentifier(mod))
 			Core::Log(
 			    Core::Severity::Warning, kMounts, "{} is a second mod {}, and is ignored", mod.string(),
-			    IdentifierOf(mod));
+			    Host::PackageIdentifier(mod));
 		else
 			unique.push_back(std::move(mod));
 	}
@@ -161,7 +151,7 @@ std::vector<Sim::ModVersion> MountAssets(
     const std::filesystem::path &userData, const std::filesystem::path &modList)
 {
 	RegisterModTypes();
-	files.AddMount({std::string{kEngineMount}, assets});
+	files.AddMount({std::string{Host::kEngineMount}, assets});
 
 	// The content's name, its description's identifier or the default, which a mod's requires names.
 	std::string contentMount{kContentMount};
@@ -173,12 +163,13 @@ std::vector<Sim::ModVersion> MountAssets(
 
 			// Only the engine's assets are mounted before it, as Host::Session holds a source to.
 			for (const std::string &required : description.required)
-				if (required != kEngineMount)
+				if (required != Host::kEngineMount)
 					throw std::runtime_error{std::format(
 					    "it requires the package {}, which is not mounted before it", required)};
 			if (!description.identifier.empty())
 			{
-				if (description.identifier == kEngineMount || description.identifier == kUserMount ||
+				if (description.identifier == Host::kEngineMount ||
+				    description.identifier == kUserMount ||
 				    description.identifier.starts_with(Host::kModMountPrefix))
 					throw std::runtime_error{std::format(
 					    "its identifier, {}, is one of the shell's own mount names",
@@ -197,7 +188,7 @@ std::vector<Sim::ModVersion> MountAssets(
 	const std::vector<std::filesystem::path> found = FindMods(userData);
 	const auto pathOf = [&found](std::string_view mod) -> const std::filesystem::path *
 	{
-		const auto path = std::ranges::find(found, mod, IdentifierOf);
+		const auto path = std::ranges::find(found, mod, Host::PackageIdentifier);
 		return path == found.end() ? nullptr : &*path;
 	};
 
@@ -207,7 +198,7 @@ std::vector<Sim::ModVersion> MountAssets(
 	std::vector<std::string> added;
 	for (const std::filesystem::path &mod : found)
 	{
-		const std::string name = IdentifierOf(mod);
+		const std::string name = Host::PackageIdentifier(mod);
 		if (std::ranges::find(list.mods, name, &ModEntry::mod) == list.mods.end())
 		{
 			list.mods.push_back({name, true});
@@ -234,7 +225,7 @@ std::vector<Sim::ModVersion> MountAssets(
 		}
 		try
 		{
-			if (entry.mod == kEngineMount || entry.mod == contentMount || entry.mod == kUserMount)
+			if (entry.mod == Host::kEngineMount || entry.mod == contentMount || entry.mod == kUserMount)
 				throw std::runtime_error{
 				    std::format("its name is the shell's own mount, {}", entry.mod)};
 			const Host::PackageDescription description =

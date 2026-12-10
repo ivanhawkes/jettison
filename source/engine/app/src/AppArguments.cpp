@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <jettison/core/Text.h>
+#include <jettison/vfs/Pack.h>
 
 namespace Jettison::App
 {
@@ -30,7 +31,7 @@ std::filesystem::path DefaultAssets(const char *argv0, const std::filesystem::pa
 	const std::filesystem::path directory =
 	    (executable.parent_path() / assetSubdirectory).lexically_normal();
 	std::filesystem::path pack = directory;
-	pack += ".pack";
+	pack += Vfs::kPackExtension;
 	std::error_code missing;
 	return !std::filesystem::is_directory(directory, missing) &&
 	               std::filesystem::is_regular_file(pack, missing)

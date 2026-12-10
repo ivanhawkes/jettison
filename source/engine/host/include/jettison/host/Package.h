@@ -19,6 +19,9 @@ inline constexpr std::uint32_t kPackageFormatVersion = 1;
 // shell's mounts, its session's and a server's, so one mod is one package on every end.
 inline constexpr std::string_view kModMountPrefix = "mod:";
 
+// The engine's own assets' mount, under a game's content, which a package's requires names them by.
+inline constexpr std::string_view kEngineMount = "engine";
+
 // The directories that hold the world, which a server reads: definitions, scripts and the collision
 // files baked from models (Physics::ReadCollisionFile), so a server collides as a client does and
 // reads no model. The rest of a package (models, textures, scenes, UI, sounds, string tables) is
@@ -66,6 +69,11 @@ void RegisterPackageTypes();
 // not read, one requiring a mod by its mount name among them. A field the file omits is left empty:
 // whether one is required is the caller's policy.
 std::optional<PackageDescription> DescribePackage(const std::filesystem::path &source);
+
+// A mod's identifier: its directory's name, or its pack's without Vfs::kPackExtension, so a mod is the
+// same mod to a save, to another's requirement and to a server and its client whether it is packed or
+// not. A directory given with a trailing separator is named by the directory.
+std::string PackageIdentifier(const std::filesystem::path &source);
 
 // Whether the mount is the package a requires entry names (PackageDescription::required): the mount
 // of that name, or the mod of that identifier.

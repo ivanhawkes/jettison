@@ -735,6 +735,10 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 - Proposed: `Vfs::kPackExtension`, `Host::kEngineMount` and `Host::PackageIdentifier`; Transit::Length;
   `StringTable::Entries`.
 - Effort: small.
+- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** The three, with Manifest's trailing-slash
+  case, and StringTable::Entries (a language's own texts, as Load reads them) are in; Transit::Length was
+  public already. Manifest's Start.cpp, FixtureTests, RoutesTests, StringsTests and Frames.cpp change at its
+  pin.
 
 **D11. Scripts are copied between the repositories [medium]** (j9, m4)
 - Where:

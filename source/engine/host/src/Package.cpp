@@ -74,6 +74,13 @@ void RegisterPackageTypes()
 }
 
 
+std::string PackageIdentifier(const std::filesystem::path &source)
+{
+	const std::filesystem::path named = source.has_filename() ? source : source.parent_path();
+	return named.extension() == Vfs::kPackExtension ? named.stem().string() : named.filename().string();
+}
+
+
 std::optional<PackageDescription> DescribePackage(const std::filesystem::path &source)
 {
 	RegisterPackageTypes();

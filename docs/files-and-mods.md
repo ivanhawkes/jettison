@@ -97,8 +97,8 @@ the mods also appear under `mods/` in the virtual tree, where nothing reads them
 A game or tool that composes its own start-up mounts content through `Host::Session` instead
 ([the host session](simulation.md#the-host-session)): `Options::content` lists read-only mounts in
 order, each package's description checked the same way. A mod mounts as `mod:<identifier>` there
-too (`Host::kModMountPrefix`), as the shell's session and a game's server mount it, so one mod is one
-package to every check, the [world content](#the-servers-world-content)'s included.
+too (`Host::kModMountPrefix`, its identifier `Host::PackageIdentifier`'s), as the shell's session and
+a game's server mount it, so one mod is one package to every check, the [world content](#the-servers-world-content)'s included.
 
 ### Engine assets and game content
 

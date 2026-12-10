@@ -57,7 +57,7 @@ struct Entry
 	std::string text;
 	std::string file;
 };
-using Entries = std::map<std::string, Entry, std::less<>>;
+using EntryMap = std::map<std::string, Entry, std::less<>>;
 
 // What a text refers to: the arguments by position and the data expressions it names.
 struct References
@@ -154,7 +154,7 @@ std::runtime_error FileError(std::string_view file, const YAML::Mark &mark, std:
 }
 
 
-void Flatten(const YAML::Node &node, const std::string &prefix, const std::string &file, Entries &into)
+void Flatten(const YAML::Node &node, const std::string &prefix, const std::string &file, EntryMap &into)
 {
 	for (const auto &pair : node)
 	{
@@ -178,9 +178,9 @@ void Flatten(const YAML::Node &node, const std::string &prefix, const std::strin
 
 
 // One file of a language, every mount's merged into the one below it, key by key.
-Entries ReadFile(const Vfs::FileSystem &files, const std::string &path)
+EntryMap ReadFile(const Vfs::FileSystem &files, const std::string &path)
 {
-	Entries entries;
+	EntryMap entries;
 	for (const Vfs::Layer &layer : files.ReadLayers(path))
 	{
 		const std::string file = std::format("{}:{}", files.Mounts()[layer.mount].name, path);
@@ -200,7 +200,7 @@ Entries ReadFile(const Vfs::FileSystem &files, const std::string &path)
 		    version.as<std::string>() != std::to_string(kFormatVersion))
 			throw FileError(file, root.Mark(), std::format("a table is of version {}", kFormatVersion));
 		const std::size_t before = entries.size();
-		Entries layerEntries;
+		EntryMap layerEntries;
 		Flatten(root, {}, file, layerEntries);
 		std::size_t changed = 0;
 		for (auto &[key, entry] : layerEntries)
@@ -217,9 +217,9 @@ Entries ReadFile(const Vfs::FileSystem &files, const std::string &path)
 }
 
 
-Entries ReadLanguage(const Vfs::FileSystem &files, std::string_view language)
+EntryMap ReadLanguage(const Vfs::FileSystem &files, std::string_view language)
 {
-	Entries entries;
+	EntryMap entries;
 	const std::string directory = std::format("{}/{}", StringTable::kDirectory, language);
 	for (const std::string &path : files.Enumerate(directory))
 	{
@@ -240,7 +240,7 @@ Entries ReadLanguage(const Vfs::FileSystem &files, std::string_view language)
 
 // The base's text a translation of the key is held to: the key's, or for a plural form the base
 // does not use (Russian's "few", where English has "one" and "other") the base's "other".
-const Entry *BaseFor(const Entries &base, std::string_view key)
+const Entry *BaseFor(const EntryMap &base, std::string_view key)
 {
 	if (const auto found = base.find(key); found != base.end())
 		return &found->second;
@@ -261,13 +261,23 @@ bool Within(const References &translation, const References &base)
 } // namespace
 
 
+std::map<std::string, std::string, std::less<>> StringTable::Entries(
+    const Vfs::FileSystem &files, std::string_view language)
+{
+	std::map<std::string, std::string, std::less<>> texts;
+	for (auto &[key, entry] : ReadLanguage(files, language))
+		texts.emplace(key, std::move(entry.text));
+	return texts;
+}
+
+
 void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 {
 	if (!IsLanguageTag(language))
 		throw std::runtime_error{
 		    std::format("Strings: '{}' is not a language, as \"de\" or \"pt-BR\" is", language)};
 
-	Entries base = ReadLanguage(files, kBaseLanguage);
+	EntryMap base = ReadLanguage(files, kBaseLanguage);
 
 	// A build that shipped without its tables would otherwise show every key as itself.
 	if (base.empty())
@@ -295,7 +305,7 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 	bool any = chain.empty();
 	for (const std::string &level : chain)
 	{
-		Entries entries = ReadLanguage(files, level);
+		EntryMap entries = ReadLanguage(files, level);
 		any = any || !entries.empty();
 		for (auto &[key, entry] : entries)
 		{

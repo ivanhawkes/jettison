@@ -12,6 +12,8 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -101,6 +103,29 @@ TEST_CASE("Strings: a table's nested keys read by dots, and a key no table has r
 	CHECK(strings.Text("market.nothing") == "market.nothing");
 	CHECK(strings.Problems() == 1);
 	CHECK(StringTable::Languages(scratch.Files()) == std::vector<std::string>{"en"});
+}
+
+
+TEST_CASE(
+    "Strings: a language's own entries are its files' keys, a mod's merged in, none of the base's")
+{
+	const Scratch scratch;
+	scratch.Put("base/strings/en/market.yaml", kEnglish);
+	scratch.Put(
+	    "base/strings/de/market.yaml",
+	    "version: 1\nmarket:\n  title: Markt\n  docked: Angedockt an {0}\n");
+	scratch.Put("mod/strings/de/market.yaml", "version: 1\nmarket:\n  title: Basar\n");
+	scratch.Put("base/strings/de/numbers.yaml", "version: 1\nnumbers:\n  thousands: '.'\n");
+	using Texts = std::map<std::string, std::string, std::less<>>;
+	CHECK(
+	    StringTable::Entries(scratch.Files(), "de") == Texts{
+	                                                       {"market.docked", "Angedockt an {0}"},
+	                                                       {"market.title", "Basar"},
+	                                                       {"numbers.thousands", "."}});
+	CHECK(StringTable::Entries(scratch.Files(), "en").size() == 6);
+	CHECK(StringTable::Entries(scratch.Files(), "fr").empty());
+	scratch.Put("base/strings/fr/market.yaml", "market: {title: Marché}\n");
+	CHECK_THROWS_AS((void)StringTable::Entries(scratch.Files(), "fr"), std::runtime_error);
 }
 
 
