@@ -77,7 +77,9 @@ actions and contexts at start-up and binds their defaults. `Poll()` then reads t
 from the top: a context claims the inputs it binds, so a lower context does not see them. The
 `InputTests.cpp` example is a map pushed over flight: the map's W pans, so flight's W does not
 throttle, while flight's Space still fires. An opaque context, the console, hides everything below
-it, so the keys typed into the console drive nothing else.
+it, so the keys typed into the console drive nothing else. The poll after a push or a pop gives no
+press edge: a key held through it is held, not pressed, in the context it lands in, so the E that
+opened a menu does not also confirm in it; a press in that very poll reads as held.
 
 The shell's stack, bottom first, is `shell` (the camera, F1 to F3, F5, F9, L, Escape), the game's own
 context if it set one (`Shell::SetGameContext`), then `console` while the console is open. F1, the

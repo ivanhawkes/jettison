@@ -270,6 +270,32 @@ TEST_CASE("Input: a binding's negative input is claimed, and a claimed one silen
 }
 
 
+TEST_CASE("Input: a key held through a change of context is no press in the context it lands in")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	input.Bind("map", fixture.close, {Keys::Space});
+	input.Poll();
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.WasPressedThisFrame(fixture.fire));
+
+	// Space opened the map and is still down: the map's close is held, not pressed.
+	input.PushContext("map");
+	input.Poll();
+	CHECK(input.IsPressed(fixture.close));
+	CHECK_FALSE(input.WasPressedThisFrame(fixture.close));
+	CHECK(input.WasReleasedThisFrame(fixture.fire));
+
+	input.SetButton(Keys::Space, false);
+	input.Poll();
+	CHECK(input.WasReleasedThisFrame(fixture.close));
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.WasPressedThisFrame(fixture.close));
+}
+
+
 TEST_CASE("Input: rebinds override the defaults, and only they are saved and loaded")
 {
 	Fixture fixture;

@@ -100,6 +100,8 @@ two joystick bugs, each of which leaves a binding reading the wrong device or no
 
 ### 5. [resilience] [medium] A key held while the stack changes is a fresh press in the context it lands in
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/input/src/Actions.cpp:234-240` and `:285-291`, `InputSystem::Poll`.
 - **Now:** edges are an action's state between two polls, whatever made it change. Flight binds E to "open",
   the menu it opens binds E to "confirm": the frame after the push, with E still down from the press that

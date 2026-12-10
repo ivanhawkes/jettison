@@ -141,6 +141,7 @@ void InputSystem::PushContext(std::string_view name)
 {
 	const Context &context = ContextNamed(name);
 	m_stack.push_back(static_cast<std::size_t>(&context - m_contexts.data()));
+	m_stackChanged = true;
 }
 
 
@@ -149,6 +150,7 @@ void InputSystem::PopContext()
 	if (m_stack.empty())
 		throw std::logic_error{"Input: there is no context to pop"};
 	m_stack.pop_back();
+	m_stackChanged = true;
 }
 
 
@@ -287,6 +289,12 @@ void InputSystem::Poll()
 		action.pressed = action.type == ActionType::Button ? std::abs(action.value.x) >= 0.5f
 		                                                   : glm::length(action.value) >= 0.5f;
 	}
+
+	// A key held through a change of context is not a press in the context it lands in; levels and
+	// releases stand.
+	if (std::exchange(m_stackChanged, false))
+		for (ActionState &action : m_actions)
+			action.wasPressed = action.wasPressed || action.pressed;
 	for (auto &[input, raw] : m_raw)
 	{
 		raw.delta = 0.0f;

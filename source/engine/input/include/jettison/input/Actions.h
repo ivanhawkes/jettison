@@ -42,7 +42,9 @@ struct ActionId
 // The platform layer feeds raw input (SetButton, SetAxis, AddAxisDelta) as it arrives, and Poll()
 // turns it into the frame's actions. A context higher on the stack claims the inputs it binds: a
 // lower context does not see them, so the map's W can pan while the flight context under it binds
-// W to throttle. An opaque context, the console, hides everything below it.
+// W to throttle. An opaque context, the console, hides everything below it. The poll after a push
+// or a pop gives no press edge: a key held through it is held, not pressed, in the context it lands
+// in, so the E that opened a menu does not also confirm in it.
 //
 // A context's bindings are its defaults (Bind) unless they are overridden (Rebind, or
 // LoadBindings from the user's settings); SaveBindings writes only the overrides, so a default
@@ -162,6 +164,9 @@ class InputSystem
 
 	// Indices into m_contexts, bottom first.
 	std::vector<std::size_t> m_stack;
+
+	// Set by a push or a pop, so the next poll gives no press edge to what was held through it.
+	bool m_stackChanged{false};
 	std::map<InputCode, Raw> m_raw;
 };
 } // namespace Jettison::Input
