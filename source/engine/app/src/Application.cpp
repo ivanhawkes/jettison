@@ -730,7 +730,6 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &, double)
 	     {
-		     ZoneScopedN("shell.input");
 		     m_debugDraw.Clear();
 		     glfwPollEvents();
 		     PollInput();
@@ -745,7 +744,6 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &, double)
 	     {
-		     ZoneScopedN("shell.pick");
 		     if (m_clicked)
 			     Pick(*m_clicked);
 		     m_clicked.reset();
@@ -759,8 +757,6 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &, double deltaTime)
 	     {
-		     ZoneScopedN("sim.step");
-
 		     // Beside the frame, what the last frame's steps made is shown from here on, the same
 		     // snapshots the whole frame through.
 		     PublishStep();
@@ -804,7 +800,6 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &registry, double)
 	     {
-		     ZoneScopedN("sim.sync");
 		     const Sim::Snapshot &previous = m_simStepper->Previous();
 		     const Sim::Snapshot &current = m_simStepper->Current();
 		     m_shownTime = previous.time + (current.time - previous.time) * m_simStepper->Alpha();
@@ -837,7 +832,6 @@ void Application::RegisterFrameSystems()
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
-		     ZoneScopedN("scene.update");
 		     m_clipEvents.clear();
 		     m_sceneUpdateSystem->Update(registry, static_cast<float>(deltaTime), &m_clipEvents);
 	     }});
@@ -853,7 +847,6 @@ void Application::RegisterFrameSystems()
 	     {"scene.update"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
-		     ZoneScopedN("camera.rig");
 		     DriveCameras(registry, deltaTime);
 		     Scene::UpdateOrbitCameras(registry, deltaTime);
 		     Scene::UpdatePilotCameras(registry, deltaTime);
@@ -870,7 +863,6 @@ void Application::RegisterFrameSystems()
 	     {"camera.rig"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
-		     ZoneScopedN("camera.sequence");
 		     m_sequenceEvents.clear();
 		     m_sequences->Update(registry, deltaTime, &m_sequenceEvents);
 		     ShowSequence(registry);
@@ -885,11 +877,7 @@ void Application::RegisterFrameSystems()
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"camera.sequence", "scene.update"},
-	     [this](entt::registry &registry, double)
-	     {
-		     ZoneScopedN("audio.update");
-		     UpdateAudio(registry);
-	     }});
+	     [this](entt::registry &registry, double) { UpdateAudio(registry); }});
 	m_frame.Register(
 	    {"scene.debug",
 	     TickPhase::Presentation,
@@ -932,11 +920,7 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     {},
 	     {"shell.bodies"},
-	     [this](entt::registry &, double)
-	     {
-		     ZoneScopedN("resource.update");
-		     m_pResources->Update();
-	     }});
+	     [this](entt::registry &, double) { m_pResources->Update(); }});
 
 	// A mod's script rebuilt while the game runs is loaded again, as the resources are, and only
 	// where they are: not in a run with --frame-step, whose frames are the same every run.
@@ -968,11 +952,7 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     {},
 	     {"render.reload"},
-	     [this](entt::registry &, double)
-	     {
-		     ZoneScopedN("shell.ui");
-		     DrawUI();
-	     }});
+	     [this](entt::registry &, double) { DrawUI(); }});
 
 	// What is picked outlined, on the proxies the sync phase left (MarkScene).
 	m_frame.Register(
@@ -989,11 +969,7 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     {},
 	     {"shell.marks"},
-	     [this](entt::registry &, double)
-	     {
-		     ZoneScopedN("ui.update");
-		     UpdateGameUi();
-	     }});
+	     [this](entt::registry &, double) { UpdateGameUi(); }});
 
 	m_frame.Register(
 	    {"render",
@@ -2756,7 +2732,6 @@ void Application::DrawBodies()
 	const std::optional<PickSpace> space = m_pGame->PickIn(*this);
 	if (!space)
 		return;
-	ZoneScopedN("shell.bodies");
 
 	// The frame the game picks in is the scene's coordinates, as a pick's ray is cast in them; the
 	// snapshots and alpha are the ones the sync phase placed the proxies at.

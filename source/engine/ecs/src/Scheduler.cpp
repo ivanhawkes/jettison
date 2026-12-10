@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/profile/Profile.h>
+
 namespace Jettison::Ecs
 {
 namespace
@@ -175,7 +177,13 @@ void Scheduler::Run(TickPhase phase, entt::registry &registry, double deltaTime)
 	if (m_order.empty())
 		return;
 	for (const std::size_t index : m_order[Index(phase)])
-		m_systems[index].run(registry, deltaTime);
+	{
+		// A zone a system, named by it: transient, since the name is not a literal, so Tracy copies it
+		// at each run, which is a few copies a frame.
+		const SystemDescription &system = m_systems[index];
+		ZoneTransientN(systemZone, system.name.c_str(), true);
+		system.run(registry, deltaTime);
+	}
 }
 
 

@@ -1,4 +1,6 @@
 jettison_add_module(ecs
+	DEPENDS
+		profile
 	HEADERS
 		include/jettison/ecs/Scheduler.h
 	SOURCES

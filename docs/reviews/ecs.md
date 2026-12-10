@@ -61,6 +61,10 @@ in the engine's own suites.
 
 ### 2. [structure] [medium] The scheduler knows every system's name and times none of them
 
+**Fixed 2026-12-10.** With `JETTISON_PROFILE_ZONE` gone (dry-yagni.md W1), `Run` calls Tracy's
+`ZoneTransientN` itself, and no macro of ours was added. Not seen in a capture: no profiling tree
+was built here.
+
 - **Where:** `source/engine/ecs/src/Scheduler.cpp:171-179`, `Scheduler::Run`;
   `source/engine/profile/include/jettison/profile/Profile.h:39-47`.
 - **Now:** A system is in a Tracy capture only if its own body opens a zone. Twelve of the shell's 21 do,

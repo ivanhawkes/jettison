@@ -364,7 +364,8 @@ Code calls Tracy's own macros, which `profile/Profile.h` brings in:
 The plot is the one macro of ours: it settles which of Tracy's three plot overloads an integer takes,
 and, compiled out, keeps a value only a plot reads from being an unused variable.
 
-Names are string literals, since Tracy keeps the pointer and identifies a zone by it. The CMake
+Names are string literals, since Tracy keeps the pointer and identifies a zone by it; a name that is
+not one, a system's, takes Tracy's `ZoneTransientN`, which copies it each time. The CMake
 option `JETTISON_PROFILE` (off by default) compiles the client in. Off, the macros expand to nothing.
 On, the client is on demand and listens on localhost only, costing nothing until a profiler connects.
 `Profile::IsEnabled()` says which.
@@ -475,13 +476,13 @@ CHECK(finished == std::vector<std::string>{"before", "after"});
 
 ### Profiling a system
 
-The shell's simulation system, in `source/engine/app/src/Application.cpp`, zones itself and plots
-the steps a frame ran:
+`Ecs::Scheduler::Run` opens a zone for each system it runs, named by the system, so a system
+needs no zone of its own; one inside it names a part of its work (`render.collect`). The shell's
+simulation system, in `source/engine/app/src/Application.cpp`, plots the steps a frame ran:
 
 ```cpp
 [this](entt::registry &, double deltaTime)
 {
-	ZoneScopedN("sim.step");
 	const int steps = m_simStepper->Advance(deltaTime);
 	JETTISON_PROFILE_PLOT("sim.steps", steps);
 }

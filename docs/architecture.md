@@ -211,6 +211,7 @@ flowchart TB
     sim --> math
     sim --> time
     sim --> ecs
+    ecs --> profile
     sim --> serialise
     spatial --> profile
     spatial --> sim
