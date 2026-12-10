@@ -113,6 +113,8 @@ player testing), so no reading of older file-wide groups was added.
 
 ### 3. [docs] [medium] The reader's public contract is buried in three different checklists
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/geometry/include/jettison/geometry/GltfFile.h:168` (`GltfFile::Parse`),
   `docs/rendering.md:1267` and `docs/files-and-mods.md:289`.
 - **Now:** Rendering sends callers to the header for “every refusal”, but the header omits the

@@ -1274,7 +1274,8 @@ glTF reader with these extensions opens, which `Geometry::GltfFile` reads, and t
 loaders with it ([models](#models-and-textures)). The reader refuses any glTF, cooked or not, that
 fastgltf's accessor tools would read outside its buffers from, or that would make its readers
 allocate for what its bytes merely claim: an accessor outside its view or buffer, or with no view
-and not sparse (all zeros, of no use to a reader); a sparse accessor that is not a morph target's
+and neither sparse nor a morph target's (all zeros, of no use to a reader but as a target that does
+not move an attribute, which the cook writes so); a sparse accessor that is not a morph target's
 (Blender writes shape keys sparse; nothing else is read so), or whose indices or values lie outside
 their views, or whose indices do not rise within its count; a morph target's attribute of a count not
 its primitive's, primitives of one mesh with different numbers of targets, weights not one a target,
@@ -1292,7 +1293,12 @@ meshoptimizer 1.3's codec can make of its bytes (1,024 times them for attributes
 that reach past 1 GiB together, each made only as long as its views reach and none before every
 view is checked; compressed views that name the same bytes of a stream, which would multiply that
 bound; a `.gltf`'s buffer files declared longer than 1 GiB together, each read once
-and only as far as its buffers declare (`GltfFile.h` lists every refusal).
+and only as far as its buffers declare. It also refuses a material's factors outside the ranges
+glTF's schemas give them (the IOR 0 or from 1, the attenuation distance above 0) or its extras'
+library material, subsurface and wrinkle regions malformed, a clip's events and velocity malformed
+in its extras, and level groups of more than `Geometry::kMaxGroupLevels` (16) levels; its rules
+for levels and level groups follow below. This section is the list; `GltfFile::Parse` gives callers the limits they
+may meet and what a file it returns guarantees.
 
 - **Extensions.** `EXT_meshopt_compression` and `KHR_mesh_quantization`, used and required, beside
   the source's own ([decided](decisions.md#rendering)). `asset.generator` is `Jettison's cook

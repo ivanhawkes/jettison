@@ -181,43 +181,24 @@ class GltfFile
 {
   public:
 	// A binary .glb, or a .gltf. A buffer in a file of its own is read from directory, at its URI
-	// relative to it; with no directory (a resource, whose bytes are all it is given) such a buffer is
-	// refused; only as much of its file is read as the buffer declares, and a file several buffers
-	// name is read once. Images in files of their own are left as URIs. Throws std::runtime_error
-	// naming the file for another extension, bytes that are not glTF, a buffer's URI that is absolute,
-	// climbs out of the directory (..) or leads out of it through a symbolic link (Core::FileWithin), a
-	// buffer file that cannot be read or is shorter than the buffer, buffer files declared longer than
-	// 1 GiB together, a compressed view whose stride or count breaks EXT_meshopt_compression, that
-	// lies outside its buffers, that decodes to more than 256 MiB, whose bytes are fewer than
-	// meshoptimizer 1.3's codec needs for what it claims to decode to, or that does not decode,
-	// fallback buffers that decode to more than 1 GiB together, compressed views that name the same
-	// bytes of a stream, a view outside its buffer, an accessor with no view (all zeros) that is
-	// neither sparse nor a morph target's, that is sparse but not a morph target's (Blender writes
-	// shape keys so; nothing else is), whose sparse indices or values lie outside their views or whose
-	// indices do not rise within its count, that lies outside its view or buffer, or is a type or
-	// component type glTF 2.0 (with KHR_mesh_quantization) does not allow its use, a morph target's
-	// attribute whose count is not its primitive's, a mesh whose primitives have different numbers of
-	// targets, a mesh's or node's weights that are not one a target, target names (TargetNames) that
-	// are not strings, one a target, wrinkle regions (WrinkleRegions) more than kMaxWrinkleRegions,
-	// named twice, unnamed with drivers, whose drivers name a shape twice, a shape the mesh lacks or a
-	// wrinkle region's, or whose gains are not floats, a wrinkle.<region> target naming a region the
-	// mesh lacks, primitives that give the readers more than kMaxReadVertices vertices or
-	// kMaxReadIndices indices together, clips whose channels give the rig reader more than 16,777,216
-	// keys together (each channel's sampler's times and values), any index naming what the file lacks,
-	// nodes that are not trees, a primitive whose attributes differ in count, and levels that are
-	// empty, whose finest error is not 0, that have an error past a float's range or less than the
-	// finer level's, or do not cover their mesh's primitives, and a level group (FindLevelGroups) that
-	// skips a level, repeats one, whose nodes differ in transform, or whose mesh another node draws,
-	// and a cooked file's groups (LevelGroups) that are not each at least two nodes in range, in no
-	// other group, each drawing a mesh of one level, with as many errors as nodes, the first 0, each
-	// within a float's range and none less than the one before, or that are not the groups its node
-	// names make, and a material's extras whose library material is not a string or is empty, or whose
-	// subsurface (Subsurface) has a weight outside 0 to 1, or a radius that is not three numbers, or a
-	// radius or scale that is negative or past a float's range, and a clip's extras whose events
-	// (Marks) are not each a name, not empty, to a time or a list of times, each finite, not negative
-	// and within a float's range, or whose velocity is not three finite numbers within a float's range.
+	// relative to it, only as far as the buffer declares, a file several buffers name read once; a URI
+	// that is absolute, climbs out of the directory (..) or leads out through a symbolic link
+	// (Core::FileWithin) is refused, and with no directory (a resource, whose bytes are all it is
+	// given) so is any such buffer. Images in files of their own are left as URIs.
+	//
+	// Throws std::runtime_error naming the file for whatever it refuses: another extension, bytes that
+	// are not glTF, and every format rule and limit "The cooked model" in docs/rendering.md gives with
+	// its reason (views, accessors, compression, morph targets, levels and level groups, materials,
+	// subsurface, wrinkle regions and clip extras). The limits a caller may meet: buffer files of 1 GiB
+	// together, a compressed view decoding to 256 MiB and the fallbacks to 1 GiB together,
+	// kMaxReadVertices and kMaxReadIndices over all primitives, 16,777,216 clip keys,
+	// kMaxWrinkleRegions a mesh and kMaxGroupLevels a level group.
+	//
 	// A file it returns can be read by fastgltf's accessor tools, as the type its use allows and at any
-	// index it holds, without reading outside its buffers.
+	// index it holds, without reading outside its buffers. An accessor has a view, or is a morph
+	// target's: such a one may have no view and hold only zeros (the cook writes a target that does not
+	// move an attribute so), or be sparse over zeros, as Blender writes shape keys, so a reader of
+	// targets handles both.
 	static std::unique_ptr<GltfFile> Parse(
 	    std::span<const std::byte> bytes, std::string_view name,
 	    const std::filesystem::path &directory = {});
