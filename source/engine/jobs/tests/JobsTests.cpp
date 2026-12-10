@@ -34,7 +34,11 @@
 #include <filesystem>
 #include <fstream>
 
+#include <csignal>
+
 #include <pthread.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 using Jettison::Jobs::IoWorker;
@@ -729,5 +733,29 @@ TEST_CASE("Jobs: the I/O worker and a pool's workers name their threads")
 	}
 	CHECK(found.contains("pool 1"));
 	CHECK(found.contains("pool 2"));
+#endif
+}
+
+
+TEST_CASE("Jobs: a body that calls ParallelFor stops the run, where assertions are on")
+{
+#if defined(__linux__) && !defined(NDEBUG)
+	// In a child of its own, as the assertion aborts; an alarm stops one that hangs instead.
+	constexpr unsigned kSeconds = 10;
+	const pid_t child = fork();
+	REQUIRE(child >= 0);
+	if (child == 0)
+	{
+		alarm(kSeconds);
+		WorkerPool pool{2};
+		pool.ParallelFor(
+		    64, 1, [&pool](std::size_t, std::size_t)
+		    { pool.ParallelFor(64, 1, [](std::size_t, std::size_t) {}); });
+		_exit(0);
+	}
+	int status = 0;
+	REQUIRE(waitpid(child, &status, 0) == child);
+	CHECK(WIFSIGNALED(status));
+	CHECK(WTERMSIG(status) == SIGABRT);
 #endif
 }

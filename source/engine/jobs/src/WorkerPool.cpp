@@ -2,6 +2,7 @@
 
 #include "WorkerPoolSeams.h"
 
+#include <jettison/core/Assert.h>
 #include <jettison/math/Integer.h>
 #include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
@@ -9,7 +10,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
 #include <exception>
 #include <format>
@@ -36,6 +36,28 @@ constexpr unsigned kThreadsACore = 2;
 // A cache line on the machines the engine is built for, so no two seats share one.
 constexpr std::size_t kCacheLine = 64;
 
+// The pass's gate, one word: the workers inside it in the low bits, whether it is open above them,
+// and its generation above that. A worker enters and leaves with one atomic operation each, where a
+// mutex taken twice a pass made the workers woken together meet at its lock (the module review's
+// benchmark: 29 µs a loop of 10,000 items with the mutex, 20 µs with the gate, on twelve threads).
+// Sixteen bits of count leave 47 of generation, which no run wraps.
+constexpr unsigned kInsideBits = 16;
+constexpr std::uint64_t kInsideMask = (std::uint64_t{1} << kInsideBits) - 1;
+constexpr std::uint64_t kOpen = std::uint64_t{1} << kInsideBits;
+constexpr unsigned kGenerationShift = kInsideBits + 1;
+
+
+constexpr std::uint64_t Inside(std::uint64_t gate)
+{
+	return gate & kInsideMask;
+}
+
+
+constexpr std::uint64_t Generation(std::uint64_t gate)
+{
+	return gate >> kGenerationShift;
+}
+
 // A seat's wake: idle, woken for a pass (wakes missed fold into one), or stopped, which is final.
 constexpr std::uint32_t kIdle = 0;
 constexpr std::uint32_t kWoken = 1;
@@ -53,17 +75,16 @@ constexpr std::uint64_t PackRange(std::uint64_t front, std::uint64_t back)
 struct WorkerPool::State
 {
 	// A pass of a loop: its body and items, its chunks [first, first + chunks) of the loop's, and
-	// the seats among which they are shared.
+	// the seats among which they are shared. The caller writes it only while the gate is shut and no
+	// worker is inside, so a worker inside reads it in place.
 	struct Loop
 	{
-		std::uint64_t generation{0};
 		const Body *pBody{nullptr};
 		std::size_t count{0};
 		std::size_t grain{1};
 		std::size_t first{0};
 		std::size_t chunks{0};
 		std::size_t seats{0};
-		bool open{false};
 	};
 
 	// A thread's place in a pass: the caller's is seat 0, worker n's seat n + 1.
@@ -76,16 +97,16 @@ struct WorkerPool::State
 		std::atomic<std::uint32_t> wake{kIdle};
 	};
 
-	std::mutex mutex;
-	std::condition_variable left;
+	// Its count of workers inside: a pass ends once none is, so a worker never takes the next pass's
+	// chunks with this one's body.
+	std::atomic<std::uint64_t> gate{0};
 	Loop loop;
-
-	// The workers inside the open pass: a pass ends once none is, so a worker never takes the next
-	// pass's chunks with this one's body.
-	std::size_t inside{0};
 	std::unique_ptr<Seat[]> seats;
 	std::size_t workerCount{0};
 	std::atomic<bool> failed{false};
+
+	// Guards error, the first exception a chunk threw.
+	std::mutex mutex;
 	std::exception_ptr error;
 
 	// The jobs suite's observer of admissions (WorkerPoolSeams), null outside it.
@@ -99,6 +120,7 @@ struct WorkerPool::State
 	explicit State(std::size_t workers)
 	    : seats{std::make_unique<Seat[]>(workers + 1)}, workerCount{workers}
 	{
+		JETTISON_ASSERT(workers <= kInsideMask);
 	}
 
 
@@ -137,7 +159,7 @@ struct WorkerPool::State
 
 
 	// Wakes a seat's worker for the pass just opened, unless it is woken already or stopped. Release
-	// pairs with the worker's acquire; the pass itself it reads under the mutex.
+	// pairs with the worker's acquire; the pass itself it reads through the gate.
 	void Wake(std::size_t seat)
 	{
 		std::uint32_t idle = kIdle;
@@ -149,8 +171,8 @@ struct WorkerPool::State
 
 	// The next chunk from a seat's home: its front for the thread that sits there, its back for
 	// another, so a thread done with its own takes what the owner would have reached last. Relaxed:
-	// the exchange alone settles whose a chunk is, and what a chunk reads was published by the mutex
-	// its thread took to enter the pass.
+	// the exchange alone settles whose a chunk is, and what a chunk reads was published by the gate
+	// its thread entered the pass through.
 	static bool Take(Seat &seat, bool own, std::size_t &chunk)
 	{
 		std::uint64_t range = seat.range.load(std::memory_order_relaxed);
@@ -235,19 +257,18 @@ struct WorkerPool::State
 				return;
 
 			// A wake can outlive its pass: one that has closed, one this worker has served, or a later
-			// one with fewer seats than this worker's.
-			Loop work;
-			bool admit = false;
+			// one with fewer seats than this worker's, which it enters only to leave.
+			bool entered = false;
+			for (std::uint64_t seen = gate.load(std::memory_order_acquire);
+			     !entered && (seen & kOpen) != 0 && Generation(seen) != served;)
 			{
-				const std::scoped_lock lock{mutex};
-				admit = loop.open && loop.generation != served && seat < loop.seats;
-				if (admit)
-				{
-					served = loop.generation;
-					work = loop;
-					++inside;
-				}
+				entered = gate.compare_exchange_weak(seen, seen + 1, std::memory_order_acquire);
+				if (entered)
+					served = Generation(seen);
 			}
+			const bool admit = entered && seat < loop.seats;
+			if (entered && !admit)
+				Leave();
 			if (const WorkerPoolSeams::AdmissionSeen seen =
 			        admissionSeen.load(std::memory_order_acquire))
 				seen(seat - 1, admit);
@@ -255,12 +276,19 @@ struct WorkerPool::State
 				continue;
 			{
 				ZoneScopedN("jobs.work");
-				Work(work, seat);
+				Work(loop, seat);
 			}
-			const std::scoped_lock lock{mutex};
-			if (--inside == 0)
-				left.notify_one();
+			Leave();
 		}
+	}
+
+
+	// A worker out of the pass: release, so what it read and wrote is done before the caller, which
+	// acquires the count, writes the next pass. The last out wakes the caller.
+	void Leave()
+	{
+		if (Inside(gate.fetch_sub(1, std::memory_order_acq_rel)) == 1)
+			gate.notify_all();
 	}
 
 
@@ -271,31 +299,31 @@ struct WorkerPool::State
 	void Pass(
 	    const Body &body, std::size_t count, std::size_t grain, std::size_t first, std::size_t chunks)
 	{
-		Loop work;
+		// One caller at a time, and a body does not call ParallelFor (WorkerPool.h): a pass opened over
+		// another would rewrite the loop its workers are reading.
+		const std::uint64_t shut = gate.load(std::memory_order_acquire);
+		JETTISON_ASSERT((shut & kOpen) == 0);
+		const std::size_t seatCount = std::min(threads.size() + 1, chunks);
+		loop = {&body, count, grain, first, chunks, seatCount};
+		for (std::size_t seat = 0; seat <= threads.size(); ++seat)
 		{
-			const std::scoped_lock lock{mutex};
-			const std::size_t seatCount = std::min(threads.size() + 1, chunks);
-			work = {loop.generation + 1, &body, count, grain, first, chunks, seatCount, true};
-			loop = work;
-			for (std::size_t seat = 0; seat <= threads.size(); ++seat)
-			{
-				const std::size_t front = seat == 0 ? 1 : chunks * seat / seatCount;
-				seats[seat].range.store(
-				    seat < seatCount ? PackRange(front, chunks * (seat + 1) / seatCount) : 0,
-				    std::memory_order_relaxed);
-			}
+			const std::size_t front = seat == 0 ? 1 : chunks * seat / seatCount;
+			seats[seat].range.store(
+			    seat < seatCount ? PackRange(front, chunks * (seat + 1) / seatCount) : 0,
+			    std::memory_order_relaxed);
 		}
-		for (std::size_t seat = 1; seat < work.seats; ++seat)
+		gate.store(((Generation(shut) + 1) << kGenerationShift) | kOpen, std::memory_order_release);
+		for (std::size_t seat = 1; seat < seatCount; ++seat)
 			Wake(seat);
-		Run(work, 0);
-		Work(work, 0);
+		Run(loop, 0);
+		Work(loop, 0);
 
 		// Every chunk is taken, or one has thrown. The pass closes, so a worker still on its way takes
 		// nothing, and ends once the workers inside it have left, their chunks run, so none reads its
 		// body after.
-		std::unique_lock lock{mutex};
-		loop.open = false;
-		left.wait(lock, [&] { return inside == 0; });
+		for (std::uint64_t now = gate.fetch_and(~kOpen, std::memory_order_acq_rel) & ~kOpen;
+		     Inside(now) != 0; now = gate.load(std::memory_order_acquire))
+			gate.wait(now, std::memory_order_acquire);
 	}
 };
 
@@ -357,7 +385,7 @@ void WorkerPool::ParallelFor(std::size_t count, std::size_t grain, const Body &b
 		return;
 	}
 
-	// No worker is inside a pass between loops, and one let into the next sees this through the mutex.
+	// No worker is inside a pass between loops, and one let into the next sees this through the gate.
 	state.failed.store(false, std::memory_order_relaxed);
 	const std::size_t chunks = Math::DivideUp(count, grain);
 	for (std::size_t first = 0, pass = 0; first < chunks && !state.error; first += pass)

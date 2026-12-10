@@ -22,7 +22,7 @@ namespace Jettison::Jobs
 // frame: which thread steals which chunks differs from loop to loop, and a loop of another count or
 // grain has other blocks.
 //
-// One caller at a time, and a body does not call ParallelFor.
+// One caller at a time, and a body does not call ParallelFor: a debug build asserts both.
 class WorkerPool
 {
   public:

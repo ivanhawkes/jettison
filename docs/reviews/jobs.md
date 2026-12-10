@@ -11,6 +11,10 @@ and leave a pass through one atomic word.
 
 ### 1. [speed] [high] Every worker takes the pool's one mutex twice a pass, and a short loop pays for it
 
+**Fixed 2026-12-10.** The gate, with the seat check and the observer kept (finding 2 left); the second step, workers
+looking before they sleep, not taken. The suite ran 40 times under ThreadSanitizer, clean. Not benchmarked here:
+the other lanes were building.
+
 - **Where:** `source/engine/jobs/src/WorkerPool.cpp:243-252` and `:259-261` (`State::Serve`), `:273-286`
   and `:295-297` (`State::Pass`); the sleep at `:232`.
 - **Now:** A pass wakes up to eleven workers at once, and each locks `mutex` to be let in (`:244`) and again
@@ -126,6 +130,8 @@ and leave a pass through one atomic word.
 - **Effort:** small: four edits.
 
 ### 4. [resilience] [medium] A second caller, or a body that calls `ParallelFor`, breaks a pass without a word
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/jobs/src/WorkerPool.cpp:270-286`, `State::Pass`; the contract,
   `include/jettison/jobs/WorkerPool.h:25`.
