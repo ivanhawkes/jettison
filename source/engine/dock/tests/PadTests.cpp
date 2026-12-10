@@ -544,3 +544,51 @@ TEST_CASE("Docks: a pad clamps only the ship it was given to")
 	CHECK(Dock::IsDocked(yard.world.Registry(), given, yard.platform));
 	CHECK(yard.BerthOf(yard.BerthNumbered(yard.platform, 2)).state == Dock::BerthState::Holding);
 }
+
+
+TEST_CASE("Docks: a platform gone is given up by a release or by the step, and its pads go with it")
+{
+	for (const bool release : {true, false})
+	{
+		CAPTURE(release);
+		Yard yard;
+		entt::registry &registry = yard.world.Registry();
+		const entt::entity skiff = yard.Waiting("skiff");
+		yard.Ask(skiff);
+		yard.Step();
+		REQUIRE(yard.NumberOf(skiff) == 2);
+		const std::vector<entt::entity> berths = registry.get<Dock::Platform>(yard.platform).berths;
+		registry.destroy(yard.platform);
+		if (release)
+			yard.world.Commands().Push(Dock::ReleaseBerth{{}, skiff, false});
+		yard.Step();
+		CHECK_FALSE(registry.all_of<Dock::Docking>(skiff));
+		CHECK(yard.Events<Dock::BerthReleased>().size() == 1);
+		CHECK(yard.Refusals().empty());
+		for (const entt::entity berth : berths)
+			CHECK_FALSE(registry.valid(berth));
+	}
+}
+
+
+TEST_CASE("Docks: a pad given up is not given to a ship in the queue that has left the station")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity holder = yard.Waiting("destroyer");
+	const entt::entity gone = yard.Waiting("destroyer");
+	const entt::entity next = yard.Waiting("destroyer");
+	for (const entt::entity vehicle : {holder, gone, next})
+		yard.Ask(vehicle);
+	yard.Step();
+	REQUIRE(yard.NumberOf(holder) == 3);
+
+	// Gone into transit, out of every frame, and then the berth given up in the same step.
+	registry.replace<Sim::InFrame>(gone, Sim::kNoFrame);
+	yard.events.clear();
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, holder});
+	yard.Step();
+	CHECK(yard.Given() == std::vector<std::pair<entt::entity, std::uint32_t>>{{next, 3}});
+	CHECK_FALSE(registry.all_of<Dock::Docking>(gone));
+	CHECK(registry.get<Dock::Platform>(yard.platform).queue.empty());
+}

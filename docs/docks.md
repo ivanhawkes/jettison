@@ -291,7 +291,9 @@ Each step the system `dock` works through the entities in order:
 
 1. Gives up what a vehicle can no longer hold: a berth whose vehicle has gone, and a vehicle's
    business with a platform that has gone or whose frame or local frame it has left (through a
-   [portal](glossary.md#portal), say).
+   [portal](glossary.md#portal), say). A platform's berths go with it. The commands make the same
+   checks: a `ReleaseBerth` whose platform has gone gives the vehicle's business up as the step would,
+   and a queue served by a command passes over a vehicle no longer waiting there.
 2. Lapses each reservation whose step has come.
 3. Moves each vehicle on: clamps one in reach, starts the next leg of one flown in or out, and gives
    up the berth of one that has lifted clear.

@@ -310,7 +310,9 @@ struct Control
 // each step, in entity order:
 //   1. Gives up what a vehicle can no longer hold: a berth or a place whose vehicle has gone, or has
 //      left its platform's frame or local frame, and a vehicle's business with a platform that has
-//      gone.
+//      gone, whose berths go with it. A command finds the same: a release whose platform has gone, or
+//      been left, gives the vehicle's business up there, and a queue served passes over a vehicle that
+//      is no longer waiting in it.
 //   2. Lapses each reservation whose step has come, freeing the berth.
 //   3. Moves each vehicle on: one on its way to its berth, within a clamp's reach of it (2 m across it,
 //      a metre above or below the vehicle's resting height), turned to it (its top within 10° of the
@@ -428,8 +430,9 @@ class Docks
 	// Gives each vehicle in the platform's queue, from the front, the lowest-ranked free berth it fits.
 	void Serve(Sim::SimWorld &world, entt::entity platform);
 
-	// The platform's queue in the order it is served: by the game's rank (Control::rank), the higher
-	// first, and in the order they asked within a rank.
+	// The vehicles still waiting in the platform's queue, queued for it and beside it, in the order
+	// they are served: by the game's rank (Control::rank), the higher first, and in the order they
+	// asked within a rank.
 	std::vector<entt::entity> Ranked(const Sim::SimWorld &world, entt::entity platform) const;
 
 	void Give(Sim::SimWorld &world, entt::entity vehicle, entt::entity berth);

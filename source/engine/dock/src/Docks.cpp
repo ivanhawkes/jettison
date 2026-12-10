@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -82,13 +83,29 @@ constexpr Core::Category kDock{"dock"};
 constexpr double kMouthShare = 1.0;
 
 
+bool IsPlatform(const entt::registry &registry, entt::entity platform)
+{
+	return registry.valid(platform) && registry.all_of<Platform>(platform);
+}
+
+
 // Whether the platform is there and the vehicle in its frame and its local frame: what a vehicle's
 // business with a platform is kept for.
 bool Beside(const entt::registry &registry, entt::entity vehicle, entt::entity platform)
 {
-	return registry.valid(platform) && registry.all_of<Platform>(platform) &&
+	return IsPlatform(registry, platform) &&
 	       Sim::FrameOf(registry, vehicle) == Sim::FrameOf(registry, platform) &&
 	       Physics::LocalFrameOf(registry, vehicle) == Physics::LocalFrameOf(registry, platform);
+}
+
+
+// Whether the vehicle in the platform's queue is still waiting there for a berth: queued for it, and
+// beside it. The step gives up one that is not; until then, a command serving the queue passes it over.
+bool Waiting(const entt::registry &registry, entt::entity vehicle, entt::entity platform)
+{
+	const auto *docking = registry.valid(vehicle) ? registry.try_get<Docking>(vehicle) : nullptr;
+	return docking && docking->platform == platform && docking->stage == Stage::Queued &&
+	       Beside(registry, vehicle, platform);
 }
 } // namespace
 
@@ -346,7 +363,7 @@ void Docks::Request(Sim::SimWorld &world, const RequestBerth &command)
 	if (!Sim::MayCommand(registry, vehicle, command.sender))
 		return refuse(Reason::NotController);
 	const entt::entity platformEntity = command.platform;
-	if (!registry.valid(platformEntity) || !registry.all_of<Platform>(platformEntity))
+	if (!IsPlatform(registry, platformEntity))
 		return refuse(Reason::NotAPlatform);
 	const VehicleDefinition *definition = VehicleOf(registry, vehicle);
 	if (!definition)
@@ -421,6 +438,11 @@ void Docks::Release(Sim::SimWorld &world, const ReleaseBerth &command)
 		return refuse(Reason::HoldsNothing);
 	if (!Sim::MayCommand(registry, vehicle, command.sender))
 		return refuse(Reason::NotController);
+
+	// A platform gone, or one the vehicle has left, is given up as the step would, with no queue left
+	// to serve there.
+	if (!Beside(registry, vehicle, docking->platform))
+		return GiveUp(world, vehicle, true);
 	switch (docking->stage)
 	{
 		case Stage::Queued:
@@ -450,11 +472,17 @@ void Docks::Step(Sim::SimWorld &world)
 	const double time = world.Clock().TimeAt(world.Clock().Step() + 1);
 	const std::uint64_t step = world.Clock().Step();
 
-	// 1. What can no longer be held: a berth whose vehicle has gone or holds it no more, and a
-	// vehicle's business with a platform that has gone, or that it is no longer beside.
+	// 1. What can no longer be held: a berth whose platform has gone, which goes with it, one whose
+	// vehicle has gone or holds it no more, and a vehicle's business with a platform that has gone, or
+	// that it is no longer beside.
 	for (const entt::entity berthEntity : Sim::InEntityOrder<Berth>(registry))
 	{
 		Berth &berth = registry.get<Berth>(berthEntity);
+		if (!IsPlatform(registry, berth.platform))
+		{
+			registry.destroy(berthEntity);
+			continue;
+		}
 		if (berth.state == BerthState::Free)
 			continue;
 		const auto *docking =
@@ -475,13 +503,7 @@ void Docks::Step(Sim::SimWorld &world)
 	for (const entt::entity platformEntity : Sim::InEntityOrder<Platform>(registry))
 		std::erase_if(
 		    registry.get<Platform>(platformEntity).queue,
-		    [&](entt::entity vehicle)
-		    {
-			    const auto *docking =
-			        registry.valid(vehicle) ? registry.try_get<Docking>(vehicle) : nullptr;
-			    return !docking || docking->platform != platformEntity ||
-			           docking->stage != Stage::Queued;
-		    });
+		    [&](entt::entity vehicle) { return !Waiting(registry, vehicle, platformEntity); });
 
 	// 2. Reservations that have lapsed.
 	for (const entt::entity berthEntity : Sim::InEntityOrder<Berth>(registry))
@@ -578,6 +600,8 @@ std::uint64_t Docks::QuietFrom(const Sim::SimWorld &world) const
 	// 1 and 3: what can no longer be held, and every vehicle on its way.
 	for (const auto [berthEntity, berth] : registry.view<const Berth>().each())
 	{
+		if (!IsPlatform(registry, berth.platform))
+			return now;
 		if (berth.state == BerthState::Free)
 			continue;
 		const auto *docking =
@@ -596,13 +620,9 @@ std::uint64_t Docks::QuietFrom(const Sim::SimWorld &world) const
 	// 4, and 1's queues: a vehicle queued that is not, or that a berth is free for.
 	for (const auto [platformEntity, platform] : registry.view<const Platform>().each())
 		for (const entt::entity vehicle : platform.queue)
-		{
-			const auto *docking =
-			    registry.valid(vehicle) ? registry.try_get<Docking>(vehicle) : nullptr;
-			if (!docking || docking->platform != platformEntity || docking->stage != Stage::Queued ||
+			if (!Waiting(registry, vehicle, platformEntity) ||
 			    FreeBerthFor(registry, platform, vehicle) != entt::null)
 				return now;
-		}
 
 	// 2: a reservation lapses in the step its count begins.
 	std::uint64_t next = std::numeric_limits<std::uint64_t>::max();
@@ -655,7 +675,11 @@ void Docks::Serve(Sim::SimWorld &world, entt::entity platformEntity)
 
 std::vector<entt::entity> Docks::Ranked(const Sim::SimWorld &world, entt::entity platform) const
 {
-	std::vector<entt::entity> queue = world.Registry().get<Platform>(platform).queue;
+	const entt::registry &registry = world.Registry();
+	std::vector<entt::entity> queue;
+	std::ranges::copy_if(
+	    registry.get<Platform>(platform).queue, std::back_inserter(queue),
+	    [&](entt::entity vehicle) { return Waiting(registry, vehicle, platform); });
 	if (!m_control.rank)
 		return queue;
 

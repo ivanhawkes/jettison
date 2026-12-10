@@ -9,6 +9,8 @@ change is to make command handlers share the step's checks for platforms and veh
 
 ### 1. [bug] [high] Releasing a reservation after platform removal aborts the simulation
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:431-455` (`Release`), `:476-509` (`Step`),
   `:668-697` (`Serve`, `Ranked`).
 - **Now:** Commands can run before the dock step cleans up a vanished platform or a vehicle that has
