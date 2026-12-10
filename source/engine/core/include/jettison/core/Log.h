@@ -98,12 +98,13 @@ void Log(
 // opened.
 void InitLogging(Severity minimum, const std::filesystem::path &file = {});
 
-// Flushes and closes the file sink, and returns to the stderr default above. Callbacks stay
-// registered: their owners remove them.
+// Flushes and closes the file sink, and returns to the stderr default above. A file whose last flush
+// fails is closed all the same, and the failure said once to the tail, stderr and the callbacks.
+// Callbacks stay registered: their owners remove them.
 void ShutdownLogging() noexcept;
 
 // Writes out whatever the sinks have buffered. Messages at Error and above are flushed as they
-// are written.
+// are written. A file whose flush fails is dropped and said once, as for a message.
 void FlushLogging() noexcept;
 
 // The log's tail: the last kLogTailBytes of what reached the sinks, as the file has each line (the

@@ -66,7 +66,9 @@ A call names a severity, a category and a `std::format` string:
 
 Each message goes to the log tail, then to every sink, then to every callback, all under one lock.
 None of them can throw into the code that logged: a file that cannot be written, on a full disk say, is
-dropped and the rest are told once, and a callback that throws is passed over.
+dropped and the rest are told once, and a callback that throws is passed over. A flush is the same,
+whether `FlushLogging`'s, the last at `ShutdownLogging` or the old file's as `InitLogging` replaces
+it: the file goes, the replacement takes over all the same, and the failure is said once.
 Messages at `Error` and above are flushed as they are written. The stderr line has the time of
 day, the severity in colour, the category and the message; the file line adds the date and the
 source location.

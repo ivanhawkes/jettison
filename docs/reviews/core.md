@@ -53,6 +53,8 @@ can put later lines into an earlier snapshot.
 
 ### 6. [resilience] [medium] A failing final flush leaves the log file sink installed
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/core/src/Log.cpp:260-305` (`InitLogging`, `ShutdownLogging` and `FlushLogging`).
 - **Now:** If buffered Info lines encounter a full disk at shutdown, the flush throws before the file
   sink is removed. The failure is silent and the next log still tries the old file. An explicit flush

@@ -154,6 +154,44 @@ TEST_CASE("Log: a file that stops taking writes is dropped and said once, and no
 }
 
 
+TEST_CASE("Log: a file whose last flush fails is dropped at shutdown, and the failure said once")
+{
+	InitLogging(Severity::Trace, "/dev/full");
+	const Jettison::Test::LogCapture capture;
+	Log(Severity::Info, kTestLog, "buffered");
+	ShutdownLogging();
+	REQUIRE(capture.Records().size() == 2);
+	CHECK(capture.Records()[1].message.starts_with("the log file stopped taking writes: "));
+	CHECK(LogTail().find("the log file stopped taking writes: ") != std::string::npos);
+	Log(Severity::Error, kTestLog, "on stderr alone");
+	CHECK(capture.Records().size() == 3);
+}
+
+
+TEST_CASE("Log: a file whose flush fails is dropped, said once, and a new file takes over")
+{
+	InitLogging(Severity::Trace, "/dev/full");
+	const Jettison::Test::LogCapture capture;
+	Log(Severity::Info, kTestLog, "buffered");
+	FlushLogging();
+	REQUIRE(capture.Records().size() == 2);
+	CHECK(capture.Records()[1].message.starts_with("the log file stopped taking writes: "));
+	Log(Severity::Error, kTestLog, "on stderr alone");
+	CHECK(capture.Records().size() == 3);
+
+	// Retiring a file that fails does not keep its replacement out.
+	InitLogging(Severity::Trace, "/dev/full");
+	Log(Severity::Info, kTestLog, "buffered again");
+	const auto path = TemporaryPath("log/replacement.log");
+	CHECK_NOTHROW(InitLogging(Severity::Debug, path));
+	Log(Severity::Error, kTestLog, "in the new file");
+	CHECK(ReadTextFile(path).find("in the new file") != std::string::npos);
+	CHECK(ReadTextFile(path).find("the log file stopped taking writes: ") != std::string::npos);
+	ShutdownLogging();
+	std::filesystem::remove_all(path.parent_path().parent_path());
+}
+
+
 TEST_CASE("Log: a callback that throws costs the others nothing")
 {
 	InitLogging(Severity::Trace);

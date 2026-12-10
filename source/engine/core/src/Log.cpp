@@ -190,9 +190,34 @@ namespace
 constexpr Category kLog{"log"};
 
 
+// Calls use on each sink, one that throws costing the others nothing. A file that fails is dropped,
+// since it would fail at every line after, and stderr's, always first, stays: what it said, for the
+// caller to Report. The log's lock is held.
+template <typename Use> std::optional<std::string> UseSinks(State &state, Use use)
+{
+	std::optional<std::string> failure;
+	std::erase_if(
+	    state.sinks,
+	    [&](const std::shared_ptr<spdlog::sinks::sink> &sink)
+	    {
+		    try
+		    {
+			    use(*sink);
+			    return false;
+		    }
+		    catch (const std::exception &error)
+		    {
+			    failure = error.what();
+			    return sink != state.sinks.front();
+		    }
+	    });
+	return failure;
+}
+
+
 // Hands the message to the tail, which cannot fail and is what a crash report carries, then each sink
-// and each callback, one that throws costing the others nothing. A file that fails is dropped, since it
-// would fail at every line after: what it said, for the caller to report. The log's lock is held.
+// and each callback, one that throws costing the others nothing. What a file that failed said, for the
+// caller to Report. The log's lock is held.
 std::optional<std::string> Deliver(
     State &state, Severity severity, const Category &category, std::string_view message,
     const std::source_location &location)
@@ -205,25 +230,13 @@ std::optional<std::string> Deliver(
 	state.tailFormatter->format(record, line);
 	gTail.Append({line.data(), line.size()});
 
-	std::optional<std::string> failure;
-	std::erase_if(
-	    state.sinks,
-	    [&](const std::shared_ptr<spdlog::sinks::sink> &sink)
+	const std::optional<std::string> failure = UseSinks(
+	    state,
+	    [&](spdlog::sinks::sink &sink)
 	    {
-		    try
-		    {
-			    sink->log(record);
-			    if (severity >= Severity::Error)
-				    sink->flush();
-			    return false;
-		    }
-		    catch (const std::exception &error)
-		    {
-			    failure = error.what();
-
-			    // stderr's, always first, stays.
-			    return sink != state.sinks.front();
-		    }
+		    sink.log(record);
+		    if (severity >= Severity::Error)
+			    sink.flush();
 	    });
 	for (const auto &callback : state.callbacks)
 	{
@@ -236,6 +249,37 @@ std::optional<std::string> Deliver(
 		}
 	}
 	return failure;
+}
+
+
+// Says once, to the tail, stderr and the callbacks, that a file sink failed and was dropped. The
+// log's lock is held.
+void Report(State &state, const std::optional<std::string> &failure) noexcept
+{
+	if (!failure)
+		return;
+	try
+	{
+		(void)Deliver(
+		    state, Severity::Warning, kLog, "the log file stopped taking writes: " + *failure,
+		    std::source_location::current());
+	}
+	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the line, so it is lost.
+	{
+	}
+}
+
+
+std::optional<std::string> Flush(State &state) noexcept
+{
+	try
+	{
+		return UseSinks(state, [](spdlog::sinks::sink &sink) { sink.flush(); });
+	}
+	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the failure's text.
+	{
+		return std::nullopt;
+	}
 }
 } // namespace
 
@@ -257,11 +301,7 @@ void LogMessage(
 	const std::scoped_lock lock{state.mutex};
 	try
 	{
-		if (const std::optional<std::string> failure =
-		        Deliver(state, severity, category, message, location))
-			(void)Deliver(
-			    state, Severity::Warning, kLog, "the log file stopped taking writes: " + *failure,
-			    std::source_location::current());
+		Report(state, Deliver(state, severity, category, message, location));
 	}
 	catch (...) // NOLINT(bugprone-empty-catch): out of memory for the line, so it is lost.
 	{
@@ -279,10 +319,10 @@ void InitLogging(Severity minimum, const std::filesystem::path &file)
 
 	State &state = GetState();
 	const std::scoped_lock lock{state.mutex};
-	for (const auto &sink : state.sinks)
-		sink->flush();
+	const std::optional<std::string> failure = Flush(state);
 	state.sinks = std::move(sinks);
 	state.minimum.store(minimum, std::memory_order_relaxed);
+	Report(state, failure);
 }
 
 
@@ -290,16 +330,10 @@ void ShutdownLogging() noexcept
 {
 	State &state = GetState();
 	const std::scoped_lock lock{state.mutex};
-	try
-	{
-		for (const auto &sink : state.sinks)
-			sink->flush();
-		state.sinks.resize(1); // The stderr sink is always first.
-	}
-	catch (...) // NOLINT(bugprone-empty-catch): teardown has nowhere left to report to.
-	{
-	}
+	const std::optional<std::string> failure = Flush(state);
+	state.sinks.resize(1); // The stderr sink is always first.
 	state.minimum.store(kDefaultMinimum, std::memory_order_relaxed);
+	Report(state, failure);
 }
 
 
@@ -307,14 +341,7 @@ void FlushLogging() noexcept
 {
 	State &state = GetState();
 	const std::scoped_lock lock{state.mutex};
-	try
-	{
-		for (const auto &sink : state.sinks)
-			sink->flush();
-	}
-	catch (...) // NOLINT(bugprone-empty-catch): a flush that fails has nowhere to report to.
-	{
-	}
+	Report(state, Flush(state));
 }
 
 
