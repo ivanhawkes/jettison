@@ -72,6 +72,9 @@ cannot silently change another field that shares its anchor.
 
 ### 2. [simplify] [medium] The binary layout has two writers and the public header gives the wrong order
 
+**Fixed 2026-12-10.** One emitter (`WriteHeader`) and core's little-endian store came with the DRY
+audit (H4); the public header now gives the layout in its order.
+
 - **Where:** `source/engine/serialise/src/BinaryArchive.cpp:76` (`Writer::Finish`), `:325`
   (`Reader::Open`), `:813` (`PutUnsigned`) and `:965` (`BinaryDocument::Emit`). The account is at
   `source/engine/serialise/include/jettison/serialise/Archive.h:173`.
@@ -89,6 +92,9 @@ cannot silently change another field that shares its anchor.
 - **Effort:** small, in `BinaryArchive.cpp` and its public layout comment.
 
 ### 3. [structure] [medium] The archive's public dependencies include unused `core` and `vfs` edges
+
+**No longer holds 2026-12-10:** both edges carry uses now: `LayersOf` in `Archive.h` takes a
+`Vfs::PatchedFile`, and the archives use `core/Bytes.h` and `core/Text.h`.
 
 - **Where:** `source/engine/serialise/CMakeLists.txt:2`, `cmake/JettisonModule.cmake:64` and
   `docs/architecture.md:219`.

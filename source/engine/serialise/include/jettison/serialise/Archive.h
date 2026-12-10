@@ -203,8 +203,8 @@ class YamlArchive
 	}
 };
 
-// Little-endian, whatever the host: a header (magic, layout revision, version, the root type's
-// name), a table of the names the file uses, then the value. Every field is
+// Little-endian, whatever the host: the magic, the layout's revision, the table of the names the file
+// uses, the root type's name as its index in the table, the version, then the value. Every field is
 // written with its name's index in the table and its length in bytes, so a reader finds fields by name
 // rather than by position, and a field whose type changed size is reported rather than misread.
 // Enumerators are written by name too, so reordering an enumeration does not change a save.
