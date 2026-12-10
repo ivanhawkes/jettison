@@ -31,6 +31,8 @@ see fast traffic while flying a slow destination.
 
 ### 2. [bug] [medium] Braking for one obstacle can undo braking for another
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ai/src/Steering.cpp:294-307`, `Avoid`, and `Steering.cpp:623-630`,
   `Steering::Step`.
 - **Now:** Each obstacle clips one component of the demand. The correction for a later obstacle can

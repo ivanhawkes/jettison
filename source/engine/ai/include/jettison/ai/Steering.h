@@ -93,20 +93,28 @@ glm::dvec3 ArriveAlong(
 // left for turning and avoiding while it does.
 double BrakingAcceleration(const Physics::Handling &handling);
 
-// The desired velocity, turned and slowed to keep the agent's shape the clearance from every
-// obstacle's:
-//   - of the obstacles the agent, flying at the desired velocity, would pass within the clearance
-//     of in the lookahead's seconds, the one it would reach first turns it aside, at the speed that
-//     makes up the shortfall by the time it would reach it: straight away from where it would pass
-//     closest, or, aimed at the centre, to its right as it sees its motion relative to the
-//     obstacle, so two vehicles meeting head on each turn their own way;
-//   - and towards each obstacle it is no faster, relative to it, than it can stop from before the
-//     clearance, braking at its acceleration: none at all within it, but away.
-// Then held to the agent's speed. The obstacles' order decides only a tie in what the agent would
-// reach first, which goes to the earlier.
+// The desired velocity, turned aside to keep the agent's shape the clearance from every obstacle's:
+// of the obstacles the agent, flying at the desired velocity, would pass within the clearance of in
+// the lookahead's seconds, the one it would reach first turns it aside, at the speed that makes up
+// the shortfall by the time it would reach it: straight away from where it would pass closest, or,
+// aimed at the centre, to its right as it sees its motion relative to the obstacle, so two vehicles
+// meeting head on each turn their own way. The obstacles' order decides only a tie in what the agent
+// would reach first, which goes to the earlier. Brake is what keeps it off them.
 glm::dvec3 Avoid(
     const Agent &agent, const glm::dvec3 &desired, std::span<const Obstacle> obstacles,
     double lookahead, double clearance);
+
+// The proposed velocity held to every obstacle's limit and to the agent's speed together: towards
+// each obstacle no faster, relative to it, than it can stop from before the clearance, braking at its
+// acceleration (none at all within it, but away), and no faster than the agent's speed relative to
+// the goal's velocity, nor than the ceiling. It is held to each limit in turn, in the obstacles'
+// order, and then to the speed, over and over, each pass undoing less of the last. Over a limit
+// still, it is slowed towards rest, where resting is within them all; where it is not, as when two
+// close on it from either side faster than it can brake for, it brakes hardest from the nearest it
+// closes on too fast, away from it at its speed (docs/decisions.md, "AI").
+glm::dvec3 Brake(
+    const Agent &agent, const glm::dvec3 &proposed, std::span<const Obstacle> obstacles,
+    double clearance, const glm::dvec3 &goalVelocity, double ceiling);
 
 // Away from each neighbour whose shape is nearer the agent's than the separation, at the shortfall a
 // second, summed: a gentle push that keeps vehicles holding position apart, which Avoid alone would let
@@ -248,9 +256,10 @@ void StopSteering(entt::registry &registry, entt::entity vehicle);
 //      destination kept clear of by its shape leaves out (byShape) and what the vehicle would pass
 //      through: a body its layer does not meet (Physics::LayersMeet), or one of its own group. The
 //      dynamic bodies among them, vehicles, are its neighbours.
-//   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate, held to
-//      the destination's speed relative to how the place it flies to moves (Destination); and, kept
-//      clear by its shape, slowed to stop short of what its shape swept along the way meets.
+//   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate, braked
+//      for every obstacle together and held to the destination's speed relative to how the place it
+//      flies to moves (Brake, Destination); and, kept clear by its shape, slowed to stop short of what
+//      its shape swept along the way meets.
 //   4. Its controls, with assist on and taken against its frame: the velocity in its own axes as
 //      a share of its maxSpeed, and a turn towards it, nose (-Z) first, at the rate it can still
 //      stop the turn from at half its angular acceleration, rolling none; or, past its waypoints

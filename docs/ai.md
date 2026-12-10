@@ -90,14 +90,15 @@ caller plots again as the vehicle goes, or makes the course in an entity's axes 
 
 Steering flies a vehicle to its **destination** (`Ai::Destination`, a
 [component](glossary.md#component); a vehicle without one is left alone), keeping clear of what is
-near. It has four behaviours, each a free function over an `Ai::Agent` (position, velocity, top
+near. It has six behaviours, each a free function over an `Ai::Agent` (position, velocity, top
 speed, braking acceleration, radius):
 
 | Behaviour | What it returns |
 | --- | --- |
 | `Seek` | The velocity towards a target at the agent's top speed |
 | `Arrive` | The fastest velocity it can still stop at the target from, √(2ad); in the last metres no faster than the distance a second, so it does not oscillate; plus the target's own velocity |
-| `Avoid` | The desired velocity, turned aside from the first obstacle it would pass within the clearance of, and slowed so it never closes on any obstacle faster than it can stop before the clearance |
+| `Avoid` | The desired velocity, turned aside from the first obstacle it would pass within the clearance of |
+| `Brake` | A proposed velocity held, together, to every obstacle's limit, never closing on it faster than it can stop before the clearance, and to its speed; where no velocity meets every limit, braking hardest from the nearest obstacle it closes on too fast |
 | `Separate` | A gentle push away from each neighbour nearer than the separation |
 | `ArriveAlong` | Down a line to the target: along it as `Arrive`, across it drawn back onto the line, and no faster along than it comes back onto it, so it neither circles the point nor reaches the end off the line |
 
@@ -127,7 +128,8 @@ to their own right, so they part.
    (`Physics::LayersMeet`), or one of its own group. The dynamic ones are also neighbours to
    separate from.
 3. Works out its velocity: `Seek` to a waypoint or `Arrive` at the destination, then `Avoid` and
-   `Separate`, held to the destination's speed relative to how the place it flies to moves.
+   `Separate`, then `Brake` for every obstacle together, held to the destination's speed relative to
+   how the place it flies to moves.
 4. Sets its controls, with assist on: that velocity in its own axes as a share of its top speed,
    and a turn of its nose (−Z) towards it, with no roll.
 
@@ -184,7 +186,9 @@ skips):
 | 64 | 0.27 ms | 0.23 ms | 3.6 µs |
 | 256 | 4.3 ms | 4.1 ms | 16 µs |
 
-None touched. A lane of 256 in one place costs a quarter of a 60 Hz frame, where a platform's own
+None touched. Meeting every braking limit together (`Brake`) cost a tenth more a ship, measured
+before and after it on 2026-12-10 (1.5, 4.9 and 21 µs a ship before; 1.7, 5.6 and 24 after). A
+lane of 256 in one place costs a quarter of a 60 Hz frame, where a platform's own
 traffic (sixteen vehicles) is nothing.
 
 ### Utility AI

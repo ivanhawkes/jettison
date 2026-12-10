@@ -53,6 +53,18 @@ constexpr double kShapeSlack = 0.5;
 // so one with no thrusters looks a long way ahead rather than without end.
 constexpr double kLeastBraking = 0.1;
 
+// How many times Brake holds the velocity to each obstacle's limit in turn and then to its speed, each
+// pass undoing less of what the one before did. In the steering suite's gathering sixteen leave at
+// most 5 mm/s over a limit, where four left 0.65 m/s and took eighty velocities that could meet every
+// limit for ones that could not (measured 2026-12-10); a pass past the first runs only for a vehicle
+// the first left over a limit.
+constexpr int kBrakingPasses = 16;
+
+// How much faster than its limit a velocity may close on an obstacle, in metres a second, and still
+// be taken as within it: twenty times what the passes leave over in the steering suite's gathering,
+// against the metres a second of limits that cannot all be met.
+constexpr double kBrakingSlack = 0.1;
+
 
 // A direction square to the vector, chosen by the vector alone: crossed with the axis least along
 // it, so the vector reversed gives the direction reversed.
@@ -289,21 +301,90 @@ glm::dvec3 Avoid(
 			away = Square(motion);
 		velocity += away * (shortfall / std::max(soonest, kSoonestSeconds));
 	}
+	return velocity;
+}
 
+
+namespace
+{
+// How the agent stands to an obstacle: the way to it, how far its shape is outside the clearance,
+// and the fastest it may close on it; none for an obstacle at its own position.
+struct Limit
+{
+	glm::dvec3 towards{0.0};
+	double gap{0.0};
+	double allowed{0.0};
+};
+
+std::optional<Limit> LimitOf(const Agent &agent, const Obstacle &obstacle, double clearance)
+{
+	const glm::dvec3 offset = obstacle.position - agent.position;
+	const double distance = glm::length(offset);
+	if (distance <= 0.0)
+		return std::nullopt;
+	const double gap = distance - (agent.radius + obstacle.radius + clearance);
+	return Limit{offset / distance, gap, ClosingSpeed(gap, agent.maxAcceleration)};
+}
+} // namespace
+
+
+glm::dvec3 Brake(
+    const Agent &agent, const glm::dvec3 &proposed, std::span<const Obstacle> obstacles,
+    double clearance, const glm::dvec3 &goalVelocity, double ceiling)
+{
+	const auto held = [&](const glm::dvec3 &velocity)
+	{
+		return Math::ClampLength(
+		    goalVelocity + Math::ClampLength(velocity - goalVelocity, agent.maxSpeed), ceiling);
+	};
+	const auto closing = [](const glm::dvec3 &velocity, const Obstacle &obstacle, const Limit &limit)
+	{ return glm::dot(velocity - obstacle.velocity, limit.towards); };
+
+	glm::dvec3 velocity = proposed;
+	for (int pass = 0; pass < kBrakingPasses; ++pass)
+	{
+		bool braked = false;
+		for (const Obstacle &obstacle : obstacles)
+			if (const std::optional<Limit> limit = LimitOf(agent, obstacle, clearance))
+				if (const double over = closing(velocity, obstacle, *limit) - limit->allowed;
+				    over > 0.0)
+				{
+					velocity -= limit->towards * over;
+					braked = true;
+				}
+		const glm::dvec3 limited = held(velocity);
+		if (!braked && limited == velocity)
+			return velocity;
+		velocity = limited;
+	}
+
+	// Still over a limit: slowed towards rest as far as the limits ask, where resting is within them
+	// all, or else braked hardest from the nearest obstacle it closes on too fast, now or at rest.
+	bool over = false;
+	double scale = 1.0;
+	bool restIsWithin = true;
+	std::optional<Limit> nearest;
 	for (const Obstacle &obstacle : obstacles)
 	{
-		const glm::dvec3 offset = obstacle.position - agent.position;
-		const double distance = glm::length(offset);
-		if (distance <= 0.0)
+		const std::optional<Limit> limit = LimitOf(agent, obstacle, clearance);
+		if (!limit)
 			continue;
-		const glm::dvec3 towards = offset / distance;
-		const double gap = distance - (agent.radius + obstacle.radius + clearance);
-		const double allowed = ClosingSpeed(gap, agent.maxAcceleration);
-		const double closing = glm::dot(velocity - obstacle.velocity, towards);
-		if (closing > allowed)
-			velocity -= towards * (closing - allowed);
+		const double atRest = closing(glm::dvec3{0.0}, obstacle, *limit);
+		const double now = closing(velocity, obstacle, *limit);
+		const bool overNow = now > limit->allowed + kBrakingSlack;
+		const bool overAtRest = atRest > limit->allowed;
+		restIsWithin = restIsWithin && !overAtRest;
+		over = over || overNow;
+		if (overNow && !overAtRest)
+			scale = std::min(scale, (limit->allowed - atRest) / (now - atRest));
+		if ((overNow || overAtRest) && (!nearest || limit->gap < nearest->gap))
+			nearest = limit;
 	}
-	return Math::ClampLength(velocity, agent.maxSpeed);
+	if (!over)
+		return velocity;
+	if (restIsWithin)
+		return velocity * scale;
+	return held(goalVelocity - nearest->towards * agent.maxSpeed);
 }
 
 
@@ -661,17 +742,13 @@ void Steering::Step(Sim::SimWorld &world)
 			    targetVelocity);
 		else
 			desired = Arrive(agent, target, targetVelocity);
-		glm::dvec3 velocity = Avoid(agent, desired, obstacles, lookahead, clearance) +
-		                      Separate(agent, neighbours, separation);
-
 		// Its speed is the destination's relative to where it is going, and only that place's motion
 		// takes it past what its thrusters hold it to, which a still one cannot.
-		if (goalVelocity == glm::dvec3{0.0})
-			velocity = Math::ClampLength(velocity, maxSpeed);
-		else
-			velocity = Math::ClampLength(
-			    goalVelocity + Math::ClampLength(velocity - goalVelocity, maxSpeed),
-			    Physics::Capability(handling.maxSpeed));
+		glm::dvec3 velocity = Brake(
+		    agent,
+		    Avoid(agent, desired, obstacles, lookahead, clearance) +
+		        Separate(agent, neighbours, separation),
+		    obstacles, clearance, goalVelocity, Physics::Capability(handling.maxSpeed));
 		if (destination.byShape)
 			velocity = ShapeLimited(
 			    frame, localFrame, vehicle, own, transform, agent, velocity,

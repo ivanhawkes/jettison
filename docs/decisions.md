@@ -257,6 +257,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   frame in identifier order, and a sphere's closest approach is arithmetic, where a cast a vehicle a
   step is a query into a Jolt world. What keeps a vehicle off a hull is that it never closes on an
   obstacle faster than it can stop before the clearance, whatever the turn aside does. [AI](ai.md)
+- **The braking limits are met together, by iterated projection** (2026-12-10, the user's, from
+  the module review's ai 2). Steering and separation propose a velocity; `Ai::Brake` holds it to
+  each obstacle's limit in turn and then to its speed, sixteen passes at most (`kBrakingPasses`:
+  four left needless fallbacks in the suite's gathering), so braking for one obstacle does not undo
+  braking for another. Where a limit is still unmet, it slows towards rest if resting meets them
+  all; where nothing does, it takes the least-bad course and brakes hardest from the nearest threat.
+  [AI](ai.md)
 - **Agents act through commands applied at once** (2026-11-12). A behaviour tree's task sends the
   commands a player would, and `Sim::SimWorld::Apply` applies each as it is sent, through the same
   handler and checks. They are not queued, because the queue is what a session records, and a replay

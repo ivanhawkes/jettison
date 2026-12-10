@@ -124,10 +124,55 @@ TEST_CASE("Steering: avoidance turns aside from what is ahead and leaves the res
 	// Nothing closes on an obstacle faster than it can stop before the clearance, and nothing
 	// at all once within it.
 	const Obstacle wall{{0.0, 0.0, -100.0}, {0.0, 0.0, 0.0}, 50.0};
-	const glm::dvec3 slowed = Ai::Avoid(agent, ahead, std::span{&wall, 1}, 0.1, 20.0);
+	const glm::dvec3 slowed = Ai::Brake(agent, ahead, std::span{&wall, 1}, 20.0, {}, agent.maxSpeed);
 	CHECK(-slowed.z == doctest::Approx(std::min(std::sqrt(2.0 * 7.5 * 23.0), 23.0)));
 	const Agent within = Ship({0.0, 0.0, -30.0});
-	CHECK(Ai::Avoid(within, ahead, std::span{&wall, 1}, 0.1, 20.0).z > 0.0);
+	CHECK(Ai::Brake(within, ahead, std::span{&wall, 1}, 20.0, {}, within.maxSpeed).z > 0.0);
+}
+
+
+TEST_CASE(
+    "Steering: braking meets every obstacle's limit at once, in either order, or brakes from the "
+    "nearest")
+{
+	const Agent agent = Ship({0.0, 0.0, 0.0});
+	const glm::dvec3 ahead{0.0, 0.0, -60.0};
+	const auto closing = [](const glm::dvec3 &velocity, const Obstacle &obstacle)
+	{ return glm::dot(velocity - obstacle.velocity, glm::normalize(obstacle.position)); };
+
+	// Two still obstacles either side of its way, each a metre outside the clearance, where it may
+	// close on each at a metre a second: braking for one must not undo braking for the other.
+	const double out = 7.0 + 5.0 + 20.0 + 1.0;
+	const Obstacle left{glm::dvec3{-std::sin(1.0), 0.0, -std::cos(1.0)} * out, {}, 5.0};
+	const Obstacle right{glm::dvec3{std::sin(1.0), 0.0, -std::cos(1.0)} * out, {}, 5.0};
+	const std::vector<Obstacle> pair{left, right};
+	const std::vector<Obstacle> reversed{right, left};
+	const glm::dvec3 forward = Ai::Brake(agent, ahead, pair, 20.0, {}, agent.maxSpeed);
+	const glm::dvec3 backward = Ai::Brake(agent, ahead, reversed, 20.0, {}, agent.maxSpeed);
+	for (const glm::dvec3 &velocity : {forward, backward})
+	{
+		CHECK(closing(velocity, left) <= 1.0 + 1.0e-9);
+		CHECK(closing(velocity, right) <= 1.0 + 1.0e-9);
+	}
+	CHECK(forward.x == doctest::Approx(-backward.x));
+	CHECK(forward.z == doctest::Approx(backward.z));
+
+	// One coming at it, where slowing towards rest would close faster than it can stop: it backs
+	// away.
+	const Obstacle oncoming{{0.0, 0.0, -32.0 - 10.0}, {0.0, 0.0, 50.0}, 5.0};
+	const glm::dvec3 backing =
+	    Ai::Brake(agent, ahead, std::span{&oncoming, 1}, 20.0, {}, agent.maxSpeed);
+	CHECK(closing(backing, oncoming) == doctest::Approx(std::min(std::sqrt(2.0 * 7.5 * 10.0), 10.0)));
+	CHECK(backing.z > 0.0);
+
+	// Closed on from both sides faster than either can be braked for, it brakes hardest from the
+	// nearer, at its speed.
+	const Obstacle behind{{0.0, 0.0, 32.0 + 5.0}, {0.0, 0.0, -50.0}, 5.0};
+	const std::vector<Obstacle> caught{oncoming, behind};
+	const glm::dvec3 fled = Ai::Brake(agent, ahead, caught, 20.0, {}, agent.maxSpeed);
+	CHECK(fled.x == doctest::Approx(0.0));
+	CHECK(fled.y == doctest::Approx(0.0));
+	CHECK(fled.z == doctest::Approx(-150.0));
 }
 
 
@@ -139,7 +184,9 @@ TEST_CASE("Steering: a ship flown at a station's centre goes round it and on to 
 	for (int step = 0; step < 60 * 90; ++step)
 	{
 		const glm::dvec3 desired = Ai::Arrive(agent, {0.0, 0.0, -1500.0});
-		Fly(agent, Ai::Avoid(agent, desired, station, 5.0, 20.0));
+		Fly(agent, Ai::Brake(
+		               agent, Ai::Avoid(agent, desired, station, 5.0, 20.0), station, 20.0, {},
+		               agent.maxSpeed));
 		closest = std::min(closest, Gap(agent, station[0]));
 	}
 	CHECK(closest > 10.0);
@@ -649,8 +696,11 @@ TEST_CASE("Steering: the same start gives the same flight, and a save part-way c
 	// see what it may meet as far off as it takes to brake (docs/reviews/ai.md, 1): ships closing at up
 	// to 300 m/s, which it saw only within the 1.5 km two at 150 m/s close in the lookahead, are seen
 	// out to the 6 km it takes to brake from that, and braked for; the old hash was a flight that
-	// missed them.
-	CHECK(first == 0xa9d772f8192271a5ull);
+	// missed them. Pinned again when braking met every obstacle's limit together
+	// (docs/reviews/ai.md, 2): a ship among several had its braking for one undone by its braking for
+	// the next, or by separation, in one step in eleven of the gathering's; the old hash was a flight
+	// that closed faster than it could stop.
+	CHECK(first == 0xf9decfeb9a3a9379ull);
 
 	// A load makes each ship's body again from its record, so the world steps on near the one saved,
 	// not to its bits: a picometre out over the 25 s after it (measured).
