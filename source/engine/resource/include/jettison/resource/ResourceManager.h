@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <typeindex>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/resource/ResourceHandle.h>
 
 namespace Jettison::Jobs
@@ -153,6 +154,18 @@ class ResourceManager
 		                {},
 		                loader.keep,
 		                std::move(load)});
+	}
+
+	// A loader for a type read from its file's text, with no finish: read(text, virtualPath) makes the
+	// value, and throws for text it cannot use. Throws as RegisterLoader does.
+	template <typename T, typename Read> void RegisterTextLoader(Read read)
+	{
+		RegisterLoader(
+		    Loader<T>{
+		        [read = std::move(read)](std::span<const std::byte> bytes, std::string_view path)
+		        { return std::make_unique<T>(read(Core::AsText(bytes), path)); },
+		        {},
+		        {}});
 	}
 
 	// Throws as the other: for a loader with no derive, or a type registered twice. The source's

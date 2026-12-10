@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 #include <optional>
+#include <stdexcept>
 #include <string>
 
 namespace Jettison::Serialise::Detail
@@ -132,6 +133,24 @@ std::string Path::Text() const
 		}
 	}
 	return text;
+}
+
+
+entt::meta_any Construct(const entt::meta_type &type, std::string_view archive, std::string_view root)
+{
+	entt::meta_any value = type.construct();
+	if (!value)
+		throw UnsupportedTypeError{
+		    std::format("{}: {}: the type is not default constructible", archive, root)};
+	return value;
+}
+
+
+void CheckChain(std::string_view format, std::string_view root, std::string_view archive)
+{
+	if (format != root)
+		throw std::logic_error{
+		    std::format("{}: the migrations of '{}' were given to read a '{}'", archive, format, root)};
 }
 
 

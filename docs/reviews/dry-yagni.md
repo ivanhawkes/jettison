@@ -789,6 +789,12 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 - Effort: small.
 
 **D15. Serialise and sim internals [medium, low]** (j3, j5, j6, j7)
+**Fixed 2026-12-10.** The binary header is one WriteHeader; Construct and CheckChain serve both
+archives; Serialise::LayersOf and YamlArchive::ReadNamed are written; ResourceManager::RegisterTextLoader
+serves five loaders. The Refuse helpers for malformed files (scene, colour grade, font, texture) now throw
+FormatError, a runtime_error still; Physics' shape refusal, of a call and not a file, keeps
+invalid_argument. Left: the binary writer's interning and BinaryRecord's InternInto, one a hashed table
+being built and the other a small table edited in place.
 - Where:
   - BinaryArchive writes its header twice and interns names twice.
   - The YAML load-and-wrap, default-construct and migration-format checks are repeated.

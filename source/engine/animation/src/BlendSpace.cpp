@@ -8,7 +8,6 @@
 #include <memory>
 #include <span>
 
-#include <jettison/core/Bytes.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
@@ -278,20 +277,8 @@ void BlendWeights(const BlendSpace &space, glm::vec2 point, std::vector<float> &
 BlendSpace ReadBlendSpace(std::string_view text, std::string_view name)
 {
 	RegisterTypes();
-	BlendSpaceRecord record;
-	try
-	{
-		record = Serialise::YamlArchive::Read<BlendSpaceRecord>(
-		    text, Serialise::FormatVersion{kBlendSpaceVersion});
-	}
-	catch (const Serialise::FormatVersionError &error)
-	{
-		Refuse(name, error.what());
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		Refuse(name, error.what());
-	}
+	auto record = Serialise::YamlArchive::ReadNamed<BlendSpaceRecord>(
+	    text, Serialise::FormatVersion{kBlendSpaceVersion}, std::format("Blend space '{}'", name));
 	BlendSpace space;
 	if (record.axes.empty() || record.axes.size() > 2)
 		Refuse(name, "it has other than one or two axes");
@@ -336,11 +323,6 @@ void RegisterBlendSpaceLoader(Resource::ResourceManager &resources)
 {
 	// Before any decode on the worker, which reads the reflection tables.
 	RegisterTypes();
-	resources.RegisterLoader(
-	    Resource::Loader<BlendSpace>{
-	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<BlendSpace>(ReadBlendSpace(Core::AsText(bytes), path)); },
-	        {},
-	        {}});
+	resources.RegisterTextLoader<BlendSpace>(&ReadBlendSpace);
 }
 } // namespace Jettison::Animation

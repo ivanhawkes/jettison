@@ -14,7 +14,6 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
-#include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
@@ -381,7 +380,7 @@ void RegisterTypes()
 
 [[noreturn]] void Refuse(const std::string &message)
 {
-	throw std::runtime_error(message);
+	throw Serialise::FormatError{message};
 }
 
 
@@ -907,13 +906,9 @@ std::optional<SceneFile> SceneFile::Read(const Vfs::FileSystem &files, std::stri
 	if (!found)
 		return std::nullopt;
 	RegisterTypes();
-	std::vector<Serialise::YamlLayer> layers;
-	layers.reserve(found->layers.size());
-	for (const Vfs::PatchedLayer &layer : found->layers)
-		layers.push_back({layer.name, Core::AsText(layer.bytes)});
 	auto pDocument = std::make_unique<Document>();
 	pDocument->document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
-	    layers, Serialise::FormatVersion{Scene::kFormatVersion});
+	    Serialise::LayersOf(*found), Serialise::FormatVersion{Scene::kFormatVersion});
 	Validate(pDocument->document);
 	return SceneFile{std::move(pDocument)};
 }

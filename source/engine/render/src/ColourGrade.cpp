@@ -9,9 +9,9 @@
 #include <stdexcept>
 #include <vector>
 
-#include <jettison/core/Bytes.h>
 #include <jettison/core/Text.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/serialise/Archive.h>
 
 namespace Jettison::Render
 {
@@ -19,7 +19,7 @@ namespace
 {
 [[noreturn]] void Refuse(std::string_view file, std::size_t line, const std::string &what)
 {
-	throw std::runtime_error(std::format("Colour grade '{}', line {}: {}", file, line, what));
+	throw Serialise::FormatError{std::format("Colour grade '{}', line {}: {}", file, line, what)};
 }
 
 
@@ -204,11 +204,6 @@ glm::vec3 BlendGrades(
 
 void RegisterColourLutLoader(Resource::ResourceManager &resources)
 {
-	resources.RegisterLoader(
-	    Resource::Loader<ColourLut>{
-	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<ColourLut>(ReadCubeLut(Core::AsText(bytes), path)); },
-	        {},
-	        {}});
+	resources.RegisterTextLoader<ColourLut>(&ReadCubeLut);
 }
 } // namespace Jettison::Render

@@ -1,6 +1,5 @@
 #include <jettison/sim/DefinitionRegistry.h>
 
-#include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
@@ -98,14 +97,9 @@ void DefinitionRegistry::LoadWith(
 		if (!file)
 			continue;
 		const std::span<const Vfs::PatchedLayer> layered{file->layers};
-
-		std::vector<Serialise::YamlLayer> layers;
-		layers.reserve(layered.size());
-		for (const Vfs::PatchedLayer &layer : layered)
-			layers.push_back({layer.name, Core::AsText(layer.bytes)});
 		try
 		{
-			definitions.emplace(name, read(layers));
+			definitions.emplace(name, read(Serialise::LayersOf(*file)));
 		}
 
 		// A definition of a version the type's migrations do not reach is refused like any file that

@@ -6,6 +6,7 @@
 #include <string>
 
 #include <jettison/core/Bytes.h>
+#include <jettison/serialise/Archive.h>
 
 namespace Jettison::Render
 {
@@ -38,7 +39,7 @@ constexpr std::size_t kOffsetBytes = 4;
 
 [[noreturn]] void Refuse(std::string_view name, std::string_view problem)
 {
-	throw std::runtime_error(std::format("The font '{}' {}", name, problem));
+	throw Serialise::FormatError{std::format("The font '{}' {}", name, problem)};
 }
 
 

@@ -9,7 +9,6 @@
 #include <span>
 #include <utility>
 
-#include <jettison/core/Bytes.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
@@ -140,20 +139,8 @@ Track ToTrack(
 ClipFile ReadClipFile(std::string_view text, std::string_view name)
 {
 	RegisterTypes();
-	ClipFileRecord record;
-	try
-	{
-		record = Serialise::YamlArchive::Read<ClipFileRecord>(
-		    text, Serialise::FormatVersion{kClipFileVersion});
-	}
-	catch (const Serialise::FormatVersionError &error)
-	{
-		Refuse(name, error.what());
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		Refuse(name, error.what());
-	}
+	auto record = Serialise::YamlArchive::ReadNamed<ClipFileRecord>(
+	    text, Serialise::FormatVersion{kClipFileVersion}, std::format("Clip file '{}'", name));
 	ClipFile file;
 	std::set<std::string_view> clipNames;
 	for (const ClipRecord &clipRecord : record.clips)
@@ -214,11 +201,6 @@ void RegisterClipFileLoader(Resource::ResourceManager &resources)
 {
 	// Before any decode on the worker, which reads the reflection tables.
 	RegisterTypes();
-	resources.RegisterLoader(
-	    Resource::Loader<ClipFile>{
-	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<ClipFile>(ReadClipFile(Core::AsText(bytes), path)); },
-	        {},
-	        {}});
+	resources.RegisterTextLoader<ClipFile>(&ReadClipFile);
 }
 } // namespace Jettison::Animation

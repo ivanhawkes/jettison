@@ -10,7 +10,6 @@
 #include <utility>
 
 #include <jettison/animation/ControlFile.h>
-#include <jettison/core/Bytes.h>
 #include <jettison/math/Spline.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
@@ -531,11 +530,6 @@ void RegisterSequenceLoader(Resource::ResourceManager &resources)
 {
 	// Before any decode on the worker, which reads the reflection tables.
 	RegisterTypes();
-	resources.RegisterLoader(
-	    Resource::Loader<Sequence>{
-	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<Sequence>(ReadSequence(Core::AsText(bytes), path)); },
-	        {},
-	        {}});
+	resources.RegisterTextLoader<Sequence>(&ReadSequence);
 }
 } // namespace Jettison::Scene

@@ -20,6 +20,7 @@
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/math/Colour.h>
 #include <jettison/math/Integer.h>
+#include <jettison/serialise/Archive.h>
 
 namespace Jettison::Render
 {
@@ -59,7 +60,7 @@ constexpr std::uint64_t kMaxTextureBytes =
 
 [[noreturn]] void Refuse(std::string_view name, const std::string &what)
 {
-	throw std::runtime_error("Texture '" + std::string{name} + "': " + what);
+	throw Serialise::FormatError{"Texture '" + std::string{name} + "': " + what};
 }
 
 struct KtxDeleter

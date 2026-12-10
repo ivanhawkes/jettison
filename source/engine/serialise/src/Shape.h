@@ -136,6 +136,13 @@ class Path
 	std::vector<Segment> m_segments;
 };
 
+// A default-constructed value of an archive's root type, or UnsupportedTypeError naming the archive
+// ("YamlArchive") and the root.
+entt::meta_any Construct(const entt::meta_type &type, std::string_view archive, std::string_view root);
+
+// Throws std::logic_error unless a chain of migrations (its format) is the root's own.
+void CheckChain(std::string_view format, std::string_view root, std::string_view archive);
+
 // Throws UnsupportedTypeError unless type is a class registered with Reflect, which is what an
 // archive's root must be. The name is what errors and the binary header use.
 std::string_view RootName(const entt::meta_type &type);

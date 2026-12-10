@@ -1,6 +1,8 @@
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Migration.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include <doctest/doctest.h>
 
@@ -9,8 +11,10 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/test/Checks.h>
@@ -315,4 +319,37 @@ TEST_CASE("Layers: each layer is migrated on its own before it is merged")
 	CHECK_THROWS_WITH_AS(
 	    (void)YamlArchive::ReadLayered(later, entt::resolve<Cargo>(), migrations),
 	    doctest::Contains("from a later build: "), FormatError);
+}
+
+
+TEST_CASE("Layers: a patched file's layers are read in its order, each by its name")
+{
+	RegisterTypes();
+	const auto bytes = [](std::string_view text)
+	{
+		const std::span<const std::byte> view = Jettison::Core::AsBytes(text);
+		return std::vector<std::byte>{view.begin(), view.end()};
+	};
+	Jettison::Vfs::PatchedFile file;
+	file.layers.push_back({0, false, "market.yaml in 'base'", bytes(kBase)});
+	file.layers.push_back({1, true, "market.patch.yaml in 'mod'", bytes("version: 1\nfeeBps: 90\n")});
+	const std::vector<YamlLayer> layers = LayersOf(file);
+	REQUIRE(layers.size() == 2);
+	CHECK(layers[1].name == "market.patch.yaml in 'mod'");
+	CHECK(YamlArchive::ReadLayered<Market>(layers, {1}).feeBps == 90);
+}
+
+
+TEST_CASE("Layers: a document read by name has its refusal preceded by the name")
+{
+	RegisterTypes();
+	CHECK(
+	    Jettison::Test::Refusal<FormatError>(
+	        [] { (void)YamlArchive::ReadNamed<Cargo>("version: 2\nlabel: ore\n", {1}, "Cargo 'ore'"); })
+	        .starts_with("Cargo 'ore': "));
+	CHECK(
+	    Jettison::Test::Refusal<FormatError>(
+	        [] { (void)YamlArchive::ReadNamed<Cargo>("version: 1\nmass: 3\n", {1}, "Cargo 'ore'"); })
+	        .starts_with("Cargo 'ore': "));
+	CHECK(YamlArchive::ReadNamed<Cargo>("version: 1\ntonnes: 3\n", {1}, "Cargo 'ore'").tonnes == 3);
 }

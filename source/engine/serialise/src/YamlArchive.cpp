@@ -1,9 +1,11 @@
 #include "Shape.h"
 
+#include <jettison/core/Bytes.h>
 #include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/serialise/Migration.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include <yaml-cpp/yaml.h>
 
@@ -755,26 +757,29 @@ std::string YamlArchive::Write(const entt::meta_any &value, FormatVersion versio
 
 namespace
 {
-entt::meta_any ReadDocument(
-    std::string_view text, const entt::meta_type &type, FormatVersion expected,
-    const YamlMigrations *migrations)
+// The text as a YAML tree, or FormatError naming the root and the line.
+YAML::Node Load(std::string_view text, std::string_view root)
 {
-	const std::string_view root = Detail::RootName(type);
-	YAML::Node document;
 	try
 	{
-		document = YAML::Load(std::string{text});
+		return YAML::Load(std::string{text});
 	}
 	catch (const YAML::Exception &error)
 	{
 		throw FormatError{
 		    std::format("YamlArchive: {}: {} (line {})", root, error.msg, error.mark.line + 1)};
 	}
+}
 
-	entt::meta_any value = type.construct();
-	if (!value)
-		throw UnsupportedTypeError{
-		    std::format("YamlArchive: {}: the type is not default constructible", root)};
+
+entt::meta_any ReadDocument(
+    std::string_view text, const entt::meta_type &type, FormatVersion expected,
+    const YamlMigrations *migrations)
+{
+	const std::string_view root = Detail::RootName(type);
+	YAML::Node document = Load(text, root);
+
+	entt::meta_any value = Detail::Construct(type, "YamlArchive", root);
 	Reader reader{root};
 	reader.Root(value, document, expected, migrations);
 	return value;
@@ -799,16 +804,7 @@ entt::meta_any ReadLayers(
 		const YamlLayer &layer = layers[index];
 		try
 		{
-			YAML::Node document;
-			try
-			{
-				document = YAML::Load(std::string{layer.text});
-			}
-			catch (const YAML::Exception &error)
-			{
-				throw FormatError{
-				    std::format("YamlArchive: {}: {} (line {})", root, error.msg, error.mark.line + 1)};
-			}
+			YAML::Node document = Load(layer.text, root);
 			Reader reader{root};
 			YAML::Node current = reader.Current(document, expected, migrations);
 			if (index == 0)
@@ -822,10 +818,7 @@ entt::meta_any ReadLayers(
 		}
 	}
 
-	entt::meta_any value = type.construct();
-	if (!value)
-		throw UnsupportedTypeError{
-		    std::format("YamlArchive: {}: the type is not default constructible", root)};
+	entt::meta_any value = Detail::Construct(type, "YamlArchive", root);
 	try
 	{
 		Reader reader{root};
@@ -852,10 +845,7 @@ entt::meta_any YamlArchive::Read(
 entt::meta_any YamlArchive::Read(
     std::string_view text, const entt::meta_type &type, const YamlMigrations &migrations)
 {
-	if (migrations.Format() != Detail::RootName(type))
-		throw std::logic_error{std::format(
-		    "YamlArchive: the migrations of '{}' were given to read a '{}'", migrations.Format(),
-		    Detail::RootName(type))};
+	Detail::CheckChain(migrations.Format(), Detail::RootName(type), "YamlArchive");
 	return ReadDocument(text, type, migrations.Current(), &migrations);
 }
 } // namespace Jettison::Serialise
@@ -872,10 +862,17 @@ entt::meta_any YamlArchive::ReadLayered(
 entt::meta_any YamlArchive::ReadLayered(
     std::span<const YamlLayer> layers, const entt::meta_type &type, const YamlMigrations &migrations)
 {
-	if (migrations.Format() != Detail::RootName(type))
-		throw std::logic_error{std::format(
-		    "YamlArchive: the migrations of '{}' were given to read a '{}'", migrations.Format(),
-		    Detail::RootName(type))};
+	Detail::CheckChain(migrations.Format(), Detail::RootName(type), "YamlArchive");
 	return ReadLayers(layers, type, migrations.Current(), &migrations);
+}
+
+
+std::vector<YamlLayer> LayersOf(const Vfs::PatchedFile &file)
+{
+	std::vector<YamlLayer> layers;
+	layers.reserve(file.layers.size());
+	for (const Vfs::PatchedLayer &layer : file.layers)
+		layers.push_back({layer.name, Core::AsText(layer.bytes)});
+	return layers;
 }
 } // namespace Jettison::Serialise

@@ -7,7 +7,6 @@
 #include <memory>
 #include <span>
 
-#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
@@ -111,20 +110,8 @@ bool IsTag(std::string_view text)
 ControlFile ReadControlFile(std::string_view text, std::string_view name)
 {
 	RegisterTypes();
-	ControlFileRecord record;
-	try
-	{
-		record = Serialise::YamlArchive::Read<ControlFileRecord>(
-		    text, Serialise::FormatVersion{kControlFileVersion});
-	}
-	catch (const Serialise::FormatVersionError &error)
-	{
-		Refuse(name, error.what());
-	}
-	catch (const Serialise::FormatError &error)
-	{
-		Refuse(name, error.what());
-	}
+	auto record = Serialise::YamlArchive::ReadNamed<ControlFileRecord>(
+	    text, Serialise::FormatVersion{kControlFileVersion}, std::format("Control file '{}'", name));
 	ControlFile file;
 	for (LayerRecord &layer : record.layers)
 	{
@@ -203,11 +190,6 @@ void RegisterControlFileLoader(Resource::ResourceManager &resources)
 {
 	// Before any decode on the worker, which reads the reflection tables.
 	RegisterTypes();
-	resources.RegisterLoader(
-	    Resource::Loader<ControlFile>{
-	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return std::make_unique<ControlFile>(ReadControlFile(Core::AsText(bytes), path)); },
-	        {},
-	        {}});
+	resources.RegisterTextLoader<ControlFile>(&ReadControlFile);
 }
 } // namespace Jettison::Animation

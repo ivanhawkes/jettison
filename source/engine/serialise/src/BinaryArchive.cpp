@@ -35,6 +35,33 @@ constexpr std::array<std::byte, 4> kMagic{
 constexpr std::uint16_t kLayoutRevision = 1;
 
 
+// What comes before the payload: the magic, the layout's revision, the table of names, the root's
+// index in it and the version. Throws UnsupportedTypeError for a table or a name too long for a
+// 32-bit count.
+template <typename Names>
+void WriteHeader(
+    std::vector<std::byte> &out, const Names &names, std::uint64_t rootIndex, std::uint32_t version)
+{
+	constexpr std::size_t kMostCounted = std::numeric_limits<std::uint32_t>::max();
+	if (std::size(names) > kMostCounted)
+		throw UnsupportedTypeError{"BinaryArchive: the name table is too long for a 32-bit count"};
+	out.insert(out.end(), kMagic.begin(), kMagic.end());
+	Core::AppendLittleEndian(out, kLayoutRevision, 2);
+	Core::AppendLittleEndian(out, std::size(names), 4);
+	for (const std::string_view name : names)
+	{
+		if (name.size() > kMostCounted)
+			throw UnsupportedTypeError{std::format(
+			    "BinaryArchive: a name of {} bytes is too long for a 32-bit count", name.size())};
+		Core::AppendLittleEndian(out, name.size(), 4);
+		const std::span<const std::byte> text = Core::AsBytes(name);
+		out.insert(out.end(), text.begin(), text.end());
+	}
+	Core::AppendLittleEndian(out, rootIndex, 4);
+	Core::AppendLittleEndian(out, version, 4);
+}
+
+
 // A leaf component, an integer or a float's bits, moved between its own width in memory and a
 // 64-bit value, so the byte order on disk is set by the shifts that write it, not by the host.
 std::uint64_t LoadBits(const std::byte *component, std::size_t width)
@@ -78,13 +105,7 @@ class Writer
 	{
 		const std::uint32_t rootIndex = Intern(root);
 		std::vector<std::byte> out;
-		out.insert(out.end(), kMagic.begin(), kMagic.end());
-		Core::AppendLittleEndian(out, kLayoutRevision, 2);
-		Core::AppendLittleEndian(out, Count(m_names.size()), 4);
-		for (const std::string_view name : m_names)
-			String(out, name);
-		Core::AppendLittleEndian(out, rootIndex, 4);
-		Core::AppendLittleEndian(out, version.version, 4);
+		WriteHeader(out, m_names, rootIndex, version.version);
 		out.insert(out.end(), m_payload.begin(), m_payload.end());
 		return out;
 	}
@@ -895,10 +916,7 @@ entt::meta_any BinaryArchive::Read(
 {
 	const std::string_view root = Detail::RootName(type);
 	BinaryReader reader{bytes, root, expected};
-	entt::meta_any value = type.construct();
-	if (!value)
-		throw UnsupportedTypeError{
-		    std::format("BinaryArchive: {}: the type is not default constructible", root)};
+	entt::meta_any value = Detail::Construct(type, "BinaryArchive", root);
 	reader.ReadValue(value);
 	reader.End();
 	return value;
@@ -909,15 +927,9 @@ entt::meta_any BinaryArchive::Read(
     std::span<const std::byte> bytes, const entt::meta_type &type, const BinaryMigrations &migrations)
 {
 	const std::string_view root = Detail::RootName(type);
-	if (migrations.Format() != root)
-		throw std::logic_error{std::format(
-		    "BinaryArchive: the migrations of '{}' were given to read a '{}'", migrations.Format(),
-		    root)};
+	Detail::CheckChain(migrations.Format(), root, "BinaryArchive");
 	BinaryReader reader{bytes, migrations};
-	entt::meta_any value = type.construct();
-	if (!value)
-		throw UnsupportedTypeError{
-		    std::format("BinaryArchive: {}: the type is not default constructible", root)};
+	entt::meta_any value = Detail::Construct(type, "BinaryArchive", root);
 	reader.ReadValue(value);
 	reader.End();
 	return value;
@@ -948,17 +960,7 @@ std::vector<std::byte> BinaryDocument::Emit() const
 	const auto rootIndex = static_cast<std::uint64_t>(root - table.begin());
 
 	std::vector<std::byte> out;
-	out.insert(out.end(), kMagic.begin(), kMagic.end());
-	Core::AppendLittleEndian(out, kLayoutRevision, 2);
-	Core::AppendLittleEndian(out, table.size(), 4);
-	for (const std::string_view name : table)
-	{
-		Core::AppendLittleEndian(out, name.size(), 4);
-		const std::span<const std::byte> text = Core::AsBytes(name);
-		out.insert(out.end(), text.begin(), text.end());
-	}
-	Core::AppendLittleEndian(out, rootIndex, 4);
-	Core::AppendLittleEndian(out, version, 4);
+	WriteHeader(out, table, rootIndex, version);
 	out.insert(out.end(), payload.begin(), payload.end());
 	return out;
 }

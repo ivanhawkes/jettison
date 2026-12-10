@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,11 @@
 namespace YAML
 {
 class Node;
+}
+
+namespace Jettison::Vfs
+{
+struct PatchedFile;
 }
 
 namespace Jettison::Serialise
@@ -107,6 +113,10 @@ struct YamlLayer
 	std::string_view text;
 };
 
+// The layers of a file the file system found in layers (Vfs::FileSystem::ReadPatched), in its order,
+// each named by its layer's name. They view the file's bytes, which outlive them.
+std::vector<YamlLayer> LayersOf(const Vfs::PatchedFile &file);
+
 class YamlArchive
 {
   public:
@@ -160,6 +170,25 @@ class YamlArchive
 	{
 		entt::meta_any value = Read(text, entt::resolve<T>(), migrations);
 		return std::move(value.cast<T &>());
+	}
+
+	// Read, a refusal of the text preceded by what names the document ("Clip file 'walk'"): a
+	// FormatVersionError or a FormatError becomes a FormatError naming it.
+	template <typename T>
+	static T ReadNamed(std::string_view text, FormatVersion expected, std::string_view what)
+	{
+		try
+		{
+			return Read<T>(text, expected);
+		}
+		catch (const FormatVersionError &error)
+		{
+			throw FormatError{std::format("{}: {}", what, error.what())};
+		}
+		catch (const FormatError &error)
+		{
+			throw FormatError{std::format("{}: {}", what, error.what())};
+		}
 	}
 
 	template <typename T>

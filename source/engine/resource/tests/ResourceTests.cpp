@@ -12,6 +12,7 @@
 #include <cctype>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <future>
 #include <memory>
 #include <optional>
@@ -751,4 +752,20 @@ TEST_CASE("Resource: a loader that reads its file itself is given the file syste
 	CHECK(manager.ErrorOf(missing).find("not in any mount") != std::string_view::npos);
 	manager.Release(greeting);
 	manager.Release(missing);
+}
+
+
+TEST_CASE("Resource: a text loader makes the value from the file's text and its path")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	manager.RegisterTextLoader<Text>([](std::string_view text, std::string_view path)
+	                                 { return Text{std::format("{} from {}", text, path)}; });
+
+	const auto handle = manager.Load<Text>("greeting.txt");
+	Settle(worker, manager);
+	REQUIRE(manager.TryGet(handle) != nullptr);
+	CHECK(manager.TryGet(handle)->contents == "hello from greeting.txt");
 }
