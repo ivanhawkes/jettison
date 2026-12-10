@@ -22,8 +22,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 build_dir="build/clang-debug"
-summary=0
-fix=0
+fix_flag=()
 summary_flag=()
 all_flag=()
 
@@ -35,7 +34,6 @@ while [ $# -gt 0 ]; do
 			shift 2
 			;;
 		--summary)
-			summary=1
 			summary_flag=(--summary)
 			shift
 			;;
@@ -53,7 +51,7 @@ while [ $# -gt 0 ]; do
 			shift
 			;;
 		--fix)
-			fix=1
+			fix_flag=(--fix)
 			shift
 			;;
 		-h | --help)
@@ -67,26 +65,5 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-if [ "$fix" -eq 0 ]; then
-	# Checking: every core, and only the units that changed since they were last clean (tidy.py).
-	exec python3 scripts/tidy.py --build-dir "$build_dir" ${summary_flag[@]+"${summary_flag[@]}"} ${all_flag[@]+"${all_flag[@]}"} ${show_flag[@]+"${show_flag[@]}"} ${full_flag[@]+"${full_flag[@]}"}
-fi
-
-if [ ! -f "$build_dir/compile_commands.json" ]; then
-	echo "tidy: $build_dir has no compile_commands.json; run 'cmake --preset clang-debug'" >&2
-	exit 1
-fi
-
-if [ ! -x "$(command -v run-clang-tidy)" ]; then
-	echo "tidy: run-clang-tidy not on PATH; run 'devenv' (clang-tools) first" >&2
-	exit 1
-fi
-
-# Fixing goes through run-clang-tidy, which collects every unit's fixes and applies them once, so two
-# units fixing one header do not write over each other. Every unit is checked: a fix is a decision
-# about the whole tree.
-set +e
-run-clang-tidy -p "$build_dir" -quiet -j "${JETTISON_TIDY_JOBS:-$(nproc)}" -fix 'source/(engine|tools|samples|test)/.*\.(cpp|h)$'
-status=$?
-set -e
-exit "$status"
+# Checking and fixing both go through scripts/tidy.py, which alone says which units are the project's.
+exec python3 scripts/tidy.py --build-dir "$build_dir" ${fix_flag[@]+"${fix_flag[@]}"} ${summary_flag[@]+"${summary_flag[@]}"} ${all_flag[@]+"${all_flag[@]}"} ${show_flag[@]+"${show_flag[@]}"} ${full_flag[@]+"${full_flag[@]}"}

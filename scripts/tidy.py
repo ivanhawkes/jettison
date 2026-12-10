@@ -17,7 +17,7 @@ Paths under /nix/store are hashed by name alone: the store is immutable, so the 
 as Manifest's tidy gives its own; the build directory is under that root.
 
 Prints what tidy.sh printed: the diagnostics, then a summary. Exit 0 when clean, 1 with
-diagnostics, and clang-tidy's own status when it fails without any.
+diagnostics or with no unit selected, and clang-tidy's own status when it fails without any.
 """
 import argparse
 import concurrent.futures
@@ -25,12 +25,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # The project's own units, by their path from the repository's root: Manifest gives its own with --sources.
+# The one place that says which files tidy checks and which it fixes.
 OWN = r"source/(engine|tools|samples|test)/.*\.(cpp|h)$"
 DIAGNOSTIC = re.compile(r"^[^ ].*: (warning|error): .*\[([a-z0-9.,-]+)\]$")
 
@@ -41,6 +43,20 @@ def cache_directory():
         return Path(override)
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(base) / "jettison" / "tidy"
+
+
+def select_units(database, root, sources):
+    """The database's entries for the project's own units: under root, their paths from it matching sources."""
+    own = re.compile(sources)
+    return [entry for entry in json.loads(database.read_text())
+            if Path(entry["file"]).resolve().is_relative_to(root)
+            and own.match(str(Path(entry["file"]).resolve().relative_to(root)))]
+
+
+def fix_command(entries, build_dir, jobs):
+    """run-clang-tidy over exactly these units, which it takes as patterns of their full paths."""
+    return ["run-clang-tidy", "-p", str(build_dir), "-quiet", "-j", str(jobs), "-fix",
+            *(re.escape(str(Path(entry["file"]).resolve())) for entry in entries)]
 
 
 def relative(text, root):
@@ -126,6 +142,7 @@ def main():
     parser.add_argument("--sources", default=OWN, help="its own units, a pattern of their paths from the root")
     parser.add_argument("--build-dir", default="build/clang-debug")
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--fix", action="store_true", help="apply safe fixes in place, over every unit")
     parser.add_argument("--all", action="store_true", help="check every unit, cached or not")
     # A unit with findings prints clang-tidy's whole output, which is the diagnostics plus their
     # notes and source excerpts: a unit with a hundred of them prints a thousand lines, and a
@@ -148,10 +165,20 @@ def main():
         print(f"tidy: {arguments.build_dir} has no compile_commands.json; run 'cmake --preset clang-debug'", file=sys.stderr)
         return 1
 
-    own = re.compile(arguments.sources)
-    entries = [entry for entry in json.loads(database.read_text())
-               if Path(entry["file"]).resolve().is_relative_to(root)
-               and own.match(str(Path(entry["file"]).resolve().relative_to(root)))]
+    entries = select_units(database, root, arguments.sources)
+    if not entries:
+        # Not a clean tree: a database or a filter that selects nothing checked nothing.
+        print(f"tidy: no units selected: {arguments.sources!r} matches none of the files in {database}",
+              file=sys.stderr)
+        return 1
+    if arguments.fix:
+        # run-clang-tidy collects every unit's fixes and applies them once, so two units fixing one
+        # header do not write over each other. Every unit is checked: a fix is a decision about the
+        # whole tree.
+        if shutil.which("run-clang-tidy") is None:
+            print("tidy: run-clang-tidy not on PATH; run 'devenv' (clang-tools) first", file=sys.stderr)
+            return 1
+        return subprocess.run(fix_command(entries, build_dir, arguments.jobs)).returncode
     version = subprocess.run(["clang-tidy", "--version"], capture_output=True, text=True, check=True).stdout
     preamble = (version + (root / ".clang-tidy").read_text()).encode()
     records = dependencies(build_dir)
