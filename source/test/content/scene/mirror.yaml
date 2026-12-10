@@ -1,7 +1,7 @@
 # The mirrored draws' bench: the generated asteroid twice, the right one mirrored across X by a
 # negative scale, which reverses its triangles' winding, so its batch is drawn with the front face
 # turned with it and its meshlets culled by their cones as the left one's are (BatchKey::mirrored).
-# The reference views draw it by meshlets and indexed.
+# The mirror reference view draws it by meshlets.
 version: 3
 entities:
   - id: sun

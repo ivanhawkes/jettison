@@ -211,6 +211,7 @@ blend-wrinkles --scene $CONTENT/scene/blend.yaml --run view|wrinkles
 # an opaque plate between them shadowing its left half, so the sun glows through the right half alone.
 backlit --scene $CONTENT/scene/backlit.yaml
 # The mirrored draws' bench (scene/mirror.yaml): the generated asteroid twice, the right one mirrored
-# by a negative scale, each showing its outside, by meshlets and then indexed.
+# by a negative scale, each showing its outside, by meshlets. The field's rock-088 is mirrored too, and
+# field-indexed draws it indexed; this bench drawn indexed is not one frame every run, its level held
+# by the frames before.
 mirror --scene $CONTENT/scene/mirror.yaml
-mirror-indexed --scene $CONTENT/scene/mirror.yaml --no-meshlets
