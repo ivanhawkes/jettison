@@ -797,7 +797,7 @@ ground --ground
 ```
 
 A console line given to `--run` as `@<frame> <line>` runs at the start of that frame, and as
-`@<seconds>s <line>` at the first frame the simulation's clock reaches it, so a view can show what
+`@<seconds>s <line>` at the first frame the run's own seconds reach it, so a view can show what
 happens after a while (`--run @2s|sequence|dock`). The console's commands are in [the app
 shell](app-shell.md#the-console). `orbit-offscreen` is `orbit` drawn with `--offscreen`, against a
 copy of `orbit.png`.

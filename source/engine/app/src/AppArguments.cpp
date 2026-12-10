@@ -256,14 +256,14 @@ std::optional<AppArguments> ParseAppArguments(
 
 
 std::vector<std::string> TakeDueCommands(
-    std::vector<RunCommand> &pending, std::uint64_t frame, double simulationSeconds)
+    std::vector<RunCommand> &pending, std::uint64_t frame, double runSeconds)
 {
 	std::vector<std::string> due;
 	std::erase_if(
 	    pending,
 	    [&](RunCommand &command)
 	    {
-		    const bool now = command.simulationSeconds ? simulationSeconds >= *command.simulationSeconds
+		    const bool now = command.simulationSeconds ? runSeconds >= *command.simulationSeconds
 		                                               : frame >= command.frame;
 		    if (now)
 			    due.push_back(std::move(command.line));

@@ -239,7 +239,7 @@ and ends the program with failure.
 | `--screenshot <file.png>` | Writes one frame and ends the run (below) |
 | `--after-frames <n>` | The screenshot is taken after this many frames in a row with nothing loading, meshlet pages being streamed included (30) |
 | `--frame-step <seconds>` | Moves both clocks this far each frame, and not at all while anything loads |
-| `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a simulation time |
+| `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |
 | `--smoke-test` | Runs the headless render test's sequence ([below](#the-render-test)) |
 

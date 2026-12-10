@@ -1655,16 +1655,23 @@ void Application::RunCommandLine(const std::string &line)
 }
 
 
+void Application::RunDueCommands()
+{
+	// Timed by the run's own seconds: the world shown may be one a game steps itself, which joins at
+	// a server's time, so its clock says nothing of how long the run has gone.
+	++m_frameIndex;
+	for (const std::string &line : TakeDueCommands(m_pendingCommands, m_frameIndex, m_runSeconds))
+		RunCommandLine(line);
+}
+
+
 void Application::Tick()
 {
 	ZoneScoped;
 	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
 	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)
 		std::this_thread::sleep_for(kOffscreenLoadingPause);
-	++m_frameIndex;
-	for (const std::string &line :
-	     TakeDueCommands(m_pendingCommands, m_frameIndex, World().Clock().Now()))
-		RunCommandLine(line);
+	RunDueCommands();
 	double deltaTime = 0.0;
 	if (m_arguments.frameStep > 0.0)
 	{
@@ -1680,6 +1687,14 @@ void Application::Tick()
 		m_frameStart = Time::RealClock::Clock::now();
 		deltaTime = m_frameClock.Tick(m_frameStart).count();
 	}
+	if (m_arguments.frameStep > 0.0)
+	{
+		// Counted rather than summed: a sum of the step drifts under a whole second it should reach.
+		m_runSteps += deltaTime > 0.0 ? 1 : 0;
+		m_runSeconds = static_cast<double>(m_runSteps) * m_arguments.frameStep;
+	}
+	else
+		m_runSeconds += deltaTime;
 
 	// The screenshot the run was asked for, of the frame after a run of them with nothing loading;
 	// the run ends with it, and the renderer writes it as it is destroyed.

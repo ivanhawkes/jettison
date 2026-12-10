@@ -116,6 +116,26 @@ struct ApplicationProbe
 	}
 
 
+	// Adds the console command `ran <word>`, which notes its word in `ran`.
+	static void NoteRuns(Application &shell, std::vector<std::string> &ran)
+	{
+		shell.m_console.RegisterCommand(
+		    "ran", "Notes that its line ran",
+		    [&ran](Console::Console &, std::span<const std::string> arguments)
+		    { ran.push_back(arguments.empty() ? "" : arguments[0]); });
+	}
+
+
+	// Gives the shell these --run lines still to run, and runs those due when the run has gone on
+	// this long.
+	static void RunDueAt(Application &shell, double runSeconds, std::vector<RunCommand> pending)
+	{
+		shell.m_pendingCommands = std::move(pending);
+		shell.m_runSeconds = runSeconds;
+		shell.RunDueCommands();
+	}
+
+
 	static void Show(Application &shell, Sim::SimWorld *world, ShownSteps steps)
 	{
 		shell.Show(world, std::move(steps));
@@ -1236,6 +1256,45 @@ TEST_CASE(
 	// Each frame shows what the frame before showed stepping in the frame.
 	CHECK(besideShown.front() == 0.0);
 	CHECK(std::equal(inShown.begin(), inShown.end() - 1, besideShown.begin() + 1));
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a --run line timed in seconds waits on the run, whatever world is shown")
+{
+	const auto user = std::filesystem::temp_directory_path() /
+	                  ("jettison-run-time-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::Application shell{
+		    WindowlessArguments(user), "RunTime", nullptr, std::make_unique<BallsWorld>()};
+		App::ApplicationProbe::Start(shell);
+		Host::Session replica{
+		    {{{"engine", JETTISON_ASSET_SOURCE_DIR}}, 1.0 / 60.0, 0}, std::make_unique<BallsWorld>()};
+		Sim::SimWorld &predicted = replica.World();
+
+		// A predicted world joins at a server's time: far past the lines' seconds.
+		constexpr int kJoinedSteps = 300;
+		for (int step = 0; step < kJoinedSteps; ++step)
+			predicted.Step();
+		REQUIRE(predicted.Clock().Now() > 4.0);
+		App::ApplicationProbe::Show(shell, &predicted, {[](double) { return 0.0; }, [] {}});
+
+		const std::vector<App::RunCommand> lines{
+		    {.line = "ran later", .frame = 0, .simulationSeconds = 2.0},
+		    {.line = "ran sooner", .frame = 0, .simulationSeconds = 0.5},
+		    {.line = "ran frame", .frame = 1, .simulationSeconds = {}}};
+		std::vector<std::string> ran;
+		App::ApplicationProbe::NoteRuns(shell, ran);
+		App::ApplicationProbe::RunDueAt(shell, 0.4, lines);
+		CHECK(ran == std::vector<std::string>{"frame"});
+		ran.clear();
+		App::ApplicationProbe::RunDueAt(shell, 0.5, lines);
+		CHECK(ran == std::vector<std::string>{"sooner", "frame"});
+		App::ApplicationProbe::Show(shell, nullptr, {});
+		App::ApplicationProbe::Shutdown(shell);
+	}
 	std::filesystem::remove_all(user, error);
 }
 

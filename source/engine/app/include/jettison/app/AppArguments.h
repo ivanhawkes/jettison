@@ -14,7 +14,7 @@ inline constexpr double kMaxBudgetMiB = 4.0 * 1024.0 * 1024.0;
 
 // A console line given with --run, and when it runs: before the first frame, or, written
 // "@<frame> <line>", at the start of that frame (the first is 1), or, written "@<seconds>s <line>",
-// at the start of the first frame the simulation's clock has reached that time.
+// at the start of the first frame the run's own elapsed seconds have reached that time.
 struct RunCommand
 {
 	std::string line;
@@ -130,7 +130,7 @@ std::optional<AppArguments> ParseAppArguments(
     const std::filesystem::path &contentSubdirectory = {});
 
 // Removes from pending, and returns in their order, the lines due on this frame: those at or after
-// their frame, or at or after their simulation time. Each is taken once.
+// their frame, or at or after their time, in the run's elapsed seconds. Each is taken once.
 std::vector<std::string> TakeDueCommands(
-    std::vector<RunCommand> &pending, std::uint64_t frame, double simulationSeconds);
+    std::vector<RunCommand> &pending, std::uint64_t frame, double runSeconds);
 } // namespace Jettison::App

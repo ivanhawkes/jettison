@@ -182,6 +182,9 @@ class Application final : private Shell
 	// captured from the wrong place is worse than none.
 	void RunCommandLine(const std::string &line);
 
+	// Runs the --run lines that fall due at the start of this frame.
+	void RunDueCommands();
+
 	void PollInput();
 
 	// The frame's camera input, into the scene's orbit rigs.
@@ -463,12 +466,17 @@ class Application final : private Shell
 	// Frames ticked, held ones included: against m_fixedTime, how many a load held.
 	std::uint64_t m_frameIndex{0};
 
+	// The seconds the frames before this one moved the run on, which times the --run lines given
+	// a time. Not a world's clock, which another world's time may replace.
+	double m_runSeconds{0.0};
+	std::uint64_t m_runSteps{0};
+
 	// Frames in a row begun with nothing loading, and whether the screenshot the run was asked for
 	// has been taken.
 	std::uint32_t m_quietFrames{0};
 	bool m_screenshotTaken{false};
 
-	// The --run lines given a frame or a simulation time that have not run yet, in the order given.
+	// The --run lines given a frame or a run time that have not run yet, in the order given.
 	std::vector<RunCommand> m_pendingCommands;
 
 	// Whether this frame's render recreated the swapchain, for the headless sequence.
