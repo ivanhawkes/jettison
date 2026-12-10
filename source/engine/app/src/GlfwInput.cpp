@@ -377,8 +377,12 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 				if (!gamepadRead)
 				{
 					gamepadRead = true;
-					hasGamepad = glfwJoystickIsGamepad(GLFW_JOYSTICK_1) == GLFW_TRUE &&
-					             glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad) == GLFW_TRUE;
+
+					// The first slot that is a gamepad: a stick or a throttle may be in the slots
+					// before it.
+					for (int id = GLFW_JOYSTICK_1; id <= GLFW_JOYSTICK_LAST && !hasGamepad; ++id)
+						hasGamepad = glfwJoystickIsGamepad(id) == GLFW_TRUE &&
+						             glfwGetGamepadState(id, &gamepad) == GLFW_TRUE;
 				}
 
 				// A gamepad unplugged reads as released and centred, not as frozen where it was.

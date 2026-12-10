@@ -65,6 +65,8 @@ run in a window.
 
 ### 3. [bug] [medium] The gamepad is read from GLFW's first slot only, not "the first one connected"
 
+**Fixed 2026-12-10.** Untested: GLFW's null platform has no joysticks, and none was plugged in here.
+
 - **Where:** `source/engine/app/src/GlfwInput.cpp:220-221`; the contract in
   `source/engine/input/include/jettison/input/InputCode.h:16-17` and `docs/ui.md:95`.
 - **Now:** `Feed` asks `glfwJoystickIsGamepad(GLFW_JOYSTICK_1)` and nothing else. A gamepad plugged in beside
