@@ -696,7 +696,8 @@ block()
 endblock()
 
 # The dependency probe (source/test/CMakeLists.txt; docs/build-and-gates.md, "The dependency probe")
-# links every library the engine has, so the whole set is proven to link together.
+# links every library the engine has, so the whole set is proven to link together (and calls all but
+# two, which it names). It needs JETTISON_PRESENTATION, since it links Jettison::App.
 #
 # A library added here is configured inside a block(), as Jolt is above, because option names are
 # generic (Jolt's DOUBLE_PRECISION, INTERPROCEDURAL_OPTIMIZATION and ENABLE_INSTALL) and a cache

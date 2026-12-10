@@ -1,7 +1,9 @@
 // Every third-party library the engine has, or plans to have, linked into one executable with the
-// engine, each called at least once. A duplicate symbol, two copies of one library, a definition
-// two libraries disagree about, or a dependency that does not survive the project's warnings fails
-// here, in the gate, instead of in the phase that first links it.
+// engine, each called at least once, bar two: Vulkan Memory Allocator needs a device, so its link is
+// checked by naming a function, and Tracy's calls compile to nothing unless JETTISON_PROFILE is on, so
+// they are exercised only in a tree configured with it. A duplicate symbol, two copies of one library,
+// a definition two libraries disagree about, or a dependency that does not survive the project's
+// warnings fails here, in the gate, instead of in the phase that first links it.
 // source/external/CMakeLists.txt says why each library is configured the way it is.
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN

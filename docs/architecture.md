@@ -101,7 +101,7 @@ jettison/
         │                       dictionaries and regression inputs (JETTISON_FUZZ)
         ├── consumer/           the consumer project: the CPU engine fetched as a game would
         ├── devtools_alone.cpp  devtools linked alone, with no Vulkan or GLFW
-        └── dependency_probe.cpp  one executable calling every third-party library
+        └── dependency_probe.cpp  one executable linking every third-party library
 ```
 
 Each engine module has the same shape:

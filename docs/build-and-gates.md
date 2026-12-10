@@ -94,12 +94,17 @@ generated C header is left out of the format check. How bindings are generated i
 `dependency_probe` (`source/test/dependency_probe.cpp`), built while `JETTISON_DEPENDENCY_PROBE` is on
 (the default), is one executable that links
 `Jettison::App`, `Jettison::Physics` and every third-party library, ENet and libsodium included. It
-makes at least one real call into each (it runs a WebAssembly function, creates a Jolt shape and a
-KTX texture, generates tangents) and asserts the GLM geometry ABI. The gate runs it with the Debug
-suites. A new dependency is added to it ([coding standards](coding-standards.md#dependencies)).
+makes a real call into each (it runs a WebAssembly function, creates a Jolt shape and a KTX texture,
+generates tangents) and asserts the GLM geometry ABI, with two exceptions that are stated in its
+tests. Vulkan Memory Allocator is link-only: it needs a device, so the probe takes the address of one
+of its functions. Tracy's calls compile to nothing unless `JETTISON_PROFILE` is on, as it is not by
+default, so they are exercised only in a tree configured with it. The gate runs the probe with the
+Debug suites. A new dependency is added to it ([coding standards](coding-standards.md#dependencies)).
 
-The `clang-headless`, `clang-asan`, `clang-tsan`, `clang-cpu` and `clang-fuzz` presets turn the option off, needing no probe.
-Every library the engine links is built in every tree regardless.
+The probe links `Jettison::App`, so it is built only where `JETTISON_PRESENTATION` is on, whatever
+`JETTISON_DEPENDENCY_PROBE` says: the `clang-cpu` tree has none, and its configure says so. The
+`clang-headless`, `clang-asan`, `clang-tsan`, `clang-cpu` and `clang-fuzz` presets turn the option
+off, needing no probe. Every library the engine links is built in every tree regardless.
 
 ### Integration rules the set follows
 

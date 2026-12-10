@@ -223,6 +223,11 @@ if(JETTISON_PRESENTATION)
 	add_subdirectory("test")
 endif()
 
+if(JETTISON_DEPENDENCY_PROBE AND NOT JETTISON_PRESENTATION)
+	message(STATUS "JETTISON_DEPENDENCY_PROBE is on and has no effect: the probe links Jettison::App, "
+		"which needs JETTISON_PRESENTATION")
+endif()
+
 # Once every target is added (W01): no engine module needs a sample.
 jettison_check_dependencies(SAMPLES "${CMAKE_CURRENT_SOURCE_DIR}/samples")
 
