@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <vector>
 
 namespace Jettison::Geometry
 {
@@ -14,4 +17,13 @@ std::optional<std::string_view> MapWord(std::string_view path);
 // Whether a map word is colour, and so sRGB: color and emissive. A detail layer's colour is data, as
 // the import script encodes it, and so is every other map.
 bool IsColourMap(std::string_view word);
+
+// The mip level below an image of `channels` interleaved samples a pixel (8 or 16 bits), by a box
+// filter: each pixel the mean of the two by two above it, or of three along a side where an odd side's
+// last pixel takes the row or column left over, so every pixel above is weighed once. Each side
+// halves, rounded down, and never goes below one. An 8-bit sRGB image's colour is averaged in linear
+// light; its fourth channel, alpha, and every other sample, as integers rounded to the nearest.
+template <typename Sample>
+std::vector<Sample> HalveImage(
+    std::span<const Sample> pixels, std::uint32_t width, std::uint32_t height, int channels, bool srgb);
 } // namespace Jettison::Geometry

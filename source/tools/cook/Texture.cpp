@@ -15,9 +15,9 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
+#include <utility>
 
-#include <jettison/math/Colour.h>
+#include <jettison/geometry/TextureMap.h>
 
 namespace Jettison::Cook
 {
@@ -35,11 +35,6 @@ constexpr std::uint32_t kR8G8B8A8Srgb = 43;
 constexpr int kGreyAlphaChannels = 2;
 
 constexpr int kRgbaChannels = 4;
-
-// The fourth channel, alpha, is linear in an sRGB image.
-constexpr int kAlphaChannel = 3;
-
-constexpr float kByteMax = 255.0f;
 
 // A 16-bit sample's largest value, and the byte's, for rounding one to the other.
 constexpr std::uint32_t kWordLargest = 65535;
@@ -65,49 +60,6 @@ template <typename Sample> struct Level
 };
 
 
-// The level below: each pixel the mean of the two by two above it, an edge's repeated where a side is
-// odd, colour averaged in linear light.
-template <typename Sample>
-Level<Sample> Halve(const Level<Sample> &level, int channels, ColourSpace colourSpace)
-{
-	Level<Sample> half{std::max(level.width / 2, 1u), std::max(level.height / 2, 1u), {}};
-	half.pixels.resize(std::size_t{half.width} * half.height * static_cast<std::size_t>(channels));
-	const auto at = [&](std::uint32_t x, std::uint32_t y, int channel)
-	{
-		x = std::min(x, level.width - 1);
-		y = std::min(y, level.height - 1);
-		return level.pixels
-		    [(((std::size_t{y} * level.width) + x) * static_cast<std::size_t>(channels)) +
-		     static_cast<std::size_t>(channel)];
-	};
-	for (std::uint32_t y = 0; y < half.height; ++y)
-		for (std::uint32_t x = 0; x < half.width; ++x)
-			for (int channel = 0; channel < channels; ++channel)
-			{
-				const std::array<Sample, 4> values{
-				    at(2 * x, 2 * y, channel), at((2 * x) + 1, 2 * y, channel),
-				    at(2 * x, (2 * y) + 1, channel), at((2 * x) + 1, (2 * y) + 1, channel)};
-				std::uint32_t sum = 0;
-				for (const Sample value : values)
-					sum += value;
-				auto mean = static_cast<Sample>((sum + (values.size() / 2)) / values.size());
-				if constexpr (std::is_same_v<Sample, std::uint8_t>)
-					if (colourSpace == ColourSpace::Srgb && channel != kAlphaChannel)
-					{
-						float linear = 0.0f;
-						for (const std::uint8_t value : values)
-							linear += Math::SrgbToLinear(static_cast<float>(value) / kByteMax);
-						mean = Math::UnitToByte(
-						    Math::LinearToSrgb(linear / static_cast<float>(values.size())));
-					}
-				half.pixels
-				    [(((std::size_t{y} * half.width) + x) * static_cast<std::size_t>(channels)) +
-				     static_cast<std::size_t>(channel)] = mean;
-			}
-	return half;
-}
-
-
 std::uint32_t Format(int channels, ColourSpace colourSpace)
 {
 	const bool srgb = colourSpace == ColourSpace::Srgb;
@@ -131,7 +83,13 @@ std::vector<Level<Sample>> Levels(
 	    pPixels, pPixels + (static_cast<std::size_t>(width) * static_cast<std::size_t>(height) *
 	                        static_cast<std::size_t>(channels)));
 	while (mipmaps && (levels.back().width > 1 || levels.back().height > 1))
-		levels.push_back(Halve(levels.back(), channels, colourSpace));
+	{
+		const Level<Sample> &above = levels.back();
+		Level<Sample> below{std::max(above.width / 2, 1u), std::max(above.height / 2, 1u), {}};
+		below.pixels = Geometry::HalveImage<Sample>(
+		    above.pixels, above.width, above.height, channels, colourSpace == ColourSpace::Srgb);
+		levels.push_back(std::move(below));
+	}
 	return levels;
 }
 

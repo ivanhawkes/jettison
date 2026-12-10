@@ -18,7 +18,6 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/geometry/TextureMap.h>
-#include <jettison/math/Colour.h>
 #include <jettison/math/Integer.h>
 #include <jettison/serialise/Archive.h>
 
@@ -58,6 +57,10 @@ constexpr std::uint64_t kMaxTextureBytes =
     std::uint64_t{kMaxTextureDimension} * kMaxTextureDimension * kTexelBytes * 4 / 3;
 
 
+// An RGBA8 texture's samples a texel.
+constexpr int kRgbaChannels = 4;
+
+
 [[noreturn]] void Refuse(std::string_view name, const std::string &what)
 {
 	throw Serialise::FormatError{"Texture '" + std::string{name} + "': " + what};
@@ -70,34 +73,6 @@ struct KtxDeleter
 		ktxTexture_Destroy(ktxTexture(pTexture));
 	}
 };
-
-
-// The 256 sRGB-encoded bytes as linear values, built once: the box filter reads four of them for
-// every texel of every level.
-const std::array<float, 256> &SrgbTable()
-{
-	static const std::array<float, 256> table = []
-	{
-		std::array<float, 256> values{};
-		for (std::size_t index = 0; index < values.size(); ++index)
-			values[index] = Math::SrgbToLinear(static_cast<float>(index) / 255.0f);
-		return values;
-	}();
-	return table;
-}
-
-
-// The source texels a destination texel at `index` averages along one axis: two, or three for
-// the last one of an odd source, so that no source texel is dropped.
-std::pair<std::uint32_t, std::uint32_t> Footprint(
-    std::uint32_t index, std::uint32_t source, std::uint32_t destination)
-{
-	if (source == 1)
-		return {0, 1};
-	const std::uint32_t first = index * 2;
-	const std::uint32_t count = (index + 1 == destination && source % 2 == 1) ? 3 : 2;
-	return {first, count};
-}
 
 
 void ProbeSize(std::span<const std::byte> bytes, std::string_view name)
@@ -518,48 +493,19 @@ void BuildMipChain(TextureData &texture)
 		throw std::logic_error("BuildMipChain: the texture needs exactly one level");
 
 	const bool srgb = IsSrgb(texture.format);
-	const auto &table = SrgbTable();
 	while (texture.levels.back().width > 1 || texture.levels.back().height > 1)
 	{
 		const TextureLevel source = texture.levels.back();
+		const std::vector<std::uint8_t> half = Geometry::HalveImage<std::uint8_t>(
+		    {reinterpret_cast<const std::uint8_t *>(texture.bytes.data() + source.offset), source.size},
+		    source.width, source.height, kRgbaChannels, srgb);
 		TextureLevel level;
 		level.width = std::max(1u, source.width / 2);
 		level.height = std::max(1u, source.height / 2);
 		level.offset = texture.bytes.size();
-		level.size = std::size_t{level.width} * level.height * 4;
-		texture.bytes.resize(texture.bytes.size() + level.size);
-
-		const std::byte *pSource = texture.bytes.data() + source.offset;
-		std::byte *pDestination = texture.bytes.data() + level.offset;
-		for (std::uint32_t y = 0; y < level.height; ++y)
-		{
-			const auto [firstRow, rows] = Footprint(y, source.height, level.height);
-			for (std::uint32_t x = 0; x < level.width; ++x)
-			{
-				const auto [firstColumn, columns] = Footprint(x, source.width, level.width);
-				std::array<float, 4> sum{};
-				for (std::uint32_t row = firstRow; row < firstRow + rows; ++row)
-					for (std::uint32_t column = firstColumn; column < firstColumn + columns; ++column)
-					{
-						const std::byte *pTexel =
-						    pSource + (std::size_t{row} * source.width + column) * 4;
-						for (std::size_t channel = 0; channel < 4; ++channel)
-						{
-							const auto value = static_cast<std::uint8_t>(pTexel[channel]);
-							sum[channel] +=
-							    srgb && channel < 3 ? table[value] : static_cast<float>(value) / 255.0f;
-						}
-					}
-				const auto weight = static_cast<float>(rows * columns);
-				std::byte *pTexel = pDestination + (std::size_t{y} * level.width + x) * 4;
-				for (std::size_t channel = 0; channel < 4; ++channel)
-				{
-					const float average = sum[channel] / weight;
-					pTexel[channel] = std::byte{
-					    Math::UnitToByte(srgb && channel < 3 ? Math::LinearToSrgb(average) : average)};
-				}
-			}
-		}
+		level.size = half.size();
+		const auto *pHalf = reinterpret_cast<const std::byte *>(half.data());
+		texture.bytes.insert(texture.bytes.end(), pHalf, pHalf + half.size());
 		texture.levels.push_back(level);
 	}
 }

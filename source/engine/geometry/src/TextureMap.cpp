@@ -1,6 +1,11 @@
 #include <jettison/geometry/TextureMap.h>
 
+#include <algorithm>
 #include <array>
+#include <type_traits>
+#include <utility>
+
+#include <jettison/math/Colour.h>
 
 namespace Jettison::Geometry
 {
@@ -15,6 +20,37 @@ constexpr std::array kColourMapWords{std::string_view{"color"}, std::string_view
 
 // What comes before a detail layer's map word, between the asset's name and it.
 constexpr std::string_view kDetailInfix = "-detail-";
+
+// An sRGB image's fourth channel, alpha, which is linear.
+constexpr int kAlphaChannel = 3;
+
+constexpr float kByteMax = 255.0f;
+
+// The 256 sRGB-encoded bytes as linear values, built once: the box filter reads four of them for
+// every channel of every pixel of every level.
+const std::array<float, 256> &SrgbTable()
+{
+	static const std::array<float, 256> table = []
+	{
+		std::array<float, 256> values{};
+		for (std::size_t index = 0; index < values.size(); ++index)
+			values[index] = Math::SrgbToLinear(static_cast<float>(index) / kByteMax);
+		return values;
+	}();
+	return table;
+}
+
+
+// The pixels above a pixel at `index` of the level below averages along one axis: its first, and two,
+// or three for the last of an odd side.
+std::pair<std::uint32_t, std::uint32_t> Footprint(
+    std::uint32_t index, std::uint32_t source, std::uint32_t destination)
+{
+	if (source == 1)
+		return {0, 1};
+	const std::uint32_t count = (index + 1 == destination && source % 2 == 1) ? 3 : 2;
+	return {index * 2, count};
+}
 } // namespace
 
 
@@ -45,4 +81,55 @@ bool IsColourMap(std::string_view word)
 			return true;
 	return false;
 }
+
+
+template <typename Sample>
+std::vector<Sample> HalveImage(
+    std::span<const Sample> pixels, std::uint32_t width, std::uint32_t height, int channels, bool srgb)
+{
+	const std::uint32_t halfWidth = std::max(width / 2, 1u);
+	const std::uint32_t halfHeight = std::max(height / 2, 1u);
+	const auto stride = static_cast<std::size_t>(channels);
+	std::vector<Sample> half(std::size_t{halfWidth} * halfHeight * stride);
+	const auto &table = SrgbTable();
+	for (std::uint32_t y = 0; y < halfHeight; ++y)
+	{
+		const auto [firstRow, rows] = Footprint(y, height, halfHeight);
+		for (std::uint32_t x = 0; x < halfWidth; ++x)
+		{
+			const auto [firstColumn, columns] = Footprint(x, width, halfWidth);
+			const std::uint32_t count = rows * columns;
+			for (int channel = 0; channel < channels; ++channel)
+			{
+				const bool linear =
+				    std::is_same_v<Sample, std::uint8_t> && srgb && channel != kAlphaChannel;
+				std::uint32_t sum = 0;
+				float linearSum = 0.0f;
+				for (std::uint32_t row = firstRow; row < firstRow + rows; ++row)
+					for (std::uint32_t column = firstColumn; column < firstColumn + columns; ++column)
+					{
+						const Sample value = pixels
+						    [((std::size_t{row} * width + column) * stride) +
+						     static_cast<std::size_t>(channel)];
+						sum += value;
+						if constexpr (std::is_same_v<Sample, std::uint8_t>)
+							if (linear)
+								linearSum += table[value];
+					}
+				half[((std::size_t{y} * halfWidth + x) * stride) + static_cast<std::size_t>(channel)] =
+				    linear ? static_cast<Sample>(Math::UnitToByte(
+				                 Math::LinearToSrgb(linearSum / static_cast<float>(count))))
+				           : static_cast<Sample>((sum + (count / 2)) / count);
+			}
+		}
+	}
+	return half;
+}
+
+
+template std::vector<std::uint8_t> HalveImage(
+    std::span<const std::uint8_t>, std::uint32_t, std::uint32_t, int, bool);
+
+template std::vector<std::uint16_t> HalveImage(
+    std::span<const std::uint16_t>, std::uint32_t, std::uint32_t, int, bool);
 } // namespace Jettison::Geometry

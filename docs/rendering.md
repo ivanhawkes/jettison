@@ -331,7 +331,8 @@ sunlight on the surface by the air it passes through, darkens it in the rings' s
 haze. `atmosphere` is a full-screen triangle at depth 0 after the sky, so it draws only the limb,
 the sky from inside the air and the rings over space. The environment's capture is the third.
 
-`planet` also draws clouds and city lights from noise (`planet.frag`). Clouds are white and rough,
+`planet` also draws clouds and city lights from noise (`planet.frag`, through `noise.glsl`, which the
+sky and the rings share). Clouds are white and rough,
 warped by a coarser copy of their noise so they swirl, drift round the body by a time-driven turn,
 and cast a shadow a little sunwards. City lights are clusters on the night side's land, broken into
 towns and streets and faded to their mean from afar, each town with a glow, all dimmed by the cloud
@@ -979,8 +980,8 @@ Textures decode on the I/O worker with no device (`render/Texture.h`):
 
 - **KTX 2** files transcode from Basis Universal to BC7, or to RGBA8 on a device without block
   compression, keeping the file's colour space.
-- **PNG and JPEG**, through stb_image, are for development. They get a mip chain built on the CPU,
-  averaged in linear light for sRGB data. The name's map word sets the colour space, as it does in
+- **PNG and JPEG**, through stb_image, are for development. They get a mip chain built on the CPU by
+  the cook's own box filter (`Geometry::HalveImage`), averaged in linear light for sRGB data. The name's map word sets the colour space, as it does in
   the cook (`Geometry::MapWord`): `color` and `emissive` sRGB, the rest linear (`panels-normal.png`),
   and a name with none sRGB.
 

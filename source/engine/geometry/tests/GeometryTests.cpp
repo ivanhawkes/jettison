@@ -3122,3 +3122,25 @@ TEST_CASE("A model is a .gltf or .glb in any case, and nothing else is")
 	CHECK_FALSE(Geometry::IsGltf("glb"));
 	CHECK_FALSE(Geometry::IsGltf("rock.glb.yaml"));
 }
+
+
+TEST_CASE("Geometry: a mip level weighs every pixel above it once, an odd side's last three to one")
+{
+	using Jettison::Geometry::HalveImage;
+
+	// Three by one, one channel: the first pixel below takes all three.
+	const std::vector<std::uint8_t> row{10, 20, 60};
+	CHECK(HalveImage<std::uint8_t>(row, 3, 1, 1, false) == std::vector<std::uint8_t>{30});
+
+	// Five by two: two pixels below, the second of three columns; each rounded to the nearest.
+	const std::vector<std::uint16_t> wide{0, 2, 4, 6, 9, 1, 3, 5, 7, 9};
+	CHECK(HalveImage<std::uint16_t>(wide, 5, 2, 1, false) == std::vector<std::uint16_t>{2, 7});
+
+	// sRGB colour is averaged in light, alpha as it is: black and white make 188, not 128.
+	const std::vector<std::uint8_t> pair{0, 0, 0, 0, 255, 255, 255, 255};
+	CHECK(
+	    HalveImage<std::uint8_t>(pair, 2, 1, 4, true) == std::vector<std::uint8_t>{188, 188, 188, 128});
+	CHECK(
+	    HalveImage<std::uint8_t>(pair, 2, 1, 4, false) ==
+	    std::vector<std::uint8_t>{128, 128, 128, 128});
+}

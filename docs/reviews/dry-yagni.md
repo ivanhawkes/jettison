@@ -93,6 +93,7 @@ WriteFileDurably.
 
 **B9. A PNG cooked and the same PNG loaded raw get different lower mips [low]** (j7, j9, confirmed on the cook
  side)
+**Fixed 2026-12-10.** One builder, Geometry::HalveImage, with the render rule: an odd side's last pixel takes three. A fresh cook of the test content is byte-identical to the old one and no reference view moves beyond the noise commit's.
 - Where: J/source/tools/cook/Texture.cpp:94 (Halve repeats the edge texel);
   J/source/engine/render/src/Texture.cpp:106, :536 (Footprint folds an odd row or column in as a third tap).
 - Evidence: neither the code nor the docs says the difference is intended.
