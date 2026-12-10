@@ -1,5 +1,6 @@
 #include "GlfwInput.h"
 
+#include <GLFW/glfw3.h>
 #include <RmlUi/Core/Context.h>
 #include <doctest/doctest.h>
 
@@ -15,7 +16,7 @@ using namespace Jettison;
 using namespace Rml::Input;
 
 
-// GLFW's numbers are written out: the suite does not include GLFW.
+// GLFW's numbers are written out, so they are checked against GLFW's names by hand.
 TEST_CASE(
     "GlfwInput: a key GLFW numbers is RmlUi's of the same name, and one RmlUi does not read is none")
 {
@@ -81,4 +82,51 @@ TEST_CASE("GlfwInput: a click is the element's the cursor was over then, not whe
 		App::FeedRml(context, event, false, glm::dvec2{2.0});
 	ui.Update(0.3);
 	CHECK(pressed == std::vector<std::string>{"a", "b"});
+}
+
+
+TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is pressed for one poll")
+{
+	// GLFW's null platform: a window with no display, whose events the test sends itself through the
+	// callbacks the feed installed.
+	glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+	REQUIRE(glfwInit() == GLFW_TRUE);
+	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+	glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+	GLFWwindow *window = glfwCreateWindow(64, 64, "taps", nullptr, nullptr);
+	REQUIRE(window != nullptr);
+	{
+		App::GlfwInput feed;
+		feed.Attach(window);
+		const GLFWkeyfun onKey = glfwSetKeyCallback(window, nullptr);
+		glfwSetKeyCallback(window, onKey);
+		const GLFWmousebuttonfun onButton = glfwSetMouseButtonCallback(window, nullptr);
+		glfwSetMouseButtonCallback(window, onButton);
+
+		Input::InputSystem input;
+		const Input::ActionId fire = input.DefineAction("fire", Input::ActionType::Button);
+		const Input::ActionId pick = input.DefineAction("pick", Input::ActionType::Button);
+		input.DefineContext("flight");
+		input.Bind("flight", fire, {Input::Keys::Space});
+		input.Bind("flight", pick, {{Input::Device::MouseButton, 0}});
+		input.PushContext("flight");
+		input.Poll();
+
+		onKey(window, GLFW_KEY_SPACE, 0, GLFW_PRESS, 0);
+		onKey(window, GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
+		onButton(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+		onButton(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
+		feed.Feed(window, input);
+		input.Poll();
+		CHECK(input.WasPressedThisFrame(fire));
+		CHECK(input.WasPressedThisFrame(pick));
+
+		feed.Feed(window, input);
+		input.Poll();
+		CHECK(input.WasReleasedThisFrame(fire));
+		CHECK(input.WasReleasedThisFrame(pick));
+		feed.Detach();
+	}
+	glfwDestroyWindow(window);
+	glfwTerminate();
 }

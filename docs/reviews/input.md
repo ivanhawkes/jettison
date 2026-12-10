@@ -11,6 +11,9 @@ two joystick bugs, each of which leaves a binding reading the wrong device or no
 
 ### 1. [resilience] [medium] The tap latch is built and tested, and the shell never feeds it
 
+**Fixed 2026-12-10.** Proved in the app suite on GLFW's null platform, its callbacks called by the test; not
+run in a window.
+
 - **Where:** `source/engine/input/src/Actions.cpp:153-158` (`SetButton`) and `:228-229` (`Read`); the
   promise in `include/jettison/input/Actions.h:83-84`. The feeder:
   `source/engine/app/src/GlfwInput.cpp:208` and `:212`.

@@ -165,8 +165,9 @@ For a frame that needs keys or the UI, run `build/clang-headless/source/test/ren
 frame; or grab the screen with `xwd -root -silent | magick xwd:- out.png`, from `nix shell
 nixpkgs#xorg.xwd nixpkgs#imagemagick nixpkgs#xdotool`.
 
-- Input samples key state once a frame and a lavapipe frame can take a second, so hold keys:
-  `xdotool keydown E`, sleep about 2.5 s, `keyup`. A tap is missed. Focus first with
+- Input samples key state once a frame and a lavapipe frame can take a second, so hold a key that
+  moves something: `xdotool keydown E`, sleep about 2.5 s, `keyup`. A tap is a press for one
+  frame. Focus first with
   `xdotool windowfocus --sync <win>`.
 - The console takes `xdotool type --delay 150 '...'`, then `key Return` as a tap.
 - Compare frames with `magick compare -metric AE -fuzz 2% a.png b.png diff.png`.

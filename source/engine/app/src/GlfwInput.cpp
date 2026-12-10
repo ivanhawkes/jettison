@@ -3,9 +3,11 @@
 #include <GLFW/glfw3.h>
 #include <RmlUi/Core/Context.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace Jettison::App
@@ -250,7 +252,11 @@ void GlfwInput::OnKey(GLFWwindow *window, int key, int scancode, int action, int
 	if (g_previousKey)
 		g_previousKey(window, key, scancode, action, mods);
 	if (g_pTarget && g_pTarget->m_pWindow == window)
+	{
 		g_pTarget->m_events.push_back(Pressed(WindowEvent::Kind::Key, key, action, mods));
+		if (action == GLFW_PRESS)
+			g_pTarget->m_wentDown.push_back({Input::Device::Keyboard, key});
+	}
 }
 
 
@@ -263,6 +269,8 @@ void GlfwInput::OnMouseButton(GLFWwindow *window, int button, int action, int mo
 		WindowEvent event = Pressed(WindowEvent::Kind::MouseButton, button, action, mods);
 		event.cursor = g_pTarget->m_pointer;
 		g_pTarget->m_events.push_back(event);
+		if (action == GLFW_PRESS)
+			g_pTarget->m_wentDown.push_back({Input::Device::MouseButton, button});
 	}
 }
 
@@ -343,7 +351,14 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 		return state;
 	};
 
-	for (const Input::InputCode code : input.BoundInputs())
+	// What went down since the last feed first, so a press already released latches; the levels after
+	// it say whether it is still held.
+	const std::vector<Input::InputCode> bound = input.BoundInputs();
+	for (const Input::InputCode code : std::exchange(m_wentDown, {}))
+		if (std::ranges::binary_search(bound, code))
+			input.SetButton(code, true);
+
+	for (const Input::InputCode code : bound)
 	{
 		switch (code.device)
 		{

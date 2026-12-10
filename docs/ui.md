@@ -53,8 +53,9 @@ flowchart TD
 ```
 
 `App::GlfwInput` feeds the actions by polling every input any context binds, once a frame. It polls
-rather than listens because an action wants a level ("is W held?"). The cost is that a key pressed
-and released inside one frame, shorter than a keypress at the shell's frame rates, can be missed.
+rather than listens because an action wants a level ("is W held?"). A key or button that went down
+since the last feed, as GLFW's callbacks heard it, is fed as pressed before its level, so a tap
+inside one frame latches and counts as pressed for one poll.
 The wheel has no state to poll, and the UI wants each key, button and character in order, so those
 come from GLFW callbacks, installed over the ImGui backend's and passing every event on to it. The
 shell hands them to RmlUi's context itself (`App::FeedRml`), a GLFW key as RmlUi names it, and a
@@ -668,7 +669,6 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
 - RmlUi's layers, filters and shaders draw nothing: [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
 - The palette as a player setting on a game's own settings screen: [J26](kanban/01-to-do/ui-and-localisation/p4-ft-j26-the-palette-as-a-player-setting.md).
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
-- A key tapped and released inside one frame can be missed, since the shell polls the actions.
 - Two joysticks of one model cannot be told apart, since GLFW gives no device path.
 
 ## Decisions
