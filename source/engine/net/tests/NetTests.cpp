@@ -690,6 +690,83 @@ TEST_CASE("a view that fits whole but not as a delta on the acknowledged one goe
 }
 
 
+TEST_CASE("a declined view is asked again at once, and a session a view closes is not asked")
+{
+	ServerConfig config;
+	config.snapshotInterval = 10min;
+	Fixture fixture{config};
+	Client first{fixture.Config("good")};
+	Client second{fixture.Config("other")};
+	fixture.Until([&] { return first.Admitted() && second.Admitted(); }, {&first, &second});
+	const std::vector<SessionId> sessions = fixture.pServer->Sessions();
+	REQUIRE(sessions.size() == 2);
+
+	// The first session's view is declined: the next call asks it alone, the other's interval running.
+	std::vector<SessionId> asked;
+	const SnapshotView declining = [&](SessionId session) -> std::optional<std::vector<std::byte>>
+	{
+		asked.push_back(session);
+		if (session == sessions[0])
+			return std::nullopt;
+		return Bytes("view");
+	};
+	fixture.pServer->SendSnapshots(1, declining);
+	CHECK(asked == sessions);
+	asked.clear();
+	fixture.pServer->SendSnapshots(2, declining);
+	CHECK(asked == std::vector{sessions[0]});
+
+	// A view that closes a session still to be asked leaves it out.
+	Fixture other{config};
+	Client third{other.Config("good")};
+	Client fourth{other.Config("other")};
+	other.Until([&] { return third.Admitted() && fourth.Admitted(); }, {&third, &fourth});
+	const std::vector<SessionId> both = other.pServer->Sessions();
+	REQUIRE(both.size() == 2);
+	asked.clear();
+	other.pServer->SendSnapshots(
+	    1,
+	    [&](SessionId session)
+	    {
+		    asked.push_back(session);
+		    other.pServer->Disconnect(both[1], Reason::Shutdown);
+		    return std::optional{Bytes("view")};
+	    });
+	CHECK(asked == std::vector{both[0]});
+}
+
+
+TEST_CASE("an admitted end that stops answering is closed at the other once its timeout passes")
+{
+	constexpr auto kTimeout = 200ms;
+	ServerConfig config;
+	config.limits.timeout = kTimeout;
+	for (const bool clientSilent : {true, false})
+	{
+		CAPTURE(clientSilent);
+		Fixture fixture{config};
+		ClientConfig clientConfig = fixture.Config();
+		clientConfig.limits.timeout = kTimeout;
+		Client client{clientConfig};
+		fixture.Until([&] { return client.Admitted(); }, {&client});
+		if (clientSilent)
+		{
+			fixture.Until([&] { return fixture.pServer->Sessions().empty(); }, {});
+			CHECK(
+			    std::ranges::count(
+			        fixture.serverEvents, ServerEvent::Type::Closed, &ServerEvent::type) == 1);
+			continue;
+		}
+		const auto deadline = std::chrono::steady_clock::now() + 2s;
+		while (!client.Closed())
+		{
+			REQUIRE(std::chrono::steady_clock::now() < deadline);
+			(void)client.Poll(1ms);
+		}
+	}
+}
+
+
 TEST_CASE("a second disconnect leaves the first's close to finish, with what was queued before it")
 {
 	Fixture fixture;

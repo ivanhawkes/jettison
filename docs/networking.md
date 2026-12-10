@@ -187,7 +187,7 @@ and `Limits`, which both ends have:
 | `maxInbound` | 256 | Messages a session may have waiting for `Receive`. One more closes it as `InboundOverflow`. |
 | `snapshotInterval` | 100 ms | The least time between two snapshots to one session. |
 | `Limits::maxMessageBytes` | 64 KiB | A whole message before it is sealed, kind and snapshot step included, and a packed one as it expands. |
-| `Limits::timeout` | 5 s | Silence from a peer before it is closed. |
+| `Limits::timeout` | 5 s | How long a reliable message to a peer, a ping every 500 ms when idle, may go unacknowledged before the peer is closed. ENet checks it when the message falls due to be resent, so a silent peer goes some way past it: with 200 ms, after about 0.8 s on loopback (2026-12-10). |
 
 A message is one ENet packet, which ENet splits into datagrams and reassembles, so
 `maxMessageBytes` bounds the whole message; the packet is the 24 bytes of its seal longer, and ENet's

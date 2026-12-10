@@ -97,8 +97,10 @@ struct Traffic
 // many datagrams the transport splits it into: a longer one is dropped by the transport before it is
 // reassembled, let alone decoded, and Send refuses to send one. An unreliable message's fragments are
 // sent at once and all must arrive, so it must fit the receiver's socket buffer too, the 256 KiB ENet
-// asks for: on loopback 256 KiB arrived every time and 384 KiB never (2026-11-24). A peer not heard
-// from for longer than timeout is closed.
+// asks for: on loopback 256 KiB arrived every time and 384 KiB never (2026-11-24). A peer is closed
+// once a reliable message to it has gone unacknowledged for longer than timeout, which ENet checks
+// when the message falls due to be resent. An idle end sends a ping every 500 ms, so a silent peer is
+// closed some way past timeout: with 200 ms, after about 0.8 s on loopback (2026-12-10).
 struct Limits
 {
 	std::size_t maxMessageBytes{64 * Core::kKibibyte};

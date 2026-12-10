@@ -70,6 +70,8 @@ persists.
 
 ### 4. [tests] [medium] Silent admitted peers and declined views still have no suite coverage
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/net/src/Client.cpp:87-94` (`Connect`),
   `source/engine/net/src/Server.cpp:289-296` (`Handle`) and `:424-450` (`SendSnapshots`).
   The relevant cases are in `source/engine/net/tests/NetTests.cpp:388-445` and `:718-737`.
@@ -92,6 +94,9 @@ persists.
 - **Effort:** small, in the loopback fixture and the timeout contract.
 
 ### 7. [dry] [medium] Six formats implement the same unsigned little-endian conversion
+
+**No longer holds 2026-12-10:** the DRY audit's H4 put the little-endian load and store in
+`core/Bytes.h`, which the wire, the seal, the archive, packs, textures and audio now use.
 
 - **Where:** `source/engine/net/src/Wire.cpp:43-55` (`PutLittleEndian`, `GetLittleEndian`) and
   `source/engine/net/src/Seal.cpp:36-48` (`PutCounter`, `GetCounter`).
