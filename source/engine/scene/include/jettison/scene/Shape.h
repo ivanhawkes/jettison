@@ -17,6 +17,19 @@ enum class Shape
 	Cylinder
 };
 
-// "sphere", "box", "icosphere", "cubesphere", "ring" or "cylinder": the shape's name in a scene file.
-std::string_view ShapeName(Shape shape);
+// "sphere", "box", "icosphere", "cubesphere", "ring" or "cylinder": the shape's name in a scene file,
+// which Scene::RegisterTypes registers.
+constexpr std::string_view ShapeName(Shape shape)
+{
+	switch (shape)
+	{
+		case Shape::Sphere: return "sphere";
+		case Shape::Box: return "box";
+		case Shape::IcoSphere: return "icosphere";
+		case Shape::CubeSphere: return "cubesphere";
+		case Shape::Ring: return "ring";
+		case Shape::Cylinder: return "cylinder";
+	}
+	return "sphere";
+}
 } // namespace Jettison::Scene

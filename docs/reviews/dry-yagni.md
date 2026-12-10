@@ -838,6 +838,16 @@ being built and the other a small table edited in place.
   - Local pi constants.
 - Proposed: as j5 and j8 set them out.
 - Effort: small each.
+- **Partly fixed 2026-12-10; Manifest's TUI follows its pin.** Done: MemoryOf; Console::Tab and Recall;
+  Platform::ExecutablePath in AppArguments (its J84 entry gone); Input::Keys complete, kKeys built from it
+  and every key held to GLFW; kSendPrefix, kReadPrefix, the fixed imports by their constants and one
+  severity table for both bindings and the log (the generated bindings unchanged); LanguageOfLocale in
+  StringTable with one PrimaryLanguage; SceneEntity and ReloadDue in Application (on and off already read
+  through Core::ParseSwitch); Config::IsKeySegment for input names; ShapeName, palette and layer names
+  each from one table; Scene::PoseOf; std::numbers for the pi constants. Left: the XYZ Euler pair (H9:
+  float quaternions against double matrices would move frames); piecewise sampling (Sequence's fade
+  interpolates in double where Animation::Sample mixes floats, so the fade's bits would move, and
+  MetaHuman's sampler is the cook's, lane C's); render/Camera.h's pi, render's, lane D's.
 
 **D17. Engine composition and tools [medium]** (j9)
 - Where:

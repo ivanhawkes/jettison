@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -212,12 +213,12 @@ void RegisterTypes()
 		using Reflect::RegisterType;
 		constexpr Attribute kSaved = Attribute::Saved;
 		RegisterEnum<Shape>("Scene.Shape")
-		    .Value<Shape::Sphere>("sphere")
-		    .Value<Shape::Box>("box")
-		    .Value<Shape::IcoSphere>("icosphere")
-		    .Value<Shape::CubeSphere>("cubesphere")
-		    .Value<Shape::Ring>("ring")
-		    .Value<Shape::Cylinder>("cylinder");
+		    .Value<Shape::Sphere>(ShapeName(Shape::Sphere).data())
+		    .Value<Shape::Box>(ShapeName(Shape::Box).data())
+		    .Value<Shape::IcoSphere>(ShapeName(Shape::IcoSphere).data())
+		    .Value<Shape::CubeSphere>(ShapeName(Shape::CubeSphere).data())
+		    .Value<Shape::Ring>(ShapeName(Shape::Ring).data())
+		    .Value<Shape::Cylinder>(ShapeName(Shape::Cylinder).data());
 		RegisterEnum<Layer>("Scene.Layer")
 		    .Value<Layer::Environment>("environment")
 		    .Value<Layer::Traffic>("traffic")
@@ -442,8 +443,7 @@ void CheckLight(const LightRecord &light, const std::string &id)
 
 	// KHR_lights_punctual's rule, and the cone test's: the culling assumes a cone no wider than a
 	// hemisphere.
-	constexpr float kQuarterTurn = 1.5707964f;
-	if (!(inner >= 0.0f) || !(inner < outer) || !(outer <= kQuarterTurn))
+	if (!(inner >= 0.0f) || !(inner < outer) || !(outer <= std::numbers::pi_v<float> / 2))
 		Refuse(
 		    "Spot '" + id +
 		    "' needs 0 <= innerConeAngle < outerConeAngle <= pi / 2, in radians from its axis");
@@ -532,8 +532,7 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 		    id);
 	if (!share(particles.lifetimeJitter) || !share(particles.speedJitter) || !share(particles.opacity))
 		Refuse("Particles' lifetimeJitter, speedJitter and opacity are from 0 to 1: " + id);
-	constexpr float kHalfTurn = 3.14159265f;
-	if (!(particles.spread >= 0.0f) || !(particles.spread <= kHalfTurn))
+	if (!(particles.spread >= 0.0f) || !(particles.spread <= std::numbers::pi_v<float>))
 		Refuse("Particles' spread is a half-angle, from 0 to pi radians: " + id);
 	if (!colour(particles.color) || !colour(particles.colorEnd) ||
 	    !colour(glm::vec4{particles.albedo, 0.0f}))

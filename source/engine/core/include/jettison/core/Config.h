@@ -28,6 +28,9 @@ enum class ConfigLayer : std::uint8_t
 class Config
 {
   public:
+	// Whether the text is one segment of a key: letters, digits and underscores, at least one.
+	static bool IsKeySegment(std::string_view segment);
+
 	// Reads a YAML file into a layer, over what the layer already holds. A missing file is not an
 	// error; one that cannot be checked or read, is malformed, or is not a map of maps and scalars
 	// throws naming the path, and leaves the layer as it was.

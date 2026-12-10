@@ -468,3 +468,16 @@ TEST_CASE("Ui: a document's keys read in the language set, and again in another,
 	CHECK_THROWS_AS(ui.SetLanguage("not a language"), std::runtime_error);
 	CHECK(ui.Strings().Language() == "de");
 }
+
+
+TEST_CASE("Settings: the locale's language is the region's table, else the language's, else none")
+{
+	const std::vector<std::string> languages{"de", "en", "pt-BR"};
+	CHECK(StringTable::LanguageOfLocale("pt_BR.UTF-8", languages) == "pt-BR");
+	CHECK(StringTable::LanguageOfLocale("de_AT.UTF-8@euro", languages) == "de");
+	CHECK(StringTable::LanguageOfLocale("en", languages) == "en");
+	CHECK(StringTable::LanguageOfLocale("fr_FR.UTF-8", languages) == std::nullopt);
+	CHECK(StringTable::LanguageOfLocale("C.UTF-8", languages) == std::nullopt);
+	CHECK(StringTable::LanguageOfLocale("POSIX", languages) == std::nullopt);
+	CHECK(StringTable::LanguageOfLocale("", languages) == std::nullopt);
+}

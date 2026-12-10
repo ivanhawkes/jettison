@@ -125,6 +125,13 @@ std::string Grouped(std::string digits, std::string_view separator)
 }
 
 
+// A language tag's primary subtag: "pt" of "pt-BR".
+std::string_view PrimaryLanguage(std::string_view tag)
+{
+	return tag.substr(0, tag.find('-'));
+}
+
+
 bool IsLanguageTag(std::string_view tag)
 {
 	// A primary language of two or three letters, then subtags of letters and digits: "de", "pt-BR".
@@ -261,6 +268,23 @@ bool Within(const References &translation, const References &base)
 } // namespace
 
 
+std::optional<std::string> StringTable::LanguageOfLocale(
+    std::string_view locale, std::span<const std::string> languages)
+{
+	// The codeset and the modifier say nothing of the language: pt_BR.UTF-8@euro is pt_BR's.
+	locale = locale.substr(0, locale.find_first_of(".@"));
+	if (locale.empty() || locale == "C" || locale == "POSIX")
+		return std::nullopt;
+	std::string tag{locale};
+	std::ranges::replace(tag, '_', '-');
+	const std::string primary{PrimaryLanguage(tag)};
+	for (const std::string &wanted : {tag, primary})
+		if (std::ranges::find(languages, wanted) != languages.end())
+			return wanted;
+	return std::nullopt;
+}
+
+
 std::map<std::string, std::string, std::less<>> StringTable::Entries(
     const Vfs::FileSystem &files, std::string_view language)
 {
@@ -291,7 +315,7 @@ void StringTable::Load(const Vfs::FileSystem &files, std::string_view language)
 			    entry.file, key)};
 
 	std::vector<std::string> chain;
-	const std::string_view primary = language.substr(0, language.find('-'));
+	const std::string_view primary = PrimaryLanguage(language);
 	if (primary != kBaseLanguage)
 		chain.emplace_back(primary);
 	if (language != primary)
@@ -554,7 +578,7 @@ std::string_view StringTable::PluralCategory(std::string_view language, std::int
 {
 	// The CLDR's rules for whole numbers, for the languages a game is most often translated into;
 	// every other language has English's.
-	const std::string_view primary = language.substr(0, language.find('-'));
+	const std::string_view primary = PrimaryLanguage(language);
 	const std::uint64_t n =
 	    count < 0 ? 0 - static_cast<std::uint64_t>(count) : static_cast<std::uint64_t>(count);
 	const std::uint64_t ten = n % 10;

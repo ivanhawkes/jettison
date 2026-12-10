@@ -18,18 +18,10 @@ namespace
 const std::vector<Binding> kNoBindings;
 
 
+// A context's or action's name is a segment of its bindings' settings key (Key).
 void CheckName(std::string_view name, std::string_view what)
 {
-	const bool valid = !name.empty() && std::ranges::all_of(
-	                                        name,
-	                                        [](char character)
-	                                        {
-		                                        return (character >= 'a' && character <= 'z') ||
-		                                               (character >= 'A' && character <= 'Z') ||
-		                                               (character >= '0' && character <= '9') ||
-		                                               character == '_';
-	                                        });
-	if (!valid)
+	if (!Core::Config::IsKeySegment(name))
 		throw std::logic_error{std::format("Input: '{}' is not a valid {} name", name, what)};
 }
 

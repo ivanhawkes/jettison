@@ -243,23 +243,10 @@ SequenceShot ToShot(
 	return shot;
 }
 
-// A frame's origin and its rotation, without the scale.
-struct Frame
+// A role's frame: its origin and its rotation, without the scale; the scene's origin for no role.
+CameraPose FrameOf(std::size_t role, std::span<const glm::dmat4> roles)
 {
-	glm::dvec3 origin{0.0};
-	glm::dquat rotation{1.0, 0.0, 0.0, 0.0};
-};
-
-
-Frame FrameOf(std::size_t role, std::span<const glm::dmat4> roles)
-{
-	if (role == kNoRole)
-		return {};
-	const glm::dmat4 &world = roles[role];
-	const glm::dmat3 basis{
-	    glm::normalize(glm::dvec3{world[0]}), glm::normalize(glm::dvec3{world[1]}),
-	    glm::normalize(glm::dvec3{world[2]})};
-	return {glm::dvec3{world[3]}, glm::normalize(glm::quat_cast(basis))};
+	return role == kNoRole ? CameraPose{} : PoseOf(roles[role]);
 }
 
 // A pose and the point it looks at, which a blend moves along a line as it moves the camera, so what a
@@ -295,11 +282,11 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 {
 	const double share =
 	    Math::Ease(shot.easing, static_cast<float>(std::clamp(time / shot.duration, 0.0, 1.0)));
-	const Frame frame = FrameOf(shot.frame, roles);
-	const Frame lookFrame = shot.look == kNoRole ? frame : FrameOf(shot.look, roles);
-	const glm::dvec3 position = frame.origin + frame.rotation * RailPoint(shot, share);
-	const glm::dvec3 target = lookFrame.origin + lookFrame.rotation * shot.lookAt;
-	const glm::dvec3 up = frame.rotation * glm::dvec3{0.0, 1.0, 0.0};
+	const CameraPose frame = FrameOf(shot.frame, roles);
+	const CameraPose lookFrame = shot.look == kNoRole ? frame : FrameOf(shot.look, roles);
+	const glm::dvec3 position = frame.position + frame.orientation * RailPoint(shot, share);
+	const glm::dvec3 target = lookFrame.position + lookFrame.orientation * shot.lookAt;
+	const glm::dvec3 up = frame.orientation * glm::dvec3{0.0, 1.0, 0.0};
 	const float fov = shot.fovFrom > 0.0f
 	                      ? shot.fovFrom + (shot.fovTo - shot.fovFrom) * static_cast<float>(share)
 	                      : gameFov;

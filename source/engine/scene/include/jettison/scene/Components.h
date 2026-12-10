@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -141,7 +142,7 @@ struct CameraComponent
 
 	// Scene coordinates are right-handed and Y-up. Radians: pitch about X, roll about view, yaw about
 	// Y.
-	glm::vec3 rotation{-0.615479709f, 0.0f, 0.785398163f};
+	glm::vec3 rotation{-0.615479709f, 0.0f, std::numbers::pi_v<float> / 4};
 	float verticalFovDegrees{kDefaultVerticalFovDegrees};
 	float nearPlane{kDefaultNearPlane};
 	bool active{true};
@@ -196,7 +197,7 @@ struct LightComponent
 	float intensity{6.0f};
 	float range{10.0f};
 	float innerConeAngle{0.0f};
-	float outerConeAngle{0.785398163f};
+	float outerConeAngle{std::numbers::pi_v<float> / 4};
 	bool active{true};
 	std::optional<LightAnimation> animation;
 };

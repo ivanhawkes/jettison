@@ -633,20 +633,17 @@ Application::Application(
 	    "drawn: layer <environment|traffic|effects> [on|off]",
 	    [this](DevTools::Console &console, std::span<const std::string> arguments)
 	    {
-		    constexpr std::array<std::pair<Scene::Layer, std::string_view>, Scene::kLayerCount> kNames{
-		        {{Scene::Layer::Environment, "environment"},
-		         {Scene::Layer::Traffic, "traffic"},
-		         {Scene::Layer::Effects, "effects"}}};
-		    const auto found = std::ranges::find_if(
-		        kNames,
-		        [&](const auto &name) { return !arguments.empty() && name.second == arguments[0]; });
+		    const entt::meta_any named =
+		        arguments.empty() ? entt::meta_any{}
+		                          : Reflect::EnumValue(entt::resolve<Scene::Layer>(), arguments[0]);
+		    const auto *pLayer = named.try_cast<Scene::Layer>();
 		    const std::optional<bool> on =
 		        arguments.size() == 2 ? Core::ParseSwitch(arguments[1]) : std::nullopt;
-		    if (found == kNames.end() || arguments.size() > 2 || (arguments.size() == 2 && !on))
+		    if (pLayer == nullptr || arguments.size() > 2 || (arguments.size() == 2 && !on))
 			    throw std::invalid_argument{"takes environment, traffic or effects, and on or off"};
 		    if (on)
-			    m_pScene->SetLayerVisible(found->first, *on);
-		    console.Print(m_pScene->IsLayerVisible(found->first) ? "on" : "off");
+			    m_pScene->SetLayerVisible(*pLayer, *on);
+		    console.Print(m_pScene->IsLayerVisible(*pLayer) ? "on" : "off");
 	    });
 	m_console.RegisterCommand(
 	    "bodies",
@@ -970,13 +967,8 @@ void Application::RegisterFrameSystems()
 	     {"resource.update"},
 	     [this](entt::registry &, double)
 	     {
-		     if (!m_hotReload)
-			     return;
-		     const auto now = std::chrono::steady_clock::now();
-		     if (now - m_lastScriptPoll < m_hotReloadPoll)
-			     return;
-		     m_lastScriptPoll = now;
-		     Scripts().ReloadChanged();
+		     if (ReloadDue(m_lastScriptPoll))
+			     Scripts().ReloadChanged();
 	     }});
 
 	// A program's SPIR-V rebuilt while the game runs is built again likewise, before the frame that
@@ -988,13 +980,8 @@ void Application::RegisterFrameSystems()
 	     {"resource.update"},
 	     [this](entt::registry &, double)
 	     {
-		     if (!m_hotReload)
-			     return;
-		     const auto now = std::chrono::steady_clock::now();
-		     if (now - m_lastProgramPoll < m_hotReloadPoll)
-			     return;
-		     m_lastProgramPoll = now;
-		     m_pRenderer->ReloadChangedPrograms();
+		     if (ReloadDue(m_lastProgramPoll))
+			     m_pRenderer->ReloadChangedPrograms();
 	     }});
 	m_frame.Register(
 	    {"shell.ui",
@@ -1426,7 +1413,8 @@ void Application::InitUi()
 	std::optional<std::string> language = m_settings->Values().GetString(kLanguageKey);
 	if (!language && !m_arguments.smokeTest && m_arguments.frameStep <= 0.0)
 	{
-		language = LanguageOfLocale(MessagesLocale(), Ui::StringTable::Languages(m_assets));
+		language =
+		    Ui::StringTable::LanguageOfLocale(MessagesLocale(), Ui::StringTable::Languages(m_assets));
 		if (language)
 		{
 			try
@@ -1603,6 +1591,16 @@ void Application::FeedGameUi()
 }
 
 
+bool Application::ReloadDue(std::chrono::steady_clock::time_point &lastPoll) const
+{
+	const auto now = std::chrono::steady_clock::now();
+	if (!m_hotReload || now - lastPoll < m_hotReloadPoll)
+		return false;
+	lastPoll = now;
+	return true;
+}
+
+
 void Application::UpdateGameUi()
 {
 	if (!m_pUi)
@@ -1620,12 +1618,8 @@ void Application::UpdateGameUi()
 
 	// A document or stylesheet changed on the disk is read again where the scripts are, before the game
 	// fills its screens, so it draws this frame.
-	const auto now = std::chrono::steady_clock::now();
-	if (m_hotReload && now - m_lastUiPoll >= m_hotReloadPoll)
-	{
-		m_lastUiPoll = now;
+	if (ReloadDue(m_lastUiPoll))
 		m_pUi->ReloadChanged();
-	}
 	m_pUi->ShowDebugger(m_showUI && m_devTools.showUiDebugger);
 
 	m_pGame->UpdateUi(*this);
@@ -2085,9 +2079,7 @@ void Application::SetShapeWeight(std::span<const std::string> arguments)
 	if (arguments.size() != 3)
 		throw std::invalid_argument{"takes an entity, a shape's name, and a weight or off"};
 	entt::registry &registry = m_pScene->Registry();
-	const entt::entity entity = Scene::FindById(registry, arguments[0]);
-	if (entity == entt::null)
-		throw std::invalid_argument{std::format("the scene has no entity '{}'", arguments[0])};
+	const entt::entity entity = SceneEntity(arguments[0]);
 	if (arguments[2] == "off")
 	{
 		auto *pShapes = registry.try_get<Animation::ShapeWeightsComponent>(entity);
@@ -2103,15 +2095,22 @@ void Application::SetShapeWeight(std::span<const std::string> arguments)
 }
 
 
+entt::entity Application::SceneEntity(std::string_view id) const
+{
+	const entt::entity entity = Scene::FindById(m_pScene->Registry(), id);
+	if (entity == entt::null)
+		throw std::invalid_argument{std::format("the scene has no entity '{}'", id)};
+	return entity;
+}
+
+
 void Application::SetTag(std::span<const std::string> arguments)
 {
 	const bool off = arguments.size() == 3 && arguments[2] == "off";
 	if (arguments.size() != 2 && !off)
 		throw std::invalid_argument{"takes an entity and a tag, and off to let it go"};
 	entt::registry &registry = m_pScene->Registry();
-	const entt::entity entity = Scene::FindById(registry, arguments[0]);
-	if (entity == entt::null)
-		throw std::invalid_argument{std::format("the scene has no entity '{}'", arguments[0])};
+	const entt::entity entity = SceneEntity(arguments[0]);
 	if (!Animation::IsTag(arguments[1]))
 		throw std::invalid_argument{
 		    std::format("'{}' is not a tag: dotted names, as face.mood.angry", arguments[1])};
@@ -2129,9 +2128,7 @@ void Application::SetLocomotion(std::span<const std::string> arguments)
 	if (arguments.size() != 4 && !off)
 		throw std::invalid_argument{"takes an entity and a velocity's three parts, or off"};
 	entt::registry &registry = m_pScene->Registry();
-	const entt::entity entity = Scene::FindById(registry, arguments[0]);
-	if (entity == entt::null)
-		throw std::invalid_argument{std::format("the scene has no entity '{}'", arguments[0])};
+	const entt::entity entity = SceneEntity(arguments[0]);
 	if (off)
 	{
 		registry.remove<Animation::LocomotionComponent>(entity);

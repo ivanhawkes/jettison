@@ -70,6 +70,11 @@ class StringTable
 	// The languages with tables under strings/, sorted.
 	static std::vector<std::string> Languages(const Vfs::FileSystem &files);
 
+	// Of the languages given, the one a POSIX locale names (pt_BR.UTF-8): its region's where there is
+	// one, else its language's, as pt-BR then pt. None for the C locale, or for one none is.
+	static std::optional<std::string> LanguageOfLocale(
+	    std::string_view locale, std::span<const std::string> languages);
+
 	// The language's own texts by key, as Load reads its tables, with no other language's beneath
 	// them and no translation checked against the base: for a check of the tables themselves, as a
 	// game's that every language has every key. Throws as Load does for a file that is not a table.

@@ -24,6 +24,15 @@ double Approach(double current, double goal, double rate, double dt)
 } // namespace
 
 
+CameraPose PoseOf(const glm::dmat4 &world)
+{
+	const glm::dmat3 basis{
+	    glm::normalize(glm::dvec3{world[0]}), glm::normalize(glm::dvec3{world[1]}),
+	    glm::normalize(glm::dvec3{world[2]})};
+	return {glm::dvec3{world[3]}, glm::normalize(glm::quat_cast(basis))};
+}
+
+
 glm::dquat LookRotation(const glm::dvec3 &forward, const glm::dvec3 &up)
 {
 	const glm::dvec3 back = -glm::normalize(forward);

@@ -248,7 +248,7 @@ After, the phase is runtime state of its own, and the authored rotation is never
 struct RotationAnimationComponent
 {
 	glm::vec3 rotationAxis{0.0f, 1.0f, 0.0f};
-	float rotationSpeed{0.785398163f};
+	float rotationSpeed{std::numbers::pi_v<float> / 4};
 
 	// The phase of the rotation, owned by the frame loop and not written to the scene file. ...
 	float angle{0.0f};

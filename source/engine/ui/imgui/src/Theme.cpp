@@ -123,6 +123,15 @@ constexpr std::array<std::pair<Palette, std::string_view>, 4> kPalettes{{
     {Palette::Mocha, "mocha"},
 }};
 
+// A palette's name, the console's and the stylesheets' theme's.
+constexpr const char *NameOf(Palette palette)
+{
+	for (const auto &[variant, name] : kPalettes)
+		if (variant == palette)
+			return name.data();
+	return "mocha";
+}
+
 constexpr std::array<Palette, 4> kVariants{
     Palette::Mocha, Palette::Macchiato, Palette::Frappe, Palette::Latte};
 
@@ -227,10 +236,10 @@ void RegisterThemeTypes()
 	{
 		using namespace Reflect;
 		RegisterEnum<Palette>("DevTools.Palette")
-		    .Value<Palette::Latte>("latte")
-		    .Value<Palette::Frappe>("frappe")
-		    .Value<Palette::Macchiato>("macchiato")
-		    .Value<Palette::Mocha>("mocha");
+		    .Value<Palette::Latte>(NameOf(Palette::Latte))
+		    .Value<Palette::Frappe>(NameOf(Palette::Frappe))
+		    .Value<Palette::Macchiato>(NameOf(Palette::Macchiato))
+		    .Value<Palette::Mocha>(NameOf(Palette::Mocha));
 		RegisterType<ThemeSettings>("DevTools.Theme")
 		    .Field<&ThemeSettings::palette>("palette", Attribute::Console)
 		    .Field<&ThemeSettings::uiScale>("ui_scale", Attribute::Console)
@@ -249,10 +258,7 @@ const std::array<Rgb, kTokenCount> &PaletteTokens(Palette palette)
 
 std::string_view PaletteName(Palette palette)
 {
-	for (const auto &[variant, name] : kPalettes)
-		if (variant == palette)
-			return name;
-	return "mocha";
+	return NameOf(palette);
 }
 
 

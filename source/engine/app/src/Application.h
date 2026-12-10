@@ -199,6 +199,9 @@ class Application final : private Shell
 	// entity the scene lacks or a weight that is not a number.
 	void SetShapeWeight(std::span<const std::string> arguments);
 
+	// The scene's entity of that id; throws std::invalid_argument, saying so, for one it lacks.
+	entt::entity SceneEntity(std::string_view id) const;
+
 	// The console's tag command: a tag held once more on the scene's entity of that id
 	// (Animation::AnimationTagsComponent), or one hold on it let go by off. Throws, saying why, for an
 	// entity the scene lacks, a tag that is not one, or one it does not hold.
@@ -221,6 +224,10 @@ class Application final : private Shell
 	// The presentation phase: the game's screens made again (Game::UpdateUi), and the game UI laid
 	// out and drawn into its overlay.
 	void UpdateGameUi();
+
+	// Whether hot reload is on and the poll interval has passed since the last poll of that kind,
+	// which it then moves to now.
+	bool ReloadDue(std::chrono::steady_clock::time_point &lastPoll) const;
 
 	// The window's events since the last frame, to the game UI, unless the dev tools have the mouse or
 	// the keyboard.

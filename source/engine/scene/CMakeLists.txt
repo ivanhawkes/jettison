@@ -28,7 +28,6 @@ jettison_add_module(scene
 		src/Scene.cpp
 		src/SceneSystems.cpp
 		src/Sequence.cpp
-		src/Shape.cpp
 		src/SimProxies.cpp
 		src/Wave.cpp
 	TESTS

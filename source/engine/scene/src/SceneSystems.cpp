@@ -682,11 +682,7 @@ void UpdatePilotCameras(entt::registry &registry, double deltaTime)
 		if (!world)
 			continue;
 
-		// The rotation without the scale, as the scene's debug axes take it.
-		const glm::dmat3 basis{
-		    glm::normalize(glm::dvec3{world->matrix[0]}), glm::normalize(glm::dvec3{world->matrix[1]}),
-		    glm::normalize(glm::dvec3{world->matrix[2]})};
-		const CameraPose target{glm::dvec3{world->matrix[3]}, glm::normalize(glm::quat_cast(basis))};
+		const CameraPose target = PoseOf(world->matrix);
 		pilot.chase.SetTarget(target);
 		pilot.cockpit.SetTarget(target);
 		const CameraPose chase = pilot.chase.Update(deltaTime);

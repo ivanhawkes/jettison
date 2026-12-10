@@ -21,6 +21,9 @@ struct CameraPose
 	glm::dquat orientation{1.0, 0.0, 0.0, 0.0};
 };
 
+// A world transform's origin and its rotation without its scale, as a camera placed on it takes them.
+CameraPose PoseOf(const glm::dmat4 &world);
+
 // The scene file's camera angles as a rotation: pitch about X, then yaw about Y, the view
 // direction (-sin yaw cos pitch, sin pitch, -cos yaw cos pitch), and roll about that direction.
 glm::dquat OrientationFromAngles(double pitch, double roll, double yaw);

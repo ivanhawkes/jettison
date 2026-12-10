@@ -79,6 +79,16 @@ TEST_CASE("Config: keys are dotted segments, and none is both a value and a map"
 }
 
 
+TEST_CASE("Config: a key segment is letters, digits and underscores")
+{
+	CHECK(Config::IsKeySegment("bus_2"));
+	CHECK(Config::IsKeySegment("Thrust"));
+	CHECK_FALSE(Config::IsKeySegment(""));
+	CHECK_FALSE(Config::IsKeySegment("render.vsync"));
+	CHECK_FALSE(Config::IsKeySegment("a-b"));
+}
+
+
 TEST_CASE("Config: a nested YAML file loads as dotted keys")
 {
 	const Scratch scratch;

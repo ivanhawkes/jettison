@@ -2,6 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <format>
 #include <fstream>
 #include <memory>
@@ -146,6 +147,12 @@ void Config::LoadLayer(ConfigLayer layer, const std::filesystem::path &path)
 		ThrowMalformed(path, exception.what());
 	}
 	m_layers[Index(layer)] = std::move(merged);
+}
+
+
+bool Config::IsKeySegment(std::string_view segment)
+{
+	return !segment.empty() && std::ranges::all_of(segment, IsKeyCharacter);
 }
 
 
