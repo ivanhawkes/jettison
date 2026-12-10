@@ -175,7 +175,9 @@ The passage arrives as the step before `arrivalStep` ends, so after it the clock
 (`PhysicsWorld::ShapeRadius`). A place is clear when it is farther from every occupant in the same
 frame than both radii plus a clearance (`kArrivalClearance`, 1 m). If it is taken, it tries rings
 round it in the plane across the way the arrival faces, each the arrival's breadth plus the
-clearance further out, with six more places than the last. Sensors are not occupants: nothing meets
+clearance further out, with six more places than the last. A ring a whole ring inside an occupant's
+disc in that plane is passed over untried, so an arrival deep inside a large deck costs the rings at
+its edge, not every ring to it, and finds the same place. Sensors are not occupants: nothing meets
 them.
 
 **Quiet steps.** Until the step that places an arrival, every entity on a passage is just where its

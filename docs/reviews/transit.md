@@ -55,6 +55,8 @@ is to resolve portal exits and passage carriers before a failed lookup can leave
 
 ### 3. [speed] [medium] Arrival clearance tests whole rings that one body already blocks
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/transit/src/Passage.cpp:67-98`, `ClearPlace`;
   `source/engine/transit/src/Portal.cpp:31-42`, `ComeOut`;
   `../manifest/source/game/space/src/Cruise.cpp:1273-1278`, `CruiseTravel::Place`.

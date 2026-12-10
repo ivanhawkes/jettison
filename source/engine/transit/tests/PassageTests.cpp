@@ -14,10 +14,14 @@
 #include <doctest/doctest.h>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -31,6 +35,38 @@ using namespace Jettison::TransitTests;
 
 namespace
 {
+// ClearPlace as it was before it passed over the rings inside an occupant: every place of every ring
+// from the first, to check that passing over them finds the same place.
+glm::dvec3 EveryRing(
+    std::span<const Transit::Occupant> occupants, std::uint64_t frame, const Sim::Transform &place,
+    double radius, double clearance)
+{
+	const auto clear = [&](const glm::dvec3 &at)
+	{
+		return std::ranges::none_of(
+		    occupants,
+		    [&](const Transit::Occupant &occupant)
+		    {
+			    return occupant.frame == frame &&
+			           glm::distance(occupant.position, at) < occupant.radius + radius + clearance;
+		    });
+	};
+	if (clear(place.position))
+		return place.position;
+	const double spacing = 2.0 * radius + clearance;
+	const glm::dvec3 right = place.orientation * glm::dvec3{1.0, 0.0, 0.0};
+	const glm::dvec3 up = place.orientation * glm::dvec3{0.0, 1.0, 0.0};
+	for (std::int64_t ring = 1;; ++ring)
+		for (std::int64_t slot = 0; slot < 6 * ring; ++slot)
+		{
+			const double angle =
+			    glm::two_pi<double>() * static_cast<double>(slot) / static_cast<double>(6 * ring);
+			const glm::dvec3 at = place.position + (right * std::cos(angle) + up * std::sin(angle)) *
+			                                           (spacing * static_cast<double>(ring));
+			if (clear(at))
+				return at;
+		}
+}
 
 // A lift's: 1.2 m/s² for two seconds at each end, at its speed between.
 constexpr Transit::MotionProfile kLift{1.2f, 4.0f, 0.0f};
@@ -247,4 +283,42 @@ TEST_CASE("Passage: a way is any game's, and an arrival comes out on rings clear
 	CHECK(glm::length(out) == doctest::Approx(2.5));
 	CHECK(out.z == 0.0);
 	CHECK(Transit::ClearPlace(occupants, Sim::FrameId("Elsewhere"), place, 1.0, 0.5) == place.position);
+}
+
+
+TEST_CASE(
+    "Passage: an arrival deep inside an occupant passes over the rings inside it, to the same place")
+{
+	const Sim::Transform place{
+	    {10.0, -4.0, 7.0}, Transit::Facing(glm::normalize(glm::dvec3{1.0, 2.0, 2.0}))};
+	const glm::dvec3 right = place.orientation * glm::dvec3{1.0, 0.0, 0.0};
+	const glm::dvec3 up = place.orientation * glm::dvec3{0.0, 1.0, 0.0};
+	const glm::dvec3 ahead = place.orientation * glm::dvec3{0.0, 0.0, 1.0};
+
+	// The reach is 20 + 0.5 + 1 m and the rings 2 m apart: centred, off centre and out of the plane,
+	// and with the disc's edge a hair either side of the tenth ring.
+	const std::vector<glm::dvec3> offsets{
+	    {},
+	    right * 7.0 + up * 3.0,
+	    right * -4.0 + ahead * 12.0,
+	    right * (1.5 + 1.0e-9),
+	    up * (1.5 - 1.0e-9),
+	    right * 1.5,
+	};
+	for (const glm::dvec3 &offset : offsets)
+	{
+		const std::vector<Transit::Occupant> occupants{
+		    {kBuilding, place.position + offset, 20.0},
+		    {kBuilding, place.position + right * 30.0, 4.0},
+		    {kHarbour, place.position, 500.0}};
+		CHECK(
+		    Transit::ClearPlace(occupants, kBuilding, place, 0.5, 1.0) ==
+		    EveryRing(occupants, kBuilding, place, 0.5, 1.0));
+	}
+
+	// A 1,000 km deck: half a million rings inside it, which every place of every ring would take
+	// hours of tries to pass, and the first place of the first ring past its edge.
+	const std::vector<Transit::Occupant> deck{{kBuilding, place.position, 1.0e6}};
+	const glm::dvec3 out = Transit::ClearPlace(deck, kBuilding, place, 0.5, 1.0);
+	CHECK(glm::distance(out, place.position + right * 1'000'002.0) < 1.0e-6);
 }

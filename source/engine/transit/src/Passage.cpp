@@ -85,12 +85,29 @@ glm::dvec3 ClearPlace(
 		return place.position;
 
 	// Six places on the first ring, twelve on the second and so on.
-	constexpr int kRingPlaces = 6;
+	constexpr std::int64_t kRingPlaces = 6;
 	const double spacing = 2.0 * radius + clearance;
 	const glm::dvec3 right = place.orientation * glm::dvec3{1.0, 0.0, 0.0};
 	const glm::dvec3 up = place.orientation * glm::dvec3{0.0, 1.0, 0.0};
-	for (int ring = 1;; ++ring)
-		for (int slot = 0; slot < kRingPlaces * ring; ++slot)
+	const glm::dvec3 ahead = place.orientation * glm::dvec3{0.0, 0.0, 1.0};
+
+	// An occupant takes a disc of the rings' plane, and every ring nearer the place than the disc's
+	// edge is inside it, so the search starts at the last ring whose radius is within the edge: those
+	// before it are a whole ring inside, which no rounding of a place on them could make clear.
+	std::int64_t first = 1;
+	for (const Occupant &occupant : occupants)
+	{
+		const glm::dvec3 offset = occupant.position - place.position;
+		const double along = glm::dot(offset, ahead);
+		const double reach = occupant.radius + radius + clearance;
+		if (occupant.frame != frame || std::abs(along) >= reach || spacing <= 0.0)
+			continue;
+		const double edge =
+		    std::sqrt(reach * reach - along * along) - glm::length(offset - ahead * along);
+		first = std::max(first, static_cast<std::int64_t>(std::floor(edge / spacing)));
+	}
+	for (std::int64_t ring = first;; ++ring)
+		for (std::int64_t slot = 0; slot < kRingPlaces * ring; ++slot)
 		{
 			const double angle = glm::two_pi<double>() * static_cast<double>(slot) /
 			                     static_cast<double>(kRingPlaces * ring);
