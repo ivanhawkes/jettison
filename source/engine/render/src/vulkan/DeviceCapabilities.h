@@ -75,7 +75,7 @@ struct DeviceCapabilities
 	bool stencilD32S8{false};
 };
 
-// The device extensions the device lists.
+// The device extensions the device lists. Throws std::runtime_error when the device will not say.
 std::vector<VkExtensionProperties> DeviceExtensions(VkPhysicalDevice device);
 
 // Whether the list has the extension.

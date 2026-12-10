@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include "vulkan/Enumerate.h"
+
 namespace Jettison::Render
 {
 namespace
@@ -119,11 +121,10 @@ void ChooseUiStencil(
 
 std::vector<VkExtensionProperties> DeviceExtensions(VkPhysicalDevice device)
 {
-	uint32_t extensionCount = 0;
-	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, nullptr);
-	std::vector<VkExtensionProperties> extensions(extensionCount);
-	vkEnumerateDeviceExtensionProperties(device, nullptr, &extensionCount, extensions.data());
-	return extensions;
+	return Enumerate<VkExtensionProperties>(
+	    "vkEnumerateDeviceExtensionProperties",
+	    [device](std::uint32_t *pCount, VkExtensionProperties *pExtensions)
+	    { return vkEnumerateDeviceExtensionProperties(device, nullptr, pCount, pExtensions); });
 }
 
 

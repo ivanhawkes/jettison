@@ -69,6 +69,7 @@ jettison_add_module(render
 		src/vulkan/DeviceChoice.h
 		src/vulkan/DeviceContext.cpp
 		src/vulkan/DeviceContext.h
+		src/vulkan/Enumerate.h
 		src/vulkan/Environment.cpp
 		src/vulkan/Environment.h
 		src/vulkan/GpuProfiler.cpp
@@ -127,6 +128,7 @@ jettison_add_module(render
 		tests/GeometryBudgetTests.cpp
 		tests/GpuProfilerTests.cpp
 		tests/GradeBlendTests.cpp
+		tests/InjectedResultTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
 		tests/LargeWorldTests.cpp
@@ -136,7 +138,6 @@ jettison_add_module(render
 		tests/MeshletCullTests.cpp
 		tests/ModelTests.cpp
 		tests/ModelUploadTests.cpp
-		tests/OneOffSubmitTests.cpp
 		tests/OverlayRendererTests.cpp
 		tests/OverlayTests.cpp
 		tests/ParticleTests.cpp

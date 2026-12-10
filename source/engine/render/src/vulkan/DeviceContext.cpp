@@ -19,6 +19,7 @@
 
 #include "RenderLog.h"
 #include "vulkan/DeviceChoice.h"
+#include "vulkan/Enumerate.h"
 #include "vulkan/PassBarriers.h"
 
 
@@ -146,11 +147,8 @@ float DeviceContext::MaterialAnisotropy() const
 
 bool DeviceContext::CheckValidationLayerSupport()
 {
-	uint32_t layerCount;
-	vkEnumerateInstanceLayerProperties(&layerCount, nullptr);
-
-	std::vector<VkLayerProperties> availableLayers(layerCount);
-	vkEnumerateInstanceLayerProperties(&layerCount, availableLayers.data());
+	const std::vector<VkLayerProperties> availableLayers = Enumerate<VkLayerProperties>(
+	    "vkEnumerateInstanceLayerProperties", vkEnumerateInstanceLayerProperties);
 
 	for (const char *layerName : validationLayers)
 	{
@@ -296,10 +294,10 @@ void DeviceContext::CreateInstance()
 
 bool DeviceContext::HasInstanceExtension(const char *name, const char *layer) const
 {
-	uint32_t count = 0;
-	vkEnumerateInstanceExtensionProperties(layer, &count, nullptr);
-	std::vector<VkExtensionProperties> available(count);
-	vkEnumerateInstanceExtensionProperties(layer, &count, available.data());
+	const std::vector<VkExtensionProperties> available = Enumerate<VkExtensionProperties>(
+	    "vkEnumerateInstanceExtensionProperties",
+	    [layer](uint32_t *pCount, VkExtensionProperties *pExtensions)
+	    { return vkEnumerateInstanceExtensionProperties(layer, pCount, pExtensions); });
 	for (const auto &extension : available)
 		if (strcmp(extension.extensionName, name) == 0)
 			return true;
@@ -409,28 +407,17 @@ void DeviceContext::DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uin
 SwapChainSupportDetails DeviceContext::QuerySwapChainSupport(VkPhysicalDevice device)
 {
 	SwapChainSupportDetails details;
-
-	vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, m_surface, &details.capabilities);
-
-	uint32_t formatCount;
-	vkGetPhysicalDeviceSurfaceFormatsKHR(device, m_surface, &formatCount, nullptr);
-
-	if (formatCount != 0)
-	{
-		details.formats.resize(formatCount);
-		vkGetPhysicalDeviceSurfaceFormatsKHR(device, m_surface, &formatCount, details.formats.data());
-	}
-
-	uint32_t presentModeCount;
-	vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_surface, &presentModeCount, nullptr);
-
-	if (presentModeCount != 0)
-	{
-		details.presentModes.resize(presentModeCount);
-		vkGetPhysicalDeviceSurfacePresentModesKHR(
-		    device, m_surface, &presentModeCount, details.presentModes.data());
-	}
-
+	if (const VkResult result =
+	        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, m_surface, &details.capabilities);
+	    result != VK_SUCCESS)
+		throw std::runtime_error(
+		    std::format("vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed (VkResult {})", int{result}));
+	details.formats = Enumerate<VkSurfaceFormatKHR>(
+	    "vkGetPhysicalDeviceSurfaceFormatsKHR", [&](uint32_t *pCount, VkSurfaceFormatKHR *pFormats)
+	    { return vkGetPhysicalDeviceSurfaceFormatsKHR(device, m_surface, pCount, pFormats); });
+	details.presentModes = Enumerate<VkPresentModeKHR>(
+	    "vkGetPhysicalDeviceSurfacePresentModesKHR", [&](uint32_t *pCount, VkPresentModeKHR *pModes)
+	    { return vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_surface, pCount, pModes); });
 	return details;
 }
 
@@ -470,8 +457,11 @@ QueueFamilyIndices DeviceContext::FindQueueFamilies(VkPhysicalDevice device)
 		VkBool32 presentSupport = false;
 		if (m_surface == VK_NULL_HANDLE)
 			presentSupport = indices.graphicsFamily == i;
-		else
-			vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_surface, &presentSupport);
+		else if (const VkResult result =
+		             vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_surface, &presentSupport);
+		         result != VK_SUCCESS)
+			throw std::runtime_error(
+			    std::format("vkGetPhysicalDeviceSurfaceSupportKHR failed (VkResult {})", int{result}));
 		if (presentSupport)
 		{
 			indices.presentFamily = i;
@@ -554,10 +544,9 @@ std::optional<bool> DeviceContext::DrivesDisplay(VkPhysicalDevice device)
 
 void DeviceContext::PickPhysicalDevice()
 {
-	uint32_t deviceCount = 0;
-	vkEnumeratePhysicalDevices(m_instance, &deviceCount, nullptr);
-	std::vector<VkPhysicalDevice> devices(deviceCount);
-	vkEnumeratePhysicalDevices(m_instance, &deviceCount, devices.data());
+	const std::vector<VkPhysicalDevice> devices = Enumerate<VkPhysicalDevice>(
+	    "vkEnumeratePhysicalDevices", [this](uint32_t *pCount, VkPhysicalDevice *pDevices)
+	    { return vkEnumeratePhysicalDevices(m_instance, pCount, pDevices); });
 
 	std::vector<DeviceCandidate> candidates;
 	candidates.reserve(devices.size());
@@ -568,8 +557,17 @@ void DeviceContext::PickPhysicalDevice()
 		DeviceCandidate candidate;
 		candidate.name = properties.deviceName;
 		candidate.type = properties.deviceType;
-		candidate.unsuitable = Unsuitable(device);
-		candidate.drivesDisplay = DrivesDisplay(device);
+
+		// A device that will not answer a query is not drawn with, and the others are still asked.
+		try
+		{
+			candidate.unsuitable = Unsuitable(device);
+			candidate.drivesDisplay = DrivesDisplay(device);
+		}
+		catch (const std::runtime_error &error)
+		{
+			candidate.unsuitable = error.what();
+		}
 		Core::Log(
 		    Core::Severity::Info, kRender, "GPU {}: {}, {}{}", candidates.size(), candidate.name,
 		    DeviceTypeName(candidate.type),
@@ -707,7 +705,14 @@ bool DeviceContext::WaitOnWindowResized() const
 		glfwGetFramebufferSize(pWindow, &width, &height);
 	}
 
-	vkDeviceWaitIdle(m_logicalDevice);
+	// Before the swapchain is recreated: a device that cannot go idle may still be using it.
+	if (const VkResult result = vkDeviceWaitIdle(m_logicalDevice); result != VK_SUCCESS)
+	{
+		if (result == VK_ERROR_DEVICE_LOST)
+			check_vk_result(result);
+		throw std::runtime_error(
+		    std::format("vkDeviceWaitIdle failed after a resize (VkResult {})", int{result}));
+	}
 	return width != 0 && height != 0;
 }
 

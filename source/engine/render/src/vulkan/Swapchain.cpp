@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "vulkan/Enumerate.h"
+
 
 namespace Jettison::Render
 {
@@ -98,19 +100,14 @@ void Swapchain::Create()
 	{
 		throw std::runtime_error("failed to create swap chain");
 	}
-	if (vkGetSwapchainImagesKHR(
-	        m_pDeviceContext->GetLogicalDevice(), m_vkSwapchainHandle, &m_imageCount, nullptr) !=
-	    VK_SUCCESS)
-	{
-		throw std::runtime_error("failed to query swap chain images");
-	}
-	m_images.resize(m_imageCount);
-	if (vkGetSwapchainImagesKHR(
-	        m_pDeviceContext->GetLogicalDevice(), m_vkSwapchainHandle, &m_imageCount,
-	        m_images.data()) != VK_SUCCESS)
-	{
-		throw std::runtime_error("failed to query swap chain images");
-	}
+	m_images = Enumerate<VkImage>(
+	    "vkGetSwapchainImagesKHR",
+	    [this](uint32_t *pCount, VkImage *pImages)
+	    {
+		    return vkGetSwapchainImagesKHR(
+		        m_pDeviceContext->GetLogicalDevice(), m_vkSwapchainHandle, pCount, pImages);
+	    });
+	m_imageCount = static_cast<uint32_t>(m_images.size());
 
 	m_imageFormat = surfaceFormat.format;
 	m_encodesSrgb = IsSrgbFormat(surfaceFormat.format);

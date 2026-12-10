@@ -184,7 +184,8 @@ class DeviceContext
 	// Waits, after a resize, while the window's framebuffer has no size (a minimized window) and the
 	// window is not asked to close, then for the device to be idle. True when the framebuffer has a
 	// size, false when the close came first: the swapchain is left as it was for the frame loop to
-	// leave.
+	// leave. Throws std::runtime_error when the device cannot go idle; a lost one is reported and ends
+	// the run (check_vk_result).
 	[[nodiscard]] bool WaitOnWindowResized() const;
 
 	inline VkPhysicalDevice GetPhysicalDevice() const
@@ -371,6 +372,7 @@ class DeviceContext
 		return m_commandPool;
 	}
 
+	// What the surface offers the device. Throws std::runtime_error when the surface will not say.
 	SwapChainSupportDetails QuerySwapChainSupport(VkPhysicalDevice device);
 
 	// True when the debug messenger is live, i.e. validation layers and VK_EXT_debug_utils
@@ -381,6 +383,7 @@ class DeviceContext
 		return m_debugUtilsActive;
 	}
 
+	// Throws std::runtime_error when the surface will not say whether a family can present to it.
 	QueueFamilyIndices FindQueueFamilies(VkPhysicalDevice m_device);
 
   private:
