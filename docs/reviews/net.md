@@ -11,6 +11,8 @@ persists.
 
 ### 5. [bug] [medium] A delta over the limit can stall snapshots that fit whole
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/net/src/Server.cpp:207-228` (`Snapshot`) and `:439-458` (`SendSnapshots`).
 - **Now:** The size check admits a whole view that fits with its kind, step and sequence. With an
   acknowledged baseline, the server then tries a zstd frame with one more sequence in its header.

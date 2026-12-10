@@ -210,9 +210,14 @@ struct Server::Impl
 		if (view.size() > limit || Wire::kSnapshotHeaderBytes > limit - view.size())
 			return nullptr;
 		const Wire::SnapshotSequence sequence = session.nextSequence;
+
+		// A delta longer than the limit goes whole, as the view fits: one that compresses poorly
+		// against its baseline would otherwise be refused at every send while the baseline stands.
 		if (session.acknowledged)
 			if (const std::optional<std::span<const std::byte>> frame =
-			        packer.Delta(view, session.sent.front().second))
+			        packer.Delta(view, session.sent.front().second);
+			    frame && Wire::kDeltaHeaderBytes <= limit &&
+			    frame->size() <= limit - Wire::kDeltaHeaderBytes)
 				return Wire::MakePacket(
 				    *session.keys, Channel::Unreliable,
 				    static_cast<MessageKind>(Wire::EngineKind::Delta),

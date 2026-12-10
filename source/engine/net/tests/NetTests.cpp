@@ -656,6 +656,40 @@ TEST_CASE("a view goes as a delta on the one the client acknowledged, and whole 
 }
 
 
+TEST_CASE("a view that fits whole but not as a delta on the acknowledged one goes whole")
+{
+	ServerConfig config;
+	config.snapshotInterval = 0ms;
+	Fixture fixture{config};
+	Client client{fixture.Config()};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+	const SessionId session = fixture.pServer->Sessions().front();
+	const auto unreliable = static_cast<std::size_t>(Channel::Unreliable);
+	fixture.pServer->SendSnapshots(1, [](SessionId) { return std::optional{Bytes("small")}; });
+	fixture.Until(
+	    [&] { return fixture.pServer->SessionTraffic(session)->received[unreliable].messages == 1; },
+	    {&client});
+
+	// Bytes no compressor shortens, as many as fit whole: their delta is longer than the limit.
+	std::vector<std::byte> noise(Limits{}.maxMessageBytes - Wire::kSnapshotHeaderBytes);
+	std::uint32_t state = 1;
+	for (std::byte &byte : noise)
+	{
+		state = state * 1664525u + 1013904223u;
+		byte = static_cast<std::byte>(state >> 24);
+	}
+	fixture.pServer->SendSnapshots(2, [&](SessionId) { return std::optional{noise}; });
+	fixture.Until(
+	    [&]
+	    {
+		    const std::optional<ClientEvent> last = fixture.Last(client, ClientEvent::Type::Snapshot);
+		    return last && last->step == 2;
+	    },
+	    {&client});
+	CHECK(fixture.Last(client, ClientEvent::Type::Snapshot)->message.body == noise);
+}
+
+
 TEST_CASE("a hello is refused for its protocol, its version, its credential or a full server")
 {
 	ServerConfig config;

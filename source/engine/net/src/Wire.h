@@ -43,6 +43,9 @@ inline constexpr std::size_t kSequenceBytes = 4;
 // A snapshot's or a delta's message before its view: its kind, its step and its sequence.
 inline constexpr std::size_t kSnapshotHeaderBytes = kKindBytes + kStepBytes + kSequenceBytes;
 
+// A delta's, which names its baseline's sequence as well.
+inline constexpr std::size_t kDeltaHeaderBytes = kSnapshotHeaderBytes + kSequenceBytes;
+
 // A snapshot's sequence, numbered from 1 for each session; 0 names none.
 using SnapshotSequence = std::uint32_t;
 
