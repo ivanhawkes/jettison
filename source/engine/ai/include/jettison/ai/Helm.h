@@ -2,8 +2,6 @@
 
 #include <entt/entt.hpp>
 
-#include <functional>
-
 #include <jettison/sim/Controller.h>
 #include <jettison/sim/Reason.h>
 
@@ -58,19 +56,9 @@ struct HelmRefused
 
 namespace Jettison::Ai::Helm
 {
-// What a module that keeps more about a vehicle than the helm does as it is taken and left: called
-// with the vehicle, `taken` once its helm is taken and the HelmTaken raised, `left` once the one
-// at it has let go (Sim::Helm removed, the controls let go), before the HelmLeft, and for a helm
-// left by taking another too. Either may be empty.
-struct Hooks
-{
-	std::function<void(Sim::SimWorld &, entt::entity)> taken;
-	std::function<void(Sim::SimWorld &, entt::entity)> left;
-};
-
 // Registers Sim::Helm, shown in snapshots (the flight panel's, and which vehicle a player's camera
 // follows), and the TakeHelm and LeaveHelm commands, for a game that flies its vehicles by hand
 // without behaviour trees; Behaviours::Attach does it itself. Throws std::logic_error as SimWorld's
 // registrations do, for one already made.
-void Attach(Sim::SimWorld &world, Hooks hooks = {});
+void Attach(Sim::SimWorld &world);
 } // namespace Jettison::Ai::Helm

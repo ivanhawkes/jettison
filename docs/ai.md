@@ -316,7 +316,7 @@ The [helm](glossary.md#helm) (`Sim::Helm`) lets a player take over a vehicle tha
 otherwise flies, or one it does not fly at all. `Ai::Helm::Attach` (`Helm.h`) registers
 `Sim::Helm`, shows it in snapshots and registers two commands, `Ai::TakeHelm` and `Ai::LeaveHelm`;
 it needs no behaviour trees, and `Ai::Behaviours::Attach` calls it and adds only its tree's
-stand-down, through `Helm::Hooks`. The state diagram shows a vehicle's tree and its helm.
+stand-down, through hooks private to the module. The state diagram shows a vehicle's tree and its helm.
 
 ```mermaid
 stateDiagram-v2

@@ -26,6 +26,7 @@ jettison_add_module(ai
 		src/BehaviourTree.cpp
 		src/Courses.cpp
 		src/Helm.cpp
+		src/HelmAttach.h
 		src/Pathfinding.cpp
 		src/Steering.cpp
 		src/UtilityAi.cpp

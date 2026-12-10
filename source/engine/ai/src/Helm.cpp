@@ -1,3 +1,5 @@
+#include "HelmAttach.h"
+
 #include <jettison/ai/Helm.h>
 #include <jettison/ai/Steering.h>
 #include <jettison/ai/Types.h>
@@ -73,6 +75,12 @@ void Leave(Sim::SimWorld &world, const LeaveHelm &command, const Hooks &hooks)
 	Leave(world, command.vehicle, hooks);
 }
 } // namespace
+
+
+void Attach(Sim::SimWorld &world)
+{
+	Attach(world, Hooks{});
+}
 
 
 void Attach(Sim::SimWorld &world, Hooks hooks)
