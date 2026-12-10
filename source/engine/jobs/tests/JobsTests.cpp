@@ -254,6 +254,13 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 	std::mutex mutex;
 	std::set<std::thread::id> threads;
 
+	// The first loop's first chunk, the caller's, waits until a worker has run a chunk: on a loaded
+	// machine a woken worker can miss all 50 loops before it is scheduled, and did in 30 of 1,200 runs
+	// with other suites running, the pool's every wake sent.
+	const std::thread::id caller = std::this_thread::get_id();
+	std::atomic<bool> workerRan{false};
+	bool timedOut = false;
+
 	// Each loop's counts are checked and cleared after it, so a chunk run twice in one loop and not
 	// at all in the next does not pass as two runs over the two.
 	int loopsNotOnce = 0;
@@ -265,6 +272,17 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 		    {
 			    for (std::size_t item = begin; item < end; ++item)
 				    runs[item].fetch_add(1);
+			    if (std::this_thread::get_id() != caller)
+				    workerRan = true;
+			    else if (loop == 0 && begin == 0)
+			    {
+				    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+				    while (!workerRan.load() && !timedOut)
+					    if (std::chrono::steady_clock::now() > deadline)
+						    timedOut = true;
+					    else
+						    std::this_thread::yield();
+			    }
 			    const std::scoped_lock lock{mutex};
 			    threads.insert(std::this_thread::get_id());
 		    });
@@ -274,13 +292,14 @@ TEST_CASE("Jobs: a worker pool runs every item of a loop once, on several thread
 			count.store(0);
 	}
 	CHECK(loopsNotOnce == 0);
+	CHECK_FALSE(timedOut);
 	CHECK(threads.size() > 1);
 
 	// A loop of no items, or of one chunk, runs on the caller.
 	pool.ParallelFor(0, 16, [](std::size_t, std::size_t) { FAIL("no item to run"); });
 	std::thread::id ran;
 	pool.ParallelFor(3, 16, [&](std::size_t, std::size_t) { ran = std::this_thread::get_id(); });
-	CHECK(ran == std::this_thread::get_id());
+	CHECK(ran == caller);
 }
 
 
