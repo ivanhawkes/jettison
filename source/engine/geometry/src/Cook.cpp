@@ -499,7 +499,9 @@ void Optimise(Primitive &primitive)
 
 
 // Each level simplified from the finest, so its error is measured against the finest, with every
-// primitive's border locked, so primitives that meet stay joined at every level.
+// primitive's border locked, so primitives that meet stay joined at every level. A mesh whose shapes
+// move its vertices keeps its finest alone: the simplifier and the error measure the rest positions,
+// so a level could drop the triangles a shape moves while the renderer judged it close enough.
 std::vector<Level> BuildLevels(const std::vector<Primitive> &primitives, const LodSettings &settings)
 {
 	std::vector<float> positions;
@@ -521,6 +523,16 @@ std::vector<Level> BuildLevels(const std::vector<Primitive> &primitives, const L
 	std::vector<Level> levels(1);
 	for (const Primitive &primitive : primitives)
 		levels.front().indices.push_back(primitive.indices);
+	const auto moves = [](const std::vector<Stream> &target)
+	{
+		const auto deltas = std::ranges::find(target, "POSITION", &Stream::name);
+		return deltas != target.end() &&
+		       std::ranges::any_of(deltas->values, [](float value) { return value != 0.0f; });
+	};
+	if (std::ranges::any_of(
+	        primitives,
+	        [&](const Primitive &primitive) { return std::ranges::any_of(primitive.targets, moves); }))
+		return levels;
 
 	for (std::uint32_t levelIndex = 1; levelIndex < settings.maxLevels; ++levelIndex)
 	{

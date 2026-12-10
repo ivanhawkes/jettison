@@ -2509,6 +2509,18 @@ TEST_CASE("Morph targets, sparse or dense, cook to every level and morph as the 
 }
 
 
+TEST_CASE("A mesh whose shapes move its vertices keeps its finest level alone")
+{
+	// The face's grid is flat, so the simplifier would take most of it, the vertices blinking with
+	// it, as nothing measures the shapes' movement: it is drawn at its finest whatever the distance.
+	const auto file = Cook(MakeFace(false), "face.glb");
+	CHECK(file->Levels(0).size() == 1);
+
+	// The same grid with no shapes is simplified as ever.
+	CHECK(Cook(MakeGrid(5), "grid.glb")->Levels(0).size() > 1);
+}
+
+
 TEST_CASE("Morph targets that break glTF's rules are refused, naming the file")
 {
 	constexpr const char *kPositions =

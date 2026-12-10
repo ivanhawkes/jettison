@@ -1345,7 +1345,9 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   vertices (glTF forbids the index 65535) and 32-bit past them. A level is simplified from the finest (`meshopt_simplify`, borders
   locked so primitives that meet stay joined) to `reduction` of the level before it's triangles
   (`LodSettings`, a half by default), within `maxError` of the mesh's extent (5%), at most
-  `maxLevels` (5); one that keeps more than 90% of the last level's ends them, and a primitive that
+  `maxLevels` (5); one that keeps more than 90% of the last level's ends them. A mesh whose morph
+  targets move any vertex keeps its finest level alone, since the simplifier and the error measure
+  only the rest positions and a level could drop the triangles a shape moves. A primitive that
   would vanish keeps the last level's triangles. Its error is the largest of its primitives', in
   the mesh's units, never less than the finer level's. The mesh's extras say so:
   `{"jettison": {"levels": [{"primitives": 2, "error": 0}, {"primitives": 2, "error": 0.0037}]}}`;

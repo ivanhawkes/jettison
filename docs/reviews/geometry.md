@@ -29,6 +29,9 @@ scenes. Sharing tangent generation across workers is still the biggest improveme
 
 ### 5. [bug] [medium] An automatic level can erase a shape that is still visible
 
+**Fixed 2026-12-10.** The small fix: the finest level alone for such a mesh; pose-aware reduction
+is left for when its cost is measured.
+
 - **Where:** `source/engine/geometry/src/Cook.cpp:517` (`BuildLevels`) and `:1329` (writing the levels).
   `source/engine/render/src/vulkan/Renderer.cpp:2143` feeds the errors to `SelectLod`.
 - **Now:** Simplification measures the rest positions and can remove the only triangles using the
