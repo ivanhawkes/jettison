@@ -1,4 +1,4 @@
-#include <jettison/geometry/Thickness.h>
+#include "Thickness.h"
 
 #include <glm/geometric.hpp>
 

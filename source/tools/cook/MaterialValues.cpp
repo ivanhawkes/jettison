@@ -1,16 +1,16 @@
-#include <jettison/geometry/MaterialValues.h>
+#include "MaterialValues.h"
 
 #include <fastgltf/types.hpp>
 
 #include <algorithm>
 
-namespace Jettison::Geometry
+#include <jettison/geometry/MaterialTextures.h>
+
+namespace Jettison::Cook
 {
 namespace
 {
 // The mesh program's names (assets/shaders/mesh.program.yaml).
-constexpr std::string_view kNormalSlot = "normal";
-constexpr std::string_view kClearcoatNormalSlot = "clearcoatNormal";
 constexpr std::string_view kNormalScale = "normalScale";
 constexpr std::string_view kEmissiveStrength = "emissiveStrength";
 constexpr std::string_view kIor = "ior";
@@ -54,7 +54,7 @@ constexpr float kMostCutoff = 2.0f;
 
 
 std::vector<MaterialValue> MaterialValues(
-    const fastgltf::Material &material, const std::optional<MaterialSubsurface> &subsurface)
+    const fastgltf::Material &material, const std::optional<Geometry::MaterialSubsurface> &subsurface)
 {
 	std::vector<MaterialValue> values;
 	const auto &pbr = material.pbrData;
@@ -73,7 +73,7 @@ std::vector<MaterialValue> MaterialValues(
 		values.push_back(
 		    {kNormalScale,
 		     {static_cast<float>(material.normalTexture->scale), kUnused, kUnused, kUnused},
-		     kNormalSlot,
+		     Geometry::kNormalSlot,
 		     {}});
 	if (material.emissiveStrength != kDefaultEmissiveStrength)
 		values.push_back(
@@ -98,7 +98,7 @@ std::vector<MaterialValue> MaterialValues(
 		if (const auto &map = coat->clearcoatNormalTexture)
 		{
 			value.value[kClearcoatNormalScale] = static_cast<float>(map->scale);
-			value.slot = kClearcoatNormalSlot;
+			value.slot = Geometry::kClearcoatNormalSlot;
 			value.slotComponent = kClearcoatNormalScale;
 		}
 	}
@@ -149,41 +149,4 @@ std::vector<MaterialValue> MaterialValues(
 		values.push_back({kDoubleSided, {kBothFaces, kUnused, kUnused, kUnused}, {}, {}});
 	return values;
 }
-
-
-std::vector<MaterialTextureUse> MaterialTextures(const fastgltf::Material &material)
-{
-	std::vector<MaterialTextureUse> uses;
-	const auto add = [&](std::string_view slot, const auto &texture, bool colour)
-	{
-		if (texture)
-			uses.push_back({slot, texture->textureIndex, texture->texCoordIndex, colour});
-	};
-	constexpr bool kColour = true;
-	constexpr bool kData = false;
-	add(kNormalSlot, material.normalTexture, kData);
-	if (const auto &specular = material.specular)
-	{
-		add("specular", specular->specularTexture, kData);
-		add("specularColor", specular->specularColorTexture, kColour);
-	}
-	if (const auto &coat = material.clearcoat)
-	{
-		add("clearcoat", coat->clearcoatTexture, kData);
-		add("clearcoatRoughness", coat->clearcoatRoughnessTexture, kData);
-		add(kClearcoatNormalSlot, coat->clearcoatNormalTexture, kData);
-	}
-	if (const auto &sheen = material.sheen)
-	{
-		add("sheenColor", sheen->sheenColorTexture, kColour);
-		add("sheenRoughness", sheen->sheenRoughnessTexture, kData);
-	}
-	if (const auto &anisotropy = material.anisotropy)
-		add("anisotropy", anisotropy->anisotropyTexture, kData);
-	if (const auto &transmission = material.transmission)
-		add("transmission", transmission->transmissionTexture, kData);
-	if (const auto &volume = material.volume)
-		add("thickness", volume->thicknessTexture, kData);
-	return uses;
-}
-} // namespace Jettison::Geometry
+} // namespace Jettison::Cook

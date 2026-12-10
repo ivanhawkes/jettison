@@ -138,7 +138,7 @@ void WriteTerrain(const fs::path &directory, float bump)
 	Write(directory / "terrain.bin", bin.data(), bin.size());
 
 	// Its material's factors are the mesh program's defaults, so it gives its library material none of
-	// the core's values (Geometry::MaterialValues).
+	// the core's values (Cook::MaterialValues).
 	WriteText(
 	    directory / "terrain.gltf",
 	    std::format(

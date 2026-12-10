@@ -19,6 +19,7 @@
 
 #include "Bake.h"
 #include "CookLog.h"
+#include "MaterialValues.h"
 #include "MetaHuman.h"
 #include "Settings.h"
 #include "Texture.h"
@@ -33,7 +34,7 @@
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Material.h>
-#include <jettison/geometry/MaterialValues.h>
+#include <jettison/geometry/MaterialTextures.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/jobs/WorkerPool.h>
@@ -88,7 +89,7 @@ constexpr std::string_view kFilledMaterialJoin = "--";
 
 // The fields of a material file the cook writes, in place, so the rest of the file stays as it was:
 // each texture's path, renamed to its .ktx2, and what it fills from a glTF material
-// (Geometry::MaterialValues). It reads a material file as the renderer does (Geometry::ReadMaterial).
+// (MaterialValues). It reads a material file as the renderer does (Geometry::ReadMaterial).
 constexpr const char *kTexturesField = "textures";
 
 constexpr const char *kUvField = "uv";
@@ -527,8 +528,8 @@ struct FilledMaterial
 template <typename Resolve>
 std::optional<FilledMaterial> FillMaterial(
     const Bytes &bytes, const Geometry::MaterialDefinition &material,
-    std::span<const Geometry::MaterialValue> values,
-    std::span<const Geometry::MaterialTextureUse> textures, const Resolve &resolve)
+    std::span<const MaterialValue> values, std::span<const Geometry::MaterialTextureUse> textures,
+    const Resolve &resolve)
 {
 	if (material.program != kMeshProgram)
 		return std::nullopt;
@@ -549,7 +550,7 @@ std::optional<FilledMaterial> FillMaterial(
 		filled.textures.push_back(std::move(texture));
 	}
 	bool added = !filled.textures.empty();
-	for (const Geometry::MaterialValue &value : values)
+	for (const MaterialValue &value : values)
 	{
 		const std::string name{value.name};
 		const auto taken = [&](const FillTexture &texture) { return texture.slot == value.slot; };
@@ -560,7 +561,7 @@ std::optional<FilledMaterial> FillMaterial(
 			continue;
 		std::array<float, 4> given = value.value;
 		if (notTheGltfsMap)
-			given[*value.slotComponent] = Geometry::kUnscaled;
+			given[*value.slotComponent] = kUnscaled;
 		YAML::Node entry;
 		entry[kNameField] = name;
 		YAML::Node components;
@@ -624,7 +625,7 @@ ColourSpace LooseColourSpace(const std::string &path)
 }
 
 
-// A material extension the library material takes (Geometry::MaterialValues) is read; any other has
+// A material extension the library material takes (MaterialValues) is read; any other has
 // texture slots the cook knows no colour space for and the engine does not draw (the art standards'
 // materials), so a model that uses one is refused.
 void RefuseMaterialExtensions(const fastgltf::Asset &asset, const std::string &path)
@@ -1282,8 +1283,7 @@ class TreeCook
 	{
 		const fastgltf::Asset &asset = file.Asset();
 		const fastgltf::Material &material = asset.materials[index];
-		const std::vector<Geometry::MaterialValue> values =
-		    Geometry::MaterialValues(material, file.Subsurface(index));
+		const std::vector<MaterialValue> values = MaterialValues(material, file.Subsurface(index));
 		const std::vector<Geometry::MaterialTextureUse> textures = Geometry::MaterialTextures(material);
 		if (values.empty() && textures.empty())
 			return std::nullopt;

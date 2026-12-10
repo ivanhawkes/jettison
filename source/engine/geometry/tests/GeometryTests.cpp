@@ -31,8 +31,9 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
-#include <jettison/geometry/Thickness.h>
 #include <jettison/test/LogCapture.h>
+
+#include "Thickness.h"
 
 using namespace Jettison;
 

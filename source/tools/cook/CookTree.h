@@ -46,7 +46,7 @@ bool IsHidden(const std::filesystem::path &relative);
 // (Geometry::CookMeshlets, <name>.meshlets), each of its materials binding the library material of
 // its name, <name>.material.yaml under materials/ (copied as any file is), whose path its GLB carries
 // (Geometry::LibraryMaterial), or, where its glTF material has a normal map or a material extension
-// the file leaves unset (Geometry::MaterialValues), a copy of the file with them,
+// the file leaves unset (MaterialValues), a copy of the file with them,
 // <model>--<name>.material.yaml beside the GLB, whose path it carries, the images it names cooked loose
 // as .ktx2; an image (.png, .jpg, .jpeg, .tga) that no model references as .ktx2; anything else copied.
 // A settings file (cook.yaml at the root, or a source's name with .yaml after it) is no output, nor is

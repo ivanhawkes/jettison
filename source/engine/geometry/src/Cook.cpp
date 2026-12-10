@@ -3,6 +3,7 @@
 #include "Extras.h"
 #include "GeometryLog.h"
 #include "LevelError.h"
+#include "Thickness.h"
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/glm_element_traits.hpp>
@@ -30,9 +31,8 @@
 #include <jettison/core/Text.h>
 #include <jettison/geometry/GltfBuilder.h>
 #include <jettison/geometry/GltfFile.h>
-#include <jettison/geometry/MaterialValues.h>
+#include <jettison/geometry/MaterialTextures.h>
 #include <jettison/geometry/Tangents.h>
-#include <jettison/geometry/Thickness.h>
 #include <jettison/math/Integer.h>
 
 namespace Jettison::Geometry
@@ -997,7 +997,7 @@ void CheckMaterialSets(
 		check(material.occlusionTexture, "occlusion");
 		check(material.emissiveTexture, "emissive");
 
-		// The normal map's and the extensions', which a library material takes (MaterialValues.h).
+		// The normal map's and the extensions', which a library material takes (MaterialTextures.h).
 		for (const MaterialTextureUse &use : MaterialTextures(material))
 			checkSet(use.texCoord, use.slot);
 		if (library.empty())

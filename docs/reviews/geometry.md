@@ -93,6 +93,8 @@ player testing), so no reading of older file-wide groups was added.
 
 ### 4. [structure] [medium] The geometry API exposes cook details and shader parameters
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/geometry/include/jettison/geometry/MaterialValues.h:34` and
   `source/engine/geometry/src/MaterialValues.cpp:57` (`MaterialValue` and `MaterialValues`), and
   `source/engine/geometry/include/jettison/geometry/Thickness.h:12` (`kMaxThickness`, `BakeThickness`).

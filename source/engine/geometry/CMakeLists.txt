@@ -13,11 +13,10 @@ jettison_add_module(geometry
 		include/jettison/geometry/GltfBuilder.h
 		include/jettison/geometry/GltfFile.h
 		include/jettison/geometry/Material.h
-		include/jettison/geometry/MaterialValues.h
+		include/jettison/geometry/MaterialTextures.h
 		include/jettison/geometry/Meshlets.h
 		include/jettison/geometry/Tangents.h
 		include/jettison/geometry/TextureMap.h
-		include/jettison/geometry/Thickness.h
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
@@ -27,11 +26,12 @@ jettison_add_module(geometry
 		src/LevelError.cpp
 		src/LevelError.h
 		src/Material.cpp
-		src/MaterialValues.cpp
+		src/MaterialTextures.cpp
 		src/Meshlets.cpp
 		src/Tangents.cpp
 		src/TextureMap.cpp
 		src/Thickness.cpp
+		src/Thickness.h
 	TESTS
 		tests/GeometryTests.cpp
 		tests/GltfBuilderTests.cpp

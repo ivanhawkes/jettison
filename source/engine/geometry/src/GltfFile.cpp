@@ -1,7 +1,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
-#include <jettison/geometry/MaterialValues.h>
+#include <jettison/geometry/MaterialTextures.h>
 #include <jettison/math/Integer.h>
 
 #include <jettison/core/File.h>
@@ -318,7 +318,8 @@ bool ReadSubsurface(simdjson::dom::object extras, std::optional<MaterialSubsurfa
 				return false;
 	}
 
-	// The skin's radius is the radius times the scale (MaterialValues), which must be a float too.
+	// The skin's radius is the radius times the scale (the cook tool's MaterialValues), which must be a
+	// float too.
 	return std::ranges::all_of(
 	    read.radius, [&](float channel) { return std::isfinite(channel * read.scale); });
 }
@@ -513,8 +514,8 @@ void ReadExtras(
 
 
 // Each material's factors within the ranges glTF's schemas give them, the core's and those of the
-// extensions a library material takes (MaterialValues), so a shader is given none it is not made for:
-// a negative attenuation colour once made pow's base negative. A normal map's scale and the
+// extensions a library material takes (kTakenMaterialExtensions), so a shader is given none it is not
+// made for: a negative attenuation colour once made pow's base negative. A normal map's scale and the
 // anisotropy's rotation may be any finite number, the attenuation distance any above 0, its default
 // infinity, and the IOR 0 or from 1.
 void CheckMaterials(const fastgltf::Asset &asset, const std::string &name)

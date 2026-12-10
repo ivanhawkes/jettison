@@ -30,10 +30,10 @@
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfBuilder.h>
 #include <jettison/geometry/GltfFile.h>
-#include <jettison/geometry/MaterialValues.h>
 #include <jettison/math/Vector.h>
 
 #include "CookLog.h"
+#include "MaterialValues.h"
 
 namespace Jettison::Cook
 {
@@ -396,8 +396,8 @@ class Builder
 	{
 		fastgltf::Material material{};
 		material.name = name;
-		material.pbrData.metallicFactor = Geometry::kDefaultMetallic;
-		material.pbrData.roughnessFactor = Geometry::kDefaultRoughness;
+		material.pbrData.metallicFactor = kDefaultMetallic;
+		material.pbrData.roughnessFactor = kDefaultRoughness;
 		m_asset.materials.push_back(std::move(material));
 	}
 

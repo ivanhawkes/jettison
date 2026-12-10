@@ -578,7 +578,7 @@ A material file sets them by those names: `normalScale` and the `normal` slot (t
 parameters, and fourteen slots, each through the texture table like
 any other; and `skin` ([skin](#skin)). The cook reads a model's
 glTF material for them, and for its core's factors (`baseColor`, `metallicRoughness` and `emissive`,
-each where it is not the program's default), (`Geometry::MaterialValues`, `MaterialTextures`) and
+each where it is not the program's default), (the cook tool's `Cook::MaterialValues`, and `Geometry::MaterialTextures`, which the reader and the cook share) and
 gives what the library file leaves unset: for each parameter the file does not name and each slot it does not fill, the
 glTF's value, and its image as the KTX 2 the cook makes of it loose (the glTF's image must be a file
 beside the model, not inside it; its `texCoord` is the `uv` role `uvSets` names for that set), the
