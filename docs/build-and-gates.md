@@ -15,7 +15,7 @@ cmake --preset clang-debug                       # configure (once; fetches the 
 cmake --build --preset clang-debug               # build
 ctest --preset clang-debug -R '^physics$'        # one suite (the suites are named per module)
 build/clang-debug/source/test/render_test        # the shell over the test content, from the root
-./scripts/ci.sh --werror --asan --log build/gate.log   # the gate, a large section finished
+./scripts/ci.sh --werror --log build/gate.log          # the gate, a large section finished
 ```
 
 Large media (`.glb`, images, fonts, audio) is in Git LFS. The devenv shell runs `git lfs install`
@@ -254,8 +254,9 @@ runtime dependency of a release.
 ## The gate
 
 The [gate](glossary.md#gate-ci) is `scripts/ci.sh`: every check a commit must pass, in one local
-command. It runs with `--werror --asan` on `feature-base` when a large section of work is finished,
-such as a card or a stage, not for each batch or push ([batches](#batches), [coding
+command. It runs with `--werror` on `feature-base` when a large section of work is finished, not for
+each batch or push, and with `--werror --full --asan` at the end of a card or a stage: the sanitised
+run is the slowest part of a gate, so a routine gate leaves it out (the user's, 2026-12-11) ([batches](#batches), [coding
 standards](coding-standards.md#commits)). It holds the [lanes](#lanes)' lock while it
 runs, so a gate or build started in another worktree waits for it. Hooks run parts of it:
 
@@ -266,7 +267,8 @@ runs, so a gate or build started in another worktree waits for it. Hooks run par
 | GitHub Actions | Not the gate: a build and a smoke test ([CI](#ci)) |
 
 ```bash
-./scripts/ci.sh --werror --asan --log build/gate.log   # the full gate, quiet
+./scripts/ci.sh --werror --log build/gate.log          # the gate, quiet
+./scripts/ci.sh --werror --full --asan --log build/gate.log   # at a card's or stage's end
 ./scripts/ci.sh --skip-smoke                           # no display or driver: no smoke test,
                                                        # reference frames or sanitised run
 ./scripts/ci.sh --llvmpipe                             # the smoke test on lavapipe under Xvfb
@@ -341,7 +343,7 @@ opened before the first check, so a failed check at the start leaves its own tex
 earlier run's,
 and the terminal gets the stages, the summary and, for a failed stage, its error lines (a compiler's
 `error:`, Ninja's `FAILED:`, an assertion, a `[vulkan:error]`) and its last lines. That is the form
-for when only the verdict matters, as for an agent: a passing `--werror --asan` gate is about 20
+for when only the verdict matters, as for an agent: a passing gate is about 20
 lines.
 
 Run the gate as a background task and wait for it to end, rather than polling with `sleep`. Warm,
@@ -424,7 +426,7 @@ file API before each configure, reads `gate_base` and passes `--base` and `--hea
 | `--skip-release` | Skip the Release build and its tests |
 | `--skip-tidy` | Skip clang-tidy |
 | `--werror` | Configure every tree with `JETTISON_WERROR=ON` |
-| `--asan` | Add the sanitised smoke test and suites |
+| `--asan` | Add the sanitised smoke test and suites; with `--full`, at the end of a card or a stage ([the gate](#the-gate)) |
 | `--llvmpipe` | Run the smoke test on lavapipe under Xvfb, through the swapchain; implied with no `/dev/dri` |
 | `--preset NAME` | The Debug preset (default `clang-debug`) |
 | `--log FILE` | Full output to the file; stages, summary and a failure's errors to the terminal |

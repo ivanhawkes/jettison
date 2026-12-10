@@ -86,7 +86,8 @@ background task.
 ```bash
 cmake --build --preset clang-debug                                   # configured already
 ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure  # one suite, named per module
-./scripts/ci.sh --werror --asan --log build/gate.log                 # the gate, a large section finished
+./scripts/ci.sh --werror --log build/gate.log                        # the gate, a large section finished
+./scripts/ci.sh --werror --full --asan --log build/gate.log          # the gate at a card's or stage's end
 ./scripts/tidy.sh --summary                                        # the checks, one line when clean
 ```
 

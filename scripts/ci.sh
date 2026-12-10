@@ -12,7 +12,8 @@
 #  --skip-tidy      Skip clang-tidy (it needs a configured Debug tree for its database)
 #  --werror         Configure with JETTISON_WERROR=ON, so warnings fail the build
 #  --asan           Build clang-asan and run the smoke test (on lavapipe, whatever else is
-#                   asked), and the simulation's suites, under the sanitizers
+#                   asked), and the simulation's suites, under the sanitizers; with --full at the
+#                   end of a card or a stage, not in a routine gate
 #  --llvmpipe       Force software Vulkan (lavapipe) for the smoke test, on a virtual display;
 #                   without it the plain smoke test draws offscreen on the GPU the renderer chooses
 #  --preset NAME    Debug preset (default: clang-debug)
