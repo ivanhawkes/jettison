@@ -11,7 +11,6 @@ jettison_add_module(dock
 		reflect
 		serialise
 		sim
-		spatial
 		time
 	HEADERS
 		include/jettison/dock/Definitions.h
@@ -28,8 +27,6 @@ jettison_add_module(dock
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT
-	PRIVATE_LIBRARIES
-		yaml-cpp::yaml-cpp
 )
 
 # The suites read the vehicles and platforms kept in tests/fixtures from the retired space sample, and

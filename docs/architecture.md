@@ -222,7 +222,6 @@ flowchart TB
     serialise --> vfs
     resource --> jobs
     resource --> vfs
-    ecs --> reflect
     platform --> core
     profile --> core
     time --> math

@@ -16,8 +16,6 @@
 #include <jettison/math/Vector.h>
 #include <jettison/serialise/Archive.h>
 
-#include <yaml-cpp/yaml.h>
-
 namespace Jettison::Dock
 {
 namespace

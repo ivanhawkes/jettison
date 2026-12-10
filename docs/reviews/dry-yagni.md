@@ -903,6 +903,8 @@ Jettison:
 
   Re-check after H7 and H9, which add real math uses.
   Math's edges, 2026-12-10: input's is gone; dock, physics and ai now call math (H7, H9, H10), so theirs stay.
+  **Fixed 2026-12-10.** Dock's spatial and yaml-cpp and ecs's core and reflect are gone. Serialise's core and vfs
+  stay: YamlArchive now reads through Vfs and core's Bytes and Text.
 - **Y5. Spatial [medium, low]** (j2). Octree `looseness` and its unreachable wanderer path; QueryBox, Overlaps
   and FrameIndices::Frames; geometry's public constants used only inside it; the SpatialIndex alias.
 - **Y6. Sim, serialise and net [low]** (j3). **Fixed 2026-12-10.** Stepper's maxStepsPerFrame parameter becomes a named constant.

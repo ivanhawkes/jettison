@@ -1,7 +1,4 @@
 jettison_add_module(ecs
-	DEPENDS
-		core
-		reflect
 	HEADERS
 		include/jettison/ecs/Scheduler.h
 	SOURCES
