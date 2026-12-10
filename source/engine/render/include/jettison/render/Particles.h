@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include <jettison/math/Bounds.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
 
@@ -94,6 +95,18 @@ class ParticlePool
 		std::uint32_t count{0};
 	};
 
+	// Where a run of an emitter's births can be until the last of them dies, in its particles' frame:
+	// the box of the places they were born in, grown by how far the fastest can go in its lifetime.
+	struct Births
+	{
+		Math::DAabb box;
+		double opened{0.0};
+		double until{0.0};
+
+		// The fastest any was sent, with the emitter's own speed.
+		double fastest{0.0};
+	};
+
 	struct State
 	{
 		Range range;
@@ -114,8 +127,9 @@ class ParticlePool
 		// holding what was alive.
 		bool fresh{true};
 
-		// The pool's clock when the last particle it made dies.
+		// The pool's clock when the last particle it made dies, and where its live particles can be.
 		double liveUntil{0.0};
+		std::vector<Births> births;
 
 		// Where it was in its frame at the last frame, and which frame that was.
 		glm::dvec3 previous{0.0};

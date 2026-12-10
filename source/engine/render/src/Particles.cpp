@@ -22,6 +22,10 @@ namespace
 // The longest frame made up for.
 constexpr double kMostSeconds = 0.25;
 
+// The runs of births an emitter's bounds are kept in, a lifetime: a run is dropped when its last
+// particle dies, so the bounds lose a trail's oldest part within this share of a lifetime of it going.
+constexpr double kRunsALifetime = 8.0;
+
 
 // A frame's turn and move, without its scale: each axis at unit length.
 glm::dmat4 WithoutScale(const glm::dmat4 &matrix)
@@ -215,6 +219,7 @@ void ParticlePool::Update(
 		{
 			state.previous = at;
 			state.fresh = true;
+			state.births.clear();
 			continue;
 		}
 
@@ -238,14 +243,43 @@ void ParticlePool::Update(
 		    state.serial, emitter.seed, state.fresh ? 1u : 0u,
 		    glm::floatBitsToUint(static_cast<float>(step))};
 
-		// As far as one can get from the emitter: sent at its fastest, with the emitter's own speed
-		// through the frame, which it keeps or is left behind by, for its longest life, from the edge
-		// of where it is born, and drawn its widest and longest.
-		const double fastest = double{emitter.speed} + glm::length(velocity);
-		const double reach = fastest * double{emitter.lifetime} + double{emitter.radius} +
-		                     0.5 * double{std::max(emitter.size.x, emitter.size.y)} +
-		                     fastest * double{emitter.stretch};
-		draw.bounds = {glm::dvec3{input.world[3]} - camera, reach};
+		// Where this frame's births can get to: born along the way from where the emitter was to where
+		// it is, at the edge of its sphere, and sent at their fastest, with the emitter's own speed
+		// through the frame, which they keep or are left behind by, for their longest life. They join
+		// the latest run unless it is a share of a lifetime old; runs whose particles are all dead go.
+		std::erase_if(state.births, [this](const Births &run) { return run.until <= m_clock; });
+		if (born != 0)
+		{
+			const double fastest = double{emitter.speed} + glm::length(velocity);
+			const double reach = fastest * double{emitter.lifetime} + double{emitter.radius};
+			const Math::DAabb box{
+			    glm::min(state.previous, at) - reach, glm::max(state.previous, at) + reach};
+			const double until = m_clock + double{emitter.lifetime};
+			if (state.births.empty() ||
+			    m_clock - state.births.back().opened >= double{emitter.lifetime} / kRunsALifetime)
+				state.births.push_back({box, m_clock, until, fastest});
+			else
+			{
+				Births &run = state.births.back();
+				run.box = {glm::min(run.box.min, box.min), glm::max(run.box.max, box.max)};
+				run.until = std::max(run.until, until);
+				run.fastest = std::max(run.fastest, fastest);
+			}
+		}
+
+		// Every run's place, in render space, with each particle drawn its widest and longest now.
+		Math::DAabb box = state.births.front().box;
+		double fastest = 0.0;
+		for (const Births &run : state.births)
+		{
+			box = {glm::min(box.min, run.box.min), glm::max(box.max, run.box.max)};
+			fastest = std::max(fastest, run.fastest);
+		}
+		const double drawn =
+		    0.5 * double{std::max(emitter.size.x, emitter.size.y)} + fastest * double{emitter.stretch};
+		draw.bounds = {
+		    glm::dvec3{toRender * glm::dvec4{0.5 * (box.min + box.max), 1.0}},
+		    0.5 * glm::distance(box.min, box.max) + drawn};
 		draws.push_back(draw);
 
 		state.cursor = (state.cursor + born) % state.capacity;

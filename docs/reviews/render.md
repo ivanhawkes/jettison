@@ -359,6 +359,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 20. [bug] [medium] Moving an emitter out of view can erase a trail still on screen
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/Particles.cpp:158` and `:249` (`ParticlePool::Update`),
   `source/engine/render/src/vulkan/Renderer.cpp:2588` (`WriteInstances`), and
   `assets/shaders/particle.vert:52` (particle placement).

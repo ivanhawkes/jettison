@@ -216,7 +216,9 @@ that GLM also compiles, and the render suite runs it as C++.
 without its scale (`EmitterInput::frame`, `render/Particles.h`). By default that is the
 emitter itself, so a nozzle's glow keeps to the nozzle as it moves and turns. An emitter can name
 another entity (`frame` in the scene file). Its particles then stay where they were left in that
-entity's frame, and an emitter moving through it leaves a trail. Either way a particle's position is
+entity's frame, and an emitter moving through it leaves a trail. An emitter is culled by where its
+live particles can be in that frame, kept in runs of births that are dropped as their last particle
+dies, so a trail stays drawn while it lasts however far the emitter goes from it. Either way a particle's position is
 a small number of metres from its frame's origin, so it keeps its precision as a float wherever the
 frame is.
 

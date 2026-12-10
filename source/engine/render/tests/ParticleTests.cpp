@@ -463,3 +463,56 @@ TEST_CASE(
 	CHECK(Glsl::BirthOf(2, 7, 10) == 5u);
 	CHECK(Glsl::BirthOf(6, 7, 10) == 9u);
 }
+
+
+TEST_CASE("Particles: an emitter's bounds hold the trail it left in another frame, wherever it goes")
+{
+	ParticlePool pool{kParticleGroupSize};
+	std::vector<GpuParticle> slots(kParticleGroupSize);
+	ParticleEmitterComponent emitter;
+	emitter.active = false;
+	emitter.burst = 4;
+	emitter.capacity = 8;
+	emitter.lifetime = 2.0f;
+	emitter.speed = 0.1f;
+	emitter.radius = 0.5f;
+	emitter.stretch = 0.5f;
+
+	// Left in a frame of its own 5 m ahead of the camera, then moved 10 m aside and stopped there, a
+	// second pulse on the way.
+	const auto frame = [&](const glm::dvec3 &where, double seconds)
+	{
+		EmitterInput input = At(1, emitter, where);
+		input.frameKey = 2;
+		input.frame = glm::dmat4{1.0};
+		std::vector<EmitterDraw> draws;
+		pool.Update(std::vector{input}, glm::dvec3{0.0}, seconds, draws);
+		if (draws.empty())
+			return false;
+		Dispatch(slots, draws[0].gpu);
+
+		// Every particle alive, drawn its widest and longest, is inside.
+		const Jettison::Math::DSphere &bounds = draws[0].bounds;
+		for (const GpuParticle &particle : slots)
+		{
+			if (particle.velocityLifetime.w <= 0.0f)
+				continue;
+			const glm::dvec3 at{
+			    draws[0].gpu.frameToRender * glm::vec4{glm::vec3{particle.positionAge}, 1.0f}};
+			const double reach =
+			    0.5 * double{emitter.size.x} +
+			    double{glm::length(glm::vec3{particle.velocityLifetime})} * emitter.stretch;
+			CHECK(glm::distance(at, bounds.centre) + reach <= bounds.radius + 1.0e-6);
+		}
+		return true;
+	};
+	CHECK_FALSE(frame({0.0, 0.0, -5.0}, 0.1));
+	emitter.pulses = 1;
+	CHECK(frame({0.0, 0.0, -5.0}, 0.1));
+	CHECK(frame({0.0, 0.0, -5.0}, 0.1));
+	emitter.pulses = 2;
+	CHECK(frame({5.0, 0.0, -5.0}, 0.1));
+	CHECK(frame({10.0, 0.0, -5.0}, 0.1));
+	for (int step = 0; step < 5; ++step)
+		CHECK(frame({10.0, 0.0, -5.0}, 0.1));
+}
