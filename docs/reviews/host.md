@@ -92,6 +92,8 @@ A pack replaced on disk can currently make a server advertise a different releas
 
 ### 5. [bug] [medium] The packer can report success for a server pack with no world files
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/host/src/Package.cpp:99` and `:109`, `HoldsWorld` and `WriteServerPack`;
   `source/tools/pack/main.cpp:142`, the `--server` call.
 - **Now:** `HoldsWorld` requires a listed file. `WriteServerPack` checks for a directory, so a tree with

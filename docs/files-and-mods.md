@@ -540,7 +540,7 @@ By hand, with the packer tool (`source/tools/pack`):
 cmake --build --preset clang-debug --target jettison_pack
 build/clang-debug/source/tools/pack/jettison_pack path/to/mymod mymod.pack
 # --level <1-22> sets zstd's level; --directory <virtual path>, repeated, packs only those, each a
-# directory or a file; --server packs what a server reads: mod.yaml, defs/ and scripts/.
+# directory or a file; --server packs what a server reads: mod.yaml, defs/, scripts/ and collision/.
 ```
 
 In the build, as the test content is packed in `source/test/CMakeLists.txt`:
@@ -559,8 +559,9 @@ cooked tree holds beside it; the `test_content_pack` test packs the tree so and 
 not in the pack.
 
 A dedicated server's bundle packs a package's world alone, with `SERVER` (`Host::WriteServerPack`): its
-`mod.yaml`, `defs/` and `scripts/`, and none of its presentation. A package for the client alone, or
-one with no world, has no server pack, and the packer says so.
+`mod.yaml`, `defs/`, `scripts/` and `collision/`, and none of its presentation. A package for the client
+alone, or one with no file under those directories (empty ones are not a world), has no server pack,
+and the packer says so.
 
 The engine's assets pack the same way as `jettison_assets_pack`, to `build/<preset>/assets.pack`.
 Neither is built by default; `./scripts/smoke-test.sh --packed` builds both and runs the render test

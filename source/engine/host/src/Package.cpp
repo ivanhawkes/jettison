@@ -6,7 +6,6 @@
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 
-#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -40,6 +39,17 @@ std::array<unsigned, 3> VersionNumbers(std::string_view version)
 			throw std::invalid_argument{std::format("'{}' is not a version of numbers", version)};
 		pAt = pNext + 1;
 	}
+}
+
+
+// The world directories that hold a file in the file system, which a server pack is made of.
+std::vector<std::string> HeldWorld(const Vfs::FileSystem &files)
+{
+	std::vector<std::string> held;
+	for (const std::string_view directory : kWorldDirectories)
+		if (!files.Enumerate(directory).empty())
+			held.emplace_back(directory);
+	return held;
 }
 
 
@@ -117,9 +127,7 @@ bool HoldsWorld(const std::filesystem::path &source)
 {
 	Vfs::FileSystem alone;
 	alone.AddMount({"package", source});
-	return std::ranges::any_of(
-	    kWorldDirectories,
-	    [&](std::string_view directory) { return !alone.Enumerate(directory).empty(); });
+	return !HeldWorld(alone).empty();
 }
 
 
@@ -131,11 +139,9 @@ Vfs::PackSummary WriteServerPack(
 		throw std::runtime_error{std::format(
 		    "{} is for the client alone (side: client): a server has no use for it",
 		    directory.string())};
-	Vfs::PackOptions options{.level = level, .paths = {}};
-	std::error_code error;
-	for (const std::string_view world : kWorldDirectories)
-		if (std::filesystem::is_directory(directory / world, error))
-			options.paths.emplace_back(world);
+	Vfs::FileSystem alone;
+	alone.AddMount({"package", directory});
+	Vfs::PackOptions options{.level = level, .paths = HeldWorld(alone)};
 	if (options.paths.empty())
 		throw std::runtime_error{std::format(
 		    "{} holds no world content, under {}, for a server", directory.string(),

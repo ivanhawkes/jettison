@@ -530,6 +530,7 @@ TEST_CASE("Host: a server pack holds a package's description and world, and none
 	        "collision/barn.collision", "defs/crops/wheat.yaml", "mod.yaml", "scripts/rain.wasm"});
 	scratch.Put("shapes/collision/barn.collision", "barn's shape");
 	CHECK(Host::HoldsWorld(scratch.Path("shapes")));
+	CHECK(Host::WriteServerPack(scratch.Path("shapes"), scratch.Path("shapes.pack")).files == 1);
 	CHECK(Host::DescribePackage(scratch.Path("server.pack"))->name == "Farm");
 
 	// A server session runs on it as on the directory.
@@ -543,7 +544,9 @@ TEST_CASE("Host: a server pack holds a package's description and world, and none
 	scratch.Put("paint/mod.yaml", "version: 1\nside: client\n");
 	scratch.Put("paint/textures/barn.png", "red");
 	scratch.Put("bare/textures/barn.png", "red");
-	for (const char *source : {"paint", "bare"})
+	scratch.Put("scaffold/mod.yaml", "version: 1\nname: Scaffold\n");
+	std::filesystem::create_directories(scratch.Path("scaffold/defs"));
+	for (const char *source : {"paint", "bare", "scaffold"})
 	{
 		CAPTURE(source);
 		CHECK_THROWS_AS(
