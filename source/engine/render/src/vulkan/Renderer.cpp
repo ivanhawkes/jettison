@@ -2732,12 +2732,14 @@ void Renderer::WriteLights(
 		else if (const auto *transform = sceneRegistry.try_get<Scene::TransformComponent>(entity))
 			position = transform->translation;
 
-		// The distance is taken in double precision, before anything becomes a float: a light whose
-		// range ends short of the grid's far end from here reaches no cluster. Nor does one whose reach
-		// is outside the view, or wholly behind a planet: every surface it could light is too.
+		// A light whose reach is past the grid's far plane reaches no cluster, the frustum's near plane
+		// giving the view's axis. Nor does one whose reach is outside the view, or wholly behind a
+		// planet: every surface it could light is too.
 		++m_frameStats.lights;
 		const glm::dvec3 relative = position - camera.position;
-		if (glm::length(relative) - double{light.range} > double{m_frameClusterView.range})
+		if (BeyondClusters(
+		        relative, double{light.range}, glm::dvec3{m_frameFrustum.planes[0]},
+		        double{m_frameClusterView.range}))
 			continue;
 		const Math::DSphere reach{relative, double{light.range}};
 		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(

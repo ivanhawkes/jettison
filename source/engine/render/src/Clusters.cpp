@@ -93,6 +93,13 @@ bool LightReachesCluster(
 }
 
 
+bool BeyondClusters(
+    const glm::dvec3 &relative, double range, const glm::dvec3 &forward, double clusterRange)
+{
+	return glm::dot(relative, forward) - range > clusterRange;
+}
+
+
 float RangeAttenuation(float distanceSquared, float range)
 {
 	return Glsl::RangeAttenuation(distanceSquared, range);

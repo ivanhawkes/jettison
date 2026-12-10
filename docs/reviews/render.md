@@ -101,6 +101,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 5. [bug] [medium] Local lights disappear towards the edge of the view
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:2727` (`WriteLights`),
   `assets/shaders/include/lighting.glsl:150` (`ViewDepth`) and
   `assets/shaders/include/clusters.glsl:63` (`ClusterSlice`).

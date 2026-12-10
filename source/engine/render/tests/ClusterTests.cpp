@@ -348,3 +348,25 @@ TEST_CASE("Clusters: the check passes an assignment that agrees, and names one t
 	CHECK(overflowed.overflowed);
 	CHECK_FALSE(overflowed.Agrees());
 }
+
+
+TEST_CASE("Clusters: a light is cut by its view depth past the grid's far plane, not by its distance")
+{
+	// The camera looks down -z, the grid ending 2 km deep.
+	const glm::dvec3 forward{0.0, 0.0, -1.0};
+	constexpr double kRange = 2000.0;
+
+	// At the edge of the view, 1770 m deep and 2138 m away: its 50 m reach is in front of the plane.
+	const double across = std::sqrt((2138.0 * 2138.0) - (1770.0 * 1770.0));
+	CHECK_FALSE(BeyondClusters({across, 0.0, -1770.0}, 50.0, forward, kRange));
+
+	// On the axis, its sphere just reaching across the far plane, and then just short of it.
+	CHECK_FALSE(BeyondClusters({0.0, 0.0, -2040.0}, 50.0, forward, kRange));
+	CHECK(BeyondClusters({0.0, 0.0, -2060.0}, 50.0, forward, kRange));
+
+	// Off the axis, just past the plane, however far to the side.
+	CHECK(BeyondClusters({1500.0, 0.0, -2060.0}, 50.0, forward, kRange));
+
+	// Behind the camera is not past the far plane; the frustum leaves it out.
+	CHECK_FALSE(BeyondClusters({0.0, 0.0, 3000.0}, 50.0, forward, kRange));
+}

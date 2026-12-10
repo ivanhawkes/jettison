@@ -210,8 +210,9 @@ rejects hidden surfaces before they are shaded; ties break by draw index, so the
 every frame.
 
 Each cascade keeps only the casters whose sphere reaches the prism its map shadows (`CastsInto`).
-A light is left out when its sphere lies wholly beyond the cluster range, outside the frustum or
-behind a body, since every surface it could light is too.
+A light is left out when its sphere lies wholly past the grid's far plane (its view depth less its
+range past the cluster range, `BeyondClusters`), outside the frustum or behind a body, since every
+surface it could light is too.
 
 ### Clustered lights
 

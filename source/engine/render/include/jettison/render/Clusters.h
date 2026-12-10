@@ -70,6 +70,12 @@ ClusterBox ClusterBoundsOf(std::uint32_t cluster, const ClusterView &view);
 bool LightReachesCluster(
     const GpuLight &light, const glm::mat3 &view, const ClusterBox &bounds, float margin = 0.0f);
 
+// Whether a light's reach lies wholly past the grid's far end, so it reaches no cluster: its
+// camera-relative centre's view depth along the camera's forward axis (unit length), less its range,
+// past the cluster range. Taken in double precision, before anything is rounded to a float.
+bool BeyondClusters(
+    const glm::dvec3 &relative, double range, const glm::dvec3 &forward, double clusterRange);
+
 // The falloffs the lighting include applies: windowed inverse square over the distance squared,
 // and a spot's across its cone, with the light's packed scale and offset.
 float RangeAttenuation(float distanceSquared, float range);
