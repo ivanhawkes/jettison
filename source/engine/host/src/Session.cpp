@@ -2,16 +2,16 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
-#include <jettison/core/Version.h>
 #include <jettison/script/ScriptDefinition.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/time/FixedStep.h>
 #include <jettison/vfs/FileSystem.h>
 
-#include <algorithm>
+#include <cstddef>
 #include <exception>
 #include <format>
+#include <span>
 #include <utility>
 
 namespace Jettison::Host
@@ -64,32 +64,22 @@ void CheckOptions(const Options &options)
 }
 
 
-Package Describe(const Vfs::Mount &mount, std::span<const Package> before)
-{
-	Package package{mount.name, DescribePackage(mount.source)};
-	if (!package.description)
-		return package;
-	const PackageDescription &description = *package.description;
-	if (!description.engine.empty() && !EngineAtLeast(Core::EngineVersion(), description.engine))
-		throw std::runtime_error{std::format(
-		    "it requires engine {}, newer than this build's {}", description.engine,
-		    Core::EngineVersion())};
-	for (const std::string &required : description.required)
-		if (std::ranges::none_of(
-		        before, [&](const Package &other) { return Fulfils(other.mount, required); }))
-			throw std::runtime_error{
-			    std::format("it requires the package '{}', which is not a source before it", required)};
-	CheckSide(description, mount.source);
-	return package;
-}
 } // namespace
 
 
 std::vector<Package> DescribePackages(const Vfs::FileSystem &files)
 {
 	std::vector<Package> packages;
-	for (const Vfs::Mount &mount : files.Mounts())
-		Run(Phase::Content, mount.source, [&] { packages.push_back(Describe(mount, packages)); });
+	const std::span<const Vfs::Mount> mounts = files.Mounts();
+	for (std::size_t index = 0; index < mounts.size(); ++index)
+		Run(Phase::Content, mounts[index].source,
+		    [&]
+		    {
+			    Package package{mounts[index].name, DescribePackage(mounts[index].source)};
+			    if (package.description)
+				    CheckPackage(*package.description, mounts[index].source, mounts.first(index));
+			    packages.push_back(std::move(package));
+		    });
 	return packages;
 }
 

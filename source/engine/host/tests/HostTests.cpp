@@ -384,8 +384,7 @@ TEST_CASE("Host: a package requires a mod by its identifier, not by its mount na
 	};
 	CHECK(start({"copper", "needs-copper"}).empty());
 	CHECK(
-	    start({"needs-copper"})
-	        .find("requires the package 'copper', which is not a source before it") !=
+	    start({"needs-copper"}).find("requires the package 'copper', which is not mounted before it") !=
 	    std::string::npos);
 	CHECK(
 	    start({"copper", "old-form"})
@@ -395,6 +394,15 @@ TEST_CASE("Host: a package requires a mod by its identifier, not by its mount na
 	CHECK_THROWS_WITH(
 	    (void)Host::DescribePackage(scratch.Path("old-form")),
 	    doctest::Contains("a mod is required by its identifier, 'copper'"));
+
+	// The engine's assets by their mount's name, as the shell mounts them first (App::MountAssets).
+	scratch.Put("engine/textures/white.png", "white");
+	scratch.Put("needs-engine/mod.yaml", "version: 1\nrequires: [engine, copper]\n");
+	Host::Options options = OptionsFor(scratch.Path("content"));
+	options.content.insert(options.content.begin(), {"engine", scratch.Path("engine")});
+	options.content.push_back({"mod:copper", scratch.Path("copper")});
+	options.content.push_back({"mod:needs-engine", scratch.Path("needs-engine")});
+	CHECK_NOTHROW(Host::Session{std::move(options), std::make_unique<Host::Game>()});
 }
 
 

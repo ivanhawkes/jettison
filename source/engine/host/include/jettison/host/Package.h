@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <jettison/vfs/Mount.h>
 #include <jettison/vfs/Pack.h>
 
 namespace Jettison::Host
@@ -90,6 +92,13 @@ bool HoldsWorld(const std::filesystem::path &source);
 // Throws std::runtime_error, saying why, for a description that cannot be mounted as it says: one
 // for the client alone whose source holds world content.
 void CheckSide(const PackageDescription &description, const std::filesystem::path &source);
+
+// The package rules, which a session's content phase and the shell's mounts both keep: throws
+// std::runtime_error, saying why, for a description for a newer engine than this build, one requiring
+// a package that none of the mounts before it is (Fulfils), and one CheckSide refuses.
+void CheckPackage(
+    const PackageDescription &description, const std::filesystem::path &source,
+    std::span<const Vfs::Mount> before);
 
 // Packs what a server reads of a package directory, its mod.yaml and its world directories, and
 // leaves its presentation out, for a dedicated server's bundle. Throws std::runtime_error for a

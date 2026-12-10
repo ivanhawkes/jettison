@@ -2,10 +2,12 @@
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Text.h>
+#include <jettison/core/Version.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -149,6 +151,23 @@ Vfs::PackSummary WriteServerPack(
 	if (description)
 		options.paths.emplace_back(kPackageDescriptionFile);
 	return Vfs::WritePack(directory, pack, std::move(options));
+}
+
+
+void CheckPackage(
+    const PackageDescription &description, const std::filesystem::path &source,
+    std::span<const Vfs::Mount> before)
+{
+	if (!description.engine.empty() && !EngineAtLeast(Core::EngineVersion(), description.engine))
+		throw std::runtime_error{std::format(
+		    "it requires engine {}, newer than this build's {}", description.engine,
+		    Core::EngineVersion())};
+	for (const std::string &required : description.required)
+		if (std::ranges::none_of(
+		        before, [&](const Vfs::Mount &mount) { return Fulfils(mount.name, required); }))
+			throw std::runtime_error{
+			    std::format("it requires the package '{}', which is not mounted before it", required)};
+	CheckSide(description, source);
 }
 
 

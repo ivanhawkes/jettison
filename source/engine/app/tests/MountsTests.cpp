@@ -150,6 +150,7 @@ TEST_CASE("Mounts: a mod for a newer engine, or one whose requirement is not bef
 	scratch.Put("user/mods/base-goods/mod.yaml", "version: 1\nrelease: 1.0.0\nengine: 0.1.0\n");
 	scratch.Put("user/mods/future/mod.yaml", "version: 1\nengine: 0.2.0\n");
 	scratch.Put("user/mods/needs-base/mod.yaml", "version: 1\nrequires: [base-goods]\n");
+	scratch.Put("user/mods/needs-engine/mod.yaml", "version: 1\nrequires: [engine, base-goods]\n");
 	scratch.Put("user/mods/needs-future/mod.yaml", "version: 1\nrequires: [future]\n");
 	scratch.Put("user/mods/needs-later/mod.yaml", "version: 1\nrequires: [zz-later]\n");
 	scratch.Put("user/mods/zz-later/mod.yaml", "version: 1\n");
@@ -161,14 +162,15 @@ TEST_CASE("Mounts: a mod for a newer engine, or one whose requirement is not bef
 	    App::MountAssets(files, scratch.Path("assets"), {}, scratch.Path("user"));
 	CHECK(
 	    NamesOf(files) ==
-	    std::vector<std::string>{"engine", "mod:base-goods", "mod:needs-base", "mod:zz-later", "user"});
+	    std::vector<std::string>{
+	        "engine", "mod:base-goods", "mod:needs-base", "mod:needs-engine", "mod:zz-later", "user"});
 	CHECK(mounted.front() == Sim::ModVersion{"base-goods", "1.0.0"});
-	CHECK(reported.Contains("written for engine 0.2.0, newer than this build's 0.1.0"));
+	CHECK(reported.Contains("requires engine 0.2.0, newer than this build's 0.1.0"));
 
 	// A mod whose requirement was left out is left out with it; one that would need reordering is not
 	// reordered.
-	CHECK(reported.Contains("requires the mod future, which is not mounted before it"));
-	CHECK(reported.Contains("requires the mod zz-later, which is not mounted before it"));
+	CHECK(reported.Contains("requires the package 'future', which is not mounted before it"));
+	CHECK(reported.Contains("requires the package 'zz-later', which is not mounted before it"));
 	CHECK(reported.Contains("misspelt is left out"));
 	CHECK(reported.Messages().size() == 4);
 }
@@ -245,7 +247,7 @@ TEST_CASE("Mounts: content mounts as its identifier, which a mod may require, or
 	(void)App::MountAssets(
 	    plain, scratch.Path("engine"), scratch.Path("content"), scratch.Path("user"));
 	CHECK(NamesOf(plain) == std::vector<std::string>{"engine", "base", "user"});
-	CHECK(reported.Contains("requires the mod farm, which is not mounted before it"));
+	CHECK(reported.Contains("requires the package 'farm', which is not mounted before it"));
 
 	// An identifier that is the shell's own mount's name stops the start-up.
 	scratch.Put("content/mod.yaml", "version: 1\nidentifier: user\n");
@@ -292,7 +294,7 @@ TEST_CASE("Mounts: content over the engine's assets, refused for a newer engine 
 	Vfs::FileSystem newer;
 	CHECK_THROWS_WITH(
 	    App::MountAssets(newer, scratch.Path("engine"), scratch.Path("content"), scratch.Path("user")),
-	    doctest::Contains("written for engine 0.2.0"));
+	    doctest::Contains("requires engine 0.2.0"));
 
 	// So does content requiring a package not mounted before it: only the engine's assets are.
 	scratch.Put("content/mod.yaml", "version: 1\nrequires: [engine]\n");
@@ -305,7 +307,7 @@ TEST_CASE("Mounts: content over the engine's assets, refused for a newer engine 
 	CHECK_THROWS_WITH(
 	    App::MountAssets(
 	        missing, scratch.Path("engine"), scratch.Path("content"), scratch.Path("user")),
-	    doctest::Contains("requires the package missing-package, which is not mounted before it"));
+	    doctest::Contains("requires the package 'missing-package', which is not mounted before it"));
 }
 
 

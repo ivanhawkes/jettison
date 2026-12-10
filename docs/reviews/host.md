@@ -37,6 +37,8 @@ A pack replaced on disk can currently make a server advertise a different releas
 
 ### 2. [structure] [medium] The shell and CPU host disagree on a package's requirements
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/host/src/Session.cpp:67`, `Describe`;
   `source/engine/app/src/Mounts.cpp:126`, `:176` and `:245`, `Describe` and `MountAssets`.
 - **Now:** The session checks requirements against the preceding mounts with `Host::Fulfils`. The shell

@@ -2,7 +2,6 @@
 
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
-#include <jettison/core/Version.h>
 #include <jettison/host/Package.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
@@ -108,18 +107,15 @@ std::optional<ModList> ReadList(const std::filesystem::path &path, bool &readabl
 }
 
 
-// The package's description, or an empty one for none; throws for one that does not read, is for a
-// newer engine than this build, or is for the client alone and holds world content, and logs what it
-// names.
-Host::PackageDescription Describe(const std::filesystem::path &source, std::string_view mount)
+// The package's description, or an empty one for none; throws for one that does not read or that
+// breaks the package rules against what the file system mounts before it (Host::CheckPackage), and
+// logs what it names.
+Host::PackageDescription Describe(
+    const Vfs::FileSystem &files, const std::filesystem::path &source, std::string_view mount)
 {
 	const Host::PackageDescription description =
 	    Host::DescribePackage(source).value_or(Host::PackageDescription{});
-	if (!description.engine.empty() && !Host::EngineAtLeast(Core::EngineVersion(), description.engine))
-		throw std::runtime_error{std::format(
-		    "it was written for engine {}, newer than this build's {}", description.engine,
-		    Core::EngineVersion())};
-	Host::CheckSide(description, source);
+	Host::CheckPackage(description, source, files.Mounts());
 	if (!description.name.empty())
 		Core::Log(
 		    Core::Severity::Info, kMounts, "{} is {}{}", mount, description.name,
@@ -159,13 +155,8 @@ std::vector<Sim::ModVersion> MountAssets(
 	{
 		try
 		{
-			const Host::PackageDescription description = Describe(content, "The content");
-
 			// Only the engine's assets are mounted before it, as Host::Session holds a source to.
-			for (const std::string &required : description.required)
-				if (required != Host::kEngineMount)
-					throw std::runtime_error{std::format(
-					    "it requires the package {}, which is not mounted before it", required)};
+			const Host::PackageDescription description = Describe(files, content, "The content");
 			if (!description.identifier.empty())
 			{
 				if (description.identifier == Host::kEngineMount ||
@@ -229,14 +220,7 @@ std::vector<Sim::ModVersion> MountAssets(
 				throw std::runtime_error{
 				    std::format("its name is the shell's own mount, {}", entry.mod)};
 			const Host::PackageDescription description =
-			    Describe(*pPath, std::format("The mod {}", entry.mod));
-
-			// A mod may require the content, by its name, or a mod mounted before it.
-			for (const std::string &required : description.required)
-				if ((required != contentMount || content.empty()) &&
-				    std::ranges::find(mounted, required, &Sim::ModVersion::mod) == mounted.end())
-					throw std::runtime_error{std::format(
-					    "it requires the mod {}, which is not mounted before it", required)};
+			    Describe(files, *pPath, std::format("The mod {}", entry.mod));
 			const std::optional<Vfs::PackKey> key =
 			    entry.key.empty() ? std::nullopt : Vfs::ParsePackKey(entry.key);
 			if (!entry.key.empty() && !key)

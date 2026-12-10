@@ -133,6 +133,9 @@ A `requires` names a mod the same on every end, by its identifier, and the engin
 mount (`Host::Fulfils`): `requires: [copper]` is met by `mod:copper`, mounted before it. A mod named
 by its mount, `requires: [mod:copper]`, makes the description fail to read, the reason naming the
 identifier form (`copper`); a mod it requires that is not mounted before it is refused, naming both.
+One function keeps these rules, the engine version and the side for every package
+(`Host::CheckPackage`), against the mounts before it: a session's content phase and the shell's
+mounts call it alike, so `requires: [engine]` is met by the engine's assets on both.
 
 A mod with no `mod.yaml` still mounts, under its identifier and of no release. A field the
 description does not have, such as a misspelt `relase`, makes it fail to read. The engine version

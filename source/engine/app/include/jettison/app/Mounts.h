@@ -62,8 +62,9 @@ struct ModList
 //
 // One bad mod does not stop the game: a mod that cannot be mounted (a damaged pack, or one signed
 // otherwise than its pinned key), whose
-// description does not read, is for a newer engine, needs a mod not mounted before it, or is for the
-// client alone (Host::Side) and holds world content, is reported and left out; anything else in the
+// description does not read, or which breaks the package rules against the mounts before it
+// (Host::CheckPackage: a newer engine, a package it requires not mounted, or for the client alone and
+// holding world content), is reported and left out; anything else in the
 // mods directory is reported and ignored; a list that does not read is reported, every mod found
 // mounts, and the list is left as it is for its player to mend. Throws as Vfs::FileSystem::AddMount
 // does for the assets, the content or the user's directory, and for content whose description
