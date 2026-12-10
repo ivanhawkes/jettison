@@ -6,7 +6,6 @@ jettison_add_module(scene
 	DEPENDS
 		animation
 		core
-		ecs
 		geometry
 		jobs
 		math

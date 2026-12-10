@@ -58,7 +58,7 @@ jettison/
     │   │                       quantised and compressed; tangents; material and program files
     │   ├── serialise/          YAML and binary archives over reflection, migrations
     │   ├── resource/           resource handles, asynchronous loads, reference counts, reloads
-    │   ├── ecs/                the scheduler, tick phases, the state machine utility
+    │   ├── ecs/                the scheduler and the tick phases
     │   ├── animation/          glTF rigs, clips and their player
     │   ├── sim/                the simulation world, commands, events, snapshots, saves,
     │   │                       definitions, reasons

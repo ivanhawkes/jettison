@@ -128,6 +128,9 @@ was built here.
 
 ### 4. [structure] [medium] `ecs` links `core` and `reflect` and uses neither, and `scene` links `ecs` unused
 
+**Fixed 2026-12-10.** `core`, `reflect` and `Systems()` had gone already (dry-yagni.md Y3, Y4); `scene`'s edge
+and the state machine in the layout go now.
+
 - **Where:** `source/engine/ecs/CMakeLists.txt:2-4`; `source/engine/scene/CMakeLists.txt:9`;
   `docs/architecture.md:61` and `:223`; `Scheduler.h:96`, `Scheduler::Systems`.
 - **Now:** `Scheduler.h` includes EnTT and the standard library, and `Scheduler.cpp` its own header; no
