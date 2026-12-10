@@ -60,6 +60,8 @@ should describe its session's files rather than `Shell::Assets()`, a Manifest ch
 
 ### 3. [bug] [medium] Manifest's dedicated server starts with the host's client package rules
 
+**Fixed in Manifest 2026-12-10** (its dedicated server starts with `Options::server`, Manifest `8569f2c`).
+
 - **Where:** `source/engine/host/include/jettison/host/Session.h:138`, `Options::server`;
   `source/engine/host/src/Session.cpp:136`, the filtering call;
   `../manifest/source/apps/manifest/main.cpp:457` and `:462`, `main`;
