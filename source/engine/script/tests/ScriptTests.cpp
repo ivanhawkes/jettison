@@ -16,6 +16,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -249,6 +250,52 @@ TEST_CASE("Script: a call whose deadline passes inside a nested call is stopped 
 		CAPTURE(status.name);
 		CHECK(status.stopped);
 	}
+}
+
+
+TEST_CASE("Script: a nested call cut short by its caller's deadline is neither stopped nor a trap")
+{
+	World world;
+	const Vfs::FileSystem files = Modules();
+	Script::HostLimits limits;
+	limits.time = std::chrono::milliseconds{200};
+	Script::ScriptHost host{files, limits};
+	host.SendCommandsTo(world.world, kScripts);
+	Script::ScriptDefinition outer = Events(kEventModules[0]);
+	outer.inputs = {{"outer", "doubled"}};
+	Script::ScriptDefinition inner = Events(kEventModules[1]);
+	inner.events.clear();
+	inner.inputs = {{"inner", "doubled"}};
+	host.Load("outer", outer);
+	host.Load("inner", inner);
+
+	// The outer's deadline passes while the inner runs, inside the inner's own 200 ms.
+	const Script::Inputs slow = [](std::string_view)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds{120});
+		return 1.0;
+	};
+	double innerAnswer = -1.0;
+	const Script::Inputs game = [&](std::string_view)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds{120});
+		innerAnswer = host.Input("inner", slow);
+		return 7.0;
+	};
+	CHECK(host.Input("outer", game) == 0.0);
+	CHECK(innerAnswer == 0.0);
+	const auto status = [&](std::string_view name)
+	{
+		const std::vector<Script::ScriptStatus> scripts = host.Scripts();
+		return *std::ranges::find(scripts, name, &Script::ScriptStatus::name);
+	};
+	CHECK(status("outer").stopped);
+	CHECK_FALSE(status("inner").stopped);
+	CHECK(status("inner").traps == 0);
+
+	// What stopped the outer call is not left to end the inner's next.
+	const Script::Inputs quick = [](std::string_view) { return 3.0; };
+	CHECK(host.Input("inner", quick) == 6.0);
 }
 
 
