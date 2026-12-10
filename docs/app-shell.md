@@ -207,10 +207,10 @@ The scheduler's ordering rules are in [simulation](simulation.md#the-scheduler).
 ### Shutdown
 
 `Shutdown` releases everything in the reverse order of `Init`: the input callbacks, the sound, the
-UI and the renderer (which waits for the last frame first), then the scene,
-the resource manager and the I/O worker. It is idempotent and `noexcept`, and runs from the frame
-loop's end and from the destructor, so a run that throws out of a frame is torn down too. No other
-destructor in the shell releases a device object, so this order is the whole safety net.
+UI and the renderer (its `Finish` writes the last screenshots, and its destructor waits for the last
+frame before it frees anything), then the scene, the resource manager and the I/O worker. It is
+idempotent and `noexcept`, and runs from the frame loop's end and from the destructor, so a run that
+throws out of a frame is torn down too. The GPU objects free themselves as their owners go.
 
 ### The command line
 
@@ -249,7 +249,7 @@ off. The [reference frames](build-and-gates.md#reference-frames) are taken so.
 
 A screenshot, from the flag or the console, is the swapchain image as the output pass left it, UI
 included. A transfer pass copies it, and it is written as a PNG through stb once that frame's fence
-has been waited on, or as the renderer is destroyed, so a run can end on the next frame.
+has been waited on, or as the renderer finishes before it goes, so a run can end on the next frame.
 
 A `--run` line the console refuses fails the run, since a frame captured from the wrong place is
 worse than none: a `save` or `load` that does not happen is refused so (the keys and the saves

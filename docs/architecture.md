@@ -381,9 +381,9 @@ access is [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
 `Application::Init` builds the shell's subsystems in dependency order, and `Application::Shutdown`
 releases them in reverse ([start-up](app-shell.md#start-up), [shutdown](app-shell.md#shutdown)).
 `Shutdown` is idempotent and `noexcept`, and `~Application` calls it, so a frame that throws still
-releases the device. GPU objects are released by explicit `Destroy()` calls in that order, because
-their lifetimes are bound to the device's and to the frames in flight, not to C++ scope. Every other
-type uses RAII ([coding standards](coding-standards.md#ownership-and-lifetime)).
+stops the threads and the session in order. GPU objects use RAII as every other type does: each is
+freed by its owning type's destructor, members in the reverse of their declaration, and the renderer
+waits for the device before its members go ([coding standards](coding-standards.md#ownership-and-lifetime)).
 
 A GPU resource that an in-flight command buffer references is destroyed only after that frame's
 fence. Nothing the renderer caches is keyed on an address the scene owns. Models and named

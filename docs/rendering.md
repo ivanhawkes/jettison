@@ -146,7 +146,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 15. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
     **`screenshot`** (transfer) copies the swapchain image as the output pass left it, UI included,
     when one is asked for. It is written as a PNG through stb once that frame's fence is waited on,
-    or as the renderer is destroyed, so a run can end on the next frame.
+    or as the renderer finishes (`Finish`), so a run can end on the next frame.
 
 The sky is not a pass of its own. It is one full-screen triangle at depth 0, the far end of the
 reversed-Z range, drawn inside the opaque pass and tested against the depth, so it shades only
@@ -1809,8 +1809,9 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   list, material parameters, instance buffer and command buffer exist once per frame in flight. The render targets,
   the shadow map and the cluster buffers are one shared set: the pass list's barriers order each
   frame's first use after the last frame's last.
-- **`Destroy`** releases every GPU object, in order, after the last frame's fence. No destructor
-  releases one.
+- **Teardown** is the destructors': `~Renderer` waits for the device, then its members free their
+  handles in the reverse of their declaration, each through its owning type (`Owned`, `Buffer`,
+  `Image`). `Finish` writes the last frames' screenshots before then.
 
 **Choosing the GPU** (`render/src/vulkan/DeviceChoice.h`). A card kept for compute with no monitor
 still claims, on Wayland, that it can present. So the renderer rules devices out for what they

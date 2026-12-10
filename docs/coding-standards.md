@@ -159,11 +159,14 @@ gives evidence, the projection's values with and without the depth-range macro.
 
 - `std::unique_ptr` by default, `std::shared_ptr` only when ownership is genuinely shared, and
   raw pointers and references for non-owning access.
-- GPU objects are released with an explicit `Destroy()`, called in dependency order by their
-  owner. `Application::Shutdown` is the backstop: it is idempotent and `noexcept`, and
-  `~Application` calls it. Non-GPU types use RAII.
-- Never destroy a GPU resource a submitted command buffer can still reference. Wait on the frame's
-  fence, and write down which fence it is where the destroy happens.
+- GPU objects use RAII too. Each Vulkan handle is held by `Owned<Handle>` (`render/src/vulkan/Owned.h`),
+  and each VMA buffer or image by `Buffer` or `Image`: move-only, freed in the destructor, and
+  read as Vulkan's own handle wherever one is taken, not a facade over the API. A member is declared
+  after what it is made from, so declaration order is the order of teardown, and no GPU type has a
+  `Destroy()`. Nothing calls `vkDestroy*`, `vkFree*` or `vmaDestroy*` outside an owning type.
+- Never free a GPU resource a submitted command buffer can still reference. The owning type names
+  the fence it waits on: a renderer waits for the device in its destructor before its members go,
+  and what a frame replaces waits in an explicit queue, freed once its frame's fence is waited on.
 - Caches are keyed on something stable, such as a virtual path or a handle with a generation
   (`Core::Handle`), never on an address. An address is reused by the next allocation, so a key on
   it can name a different object.
