@@ -327,9 +327,6 @@ class DeviceContext
 
 	void EndSingleTimeCommands(VkCommandBuffer commandBuffer);
 
-	void TransitionImageLayout(
-	    VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels);
-
 	// A device-local 2D image. Attachments get memory of their own (VMA's dedicated allocation),
 	// as drivers prefer for render targets.
 	Image CreateImage(

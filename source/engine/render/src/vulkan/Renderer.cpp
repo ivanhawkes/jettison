@@ -15,6 +15,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <jettison/animation/Components.h>
@@ -959,8 +960,10 @@ void Renderer::EnsureOpaqueCopy(FrameData &frame)
 {
 	if (m_targets.opaqueCopy.handle == VK_NULL_HANDLE)
 	{
-		// A level for each halving down to a texel. It starts in the layout the transparent pass leaves
-		// it in, which the pass list takes it to be in as a frame begins.
+		// A level for each halving down to a texel. The opaque pass's draws sample it through the frame
+		// set before the copy pass writes it, so it starts in the layout the transparent pass leaves it
+		// in, by a barrier in this frame's own commands (RecordCommandBuffer), not a submission waited
+		// on.
 		const VkExtent2D extent = m_targets.extent;
 		m_targets.opaqueCopyLevels =
 		    static_cast<std::uint32_t>(std::bit_width(std::max(extent.width, extent.height)));
@@ -974,12 +977,7 @@ void Renderer::EnsureOpaqueCopy(FrameData &frame)
 		    m_targets.opaqueCopy.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT,
 		    m_targets.opaqueCopyLevels);
 		m_pDeviceContext->SetDebugName(m_targets.opaqueCopyView, "opaque-copy-view");
-		m_pDeviceContext->TransitionImageLayout(
-		    m_targets.opaqueCopy.handle, VK_IMAGE_LAYOUT_UNDEFINED,
-		    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, m_targets.opaqueCopyLevels);
-		m_pDeviceContext->TransitionImageLayout(
-		    m_targets.opaqueCopy.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, m_targets.opaqueCopyLevels);
+		m_opaqueCopyFresh = true;
 		Core::Log(
 		    Core::Severity::Info, kRender, "the opaque copy is made at frame {}, {}x{} in {} levels",
 		    m_frameNumber, extent.width, extent.height, m_targets.opaqueCopyLevels);
@@ -3416,6 +3414,13 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
+
+	if (std::exchange(m_opaqueCopyFresh, false) && m_targets.opaqueCopy.handle != VK_NULL_HANDLE)
+		RecordImageBarrier(
+		    commandBuffer, m_targets.opaqueCopy.handle,
+		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, m_targets.opaqueCopyLevels, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED,
+		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 	const PassPlan &plan = m_frameRefraction ? m_refractionPlan : m_plan;
 	for (const PlannedPass &planned : plan.passes)

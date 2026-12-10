@@ -165,6 +165,12 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 8. [simplify] [medium] The first refractive frame waits twice for layouts the pass plan sets
 
+**Fixed 2026-12-10.** The immediate transitions are gone, but not the layout: the opaque pass's draws
+sample the copy through the frame set before the copy pass writes it, and with no transition the
+validation layer reported VUID-vkCmdDraw-None-09600 in the smoke test's transmission run. The new
+image goes from undefined to the sampled layout by a barrier at the start of its first frame's
+commands instead, with no submission or wait of its own.
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:945` (`EnsureOpaqueCopy`) and
   `:756` (`CreatePassList`), `source/engine/render/src/vulkan/PassBarriers.cpp:124`
   (`Translate`), and `source/engine/render/src/vulkan/DeviceContext.cpp:1068`

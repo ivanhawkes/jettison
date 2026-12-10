@@ -904,31 +904,6 @@ void DeviceContext::EndSingleTimeCommands(VkCommandBuffer commandBuffer)
 }
 
 
-void DeviceContext::TransitionImageLayout(
-    VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout, uint32_t mipLevels)
-{
-	const bool toTransfer =
-	    oldLayout == VK_IMAGE_LAYOUT_UNDEFINED && newLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	const bool toSampled = oldLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL &&
-	                       newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	if (!toTransfer && !toSampled)
-		throw std::invalid_argument("unsupported layout transition");
-
-	VkCommandBuffer commandBuffer = BeginSingleTimeCommands();
-	const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, mipLevels, 0, 1};
-	if (toTransfer)
-		RecordImageBarrier(
-		    commandBuffer, image, range, oldLayout, newLayout, VK_PIPELINE_STAGE_2_NONE,
-		    VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-	else
-		RecordImageBarrier(
-		    commandBuffer, image, range, oldLayout, newLayout, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-		    VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-		    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-	EndSingleTimeCommands(commandBuffer);
-}
-
-
 void DeviceContext::CopyBuffer(
     VkBuffer srcBuffer, VkBuffer dstBuffer, std::span<const VkBufferCopy> regions)
 {

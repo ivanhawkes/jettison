@@ -1085,6 +1085,10 @@ class Renderer : private GradeTables
 	PassPlan m_plan;
 	PassPlan m_refractionPlan;
 	bool m_frameRefraction{false};
+
+	// The opaque copy was made this frame, undefined, and its first frame's commands put it in the
+	// layout its readers sample (EnsureOpaqueCopy).
+	bool m_opaqueCopyFresh{false};
 	PassResource m_opaqueCopyResource;
 	PassResource m_shadowMapResource;
 	PassResource m_hdrMsaaResource;
