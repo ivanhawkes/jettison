@@ -227,7 +227,7 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		{
 			vec3 vertexNormal = normalize(fragNormal);
 			vec3 tangent = normalize(fragTangent.xyz);
-			vec3 bitangent = fragTangent.w * cross(vertexNormal, tangent);
+			vec3 bitangent = Bitangent(vertexNormal, vec4(tangent, fragTangent.w));
 			vec3 along = tangent * local.x + bitangent * local.y + vertexNormal * local.z;
 			lobes.hairTangent = dot(along, along) > 0.0 ? normalize(along) : bitangent;
 			lobes.hairSpecular = max(hair.x, 0.0) * LobeTexture(kOrmTexture).b;
@@ -304,7 +304,7 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		float s = sin(anisotropy.y);
 		direction = vec2(c * direction.x - s * direction.y, s * direction.x + c * direction.y);
 		vec3 tangent = normalize(fragTangent.xyz);
-		vec3 bitangent = fragTangent.w * cross(normalize(fragNormal), tangent);
+		vec3 bitangent = Bitangent(normalize(fragNormal), vec4(tangent, fragTangent.w));
 		vec3 along = tangent * direction.x + bitangent * direction.y;
 		along -= normal * dot(normal, along);
 		if (dot(along, along) == 0.0)
@@ -345,7 +345,7 @@ EyeSurface ReadEye(vec2 coord)
 	{
 		vec3 normal = normalize(fragNormal);
 		vec3 tangent = normalize(fragTangent.xyz);
-		vec3 bitangent = fragTangent.w * cross(normal, tangent);
+		vec3 bitangent = Bitangent(normal, vec4(tangent, fragTangent.w));
 		vec3 way = IrisParallax(
 		    normal, normalize(-fragRenderPosition), CorneaHeight(distance, iris.x, iris.z),
 		    max(MaterialParameter(kIor).x, 1.0));

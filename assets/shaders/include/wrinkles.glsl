@@ -8,6 +8,8 @@
 #ifndef JETTISON_WRINKLES_GLSL
 #define JETTISON_WRINKLES_GLSL
 
+#include "normal_map.glsl"
+
 // The frame's skin palette (frame.glsl's binding 1): an instance's regions' weights in three matrices'
 // places (Render::kWrinkleMatrices), four a mask a map reads, in the maps' order and each map's masks':
 // the b-th such mask's four in matrix b / 4, column b % 4.
@@ -109,7 +111,7 @@ Wrinkles ReadWrinkles(
 	result.kernel =
 	    min(2.0 * kSpecularAaVariance * (dot(dx, dx) + dot(dy, dy)), kSpecularAaMaxKernel);
 
-	vec3 bitangent = tangent.w * cross(normal, tangent.xyz);
+	vec3 bitangent = Bitangent(normal, tangent);
 	slope += baseSlope;
 	result.normal = normalize(slope.x * tangent.xyz + slope.y * bitangent + normal);
 	return result;
