@@ -110,7 +110,7 @@ std::optional<Binding> ParseBinding(std::string_view text)
 	if (const std::size_t tilde = text.find('~'); tilde != std::string_view::npos)
 	{
 		const std::optional<float> deadZone = Core::ParseNumber<float>(text.substr(tilde + 1));
-		if (!deadZone || *deadZone < 0.0f)
+		if (!deadZone || !IsDeadZone(*deadZone))
 			return std::nullopt;
 		binding.deadZone = *deadZone;
 		text = text.substr(0, tilde);
@@ -226,6 +226,12 @@ std::optional<InputCode> ParseInput(std::string_view text)
 		return std::nullopt;
 	}
 	return std::nullopt;
+}
+
+
+bool IsDeadZone(float deadZone)
+{
+	return deadZone >= 0.0f && deadZone < 1.0f;
 }
 
 

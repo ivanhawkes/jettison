@@ -98,6 +98,7 @@ TEST_CASE("Input: bindings as text round-trip, and text that is not bindings is 
 	CHECK_FALSE(ParseBindings("Key.W,"));
 	CHECK_FALSE(ParseBindings("Key.W*fast"));
 	CHECK_FALSE(ParseBindings("Key.W~-1"));
+	CHECK_FALSE(ParseBindings("Key.W~1"));
 	CHECK_FALSE(ParseBindings("Key.W/Nothing.X"));
 }
 
@@ -149,13 +150,30 @@ TEST_CASE("Input: an axis sums its bindings, with a dead zone, and is clamped")
 	input.Poll();
 	CHECK(input.Axis(fixture.throttle) == 0.0f);
 
-	// Stick forward is negative on GLFW's Y; the binding's scale turns it round.
+	// Stick forward is negative on GLFW's Y; the binding's scale turns it round. Outside the dead
+	// zone the reading starts again from 0, so the fine movement past its edge is kept.
 	input.SetAxis(LeftY, -0.6f);
 	input.Poll();
-	CHECK(input.Axis(fixture.throttle) == doctest::Approx(0.6f));
+	CHECK(input.Axis(fixture.throttle) == doctest::Approx(0.5f / 0.9f));
+	input.SetAxis(LeftY, -0.11f);
+	input.Poll();
+	CHECK(input.Axis(fixture.throttle) == doctest::Approx(0.01f / 0.9f));
+	input.SetAxis(LeftY, -1.0f);
+	input.Poll();
+	CHECK(input.Axis(fixture.throttle) == doctest::Approx(1.0f));
 	input.SetButton(W, true);
 	input.Poll();
 	CHECK(input.Axis(fixture.throttle) == 1.0f);
+
+	// A mouse's motion is not a level, so a dead zone does not swallow it.
+	input.Bind("flight", fixture.throttle, {.input = MouseX, .deadZone = 0.5f});
+	input.SetButton(W, false);
+	input.SetAxis(LeftY, 0.0f);
+	input.AddAxisDelta(MouseX, 0.3f);
+	input.Poll();
+	CHECK(input.Axis(fixture.throttle) == doctest::Approx(0.3f));
+	CHECK_THROWS_AS(
+	    input.Bind("flight", fixture.throttle, {.input = LeftY, .deadZone = 1.0f}), std::logic_error);
 }
 
 
@@ -177,7 +195,7 @@ TEST_CASE("Input: a joystick's axes and buttons drive actions, each joystick its
 	input.SetAxis(Joysticks::Axis(1, 2), -0.75f);
 	input.SetButton(Joysticks::Button(0, 0), true);
 	input.Poll();
-	CHECK(input.Axis(fixture.throttle) == doctest::Approx(0.75f));
+	CHECK(input.Axis(fixture.throttle) == doctest::Approx(0.7f / 0.95f));
 	CHECK(input.WasPressedThisFrame(fixture.fire));
 }
 

@@ -75,6 +75,8 @@ two joystick bugs, each of which leaves a binding reading the wrong device or no
 
 ### 4. [resilience] [medium] A dead zone cuts the reading off rather than starting it from zero
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/input/src/Actions.cpp:221-231`, `InputSystem::Read`; the rule in
   `include/jettison/input/InputCode.h:102`.
 - **Now:** a reading inside the dead zone is 0 and one just outside is itself, so an axis bound `~0.15` steps

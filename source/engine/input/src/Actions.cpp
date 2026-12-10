@@ -91,6 +91,10 @@ void InputSystem::Check(ActionId action, const Binding &binding) const
 	if (binding.component > limit)
 		throw std::logic_error{
 		    std::format("Input: action '{}' has no component {}", state.name, binding.component)};
+	if (!IsDeadZone(binding.deadZone))
+		throw std::logic_error{std::format(
+		    "Input: a dead zone of {} for action '{}' is not from 0 up to 1", binding.deadZone,
+		    state.name)};
 }
 
 
@@ -218,8 +222,14 @@ float InputSystem::Read(InputCode input, float deadZone) const
 	const Raw &raw = found->second;
 
 	// Latched only by a button pressed since the last poll, which reads as held for this one.
-	const float value = (raw.latched ? 1.0f : raw.value) + raw.delta;
-	return std::abs(value) < deadZone ? 0.0f : value;
+	const float level = raw.latched ? 1.0f : raw.value;
+
+	// The dead zone is the level's, which starts again from 0 at its edge and still reaches 1, so the
+	// fine movement just past it is kept; relative motion, the mouse's, is not a level and is whole.
+	const float size = std::abs(level);
+	const float live =
+	    size <= deadZone ? 0.0f : std::copysign((size - deadZone) / (1.0f - deadZone), level);
+	return live + raw.delta;
 }
 
 

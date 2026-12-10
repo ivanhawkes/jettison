@@ -139,7 +139,8 @@ std::optional<InputCode> ParseInput(std::string_view text);
 // sum of its bindings, clamped to [-1, 1]; a vector action sums each component without a clamp,
 // so mouse motion comes through whole. A binding reads its input (1 for a button held, the value
 // for an axis), minus its negative input if it has one, which is how two keys make an axis, then
-// times its scale. An analog reading inside the dead zone is 0.
+// times its scale. A level inside the dead zone is 0, and one outside it starts again from 0 at its
+// edge, reaching 1 at 1; relative motion, the mouse's, has no dead zone.
 struct Binding
 {
 	InputCode input{};
@@ -152,6 +153,9 @@ struct Binding
 
 	friend bool operator==(const Binding &, const Binding &) = default;
 };
+
+// Whether a binding may have the dead zone: from 0 up to, and not including, 1.
+bool IsDeadZone(float deadZone);
 
 // Bindings as text, comma-separated: "Key.W/Key.S", "y:GamepadAxis.LeftY*-1~0.15" for component,
 // scale and dead zone. The empty string is no bindings. ParseBindings returns nothing for text

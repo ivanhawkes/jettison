@@ -85,7 +85,9 @@ backtick and Escape are bound in both `shell` and `console`, so they work while 
 the rest.
 
 A binding reads its input (1 for a button held, the value for an axis), subtracts its negative
-input if it has one, and multiplies by its scale. An analog reading inside the dead zone reads 0.
+input if it has one, and multiplies by its scale. A level inside the dead zone (from 0 up to 1) reads
+0, and one outside it starts again from 0 at the zone's edge, still reaching 1, so the fine movement
+past it is kept; a mouse's motion has no dead zone.
 How the bindings of one action combine depends on its type:
 
 | Type | Value |
