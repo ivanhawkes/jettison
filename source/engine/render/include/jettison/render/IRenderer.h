@@ -20,6 +20,7 @@
 #include <jettison/render/PathSettings.h>
 
 struct GLFWwindow;
+struct ImFont;
 
 namespace Jettison::Jobs
 {
@@ -170,6 +171,13 @@ class IRenderer
 
 	// The window the frames are drawn into; the shell reads its input and sizes it.
 	virtual GLFWwindow *GetGLFWWindow() const = 0;
+
+	// The mono face the console's lines are set in, from Init until Destroy; null where none is
+	// loaded, and by default, so a renderer that draws no dev tools need not answer.
+	virtual ImFont *ConsoleFace() const
+	{
+		return nullptr;
+	}
 
 	// The UI's frame, between which ImGui's calls are made; Render draws what they made.
 	virtual void BeginUi() = 0;

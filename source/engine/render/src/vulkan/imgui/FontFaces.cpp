@@ -3,7 +3,6 @@
 #include <imgui.h>
 
 #include <array>
-#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -19,9 +18,9 @@ namespace
 {
 // The faces the dev tools draw with. Roboto is in Tailwind's default stack and carries accented
 // Latin, Greek and Cyrillic, so the UI face needs no fallback for the words a log line holds; Hack
-// is the mono face of the Menlo and Consolas class that stack names, and is the face the console
-// looks for by name (devtools/Views.cpp). The names after the first in each list are what an asset
-// pack with no Hack, say, has instead: a missing face is skipped.
+// is the mono face of the Menlo and Consolas class that stack names, and the console's. The names
+// after the first in each list are what an asset pack with no Hack, say, has instead: a missing face
+// is skipped.
 constexpr std::array<const char *, 3> kMonoFaces{
     "Hack-Regular.ttf", "Cousine-Regular.ttf", "VeraMono.ttf"};
 constexpr std::array<const char *, 3> kUiFaces{
@@ -52,17 +51,6 @@ DevToolFaces LoadDevToolFaces(const Vfs::FileSystem &assets, float size)
 		std::vector<std::byte> &data = faces.m_bytes.emplace_back(std::move(*bytes));
 		ImFontConfig config;
 		config.FontDataOwnedByAtlas = false;
-
-		// The name AddFontFromFileTTF would have derived, by hand, because the memory loader leaves
-		// it empty and the console reads the name (FontFaces.h says why). ImFontConfig's name is 40
-		// bytes and a face's file is called less than that, so snprintf has room for the terminator;
-		// snprintf and not std::format_to because the buffer is a fixed C array of that size.
-		const int written = std::snprintf(config.Name, sizeof(config.Name), "%s", file);
-		static_cast<void>(written); // the assert below is compiled out of a release build, and the
-
-		// standard's own rule is that a check a run depends on goes through Log::Error; this one is
-		// a development assert on an internal invariant, so it stays an assert and the value is read.
-		IM_ASSERT(written > 0 && written < static_cast<int>(sizeof(config.Name)));
 		if (ImFont *face = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(
 		        data.data(), static_cast<int>(data.size()), size, &config);
 		    face && !slot)

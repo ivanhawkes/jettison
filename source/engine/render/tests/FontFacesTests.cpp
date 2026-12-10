@@ -1,8 +1,6 @@
-// The dev tools' font loader (vulkan/imgui/FontFaces.h): the faces the assets ship, named as the
-// console reads them, with the face the UI draws in named rather than ordered. Measured here
-// because both facts are the runtime's, not a test's: a face loaded from memory has no name, and
-// the default face is the first one added, so a test that loads from a file and reads Fonts.back()
-// misses both.
+// The dev tools' font loader (vulkan/imgui/FontFaces.h): the faces the assets ship, with the face
+// the UI draws in named rather than ordered. Measured here because the fact is the runtime's, not a
+// test's: the default face is the first one added, so a test that reads Fonts.back() misses it.
 #include <imgui.h>
 
 #include <doctest.h>
@@ -30,7 +28,7 @@ Vfs::FileSystem AssetFonts()
 } // namespace
 
 
-TEST_CASE("Fonts: the faces the dev tools draw with are named, and the UI face is the drawn one")
+TEST_CASE("Fonts: the faces the dev tools draw with load, and the UI face is the drawn one")
 {
 	const Vfs::FileSystem assets = AssetFonts();
 	const Jettison::Test::HeadlessImGui imgui;
@@ -40,14 +38,6 @@ TEST_CASE("Fonts: the faces the dev tools draw with are named, and the UI face i
 	    Render::LoadDevToolFaces(assets, Render::ImGuiRenderer::kFontSize);
 	REQUIRE(faces.m_pMono != nullptr);
 	REQUIRE(faces.m_pUi != nullptr);
-
-	// The names, on the record: what the console's mono rule reads, and what the memory loader does
-	// not supply on its own.
-	MESSAGE(
-	    "mono: " << std::string{faces.m_pMono->GetDebugName()}
-	             << ", ui: " << std::string{faces.m_pUi->GetDebugName()});
-	CHECK(std::string{faces.m_pMono->GetDebugName()} == "Hack-Regular.ttf");
-	CHECK(std::string{faces.m_pUi->GetDebugName()} == "Roboto-Medium.ttf");
 
 	// The face the UI draws in is named, not last: the mono face is added first, so the order leaves
 	// Hack as the face of every window that asks for none (ImGui's GetDefaultFont is io.FontDefault

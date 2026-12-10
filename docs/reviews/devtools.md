@@ -118,6 +118,8 @@ takes a `HistoryWalk` and gives nothing where it cannot move, so typed text is k
 
 ### 4. [structure] [medium] The renderer holds the mono face by pointer, and the console looks it up by name
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ui/imgui/src/Views.cpp:145-167`, `MonoFont`;
   `source/engine/render/src/vulkan/imgui/FontFaces.h:36-37` (`DevToolFaces::m_pMono`) and
   `FontFaces.cpp:27-30`, `:58-68`; `tests/ThemeTests.cpp:447-501`.

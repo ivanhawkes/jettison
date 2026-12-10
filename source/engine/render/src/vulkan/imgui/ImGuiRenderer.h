@@ -48,6 +48,12 @@ class ImGuiRenderer
 
 	void Destroy();
 
+	// The dev tools' mono face, the console's; null where the assets have none.
+	ImFont *MonoFace() const
+	{
+		return m_faces.m_pMono;
+	}
+
   private:
 	void InitVulkanBackend(VkFormat colorFormat, VkFormat stencilFormat, uint32_t frameCount);
 

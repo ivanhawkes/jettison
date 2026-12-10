@@ -1,13 +1,11 @@
 #include <jettison/devtools/Views.h>
 
-#include <jettison/core/Text.h>
 #include <jettison/devtools/Console.h>
 #include <jettison/devtools/Theme.h>
 
 #include <imgui.h>
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <span>
 #include <string>
@@ -125,24 +123,6 @@ int OnInput(ImGuiInputTextCallbackData *data)
 } // namespace
 
 
-ImFont *MonoFont()
-{
-	// ImGui names a font by `ImFontConfig::Name`, and for a face read from memory that name is
-	// whatever the loader wrote: the render backend writes the file the face came from, measured as
-	// "Hack-Regular.ttf" (render/vulkan/imgui/FontFaces.h). A face whose name holds one of these
-	// words is the mono face, and no UI face's name does. Nothing when none is loaded, as in a run
-	// with no fonts and every test: the console then draws in the UI face.
-	constexpr std::array<const char *, 3> kMonoWords{"hack", "mono", "cousine"};
-	for (ImFont *font : ImGui::GetIO().Fonts->Fonts)
-	{
-		for (const char *word : kMonoWords)
-			if (Core::ContainsIgnoringCase(font->GetDebugName(), word))
-				return font;
-	}
-	return nullptr;
-}
-
-
 void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings &settings, bool *open)
 {
 	ImGui::SetNextWindowSize({720.0f, 360.0f}, ImGuiCond_FirstUseEver);
@@ -156,7 +136,7 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 	// hairline. The input line below is in mono too, whatever the setting: what is typed there is a
 	// command, and it is read back a character at a time when it is edited.
 	const float fontSizeBase = ImGui::GetStyle().FontSizeBase;
-	ImFont *mono = MonoFont();
+	ImFont *mono = state.monoFace;
 	float inputHeight = 0.0f;
 	{
 		// Measured in the face the input is drawn in, so the lines above it are not crowded out when

@@ -111,6 +111,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	ImFont *ConsoleFace() const override
+	{
+		return m_pImGuiRenderer ? m_pImGuiRenderer->MonoFace() : nullptr;
+	}
+
+
 	void BeginUi() override
 	{
 		ImGui_ImplVulkan_NewFrame();

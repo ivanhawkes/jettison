@@ -477,10 +477,10 @@ drives ImGui's metrics past what `NewFrame` accepts.
 
 The fonts are rasterised at the size the spacing assumes (`ImGuiRenderer::kFontSize`, 16): Roboto
 Medium for the UI and Hack for the console's lines. `render/src/vulkan/imgui/FontFaces.h` records
-two facts about ImGui 1.93 that the loading depends on. ImGui draws with the *first* face added
-unless `io.FontDefault` names another, so the UI face is named and the order carries no meaning.
-And a face read from memory, as every face read through the VFS is, has no name, so the loader
-writes the file's name onto it; the console finds its mono face by that name (`MonoFont()`).
+a fact about ImGui 1.93 that the loading depends on: ImGui draws with the *first* face added unless
+`io.FontDefault` names another, so the UI face is named and the order carries no meaning. The
+renderer hands the console its mono face (`IRenderer::ConsoleFace`), which the shell puts in the
+console's state (`ConsoleViewState::monoFace`) once the renderer is made.
 
 ### The game UI's palette
 

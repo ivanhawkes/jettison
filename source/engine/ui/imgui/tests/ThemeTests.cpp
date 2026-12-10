@@ -39,9 +39,8 @@ std::uint8_t ByteOf(Palette palette, Token token, int channel)
 }
 
 
-// A face loaded the way the render backend loads them: from bytes, with the name FontFaces.cpp
-// writes and without it, so the mono rule is tested against both. The bytes are the test's, as the
-// backend's are, because the atlas reads glyphs from them.
+// A face's bytes, as the render backend reads them; the bytes are the test's, as the backend's are,
+// because the atlas reads glyphs from them.
 std::vector<std::byte> ReadFace(const char *file)
 {
 	const std::string path = std::string{JETTISON_ASSET_SOURCE_DIR "/fonts/"} + file;
@@ -392,60 +391,47 @@ TEST_CASE("Theme: a scale typed into the console cannot drive a metric outside w
 }
 
 
-TEST_CASE(
-    "Theme: a face named for its file answers to the console's mono rule, and an unnamed one does not")
+TEST_CASE("Theme: the console sets its input in the face its state is given, whatever the face's name")
 {
-	// Loaded as the render backend loads them, from bytes, because the dev tools read through the
-	// mounts: ImGui's memory loader supplies no name of its own — only AddFontFromFileTTF derives
-	// one from the file (imgui_draw.cpp) — so the names FontFaces.cpp writes are all the rule has.
-	// The bytes are declared before the context, so they outlive it, as FontFaces.h requires.
+	// Loaded as the render backend loads it, from bytes and so with no name; the bytes are declared
+	// before the context, so they outlive it, as FontFaces.h requires.
 	std::vector<std::byte> hack = ReadFace("Hack-Regular.ttf");
 	std::vector<std::byte> roboto = ReadFace("Roboto-Medium.ttf");
 	Jettison::Test::HeadlessImGui imgui;
-	ImGuiIO &io = ImGui::GetIO();
-	REQUIRE(hack.size() > 100); // ImGui's own heuristic for a font file
-	REQUIRE(roboto.size() > 100);
-	ImFontConfig named{};
-	std::snprintf(named.Name, sizeof(named.Name), "%s", "Hack-Regular.ttf");
-	ImFontConfig unnamed{};
-	named.FontDataOwnedByAtlas = false; // the bytes are the test's, as they are the backend's
-	unnamed.FontDataOwnedByAtlas = false;
-	ImFont *const mono =
-	    io.Fonts->AddFontFromMemoryTTF(hack.data(), static_cast<int>(hack.size()), 16.0f, &named);
-	ImFont *const ui =
-	    io.Fonts->AddFontFromMemoryTTF(roboto.data(), static_cast<int>(roboto.size()), 16.0f, &unnamed);
+	ImFontConfig config{};
+	config.FontDataOwnedByAtlas = false;
+	ImFont *const mono = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(
+	    hack.data(), static_cast<int>(hack.size()), 16.0f, &config);
+	ImFont *const ui = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(
+	    roboto.data(), static_cast<int>(roboto.size()), 16.0f, &config);
 	REQUIRE(mono != nullptr);
 	REQUIRE(ui != nullptr);
-	REQUIRE(io.Fonts->Build());
 
-	MESSAGE(
-	    "mono: " << std::string{mono->GetDebugName()} << ", unnamed: \""
-	             << std::string{ui->GetDebugName()} << "\"");
-	CHECK(MonoFont() == mono);
+	// The UI face is the default, as the renderer makes it, so only the state can put the input in
+	// mono.
+	ImGui::GetIO().FontDefault = ui;
+	REQUIRE(ImGui::GetIO().Fonts->Build());
 
-	// The two facts the render module's own test proves its loader settles, recorded here so the
-	// rule's contract is read against them: a memory load has no name of its own, and the face drawn
-	// with is the first one added, not the last (io.FontDefault is unset in this context).
-	CHECK(std::string{ui->GetDebugName()}.empty());
-	ImGui::NewFrame();
-	CHECK(ImGui::GetFont() == mono);
-	ImGui::EndFrame();
-
-	// The console draws a frame with the mono face pushed for its lines, which is what the design
-	// asks for, and the input line in mono with it.
+	// A command run from the input line reads the face the line is drawn in.
 	Console console;
-	console.Print("dock refused");
+	const ImFont *drawnIn = nullptr;
+	console.RegisterCommand(
+	    "face", "The face",
+	    [&](Console &, std::span<const std::string>) { drawnIn = ImGui::GetFont(); });
 	ConsoleViewState state;
+	state.monoFace = mono;
 	ThemeSettings theme;
 	bool open = true;
-	ImGui::NewFrame();
-	DrawConsole(console, state, theme, &open); // Begin and End inside it, as a frame loop calls it
-	ImGui::Render();
-	CHECK(ImGui::GetDrawData()->CmdListsCount > 0);
-
-	// How a run with no fonts draws, and every other test: no mono face, so the current face.
-	Jettison::Test::HeadlessImGui none;
-	CHECK(MonoFont() == nullptr);
+	const auto frame = [&] { imgui.Frame([&] { DrawConsole(console, state, theme, &open); }); };
+	frame();
+	frame();
+	ImGui::GetIO().AddInputCharactersUTF8("face");
+	frame();
+	Jettison::Test::HeadlessImGui::Key(ImGuiKey_Enter);
+	frame();
+	Jettison::Test::HeadlessImGui::Release(ImGuiKey_Enter);
+	frame();
+	CHECK(drawnIn == mono);
 }
 
 

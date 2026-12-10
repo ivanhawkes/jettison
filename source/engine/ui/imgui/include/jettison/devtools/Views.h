@@ -19,6 +19,11 @@ struct ConsoleViewState
 
 	// Set when the window opens, so typing goes straight to the input.
 	bool focusInput{true};
+
+	// The mono face the lines and the input are set in, the renderer's
+	// (Render::IRenderer::ConsoleFace); null, as in a run with no fonts and every test, sets them in
+	// the current face.
+	ImFont *monoFace{nullptr};
 };
 
 // The windows the dev tools menu opens.
@@ -42,9 +47,4 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 // The dev tools menu, the window F1 opens: a checkbox per tool, and the tools that are on, and the
 // theme's controls, which write settings as the console's variables do (Theme.h).
 void DrawDevTools(Console &console, DevToolsState &state, ThemeSettings &settings, bool *open);
-
-// The mono face among the fonts the renderer loaded, which the console draws its lines in; nothing
-// when none is, which is how every test and a fontless run draws. Views.cpp's rule, published for
-// the tests to check it against the fonts the assets ship.
-ImFont *MonoFont();
 } // namespace Jettison::DevTools

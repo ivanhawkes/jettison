@@ -1343,6 +1343,7 @@ void Application::InitRenderer()
 	options.offscreen = m_arguments.offscreen;
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
+	m_devTools.console.monoFace = m_pRenderer->ConsoleFace();
 	BeginPrefetch();
 }
 
