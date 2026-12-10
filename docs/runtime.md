@@ -250,15 +250,15 @@ from signal to exit.
 flowchart TD
     S["Fatal signal"] --> R{"First thread to report?"}
     R -- "no, another thread" --> W["Wait; the report ends the process"]
-    R -- yes --> T["Arm SIGALRM for 30 s; ignore SIGPIPE"]
+    R -- yes --> T["Arm SIGALRM for 30 s, to raise the signal; ignore SIGPIPE"]
     T --> H["Write the head: signal and cause, thread, time, build, command line"]
     H --> L["Append the log tail"]
     L --> F["Frames from backtrace, as module+offset from /proc/self/maps; fsync"]
-    F --> E["Copy the head and frames from the file to stderr"]
-    E --> Q{"Symboliser found at installation?"}
+    F --> Q{"Symboliser found at installation?"}
     Q -- yes --> N["Per run of frames in one module, in order: vfork and exec addr2line; append them under their frame numbers"]
-    Q -- no --> D
-    N --> D["Restore the default action and raise the signal again"]
+    Q -- no --> E
+    N --> E["Copy the head and frames from the finished file to stderr, giving up on a stderr that takes nothing for a second"]
+    E --> D["Restore the default action and raise the signal again"]
 ```
 
 Each step has a reason:
@@ -267,15 +267,19 @@ Each step has a reason:
   handler, which ends the process there, with the head and the log's tail already in the file.
 - **The symboliser runs last, in a child.** `vfork` and `exec` run none of the fork handlers that
   would take malloc's locks. The report is already on the disk if the child hangs, and SIGALRM ends
-  the process after 30 seconds.
+  the process after 30 seconds, its handler raising the signal being reported, so the process still
+  ends of that signal.
 - **The signal is raised again** under its default action, so the process ends with the status and
   core dump it would have had without a handler.
 - **The handler runs on a stack of its own** (`sigaltstack`, 128 KiB), so the main thread's stack
   overflowing is reported too.
-- **The report's head and frames go to stderr as well**, then the line `The crash report is <path>`,
-  copied from the file once it is written, so a stderr that blocks or whose reader has gone cannot cut
-  the file short; SIGPIPE is ignored, so a lost reader fails the copy rather than ending the process
-  under another signal. The tail goes only to the file. With no file, the report goes to stderr alone.
+- **The report's head and frames go to stderr as well**, with the line `The crash report is <path>`,
+  copied from the file once it is finished, so a stderr that blocks or whose reader has gone cannot cut
+  the file short. Stderr is written without blocking, and a stderr that takes nothing for a second
+  (a full pipe whose reader is not reading) is given up on, so it cannot hold the handler until the
+  time limit; SIGPIPE is ignored, so a lost reader fails the copy rather than ending the process
+  under another signal. The tail goes only to the file. With no file, the report goes to stderr alone,
+  on the same terms.
 
 The report is `crash-<UTC time>-<process id>.txt` in the directory given, which installing the
 handler makes if it is missing, through `Core::CreateDirectoriesDurably`, and refuses with

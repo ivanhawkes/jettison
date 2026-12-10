@@ -3,6 +3,7 @@
 #include <elf.h>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -47,6 +48,11 @@ constexpr std::size_t kPathBytes = 1024;
 constexpr std::size_t kStackBytes = 128 * Core::kKibibyte;
 constexpr unsigned kTimeLimitSeconds = 30;
 
+// How long stderr is waited on to take more of the report: a pipe whose reader has stopped reading
+// would otherwise hold the handler until the time limit. A reader that takes nothing for a second is
+// not reading, and the rest goes only to the file.
+constexpr int kStderrWaitMilliseconds = 1000;
+
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 constexpr bool kSanitised = true;
@@ -74,6 +80,12 @@ alignas(16) std::array<std::byte, kStackBytes> g_stack{};
 // The thread writing a report: a second thread's fatal signal waits for the first to end the
 // process, and the same thread's, a fault inside the handler, ends it at once.
 std::atomic<pid_t> g_reporting{0};
+
+// The signal being reported, which the time limit ends the process with.
+volatile std::sig_atomic_t g_signal = 0;
+
+// Set once stderr has taken nothing for kStderrWaitMilliseconds: what is left skips it.
+bool g_stderrStalled = false;
 
 
 void Copy(std::array<char, kPathBytes> &to, const std::string &from, std::string_view what)
@@ -116,6 +128,38 @@ std::size_t Length(const char *text) noexcept
 	while (text[length] != '\0')
 		++length;
 	return length;
+}
+
+
+// The bytes to stderr, waiting no more than kStderrWaitMilliseconds for it to take any, so a full
+// pipe whose reader is still open cannot hold the handler. Stderr is non-blocking only while this
+// writes, as the file it is may be shared with the process that started this one.
+void WriteStderr(const char *bytes, std::size_t count) noexcept
+{
+	const int flags = ::fcntl(STDERR_FILENO, F_GETFL);
+	if (g_stderrStalled || flags < 0 || ::fcntl(STDERR_FILENO, F_SETFL, flags | O_NONBLOCK) < 0)
+		return;
+	while (count > 0)
+	{
+		const ssize_t wrote = ::write(STDERR_FILENO, bytes, count);
+		if (wrote > 0)
+		{
+			bytes += wrote;
+			count -= static_cast<std::size_t>(wrote);
+			continue;
+		}
+		if (wrote < 0 && errno == EINTR)
+			continue;
+		pollfd ready{STDERR_FILENO, POLLOUT, 0};
+		if (wrote < 0 && errno == EAGAIN && ::poll(&ready, 1, kStderrWaitMilliseconds) > 0)
+			continue;
+		g_stderrStalled = true;
+		break;
+	}
+
+	// A failure leaves stderr non-blocking for the process that shares it, which an ending process
+	// cannot mend.
+	(void)::fcntl(STDERR_FILENO, F_SETFL, flags);
 }
 
 
@@ -193,7 +237,7 @@ class Writer
 		if (m_report >= 0)
 			Core::WriteAll(m_report, m_buffer.data(), m_used);
 		if (m_echo)
-			Core::WriteAll(STDERR_FILENO, m_buffer.data(), m_used);
+			WriteStderr(m_buffer.data(), m_used);
 		m_used = 0;
 	}
 
@@ -652,7 +696,7 @@ void CopyToStderr(int report, off_t from, off_t to) noexcept
 			continue;
 		if (count <= 0)
 			return;
-		Core::WriteAll(STDERR_FILENO, g_scratch.read.data(), static_cast<std::size_t>(count));
+		WriteStderr(g_scratch.read.data(), static_cast<std::size_t>(count));
 		from += count;
 	}
 }
@@ -787,13 +831,10 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	if (report < 0)
 		return;
 	::fsync(report);
-	CopyToStderr(report, 0, head);
-	CopyToStderr(report, frames, ::lseek(report, 0, SEEK_END));
 	if (g_settings.symboliser[0] != '\0')
 	{
 		writer.Text("\nFrames, named by ").Text(g_settings.symboliser.data()).Text(":\n");
 		writer.Flush();
-		const off_t named = ::lseek(report, 0, SEEK_END);
 
 		// A run of frames in one module at a time, in the stack's order, under its frame numbers.
 		for (std::size_t run = 0; run < g_scratch.frameCount;)
@@ -813,9 +854,27 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 			}
 			run = end;
 		}
-		CopyToStderr(report, named, ::lseek(report, 0, SEEK_END));
 	}
+
+	// The file finished, its head and everything after the log's tail are copied to stderr.
+	CopyToStderr(report, 0, head);
+	CopyToStderr(report, frames, ::lseek(report, 0, SEEK_END));
 	::close(report);
+}
+
+
+// The time limit's: the process ends with the signal being reported, under its default action, as it
+// would have without a handler. Unblocked, since a handler runs with its own signal blocked.
+void OnTimeLimit(int /*alarm*/)
+{
+	struct sigaction fallback{};
+	fallback.sa_handler = SIG_DFL;
+	::sigaction(g_signal, &fallback, nullptr);
+	sigset_t reported{};
+	sigemptyset(&reported);
+	sigaddset(&reported, g_signal);
+	::raise(g_signal);
+	::pthread_sigmask(SIG_UNBLOCK, &reported, nullptr);
 }
 
 
@@ -833,9 +892,12 @@ void OnSignal(int signal, siginfo_t *pInfo, void *pContext)
 	}
 	else
 	{
-		// A handler that hangs, a symboliser stuck on a lock, still lets the process end.
+		// A handler that hangs, a symboliser stuck on a lock, still lets the process end, of its
+		// signal.
+		g_signal = signal;
 		struct sigaction alarm{};
-		alarm.sa_handler = SIG_DFL;
+		alarm.sa_handler = OnTimeLimit;
+		sigemptyset(&alarm.sa_mask);
 		::sigaction(SIGALRM, &alarm, nullptr);
 
 		// A stderr whose reader has gone fails its writes rather than ending the process by SIGPIPE,

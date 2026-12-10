@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
@@ -168,6 +169,38 @@ TEST_CASE("Crash: a stderr whose reader has gone costs the report nothing, and t
 	CHECK(Jettison::Test::Contains(crashed.report, "[info] [test] the line before the closed-stderr"));
 	CHECK(Jettison::Test::Contains(crashed.report, "/jettison_platform_tests+0x"));
 	CHECK(Jettison::Test::Contains(crashed.report, "The crash report is "));
+}
+
+
+TEST_CASE("Crash: a stderr that is full and not read costs the report nothing, nor the signal")
+{
+	const auto started = std::chrono::steady_clock::now();
+	const Crashed crashed = CrashInChild(
+	    "full-stderr",
+	    []
+	    {
+		    // Filled without blocking, then blocking again, its reader open and never reading.
+		    std::array<int, 2> ends{};
+		    if (pipe(ends.data()) != 0 || fcntl(ends[1], F_SETFL, O_NONBLOCK) != 0)
+			    _exit(2);
+		    const std::array<char, 4096> filler{};
+		    while (write(ends[1], filler.data(), filler.size()) > 0) {}
+		    if (fcntl(ends[1], F_SETFL, 0) != 0 || dup2(ends[1], STDERR_FILENO) < 0)
+			    _exit(2);
+		    WriteThroughNull();
+	    });
+	if (crashed.exitStatus == kNotInstalled)
+		return;
+	INFO("The report:\n", crashed.report);
+	CHECK(crashed.signal == SIGSEGV);
+	REQUIRE(crashed.reports == 1);
+	CHECK(Jettison::Test::Contains(crashed.report, "/jettison_platform_tests+0x"));
+	CHECK(Jettison::Test::Contains(crashed.report, "The crash report is "));
+	if (Symbolised())
+		CHECK(Jettison::Test::Contains(crashed.report, "WriteThroughNull() at "));
+
+	// Well inside the handler's 30-second time limit: stderr was given up on, not waited out.
+	CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds{20});
 }
 
 
