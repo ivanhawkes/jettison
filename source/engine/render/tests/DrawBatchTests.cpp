@@ -47,6 +47,18 @@ TEST_CASE("Draw batches: keys differing only in their primitives sort apart, eac
 	CHECK(batches[1].key == opaque);
 	CHECK(batches[1].instanceCount == 2);
 
+	// Or only in being mirrored, whose front face is turned with its winding.
+	const BatchKey mirrored{ModelAt(1), 0, nullptr, 0, BatchPrimitives::All, false, true};
+	const std::vector<BatchInput> flipped{
+	    {mirrored, 0, 10.0}, {all, 1, 20.0}, {mirrored, 2, 30.0}, {all, 3, 40.0}};
+	batches.clear();
+	instances.clear();
+	BuildBatches(flipped, batches, instances);
+	REQUIRE(batches.size() == 2);
+	CHECK(batches[0].key == mirrored);
+	CHECK(batches[0].instanceCount == 2);
+	CHECK(batches[1].key == all);
+
 	// Or only in being drawn by meshlets: a cascade's casters of one model, some of them through a
 	// material with no meshlet program.
 	const BatchKey meshlets{ModelAt(1), 0, nullptr, 0, BatchPrimitives::All, true};

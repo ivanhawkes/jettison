@@ -158,14 +158,15 @@ bool MeshletPageUsed(MeshletGroupEntry group, mat4 model, float scale, MeshletVi
 }
 
 // Whether every one of the meshlet's triangles faces away from the camera: its cone's axis through
-// the transform, flipped by the cone sign where the transform mirrors, as the rasteriser's winding
-// is (meshopt's rule with the sphere, docs/rendering.md, "The meshlet page file"). The sign is 0 for
-// a transform whose scale is not the same along every axis, which the cone does not hold under.
-bool MeshletFacesAway(vec4 sphere, vec4 cone, mat4 model, float coneSign, float slack)
+// the transform (meshopt's rule with the sphere, docs/rendering.md, "The meshlet page file"). A
+// mirrored draw's front face turns with its winding, so its axis is not flipped. Cones is 1 to cull
+// by cone and 0 not to: 0 for a transform whose scale is not the same along every axis, which the
+// cone does not hold under.
+bool MeshletFacesAway(vec4 sphere, vec4 cone, mat4 model, float cones, float slack)
 {
-	if (coneSign == 0.0f || cone.w >= 1.0f)
+	if (cones == 0.0f || cone.w >= 1.0f)
 		return false;
-	vec3 axis = normalize(mat3(model) * vec3(cone)) * coneSign;
+	vec3 axis = normalize(mat3(model) * vec3(cone));
 	vec3 centre = vec3(sphere);
 	float distance = length(centre);
 	return dot(centre, axis) >= cone.w * distance + sphere.w + slack * (distance + sphere.w);
@@ -191,7 +192,7 @@ bool MeshletWants(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGrou
 // two; a cascade's draws the cut now, as the shadow pass has no fragment stage to dither with. The
 // refined group's entry is read only when the meshlet has one.
 uint MeshletVisibleCuts(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGroupEntry refined,
-                        mat4 model, float scale, float coneSign, MeshletView view, bool before,
+                        mat4 model, float scale, float cones, MeshletView view, bool before,
                         float slack)
 {
 	uint cuts = 0u;
@@ -205,7 +206,7 @@ uint MeshletVisibleCuts(MeshletCullEntry meshlet, MeshletGroupEntry group, Meshl
 	vec4 sphere = MeshletSphereInView(meshlet.sphere, model, scale);
 	if (!MeshletInView(sphere, view, slack))
 		return 0u;
-	if (view.cones != 0.0f && MeshletFacesAway(sphere, meshlet.cone, model, coneSign, slack))
+	if (view.cones != 0.0f && MeshletFacesAway(sphere, meshlet.cone, model, cones, slack))
 		return 0u;
 	return cuts;
 }

@@ -311,12 +311,17 @@ VkPipeline PipelineCache::Create(const PipelineKey &key)
 	blending.attachmentCount = colorCount;
 	blending.pAttachments = blendAttachments.data();
 
-	// The stencil reference is the draw's, so a batch's marks need no pipeline of their own.
-	const std::array<VkDynamicState, 3> dynamicStates{
-	    VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_STENCIL_REFERENCE};
+	// The stencil reference is the draw's, so a batch's marks need no pipeline of their own; a mesh's
+	// front face is its batch's, turned where its transform mirrors (BatchKey::mirrored), so a
+	// mirrored draw needs none either.
+	std::vector<VkDynamicState> dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+	if (state.stencilTest)
+		dynamicStates.push_back(VK_DYNAMIC_STATE_STENCIL_REFERENCE);
+	if (state.vertices == VertexLayout::Mesh || meshlets)
+		dynamicStates.push_back(VK_DYNAMIC_STATE_FRONT_FACE);
 	VkPipelineDynamicStateCreateInfo dynamicState{};
 	dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-	dynamicState.dynamicStateCount = state.stencilTest ? 3u : 2u;
+	dynamicState.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
 	dynamicState.pDynamicStates = dynamicStates.data();
 
 	VkPipelineRenderingCreateInfo rendering{};

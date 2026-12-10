@@ -1,0 +1,37 @@
+# The mirrored draws' bench: the generated asteroid twice, the right one mirrored across X by a
+# negative scale, which reverses its triangles' winding, so its batch is drawn with the front face
+# turned with it and its meshlets culled by their cones as the left one's are (BatchKey::mirrored).
+# The reference views draw it by meshlets and indexed.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: centre
+    transform:
+      translation: [0, 0, 0]
+  - id: asteroid
+    transform:
+      translation: [-55, 0, 0]
+    mesh:
+      model: models/asteroids/asteroid-large.glb
+  - id: mirrored
+    transform:
+      translation: [55, 0, 0]
+      scale: [-1, 1, 1]
+    mesh:
+      model: models/asteroids/asteroid-large.glb
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: centre
+        distance: 220
+        yaw: 0
+        pitch: 0.2
+        minDistance: 10

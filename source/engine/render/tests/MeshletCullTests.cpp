@@ -101,7 +101,7 @@ GpuMeshletView OpenView(float threshold, bool cones)
 MeshletInstance Instance(const Rock &rock, const glm::dmat4 &transform)
 {
 	return {
-	    glm::mat4{transform}, static_cast<float>(MaxScale(transform)), MeshletConeSign(transform), 0,
+	    glm::mat4{transform}, static_cast<float>(MaxScale(transform)), MeshletCones(transform), 0,
 	    static_cast<std::uint32_t>(rock.tables.meshlets.size())};
 }
 
@@ -862,6 +862,9 @@ TEST_CASE("Meshlet culling: a meshlet left out by its cone shows the camera only
 	const Rock rock = LoadRock();
 	const auto check = [&](const glm::dmat4 &transform)
 	{
+		// A mirrored draw is drawn with its front face turned with its winding (BatchKey::mirrored),
+		// so its fronts are the faces its transformed winding shows as backs.
+		const double front = glm::determinant(glm::dmat3{transform}) < 0.0 ? -1.0 : 1.0;
 		const MeshletInstance instance = Instance(rock, transform);
 		const auto all = CullMeshlets(OpenView(1.0f, false), instance, rock.tables);
 		const auto fronts = CullMeshlets(OpenView(1.0f, true), instance, rock.tables);
@@ -879,13 +882,13 @@ TEST_CASE("Meshlet culling: a meshlet left out by its cone shows the camera only
 					corners[corner] =
 					    glm::dvec3{transform * glm::dvec4{glm::dvec3{triangle[corner]}, 1.0}};
 				const glm::dvec3 normal = glm::cross(corners[1] - corners[0], corners[2] - corners[0]);
-				CHECK(glm::dot(normal, corners[0]) >= -1.0e-9);
+				CHECK(front * glm::dot(normal, corners[0]) >= -1.0e-9);
 			}
 		}
 		return culled;
 	};
 
-	// Turned, scaled the same each way, and mirrored, which turns the winding with it.
+	// Turned, scaled the same each way, and mirrored, whose cones are culled as they are unmirrored.
 	const glm::dmat4 placed = glm::rotate(
 	    glm::translate(glm::dmat4{1.0}, {3, -2, -40}), 0.7, glm::normalize(glm::dvec3{1, 2, 3}));
 	CHECK(check(placed) > 0);
@@ -894,24 +897,25 @@ TEST_CASE("Meshlet culling: a meshlet left out by its cone shows the camera only
 
 	// Stretched, the cones do not hold, and nothing is left out by one.
 	const MeshletInstance stretched = Instance(rock, glm::scale(placed, glm::dvec3{1.0, 2.0, 1.0}));
-	CHECK(stretched.coneSign == 0.0f);
+	CHECK(stretched.cones == 0.0f);
 	CHECK(
 	    CullMeshlets(OpenView(1.0f, true), stretched, rock.tables) ==
 	    CullMeshlets(OpenView(1.0f, false), stretched, rock.tables));
 }
 
 
-TEST_CASE("Meshlet culling: a transform's cone sign is its mirroring, or 0 where its scale is uneven")
+TEST_CASE(
+    "Meshlet culling: a transform's cones cull, mirrored or not, but not where its scale is uneven")
 {
 	const glm::dmat4 turned = glm::rotate(glm::dmat4{1.0}, 1.1, glm::normalize(glm::dvec3{-1, 4, 2}));
-	CHECK(MeshletConeSign(glm::dmat4{1.0}) == 1.0f);
-	CHECK(MeshletConeSign(glm::scale(turned, glm::dvec3{3.0})) == 1.0f);
-	CHECK(MeshletConeSign(glm::scale(turned, glm::dvec3{2.0, -2.0, 2.0})) == -1.0f);
-	CHECK(MeshletConeSign(glm::scale(turned, glm::dvec3{1.0, 1.01, 1.0})) == 0.0f);
+	CHECK(MeshletCones(glm::dmat4{1.0}) == 1.0f);
+	CHECK(MeshletCones(glm::scale(turned, glm::dvec3{3.0})) == 1.0f);
+	CHECK(MeshletCones(glm::scale(turned, glm::dvec3{2.0, -2.0, 2.0})) == 1.0f);
+	CHECK(MeshletCones(glm::scale(turned, glm::dvec3{1.0, 1.01, 1.0})) == 0.0f);
 	glm::dmat4 sheared{1.0};
 	sheared[1][0] = 0.1;
-	CHECK(MeshletConeSign(sheared) == 0.0f);
-	CHECK(MeshletConeSign(glm::dmat4{0.0}) == 0.0f);
+	CHECK(MeshletCones(sheared) == 0.0f);
+	CHECK(MeshletCones(glm::dmat4{0.0}) == 0.0f);
 }
 
 

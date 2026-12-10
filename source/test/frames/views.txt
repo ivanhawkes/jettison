@@ -210,3 +210,7 @@ blend-wrinkles --scene $CONTENT/scene/blend.yaml --run view|wrinkles
 # The backlit pane (scene/backlit.yaml): a frosted pane that lets light through, the sun behind it, and
 # an opaque plate between them shadowing its left half, so the sun glows through the right half alone.
 backlit --scene $CONTENT/scene/backlit.yaml
+# The mirrored draws' bench (scene/mirror.yaml): the generated asteroid twice, the right one mirrored
+# by a negative scale, each showing its outside, by meshlets and then indexed.
+mirror --scene $CONTENT/scene/mirror.yaml
+mirror-indexed --scene $CONTENT/scene/mirror.yaml --no-meshlets

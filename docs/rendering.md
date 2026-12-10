@@ -202,7 +202,9 @@ over it, so a draw near a switch's distance changes level once as it passes rath
 forth; a level so kept depends on the frames before, such as a first frame drawn at another size.
 A procedural shape has five levels, but the box has one; a model file has its file's
 ([the cooked model](#the-cooked-model)). Draws sharing a model, a level, a material and stencil bits become one
-instanced draw, deformed ones too, each instance reading its own pose's vertices and its own wrinkles'
+instanced draw, mirrored and unmirrored draws apart: a transform that mirrors (a negative scale) reverses its
+triangles' winding, so its batch sets the front face turned with it, dynamic state of every mesh pipeline
+(`BatchKey::mirrored`), and its fronts stay drawn and its backs culled. Deformed draws are batched too, each instance reading its own pose's vertices and its own wrinkles'
 weights ([the deform pass](#the-deform-pass)), so faces of one material posed apart are one draw. The batches are ordered front to back by their nearest instance, so the depth test
 rejects hidden surfaces before they are shaded; ties break by draw index, so the order is the same
 every frame.
@@ -487,8 +489,8 @@ canopy is seen from inside) or a variant it uses does (`mesh`'s `doubleSided`, g
 both faces are drawn in the opaque or transparent pass and the prepass, and `mesh.frag` turns a back
 face's normals over, the mapped one and the clear coat's and skin's alike, so it is lit from its own
 side. A refractive material's are culled whatever it says ([refraction](rendering-effects.md#refraction)).
-The cascades draw both faces of everything, as before. A double-sided draw by meshlets has a cone sign
-of none in its instance, so its meshlets are not culled by their cones. Blender's exporter writes
+The cascades draw both faces of everything, as before. A double-sided draw by meshlets has cones of
+none in its instance, so its meshlets are not culled by their cones. Blender's exporter writes
 `doubleSided` for a material whose Backface Culling is off, its default, so a model from it is
 double-sided unless its material turns culling on or its library file sets `doubleSided` to 0: the test
 content's crate, arm and material balls are, their frames changed by a pixel at most. The `hair-cards`
@@ -1563,9 +1565,9 @@ own: a meshlet is drawn when all three hold.
   frustum's near plane and sides, or a cascade's map's four sides and its far side, which hold the
   prism `CastsInto` tests without its rounded corners, so the planes keep every sphere it keeps.
 - **The cone.** The meshlet does not face wholly away from the camera ([its cone](#the-meshlet-page-file)),
-  its axis through the draw's transform and flipped where the transform mirrors, as the
-  rasteriser's winding is. A cone holds only under a scale the same along every axis with no shear
-  (`MeshletConeSign`, within a ten-thousandth), so any other draw is not culled by cone. A cascade
+  its axis through the draw's transform, not flipped where the transform mirrors, since the front
+  face turns with the winding there. A cone holds only under a scale the same along every axis with
+  no shear (`MeshletCones`, within a ten-thousandth), so any other draw is not culled by cone. A cascade
   culls by none, since a meshlet facing away from the camera may face the sun.
 
 A cascade draws the camera's cut, so a shadow is the geometry the view draws. The meshlets are tested
@@ -1592,7 +1594,7 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
   (`frame.meshletViews`, the camera's and each cascade's) with `meshlet_cull.glsl`. What it keeps
   it hands on in index order, each invocation's place the count kept before it, not appended with
   atomics, so the meshlets draw in one order every frame and the image does not depend on which
-  thread finished first where depths tie. An instance's largest scale and cone sign are in its
+  thread finished first where depths tie. An instance's largest scale and cones are in its
   `GpuInstance`: the largest is its longest axis, or for a sheared transform (a turned child of a
   parent scaled unevenly), which can stretch further between its axes, the root of its nine entries
   squared (`MaxScale`), so a sphere so scaled still holds what it bounds.

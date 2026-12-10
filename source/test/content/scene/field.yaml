@@ -650,7 +650,7 @@ entities:
     mesh:
       model: models/asteroids/asteroid-shard.glb
   - id: rock-088
-    # Mirrored: its cones flip with its winding.
+    # Mirrored: its front face turns with its winding, and its cones cull as they would unmirrored.
     transform:
       translation: [-355.65, -17.07, -45.79]
       rotation: [4.3157, 1.9626, 4.9282]

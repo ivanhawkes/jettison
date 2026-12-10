@@ -138,6 +138,7 @@ std::optional<SceneDrawCommand> MakeDraw(
 	    radius * MiddleScale(relative),
 	    0.0};
 	draw.morphed = morphed;
+	draw.mirrored = glm::determinant(glm::dmat3{relative}) < 0.0;
 	const bool round = mesh.shape == Shape::Sphere || mesh.shape == Shape::IcoSphere ||
 	                   mesh.shape == Shape::CubeSphere;
 	if (round && registry.all_of<Scene::BodyComponent>(entity))
@@ -647,8 +648,7 @@ GpuInstance PackInstance(
 	    glm::uvec4{deform.firstVertex, deform.vertices != 0 ? 1u : 0u, body, objectId},
 	    draw.emissiveScale,
 	    glm::vec4{
-	        static_cast<float>(draw.scale), MeshletConeSign(glm::dmat4{draw.renderTransform}), 0.0f,
-	        0.0f},
+	        static_cast<float>(draw.scale), MeshletCones(glm::dmat4{draw.renderTransform}), 0.0f, 0.0f},
 	    deform.wrinkles,
 	    fadeIn};
 }

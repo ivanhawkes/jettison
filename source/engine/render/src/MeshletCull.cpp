@@ -185,7 +185,7 @@ GpuMeshletView MakeCascadeMeshletView(const ShadowCascade &cascade, const LodSel
 }
 
 
-float MeshletConeSign(const glm::dmat4 &transform)
+float MeshletCones(const glm::dmat4 &transform)
 {
 	const glm::dmat3 axes{transform};
 	const double squared =
@@ -200,7 +200,7 @@ float MeshletConeSign(const glm::dmat4 &transform)
 			    kUniformScaleTolerance * squared)
 				return 0.0f;
 		}
-	return glm::determinant(axes) < 0.0 ? -1.0f : 1.0f;
+	return 1.0f;
 }
 
 
@@ -221,7 +221,7 @@ std::vector<std::uint32_t> CullMeshlets(
 		    meshlet.refined == kMeshletNoGroup ? group : tables.groups.at(meshlet.refined);
 		if (Glsl::MeshletVisibleCuts(
 		        ToGlsl(meshlet), ToGlsl(group), ToGlsl(refined), instance.model, instance.scale,
-		        instance.coneSign, glslView, instance.cutBefore, slack) != 0u)
+		        instance.cones, glslView, instance.cutBefore, slack) != 0u)
 			visible.push_back(index);
 	}
 	return visible;

@@ -240,6 +240,14 @@ const Scene::SkyComponent *FindSky(const entt::registry &sceneRegistry)
 	const auto view = sceneRegistry.view<const Scene::SkyComponent>();
 	return view.empty() ? nullptr : &view.get<const Scene::SkyComponent>(view.front());
 }
+
+
+// A batch's front face, dynamic state of every mesh pipeline (PipelineCache::Create): a mirrored
+// transform reverses its triangles' winding, so its fronts are wound the other way.
+VkFrontFace FrontFace(const BatchKey &key)
+{
+	return key.mirrored ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+}
 } // namespace
 
 
@@ -2494,7 +2502,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const Passes passes = drawPasses[drawIndex];
 			if (passes.transparent != 0)
 				m_sortedScratch.push_back(
-				    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent)},
+				    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent), false,
+				      draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex),
 				     glm::length(draw.bounds.centre),
 				     false,
@@ -2511,7 +2520,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			                         : static_cast<std::uint8_t>(draw.stencil & ~kStencilOutlined);
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), material, stencil,
-			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
+			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex], draw.mirrored},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
 
@@ -2520,7 +2529,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			if (m_drawFromLods[drawIndex] != kNoLevel && !m_drawMeshlets[drawIndex])
 				inputs.push_back(
 				    {{draw.model, m_drawFromLods[drawIndex], material, stencil, BatchPrimitives::All,
-				      false},
+				      false, draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
 				     nearest(draw.bounds)});
 		}
@@ -2541,7 +2550,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const Passes passes = drawPasses[drawIndex];
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), m_drawMaterials[drawIndex], 0,
-			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex]},
+			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex], draw.mirrored},
 			     static_cast<std::uint32_t>(drawIndex),
 			     nearest(draw.bounds)});
 		}
@@ -2685,8 +2694,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    packed.fadeFrom = range.from;
 			    packed.cutFade = m_drawCutFades[drawIndex];
 
-			    // A cone sign of none culls no meshlet by its cone, so a double-sided material's back
-			    // faces are drawn.
+			    // Cones of none cull no meshlet by its cone, so a double-sided material's back faces
+			    // are drawn.
 			    if (m_drawBothFaces[drawIndex])
 				    packed.meshlet.y = 0.0f;
 		    }
@@ -3501,6 +3510,7 @@ void Renderer::RecordDepthBatches(
 			vkCmdBindIndexBuffer(commandBuffer, model.m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
 			boundModel = &model;
 		}
+		vkCmdSetFrontFace(commandBuffer, FrontFace(batch.key));
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
 			const std::uint32_t primitiveIndex = lod.firstPrimitive + index;
@@ -4071,6 +4081,7 @@ void Renderer::RecordMeshBatch(
 	// test, and setting state a pipeline does not take is an error to the validation layer.
 	if (opaque)
 		vkCmdSetStencilReference(commandBuffer, VK_STENCIL_FACE_FRONT_AND_BACK, batch.key.stencil);
+	vkCmdSetFrontFace(commandBuffer, FrontFace(batch.key));
 	const ModelLod &lod = model.m_lods[batch.key.lod];
 	for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 	{

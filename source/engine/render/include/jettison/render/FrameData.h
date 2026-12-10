@@ -166,8 +166,8 @@ struct GpuInstance
 	// A scale on the material's glow, by channel (Scene::MeshComponent::emissiveScale).
 	glm::vec4 emissiveScale{1.0f};
 
-	// What its meshlets are culled with (MeshletInstance): x the transform's largest scale, y its
-	// cone sign (MeshletConeSign); z, as bits, its first of the meshlet check's bits, which the
+	// What its meshlets are culled with (MeshletInstance): x the transform's largest scale, y whether
+	// its cones cull (MeshletCones); z, as bits, its first of the meshlet check's bits, which the
 	// renderer sets where the check is on (Renderer::PlanMeshletCheck).
 	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 

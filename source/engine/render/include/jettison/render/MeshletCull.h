@@ -122,17 +122,17 @@ GpuMeshletView MakeMeshletView(const Frustum &frustum, const LodSelection &selec
 // away from the camera may still face the sun.
 GpuMeshletView MakeCascadeMeshletView(const ShadowCascade &cascade, const LodSelection &selection);
 
-// The cone sign of an instance's transform (meshlet_cull.glsl's MeshletFacesAway): 1, or -1 where
-// it mirrors, for a transform whose scale is the same along its three axes and which shears nothing,
-// within kUniformScaleTolerance; 0 for any other, which the cones do not hold under.
-float MeshletConeSign(const glm::dmat4 &transform);
+// Whether an instance's meshlets are culled by their cones (meshlet_cull.glsl's MeshletFacesAway): 1
+// for a transform whose scale is the same along its three axes and which shears nothing, within
+// kUniformScaleTolerance, mirrored or not; 0 for any other, which the cones do not hold under.
+float MeshletCones(const glm::dmat4 &transform);
 
 // How far a transform's axes may stray from one length and from square to each other, as a share
 // of their length squared, and still be uniform: a millionth of the scale and a little more than a
 // float's rounding of a rotation.
 inline constexpr double kUniformScaleTolerance = 1.0e-4;
 
-// An instance of a part's meshlets: its transform to render space, its largest scale and cone sign,
+// An instance of a part's meshlets: its transform to render space, its largest scale and cones,
 // its part's meshlets, a range of its model's cull table, and whether the cut its model is
 // cross-fading from is drawn too, as the camera's view draws it (meshlet_cull.glsl's
 // MeshletVisibleCuts).
@@ -140,7 +140,7 @@ struct MeshletInstance
 {
 	glm::mat4 model{1.0f};
 	float scale{1.0f};
-	float coneSign{1.0f};
+	float cones{1.0f};
 	std::uint32_t firstMeshlet{0};
 	std::uint32_t meshletCount{0};
 	bool cutBefore{false};

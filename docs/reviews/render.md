@@ -11,6 +11,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 1. [bug] [high] Mirrored instances cull their front faces
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/SceneDraws.cpp:99` (`MakeDraw`),
   `source/engine/render/include/jettison/render/DrawBatches.h:32` (`BatchKey`),
   `source/engine/render/src/vulkan/PipelineCache.cpp:225` (`PipelineCache::Create`), and

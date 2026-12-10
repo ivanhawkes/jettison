@@ -89,6 +89,9 @@ struct SceneDrawCommand
 	// then morphs it, and its bounds are widened to hold it (MorphedRadius).
 	bool morphed{false};
 
+	// Whether its transform mirrors, as a negative scale does (BatchKey::mirrored).
+	bool mirrored{false};
+
 	bool Skinned() const
 	{
 		return pose != nullptr && !pose->jointMatrices.empty();
