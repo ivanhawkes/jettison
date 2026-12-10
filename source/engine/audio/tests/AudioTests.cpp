@@ -532,9 +532,14 @@ TEST_CASE("Audio: a playlist's piece that cannot be played leaves the crossfade 
 		REQUIRE(audio.Mix(buffer) * 2 == buffer.size());
 	};
 
+	// The missing piece is opened as the effect starts, and dropped by the first update after.
+	mixOnly(0.05);
+	audio.Update();
+	CHECK(audio.Counters().failed == 1);
+
 	// 0.7 s in, the 1.1 s effect has 0.4 s left, more than half the 0.45 s chime: both fade over
 	// 0.225 s, half the chime, though the missing piece was tried first.
-	mixOnly(0.7);
+	mixOnly(0.65);
 	audio.Update();
 	const Audio::SourceHandle filled = audio.Music();
 	REQUIRE(filled != Audio::SourceHandle{});
@@ -968,17 +973,27 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 	CHECK(MixPeaks(audio, 0.5).Both() > 0.3f);
 }
 
-TEST_CASE("Audio: music is read as it plays, not scanned for its length as it starts")
+namespace
 {
-	// An MP3 with no Xing or Info frame has no frame count, so its length is found by reading every
-	// frame. Silent MPEG-1 layer III frames at 128 kbit/s and 44.1 kHz with no padding, 417 bytes
-	// each: 52 s, 834 KB.
+// An MP3 with no Xing or Info frame has no frame count, so its length is found by reading every frame.
+// Silent MPEG-1 layer III frames at 128 kbit/s and 44.1 kHz with no padding, 417 bytes each: 52 s,
+// 834 KB.
+std::string UntaggedMp3()
+{
 	using namespace std::string_literals;
 	std::string frame = "\xff\xfb\x90\x00"s;
 	frame.resize(417, '\0');
 	std::string mp3;
 	for (int index = 0; index < 2000; ++index)
 		mp3 += frame;
+	return mp3;
+}
+} // namespace
+
+
+TEST_CASE("Audio: music is read as it plays, not scanned for its length as it starts")
+{
+	const std::string mp3 = UntaggedMp3();
 	Scratch scratch;
 	scratch.Put("untagged.mp3", mp3);
 
@@ -991,6 +1006,32 @@ TEST_CASE("Audio: music is read as it plays, not scanned for its length as it st
 	CHECK(audio.IsPlaying(music));
 	CHECK(audio.Problems() == 0);
 }
+
+// The piece after the one playing is opened as that one starts, its length found where miniaudio's
+// jobs run (here in Mix), so the update that starts it reads only what is already open.
+TEST_CASE("Audio: a playlist's next piece is opened ahead, its length found before its turn")
+{
+	const std::string mp3 = UntaggedMp3();
+	Scratch scratch;
+	scratch.Put("untagged.mp3", mp3);
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayPlaylist({kDocked, "untagged.mp3"}, 0.12f);
+	const Audio::SourceHandle docked = audio.Music();
+	MixPeaks(audio, 0.9);
+	std::vector<float> buffer(static_cast<std::size_t>(0.1 * kRate) * 2);
+	REQUIRE(audio.Mix(buffer) * 2 == buffer.size());
+
+	const std::uint64_t before = scratch.Files().BytesRead();
+	audio.Update();
+	CHECK(scratch.Files().BytesRead() - before < mp3.size() / 4);
+	const Audio::SourceHandle untagged = audio.Music();
+	REQUIRE(untagged != Audio::SourceHandle{});
+	CHECK(untagged != docked);
+	MixPeaks(audio, 0.5);
+	CHECK(audio.IsPlaying(untagged));
+	CHECK(audio.Problems() == 0);
+}
+
 
 TEST_CASE("Audio: a sound plays from a pack as it does from a directory")
 {

@@ -490,10 +490,25 @@ ma_allocation_callbacks &MiniaudioAllocator()
 
 namespace Detail
 {
+struct StreamRelease
+{
+	void operator()(ma_resource_manager_data_source *pStream) const
+	{
+		ma_resource_manager_data_source_uninit(pStream);
+		delete pStream;
+	}
+};
+
+// A playlist's piece, opened on miniaudio's job thread ahead of its turn.
+using Stream = std::unique_ptr<ma_resource_manager_data_source, StreamRelease>;
+
 struct Source
 {
 	// miniaudio keeps pointers into a sound, so each has an address of its own.
 	std::unique_ptr<ma_sound> pSound;
+
+	// What a playlist's piece plays from, released after the sound that reads it.
+	Stream pStream;
 	std::uint32_t generation{1};
 	bool positioned{false};
 	glm::dvec3 position{0.0};
@@ -594,8 +609,12 @@ class AudioState
 	~AudioState()
 	{
 		for (Source &source : m_sources)
+		{
 			if (source.pSound)
 				ma_sound_uninit(source.pSound.get());
+			source.pStream.reset();
+		}
+		m_pNext.reset();
 		for (std::size_t bus = m_busesMade; bus-- > 0;)
 			ma_sound_group_uninit(&m_buses[bus]);
 		if (m_engineMade)
@@ -652,26 +671,25 @@ class AudioState
 	}
 
 
-	// The music playing fades out over that many frames as the new piece fades in; none cuts. With
-	// fitToPiece the fade is at most half the new piece, so it is out of its fade-in before it is
-	// into its own fade-out. A piece that cannot be played changes nothing, and is an empty handle.
-	SourceHandle StartMusic(
-	    std::string_view virtualPath, bool loop, ma_uint64 fadeFrames, bool fitToPiece = false)
+	// Not asked its length, which an MP3 with no frame count in its header is read through to find,
+	// every frame, before the sound is made: only a playlist's crossfade needs it.
+	SourceHandle StartMusic(std::string_view virtualPath, bool loop, ma_uint64 fadeFrames)
 	{
-		// Only a playlist's crossfade needs the piece's length, which an MP3 with no frame count in its
-		// header has read through to find, every frame, before this returns.
-		const ma_uint32 unknownLength = fitToPiece ? 0 : MA_SOUND_FLAG_UNKNOWN_LENGTH;
-		const SourceHandle next = Start(
-		    virtualPath, Bus::Music,
-		    MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION | unknownLength, loop);
+		return FadeInto(
+		    Start(
+		        virtualPath, Bus::Music,
+		        MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION | MA_SOUND_FLAG_UNKNOWN_LENGTH,
+		        loop),
+		    fadeFrames);
+	}
 
-		// Nothing to fade into, so the music playing plays on as it was.
+
+	// The music playing fades out over that many frames as next fades in; none cuts. An empty next,
+	// a piece that could not be played, changes nothing: the music playing plays on as it was.
+	SourceHandle FadeInto(SourceHandle next, ma_uint64 fadeFrames)
+	{
 		if (next == SourceHandle{})
 			return {};
-		if (fitToPiece)
-			if (const Source *pNext = Find(next))
-				if (const ma_uint64 length = LengthOf(*pNext); length > 0)
-					fadeFrames = std::min(fadeFrames, length / 2);
 		StopMusic(fadeFrames);
 		m_music = next;
 		if (Source *pSource = Find(m_music))
@@ -692,13 +710,58 @@ class AudioState
 	}
 
 
-	// Starts the next piece once the one playing is within the crossfade of its end, or has ended. A
-	// piece whose length the decoder does not know is played to its end. The crossfade is at most half
-	// of each of the two pieces and at most what the one playing has left (an update that comes late
-	// leaves less than the crossfade), so a short piece still plays before the next begins, rather
-	// than each frame starting another, and no more than two pieces sound at once.
-	void AdvancePlaylist()
+	// Ends the playlist, letting go of the piece opened for it.
+	void EndPlaylist()
 	{
+		m_playlist.clear();
+		m_pNext.reset();
+	}
+
+
+	// Whether the next piece is open, dropping from the list each that cannot be. It is opened on
+	// miniaudio's job thread, as the piece before it starts, since finding its length can mean
+	// reading all of it; with wait, as the list starts, before this returns.
+	bool NextReady(bool wait)
+	{
+		while (!m_playlist.empty())
+		{
+			m_nextPiece %= m_playlist.size();
+			const std::string &path = m_playlist[m_nextPiece];
+			ma_result result = MA_SUCCESS;
+			if (!m_pNext)
+			{
+				const ma_uint32 async = wait ? 0 : MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_ASYNC;
+				auto pStream = std::make_unique<ma_resource_manager_data_source>();
+				result = ma_resource_manager_data_source_init(
+				    &m_resources, path.c_str(), MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_STREAM | async,
+				    nullptr, pStream.get());
+				if (result == MA_SUCCESS)
+					m_pNext.reset(pStream.release());
+			}
+			if (m_pNext)
+				result = ma_resource_manager_data_source_result(m_pNext.get());
+			if (result == MA_BUSY)
+				return false;
+			if (result == MA_SUCCESS)
+				return true;
+			Refuse(path, result);
+			m_pNext.reset();
+			m_playlist.erase(m_playlist.begin() + static_cast<std::ptrdiff_t>(m_nextPiece));
+		}
+		return false;
+	}
+
+
+	// Starts the next piece once the one playing is within the crossfade of its end, or has ended, and
+	// the next is open: one still opening starts when it is. A piece whose length the decoder does not
+	// know is played to its end. The crossfade is at most half of each of the two pieces and at most
+	// what the one playing has left (an update that comes late leaves less than the crossfade), so a
+	// short piece still plays before the next begins, rather than each frame starting another, and no
+	// more than two pieces sound at once.
+	void AdvancePlaylist(bool wait = false)
+	{
+		if (!NextReady(wait))
+			return;
 		ma_uint64 fade = m_crossfadeFrames;
 		if (const Source *pSource = Find(m_music))
 		{
@@ -710,16 +773,25 @@ class AudioState
 				return;
 			fade = std::min(fade, length - std::min(cursor, length));
 		}
-		while (!m_playlist.empty())
+		ma_uint64 length = 0;
+		ma_resource_manager_data_source_get_length_in_pcm_frames(m_pNext.get(), &length);
+		if (length > 0)
+			fade = std::min(fade, length / 2);
+
+		auto pSound = std::make_unique<ma_sound>();
+		const ma_result result = ma_sound_init_from_data_source(
+		    &m_engine, m_pNext.get(), MA_SOUND_FLAG_NO_SPATIALIZATION, &m_buses[BusIndex(Bus::Music)],
+		    pSound.get());
+		if (result != MA_SUCCESS)
 		{
-			m_nextPiece %= m_playlist.size();
-			if (StartMusic(m_playlist[m_nextPiece], false, fade, true) != SourceHandle{})
-			{
-				++m_nextPiece;
-				return;
-			}
+			Refuse(m_playlist[m_nextPiece], result);
+			m_pNext.reset();
 			m_playlist.erase(m_playlist.begin() + static_cast<std::ptrdiff_t>(m_nextPiece));
+			return;
 		}
+		FadeInto(Keep(std::move(pSound), std::move(m_pNext), Bus::Music, false), fade);
+		++m_nextPiece;
+		NextReady(false);
 	}
 
 
@@ -731,12 +803,25 @@ class AudioState
 		    &m_engine, path.c_str(), flags, &m_buses[BusIndex(bus)], nullptr, pSound.get());
 		if (result != MA_SUCCESS)
 		{
-			++m_counters.failed;
-			Core::Log(
-			    Core::Severity::Warning, kAudio, "Cannot play {}: {}", virtualPath,
-			    ma_result_description(result));
+			Refuse(virtualPath, result);
 			return {};
 		}
+		return Keep(std::move(pSound), {}, bus, loop);
+	}
+
+
+	void Refuse(std::string_view virtualPath, ma_result result)
+	{
+		++m_counters.failed;
+		Core::Log(
+		    Core::Severity::Warning, kAudio, "Cannot play {}: {}", virtualPath,
+		    ma_result_description(result));
+	}
+
+
+	// A slot for a sound made, and for the stream it plays from, if it has its own.
+	SourceHandle Keep(std::unique_ptr<ma_sound> pSound, Stream pStream, Bus bus, bool loop)
+	{
 		ma_sound_set_looping(pSound.get(), loop ? MA_TRUE : MA_FALSE);
 
 		// Nothing reports velocities, and a Doppler shift from positions alone would follow the
@@ -756,6 +841,7 @@ class AudioState
 		}
 		Source &source = m_sources[index];
 		source.pSound = std::move(pSound);
+		source.pStream = std::move(pStream);
 		source.positioned = false;
 		++m_counters.started[BusIndex(bus)];
 		return {index, source.generation};
@@ -782,6 +868,7 @@ class AudioState
 		Source &source = m_sources[index];
 		ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
+		source.pStream.reset();
 		source.generation = Core::NextGeneration(source.generation);
 		m_free.push_back(index);
 	}
@@ -837,6 +924,9 @@ class AudioState
 	std::vector<SourceHandle> m_fadingOut;
 	std::vector<std::string> m_playlist;
 	std::size_t m_nextPiece{0};
+
+	// The playlist's next piece, opening or open: reset by ~AudioState, before the resource manager.
+	Stream m_pNext;
 	ma_uint64 m_crossfadeFrames{0};
 	glm::dvec3 m_listenerPosition{0.0};
 	glm::dquat m_listenerInverse{1.0, 0.0, 0.0, 0.0};
@@ -923,24 +1013,25 @@ SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool l
 
 SourceHandle AudioSystem::PlayMusic(std::string_view virtualPath, bool loop, float fadeSeconds)
 {
-	m_pState->m_playlist.clear();
+	m_pState->EndPlaylist();
 	return m_pState->StartMusic(virtualPath, loop, m_pState->Frames(fadeSeconds));
 }
 
 
 void AudioSystem::PlayPlaylist(std::vector<std::string> pieces, float crossfadeSeconds)
 {
+	m_pState->EndPlaylist();
 	m_pState->m_playlist = std::move(pieces);
 	m_pState->m_nextPiece = 0;
 	m_pState->m_crossfadeFrames = m_pState->Frames(crossfadeSeconds);
 	m_pState->StopMusic(m_pState->m_crossfadeFrames);
-	m_pState->AdvancePlaylist();
+	m_pState->AdvancePlaylist(true);
 }
 
 
 void AudioSystem::StopMusic(float fadeSeconds)
 {
-	m_pState->m_playlist.clear();
+	m_pState->EndPlaylist();
 	m_pState->StopMusic(m_pState->Frames(fadeSeconds));
 }
 

@@ -85,9 +85,11 @@ when the one playing is within `crossfadeSeconds` of its end, as `PlayMusic` wou
 so the crossfade begins within a frame of that point. A crossfade longer than half of either piece,
 or than the playing piece has left (an `Update` that came late), is that much instead, so a short
 piece still plays before the next begins and no more than two pieces sound at once. A piece whose length its decoder does not know
-plays to its end, and the next fades in then. A piece that cannot be played is logged, counted
-(`Problems`) and dropped from the list before the piece playing is faded, so the two pieces that
-do play fade over the same crossfade. `PlayMusic` or `StopMusic` ends the playlist.
+plays to its end, and the next fades in then. Each piece is opened as the one before it starts, so
+its length is known by its turn ([files and formats](#files-and-formats)); one still opening then
+starts when it is open. A piece that cannot be played is logged, counted (`Problems`) and dropped
+from the list when the first `Update` after its opening finds it so, before the piece playing is
+faded, so the two pieces that do play fade over the same crossfade. `PlayMusic` or `StopMusic` ends the playlist.
 
 A positioned sound falls off with the inverse model. It is at full volume within `minDistance`,
 then its gain is `minDistance / (minDistance + rolloff × (distance − minDistance))`, held from
@@ -221,7 +223,9 @@ music the callbacks run on miniaudio's job thread, which the file system's reads
 main thread's. Music `PlayMusic` starts is opened without asking its length
 (`MA_SOUND_FLAG_UNKNOWN_LENGTH`), so it reads only its first pages before the call returns. A
 playlist's piece is asked, for its crossfade: an MP3 with no frame count in its header (no Xing or
-Info frame) is then read through once, every frame, on the frame thread, as its turn starts. A pack
+Info frame) is then read through once, every frame, on miniaudio's job thread (with no device, in
+`Mix`) as the piece before it starts, not on the frame thread as its own turn comes. The list's
+first piece is opened by `PlayPlaylist`, before it returns. A pack
 stores sound files as they are (`PackOptions::storedSuffixes`), so a range of one is read in place rather than cut from the whole file. One a pack holds compressed, as an older
 pack or one packed with other suffixes does, is read whole once as it opens (`FileInfo::compressed`),
 rather than decompressed whole for every read-ahead. Every read is of the file found as the sound
