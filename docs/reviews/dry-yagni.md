@@ -617,6 +617,7 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 
 **D1. Render: GPU constants are kept in step by hand between C++, GLSL and the program YAML, with no
  compile-time check [high]** (j7)
+**Fixed 2026-12-10.** The workgroups, the meshlet limits, the stencil bits the post passes test and the debug views are each one GLSL constant the C++ static_asserts (clusters.glsl, particles.glsl, deform.glsl, meshlet_cull.glsl, post.glsl, debug_view.glsl); a ProgramFilesTests case holds mesh, planet, unlit and glass's slot and parameter constants to their descriptors.
 - Where: particle, cluster, deform and meshlet group sizes (particles.glsl:59 against Renderer.cpp:140 and a
   literal in particles.comp:14); the stencil bits; the DebugView enum (IRenderer.h:59 against
   lighting.glsl:18); the material texture slots; every slot and variant index of mesh.frag, planet.frag,

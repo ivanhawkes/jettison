@@ -22,6 +22,10 @@ using namespace glm;
 } // namespace Glsl
 
 static_assert(Glsl::kMeshletNoGroup == kMeshletNoGroup);
+static_assert(Glsl::kMeshletMaxVertices == kMeshletMaxVertices);
+static_assert(Glsl::kMeshletMaxTriangles == kMeshletMaxTriangles);
+static_assert(Glsl::kMeshletTaskGroup == kMeshletTaskGroup);
+static_assert(Glsl::kMeshletMeshGroup == kMeshletMeshGroup);
 static_assert(sizeof(Glsl::MeshletCullEntry) == sizeof(GpuMeshletCull));
 static_assert(sizeof(Glsl::MeshletGroupEntry) == sizeof(GpuMeshletGroup));
 static_assert(sizeof(Glsl::MeshletView) == sizeof(GpuMeshletView));

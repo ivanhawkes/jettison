@@ -43,6 +43,20 @@
 
 namespace Jettison::Render
 {
+namespace Glsl
+{
+using namespace glm;
+#include "debug_view.glsl"
+} // namespace Glsl
+
+static_assert(Glsl::kDebugViewShaded == static_cast<std::uint32_t>(DebugView::Shaded));
+static_assert(Glsl::kDebugViewClusterHeat == static_cast<std::uint32_t>(DebugView::ClusterHeat));
+static_assert(Glsl::kDebugViewShadowCascades == static_cast<std::uint32_t>(DebugView::ShadowCascades));
+static_assert(Glsl::kDebugViewAmbientAccess == static_cast<std::uint32_t>(DebugView::AmbientAccess));
+static_assert(Glsl::kDebugViewNormals == static_cast<std::uint32_t>(DebugView::Normals));
+static_assert(Glsl::kDebugViewWrinkles == static_cast<std::uint32_t>(DebugView::Wrinkles));
+static_assert(Glsl::kDebugViewLinear == static_cast<std::uint32_t>(DebugView::Linear));
+
 namespace
 {
 // assets/shaders/include/draw.glsl. What differs between the instances of a draw is in the instance
@@ -137,9 +151,6 @@ struct ParticlePushConstants
 	uint32_t emitter{0};
 };
 
-// And its workgroup, as particles.glsl declares it.
-constexpr uint32_t kParticleGroupSize = 64;
-
 
 // The draws are keyed across frames on their entity and part together (SceneDrawCommand).
 std::uint64_t DrawKey(const SceneDrawCommand &draw)
@@ -167,9 +178,6 @@ std::optional<PixelOrder> ScreenshotOrder(VkFormat format)
 
 // Room for this many lights before the first frame that has more grows the list.
 constexpr VkDeviceSize kInitialLights = 16;
-
-// The cluster programs' workgroup, as cluster_bounds.comp and cluster_lights.comp declare it.
-constexpr uint32_t kClusterGroupSize = 64;
 
 // And for this many material parameters, which are vec4s.
 constexpr VkDeviceSize kInitialMaterialParameters = 64;

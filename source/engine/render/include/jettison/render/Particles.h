@@ -24,6 +24,10 @@ namespace Jettison::Render
 // born and where; nothing is read back. Nothing here touches the device, so the render suite checks
 // the bookkeeping, and the shaders' own source compiled as C++, without one.
 
+// The workgroup particles.comp steps an emitter's slots in (particles.glsl); an emitter's share of
+// the pool starts at a multiple of it.
+inline constexpr std::uint32_t kParticleGroupSize = 64;
+
 // One emitter as the frame found it.
 struct EmitterInput
 {

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "colour.glsl"
+#include "debug_view.glsl"
 #include "frame.glsl"
 #include "post.glsl"
 #include "tonemap.glsl"
@@ -38,11 +39,6 @@ layout(push_constant) uniform Output
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
-
-const uint kStencilUnprocessed = 4u;
-// The debug view (frame.counts.y, Render::DebugView::Linear) that shows the exposed scene clamped, with
-// no tonemap, for comparing with another renderer's frame.
-const uint kDebugViewLinear = 6u;
 
 void main()
 {

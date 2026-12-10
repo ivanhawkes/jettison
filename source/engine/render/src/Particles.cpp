@@ -15,6 +15,8 @@ using namespace glm;
 #include "particles.glsl"
 } // namespace Glsl
 
+static_assert(Glsl::kParticleGroupSize == kParticleGroupSize);
+
 namespace
 {
 // The longest frame made up for.
@@ -55,7 +57,7 @@ void ParticlePool::Clear()
 
 bool ParticlePool::Allocate(std::uint32_t count, Range &range)
 {
-	const std::uint32_t rounded = Math::AlignUp<std::uint32_t>(count, Glsl::kParticleGroupSize);
+	const std::uint32_t rounded = Math::AlignUp<std::uint32_t>(count, kParticleGroupSize);
 	for (auto free = m_free.begin(); free != m_free.end(); ++free)
 	{
 		if (free->count < rounded)

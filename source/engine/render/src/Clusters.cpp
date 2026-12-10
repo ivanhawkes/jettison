@@ -20,6 +20,7 @@ static_assert(Glsl::kClusterTilesX == kClusterTilesX);
 static_assert(Glsl::kClusterTilesY == kClusterTilesY);
 static_assert(Glsl::kClusterSlices == kClusterSlices);
 static_assert(Glsl::kClusterCount == kClusterCount);
+static_assert(Glsl::kClusterGroupSize == kClusterGroupSize);
 
 namespace
 {

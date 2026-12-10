@@ -15,6 +15,16 @@
 #ifndef JETTISON_MESHLET_CULL_GLSL
 #define JETTISON_MESHLET_CULL_GLSL
 
+// The most a meshlet holds that the mesh stage draws: Render::kMeshletMaxVertices and
+// kMeshletMaxTriangles. A model cut into larger meshlets draws on the indexed path.
+const uint kMeshletMaxVertices = 128u;
+const uint kMeshletMaxTriangles = 128u;
+
+// The task stage's meshlets a workgroup, and the mesh stage's invocations a meshlet:
+// Render::kMeshletTaskGroup and kMeshletMeshGroup.
+const uint kMeshletTaskGroup = 32u;
+const uint kMeshletMeshGroup = 32u;
+
 // A meshlet of the finest level, simplified from no group.
 const uint kMeshletNoGroup = 0xffffffffu;
 

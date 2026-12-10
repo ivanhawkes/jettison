@@ -8,7 +8,7 @@
 #include "clusters.glsl"
 #include "frame.glsl"
 
-layout(local_size_x = 64) in;
+layout(local_size_x = kClusterGroupSize) in;
 
 // Each cluster's minimum and maximum corner, two entries per cluster; w is unused.
 layout(std430, set = 0, binding = 7) writeonly buffer ClusterBoundsList

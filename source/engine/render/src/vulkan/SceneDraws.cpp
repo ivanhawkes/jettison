@@ -24,6 +24,15 @@
 
 namespace Jettison::Render
 {
+// The deform pass's workgroup as deform.comp declares it.
+namespace Glsl
+{
+using namespace glm;
+#include "deform.glsl"
+} // namespace Glsl
+
+static_assert(Glsl::kDeformGroupSize == kDeformGroupSize);
+
 namespace
 {
 // The palette floats a weighed shape takes: its target, as bits, and its weight.

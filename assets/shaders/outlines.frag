@@ -18,7 +18,6 @@ layout(location = 0) in vec2 fragUv;
 // Premultiplied: the line covers what is there, and the glow adds to it.
 layout(location = 0) out vec4 outColor;
 
-const uint kStencilOutlined = 2u;
 
 void main()
 {

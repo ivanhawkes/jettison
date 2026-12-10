@@ -11,7 +11,7 @@
 
 #include "particles.glsl"
 
-layout(local_size_x = 64) in;
+layout(local_size_x = kParticleGroupSize) in;
 
 layout(push_constant) uniform ParticleDispatch
 {

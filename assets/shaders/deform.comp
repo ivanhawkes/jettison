@@ -9,11 +9,10 @@
 // every pass that draws it reads in place of the model's own (mesh_vertex.glsl). The position, normal and tangent are in the model's space, as the vertex stage made
 // them when it skinned, so the passes after it place them by the instance's transform as before.
 
+#include "deform.glsl"
 #include "frame.glsl"
 
-// Render::kDeformGroupSize.
-const uint kGroupSize = 64u;
-layout(local_size_x = kGroupSize) in;
+layout(local_size_x = kDeformGroupSize) in;
 
 layout(push_constant) uniform DeformDispatch
 {
@@ -96,12 +95,12 @@ float PaletteFloat(uint index)
 
 // The workgroup's vertices as the shapes move them, and, for a batch of the weighed shapes, where
 // each one's deltas for the workgroup's vertices begin, where its run ends, and its weight.
-shared vec3 movedPosition[kGroupSize];
-shared vec3 movedNormal[kGroupSize];
-shared vec3 movedTangent[kGroupSize];
-shared uint shapeStart[kGroupSize];
-shared uint shapeEnd[kGroupSize];
-shared float shapeWeight[kGroupSize];
+shared vec3 movedPosition[kDeformGroupSize];
+shared vec3 movedNormal[kDeformGroupSize];
+shared vec3 movedTangent[kDeformGroupSize];
+shared uint shapeStart[kDeformGroupSize];
+shared uint shapeEnd[kDeformGroupSize];
+shared float shapeWeight[kDeformGroupSize];
 
 // The workgroup's vertices moved by the draw's weighed shapes alone, in target order, so the deltas of
 // shapes not weighed are never read. A target's run of deltas rises by vertex: each invocation finds
@@ -112,11 +111,11 @@ void Morph(uint local, inout vec3 position, inout vec3 normal, inout vec3 tangen
 {
 	MorphWords morph = MorphWords(deform.morph);
 	uint deltas = morph.words[0];
-	uint groupFirst = gl_WorkGroupID.x * kGroupSize;
+	uint groupFirst = gl_WorkGroupID.x * kDeformGroupSize;
 	movedPosition[local] = position;
 	movedNormal[local] = normal;
 	movedTangent[local] = tangent;
-	for (uint batch = 0u; batch < deform.weighed; batch += kGroupSize)
+	for (uint batch = 0u; batch < deform.weighed; batch += kDeformGroupSize)
 	{
 		uint shape = batch + local;
 		if (shape < deform.weighed)
@@ -138,7 +137,7 @@ void Morph(uint local, inout vec3 position, inout vec3 normal, inout vec3 tangen
 			shapeStart[local] = low;
 		}
 		barrier();
-		uint shapes = min(kGroupSize, deform.weighed - batch);
+		uint shapes = min(kDeformGroupSize, deform.weighed - batch);
 		for (uint inBatch = 0u; inBatch < shapes; ++inBatch)
 		{
 			uint delta = shapeStart[inBatch] + local;
@@ -146,7 +145,7 @@ void Morph(uint local, inout vec3 position, inout vec3 normal, inout vec3 tangen
 			{
 				uint word = deltas + (delta * kDeltaWords);
 				uint moved = morph.words[word] - groupFirst;
-				if (moved < kGroupSize)
+				if (moved < kDeformGroupSize)
 				{
 					float weight = shapeWeight[inBatch];
 					movedPosition[moved] += weight * Delta(morph, word + kDeltaPosition);

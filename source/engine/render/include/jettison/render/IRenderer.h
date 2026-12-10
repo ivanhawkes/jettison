@@ -56,7 +56,7 @@ inline constexpr std::uint32_t kRendererLightIndexCapacity =
 // opaque surface, as grey, the normal each surface is shaded with, its normal map applied, as
 // colour, the weight of each wrinkle map where mesh's WRINKLES variant draws, as red, green and blue,
 // or the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's
-// (lighting.glsl's kDebugView*, in step with these values).
+// (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
 enum class DebugView : std::uint32_t
 {
 	Shaded = 0,

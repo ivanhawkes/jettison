@@ -19,6 +19,17 @@ struct MeshletFile;
 
 namespace Jettison::Render
 {
+// The most a meshlet holds that the mesh stage draws (meshlet_cull.glsl): a
+// model cut into larger meshlets draws on the indexed path. Within every device's
+// maxMeshOutputVertices and maxMeshOutputPrimitives (256), and with the lit program's outputs within
+// its maxMeshOutputMemorySize (32 KiB), as larger ones are not.
+inline constexpr std::uint32_t kMeshletMaxVertices = 128;
+inline constexpr std::uint32_t kMeshletMaxTriangles = 128;
+
+// The task stage's meshlets a workgroup and the mesh stage's invocations a meshlet (meshlet_cull.glsl).
+inline constexpr std::uint32_t kMeshletTaskGroup = 32;
+inline constexpr std::uint32_t kMeshletMeshGroup = 32;
+
 // Which of an instance's meshlets a view draws (docs/rendering.md, "Culling meshlets"), on the CPU.
 // The tests are assets/shaders/include/meshlet_cull.glsl compiled as C++, the source the cull pass
 // runs, so this reference and the render suite's tests check that source rather than a copy of it.

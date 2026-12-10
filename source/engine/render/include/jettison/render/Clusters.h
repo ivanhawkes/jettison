@@ -26,6 +26,9 @@ inline constexpr std::uint32_t kClusterTilesY = 18;
 inline constexpr std::uint32_t kClusterSlices = 48;
 inline constexpr std::uint32_t kClusterCount = kClusterTilesX * kClusterTilesY * kClusterSlices;
 
+// The cluster programs' workgroup (clusters.glsl).
+inline constexpr std::uint32_t kClusterGroupSize = 64;
+
 // What a frame's grid is made from: the frame constants' share of it.
 struct ClusterView
 {

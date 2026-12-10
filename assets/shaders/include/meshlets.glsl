@@ -11,16 +11,6 @@
 #ifndef JETTISON_MESHLETS_GLSL
 #define JETTISON_MESHLETS_GLSL
 
-// The most a meshlet holds that the mesh stage draws: Render::kMeshletMaxVertices and
-// kMeshletMaxTriangles. A model cut into larger meshlets draws on the indexed path.
-const uint kMeshletMaxVertices = 128u;
-const uint kMeshletMaxTriangles = 128u;
-
-// The task stage's meshlets a workgroup, and the mesh stage's invocations a meshlet:
-// Render::kMeshletTaskGroup and kMeshletMeshGroup.
-const uint kMeshletTaskGroup = 32u;
-const uint kMeshletMeshGroup = 32u;
-
 // A page's stream table: the sets' places, then the position, the normal and the tangent.
 const uint kMeshletPageStreams = 2u * kVertexSets + 3u;
 const uint kMeshletPositionStream = 2u * kVertexSets;

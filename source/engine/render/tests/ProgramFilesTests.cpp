@@ -9,6 +9,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -288,4 +289,49 @@ TEST_CASE("Program files: mesh's lighting takes no derivatives, so a pixel may s
 
 	// The check finds one where there is: a material texture's sample at the device's level.
 	CHECK(TakesDerivatives(mesh, "MaterialTexture(") == true);
+}
+
+TEST_CASE(
+    "Program files: each fragment stage reads its slots and parameters where its descriptor has them")
+{
+	// A stage names the index it reads a slot at k<Slot>Texture and a parameter at k<Parameter>, a uint
+	// constant, which has to be the slot's or the parameter's place in the descriptor; a constant whose
+	// name the descriptor does not have (a variant's bit, the first of a run) is not one of them.
+	const std::filesystem::path shaders = std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders";
+	const std::regex constant{R"(const uint k(\w+) = (\d+)u;)"};
+	for (const std::string name : {"mesh", "planet", "unlit", "glass"})
+	{
+		CAPTURE(name);
+		const ProgramDefinition program =
+		    ReadProgram(Core::ReadTextFile(shaders / (name + ".program.yaml")), name);
+		const std::string stage = Core::ReadTextFile(shaders / (name + ".frag"));
+		const auto indexOf = [](const auto &items,
+		                        std::string_view wanted) -> std::optional<std::size_t>
+		{
+			const auto found =
+			    std::ranges::find(items, wanted, [](const auto &item) { return item.name; });
+			if (found == items.end())
+				return std::nullopt;
+			return static_cast<std::size_t>(found - items.begin());
+		};
+		int checked = 0;
+		for (auto match = std::sregex_iterator{stage.begin(), stage.end(), constant};
+		     match != std::sregex_iterator{}; ++match)
+		{
+			std::string key = (*match)[1];
+			const std::size_t value = std::stoul((*match)[2]);
+			const bool texture = key.ends_with("Texture");
+			if (texture)
+				key.resize(key.size() - std::strlen("Texture"));
+			key[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(key[0])));
+			const std::optional<std::size_t> index =
+			    texture ? indexOf(program.textures, key) : indexOf(program.parameters, key);
+			if (!index)
+				continue;
+			CAPTURE(key);
+			CHECK(*index == value);
+			++checked;
+		}
+		CHECK(checked >= 2);
+	}
 }

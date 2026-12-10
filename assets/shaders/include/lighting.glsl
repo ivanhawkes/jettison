@@ -10,18 +10,9 @@
 
 #include "brdf.glsl"
 #include "clusters.glsl"
+#include "debug_view.glsl"
 #include "post.glsl"
 #include "shadows.glsl"
-
-// What ShadeSurfaceSunlit shows, by frame.counts.y: the lit surface, the lights-per-cluster heat map, the
-// shadow cascade each surface selects, the ambient access it is shaded with, or its normal.
-const uint kDebugViewShaded = 0u;
-const uint kDebugViewClusterHeat = 1u;
-const uint kDebugViewShadowCascades = 2u;
-const uint kDebugViewAmbientAccess = 3u;
-const uint kDebugViewNormals = 4u;
-// Each wrinkle map's weight as red, green and blue, which mesh's WRINKLES variant shows itself.
-const uint kDebugViewWrinkles = 5u;
 
 // Each cluster's lights, as cluster_lights.comp wrote them: x the offset of its first entry in the
 // index list, y how many it has.

@@ -143,7 +143,7 @@ void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models,
     Jobs::WorkerPool &workers, DrawCollection &collection);
 
-// The deform pass's workgroup, as deform.comp declares it.
+// The deform pass's workgroup (deform.glsl).
 inline constexpr std::uint32_t kDeformGroupSize = 64;
 
 // A draw's part with this bit set names an entity's level group (SelectAuthoredLevels), not one of
