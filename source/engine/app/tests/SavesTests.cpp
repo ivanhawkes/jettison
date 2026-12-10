@@ -65,5 +65,13 @@ TEST_CASE("Saves: the saves are the user mount's, by name")
 	CHECK(screen.saves[0].problem.empty());
 	CHECK(screen.saves[1].name == "second");
 	CHECK_FALSE(screen.saves[1].problem.empty());
+
+	// A large world is not read to list its save: its info is at the front.
+	save.world.assign(std::size_t{4} << 20, std::byte{9});
+	files.Write(App::SavePath("first"), save.Write());
+	const std::uint64_t before = files.BytesRead();
+	CHECK(App::BuildSavesScreen(files).saves[0].step == 1200);
+	CHECK(files.BytesRead() - before < (std::uint64_t{64} << 10));
+	CHECK_THROWS_AS(App::ReadSaveInfo(files, "gone"), std::runtime_error);
 	std::filesystem::remove_all(directory);
 }

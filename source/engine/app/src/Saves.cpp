@@ -6,6 +6,7 @@
 #include <format>
 #include <stdexcept>
 
+#include <jettison/core/Bytes.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/vfs/FileSystem.h>
@@ -16,6 +17,11 @@ namespace
 {
 constexpr std::string_view kSaveDirectory = "saves";
 constexpr std::string_view kSaveExtension = ".save";
+
+// How much of a save's front its info is read from first, as a list reads it: Manifest's debug smoke
+// save's info decoded from its first 4 KiB (the app module review, 2026-12-09), so four times that
+// leaves a game's details room, and the world after it is not read.
+constexpr std::uint64_t kInfoBytes = 16 * Core::kKibibyte;
 
 
 bool IsSaveName(std::string_view name)
@@ -76,6 +82,30 @@ void RegisterSavesScreenTypes()
 }
 
 
+Sim::SaveInfo ReadSaveInfo(const Vfs::FileSystem &fileSystem, std::string_view name)
+{
+	const std::string path = SavePath(name);
+	const std::optional<Vfs::FileInfo> found = fileSystem.Find(path);
+	if (found && found->size > kInfoBytes)
+	{
+		// A front that does not hold the whole info, or a save that does not read, is read again
+		// whole, which then says why.
+		try
+		{
+			if (const auto front = fileSystem.ReadRangeOf(*found, path, 0, kInfoBytes))
+				return Sim::SaveGame::ReadInfo(*front);
+		}
+		catch (const std::exception &)
+		{
+		}
+	}
+	const auto bytes = fileSystem.Read(path);
+	if (!bytes)
+		throw std::runtime_error{std::format("there is no save '{}'", name)};
+	return Sim::SaveGame::ReadInfo(*bytes);
+}
+
+
 SavesScreen BuildSavesScreen(const Vfs::FileSystem &fileSystem)
 {
 	SavesScreen screen;
@@ -85,9 +115,7 @@ SavesScreen BuildSavesScreen(const Vfs::FileSystem &fileSystem)
 		row.name = name;
 		try
 		{
-			const auto bytes = fileSystem.Read(SavePath(name));
-			const Sim::SaveInfo info =
-			    Sim::SaveGame::ReadInfo(bytes ? *bytes : std::vector<std::byte>{});
+			const Sim::SaveInfo info = ReadSaveInfo(fileSystem, name);
 			row.place = info.Detail(kPlaceDetail);
 			row.written = std::format(
 			    "{:%Y-%m-%d %H:%M}", std::chrono::sys_seconds{std::chrono::seconds{info.writtenAt}});

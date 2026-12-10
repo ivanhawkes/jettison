@@ -468,10 +468,9 @@ Application::Application(
 		    }
 		    for (const std::string &name : ListSaves(m_assets))
 		    {
-			    const auto bytes = m_assets.Read(SavePath(name));
 			    try
 			    {
-				    const Sim::SaveInfo info = Sim::SaveGame::ReadInfo(*bytes);
+				    const Sim::SaveInfo info = ReadSaveInfo(m_assets, name);
 				    const std::string_view place = info.Detail(kPlaceDetail);
 				    console.Print(
 				        std::format(

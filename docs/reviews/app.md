@@ -96,6 +96,8 @@ needs the centre hit read from a ground smoke run (Xvfb), not run here.
 
 ### 5. [speed] [medium] Opening the saves list reads and copies the complete saves
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/app/src/Saves.cpp:79`, `BuildSavesScreen`;
   `source/engine/app/src/Application.cpp:488` and `:1556`, the console list and saves screen;
   `source/engine/sim/src/SaveGame.cpp:155`, `ReadInfo`.

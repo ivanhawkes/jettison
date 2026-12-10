@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/sim/SaveGame.h>
+
 namespace Jettison::Vfs
 {
 class FileSystem;
@@ -25,6 +27,10 @@ std::string SavePath(std::string_view name);
 
 // The names of the saves the mounts hold, sorted.
 std::vector<std::string> ListSaves(const Vfs::FileSystem &fileSystem);
+
+// A save's info (Sim::SaveGame::ReadInfo), read from the front of its file and not its world, for the
+// lists of saves. Throws as ReadInfo does, and std::runtime_error for a save that is not there.
+Sim::SaveInfo ReadSaveInfo(const Vfs::FileSystem &fileSystem, std::string_view name);
 
 // The saved-games screen's data (assets/ui/saves.rml), which the UI's "saves" model is bound to as
 // "screen": a row a save, read from the front of its file (Sim::SaveGame::ReadInfo), and one that does
