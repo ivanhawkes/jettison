@@ -20,6 +20,10 @@ import sys
 
 import unreal
 
+# The helpers the Unreal scripts share, beside this one.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jettison_unreal import game_path  # noqa: E402
+
 # A joint whose translation or rotation component differs from frame 0's by more than this has moved:
 # above the noise of a bake, far below any expression's.
 MOVED = 1e-4
@@ -54,20 +58,15 @@ def moved(a, b):
 ANIM_SEQUENCE_CLASS = unreal.TopLevelAssetPath('/Script/Engine', 'AnimSequence')
 
 
-def asset_path(argument):
-    """The sequence's path as /Game/..., from a path, a Copy Reference
-    (/Script/Engine.AnimSequence'/Game/...'), or a bare name, which is looked up."""
-    path = argument.strip().strip('"').strip()
-    if "'" in path:
-        path = path.split("'")[1]
-    return path.split('.')[0].rstrip('/')
-
-
 def main(argv):
     if len(argv) != 3:
         unreal.log_error('usage: dump_rig_evaluation.py <baked sequence asset path> <out.json>')
         return 2
-    asset, out = asset_path(argv[1]), os.path.expanduser(argv[2])
+    # A bare name is looked up below.
+    asset, out = game_path(argv[1]), os.path.expanduser(argv[2])
+    if asset is None:
+        unreal.log_error(f'dump_rig_evaluation: {argv[1]} is not inside the project content folder')
+        return 2
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     found = unreal.EditorAssetLibrary.does_asset_exist(asset)
     if not found:

@@ -36,6 +36,10 @@ import sys
 
 import unreal
 
+# The helpers the Unreal scripts share, beside this one.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jettison_unreal import export, game_path, optional_property  # noqa: E402
+
 DEFAULT_ROOT = 'G:/projects/characters'
 METAHUMANS = '/Game/MetaHumans'
 GROOM_CLASS = unreal.TopLevelAssetPath('/Script/HairStrandsCore', 'GroomAsset')
@@ -55,26 +59,6 @@ NO_GROOMS = ('/Script/', '/Engine/')
 MELANIN = 'melanin'
 
 
-def content_path(argument):
-    """The character's folder as Unreal's asset registry names it, /Game/..., from any usual spelling."""
-    path = argument.strip().strip('"').replace('\\', '/').rstrip('/')
-    if path.startswith('/Game'):
-        return path
-    content = os.path.abspath(unreal.Paths.convert_relative_path_to_full(
-        unreal.Paths.project_content_dir())).replace('\\', '/').rstrip('/')
-    if os.path.isabs(path):
-        absolute = os.path.abspath(path).replace('\\', '/')
-        if absolute.lower().startswith(content.lower() + '/'):
-            return '/Game/' + absolute[len(content) + 1:]
-        unreal.log_error(f'export_grooms: {argument} is not inside the project content folder {content}')
-        return None
-    if path.lower().startswith('content/'):
-        return '/Game/' + path[len('content/'):]
-    if '/' not in path:
-        return f'{METAHUMANS}/{path}'
-    return '/Game/' + path
-
-
 def character_name(folder):
     """The character's name: the folder under /Game/MetaHumans, or else the last part of the path."""
     parts = folder.split('/')
@@ -84,26 +68,6 @@ def character_name(folder):
         if index + 1 < len(parts):
             return parts[index + 1]
     return parts[-1]
-
-
-def export(asset, filename, exporter=None):
-    """Exports an asset; with no exporter, Unreal picks one by the filename's extension."""
-    task = unreal.AssetExportTask()
-    task.object = asset
-    task.filename = filename
-    if exporter is not None:
-        task.exporter = exporter
-    task.automated = True
-    task.prompt = False
-    task.replace_identical = True
-    return bool(unreal.Exporter.run_asset_export_task(task))
-
-
-def prop(struct, name, default=None):
-    try:
-        return struct.get_editor_property(name)
-    except Exception:
-        return default
 
 
 def enum_name(value):
@@ -200,19 +164,21 @@ def groom_components(registry, folder):
             if key in seen:
                 continue
             seen.add(key)
-            groom = prop(component, 'groom_asset')
+            groom = component.get_editor_property('groom_asset')
             if groom is None:
                 continue
-            overrides = list(prop(component, 'override_materials') or [])
-            slots = prop(groom, 'hair_groups_materials') or []
+            overrides = list(component.get_editor_property('override_materials') or [])
+            slots = groom.get_editor_property('hair_groups_materials') or []
             materials = []
             for index in range(max(len(overrides), len(slots))):
                 override = overrides[index] if index < len(overrides) else None
-                material = override or (prop(slots[index], 'material') if index < len(slots) else None)
+                slot = slots[index] if index < len(slots) else None
+                material = override or (slot.get_editor_property('material') if slot else None)
                 scalars, vectors = parameters(material)
-                parent = prop(material, 'parent') if material is not None else None
+                # A base material has no parent.
+                parent = optional_property(material, 'parent') if material is not None else None
                 materials.append({
-                    'slot': str(prop(slots[index], 'slot_name', '')) if index < len(slots) else None,
+                    'slot': str(slot.get_editor_property('slot_name')) if slot else None,
                     'overridden': override is not None,
                     'material': material.get_path_name() if material else None,
                     'parent': parent.get_path_name() if parent else None,
@@ -258,29 +224,27 @@ def export_groom(groom, out, folder, components):
             written[key] = relative if ok else None
         return written[key]
 
-    def groups(descriptions, kind):
+    def groups(descriptions):
         records = []
         for description in descriptions or []:
-            mesh = prop(description, 'imported_mesh')
-            if mesh is None and kind == 'cards':
-                mesh = prop(description, 'procedural_mesh')
+            mesh = description.get_editor_property('imported_mesh')
             if mesh is None:
                 continue
-            textures = prop(description, 'textures')
+            textures = description.get_editor_property('textures')
             records.append({
                 'referenced': True,
-                'group': prop(description, 'group_index'),
-                'level': prop(description, 'lod_index'),
-                'materialSlot': str(prop(description, 'material_slot_name', '')),
+                'group': description.get_editor_property('group_index'),
+                'level': description.get_editor_property('lod_index'),
                 'mesh': mesh_file(mesh),
-                'layout': enum_name(prop(textures, 'layout')) if textures else None,
+                'layout': enum_name(textures.get_editor_property('layout')) if textures else None,
                 'textures': [texture_file(texture) if texture else None
-                             for texture in (prop(textures, 'textures') or [])] if textures else [],
+                             for texture in textures.get_editor_property('textures') or []]
+                            if textures else [],
             })
         return records
 
-    cards = groups(prop(groom, 'hair_groups_cards'), 'cards')
-    helmets = groups(prop(groom, 'hair_groups_meshes'), 'meshes')
+    cards = groups(groom.get_editor_property('hair_groups_cards'))
+    helmets = groups(groom.get_editor_property('hair_groups_meshes'))
 
     # MetaHuman assembles more card and helmet levels beside the groom than the groom itself uses
     # (<groom>_CardsMesh_Group<g>_LOD<l>, <groom>_Helmet_LOD<l>). Export those too, marked unreferenced;
@@ -308,7 +272,6 @@ def export_groom(groom, out, folder, components):
                 'referenced': False,
                 'group': group,
                 'level': level,
-                'materialSlot': sibling['materialSlot'] if sibling else '',
                 'mesh': mesh_file(mesh),
                 'layout': sibling['layout'] if sibling else None,
                 'textures': list(sibling['textures']) if sibling else [],
@@ -318,11 +281,11 @@ def export_groom(groom, out, folder, components):
         records.sort(key=lambda record: (record['group'], record['level']))
 
     materials = []
-    for slot in prop(groom, 'hair_groups_materials') or []:
-        material = prop(slot, 'material')
+    for slot in groom.get_editor_property('hair_groups_materials') or []:
+        material = slot.get_editor_property('material')
         scalars, vectors = parameters(material)
         materials.append({
-            'slot': str(prop(slot, 'slot_name', '')),
+            'slot': str(slot.get_editor_property('slot_name')),
             'material': material.get_path_name() if material else None,
             'scalars': scalars,
             'vectors': vectors,
@@ -362,9 +325,14 @@ def main(argv):
         unreal.log_error('export_grooms: enable the glTF Exporter plugin and restart the editor')
         return 2
 
-    folder = content_path(argv[1])
+    folder = game_path(argv[1])
     if folder is None:
+        unreal.log_error(f'export_grooms: {argv[1]} is not inside the project content folder')
         return 2
+    if '/' not in folder:
+        folder = f'{METAHUMANS}/{folder}'
+    elif not folder.startswith('/'):
+        folder = '/Game/' + folder
     name = character_name(folder)
     root = os.path.expanduser(argv[2]) if len(argv) == 3 else DEFAULT_ROOT
     out = os.path.normpath(os.path.join(root, name, 'Unreal', 'Grooms'))

@@ -28,6 +28,10 @@ import zlib
 
 import unreal
 
+# The helpers the Unreal scripts share, beside this one.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jettison_unreal import export, optional_property  # noqa: E402
+
 DEFAULT_ROOT = 'G:/projects/characters'
 CENTIMETRES_PER_METRE = 100.0
 
@@ -166,13 +170,6 @@ version: 1
 '''
 
 
-def prop(thing, name, default=None):
-    try:
-        return thing.get_editor_property(name)
-    except Exception:
-        return default
-
-
 def path_of(thing):
     return thing.get_path_name() if thing else None
 
@@ -190,9 +187,10 @@ def read_material(material):
     """A material's parameters, by kind and name, with its profile and the textures in its graph."""
     library = unreal.MaterialEditingLibrary
     base = material.get_base_material()
-    profile = prop(base, 'subsurface_profile')
-    if prop(material, 'override_subsurface_profile'):
-        profile = prop(material, 'subsurface_profile')
+    profile = base.get_editor_property('subsurface_profile')
+    # A base material has no override of its own.
+    if optional_property(material, 'override_subsurface_profile'):
+        profile = material.get_editor_property('subsurface_profile')
     record = {'base': base, 'profile': profile, 'scalars': {}, 'vectors': {}, 'textures': {}, 'switches': {},
               'graph': list(library.get_material_used_textures(base))}
     if isinstance(material, unreal.MaterialInstanceConstant):
@@ -220,30 +218,32 @@ def components(blueprint):
         data = subsystem.k2_find_subobject_data_from_handle(handle)
         component = library.get_associated_object(data)
         if isinstance(component, unreal.SkeletalMeshComponent):
-            asset, slots = prop(component, 'skeletal_mesh_asset'), 'materials'
+            asset, slots = component.get_editor_property('skeletal_mesh_asset'), 'materials'
             slot_name, slot_material = 'material_slot_name', 'material_interface'
         elif isinstance(component, unreal.GroomComponent):
-            asset, slots = prop(component, 'groom_asset'), 'hair_groups_materials'
+            asset, slots = component.get_editor_property('groom_asset'), 'hair_groups_materials'
             slot_name, slot_material = 'slot_name', 'material'
         else:
             continue
         if asset is None:
             continue
-        overrides = list(prop(component, 'override_materials') or [])
+        overrides = list(component.get_editor_property('override_materials') or [])
         materials = {}
-        for index, slot in enumerate(prop(asset, slots) or []):
+        for index, slot in enumerate(asset.get_editor_property(slots) or []):
             override = overrides[index] if index < len(overrides) else None
-            materials[str(prop(slot, slot_name))] = override or prop(slot, slot_material)
+            name = str(slot.get_editor_property(slot_name))
+            materials[name] = override or slot.get_editor_property(slot_material)
         found[str(library.get_variable_name(data))] = {'asset': asset, 'materials': materials}
     return found
 
 
 def profile_values(profile):
-    settings = prop(profile, 'settings')
+    settings = profile.get_editor_property('settings')
     values = {'asset': path_of(profile)}
-    values.update({key: colour(prop(settings, name)) for key, name in PROFILE_COLOURS.items()})
-    values['meanFreePathDistance'] = number(prop(settings, 'mean_free_path_distance') / CENTIMETRES_PER_METRE)
-    values.update({key: number(prop(settings, name)) for key, name in PROFILE_NUMBERS.items()})
+    values.update({key: colour(settings.get_editor_property(name)) for key, name in PROFILE_COLOURS.items()})
+    distance = settings.get_editor_property('mean_free_path_distance')
+    values['meanFreePathDistance'] = number(distance / CENTIMETRES_PER_METRE)
+    values.update({key: number(settings.get_editor_property(name)) for key, name in PROFILE_NUMBERS.items()})
     return values
 
 
@@ -310,14 +310,8 @@ def write_png(filename, width, rows):
                    + chunk(b'IDAT', zlib.compress(bytes(lines), 9)) + chunk(b'IEND', b''))
 
 
-def export(texture, filename):
-    task = unreal.AssetExportTask()
-    task.object = texture
-    task.filename = filename
-    task.automated = True
-    task.prompt = False
-    task.replace_identical = True
-    if not unreal.Exporter.run_asset_export_task(task):
+def export_texture(texture, filename):
+    if not export(texture, filename):
         raise RuntimeError(f'{path_of(texture)} did not export to {filename}')
 
 
@@ -347,10 +341,10 @@ def export_maps(records, folder):
         if key == FLOAT_MAP:
             with tempfile.TemporaryDirectory() as work:
                 exr = os.path.join(work, f'{name}.exr')
-                export(texture, exr)
+                export_texture(texture, exr)
                 write_png(filename, *read_exr(exr))
         else:
-            export(texture, filename)
+            export_texture(texture, filename)
     maps[f'{FLOAT_MAP}Scale'] = FLOAT_MAP_SCALE
     return maps
 
@@ -435,14 +429,14 @@ def write_materials(filename, name, parts, profiles):
             for texture in list(record['textures'].values()) + record['graph']:
                 if texture:
                     textures[path_of(texture)] = {
-                        'srgb': prop(texture, 'srgb'),
-                        'compression': prop(texture, 'compression_settings').name,
+                        'srgb': texture.get_editor_property('srgb'),
+                        'compression': texture.get_editor_property('compression_settings').name,
                     }
             materials[path_of(material)] = {
-                'parent': path_of(prop(material, 'parent')),
+                'parent': path_of(optional_property(material, 'parent')),
                 'base': path_of(record['base']),
-                'blend': prop(record['base'], 'blend_mode').name,
-                'shading': prop(record['base'], 'shading_model').name,
+                'blend': record['base'].get_editor_property('blend_mode').name,
+                'shading': record['base'].get_editor_property('shading_model').name,
                 'profile': path_of(record['profile']),
                 'scalars': record['scalars'],
                 'vectors': record['vectors'],
@@ -456,7 +450,8 @@ def write_materials(filename, name, parts, profiles):
                           'materials': {slot: path_of(material) for slot, material in part['materials'].items()}}
         if isinstance(part['asset'], unreal.GroomAsset):
             for setting in GROOM_SETTINGS:
-                described[key][setting] = [group.export_text() for group in prop(part['asset'], setting) or []]
+                described[key][setting] = [group.export_text()
+                                           for group in part['asset'].get_editor_property(setting) or []]
     with open(filename, 'w', encoding='utf-8', newline='\n') as file:
         json.dump({
             'metaHumanName': name,

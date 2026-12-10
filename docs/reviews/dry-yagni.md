@@ -1019,6 +1019,11 @@ Proposed to remove (no compelling reason):
 - **W7. The Unreal `prop()` swallows every exception from Unreal [low]** (j9). A renamed property silently
   reads as its default. Call get_editor_property natively, and catch only the missing-property error where a
   property is optional on purpose.
+  - **Fixed 2026-12-10.** It had: betty's GroomManifest.json has materialSlot "" in all 13 groups, as 5.8's
+    card and helmet descriptions hold MaterialSlotName as a property not exported to Python, and
+    procedural_mesh is ProceduralMesh_DEPRECATED. Both reads are gone, as nothing reads them. A material's
+    parent and override_subsurface_profile, which a base material lacks, go through
+    jettison_unreal.optional_property, which catches only Unreal's "Failed to find property".
 - **W8. Manifest's SystemPosition and LocalPosition wrap glm::dvec3, and every user unwraps them at once
   [low]** (m3). Goes with Y14.
 
