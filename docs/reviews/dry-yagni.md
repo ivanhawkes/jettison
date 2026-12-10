@@ -856,6 +856,7 @@ Jettison:
     CMakeLists.txt:31).
 
   Re-check after H7 and H9, which add real math uses.
+  Math's edges, 2026-12-10: input's is gone; dock, physics and ai now call math (H7, H9, H10), so theirs stay.
 - **Y5. Spatial [medium, low]** (j2). Octree `looseness` and its unreachable wanderer path; QueryBox, Overlaps
   and FrameIndices::Frames; geometry's public constants used only inside it; the SpatialIndex alias.
 - **Y6. Sim, serialise and net [low]** (j3). Stepper's maxStepsPerFrame parameter becomes a named constant.

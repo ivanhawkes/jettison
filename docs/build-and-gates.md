@@ -42,7 +42,7 @@ OpenRigLogic's DNA library on 2026-12-02 and RigLogic on 2026-12-03.
 | doctest | v2.5.3 | the suites | Fetched in every tree |
 | Tracy | v0.13.1 | `profile` | **Held back** from 0.15.0 to match devenv's profiler ([profiling](#profiling)) |
 | Vulkan Memory Allocator | v3.5.0 | `render`, privately | Header-only; `render` compiles the implementation |
-| MikkTSpace | 2020 (only commit) | `math` | |
+| MikkTSpace | 2020 (only commit) | `geometry` | |
 | meshoptimizer | v1.3 | `geometry`, privately | Its vertex and index codecs are `EXT_meshopt_compression`'s ([the cooked model](rendering.md#the-cooked-model)) |
 | Jolt Physics | v5.6.0 | `physics`, privately | Double precision, deterministic across build types |
 | FreeType | 2.15.0 | `ui`, RmlUi, ImGui | Answers RmlUi's `find_package(Freetype)` |

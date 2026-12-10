@@ -91,6 +91,10 @@ separating axis test came to math, and the rest of the unused half is gone with 
 
 ### 3. [structure] [medium] Tangents serve only the cook, and three modules name math for nothing
 
+**Fixed 2026-12-10.** `GenerateTangents` is `Geometry::GenerateTangents`, with mikktspace in geometry's
+libraries, and input's edge to math is gone. Dock's and physics' edges stay: they now call math
+(`Math::IsFinite`, the dock's boxes), as ai's sources do.
+
 - **Where:** `source/engine/math/include/jettison/math/Tangents.h`, `src/Tangents.cpp` and
   `CMakeLists.txt:33` (`mikktspace`); the one caller, `geometry/src/Cook.cpp:355` and `:416`. The edges:
   `input/CMakeLists.txt:4`, `dock/CMakeLists.txt:8`, `physics/CMakeLists.txt:7`, and

@@ -30,9 +30,9 @@
 #include <jettison/core/Text.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/MaterialValues.h>
+#include <jettison/geometry/Tangents.h>
 #include <jettison/geometry/Thickness.h>
 #include <jettison/math/Integer.h>
-#include <jettison/math/Tangents.h>
 
 namespace Jettison::Geometry
 {
@@ -340,10 +340,10 @@ void AddTangents(const GltfFile &source, Primitive &primitive, std::size_t set)
 	const auto positions = asVectors(primitive.streams.front(), std::type_identity<glm::vec3>{});
 	const auto normals = asVectors(*pNormals, std::type_identity<glm::vec3>{});
 	const auto texCoords = asVectors(*pTexCoords, std::type_identity<glm::vec2>{});
-	Math::TangentMesh tangents;
+	TangentMesh tangents;
 	try
 	{
-		tangents = Math::GenerateTangents(positions, normals, texCoords, primitive.indices);
+		tangents = GenerateTangents(positions, normals, texCoords, primitive.indices);
 	}
 	catch (const std::invalid_argument &error)
 	{
@@ -401,10 +401,10 @@ void AddTargetTangents(const GltfFile &source, Primitive &primitive, std::size_t
 	const auto texCoords = vectors(*pTexCoords, std::type_identity<glm::vec2>{});
 	const auto tangents = [&](std::span<const glm::vec3> shape, std::span<const glm::vec3> shading)
 	{
-		Math::TangentMesh made;
+		TangentMesh made;
 		try
 		{
-			made = Math::GenerateTangents(shape, shading, texCoords, primitive.indices);
+			made = GenerateTangents(shape, shading, texCoords, primitive.indices);
 		}
 		catch (const std::invalid_argument &error)
 		{

@@ -46,8 +46,8 @@ jettison/
     ├── external/               every third-party dependency, pinned, through FetchContent
     ├── engine/
     │   ├── core/               assert, log, config, files, string IDs, handles, hashing
-    │   ├── math/               GLM additions: bounds and their tests, integers, vectors, colour, splines, easing, random
-    │   │                       numbers, noise, tangents
+    │   ├── math/               GLM additions: bounds and their tests, integers, vectors, colour,
+    │   │                       splines, easing, random numbers
     │   ├── platform/           OS layer: paths, crash handling, CPU queries, directory watching
     │   ├── profile/            Tracy wrapper (compiled out unless JETTISON_PROFILE is on)
     │   ├── time/               clocks, fixed-step accumulator, time compression, calendar
@@ -55,7 +55,7 @@ jettison/
     │   ├── reflect/            EnTT meta registration helpers
     │   ├── vfs/                virtual file system, mounts, packs
     │   ├── geometry/           glTF models read, cooked or not; a model cooked: levels of detail,
-    │   │                       quantised and compressed
+    │   │                       quantised and compressed; tangents
     │   ├── serialise/          YAML and binary archives over reflection, migrations
     │   ├── resource/           resource handles, asynchronous loads, reference counts, reloads
     │   ├── ecs/                the scheduler, tick phases, the state machine utility
@@ -216,7 +216,7 @@ flowchart TB
     spatial --> sim
     scene --> animation
     scene --> sim
-    input --> math
+    input --> core
     geometry --> math
     serialise --> reflect
     serialise --> vfs

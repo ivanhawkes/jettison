@@ -345,8 +345,9 @@ block()
 	FetchContent_MakeAvailable(spdlog)
 endblock()
 
-# Tangent generation, behind math's Tangents.h: the reference MikkTSpace, which is what glTF
-# specifies. It has no releases and one commit. In every tree since phase 2, because math links it.
+# Tangent generation, behind geometry's Tangents.h: the reference MikkTSpace, which is what glTF
+# specifies. It has no releases and one commit. In every tree since phase 2, because geometry links
+# it.
 # Unpatched: its patch step only undoes the patch a tree fetched before 2026-11-29 holds.
 FetchContent_Declare(
   mikktspace

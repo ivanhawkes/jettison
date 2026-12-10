@@ -1,4 +1,4 @@
-#include <jettison/math/Tangents.h>
+#include <jettison/geometry/Tangents.h>
 
 #include <mikktspace.h>
 
@@ -7,7 +7,7 @@
 #include <new>
 #include <stdexcept>
 
-namespace Jettison::Math
+namespace Jettison::Geometry
 {
 namespace
 {
@@ -123,4 +123,4 @@ TangentMesh GenerateTangents(
 	}
 	return mesh;
 }
-} // namespace Jettison::Math
+} // namespace Jettison::Geometry

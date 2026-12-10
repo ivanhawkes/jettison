@@ -1,6 +1,6 @@
 // A tangent-space normal map read at a surface, MikkTSpace's way (docs/rendering.md, "Normal maps"):
 // the bitangent is made per pixel, from the interpolated normal and tangent as they come, neither
-// normalised, which is the convention the cook's tangents (Math::GenerateTangents) were made under.
+// normalised, which is the convention the cook's tangents (Geometry::GenerateTangents) were made under.
 // The sampled texel is the map's value, 0 to 1, and the scale glTF's normalTexture.scale.
 
 #ifndef JETTISON_NORMAL_MAP_GLSL

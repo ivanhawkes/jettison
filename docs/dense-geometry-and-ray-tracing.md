@@ -201,7 +201,7 @@ names keep their own words where they are the API's: a CLAS is a cluster acceler
 
 | Part | Where | Depends on |
 | --- | --- | --- |
-| `geometry` | A new module in the Data tier, CPU only, built with presentation off: triangle meshes read from glTF, levels of detail, the meshlet hierarchy, the cooked formats' readers and writers | `math` (mikktspace through it); fastgltf, meshoptimizer |
+| `geometry` | A new module in the Data tier, CPU only, built with presentation off: triangle meshes read from glTF, levels of detail, the meshlet hierarchy, the cooked formats' readers and writers | `math`; fastgltf, meshoptimizer, mikktspace |
 | `jettison_cook` | `source/tools/cook`, beside the packer; CPU only | `geometry`, `serialise` (settings), the collision baker's library, `platform` (the watch, J38), libktx (`ktx`, its encoder), stb_image |
 | Drawing, culling, acceleration structures | `render` | `geometry` (readers only) |
 | Rig and clips | `animation`, reading the cooked GLB through `geometry`'s reader | `geometry` (the reader) |

@@ -1,7 +1,6 @@
 jettison_add_module(input
 	DEPENDS
 		core
-		math
 	HEADERS
 		include/jettison/input/Actions.h
 		include/jettison/input/InputCode.h

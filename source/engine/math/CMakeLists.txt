@@ -14,14 +14,12 @@ jettison_add_module(math
 		include/jettison/math/Integer.h
 		include/jettison/math/Vector.h
 		include/jettison/math/Random.h
-		include/jettison/math/Tangents.h
 	SOURCES
 		src/Colour.cpp
 		src/Easing.cpp
 		src/Integer.cpp
 		src/Random.cpp
 		src/Spline.cpp
-		src/Tangents.cpp
 	TESTS
 		tests/BoundsTests.cpp
 		tests/ColourTests.cpp
@@ -30,9 +28,6 @@ jettison_add_module(math
 		tests/VectorTests.cpp
 		tests/IntersectTests.cpp
 		tests/RandomTests.cpp
-		tests/TangentTests.cpp
 	PUBLIC_LIBRARIES
 		glm
-	PRIVATE_LIBRARIES
-		mikktspace
 )

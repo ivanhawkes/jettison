@@ -1,4 +1,4 @@
-#include <jettison/math/Tangents.h>
+#include <jettison/geometry/Tangents.h>
 
 #include <doctest/doctest.h>
 
@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-using namespace Jettison::Math;
+using namespace Jettison::Geometry;
 
 namespace
 {

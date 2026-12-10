@@ -11,6 +11,7 @@ jettison_add_module(geometry
 		include/jettison/geometry/GltfFile.h
 		include/jettison/geometry/MaterialValues.h
 		include/jettison/geometry/Meshlets.h
+		include/jettison/geometry/Tangents.h
 		include/jettison/geometry/TextureMap.h
 		include/jettison/geometry/Thickness.h
 	SOURCES
@@ -22,16 +23,19 @@ jettison_add_module(geometry
 		src/LevelError.h
 		src/MaterialValues.cpp
 		src/Meshlets.cpp
+		src/Tangents.cpp
 		src/TextureMap.cpp
 		src/Thickness.cpp
 	TESTS
 		tests/GeometryTests.cpp
+		tests/TangentTests.cpp
 	PUBLIC_LIBRARIES
 		fastgltf
 	PRIVATE_LIBRARIES
 		fastgltf::simdjson
 		meshoptimizer
 		meshoptimizer_clusterlod
+		mikktspace
 )
 
 # The suite cooks the test content's models (source/test/content).

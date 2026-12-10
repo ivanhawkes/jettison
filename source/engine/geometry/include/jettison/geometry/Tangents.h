@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace Jettison::Math
+namespace Jettison::Geometry
 {
 // An indexed triangle mesh's tangents, as MikkTSpace computes them, which is what glTF specifies
 // for a mesh that has a normal map and no tangents. A vertex whose triangles disagree - across a
@@ -31,4 +31,4 @@ struct TangentMesh
 TangentMesh GenerateTangents(
     std::span<const glm::vec3> positions, std::span<const glm::vec3> normals,
     std::span<const glm::vec2> texCoords, std::span<const std::uint32_t> indices);
-} // namespace Jettison::Math
+} // namespace Jettison::Geometry
