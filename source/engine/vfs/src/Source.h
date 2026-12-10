@@ -7,8 +7,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
 #include <vector>
 
+#include <jettison/core/Descriptor.h>
 #include <jettison/vfs/FileSystem.h>
 
 namespace Jettison::Vfs::Detail
@@ -49,6 +51,36 @@ class Source
 		return std::nullopt;
 	}
 };
+
+// A regular file open for reading: opened without blocking, so a path that has become a FIFO or a
+// device is refused at once rather than waited on, and its status taken from the descriptor, never
+// from the path, which may name another file by then.
+class File
+{
+  public:
+	// Nothing for a path that names no regular file; throws std::runtime_error naming the path for any
+	// other failure, as a directory on the way that may not be searched.
+	static std::optional<File> Open(const std::filesystem::path &path);
+
+	int Descriptor() const
+	{
+		return m_descriptor.Get();
+	}
+
+	// The status now, which a write in place since the file was opened changes. Throws
+	// std::runtime_error naming the path.
+	struct stat Status() const;
+
+  private:
+	File(Core::UniqueDescriptor descriptor, std::string name);
+
+	Core::UniqueDescriptor m_descriptor;
+	std::string m_name;
+};
+
+// A file's time from its status (st_mtim). The file clock holds a narrower span than a file
+// system's times, so one past either of its ends is held at that end.
+std::filesystem::file_time_type TimeOf(const timespec &time);
 
 std::shared_ptr<const Source> MakeDirectorySource(std::filesystem::path root);
 

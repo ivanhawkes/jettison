@@ -103,6 +103,25 @@ TEST_CASE("Vfs: a later mount shadows an earlier one path by path")
 }
 
 
+TEST_CASE("Vfs: a file under a directory that cannot be searched fails to read, not read from below")
+{
+	const Scratch scratch;
+	scratch.Put("base/defs/a.txt", "base");
+	scratch.Put("mod/defs/a.txt", "mod");
+	const FileSystem fileSystem = scratch.Mounted();
+	std::filesystem::permissions(scratch.Path("mod/defs"), std::filesystem::perms::owner_read);
+
+	// Root searches it anyway, and the case is not made.
+	std::error_code error;
+	if (!std::filesystem::exists(scratch.Path("mod/defs/a.txt"), error))
+	{
+		CHECK_THROWS_AS((void)fileSystem.Read("defs/a.txt"), std::runtime_error);
+		CHECK_THROWS_AS((void)fileSystem.ReadRangeInMount(1, "defs/a.txt", 0, 1), std::runtime_error);
+	}
+	std::filesystem::permissions(scratch.Path("mod/defs"), std::filesystem::perms::owner_all);
+}
+
+
 TEST_CASE("Vfs: one mount's files are listed and read alone, whatever the others hold")
 {
 	const Scratch scratch;

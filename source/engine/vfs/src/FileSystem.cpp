@@ -33,36 +33,15 @@ void Validate(std::string_view virtualPath)
 }
 
 
-// The file clock holds about 292 years either side of its epoch (2174 in libstdc++), a narrower span
-// than a file system's times: one past either end is held at that end, rather than refusing a file
-// that reads for its time alone. A loose file's identity does not rest on it: the inode's change
-// time is the kernel's own clock.
-std::filesystem::file_time_type TimeOf(const timespec &time)
-{
-	using std::chrono::seconds;
-	using Time = std::filesystem::file_time_type;
-
-	// In seconds until the epochs are shifted: as nanoseconds from 1970, a time past 2262 overflows.
-	const seconds since =
-	    std::chrono::file_clock::from_sys(std::chrono::sys_seconds{seconds{time.tv_sec}})
-	        .time_since_epoch();
-	if (since >= std::chrono::floor<seconds>(Time::max().time_since_epoch()))
-		return Time::max();
-	if (since <= std::chrono::ceil<seconds>(Time::min().time_since_epoch()))
-		return Time::min();
-	return Time{since + std::chrono::nanoseconds{time.tv_nsec}};
-}
-
-
 // A loose file's info, from stat or from fstat of the descriptor read.
 FileInfo InfoOf(const struct stat &status)
 {
 	FileInfo info;
-	info.time = TimeOf(status.st_mtim);
+	info.time = Detail::TimeOf(status.st_mtim);
 	info.size = static_cast<std::uintmax_t>(status.st_size);
 	info.device = static_cast<std::uint64_t>(status.st_dev);
 	info.inode = static_cast<std::uint64_t>(status.st_ino);
-	info.changed = TimeOf(status.st_ctim);
+	info.changed = Detail::TimeOf(status.st_ctim);
 	return info;
 }
 
@@ -85,11 +64,7 @@ class DirectorySource final : public Detail::Source
 
 	std::optional<std::vector<std::byte>> Read(std::string_view virtualPath) const override
 	{
-		const std::filesystem::path path = m_root / virtualPath;
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error))
-			return std::nullopt;
-		return Core::ReadFile(path);
+		return ReadRangeIf(nullptr, virtualPath, 0, std::nullopt);
 	}
 
 
@@ -133,36 +108,25 @@ class DirectorySource final : public Detail::Source
 	}
 
   private:
-	// Opened without blocking, so a path that has become a FIFO or a device is refused at once rather
-	// than waited on, and checked by fstat of the descriptor read, never by the path, which may name
-	// another file by then. A file found is checked after its bytes are read too, so one written in
-	// place as they were read fails as well.
+	// The size bytes from the offset, or to the end with no size. A file found is checked after its
+	// bytes are read too, so one written in place as they were read fails as well.
 	std::optional<std::vector<std::byte>> ReadRangeIf(
 	    const FileInfo *pFound, std::string_view virtualPath, std::uint64_t offset,
-	    std::uint64_t size) const
+	    std::optional<std::uint64_t> size) const
 	{
 		const std::filesystem::path path = m_root / virtualPath;
-		const Core::UniqueDescriptor file{::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
-		if (file.Get() < 0)
-		{
-			if (errno == ENOENT || errno == ENOTDIR)
-				return std::nullopt;
-			throw std::runtime_error{
-			    std::format("Vfs: {} could not be opened: {}", path.string(), Core::ErrnoText())};
-		}
-		struct stat status{};
-		const auto other = [&]
-		{
-			if (::fstat(file.Get(), &status) != 0)
-				throw std::runtime_error{
-				    std::format("Vfs: {} could not be read: {}", path.string(), Core::ErrnoText())};
-			return !S_ISREG(status.st_mode) || (pFound && InfoOf(status) != *pFound);
-		};
-		if (other())
+		const std::optional<Detail::File> file = Detail::File::Open(path);
+		if (!file)
 			return std::nullopt;
-		Detail::CheckRange(path.string(), offset, size, static_cast<std::uint64_t>(status.st_size));
-		std::vector<std::byte> bytes = Detail::ReadAt(file.Get(), offset, size, path.string());
-		if (pFound && other())
+		const struct stat status = file->Status();
+		if (pFound && InfoOf(status) != *pFound)
+			return std::nullopt;
+		const auto fileSize = static_cast<std::uint64_t>(status.st_size);
+		const std::uint64_t length = size.value_or(fileSize - std::min(offset, fileSize));
+		Detail::CheckRange(path.string(), offset, length, fileSize);
+		std::vector<std::byte> bytes =
+		    Detail::ReadAt(file->Descriptor(), offset, length, path.string());
+		if (pFound && InfoOf(file->Status()) != *pFound)
 			return std::nullopt;
 		return bytes;
 	}
@@ -243,6 +207,59 @@ class CountingSource final : public Detail::Source
 std::shared_ptr<const Detail::Source> Detail::MakeDirectorySource(std::filesystem::path root)
 {
 	return std::make_shared<DirectorySource>(std::move(root));
+}
+
+
+// The file clock holds about 292 years either side of its epoch (2174 in libstdc++): a time past
+// either end is held at that end, rather than refusing a file that reads for its time alone. A loose
+// file's identity does not rest on it: the inode's change time is the kernel's own clock.
+std::filesystem::file_time_type Detail::TimeOf(const timespec &time)
+{
+	using std::chrono::seconds;
+	using Time = std::filesystem::file_time_type;
+
+	// In seconds until the epochs are shifted: as nanoseconds from 1970, a time past 2262 overflows.
+	const seconds since =
+	    std::chrono::file_clock::from_sys(std::chrono::sys_seconds{seconds{time.tv_sec}})
+	        .time_since_epoch();
+	if (since >= std::chrono::floor<seconds>(Time::max().time_since_epoch()))
+		return Time::max();
+	if (since <= std::chrono::ceil<seconds>(Time::min().time_since_epoch()))
+		return Time::min();
+	return Time{since + std::chrono::nanoseconds{time.tv_nsec}};
+}
+
+
+std::optional<Detail::File> Detail::File::Open(const std::filesystem::path &path)
+{
+	Core::UniqueDescriptor descriptor{::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
+	if (descriptor.Get() < 0)
+	{
+		if (errno == ENOENT || errno == ENOTDIR)
+			return std::nullopt;
+		throw std::runtime_error{
+		    std::format("Vfs: {} could not be opened: {}", path.string(), Core::ErrnoText())};
+	}
+	File file{std::move(descriptor), path.string()};
+	if (!S_ISREG(file.Status().st_mode))
+		return std::nullopt;
+	return file;
+}
+
+
+Detail::File::File(Core::UniqueDescriptor descriptor, std::string name)
+    : m_descriptor{std::move(descriptor)}, m_name{std::move(name)}
+{
+}
+
+
+struct stat Detail::File::Status() const
+{
+	struct stat status{};
+	if (::fstat(m_descriptor.Get(), &status) != 0)
+		throw std::runtime_error{
+		    std::format("Vfs: {} could not be read: {}", m_name, Core::ErrnoText())};
+	return status;
 }
 
 

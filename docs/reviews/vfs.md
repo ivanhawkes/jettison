@@ -46,6 +46,8 @@ has a question of one.
 
 ### 2. [simplify] [medium] A file is opened and read three ways, and two of them disagree on a failure
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/vfs/src/FileSystem.cpp:69-90` (`Descriptor`), `:109-116`
   (`DirectorySource::Read`), `:163-193` (`ReadRangeIf`), `:284-302` (`ReadAt`);
   `source/engine/vfs/src/Pack.cpp:71-88` (`Digest`), `:199-227` (`PackSource`'s descriptor), `:213`,
