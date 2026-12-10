@@ -17,7 +17,7 @@
 // does, or it is refused (Render::ReadProgram).
 const uint kAlphaTestBaseColorTexture = 0u;
 const uint kAlphaTestBaseColor = 0u;
-const uint kAlphaTestCutoff = 19u;
+const uint kAlphaTestCutoff = 18u;
 
 // The C++ that holds a masked program to the layout above (Render::ReadProgram) reads it alone.
 #ifndef JETTISON_ALPHA_TEST_LAYOUT

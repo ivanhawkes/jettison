@@ -83,7 +83,7 @@ void WriteProbe(const std::filesystem::path &root)
 std::string MaskedLayout()
 {
 	std::string layout = "streams: true\nparameters:\n  - name: baseColor\n    default: [1, 1, 1, 1]\n";
-	for (int parameter = 1; parameter < 19; ++parameter)
+	for (int parameter = 1; parameter < 18; ++parameter)
 		layout += "  - name: unused" + std::to_string(parameter) + "\n    default: [0, 0, 0, 0]\n";
 	layout += "  - name: alphaTest\n    default: [0, 0, 0, 0]\n";
 	layout += "textures:\n  - name: baseColor\n    fallback: White\n  - name: normal\n    fallback: "

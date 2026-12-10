@@ -430,12 +430,12 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 
 	// Then the wrinkles, mesh.frag's kVariantWrinkles, at the slots and parameter it reads them by.
 	CHECK(program.variants[5].name == "wrinkles");
-	CHECK(program.textures.at(16).name == "wrinkle0");
-	CHECK(program.textures.at(19).name == "wrinkleMask0");
-	CHECK(program.textures.at(28).name == "wrinkleMask9");
-	CHECK(program.textures.at(29).name == "wrinkleColor0");
-	CHECK(program.textures.size() == 34);
-	CHECK(program.parameters.at(14).name == "wrinkleMapMasks");
+	CHECK(program.textures.at(14).name == "wrinkle0");
+	CHECK(program.textures.at(17).name == "wrinkleMask0");
+	CHECK(program.textures.at(26).name == "wrinkleMask9");
+	CHECK(program.textures.at(27).name == "wrinkleColor0");
+	CHECK(program.textures.size() == 32);
+	CHECK(program.parameters.at(13).name == "wrinkleMapMasks");
 
 	// The field's meaning changed (masks to maps, to mask bits to a map), so its old name is no longer
 	// the program's: a material still giving it is refused rather than read as the new encoding.
@@ -448,14 +448,14 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	// Then pre-integrated skin, a lobe again, by mesh.frag's kSkin parameter.
 	CHECK(program.variants[6].name == "skin");
 	CHECK(bit(6) == Glsl::kLobeSkin);
-	CHECK(program.parameters.at(15).name == "skin");
+	CHECK(program.parameters.at(14).name == "skin");
 	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeSkin) == ProgramBlend::Opaque);
 
 	// Then the eye, mesh.frag's kVariantEye, by its kIris and kLimbus parameters, and glTF's BLEND, its
 	// kVariantAlphaBlend, which alone makes a material transparent.
 	CHECK(program.variants[7].name == "eye");
-	CHECK(program.parameters.at(16).name == "iris");
-	CHECK(program.parameters.at(17).name == "limbus");
+	CHECK(program.parameters.at(15).name == "iris");
+	CHECK(program.parameters.at(16).name == "limbus");
 	CHECK(program.variants[8].name == "alphaBlend");
 	CHECK(Jettison::Render::BlendOf(program, bit(7)) == ProgramBlend::Opaque);
 	CHECK(Jettison::Render::BlendOf(program, bit(8) | Glsl::kLobeSkin) == ProgramBlend::Transparent);
@@ -474,7 +474,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	// makes a material masked, but under BLEND or transmission, whose alpha covers it already; and its
 	// doubleSided, kVariantDoubleSided, which draws the back faces, but a refractive material's.
 	CHECK(program.variants[9].name == "alphaTest");
-	CHECK(program.parameters.at(19).name == "alphaTest");
+	CHECK(program.parameters.at(18).name == "alphaTest");
 	CHECK(program.parameters.at(0).name == "baseColor");
 	CHECK(program.textures.at(0).name == "baseColor");
 	CHECK(Jettison::Render::BlendOf(program, bit(9)) == ProgramBlend::Masked);
@@ -502,10 +502,10 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	// double-sided as its cards are, it is still drawn with the opaque surfaces.
 	CHECK(program.variants[11].name == "hair");
 	CHECK(bit(11) == Glsl::kLobeHair);
-	CHECK(program.parameters.at(22).name == "hair");
-	CHECK(program.textures.at(32).name == "hairTangent");
-	CHECK(program.parameters.at(23).name == "skinLobes");
-	CHECK(program.textures.at(33).name == "skin");
+	CHECK(program.parameters.at(21).name == "hair");
+	CHECK(program.textures.at(30).name == "hairTangent");
+	CHECK(program.parameters.at(22).name == "skinLobes");
+	CHECK(program.textures.at(31).name == "skin");
 	CHECK(Jettison::Render::BlendOf(program, Glsl::kLobeHair) == ProgramBlend::Opaque);
 	CHECK(
 	    Jettison::Render::BlendOf(program, Glsl::kLobeHair | bit(9) | bit(10)) == ProgramBlend::Masked);

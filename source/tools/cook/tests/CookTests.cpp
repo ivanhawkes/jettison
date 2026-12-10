@@ -1360,7 +1360,7 @@ TEST_CASE(
 	CHECK(fixture.Model()->LibraryMaterial(0) == derived);
 	const CookedLibrary library{fixture.output / derived};
 	using Values = std::vector<float>;
-	CHECK(library.parameters.size() == 11);
+	CHECK(library.parameters.size() == 10);
 	CHECK(library.parameters.at("normalScale") == Values{0.5f, 0, 0, 0});
 	CHECK(library.parameters.at("emissiveStrength") == Values{3, 0, 0, 0});
 	CHECK(library.parameters.at("ior") == Values{1.25f, 0, 0, 0});
@@ -1371,22 +1371,22 @@ TEST_CASE(
 	CHECK(library.parameters.at("transmission") == Values{0.875f, 0, 0, 0});
 	CHECK(library.parameters.at("thickness") == Values{2, 0, 0, 0});
 	CHECK(library.parameters.at("volume") == Values{0.5f, 0.25f, 1, 4});
-	CHECK(library.parameters.at("diffuseTransmission") == Values{0.875f, 0.75f, 0.5f, 0.375f});
+
+	// Diffuse transmission is read and left out: no shader draws it.
+	CHECK_FALSE(library.parameters.contains("diffuseTransmission"));
 
 	// Its textures are the images the glTF names, as the KTX 2 files the cook makes of them loose.
-	CHECK(library.paths.size() == 13);
+	CHECK(library.paths.size() == 11);
 	const std::string textures = "models/textures/";
 	CHECK(library.paths.at("normal") == textures + "trim-normal.ktx2");
 	CHECK(library.paths.at("clearcoatNormal") == textures + "trim-normal.ktx2");
 	for (const char *slot :
 	     {"specular", "clearcoat", "clearcoatRoughness", "sheenRoughness", "anisotropy", "transmission",
-	      "thickness", "diffuseTransmission"})
+	      "thickness"})
 		CHECK(library.paths.at(slot) == textures + "trim-mask.ktx2");
 	CHECK(library.paths.at("specularColor") == textures + "trim-specular-color.ktx2");
 	CHECK(library.paths.at("sheenColor") == textures + "trim-sheen-color.ktx2");
-	CHECK(
-	    library.paths.at("diffuseTransmissionColor") ==
-	    textures + "trim-diffuse-transmission-color.ktx2");
+	CHECK_FALSE(library.paths.contains("diffuseTransmissionColor"));
 	for (const auto &[slot, path] : library.paths)
 	{
 		CAPTURE(slot);

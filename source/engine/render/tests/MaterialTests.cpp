@@ -130,7 +130,7 @@ TEST_CASE("Material: reading refuses what the format alone would let through")
 	        std::string{kProgram} + "variants:\n  - name: cut\n    parameters: [emissive]\n"
 	                                "    blend: Masked\n",
 	        "cut.program.yaml"),
-	    doctest::Contains("parameter 19 as 'alphaTest'"), FormatError);
+	    doctest::Contains("parameter 18 as 'alphaTest'"), FormatError);
 
 	std::string tooMany = "version: 1\ntextures:\n";
 	for (std::size_t slot = 0; slot <= kMaterialTextureSlots; ++slot)
@@ -430,7 +430,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 24);
+	REQUIRE(defaults.parameters.size() == 23);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)
@@ -472,8 +472,6 @@ parameters:
     value: [2, 0, 0, 0]
   - name: volume
     value: [0.5, 0.25, 1, 4]
-  - name: diffuseTransmission
-    value: [0.875, 0.75, 0.5, 0.375]
   - name: skin
     value: [0.004, 0.0008, 0.0004, 1]
 textures:
@@ -500,10 +498,6 @@ textures:
     path: textures/trim-mask.ktx2
   - slot: thickness
     path: textures/trim-mask.ktx2
-  - slot: diffuseTransmission
-    path: textures/trim-mask.ktx2
-  - slot: diffuseTransmissionColor
-    path: textures/trim-diffuse-transmission-color.ktx2
 )",
 	    "extensions.material.yaml");
 	const ResolvedMaterial resolved = ResolveMaterial(program, material, "extensions");
@@ -517,7 +511,6 @@ textures:
 	CHECK(resolved.parameters[index("transmission")] == glm::vec4{0.875f, 0, 0, 0});
 	CHECK(resolved.parameters[index("thickness")] == glm::vec4{2, 0, 0, 0});
 	CHECK(resolved.parameters[index("volume")] == glm::vec4{0.5f, 0.25f, 1, 4});
-	CHECK(resolved.parameters[index("diffuseTransmission")] == glm::vec4{0.875f, 0.75f, 0.5f, 0.375f});
 	CHECK(resolved.parameters[index("skin")] == glm::vec4{0.004f, 0.0008f, 0.0004f, 1});
 
 	// The extensions' slots, each at its place in the program, the wrinkles' after them.
@@ -529,7 +522,7 @@ textures:
 			CAPTURE(program.textures[slot].name);
 			++filled;
 		}
-	CHECK(filled == 13);
+	CHECK(filled == 11);
 	const auto texture = [&](std::string_view name)
 	{
 		for (std::size_t slot = 0; slot < program.textures.size(); ++slot)

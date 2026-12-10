@@ -21,7 +21,6 @@ constexpr std::string_view kAnisotropy = "anisotropy";
 constexpr std::string_view kTransmission = "transmission";
 constexpr std::string_view kThickness = "thickness";
 constexpr std::string_view kVolume = "volume";
-constexpr std::string_view kDiffuseTransmission = "diffuseTransmission";
 constexpr std::string_view kSkin = "skin";
 constexpr std::string_view kAlphaBlend = "alphaBlend";
 constexpr std::string_view kAlphaTest = "alphaTest";
@@ -129,13 +128,6 @@ std::vector<MaterialValue> MaterialValues(
 		     {},
 		     {}});
 	}
-	if (const auto &diffuse = material.diffuseTransmission)
-		values.push_back(
-		    {kDiffuseTransmission,
-		     {diffuse->diffuseTransmissionColorFactor[0], diffuse->diffuseTransmissionColorFactor[1],
-		      diffuse->diffuseTransmissionColorFactor[2], diffuse->diffuseTransmissionFactor},
-		     {},
-		     {}});
 	if (subsurface && subsurface->weight > 0.0f)
 		values.push_back(
 		    {kSkin,
@@ -192,11 +184,6 @@ std::vector<MaterialTextureUse> MaterialTextures(const fastgltf::Material &mater
 		add("transmission", transmission->transmissionTexture, kData);
 	if (const auto &volume = material.volume)
 		add("thickness", volume->thicknessTexture, kData);
-	if (const auto &diffuse = material.diffuseTransmission)
-	{
-		add("diffuseTransmission", diffuse->diffuseTransmissionTexture, kData);
-		add("diffuseTransmissionColor", diffuse->diffuseTransmissionColorTexture, kColour);
-	}
 	return uses;
 }
 } // namespace Jettison::Geometry

@@ -64,11 +64,6 @@ parameters:
   # rgb: KHR_materials_volume's attenuationColor, a: its attenuationDistance, infinite by default.
   - name: volume
     default: [1, 1, 1, .inf]
-  # rgb: KHR_materials_diffuse_transmission's diffuseTransmissionColorFactor, a: its
-  # diffuseTransmissionFactor.
-  - name: diffuseTransmission
-    default: [1, 1, 1, 0]
-    range: [0, 1]
   # The wrinkles (docs/characters.md, "Wrinkle maps"), the WRINKLES variant's: x to z, the masks
   # (wrinkleMask0 to wrinkleMask9) whose four regions fade in wrinkle map 0 to 2 (wrinkle0 to wrinkle2,
   # with wrinkleColor0 to wrinkleColor2), as bits, wrinkleMask0's 1 and wrinkleMask9's 512; w unused.
@@ -143,8 +138,7 @@ textures:
   - name: normal
     fallback: FlatNormal
   # The extensions' textures (KHR_materials_*), each as glTF packs it, multiplying the factor of the
-  # parameter of the same name; the fallback is no change. Diffuse transmission's are held in the block
-  # for a lobe that will read them.
+  # parameter of the same name; the fallback is no change.
   # KHR_materials_specular: alpha is specularFactor's, rgb specularColorFactor's.
   - name: specular
     fallback: White
@@ -171,11 +165,6 @@ textures:
     fallback: White
   # KHR_materials_volume: green is thicknessFactor's.
   - name: thickness
-    fallback: White
-  # KHR_materials_diffuse_transmission: alpha is diffuseTransmissionFactor's, rgb its colour's.
-  - name: diffuseTransmission
-    fallback: White
-  - name: diffuseTransmissionColor
     fallback: White
   # The wrinkle maps: tangent-space normal maps of the whole surface with the creases, in the normal
   # map's convention, read as two channels with z rebuilt and faded in as slopes over its by their

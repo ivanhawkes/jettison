@@ -34,13 +34,13 @@ const uint kAnisotropyTexture = 11u;
 const uint kTransmissionTexture = 12u;
 const uint kThicknessTexture = 13u;
 // The WRINKLES variant's maps, masks and colour maps, each the first of its run (wrinkles.glsl).
-const uint kWrinkleMapTexture = 16u;
-const uint kWrinkleMaskTexture = 19u;
-const uint kWrinkleColourTexture = 29u;
+const uint kWrinkleMapTexture = 14u;
+const uint kWrinkleMaskTexture = 17u;
+const uint kWrinkleColourTexture = 27u;
 // The hair variant's strand directions (mesh.program.yaml's hairTangent).
-const uint kHairTangentTexture = 32u;
+const uint kHairTangentTexture = 30u;
 // The skin variant's scattering map (mesh.program.yaml's skin).
-const uint kSkinTexture = 33u;
+const uint kSkinTexture = 31u;
 #endif
 
 // The parameters, in the descriptor's order.
@@ -68,21 +68,21 @@ const uint kVolume = 12u;
 // which the transmission variant, drawn refractive, reads what it lets through from.
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 // The masks each wrinkle map reads, as bits, by map: the wrinkleMapMasks parameter.
-const uint kWrinkleMapMasks = 14u;
+const uint kWrinkleMapMasks = 13u;
 // Pre-integrated skin's: rgb the scattering radius by colour in metres, a the share that scatters.
-const uint kSkin = 15u;
+const uint kSkin = 14u;
 // The eye's (eye.glsl): x the iris's radius in texture coordinates, y in metres, z the cornea's
 // height above it at its centre in metres; and its limbal ring's half-width in texture coordinates and
 // strength.
-const uint kIris = 16u;
-const uint kLimbus = 17u;
+const uint kIris = 15u;
+const uint kLimbus = 16u;
 // The tint on the light skin lets through (J105), after the variants' own parameters.
-const uint kSkinTint = 21u;
+const uint kSkinTint = 20u;
 // The hair's: x its surface reflection's strength, y its light through from behind's, z the share of
 // the light scattered among the strands.
-const uint kHair = 22u;
+const uint kHair = 21u;
 // The skin's two specular lobes: x and y their roughnesses over the surface's, z the second's share.
-const uint kSkinLobes = 23u;
+const uint kSkinLobes = 22u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);

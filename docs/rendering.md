@@ -570,8 +570,8 @@ each one's channels), at the specification's defaults, so a material that sets n
 A material file sets them by those names: `normalScale` and the `normal` slot (the core's
 `normalTexture` and its scale), `emissiveStrength` (`KHR_materials_emissive_strength`), `ior`,
 `specular` and the slots `specular` and `specularColor`, `clearcoat` and its three slots,
-`sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`),
-`diffuseTransmission`: fourteen parameters, and sixteen slots, each through the texture table like
+`sheen`, `anisotropy`, `transmission`, `thickness` and `volume` (`KHR_materials_volume`): thirteen
+parameters, and fourteen slots, each through the texture table like
 any other; and `skin` ([skin](#skin)). The cook reads a model's
 glTF material for them, and for its core's factors (`baseColor`, `metallicRoughness` and `emissive`,
 each where it is not the program's default), (`Geometry::MaterialValues`, `MaterialTextures`) and
@@ -603,8 +603,8 @@ gives `doubleSided` ([alpha-tested materials](#alpha-tested-materials)). It is s
 profile whatever the material, so it suits faces; general subsurface (wax, marble) is not drawn. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
 `emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
 and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and
-`volume` transmission (below); `diffuseTransmission` is held for a lobe that reads it. `mesh_triplanar` has none
-of them.
+`volume` transmission (below). `KHR_materials_diffuse_transmission` is read and given nothing, since
+no shader draws it. `mesh_triplanar` has none of them.
 
 <a id="the-principled-lobes"></a>**The principled lobes.** `brdf.glsl` layers the extensions'
 lobes over the metallic-roughness base as their specifications' informative mixing does

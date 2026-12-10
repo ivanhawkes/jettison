@@ -900,6 +900,7 @@ Jettison:
 - **Y10. Render's `diffuseTransmission` [medium]** (j7, confirmed). One parameter and two texture slots in
   every mesh material block, cooked and uploaded, read by no shader. GltfFile keeps accepting the extension
   and ignores it.
+  **Fixed 2026-12-10.** The cook takes the extension and gives nothing from it.
 - **Y11. Shaders [low]** (j7, confirmed). `ShadeSurface` and `Luminance()` have no caller; Luminance moves to
   the constants include.
   **Fixed 2026-12-10.** Luminance stays in colour.glsl, which post.glsl now includes for the Karis weight: a function in an include the render suite compiles as C++ has external linkage, so constants.glsl, which several of those include, holds constants only.
