@@ -9,6 +9,8 @@ is to resolve portal exits and passage carriers before a failed lookup can leave
 
 ### 1. [resilience] [high] A missing exit or carrier leaves the simulation part-way through a step
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/transit/src/Portal.cpp:85-122`, `Portals::Enter` and `Arrive`;
   `source/engine/transit/src/Passage.cpp:136-176`, `Passages::Begin`, `Origin` and `Skip`;
   `source/engine/sim/src/SimWorld.cpp:222-267`, `Step` and `FastForward`.
@@ -31,6 +33,8 @@ is to resolve portal exits and passage carriers before a failed lookup can leave
 - **Effort:** medium, across the locator interfaces, the in-flight load checks and both systems' tests.
 
 ### 2. [bug] [medium] A traveller can be in a passage and a portal at the same time
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/transit/src/Passage.cpp:136-149`, `Passages::Begin`;
   `source/engine/transit/src/Portal.cpp:85-99`, `Portals::Enter`.

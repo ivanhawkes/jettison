@@ -152,8 +152,9 @@ flowchart LR
 ```
 
 1. `Passages::Begin(world, entity, passage, seconds)` needs an entity with a body, a transform and
-   a frame, not already on a passage, and a way of at least one point; otherwise it throws
-   `std::invalid_argument`. It sets the departure step to the clock's count and the arrival step
+   a frame (not `Sim::kNoFrame`, so none in a portal), not already on a passage, a way of at least
+   one point, and a carrier, if it has one, that the game's `Locate` places; otherwise it throws
+   `std::invalid_argument` and changes nothing. It sets the departure step to the clock's count and the arrival step
    that many steps later, and takes the body out (`TakeOut`).
 2. `TakeOut` removes the body, velocity and local frame, and returns the body to keep in the
    passage. It also gives up a steered entity's `Ai::Destination` and lets go of its flight
@@ -200,15 +201,17 @@ sequenceDiagram
     P-->>G: PortalLeft {entity, frame, exit}
 ```
 
-1. `Portals::Enter(world, entity, entrance, to, exit, seconds)` throws for an entity in no frame,
-   which includes one already in a portal. It records an `InPortal` (the frame it left, the
+1. `Portals::Enter(world, entity, entrance, to, exit, seconds)` throws, changing nothing, for an
+   entity in no frame, which includes one already in a portal, one on a passage, and an exit the
+   game's `Locate` does not have. It records an `InPortal` (the frame it left, the
    entrance, the frame and exit it comes out of, the arrival step) and calls `Depart`, which puts
    the entity in no frame and gives up its destination.
 2. Nothing in a portal changes until the arrival step, so the system is quiet until then
    (`NextArrival`).
 3. In the arrival step it finds the entities arriving (`Arriving`), in entity order, and asks
-   `Locate` for every exit before moving any. An exit the game does not have throws, and the step
-   changes nothing.
+   `Locate` for every exit before moving any. It found each as its entity entered, or as a save
+   holding the trip loaded, and places it at any time for as long as a trip is bound for it, so
+   nothing fails here, after physics has run in the step.
 4. `ComeOut` places each arrival with a body `ahead` plus its own radius plus the clearance in
    front of the exit, then clear of what is there, at rest in the exit's local frame. One without a
    body goes exactly to the exit. Flight controls are set to steer against nothing, since their
@@ -250,7 +253,10 @@ The diagram shows a claimant's claim. Every function is a template on the slot a
 `Passages` and `Portals` are complete systems for games whose passages and portals need no
 saved fields of their own. A game that needs more keeps its own component and system, and calls the
 parts directly: `TakeOut`, `Underway`, `Occupants`, `ClearPlace` and `BringOut` for passages;
-`Depart`, `Arriving`, `NextArrival` and `ComeOut` for portals.
+`Depart`, `Arriving`, `NextArrival` and `ComeOut` for portals. Such a system runs after physics,
+and an exception there leaves the step part-way, so, as `Passages` and `Portals` do, it asks its
+game for a trip's exit or carrier as the trip begins and as a save holding it loads
+(`Sim::SimWorld::AddLoadCheck`), and refuses one the game does not have then.
 
 ## Using it
 
@@ -266,9 +272,9 @@ carriers by the physics frame model's bodies:
 // A lift's: 1.2 m/s² for two seconds at each end, at its speed between.
 constexpr Transit::MotionProfile kLift{1.2f, 4.0f, 0.0f};
 
-Transit::Passages::Attach(
+Transit::Passages &passages{Transit::Passages::Attach(
     world, physics, [this](std::uint64_t frame, std::string_view carrier, double time)
-    { return physics.FrameOrigin(frame, carrier, time); });
+    { return physics.FrameOrigin(frame, carrier, time); })};
 ```
 
 The fixture's helper fills in a passage; the carrier and the arrival's local frame are one name:
@@ -292,7 +298,7 @@ Then a car is sent up a 40 m shaft, taking exactly the profile's time:
 ```cpp
 const std::vector<glm::dvec3> shaft{{0.0, 0.0, 0.0}, {0.0, 40.0, 0.0}};
 const double seconds = Transit::Seconds(kLift, 40.0);
-Transit::Passages::Begin(fixture.world, car, Fixture::Way(shaft, kLift), seconds);
+fixture.passages.Begin(fixture.world, car, Fixture::Way(shaft, kLift), seconds);
 ```
 
 When it arrives, the car comes out beside a car parked at the top, at least both radii and 1 m
@@ -305,7 +311,7 @@ The same file sends a train along a ferry's deck. The way is in the ferry's coor
 
 ```cpp
 const std::vector<glm::dvec3> line{{0.0, 1.0, 0.0}, {100.0, 1.0, 0.0}, {100.0, 1.0, 80.0}};
-Transit::Passages::Begin(fixture->world, train, Fixture::Way(line, {}, "ferry"), 30.0);
+fixture->passages.Begin(fixture->world, train, Fixture::Way(line, {}, "ferry"), 30.0);
 ```
 
 The test runs one world by `FastForward` and one step by step. The saves match after every call,
@@ -318,7 +324,7 @@ From `source/engine/transit/tests/PortalTests.cpp`. The game's `Locate` places a
 building and a gangway on the moving ferry, and throws for any other:
 
 ```cpp
-Transit::Portals::Attach(
+Transit::Portals &portals{Transit::Portals::Attach(
     world, physics,
     [this](std::uint64_t frame, std::string_view exit, double time) -> Transit::Exit
     {
@@ -331,10 +337,10 @@ Transit::Portals::Attach(
                 "ferry",
                 kDoorDepth};
         throw std::invalid_argument{"no such exit"};
-    });
+    })};
 
 // Two seconds from the street, out on the gangway, in the harbour's frame.
-Transit::Portals::Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
+fixture.portals.Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
 ```
 
 `Transit::Facing(direction)` gives the orientation whose −z points along a unit direction.
@@ -365,7 +371,7 @@ const Transit::Crossings crossings = Transit::Crossed<Transit::Slot>(registry, p
 for (const auto [slot, car] : crossings.through)
 {
     Transit::GiveUp<Transit::Slot, Transit::Claim>(registry, car);
-    Transit::Portals::Enter(world, car, "booth", kTown, "beyond", kThrough);
+    pPortals->Enter(world, car, "booth", kTown, "beyond", kThrough);
 }
 Transit::Lapse<Transit::Slot, Transit::Claim>(registry, slots, world.Clock().Step() + 1);
 for (const entt::entity slot : slots)
@@ -396,8 +402,11 @@ portals whose clearance is a slot, with components derived from `Transit::Slot` 
 - A drift's acceleration is not priced by `Thrust`; a game whose ends move fast across a short way
   prices it itself.
 - `Locate` must be a pure function of its arguments, the same every run: it is a definition, not
-  state, and is not saved.
-- A passage with a carrier and no `Locate` throws when its step runs.
+  state, and is not saved. It throws `std::invalid_argument` for an exit or carrier it does not
+  have, and places one it has at any time for as long as a trip uses it.
+- `Passages::Begin` and `Portals::Enter` are called on the object `Attach` returns, which holds
+  the game's `Locate`; a load refuses a save whose trip names an exit or carrier the game does
+  not have, or a carrier with no `Locate`.
 - No card is open for transit.
 
 ## Decisions

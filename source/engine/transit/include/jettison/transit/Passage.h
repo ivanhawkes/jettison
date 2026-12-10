@@ -126,21 +126,27 @@ class Passages
 	static constexpr std::string_view kSystemName = "transit";
 
 	// Where a carrier is at a time, in the frame (Sim::InFrame). The game's, a definition and not
-	// state, the same every run; asked only of a passage with a carrier.
+	// state, the same every run; asked only of a passage with a carrier. It throws
+	// std::invalid_argument for a carrier it does not have, and places one it has at any time for as
+	// long as a passage is carried by it: it is asked as a passage begins and as a save is loaded, and
+	// then each step after physics has run, when nothing can be undone.
 	using Locate =
 	    std::function<glm::dvec3(std::uint64_t frame, std::string_view carrier, double time)>;
 
 	// Registers the component and the "transit" system, ordered after physics, given the physics
-	// world whose shapes say how far apart arrivals come out, and the game's carriers. Throws
-	// std::logic_error as SimWorld's registrations do, for one already made.
+	// world whose shapes say how far apart arrivals come out, and the game's carriers, and a check
+	// that refuses a save with a passage carried by what the game does not have
+	// (SimWorld::AddLoadCheck). Throws std::logic_error as SimWorld's registrations do, for one
+	// already made.
 	static Passages &Attach(
 	    Sim::SimWorld &world, const Physics::PhysicsWorld &physics, Locate locate = {});
 
-	// Sends an entity with a Physics::Body, a Sim::Transform and a Sim::InFrame on a passage taking
-	// that many seconds (Steps), from this step: its Body taken out (TakeOut), its departure and
-	// arrival steps set. Throws std::invalid_argument for an entity without them, one already on a
-	// passage, and a way with no point.
-	static void Begin(Sim::SimWorld &world, entt::entity entity, Passage passage, double seconds);
+	// Sends an entity with a Physics::Body, a Sim::Transform and a frame (Sim::InFrame, not
+	// Sim::kNoFrame, so none in a portal) on a passage taking that many seconds (Steps), from this
+	// step: its Body taken out (TakeOut), its departure and arrival steps set. Throws
+	// std::invalid_argument, having changed nothing, for an entity without them, one already on a
+	// passage, a way with no point, and a carrier the game's Locate does not have.
+	void Begin(Sim::SimWorld &world, entt::entity entity, Passage passage, double seconds) const;
 
   private:
 	Passages(const Physics::PhysicsWorld &physics, Locate locate)
@@ -149,6 +155,11 @@ class Passages
 	}
 
 	glm::dvec3 Origin(std::uint64_t frame, const Passage &passage, double time) const;
+
+	// Why the entity cannot be carried on the passage, by a carrier the game does not have or with no
+	// Locate; none when it can.
+	std::optional<std::string> Missing(
+	    entt::entity entity, std::uint64_t frame, const Passage &passage, double time) const;
 
 	void Place(Sim::SimWorld &world) const;
 

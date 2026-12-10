@@ -3,8 +3,10 @@
 #include "Fixture.h"
 
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/test/Checks.h>
 #include <jettison/time/FixedStep.h>
 #include <jettison/transit/Passage.h>
 #include <jettison/transit/Path.h>
@@ -39,24 +41,25 @@ struct Fixture
 	Sim::SimWorld world{kStep, 7};
 	Physics::PhysicsWorld &physics;
 
+	// The building's doors face along x, and the gangway, on the ferry, along z.
+	Transit::Portals &portals{Transit::Portals::Attach(
+	    world, physics,
+	    [this](std::uint64_t frame, std::string_view exit, double time) -> Transit::Exit
+	    {
+		    if (frame == kBuilding && exit == "roof")
+			    return {{kRoof, Transit::Facing({1.0, 0.0, 0.0})}, "", kDoorDepth};
+		    if (frame == kHarbour && exit == "gangway")
+			    return {
+			        {physics.FrameOrigin(frame, "ferry", time) + kGangway,
+			         Transit::Facing({0.0, 0.0, 1.0})},
+			        "ferry",
+			        kDoorDepth};
+		    throw std::invalid_argument{"no such exit"};
+	    })};
+
 
 	Fixture() : physics{TransitTests::Setup(world)}
 	{
-		// The building's doors face along x, and the gangway, on the ferry, along z.
-		Transit::Portals::Attach(
-		    world, physics,
-		    [this](std::uint64_t frame, std::string_view exit, double time) -> Transit::Exit
-		    {
-			    if (frame == kBuilding && exit == "roof")
-				    return {{kRoof, Transit::Facing({1.0, 0.0, 0.0})}, "", kDoorDepth};
-			    if (frame == kHarbour && exit == "gangway")
-				    return {
-				        {physics.FrameOrigin(frame, "ferry", time) + kGangway,
-				         Transit::Facing({0.0, 0.0, 1.0})},
-				        "ferry",
-				        kDoorDepth};
-			    throw std::invalid_argument{"no such exit"};
-		    });
 	}
 
 
@@ -81,7 +84,7 @@ TEST_CASE("Portal: a door from a building's street comes out on a moving ferry, 
 	const entt::entity car = fixture.Car({0.0, 0.0, 0.0}, Physics::BodyKind::Dynamic);
 	fixture.world.Step();
 
-	Transit::Portals::Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
+	fixture.portals.Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
 	const Transit::InPortal portal = registry.get<Transit::InPortal>(car);
 	CHECK(portal.from == kBuilding);
 	CHECK(portal.entrance == "street");
@@ -93,7 +96,7 @@ TEST_CASE("Portal: a door from a building's street comes out on a moving ferry, 
 
 	// In no frame, it is in no doorway to go through again.
 	CHECK_THROWS_AS(
-	    Transit::Portals::Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0),
+	    fixture.portals.Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0),
 	    std::invalid_argument);
 
 	while (registry.all_of<Transit::InPortal>(car))
@@ -139,7 +142,7 @@ TEST_CASE("Portal: two through a lift's door at once come out apart on the roof,
 		parked = fixture->Car(kRoof + glm::dvec3{out, 0.0, 0.0}, Physics::BodyKind::Static);
 		fixture->world.Step();
 		for (const entt::entity car : {first, second})
-			Transit::Portals::Enter(fixture->world, car, "lobby", kBuilding, "roof", 3.0);
+			fixture->portals.Enter(fixture->world, car, "lobby", kBuilding, "roof", 3.0);
 	}
 	const std::uint64_t end = forwarded.world.Registry().get<Transit::InPortal>(first).arrivalStep + 30;
 	int calls = 0;
@@ -179,19 +182,64 @@ TEST_CASE("Portal: two through a lift's door at once come out apart on the roof,
 }
 
 
-TEST_CASE("Portal: portals need the game's exits, and one it does not have changes nothing")
+TEST_CASE(
+    "Portal: portals need the game's exits, and one bound for an exit it does not have is refused")
 {
 	Sim::SimWorld world{kStep, 7};
 	Physics::PhysicsWorld &physics = TransitTests::Setup(world);
 	CHECK_THROWS_AS(Transit::Portals::Attach(world, physics, {}), std::invalid_argument);
 
+	// Refused as it enters, before the step whose physics would already have run as it came out.
 	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
 	const entt::entity car = fixture.Car({0.0, 0.0, 0.0}, Physics::BodyKind::Dynamic);
 	fixture.world.Step();
-	Transit::Portals::Enter(fixture.world, car, "lobby", kBuilding, "cellar", 0.0);
-	CHECK_THROWS_AS(fixture.world.Step(), std::invalid_argument);
-	CHECK(fixture.world.Registry().all_of<Transit::InPortal>(car));
-	CHECK(fixture.world.Registry().get<Sim::InFrame>(car).frame == Sim::kNoFrame);
+	const std::string refused = Test::Refusal<std::invalid_argument>(
+	    [&] { fixture.portals.Enter(fixture.world, car, "lobby", kBuilding, "cellar", 0.0); });
+	CHECK(Test::Contains(refused, "cellar"));
+	CHECK(Test::Contains(refused, Sim::Describe(car)));
+	CHECK_FALSE(registry.all_of<Transit::InPortal>(car));
+	CHECK(registry.get<Sim::InFrame>(car).frame == kBuilding);
+
+	// And as a save on its way to an exit the game no longer has is loaded, the world as it was.
+	fixture.portals.Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
+	const std::vector<std::byte> underway = fixture.world.Save();
+	Transit::Portals::Attach(
+	    world, physics,
+	    [](std::uint64_t /*frame*/, std::string_view /*exit*/, double /*time*/) -> Transit::Exit
+	    { throw std::invalid_argument{"no such exit"}; });
+	const std::vector<std::byte> before = world.Save();
+	CHECK(
+	    Test::Contains(
+	        Test::Refusal<Serialise::FormatError>([&] { world.Load(underway); }), "gangway"));
+	CHECK(world.Save() == before);
+}
+
+
+TEST_CASE(
+    "Portal: a traveller on a passage takes no portal, and one in a portal sets out on no passage")
+{
+	Fixture fixture;
+	Transit::Passages &passages = Transit::Passages::Attach(fixture.world, fixture.physics);
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity lift = fixture.Car({0.0, 0.0, 0.0}, Physics::BodyKind::Dynamic);
+	const entt::entity door = fixture.Car({0.0, 0.0, 10.0}, Physics::BodyKind::Dynamic);
+	fixture.world.Step();
+	Transit::Passage shaft;
+	shaft.path = {{0.0, 0.0, 0.0}, {0.0, 40.0, 0.0}};
+
+	// The lift first, then the door, and the door first, then the lift, in one batch.
+	passages.Begin(fixture.world, lift, shaft, 10.0);
+	CHECK_THROWS_AS(
+	    fixture.portals.Enter(fixture.world, lift, "lobby", kBuilding, "roof", 2.0),
+	    std::invalid_argument);
+	CHECK_FALSE(registry.all_of<Transit::InPortal>(lift));
+	CHECK(registry.get<Sim::InFrame>(lift).frame == kBuilding);
+
+	fixture.portals.Enter(fixture.world, door, "lobby", kBuilding, "roof", 2.0);
+	CHECK_THROWS_AS(passages.Begin(fixture.world, door, shaft, 10.0), std::invalid_argument);
+	CHECK_FALSE(registry.all_of<Transit::Passage>(door));
+	CHECK(registry.all_of<Physics::Body>(door));
 }
 
 

@@ -49,6 +49,9 @@ struct Fixture
 	std::vector<std::string> happened;
 
 
+	Transit::Portals *pPortals{nullptr};
+
+
 	Fixture() : physics{Physics::PhysicsWorld::Attach(Setup(world))}
 	{
 		Physics::ShapeDefinition car;
@@ -57,7 +60,7 @@ struct Fixture
 		Physics::ShapeDefinition barrier;
 		barrier.halfExtents = {6.0f, 3.0f, 3.0f};
 		physics.DefineShape("barrier", barrier);
-		Transit::Portals::Attach(
+		pPortals = &Transit::Portals::Attach(
 		    world, physics,
 		    [](std::uint64_t /*frame*/, std::string_view /*exit*/, double /*time*/) -> Transit::Exit
 		    { return {{kBeyond, Transit::Facing({0.0, 0.0, -1.0})}, "", 0.0}; });
@@ -134,7 +137,7 @@ struct Fixture
 		for (const auto [slot, car] : crossings.through)
 		{
 			Transit::GiveUp<Transit::Slot, Transit::Claim>(registry, car);
-			Transit::Portals::Enter(world, car, "booth", kTown, "beyond", kThrough);
+			pPortals->Enter(world, car, "booth", kTown, "beyond", kThrough);
 			Log("through", car, slot);
 		}
 		for (const auto [slot, car] : crossings.passed)

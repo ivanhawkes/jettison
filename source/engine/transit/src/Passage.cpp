@@ -20,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace Jettison::Transit
@@ -123,15 +124,26 @@ Passages &Passages::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &ph
 	    {.next = NextArrival<Passage>,
 	     .skip = [passages](Sim::SimWorld &target, std::uint64_t /*passed*/, double /*lastBegan*/)
 	     { passages->Skip(target); }});
+	world.AddLoadCheck(
+	    [passages](const entt::registry &loaded, double simSeconds) -> std::optional<std::string>
+	    {
+		    for (const entt::entity entity : Sim::InEntityOrder<Passage>(loaded))
+			    if (std::optional<std::string> missing = passages->Missing(
+			            entity, loaded.get<const Sim::InFrame>(entity).frame,
+			            loaded.get<const Passage>(entity), simSeconds))
+				    return missing;
+		    return std::nullopt;
+	    });
 	return *passages;
 }
 
 
-void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage, double seconds)
+void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage, double seconds) const
 {
 	entt::registry &registry = world.Registry();
 	if (!registry.valid(entity) ||
 	    !registry.all_of<Physics::Body, Sim::Transform, Sim::InFrame>(entity) ||
+	    registry.get<const Sim::InFrame>(entity).frame == Sim::kNoFrame ||
 	    registry.all_of<Passage>(entity) || passage.path.empty())
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot set out: it needs a body, a place and a frame, no passage "
@@ -143,6 +155,9 @@ void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage,
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot set out on a passage of {} s, not a count of steps a run has",
 		    Sim::Describe(entity), seconds)};
+	if (std::optional<std::string> missing = Missing(
+	        entity, registry.get<const Sim::InFrame>(entity).frame, passage, world.Clock().Now()))
+		throw std::invalid_argument{*missing};
 	passage.departureStep = world.Clock().Step();
 	passage.arrivalStep = passage.departureStep + *steps;
 	passage.body = TakeOut(registry, entity);
@@ -152,12 +167,31 @@ void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage,
 
 glm::dvec3 Passages::Origin(std::uint64_t frame, const Passage &passage, double time) const
 {
+	// Begin and a load found the carrier (Missing), and Locate places it for as long as it carries.
+	return passage.carrier.empty() ? glm::dvec3{0.0} : m_locate(frame, passage.carrier, time);
+}
+
+
+std::optional<std::string> Passages::Missing(
+    entt::entity entity, std::uint64_t frame, const Passage &passage, double time) const
+{
 	if (passage.carrier.empty())
-		return glm::dvec3{0.0};
+		return std::nullopt;
 	if (!m_locate)
-		throw std::invalid_argument{std::format(
-		    "Transit: no carrier is placed, and a passage is carried by '{}'", passage.carrier)};
-	return m_locate(frame, passage.carrier, time);
+		return std::format(
+		    "Transit: {} is carried by '{}', and no carrier is placed", Sim::Describe(entity),
+		    passage.carrier);
+	try
+	{
+		m_locate(frame, passage.carrier, time);
+		return std::nullopt;
+	}
+	catch (const std::invalid_argument &problem)
+	{
+		return std::format(
+		    "Transit: {} is carried by '{}' in frame {}, which the game does not have: {}",
+		    Sim::Describe(entity), passage.carrier, frame, problem.what());
+	}
 }
 
 

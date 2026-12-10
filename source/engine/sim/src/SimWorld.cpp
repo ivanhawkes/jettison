@@ -191,6 +191,12 @@ WorldService &SimWorld::AddService(std::string name, std::unique_ptr<WorldServic
 }
 
 
+void SimWorld::AddLoadCheck(LoadCheck check)
+{
+	m_loadChecks.push_back(std::move(check));
+}
+
+
 std::vector<std::string> SimWorld::ComponentNames() const
 {
 	std::vector<std::string> names;
@@ -427,6 +433,9 @@ void SimWorld::Load(std::span<const std::byte> save)
 		if (!commits[index])
 			reader.Fail(std::format("the save has no state for service '{}'", m_services[index].name));
 	}
+	for (const LoadCheck &check : m_loadChecks)
+		if (const std::optional<std::string> refused = check(registry, m_clock.TimeAt(step)))
+			reader.Fail(*refused);
 	reader.End();
 
 	CommandQueue commands;

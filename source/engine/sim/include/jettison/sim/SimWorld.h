@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -363,6 +364,15 @@ class SimWorld
 	// The service registered under the name, or null for none: how a host finds what a game attached.
 	WorldService *FindService(std::string_view name);
 
+	// Why the world cannot take a save, for what its state names that the game's definitions rather
+	// than the save must hold, as a trip's exit (Transit::Portals); none when it can. Given the
+	// registry loaded, not yet the world's, and the time the save was taken at.
+	using LoadCheck =
+	    std::function<std::optional<std::string>(const entt::registry &loaded, double simSeconds)>;
+
+	// A check every Load makes, in the order they were added, before the world takes the save.
+	void AddLoadCheck(LoadCheck check);
+
 	entt::registry &Registry()
 	{
 		return m_registry;
@@ -443,7 +453,8 @@ class SimWorld
 	// "Formats change in place until player testing"); a component's chain may still have steps of a
 	// game's. Throws FormatError or FormatVersionError for a save that does not fit, among them one
 	// without the state of every service the world has, or with a component at a version its chain
-	// does not reach, and the world is then as it was before.
+	// does not reach, or one a load check refuses (AddLoadCheck), and the world is then as it was
+	// before.
 	void Load(std::span<const std::byte> save);
 
 	// A hash of the save: the same seed and command stream give the same hash in every build,
@@ -501,5 +512,6 @@ class SimWorld
 	// Saved in the order they were added. After the registry, so they go before it: a service's
 	// destructor may still look at the entities its state names.
 	std::vector<Service> m_services;
+	std::vector<LoadCheck> m_loadChecks;
 };
 } // namespace Jettison::Sim

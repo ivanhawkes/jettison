@@ -3,6 +3,7 @@
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/sim/Order.h>
 #include <jettison/time/FixedStep.h>
 #include <jettison/transit/Passage.h>
 #include <jettison/transit/Path.h>
@@ -12,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace Jettison::Transit
@@ -80,25 +82,42 @@ Portals &Portals::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &phys
 	     [portals, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	     { portals->Arrive(world); }},
 	    {.next = NextArrival<InPortal>});
+	world.AddLoadCheck(
+	    [portals](const entt::registry &loaded, double simSeconds) -> std::optional<std::string>
+	    {
+		    for (const entt::entity entity : Sim::InEntityOrder<InPortal>(loaded))
+		    {
+			    const InPortal &portal = loaded.get<const InPortal>(entity);
+			    if (std::optional<std::string> missing =
+			            portals->Missing(entity, portal.to, portal.exit, simSeconds))
+				    return missing;
+		    }
+		    return std::nullopt;
+	    });
 	return *portals;
 }
 
 
 void Portals::Enter(
     Sim::SimWorld &world, entt::entity entity, std::string entrance, std::uint64_t to, std::string exit,
-    double seconds)
+    double seconds) const
 {
 	entt::registry &registry = world.Registry();
 	const auto *inFrame = registry.valid(entity) ? registry.try_get<Sim::InFrame>(entity) : nullptr;
 	if (!inFrame || inFrame->frame == Sim::kNoFrame)
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot go through '{}': it is in no frame", Sim::Describe(entity), entrance)};
+	if (registry.all_of<Passage>(entity))
+		throw std::invalid_argument{std::format(
+		    "Transit: {} cannot go through '{}': it is on a passage", Sim::Describe(entity), entrance)};
 	const std::optional<std::uint64_t> steps =
 	    Time::StepsFor(seconds, world.FixedStep(), Time::StepRounding::Up, 1);
 	if (!steps)
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot go through '{}' for {} s, not a count of steps a run has",
 		    Sim::Describe(entity), entrance, seconds)};
+	if (std::optional<std::string> missing = Missing(entity, to, exit, world.Clock().Now()))
+		throw std::invalid_argument{*missing};
 	const InPortal portal{
 	    inFrame->frame, std::move(entrance), to, std::move(exit), world.Clock().Step() + *steps};
 	registry.emplace<InPortal>(entity, portal);
@@ -116,7 +135,6 @@ void Portals::Arrive(Sim::SimWorld &world) const
 		return;
 	const double endsAt = world.Clock().TimeAt(world.Clock().Step() + 1);
 
-	// Every exit is placed before any arrival is made, so one the game does not have changes nothing.
 	std::vector<std::uint64_t> frames;
 	std::vector<Exit> exits;
 	for (const entt::entity entity : arriving)
@@ -131,6 +149,23 @@ void Portals::Arrive(Sim::SimWorld &world) const
 		const InPortal portal = registry.get<const InPortal>(entity);
 		registry.remove<InPortal>(entity);
 		world.Events().Emit(PortalLeft{entity, portal.to, portal.exit});
+	}
+}
+
+
+std::optional<std::string> Portals::Missing(
+    entt::entity entity, std::uint64_t frame, std::string_view exit, double time) const
+{
+	try
+	{
+		m_locate(frame, exit, time);
+		return std::nullopt;
+	}
+	catch (const std::invalid_argument &problem)
+	{
+		return std::format(
+		    "Transit: {} is bound for exit '{}' in frame {}, which the game does not have: {}",
+		    Sim::Describe(entity), exit, frame, problem.what());
 	}
 }
 } // namespace Jettison::Transit

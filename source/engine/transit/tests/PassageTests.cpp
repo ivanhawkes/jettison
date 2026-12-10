@@ -3,8 +3,10 @@
 #include "Fixture.h"
 
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/test/Checks.h>
 #include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
 #include <jettison/transit/Profile.h>
@@ -40,12 +42,14 @@ struct Fixture
 	Physics::PhysicsWorld &physics;
 
 
+	// The game's carriers are its frame model's bodies.
+	Transit::Passages &passages{Transit::Passages::Attach(
+	    world, physics, [this](std::uint64_t frame, std::string_view carrier, double time)
+	    { return physics.FrameOrigin(frame, carrier, time); })};
+
+
 	Fixture() : physics{TransitTests::Setup(world)}
 	{
-		// The game's carriers are its frame model's bodies.
-		Transit::Passages::Attach(
-		    world, physics, [this](std::uint64_t frame, std::string_view carrier, double time)
-		    { return physics.FrameOrigin(frame, carrier, time); });
 	}
 
 
@@ -89,9 +93,9 @@ TEST_CASE("Passage: a lift's car rises on its profile out of physics and comes o
 
 	const std::vector<glm::dvec3> shaft{{0.0, 0.0, 0.0}, {0.0, 40.0, 0.0}};
 	const double seconds = Transit::Seconds(kLift, 40.0);
-	Transit::Passages::Begin(fixture.world, car, Fixture::Way(shaft, kLift), seconds);
+	fixture.passages.Begin(fixture.world, car, Fixture::Way(shaft, kLift), seconds);
 	CHECK_THROWS_AS(
-	    Transit::Passages::Begin(fixture.world, car, Fixture::Way(shaft), seconds),
+	    fixture.passages.Begin(fixture.world, car, Fixture::Way(shaft), seconds),
 	    std::invalid_argument);
 	CHECK_FALSE(registry.any_of<Physics::Body, Physics::Velocity, Physics::LocalFrame>(car));
 	const Transit::Passage passage = registry.get<Transit::Passage>(car);
@@ -144,7 +148,7 @@ TEST_CASE("Passage: a train on a moving ferry, fast-forwarded and loaded, arrive
 		train = fixture->Car(kHarbour, line.front(), Physics::BodyKind::Dynamic);
 		fixture->world.Registry().emplace<Physics::LocalFrame>(train, "ferry");
 		fixture->world.Step();
-		Transit::Passages::Begin(fixture->world, train, Fixture::Way(line, {}, "ferry"), 30.0);
+		fixture->passages.Begin(fixture->world, train, Fixture::Way(line, {}, "ferry"), 30.0);
 	}
 	const std::uint64_t arrival = forwarded.world.Registry().get<Transit::Passage>(train).arrivalStep;
 	const std::uint64_t end = arrival + 60;
@@ -184,6 +188,40 @@ TEST_CASE("Passage: a train on a moving ferry, fast-forwarded and loaded, arrive
 	while (loaded.world.Clock().Step() < end)
 		loaded.world.Step();
 	CHECK(loaded.world.StateHash() == stepped.world.StateHash());
+
+	// A world that places no carrier refuses the save, as it was, and does not find out a step later.
+	Sim::SimWorld uncarried{kStep, 7};
+	Transit::Passages::Attach(uncarried, TransitTests::Setup(uncarried));
+	const std::vector<std::byte> before = uncarried.Save();
+	CHECK(
+	    Test::Contains(
+	        Test::Refusal<Serialise::FormatError>([&] { uncarried.Load(midway); }), "ferry"));
+	CHECK(uncarried.Save() == before);
+}
+
+
+TEST_CASE("Passage: one carried by what the game does not place is refused as it sets out")
+{
+	const std::vector<glm::dvec3> line{{0.0, 1.0, 0.0}, {100.0, 1.0, 0.0}};
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity train = fixture.Car(kHarbour, line.front(), Physics::BodyKind::Dynamic);
+	fixture.world.Step();
+	const std::string refused = Test::Refusal<std::invalid_argument>(
+	    [&] { fixture.passages.Begin(fixture.world, train, Fixture::Way(line, {}, "raft"), 30.0); });
+	CHECK(Test::Contains(refused, "raft"));
+	CHECK(Test::Contains(refused, Sim::Describe(train)));
+	CHECK_FALSE(registry.all_of<Transit::Passage>(train));
+	CHECK(registry.all_of<Physics::Body>(train));
+
+	// With no carriers placed at all, before the clock is moved on by a skip.
+	Sim::SimWorld world{kStep, 7};
+	Transit::Passages &uncarried = Transit::Passages::Attach(world, TransitTests::Setup(world));
+	const entt::entity car =
+	    TransitTests::Car(world.Registry(), kHarbour, line.front(), Physics::BodyKind::Dynamic);
+	CHECK_THROWS_AS(
+	    uncarried.Begin(world, car, Fixture::Way(line, {}, "ferry"), 30.0), std::invalid_argument);
+	CHECK(world.Registry().all_of<Physics::Body>(car));
 }
 
 

@@ -171,7 +171,9 @@ fit leaves the world as it was. It refuses, naming the cause, a component, comma
 world does not register, one given twice, an entity listed twice, a component given to an entity
 twice or to one the save does not hold, a service missing from the save, and a storage at a
 version its chain does not reach. A service reads its state against the registry and the command
-queue it will have, and hands back what puts that state in place once they are committed.
+queue it will have, and hands back what puts that state in place once they are committed. Last, each
+load check (`SimWorld::AddLoadCheck`) may refuse what the loaded registry names that the game's
+definitions, not the save, must hold, such as a trip's exit ([transit](transit.md#a-portal)).
 
 ### Durable writes
 
