@@ -346,7 +346,7 @@ its line numbers, and a patch can say things a value cannot:
 
 | In a patch | Effect on the layer below |
 | --- | --- |
-| A mapping | Merged key by key, all the way down (a class's fields, a map's entries) |
+| A mapping | Merged key by key, all the way down (a class's fields, a map's entries), over an empty mapping where there is none below |
 | `~` (null) | Removes the key, so the field reads as its default |
 | A sequence tagged `!append` | Added to the end of the sequence below |
 | A sequence of mappings tagged `!merge=<field>` | Merged element by element, matched by that field; an unmatched element is appended |
@@ -356,7 +356,9 @@ its line numbers, and a patch can say things a value cannot:
 
 A `!remove` that names what is not in the sequence below is refused, naming the layer and the
 value (`'mining' is not in the sequence below it`), as a patch naming what is not there is a
-modder's mistake. A mod that wants a list as it likes replaces it whole.
+modder's mistake. A mod that wants a list as it likes replaces it whole. A patch changes only what it
+names: where the file below shares a value under an anchor and its aliases (`&food`, `*food`), a
+patch to one key leaves the others as they were.
 
 Every patch has its own `version`, and each layer is checked against its type's
 [format version](glossary.md#format-version) on its own before it is merged, so a

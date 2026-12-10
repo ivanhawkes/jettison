@@ -48,6 +48,21 @@ struct Market
 	std::map<std::string, std::uint32_t> prices;
 };
 
+// Lists and records a file may share under an anchor, and records a patch may be the first to give.
+struct Store
+{
+	std::vector<std::string> items;
+};
+struct Shared
+{
+	std::vector<std::string> farm;
+	std::vector<std::string> mill;
+	Fees dock;
+	Fees port;
+	std::optional<Fees> extra;
+	std::optional<Store> store;
+};
+
 // A format with a rename in its history: version 1 called the tonnes "mass".
 struct Cargo
 {
@@ -76,6 +91,14 @@ void RegisterTypes()
 		    .Field<&Market::tags>("tags", Attribute::Saved)
 		    .Field<&Market::note>("note", Attribute::Saved)
 		    .Field<&Market::prices>("prices", Attribute::Saved);
+		RegisterType<Store>("LayerTests.Store").Field<&Store::items>("items", Attribute::Saved);
+		RegisterType<Shared>("LayerTests.Shared")
+		    .Field<&Shared::farm>("farm", Attribute::Saved)
+		    .Field<&Shared::mill>("mill", Attribute::Saved)
+		    .Field<&Shared::dock>("dock", Attribute::Saved)
+		    .Field<&Shared::port>("port", Attribute::Saved)
+		    .Field<&Shared::extra>("extra", Attribute::Saved)
+		    .Field<&Shared::store>("store", Attribute::Saved);
 		RegisterType<Cargo>("LayerTests.Cargo")
 		    .Field<&Cargo::label>("label", Attribute::Saved)
 		    .Field<&Cargo::tonnes>("tonnes", Attribute::Saved);
@@ -113,6 +136,22 @@ Market Layered(std::initializer_list<std::string_view> patches)
 		layers.push_back({kNames[index++], patch});
 	}
 	return YamlArchive::ReadLayered<Market>(layers, {1});
+}
+
+
+constexpr std::string_view kShared = R"(version: 1
+farm: &food [rice, wheat, beans]
+mill: *food
+dock: &fees {docking: 5, trade: 6}
+port: *fees
+)";
+
+
+Shared SharedLayered(std::string_view patch)
+{
+	RegisterTypes();
+	const std::vector<YamlLayer> layers{{"base", kShared}, {"patch", patch}};
+	return YamlArchive::ReadLayered<Shared>(layers, {1});
 }
 
 
@@ -247,6 +286,44 @@ TEST_CASE("Layers: a !remove of what is not below is refused, naming its layer a
 	CHECK(
 	    Refusal("version: 1\ngoods: !remove=good [{good: beer}]\n").find("is a scalar") !=
 	    std::string::npos);
+}
+
+
+TEST_CASE("Layers: a patch changes only the key it names where the layer below shares an anchor")
+{
+	using Names = std::vector<std::string>;
+	const Shared removed = SharedLayered("version: 1\nfarm: !remove [rice]\n");
+	CHECK(removed.farm == Names{"wheat", "beans"});
+	CHECK(removed.mill == Names{"rice", "wheat", "beans"});
+
+	const Shared appended = SharedLayered("version: 1\nmill: !append [oats]\n");
+	CHECK(appended.farm == Names{"rice", "wheat", "beans"});
+	CHECK(appended.mill == Names{"rice", "wheat", "beans", "oats"});
+
+	const Shared changed = SharedLayered("version: 1\ndock: {docking: 9}\n");
+	CHECK(changed.dock.docking == 9);
+	CHECK(changed.port.docking == 5);
+	CHECK(changed.port.trade == 6);
+}
+
+
+TEST_CASE("Layers: a record a patch is the first to give follows the rules a patch's edits do")
+{
+	// A null inside it leaves the field at its default, as it does over a record below.
+	const Shared added = SharedLayered("version: 1\nextra: {docking: ~, trade: 30}\n");
+	REQUIRE(added.extra.has_value());
+	CHECK(added.extra->docking == 10);
+	CHECK(added.extra->trade == 30);
+	const Shared edited = SharedLayered("version: 1\ndock: {docking: ~, trade: 30}\n");
+	CHECK(edited.dock.docking == 10);
+	CHECK(edited.dock.trade == 30);
+
+	// A removal inside it has nothing to remove from.
+	const std::string refusal = Jettison::Test::Refusal<FormatError>(
+	    [] { (void)SharedLayered("version: 1\nstore: {items: !remove [food]}\n"); });
+	CHECK(
+	    Jettison::Test::Contains(
+	        refusal, "store.items: a sequence tagged !remove is over nothing below it"));
 }
 
 

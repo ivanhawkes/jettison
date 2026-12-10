@@ -10,6 +10,8 @@ cannot silently change another field that shares its anchor.
 
 ### 4. [bug] [high] A YAML patch silently changes unmentioned fields that share an anchor
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/serialise/src/YamlArchive.cpp:351` (`Reader::Patch`), its replacement at
   `:377`, in-place append at `:395` and recursive merge at `:403`. Manifest registers the affected
   fields in `../manifest/source/game/content/src/Definitions.cpp:346` and loads tuning through the
@@ -30,6 +32,8 @@ cannot silently change another field that shares its anchor.
 - **Effort:** medium, in the merge and layer tests, with a Manifest tuning fixture to pin the effect.
 
 ### 5. [bug] [medium] A mapping introduced by a patch skips the rules for its nested keys
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/serialise/src/YamlArchive.cpp:400` (`Reader::Patch`). The layer rules
   are in `source/engine/serialise/include/jettison/serialise/Archive.h:127` and

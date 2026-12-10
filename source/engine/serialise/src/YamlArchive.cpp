@@ -18,6 +18,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -335,71 +336,87 @@ class Reader
 	}
 
 
-	// Merges a patch, a mapping at the document's version, into the mapping below it, as
-	// YamlArchive::ReadLayered describes. The patch's nodes are moved into the tree below rather
-	// than copied, so an error read from the merged tree names their own lines.
-	void Patch(YAML::Node below, const YAML::Node &patch, bool root)
+	// A patch, a mapping at the document's version, merged over the mapping below it as
+	// YamlArchive::ReadLayered describes, as a new mapping. Nothing below is changed: yaml-cpp gives an
+	// anchor and its aliases one node, so an edit made in place would reach every key that shares it.
+	// The patch's nodes and the untouched ones below are reused, not copied, so an error read from the
+	// merged tree names their own lines.
+	YAML::Node Patch(const YAML::Node &below, const YAML::Node &patch, bool root)
 	{
+		// yaml-cpp finds a node key by identity, never by its text, so each key goes in once, as the
+		// node it was read as, and a node is only ever constructed: assigning one aliases it.
+		YAML::Node merged{YAML::NodeType::Map};
+		for (const auto &entry : below)
+		{
+			const std::string &key = entry.first.Scalar();
+			const YAML::Node value = patch[key];
+			if (!value || (root && key == kVersionKey))
+				merged[entry.first] = entry.second;
+			else if (const std::optional<YAML::Node> patched = Patched(&entry.second, value, key))
+				merged[entry.first] = *patched;
+		}
 		for (const auto &entry : patch)
 		{
-			const std::string key = entry.first.Scalar();
-			if (root && key == kVersionKey)
+			const std::string &key = entry.first.Scalar();
+			if ((root && key == kVersionKey) || below[key])
 				continue;
-			const Path::Scope scope = m_path.Field(key);
-			const YAML::Node value = entry.second;
-
-			// Looked up through a const node: the mutable operator[] would add the key. A yaml-cpp
-			// node assigned to is made an alias of what it is given, so the nodes below are
-			// constructed, never assigned, and only a mapping's own slot is (below[key] = ...).
-			const YAML::Node &constBelow = below;
-			const YAML::Node existing = constBelow[key];
-			const std::string &tag = value.Tag();
-
-			if (tag == kRemoveTag || tag.starts_with(kRemoveByTag))
-			{
-				if (!value.IsSequence())
-					Fail(value, std::format("a value tagged {} is a sequence", tag));
-				if (!existing || !existing.IsSequence())
-					Fail(
-					    value,
-					    std::format(
-					        "a sequence tagged {} is over {} below it", tag, Describe(existing)));
-				below[key] = RemoveFrom(
-				    existing, value, tag == kRemoveTag ? "" : tag.substr(kRemoveByTag.size()));
-			}
-			else if (tag == kAppendTag || tag.starts_with(kMergeTag))
-			{
-				if (!value.IsSequence())
-					Fail(value, std::format("a value tagged {} is a sequence", tag));
-				if (existing && !existing.IsSequence())
-					Fail(
-					    value,
-					    std::format(
-					        "a sequence tagged {} is over {} below it", tag, Describe(existing)));
-				if (!existing)
-					below[entry.first] = YAML::Node{YAML::NodeType::Sequence};
-				YAML::Node sequence = constBelow[key];
-				if (tag == kAppendTag)
-				{
-					for (const YAML::Node &element : value)
-						sequence.push_back(element);
-				}
-				else
-					MergeBy(sequence, value, tag.substr(kMergeTag.size()));
-			}
-			else if (value.IsNull())
-				below.remove(key);
-			else if (value.IsMap() && existing && existing.IsMap())
-				Patch(existing, value, false);
-			else if (existing)
-				below[key] = value;
-
-			// A key new to the mapping is the patch's own node, so a field the type does not save
-			// is reported at its line. yaml-cpp finds a node key by identity, never by its text, so
-			// this is for keys known to be absent.
-			else
-				below[entry.first] = value;
+			if (const std::optional<YAML::Node> patched = Patched(nullptr, entry.second, key))
+				merged[entry.first] = *patched;
 		}
+		return merged;
+	}
+
+
+	// What a patch's value makes of the one below it under the same key, which may be absent (null):
+	// nullopt takes the key out. A mapping is merged over an empty one where there is none below, so a
+	// mod's first record follows the same rules as its edits.
+	std::optional<YAML::Node> Patched(
+	    const YAML::Node *pExisting, const YAML::Node &value, const std::string &key)
+	{
+		const Path::Scope scope = m_path.Field(key);
+		const std::string &tag = value.Tag();
+		const bool sequenceBelow = pExisting != nullptr && pExisting->IsSequence();
+		const auto refusal = [&]
+		{
+			return std::format(
+			    "a sequence tagged {} is over {} below it", tag,
+			    Describe(pExisting != nullptr ? *pExisting : YAML::Node{}));
+		};
+
+		if (tag == kRemoveTag || tag.starts_with(kRemoveByTag))
+		{
+			if (!value.IsSequence())
+				Fail(value, std::format("a value tagged {} is a sequence", tag));
+			if (!sequenceBelow)
+				Fail(value, refusal());
+			return RemoveFrom(
+			    *pExisting, value, tag == kRemoveTag ? "" : tag.substr(kRemoveByTag.size()));
+		}
+		if (tag == kAppendTag || tag.starts_with(kMergeTag))
+		{
+			if (!value.IsSequence())
+				Fail(value, std::format("a value tagged {} is a sequence", tag));
+			if (pExisting != nullptr && !sequenceBelow)
+				Fail(value, refusal());
+			const YAML::Node none{YAML::NodeType::Sequence};
+			const YAML::Node &sequence = sequenceBelow ? *pExisting : none;
+			if (tag != kAppendTag)
+				return MergeBy(sequence, value, tag.substr(kMergeTag.size()));
+			YAML::Node appended{YAML::NodeType::Sequence};
+			for (const YAML::Node &element : sequence)
+				appended.push_back(element);
+			for (const YAML::Node &element : value)
+				appended.push_back(element);
+			return appended;
+		}
+		if (value.IsNull())
+			return std::nullopt;
+		if (value.IsMap())
+			return Patch(
+			    pExisting != nullptr && pExisting->IsMap() ? *pExisting
+			                                               : YAML::Node{YAML::NodeType::Map},
+			    value, false);
+		return value;
 	}
 
 
@@ -448,13 +465,16 @@ class Reader
 	}
 
 
-	// A sequence tagged !merge=<field> into the sequence below it, element by element, matched by
-	// the field.
-	void MergeBy(YAML::Node below, const YAML::Node &patch, std::string_view field)
+	// A sequence tagged !merge=<field> merged into the sequence below it, element by element, matched
+	// by the field, as a new sequence: an element matched is patched, one not is added at the end.
+	YAML::Node MergeBy(const YAML::Node &below, const YAML::Node &patch, std::string_view field)
 	{
 		if (field.empty())
 			Fail(patch, "a sequence tagged !merge= names the field its elements are matched by");
 		const std::string name{field};
+
+		// Replaced by constructing anew, never by assignment, which would alias the node below.
+		std::vector<YAML::Node> elements(below.begin(), below.end());
 		for (std::size_t index = 0; index < patch.size(); ++index)
 		{
 			const Path::Scope scope = m_path.Element(index);
@@ -462,18 +482,29 @@ class Reader
 			const YAML::Node key = element.IsMap() ? element[name] : YAML::Node{};
 			if (!key || !key.IsScalar())
 				Fail(element, std::format("an element merged by its '{}' has no '{}'", name, name));
-			const auto match = std::find_if(
-			    below.begin(), below.end(),
+			const auto match = std::ranges::find_if(
+			    elements,
 			    [&name, &key](const YAML::Node &candidate)
 			    {
 				    return candidate.IsMap() && candidate[name] && candidate[name].IsScalar() &&
 				           candidate[name].Scalar() == key.Scalar();
 			    });
-			if (match != below.end())
-				Patch(*match, element, false);
-			else
-				below.push_back(element);
+			if (match == elements.end())
+			{
+				elements.push_back(element);
+				continue;
+			}
+			std::vector<YAML::Node> next;
+			next.reserve(elements.size());
+			for (auto at = elements.begin(); at != elements.end(); ++at)
+				next.push_back(at == match ? Patch(*at, element, false) : *at);
+			elements.swap(next);
 		}
+
+		YAML::Node merged{YAML::NodeType::Sequence};
+		for (const YAML::Node &element : elements)
+			merged.push_back(element);
+		return merged;
 	}
 
   private:
@@ -798,7 +829,9 @@ entt::meta_any ReadLayers(
 	// Each layer is brought to the current version on its own, then merged into those below it.
 	// Their errors name the layer; once merged, an error names every layer, and has the line of the
 	// one whose value it is.
-	YAML::Node merged;
+	// Each layer's result is a new node, so it is emplaced, not assigned: assigning a yaml-cpp node
+	// would make the one below an alias of it.
+	std::optional<YAML::Node> merged;
 	for (std::size_t index = 0; index < layers.size(); ++index)
 	{
 		const YamlLayer &layer = layers[index];
@@ -808,9 +841,9 @@ entt::meta_any ReadLayers(
 			Reader reader{root};
 			YAML::Node current = reader.Current(document, expected, migrations);
 			if (index == 0)
-				merged = current;
+				merged.emplace(current);
 			else
-				reader.Patch(merged, current, true);
+				merged.emplace(reader.Patch(*merged, current, true));
 		}
 		catch (const std::runtime_error &error)
 		{
@@ -822,7 +855,7 @@ entt::meta_any ReadLayers(
 	try
 	{
 		Reader reader{root};
-		reader.Root(value, merged, expected, nullptr);
+		reader.Root(value, *merged, expected, nullptr);
 	}
 	catch (const FormatError &error)
 	{

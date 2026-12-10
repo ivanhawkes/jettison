@@ -134,7 +134,9 @@ class YamlArchive
 	// and each after it a patch over what is below it. A patch is a mapping in the document's form,
 	// with a version of its own, migrated on its own as a whole document is, and merged into the
 	// layers below it:
-	//   - a mapping is merged key by key, all the way down;
+	//   - a mapping is merged key by key, all the way down, over an empty one where there is none
+	//   below,
+	//     so a record a patch adds follows these rules as an edit does;
 	//   - a null (~) removes the key below it, so the field reads as its default;
 	//   - a sequence tagged !append is added to the end of the one below it;
 	//   - a sequence of mappings tagged !merge=<field> is merged into the one below it element by
@@ -145,6 +147,8 @@ class YamlArchive
 	//     the sequence below does not hold is an error, as a patch naming what is not there is a
 	//     mistake;
 	//   - anything else, a scalar or an untagged sequence, replaces what is below it.
+	// A patch changes only the keys it names, even where the layer below shares a node among several
+	// under an anchor and its aliases.
 	// The merged document is then read as one. An error in a layer, or in merging it, throws
 	// FormatError naming the layer; an error in reading the merged document names every layer, and
 	// has the line of the one whose value it is.
@@ -200,9 +204,9 @@ class YamlArchive
 };
 
 // Little-endian, whatever the host: a header (magic, layout revision, version, the root type's
-// name), a table of the names the file uses, then the value. Every field is written with its
-// name's index in the table and its length in bytes, so a reader finds fields by name rather
-// than by position, and a field whose type changed size is reported rather than misread.
+// name), a table of the names the file uses, then the value. Every field is
+// written with its name's index in the table and its length in bytes, so a reader finds fields by name
+// rather than by position, and a field whose type changed size is reported rather than misread.
 // Enumerators are written by name too, so reordering an enumeration does not change a save.
 class BinaryArchive
 {
