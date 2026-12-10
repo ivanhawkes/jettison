@@ -81,7 +81,8 @@ class RegistrationError : public std::logic_error
 	}
 };
 
-// While one lives, registering a type throws RegistrationError naming it. The tables move as they grow,
+// While one lives, registering a type, or a field or an enumerator through a builder kept from before,
+// throws RegistrationError naming it. The tables move as they grow,
 // under any thread reading them, so a program that reads them on a second thread registers everything
 // at start-up and then holds one.
 class RegistrationClosed
@@ -139,7 +140,8 @@ template <typename T, auto Member> void *MemberAddress(void *object)
 // Throws RegistrationError unless name is free for a type and the type is not registered yet.
 void CheckTypeName(Name name, const entt::type_info &info);
 
-// Throws RegistrationError if type already has a field or an enumerator by that name.
+// Throws RegistrationError while the tables are closed, or if type already has a field or an
+// enumerator by that name.
 void CheckFieldName(const entt::meta_type &type, Name name);
 
 // Throws RegistrationError unless the enumeration has declared enumerators registered.
@@ -274,9 +276,11 @@ template <typename E> EnumBuilder<E> RegisterEnum(Name name)
 	return EnumBuilder<E>{name};
 }
 
-// Whether the type was registered (RegisterType, RegisterEnum): EnTT keeps an unnamed node for every
-// type it has seen, which this does not count. False for an empty meta_type.
-bool IsRegistered(const entt::meta_type &type);
+// The registered type a handle names (RegisterType, RegisterEnum), or an empty meta_type for one that
+// is not registered: EnTT keeps an unnamed node for every type it has seen, which this does not count.
+// A handle taken before its type was registered still points at that node, with no name; the one
+// this returns has the registered name.
+entt::meta_type RegisteredType(const entt::meta_type &type);
 
 // How a leaf's components are held.
 enum class LeafKind : std::uint8_t

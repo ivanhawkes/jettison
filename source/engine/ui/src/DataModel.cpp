@@ -82,13 +82,13 @@ Kind KindOf(const entt::meta_type &type, const std::string &path)
 		return Kind::Float;
 	if (type == entt::resolve<double>())
 		return Kind::Double;
-	if (type.is_enum() && Reflect::Resolve(type.name()))
+	if (type.is_enum() && Reflect::RegisteredType(type))
 		return Kind::Enum;
 	if (type.is_integral())
 		return type.is_signed() ? Kind::Signed : Kind::Unsigned;
 	if (type.is_sequence_container())
 		return Kind::Sequence;
-	if (type.is_class() && Reflect::Resolve(type.name()))
+	if (type.is_class() && Reflect::RegisteredType(type))
 		return Kind::Class;
 	throw std::logic_error(
 	    std::format(

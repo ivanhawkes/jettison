@@ -356,7 +356,7 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 		                  : std::format("jettison_{}", leaf->name);
 		return value;
 	}
-	if (type.is_enum() && Reflect::IsRegistered(type))
+	if (type.is_enum() && Reflect::RegisteredType(type))
 	{
 		const auto size = static_cast<std::uint32_t>(type.size_of());
 		value.kind = ValueKind::Enum;
@@ -379,7 +379,7 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 		value.element = std::move(pElement);
 		return value;
 	}
-	if (type.is_class() && Reflect::IsRegistered(type))
+	if (type.is_class() && Reflect::RegisteredType(type))
 	{
 		const TypeLayout &nested = Layout(type);
 		value.kind = ValueKind::Struct;
@@ -396,7 +396,7 @@ ValueLayout Bindings::ValueOf(const entt::meta_type &type, std::string_view path
 
 const TypeLayout &Bindings::Layout(const entt::meta_type &type)
 {
-	if (!type || !type.is_class() || !Reflect::IsRegistered(type))
+	if (!type || !type.is_class() || !Reflect::RegisteredType(type))
 		throw BindingError{std::format(
 		    "Script: '{}' is not a class registered with Reflect", type ? type.info().name() : "")};
 	const entt::id_type id = type.info().hash();

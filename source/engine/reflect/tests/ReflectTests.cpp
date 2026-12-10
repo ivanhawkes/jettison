@@ -43,6 +43,18 @@ struct Crate
 	int count{0};
 };
 
+struct Kept
+{
+	int first{0};
+	int second{0};
+};
+
+enum class KeptLamp
+{
+	On,
+	Off,
+};
+
 enum class Lamp
 {
 	On,
@@ -296,6 +308,35 @@ TEST_CASE("Reflect: a type registered while the tables are closed is refused by 
 }
 
 
+TEST_CASE(
+    "Reflect: a builder kept past start-up adds no field or enumerator while the tables are closed")
+{
+	using namespace Jettison::Reflect;
+	TypeBuilder<Kept> kept = RegisterType<Kept>("ReflectTests.Kept");
+	kept.Field<&Kept::first>("first");
+	EnumBuilder<KeptLamp> lamp = RegisterEnum<KeptLamp>("ReflectTests.KeptLamp");
+	lamp.Value<KeptLamp::On>("On");
+	const entt::meta_type type = Resolve("ReflectTests.Kept");
+	const entt::meta_data first = FindField(type, "first");
+	{
+		const RegistrationClosed closed;
+		CHECK_THROWS_WITH_AS(
+		    kept.Field<&Kept::second>("second"),
+		    doctest::Contains("field 'second' of 'ReflectTests.Kept' is registered after start-up"),
+		    RegistrationError);
+		CHECK_THROWS_WITH_AS(
+		    lamp.Value<KeptLamp::Off>("Off"),
+		    doctest::Contains(
+		        "enumerator 'Off' of 'ReflectTests.KeptLamp' is registered after start-up"),
+		    RegistrationError);
+	}
+	CHECK(Fields(type).size() == 1);
+	CHECK(FindField(type, "first") == first);
+	CHECK(EnumValue(Resolve("ReflectTests.KeptLamp"), "On"));
+	CHECK_FALSE(EnumValue(Resolve("ReflectTests.KeptLamp"), "Off"));
+}
+
+
 TEST_CASE("Reflect: an enumeration registered with fewer enumerators than it declares is refused")
 {
 	using namespace Jettison::Reflect;
@@ -311,11 +352,16 @@ TEST_CASE("Reflect: an enumeration registered with fewer enumerators than it dec
 TEST_CASE("Reflect: a registered type is told from one EnTT has only seen, and leaves are known")
 {
 	using namespace Jettison::Reflect;
-	CHECK_FALSE(IsRegistered(entt::resolve<Unregistered>()));
-	CHECK_FALSE(IsRegistered(entt::meta_type{}));
-	CHECK_FALSE(IsRegistered(entt::resolve<Crate>()));
+	CHECK_FALSE(RegisteredType(entt::resolve<Unregistered>()));
+	CHECK_FALSE(RegisteredType(entt::meta_type{}));
+	const entt::meta_type early = entt::resolve<Crate>();
+	CHECK_FALSE(RegisteredType(early));
 	RegisterType<Crate>("Crate");
-	CHECK(IsRegistered(entt::resolve<Crate>()));
+	CHECK(RegisteredType(entt::resolve<Crate>()));
+
+	// A handle taken before the registration still has no name; the registered type it names does.
+	CHECK(early.name().empty());
+	CHECK(RegisteredType(early).name() == "Crate");
 
 	const std::optional<Leaf> count = LeafOf(entt::resolve<std::int64_t>());
 	REQUIRE(count);

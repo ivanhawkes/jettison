@@ -138,6 +138,19 @@ const std::unordered_map<entt::id_type, Leaf> &Leaves()
 }
 
 
+// The tables move as they grow, under any thread reading them, so nothing is added to them while one
+// is closed: a builder kept past start-up is refused as a new one is.
+void CheckOpen(std::string_view what, std::string_view name, std::string_view owner = {})
+{
+	if (Closed() == 0)
+		return;
+	throw RegistrationError{std::format(
+	    "Reflect: {} '{}'{} is registered after start-up, while another thread may be reading the "
+	    "tables; register it before they are closed",
+	    what, name, owner.empty() ? std::string{} : std::format(" of '{}'", owner))};
+}
+
+
 // Keyed on the type's hash; written at registration, before any reader, as the meta tables are.
 std::map<entt::id_type, const OptionalTraits *> &Optionals()
 {
@@ -150,11 +163,7 @@ namespace Detail
 {
 void CheckTypeName(Name name, const entt::type_info &info)
 {
-	if (Closed() != 0)
-		throw RegistrationError{std::format(
-		    "Reflect: type '{}' is registered after start-up, while another thread may be reading the "
-		    "tables; register it before they are closed",
-		    name.Text())};
+	CheckOpen("type", name.Text());
 
 	// The overload taking a type_info finds registered types only; resolve<T>() would also return
 	// the unnamed node EnTT keeps for every type it has seen.
@@ -179,6 +188,8 @@ void CheckTypeName(Name name, const entt::type_info &info)
 
 void CheckFieldName(const entt::meta_type &type, Name name)
 {
+	CheckOpen(type.is_enum() ? "enumerator" : "field", name.Text(), type.name());
+
 	// EnTT replaces a field registered twice under one ID without a word, so a second field of
 	// the same name, or of a colliding one, would silently take the first one's place.
 	if (const entt::meta_data existing = type.data(name.Id(), false))
@@ -233,10 +244,10 @@ const OptionalTraits *FindOptional(const entt::meta_type &type)
 }
 
 
-bool IsRegistered(const entt::meta_type &type)
+entt::meta_type RegisteredType(const entt::meta_type &type)
 {
 	// resolve(type_info) finds registered types only, unlike resolve<T>().
-	return type && static_cast<bool>(entt::resolve(type.info()));
+	return type ? entt::resolve(type.info()) : entt::meta_type{};
 }
 
 

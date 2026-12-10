@@ -44,7 +44,7 @@ Shape ShapeOf(const entt::meta_type &type, const Path &path)
 	}
 	if (type.is_enum())
 	{
-		if (!Reflect::IsRegistered(type))
+		if (!Reflect::RegisteredType(type))
 			throw UnsupportedTypeError{std::format(
 			    "Serialise: {}: enumeration '{}' is not registered with Reflect", path.Text(),
 			    type.info().name())};
@@ -54,7 +54,7 @@ Shape ShapeOf(const entt::meta_type &type, const Path &path)
 		return {Kind::Sequence};
 	if (type.is_associative_container())
 		return {Kind::Map};
-	if (type.is_class() && Reflect::IsRegistered(type))
+	if (type.is_class() && Reflect::RegisteredType(type))
 		return {Kind::Class};
 	throw UnsupportedTypeError{std::format(
 	    "Serialise: {}: type '{}' is neither registered with Reflect nor one an archive writes",
@@ -156,7 +156,7 @@ void CheckChain(std::string_view format, std::string_view root, std::string_view
 
 std::string_view RootName(const entt::meta_type &type)
 {
-	if (!type || !type.is_class() || !Reflect::IsRegistered(type))
+	if (!type || !type.is_class() || !Reflect::RegisteredType(type))
 		throw UnsupportedTypeError{std::format(
 		    "Serialise: an archive's root is a class registered with Reflect, not '{}'",
 		    type ? type.info().name() : std::string_view{"nothing"})};

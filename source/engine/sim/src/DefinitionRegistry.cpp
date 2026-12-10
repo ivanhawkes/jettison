@@ -64,7 +64,7 @@ void DefinitionRegistry::LoadWith(
     const std::function<entt::meta_any(std::span<const Serialise::YamlLayer>)> &read,
     const Refused &refused)
 {
-	if (!Reflect::IsRegistered(type) || !type.is_class())
+	if (!Reflect::RegisteredType(type) || !type.is_class())
 		throw Serialise::UnsupportedTypeError{std::format(
 		    "Definitions: '{}' is not a class registered with Reflect",
 		    type ? type.info().name() : "(none)")};

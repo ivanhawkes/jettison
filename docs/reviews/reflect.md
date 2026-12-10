@@ -9,6 +9,8 @@ The most valuable remaining change is to enforce closure on fields and enumerato
 
 ### 4. [resilience] [medium] A retained builder can still change closed reflection tables
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/reflect/src/Reflect.cpp:35` (`CheckTypeName`) and
   `source/engine/reflect/include/jettison/reflect/Reflect.h:200` (`TypeBuilder::Field`) and
   `:236` (`EnumBuilder::Value`).
@@ -29,6 +31,8 @@ The most valuable remaining change is to enforce closure on fields and enumerato
 
 ### 2. [structure] [medium] Callers repeat the test for whether a type was registered
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/reflect/src/Reflect.cpp:43` (`CheckTypeName`),
   `source/engine/serialise/src/Shape.cpp:114` and `source/engine/script/src/Bindings.cpp:140`
   (the two `IsRegistered` helpers). Other spellings are in `source/engine/sim/src/SimWorld.cpp:75`,
@@ -47,6 +51,9 @@ The most valuable remaining change is to enforce closure on fields and enumerato
 - **Effort:** small, in Reflect and the listed serialise, script, sim and UI callers.
 
 ### 3. [structure] [medium] Two reflection attributes have no production readers
+
+**No longer holds 2026-12-10:** `Editable` went with the DRY and YAGNI audit (Y3) and `Moddable` as
+recorded below; `Saved`, `Console` and `Script` each have readers.
 
 - **Where:** `source/engine/reflect/include/jettison/reflect/Reflect.h:15` (`Attribute`),
   `docs/persistence.md:19` and `docs/glossary.md:568`.
