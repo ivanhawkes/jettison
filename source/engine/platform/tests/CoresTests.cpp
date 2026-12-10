@@ -22,8 +22,11 @@
 #include <sched.h>
 #include <sstream>
 #include <string_view>
-#include <unistd.h>
 #endif
+
+#include <jettison/test/Scratch.h>
+
+#include "Processors.h"
 
 using namespace Jettison::Platform;
 
@@ -35,10 +38,6 @@ namespace
 std::atomic<bool> g_failAfterEntry{false};
 std::atomic<bool> g_entryGiven{false};
 
-// While set, the n-th entry listed named index0 to index2 is renamed index<order[n]>, so a case
-// chooses the order a cache directory is read in, whatever order the file system keeps.
-std::atomic<const char *> g_indexOrder{nullptr};
-std::atomic<std::size_t> g_indexListed{0};
 } // namespace
 
 
@@ -55,11 +54,6 @@ extern "C" dirent *readdir(DIR *directory)
 	dirent *entry = real(directory);
 	if (g_failAfterEntry && entry != nullptr && entry->d_name[0] != '.')
 		g_entryGiven = true;
-	const char *order = g_indexOrder;
-	if (order != nullptr && entry != nullptr && std::string_view{entry->d_name}.size() == 6 &&
-	    std::string_view{entry->d_name}.starts_with("index") && entry->d_name[5] >= '0' &&
-	    entry->d_name[5] <= '2')
-		entry->d_name[5] = order[g_indexListed++];
 	return entry;
 }
 #endif
@@ -80,19 +74,17 @@ std::vector<Processor> Ryzen3900X()
 }
 
 
+// The suite's sysfs cpu directories, one a case, removed when the suite ends.
+const Jettison::Test::Scratch g_scratch{"cores-tests"};
+
+
 // A sysfs cpu directory of its own for a case, its files written as given (a path and its text).
 std::filesystem::path Sysfs(
     const std::string &name, const std::vector<std::pair<std::string, std::string>> &files)
 {
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-cores-tests-" + std::to_string(getpid())) / name;
-	std::filesystem::remove_all(root);
 	for (const auto &[path, text] : files)
-	{
-		std::filesystem::create_directories((root / path).parent_path());
-		std::ofstream{root / path} << text << '\n';
-	}
-	return root;
+		g_scratch.Put(std::filesystem::path{name} / path, text + '\n');
+	return g_scratch.Path(name);
 }
 } // namespace
 
@@ -158,6 +150,28 @@ TEST_CASE("Cores: sysfs gives a core by its siblings and a cache by its level an
 	                  {"cpu2/topology/thread_siblings_list", "2"}});
 	CHECK(OrderCores(ReadProcessors(bare, ids), 2u) == std::vector<unsigned>{2, 0, 1});
 
+	// A data and a unified cache at the last level, which Linux never describes: the lower group of the
+	// two, whichever the directory lists first.
+	const std::vector<Processor> tied = ReadProcessors(
+	    Sysfs(
+	        "tied", {{"cpu0/topology/thread_siblings_list", "0"},
+	                 {"cpu0/cache/index0/level", "3"},
+	                 {"cpu0/cache/index0/type", "Data"},
+	                 {"cpu0/cache/index0/shared_cpu_list", "0"},
+	                 {"cpu0/cache/index1/level", "3"},
+	                 {"cpu0/cache/index1/type", "Unified"},
+	                 {"cpu0/cache/index1/shared_cpu_list", "0-1"},
+	                 {"cpu1/topology/thread_siblings_list", "1"},
+	                 {"cpu1/cache/index0/level", "3"},
+	                 {"cpu1/cache/index0/type", "Data"},
+	                 {"cpu1/cache/index0/shared_cpu_list", "1"},
+	                 {"cpu1/cache/index1/level", "3"},
+	                 {"cpu1/cache/index1/type", "Unified"},
+	                 {"cpu1/cache/index1/shared_cpu_list", "0-1"}}),
+	    std::vector<unsigned>{0, 1});
+	REQUIRE(tied.size() == 2);
+	CHECK(tied[1].cache == 0u);
+
 	// A sibling list truncated, or one leaving out its own processor, refuses the whole: two cores
 	// would otherwise be taken for one.
 	for (const std::string siblings : {"0,", "0"})
@@ -177,11 +191,10 @@ TEST_CASE("Cores: sysfs gives a core by its siblings and a cache by its level an
 	                          {"cpu0/cache/index0/shared_cpu_list", "0"}}),
 	          std::vector<unsigned>{0})
 	          .empty());
-	std::filesystem::remove_all(shared.parent_path());
 }
 
 
-TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to its end pins nothing")
+TEST_CASE("Cores: sysfs that is malformed or cannot be read to its end pins nothing")
 {
 	const std::vector<unsigned> two{0, 1};
 	const auto refused = [](const std::filesystem::path &cpus, const std::vector<unsigned> &ids)
@@ -193,51 +206,6 @@ TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to
 	        "trailing-line", {{"cpu0/topology/thread_siblings_list", "0\nextra"},
 	                          {"cpu1/topology/thread_siblings_list", "1"}}),
 	    two));
-
-	// Siblings that disagree: 1 names 0 as its sibling, which 0 does not.
-	CHECK(refused(
-	    Sysfs(
-	        "one-way-siblings", {{"cpu0/topology/thread_siblings_list", "0"},
-	                             {"cpu1/topology/thread_siblings_list", "0-1"}}),
-	    two));
-
-	// Cache metadata on 2 but not on its sibling 3: core 2 would be given two caches. With it on both,
-	// core 2 shares 0's cache, and comes first around 2.
-	std::vector<std::pair<std::string, std::string>> partial{
-	    {"cpu0/topology/thread_siblings_list", "0"},
-	    {"cpu2/topology/thread_siblings_list", "2-3"},
-	    {"cpu3/topology/thread_siblings_list", "2-3"}};
-	for (const char *cpu : {"cpu0", "cpu2"})
-	{
-		partial.emplace_back(std::string{cpu} + "/cache/index2/level", "3");
-		partial.emplace_back(std::string{cpu} + "/cache/index2/type", "Unified");
-		partial.emplace_back(std::string{cpu} + "/cache/index2/shared_cpu_list", "0,2-3");
-	}
-	const std::vector<unsigned> three{0, 2, 3};
-	CHECK(refused(Sysfs("partial-cache", partial), three));
-	partial.emplace_back("cpu3/cache/index2/level", "3");
-	partial.emplace_back("cpu3/cache/index2/type", "Unified");
-	partial.emplace_back("cpu3/cache/index2/shared_cpu_list", "0,2-3");
-	CHECK(
-	    OrderCores(ReadProcessors(Sysfs("whole-cache", partial), three), 2u) ==
-	    std::vector<unsigned>{2, 0});
-
-	// Siblings that agree, and caches whose lists agree, but 2 and its sibling 3 name different caches.
-	CHECK(refused(
-	    Sysfs(
-	        "sibling-caches", {{"cpu0/topology/thread_siblings_list", "0"},
-	                           {"cpu0/cache/index3/level", "3"},
-	                           {"cpu0/cache/index3/type", "Unified"},
-	                           {"cpu0/cache/index3/shared_cpu_list", "0,2"},
-	                           {"cpu2/topology/thread_siblings_list", "2-3"},
-	                           {"cpu2/cache/index3/level", "3"},
-	                           {"cpu2/cache/index3/type", "Unified"},
-	                           {"cpu2/cache/index3/shared_cpu_list", "0,2"},
-	                           {"cpu3/topology/thread_siblings_list", "2-3"},
-	                           {"cpu3/cache/index3/level", "3"},
-	                           {"cpu3/cache/index3/type", "Unified"},
-	                           {"cpu3/cache/index3/shared_cpu_list", "3"}}),
-	    three));
 
 	// A cache of no known type.
 	CHECK(refused(
@@ -267,67 +235,6 @@ TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to
 		CHECK(refused(Sysfs(std::string{"lower-"} + lower, files), two));
 	}
 
-	// Two caches of one level and type that disagree, beside a higher one that does not: refused
-	// whichever the directory lists first.
-	std::vector<std::pair<std::string, std::string>> twoFirsts{
-	    {"cpu0/topology/thread_siblings_list", "0"},
-	    {"cpu1/topology/thread_siblings_list", "1"},
-	    {"cpu0/cache/index0/level", "1"},
-	    {"cpu0/cache/index0/type", "Unified"},
-	    {"cpu0/cache/index0/shared_cpu_list", "0"},
-	    {"cpu0/cache/index1/level", "1"},
-	    {"cpu0/cache/index1/type", "Unified"},
-	    {"cpu0/cache/index1/shared_cpu_list", "0-1"},
-	    {"cpu0/cache/index2/level", "2"},
-	    {"cpu0/cache/index2/type", "Unified"},
-	    {"cpu0/cache/index2/shared_cpu_list", "0-1"},
-	    {"cpu1/cache/index3/level", "2"},
-	    {"cpu1/cache/index3/type", "Unified"},
-	    {"cpu1/cache/index3/shared_cpu_list", "0-1"}};
-	const std::filesystem::path twoFirstsRoot = Sysfs("two-firsts", twoFirsts);
-#if defined(__linux__)
-	for (const char *order : {"012", "201"})
-	{
-		g_indexListed = 0;
-		g_indexOrder = order;
-		const bool orderRefused = refused(twoFirstsRoot, two);
-		g_indexOrder = nullptr;
-		CHECK(g_indexListed.load() >= 2u);
-		CHECK(orderRefused);
-	}
-#else
-	CHECK(refused(twoFirstsRoot, two));
-#endif
-
-	// One cache list named by two processors at different levels: 0's third level is 1's second.
-	CHECK(refused(
-	    Sysfs(
-	        "other-level", {{"cpu0/topology/thread_siblings_list", "0"},
-	                        {"cpu1/topology/thread_siblings_list", "1"},
-	                        {"cpu0/cache/index0/level", "3"},
-	                        {"cpu0/cache/index0/type", "Unified"},
-	                        {"cpu0/cache/index0/shared_cpu_list", "0-1"},
-	                        {"cpu1/cache/index0/level", "2"},
-	                        {"cpu1/cache/index0/type", "Unified"},
-	                        {"cpu1/cache/index0/shared_cpu_list", "0-1"}}),
-	    two));
-
-	// A last level that agrees above a first that does not: 1's first-level cache names 0, whose
-	// does not name 1.
-	std::vector<std::pair<std::string, std::string>> oneWay{
-	    {"cpu0/topology/thread_siblings_list", "0"}, {"cpu1/topology/thread_siblings_list", "1"}};
-	for (const std::string cpu : {"0", "1"})
-	{
-		const std::string cache = "cpu" + cpu + "/cache/";
-		oneWay.emplace_back(cache + "index0/level", "1");
-		oneWay.emplace_back(cache + "index0/type", "Unified");
-		oneWay.emplace_back(cache + "index0/shared_cpu_list", cpu == "0" ? "0" : "0-1");
-		oneWay.emplace_back(cache + "index1/level", "3");
-		oneWay.emplace_back(cache + "index1/type", "Unified");
-		oneWay.emplace_back(cache + "index1/shared_cpu_list", "0-1");
-	}
-	CHECK(refused(Sysfs("one-way-first", oneWay), two));
-
 	// The caches of a sysfs given as (level, type, list) by processor, each processor its own core
 	// unless siblings are given.
 	using Cache = std::tuple<std::string, std::string, std::string>;
@@ -350,32 +257,6 @@ TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to
 		}
 		return Sysfs(name, files);
 	};
-
-	// A private first-level data cache, a shared first-level unified one and a shared third level: the
-	// first level's two types differ, which is no matter below the last level, chosen as the third.
-	const std::filesystem::path lowerTypes = described(
-	    "lower-types", {"0", "1"},
-	    {{{"1", "Data", "0"}, {"1", "Unified", "0-1"}, {"3", "Unified", "0-1"}},
-	     {{"1", "Data", "1"}, {"1", "Unified", "0-1"}, {"3", "Unified", "0-1"}}});
-	const std::vector<Processor> lower = ReadProcessors(lowerTypes, two);
-	REQUIRE(lower.size() == 2);
-	CHECK(lower[0].cache == lower[1].cache);
-
-	// The same disagreement at the last level: refused.
-	CHECK(refused(
-	    described(
-	        "last-level-types", {"0", "1"},
-	        {{{"3", "Data", "0"}, {"3", "Unified", "0-1"}},
-	         {{"3", "Data", "1"}, {"3", "Unified", "0-1"}}}),
-	    two));
-
-	// Siblings, sharing their third level, whose first-level data caches are each their own.
-	CHECK(refused(
-	    described(
-	        "split-sibling-first", {"0-1", "0-1"},
-	        {{{"1", "Data", "0"}, {"3", "Unified", "0-1"}},
-	         {{"1", "Data", "1"}, {"3", "Unified", "0-1"}}}),
-	    two));
 
 	// A cache of level 0, alone or below a last level that is whole.
 	CHECK(refused(
@@ -404,7 +285,6 @@ TEST_CASE("Cores: sysfs that is partial, contradicts itself or cannot be read to
 	g_failAfterEntry = false;
 	CHECK(g_entryGiven);
 	CHECK(listed.empty());
-	std::filesystem::remove_all(failing.parent_path());
 #endif
 }
 
@@ -509,4 +389,31 @@ TEST_CASE("Cores: a thread names itself, and a long name keeps what Linux keeps"
 	CHECK(std::string_view{named.data()} == "pool 3");
 	CHECK(std::string_view{cut.data()} == "a name longer t");
 #endif
+}
+
+
+TEST_CASE("Cores: a processor read as it goes offline is placed as when the whole is read")
+{
+	// Linux takes a processor's cache directory away before its topology as the processor goes offline
+	// (cacheinfo's hotplug state is torn down before topology's, include/linux/cpuhotplug.h), so a
+	// reader in between finds 12's caches gone while its sibling's and its cache's still name it. The
+	// only way Linux's lists disagree, and the pin to 12 is refused anyway.
+	std::vector<std::pair<std::string, std::string>> files{
+	    {"cpu0/topology/thread_siblings_list", "0,12"},
+	    {"cpu1/topology/thread_siblings_list", "1"},
+	    {"cpu12/topology/thread_siblings_list", "0,12"}};
+	for (const char *cpu : {"cpu0", "cpu1"})
+	{
+		files.emplace_back(std::string{cpu} + "/cache/index3/level", "3");
+		files.emplace_back(std::string{cpu} + "/cache/index3/type", "Unified");
+		files.emplace_back(std::string{cpu} + "/cache/index3/shared_cpu_list", "0-1,12");
+	}
+	const std::vector<unsigned> ids{0, 1, 12};
+	const std::vector<unsigned> leaving = OrderCores(ReadProcessors(Sysfs("leaving", files), ids), 12u);
+	files.emplace_back("cpu12/cache/index3/level", "3");
+	files.emplace_back("cpu12/cache/index3/type", "Unified");
+	files.emplace_back("cpu12/cache/index3/shared_cpu_list", "0-1,12");
+	const std::vector<unsigned> whole = OrderCores(ReadProcessors(Sysfs("whole", files), ids), 12u);
+	CHECK(whole == std::vector<unsigned>{0, 1});
+	CHECK(leaving == whole);
 }

@@ -14,6 +14,7 @@ jettison_add_module(platform
 		src/Crash.cpp
 		src/DirectoryWatcher.cpp
 		src/Paths.cpp
+		src/Processors.h
 	TESTS
 		tests/CoresTests.cpp
 		tests/CpuTests.cpp

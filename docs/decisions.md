@@ -1128,6 +1128,26 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   chunks, and the engine's loops are over entities and draws in chunks of hundreds. The pool stops
   its workers and joins them; a loop of more chunks is a programming error, asserted.
   [Architecture](architecture.md#threading)
+- **Topology is read as the kernel writes it** (2026-12-10, the user's; platform review, finding 4).
+  This takes back the cross-checks given to Codex's second to fourth rounds of J75's review on
+  2026-12-03: every processor's sibling list and caches, at every level and type, compared with every
+  other's, and siblings' caches with each other, a disagreement pinning nothing. Linux writes none for
+  them to catch (its v6.18 sources, read 2026-12-10): it links each sibling mask from both ends
+  (`link_mask` in `arch/x86/kernel/smpboot.c`, `update_siblings_masks` in
+  `drivers/base/arch_topology.c`) and each cache's sharers likewise, matching level and type
+  (`cache_shared_cpu_map_setup` in `drivers/base/cacheinfo.c`, x86's `__cache_cpumap_setup`), and
+  unlinks both ends as a processor goes offline. An offline processor, SMT turned off among them, is
+  left out of every list and of the affinity mask; a cpuset or container narrows only the mask, the
+  lists still naming the whole machine, of which the reader takes a lowest alone; hybrid cores differ
+  in their caches, not in agreeing on them. A read can meet a disagreement only while a processor goes
+  offline, since the files are read one at a time and its cache directory goes before its topology
+  (`include/linux/cpuhotplug.h`), and the pin to that processor is then refused, which the pool
+  tolerates. On this machine (Ryzen 9 3900X, Linux 6.18.64, SMT on, 24 processors online) every check
+  held over the 24 sibling lists and 96 caches. Placement and the default worker count use a
+  processor's core and last-level cache alone, so each is read from the processor's own files, which
+  must be whole and name it, an unreadable one pinning nothing as before; of two caches at the last
+  level, which Linux never writes, the lower group is taken, so the directory's order changes nothing.
+  [Architecture](architecture.md#threading)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
   not spdlog's bundled fmt as well. Engine code logs through `Core::Log`, never spdlog directly, so

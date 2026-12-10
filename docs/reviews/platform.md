@@ -69,6 +69,11 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 4. [simplify] [medium] Topology discovery checks relationships the worker pool never uses
 
+**Fixed 2026-12-10.** Linux's lists agree by construction, and disagree only while a processor goes
+offline, whose pin is refused anyway; every cross-check held on this machine. They are gone, a
+processor's core and last-level cache read from its own files, and the four seams are in
+`src/Processors.h` ([decisions](../decisions.md), "Topology is read as the kernel writes it").
+
 - **Where:** `source/engine/platform/src/Cores.cpp:135-298` (`Agree`, `Caches`, `LastLevel` and
   `ReadProcessors`) and `source/engine/platform/tests/CoresTests.cpp:28-62` and `:182-405`.
 - **Now:** The pool needs a sibling group and a last-level cache group per allowed processor. The
