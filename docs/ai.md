@@ -177,18 +177,18 @@ then [quiet](glossary.md#quiet-step).
 
 **What it costs.** Each vehicle queries the spatial index and avoids what it finds every step, so the
 cost grows with how many each sees. Two streams flying opposite ways down a lane 2 km long and 200 m
-across, measured in Release on 2026-11-26 (the `ai` suite's `Steering benchmark`, which the gate
-skips):
+across, measured in Release on 2026-12-10 (the `ai` suite's `Steering benchmark`, which the gate
+skips; the median of three runs), since the obstacle search reaches as far as a ship takes to brake:
 
 | Ships | Step | Steering's share | A ship |
 | --- | --- | --- | --- |
-| 16 | 0.03 ms | 0.02 ms | 1.1 µs |
-| 64 | 0.27 ms | 0.23 ms | 3.6 µs |
-| 256 | 4.3 ms | 4.1 ms | 16 µs |
+| 16 | 0.06 ms | 0.04 ms | 2.4 µs |
+| 64 | 0.42 ms | 0.36 ms | 5.6 µs |
+| 256 | 6.0 ms | 5.8 ms | 23 µs |
 
 None touched. Meeting every braking limit together (`Brake`) cost a tenth more a ship, measured
 before and after it on 2026-12-10 (1.5, 4.9 and 21 µs a ship before; 1.7, 5.6 and 24 after). A
-lane of 256 in one place costs a quarter of a 60 Hz frame, where a platform's own
+lane of 256 in one place costs a third of a 60 Hz frame, where a platform's own
 traffic (sixteen vehicles) is nothing.
 
 ### Utility AI
