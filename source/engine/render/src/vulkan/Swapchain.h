@@ -32,7 +32,10 @@ class Swapchain
 
 	void Init();
 
-	void Recreate();
+	// Made again for the window's size, once its framebuffer has one (DeviceContext::
+	// WaitOnWindowResized); false, the swapchain left as it was, when the window was asked to close
+	// while it had none.
+	bool Recreate();
 
 	void Destroy();
 

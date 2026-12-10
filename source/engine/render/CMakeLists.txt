@@ -146,6 +146,7 @@ jettison_add_module(render
 		tests/ScreenshotTests.cpp
 		tests/ShadowTests.cpp
 		tests/TextureTests.cpp
+		tests/WindowWaitTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT

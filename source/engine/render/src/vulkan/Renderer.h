@@ -572,7 +572,9 @@ class Renderer : private GradeTables
 
 	void DestroyRenderFinishedSemaphores();
 
-	void RecreateSwapchain();
+	// False when the window was asked to close while minimized, the swapchain and targets left as
+	// they were for the frame loop to leave (Swapchain::Recreate).
+	bool RecreateSwapchain();
 
 	// Grows a buffer of a frame slot to hold the bytes asked for, after the slot's fence: an upload
 	// buffer, or one in the device's memory. It grows by doubling, to no more than most unless the

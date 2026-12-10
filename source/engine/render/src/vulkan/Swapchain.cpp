@@ -156,12 +156,13 @@ void Swapchain::CreateOffscreen()
 }
 
 
-void Swapchain::Recreate()
+bool Swapchain::Recreate()
 {
-	m_pDeviceContext->WaitOnWindowResized();
-
+	if (!m_pDeviceContext->WaitOnWindowResized())
+		return false;
 	Destroy();
 	Create();
+	return true;
 }
 
 

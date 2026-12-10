@@ -181,8 +181,11 @@ class DeviceContext
 	// vkCmdDrawMeshTasksEXT, which the meshlet path's draws record; only with that path enabled.
 	void DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y) const;
 
-	// Wait for the device to return sensible values for the window size after a resize event.
-	void WaitOnWindowResized() const;
+	// Waits, after a resize, while the window's framebuffer has no size (a minimized window) and the
+	// window is not asked to close, then for the device to be idle. True when the framebuffer has a
+	// size, false when the close came first: the swapchain is left as it was for the frame loop to
+	// leave.
+	[[nodiscard]] bool WaitOnWindowResized() const;
 
 	inline VkPhysicalDevice GetPhysicalDevice() const
 	{

@@ -191,6 +191,8 @@ commands instead, with no submission or wait of its own.
 
 ### 9. [bug] [medium] Swapchain recreation can wait past restore or close
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/DeviceContext.cpp:799` (`WaitOnWindowResized`),
   `source/engine/render/src/vulkan/Swapchain.cpp:160` (`Recreate`) and
   `source/engine/app/src/Application.cpp:1676` (`RunFrameLoop`).

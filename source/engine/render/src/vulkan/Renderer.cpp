@@ -1554,11 +1554,12 @@ void Renderer::DestroyRenderFinishedSemaphores()
 }
 
 
-void Renderer::RecreateSwapchain()
+bool Renderer::RecreateSwapchain()
 {
 	check_vk_result(m_pDeviceContext->WaitIdle());
 	const VkFormat format = m_pSwapchain->GetImageFormat();
-	m_pSwapchain->Recreate();
+	if (!m_pSwapchain->Recreate())
+		return false;
 
 	// The pipelines were built for the swapchain's format, and the surface is the same one, so
 	// the format is too; a surface that changed its mind would need them rebuilt.
@@ -1575,6 +1576,7 @@ void Renderer::RecreateSwapchain()
 	DestroyRenderFinishedSemaphores();
 	CreateRenderFinishedSemaphores();
 	m_pWindow->HasBeenResized(false);
+	return true;
 }
 
 
@@ -3183,7 +3185,8 @@ bool Renderer::Render(
 	     acquired == VK_ERROR_OUT_OF_DATE_KHR && recreates < (m_drawEveryFrame ? kMaxRecreates : 1);
 	     ++recreates)
 	{
-		RecreateSwapchain();
+		if (!RecreateSwapchain())
+			return recreated;
 		recreated = true;
 		acquired = acquire();
 	}
@@ -3359,7 +3362,7 @@ bool Renderer::Present()
 	++m_frameNumber;
 	if (outOfDate)
 	{
-		RecreateSwapchain();
+		(void)RecreateSwapchain();
 		return true;
 	}
 	return false;

@@ -692,20 +692,23 @@ void DeviceContext::CreateLogicalDevice()
 }
 
 
-void DeviceContext::WaitOnWindowResized() const
+bool DeviceContext::WaitOnWindowResized() const
 {
 	int width{0};
 	int height{0};
 
-	glfwGetFramebufferSize(m_pWindow->GetGLFWWindow(), &width, &height);
+	GLFWwindow *pWindow = m_pWindow->GetGLFWWindow();
+	glfwGetFramebufferSize(pWindow, &width, &height);
 
-	while (width == 0 || height == 0)
+	// The size is read after each wait, so the event that restores the window ends it.
+	while ((width == 0 || height == 0) && glfwWindowShouldClose(pWindow) == GLFW_FALSE)
 	{
-		glfwGetFramebufferSize(m_pWindow->GetGLFWWindow(), &width, &height);
 		glfwWaitEvents();
+		glfwGetFramebufferSize(pWindow, &width, &height);
 	}
 
 	vkDeviceWaitIdle(m_logicalDevice);
+	return width != 0 && height != 0;
 }
 
 
