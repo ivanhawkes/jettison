@@ -111,8 +111,8 @@ TEST_CASE("Ecs: before constraints put a system ahead of one that does not name 
 	// late closes physics -> late -> index -> steering -> flight -> physics.
 	CHECK_THROWS_WITH_AS(
 	    scheduler.Register(make("late", {"physics"}, {"index"})),
-	    "Scheduler: the order constraints among 'flight', 'physics', 'index', 'steering', 'late' "
-	    "form a cycle",
+	    "Scheduler: the order constraints form a cycle: 'flight' runs after 'steering', which runs "
+	    "after 'index', which runs after 'late', which runs after 'physics', which runs after 'flight'",
 	    std::logic_error);
 	CHECK_THROWS_WITH_AS(
 	    scheduler.Register(make("present", {}, {"flight"}, TickPhase::Presentation)),
@@ -168,7 +168,9 @@ TEST_CASE("Ecs: registration errors are found at registration, and the scheduler
 	// c closes a -> c -> b -> a.
 	CHECK_THROWS_WITH_AS(
 	    scheduler.Register(Recording(log, "c", TickPhase::Simulation, {"b"})),
-	    "Scheduler: the order constraints among 'a', 'b', 'c' form a cycle", std::logic_error);
+	    "Scheduler: the order constraints form a cycle: 'a' runs after 'c', which runs after 'b', "
+	    "which runs after 'a'",
+	    std::logic_error);
 	CHECK(scheduler.Order(TickPhase::Simulation).size() == 2);
 
 	CHECK_THROWS_WITH_AS(
@@ -190,6 +192,22 @@ TEST_CASE("Ecs: registration errors are found at registration, and the scheduler
 	scheduler.Register(Recording(log, "c"));
 	scheduler.Run(TickPhase::Simulation, registry, 0.0);
 	CHECK(log == std::vector<std::string>{"c", "a", "b"});
+}
+
+
+TEST_CASE("Ecs: a cycle is named alone, not with the systems it holds up")
+{
+	std::vector<std::string> log;
+	Scheduler scheduler;
+	scheduler.Register(Recording(log, "market", TickPhase::Simulation, {"audit"}));
+	scheduler.Register(Recording(log, "travel", TickPhase::Simulation, {"market"}));
+	scheduler.Register(Recording(log, "berths", TickPhase::Simulation, {"travel"}));
+	scheduler.Register(Recording(log, "seizure", TickPhase::Simulation, {"berths"}));
+	CHECK_THROWS_WITH_AS(
+	    scheduler.Register(Recording(log, "audit", TickPhase::Simulation, {"market"})),
+	    "Scheduler: the order constraints form a cycle: 'market' runs after 'audit', which runs after "
+	    "'market'",
+	    std::logic_error);
 }
 
 

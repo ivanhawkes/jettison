@@ -53,6 +53,36 @@ bool Precedes(const SystemDescription &first, const SystemDescription &second)
 {
 	return RunsAfter(second, first.name) || Names(first.before, second.name);
 }
+
+
+// The message for a phase none of whose unplaced members is ready. Each of them has an unplaced one
+// that precedes it, so walking back from any comes round to a system already passed: the systems
+// between its two visits are a cycle, named in order rather than with all they hold up.
+std::string Cycle(
+    const std::vector<SystemDescription> &systems, const std::vector<std::size_t> &members,
+    const std::vector<bool> &placed)
+{
+	const auto unplaced = [&](std::size_t index) { return !placed[index]; };
+	std::vector<std::size_t> walk{*std::ranges::find_if(members, unplaced)};
+	for (;;)
+	{
+		const std::size_t previous = *std::ranges::find_if(
+		    members, [&](std::size_t index)
+		    { return unplaced(index) && Precedes(systems[index], systems[walk.back()]); });
+		const auto seen = std::ranges::find(walk, previous);
+		if (seen == walk.end())
+		{
+			walk.push_back(previous);
+			continue;
+		}
+		std::string chain = std::format("'{}'", systems[*seen].name);
+		for (auto step = seen + 1; step != walk.end(); ++step)
+			chain += std::format(" runs after '{}', which", systems[*step].name);
+		return std::format(
+		    "Scheduler: the order constraints form a cycle: {} runs after '{}'", chain,
+		    systems[*seen].name);
+	}
+}
 } // namespace
 
 
@@ -133,16 +163,7 @@ std::vector<std::size_t> Scheduler::Sort(TickPhase phase) const
 			               { return placed[other] || !Precedes(m_systems[other], m_systems[index]); });
 		    });
 		if (ready == members.end())
-		{
-			std::string cycle;
-			for (const std::size_t index : members)
-			{
-				if (!placed[index])
-					cycle += std::format("{}'{}'", cycle.empty() ? "" : ", ", m_systems[index].name);
-			}
-			throw std::logic_error{
-			    std::format("Scheduler: the order constraints among {} form a cycle", cycle)};
-		}
+			throw std::logic_error{Cycle(m_systems, members, placed)};
 		placed[*ready] = true;
 		order.push_back(*ready);
 	}

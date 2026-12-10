@@ -109,6 +109,8 @@ was built here.
 
 ### 3. [resilience] [medium] The cycle error names every system the cycle holds up, not the cycle
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ecs/src/Scheduler.cpp:133-143`, in `Scheduler::Sort`.
 - **Now:** When no system is ready, the message lists every system not yet placed and says they "form a
   cycle". That is the cycle plus everything ordered after it. In the probe, `market` runs after `audit`,
