@@ -49,6 +49,8 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 3. [resilience] [medium] A crash directory that cannot be made stops the game at start-up
 
+**Fixed 2026-12-10.** The shell warns and plays on with no handler, the record's smaller choice; the strict installation stays for the callers that need it, as Manifest's server.
+
 - **Where:** `source/engine/platform/src/Crash.cpp:884-893` (`InstallCrashHandler`),
   `source/engine/app/src/Application.cpp:1234-1256` (`InitUser`) and
   `source/engine/platform/tests/CrashTests.cpp:316-320`.

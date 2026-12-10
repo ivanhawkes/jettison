@@ -1193,12 +1193,21 @@ void Application::InitUser()
 		noState = e.what();
 	}
 
-	// Before anything else of the engine starts, so a crash in its start-up is reported too.
-	Platform::InstallCrashHandler(
-	    {m_userPaths.state / "crashes",
-	     std::format("{}, engine {}", m_windowTitle, Core::EngineVersion()),
-	     {},
-	     true});
+	// Before anything else of the engine starts, so a crash in its start-up is reported too. A crash
+	// directory that cannot be made costs the reports, said once the log is open, not the run.
+	std::string noCrashReports;
+	try
+	{
+		Platform::InstallCrashHandler(
+		    {m_userPaths.state / "crashes",
+		     std::format("{}, engine {}", m_windowTitle, Core::EngineVersion()),
+		     {},
+		     true});
+	}
+	catch (const std::runtime_error &e)
+	{
+		noCrashReports = e.what();
+	}
 
 	// The reports a crash left since the last start, named once now that the log is open (below).
 	const std::vector<std::filesystem::path> crashed =
@@ -1216,6 +1225,8 @@ void Application::InitUser()
 	}
 	if (!noState.empty())
 		Core::Log(Core::Severity::Warning, kShell, "The state directory was not made: {}", noState);
+	if (!noCrashReports.empty())
+		Core::Log(Core::Severity::Warning, kShell, "No crash reports: {}", noCrashReports);
 	for (const std::filesystem::path &report : crashed)
 		Core::Log(
 		    Core::Severity::Warning, kShell, "A run before this one crashed; its report is {}",

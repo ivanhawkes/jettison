@@ -35,6 +35,7 @@
 #include <jettison/sim/Events.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/test/LogCapture.h>
 
 using namespace Jettison;
 
@@ -703,6 +704,30 @@ TEST_CASE("Game: the engine's assets are the engine's, and none of the test cont
 		++files;
 	}
 	CHECK(files > 0);
+}
+
+
+TEST_CASE("Game: a state directory that cannot be written costs the crash reports, not the start")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-state-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	std::filesystem::create_directories(user / "state");
+	std::filesystem::permissions(
+	    user / "state", std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+
+	// Root writes there anyway, and the case is not made.
+	if (::access((user / "state").c_str(), W_OK) != 0)
+	{
+		const Jettison::Test::LogCapture capture;
+		App::Application shell{WindowlessArguments(user), "Read-only state"};
+		CHECK_NOTHROW(App::ApplicationProbe::Start(shell));
+		CHECK(capture.Contains("No crash reports: "));
+		App::ApplicationProbe::Shutdown(shell);
+	}
+	std::filesystem::permissions(user / "state", std::filesystem::perms::owner_all);
+	std::filesystem::remove_all(user, error);
 }
 
 
