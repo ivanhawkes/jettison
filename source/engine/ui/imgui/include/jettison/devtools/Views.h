@@ -19,7 +19,6 @@ struct ConsoleViewState
 
 	// Set when the window opens, so typing goes straight to the input.
 	bool focusInput{true};
-	std::size_t linesSeen{0};
 };
 
 // The windows the dev tools menu opens.

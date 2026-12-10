@@ -170,11 +170,7 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 		        "lines", {0.0f, -inputHeight}, ImGuiChildFlags_Borders,
 		        ImGuiWindowFlags_HorizontalScrollbar))
 		{
-			const std::vector<ConsoleLine> lines = console.Lines();
-
-			// Follow new lines only for a reader already at the bottom.
-			const bool follow = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
-			for (const ConsoleLine &line : lines)
+			for (const ConsoleLine &line : console.Lines())
 			{
 				if (!line.category.empty())
 				{
@@ -187,9 +183,12 @@ void DrawConsole(Console &console, ConsoleViewState &state, const ThemeSettings 
 				ImGui::TextUnformatted(line.text.c_str());
 				ImGui::PopStyleColor();
 			}
-			if (follow && lines.size() != state.linesSeen)
+
+			// A reader at the bottom stays there as lines arrive, whatever their height; a scrollbar or
+			// the wheel moves the scroll before this reads it, so a reader who scrolled up is left
+			// there.
+			if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
 				ImGui::SetScrollHereY(1.0f);
-			state.linesSeen = lines.size();
 		}
 		ImGui::EndChild();
 	}

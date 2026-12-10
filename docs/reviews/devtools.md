@@ -48,6 +48,8 @@ a server and Manifest's terminal console can have it on the CPU engine.
 
 ### 2. [bug] [medium] A full console stops following its newest line once a line of several rows arrives
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ui/imgui/src/Views.cpp:199-216`, `DrawConsole`;
   `include/jettison/devtools/Views.h:24`, `ConsoleViewState::linesSeen`.
 - **Now:** The view scrolls to the bottom only when the reader is there and the count of lines has changed.

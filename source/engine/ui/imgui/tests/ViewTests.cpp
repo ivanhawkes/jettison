@@ -4,8 +4,10 @@
 #include <doctest/doctest.h>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/test/HeadlessImGui.h>
@@ -65,4 +67,43 @@ TEST_CASE("Views: a line typed into the console window and entered is executed")
 	Jettison::Test::HeadlessImGui::Release(ImGuiKey_UpArrow);
 	frame();
 	CHECK(std::string{state.input.data()} == "say hi");
+}
+
+
+TEST_CASE("Views: a full console keeps following its newest line when a line of several rows arrives")
+{
+	Jettison::Test::HeadlessImGui imgui;
+	Console console{50};
+	for (int line = 0; line < 50; ++line)
+		console.Print(std::to_string(line));
+	ConsoleViewState state;
+	ThemeSettings theme;
+	bool open = true;
+	const auto frames = [&]
+	{
+		for (int frame = 0; frame < 3; ++frame)
+			imgui.Frame([&] { DrawConsole(console, state, theme, &open); });
+	};
+	const auto lines = []() -> const ImGuiWindow *
+	{
+		for (const ImGuiWindow *window : ImGui::GetCurrentContext()->Windows)
+			if (std::string_view{window->Name}.find("/lines") != std::string_view::npos)
+				return window;
+		return nullptr;
+	};
+	frames();
+	REQUIRE(lines() != nullptr);
+	REQUIRE(lines()->ScrollMax.y > 0.0f);
+	CHECK(lines()->Scroll.y == lines()->ScrollMax.y);
+
+	// A full console's count of lines no longer changes, and a line of three rows makes it taller.
+	const float shorter = lines()->ScrollMax.y;
+	console.Print("one\ntwo\nthree");
+	frames();
+	CHECK(lines()->ScrollMax.y > shorter);
+	CHECK(lines()->Scroll.y == lines()->ScrollMax.y);
+	for (int line = 0; line < 10; ++line)
+		console.Print(std::to_string(line));
+	frames();
+	CHECK(lines()->Scroll.y == lines()->ScrollMax.y);
 }
