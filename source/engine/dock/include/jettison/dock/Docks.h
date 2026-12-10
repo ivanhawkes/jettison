@@ -128,8 +128,11 @@ enum class Stage : std::uint8_t
 };
 
 // A vehicle's business with a platform: its place in the queue, or its berth and how far it has got. A
-// vehicle flown by the docks (fly) is steered through each stage; one that is not is the game's or the
-// pilot's to fly, and is clamped once it is on its berth as one flown would be. The feature it asked
+// vehicle flown by the docks (fly) is steered through each stage by a destination by its berth; one
+// that is not is the game's or the pilot's to fly, and is clamped once it is on its berth as one flown
+// would be. A destination by anything else, which the game or a pilot gives it, takes it from the
+// docks, which neither act on nor clear it: leaving, it gives its berth up once clear of it
+// (Docks::Cleared). The feature it asked
 // for (RequestBerth::feature) is kept, so the queue gives it only a berth that offers it. Registered
 // with Reflect, every field Saved, by RegisterTypes; Docks::Attach registers it with its chain
 // (Migrations).
@@ -472,6 +475,10 @@ class Docks
 	void Lift(entt::registry &registry, entt::entity vehicle) const;
 
 	bool Lifted(const entt::registry &registry, entt::entity vehicle) const;
+
+	// Whether a vehicle leaving, flown by the game or its pilot rather than the docks, is clear of its
+	// berth: lifted, or kLiftHeight from where it rested any way.
+	bool Cleared(const entt::registry &registry, entt::entity vehicle) const;
 
 	// How high the vehicle's centre is over its berth, along the berth's normal, and how high it is
 	// lifted to.

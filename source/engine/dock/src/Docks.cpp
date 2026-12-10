@@ -99,6 +99,18 @@ bool Beside(const entt::registry &registry, entt::entity vehicle, entt::entity p
 }
 
 
+// The destination the docks fly the vehicle by: one by its berth. One the game or a pilot gives it
+// instead, by anything else, takes the vehicle from them, and they leave it alone.
+const Ai::Destination *DocksDestination(
+    const entt::registry &registry, entt::entity vehicle, const Docking &docking)
+{
+	const auto *destination = registry.try_get<Ai::Destination>(vehicle);
+	return destination && docking.berth != entt::null && destination->entity == docking.berth
+	           ? destination
+	           : nullptr;
+}
+
+
 // Whether the vehicle in the platform's queue is still waiting there for a berth: queued for it, and
 // beside it. The step gives up one that is not; until then, a command serving the queue passes it over.
 bool Waiting(const entt::registry &registry, entt::entity vehicle, entt::entity platform)
@@ -535,7 +547,8 @@ void Docks::Step(Sim::SimWorld &world)
 	for (const entt::entity vehicle : Sim::InEntityOrder<Docking>(registry))
 	{
 		Docking &docking = registry.get<Docking>(vehicle);
-		const auto *destination = registry.try_get<Ai::Destination>(vehicle);
+		const bool steered = registry.all_of<Ai::Destination>(vehicle);
+		const Ai::Destination *destination = DocksDestination(registry, vehicle, docking);
 		switch (docking.stage)
 		{
 			case Stage::Queued:
@@ -549,15 +562,19 @@ void Docks::Step(Sim::SimWorld &world)
 					Clamp(world, vehicle, time);
 					world.Events().Emit(Landed{vehicle, docking.platform, docking.berth, berth.number});
 				}
-				else if (docking.fly && docking.stage == Stage::Inbound)
+				else if (docking.fly && !steered)
 				{
-					if (!destination)
+					if (docking.stage == Stage::Inbound)
 						FlyInbound(world, vehicle);
+					else
+						FlyDown(world, vehicle);
+				}
 
-					// Into the corridor once past the course round the sphere; under a cover, once
-					// over the berth, then flown down onto it.
-					else if (
-					    destination->corridor && destination->next >= destination->waypoints.size())
+				// Into the corridor once past the course round the sphere; under a cover, once over
+				// the berth, then flown down onto it.
+				else if (docking.fly && destination && docking.stage == Stage::Inbound)
+				{
+					if (destination->corridor && destination->next >= destination->waypoints.size())
 						docking.stage = Stage::Descending;
 					else if (!destination->corridor && destination->arrived)
 					{
@@ -565,8 +582,6 @@ void Docks::Step(Sim::SimWorld &world)
 						FlyDown(world, vehicle);
 					}
 				}
-				else if (docking.fly && !destination)
-					FlyDown(world, vehicle);
 				break;
 			}
 			case Stage::Leaving:
@@ -578,9 +593,9 @@ void Docks::Step(Sim::SimWorld &world)
 					else
 						Lift(registry, vehicle);
 				}
-				else if (!destination)
+				else if (!steered)
 					FlyUp(world, vehicle);
-				else if (destination->arrived)
+				else if (destination ? destination->arrived : Cleared(registry, vehicle))
 					GiveUp(world, vehicle, true);
 				break;
 		}
@@ -738,8 +753,10 @@ void Docks::GiveUp(Sim::SimWorld &world, entt::entity vehicle, bool announce)
 		registry.remove<Physics::OnRails>(vehicle);
 		registry.emplace_or_replace<Physics::Velocity>(vehicle);
 	}
-	if (docking.fly || docking.stage == Stage::Leaving)
+	if (DocksDestination(registry, vehicle, docking))
 		Ai::StopSteering(registry, vehicle);
+	else if (docking.stage == Stage::Leaving && !docking.fly)
+		Ai::LetGo(registry, vehicle);
 	registry.remove<Docking>(vehicle);
 	if (announce)
 		world.Events().Emit(BerthReleased{vehicle, docking.platform});
@@ -989,6 +1006,16 @@ double Docks::HeightOver(const entt::registry &registry, entt::entity vehicle) c
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(registry.get<Docking>(vehicle).berth);
 	const Sim::Transform &vehicleAt = registry.get<Sim::Transform>(vehicle);
 	return Sim::ToLocal(berthAt, vehicleAt.position).y;
+}
+
+
+bool Docks::Cleared(const entt::registry &registry, entt::entity vehicle) const
+{
+	const Sim::Transform &berthAt = registry.get<Sim::Transform>(registry.get<Docking>(vehicle).berth);
+	const glm::dvec3 rest =
+	    Sim::ToWorld(berthAt, glm::dvec3{0.0, RestingHeight(*VehicleOf(registry, vehicle)), 0.0});
+	return Lifted(registry, vehicle) ||
+	       glm::distance(registry.get<Sim::Transform>(vehicle).position, rest) >= kLiftHeight;
 }
 
 

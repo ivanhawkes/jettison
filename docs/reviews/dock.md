@@ -31,6 +31,8 @@ change is to make command handlers share the step's checks for platforms and veh
 
 ### 2. [bug] [high] An unrelated steering destination can free a berth under a vehicle
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:538-588` (`Step`), `:722-748` (`GiveUp`), and
   `source/engine/ai/src/Steering.cpp:339-348` (the `SetDestination` handler).
 - **Now:** The dock treats any `Ai::Destination` on a departing vehicle as its own. If the game

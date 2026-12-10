@@ -592,3 +592,61 @@ TEST_CASE("Docks: a pad given up is not given to a ship in the queue that has le
 	CHECK_FALSE(registry.all_of<Dock::Docking>(gone));
 	CHECK(registry.get<Dock::Platform>(yard.platform).queue.empty());
 }
+
+
+TEST_CASE("Docks: a ship flown off its pad by another destination holds the pad until it is clear")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity skiff = yard.Waiting("skiff");
+	yard.docks.Park(yard.world, skiff, yard.BerthNumbered(yard.platform, 2));
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, skiff});
+	yard.Step();
+	REQUIRE(registry.get<Dock::Docking>(skiff).stage == Dock::Stage::Leaving);
+
+	// Its pilot's point a little over where it lay, by the deck, which it has reached at once: not the
+	// docks' way out, so the berth is not given up there.
+	const glm::dvec3 lay = registry.get<Sim::Transform>(skiff).position -
+	                       registry.get<Sim::Transform>(yard.platform).position;
+	Ai::Destination over;
+	over.entity = yard.platform;
+	over.byShape = true;
+	over.offset = lay + glm::dvec3{0.0, 2.0, 0.0};
+	yard.world.Commands().Push(Ai::SetDestination{{}, skiff, over});
+	yard.Run(3.0);
+	REQUIRE(registry.all_of<Dock::Docking>(skiff));
+	CHECK(registry.get<Dock::Docking>(skiff).stage == Dock::Stage::Leaving);
+	CHECK(yard.BerthOf(yard.BerthNumbered(yard.platform, 2)).state == Dock::BerthState::Holding);
+	CHECK(yard.Events<Dock::BerthReleased>().empty());
+
+	// Flown clear, it gives the berth up, and keeps its pilot's destination.
+	Ai::Destination away = over;
+	away.offset = lay + glm::dvec3{0.0, 100.0, 0.0};
+	yard.world.Commands().Push(Ai::SetDestination{{}, skiff, away});
+	for (int step = 0; step < 60 * 60 && registry.all_of<Dock::Docking>(skiff); ++step)
+		yard.Step();
+	CHECK_FALSE(registry.all_of<Dock::Docking>(skiff));
+	CHECK(yard.BerthOf(yard.BerthNumbered(yard.platform, 2)).state == Dock::BerthState::Free);
+	REQUIRE(registry.all_of<Ai::Destination>(skiff));
+	CHECK(registry.get<Ai::Destination>(skiff).offset == away.offset);
+}
+
+
+TEST_CASE("Docks: a ship that gives up its place in the queue keeps the destination it had")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	yard.docks.Park(yard.world, yard.Waiting("destroyer"), yard.BerthNumbered(yard.platform, 3));
+	const entt::entity waiting = yard.Waiting("destroyer");
+	registry.emplace<Ai::Steered>(waiting);
+	Ai::Destination holding;
+	holding.offset = registry.get<Sim::Transform>(waiting).position -
+	                 registry.get<Sim::Transform>(yard.platform).position;
+	yard.world.Commands().Push(Ai::SetDestination{{}, waiting, holding});
+	yard.world.Commands().Push(Dock::RequestBerth{{}, waiting, yard.platform, true});
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, waiting});
+	yard.Step();
+	CHECK_FALSE(registry.all_of<Dock::Docking>(waiting));
+	REQUIRE(registry.all_of<Ai::Destination>(waiting));
+	CHECK(registry.get<Ai::Destination>(waiting).offset == holding.offset);
+}

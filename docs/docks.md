@@ -284,6 +284,11 @@ berth stays held until the vehicle is clear, so no one else is given it meanwhil
   It gives the berth up `Dock::kLiftHeight` (40 m) above where it rested, clear of the clamps and of
   a vehicle on the next berth, and its controls are left neutral for the pilot: a few seconds,
   against the half a minute the climb out of a large platform's sphere takes.
+- **Taken over**: the docks fly a vehicle by a destination by its berth. One the game or a pilot
+  gives it by anything else (`Ai::SetDestination`) takes it from them: they neither act on its
+  arrival nor clear it, and the berth is given up once the vehicle is clear of it, as lifted or
+  `Dock::kLiftHeight` from where it rested any way. A vehicle that gives up its place in a queue
+  keeps the destination it had.
 
 ### What the step does
 
