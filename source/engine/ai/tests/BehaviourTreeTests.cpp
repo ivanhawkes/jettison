@@ -1,4 +1,5 @@
 #include <jettison/ai/BehaviourTree.h>
+#include <jettison/ai/Helm.h>
 #include <jettison/ai/Steering.h>
 #include <jettison/ai/Types.h>
 

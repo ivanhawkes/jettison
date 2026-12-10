@@ -215,49 +215,6 @@ struct BehaviourRefused
 	Sim::Reason reason;
 };
 
-// The commands that take and leave a vehicle's helm (Sim::Helm), which a player flies it by: taken
-// by one that commands it (Sim::MayCommand), a player or an AI, not no one in particular; refused,
-// with a HelmRefused, for a vehicle another is at the helm of. Each is at one helm at a time, so
-// taking one leaves the one the sender was at. Taking it stands the vehicle's behaviour down and
-// takes away the destination it was being flown to (Steering.h), its controls let go, so it holds
-// where it is until its pilot flies it; what the game's rules fly it by goes on (the docks'
-// approach and lift, a transit, a portal). A task it was running is halted (TaskHalt); what it
-// asked for and did not let go of (a berth, a portal's clearance) goes on or lapses as it would for a
-// vehicle that did not come. Leaving it lets the controls go, and the vehicle's tree starts again from
-// the top. Left by the one at it, or by no one in particular, the game's rules, from
-// whoever is. Registered with Reflect, every
-// field Saved, by RegisterTypes.
-struct TakeHelm
-{
-	Sim::Controller sender;
-	entt::entity vehicle{entt::null};
-};
-struct LeaveHelm
-{
-	Sim::Controller sender;
-	entt::entity vehicle{entt::null};
-};
-
-// Raised as a helm is taken and left, by whom, and as a TakeHelm or a LeaveHelm is refused, saying
-// why. Registered with Reflect, every field Saved, by
-// RegisterTypes.
-struct HelmTaken
-{
-	Sim::Controller controller;
-	entt::entity vehicle{entt::null};
-};
-struct HelmLeft
-{
-	Sim::Controller controller;
-	entt::entity vehicle{entt::null};
-};
-struct HelmRefused
-{
-	Sim::Controller sender;
-	entt::entity vehicle{entt::null};
-	Sim::Reason reason;
-};
-
 // Behaviour trees in a simulation world: the Behaviour component, and the system "behaviour"
 // (kSystemName), first in the step, before the spatial index's ("spatial"), so a tree acts on the
 // world as the step's commands do, where it is as the step begins, and what its tasks set (a
@@ -266,8 +223,7 @@ struct HelmRefused
 // tree stands down until it is left. A tree with an interval is due once in its interval's steps, at
 // a step set by the entity's index, so the entities following it are spread over the interval. An
 // entity whose tree is not defined is left alone, saying so once. Attach registers the Blackboard and
-// the AssignBehaviour command, and the helm is the module's too: Sim::Helm, shown in snapshots, and
-// the TakeHelm and LeaveHelm commands.
+// the AssignBehaviour command, and the helm (Helm.h) with its tree's stand-down.
 //
 // Tasks and trees are the game's start-up, as physics' shapes are, and not state: a save names
 // trees, and a world it is loaded into is given the same ones. A tree's tasks are defined before it.
@@ -276,7 +232,7 @@ class Behaviours
   public:
 	static constexpr std::string_view kSystemName = "behaviour";
 
-	// Registers the components, the helm's commands and the system. Throws std::logic_error as
+	// Registers the components, the helm (Helm::Attach) and the system. Throws std::logic_error as
 	// SimWorld's registrations do, for one already made.
 	static Behaviours &Attach(Sim::SimWorld &world);
 

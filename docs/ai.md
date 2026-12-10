@@ -313,8 +313,10 @@ start-up, as physics' shapes are, not state: a world loaded from a save must be 
 ### The helm
 
 The [helm](glossary.md#helm) (`Sim::Helm`) lets a player take over a vehicle that the AI
-otherwise flies. `Ai::Behaviours::Attach` registers `Sim::Helm` and two commands, `Ai::TakeHelm`
-and `Ai::LeaveHelm`. The state diagram shows a vehicle's tree and its helm.
+otherwise flies, or one it does not fly at all. `Ai::Helm::Attach` (`Helm.h`) registers
+`Sim::Helm`, shows it in snapshots and registers two commands, `Ai::TakeHelm` and `Ai::LeaveHelm`;
+it needs no behaviour trees, and `Ai::Behaviours::Attach` calls it and adds only its tree's
+stand-down, through `Helm::Hooks`. The state diagram shows a vehicle's tree and its helm.
 
 ```mermaid
 stateDiagram-v2
@@ -343,10 +345,11 @@ as `Ai::HelmRefused`, with these reasons:
 | `reason.ai.no_such_entity` | The vehicle is not in the world |
 | `reason.ai.not_at_helm` | A `LeaveHelm` from a sender not at that helm |
 
-Flight controls themselves are physics': `Physics::SetFlightControls` is refused from a sender
+Without behaviour trees a taken helm only takes away the steering destination and lets the controls
+go, and leaving it only lets them go. Flight controls themselves are physics': `Physics::SetFlightControls` is refused from a sender
 neither at the vehicle's helm nor no one in particular (`Sim::MayFly`), so a player flies only the
-vehicle whose helm they hold. A game that uses the helm without behaviour trees registers
-`Sim::Helm` itself, as the ground sample does (`source/samples/ground/src/GroundGame.cpp`).
+vehicle whose helm they hold. A game that has no commands to take the helm registers
+`Sim::Helm` alone, as the ground sample does (`source/samples/ground/src/GroundGame.cpp`).
 
 ### Determinism and saves
 
@@ -559,7 +562,7 @@ once, trees that resume and are never interrupted) are in [decided](decisions.md
 - Module: `source/engine/ai` (depends on `core`, `math`, `physics`, `profile`, `reflect`,
   `serialise`, `sim`, `spatial`).
 - Headers: `source/engine/ai/include/jettison/ai/Pathfinding.h`, `Courses.h`, `Steering.h`,
-  `UtilityAi.h`, `BehaviourTree.h`, and `Types.h` (`Ai::Reason`, `Ai::RegisterTypes`).
+  `UtilityAi.h`, `BehaviourTree.h`, `Helm.h`, and `Types.h` (`Ai::Reason`, `Ai::RegisterTypes`).
 - Tests: `source/engine/ai/tests` (the `ai` suite).
 - Related: `source/engine/sim/include/jettison/sim/Controller.h` (`Controller`, `ControlledBy`,
   `Helm`, `MayCommand`, `MayFly`), `source/engine/spatial/include/jettison/spatial/FrameIndices.h`,

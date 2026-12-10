@@ -16,6 +16,7 @@ jettison_add_module(ai
 	HEADERS
 		include/jettison/ai/BehaviourTree.h
 		include/jettison/ai/Courses.h
+		include/jettison/ai/Helm.h
 		include/jettison/ai/Pathfinding.h
 		include/jettison/ai/Steering.h
 		include/jettison/ai/Types.h
@@ -24,12 +25,14 @@ jettison_add_module(ai
 		src/Ai.cpp
 		src/BehaviourTree.cpp
 		src/Courses.cpp
+		src/Helm.cpp
 		src/Pathfinding.cpp
 		src/Steering.cpp
 		src/UtilityAi.cpp
 	TESTS
 		tests/BehaviourTreeTests.cpp
 		tests/CoursesTests.cpp
+		tests/HelmTests.cpp
 		tests/PathfindingTests.cpp
 		tests/SteeringTests.cpp
 		tests/UtilityAiTests.cpp
