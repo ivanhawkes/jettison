@@ -798,12 +798,12 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Sync,
 	     Access::Of<>().Writing<Scene::SimProxyComponent>(),
 	     {},
-	     [this](entt::registry &registry, double)
+	     [this](entt::registry &registry, double deltaTime)
 	     {
 		     const Sim::Snapshot &previous = m_simStepper->Previous();
 		     const Sim::Snapshot &current = m_simStepper->Current();
 		     m_shownTime = previous.time + (current.time - previous.time) * m_simStepper->Alpha();
-		     Scene::SyncSimProxies(registry, previous, current, m_simStepper->Alpha());
+		     Scene::SyncSimProxies(registry, previous, current, m_simStepper->Alpha(), deltaTime);
 	     }});
 
 	// Every frame, so the queue does not grow with events nothing turns into sound or UI; a game's

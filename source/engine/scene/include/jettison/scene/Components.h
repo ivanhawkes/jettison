@@ -96,6 +96,12 @@ struct SimProxyComponent
 	bool shown{false};
 	glm::dvec3 position{0.0};
 	glm::dquat orientation{1.0, 0.0, 0.0, 0.0};
+
+	// Runtime, not written to the scene file: how far from the simulation entity the proxy is drawn
+	// after a correction moved it (CorrectSimProxy), which the sync phase fades, so a prediction pulled
+	// back to its server's state is drawn sliding there rather than jumping.
+	glm::dvec3 correction{0.0};
+	glm::dquat correctionTurn{1.0, 0.0, 0.0, 0.0};
 };
 
 // Relative to the parent, or to the frame's origin for an entity without one. The

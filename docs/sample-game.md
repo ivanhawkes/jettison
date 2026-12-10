@@ -100,6 +100,10 @@ a session over the sample's content, as the shell does, and checks that:
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are
   read again;
 - the game loads its own saves, and refuses another game's;
+- a client's rover, predicted against a server's world over a line of 150 to 183 ms each way that
+  loses one packet in twenty, converges to the server's, is pulled back to a shove the client could
+  not predict, and never holds the server back; with every input in time, its predictions keep within
+  a micrometre of the server's ([prediction](simulation.md#prediction));
 - the walker stands, walks, runs and sits, its blend led by the idle, the walk and the run at their
   speeds and then its Sit played, through the game's frame system and the scene's update over the
   cooked content.

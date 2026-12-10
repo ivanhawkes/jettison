@@ -13,6 +13,7 @@ jettison_add_module(sim
 		include/jettison/sim/Controller.h
 		include/jettison/sim/Events.h
 		include/jettison/sim/Order.h
+		include/jettison/sim/Predictor.h
 		include/jettison/sim/Reason.h
 		include/jettison/sim/SaveGame.h
 		include/jettison/sim/SimWorld.h
@@ -23,6 +24,7 @@ jettison_add_module(sim
 		src/CommandQueue.cpp
 		src/Controller.cpp
 		src/DefinitionRegistry.cpp
+		src/Predictor.cpp
 		src/Reason.cpp
 		src/SaveGame.cpp
 		src/SimWorld.cpp
@@ -32,6 +34,7 @@ jettison_add_module(sim
 	TESTS
 		tests/DefinitionTests.cpp
 		tests/FastForwardTests.cpp
+		tests/PredictorTests.cpp
 		tests/ReasonTests.cpp
 		tests/SaveGameTests.cpp
 		tests/SimTests.cpp

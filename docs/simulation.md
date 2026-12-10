@@ -28,6 +28,7 @@ nor testable without a GPU ([architecture](architecture.md)). The determinism ru
 | [Reason](glossary.md#reason) | Why a step refused or gave something up: a key and typed arguments, never text. |
 | [Controller](glossary.md#controller), [helm](glossary.md#helm) | Who sends a command, who commands an entity, and who flies it. |
 | [Definition](glossary.md#definition) | A typed piece of game data loaded from YAML, such as a vehicle class, held by the [definition registry](glossary.md#definition-registry). |
+| [Prediction](glossary.md#prediction) | A client's world stepped ahead of its server's on its own commands, and taken back to the server's state as it arrives (`Sim::Predictor`). |
 | [Quiet step](glossary.md#quiet-step), [fast-forward](glossary.md#fast-forward) | A step in which nothing happens but what a formula of the clock gives, and passing over such steps exactly. |
 | [Session](glossary.md#session) | `Host::Session`: one game's files, definitions and world, started in phases, with no presentation. |
 
@@ -231,6 +232,60 @@ are the world's (`Commit`, which cannot throw). Physics is the engine's one serv
 With `SetRecording(true)`, every command the queue applies is kept with its step (`Recorded()`). Fed
 back to a world started the same way, the commands replay the session to the same hash. A load
 clears the recording.
+
+### Prediction
+
+A client of a server's world sees its own commands act at once by predicting: it makes a world of its
+own from the same content, steps it ahead of the server's on its own commands, and when the server's
+state for a step it has passed arrives, goes back to that step, takes the server's state and steps
+forward again. The server's world stays the truth and waits for no client (Manifest's
+[L81](../../manifest/docs/kanban/01-to-do/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
+`Sim::Predictor` does it with what the world already has, its save and its command queue:
+
+- `Step()` keeps the world's `Save()`, the commands queued for the step among it, and runs the step.
+  It keeps the last `kWindow` steps: 24, 400 ms at 60 Hz, the 320 ms a player may be held to between
+  them and the server and 80 ms of jitter.
+- `Correct(step, truth)` loads the save kept at the step, has `truth` write whatever of the server's
+  state the client is sent (its own vehicle's transform and velocity, say), and runs the steps to the
+  present again on the commands each had, keeping each again. A step older than the window, or one
+  the world has not run, is a snap: `truth` writes into the world as it stands, and nothing is run.
+- Like a load, a correction drops the events not yet taken, and the steps run again raise theirs
+  again, with their steps, so presentation that has heard a step's events drops them the second time.
+- `SimWorld::StartAt(step)` puts a world's clock at a step with no save loaded, so a client that makes
+  its server's world from the same content joins it part-way, ahead of it by its lead.
+
+A correction moves the client's vehicle outside a step: its proxy is drawn pulled back to it rather
+than jumping ([scenes](scene.md#proxies-of-the-simulation)), and the client resyncs its stepper
+(`Stepper::Resync`) so the snapshots are not interpolated across it.
+
+The ground sample's suite flies a client's rover against a server's world over a line in the
+process, 150 to 183 ms each way and one packet in twenty lost, the client 12 steps ahead
+([its tests](sample-game.md#its-tests); measured 2026-12-10). The server steps every step and waits on
+nothing. The client joins with a snap, snaps until it has kept steps to go back to, and then goes
+back for every snapshot. With every input in time its predictions, made from a load with the
+server's rover written over its own, stay within a micrometre of the server's: a load loses Jolt's
+warm start ([physics](physics.md#determinism-and-saves)), and the rover keeps within that of the
+unbroken run. A shove of the server's that the client could not predict puts them 2 m apart until
+its snapshot arrives, and the rover is then back within a micrometre.
+
+What it costs, with crates at rest about the rover (`Ground benchmark` in the sample's suite,
+Release, 2026-12-10):
+
+| Bodies besides the rover's | Step | Save | Its size | Load | Correction 24 steps deep |
+| --- | --- | --- | --- | --- | --- |
+| None | 0.009 ms | 0.023 ms | 2.8 KiB | 0.5 ms | 1.2 ms |
+| 100 | 0.04 ms | 0.38 ms | 54 KiB | 0.8 ms | 14 ms |
+| 1,000 | 0.34 ms | 3.5 ms | 512 KiB | 4.7 ms | 132 ms |
+| 4,000 | 22 ms | 15 ms | 2.0 MiB | 21 ms | 1,060 ms |
+
+A save is about 3.6 µs and 512 bytes a body, and a correction runs its steps and saves on a world
+just loaded, whose bodies all wake. So a full save a step suits a client's world of tens of bodies,
+and not of hundreds; Manifest's whole hosted world takes about 60 ms to save (its
+[architecture](../../manifest/docs/architecture.md#threads)). Two changes would serve a larger one,
+neither built until a client needs it: the client skips a correction whose truth is what it
+predicted for that step, to within a tolerance, which its own record of its predictions tells it and
+which in-time inputs make the usual case (a micrometre, above); and the predicted world holds only
+what is about the client's own vehicle.
 
 ### Quiet steps and fast-forward
 
@@ -463,10 +518,15 @@ CHECK(replay.StateHash() == session.StateHash());
 
 - Systems run on the main thread; a parallel scheduler is deferred until a profile shows the need:
   [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
+- The shell's stepper steps its world itself, not through a `Predictor`: a client of the shell's
+  predicts with one once Manifest's client flies a ship
+  ([L81](../../manifest/docs/kanban/01-to-do/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
+- Prediction keeps a full save a step, which suits a world of tens of bodies
+  ([prediction](#prediction)).
 
 ## Decisions
 
-The settled decisions on stepping, reasons, controllers and quiet steps are in
+The settled decisions on stepping, reasons, controllers, quiet steps and prediction are in
 [decided](decisions.md#simulation); agents' commands applied at once are under
 [AI](decisions.md#ai). The modules' history is in [history](history.md).
 
@@ -474,7 +534,7 @@ The settled decisions on stepping, reasons, controllers and quiet steps are in
 
 | Module | Key headers |
 | --- | --- |
-| `sim` | `source/engine/sim/include/jettison/sim/SimWorld.h` (the world, `Quiet`, `WorldService`), `CommandQueue.h`, `Events.h`, `Reason.h`, `Controller.h`, `Snapshot.h`, `Stepper.h`, `DefinitionRegistry.h`, `SaveGame.h` ([persistence](persistence.md)) |
+| `sim` | `source/engine/sim/include/jettison/sim/SimWorld.h` (the world, `Quiet`, `WorldService`), `CommandQueue.h`, `Events.h`, `Reason.h`, `Controller.h`, `Snapshot.h`, `Stepper.h`, `Predictor.h`, `DefinitionRegistry.h`, `SaveGame.h` ([persistence](persistence.md)) |
 | `ecs` | `source/engine/ecs/include/jettison/ecs/Scheduler.h` |
 | `time` | `source/engine/time/include/jettison/time/Clock.h`, `FixedStep.h` |
 | `host` | `source/engine/host/include/jettison/host/Session.h`, `Package.h` |

@@ -146,6 +146,12 @@ A snapshot finds an entity by its index, through a table `Sim::Capture` makes, r
 search. A proxy whose entity
 is not in the snapshots stays where it was; the events that say why are presentation's to act on.
 
+A [prediction](simulation.md#prediction) corrected to its server's state moves its entity outside a
+step. `Scene::CorrectSimProxy(proxy, before, after)` keeps the proxy drawn where it was, in its
+runtime `correction` and `correctionTurn`, and the sync fades them over the frame's real seconds, a
+twentieth left after 100 ms: a correction is drawn as a quick pull rather than a jump. One that moves
+the entity more than 25 m, which a pull would only smear across the screen, is drawn there at once.
+
 The engine does not make proxies. Only the game knows what a vehicle looks like, so the game builds
 each proxy, tags it `BuiltComponent`, and gives it a `SimProxyComponent`.
 

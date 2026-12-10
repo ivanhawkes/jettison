@@ -52,7 +52,7 @@ TEST_CASE(
 	presentation.emplace<Scene::SimProxyComponent>(orphan, entt::entity{8});
 	presentation.emplace<Scene::TransformComponent>(orphan, glm::dvec3{1.0, 2.0, 3.0});
 
-	Scene::SyncSimProxies(presentation, previous, current, 0.25);
+	Scene::SyncSimProxies(presentation, previous, current, 0.25, 0.0);
 	const auto &shown = presentation.get<Scene::SimProxyComponent>(proxy);
 	REQUIRE(shown.shown);
 	CHECK(shown.position.x == 1.0e12 + 2.5);
@@ -85,7 +85,7 @@ TEST_CASE("Sim proxies: a game's placement still comes before the proxy's, which
 	presentation.emplace<Scene::SimProxyComponent>(proxy, ship);
 	presentation.emplace<Scene::TransformComponent>(proxy);
 
-	Scene::SyncSimProxies(presentation, snapshot, snapshot, 0.0);
+	Scene::SyncSimProxies(presentation, snapshot, snapshot, 0.0, 0.0);
 	Scene::SceneUpdateSystem{}.Update(presentation, 0.0f);
 	CHECK(
 	    glm::dvec3{presentation.get<Scene::WorldTransformComponent>(placed).matrix[3]} ==
@@ -100,4 +100,35 @@ TEST_CASE("Sim proxies: a game's placement still comes before the proxy's, which
 	CHECK(
 	    glm::dvec3{presentation.get<Scene::WorldTransformComponent>(proxy).matrix[3]} ==
 	    glm::dvec3{0.0});
+}
+
+TEST_CASE("Sim proxies: a correction is drawn pulled back over about 100 ms, and one past 25 m at once")
+{
+	const auto rover = entt::entity{3};
+	const glm::dquat facing = glm::angleAxis(0.5, glm::dvec3{0.0, 1.0, 0.0});
+	const Sim::Snapshot corrected{10, 1.0, {{rover, {{0.0, 0.0, -4.0}, facing}}}, {}, {}};
+	entt::registry presentation;
+	const entt::entity proxy = presentation.create();
+	auto &component = presentation.emplace<Scene::SimProxyComponent>(proxy, rover);
+
+	// The prediction had it 2 m further on and turned 0.3 rad less; the server's state put it back.
+	const Sim::Transform before{{0.0, 0.0, -6.0}, glm::angleAxis(0.2, glm::dvec3{0.0, 1.0, 0.0})};
+	Scene::CorrectSimProxy(component, before, corrected.transforms[0].transform);
+	Scene::SyncSimProxies(presentation, corrected, corrected, 0.0, 0.0);
+	CHECK(component.position.z == doctest::Approx(-6.0));
+	CHECK(glm::angle(component.orientation) == doctest::Approx(0.2));
+
+	// A frame of 1/60 s pulls it part of the way, and 100 ms of them all but a twentieth.
+	Scene::SyncSimProxies(presentation, corrected, corrected, 0.0, 1.0 / 60.0);
+	CHECK(component.position.z > -6.0);
+	CHECK(component.position.z < -5.0);
+	for (int frame = 1; frame < 6; ++frame)
+		Scene::SyncSimProxies(presentation, corrected, corrected, 0.0, 1.0 / 60.0);
+	CHECK(component.position.z == doctest::Approx(-4.0 - 2.0 * std::exp(-3.0)));
+	CHECK(std::abs(glm::angle(component.orientation) - 0.5) < 0.3 * 0.06);
+
+	// A correction on top of one still fading adds to it; one past 25 m is not drawn as a pull.
+	Scene::CorrectSimProxy(component, {{0.0, 0.0, -4.0}, facing}, {{0.0, 0.0, 26.0}, facing});
+	CHECK(component.correction == glm::dvec3{0.0});
+	CHECK(component.correctionTurn == glm::dquat{1.0, 0.0, 0.0, 0.0});
 }

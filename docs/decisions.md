@@ -35,6 +35,12 @@ the game's ([Process](#process)).
   steps between would have left (`Sim::Quiet`); one that says nothing runs every step, so a game's
   system is correct before it has a quiet. A save and a replay must give one hash, so extrapolating,
   or passing over steps to within a tolerance, was not considered. [Simulation](simulation.md)
+- **A prediction goes back to a whole save and replays the commands** (2026-12-10, for Manifest's
+  L81). `Sim::Predictor` keeps the world's own save and queued commands for each of the last 24
+  steps, rather than a partial state of its own or Jolt's state recorder: one format, already
+  deterministic and checked, and a corrected world is the world that had the truth all along. It
+  costs a client of tens of bodies little and one of hundreds too much, measured; the cheaper forms
+  wait for a client that needs them. [Simulation](simulation.md#prediction)
 
 ## Scenes
 

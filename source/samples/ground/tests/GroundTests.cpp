@@ -3,10 +3,15 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <iterator>
+#include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -22,6 +27,7 @@
 #include <jettison/input/Actions.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
+#include <jettison/math/Random.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/resource/ResourceManager.h>
@@ -32,6 +38,7 @@
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/scene/SimProxies.h>
 #include <jettison/sim/Events.h>
+#include <jettison/sim/Predictor.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
@@ -281,7 +288,7 @@ void Frame(Sample::GroundGame &game, TestShell &shell)
 	shell.world.Step();
 	const Sim::Snapshot previous = shell.snapshot;
 	shell.Resync();
-	Scene::SyncSimProxies(shell.scene.Registry(), previous, shell.snapshot, 1.0);
+	Scene::SyncSimProxies(shell.scene.Registry(), previous, shell.snapshot, 1.0, kStep);
 }
 } // namespace
 
@@ -428,4 +435,300 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 	// It went away from the rover, along the world's +Z, the stroll's 14 m.
 	const entt::entity walker = Sample::FindWalker(shell.world.Registry());
 	CHECK(shell.world.Registry().get<Sim::Transform>(walker).position.z > 25.0);
+}
+
+
+namespace
+{
+// A network between a client and its server as the prediction cases play it: what is sent at a step
+// arrives the delay later, give or take the jitter, in steps (10 is 167 ms, about the 160 ms each way
+// of a player across the world from their server), some never do, and, as on an unreliable channel,
+// one older than one already delivered is dropped. Seeded, so every run loses the same.
+template <typename T> class DelayLine
+{
+  public:
+	DelayLine(std::uint64_t seed, double loss, int jitter)
+	    : m_random{seed}, m_loss{loss}, m_jitter{jitter}
+	{
+	}
+
+
+	void Send(std::uint64_t step, T value)
+	{
+		const std::int32_t delay = 10 + m_random.Range(-m_jitter, m_jitter);
+		if (m_random.NextDouble() >= m_loss)
+			m_inFlight.push_back({step + static_cast<std::uint64_t>(delay), m_sent, std::move(value)});
+		++m_sent;
+	}
+
+
+	std::vector<T> Receive(std::uint64_t step)
+	{
+		const auto due =
+		    std::ranges::partition(m_inFlight, [&](const Packet &packet) { return packet.at > step; });
+		std::vector<Packet> arrived{
+		    std::make_move_iterator(due.begin()), std::make_move_iterator(due.end())};
+		m_inFlight.erase(due.begin(), due.end());
+		std::ranges::sort(arrived, {}, &Packet::sequence);
+		std::vector<T> delivered;
+		for (Packet &packet : arrived)
+			if (!m_delivered || packet.sequence > *m_delivered)
+			{
+				m_delivered = packet.sequence;
+				delivered.push_back(std::move(packet.value));
+			}
+		return delivered;
+	}
+
+  private:
+	struct Packet
+	{
+		std::uint64_t at{0};
+		std::uint64_t sequence{0};
+		T value;
+	};
+
+	Math::Random m_random;
+	double m_loss;
+	int m_jitter;
+	std::uint64_t m_sent{0};
+	std::optional<std::uint64_t> m_delivered;
+	std::vector<Packet> m_inFlight;
+};
+
+// The client's controls for a step of its world, stamped with it.
+struct Input
+{
+	std::uint64_t step{0};
+	Physics::FlightControls controls;
+};
+
+// The server's rover as a snapshot gives it, at the step its world's clock read.
+struct Truth
+{
+	std::uint64_t step{0};
+	Sim::Transform transform;
+	Physics::Velocity velocity;
+};
+
+// How far ahead of its server the client steps: the inputs' delay and jitter, so the server has each
+// by the step it is stamped for unless it is lost.
+constexpr std::uint64_t kLead = 12;
+
+// The steps between snapshots, as the net module's default interval of 100 ms.
+constexpr std::uint64_t kSnapshotSteps = 6;
+
+struct Flight
+{
+	std::uint64_t serverSteps{0};
+	int replays{0};
+	int snaps{0};
+
+	// The client's rover against the server's at the same step, as the client first drew it, once its
+	// predictions began from a correction rather than a snap: the most apart while it drove, after the
+	// server's shove, and at the end, once the shove has settled.
+	double worstDriving{0.0};
+	double worstShoved{0.0};
+	double worstSettled{0.0};
+};
+
+
+// The rover flown on a client's world predicted against a server's world over a line of the loss and
+// jitter given each way, for kTicks steps of the server's: the client joins a second in, drives ahead,
+// turns and lets go, and the server shoves its rover sideways, which the client cannot predict.
+Flight Fly(double loss, int jitter)
+{
+	constexpr std::uint64_t kTicks = 660;
+	constexpr std::uint64_t kShove = 420;
+	constexpr std::uint64_t kSettle = 120;
+	const auto session = StartGround();
+	Sim::SimWorld &server = session->World();
+	const entt::entity rover = Sample::FindRover(server.Registry());
+	const auto clientSession = StartGround();
+	Sim::SimWorld &client = clientSession->World();
+	REQUIRE(Sample::FindRover(client.Registry()) == rover);
+	Sim::Predictor predictor{client};
+	DelayLine<Input> up{1, loss, jitter};
+	DelayLine<Truth> down{2, loss, jitter};
+	std::map<std::uint64_t, Physics::FlightControls> waiting;
+	std::map<std::uint64_t, glm::dvec3> serverAt;
+	std::map<std::uint64_t, glm::dvec3> clientAt;
+	std::optional<std::uint64_t> shoved;
+	std::uint64_t snapped = 0;
+	std::optional<std::uint64_t> joined;
+	Flight flight;
+	const auto at = [&](const Sim::SimWorld &world)
+	{ return world.Registry().get<Sim::Transform>(rover); };
+	for (std::uint64_t tick = 0; tick < kTicks; ++tick)
+	{
+		// The server applies what has come for its step, the newest of any late, and waits for nothing.
+		for (Input &input : up.Receive(tick))
+			waiting.insert_or_assign(input.step, input.controls);
+		const std::uint64_t step = server.Clock().Step();
+		if (const auto due = waiting.upper_bound(step); due != waiting.begin())
+		{
+			server.Commands().Push(Physics::SetFlightControls{kPlayer, rover, std::prev(due)->second});
+			waiting.erase(waiting.begin(), due);
+		}
+		if (tick == kShove)
+		{
+			server.Registry().get<Physics::Velocity>(rover).linear.x += 6.0f;
+			shoved = step;
+		}
+		serverAt[step] = at(server).position;
+		server.Step();
+		if (server.Clock().Step() % kSnapshotSteps == 0)
+			down.Send(
+			    tick,
+			    {server.Clock().Step(), at(server), server.Registry().get<Physics::Velocity>(rover)});
+
+		// The client takes what the server says of its rover, at the step it says it of. It joins at
+		// the first: as far ahead of it as the snapshot's nominal delay and its lead.
+		for (const Truth &truth : down.Receive(tick))
+		{
+			if (!joined)
+			{
+				client.StartAt(truth.step + 10 + kLead);
+				joined = tick;
+			}
+			const std::size_t replayed = predictor.Correct(
+			    truth.step,
+			    [&](Sim::SimWorld &world)
+			    {
+				    world.Registry().get<Sim::Transform>(rover) = truth.transform;
+				    world.Registry().get<Physics::Velocity>(rover) = truth.velocity;
+			    });
+			++(replayed == 0 ? flight.snaps : flight.replays);
+			if (replayed == 0)
+				snapped = client.Clock().Step();
+		}
+		if (!joined)
+			continue;
+
+		const std::uint64_t flown = tick - *joined;
+		Physics::FlightControls controls;
+		if (flown < 210)
+			controls.linear.z = -1.0f;
+		if (flown >= 120 && flown < 210)
+			controls.angular.y = 1.0f;
+		const std::uint64_t predicted = client.Clock().Step();
+		client.Commands().Push(Physics::SetFlightControls{kPlayer, rover, controls});
+		up.Send(tick, {predicted, controls});
+		clientAt[predicted] = at(client).position;
+		predictor.Step();
+	}
+	flight.serverSteps = server.Clock().Step();
+	for (const auto &[step, position] : clientAt)
+		if (const auto truth = serverAt.find(step);
+		    step >= snapped + Sim::Predictor::kWindow && truth != serverAt.end())
+		{
+			double &worst = step < *shoved             ? flight.worstDriving
+			                : step < *shoved + kSettle ? flight.worstShoved
+			                                           : flight.worstSettled;
+			worst = std::max(worst, glm::length(position - truth->second));
+		}
+	return flight;
+}
+} // namespace
+
+
+TEST_CASE("Ground: a client's rover predicted against its server's over a slow line converges to it")
+{
+	// Inputs and snapshots alike 150 to 183 ms each way, one in twenty lost.
+	const Flight flight = Fly(0.05, 1);
+	MESSAGE(
+	    "replays ", flight.replays, ", snaps ", flight.snaps, ", worst while driving ",
+	    flight.worstDriving, " m, shoved ", flight.worstShoved, " m, settled ", flight.worstSettled,
+	    " m");
+
+	// The server stepped every tick, never waiting on the client's inputs.
+	CHECK(flight.serverSteps == 660);
+
+	// The client joined with a snap, snapped until it had kept steps to go back to, and went back for
+	// every snapshot after.
+	CHECK(flight.snaps >= 1);
+	CHECK(flight.snaps <= 5);
+	CHECK(flight.replays > 90);
+
+	// Pulled back to the server's shove, which it could not predict, and then to the server's rover.
+	CHECK(flight.worstDriving < 0.01);
+	CHECK(flight.worstShoved > 1.0);
+	CHECK(flight.worstSettled < 1e-4);
+}
+
+
+TEST_CASE("Ground: a client's world steps as its server's does, given the same inputs in time")
+{
+	// No loss and no jitter: every input arrives for its step, so what is left apart is Jolt's, after a
+	// load and the server's rover written over the client's: under a micrometre (2026-12-10).
+	const Flight flight = Fly(0.0, 0);
+	MESSAGE(
+	    "replays ", flight.replays, ", snaps ", flight.snaps, ", worst while driving ",
+	    flight.worstDriving, " m, shoved ", flight.worstShoved, " m, settled ", flight.worstSettled,
+	    " m");
+	CHECK(flight.worstDriving < 1e-5);
+	CHECK(flight.worstSettled < 1e-5);
+}
+
+
+// What prediction costs a step and a correction, on the ground with as many crates as given at rest
+// on it beside the rover, which drives. Skipped in the gate; run it from a Release tree with
+//
+//   build/clang-release/source/samples/ground/jettison_sample_ground_tests --no-skip -tc='Ground
+//   benchmark*'
+TEST_CASE("Ground benchmark: a save each step, and a correction across the window" * doctest::skip())
+{
+	using Clock = std::chrono::steady_clock;
+	const auto milliseconds = [](Clock::duration duration)
+	{ return std::chrono::duration<double, std::milli>(duration).count(); };
+	std::printf(
+	    "%8s %10s %10s %10s %10s %14s\n", "crates", "step ms", "save ms", "save KiB", "load ms",
+	    "correct ms");
+	for (const int crates : {0, 100, 1'000, 4'000})
+	{
+		Fixture fixture;
+		entt::registry &registry = fixture.world.Registry();
+		const int side = static_cast<int>(std::ceil(std::sqrt(crates)));
+		for (int crate = 0; crate < crates; ++crate)
+		{
+			const entt::entity made = registry.create();
+			const int row = crate / side;
+			const double x = -190.0 + 380.0 * (crate % side) / side;
+			const double z = 10.0 + 180.0 * row / side;
+			registry.emplace<Sim::Transform>(made, Sim::Transform{{x, 0.4, z}});
+			registry.emplace<Sim::InFrame>(made, Sample::GroundFrame());
+			registry.emplace<Physics::Body>(
+			    made, Physics::Body{Physics::BodyKind::Dynamic, "rover", 800.0f});
+			registry.emplace<Physics::Velocity>(made);
+		}
+		Physics::FlightControls ahead;
+		ahead.linear.z = -1.0f;
+		fixture.Drive(ahead, 60);
+
+		constexpr int kSteps = 120;
+		const auto stepping = Clock::now();
+		for (int step = 0; step < kSteps; ++step)
+			fixture.world.Step();
+		const double stepMs = milliseconds(Clock::now() - stepping) / kSteps;
+		std::vector<std::byte> save;
+		const auto saving = Clock::now();
+		for (int step = 0; step < kSteps; ++step)
+			save = fixture.world.Save();
+		const double saveMs = milliseconds(Clock::now() - saving) / kSteps;
+		const auto loading = Clock::now();
+		fixture.world.Load(save);
+		const double loadMs = milliseconds(Clock::now() - loading);
+
+		Sim::Predictor predictor{fixture.world};
+		for (std::size_t step = 0; step < Sim::Predictor::kWindow; ++step)
+			predictor.Step();
+		const auto correcting = Clock::now();
+		const std::size_t replayed = predictor.Correct(
+		    fixture.world.Clock().Step() - Sim::Predictor::kWindow, [](Sim::SimWorld &) {});
+		const double correctMs = milliseconds(Clock::now() - correcting);
+		REQUIRE(replayed == Sim::Predictor::kWindow);
+		std::printf(
+		    "%8d %10.3f %10.3f %10.1f %10.3f %14.2f\n", crates, stepMs, saveMs,
+		    static_cast<double>(save.size()) / 1024.0, loadMs, correctMs);
+	}
 }

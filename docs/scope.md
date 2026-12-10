@@ -41,7 +41,7 @@ How: [simulation](simulation.md).
 | Quiet steps and fast-forward | In | A world with nothing due skips steps it can prove do nothing |
 | Time of day, seasons | Reframed | Bodies turn and move on rails driven by simulation time; seasons are a game's |
 | Host and session | In | A [session](glossary.md#session) runs a game's start-up phases over its [packages](glossary.md#package), and fails naming the phase and the source |
-| Rollback | Deferred | No game asks for it; commands already name their sender and apply in queue order, which it would need |
+| Prediction by rewind and replay | In | Manifest's [L81](../../manifest/docs/kanban/01-to-do/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md) asks for it (2026-12-10): a client steps its world ahead of the server's on its own commands and goes back to the server's state as it arrives ([prediction](simulation.md#prediction)) |
 
 ## Scenes, cameras and spatial queries
 

@@ -519,6 +519,13 @@ between levels, a teleporter, a jump between frames. The entity leaves its frame
 no frame meanwhile, and comes out at a named exit the game places, in any frame. See
 [Transit](transit.md).
 
+### Prediction
+
+A client's world stepped ahead of its server's on the client's own commands, so they act at once, and
+taken back to the server's state as it arrives: the step it names loaded, the server's state written
+over it, and the steps since run again (`Sim::Predictor`). The server's world stays the truth. See
+[Simulation](simulation.md#prediction).
+
 ### Presentation
 
 Everything that shows the world to the player: the [scene](#scene), cameras, animation, audio, UI

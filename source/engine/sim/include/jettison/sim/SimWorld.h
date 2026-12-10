@@ -401,6 +401,14 @@ class SimWorld
 		return m_clock.FixedStep();
 	}
 
+	// Puts the clock at the step, for a world whose state is made rather than loaded: a client that
+	// makes its server's world from the same content and joins it part-way. Nothing else changes; what
+	// the state holds of time, such as a body on its rails, the next step places at the new time.
+	void StartAt(std::uint64_t step)
+	{
+		m_clock.Restore(step);
+	}
+
 	Math::Random &Random();
 
 	EventQueue &Events();
