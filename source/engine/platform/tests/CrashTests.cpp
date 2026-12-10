@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <csignal>
 #include <cstdlib>
@@ -167,6 +168,46 @@ TEST_CASE("Crash: a stderr whose reader has gone costs the report nothing, and t
 	CHECK(Jettison::Test::Contains(crashed.report, "[info] [test] the line before the closed-stderr"));
 	CHECK(Jettison::Test::Contains(crashed.report, "/jettison_platform_tests+0x"));
 	CHECK(Jettison::Test::Contains(crashed.report, "The crash report is "));
+}
+
+
+TEST_CASE("Crash: the named frames keep the stack's order across a shared library")
+{
+	if (!Symbolised())
+		return;
+
+	// The comparator faults inside libc's qsort, called from this executable: its frames, then
+	// libc's, then this executable's again.
+	const Crashed crashed = CrashInChild(
+	    "across-libc",
+	    []
+	    {
+		    std::array<int, 2> values{2, 1};
+		    std::qsort(
+		        values.data(), values.size(), sizeof(int),
+		        [](const void *, const void *)
+		        {
+			        WriteThroughNull();
+			        return 0;
+		        });
+	    });
+	if (crashed.exitStatus == kNotInstalled)
+		return;
+	INFO("The report:\n", crashed.report);
+	REQUIRE(crashed.reports == 1);
+	const std::size_t named = crashed.report.find("Frames, named by ");
+	REQUIRE(named != std::string::npos);
+
+	// Each run of frames in one module is labelled with its first frame's number, in order, and
+	// there are at least three runs.
+	std::vector<int> labels;
+	for (std::size_t at = crashed.report.find("\n  #", named); at != std::string::npos;
+	     at = crashed.report.find("\n  #", at + 1))
+		labels.push_back(std::stoi(crashed.report.substr(at + 4, 2)));
+	CHECK(labels.size() >= 3);
+	CHECK(std::ranges::is_sorted(labels));
+	REQUIRE_FALSE(labels.empty());
+	CHECK(labels.front() == 0);
 }
 
 

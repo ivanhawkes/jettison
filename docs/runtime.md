@@ -255,7 +255,7 @@ flowchart TD
     L --> F["Frames from backtrace, as module+offset from /proc/self/maps; fsync"]
     F --> E["Copy the head and frames from the file to stderr"]
     E --> Q{"Symboliser found at installation?"}
-    Q -- yes --> N["Per module: vfork and exec addr2line; append the named frames"]
+    Q -- yes --> N["Per run of frames in one module, in order: vfork and exec addr2line; append them under their frame numbers"]
     Q -- no --> D
     N --> D["Restore the default action and raise the signal again"]
 ```
@@ -300,6 +300,8 @@ Modules:
   ...
 
 Frames, named by <symboliser>:
+  #00 to #01:
+<address>: <function> at <file>:<line>
   ...
 ```
 

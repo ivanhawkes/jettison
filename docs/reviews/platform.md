@@ -84,6 +84,8 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 2. [bug] [medium] The named frames break the order of the call stack
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/platform/src/Crash.cpp:555-586` (`Symbolise`) and `:813-821`
   (`WriteReport`).
 - **Now:** Each child gets all the frames in one module. Its output carries an adjusted address but

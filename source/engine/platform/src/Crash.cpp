@@ -340,7 +340,6 @@ struct Module
 	// What a frame's address is less to give the symboliser the address in the file: where the
 	// module is loaded, or zero for an executable that is not position-independent.
 	std::uintptr_t bias{0};
-	std::size_t frames{0};
 };
 
 struct Frame
@@ -414,7 +413,6 @@ int FindModule(
 	module.bias = bias;
 	module.header = header;
 	module.headerEnd = headerEnd;
-	module.frames = 0;
 	return static_cast<int>(g_scratch.moduleCount++);
 }
 
@@ -472,11 +470,8 @@ void ReadMapping(
 		const std::uintptr_t bias = known ? base : start - offset;
 		frame.module = FindModule(path, bias, known ? currentHeader : 0, known ? currentHeaderEnd : 0);
 		if (frame.module >= 0)
-		{
 			frame.offset =
 			    frame.address - g_scratch.modules[static_cast<std::size_t>(frame.module)].bias;
-			++g_scratch.modules[static_cast<std::size_t>(frame.module)].frames;
-		}
 	}
 }
 
@@ -528,10 +523,10 @@ void FindModules() noexcept
 }
 
 
-// The symboliser over one module's frames, its output into the report: "0x...: function at
-// file:line", with "(inlined by)" lines for the calls inlined into it. A return address is the
-// instruction after its call, so the address named is the one before it, in the call.
-void Symbolise(int report, std::size_t moduleIndex) noexcept
+// The symboliser over a run of frames in one module, [first, end), its output into the report:
+// "0x...: function at file:line", with "(inlined by)" lines for the calls inlined into it. A return
+// address is the instruction after its call, so the address named is the one before it, in the call.
+void Symbolise(int report, std::size_t moduleIndex, std::size_t first, std::size_t end) noexcept
 {
 	Module &module = g_scratch.modules[moduleIndex];
 	std::size_t argument = 0;
@@ -542,11 +537,9 @@ void Symbolise(int report, std::size_t moduleIndex) noexcept
 	g_scratch.arguments[argument++] = s_file.data();
 	g_scratch.arguments[argument++] = module.path.data();
 	char *pText = g_scratch.addressText.data();
-	for (std::size_t index = 0; index < g_scratch.frameCount; ++index)
+	for (std::size_t index = first; index < end; ++index)
 	{
 		const Frame &frame = g_scratch.frames[index];
-		if (frame.module != static_cast<int>(moduleIndex))
-			continue;
 		const std::uintptr_t address = index == 0 ? frame.offset : frame.offset - 1;
 		constexpr std::string_view kDigits = "0123456789abcdef";
 		Builder builder{pText, 20};
@@ -801,9 +794,25 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 		writer.Text("\nFrames, named by ").Text(g_settings.symboliser.data()).Text(":\n");
 		writer.Flush();
 		const off_t named = ::lseek(report, 0, SEEK_END);
-		for (std::size_t module = 0; module < g_scratch.moduleCount; ++module)
-			if (g_scratch.modules[module].frames != 0)
-				Symbolise(report, module);
+
+		// A run of frames in one module at a time, in the stack's order, under its frame numbers.
+		for (std::size_t run = 0; run < g_scratch.frameCount;)
+		{
+			const int module = g_scratch.frames[run].module;
+			std::size_t end = run + 1;
+			while (end < g_scratch.frameCount && g_scratch.frames[end].module == module)
+				++end;
+			if (module >= 0)
+			{
+				writer.Text("  #").Decimal(run, 2);
+				if (end - run > 1)
+					writer.Text(" to #").Decimal(end - 1, 2);
+				writer.Text(":\n");
+				writer.Flush();
+				Symbolise(report, static_cast<std::size_t>(module), run, end);
+			}
+			run = end;
+		}
 		CopyToStderr(report, named, ::lseek(report, 0, SEEK_END));
 	}
 	::close(report);
