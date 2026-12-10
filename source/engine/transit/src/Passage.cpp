@@ -7,6 +7,7 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
+#include <jettison/transit/Portal.h>
 #include <jettison/transit/Types.h>
 
 #include <glm/geometric.hpp>
@@ -25,10 +26,8 @@ namespace Jettison::Transit
 {
 void GiveUpDestination(entt::registry &registry, entt::entity entity)
 {
-	if (registry.remove<Ai::Destination>(entity) == 0)
-		return;
-	if (auto *controls = registry.try_get<Physics::FlightControls>(entity))
-		*controls = Physics::FlightControls{};
+	if (registry.all_of<Ai::Destination>(entity))
+		Ai::StopSteering(registry, entity);
 }
 
 
@@ -121,15 +120,7 @@ Passages &Passages::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &ph
 	     [passages, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	     { passages->Place(world); }},
 	    // Until the step that places an arrival, each entity is where its way has it.
-	    {.next =
-	         [](const Sim::SimWorld &target)
-	     {
-		     std::uint64_t next = std::numeric_limits<std::uint64_t>::max();
-		     for (const auto [entity, passage] : target.Registry().view<const Passage>().each())
-			     next = std::min(
-			         next, passage.arrivalStep - std::min<std::uint64_t>(passage.arrivalStep, 1));
-		     return next;
-	     },
+	    {.next = NextArrival<Passage>,
 	     .skip = [passages](Sim::SimWorld &target, std::uint64_t /*passed*/, double /*lastBegan*/)
 	     { passages->Skip(target); }});
 	return *passages;
@@ -143,15 +134,15 @@ void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage,
 	    !registry.all_of<Physics::Body, Sim::Transform, Sim::InFrame>(entity) ||
 	    registry.all_of<Passage>(entity) || passage.path.empty())
 		throw std::invalid_argument{std::format(
-		    "Transit: entity {:#x} cannot set out: it needs a body, a place and a frame, no passage "
+		    "Transit: {} cannot set out: it needs a body, a place and a frame, no passage "
 		    "already, and a way with a point",
-		    entt::to_integral(entity))};
+		    Sim::Describe(entity))};
 	const std::optional<std::uint64_t> steps =
 	    Time::StepsFor(seconds, world.FixedStep(), Time::StepRounding::Up, 1);
 	if (!steps)
 		throw std::invalid_argument{std::format(
-		    "Transit: entity {:#x} cannot set out on a passage of {} s, not a count of steps a run has",
-		    entt::to_integral(entity), seconds)};
+		    "Transit: {} cannot set out on a passage of {} s, not a count of steps a run has",
+		    Sim::Describe(entity), seconds)};
 	passage.departureStep = world.Clock().Step();
 	passage.arrivalStep = passage.departureStep + *steps;
 	passage.body = TakeOut(registry, entity);

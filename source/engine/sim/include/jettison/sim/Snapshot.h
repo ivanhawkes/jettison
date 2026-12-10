@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -33,6 +34,19 @@ struct Transform
 	glm::dquat orientation{1.0, 0.0, 0.0, 0.0};
 };
 
+// A point given in the transform's axes about its position, in the frame. The expression's order is
+// part of what pinned hashes rest on: the same terms in another order round differently.
+inline glm::dvec3 ToWorld(const Transform &transform, const glm::dvec3 &local)
+{
+	return transform.position + transform.orientation * local;
+}
+
+// A point of the frame's, in the transform's axes about its position: ToWorld undone.
+inline glm::dvec3 ToLocal(const Transform &transform, const glm::dvec3 &world)
+{
+	return glm::conjugate(transform.orientation) * (world - transform.position);
+}
+
 // Which frame an entity's Transform is in, for a world of more than one: a partition of the game's,
 // each with its own origin, so two positions are comparable only in the same frame. An entity with
 // none is in no frame (kNoFrame), so physics makes it no body and the spatial index leaves it out,
@@ -51,6 +65,12 @@ struct InFrame
 };
 
 inline constexpr std::uint64_t kNoFrame = 0;
+
+// The frame the entity is in, kNoFrame for one with no InFrame.
+std::uint64_t FrameOf(const entt::registry &registry, entt::entity entity);
+
+// "entity 0x..": how a message names an entity.
+std::string Describe(entt::entity entity);
 
 // The identifier InFrame holds for the frame of that name.
 std::uint64_t FrameId(std::string_view frameName);

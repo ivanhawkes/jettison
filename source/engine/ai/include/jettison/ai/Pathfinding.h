@@ -23,6 +23,9 @@ struct Graph
 	std::vector<std::vector<Edge>> adjacency;
 };
 
+// An edge each way between two nodes the graph has, of the same cost.
+void Join(Graph &graph, NodeId a, NodeId b, double cost);
+
 // A node's estimate of the cost from it to the goal. It has to be consistent: never more than an
 // edge's cost plus the estimate at its far end, and nothing at the goal, which a straight-line
 // distance is for costs that are lengths. A* then expands each node once, and the path it finds is a

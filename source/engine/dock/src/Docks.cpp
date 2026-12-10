@@ -82,34 +82,13 @@ constexpr Core::Category kDock{"dock"};
 constexpr double kMouthShare = 1.0;
 
 
-std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity)
+// Whether the platform is there and the vehicle in its frame and its local frame: what a vehicle's
+// business with a platform is kept for.
+bool Beside(const entt::registry &registry, entt::entity vehicle, entt::entity platform)
 {
-	const auto *frame = registry.try_get<Physics::LocalFrame>(entity);
-	return frame ? std::string_view{frame->body} : std::string_view{};
-}
-
-
-std::uint64_t FrameOf(const entt::registry &registry, entt::entity entity)
-{
-	const auto *inFrame = registry.try_get<Sim::InFrame>(entity);
-	return inFrame ? inFrame->frame : Sim::kNoFrame;
-}
-
-
-// The vehicle's steering, as it keeps clear, given it by default if it has none: the docks fly it.
-const Ai::Steered &Steer(entt::registry &registry, entt::entity vehicle)
-{
-	if (const auto *steered = registry.try_get<Ai::Steered>(vehicle))
-		return *steered;
-	return registry.emplace<Ai::Steered>(vehicle);
-}
-
-
-void Hold(entt::registry &registry, entt::entity vehicle)
-{
-	registry.remove<Ai::Destination>(vehicle);
-	if (auto *controls = registry.try_get<Physics::FlightControls>(vehicle))
-		*controls = Physics::FlightControls{};
+	return registry.valid(platform) && registry.all_of<Platform>(platform) &&
+	       Sim::FrameOf(registry, vehicle) == Sim::FrameOf(registry, platform) &&
+	       Physics::LocalFrameOf(registry, vehicle) == Physics::LocalFrameOf(registry, platform);
 }
 } // namespace
 
@@ -334,7 +313,7 @@ void Docks::Park(Sim::SimWorld &world, entt::entity vehicle, entt::entity berthE
 	const auto *body = definition ? registry.try_get<Physics::Body>(vehicle) : nullptr;
 	if (!body || body->kind != Physics::BodyKind::Dynamic || berth->display ||
 	    !Fits(*definition, berth->berthClass) ||
-	    FrameOf(registry, vehicle) != FrameOf(registry, berth->platform))
+	    Sim::FrameOf(registry, vehicle) != Sim::FrameOf(registry, berth->platform))
 		throw std::invalid_argument{
 		    "Dock: a vehicle parked is a dynamic body of a kind that fits the berth, in its frame"};
 	registry.emplace_or_replace<Docking>(
@@ -377,9 +356,9 @@ void Docks::Request(Sim::SimWorld &world, const RequestBerth &command)
 	    !registry.all_of<Physics::Handling, Physics::FlightControls, Physics::Velocity, Sim::Transform>(
 	        vehicle))
 		return refuse(Reason::CannotFly);
-	if (FrameOf(registry, vehicle) != FrameOf(registry, platformEntity))
+	if (Sim::FrameOf(registry, vehicle) != Sim::FrameOf(registry, platformEntity))
 		return refuse(Reason::OtherFrame, {Sim::ReasonArgument::Entity(platformEntity)});
-	if (LocalFrameOf(registry, vehicle) != LocalFrameOf(registry, platformEntity))
+	if (Physics::LocalFrameOf(registry, vehicle) != Physics::LocalFrameOf(registry, platformEntity))
 		return refuse(Reason::OtherLocalFrame, {Sim::ReasonArgument::Entity(platformEntity)});
 	if (const auto *existing = registry.try_get<Docking>(vehicle))
 	{
@@ -417,7 +396,7 @@ void Docks::Request(Sim::SimWorld &world, const RequestBerth &command)
 	platform.queue.push_back(vehicle);
 	registry.emplace<Docking>(
 	    vehicle, Docking{platformEntity, entt::null, Stage::Queued, command.fly, command.feature});
-	Serve(world, platformEntity, world.Clock().Now());
+	Serve(world, platformEntity);
 	const std::vector<entt::entity> queue = Ranked(world, platformEntity);
 	if (const auto place = std::ranges::find(queue, vehicle); place != queue.end())
 		world.Events().Emit(
@@ -450,7 +429,7 @@ void Docks::Release(Sim::SimWorld &world, const ReleaseBerth &command)
 		{
 			const entt::entity platform = docking->platform;
 			GiveUp(world, vehicle, true);
-			Serve(world, platform, world.Clock().Now());
+			Serve(world, platform);
 			return;
 		}
 		case Stage::Docked:
@@ -490,9 +469,7 @@ void Docks::Step(Sim::SimWorld &world)
 	{
 		const Docking &docking = registry.get<Docking>(vehicle);
 		const entt::entity platform = docking.platform;
-		if (!registry.valid(platform) || !registry.all_of<Platform>(platform) ||
-		    FrameOf(registry, vehicle) != FrameOf(registry, platform) ||
-		    LocalFrameOf(registry, vehicle) != LocalFrameOf(registry, platform))
+		if (!Beside(registry, vehicle, platform))
 			GiveUp(world, vehicle, true);
 	}
 	for (const entt::entity platformEntity : Sim::InEntityOrder<Platform>(registry))
@@ -553,7 +530,7 @@ void Docks::Step(Sim::SimWorld &world)
 				else if (docking.fly && docking.stage == Stage::Inbound)
 				{
 					if (!destination)
-						FlyInbound(world, vehicle, time);
+						FlyInbound(world, vehicle);
 
 					// Into the corridor once past the course round the sphere; under a cover, once
 					// over the berth, then flown down onto it.
@@ -589,7 +566,7 @@ void Docks::Step(Sim::SimWorld &world)
 
 	// 4. The queues, from the front.
 	for (const entt::entity platform : Sim::InEntityOrder<Platform>(registry))
-		Serve(world, platform, time);
+		Serve(world, platform);
 }
 
 
@@ -612,9 +589,7 @@ std::uint64_t Docks::QuietFrom(const Sim::SimWorld &world) const
 	{
 		const entt::entity platform = docking.platform;
 		if ((docking.stage != Stage::Queued && docking.stage != Stage::Docked) ||
-		    !registry.valid(platform) || !registry.all_of<Platform>(platform) ||
-		    FrameOf(registry, vehicle) != FrameOf(registry, platform) ||
-		    LocalFrameOf(registry, vehicle) != LocalFrameOf(registry, platform))
+		    !Beside(registry, vehicle, platform))
 			return now;
 	}
 
@@ -663,7 +638,7 @@ entt::entity Docks::FreeBerthFor(
 }
 
 
-void Docks::Serve(Sim::SimWorld &world, entt::entity platformEntity, double time)
+void Docks::Serve(Sim::SimWorld &world, entt::entity platformEntity)
 {
 	entt::registry &registry = world.Registry();
 	for (const entt::entity vehicle : Ranked(world, platformEntity))
@@ -673,7 +648,7 @@ void Docks::Serve(Sim::SimWorld &world, entt::entity platformEntity, double time
 		if (berth == entt::null)
 			continue;
 		std::erase(registry.get<Platform>(platformEntity).queue, vehicle);
-		Give(world, vehicle, berth, time);
+		Give(world, vehicle, berth);
 	}
 }
 
@@ -697,7 +672,7 @@ std::vector<entt::entity> Docks::Ranked(const Sim::SimWorld &world, entt::entity
 }
 
 
-void Docks::Give(Sim::SimWorld &world, entt::entity vehicle, entt::entity berthEntity, double time)
+void Docks::Give(Sim::SimWorld &world, entt::entity vehicle, entt::entity berthEntity)
 {
 	entt::registry &registry = world.Registry();
 	Berth &berth = registry.get<Berth>(berthEntity);
@@ -713,7 +688,7 @@ void Docks::Give(Sim::SimWorld &world, entt::entity vehicle, entt::entity berthE
 	docking.stage = Stage::Inbound;
 	world.Events().Emit(BerthGiven{vehicle, berth.platform, berthEntity, berth.number});
 	if (docking.fly)
-		FlyInbound(world, vehicle, time);
+		FlyInbound(world, vehicle);
 }
 
 
@@ -740,19 +715,19 @@ void Docks::GiveUp(Sim::SimWorld &world, entt::entity vehicle, bool announce)
 		registry.emplace_or_replace<Physics::Velocity>(vehicle);
 	}
 	if (docking.fly || docking.stage == Stage::Leaving)
-		Hold(registry, vehicle);
+		Ai::StopSteering(registry, vehicle);
 	registry.remove<Docking>(vehicle);
 	if (announce)
 		world.Events().Emit(BerthReleased{vehicle, docking.platform});
 }
 
 
-void Docks::FlyInbound(Sim::SimWorld &world, entt::entity vehicle, double time)
+void Docks::FlyInbound(Sim::SimWorld &world, entt::entity vehicle)
 {
 	entt::registry &registry = world.Registry();
 	const Docking &docking = registry.get<Docking>(vehicle);
 	const Berth &berth = registry.get<Berth>(docking.berth);
-	const Ai::Steered &steered = Steer(registry, vehicle);
+	const Ai::Steered &steered = registry.get_or_emplace<Ai::Steered>(vehicle);
 
 	// Under a cover, among the decks and piers to the point over the berth, in the berth's axes so
 	// the course turns with the platform, and kept clear of the structure by the vehicle's shape.
@@ -768,7 +743,7 @@ void Docks::FlyInbound(Sim::SimWorld &world, entt::entity vehicle, double time)
 		destination.passRadius = kCoveredPass;
 		destination.arrivalRadius = kCoveredRadius;
 		destination.arrivalSpeed = kAboveSpeed;
-		const glm::dvec3 over = berthAt.position + berthAt.orientation * destination.offset;
+		const glm::dvec3 over = Sim::ToWorld(berthAt, destination.offset);
 		if (const std::optional<Ai::Course> course = CourseAmong(
 		        registry, vehicle, berth, registry.get<Sim::Transform>(vehicle).position, over))
 		{
@@ -810,12 +785,10 @@ void Docks::FlyInbound(Sim::SimWorld &world, entt::entity vehicle, double time)
 	    {Ai::Sphere{registry.get<Sim::Transform>(berth.platform).position, radius}}, clearance};
 	const glm::dquat inverse = glm::conjugate(berthAt.orientation);
 	if (const std::optional<Ai::Course> course = waypoints.PlotCourse(
-	        registry.get<Sim::Transform>(vehicle).position,
-	        berthAt.position + berthAt.orientation * mouth))
+	        registry.get<Sim::Transform>(vehicle).position, Sim::ToWorld(berthAt, mouth)))
 		for (std::size_t point = 1; point + 1 < course->points.size(); ++point)
 			destination.waypoints.push_back(inverse * (course->points[point] - berthAt.position));
 	destination.waypoints.push_back(mouth);
-	(void)time;
 	registry.emplace_or_replace<Ai::Destination>(vehicle, std::move(destination));
 }
 
@@ -824,7 +797,8 @@ void Docks::FlyDown(Sim::SimWorld &world, entt::entity vehicle)
 {
 	entt::registry &registry = world.Registry();
 	const Docking &docking = registry.get<Docking>(vehicle);
-	Steer(registry, vehicle);
+	// Given steering if it has none: the docks fly it.
+	(void)registry.get_or_emplace<Ai::Steered>(vehicle);
 	Ai::Destination destination;
 	destination.entity = docking.berth;
 	destination.offset = {0.0, RestingHeight(*VehicleOf(registry, vehicle)) + kHover, 0.0};
@@ -841,7 +815,8 @@ void Docks::FlyUp(Sim::SimWorld &world, entt::entity vehicle)
 {
 	entt::registry &registry = world.Registry();
 	const Docking &docking = registry.get<Docking>(vehicle);
-	Steer(registry, vehicle);
+	// Given steering if it has none: the docks fly it.
+	(void)registry.get_or_emplace<Ai::Steered>(vehicle);
 
 	// From under a cover, up to the point over the berth and out by the shortest way out from under
 	// it, beyond the platform's sphere, where it gives the berth up.
@@ -849,7 +824,7 @@ void Docks::FlyUp(Sim::SimWorld &world, entt::entity vehicle)
 	if (const std::optional<double> covered = CoveredHeight(registry, vehicle, berth))
 	{
 		const Sim::Transform &berthAt = registry.get<Sim::Transform>(docking.berth);
-		const glm::dvec3 over = berthAt.position + berthAt.orientation * glm::dvec3{0.0, *covered, 0.0};
+		const glm::dvec3 over = Sim::ToWorld(berthAt, glm::dvec3{0.0, *covered, 0.0});
 		std::optional<Ai::Course> shortest;
 		for (const glm::dvec3 &out : WaysOut(registry, vehicle, berth))
 			if (std::optional<Ai::Course> course = CourseAmong(registry, vehicle, berth, over, out);
@@ -928,12 +903,12 @@ void Docks::Clamp(Sim::SimWorld &world, entt::entity vehicle, double time)
 	    platform.body, platform.offset + platform.turn * rest, platform.turn * turn};
 	registry.emplace_or_replace<Physics::OnRails>(vehicle, rails);
 	registry.replace<Sim::Transform>(
-	    vehicle, m_physics.RailsPlace(FrameOf(registry, vehicle), rails, time));
+	    vehicle, m_physics.RailsPlace(Sim::FrameOf(registry, vehicle), rails, time));
 	Physics::Body body = registry.get<Physics::Body>(vehicle);
 	body.kind = Physics::BodyKind::Kinematic;
 	registry.replace<Physics::Body>(vehicle, body);
 	registry.emplace_or_replace<Physics::Velocity>(vehicle);
-	Hold(registry, vehicle);
+	Ai::StopSteering(registry, vehicle);
 	docking.stage = Stage::Docked;
 	berth.state = BerthState::Holding;
 	berth.vehicle = vehicle;
@@ -989,7 +964,7 @@ double Docks::HeightOver(const entt::registry &registry, entt::entity vehicle) c
 {
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(registry.get<Docking>(vehicle).berth);
 	const Sim::Transform &vehicleAt = registry.get<Sim::Transform>(vehicle);
-	return (glm::conjugate(berthAt.orientation) * (vehicleAt.position - berthAt.position)).y;
+	return Sim::ToLocal(berthAt, vehicleAt.position).y;
 }
 
 
@@ -1054,9 +1029,7 @@ std::optional<Ai::Course> Docks::CourseAmong(
 	const Sim::Transform &platformAt = registry.get<Sim::Transform>(berth.platform);
 	std::vector<Ai::Box> boxes;
 	for (const Box &box : Structure(m_layouts.at(registry.get<Platform>(berth.platform).layout)))
-		boxes.push_back(
-		    {platformAt.position + platformAt.orientation * box.centre, box.size * 0.5,
-		     platformAt.orientation});
+		boxes.push_back({Sim::ToWorld(platformAt, box.centre), box.size * 0.5, platformAt.orientation});
 	const auto *steered = registry.try_get<Ai::Steered>(vehicle);
 	const double clearance = m_physics.ShapeRadius(registry.get<Physics::Body>(vehicle).shape) +
 	                         double{steered ? steered->clearance : Ai::Steered{}.clearance};

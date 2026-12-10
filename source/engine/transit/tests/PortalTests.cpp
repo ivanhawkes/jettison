@@ -6,6 +6,7 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/time/FixedStep.h>
+#include <jettison/transit/Passage.h>
 #include <jettison/transit/Path.h>
 
 #include <doctest/doctest.h>
@@ -112,8 +113,7 @@ TEST_CASE("Portal: a door from a building's street comes out on a moving ferry, 
 	CHECK(registry.get<Physics::LocalFrame>(car).body == "ferry");
 	const glm::dvec3 gangway =
 	    fixture.physics.FrameOrigin(kHarbour, "ferry", fixture.world.Clock().Now()) + kGangway;
-	const double out =
-	    kDoorDepth + fixture.physics.ShapeRadius("car") + Transit::Portals::kArrivalClearance;
+	const double out = kDoorDepth + fixture.physics.ShapeRadius("car") + Transit::kArrivalClearance;
 	const glm::dvec3 at = registry.get<Sim::Transform>(car).position;
 	CHECK(at.x == doctest::Approx(gangway.x));
 	CHECK(at.y == doctest::Approx(gangway.y));
@@ -135,7 +135,7 @@ TEST_CASE("Portal: two through a lift's door at once come out apart on the roof,
 
 		// Already where the first would come out.
 		const double out =
-		    kDoorDepth + fixture->physics.ShapeRadius("car") + Transit::Portals::kArrivalClearance;
+		    kDoorDepth + fixture->physics.ShapeRadius("car") + Transit::kArrivalClearance;
 		parked = fixture->Car(kRoof + glm::dvec3{out, 0.0, 0.0}, Physics::BodyKind::Static);
 		fixture->world.Step();
 		for (const entt::entity car : {first, second})
@@ -159,10 +159,8 @@ TEST_CASE("Portal: two through a lift's door at once come out apart on the roof,
 	REQUIRE(left.size() == 2);
 	CHECK(left[0].entity == first);
 	CHECK(left[1].entity == second);
-	const double apart =
-	    2.0 * stepped.physics.ShapeRadius("car") + Transit::Portals::kArrivalClearance - 1.0e-9;
-	const double out =
-	    kDoorDepth + stepped.physics.ShapeRadius("car") + Transit::Portals::kArrivalClearance;
+	const double apart = 2.0 * stepped.physics.ShapeRadius("car") + Transit::kArrivalClearance - 1.0e-9;
+	const double out = kDoorDepth + stepped.physics.ShapeRadius("car") + Transit::kArrivalClearance;
 	std::vector<glm::dvec3> places;
 	for (const entt::entity car : {first, second})
 	{
@@ -194,4 +192,12 @@ TEST_CASE("Portal: portals need the game's exits, and one it does not have chang
 	CHECK_THROWS_AS(fixture.world.Step(), std::invalid_argument);
 	CHECK(fixture.world.Registry().all_of<Transit::InPortal>(car));
 	CHECK(fixture.world.Registry().get<Sim::InFrame>(car).frame == Sim::kNoFrame);
+}
+
+
+TEST_CASE("Portal: the step before an arrival's is the one whose end it is, and never before 0")
+{
+	CHECK(Transit::StepBefore(10) == 9);
+	CHECK(Transit::StepBefore(1) == 0);
+	CHECK(Transit::StepBefore(0) == 0);
 }

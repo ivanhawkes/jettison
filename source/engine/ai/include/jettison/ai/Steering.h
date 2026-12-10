@@ -5,7 +5,6 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -226,6 +225,12 @@ struct DestinationRefused
 	Sim::Reason reason;
 };
 
+// Lets the vehicle's controls go: its Physics::FlightControls, if it has them, to none.
+void LetGo(entt::registry &registry, entt::entity vehicle);
+
+// Stands the vehicle's steering down: its Destination gone and its controls let go.
+void StopSteering(entt::registry &registry, entt::entity vehicle);
+
 // Steering in a simulation world: the Steered and Destination components, the commands, and the
 // system "steering" (kSystemName), which runs after the spatial index's ("spatial") and before the
 // flight model ("flight"). Each step, for each steered vehicle with a destination, in entity order:
@@ -268,8 +273,6 @@ class Steering
 
 	void Step(Sim::SimWorld &world);
 
-	double Radius(std::string_view shape);
-
 	// The velocity, slowed along its way to stop the clearance short of what the vehicle's shape, swept
 	// along it, would meet before its target (Destination::byShape), cast in the vehicle's local frame
 	// as its layer and group.
@@ -280,8 +283,5 @@ class Steering
 
 	const Physics::PhysicsWorld &m_physics;
 	const Spatial::FrameIndices &m_indices;
-
-	// Each shape's ShapeRadius, as it is asked for: shapes are definitions, the same every run.
-	std::map<std::string, double, std::less<>> m_radii;
 };
 } // namespace Jettison::Ai

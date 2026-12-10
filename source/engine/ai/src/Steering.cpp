@@ -77,12 +77,6 @@ double ClosingSpeed(double gap, double acceleration)
 
 
 // A capability, none if it is not a positive number, as the flight model reads one.
-double Capability(float value)
-{
-	return value > 0.0f && std::isfinite(value) ? double{value} : 0.0;
-}
-
-
 // A turn of the angle about the axis, in the vehicle's axes, as rates a share of each axis's most: at
 // the rate the turn can still be stopped from at a share of the angular acceleration, about the
 // axes it is given (pitch and yaw, or all three).
@@ -93,15 +87,15 @@ glm::vec3 Turn(
 	double acceleration = std::numeric_limits<double>::infinity();
 	for (glm::length_t index = 0; index < axes; ++index)
 	{
-		maxRate = std::min(maxRate, Capability(handling.maxAngularRate[index]));
-		acceleration = std::min(acceleration, Capability(handling.angularAcceleration[index]));
+		maxRate = std::min(maxRate, Physics::Capability(handling.maxAngularRate[index]));
+		acceleration = std::min(acceleration, Physics::Capability(handling.angularAcceleration[index]));
 	}
 	const glm::dvec3 turn =
 	    axis * std::min(maxRate, std::sqrt(2.0 * kTurnShare * acceleration * angle));
 	glm::vec3 demand{0.0f};
 	for (glm::length_t index = 0; index < axes; ++index)
 	{
-		const double rate = Capability(handling.maxAngularRate[index]);
+		const double rate = Physics::Capability(handling.maxAngularRate[index]);
 		demand[index] =
 		    rate > 0.0 ? static_cast<float>(std::clamp(turn[index] / rate, -1.0, 1.0)) : 0.0f;
 	}
@@ -119,7 +113,7 @@ Physics::FlightControls Controls(
 	Physics::FlightControls controls;
 	controls.assist = true;
 	const glm::dquat inverse = glm::conjugate(glm::normalize(orientation));
-	if (const double maxSpeed = Capability(handling.maxSpeed); maxSpeed > 0.0)
+	if (const double maxSpeed = Physics::Capability(handling.maxSpeed); maxSpeed > 0.0)
 		controls.linear = glm::vec3{glm::clamp(inverse * velocity / maxSpeed, -1.0, 1.0)};
 
 	if (facing)
@@ -156,18 +150,25 @@ Physics::FlightControls Controls(
 }
 
 
-std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity)
-{
-	const auto *frame = registry.try_get<Physics::LocalFrame>(entity);
-	return frame ? std::string_view{frame->body} : std::string_view{};
-}
-
-
 void RefuseDestination(Sim::SimWorld &world, const Sim::Controller &sender, entt::entity vehicle)
 {
 	world.Events().Emit(DestinationRefused{sender, vehicle, Sim::MakeReason(Reason::NotController)});
 }
 } // namespace
+
+
+void LetGo(entt::registry &registry, entt::entity vehicle)
+{
+	if (auto *controls = registry.try_get<Physics::FlightControls>(vehicle))
+		*controls = Physics::FlightControls{};
+}
+
+
+void StopSteering(entt::registry &registry, entt::entity vehicle)
+{
+	registry.remove<Destination>(vehicle);
+	LetGo(registry, vehicle);
+}
 
 
 glm::dvec3 Seek(const Agent &agent, const glm::dvec3 &target)
@@ -227,9 +228,10 @@ glm::dvec3 ArriveAlong(
 
 double BrakingAcceleration(const Physics::Handling &handling)
 {
-	return kBrakingShare * std::min(
-	                           {Capability(handling.reverse), Capability(handling.lateral),
-	                            Capability(handling.vertical)});
+	return kBrakingShare *
+	       std::min(
+	           {Physics::Capability(handling.reverse), Physics::Capability(handling.lateral),
+	            Physics::Capability(handling.vertical)});
 }
 
 
@@ -346,9 +348,7 @@ Steering &Steering::Attach(
 			    return;
 		    if (!Sim::MayCommand(registry, command.vehicle, command.sender))
 			    return RefuseDestination(target, command.sender, command.vehicle);
-		    registry.remove<Destination>(command.vehicle);
-		    if (auto *controls = registry.try_get<Physics::FlightControls>(command.vehicle))
-			    *controls = Physics::FlightControls{};
+		    StopSteering(registry, command.vehicle);
 	    });
 	Ecs::SystemDescription system{
 	    std::string{kSystemName},
@@ -424,15 +424,6 @@ glm::dvec3 Steering::ShapeLimited(
 }
 
 
-double Steering::Radius(std::string_view shape)
-{
-	const auto found = m_radii.find(shape);
-	if (found != m_radii.end())
-		return found->second;
-	return m_radii.emplace(std::string{shape}, m_physics.ShapeRadius(shape)).first->second;
-}
-
-
 void Steering::Step(Sim::SimWorld &world)
 {
 	ZoneScopedN("Ai::Steering::Step");
@@ -469,7 +460,7 @@ void Steering::Step(Sim::SimWorld &world)
 		const Physics::Handling &handling = registry.get<const Physics::Handling>(vehicle);
 		const Sim::Transform &transform = registry.get<const Sim::Transform>(vehicle);
 		const Physics::Body &own = registry.get<const Physics::Body>(vehicle);
-		const std::string_view localFrame = LocalFrameOf(registry, vehicle);
+		const std::string_view localFrame = Physics::LocalFrameOf(registry, vehicle);
 		const glm::dvec3 &origin = originOf(frame, localFrame);
 
 		// Where the destination is, how it moves, and which way to face there.
@@ -490,12 +481,11 @@ void Steering::Step(Sim::SimWorld &world)
 				lost = Reason::DestinationGone;
 			else if (registry.get<const Sim::InFrame>(entity).frame != frame)
 				lost = Reason::DestinationOtherFrame;
-			else if (LocalFrameOf(registry, entity) != localFrame)
+			else if (Physics::LocalFrameOf(registry, entity) != localFrame)
 				lost = Reason::DestinationOtherLocalFrame;
 			if (lost)
 			{
-				registry.remove<Destination>(vehicle);
-				registry.replace<Physics::FlightControls>(vehicle);
+				StopSteering(registry, vehicle);
 				world.Events().Emit(DestinationLost{vehicle, Sim::MakeReason(*lost)});
 				continue;
 			}
@@ -522,12 +512,13 @@ void Steering::Step(Sim::SimWorld &world)
 		           double{destination.passRadius})
 			++destination.next;
 
-		const double maxSpeed = destination.speed > 0.0f
-		                            ? std::min(double{destination.speed}, Capability(handling.maxSpeed))
-		                            : Capability(handling.maxSpeed);
+		const double maxSpeed =
+		    destination.speed > 0.0f
+		        ? std::min(double{destination.speed}, Physics::Capability(handling.maxSpeed))
+		        : Physics::Capability(handling.maxSpeed);
 		const Agent agent{
 		    transform.position, glm::dvec3{registry.get<const Physics::Velocity>(vehicle).linear},
-		    maxSpeed, BrakingAcceleration(handling), Radius(own.shape)};
+		    maxSpeed, BrakingAcceleration(handling), m_physics.ShapeRadius(own.shape)};
 
 		// What is near, in its frame.
 		obstacles.clear();
@@ -544,7 +535,7 @@ void Steering::Step(Sim::SimWorld &world)
 			{
 				const auto *body = registry.try_get<Physics::Body>(entity);
 				if (entity == vehicle || !body || body->sensor ||
-				    LocalFrameOf(registry, entity) != localFrame)
+				    Physics::LocalFrameOf(registry, entity) != localFrame)
 					continue;
 
 				// What it would pass through is not in its way.
@@ -560,7 +551,8 @@ void Steering::Step(Sim::SimWorld &world)
 				const auto *moving = registry.try_get<Physics::Velocity>(entity);
 				const Obstacle obstacle{
 				    registry.get<const Sim::Transform>(entity).position,
-				    moving ? glm::dvec3{moving->linear} : glm::dvec3{0.0}, Radius(body->shape)};
+				    moving ? glm::dvec3{moving->linear} : glm::dvec3{0.0},
+				    m_physics.ShapeRadius(body->shape)};
 				obstacles.push_back(obstacle);
 				if (body->kind == Physics::BodyKind::Dynamic)
 					neighbours.push_back(obstacle);

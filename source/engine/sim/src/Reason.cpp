@@ -2,6 +2,7 @@
 
 #include <jettison/core/Text.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/sim/Snapshot.h>
 
 #include <format>
 #include <stdexcept>
@@ -61,9 +62,7 @@ std::string Describe(const Reason &reason)
 		switch (argument.kind)
 		{
 			case ReasonValue::Integer: text += std::to_string(argument.integer); break;
-			case ReasonValue::Entity:
-				text += std::format("entity {:#x}", entt::to_integral(argument.entity));
-				break;
+			case ReasonValue::Entity: text += Describe(argument.entity); break;
 			case ReasonValue::Identifier:
 				text += argument.definition.empty()
 				            ? std::format("'{}'", argument.identifier)

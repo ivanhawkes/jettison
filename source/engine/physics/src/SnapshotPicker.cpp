@@ -109,10 +109,7 @@ SnapshotPicker::~SnapshotPicker() = default;
 
 void SnapshotPicker::DefineShape(std::string name, const ShapeDefinition &shape)
 {
-	if (name.empty())
-		throw std::invalid_argument{"Physics: a shape needs a name"};
-	if (m_pImpl->shapes.contains(name))
-		throw std::invalid_argument{std::format("Physics: shape '{}' is already defined", name)};
+	Detail::CheckNewShape(name, m_pImpl->shapes.contains(name));
 	JPH::RefConst<JPH::Shape> built = Detail::BuildShape(name, shape);
 	m_pImpl->shapes.emplace(std::move(name), std::move(built));
 }
@@ -138,10 +135,7 @@ void SnapshotPicker::DefineLayers(const LayerDefinitions &layers)
 
 void SnapshotPicker::DefineLayers(const Sim::DefinitionRegistry &definitions)
 {
-	LayerDefinitions layers;
-	for (const std::string &name : definitions.Names<LayerDefinition>())
-		layers.emplace(name, *definitions.Find<LayerDefinition>(name));
-	DefineLayers(layers);
+	DefineLayers(Detail::LayersIn(definitions));
 }
 
 

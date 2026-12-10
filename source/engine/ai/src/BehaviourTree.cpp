@@ -113,14 +113,6 @@ void CheckNode(std::string_view name, const BehaviourNode &node, const std::stri
 }
 
 
-// Lets the vehicle's controls go, from the helm or to it.
-void LetGo(entt::registry &registry, entt::entity vehicle)
-{
-	if (auto *controls = registry.try_get<Physics::FlightControls>(vehicle))
-		*controls = Physics::FlightControls{};
-}
-
-
 void Leave(Sim::SimWorld &world, entt::entity vehicle)
 {
 	entt::registry &registry = world.Registry();
@@ -161,8 +153,7 @@ bool Take(Sim::SimWorld &world, const TakeHelm &command)
 	for (const entt::entity vehicle : held)
 		Leave(world, vehicle);
 	registry.emplace_or_replace<Sim::Helm>(command.vehicle, command.sender);
-	registry.remove<Destination>(command.vehicle);
-	LetGo(registry, command.vehicle);
+	StopSteering(registry, command.vehicle);
 	world.Events().Emit(HelmTaken{command.sender, command.vehicle});
 	return true;
 }

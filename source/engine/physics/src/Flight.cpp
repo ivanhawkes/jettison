@@ -21,13 +21,6 @@ double Demand(float value)
 }
 
 
-// A capability, none if it is not a positive number: a thruster cannot push the wrong way.
-double Capability(float value)
-{
-	return value > 0.0f && std::isfinite(value) ? double{value} : 0.0;
-}
-
-
 // The change one axis makes over the step: towards the target at no more than the acceleration
 // each way allows, without passing it, with assist; that share of the acceleration, without.
 double Change(
@@ -98,6 +91,12 @@ Change3 ChangeOf(
 	}
 }
 } // namespace
+
+
+double Capability(float value)
+{
+	return value > 0.0f && std::isfinite(value) ? double{value} : 0.0;
+}
 
 
 void StepFlight(entt::registry &registry, double fixedStep)

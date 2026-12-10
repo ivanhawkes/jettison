@@ -72,6 +72,9 @@ glm::dvec3 ClearPlace(
     std::span<const Occupant> occupants, std::uint64_t frame, const Sim::Transform &place,
     double radius, double clearance);
 
+// Metres an arrival keeps from what is already there, coming out of a passage or a portal.
+inline constexpr double kArrivalClearance = 1.0;
+
 // An entity on a passage: its Sim::InFrame stays the frame it is in, and it has no Physics::Body,
 // Velocity or LocalFrame from the step it set out in to the step it arrives in; its Transform is
 // where its way puts it at each step's end. Registered with Reflect, every field Saved, by
@@ -121,9 +124,6 @@ class Passages
 {
   public:
 	static constexpr std::string_view kSystemName = "transit";
-
-	// Metres an arrival keeps from what is already there.
-	static constexpr double kArrivalClearance = 1.0;
 
 	// Where a carrier is at a time, in the frame (Sim::InFrame). The game's, a definition and not
 	// state, the same every run; asked only of a passage with a carrier.

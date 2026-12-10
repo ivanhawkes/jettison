@@ -143,13 +143,6 @@ bool LegClearOfEnds(
 	}
 	return true;
 }
-
-
-void Join(Graph &graph, NodeId a, NodeId b, double cost)
-{
-	graph.adjacency[a].push_back({b, cost});
-	graph.adjacency[b].push_back({a, cost});
-}
 } // namespace
 
 

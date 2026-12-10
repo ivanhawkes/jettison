@@ -124,8 +124,7 @@ TEST_CASE("Passage: a lift's car rises on its profile out of physics and comes o
 	CHECK(registry.get<Physics::Body>(car) == passage.body);
 	CHECK(registry.get<Physics::LocalFrame>(car).body.empty());
 	const glm::dvec3 out = registry.get<Sim::Transform>(car).position;
-	const double apart =
-	    2.0 * fixture.physics.ShapeRadius("car") + Transit::Passages::kArrivalClearance;
+	const double apart = 2.0 * fixture.physics.ShapeRadius("car") + Transit::kArrivalClearance;
 	CHECK(glm::distance(out, registry.get<Sim::Transform>(parked).position) >= apart - 1.0e-9);
 	CHECK(out.y == doctest::Approx(40.0));
 	fixture.world.Step();

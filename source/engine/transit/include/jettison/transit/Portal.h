@@ -57,13 +57,20 @@ std::vector<entt::entity> Arriving(const entt::registry &registry, std::uint64_t
 	return arriving;
 }
 
+// The step whose end is an arrival's, the step before arrivalStep, or step 0 for one of 0: what a
+// quiet waits for (Sim::Quiet::next).
+inline std::uint64_t StepBefore(std::uint64_t arrivalStep)
+{
+	return arrivalStep - std::min<std::uint64_t>(arrivalStep, 1);
+}
+
 // The first step that brings an entity out, for a portal system's quiet (Sim::Quiet::next): until
 // then, nothing in a portal changes.
 template <typename Kept> std::uint64_t NextArrival(const Sim::SimWorld &world)
 {
 	std::uint64_t next = std::numeric_limits<std::uint64_t>::max();
 	for (const auto [entity, kept] : world.Registry().view<const Kept>().each())
-		next = std::min(next, kept.arrivalStep - std::min<std::uint64_t>(kept.arrivalStep, 1));
+		next = std::min(next, StepBefore(kept.arrivalStep));
 	return next;
 }
 
@@ -117,9 +124,6 @@ class Portals
 {
   public:
 	static constexpr std::string_view kSystemName = "portals";
-
-	// Metres an arrival keeps from what is already there.
-	static constexpr double kArrivalClearance = 1.0;
 
 	// Where an exit in a frame is at a time. The game's, a definition and not state, the same every
 	// run; it throws std::invalid_argument for an exit it does not have.

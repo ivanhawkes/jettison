@@ -9,6 +9,7 @@
 #include <jettison/sim/SimWorld.h>
 
 #include <algorithm>
+#include <format>
 
 namespace Jettison::Sim
 {
@@ -169,5 +170,18 @@ std::optional<Transform> Interpolate(
 	return Transform{
 	    glm::mix(from->transform.position, to->transform.position, alpha),
 	    glm::slerp(from->transform.orientation, to->transform.orientation, alpha)};
+}
+
+
+std::uint64_t FrameOf(const entt::registry &registry, entt::entity entity)
+{
+	const auto *inFrame = registry.try_get<InFrame>(entity);
+	return inFrame ? inFrame->frame : kNoFrame;
+}
+
+
+std::string Describe(entt::entity entity)
+{
+	return std::format("entity {:#x}", entt::to_integral(entity));
 }
 } // namespace Jettison::Sim

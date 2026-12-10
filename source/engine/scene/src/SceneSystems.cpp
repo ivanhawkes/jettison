@@ -69,14 +69,6 @@ Walk &WalkOf(std::vector<Walk> &walk, entt::entity entity)
 }
 
 
-// An entity's component from its storage, or null: a pass over many entities finds the storage once
-// rather than through the registry an entity at a time.
-template <typename Storage> auto *Find(const Storage &storage, entt::entity entity)
-{
-	return storage.contains(entity) ? &storage.get(entity) : nullptr;
-}
-
-
 // The storage an entity's own transform is read from.
 struct TransformStorage
 {
@@ -97,7 +89,8 @@ glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, 
 	// kilometres out keeps its millimetres.
 	const auto &transform = storage.pTransforms->get(entity);
 	glm::dmat4 local{1.0};
-	if (const auto *placement = Find(*storage.pPlacements, entity))
+	if (const auto *placement =
+	        storage.pPlacements->contains(entity) ? &storage.pPlacements->get(entity) : nullptr)
 	{
 		local = glm::translate(local, placement->position) * glm::mat4_cast(placement->orientation);
 		return glm::scale(local, glm::dvec3{transform.scale});
@@ -109,9 +102,10 @@ glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, 
 	// set, not the frame an animation happened to be on.
 	// A simulation entity's proxy stands where the sync phase last showed its entity, in place of
 	// the authored translation and rotation.
-	const auto *pose = Find(*storage.pPoses, entity);
-	const auto *animation = Find(*storage.pAnimations, entity);
-	const auto *proxy = Find(*storage.pProxies, entity);
+	const auto *pose = storage.pPoses->contains(entity) ? &storage.pPoses->get(entity) : nullptr;
+	const auto *animation =
+	    storage.pAnimations->contains(entity) ? &storage.pAnimations->get(entity) : nullptr;
+	const auto *proxy = storage.pProxies->contains(entity) ? &storage.pProxies->get(entity) : nullptr;
 	const bool shown = proxy != nullptr && proxy->shown;
 	local = glm::translate(
 	    local, pose != nullptr && pose->translated ? pose->translation

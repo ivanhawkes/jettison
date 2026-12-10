@@ -115,6 +115,10 @@ struct Thrust
 
 inline constexpr std::string_view kFlightSystemName = "flight";
 
+// A Handling capability as a number to fly by: none if it is not a positive number, as a thruster
+// cannot push the wrong way.
+double Capability(float value);
+
 // The flight model's step, which PhysicsWorld::Attach registers as the system "flight", before
 // "physics": each entity with Handling, FlightControls, a Sim::Transform and a Velocity (a dynamic
 // body) has its velocity changed by what its thrusters do over the step, and physics then steps it

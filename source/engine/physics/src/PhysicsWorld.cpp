@@ -211,12 +211,6 @@ struct FrameMotion
 using LayerNumbers = std::map<std::string, std::uint32_t, std::less<>>;
 
 
-std::string Describe(entt::entity entity)
-{
-	return std::format("entity {:#x}", entt::to_integral(entity));
-}
-
-
 // The lightest a dynamic body may be in a world characters walk in, in kilograms: a gram. A
 // character's weight is pressed on what it stands on as an impulse (Detail::kMaxCharacterMass), which
 // moves a body by itself over the body's mass, and a lighter body could be moved past what a float
@@ -403,17 +397,10 @@ JPH::BodyCreationSettings MakeSettings(
 }
 
 
-std::uint64_t FrameOf(const entt::registry &registry, entt::entity entity)
-{
-	const auto *inFrame = registry.try_get<Sim::InFrame>(entity);
-	return inFrame ? inFrame->frame : Sim::kNoFrame;
-}
-
-
 WorldKey KeyOf(const entt::registry &registry, entt::entity entity)
 {
 	const auto *frame = registry.try_get<LocalFrame>(entity);
-	return {FrameOf(registry, entity), frame ? frame->body : std::string{}};
+	return {Sim::FrameOf(registry, entity), frame ? frame->body : std::string{}};
 }
 
 
@@ -421,7 +408,7 @@ WorldKey KeyOf(const entt::registry &registry, entt::entity entity)
 // body is.
 Sim::Transform OnBody(const Sim::Transform &body, const OnRails &rails)
 {
-	return {body.position + body.orientation * rails.offset, body.orientation * rails.turn};
+	return {Sim::ToWorld(body, rails.offset), body.orientation * rails.turn};
 }
 
 
@@ -923,8 +910,9 @@ struct PhysicsWorld::Impl
 			if (!std::ranges::binary_search(disturbed, from))
 				return;
 			const Record &record = records.at(entity);
-			if (record.body.kind == BodyKind::Dynamic && !record.world->Bodies().IsActive(record.id))
-				record.world->Bodies().ActivateBody(record.id);
+			if (record.body.kind == BodyKind::Dynamic &&
+			    !record.world->System().GetBodyInterfaceNoLock().IsActive(record.id))
+				record.world->System().GetBodyInterfaceNoLock().ActivateBody(record.id);
 		};
 		for (const auto &[pair, sensor] : touching)
 		{
@@ -940,16 +928,18 @@ struct PhysicsWorld::Impl
 	// Jolt would not look. In identifier order, where the broad phase's is its history.
 	static void WakeAround(Detail::FrameWorld &world, const JPH::BodyID &id)
 	{
-		JPH::AABox bounds = world.Bodies().GetTransformedShape(id).GetWorldSpaceBounds();
+		JPH::AABox bounds =
+		    world.System().GetBodyInterfaceNoLock().GetTransformedShape(id).GetWorldSpaceBounds();
 		bounds.ExpandBy(
 		    JPH::Vec3::sReplicate(world.System().GetPhysicsSettings().mSpeculativeContactDistance));
 		JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> near;
 		world.System().GetBroadPhaseQuery().CollideAABox(bounds, near);
 		std::ranges::sort(near.mHits, std::less{});
 		for (const JPH::BodyID &body : near.mHits)
-			if (world.Bodies().GetMotionType(body) == JPH::EMotionType::Dynamic &&
-			    !world.Bodies().IsActive(body))
-				world.Bodies().ActivateBody(body);
+			if (world.System().GetBodyInterfaceNoLock().GetMotionType(body) ==
+			        JPH::EMotionType::Dynamic &&
+			    !world.System().GetBodyInterfaceNoLock().IsActive(body))
+				world.System().GetBodyInterfaceNoLock().ActivateBody(body);
 	}
 
 
@@ -980,7 +970,7 @@ struct PhysicsWorld::Impl
 		const JPH::BodyCreationSettings creation = MakeSettings(
 		    entity, record.body, shape, record.placed, world.frameOrigin, settings,
 		    LayerNumber(record.body.layer), *groups);
-		JPH::Body *made = world.Bodies().CreateBodyWithID(id, creation);
+		JPH::Body *made = world.System().GetBodyInterfaceNoLock().CreateBodyWithID(id, creation);
 
 		// Capacity was checked, and the identifier is one the world holds free for it.
 		JETTISON_VERIFY(made != nullptr);
@@ -993,7 +983,7 @@ struct PhysicsWorld::Impl
 			made->SetLinearVelocityClamped(Detail::ToJolt(record.velocity.linear));
 			made->SetAngularVelocityClamped(Detail::ToJolt(record.velocity.angular));
 		}
-		world.Bodies().AddBody(
+		world.System().GetBodyInterfaceNoLock().AddBody(
 		    id, asleep || (record.body.kind == BodyKind::Static && !record.body.sensor)
 		            ? JPH::EActivation::DontActivate
 		            : JPH::EActivation::Activate);
@@ -1277,10 +1267,7 @@ void PhysicsWorld::AttachCharacters(Sim::SimWorld &world)
 
 void PhysicsWorld::DefineShape(std::string name, const ShapeDefinition &shape)
 {
-	if (name.empty())
-		throw std::invalid_argument{"Physics: a shape needs a name"};
-	if (m_pImpl->shapes.contains(name))
-		throw std::invalid_argument{std::format("Physics: shape '{}' is already defined", name)};
+	Detail::CheckNewShape(name, m_pImpl->shapes.contains(name));
 	ShapeEntry entry{Detail::BuildShape(name, shape), HasMesh(shape), BoundingRadius(shape), shape};
 	m_pImpl->shapes.emplace(std::move(name), std::move(entry));
 }
@@ -1317,10 +1304,7 @@ void PhysicsWorld::DefineLayers(const LayerDefinitions &layers)
 
 void PhysicsWorld::DefineLayers(const Sim::DefinitionRegistry &definitions)
 {
-	LayerDefinitions layers;
-	for (const std::string &name : definitions.Names<LayerDefinition>())
-		layers.emplace(name, *definitions.Find<LayerDefinition>(name));
-	DefineLayers(layers);
+	DefineLayers(Detail::LayersIn(definitions));
 }
 
 
@@ -1460,7 +1444,7 @@ bool PhysicsWorld::Asleep(entt::entity entity) const
 {
 	const auto found = m_pImpl->records.find(entity);
 	return found != m_pImpl->records.end() && found->second.body.kind != BodyKind::Static &&
-	       !found->second.world->Bodies().IsActive(found->second.id);
+	       !found->second.world->System().GetBodyInterfaceNoLock().IsActive(found->second.id);
 }
 
 
@@ -1596,12 +1580,12 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	for (const auto [entity, rails, transform] :
 	     registry.view<const OnRails, const Sim::Transform>().each())
 	{
-		const std::uint64_t frame = FrameOf(registry, entity);
+		const std::uint64_t frame = Sim::FrameOf(registry, entity);
 		if (frame == Sim::kNoFrame)
 			continue;
 		if (const std::optional<std::string> problem = impl.UnknownRails(frame, rails))
 			throw std::invalid_argument{
-			    std::format("Physics: {} cannot be on rails: {}", Describe(entity), *problem)};
+			    std::format("Physics: {} cannot be on rails: {}", Sim::Describe(entity), *problem)};
 		placements.push_back({entity, impl.FindFrame(frame), &rails, {}});
 	}
 	std::ranges::sort(placements, std::less{}, &Placement::entity);
@@ -1664,7 +1648,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			problem = impl.UnknownFrame(key);
 		if (problem)
 			throw std::invalid_argument{
-			    std::format("Physics: {} cannot be a body: it {}", Describe(entity), *problem)};
+			    std::format("Physics: {} cannot be a body: it {}", Sim::Describe(entity), *problem)};
 		creations.push_back({entity, std::move(key), shape, {}});
 	}
 	std::ranges::sort(creations, std::less{}, &Creation::entity);
@@ -1679,7 +1663,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			if (++counts[creation.key.frame] > impl.settings.maxBodies)
 				throw std::invalid_argument{std::format(
 				    "Physics: {} cannot be a body: frame {:#x} has its {} already",
-				    Describe(creation.entity), creation.key.frame, impl.settings.maxBodies)};
+				    Sim::Describe(creation.entity), creation.key.frame, impl.settings.maxBodies)};
 		}
 	}
 
@@ -1745,7 +1729,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			problem = CannotWalk(registry, entity);
 		if (problem)
 			throw std::invalid_argument{
-			    std::format("Physics: {} cannot be a body: it {}", Describe(entity), *problem)};
+			    std::format("Physics: {} cannot be a body: it {}", Sim::Describe(entity), *problem)};
 	};
 	// Bodies of one shape come in runs, as a game makes them, so the last one found is asked first.
 	const ShapeEntry *lastShape = nullptr;
@@ -1806,7 +1790,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			sleepers.emplace();
 			for (const auto &[entity, record] : impl.records)
 				if (record.body.kind == BodyKind::Dynamic &&
-				    !record.world->Bodies().IsActive(record.id))
+				    !record.world->System().GetBodyInterfaceNoLock().IsActive(record.id))
 					sleepers->insert(record.world);
 		}
 		return sleepers->contains(&world);
@@ -1820,11 +1804,11 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		const auto found = impl.records.find(entity);
 		Detail::FrameWorld &world = *found->second.world;
-		if (registry.valid(entity) && FrameOf(registry, entity) == found->second.key.frame)
+		if (registry.valid(entity) && Sim::FrameOf(registry, entity) == found->second.key.frame)
 			leftFrames.emplace(entity, world.frameVelocity);
 		impl.EndContacts(entity);
-		world.Bodies().RemoveBody(found->second.id);
-		world.Bodies().DestroyBody(found->second.id);
+		world.System().GetBodyInterfaceNoLock().RemoveBody(found->second.id);
+		world.System().GetBodyInterfaceNoLock().DestroyBody(found->second.id);
 		world.Release(found->second.id);
 		world.restingSteps = 0;
 		impl.records.erase(found);
@@ -1900,7 +1884,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	};
 	for (auto &[entity, record] : impl.records)
 	{
-		JPH::BodyInterface &bodies = record.world->Bodies();
+		JPH::BodyInterface &bodies = record.world->System().GetBodyInterfaceNoLock();
 		const FrameMotion &motion = motions.at(record.key);
 		const Sim::Transform &transform = transforms.get(entity);
 		switch (record.body.kind)
@@ -2037,7 +2021,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		     Detail::ToJolt(glm::vec3{gravity + motion.Change() / fixedStep}), record.body.mass,
 		     impl.settings.maxLinearVelocity, character ? *character : Character{}},
 		    step, met, impl.scratch);
-		record.world->Bodies().SetPositionAndRotation(
+		record.world->System().GetBodyInterfaceNoLock().SetPositionAndRotation(
 		    record.id, strode.position, strode.rotation, JPH::EActivation::DontActivate);
 		record.placed = {motion.end + Detail::ToGlm(strode.position), Detail::ToGlm(strode.rotation)};
 		record.velocity = {Detail::ToGlmFloat(strode.linear), Detail::ToGlmFloat(strode.angular)};
@@ -2050,7 +2034,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			    Core::Severity::Warning, kPhysics,
 			    "character {} met more than the {} bodies it keeps contacts for, so it walked by "
 			    "those Jolt found first; said once",
-			    Describe(entity), Detail::kCharacterMaxHits);
+			    Sim::Describe(entity), Detail::kCharacterMaxHits);
 			impl.reportedCrowd = true;
 		}
 		walked.emplace(
@@ -2120,7 +2104,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		const Record &first = impl.records.at(found->first.first);
 		const Record &second = impl.records.at(found->first.second);
-		const JPH::BodyInterface &bodies = first.world->Bodies();
+		const JPH::BodyInterface &bodies = first.world->System().GetBodyInterfaceNoLock();
 		if (meetings.contains(found->first) ||
 		    first.world->System().WereBodiesInContact(first.id, second.id) ||
 		    (!bodies.IsActive(first.id) && !bodies.IsActive(second.id)))
@@ -2161,7 +2145,7 @@ std::uint64_t PhysicsWorld::QuietFrom(
 	for (const auto [entity, body, transform] :
 	     registry.view<const Body, const Sim::Transform>().each())
 	{
-		if (FrameOf(registry, entity) == Sim::kNoFrame)
+		if (Sim::FrameOf(registry, entity) == Sim::kNoFrame)
 			continue;
 		++bodies;
 		const auto found = impl.records.find(entity);
@@ -2183,7 +2167,7 @@ std::uint64_t PhysicsWorld::QuietFrom(
 	for (const auto [entity, rails, transform] :
 	     registry.view<const OnRails, const Sim::Transform>().each())
 	{
-		const std::uint64_t frame = FrameOf(registry, entity);
+		const std::uint64_t frame = Sim::FrameOf(registry, entity);
 		if (frame == Sim::kNoFrame)
 			continue;
 		if (impl.UnknownRails(frame, rails))
@@ -2213,7 +2197,7 @@ void PhysicsWorld::Skip(entt::registry &registry, double lastBegan, double now, 
 	    bodiesAt;
 	for (const auto [entity, rails, transform] : registry.view<const OnRails, Sim::Transform>().each())
 	{
-		const std::uint64_t frame = FrameOf(registry, entity);
+		const std::uint64_t frame = Sim::FrameOf(registry, entity);
 		if (frame == Sim::kNoFrame)
 			continue;
 		const FrameModel *model = impl.FindFrame(frame);
@@ -2232,7 +2216,7 @@ void PhysicsWorld::Skip(entt::registry &registry, double lastBegan, double now, 
 			// As Step's 3 puts one the rails moved.
 			if (!Detail::SameTransform(transform, record->second.placed))
 			{
-				record->second.world->Bodies().SetPositionAndRotation(
+				record->second.world->System().GetBodyInterfaceNoLock().SetPositionAndRotation(
 				    record->second.id, Detail::ToJolt(transform.position - start),
 				    Detail::ToJolt(transform.orientation).Normalized(),
 				    record->second.body.sensor ? JPH::EActivation::Activate
@@ -2244,7 +2228,7 @@ void PhysicsWorld::Skip(entt::registry &registry, double lastBegan, double now, 
 		record->second.velocity = ImpliedVelocity(
 		    before.position - start, before.orientation, transform.position - end,
 		    transform.orientation, fixedStep);
-		record->second.world->Bodies().SetPositionAndRotation(
+		record->second.world->System().GetBodyInterfaceNoLock().SetPositionAndRotation(
 		    record->second.id, Detail::ToJolt(transform.position - end),
 		    Detail::ToJolt(transform.orientation).Normalized(), JPH::EActivation::DontActivate);
 		record->second.placed = transform;
@@ -2286,7 +2270,7 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 			writer.Write(record.body);
 			writer.Write(record.placed);
 			writer.Write(record.velocity);
-			writer.Write(!world->Bodies().IsActive(record.id));
+			writer.Write(!world->System().GetBodyInterfaceNoLock().IsActive(record.id));
 		}
 	}
 
@@ -2401,14 +2385,15 @@ std::function<void()> PhysicsWorld::Load(
 			reader.Read(record.placed);
 			reader.Read(record.velocity);
 			if (!VelocityHolds(record.velocity))
-				reader.Fail(std::format("{} {}", Describe(entity), kBadVelocity));
+				reader.Fail(std::format("{} {}", Sim::Describe(entity), kBadVelocity));
 
 			// A body made again has to be told it sleeps.
 			bool asleep = false;
 			reader.Read(asleep);
 			if (index >= sequences.size() || std::ranges::find(held, index) != held.end())
 				reader.Fail(
-				    std::format("{} has body index {}, which is not free", Describe(entity), index));
+				    std::format(
+				        "{} has body index {}, which is not free", Sim::Describe(entity), index));
 			const ShapeEntry *shape = impl.FindShape(record.body.shape);
 			std::optional<std::string> problem =
 			    Unmakeable(record.body, shape, key, impl.layerNumbers, impl.characters);
@@ -2417,12 +2402,12 @@ std::function<void()> PhysicsWorld::Load(
 			if (!problem)
 				problem = Unplaceable(record.placed, world->frameOrigin, *shape);
 			if (problem)
-				reader.Fail(std::format("{} cannot be a body: it {}", Describe(entity), *problem));
+				reader.Fail(std::format("{} cannot be a body: it {}", Sim::Describe(entity), *problem));
 			record.key = key;
 			record.id = JPH::BodyID{index, sequences[index]};
 			record.world = world.get();
 			if (!pending->records.emplace(entity, std::move(record)).second)
-				reader.Fail(std::format("{} is a body twice", Describe(entity)));
+				reader.Fail(std::format("{} is a body twice", Sim::Describe(entity)));
 			held.push_back(index);
 			made.push_back({entity, shape, asleep});
 		}
@@ -2452,7 +2437,7 @@ std::function<void()> PhysicsWorld::Load(
 			reader.Fail(
 			    std::format(
 			        "{} and {} cannot touch: they are not two bodies of one world, in order",
-			        Describe(pair.first), Describe(pair.second)));
+			        Sim::Describe(pair.first), Sim::Describe(pair.second)));
 		pending->touching.emplace(pair, sensor);
 	}
 	reader.Read(pending->contacts);
@@ -2463,17 +2448,18 @@ std::function<void()> PhysicsWorld::Load(
 	if (const auto *characters = loaded.storage<Character>())
 		for (const auto [entity, character] : characters->each())
 			if (const std::optional<std::string> problem = Detail::Unwalkable(character))
-				reader.Fail(std::format("{} {}", Describe(entity), *problem));
+				reader.Fail(std::format("{} {}", Sim::Describe(entity), *problem));
 	if (const auto *controls = loaded.storage<CharacterControls>())
 		for (const auto [entity, control] : controls->each())
 			if (const std::optional<std::string> problem = Detail::Unwanted(control))
-				reader.Fail(std::format("{} {}", Describe(entity), *problem));
+				reader.Fail(std::format("{} {}", Sim::Describe(entity), *problem));
 	if (const auto *states = loaded.storage<CharacterState>())
 		for (const auto [entity, state] : states->each())
 		{
 			if (!Math::IsFinite(state.groundNormal) || !Math::IsFinite(state.groundVelocity) ||
 			    !Math::IsFinite(state.locomotion))
-				reader.Fail(std::format("{} stands on ground that is not finite", Describe(entity)));
+				reader.Fail(
+				    std::format("{} stands on ground that is not finite", Sim::Describe(entity)));
 		}
 
 	return [this, pending]

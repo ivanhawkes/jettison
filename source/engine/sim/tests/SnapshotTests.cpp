@@ -493,3 +493,27 @@ TEST_CASE("Sim: events reach presentation in the order they were raised, stamped
 	world.Load(twin.Save());
 	CHECK(world.Events().Pending().empty());
 }
+
+
+TEST_CASE("Sim: a point goes into a transform's axes and back, and an entity's frame is read")
+{
+	const Sim::Transform at{
+	    {10.0, 0.0, -5.0}, glm::angleAxis(std::numbers::pi / 2.0, glm::dvec3{0.0, 1.0, 0.0})};
+	const glm::dvec3 world = Sim::ToWorld(at, {1.0, 2.0, 0.0});
+	// A quarter turn about y takes x to -z.
+	CHECK(world.x == doctest::Approx(10.0));
+	CHECK(world.y == doctest::Approx(2.0));
+	CHECK(world.z == doctest::Approx(-6.0));
+	const glm::dvec3 back = Sim::ToLocal(at, world);
+	CHECK(back.x == doctest::Approx(1.0));
+	CHECK(back.y == doctest::Approx(2.0));
+	CHECK(back.z == doctest::Approx(0.0).epsilon(1e-12));
+
+	entt::registry registry;
+	const entt::entity placed = registry.create();
+	const entt::entity loose = registry.create();
+	registry.emplace<Sim::InFrame>(placed, 42U);
+	CHECK(Sim::FrameOf(registry, placed) == 42);
+	CHECK(Sim::FrameOf(registry, loose) == Sim::kNoFrame);
+	CHECK(Sim::Describe(entt::entity{0x2a}) == "entity 0x2a");
+}

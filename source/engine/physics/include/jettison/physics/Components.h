@@ -1,11 +1,13 @@
 #pragma once
 
+#include <entt/entt.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <jettison/serialise/Migration.h>
 
@@ -138,6 +140,9 @@ struct LocalFrame
 
 	bool operator==(const LocalFrame &) const = default;
 };
+
+// The body whose local frame the entity is in, empty for the frame's own.
+std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity);
 
 // Registers the module's types with Reflect, and the simulation's (Sim::RegisterTypes).
 // Idempotent; PhysicsWorld::Attach calls it.

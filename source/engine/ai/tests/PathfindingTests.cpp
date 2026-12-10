@@ -12,17 +12,11 @@
 using namespace Jettison;
 using Ai::Edge;
 using Ai::Graph;
+using Ai::Join;
 using Ai::NodeId;
 
 namespace
 {
-void Join(Graph &graph, NodeId a, NodeId b, double cost)
-{
-	graph.adjacency[a].push_back({b, cost});
-	graph.adjacency[b].push_back({a, cost});
-}
-
-
 // Every pair's least cost, by Floyd and Warshall: what the search is checked against, by a method
 // that shares nothing with it.
 std::vector<std::vector<double>> AllPairs(const Graph &graph)

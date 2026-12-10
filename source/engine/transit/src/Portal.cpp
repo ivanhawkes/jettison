@@ -92,14 +92,13 @@ void Portals::Enter(
 	const auto *inFrame = registry.valid(entity) ? registry.try_get<Sim::InFrame>(entity) : nullptr;
 	if (!inFrame || inFrame->frame == Sim::kNoFrame)
 		throw std::invalid_argument{std::format(
-		    "Transit: entity {:#x} cannot go through '{}': it is in no frame",
-		    entt::to_integral(entity), entrance)};
+		    "Transit: {} cannot go through '{}': it is in no frame", Sim::Describe(entity), entrance)};
 	const std::optional<std::uint64_t> steps =
 	    Time::StepsFor(seconds, world.FixedStep(), Time::StepRounding::Up, 1);
 	if (!steps)
 		throw std::invalid_argument{std::format(
-		    "Transit: entity {:#x} cannot go through '{}' for {} s, not a count of steps a run has",
-		    entt::to_integral(entity), entrance, seconds)};
+		    "Transit: {} cannot go through '{}' for {} s, not a count of steps a run has",
+		    Sim::Describe(entity), entrance, seconds)};
 	const InPortal portal{
 	    inFrame->frame, std::move(entrance), to, std::move(exit), world.Clock().Step() + *steps};
 	registry.emplace<InPortal>(entity, portal);

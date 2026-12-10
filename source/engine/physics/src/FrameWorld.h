@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,13 @@ class Layers
 // world's layers and a picker's are checked by (PhysicsWorld::DefineLayers, SnapshotPicker).
 void CheckLayers(const LayerDefinitions &layers);
 
+// The registry's layer definitions, by name: what a world's layers and a picker's are defined from.
+LayerDefinitions LayersIn(const Sim::DefinitionRegistry &definitions);
+
+// Throws std::invalid_argument for a shape of no name, or of one already defined: what a world's
+// shapes and a picker's are checked by.
+void CheckNewShape(std::string_view name, bool defined);
+
 // One frame's bodies in one local frame: a Jolt world, the identifiers its bodies are given, and
 // where its frame is. Jolt's positions are metres from the frame's origin and its velocities are
 // relative to the frame's motion (PhysicsWorld.h, "frames").
@@ -89,6 +97,8 @@ class FrameWorld
 
 	FrameWorld &operator=(const FrameWorld &) = delete;
 
+	// Its bodies are read and changed through GetBodyInterfaceNoLock: only between steps, on the
+	// thread that steps the world.
 	JPH::PhysicsSystem &System()
 	{
 		return m_system;
@@ -97,17 +107,6 @@ class FrameWorld
 	const JPH::PhysicsSystem &System() const
 	{
 		return m_system;
-	}
-
-	// Without locks: bodies are changed only between steps, on the thread that steps the world.
-	JPH::BodyInterface &Bodies()
-	{
-		return m_system.GetBodyInterfaceNoLock();
-	}
-
-	const JPH::BodyInterface &Bodies() const
-	{
-		return m_system.GetBodyInterfaceNoLock();
 	}
 
 	// The identifier the next body takes, held for it.

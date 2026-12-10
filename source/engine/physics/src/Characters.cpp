@@ -211,7 +211,10 @@ Strode Walker::Walk(
 	float turn = 0.0f;
 	if (before == JPH::CharacterBase::EGroundState::OnGround &&
 	    !character.GetGroundBodyID().IsInvalid())
-		turn = m_world.Bodies().GetAngularVelocity(character.GetGroundBodyID()).Dot(up);
+		turn = m_world.System()
+		           .GetBodyInterfaceNoLock()
+		           .GetAngularVelocity(character.GetGroundBodyID())
+		           .Dot(up);
 
 	character.SetLinearVelocity(velocity);
 	JPH::CharacterVirtual::ExtendedUpdateSettings update;

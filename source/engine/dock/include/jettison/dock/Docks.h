@@ -426,22 +426,20 @@ class Docks
 	    const entt::registry &registry, const Platform &platform, entt::entity vehicle) const;
 
 	// Gives each vehicle in the platform's queue, from the front, the lowest-ranked free berth it fits.
-	// The time is the one the world's transforms are at: the step's start in a command, its end in the
-	// system.
-	void Serve(Sim::SimWorld &world, entt::entity platform, double time);
+	void Serve(Sim::SimWorld &world, entt::entity platform);
 
 	// The platform's queue in the order it is served: by the game's rank (Control::rank), the higher
 	// first, and in the order they asked within a rank.
 	std::vector<entt::entity> Ranked(const Sim::SimWorld &world, entt::entity platform) const;
 
-	void Give(Sim::SimWorld &world, entt::entity vehicle, entt::entity berth, double time);
+	void Give(Sim::SimWorld &world, entt::entity vehicle, entt::entity berth);
 
 	// Frees the vehicle's berth or its place, lets it go if it is clamped, takes away its business with
 	// the platform and, if the docks flew it, its destination; and says so if asked to.
 	void GiveUp(Sim::SimWorld &world, entt::entity vehicle, bool announce);
 
 	// The destinations of each stage the docks fly a vehicle through.
-	void FlyInbound(Sim::SimWorld &world, entt::entity vehicle, double time);
+	void FlyInbound(Sim::SimWorld &world, entt::entity vehicle);
 
 	void FlyDown(Sim::SimWorld &world, entt::entity vehicle);
 

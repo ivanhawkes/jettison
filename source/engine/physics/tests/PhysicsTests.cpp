@@ -1,6 +1,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 
 #include "Fixture.h"
+#include <jettison/physics/Flight.h>
 #include <jettison/physics/SnapshotPicker.h>
 
 #include <jettison/serialise/Archive.h>
@@ -1230,4 +1231,20 @@ TEST_CASE("Physics: more threads than a world steps on are refused")
 	    Physics::PhysicsWorld::Attach(
 	        world, Physics::PhysicsSettings{.threads = Physics::kMaxPhysicsThreads + 1}),
 	    std::invalid_argument);
+}
+
+
+TEST_CASE("Physics: a capability is a positive number or none, and a local frame its body or none")
+{
+	CHECK(Physics::Capability(2.5f) == 2.5);
+	CHECK(Physics::Capability(-1.0f) == 0.0);
+	CHECK(Physics::Capability(std::numeric_limits<float>::quiet_NaN()) == 0.0);
+	CHECK(Physics::Capability(std::numeric_limits<float>::infinity()) == 0.0);
+
+	entt::registry registry;
+	const entt::entity carried = registry.create();
+	const entt::entity free = registry.create();
+	registry.emplace<Physics::LocalFrame>(carried, "deck");
+	CHECK(Physics::LocalFrameOf(registry, carried) == "deck");
+	CHECK(Physics::LocalFrameOf(registry, free).empty());
 }

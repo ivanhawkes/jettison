@@ -14,6 +14,13 @@
 
 namespace Jettison::Ai
 {
+void Join(Graph &graph, NodeId a, NodeId b, double cost)
+{
+	graph.adjacency[a].push_back({b, cost});
+	graph.adjacency[b].push_back({a, cost});
+}
+
+
 std::optional<Path> FindPath(const Graph &graph, NodeId start, NodeId goal, const Heuristic &heuristic)
 {
 	const std::size_t count = graph.adjacency.size();

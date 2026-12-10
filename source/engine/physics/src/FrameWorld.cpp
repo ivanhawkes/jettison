@@ -5,6 +5,7 @@
 #include <utility>
 
 #include <jettison/core/Assert.h>
+#include <jettison/sim/DefinitionRegistry.h>
 
 namespace Jettison::Physics::Detail
 {
@@ -50,6 +51,24 @@ void CheckLayers(const LayerDefinitions &layers)
 			if (!layers.contains(other))
 				throw std::invalid_argument{
 				    std::format("Physics: layer '{}' meets '{}', which is not defined", name, other)};
+}
+
+
+LayerDefinitions LayersIn(const Sim::DefinitionRegistry &definitions)
+{
+	LayerDefinitions layers;
+	for (const std::string &name : definitions.Names<LayerDefinition>())
+		layers.emplace(name, *definitions.Find<LayerDefinition>(name));
+	return layers;
+}
+
+
+void CheckNewShape(std::string_view name, bool defined)
+{
+	if (name.empty())
+		throw std::invalid_argument{"Physics: a shape needs a name"};
+	if (defined)
+		throw std::invalid_argument{std::format("Physics: shape '{}' is already defined", name)};
 }
 
 

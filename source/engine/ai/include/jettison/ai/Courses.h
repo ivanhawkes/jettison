@@ -93,26 +93,6 @@ class Waypoints
 		return m_points;
 	}
 
-	const Graph &Legs() const
-	{
-		return m_graph;
-	}
-
-	std::span<const Sphere> Obstacles() const
-	{
-		return m_obstacles;
-	}
-
-	std::span<const Box> Boxes() const
-	{
-		return m_boxes;
-	}
-
-	double Clearance() const
-	{
-		return m_clearance;
-	}
-
   private:
 	std::vector<Sphere> m_obstacles;
 	std::vector<Box> m_boxes;

@@ -162,4 +162,11 @@ void RegisterTypes()
 	}();
 	(void)registered;
 }
+
+
+std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity)
+{
+	const auto *frame = registry.try_get<LocalFrame>(entity);
+	return frame ? std::string_view{frame->body} : std::string_view{};
+}
 } // namespace Jettison::Physics

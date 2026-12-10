@@ -611,6 +611,11 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
   (j4, m3).
 - Checked narrowing, found across the tables: Bindings.cpp:175 (Count32), BinaryArchive.cpp:142
   (Writer::Count) and Calendar.cpp:38 (Narrow, which goes with Y2). Leave until a third copy appears.
+- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Storage lookups are written natively
+  (SceneSystems' Find is gone; render's SceneDraws copy is lane D's); Sim::ToWorld and ToLocal, in the
+  expressions' own order, at the dock's and OnBody's sites (no Compose: one site); Sim::FrameOf,
+  Physics::LocalFrameOf and Sim::Describe; Ai::Join; Transit::StepBefore. LastStepOf, Random::Range and Shuffle,
+  and FindSorted have Manifest sites only, so they are Manifest's.
 
 ---
 
@@ -801,6 +806,11 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
   - SnapshotPicker repeats PhysicsWorld's layer and shape set-up.
 - Proposed: `Ai::StopSteering` and `LetGo`, a public `Physics::Capability`, and the local fixes j4 lists.
 - Effort: small.
+- **Fixed 2026-12-10.** Ai::StopSteering and Ai::LetGo stand steering down (Transit::GiveUpDestination keeps its
+  "only if it had a destination"); Physics::Capability is public; Passages' quiet is NextArrival<Passage>;
+  Transit::kArrivalClearance is one constant; Docks' Steer is get_or_emplace, and its frame checks are
+  Sim::FrameOf, Physics::LocalFrameOf and, where two were the same test, Beside; SnapshotPicker checks a shape's
+  name and reads layers from definitions through the world's own (Detail::CheckNewShape, LayersIn).
 
 **D15. Serialise and sim internals [medium, low]** (j3, j5, j6, j7)
 **Fixed 2026-12-10.** The binary header is one WriteHeader; Construct and CheckChain serve both
@@ -914,6 +924,7 @@ Jettison:
   DefinitionRegistry::Count goes. Migrations::Reaches becomes private.
 - **Y7. Ai and dock [low]** (j4). Four Waypoints accessors (Legs, Obstacles, Boxes, Clearance: rg finds no
   caller); Steering's `m_radii` cache; Docks' unused `time` parameter, threaded through 3 functions.
+  **Fixed 2026-12-10.** The cache read a map to save a map read: Steering asks ShapeRadius.
 - **Y8. Animation, audio, input and scene [medium]** (j5). Delete HasSceneGraph, AnimationDuration,
   LevelCount, ContextDepth, HasDevice, SampleRate, AudioOptions::sampleRate and SoundSources::Size. Make the
   Sync* types, RailPoint, JoystickNameKey and SceneFile private. ModelFile.h is a second name for
