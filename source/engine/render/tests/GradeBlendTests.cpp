@@ -183,3 +183,34 @@ TEST_CASE("Colour grade: a scene's grade taken away fades out over the blend it 
 	CHECK(grade.Mix() == 1.0f);
 	CHECK(grade.FromStrength() == 0.0f);
 }
+
+
+TEST_CASE("Colour grade: a change of strength alone fades the table shown, and uploads none")
+{
+	GradeBlend grade;
+	NamedTables tables;
+	grade.SceneTableChanged();
+	grade.Update(tables, Ready("scene", 1.0f), 2.0f, {}, 0.0f, kFrame);
+	grade.Update(tables, Ready("scene", 1.0f), 2.0f, {}, 0.0f, 2.0f);
+	REQUIRE(grade.Mix() == 1.0f);
+	const int uploads = tables.uploads;
+
+	// Mixing two strengths of one table is the table at the mixed strength, so the pass samples it
+	// once.
+	grade.Update(tables, Ready("scene", 0.5f), 2.0f, {}, 0.0f, 0.0f);
+	CHECK(grade.Strength() == 1.0f);
+	CHECK(grade.Mix() == 1.0f);
+	grade.Update(tables, Ready("scene", 0.5f), 2.0f, {}, 0.0f, 1.0f);
+	CHECK(grade.Strength() == 0.75f);
+
+	// Changed again on the way, it fades on from where it was.
+	grade.Update(tables, Ready("scene", 1.0f), 2.0f, {}, 0.0f, 0.0f);
+	CHECK(grade.Strength() == 0.75f);
+	grade.Update(tables, Ready("scene", 1.0f), 2.0f, {}, 0.0f, 1.0f);
+	CHECK(grade.Strength() == 0.875f);
+	grade.Update(tables, Ready("scene", 1.0f), 2.0f, {}, 0.0f, 1.0f);
+	CHECK(grade.Strength() == 1.0f);
+	CHECK(grade.Mix() == 1.0f);
+	CHECK(tables.uploads == uploads);
+	CHECK(tables.to == "scene");
+}

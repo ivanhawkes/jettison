@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -69,12 +70,12 @@ class GradeBlend
 
 	float Strength() const
 	{
-		return m_strength;
+		return m_strengthFade ? std::lerp(m_fadeFrom, m_strength, m_mix) : m_strength;
 	}
 
 	float Mix() const
 	{
-		return m_mix;
+		return m_strengthFade ? 1.0f : m_mix;
 	}
 
 	float SequenceStrength() const
@@ -91,6 +92,11 @@ class GradeBlend
 	float m_fromStrength{0.0f};
 	float m_strength{0.0f};
 	float m_mix{1.0f};
+
+	// The blend under way is of "to"'s strength alone, from this one: mixing two strengths of one table
+	// is the table at the mixed strength, so it is not uploaded again as "from".
+	bool m_strengthFade{false};
+	float m_fadeFrom{0.0f};
 
 	// A blend of the scene's grade under way: its length, and the seconds done.
 	float m_blendSeconds{0.0f};

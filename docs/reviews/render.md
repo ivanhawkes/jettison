@@ -305,6 +305,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 17. [simplify] [medium] A grade strength change uploads the same table again
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/GradeBlend.cpp:50` (`Update`),
   `source/engine/render/src/vulkan/Renderer.cpp:1647` (`Replace`) and
   `source/engine/render/src/vulkan/TextureUpload.cpp:117` (`UploadGrade`).

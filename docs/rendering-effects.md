@@ -428,9 +428,10 @@ push constants (`output.frag`'s `settings.w`, `frame.y`, `frame.z` and `sequence
 cases. A "from" strength or a weight of 0 reads no table.
 
 - **A scene's change of grade.** When the scene's table or strength changes and its `blend` is above
-  0, the renderer moves the table shown to "from", uploads the new one as "to" (the same table again
-  for a change of strength alone) and raises `t` from 0 to 1 over `blend` seconds of the frame's
-  own time, linearly. The old grade keeps showing while the new table loads. A grade with no `blend`
+  0, the renderer moves the table shown to "from", uploads the new one as "to" and raises `t` from 0
+  to 1 over `blend` seconds of the frame's own time, linearly. A change of strength alone uploads
+  nothing: mixing two strengths of one table is that table at the mixed strength, so "to"'s strength
+  moves over the blend with `t` held at 1, and the pass reads one table. The old grade keeps showing while the new table loads. A grade with no `blend`
   changes at once, and a reload of the same table is uploaded over it, never blended. A scene's
   first grade blends from no grade, one taken away fades to none over the blend it had, and a grade
   changed again part-way through a blend blends from the one it was heading to, which cuts the

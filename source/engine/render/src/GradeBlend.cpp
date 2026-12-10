@@ -38,7 +38,10 @@ bool GradeBlend::Update(
 		m_blendElapsed += seconds;
 		m_mix = std::min(m_blendElapsed / m_blendSeconds, 1.0f);
 		if (m_mix >= 1.0f)
+		{
 			m_fromStrength = 0.0f;
+			m_strengthFade = false;
+		}
 	}
 	if (sceneBlend.has_value())
 		m_sceneBlend = std::max(*sceneBlend, 0.0f);
@@ -56,14 +59,23 @@ bool GradeBlend::Update(
 	const bool upload = newTable || reload;
 	if (changed && m_sceneBlend > 0.0f)
 	{
-		// What was shown, held as it is, mixes to the new grade. The table goes up again when only the
-		// strength changed, so "from" and "to" are two images.
-		tables.Replace(
-		    scene.pLut != nullptr ? *scene.pLut : IdentityLut(kMinLutSize), scene.name, true);
+		// The table shown at another strength fades its strength, unless it is itself blending from
+		// another table; otherwise what was shown, held as it is, mixes to the new grade.
+		if (!upload && scene.pLut != nullptr && (m_mix >= 1.0f || m_strengthFade))
+		{
+			m_fadeFrom = Strength();
+			m_strengthFade = true;
+		}
+		else
+		{
+			tables.Replace(
+			    scene.pLut != nullptr ? *scene.pLut : IdentityLut(kMinLutSize), scene.name, true);
 
-		// shortcut: a grade changed again mid-blend blends from the one it was heading to, so the
-		// blend before it is cut short; upgrade with a third table if a game changes it that fast.
-		m_fromStrength = m_strength;
+			// shortcut: a grade changed again mid-blend blends from the one it was heading to, so the
+			// blend before it is cut short; upgrade with a third table if a game changes it that fast.
+			m_fromStrength = Strength();
+			m_strengthFade = false;
+		}
 		m_mix = 0.0f;
 		m_blendElapsed = 0.0f;
 		m_blendSeconds = m_sceneBlend;
@@ -76,6 +88,7 @@ bool GradeBlend::Update(
 		{
 			m_fromStrength = 0.0f;
 			m_mix = 1.0f;
+			m_strengthFade = false;
 		}
 	}
 	m_strength = scene.strength;
