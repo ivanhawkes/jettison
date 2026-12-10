@@ -221,9 +221,11 @@ disk. A compressed file's frame cannot be entered part-way, so its range is cut 
 file, decompressed: no cheaper than `Read`, and the whole file's range is `Read`'s buffer itself, not a
 copy of it. So the packer stores a file read in ranges as it is,
 however well it would compress (`PackOptions::storedSuffixes`: the cook's meshlet page files,
-whose pages are read one at a time, and sound files, `.wav`, `.flac` and `.mp3`, read a
-read-ahead at a time as they play, [audio](audio.md#files-and-formats)), and its ranges are read in
-place.
+whose pages are read one at a time, sound files, `.wav`, `.flac` and `.mp3`, read a
+read-ahead at a time as they play, [audio](audio.md#files-and-formats), and textures, `.ktx2`, read a
+level at a time, [rendering](rendering.md#streaming-textures)), and its ranges are read in place. A
+reader of ranges reads a file a pack made with other options holds compressed whole, once
+(`FileInfo::compressed`).
 
 A file is compressed only where that pays. The packer tries zstd at level 1 and stores the file as
 it is unless that saves at least a thirty-second of it, then compresses the files that pass at the

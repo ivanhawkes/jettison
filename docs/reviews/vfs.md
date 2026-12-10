@@ -134,6 +134,8 @@ has a question of one.
 
 ### 5. [speed] [medium] A `.ktx2` can be packed compressed, and a texture's ranges then decompress it whole
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/vfs/include/jettison/vfs/Pack.h:70-74` (`PackOptions::storedSuffixes`) and
   `source/engine/vfs/src/Pack.cpp:292-299` (`PackSource::ReadRange`); the reader is
   `render/src/vulkan/MaterialCache.cpp:107-127` and `:1148-1150`.

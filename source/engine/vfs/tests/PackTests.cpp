@@ -237,8 +237,9 @@ TEST_CASE("Pack: a file read in ranges is stored as it is, however well it would
 	scratch.Put("assets/audio/hum.wav", std::string(4096, 'a'));
 	scratch.Put("assets/audio/hum.flac", std::string(4096, 'a'));
 	scratch.Put("assets/audio/hum.mp3", std::string(4096, 'a'));
+	scratch.Put("assets/textures/rock.ktx2", std::string(4096, 'a'));
 	const PackSummary summary = WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
-	CHECK(summary.files == 5);
+	CHECK(summary.files == 6);
 	CHECK(summary.compressed == 1);
 }
 

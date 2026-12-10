@@ -93,7 +93,8 @@ std::uint64_t StreamBytes(const TextureStream &stream, std::uint32_t first)
 
 // A texture read on the I/O worker from the mount it is found in: a cooked KTX 2 file that streams
 // (ReadKtx2Levels) by range, its header, then its coarsest levels, which it is uploaded with; any other
-// whole. Null for a file in no mount.
+// whole, as is one compressed in its pack, which each range would decompress whole. Null for a file in
+// no mount.
 std::unique_ptr<TextureResource> LoadTexture(
     const Vfs::FileSystem &files, std::string_view path, TranscodeTarget target)
 {
@@ -109,7 +110,7 @@ std::unique_ptr<TextureResource> LoadTexture(
 		return std::move(*bytes);
 	};
 	auto pTexture = std::make_unique<TextureResource>();
-	if (path.ends_with(".ktx2") && info->size >= kKtx2HeaderBytes)
+	if (path.ends_with(".ktx2") && info->size >= kKtx2HeaderBytes && !info->compressed)
 	{
 		const std::vector<std::byte> header = read(0, kKtx2HeaderBytes);
 		const std::vector<std::byte> head = read(0, Ktx2HeadBytes(header, info->size, path));
