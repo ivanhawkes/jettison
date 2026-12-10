@@ -65,7 +65,6 @@ TEST_CASE("A control rig names its DNA's controls, joints, shapes and maps")
 	CHECK(pRig->Joints() == std::vector<std::string>{"root", "jaw", "head"});
 	CHECK(pRig->Shapes() == std::vector<std::string>{"jaw_open", "smile_jaw"});
 	CHECK(pRig->Maps() == std::vector<std::string>{"head_wm1_normal_head_wm1.jawOpen"});
-	CHECK(pRig->LevelCount() == 2);
 	CHECK(pRig->FindControl("CTRL_expressions.mouthSmileL") == 1);
 	CHECK(!pRig->FindControl("jawOpen"));
 }
@@ -179,7 +178,7 @@ Animation::Rig ControlRigModel()
 {
 	const std::string text = Animation::Fixture::ControlRigModel();
 	return Animation::ReadGltfRig(
-	    *Animation::ModelFile::Parse(std::as_bytes(std::span{text}), "models/face.gltf"));
+	    *Geometry::GltfFile::Parse(std::as_bytes(std::span{text}), "models/face.gltf"));
 }
 } // namespace
 
@@ -281,7 +280,7 @@ struct Neck
 	{
 		const std::string text = Animation::Fixture::NeckModel();
 		rig = Animation::ReadGltfRig(
-		    *Animation::ModelFile::Parse(std::as_bytes(std::span{text}), "models/neck.gltf"));
+		    *Geometry::GltfFile::Parse(std::as_bytes(std::span{text}), "models/neck.gltf"));
 		for (const bool head : {false, true})
 			controlRigs.rigs.push_back(
 			    Animation::BindControlRig(

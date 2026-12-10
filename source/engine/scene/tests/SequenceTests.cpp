@@ -21,6 +21,8 @@
 #include <jettison/test/Checks.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "Rail.h"
+
 using namespace Jettison;
 using namespace Jettison::Scene;
 

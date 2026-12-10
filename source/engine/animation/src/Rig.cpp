@@ -128,13 +128,6 @@ bool Rig::HasSkin() const
 }
 
 
-float Rig::AnimationDuration(std::string_view name) const
-{
-	const Clip *clip = FindClip(clips, name);
-	return clip == nullptr ? 0.0f : clip->duration;
-}
-
-
 void Rig::RestPose(Pose &pose) const
 {
 	pose.nodes = nodes;

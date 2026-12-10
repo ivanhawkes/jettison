@@ -50,31 +50,6 @@ struct BlendInputs
 	glm::vec3 velocity{0.0f};
 };
 
-// A blend space's clips on a rig, kept in step (docs/characters.md, "Sync markers and clip speed"):
-// for each sample, its clip, null for one the rig lacks or of no length, and its sync markers'
-// times (kLeftFootEvent, kRightFootEvent) in the order of the group's, the first sample's with
-// markers: from the marker of its first's name, round the clip. A clip with none, or with other
-// markers, has none here and follows the group in normalised time.
-struct SyncClip
-{
-	const Clip *pClip{nullptr};
-	std::vector<float> markers;
-};
-
-// The group's segments, between one marker and the next round the lap, one for a group with none.
-struct SyncGroup
-{
-	std::vector<SyncClip> clips;
-	std::size_t segments{1};
-};
-
-SyncGroup MakeSyncGroup(const Rig &rig, const BlendSpace &space);
-
-// The time in seconds the sample's clip plays at the phase, from 0 up to the group's segments: its
-// marker of the phase's whole part and on into the segment after it by the fraction, or the phase's
-// share of the lap for a clip with no markers. Exactly the marker's own time at a whole phase.
-float SyncTime(const SyncGroup &group, std::size_t sample, float phase);
-
 // Advances the player by frameTime at its playback speed, as AdvanceClip does, a paused player not at
 // all, appending the names of the events crossed to events, if given, and writes its pose
 // (player.pose): its clip's on the rig, or the rest with nothing covered for no clip or one the rig

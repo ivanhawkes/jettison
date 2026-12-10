@@ -929,6 +929,8 @@ Jettison:
   LevelCount, ContextDepth, HasDevice, SampleRate, AudioOptions::sampleRate and SoundSources::Size. Make the
   Sync* types, RailPoint, JoystickNameKey and SceneFile private. ModelFile.h is a second name for
   Geometry::GltfFile (7 production and 40 test uses).
+  **Fixed 2026-12-10.** The mixer's rate is a constant of the audio system (48 kHz, as the option's default
+  was). Sync* is animation's src/Sync.h, RailPoint scene's src/Rail.h, and SceneFile Scene's private File.
 - **Y9. Render [medium]** (j6, j7, confirmed where marked):
   - DeviceContext: FindSupportedSurfaceFormat and FindSupportedPresentMode (Swapchain chooses with its own
     code), HasStencilComponent, GetPresentQueueIndex, CopyBufferToImage, Capabilities(), the default

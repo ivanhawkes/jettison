@@ -34,6 +34,9 @@ constexpr Core::Category kAudio{"audio"};
 constexpr std::size_t kMixChunkFrames = 1024;
 constexpr std::uint32_t kChannels = 2;
 
+// The mixer's rate, which every sound is decoded to once: what desktop devices run at.
+constexpr std::uint32_t kSampleRate = 48000;
+
 // How long a bus takes to reach a volume it is set to, by miniaudio's smoothing: long enough that a
 // step to silence does not click, short enough to be heard as at once.
 constexpr std::uint32_t kBusVolumeEaseMilliseconds = 50;
@@ -520,7 +523,7 @@ class AudioState
 		resources.pVFS = &m_vfs;
 		resources.decodedFormat = ma_format_f32;
 		resources.decodedChannels = 0;
-		resources.decodedSampleRate = options.sampleRate;
+		resources.decodedSampleRate = kSampleRate;
 
 		// With no device, nothing mixes until Mix asks, so the jobs that decode a streamed sound's
 		// next page run there, on the caller's thread, and the output is the same every run.
@@ -538,7 +541,7 @@ class AudioState
 		engine.pResourceManager = &m_resources;
 		engine.pLog = &m_log;
 		engine.channels = kChannels;
-		engine.sampleRate = options.sampleRate;
+		engine.sampleRate = kSampleRate;
 		engine.listenerCount = 1;
 		engine.noDevice = device ? MA_FALSE : MA_TRUE;
 		const ma_backend null = ma_backend_null;
@@ -1049,18 +1052,6 @@ std::size_t AudioSystem::Mix(std::span<float> interleaved)
 			break;
 	}
 	return written;
-}
-
-
-bool AudioSystem::HasDevice() const
-{
-	return m_pState->m_device;
-}
-
-
-std::uint32_t AudioSystem::SampleRate() const
-{
-	return m_pState->m_sampleRate;
 }
 
 

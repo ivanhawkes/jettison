@@ -42,6 +42,10 @@ using Audio::Bus;
 
 namespace
 {
+// The mixer's rate.
+constexpr double kRate = 48000.0;
+
+
 // The test content's sounds, mounted on their own. No definition under defs/sounds ships with them:
 // each test writes the ones it needs, for events it registers itself.
 constexpr const char *kFilled = "ui/trade-filled.wav";
@@ -92,7 +96,7 @@ Peaks MixPeaks(AudioSystem &audio, double seconds)
 {
 	std::vector<float> buffer(std::size_t{2} * 4800);
 	Peaks peaks;
-	auto frames = static_cast<std::size_t>(seconds * audio.SampleRate());
+	auto frames = static_cast<std::size_t>(seconds * kRate);
 	while (frames > 0)
 	{
 		const std::size_t chunk = std::min(frames, buffer.size() / 2);
@@ -115,7 +119,7 @@ std::uint64_t MixHash(AudioSystem &audio, double seconds)
 {
 	std::vector<float> buffer(std::size_t{2} * 4800);
 	std::uint64_t hash = 0xcbf29ce484222325ULL;
-	auto frames = static_cast<std::size_t>(seconds * audio.SampleRate());
+	auto frames = static_cast<std::size_t>(seconds * kRate);
 	while (frames > 0)
 	{
 		const std::size_t chunk = std::min(frames, buffer.size() / 2);
@@ -240,8 +244,6 @@ TEST_CASE("Audio: a sound plays on its bus until it ends, and its handle then na
 {
 	Scratch scratch;
 	AudioSystem audio(scratch.Files(), NoDevice());
-	CHECK_FALSE(audio.HasDevice());
-	CHECK(audio.SampleRate() == 48000);
 
 	const Audio::SourceHandle sound = audio.PlayFlat(kFilled, Bus::Ui);
 	REQUIRE(sound != Audio::SourceHandle{});
@@ -526,7 +528,7 @@ TEST_CASE("Audio: a playlist's piece that cannot be played leaves the crossfade 
 	const Audio::SourceHandle docked = audio.Music();
 	const auto mixOnly = [&](double seconds)
 	{
-		std::vector<float> buffer(static_cast<std::size_t>(seconds * audio.SampleRate()) * 2);
+		std::vector<float> buffer(static_cast<std::size_t>(seconds * kRate) * 2);
 		REQUIRE(audio.Mix(buffer) * 2 == buffer.size());
 	};
 
@@ -599,7 +601,7 @@ TEST_CASE("Audio: a playlist update that comes late fades over what the piece ha
 	const Audio::SourceHandle docked = audio.Music();
 	const auto mixOnly = [&](double seconds)
 	{
-		std::vector<float> buffer(static_cast<std::size_t>(seconds * audio.SampleRate()) * 2);
+		std::vector<float> buffer(static_cast<std::size_t>(seconds * kRate) * 2);
 		REQUIRE(audio.Mix(buffer) * 2 == buffer.size());
 	};
 
@@ -1065,7 +1067,6 @@ TEST_CASE("Audio: Mix is refused with a device, which mixes on its own")
 
 	// The null backend is a device that plays to nowhere, at the pace a sound card would.
 	AudioSystem audio(scratch.Files(), {.output = Audio::Output::Null});
-	CHECK(audio.HasDevice());
 	std::vector<float> buffer(64);
 	CHECK_THROWS_AS(audio.Mix(buffer), std::logic_error);
 
@@ -1259,13 +1260,12 @@ TEST_CASE("Audio: a presentation entity's sound starts, follows it, and stops wh
 	sources.Update(registry, audio);
 
 	// No transform yet: not placed, so not played.
-	CHECK(sources.Size() == 0);
+	CHECK(audio.Playing() == 0);
 
 	auto &world = registry.emplace<Scene::WorldTransformComponent>(station);
 	world.matrix[3] = glm::dvec4{10.0, 0.0, 0.0, 1.0};
 	sources.Update(registry, audio);
-	REQUIRE(sources.Size() == 1);
-	CHECK(audio.Playing() == 1);
+	REQUIRE(audio.Playing() == 1);
 	const Peaks right = MixPeaks(audio, 0.6);
 	CHECK(right.right > 2.0f * right.left);
 
@@ -1280,7 +1280,6 @@ TEST_CASE("Audio: a presentation entity's sound starts, follows it, and stops wh
 	CHECK(audio.Playing() == 1);
 	registry.remove<Audio::SoundComponent>(station);
 	sources.Update(registry, audio);
-	CHECK(sources.Size() == 0);
 	CHECK(audio.Playing() == 0);
 
 	registry.emplace<Audio::SoundComponent>(station, SoundOf(kDocked));
@@ -1295,7 +1294,6 @@ TEST_CASE("Audio: a presentation entity's sound starts, follows it, and stops wh
 	registry.emplace<Scene::WorldTransformComponent>(other);
 	sources.Update(registry, audio);
 	sources.Clear(audio);
-	CHECK(sources.Size() == 0);
 	CHECK(audio.Playing() == 0);
 	CHECK(audio.Problems() == 0);
 }

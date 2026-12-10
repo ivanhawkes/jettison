@@ -173,11 +173,6 @@ struct Sequence
 // its span within the sequence. Throws Serialise::FormatError naming the file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
 
-// The point a share of the way along a shot's rail by its length, from 0 to 1: a centripetal
-// Catmull-Rom spline through its points, which neither overshoots nor loops where they bunch, flown
-// at an even speed. In the shot's frame.
-glm::dvec3 RailPoint(const SequenceShot &shot, double share);
-
 // Where the sequence has the camera, and what it shows over it, at a time: the game's camera blended
 // in over the first shot's blend and out over the blend out, by weight; each shot from the one before
 // over its own blend; the bars and the sequence's colour grade by the same weight, and a shot's depth

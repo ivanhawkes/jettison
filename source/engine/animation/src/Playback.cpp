@@ -1,5 +1,7 @@
 #include <jettison/animation/Playback.h>
 
+#include "Sync.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>

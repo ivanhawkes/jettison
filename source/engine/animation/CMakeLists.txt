@@ -1,5 +1,5 @@
 # The clip player and its rig, with the rig's loader: a glTF file's hierarchy, skin and clips, read
-# through the resource manager from the model file's one parse (ModelFile, geometry's reader), which
+# through the resource manager from the model file's one parse (Geometry::GltfFile), which
 # render's geometry is made from too; and clip files, keyframed tracks on named scene nodes with their
 # events. Nothing here knows the device, so the scene's systems sample clips without the renderer.
 jettison_add_module(animation
@@ -16,7 +16,6 @@ jettison_add_module(animation
 		include/jettison/animation/Components.h
 		include/jettison/animation/ControlFile.h
 		include/jettison/animation/ControlRig.h
-		include/jettison/animation/ModelFile.h
 		include/jettison/animation/Playback.h
 		include/jettison/animation/Pose.h
 		include/jettison/animation/Rig.h
@@ -31,6 +30,7 @@ jettison_add_module(animation
 		src/Pose.cpp
 		src/Rig.cpp
 		src/RigLoader.cpp
+		src/Sync.h
 	TESTS
 		tests/AnimationTests.cpp
 		tests/ControlRigFixture.h

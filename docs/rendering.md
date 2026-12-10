@@ -829,8 +829,8 @@ hair's cards cost the opaque pass 0.24 ms more shaded so (1.305 to 1.545 ms; 1.0
 [mod](glossary.md#mod) can shadow it, or a procedural shape sized by the transform's scale.
 `ModelCache` resolves either. A glTF file is read and parsed once, through fastgltf on the I/O
 worker, for both its geometry and its [rig](animation.md#a-gltf-models-rig): the parse is
-`Geometry::GltfFile`, cooked or not ([the cooked model](#the-cooked-model)), registered by the
-animation module as `Animation::ModelFile`, and the model and the rig are each a resource made
+`Geometry::GltfFile`, cooked or not ([the cooked model](#the-cooked-model)), its loader registered by
+the animation module, and the model and the rig are each a resource made
 from it (`Resource::DerivedLoader`, [resources](files-and-mods.md#resources)). The model is a
 `Render::Model` for each of the file's meshes that a node draws (`Render::ModelSet`), each with its
 own levels, bounds, sets and buffers, and shared by every node that draws that mesh; a shape is a set

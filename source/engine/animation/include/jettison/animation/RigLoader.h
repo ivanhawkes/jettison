@@ -1,7 +1,7 @@
 #pragma once
 
-#include <jettison/animation/ModelFile.h>
 #include <jettison/animation/Rig.h>
+#include <jettison/geometry/GltfFile.h>
 
 namespace Jettison::Resource
 {
@@ -14,10 +14,13 @@ namespace Jettison::Animation
 // Throws for a file with no nodes or with other than one mesh node, naming it. Read on the CPU, so
 // the rig, which the scene's clip players sample, does not wait on the device or depend on the module
 // that has one.
-Rig ReadGltfRig(const ModelFile &file);
+Rig ReadGltfRig(const Geometry::GltfFile &file);
 
-// Registers the loaders of a model file's parse (ModelFile) and of Animation::Rig, made from it, by
-// the model file's virtual path, with the resource manager. Once per manager, and before a renderer
-// loads a model, since its geometry is made from the same parse.
+// Registers the loaders of a model file's parse (Geometry::GltfFile) and of Animation::Rig, made from
+// it, by the model file's virtual path, with the resource manager. Once per manager, and before a
+// renderer loads a model, since its geometry is made from the same parse. The parse's loader is here
+// because the rig's reader is here and render depends on this module, never the other way. Its
+// resource is not kept (Loader::keep): it is dropped once the rig and the geometry asked for with it
+// are made, so the file is not held in memory beside them.
 void RegisterRigLoader(Resource::ResourceManager &resources);
 } // namespace Jettison::Animation

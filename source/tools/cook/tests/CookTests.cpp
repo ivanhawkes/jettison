@@ -2349,7 +2349,7 @@ TEST_CASE(
 	REQUIRE(report.refusals.empty());
 	const fs::path output = fixture.output / "models" / "person";
 	const Animation::Rig rig = Animation::ReadGltfRig(
-	    *Animation::ModelFile::Parse(Core::ReadFile(output / "person.glb"), "person.glb"));
+	    *Geometry::GltfFile::Parse(Core::ReadFile(output / "person.glb"), "person.glb"));
 	const auto named = [&](std::string_view name)
 	{
 		return static_cast<std::size_t>(std::ranges::find(rig.nodeNames, name) - rig.nodeNames.begin());
@@ -2444,7 +2444,7 @@ TEST_CASE("A clip that does not key a quaternion's w leaves it at 1, where the r
 	    WriteTwistRig);
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
-	const Animation::Rig rig = Animation::ReadGltfRig(*Animation::ModelFile::Parse(
+	const Animation::Rig rig = Animation::ReadGltfRig(*Geometry::GltfFile::Parse(
 	    Core::ReadFile(fixture.output / "models" / "person" / "person.glb"), "person.glb"));
 	const auto head = std::ranges::find_if(
 	    rig.meshes, [](const Animation::RigMesh &mesh) { return !mesh.shapes.empty(); });

@@ -52,10 +52,4 @@ void SoundSources::Clear(AudioSystem &audio)
 		audio.Stop(playing.source);
 	m_playing.clear();
 }
-
-
-std::size_t SoundSources::Size() const
-{
-	return m_playing.size();
-}
 } // namespace Jettison::Audio

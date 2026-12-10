@@ -877,49 +877,11 @@ entt::entity ActiveCamera(const entt::registry &registry)
 	return entt::null;
 }
 
-struct SceneFile::Document
+
+struct Scene::File
 {
 	SceneDocument document;
 };
-
-
-SceneFile::SceneFile(std::unique_ptr<Document> pDocument) : m_pDocument{std::move(pDocument)}
-{
-}
-
-
-SceneFile::SceneFile(SceneFile &&) noexcept = default;
-
-
-SceneFile &SceneFile::operator=(SceneFile &&) noexcept = default;
-
-
-SceneFile::~SceneFile() = default;
-
-
-SceneFile SceneFile::Read(std::string_view text)
-{
-	RegisterTypes();
-	auto pDocument = std::make_unique<Document>();
-	pDocument->document = Serialise::YamlArchive::Read<SceneDocument>(
-	    text, Serialise::FormatVersion{Scene::kFormatVersion});
-	Validate(pDocument->document);
-	return SceneFile{std::move(pDocument)};
-}
-
-
-std::optional<SceneFile> SceneFile::Read(const Vfs::FileSystem &files, std::string_view virtualPath)
-{
-	const std::optional<Vfs::PatchedFile> found = files.ReadPatched(virtualPath);
-	if (!found)
-		return std::nullopt;
-	RegisterTypes();
-	auto pDocument = std::make_unique<Document>();
-	pDocument->document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
-	    Serialise::LayersOf(*found), Serialise::FormatVersion{Scene::kFormatVersion});
-	Validate(pDocument->document);
-	return SceneFile{std::move(pDocument)};
-}
 
 
 Scene::~Scene()
@@ -943,26 +905,36 @@ void Scene::Load(const std::filesystem::path &path)
 
 void Scene::LoadText(std::string_view text)
 {
-	std::optional<SceneFile> file;
+	File file;
 	try
 	{
-		file.emplace(SceneFile::Read(text));
+		RegisterTypes();
+		file.document =
+		    Serialise::YamlArchive::Read<SceneDocument>(text, Serialise::FormatVersion{kFormatVersion});
+		Validate(file.document);
 	}
 	catch (...)
 	{
 		Clear();
 		throw;
 	}
-	Load(*file);
+	Load(file);
 }
 
 
 bool Scene::Load(const Vfs::FileSystem &files, std::string_view virtualPath)
 {
-	std::optional<SceneFile> file;
+	std::optional<File> file;
 	try
 	{
-		file = SceneFile::Read(files, virtualPath);
+		if (const std::optional<Vfs::PatchedFile> found = files.ReadPatched(virtualPath))
+		{
+			RegisterTypes();
+			file.emplace();
+			file->document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
+			    Serialise::LayersOf(*found), Serialise::FormatVersion{kFormatVersion});
+			Validate(file->document);
+		}
 	}
 	catch (const std::exception &error)
 	{
@@ -976,10 +948,10 @@ bool Scene::Load(const Vfs::FileSystem &files, std::string_view virtualPath)
 }
 
 
-void Scene::Load(const SceneFile &file)
+void Scene::Load(const File &file)
 {
 	Clear();
-	const SceneDocument &document = file.m_pDocument->document;
+	const SceneDocument &document = file.document;
 
 	try
 	{

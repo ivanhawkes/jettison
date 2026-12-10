@@ -3,7 +3,6 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <jettison/animation/Components.h>
-#include <jettison/animation/ModelFile.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Bytes.h>
@@ -161,8 +160,8 @@ TEST_CASE("Model: a model file is read once for its rig and its geometry, and on
 
 		// The loader the renderer registers, less its GPU finish and retire.
 		manager.RegisterLoader(
-		    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
-		        [](const Animation::ModelFile &file, std::string_view)
+		    Resource::DerivedLoader<ModelSet, Geometry::GltfFile>{
+		        [](const Geometry::GltfFile &file, std::string_view)
 		        { return ModelSet::FromGltf(file); },
 		        {},
 		        {}});
@@ -175,7 +174,7 @@ TEST_CASE("Model: a model file is read once for its rig and its geometry, and on
 			const auto model = manager.Load<ModelSet>(path);
 
 			// The parse's own slot, which both hold: its revision counts the file's reads.
-			const auto parse = manager.Load<Animation::ModelFile>(path);
+			const auto parse = manager.Load<Geometry::GltfFile>(path);
 			manager.Update();
 			REQUIRE(manager.TryGet(rig) != nullptr);
 			REQUIRE(manager.TryGet(model) != nullptr);
@@ -205,7 +204,7 @@ TEST_CASE("Model: a model file is read once for its rig and its geometry, and on
 
 		// Geometry alone, as a model the scene has no rig for: one read too.
 		const auto model = manager.Load<ModelSet>("models/crate.glb");
-		const auto parse = manager.Load<Animation::ModelFile>("models/crate.glb");
+		const auto parse = manager.Load<Geometry::GltfFile>("models/crate.glb");
 		manager.Update();
 		CHECK(manager.TryGet(model) != nullptr);
 		CHECK(manager.RevisionOf(parse) == 1);

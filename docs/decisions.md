@@ -491,7 +491,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   extension allows. A model with no scene is refused, as nothing would carry its key.
   [Rendering](rendering.md#the-cooked-model)
 - **A model file is parsed once, in animation, and its model and rig are made from the parse**
-  (2026-11-28, J27). The parse is `Animation::ModelFile`, in the module the rig's reader is in and
+  (2026-11-28, J27). The parse is `Geometry::GltfFile`, its loader registered in the module the rig's reader is in and
   render already depends on, so no module's dependencies widen; the resource manager makes the model
   and the rig from it as resources of their own (`Resource::DerivedLoader`), each keeping its own
   handle, references and reload, which the scene and the renderer hold apart. The parse is dropped

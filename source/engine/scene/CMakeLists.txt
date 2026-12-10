@@ -25,6 +25,7 @@ jettison_add_module(scene
 		include/jettison/scene/Wave.h
 	SOURCES
 		src/CameraRigs.cpp
+		src/Rail.h
 		src/Scene.cpp
 		src/SceneSystems.cpp
 		src/Sequence.cpp

@@ -70,7 +70,4 @@ class JoystickMap
   private:
 	std::map<std::uint8_t, std::string> m_names;
 };
-
-// "input.devices.joystick<N>", numbered from 1.
-std::string JoystickNameKey(std::uint8_t joystick);
 } // namespace Jettison::Input

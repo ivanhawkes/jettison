@@ -37,7 +37,7 @@ class MaterialCache;
 
 // The models a scene draws, by what the scene names (Scene::MeshComponent). A model file is a
 // resource: made on the I/O worker from the file's one parse, which the scene's rig of it is made
-// from too (Animation::ModelFile), uploaded by its loader's finish, reloaded when its file changes,
+// from too (Geometry::GltfFile), uploaded by its loader's finish, reloaded when its file changes,
 // and keyed on its virtual path. A procedural shape is made here on first use, keyed on its
 // shape, colour and inner radius. Neither is keyed on an address, so a scene reload that frees one
 // model and makes another where it was cannot be mistaken for the old one.

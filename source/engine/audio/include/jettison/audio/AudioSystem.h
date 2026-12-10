@@ -67,7 +67,6 @@ enum class Output : std::uint8_t
 struct AudioOptions
 {
 	Output output{Output::Device};
-	std::uint32_t sampleRate{48000};
 };
 
 // Counts since the system was made, for the tests and the smoke test.
@@ -181,10 +180,6 @@ class AudioSystem
 	// With no device, mixes the next frames of output into the buffer, interleaved stereo float, and
 	// returns how many frames it wrote. Throws std::logic_error with a device, which mixes on its own.
 	std::size_t Mix(std::span<float> interleaved);
-
-	bool HasDevice() const;
-
-	std::uint32_t SampleRate() const;
 
 	const AudioCounters &Counters() const;
 

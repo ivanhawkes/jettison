@@ -7,9 +7,9 @@
 #include <string>
 #include <utility>
 
-#include <jettison/animation/ModelFile.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/geometry/GltfFile.h>
 #include <jettison/render/Procedural.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -59,8 +59,8 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budg
 		                         m_budget / kMeshletPoolShare / kMeshletSlotBytes, 1)),
 		    m_framesInFlight);
 	m_resources.RegisterLoader(
-	    Resource::DerivedLoader<ModelSet, Animation::ModelFile>{
-	        [&files = m_fileSystem, meshlets](const Animation::ModelFile &file, std::string_view)
+	    Resource::DerivedLoader<ModelSet, Geometry::GltfFile>{
+	        [&files = m_fileSystem, meshlets](const Geometry::GltfFile &file, std::string_view)
 	        {
 		        std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(file);
 		        if (!meshlets)

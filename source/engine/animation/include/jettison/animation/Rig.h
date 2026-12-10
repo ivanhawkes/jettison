@@ -88,15 +88,7 @@ struct Rig
 	// Whether any of its mesh nodes has a skin.
 	bool HasSkin() const;
 
-	bool HasSceneGraph() const
-	{
-		return !nodes.empty();
-	}
-
 	bool HasAnimation(std::string_view name) const;
-
-	// The clip's duration in seconds, or zero for a clip the rig does not have.
-	float AnimationDuration(std::string_view name) const;
 
 	// The rig at rest: its nodes, its mesh nodes' rest weights, and nothing covered.
 	void RestPose(Pose &pose) const;

@@ -112,7 +112,7 @@ void ReadWeights(
 }
 
 
-Clip ReadClip(const ModelFile &file, std::size_t index)
+Clip ReadClip(const Geometry::GltfFile &file, std::size_t index)
 {
 	const fastgltf::Asset &asset = file.Asset();
 	const fastgltf::Animation &animation = asset.animations[index];
@@ -184,7 +184,7 @@ Clip ReadClip(const ModelFile &file, std::size_t index)
 } // namespace
 
 
-Rig ReadGltfRig(const ModelFile &file)
+Rig ReadGltfRig(const Geometry::GltfFile &file)
 {
 	const std::string &label = file.Name();
 	const fastgltf::Asset &asset = file.Asset();
@@ -294,15 +294,15 @@ Rig ReadGltfRig(const ModelFile &file)
 void RegisterRigLoader(Resource::ResourceManager &resources)
 {
 	resources.RegisterLoader(
-	    Resource::Loader<ModelFile>{
+	    Resource::Loader<Geometry::GltfFile>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
-	        { return ModelFile::Parse(bytes, path); },
+	        { return Geometry::GltfFile::Parse(bytes, path); },
 	        {},
 	        {},
 	        false});
 	resources.RegisterLoader(
-	    Resource::DerivedLoader<Rig, ModelFile>{
-	        [](const ModelFile &file, std::string_view)
+	    Resource::DerivedLoader<Rig, Geometry::GltfFile>{
+	        [](const Geometry::GltfFile &file, std::string_view)
 	        { return std::make_unique<Rig>(ReadGltfRig(file)); },
 	        {},
 	        {}});

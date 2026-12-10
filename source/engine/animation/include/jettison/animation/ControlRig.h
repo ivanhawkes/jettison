@@ -89,9 +89,6 @@ class ControlRig
 
 	const std::vector<std::string> &Maps() const;
 
-	// Its levels of detail, at least one; level 0 the finest.
-	std::uint16_t LevelCount() const;
-
 	std::optional<std::size_t> FindControl(std::string_view name) const;
 
 	// Each quaternion its solvers, twists and swings read, once, in the order they are first read, its

@@ -34,8 +34,6 @@ class SoundSources
 	// Stops every source, as a scene is torn down.
 	void Clear(AudioSystem &audio);
 
-	std::size_t Size() const;
-
   private:
 	struct Playing
 	{

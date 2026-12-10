@@ -464,12 +464,6 @@ const std::vector<std::string> &ControlRig::Maps() const
 }
 
 
-std::uint16_t ControlRig::LevelCount() const
-{
-	return m_pImpl->pRigLogic->getLODCount();
-}
-
-
 const std::vector<QuaternionInput> &ControlRig::QuaternionInputs() const
 {
 	return m_pImpl->quaternionInputs;

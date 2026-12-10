@@ -215,7 +215,6 @@ TEST_CASE("Input: a higher context claims its inputs, and an opaque one hides ev
 	input.PopContext();
 	input.Poll();
 	CHECK(input.Axis(fixture.throttle) == 1.0f);
-	CHECK(input.ContextDepth() == 1);
 }
 
 

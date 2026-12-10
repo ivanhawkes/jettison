@@ -34,6 +34,8 @@
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "Sync.h"
+
 using namespace Jettison::Animation;
 
 namespace
@@ -135,8 +137,7 @@ TEST_CASE("Rig: a linear clip is sampled between its keys")
 	CHECK(rig.HasSkin());
 	CHECK(rig.HasAnimation("slide"));
 	CHECK_FALSE(rig.HasAnimation("missing"));
-	CHECK(rig.AnimationDuration("slide") == doctest::Approx(2.0f));
-	CHECK(rig.AnimationDuration("missing") == 0.0f);
+	CHECK(FindClip(rig.clips, "slide")->duration == doctest::Approx(2.0f));
 
 	std::vector<MeshPose> poses;
 	rig.EvaluatePose("slide", 0.5f, poses);
@@ -277,9 +278,9 @@ TEST_CASE(
 	// custom property (scripts/make-test-models.py).
 	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
 	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb");
-	const auto source = ModelFile::Parse(bytes, "models/walker.glb");
-	const Rig rig =
-	    ReadGltfRig(*ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "walker.glb"));
+	const auto source = Jettison::Geometry::GltfFile::Parse(bytes, "models/walker.glb");
+	const Rig rig = ReadGltfRig(*Jettison::Geometry::GltfFile::Parse(
+	    Jettison::Geometry::CookModel(*source, {}, "key"), "walker.glb"));
 	const Clip *pWalk = FindClip(rig.clips, "Walk");
 	REQUIRE(pWalk != nullptr);
 	REQUIRE(pWalk->duration == 1.0f);
@@ -487,7 +488,7 @@ TEST_CASE("Rig loader: a glTF file's hierarchy, skin and clips, through the reso
 	REQUIRE(pArm != nullptr);
 	CHECK(pArm->HasSkin());
 	CHECK(pArm->HasAnimation("Swing"));
-	CHECK(pArm->AnimationDuration("Swing") > 0.0f);
+	CHECK(FindClip(pArm->clips, "Swing")->duration > 0.0f);
 	std::vector<MeshPose> poses;
 	pArm->EvaluatePose("Swing", 0.25f, poses);
 	REQUIRE(poses.size() == 1);
@@ -496,17 +497,17 @@ TEST_CASE("Rig loader: a glTF file's hierarchy, skin and clips, through the reso
 	const Rig *pCrate = resources.TryGet(crate);
 	REQUIRE(pCrate != nullptr);
 	CHECK_FALSE(pCrate->HasSkin());
-	CHECK(pCrate->HasSceneGraph());
+	CHECK_FALSE(pCrate->nodes.empty());
 	CHECK(resources.StatusOf(missing) == Resource::Status::Failed);
 
 	// Bytes that are not glTF fail with the file named, as a resource's error.
 	const std::vector<std::byte> junk(16, std::byte{0x2a});
 	CHECK_THROWS_WITH_AS(
-	    ModelFile::Parse(junk, "models/junk.glb"), doctest::Contains("models/junk.glb"),
-	    std::runtime_error);
+	    Jettison::Geometry::GltfFile::Parse(junk, "models/junk.glb"),
+	    doctest::Contains("models/junk.glb"), std::runtime_error);
 	CHECK_THROWS_WITH_AS(
-	    ModelFile::Parse(junk, "models/junk.obj"), doctest::Contains("expected .gltf or .glb"),
-	    std::runtime_error);
+	    Jettison::Geometry::GltfFile::Parse(junk, "models/junk.obj"),
+	    doctest::Contains("expected .gltf or .glb"), std::runtime_error);
 	resources.Release(arm);
 	resources.Release(crate);
 	resources.Release(missing);
@@ -531,7 +532,7 @@ TEST_CASE("Rig loader: a clip whose values do not match its keys is refused, nam
 			"channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]}]})";
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
-	const auto file = ModelFile::Parse(bytes, "models/slide.gltf");
+	const auto file = Jettison::Geometry::GltfFile::Parse(bytes, "models/slide.gltf");
 	CHECK_THROWS_WITH_AS(
 	    ReadGltfRig(*file),
 	    doctest::Contains("has 1 values for 2 keys, where it needs 2: models/slide.gltf"),
@@ -572,13 +573,13 @@ TEST_CASE(
     "Rig loader: a clip's events and velocity are its extras', cooked or not, and bad ones refused")
 {
 	// As Blender writes an action's custom properties: a name to a time or to a list of them.
-	const auto source = ModelFile::Parse(
+	const auto source = Jettison::Geometry::GltfFile::Parse(
 	    SlideFile(
 	        R"({"events": {"step": [0.5, 0.25], "hold:body.stride": 0, "late": 2}, "velocity": [0, 0, 1.5],
 			"other": "kept by no one"})"),
 	    "models/slide.gltf");
-	const auto cooked =
-	    ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "slide.glb");
+	const auto cooked = Jettison::Geometry::GltfFile::Parse(
+	    Jettison::Geometry::CookModel(*source, {}, "key"), "slide.glb");
 	for (const Rig &rig : {ReadGltfRig(*source), ReadGltfRig(*cooked)})
 	{
 		const Clip &clip = rig.clips.at(0);
@@ -595,7 +596,9 @@ TEST_CASE(
 		CHECK(clip.duration == 2.0f);
 		CHECK(clip.velocity == glm::vec3{0.0f, 0.0f, 1.5f});
 	}
-	CHECK(ReadGltfRig(*ModelFile::Parse(SlideFile("{}"), "models/slide.gltf")).clips[0].events.empty());
+	CHECK(ReadGltfRig(*Jettison::Geometry::GltfFile::Parse(SlideFile("{}"), "models/slide.gltf"))
+	          .clips[0]
+	          .events.empty());
 
 	for (const char *extras :
 	     {R"({"events": [0.5]})", R"({"events": {"step": -1}})", R"({"events": {"": 1}})",
@@ -603,12 +606,12 @@ TEST_CASE(
 	{
 		CAPTURE(extras);
 		CHECK_THROWS_WITH_AS(
-		    ModelFile::Parse(SlideFile(extras), "models/slide.gltf"),
+		    Jettison::Geometry::GltfFile::Parse(SlideFile(extras), "models/slide.gltf"),
 		    doctest::Contains("glTF clip 0's extras give events that are not each a name to a time"),
 		    std::runtime_error);
 	}
 	CHECK_THROWS_WITH_AS(
-	    ReadGltfRig(*ModelFile::Parse(
+	    ReadGltfRig(*Jettison::Geometry::GltfFile::Parse(
 	        SlideFile(R"({"events": {"release:face..mood": 1}})"), "models/slide.gltf")),
 	    doctest::Contains(
 	        "has the event 'release:face..mood', whose tag is not dotted names: models/slide.gltf"),
@@ -644,7 +647,7 @@ TEST_CASE("Rig loader: only the nodes of the file's scene are posed, as its coll
 			{"primitives": [{"attributes": {"POSITION": 0}}]}],
 		"nodes": [{"mesh": 0}, {"mesh": 1, "translation": [100, 0, 0]}, {"mesh": 1}],
 		"scenes": [{"nodes": [0]}, {"nodes": [1]}], "scene": 0)");
-	const auto file = ModelFile::Parse(bytes, "models/scenes.gltf");
+	const auto file = Jettison::Geometry::GltfFile::Parse(bytes, "models/scenes.gltf");
 	const Rig rig = ReadGltfRig(*file);
 	REQUIRE(rig.meshes.size() == 1);
 	CHECK(rig.meshes[0].nodeIndex == 0);
@@ -653,10 +656,10 @@ TEST_CASE("Rig loader: only the nodes of the file's scene are posed, as its coll
 	// The rig is of this version of the file: another parse of the same bytes is the same version,
 	// and of other bytes another.
 	CHECK(rig.source == file->Stamp());
-	CHECK(ModelFile::Parse(bytes, "models/scenes.gltf")->Stamp() == file->Stamp());
+	CHECK(Jettison::Geometry::GltfFile::Parse(bytes, "models/scenes.gltf")->Stamp() == file->Stamp());
 	auto moved = bytes;
 	moved.push_back(std::byte{' '});
-	CHECK(ModelFile::Parse(moved, "models/scenes.gltf")->Stamp() != file->Stamp());
+	CHECK(Jettison::Geometry::GltfFile::Parse(moved, "models/scenes.gltf")->Stamp() != file->Stamp());
 }
 
 
@@ -666,7 +669,7 @@ TEST_CASE("Rig loader: a collision- node in the scene is not posed, its mesh nev
 			{"primitives": [{"attributes": {"POSITION": 0}}]}],
 		"nodes": [{"mesh": 0}, {"mesh": 1, "name": "collision-hull"}],
 		"scenes": [{"nodes": [0, 1]}], "scene": 0)");
-	const auto file = ModelFile::Parse(bytes, "models/collision.gltf");
+	const auto file = Jettison::Geometry::GltfFile::Parse(bytes, "models/collision.gltf");
 	const Rig rig = ReadGltfRig(*file);
 	REQUIRE(rig.meshes.size() == 1);
 	CHECK(rig.meshes[0].nodeIndex == 0);
@@ -687,7 +690,7 @@ TEST_CASE("Rig loader: a file whose mesh nodes take too many joints from one ski
 	const auto bytes = TriangleFile(
 	    R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [)" + nodes +
 	    R"(], "skins": [{"joints": [)" + joints + "]}]");
-	const auto file = ModelFile::Parse(bytes, "models/joints.gltf");
+	const auto file = Jettison::Geometry::GltfFile::Parse(bytes, "models/joints.gltf");
 	CHECK_THROWS_WITH_AS(
 	    ReadGltfRig(*file),
 	    doctest::Contains("take more than 65536 joints from their skins together: models/joints.gltf"),
@@ -700,8 +703,9 @@ TEST_CASE("Rig loader: a cooked model's rig is the file's it was cooked from")
 	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
 	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "arm.glb");
 
-	const auto source = ModelFile::Parse(bytes, "models/arm.glb");
-	const auto cooked = ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "arm.glb");
+	const auto source = Jettison::Geometry::GltfFile::Parse(bytes, "models/arm.glb");
+	const auto cooked = Jettison::Geometry::GltfFile::Parse(
+	    Jettison::Geometry::CookModel(*source, {}, "key"), "arm.glb");
 	REQUIRE(cooked->CookKey() == "key");
 	const Rig before = ReadGltfRig(*source);
 	const Rig after = ReadGltfRig(*cooked);
@@ -740,7 +744,8 @@ TEST_CASE("Rig loader: a cooked model's rig is the file's it was cooked from")
 		}
 	}
 
-	const float duration = before.AnimationDuration("Swing");
+	REQUIRE(FindClip(before.clips, "Swing") != nullptr);
+	const float duration = FindClip(before.clips, "Swing")->duration;
 	REQUIRE(duration > 0.0f);
 	for (const float share : {0.0f, 0.3f, 0.75f})
 	{
@@ -771,8 +776,9 @@ TEST_CASE("Rig loader: a socket- node is found by name, at rest in the model's s
 		"scenes": [{"nodes": [0]}], "scene": 0})";
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
-	const auto source = ModelFile::Parse(bytes, "models/pod.gltf");
-	const auto cooked = ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "pod.glb");
+	const auto source = Jettison::Geometry::GltfFile::Parse(bytes, "models/pod.gltf");
+	const auto cooked = Jettison::Geometry::GltfFile::Parse(
+	    Jettison::Geometry::CookModel(*source, {}, "key"), "pod.glb");
 	for (const Rig &rig : {ReadGltfRig(*source), ReadGltfRig(*cooked)})
 	{
 		REQUIRE(rig.sockets.size() == 1);
@@ -802,7 +808,7 @@ TEST_CASE("Rig loader: a node's matrix places its mesh and its children as autho
 			for (glm::length_t row = 0; row < 4; ++row)
 				elements += std::format("{}{}", elements.empty() ? "" : ", ", matrix[column][row]);
 		CAPTURE(elements);
-		const auto source = ModelFile::Parse(
+		const auto source = Jettison::Geometry::GltfFile::Parse(
 		    TriangleFile(
 		        R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
 			"nodes": [{"matrix": [)" +
@@ -810,8 +816,8 @@ TEST_CASE("Rig loader: a node's matrix places its mesh and its children as autho
 				{"name": "socket-hatch", "translation": [0, 4, 1]}],
 			"scenes": [{"nodes": [0]}], "scene": 0)"),
 		    "models/mirror.gltf");
-		const auto cooked =
-		    ModelFile::Parse(Jettison::Geometry::CookModel(*source, {}, "key"), "mirror.glb");
+		const auto cooked = Jettison::Geometry::GltfFile::Parse(
+		    Jettison::Geometry::CookModel(*source, {}, "key"), "mirror.glb");
 		const auto checkSame = [](const glm::mat4 &posed, const glm::mat4 &authored)
 		{
 			for (glm::length_t column = 0; column < 4; ++column)
@@ -1582,7 +1588,7 @@ Rig WalkerRig()
 {
 	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
 	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "walker.glb");
-	Rig rig = ReadGltfRig(*ModelFile::Parse(bytes, "models/walker.glb"));
+	Rig rig = ReadGltfRig(*Jettison::Geometry::GltfFile::Parse(bytes, "models/walker.glb"));
 	for (std::size_t index = 0; index < rig.clips.size(); ++index)
 	{
 		const std::optional<Stride> stride = FindStride(rig, rig.clips[index], "foot.L", "foot.R");

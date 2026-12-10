@@ -23,36 +23,6 @@ class FileSystem;
 
 namespace Jettison::Scene
 {
-// A scene file read and checked, not yet made into entities (Scene::Load). What a game reads the
-// scene it changes to as before it replaces the scene, so a file that is refused leaves the scene
-// that is shown as it was.
-class SceneFile
-{
-  public:
-	// Throws, as Scene::LoadText does, for a file the scene would refuse.
-	static SceneFile Read(std::string_view text);
-
-	// The scene at the virtual path as the mounts layer it: a mod's whole file replaces the base's,
-	// and a `.patch.yaml` beside it changes what it names, as a definition's does
-	// (Vfs::FileSystem::ReadPatched, YamlArchive::ReadLayered). Nullopt when no mount has the scene.
-	// Throws as Read does, and for a patch with no whole file under it.
-	static std::optional<SceneFile> Read(const Vfs::FileSystem &files, std::string_view virtualPath);
-
-	SceneFile(SceneFile &&) noexcept;
-
-	SceneFile &operator=(SceneFile &&) noexcept;
-
-	~SceneFile();
-
-  private:
-	friend class Scene;
-	struct Document;
-
-	explicit SceneFile(std::unique_ptr<Document> pDocument);
-
-	std::unique_ptr<Document> m_pDocument;
-};
-
 // Registers what a scene file holds, as reading or writing one does. Safe to call again.
 void RegisterSceneTypes();
 
@@ -93,15 +63,12 @@ class Scene
 
 	void LoadText(std::string_view text);
 
-	// Replaces the scene with the layered scene at the virtual path (SceneFile::Read), and returns
-	// whether a mount had one: with none the scene is left as it was. A file that fails leaves the
-	// scene empty, as LoadText does, and the exception names the path.
+	// Replaces the scene with the scene at the virtual path as the mounts layer it, and returns whether
+	// a mount had one: with none the scene is left as it was. A mod's whole file replaces the base's,
+	// and a `.patch.yaml` beside it changes what it names, as a definition's does
+	// (Vfs::FileSystem::ReadPatched, YamlArchive::ReadLayered). A file that fails, or a patch with no
+	// whole file under it, leaves the scene empty, as LoadText does, and the exception names the path.
 	bool Load(const Vfs::FileSystem &files, std::string_view virtualPath);
-
-	// Replaces the scene with a file already read and checked; it fails only where making the
-	// entities does (a model, whose rig this scene has no resource manager to load), and then
-	// leaves the scene empty.
-	void Load(const SceneFile &file);
 
 	// Writes the file whole or not at all (Core::WriteFileDurably): a write that fails throws, naming
 	// the path, and leaves any file there as it was.
@@ -142,8 +109,17 @@ class Scene
 	}
 
   private:
+	// A scene file read and checked, not yet made into entities: read whole before the scene is
+	// replaced, so a file that is refused does not leave the scene half made.
+	struct File;
+
 	// The next generation of any scene's contents.
 	static std::uint64_t NextGeneration();
+
+	// Replaces the scene with a file already read and checked; it fails only where making the
+	// entities does (a model, whose rig this scene has no resource manager to load), and then
+	// leaves the scene empty.
+	void Load(const File &file);
 
 	Resource::ResourceManager *m_pResources;
 	entt::registry m_registry;

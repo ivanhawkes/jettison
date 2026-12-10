@@ -20,13 +20,14 @@ bool IsGuid(std::string_view text)
 	       std::ranges::all_of(
 	           text, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; });
 }
-} // namespace
 
 
+// "input.devices.joystick<N>", numbered from 1.
 std::string JoystickNameKey(std::uint8_t joystick)
 {
 	return std::format("input.devices.joystick{}", unsigned{joystick} + 1);
 }
+} // namespace
 
 
 void JoystickMap::Name(std::uint8_t joystick, std::string guid)

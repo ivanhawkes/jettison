@@ -75,11 +75,6 @@ class InputSystem
 	// Throws std::logic_error on an empty stack.
 	void PopContext();
 
-	std::size_t ContextDepth() const
-	{
-		return m_stack.size();
-	}
-
 	// Raw input. A button pressed and released between two polls counts as pressed for one
 	// frame, so a tap shorter than a frame is not lost.
 	void SetButton(InputCode input, bool down);

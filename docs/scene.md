@@ -77,12 +77,10 @@ among others:
 - an atmosphere or rings without a mesh of a shape, or a body without a name;
 - a light with no positive range, or cone angles on a point light.
 
-Loading replaces the scene. `Scene::Load` and `Scene::LoadText` clear it first, and a file that
-fails leaves it empty, with the error naming the file. A game that must keep the shown scene when a
-new file is bad reads it first with `SceneFile::Read`, which checks it without touching the scene,
-then calls `Scene::Load(const SceneFile &)`, which fails only where making entities does: a model,
-in a scene built without a resource manager. The game's scene is read through the mounts
-(`Scene::Load(files, path)`, `SceneFile::Read(files, path)`), so a mod's `.patch.yaml` beside it
+Loading replaces the scene. `Scene::Load` and `Scene::LoadText` read and check the whole file
+first, then clear the scene and make its entities, and a file that fails leaves it empty, with the
+error naming the file. The game's scene is read through the mounts (`Scene::Load(files, path)`), so
+a mod's `.patch.yaml` beside it
 changes it and a whole file replaces it ([layering](files-and-mods.md#layering-definitions)).
 
 A scene built with a `Resource::ResourceManager` loads each model's rig through it (the model's

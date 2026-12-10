@@ -367,7 +367,7 @@ whole file under it throws, naming the patch).
 
 Other data layers in its own way:
 
-- A scene is read as a definition is, through `Scene::Load(files, path)` or `SceneFile::Read`: a
+- A scene is read as a definition is, through `Scene::Load(files, path)`: a
   mod's `scene/main.patch.yaml` changes the base's scene, entity by entity with `!merge=id`,
   `!append` and `!remove=id`, and a whole `scene/main.yaml` replaces it. `--scene` names a file on
   disk and is read as it was.

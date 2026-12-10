@@ -377,8 +377,9 @@ TEST_CASE("Scene: a parent cycle, a patch's or a game's, is refused before it is
 	Jettison::Vfs::FileSystem files;
 	files.AddMount({"base", directory / "base"});
 	files.AddMount({"mod", directory / "mod"});
+	Scene layered;
 	CHECK_THROWS_WITH_AS(
-	    (void)SceneFile::Read(files, "scene/main.yaml"), doctest::Contains("base -> arm -> base"),
+	    (void)layered.Load(files, "scene/main.yaml"), doctest::Contains("base -> arm -> base"),
 	    std::runtime_error);
 	std::filesystem::remove_all(directory);
 

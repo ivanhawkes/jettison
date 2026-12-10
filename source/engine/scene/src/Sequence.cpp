@@ -1,5 +1,7 @@
 #include <jettison/scene/Sequence.h>
 
+#include "Rail.h"
+
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>

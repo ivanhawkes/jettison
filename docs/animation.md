@@ -80,7 +80,7 @@ in x.
 A model's file carries its rig: the node hierarchy, its mesh nodes, each with a skin of its own or
 none, and its clips.
 `Animation::ReadGltfRig` (`animation/RigLoader.h`) reads it through the resource manager, on the
-I/O worker, from the file's one parse (`Animation::ModelFile`, `geometry`'s reader, which reads a
+I/O worker, from the file's one parse (`Geometry::GltfFile`, which reads a
 [cooked](rendering.md#the-cooked-model) file too), which the renderer's geometry is
 made from too, so the file is read once for both ([models](rendering.md#models-and-textures)).
 Posing a rig on the CPU waits on no GPU device and needs no module that has one.
@@ -584,7 +584,7 @@ were built is in [history](history.md).
 
 | Module | Key headers |
 | --- | --- |
-| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h` (with `FindStride`, a clip's foot contacts and speed), `animation/ModelFile.h` (a model file's one parse), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader), `animation/BlendSpace.h` (the blend space's format, weights and loader) |
+| `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h` (with `FindStride`, a clip's foot contacts and speed), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader), `animation/BlendSpace.h` (the blend space's format, weights and loader) |
 | `engine/scene` | `scene/Sequence.h` (the sequence's format, rails, sampling and loader), `scene/SceneSystems.h` (`SceneUpdateSystem`, `SequenceSystem`, `ClipEventFired`, `SequenceEventFired`), `scene/Components.h` (`ClipPlayerComponent`, `NodePoseComponent`, `SequencePlayerComponent`, `CameraPoseComponent`) |
 | `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
 
