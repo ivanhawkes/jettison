@@ -573,8 +573,8 @@ does not say. The count check is `EnumBuilder::ExpectCount(declared)`, for Manif
 
 **H16. Core system and path helpers: descriptors, errno text, write-all, and path containment [medium]** (j1,
  j2; m1's and m4's tables)
-**Fixed in Jettison 2026-12-10; Manifest's sites (the journal's `Within`, the Discord endpoint's socket and
- errno text) still to move.**
+**Fixed in Jettison 2026-12-10; Manifest's sites moved 2026-12-10** (the journal's `Within` is
+ `Core::IsWithin`; the Discord endpoint's socket is `Core::UniqueDescriptor` and its errno text `ErrnoText`).
 - Where:
   - RAII file descriptors:
     - J/source/engine/core/src/File.cpp:49
