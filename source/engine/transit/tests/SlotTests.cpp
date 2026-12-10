@@ -297,3 +297,51 @@ TEST_CASE("Slot: a toll booth's gated portal sends the car holding it through, a
 	CHECK(registry.get<Sim::InFrame>(paid).frame == kTown);
 	CHECK(registry.get<Sim::Transform>(paid).position.z < kBeyond.z);
 }
+
+
+TEST_CASE("Slot: a bay's solid kerb sends its holder nowhere, and a slot of no sensor passes nothing")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity booth = fixture.Booth();
+	const auto solid = [&](const glm::dvec3 &at, bool sensor)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Sim::Transform>(entity, Sim::Transform{at, glm::dquat{1.0, 0.0, 0.0, 0.0}});
+		registry.emplace<Sim::InFrame>(entity, kTown);
+		Physics::Body kerb{Physics::BodyKind::Kinematic, "barrier"};
+		kerb.sensor = sensor;
+		registry.emplace<Physics::Body>(entity, kerb);
+		return entity;
+	};
+
+	// A bay whose kerb its holder is against, far from the booth.
+	const entt::entity bay = solid({40.0, 0.0, 0.0}, false);
+	registry.emplace<Transit::Slot>(bay);
+	const entt::entity parked = fixture.Car({40.0, 0.0, 3.5});
+	fixture.Ask(parked, bay);
+
+	// A car that is itself a slot, inside a sensor that is no slot's.
+	const entt::entity lane = solid({-40.0, 0.0, 0.0}, true);
+	const entt::entity tow = fixture.Car({-40.0, 0.0, 0.0});
+	registry.emplace<Transit::Slot>(tow);
+	fixture.world.Step();
+	fixture.world.Step();
+
+	CHECK_FALSE(registry.all_of<Transit::InPortal>(parked));
+	CHECK(std::ranges::binary_search(fixture.physics.Touching(bay), parked));
+	CHECK(std::ranges::binary_search(fixture.physics.Touching(lane), tow));
+	const auto mentions = [&](entt::entity entity)
+	{
+		const std::string id = std::format(" {}", entt::to_integral(entity));
+		return std::ranges::count_if(
+		    fixture.happened,
+		    [&](const std::string &line) { return line.find(id) != std::string::npos; });
+	};
+	CHECK(mentions(lane) == 0);
+	CHECK(mentions(tow) == 0);
+	CHECK(
+	    fixture.happened == std::vector<std::string>{std::format(
+	                            "holds {} {}", entt::to_integral(parked), entt::to_integral(bay))});
+	CHECK(Transit::Free(registry.get<Transit::Slot>(booth)));
+}

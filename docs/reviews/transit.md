@@ -75,6 +75,8 @@ is to resolve portal exits and passage carriers before a failed lookup can leave
 
 ### 4. [bug] [medium] Ordinary slots can report gated crossings
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/transit/include/jettison/transit/Slot.h:189-210`, `Crossed`;
   `source/engine/physics/include/jettison/physics/PhysicsWorld.h:67-79`, `ContactEvent::sensor`.
 - **Now:** The holder check accepts any contact with a slot, so a holder touching a solid bay

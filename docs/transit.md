@@ -131,7 +131,8 @@ slot system: the game asks and serves in its own, with the functions below, beca
 asks of its holder (a fee, a permit, a timetable) is the game's.
 
 A **gated portal** is a slot with a sensor body. Its holder touching the sensor goes through; any
-other body that begins to touch it passes, unsent. What "going through" does is the game's,
+other body that begins to touch it passes, unsent. `Crossed` looks only at the slots it is given
+whose body is a sensor, so a bay with a solid kerb sends and passes nothing. What "going through" does is the game's,
 usually `Portals::Enter`.
 
 ## How it works

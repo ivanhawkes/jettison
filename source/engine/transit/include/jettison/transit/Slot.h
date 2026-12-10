@@ -4,11 +4,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/SimWorld.h>
 
@@ -167,9 +169,11 @@ template <typename Kept> std::uint64_t NextLapse(const Sim::SimWorld &world)
 	return next;
 }
 
-// What went through gated portals in the last physics step, as (slot, body): each slot's holder
-// touching the slot's sensor (Physics::PhysicsWorld::Touching), one already inside it included, in
-// the slots' order; and every other body that began to touch a slot's sensor, in the contacts'.
+// What went through gated portals in the last physics step, as (slot, body), of the slots given
+// whose Physics::Body is a sensor, the gated portals among them: each such slot's holder touching it
+// (Physics::PhysicsWorld::Touching), one already inside it included, in the slots' order; and every
+// other body that began to touch one, in the contacts'. A slot of a solid body, a car park's bay,
+// sends and passes nothing.
 struct Crossings
 {
 	std::vector<std::pair<entt::entity, entt::entity>> through;
@@ -181,22 +185,25 @@ Crossings Crossed(
     const entt::registry &registry, const Physics::PhysicsWorld &physics,
     std::span<const entt::entity> slots)
 {
-	Crossings crossings;
+	std::vector<entt::entity> gates;
 	for (const entt::entity slot : slots)
-		if (const entt::entity holder = registry.get<Kept>(slot).holder;
-		    holder != entt::null && std::ranges::binary_search(physics.Touching(slot), holder))
-			crossings.through.emplace_back(slot, holder);
+		if (const auto *body = registry.try_get<const Physics::Body>(slot); body && body->sensor)
+			gates.push_back(slot);
+
+	Crossings crossings;
+	for (const entt::entity gate : gates)
+		if (const entt::entity holder = registry.get<Kept>(gate).holder;
+		    holder != entt::null && std::ranges::binary_search(physics.Touching(gate), holder))
+			crossings.through.emplace_back(gate, holder);
 	for (const Physics::ContactEvent &contact : physics.Contacts())
 	{
-		if (contact.phase != Physics::ContactPhase::Began || !contact.sensor)
+		if (contact.phase != Physics::ContactPhase::Began)
 			continue;
-		const bool firstIsSlot = registry.valid(contact.first) && registry.all_of<Kept>(contact.first);
-		const entt::entity slot = firstIsSlot ? contact.first : contact.second;
-		const entt::entity body = firstIsSlot ? contact.second : contact.first;
-		if (!registry.valid(slot) || !registry.all_of<Kept>(slot) ||
-		    std::ranges::find(crossings.through, std::pair{slot, body}) != crossings.through.end())
-			continue;
-		crossings.passed.emplace_back(slot, body);
+		for (const auto [gate, body] :
+		     {std::pair{contact.first, contact.second}, std::pair{contact.second, contact.first}})
+			if (std::ranges::find(gates, gate) != gates.end() &&
+			    body != registry.get<Kept>(gate).holder)
+				crossings.passed.emplace_back(gate, body);
 	}
 	return crossings;
 }
