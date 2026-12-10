@@ -209,6 +209,38 @@ TEST_CASE("Program files: a file is given only once it has settled")
 }
 
 
+TEST_CASE("Program files: nothing is given while any file is still being written, a shared stage's too")
+{
+	Scratch scratch;
+	scratch.Put("base", "lamp.vert.spv", Module(0));
+	scratch.Put("base", "lamp.frag.spv", Module(4));
+	scratch.Put("base", "meshlet.task.spv", Module(5364));
+	ProgramFiles programs{scratch.files};
+	programs.Read("lamp", ShaderStage::Vertex);
+	programs.Read("lamp", ShaderStage::Fragment);
+	programs.Read("meshlet", ShaderStage::Task);
+
+	// The vertex stage settles as the fragment stage is first seen changing: the program waits for
+	// both, so its build reads no sibling half written.
+	scratch.Put("base", "lamp.vert.spv", Module(0, 1));
+	CHECK(programs.TakeChanged().empty());
+	scratch.Put("base", "lamp.frag.spv", Module(4, 1));
+	CHECK(programs.TakeChanged().empty());
+	CHECK(programs.TakeChanged().count("lamp") == 1);
+	CHECK(programs.TakeChanged().empty());
+
+	// The task stage every meshlet program shares, being written, holds another program's settled
+	// change, as that program's meshlet variants read it; then both are given at once.
+	scratch.Put("base", "lamp.frag.spv", Module(4, 2));
+	CHECK(programs.TakeChanged().empty());
+	scratch.Put("base", "meshlet.task.spv", Module(5364, 1));
+	CHECK(programs.TakeChanged().empty());
+	const auto changed = programs.TakeChanged();
+	CHECK(changed.count("lamp") == 1);
+	CHECK(changed.count("meshlet") == 1);
+}
+
+
 TEST_CASE("Program files: a file that is not SPIR-V for its stage is refused, naming it, once")
 {
 	Scratch scratch;

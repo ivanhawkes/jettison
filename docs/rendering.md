@@ -507,7 +507,9 @@ was read, and the shell's `render.reload` looks every 500 ms where the resources
 (development builds, never with `--frame-step`), before the frame is recorded
 (`IRenderer::ReloadChangedPrograms`). A changed file is read only once it has settled: two looks in
 a row, 500 ms apart, find the same size and time, so a file glslc is still writing in place is never
-read half done, and one that keeps changing waits. Every pipeline of a program a changed file
+read half done, and one that keeps changing waits; and nothing is given while any file is still
+changing, so a build that writes several stages, or the task stage every meshlet program shares, is
+read once all of it has settled. Every pipeline of a program a changed file
 belongs to is built again, and no other; they are replaced together once all of them build, and the
 old ones destroyed after the device is idle. Holders keep a `PipelineRef`, read through the cache's
 slot, so the passes, the materials, the overlay and the environment's bakes bind the new pipeline

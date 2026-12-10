@@ -217,25 +217,31 @@ bool ProgramFiles::Has(const std::string &program, ShaderStage stage) const
 
 std::map<std::string, std::string> ProgramFiles::TakeChanged()
 {
-	std::map<std::string, std::string> changed;
+	// A rebuild writes several files: while any is still being written, a program given now could read
+	// a sibling stage half done, or the task stage every meshlet program shares, so none is.
+	bool writing = false;
 	for (auto &[path, file] : m_files)
 	{
 		const std::optional<Vfs::FileInfo> info = m_assets.Find(path);
 		if (info == file.info)
-		{
 			file.changing = false;
-			continue;
-		}
-		if (!file.changing || info != file.seen)
+		else if (!file.changing || info != file.seen)
 		{
 			file.changing = true;
 			file.seen = info;
-			continue;
+			writing = true;
 		}
-		file.changing = false;
-		file.info = info;
-		changed.try_emplace(file.program, path);
 	}
+	std::map<std::string, std::string> changed;
+	if (writing)
+		return changed;
+	for (auto &[path, file] : m_files)
+		if (file.changing)
+		{
+			file.changing = false;
+			file.info = file.seen;
+			changed.try_emplace(file.program, path);
+		}
 	return changed;
 }
 } // namespace Jettison::Render

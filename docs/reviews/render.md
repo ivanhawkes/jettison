@@ -142,6 +142,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 7. [resilience] [medium] Shader reload reads sibling stages before they settle
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/ProgramFiles.cpp:197` (`Record`) and
   `:218` (`TakeChanged`), and `source/engine/render/src/vulkan/PipelineCache.cpp:47`
   (`ReloadChanged`) and `:121` (`Create`).
