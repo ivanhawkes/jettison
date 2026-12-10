@@ -1,6 +1,7 @@
 #include "TestTypes.h"
 
 #include <jettison/core/File.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/script/Bindings.h>
 #include <jettison/script/ScriptDefinition.h>
 
@@ -20,6 +21,34 @@ using ScriptTest::Pong;
 
 namespace
 {
+// A marker, of no fields, and a struct holding one before a scalar, and an array of them.
+struct Marker
+{
+};
+
+struct Marked
+{
+	Marker marker;
+	std::uint32_t count{0};
+	std::vector<Marker> markers;
+};
+
+
+void RegisterMarkers()
+{
+	static const bool registered = []
+	{
+		Reflect::RegisterType<Marker>("BindingsTests.Marker");
+		Reflect::RegisterType<Marked>("BindingsTests.Marked")
+		    .Field<&Marked::marker>("marker")
+		    .Field<&Marked::count>("count")
+		    .Field<&Marked::markers>("markers");
+		return true;
+	}();
+	(void)registered;
+}
+
+
 std::uint32_t OffsetOf(const Script::TypeLayout &layout, std::string_view field)
 {
 	for (const Script::FieldLayout &laid : layout.fields)
@@ -58,6 +87,32 @@ TEST_CASE("Script bindings: a type is laid out as a C compiler for wasm32 lays o
 	CHECK(inner.size == 8);
 	CHECK(OffsetOf(inner, "weight") == 4);
 	CHECK_THROWS_AS(bindings.Layout(entt::resolve<int>()), Script::BindingError);
+}
+
+
+TEST_CASE("Script bindings: a struct of no fields is a byte, as C and Rust lay it out")
+{
+	RegisterMarkers();
+	Script::Bindings bindings;
+	const Script::TypeLayout &marker = bindings.Layout(entt::resolve<Marker>());
+	CHECK(marker.size == 1);
+	CHECK(marker.align == 1);
+	const Script::TypeLayout &marked = bindings.Layout(entt::resolve<Marked>());
+	CHECK(OffsetOf(marked, "count") == 4);
+	CHECK(OffsetOf(marked, "markers") == 8);
+	CHECK(marked.size == 16);
+	REQUIRE(marked.fields[2].value.element);
+	CHECK(marked.fields[2].value.element->size == 1);
+	const Marked value{{}, 3, std::vector<Marker>(3)};
+	CHECK(bindings.SizeOf(marked, &value) >= 16 + 3);
+
+	const std::array types{entt::resolve<Marked>()};
+	CHECK(
+	    Script::Header(bindings, types, {}).find("_Static_assert(sizeof(BindingsTests_Marker) == 1") !=
+	    std::string::npos);
+	CHECK(
+	    Script::RustModule(bindings, types, {})
+	        .find("assert!(size_of::<BindingsTests_Marker>() == 1)") != std::string::npos);
 }
 
 

@@ -69,6 +69,8 @@ The current loader accepts an old module even when it will silently read the wro
 
 ### 4. [bug] [medium] A fieldless reflected value has different sizes in the host and the generated bindings
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/script/src/Bindings.cpp:543`, `Bindings::Layout`, `:611`, `HeaderWriter::Type`,
   and `:840`, `RustWriter::Type`.
 - **Now:** A marker struct, or one whose fields are all omitted, has size zero on the host. Both generators

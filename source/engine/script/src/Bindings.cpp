@@ -437,7 +437,8 @@ const TypeLayout &Bindings::Layout(const entt::meta_type &type)
 		offset = std::uint64_t{at} + value.size;
 		pLayout->fields.push_back({field, name, at, std::move(value)});
 	}
-	pLayout->size = AlignUp(offset, pLayout->align);
+	// A struct of no fields is a byte in C and in Rust, which the generated headers declare it as.
+	pLayout->size = AlignUp(std::max<std::uint64_t>(offset, 1), pLayout->align);
 	m_making.pop_back();
 	return *m_layouts.emplace(id, std::move(pLayout)).first->second;
 }
@@ -510,16 +511,13 @@ class HeaderWriter
 		for (const std::string &omitted : layout.omitted)
 			m_text += std::format("\t/* {}: not seen by scripts */\n", omitted);
 		m_text += std::format("}} {};\n", layout.cName);
-		if (!layout.fields.empty())
-		{
+		m_text += std::format(
+		    "_Static_assert(sizeof({}) == {}, \"{} is laid out as the host lays it out\");\n",
+		    layout.cName, layout.size, layout.name);
+		for (const FieldLayout &field : layout.fields)
 			m_text += std::format(
-			    "_Static_assert(sizeof({}) == {}, \"{} is laid out as the host lays it out\");\n",
-			    layout.cName, layout.size, layout.name);
-			for (const FieldLayout &field : layout.fields)
-				m_text += std::format(
-				    "_Static_assert(offsetof({}, {}) == {}, \"{}.{}\");\n", layout.cName, field.name,
-				    field.offset, layout.name, field.name);
-		}
+			    "_Static_assert(offsetof({}, {}) == {}, \"{}.{}\");\n", layout.cName, field.name,
+			    field.offset, layout.name, field.name);
 		m_text += "\n";
 	}
 
@@ -735,15 +733,12 @@ class RustWriter
 		for (const std::string &omitted : layout.omitted)
 			m_text += std::format("    // {}: not seen by scripts\n", omitted);
 		m_text += "}\n";
-		if (!layout.fields.empty())
-		{
+		m_text +=
+		    std::format("const _: () = assert!(size_of::<{}>() == {});\n", layout.cName, layout.size);
+		for (const FieldLayout &field : layout.fields)
 			m_text += std::format(
-			    "const _: () = assert!(size_of::<{}>() == {});\n", layout.cName, layout.size);
-			for (const FieldLayout &field : layout.fields)
-				m_text += std::format(
-				    "const _: () = assert!(offset_of!({}, {}) == {});\n", layout.cName,
-				    RustField(field.name), field.offset);
-		}
+			    "const _: () = assert!(offset_of!({}, {}) == {});\n", layout.cName,
+			    RustField(field.name), field.offset);
 		m_text += "\n";
 	}
 

@@ -29,7 +29,8 @@ namespace Jettison::Script
 //   - an enumeration registered with Reflect: an unsigned integer of its size, with the
 //     enumerators' values as constants;
 //   - a std::string: jettison_string, a pointer and a size, the bytes elsewhere in memory;
-//   - a class registered with Reflect: its own struct, nested;
+//   - a class registered with Reflect: its own struct, nested; one of no fields a byte, as C and
+//     Rust give an empty struct;
 //   - a std::vector of any of these: a pointer to its elements and their count.
 // Anything else (a std::optional, a map) is left out of the layout, and the header says so: a
 // script does not see it, and a command read from a script leaves it at its default.
