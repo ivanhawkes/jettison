@@ -4,22 +4,26 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <limits>
 #include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include <jettison/core/File.h>
+#include <jettison/core/Log.h>
 #include <jettison/test/Scratch.h>
 
 // A sanitiser's runtime defines operator new itself, so the allocations are counted (the operator
@@ -456,6 +460,98 @@ TEST_CASE("Pack: a pack replaced on the disk is read as it was mounted until the
 	CHECK(Text(files.Read("note.txt")) == "second, and at another size");
 	CHECK(files.Exists("aaa-first.txt"));
 	CHECK(files.Find("note.txt") != before);
+}
+
+
+TEST_CASE("Pack: a reader on another thread is answered while a Refresh opens the new pack")
+{
+	const Scratch scratch;
+	scratch.Put("assets/note.txt", "first");
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+	scratch.Put("assets/note.txt", "second");
+	WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+
+	// Asked as the Refresh logs the pack it opened, before the Refresh has returned.
+	std::thread reader;
+	bool answered = false;
+	const Jettison::Core::LogCallbackId id = Jettison::Core::AddLogCallback(
+	    [&](const Jettison::Core::LogRecord &)
+	    {
+		    if (reader.joinable())
+			    return;
+		    std::promise<void> done;
+		    std::future<void> found = done.get_future();
+		    reader = std::thread{[&files, done = std::move(done)]() mutable
+		                         {
+			                         (void)files.Find("note.txt");
+			                         done.set_value();
+		                         }};
+		    answered = found.wait_for(std::chrono::seconds{2}) == std::future_status::ready;
+	    });
+	files.Refresh();
+	Jettison::Core::RemoveLogCallback(id);
+	REQUIRE(reader.joinable());
+	reader.join();
+	CHECK(answered);
+}
+
+
+TEST_CASE("Pack: readers on two threads read one version of a file whole as the pack is replaced")
+{
+	const Scratch scratch;
+
+	// The version's letter, at a length of its own.
+	const auto put = [&](int version)
+	{
+		const auto letter = static_cast<char>('a' + version % 26);
+		scratch.Put(
+		    "assets/note.txt", std::string(100 + static_cast<std::size_t>(version % 26) * 10, letter));
+		WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+	};
+	const auto whole = [](const std::optional<std::vector<std::byte>> &bytes)
+	{
+		if (!bytes || bytes->empty())
+			return false;
+		const auto letter = static_cast<char>((*bytes)[0]);
+		return bytes->size() == 100 + static_cast<std::size_t>(letter - 'a') * 10 &&
+		       std::ranges::all_of(
+		           *bytes, [&](std::byte value) { return static_cast<char>(value) == letter; });
+	};
+	put(0);
+	FileSystem files;
+	files.AddMount({"base", scratch.Path("base.pack")});
+
+	std::atomic<bool> stop{false};
+	std::atomic<int> broken{0};
+	std::atomic<int> reads{0};
+	const auto read = [&]
+	{
+		while (!stop.load())
+		{
+			const std::optional<Jettison::Vfs::FileInfo> info = files.Find("note.txt");
+			if (!info || !whole(files.Read("note.txt")))
+				++broken;
+			const std::optional<std::vector<std::byte>> range =
+			    files.ReadRangeOf(*info, "note.txt", 0, info->size);
+			if (range && !whole(range))
+				++broken;
+			++reads;
+		}
+	};
+	std::thread first{read};
+	std::thread second{read};
+	for (int version = 1; version <= 200; ++version)
+	{
+		put(version);
+		files.Refresh();
+	}
+	stop = true;
+	first.join();
+	second.join();
+	CHECK(broken == 0);
+	CHECK(reads > 0);
 }
 
 

@@ -90,6 +90,8 @@ has a question of one.
 
 ### 3. [resilience] [medium] A pack's readers wait while `Refresh` opens and checks its replacement
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/vfs/src/Pack.cpp:525-563` (`ReopeningPackSource::Refresh`) and `:566-570`
   (`Current`).
 - **Now:** `Refresh` takes `m_mutex` and, holding it, makes the new `PackSource`: the open, the index, and
@@ -115,6 +117,8 @@ has a question of one.
 - **Effort:** small: one function and one member.
 
 ### 4. [tests] [medium] No test reads from a second thread, so the promise of thread safety is not checked
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/vfs/tests/PackTests.cpp` and `VfsTests.cpp`; the promise is at
   `FileSystem.h:86-87` and `:167`, and `src/Source.h:16-17`.

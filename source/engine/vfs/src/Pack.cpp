@@ -493,17 +493,23 @@ class ReopeningPackSource final : public Detail::Source
 		if (::stat(m_path.c_str(), &status) != 0)
 			return;
 		const Signature onDisk = SignatureOf(status);
-		const std::scoped_lock lock{m_mutex};
+
+		// Only this writes m_current, so under this lock it reads it without the readers' lock.
+		const std::scoped_lock refreshing{m_refreshMutex};
 		if (onDisk == m_current->Stamp() || onDisk == m_refused)
 			return;
 		try
 		{
+			// Opened and checked, a signed pack read whole, while the readers read the pack held.
 			auto next = std::make_shared<const PackSource>(m_path, ++m_revision);
 			if (next->Signer() != m_signer)
 				throw std::runtime_error{std::format(
 				    "it is {}, and was {} as it was mounted", SignerText(next->Signer()),
 				    SignerText(m_signer))};
-			m_current = std::move(next);
+			{
+				const std::scoped_lock lock{m_mutex};
+				m_current = std::move(next);
+			}
 			Core::Log(
 			    Core::Severity::Info, kVfs, "the pack {} changed and was opened again",
 			    m_path.string());
@@ -535,8 +541,13 @@ class ReopeningPackSource final : public Detail::Source
 	}
 
 	std::filesystem::path m_path;
+
+	// The readers' lock, held only to take m_current or to swap it.
 	mutable std::mutex m_mutex;
 	mutable std::shared_ptr<const PackSource> m_current;
+
+	// One Refresh at a time; it guards m_refused and m_revision.
+	mutable std::mutex m_refreshMutex;
 	mutable Signature m_refused;
 	mutable std::uint64_t m_revision{0};
 	const std::optional<PackKey> m_signer;
