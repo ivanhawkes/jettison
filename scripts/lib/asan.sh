@@ -22,6 +22,7 @@ declare -A asan_targets=(
 # The stage's title: the suites, comma separated, the last after "and".
 asan_title() {
 	local last="${asan_suites[-1]}" head
+	[ ${#asan_suites[@]} -gt 1 ] || { echo "unit tests: clang-asan ($last)"; return; }
 	head="$(printf '%s, ' "${asan_suites[@]::${#asan_suites[@]}-1}")"
 	echo "unit tests: clang-asan (${head%, } and $last)"
 }

@@ -4,37 +4,75 @@
 # (docs/build-and-gates.md, "The gate"). A gate that passed is not run again on the same inputs: the
 # files of the working tree, tracked or untracked and not ignored, *.md aside, the toolchain and the
 # options. Its key is kept under build/gate-passed when the inputs are the same at the end of the run
-# as at its start. The Markdown's links and the kanban's cards, the checks that read *.md, take under a
-# second and run first on every run.
+# as at its start, with the working tree's Git tree, the base the next run's change is measured from
+# (scripts/affected.py). The Markdown's links and the kanban's cards, the checks that read *.md, take
+# under a second and run first on every run.
 
 gate_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 gate_passed="build/gate-passed"
 
-# The inputs' key: the working tree's contents through a scratch copy of the index, which the real one
-# never sees, the toolchain, and the arguments, the options every stage depends on. The presets set
-# every option a stage reads, so a build's cache cannot hold one the key misses.
-#
-# A step that fails fails the key (status 1, nothing on stdout): a key made of less than the inputs
-# would match a pass recorded on other inputs.
-gate_key() {
-	local index tree listing tools
+# The working tree's contents as a Git tree, written through a scratch copy of the index, which the real
+# one never sees.
+gate_tree() {
+	local index tree
 	index="$(mktemp "${TMPDIR:-/tmp}/gate-index.XXXXXX")" || return 1
 	if tree="$(cp "$(git rev-parse --git-path index)" "$index" &&
 		GIT_INDEX_FILE="$index" git add -A &&
 		GIT_INDEX_FILE="$index" git write-tree)"; then
 		rm -f "$index"
+		echo "$tree"
 	else
 		rm -f "$index"
 		echo "gate: could not fingerprint the working tree" >&2
 		return 1
 	fi
-	# The listing without its Markdown, which sed filters with a status of its own.
-	listing="$(git ls-tree -r "$tree" | sed '/\.md$/d')" || return 1
-	tools="$(clang --version && clang-format --version && clang-tidy --version && cmake --version)" || {
+}
+
+gate_tools() {
+	clang --version && clang-format --version && clang-tidy --version && cmake --version || {
 		echo "gate: could not read the toolchain's versions" >&2
 		return 1
 	}
+}
+
+# The inputs' key: the working tree's contents, the toolchain, and the arguments, the options every
+# stage depends on. The presets set every option a stage reads, so a build's cache cannot hold one the
+# key misses.
+#
+# A step that fails fails the key (status 1, nothing on stdout): a key made of less than the inputs
+# would match a pass recorded on other inputs.
+gate_key() {
+	local tree
+	tree="$(gate_tree)" || return 1
+	gate_key_of "$tree" "$@"
+}
+
+# The key of a tree gate_tree wrote, with the options given.
+gate_key_of() {
+	local tree="$1" listing tools
+	shift
+	# The listing without its Markdown, which sed filters with a status of its own.
+	listing="$(git ls-tree -r "$tree" | sed '/\.md$/d')" || return 1
+	tools="$(gate_tools)" || return 1
 	printf '%s\n%s\n%s\n' "$listing" "$tools" "$*" | sha256sum | cut -d' ' -f1
+}
+
+# Where the tree of the last gate that passed with these options and this toolchain is kept: a pass
+# with other options, or built by another compiler, is no base for this run's.
+gate_base_file() {
+	local tools
+	tools="$(gate_tools)" || return 1
+	echo "$gate_passed/base-$(printf '%s\n%s\n' "$tools" "$*" | sha256sum | cut -d' ' -f1)"
+}
+
+# The tree of the last gate that passed with these options, while Git still has it: a tree is written
+# unreachable, and git gc prunes it after two weeks. Returns 1 when there is none.
+gate_base() {
+	local file tree
+	file="$(gate_base_file "$@")" || return 1
+	[ -e "$file" ] || return 1
+	tree="$(cat "$file")" && git ls-tree -r "$tree" >/dev/null 2>&1 || return 1
+	echo "$tree"
 }
 
 # Links between the repository's own files and to their headings (--offline leaves web links alone),
@@ -61,13 +99,14 @@ gate_passed_before() {
 }
 
 # A gate that passed, kept under the key its inputs had as it began, unless they changed while it ran
-# (the same options given as gate_key had).
+# (the same options given as gate_key had), and its tree as the base of the next run with them.
 gate_record_passed() {
 	local key="$1"
 	shift
-	local now
-	if now="$(gate_key "$@")" && [ "$now" = "$key" ]; then
-		mkdir -p "$gate_passed" && touch "$gate_passed/$key"
+	local now tree base
+	if tree="$(gate_tree)" && now="$(gate_key_of "$tree" "$@")" && [ "$now" = "$key" ] &&
+		base="$(gate_base_file "$@")"; then
+		mkdir -p "$gate_passed" && touch "$gate_passed/$key" && echo "$tree" >"$base"
 		echo "gate passed"
 	else
 		echo "gate passed, on inputs that changed while it ran: not recorded as passed"

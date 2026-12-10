@@ -4,7 +4,7 @@
 # GitHub workflow check exactly the same thing a developer can reproduce locally.
 #
 # Usage: scripts/ci.sh [--skip-smoke] [--skip-release] [--skip-tidy] [--werror] [--asan]
-#                      [--llvmpipe] [--preset NAME] [--log FILE] [--force]
+#                      [--llvmpipe] [--preset NAME] [--log FILE] [--force] [--full]
 #
 #  --skip-smoke     Format + compile only (use when no display/driver is available)
 #  --skip-release   Skip the Release build and its tests (CI runs them; hooks usually do not need
@@ -19,8 +19,10 @@
 #  --log FILE       Write the full output to FILE and print only the stages, the summary and, if a
 #                   stage fails, its errors and last lines
 #  --force          Run even when the inputs are those of a gate that passed
+#  --full           Build and run everything, not only what changed since the last gate that passed
 #
-# A gate that passed is not run again on the same inputs (scripts/lib/gate.sh).
+# A gate that passed is not run again on the same inputs (scripts/lib/gate.sh), and a gate builds and
+# runs only what the change since the last one that passed reaches (scripts/affected.py).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -49,6 +51,7 @@ software=()
 werror=()
 log=""
 force=0
+full=0
 
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -61,6 +64,7 @@ while [ "$#" -gt 0 ]; do
 	--preset) preset="$2"; shift 2 ;;
 	--log) log="$2"; shift 2 ;;
 	--force) force=1; shift ;;
+	--full) full=1; shift ;;
 	-h | --help) sed -n '2,25p' "$0"; exit 0 ;;
 	*) echo "ci: unknown argument: $1" >&2; exit 2 ;;
 	esac
@@ -102,10 +106,11 @@ stage() {
 	say "==> $1"
 }
 
+# A stage not run, and why.
 skip() {
 	end_stage
-	summary+=("$(printf 'skip        %s' "$1")")
-	say "==> $1: skipped"
+	summary+=("$(printf 'skip        %s (skipped: %s)' "$1" "$2")")
+	say "==> $1: skipped: $2"
 }
 
 end_stage() {
@@ -155,51 +160,136 @@ stage "documents: markdown links, kanban cards, the scripts' tests"
 gate_doc_checks source/tools/unreal/test_jettison_unreal.py
 
 end_stage
-key="$(gate_key "$(options)")" || { echo "gate FAILED: the inputs have no key" >&2; exit 1; }
+head="$(gate_tree)" && key="$(gate_key_of "$head" "$(options)")" ||
+	{ echo "gate FAILED: the inputs have no key" >&2; exit 1; }
 if [ "$force" -eq 0 ] && message="$(gate_passed_before "$key")"; then
 	say "$message"
 	trap - EXIT
 	exit 0
 fi
 
+# What the change since the last gate that passed with these options reaches, or everything: the files
+# that reach every target without one of their own are scripts/affected.py's, and these are this
+# repository's.
+affected() {
+	python3 scripts/affected.py --root "$PWD" --base "$base" --head "$head" \
+		--everything 'source/external/*' --everything scripts/smoke-test.sh --everything scripts/capture.sh \
+		--everything 'scripts/tidy.*' --everything scripts/format-check.sh --everything scripts/heavy.sh "$@"
+}
+stage "scope (scripts/affected.py)"
+everything=1
+if [ "$full" -eq 1 ]; then
+	reach="everything: --full"
+elif ! base="$(gate_base "$(options)")"; then
+	reach="everything: no gate has passed with these options and this toolchain"
+else
+	found="$(affected --print scope changed)"
+	reach="${found%%$'\n'*}"
+	if [ "$reach" = some ]; then
+		everything=0
+		read -ra changed <<<"${found#*$'\n'}"
+		reach="what changed since the gate passed on tree ${base::12} reaches (${#changed[@]} files)"
+	fi
+fi
+current="scope: $reach"
+say "==> $current"
+if [ "$reach" = documents ]; then
+	skip "format, builds, clang-tidy, suites and smoke tests" "only documents changed"
+	complete=1
+	exit 0
+fi
+
+# Configures a tree, asking CMake's file API for its target graph, and reads what the change reaches
+# in it: the targets to build and the suites to run. With everything to run both stay empty.
+configure() {
+	local dir="build/$1" found
+	mkdir -p "$dir/.cmake/api/v1/query"
+	touch "$dir/.cmake/api/v1/query/codemodel-v2"
+	cmake --preset "$1" ${werror[@]+"${werror[@]}"}
+	targets=()
+	suites=()
+	if [ "$everything" -eq 0 ]; then
+		found="$(affected --build-dir "$dir" --print targets tests)"
+		{
+			read -ra targets
+			read -ra suites || true
+		} <<<"$found"
+	fi
+}
+
+# The stages of a configured tree: its build, then, once the command given after it has run (clang-tidy,
+# or :), its suites; each skipped when the change reaches none of it.
+build_and_test() {
+	local preset="$1"
+	shift
+	if [ "$everything" -eq 1 ]; then
+		stage "build: $preset"
+		cmake --build --preset "$preset"
+	elif [ ${#targets[@]} -gt 0 ]; then
+		stage "build: $preset (${#targets[@]} targets reached)"
+		cmake --build --preset "$preset" --target "${targets[@]}"
+	else
+		skip "build: $preset" "nothing it covers changed"
+	fi
+	"$@"
+	if [ "$everything" -eq 1 ]; then
+		stage "unit tests: $preset (CTest)"
+		ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs"
+	elif [ ${#suites[@]} -gt 0 ]; then
+		stage "unit tests: $preset (CTest: ${suites[*]})"
+		ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs" \
+			-R "^($(IFS='|'; echo "${suites[*]}"))\$"
+	else
+		skip "unit tests: $preset (CTest)" "nothing they cover changed"
+	fi
+}
+
+# clang-tidy straight after the build that makes its database and generated headers: its findings are
+# the gate's commonest failure, and the suites' time is not spent before it.
+run_tidy() {
+	if [ "$tidy" -eq 1 ]; then
+		stage "clang-tidy (.clang-tidy, $preset database)"
+		./scripts/tidy.sh --summary --build-dir "build/$preset"
+	else
+		skip "clang-tidy" "--skip-tidy"
+	fi
+}
+
 stage "format gate (.clang-format, clang-format $(clang-format --version | awk '{print $NF}'))"
 ./scripts/format-check.sh
 
-stage "configure + build: $preset"
-cmake --preset "$preset" ${werror[@]+"${werror[@]}"}
-cmake --build --preset "$preset"
-# clang-tidy straight after the build that makes its database and generated headers: its findings
-# are the gate's commonest failure, and the suites' time is not spent before it.
-if [ "$tidy" -eq 1 ]; then
-	stage "clang-tidy (.clang-tidy, $preset database)"
-	./scripts/tidy.sh --summary --build-dir "build/$preset"
-else
-	skip "clang-tidy (--skip-tidy)"
-fi
-
-stage "unit tests: $preset (CTest)"
-ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs"
+stage "configure: $preset"
+configure "$preset"
+# The Debug tree's reach decides the stages that have no tree of their own: the smoke tests and the
+# sanitised suites.
+debug_targets=" ${targets[*]-} "
+debug_suites=" ${suites[*]-} "
+build_and_test "$preset" run_tidy
 
 if [ "$release" -eq 1 ]; then
-	stage "configure + build: clang-release"
-	cmake --preset clang-release ${werror[@]+"${werror[@]}"}
-	cmake --build --preset clang-release
 	# The simulation's state hashes are pinned in the suites, and have to be the same in every
 	# build: this is where Release is held to the Debug build's values.
-	stage "unit tests: clang-release (CTest)"
-	ctest --test-dir build/clang-release --output-on-failure --no-tests=error -j "$jobs"
+	stage "configure: clang-release"
+	configure clang-release
+	build_and_test clang-release :
 else
-	skip "clang-release build and tests (--skip-release)"
+	skip "clang-release build and tests" "--skip-release"
 fi
 
 # The CPU engine a game's server builds (Manifest's H03): no presentation, and Vulkan refused to
 # find_package, so a configure that looks for it fails here. Its suites are the CPU modules'.
-stage "configure + build + unit tests: clang-cpu (no presentation, no Vulkan)"
-cmake --preset clang-cpu ${werror[@]+"${werror[@]}"}
-cmake --build --preset clang-cpu
-ctest --test-dir build/clang-cpu --output-on-failure --no-tests=error -j "$jobs"
+stage "configure: clang-cpu (no presentation, no Vulkan)"
+configure clang-cpu
+build_and_test clang-cpu :
 
-if [ "$smoke" -eq 1 ]; then
+# What the smoke tests and the reference frames run is render_test and the ground sample, whose
+# targets depend on the engine's assets and the test content, the frames' views among them.
+drawn=$everything
+case "$debug_targets" in *" render_test "* | *" ground "*) drawn=1 ;; esac
+
+if [ "$smoke" -eq 1 ] && [ "$drawn" -eq 0 ]; then
+	skip "smoke test and reference frames" "nothing they cover changed"
+elif [ "$smoke" -eq 1 ]; then
 	# From the packed assets, the engine's and the test content's, as a shipped build runs; the
 	# reference frames and the sanitised run read the staged directory.
 	# Offscreen on a GPU where there is one, since no NVIDIA card can present under Xvfb; on lavapipe
@@ -227,17 +317,34 @@ if [ "$smoke" -eq 1 ]; then
 	stage "reference frames: $headless_preset (lavapipe, virtual display)"
 	./scripts/capture.sh --preset "$headless_preset" --no-build --references
 else
-	skip "smoke test (--skip-smoke)"
+	skip "smoke test and reference frames" "--skip-smoke"
 fi
 
 if [ "$asan" -eq 1 ]; then
 	# Always on lavapipe: the sanitizers are for this project's code, and a proprietary driver is
 	# neither instrumented nor willing. NVIDIA's (615.71) fails vkCreateInstance under ASan, which the
 	# loader reports, and LeakSanitizer then reports what it allocated before failing.
-	stage "smoke test: clang-asan (address + undefined sanitizers, lavapipe)"
-	./scripts/smoke-test.sh --preset clang-asan --build --xvfb --llvmpipe ${werror[@]+--werror}
-	# The suites, and why each is there, are listed in scripts/lib/asan.sh.
+	if [ "$drawn" -eq 1 ]; then
+		stage "smoke test: clang-asan (address + undefined sanitizers, lavapipe)"
+		./scripts/smoke-test.sh --preset clang-asan --build --xvfb --llvmpipe ${werror[@]+--werror}
+	else
+		skip "smoke test: clang-asan" "nothing it covers changed"
+	fi
+	# The suites, and why each is there, are listed in scripts/lib/asan.sh; of them, those the change
+	# reaches in the Debug tree, whose suites are the sanitised tree's.
+	if [ "$everything" -eq 0 ]; then
+		reached=()
+		for suite in "${asan_suites[@]}"; do
+			case "$debug_suites" in *" $suite "*) reached+=("$suite") ;; esac
+		done
+		asan_suites=(${reached[@]+"${reached[@]}"})
+	fi
+fi
+if [ "$asan" -eq 1 ] && [ ${#asan_suites[@]} -eq 0 ]; then
+	skip "unit tests: clang-asan" "nothing they cover changed"
+elif [ "$asan" -eq 1 ]; then
 	stage "$(asan_title)"
+	cmake --preset clang-asan ${werror[@]+"${werror[@]}"}
 	mapfile -t asan_build < <(asan_build_targets)
 	cmake --build --preset clang-asan --target "${asan_build[@]}"
 	# On lavapipe alone, for the reason above: the render suite's device tests (tests/DeviceFixture.h)

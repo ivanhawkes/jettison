@@ -281,7 +281,9 @@ flowchart TD
     links["Markdown links (lychee, offline)"] --> cards["Kanban cards (scripts/kanban.py check)"]
     cards --> cached{"Inputs those of a passed gate?"}
     cached -- "yes (no --force)" --> done0["exit 0 at once"]
-    cached -- no --> format["Format check"]
+    cached -- no --> scope{"What the change reaches"}
+    scope -- "documents alone" --> done1["gate passed: key recorded"]
+    scope -- "some or everything" --> format["Format check"]
     format --> debug["clang-debug: configure and build"]
     debug --> tidy["clang-tidy over the Debug database (--skip-tidy)"]
     tidy --> dtests["clang-debug: CTest (suites, probe, separation checks)"]
@@ -302,6 +304,9 @@ flowchart TD
   the scripts' own tests (`scripts/test_*.py`) run beside it: the check and `move` ([kanban](kanban/README.md)),
   the gate's key and a failure before the first stage, tidy's selection of units, fuzz's discovery of
   targets, the reading of a run's validation log and the sanitised suites' list.
+- **Scope**: what the change since the last gate that passed reaches, or everything
+  ([below](#a-gate-runs-what-the-change-reaches)). Every stage after it builds and runs only that,
+  and one that covers none of it is skipped, saying so.
 - **clang-tidy** checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
   inlining, and the same source's diagnostics are not wanted twice. It runs straight after the build
   that makes its database, before the suites: its findings are the gate's commonest failure.
@@ -309,8 +314,8 @@ flowchart TD
   them in Release holds Release to the Debug build's results.
 - **Smoke test**: from the packed assets, offscreen on the GPU or on lavapipe ([headless render
   test](#headless-render-test)). The reference frames always use lavapipe.
-- **Sanitised run** (`--asan`): the smoke test under ASan and UBSan on lavapipe, then these suites,
-  built in `clang-asan`. `scripts/lib/asan.sh` lists them once, and the stage's title, its build
+- **Sanitised run** (`--asan`): the smoke test under ASan and UBSan on lavapipe, then these suites
+  (those the change reaches), built in `clang-asan`. `scripts/lib/asan.sh` lists them once, and the stage's title, its build
   targets and the CTest pattern are made from that list:
 
 | Sanitised suite | Why it runs under the sanitisers |
@@ -340,8 +345,9 @@ for when only the verdict matters, as for an agent: a passing `--werror --asan` 
 lines.
 
 Run the gate as a background task and wait for it to end, rather than polling with `sleep`. Warm,
-with `--werror --asan`, it takes about eight minutes (497 s on 2026-12-10), over half of it the smoke
-tests and reference frames; with cold caches, several minutes more.
+with `--werror --asan`, a run of everything takes about eight minutes (497 s on 2026-12-10), over half
+of it the smoke tests and reference frames; with cold caches, several minutes more. A change in one
+module takes about a minute ([what a run reaches](#a-gate-runs-what-the-change-reaches)).
 
 ### A gate that passed is not run again
 
@@ -362,6 +368,54 @@ start, so a tree edited while the gate ran is not recorded. CI's checkout has no
 Markdown and kanban checks and the record are `scripts/lib/gate.sh`'s, which Manifest's gate sources
 too.
 
+### A gate runs what the change reaches
+
+Beside the key, a pass records the working tree as a Git tree, one for each set of options and
+toolchain (`build/gate-passed/base-*`). The next run's change is the files that differ between that
+tree and its own, uncommitted ones included, and `scripts/affected.py` says what they reach, from
+CMake's own target graph (the [file API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html)'s
+codemodel, asked for before each configure), so no list kept by hand falls behind the build:
+
+- A file is the target's that lists it as a source, a module's headers included. Any other file is
+  the targets' of the deepest directory holding it that has a `CMakeLists.txt`: a test's data, a
+  script module's source, the test content or the reference views (`source/test`), a shader
+  (`assets`). A directory the tree did not add (`render` in `clang-cpu`, the consumer check) holds
+  nothing of that tree's.
+- A target compiled with a definition naming a path (`JETTISON_TEST_CONTENT_DIR`, say) reads there: a
+  file under a source path is its as well, and a path in the build tree makes it depend on the custom
+  targets of the directory holding it, which write it (the render suite on the cooked test content,
+  and so on the cook).
+- What is reached is those targets and every target that depends on one, in each tree; that is what
+  the tree builds.
+- A suite runs when its executable's target or a target of the directory that registered it is
+  reached, and a suite that is a script of its own (`neutral_words`) whenever anything is.
+- The smoke tests and the reference frames run when `render_test` or `ground` is reached in the Debug
+  tree: the engine's assets and the test content are their dependencies. The sanitised suites are
+  those of `scripts/lib/asan.sh`'s list that the Debug tree's change reaches.
+- clang-tidy and the format check run as before: tidy's cache already checks only the units that
+  changed.
+
+Everything runs, as before this, with `--full`, with no recorded pass for these options and
+toolchain (or one `git gc` has pruned, after two weeks), and when a file changes that reaches every
+target without one of its own: a `CMakeLists.txt`, `cmake/`, a preset, `source/external`, the
+devenv and Nix files, `.clang-tidy` or `.clang-format`, or the gate's own scripts (`ci.sh`,
+`scripts/lib`, `affected.py`, the smoke, capture, tidy, format and lock scripts). A change of
+documents alone (`*.md`, `docs/`, the other scripts, whose tests the first stage runs, and the
+dot-directories' settings) runs the document checks and records the pass.
+
+The summary's first line after the documents says which (`scope: what changed since the gate passed on
+tree 1a2b3c4d5e6f reaches (3 files)`, or `scope: everything: CMakeLists.txt changed`), and each stage
+skipped says why. A run on a subset records its pass, and the next run is measured from it.
+
+Measured warm in lane B on 2026-12-10, with `--werror --skip-release`: `--full` took 195 s; a
+change to one dock source 51 s (the dock and app targets built, the `dock`, `app` and `neutral_words`
+suites run, and in `clang-cpu` `dock` and `neutral_words`; no smoke test or frames, 22 s of it
+clang-tidy re-checking dock's units); a change to a script alone 2 s.
+
+Manifest's gate can use the same script: `--root` and `--build-dir` name its repository and tree,
+`--everything` and `--documents` add its own patterns to the defaults, and its `ci.sh` asks for the
+file API before each configure, reads `gate_base` and passes `--base` and `--head` as Jettison's does.
+
 ### `ci.sh` options
 
 | Flag | Effect |
@@ -375,6 +429,7 @@ too.
 | `--preset NAME` | The Debug preset (default `clang-debug`) |
 | `--log FILE` | Full output to the file; stages, summary and a failure's errors to the terminal |
 | `--force` | Run even when the inputs are those of a passed gate |
+| `--full` | Build and run everything, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)); with `--force` on inputs that passed |
 
 Environment: `CTEST_PARALLEL_LEVEL` overrides the suites' parallelism (default `nproc`);
 `JETTISON_CI_HEADLESS_PRESET` overrides the smoke test's preset (default `clang-headless`).
