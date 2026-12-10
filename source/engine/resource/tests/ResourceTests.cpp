@@ -614,8 +614,8 @@ TEST_CASE("Resource: a type made from another, asked for late, reads only if the
 		CHECK(*reads == 1);
 		CHECK(manager.TryGet(shout)->contents == "HELLO");
 
-		// Asked for once the source was dropped, the file is read again, and the type made
-		// before is left as it was, since the file has not changed.
+		// Asked for once the source was dropped, the file is read again for it alone, and the
+		// type made before is left as it was.
 		manager.Release(shout);
 		const auto again = manager.Load<Shout>("greeting.txt");
 		manager.Update();
@@ -645,6 +645,129 @@ TEST_CASE("Resource: a type made from another, asked for late, reads only if the
 		CHECK(*reads == 2);
 		manager.Release(reloaded);
 	}
+}
+
+
+TEST_CASE("Resource: a type asked for late reads for itself, and leaves the others as they were")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	const auto reads = std::make_shared<std::atomic<int>>(0);
+	RegisterMadeFromText(manager, reads, false);
+	const auto length = manager.Load<Length>("greeting.txt");
+	Settle(worker, manager);
+
+	// The file changed since the source's read: the late type is made from what it reads, and the
+	// type made before keeps its value until the next poll reloads the source.
+	scratch.Put("base/greeting.txt", "hello there");
+	const auto shout = manager.Load<Shout>("greeting.txt");
+	Settle(worker, manager);
+	CHECK(*reads == 2);
+	CHECK(manager.TryGet(shout)->contents == "HELLO THERE");
+	CHECK(manager.TryGet(length)->bytes == 5);
+	CHECK(manager.RevisionOf(length) == 1);
+
+	manager.CheckForChanges();
+	Settle(worker, manager);
+	CHECK(*reads == 3);
+	CHECK(manager.TryGet(length)->bytes == 11);
+	CHECK(manager.RevisionOf(length) == 2);
+	CHECK(manager.RevisionOf(shout) == 2);
+	manager.Release(length);
+	manager.Release(shout);
+}
+
+
+TEST_CASE("Resource: a type asked for while another is made from a dropped source is made too")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	const auto reads = std::make_shared<std::atomic<int>>(0);
+	RegisterMadeFromText(manager, reads, false);
+	manager.RegisterLoader(
+	    Resource::DerivedLoader<Echo, Text>{
+	        [](const Text &source, std::string_view)
+	        { return std::make_unique<Echo>(Echo{source.contents}); },
+	        {},
+	        {}});
+
+	// The second is made from the read's value as it lands, held on the worker; the source is dropped
+	// then, so the third, asked for meanwhile, reads the file.
+	const auto length = manager.Load<Length>("greeting.txt");
+	worker.WaitIdle();
+	const auto shout = manager.Load<Shout>("greeting.txt");
+	std::promise<void> open;
+	worker.Enqueue([gate = open.get_future().share()] { gate.wait(); }, {});
+	manager.Update();
+	const auto echo = manager.Load<Echo>("greeting.txt");
+	open.set_value();
+	Settle(worker, manager);
+	Settle(worker, manager);
+
+	CHECK(*reads == 2);
+	CHECK(manager.Loading() == 0);
+	CHECK(manager.RevisionOf(length) == 1);
+	CHECK(manager.RevisionOf(shout) == 1);
+	CHECK(manager.RevisionOf(echo) == 1);
+	CHECK(manager.TryGet(echo)->contents == "hello");
+	manager.Release(length);
+	manager.Release(shout);
+	manager.Release(echo);
+}
+
+
+TEST_CASE("Resource: a load in flight is not started again by a poll, nor a reload by ReloadAll")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	const auto reads = std::make_shared<std::atomic<int>>(0);
+	RegisterMadeFromText(manager, reads, true);
+
+	std::promise<void> first;
+	worker.Enqueue([gate = first.get_future().share()] { gate.wait(); }, {});
+	const auto handle = manager.Load<Text>("greeting.txt");
+	manager.CheckForChanges();
+	manager.CheckForChanges();
+	first.set_value();
+	Settle(worker, manager);
+	CHECK(*reads == 1);
+	CHECK(manager.RevisionOf(handle) == 1);
+
+	std::promise<void> second;
+	worker.Enqueue([gate = second.get_future().share()] { gate.wait(); }, {});
+	manager.ReloadAll();
+	manager.ReloadAll();
+	second.set_value();
+	Settle(worker, manager);
+	CHECK(*reads == 2);
+	CHECK(manager.RevisionOf(handle) == 2);
+	manager.Release(handle);
+}
+
+
+TEST_CASE("Resource: Update checks the files once a poll interval, not every frame")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    scratch.Files(), worker, {.hotReload = true, .pollInterval = std::chrono::hours{1}}};
+	manager.RegisterLoader(TextLoader());
+	const auto handle = manager.Load<Text>("greeting.txt");
+	Settle(worker, manager);
+
+	scratch.Put("base/greeting.txt", "hello again");
+	manager.Update();
+	Settle(worker, manager);
+	CHECK(manager.RevisionOf(handle) == 1);
+	CHECK(manager.ChangeChecks() == 0);
+	manager.Release(handle);
 }
 
 

@@ -51,7 +51,7 @@ template <typename T> struct Loader
 
 	// False for a value that is only a step towards the types made from it (DerivedLoader): it is
 	// dropped once they have it, so it holds no memory past their making, and TryGet gives null for
-	// it. A type made from it that is asked for after that reads the file again.
+	// it. A type made from it that is asked for after that reads the file again for itself.
 	bool keep{true};
 
 	// On the I/O worker, in place of decode, which it is given instead: reads what it needs of the file
@@ -66,8 +66,8 @@ template <typename T> struct Loader
 // so one read and one decode serve several types: a model file's rig and its geometry, from its one
 // parse. The source is read from its file (a Loader, not another DerivedLoader). The types made from
 // a source when its read starts are made by the same job, from what it read, and those asked for
-// while it is in flight once it lands. A reload of the source makes them again, unless the file is
-// as it was when they were made; a source that fails fails them, with its error.
+// while it is in flight once it lands. A reload of the source makes them all again; a source that
+// fails fails them, with its error.
 template <typename T, typename Source> struct DerivedLoader
 {
 	static_assert(!std::is_same_v<T, Source>, "a type cannot be made from itself");

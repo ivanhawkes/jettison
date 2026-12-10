@@ -11,6 +11,8 @@ late a read of its own, which takes those flags out.
 
 ### 1. [simplify] [medium] A type asked for late restarts its source's read, and three flags exist to undo it
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/resource/src/ResourceManager.cpp:62-65` (`Slot::made`), `:93-96`
   (`Dependent::always` and `skipped`), `:206-212`, `:277-292` (`TakeDependents`), `:298-314` (`Supply`),
   `:406-407` and `:607-611` (`ReloadAll`).
@@ -106,6 +108,8 @@ late a read of its own, which takes those flags out.
 - **Effort:** medium: some thirty lines here and a test; the seven owners, each a little shorter.
 
 ### 3. [tests] [medium] The suite passes with a load in flight read again at every poll, and with no interval
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/resource/src/ResourceManager.cpp:642` and `:617` (`!inFlight`), `:597-599` (the
   poll interval) and `:329` (the ticket); `source/engine/resource/tests/ResourceTests.cpp`.

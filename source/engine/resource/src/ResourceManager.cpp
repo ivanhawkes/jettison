@@ -52,9 +52,8 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		bool inFlight{false};
 
 		// For a type made from another (RawLoader::source): the source's slot, which this one holds a
-		// reference to, and whether this one has been made from the source's latest read.
+		// reference to.
 		RawHandle source{};
-		bool made{false};
 	};
 
 	struct Pool
@@ -81,11 +80,6 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		std::uint32_t generation{0};
 		std::uint64_t ticket{0};
 		std::shared_ptr<const RawLoader> loader;
-
-		// Made whatever the read finds; otherwise only if the file changed since the last read, so a
-		// read for a type asked for late does not make the others again.
-		bool always{false};
-		bool skipped{false};
 		Result result{};
 	};
 
@@ -158,50 +152,12 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		auto read = std::make_shared<Read>();
 		read->dependents = TakeDependents(type, slot.path);
 		worker.Enqueue(
-		    [&files = fileSystem, path = slot.path, loader = pool.loader, previous = slot.stamp, read]
+		    [&files = fileSystem, path = slot.path, loader = pool.loader, read]
 		    {
-			    Result &result = read->source;
-
-			    // Stamped before the read, so a write that lands during it shows as a change at
-			    // the next poll rather than being missed.
-			    result.stamp = StampOf(files, path);
-			    try
-			    {
-				    if (loader->load)
-				    {
-					    result.value = loader->load(files, path);
-					    if (!result.value)
-					    {
-						    result.error = std::format("'{}' is not in any mount", path);
-						    return;
-					    }
-				    }
-				    else
-				    {
-					    const std::optional<std::vector<std::byte>> bytes = files.Read(path);
-					    if (!bytes)
-					    {
-						    result.error = std::format("'{}' is not in any mount", path);
-						    return;
-					    }
-					    result.value = loader->decode(*bytes, path);
-					    if (!result.value)
-						    result.error = std::format("'{}' decoded to nothing", path);
-				    }
-			    }
-			    catch (const std::exception &error)
-			    {
-				    result.error = error.what();
-			    }
-			    if (!result.value)
-				    return;
-			    const bool changed = result.stamp != previous;
-			    for (Dependent &dependent : read->dependents)
-			    {
-				    dependent.skipped = !dependent.always && !changed;
-				    if (!dependent.skipped)
-					    dependent.result = Derive(*dependent.loader, result.value.get(), path);
-			    }
+			    read->source = ReadFile(files, *loader, path);
+			    if (read->source.value)
+				    for (Dependent &dependent : read->dependents)
+					    dependent.result = Derive(*dependent.loader, read->source.value.get(), path);
 		    },
 		    [self = weak_from_this(), type, index, generation = slot.generation, ticket = slot.ticket,
 		     read]
@@ -212,24 +168,64 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 	}
 
 
-	// Makes a slot from its source's value on the worker, apart from any read of the source.
+	// Makes a slot on the worker, apart from any read of its source: from the source's value, or with
+	// none, which was not kept, from a read of the file of its own, which leaves the source's slot and
+	// the others made from it as they were.
 	void StartDerive(
-	    std::type_index type, Pool &pool, std::uint32_t index, std::shared_ptr<void> source)
+	    std::type_index type, Pool &pool, std::uint32_t index, std::shared_ptr<void> source,
+	    std::shared_ptr<const RawLoader> sourceLoader)
 	{
 		Slot &slot = pool.slots[index];
 		slot.inFlight = true;
-		slot.made = true;
 		slot.ticket = nextTicket++;
 		auto result = std::make_shared<Result>();
 		worker.Enqueue(
-		    [loader = pool.loader, source = std::move(source), path = slot.path, result]
-		    { *result = Derive(*loader, source.get(), path); },
+		    [&files = fileSystem, reader = std::move(sourceLoader), loader = pool.loader,
+		     source = std::move(source), path = slot.path, result]() mutable
+		    {
+			    if (!source)
+			    {
+				    *result = ReadFile(files, *reader, path);
+				    source = std::move(result->value);
+			    }
+			    if (source)
+				    *result = Derive(*loader, source.get(), path);
+		    },
 		    [self = weak_from_this(), type, index, generation = slot.generation, ticket = slot.ticket,
 		     result]
 		    {
 			    if (const std::shared_ptr<State> state = self.lock())
 				    state->Finish(type, index, generation, ticket, std::move(*result));
 		    });
+	}
+
+
+	// On the worker: the file read and decoded by its loader.
+	static Result ReadFile(
+	    const Vfs::FileSystem &files, const RawLoader &loader, const std::string &path)
+	{
+		Result result;
+
+		// Stamped before the read, so a write that lands during it shows as a change at the next
+		// poll rather than being missed.
+		result.stamp = StampOf(files, path);
+		try
+		{
+			std::optional<std::vector<std::byte>> bytes;
+			if (loader.load)
+				result.value = loader.load(files, path);
+			else if ((bytes = files.Read(path)))
+				result.value = loader.decode(*bytes, path);
+			if (!result.value)
+				result.error = std::format(
+				    "'{}' {}", path,
+				    loader.load || !bytes ? "is not in any mount" : "decoded to nothing");
+		}
+		catch (const std::exception &error)
+		{
+			result.error = error.what();
+		}
+		return result;
 	}
 
 
@@ -264,8 +260,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 
 
 	// The slots of the path made from the type, for a read of it about to start, each given a new
-	// ticket. One not made from the last read, or still being made from it, is made from this one
-	// whatever it finds.
+	// ticket: the read makes every one of them again.
 	std::vector<Dependent> TakeDependents(std::type_index sourceType, const std::string &path)
 	{
 		std::vector<Dependent> dependents;
@@ -274,35 +269,30 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		    [&](std::type_index type, Pool &pool, std::uint32_t index)
 		    {
 			    Slot &slot = pool.slots[index];
-			    const bool always = !slot.made || slot.inFlight;
-			    slot.made = true;
 			    slot.inFlight = true;
 			    slot.ticket = nextTicket++;
-			    dependents.push_back({type, index, slot.generation, slot.ticket, pool.loader, always});
+			    dependents.push_back({type, index, slot.generation, slot.ticket, pool.loader});
 		    });
 		return dependents;
 	}
 
 
-	// A slot made from another type that no job is making: made from the source's value if that is
-	// held, failed with the source's error if it has one, or else the file read again, since the
-	// source's value was not kept.
+	// A slot made from another type, not made yet, that no job is making: made from the source's
+	// value if that is held, failed with the source's error if it has one, or else made from a read of
+	// its own, since the source's value was not kept.
 	void Supply(std::type_index type, Pool &pool, std::uint32_t index)
 	{
 		const Slot &slot = pool.slots[index];
-		if (slot.made || slot.inFlight)
+		if (slot.status != Status::Loading || slot.inFlight)
 			return;
-		Pool &sourcePool = pools.at(*pool.loader->source);
-		const std::uint32_t sourceIndex = slot.source.index;
-		const Slot &source = sourcePool.slots[sourceIndex];
+		const Pool &sourcePool = pools.at(*pool.loader->source);
+		const Slot &source = sourcePool.slots[slot.source.index];
 		if (source.inFlight)
 			return;
-		if (source.value)
-			StartDerive(type, pool, index, source.value);
-		else if (!source.error.empty())
+		if (!source.value && !source.error.empty())
 			Fail(pool.slots[index], source.error);
 		else
-			Start(*pool.loader->source, sourcePool, sourceIndex);
+			StartDerive(type, pool, index, source.value, sourcePool.loader);
 	}
 
 
@@ -395,15 +385,13 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 				continue;
 			if (!error.empty())
 				Fail(slot, error);
-			else if (dependent.skipped)
-				slot.inFlight = false;
 			else
 				Finish(
 				    dependent.type, dependent.index, dependent.generation, dependent.ticket,
 				    std::move(dependent.result));
 		}
 
-		// Those asked for while the read was in flight, and those ReloadAll marked since it began.
+		// Those asked for while the read was in flight.
 		Pool &pool = pools.at(type);
 		const std::string path = pool.slots[index].path;
 		ForEachDependent(
@@ -596,11 +584,6 @@ void ResourceManager::Update()
 
 void ResourceManager::ReloadAll()
 {
-	// The types made from others first, so the reads below make them again whatever they find.
-	for (auto &[type, pool] : m_pState->pools)
-		if (pool.loader->source)
-			for (State::Slot &slot : pool.slots)
-				slot.made = false;
 	for (auto &[type, pool] : m_pState->pools)
 	{
 		if (pool.loader->source)
