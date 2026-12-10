@@ -13,7 +13,8 @@ namespace Jettison::Platform
 // written before its watch is added; one moved out is no longer watched. A symbolic link below the
 // root is reported as a file and not followed, so nothing outside the tree is watched. On Linux it is
 // inotify, whose queue is per user and bounded: a change lost to its overflow is reported as the root,
-// and the tree's directories are watched again. One thread at a time.
+// and the tree is watched again on a fresh queue, what is in it reported, so a directory moved out
+// unseen is no longer watched. One thread at a time.
 class DirectoryWatcher
 {
   public:
@@ -29,7 +30,8 @@ class DirectoryWatcher
 	// Waits up to the timeout for a change, then returns the paths of every change since the last call,
 	// each the root joined to its relative path, in the order seen, a path as often as it changed.
 	// Empty when nothing changed in time or a signal cut the wait short. Throws std::runtime_error when
-	// the system's wait or read fails.
+	// the system's wait or read fails, or naming the root when it was moved or deleted, which leaves
+	// nothing to watch.
 	std::vector<std::filesystem::path> Wait(std::chrono::milliseconds timeout);
 
   private:

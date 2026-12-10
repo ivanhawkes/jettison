@@ -1418,7 +1418,7 @@ class TreeCook
 bool IsHidden(const std::filesystem::path &relative)
 {
 	return std::ranges::any_of(
-	    relative, [](const fs::path &part) { return part.string().starts_with('.'); });
+	    relative, [](const fs::path &part) { return part != "." && part.string().starts_with('.'); });
 }
 
 

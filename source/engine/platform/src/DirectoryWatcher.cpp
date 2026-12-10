@@ -27,6 +27,9 @@ namespace fs = std::filesystem;
 constexpr std::uint32_t kEvents =
     IN_CLOSE_WRITE | IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR;
 
+// The root's own: it moved or was deleted, which no rescan can answer.
+constexpr std::uint32_t kRootEvents = IN_DELETE_SELF | IN_MOVE_SELF;
+
 // Any size holding one event with the longest name (NAME_MAX) works; this one takes a burst of them,
 // a tree's worth of saves, in one read.
 constexpr std::size_t kReadBufferSize = 64 * Core::kKibibyte;
@@ -64,8 +67,8 @@ struct DirectoryWatcher::State
 	// a directory is not followed below the root, so the watch stays within the tree.
 	void Watch(const fs::path &directory, std::vector<fs::path> &changed)
 	{
-		const std::uint32_t follow = directory == root ? 0 : IN_DONT_FOLLOW;
-		const int watch = inotify_add_watch(descriptor.Get(), directory.c_str(), kEvents | follow);
+		const std::uint32_t own = directory == root ? kRootEvents : IN_DONT_FOLLOW;
+		const int watch = inotify_add_watch(descriptor.Get(), directory.c_str(), kEvents | own);
 		if (watch < 0)
 		{
 			if (directory != root && (errno == ENOENT || errno == ENOTDIR))
@@ -98,32 +101,47 @@ struct DirectoryWatcher::State
 	}
 
 
-	void Take(const inotify_event &event, std::string_view name, std::vector<fs::path> &changed)
+	// A fresh queue, the old one's events dropped with it, and the tree watched and reported anew from
+	// the root, which is reported too: after an overflow, whose lost events may have moved a directory
+	// out, and at the start.
+	void Restart(std::vector<fs::path> &changed)
+	{
+		descriptor = Core::UniqueDescriptor{inotify_init1(IN_NONBLOCK | IN_CLOEXEC)};
+		if (descriptor.Get() < 0)
+			throw SystemError("watch", root);
+		directories.clear();
+		changed.push_back(root);
+		Watch(root, changed);
+	}
+
+
+	// False when the queue overflowed, and the watch must Restart.
+	bool Take(const inotify_event &event, std::string_view name, std::vector<fs::path> &changed)
 	{
 		if ((event.mask & IN_Q_OVERFLOW) != 0)
-		{
-			changed.push_back(root);
-			Watch(root, changed);
-			return;
-		}
+			return false;
 		const auto found = directories.find(event.wd);
 		if (found == directories.end())
-			return;
+			return true;
+		if ((event.mask & kRootEvents) != 0)
+			throw std::runtime_error{
+			    std::format("Platform: the watched directory {} was moved or deleted", root.string())};
 		if ((event.mask & IN_IGNORED) != 0)
 		{
 			directories.erase(found);
-			return;
+			return true;
 		}
 		if (name.empty())
-			return;
+			return true;
 		const fs::path path = found->second / name;
 		changed.push_back(path);
 		if ((event.mask & IN_ISDIR) == 0)
-			return;
+			return true;
 		if ((event.mask & IN_MOVED_FROM) != 0)
 			Forget(path);
 		else if ((event.mask & (IN_CREATE | IN_MOVED_TO)) != 0)
 			Watch(path, changed);
+		return true;
 	}
 };
 
@@ -134,11 +152,8 @@ DirectoryWatcher::DirectoryWatcher(const std::filesystem::path &root)
 	if (!fs::is_directory(root))
 		throw std::runtime_error{
 		    std::format("Platform: cannot watch {}: not a directory", root.string())};
-	m_pState->descriptor = Core::UniqueDescriptor{inotify_init1(IN_NONBLOCK | IN_CLOEXEC)};
-	if (m_pState->descriptor.Get() < 0)
-		throw SystemError("watch", root);
 	std::vector<fs::path> existing;
-	m_pState->Watch(root, existing);
+	m_pState->Restart(existing);
 }
 
 
@@ -171,7 +186,11 @@ std::vector<std::filesystem::path> DirectoryWatcher::Wait(std::chrono::milliseco
 			inotify_event event{};
 			std::memcpy(&event, buffer.data() + offset, sizeof event);
 			const char *pName = buffer.data() + offset + sizeof event;
-			state.Take(event, {pName, strnlen(pName, event.len)}, changed);
+			if (!state.Take(event, {pName, strnlen(pName, event.len)}, changed))
+			{
+				state.Restart(changed);
+				return changed;
+			}
 			offset += sizeof event + event.len;
 		}
 	}

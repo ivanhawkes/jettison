@@ -29,6 +29,8 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 5. [bug] [medium] The watcher keeps reporting directories that have left the source tree
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/platform/src/DirectoryWatcher.cpp:23-24` (`kEvents`), `:111-136`
   (`State::Take`) and `:179-185` (`Wait`); `source/tools/cook/Watch.cpp:35-39` and `:62-83`.
 - **Now:** After overflow, rescanning adds watches to the existing set. A directory moved out while

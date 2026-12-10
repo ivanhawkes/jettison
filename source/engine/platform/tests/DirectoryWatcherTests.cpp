@@ -7,6 +7,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -109,6 +110,58 @@ TEST_CASE("DirectoryWatcher: a directory made or moved in is watched, one moved 
 	CHECK(Reports(watcher, tree.root / "old" / "deep"));
 	WriteText(tree.root / "gone" / "d.txt", "four");
 	CHECK(watcher.Wait(50ms).empty());
+}
+
+
+TEST_CASE("DirectoryWatcher: after an overflow, a directory moved out unseen is no longer watched")
+{
+	std::ifstream limit{"/proc/sys/fs/inotify/max_queued_events"};
+	std::size_t queued = 0;
+	limit >> queued;
+	if (queued == 0 || queued > 65536)
+	{
+		MESSAGE("The inotify queue is too long to overflow here");
+		return;
+	}
+	const Tree tree{"overflow"};
+	fs::create_directories(tree.root / "watched" / "leaving");
+	fs::create_directories(tree.root / "watched" / "flood");
+	DirectoryWatcher watcher{tree.root / "watched"};
+
+	// Each file is made and written, two events, so the queue overflows before the move.
+	for (std::size_t file = 0; file < queued / 2 + 1; ++file)
+		WriteText(tree.root / "watched" / "flood" / std::to_string(file), "");
+	fs::rename(tree.root / "watched" / "leaving", tree.root / "left");
+	CHECK(Reports(watcher, tree.root / "watched"));
+
+	WriteText(tree.root / "left" / "a.txt", "unseen");
+	const std::vector<fs::path> changed = watcher.Wait(50ms);
+	CHECK(std::ranges::find(changed, tree.root / "watched" / "leaving" / "a.txt") == changed.end());
+}
+
+
+TEST_CASE("DirectoryWatcher: a root moved or deleted is an error naming it")
+{
+	const Tree tree{"root-gone"};
+	fs::create_directories(tree.root / "watched");
+	DirectoryWatcher watcher{tree.root / "watched"};
+	fs::rename(tree.root / "watched", tree.root / "away");
+	fs::create_directories(tree.root / "watched");
+	std::string refusal;
+	for (const auto deadline = std::chrono::steady_clock::now() + 5s;
+	     refusal.empty() && std::chrono::steady_clock::now() < deadline;)
+	{
+		try
+		{
+			(void)watcher.Wait(50ms);
+		}
+		catch (const std::runtime_error &error)
+		{
+			refusal = error.what();
+		}
+	}
+	CHECK(refusal.find((tree.root / "watched").string()) != std::string::npos);
+	CHECK(refusal.find("moved or deleted") != std::string::npos);
 }
 
 

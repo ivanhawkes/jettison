@@ -979,6 +979,17 @@ TEST_CASE("A model's KTX 2 image is kept only as KHR_texture_basisu allows, and 
 }
 
 
+TEST_CASE("A name with a leading dot is hidden, at any depth, and the source itself is not")
+{
+	CHECK(Cook::IsHidden(".swap"));
+	CHECK(Cook::IsHidden("models/.data/terrain.bin"));
+	CHECK_FALSE(Cook::IsHidden("models/terrain.bin"));
+
+	// What a watch reports for a change it lost, relative to the source.
+	CHECK_FALSE(Cook::IsHidden(fs::path{"/tree/source"}.lexically_relative("/tree/source")));
+}
+
+
 TEST_CASE("A model's reference with a hidden part is refused, naming it, as the watch would miss it")
 {
 	const Fixture fixture{"hidden-reference"};

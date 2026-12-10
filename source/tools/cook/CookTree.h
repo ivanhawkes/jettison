@@ -35,7 +35,8 @@ struct CookReport
 void CheckTrees(const std::filesystem::path &source, const std::filesystem::path &output);
 
 // Whether a path relative to the source has a hidden part, a name with a leading dot: no source, so
-// neither cooked, referenced by a model nor watched.
+// neither cooked, referenced by a model nor watched. The source itself, ".", is not: a watch reports it
+// for a change it lost, which may be any.
 bool IsHidden(const std::filesystem::path &relative);
 
 // Cooks the source tree into the output tree once (docs/dense-geometry-and-ray-tracing.md, "The
