@@ -239,7 +239,7 @@ A client of a server's world sees its own commands act at once by predicting: it
 own from the same content, steps it ahead of the server's on its own commands, and when the server's
 state for a step it has passed arrives, goes back to that step, takes the server's state and steps
 forward again. The server's world stays the truth and waits for no client (Manifest's
-[L81](../../manifest/docs/kanban/01-to-do/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
+[L81](../../manifest/docs/kanban/03-done/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
 `Sim::Predictor` does it with what the world already has, its save and its command queue:
 
 - `Step()` keeps the world's `Save()`, the commands queued for the step among it, and runs the step.
@@ -528,7 +528,7 @@ CHECK(replay.StateHash() == session.StateHash());
   [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
 - The shell's stepper steps its world itself, not through a `Predictor`: a client of the shell's
   predicts with one once Manifest's client flies a ship
-  ([L81](../../manifest/docs/kanban/01-to-do/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
+  ([L81](../../manifest/docs/kanban/03-done/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
 - Prediction keeps a full save a step, which suits a world of tens of bodies
   ([prediction](#prediction)).
 
