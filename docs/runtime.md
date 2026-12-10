@@ -229,8 +229,9 @@ the baseline, the guard writes the missing features to stderr with `write(2)` an
 - `platform` links with `--require-defined=JettisonCpuGuard`, so an executable that links it carries
   the guard or fails to link.
 
-`DetectCpuFeatures` and `CheckCpuBaseline` (`platform/Cpu.h`) give the same check as a value, for
-tests and diagnostics. AVX2 counts only when the operating system saves the AVX register state.
+`DetectCpuFeatures` (`platform/Cpu.h`) gives what the machine has, and the tests run the guard's own
+check, `MeetsCpuBaseline` (`platform/src/CpuBaseline.h`), on features they choose, reading what it
+writes from a pipe. AVX2 counts only when the operating system saves the AVX register state.
 
 ### Crash reports
 

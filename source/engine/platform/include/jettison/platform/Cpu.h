@@ -1,8 +1,5 @@
 #pragma once
 
-#include <optional>
-#include <string>
-
 namespace Jettison::Platform
 {
 // The start-up CPU check. The engine's baseline is x86-64 with AVX2 and the instructions that
@@ -16,7 +13,7 @@ namespace Jettison::Platform
 // compiled for the plain x86-64 baseline, and the guard calls nothing that another, AVX2-compiled
 // translation unit could have supplied the linker's copy of: no inline function, no template.
 //
-// The functions here are the same check as a value, for tests and for a diagnostic report.
+// What the machine has, for a test or a report; the guard's check is its own (src/CpuBaseline.h).
 struct CpuFeatures
 {
 	bool avx2{false};
@@ -29,10 +26,4 @@ struct CpuFeatures
 // The features of the machine this runs on. AVX2 counts only when the operating system saves the
 // AVX register state, as the compiler's runtime checks it.
 CpuFeatures DetectCpuFeatures();
-
-// A message naming what is missing, or nothing when the features meet the baseline.
-std::optional<std::string> CheckCpuBaseline(const CpuFeatures &features);
-
-// The same, for this machine.
-std::optional<std::string> CheckCpuBaseline();
 } // namespace Jettison::Platform

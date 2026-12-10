@@ -2,6 +2,8 @@
 
 #include <unistd.h>
 
+#include "CpuBaseline.h"
+
 namespace Jettison::Platform
 {
 namespace
@@ -24,31 +26,18 @@ constexpr char kNeeds[] = "Jettison needs an x86-64 CPU with AVX2: Intel Haswell
 
 // Plain write(2): the guard runs before the C++ runtime is initialised, and may not call any
 // function an AVX2-compiled translation unit could have supplied.
-void WriteError(const char *text)
+void WriteError(int descriptor, const char *text)
 {
 	const auto length = static_cast<size_t>(__builtin_strlen(text));
-	[[maybe_unused]] const ssize_t written = write(STDERR_FILENO, text, length);
+	[[maybe_unused]] const ssize_t written = write(descriptor, text, length);
 }
 
 
 // Called by the dynamic loader from .preinit_array, with the arguments it passes there.
 void GuardCpuBaseline(int /*argc*/, char ** /*argv*/, char ** /*environment*/)
 {
-	const CpuFeatures features = DetectCpuFeatures();
-	bool missing = false;
-	for (const Requirement &requirement : kBaseline)
-	{
-		if (features.*requirement.present)
-			continue;
-		WriteError(missing ? ", " : kNeeds);
-		WriteError(requirement.name);
-		missing = true;
-	}
-	if (missing)
-	{
-		WriteError(".\n");
+	if (!MeetsCpuBaseline(DetectCpuFeatures(), STDERR_FILENO))
 		_exit(1);
-	}
 }
 } // namespace
 
@@ -71,26 +60,20 @@ CpuFeatures DetectCpuFeatures()
 }
 
 
-std::optional<std::string> CheckCpuBaseline(const CpuFeatures &features)
+bool MeetsCpuBaseline(const CpuFeatures &features, int descriptor)
 {
-	std::string missing;
+	bool missing = false;
 	for (const Requirement &requirement : kBaseline)
 	{
 		if (features.*requirement.present)
 			continue;
-		if (!missing.empty())
-			missing += ", ";
-		missing += requirement.name;
+		WriteError(descriptor, missing ? ", " : kNeeds);
+		WriteError(descriptor, requirement.name);
+		missing = true;
 	}
-	if (missing.empty())
-		return std::nullopt;
-	return std::string{kNeeds} + missing + ".";
-}
-
-
-std::optional<std::string> CheckCpuBaseline()
-{
-	return CheckCpuBaseline(DetectCpuFeatures());
+	if (missing)
+		WriteError(descriptor, ".\n");
+	return !missing;
 }
 } // namespace Jettison::Platform
 

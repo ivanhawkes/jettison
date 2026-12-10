@@ -101,6 +101,8 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 6. [structure] [medium] The suite tests a copy of the CPU guard and the crash API carries unused teardown
 
+**Fixed 2026-12-10.** `UninstallCrashHandler` went in `176a1d18`; the CPU guard's copy goes here.
+
 - **Where:** `source/engine/platform/src/Cpu.cpp:35-52` and `:74-94` (`GuardCpuBaseline` and
   `CheckCpuBaseline`), and `source/engine/platform/src/Crash.cpp:1015-1025`
   (`UninstallCrashHandler`).

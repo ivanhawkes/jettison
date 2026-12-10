@@ -10,6 +10,7 @@ jettison_add_module(platform
 	SOURCES
 		src/Cores.cpp
 		src/Cpu.cpp
+		src/CpuBaseline.h
 		src/Crash.cpp
 		src/DirectoryWatcher.cpp
 		src/Paths.cpp
