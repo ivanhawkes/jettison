@@ -30,6 +30,13 @@
 #include <utility>
 #include <vector>
 
+#if defined(__linux__)
+#include <filesystem>
+#include <fstream>
+
+#include <pthread.h>
+#endif
+
 using Jettison::Jobs::IoWorker;
 using Jettison::Jobs::IoWorkerSeams;
 using Jettison::Jobs::WorkerPool;
@@ -687,4 +694,40 @@ TEST_CASE("Jobs: a worker pool of no threads runs a loop on the caller")
 	std::size_t items = 0;
 	pool.ParallelFor(100, 7, [&](std::size_t begin, std::size_t end) { items += end - begin; });
 	CHECK(items == 100);
+}
+
+
+TEST_CASE("Jobs: the I/O worker and a pool's workers name their threads")
+{
+#if defined(__linux__)
+	IoWorker worker;
+	std::array<char, 16> ioName{};
+	worker.Enqueue([&] { pthread_getname_np(pthread_self(), ioName.data(), ioName.size()); }, [] {});
+	worker.WaitIdle();
+	CHECK(std::string{ioName.data()} == "io");
+
+	// Each worker names itself as it starts, which may be after the constructor returns.
+	const WorkerPool pool{2};
+	const auto names = []
+	{
+		std::set<std::string> found;
+		for (const auto &task : std::filesystem::directory_iterator{"/proc/self/task"})
+		{
+			std::string name;
+			std::getline(std::ifstream{task.path() / "comm"}, name);
+			found.insert(name);
+		}
+		return found;
+	};
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+	std::set<std::string> found = names();
+	while (!(found.contains("pool 1") && found.contains("pool 2")) &&
+	       std::chrono::steady_clock::now() < deadline)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds{1});
+		found = names();
+	}
+	CHECK(found.contains("pool 1"));
+	CHECK(found.contains("pool 2"));
+#endif
 }

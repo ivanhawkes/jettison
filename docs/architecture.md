@@ -360,6 +360,10 @@ module and touch no engine state:
 | Tracy | Tracy's client | Sends profile data, only when `JETTISON_PROFILE` compiles it in. |
 | The workers | `Jobs::WorkerPool`, the shell's | Share out a frame's loops over items (the scene's own transforms and rigs' poses, the renderer's draws: their models, bounds, levels, culling, batch lists and instances) in chunks, the main thread taking chunks too and waiting for the loop. Each item writes only its own place, so the result is the same on any number of threads. One a core but the caller's, pinned to it where the platform names its cores (Linux's sysfs, a malformed description refused and none pinned), those sharing a last-level cache with the core the constructing thread was on first, among the processors that thread's affinity mask allows, which the workers inherit; the caller is not pinned, and may be moved onto a worker's core. Each thread has a home block of a loop's chunks, the same in every loop of the same count and grain, and takes from the end of the others' once its own is done, so an item's data is often, not always, in the cache of the core that wrote it last frame; the caller runs each loop's first chunk, claimed before a worker wakes. |
 
+Each of the engine's own names itself as it starts (`Platform::NameThread`): `pool 1` onwards, `io`,
+`sim step` and `script watchdog`, so a profiler, `perf`, a debugger and the crash report tell them
+apart.
+
 `net` starts no thread: a game's server and clients call `Poll` from their own loop. The engine
 spreads its work over threads wherever a profile shows work done item by item (the user's, 2026-12-01:
 the development machine has many cores that are slow alone, and a game's CPU must not hold back a fast

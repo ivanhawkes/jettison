@@ -298,6 +298,9 @@ std::vector<Processor> ReadProcessors(const std::filesystem::path &cpus, std::sp
 namespace
 {
 constexpr std::string_view kSysfsCpus = "/sys/devices/system/cpu";
+
+// The longest thread name Linux keeps, its 16 bytes less the terminator; a longer one is refused.
+constexpr std::size_t kThreadNameBytes = 15;
 } // namespace
 
 
@@ -333,6 +336,12 @@ bool PinThread(unsigned processor)
 	CPU_SET(processor, &set);
 	return pthread_setaffinity_np(pthread_self(), sizeof(set), &set) == 0;
 }
+
+
+void NameThread(std::string_view name)
+{
+	pthread_setname_np(pthread_self(), std::string{name.substr(0, kThreadNameBytes)}.c_str());
+}
 #else
 std::vector<unsigned> CoresByCache(std::optional<unsigned> /*near*/)
 {
@@ -349,6 +358,11 @@ std::optional<unsigned> CurrentProcessor()
 bool PinThread(unsigned /*processor*/)
 {
 	return false;
+}
+
+
+void NameThread(std::string_view /*name*/)
+{
 }
 #endif
 } // namespace Jettison::Platform

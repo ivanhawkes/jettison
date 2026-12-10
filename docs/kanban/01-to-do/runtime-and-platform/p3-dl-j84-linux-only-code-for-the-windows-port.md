@@ -22,7 +22,7 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
 - **`platform`, Linux by design:** crash handling (`Crash.cpp`: signals on an alternate stack,
   `backtrace`, `/proc/self/maps` and `/proc/self/cmdline`, the symboliser by `fork`/`execv`), the
   user's directories by XDG and the executable by `/proc/self/exe` (`Paths.cpp`), core pinning
-  (`Cores.cpp`, `pthread`), the CPU's description (`Cpu.cpp`) and the directory watcher (inotify,
+  and thread names (`Cores.cpp`, `pthread`), the CPU's description (`Cpu.cpp`) and the directory watcher (inotify,
   `DirectoryWatcher.cpp`).
 - **Outside `platform`:**
   - the VFS's files (`vfs/src/FileSystem.cpp`, `Pack.cpp`): POSIX `open`/`fstat`, `O_NONBLOCK` to

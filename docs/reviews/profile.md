@@ -11,6 +11,8 @@ the main thread and little else. The one thing most worth doing is to name the t
 
 ### 1. [structure] [medium] The engine names none of its threads, so nothing that lists them tells them apart
 
+**Fixed 2026-12-10.**
+
 - **Where:** where each thread starts: `source/engine/jobs/src/WorkerPool.cpp:216` (`Serve`),
   `source/engine/jobs/src/IoWorker.cpp:46` (`Run`), `source/engine/app/src/StepThread.cpp:46` (`Run`),
   `source/engine/script/src/ScriptHost.cpp:347` (`Watchdog::Watch`). Where a name is read:

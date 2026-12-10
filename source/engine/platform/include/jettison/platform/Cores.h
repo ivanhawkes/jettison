@@ -58,4 +58,8 @@ std::optional<unsigned> CurrentProcessor();
 // the process may run on can still be refused, as a container's policy does), and the thread then
 // runs on where it was.
 bool PinThread(unsigned processor);
+
+// Names the calling thread for whatever reads it from the system: the profiler, the crash report, perf
+// and a debugger. Linux keeps the first 15 bytes; a platform with no thread names keeps none.
+void NameThread(std::string_view name);
 } // namespace Jettison::Platform

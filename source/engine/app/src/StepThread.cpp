@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 
 namespace Jettison::App
@@ -46,6 +47,7 @@ void StepThread::Wait()
 void StepThread::Run()
 {
 	const Platform::ThreadCrashStack crashStack;
+	Platform::NameThread("sim step");
 	std::unique_lock lock{m_mutex};
 	while (true)
 	{

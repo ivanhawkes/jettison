@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <cerrno>
 #include <dirent.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sched.h>
 #include <sstream>
 #include <string_view>
@@ -487,5 +489,24 @@ TEST_CASE("Cores: this machine's cores are distinct processors it may run on, a 
 	CHECK(placed);
 	CHECK(refused);
 	CHECK(ranOn);
+#endif
+}
+
+
+TEST_CASE("Cores: a thread names itself, and a long name keeps what Linux keeps")
+{
+#if defined(__linux__)
+	std::array<char, 64> named{};
+	std::array<char, 64> cut{};
+	std::thread{[&]
+	            {
+		            NameThread("pool 3");
+		            pthread_getname_np(pthread_self(), named.data(), named.size());
+		            NameThread("a name longer than Linux keeps");
+		            pthread_getname_np(pthread_self(), cut.data(), cut.size());
+	            }}
+	    .join();
+	CHECK(std::string_view{named.data()} == "pool 3");
+	CHECK(std::string_view{cut.data()} == "a name longer t");
 #endif
 }

@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <exception>
+#include <format>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -211,6 +212,7 @@ struct WorkerPool::State
 	void Serve(const std::stop_token &stop, std::size_t seat, std::optional<unsigned> core)
 	{
 		const Platform::ThreadCrashStack crashStack;
+		Platform::NameThread(std::format("pool {}", seat));
 
 		// A refused pin leaves the worker where the scheduler puts it.
 		if (core)

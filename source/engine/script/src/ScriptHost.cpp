@@ -4,6 +4,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/math/Integer.h>
+#include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Binary.h>
@@ -361,6 +362,7 @@ class Watchdog
 	void Watch()
 	{
 		const Platform::ThreadCrashStack crashStack;
+		Platform::NameThread("script watchdog");
 		std::unique_lock lock{m_mutex};
 		while (!m_stop)
 		{

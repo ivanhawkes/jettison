@@ -2,6 +2,7 @@
 
 #include "IoWorkerSeams.h"
 
+#include <jettison/platform/Cores.h>
 #include <jettison/platform/Crash.h>
 
 #include <condition_variable>
@@ -46,6 +47,7 @@ struct IoWorker::State
 	void Run(const std::stop_token &stop)
 	{
 		const Platform::ThreadCrashStack crashStack;
+		Platform::NameThread("io");
 		std::unique_lock lock{mutex};
 		for (;;)
 		{
