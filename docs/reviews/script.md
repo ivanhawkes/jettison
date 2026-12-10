@@ -51,6 +51,8 @@ The current loader accepts an old module even when it will silently read the wro
 
 ### 3. [bug] [medium] The host heap can push a script past its configured page limit
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/script/src/ScriptHost.cpp:901`, `Instantiate`, and `:1130`, `Load`.
   The contract is in `source/engine/script/include/jettison/script/ScriptDefinition.h:91`.
 - **Now:** The host checks the module's declared initial pages and passes a cap to WAMR. The pinned

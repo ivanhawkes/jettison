@@ -276,6 +276,36 @@ TEST_CASE("Script: memory grows only as far as the definition allows, and traps 
 }
 
 
+TEST_CASE("Script: the host's heap is within the pages a definition allows, to the page")
+{
+	const Vfs::FileSystem files = Modules();
+	Script::ScriptHost host{files};
+	const std::array none{0};
+	const std::array one{1};
+	for (const std::uint32_t pages : {2u, 3u})
+	{
+		CAPTURE(pages);
+		Script::ScriptDefinition definition = Limits();
+		definition.memoryPages = pages;
+		host.Load("limits", definition);
+
+		// Grown as far as it will go, the memory, the heap in it, is the pages allowed and no more: at
+		// two, one page of a module that then cannot grow, which WAMR enlarges by the heap instead.
+		for (int grown = 0; grown < 8 && host.Call("limits", "grow", one)->front() != -1; ++grown) {}
+		const std::int32_t reached = host.Call("limits", "grow", none)->front();
+		CHECK(reached <= static_cast<std::int32_t>(pages));
+		if (pages == 3)
+			CHECK(reached == 3);
+	}
+
+	Script::ScriptDefinition definition = Limits();
+	definition.memoryPages = 1;
+	CHECK_THROWS_WITH_AS(
+	    host.Load("limits", definition), doctest::Contains("no room for the host's heap"),
+	    Script::ScriptError);
+}
+
+
 TEST_CASE("Script: the handlers' instance keeps what it counts until a trap makes it again")
 {
 	const Vfs::FileSystem files = Modules();

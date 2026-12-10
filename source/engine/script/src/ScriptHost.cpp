@@ -3,6 +3,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
+#include <jettison/math/Integer.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Binary.h>
@@ -45,6 +46,9 @@ constexpr std::uint32_t kStackBytes = 64 * 1024;
 
 // The host's heap in a handler's memory, where an event is copied for it.
 constexpr std::uint32_t kHeapBytes = 64 * 1024;
+
+// A Wasm page.
+constexpr std::uint64_t kPageBytes = 64 * Core::kKibibyte;
 
 // The traps a script logs one by one before the rest are counted.
 constexpr std::uint64_t kTrapsLogged = 10;
@@ -900,14 +904,14 @@ std::vector<std::uint8_t> ReadSections(
 }
 
 
-std::unique_ptr<Instance> Instantiate(
-    HostScript &script, wasm_module_t module, std::uint32_t heapBytes = kHeapBytes)
+std::unique_ptr<Instance> InstantiateCapped(
+    HostScript &script, wasm_module_t module, std::uint32_t heapBytes, std::uint32_t maxPages)
 {
 	std::array<char, 256> error{};
 	InstantiationArgs arguments{};
 	arguments.default_stack_size = kStackBytes;
 	arguments.host_managed_heap_size = heapBytes;
-	arguments.max_memory_pages = script.memoryPages;
+	arguments.max_memory_pages = maxPages;
 	auto pInstance = std::make_unique<Instance>();
 	pInstance->instance = wasm_runtime_instantiate_ex(
 	    module, &arguments, error.data(), static_cast<std::uint32_t>(error.size()));
@@ -920,6 +924,41 @@ std::unique_ptr<Instance> Instantiate(
 		throw ScriptError{
 		    std::format("Script '{}': no environment could be made to call it in", script.name)};
 	return pInstance;
+}
+
+
+// The most bytes the instance's memory may grow to, its host heap's included.
+std::uint64_t MostBytes(const Instance &instance)
+{
+	wasm_memory_inst_t memory = wasm_runtime_get_default_memory(instance.instance);
+	return memory != nullptr ? wasm_memory_get_max_page_count(memory) *
+	                               std::uint64_t{wasm_memory_get_bytes_per_page(memory)}
+	                         : 0;
+}
+
+
+// An instance whose memory, its host heap's included, never grows past the definition's pages. WAMR
+// places the heap after it applies the cap, adding pages for it (or, to a module of one page that
+// cannot grow, enlarging that page), so the cap is lowered by what the heap took. Throws ScriptError
+// naming the script when its pages leave the heap no room.
+std::unique_ptr<Instance> Instantiate(
+    HostScript &script, wasm_module_t module, std::uint32_t heapBytes = kHeapBytes)
+{
+	const std::uint64_t allowed = std::uint64_t{script.definition.memoryPages} * kPageBytes;
+	std::uint32_t cap = script.memoryPages;
+	for (;;)
+	{
+		std::unique_ptr<Instance> pInstance = InstantiateCapped(script, module, heapBytes, cap);
+		const std::uint64_t most = MostBytes(*pInstance);
+		if (most <= allowed)
+			return pInstance;
+		const std::uint64_t over = Math::DivideUp(most - allowed, kPageBytes);
+		if (over >= cap)
+			throw ScriptError{std::format(
+			    "Script '{}': its {} pages of memory leave no room for the host's heap of {} bytes",
+			    script.name, script.definition.memoryPages, heapBytes)};
+		cap -= static_cast<std::uint32_t>(over);
+	}
 }
 
 
