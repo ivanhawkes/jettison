@@ -34,6 +34,8 @@ struct RingHit
 	float cosine;
 };
 
+// A number from 0 to 1 from a sine's fraction. Not the sky's or the planet's hash: the rings' bands and
+// gaps are drawn from this one, and the reference frames pin them.
 float RingHash(float x)
 {
 	return fract(sin(x * 12.9898f) * 43758.5453f);

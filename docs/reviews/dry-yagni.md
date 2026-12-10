@@ -798,6 +798,14 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
 - Risk: noise and hashing are pinned by the reference frames, which then need `capture.sh --references
   --update`.
 - Effort: medium.
+- **Noise and hashing kept apart, 2026-12-10**, as no two copies are the same function. The hashes are four
+  algorithms: the particles' PCG, the sky's PCG3D, the rings' sine's fraction and the planet's fractions and
+  products. The value noise is the sky's in space over PCG3D, the planet's in space over its own hash and the
+  rings' along a line over theirs. The octaves differ in their noise as well as their tuning (the sky's offset
+  each octave and never faded, the planet's and the rings' faded by the footprint), and GLSL cannot pass a
+  noise to a shared loop. planet.frag's Hash, Noise and Fbm are PlanetHash, PlanetNoise and PlanetFbm, as the
+  sky's and the rings' are named for their owner, and PlanetHash and RingHash say the reference frames pin
+  them; the SPIR-V is the same but for names. Merging them (0308252c, not taken) moved 33 of 58 views.
 
 **D14. Dock, transit and ai [medium]** (j4)
 - Where:

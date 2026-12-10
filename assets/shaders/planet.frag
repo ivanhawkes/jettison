@@ -80,7 +80,10 @@ vec3 SampleNormal(uint slot, MapLookup lookup, float strength)
 	return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
 }
 
-float Hash(vec3 cell)
+// A lattice cell's number from 0 to 1, by fractions and products of its coordinates. Not the sky's
+// PCG3D or the rings' sine: the planets' clouds and city lights are drawn from this one, and the
+// reference frames pin them.
+float PlanetHash(vec3 cell)
 {
 	cell = fract(cell * 0.3183099 + 0.1);
 	cell *= 17.0;
@@ -88,22 +91,22 @@ float Hash(vec3 cell)
 }
 
 // Value noise in space, eased between the corners of a unit lattice.
-float Noise(vec3 position)
+float PlanetNoise(vec3 position)
 {
 	vec3 cell = floor(position);
 	vec3 f = fract(position);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(
-	    mix(mix(Hash(cell), Hash(cell + vec3(1, 0, 0)), f.x),
-	        mix(Hash(cell + vec3(0, 1, 0)), Hash(cell + vec3(1, 1, 0)), f.x), f.y),
-	    mix(mix(Hash(cell + vec3(0, 0, 1)), Hash(cell + vec3(1, 0, 1)), f.x),
-	        mix(Hash(cell + vec3(0, 1, 1)), Hash(cell + vec3(1, 1, 1)), f.x), f.y),
+	    mix(mix(PlanetHash(cell), PlanetHash(cell + vec3(1, 0, 0)), f.x),
+	        mix(PlanetHash(cell + vec3(0, 1, 0)), PlanetHash(cell + vec3(1, 1, 0)), f.x), f.y),
+	    mix(mix(PlanetHash(cell + vec3(0, 0, 1)), PlanetHash(cell + vec3(1, 0, 1)), f.x),
+	        mix(PlanetHash(cell + vec3(0, 1, 1)), PlanetHash(cell + vec3(1, 1, 1)), f.x), f.y),
 	    f.z);
 }
 
 // Five octaves of it, from 0 to 1, each faded to its mean where its features are smaller than the
 // footprint (how far across the lattice a pixel reaches), so the far side does not shimmer.
-float Fbm(vec3 position, float footprint)
+float PlanetFbm(vec3 position, float footprint)
 {
 	float sum = 0.0;
 	float weight = 0.0;
@@ -112,7 +115,7 @@ float Fbm(vec3 position, float footprint)
 	for (int octave = 0; octave < 5; ++octave)
 	{
 		float detail = clamp(1.5 - footprint * frequency, 0.0, 1.0);
-		sum += amplitude * mix(0.5, Noise(position * frequency + float(octave) * 13.7), detail);
+		sum += amplitude * mix(0.5, PlanetNoise(position * frequency + float(octave) * 13.7), detail);
 		weight += amplitude;
 		amplitude *= 0.5;
 		frequency *= 2.03;
@@ -129,9 +132,9 @@ float CloudCover(vec3 direction, vec4 clouds, float footprint)
 	    direction.x * cos(turn) + direction.z * sin(turn), direction.y,
 	    direction.z * cos(turn) - direction.x * sin(turn));
 	vec3 position = drifted * clouds.z;
-	vec3 warp = vec3(
-	    Noise(position * 0.5 + 3.1), Noise(position * 0.5 + 7.7), Noise(position * 0.5 + 11.3));
-	float density = Fbm(position + warp * 1.5, footprint);
+	vec3 warp = vec3(PlanetNoise(position * 0.5 + 3.1), PlanetNoise(position * 0.5 + 7.7),
+	                 PlanetNoise(position * 0.5 + 11.3));
+	float density = PlanetFbm(position + warp * 1.5, footprint);
 	float threshold = 1.0 - clouds.x;
 	return smoothstep(threshold - clouds.y, threshold + clouds.y, density);
 }
@@ -242,17 +245,17 @@ void main()
 		// The regions people live in, fading out at their edges; within them, towns at six times the
 		// scale, and within those, streets of light at thirty, each faded to its mean from afar, where
 		// a region is a glow.
-		float region = smoothstep(
-		    1.0 - cities.y - 0.1, 1.0 - cities.y + 0.15, Fbm(direction * cities.x, cityFootprint));
+		float region = smoothstep(1.0 - cities.y - 0.1, 1.0 - cities.y + 0.15,
+		                          PlanetFbm(direction * cities.x, cityFootprint));
 		float towns = smoothstep(
-		    0.42, 0.72, Fbm(direction * cities.x * 6.0 + 5.3, cityFootprint * 6.0));
+		    0.42, 0.72, PlanetFbm(direction * cities.x * 6.0 + 5.3, cityFootprint * 6.0));
 		float streets =
-		    smoothstep(0.35, 0.8, Noise(direction * cities.x * 30.0 + 2.1)) * 0.8 + 0.2;
+		    smoothstep(0.35, 0.8, PlanetNoise(direction * cities.x * 30.0 + 2.1)) * 0.8 + 0.2;
 		float lights = region * towns * mix(streets, 0.6, clamp(cityFootprint * 30.0 - 1.0, 0.0, 1.0));
 		// A glow about each town, a little wider than its lights and a tenth as bright, as the air
 		// over a city scatters its light.
 		float glow = region * smoothstep(
-		    0.35, 0.72, Fbm(direction * cities.x * 6.0 + 5.3, cityFootprint * 6.0 + 1.5));
+		    0.35, 0.72, PlanetFbm(direction * cities.x * 6.0 + 5.3, cityFootprint * 6.0 + 1.5));
 		lights += 0.1 * glow;
 		float dark = smoothstep(0.05, -0.15, dot(renderUp, toSun));
 		lit += night.rgb * night.a * lights * onLand * dark * (1.0 - 0.85 * cover);
