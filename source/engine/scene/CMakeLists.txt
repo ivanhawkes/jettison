@@ -30,6 +30,7 @@ jettison_add_module(scene
 		src/SceneSystems.cpp
 		src/Sequence.cpp
 		src/SimProxies.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/CameraRigTests.cpp
 		tests/SceneTests.cpp

@@ -28,6 +28,7 @@ jettison_add_module(sim
 		src/SimWorld.cpp
 		src/Snapshot.cpp
 		src/Stepper.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/DefinitionTests.cpp
 		tests/FastForwardTests.cpp

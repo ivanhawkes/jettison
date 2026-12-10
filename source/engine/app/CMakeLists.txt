@@ -50,6 +50,7 @@ jettison_add_module(app
 		src/SmokeSequence.cpp
 		src/StepThread.cpp
 		src/StepThread.h
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AppArgumentsTests.cpp
 		tests/FontsTests.cpp

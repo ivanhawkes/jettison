@@ -21,6 +21,7 @@ jettison_add_module(ui
 		src/UiLog.h
 		src/UiState.h
 		src/UiSystem.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/StringTableTests.cpp
 		tests/UiTests.cpp

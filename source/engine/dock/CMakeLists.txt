@@ -19,6 +19,7 @@ jettison_add_module(dock
 		src/Definitions.cpp
 		src/Docks.cpp
 		src/Types.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/DefinitionTests.cpp
 		tests/PadTests.cpp

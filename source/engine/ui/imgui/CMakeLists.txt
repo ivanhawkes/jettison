@@ -11,6 +11,7 @@ jettison_add_module(devtools
 	SOURCES
 		src/Theme.cpp
 		src/Views.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/ThemeTests.cpp
 		tests/ViewTests.cpp

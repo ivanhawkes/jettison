@@ -17,6 +17,7 @@ jettison_add_module(host
 		src/Package.cpp
 		src/Session.cpp
 		src/WorldContent.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/HostTests.cpp
 )

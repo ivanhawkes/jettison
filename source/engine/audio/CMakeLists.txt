@@ -17,6 +17,7 @@ jettison_add_module(audio
 		src/AudioSystem.cpp
 		src/EventSounds.cpp
 		src/SoundSources.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AudioTests.cpp
 	PUBLIC_LIBRARIES

@@ -15,6 +15,7 @@ jettison_add_module(platform
 		src/DirectoryWatcher.cpp
 		src/Paths.cpp
 		src/Processors.h
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/CoresTests.cpp
 		tests/CpuTests.cpp

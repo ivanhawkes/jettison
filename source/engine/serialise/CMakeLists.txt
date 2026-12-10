@@ -13,6 +13,7 @@ jettison_add_module(serialise
 		src/Shape.cpp
 		src/Shape.h
 		src/YamlArchive.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/LayerTests.cpp
 		tests/MigrationTests.cpp

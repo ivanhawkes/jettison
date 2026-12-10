@@ -32,6 +32,7 @@ jettison_add_module(geometry
 		src/TextureMap.cpp
 		src/Thickness.cpp
 		src/Thickness.h
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/GeometryTests.cpp
 		tests/GltfBuilderTests.cpp

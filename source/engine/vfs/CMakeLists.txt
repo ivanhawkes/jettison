@@ -9,6 +9,7 @@ jettison_add_module(vfs
 		src/FileSystem.cpp
 		src/Pack.cpp
 		src/Source.h
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/PackTests.cpp
 		tests/VfsTests.cpp

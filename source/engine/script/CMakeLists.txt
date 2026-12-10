@@ -19,6 +19,7 @@ jettison_add_module(script
 		src/Severities.h
 	PRIVATE_LIBRARIES
 		wamr
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/BindingsTests.cpp
 		tests/ScriptTests.cpp

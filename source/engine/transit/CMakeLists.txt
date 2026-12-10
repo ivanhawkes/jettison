@@ -26,6 +26,7 @@ jettison_add_module(transit
 		src/Portal.cpp
 		src/Profile.cpp
 		src/Types.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/PassageTests.cpp
 		tests/PortalTests.cpp

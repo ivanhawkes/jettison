@@ -23,6 +23,7 @@ jettison_add_module(core
 		src/SystemCalls.h
 		src/Text.cpp
 		src/Version.cpp
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AssertTests.cpp
 		tests/BytesTests.cpp

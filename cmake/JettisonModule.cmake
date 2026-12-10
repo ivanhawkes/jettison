@@ -4,6 +4,7 @@
 #     [HEADERS <file>...]
 #     [SOURCES <file>...]
 #     [TESTS <file>...]
+#     [TEST_LIBRARIES <target>...]
 #     [DEPENDS <module>...]
 #     [PUBLIC_LIBRARIES <target>...]
 #     [PRIVATE_LIBRARIES <target>...])
@@ -13,6 +14,9 @@
 # path, the project's warnings, and a doctest executable registered with CTest. Paths are relative
 # to the module's directory. NAMESPACE defaults to the name with its first letter capitalised, and
 # is the alias, the exported name and the C++ namespace under Jettison::.
+#
+# TEST_LIBRARIES are what the suite links beyond the module, doctest and the warnings: the
+# engine's test support (source/test/support) where the suite uses it, and no other suite links it.
 #
 # DEPENDS names engine modules, which become public dependencies, and each one must already exist.
 # CMake links a cycle between static libraries without complaint, so the order modules are added
@@ -27,7 +31,7 @@ function(jettison_add_module name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg
 		"DETERMINISTIC"
 		"NAMESPACE"
-		"HEADERS;SOURCES;TESTS;DEPENDS;PUBLIC_LIBRARIES;PRIVATE_LIBRARIES")
+		"HEADERS;SOURCES;TESTS;TEST_LIBRARIES;DEPENDS;PUBLIC_LIBRARIES;PRIVATE_LIBRARIES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "jettison_add_module(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -86,7 +90,7 @@ function(jettison_add_module name)
 		add_executable(${tests} ${arg_TESTS})
 		target_include_directories(${tests} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 		target_link_libraries(${tests} PRIVATE
-			${target} jettison_test_support doctest::doctest_with_main jettison_warnings)
+			${target} ${arg_TEST_LIBRARIES} doctest::doctest_with_main jettison_warnings)
 		if(arg_DETERMINISTIC)
 			target_compile_options(${tests} PRIVATE -ffp-contract=off)
 		endif()

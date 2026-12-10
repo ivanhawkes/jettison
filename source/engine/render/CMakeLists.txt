@@ -110,6 +110,7 @@ jettison_add_module(render
 		src/vulkan/imgui/FontFaces.h
 		src/vulkan/imgui/ImGuiRenderer.cpp
 		src/vulkan/imgui/ImGuiRenderer.h
+	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AtmosphereTests.cpp
 		tests/BrdfTests.cpp
