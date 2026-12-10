@@ -155,9 +155,10 @@ struct Docking
 
 // Left on a vehicle whose departure stalled and the docks let go (DepartureStalled), naming the
 // platform it left: the simulation's own record of it, for the game's rules to read (the event queue is
-// not to be), which flies the vehicle on. The docks remove it when the vehicle next asks a platform
-// for a berth (RequestBerth) or is parked on one (Park); the game does not. Registered with Reflect,
-// every field Saved, by RegisterTypes.
+// not to be), which flies the vehicle on. The docks remove it when a request for a berth the
+// vehicle makes (RequestBerth) is admitted, or when it is parked on one (Park); a refused request
+// leaves it, and the game does not remove it. Registered with Reflect, every field Saved, by
+// RegisterTypes.
 struct LetGo
 {
 	entt::entity platform{entt::null};

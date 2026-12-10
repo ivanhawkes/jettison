@@ -706,3 +706,58 @@ TEST_CASE("Docks: a departure that comes no nearer its way out for half a minute
 	CHECK(registry.all_of<Dock::Docking>(skiff));
 	CHECK_FALSE(registry.all_of<Dock::LetGo>(skiff));
 }
+
+
+TEST_CASE("Docks: a let-go stays on a ship whose request for a berth is refused, until one is admitted")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity skiff = yard.Waiting("skiff");
+	registry.emplace<Dock::LetGo>(skiff, Dock::LetGo{yard.platform});
+
+	// The game's rules refuse it first, then let it in.
+	bool open = false;
+	yard.docks.SetControl(
+	    {.admit = [&open](const Sim::SimWorld &, const Dock::RequestBerth &request)
+	         -> std::optional<Sim::Reason>
+	     {
+		     if (open)
+			     return std::nullopt;
+		     return Sim::Reason{"reason.test.closed", {Sim::ReasonArgument::Entity(request.platform)}};
+	     },
+	     .rank = {}});
+	yard.Ask(skiff);
+	yard.Step();
+	REQUIRE(yard.Events<Dock::BerthRefused>().size() == 1);
+	CHECK_FALSE(registry.all_of<Dock::Docking>(skiff));
+	REQUIRE(registry.all_of<Dock::LetGo>(skiff));
+	CHECK(registry.get<Dock::LetGo>(skiff).platform == yard.platform);
+
+	// A request refused for its own faults is no different: a platform that is not one.
+	yard.world.Commands().Push(Dock::RequestBerth{{}, skiff, skiff, false});
+	yard.Step();
+	CHECK_FALSE(registry.all_of<Dock::Docking>(skiff));
+	CHECK(registry.all_of<Dock::LetGo>(skiff));
+
+	open = true;
+	yard.Ask(skiff);
+	yard.Step();
+	CHECK(registry.all_of<Dock::Docking>(skiff));
+	CHECK_FALSE(registry.all_of<Dock::LetGo>(skiff));
+}
+
+
+TEST_CASE("Docks: a let-go is saved with the world and loaded back naming its platform")
+{
+	Yard yard;
+	const entt::entity skiff = yard.Waiting("skiff");
+	yard.world.Registry().emplace<Dock::LetGo>(skiff, Dock::LetGo{yard.platform});
+	const std::vector<std::byte> saved = yard.world.Save();
+	const std::uint64_t hash = yard.world.StateHash();
+
+	Yard loaded;
+	loaded.world.Load(saved);
+	REQUIRE(loaded.world.Registry().all_of<Dock::LetGo>(skiff));
+	CHECK(loaded.world.Registry().get<Dock::LetGo>(skiff).platform == yard.platform);
+	CHECK(loaded.world.StateHash() == hash);
+}
