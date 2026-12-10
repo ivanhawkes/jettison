@@ -10,10 +10,11 @@
 namespace Jettison::Animation
 {
 // A blend space's clips on a rig, kept in step (docs/characters.md, "Sync markers and clip speed"):
-// for each sample, its clip, null for one the rig lacks or of no length, and its sync markers'
-// times (kLeftFootEvent, kRightFootEvent) in the order of the group's, the first sample's with
-// markers: from the marker of its first's name, round the clip. A clip with none, or with other
-// markers, has none here and follows the group in normalised time.
+// for each sample, its clip, null for one the rig lacks, and its sync markers' times
+// (kLeftFootEvent, kRightFootEvent) in the order of the group's, the first sample's with markers:
+// from the marker of its first's name, round the clip. A clip with none, with other markers or with
+// two at one moment has none here and follows the group in normalised time. A clip of no length is a
+// held pose, sampled at its start, with no travel and no events.
 struct SyncClip
 {
 	const Clip *pClip{nullptr};

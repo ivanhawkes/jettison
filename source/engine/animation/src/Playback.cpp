@@ -129,11 +129,12 @@ float PhaseRate(
 			travel += weights[sample] * group.clips[sample].pClip->velocity *
 			          SegmentLength(group, sample, segment);
 	const float leading = SegmentLength(group, leader, segment);
-	if (!(leading > 0.0f))
-		return 0.0f;
 	const float length = glm::length(travel);
-	if (length < kStillSpeed * leading)
-		return 1.0f / leading;
+
+	// Travel too short to set the rate: the heaviest clip plays at its own, a held pose (an idle of one
+	// key) at none.
+	if (!(length > kStillSpeed * leading))
+		return leading > 0.0f ? 1.0f / leading : 0.0f;
 	if (std::ranges::find(space.axes, BlendAxis::Speed) != space.axes.end())
 		return glm::length(velocity) / length;
 	return glm::dot(velocity, travel) / (length * length);
@@ -407,13 +408,23 @@ SyncGroup MakeSyncGroup(const Rig &rig, const BlendSpace &space)
 	for (std::size_t sample = 0; sample < space.samples.size(); ++sample)
 	{
 		const Clip *pClip = FindClip(rig.clips, space.samples[sample].clip);
-		if (pClip == nullptr || !(pClip->duration > 0.0f))
+		if (pClip == nullptr)
 			continue;
 		group.clips[sample].pClip = pClip;
+		if (!(pClip->duration > 0.0f))
+			continue;
+		std::vector<const ClipEvent *> &markers = own[sample];
 		for (const ClipEvent &event : pClip->events)
 			if (IsMarker(event))
-				own[sample].push_back(&event);
-		if (pReference == nullptr && !own[sample].empty())
+				markers.push_back(&event);
+
+		// Two markers at one moment, both feet landing together, bound no segment: the clip follows
+		// the group in normalised time.
+		const auto time = [](const ClipEvent *pEvent) { return pEvent->time; };
+		if (std::ranges::adjacent_find(markers, {}, time) != markers.end() ||
+		    (markers.size() > 1 && !(markers.back()->time - markers.front()->time < pClip->duration)))
+			markers.clear();
+		if (pReference == nullptr && !markers.empty())
 			pReference = &own[sample];
 	}
 	if (pReference == nullptr)

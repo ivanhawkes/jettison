@@ -1956,6 +1956,75 @@ TEST_CASE("Blend space: each segment plays at its own rate within a frame, and a
 }
 
 
+TEST_CASE("Blend space: a one-key idle keeps its pose in a blend, and a lighter walk moves the phase")
+{
+	Rig rig;
+	rig.nodes.resize(1);
+	rig.meshes.push_back({0, 0, {}, {}, {}, {}});
+	rig.clips = {
+	    {"Idle", 0.0f, {Hold(0, TrackPath::Translation, {2.0f, 0.0f, 0.0f, 0.0f})}, {}, {}},
+	    {"Walk",
+	     1.0f,
+	     {Hold(0, TrackPath::Translation, {0.0f, 0.0f, 0.0f, 0.0f})},
+	     {{0.0f, "foot.left"}, {0.5f, "foot.right"}},
+	     {0.0f, 0.0f, 1.0f}}};
+	const BlendSpace space{
+	    {BlendAxis::Speed}, {{"Idle", {0.0f, 0.0f}}, {"Walk", {1.0f, 0.0f}}}, {}, {}};
+	BlendInputs blends{[&](std::string_view) { return &space; }, {}};
+	AnimationPlayerComponent player;
+	player.blendSpace = "idle-walk";
+
+	// Standing: the idle alone, as authored, and the phase held.
+	PosePlayer(rig, player, 0.1f, nullptr, &blends);
+	CHECK(player.pose.nodes[0].translation.x == doctest::Approx(2.0f));
+	CHECK(player.pose.nodeCover[0] == 1.0f);
+	CHECK(player.phase == 0.0f);
+
+	// At a quarter of the walk's speed the idle still weighs most: its pose is in the blend, and the
+	// walk's travel moves the phase.
+	blends.velocity = {0.0f, 0.0f, 0.25f};
+	PosePlayer(rig, player, 0.1f, nullptr, &blends);
+	CHECK(player.pose.nodes[0].translation.x == doctest::Approx(1.5f));
+	CHECK(player.phase > 0.0f);
+}
+
+
+TEST_CASE("Blend space: a landing on both feet at once fires both contacts, and nothing else early")
+{
+	Rig rig;
+	rig.nodes.resize(1);
+	rig.meshes.push_back({0, 0, {}, {}, {}, {}});
+	rig.clips = {
+	    {"Hop",
+	     1.0f,
+	     {},
+	     {{0.25f, "foot.left"}, {0.25f, "foot.right"}, {0.5f, "middle"}},
+	     {0.0f, 0.0f, 1.0f}},
+	    {"Run", 1.0f, {}, {}, {0.0f, 0.0f, 2.0f}}};
+	const BlendSpace space{{BlendAxis::Speed}, {{"Hop", {1.0f, 0.0f}}, {"Run", {2.0f, 0.0f}}}, {}, {}};
+	const BlendInputs blends{[&](std::string_view) { return &space; }, {0.0f, 0.0f, 1.0f}};
+	const SyncGroup group = MakeSyncGroup(rig, space);
+	AnimationPlayerComponent player;
+	player.blendSpace = "hop";
+
+	// A lap at the hop's own speed, a tenth of a second a frame: the clip's time and its events.
+	std::vector<std::pair<float, Names>> frames;
+	for (int frame = 0; frame < 10; ++frame)
+	{
+		Names events;
+		PosePlayer(rig, player, 0.1f, &events, &blends);
+		frames.emplace_back(SyncTime(group, 0, player.phase), events);
+	}
+	CHECK(frames[2].first == doctest::Approx(0.3f));
+	CHECK(frames[2].second == Names{"foot.left", "foot.right"});
+	CHECK(frames[5].second == Names{"middle"});
+	Names all;
+	for (const auto &[time, events] : frames)
+		all.insert(all.end(), events.begin(), events.end());
+	CHECK(all == Names{"foot.left", "foot.right", "middle"});
+}
+
+
 TEST_CASE(
     "Blend space: events come from the heaviest clip, once each, through a loop's wrap and a change of "
     "lead mid-step, and none from a clip of no weight")

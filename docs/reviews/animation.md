@@ -10,6 +10,8 @@ authored idle stays visible and movement can begin while the idle still has the 
 
 ### 6. [bug] [medium] A blend replaces a single-key idle with the rest pose and stalls the walk
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/animation/src/Playback.cpp:399-415` (`MakeSyncGroup`),
   `:120-137` (`PhaseRate`) and `:229-235` (`PlayBlend`).
   `source/engine/animation/src/RigLoader.cpp:141-163` sets a clip's duration from its last key.
@@ -29,6 +31,8 @@ authored idle stays visible and movement can begin while the idle still has the 
 - **Effort:** Small. The sync group, phase rate and an animation test.
 
 ### 7. [bug] [medium] A blend can miss both footsteps when the feet land together
+
+**Fixed 2026-12-10.**
 
 - **Where:** `source/engine/animation/src/Playback.cpp:88-114` (`SegmentLength` and `LapTime`),
   `:205-220` (leader events) and `:399-439` (`MakeSyncGroup`).
