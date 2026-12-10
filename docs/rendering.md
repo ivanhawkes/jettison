@@ -1508,8 +1508,8 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   through one check, and a page's decoder a triangle past its meshlet's vertices. The head reader
   (`ReadMeshletHead`) is given the file's size, makes every check of the head the whole reader makes,
   with the page table's ranges against the page data the size says the file holds, and refuses a head
-  length that is not where the head's records end. The format has no version: a change to it moves
-  `Cook::kCookVersion`, which every cook key holds, so the cook writes the page files again, and a file
+  length that is not where the head's records end. The format has no version: a change to it is a change to the cook's
+  code, whose record then cooks every source again ([the cook](dense-geometry-and-ray-tracing.md#the-cook)), and a file
   of the old layout that is met is refused by the head reader, the model drawing indexed with a
   warning.
 - **The size**, 128 vertices and 128 triangles by default, a setting (`meshlets: {maxVertices,

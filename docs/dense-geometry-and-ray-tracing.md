@@ -249,9 +249,10 @@ flowchart LR
   can cook past them ([the cooked model](rendering.md#the-cooked-model)).
 - **The cook record.** A file in the output names each source with its cook key: hashes of the
   source, of every file it references (a glTF's buffers and images), of each settings layer that
-  applies (the engine's defaults, `cook.yaml`, its own settings file) and the cook's version. A
-  source whose key matches is skipped; an output whose source has gone is deleted; a version change
-  cooks everything again. A model's key also holds the library files its materials' names find, and
+  applies (the engine's defaults, `cook.yaml`, its own settings file). A source whose key matches,
+  and whose outputs are the bytes the record says the cook wrote, is skipped; an output deleted or
+  changed since cooks its source again; an output whose source has gone is deleted; a record another
+  cook wrote, by the program's build ID, cooks everything again. A model's key also holds the library files its materials' names find, and
   their bytes ([the material library](rendering.md#the-material-library)). The record keeps each
   source's references, and a model's materials' names, so a changed buffer, image or
   `cook.yaml` cooks again every source that uses it, in the watch as in a one-shot run. Outputs are
@@ -338,17 +339,29 @@ at build time below. As built:
 - **The record** is `cook-record.yaml` in the output, each source's key a 64-bit FNV-1a
   (`Core::Fnv1a64`, `HashCombine`) of its bytes, its references' paths and bytes, its settings
   layers' names and text, a model's material names with each library file a name finds under
-  `materials/` and its bytes ([J65](kanban/03-done/content-and-mods/p2-ft-j65-the-material-library.md)), and `Cook::kCookVersion`. A copied file has
+  `materials/` and its bytes ([J65](kanban/03-done/content-and-mods/p2-ft-j65-the-material-library.md)). A copied file has
   no settings layers, so `cook.yaml` cooks again only what it applies to. A model whose bytes are
   unchanged is checked, without being parsed, against the files its record entry lists and the
   library files its material names, which the entry keeps as a list of its own, find now.
+  Each entry also keeps a hash of its outputs' bytes as written, checked before a source is skipped,
+  so an output deleted or edited in the output tree is cooked again rather than trusted. The record
+  names the cook that wrote it by the program's GNU build ID, the linker's hash of the whole binary
+  (`--build-id`, which `jettison_cook_tree` asks of every program linking it); a record of another
+  cook skips nothing. The build ID replaced a version number bumped by hand, which a change to the
+  cook's code or to geometry's could miss, leaving trees cooked before it standing (2026-12-11, a face
+  cooked with levels it no longer has passed in the Debug tree and failed in a fresh one). It is in
+  the record rather than in each key, which the outputs carry, so a Debug and a Release cook still
+  write the same bytes. Any change linked into the cook cooks everything again: the test content's
+  cold cook is seconds. With nothing changed, the test content's cook took 0.15 s in Release with
+  the outputs hashed, against 0.10 s before (2026-12-11).
 - **The same bytes.** libktx encodes on one thread with RDO's multithreading off, which its header
   documents as deterministic, and with Basis Universal's RDO pass patched to hash no padding, which
   made one run in six differ by a block (`source/external/CMakeLists.txt`); the suite cooks one
   tree twice into identical outputs, and the test content cooks to the same bytes in the Debug and
   sanitised trees.
 - **Checked by** the `cook` suite (`source/tools/cook/tests`), over a tree it writes: layered and
-  refused settings, the record, refused names and glTF, skipping, deletion, cooking again on a
+  refused settings, the record, refused names and glTF, skipping, deletion, an output deleted or
+  edited and a record of another cook each cooking again, cooking again on a
   changed buffer, image or `cook.yaml`, the same bytes twice, copies and collision files, a hidden
   reference and an image's sides refused, data images' primaries, and a model's KTX 2 that is not
   Basis Universal, or a data image of BT.709, refused; and a material with no name, a name with no

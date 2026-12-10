@@ -3,8 +3,11 @@
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
 
+#include <link.h>
+
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <format>
 #include <functional>
 #include <iterator>
@@ -40,6 +43,7 @@
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/jobs/WorkerPool.h>
+#include <jettison/math/Integer.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
@@ -133,6 +137,10 @@ struct RecordEntry
 {
 	std::string key;
 	std::vector<std::string> outputs;
+
+	// The outputs' bytes as the cook wrote them, hashed (WrittenHash): one deleted or changed since is
+	// cooked again rather than trusted.
+	std::string written;
 	std::vector<std::string> references;
 
 	// A model's materials' names, each of which binds a library material.
@@ -145,6 +153,8 @@ struct RecordEntry
 
 struct Record
 {
+	// The build ID of the cook that wrote it (CookIdentity).
+	std::string cook;
 	std::map<std::string, RecordEntry> sources;
 };
 
@@ -204,10 +214,13 @@ void RegisterTypes()
 		RegisterType<RecordEntry>("Cook.RecordEntry")
 		    .Field<&RecordEntry::key>("key", Attribute::Saved)
 		    .Field<&RecordEntry::outputs>("outputs", Attribute::Saved)
+		    .Field<&RecordEntry::written>("written", Attribute::Saved)
 		    .Field<&RecordEntry::references>("references", Attribute::Saved)
 		    .Field<&RecordEntry::materials>("materials", Attribute::Saved)
 		    .Field<&RecordEntry::looseImages>("looseImages", Attribute::Saved);
-		RegisterType<Record>("Cook.Record").Field<&Record::sources>("sources", Attribute::Saved);
+		RegisterType<Record>("Cook.Record")
+		    .Field<&Record::cook>("cook", Attribute::Saved)
+		    .Field<&Record::sources>("sources", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -413,6 +426,53 @@ std::vector<Geometry::ClipMarks> ClipMarks(const Geometry::GltfFile &file, const
 }
 
 
+// The running program's GNU build ID, in hex: the linker's hash of the whole binary, which the cook's
+// CMakeLists.txt asks every program linking it for, so a change to the cook's code, the engine's or a
+// library's changes it with no version to bump by hand. Not in a source's key, which its outputs
+// carry, so a Debug and a Release cook write the same bytes. Throws for a program linked without one.
+std::string CookIdentity()
+{
+	std::string id;
+	// The first object dl_iterate_phdr visits is the program itself, so it stops there.
+	dl_iterate_phdr(
+	    [](dl_phdr_info *pInfo, std::size_t, void *pId)
+	    {
+		    for (ElfW(Half) index = 0; index < pInfo->dlpi_phnum; ++index)
+		    {
+			    const ElfW(Phdr) &segment = pInfo->dlpi_phdr[index];
+			    if (segment.p_type != PT_NOTE)
+				    continue;
+			    const std::uintptr_t address = pInfo->dlpi_addr + segment.p_vaddr;
+			    // NOLINTNEXTLINE(performance-no-int-to-ptr): a segment's address, the loader's.
+			    const auto *pNotes = reinterpret_cast<const unsigned char *>(address);
+			    const auto align = [&](std::size_t size)
+			    { return Math::AlignUp(size, std::max<std::size_t>(segment.p_align, 1)); };
+			    for (std::size_t at = 0; at + sizeof(ElfW(Nhdr)) <= segment.p_memsz;)
+			    {
+				    ElfW(Nhdr) note;
+				    std::memcpy(&note, pNotes + at, sizeof note);
+				    const std::size_t name = at + sizeof note;
+				    const std::size_t description = name + align(note.n_namesz);
+				    if (note.n_type == NT_GNU_BUILD_ID && note.n_namesz == sizeof ELF_NOTE_GNU &&
+				        std::memcmp(pNotes + name, ELF_NOTE_GNU, sizeof ELF_NOTE_GNU) == 0)
+				    {
+					    auto &found = *static_cast<std::string *>(pId);
+					    for (std::size_t byte = 0; byte < note.n_descsz; ++byte)
+						    found += std::format("{:02x}", pNotes[description + byte]);
+					    return 1;
+				    }
+				    at = description + align(note.n_descsz);
+			    }
+		    }
+		    return 1;
+	    },
+	    &id);
+	if (id.empty())
+		throw std::runtime_error("The cook was linked with no build ID, which its record names it by");
+	return id;
+}
+
+
 // A model's materials bind the library's files by name, so each name's files, none or more than one
 // included, and their bytes are in its key: a material file added, removed or edited cooks it again.
 std::string CookKey(
@@ -420,7 +480,7 @@ std::string CookKey(
     std::span<const std::string> materials, const Library &library,
     std::span<const SettingsLayer> layers)
 {
-	std::uint64_t hash = Core::HashCombine(Core::Fnv1a64("jettison_cook"), kCookVersion);
+	std::uint64_t hash = Core::Fnv1a64("jettison_cook");
 	hash = Core::HashCombine(hash, Core::Fnv1a64(bytes));
 	for (const std::string &reference : references)
 	{
@@ -718,6 +778,7 @@ class TreeCook
 	TreeCook(fs::path source, fs::path output)
 	    : m_source{std::move(source)}, m_output{std::move(output)}
 	{
+		m_next.cook = CookIdentity();
 	}
 
 
@@ -855,6 +916,16 @@ class TreeCook
 			    std::format(
 			        "The cook record {} does not read: {}", (m_output / kRecordName).string(),
 			        error.what()));
+		}
+
+		// Another cook's keys stand for what it wrote, not this one; its outputs stay named, to delete.
+		if (m_previous.cook != m_next.cook)
+		{
+			Core::Log(
+			    Core::Severity::Info, kCook,
+			    "the record is another cook's: every source is cooked again");
+			for (auto &[path, entry] : m_previous.sources)
+				entry.key.clear();
 		}
 	}
 
@@ -1007,9 +1078,20 @@ class TreeCook
 	{
 		const auto found = m_previous.sources.find(path);
 		return found != m_previous.sources.end() && found->second.key == key &&
-		       std::ranges::all_of(
-		           found->second.outputs, [&](const std::string &output)
-		           { return StaysWithin(output) && fs::exists(m_output / output); });
+		       std::ranges::all_of(found->second.outputs, StaysWithin) &&
+		       found->second.written == WrittenHash(found->second.outputs);
+	}
+
+
+	std::string WrittenHash(std::span<const std::string> outputs) const
+	{
+		std::uint64_t hash = 0;
+		for (const std::string &output : outputs)
+		{
+			const std::optional<Bytes> bytes = Core::TryReadFile(m_output / output);
+			hash = Core::HashCombine(hash, bytes ? Core::Fnv1a64(*bytes) : kMissingFile);
+		}
+		return std::format("{:016x}", hash);
 	}
 
 
@@ -1068,14 +1150,16 @@ class TreeCook
 				materials = found->second.materials;
 			}
 			std::string key = CookKey(bytes, m_source, references, materials, m_library, layers);
-			if (!Unchanged(source.path, key) && source.kind == Kind::Model)
+			bool unchanged = Unchanged(source.path, key);
+			if (!unchanged && source.kind == Kind::Model)
 			{
 				ModelNames names = Names(bytes, m_source, source.path);
 				references = std::move(names.references);
 				materials = std::move(names.materials);
 				key = CookKey(bytes, m_source, references, materials, m_library, layers);
+				unchanged = Unchanged(source.path, key);
 			}
-			if (Unchanged(source.path, key))
+			if (unchanged)
 			{
 				outcome.result = Result::Skipped;
 				outcome.entry = m_previous.sources.at(source.path);
@@ -1117,8 +1201,9 @@ class TreeCook
 					break;
 			}
 			outcome.result = Result::Cooked;
-			outcome.entry =
-			    RecordEntry{key, std::move(outputs), references, materials, outcome.looseImages};
+			std::string written = WrittenHash(outputs);
+			outcome.entry = RecordEntry{key,        std::move(outputs), std::move(written),
+			                            references, materials,          outcome.looseImages};
 			return outcome;
 		}
 		catch (const std::exception &error)

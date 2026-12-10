@@ -7,6 +7,8 @@ add_library(jettison_cook_tree STATIC
 	CookLog.h CookTree.cpp CookTree.h MaterialValues.cpp MaterialValues.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Texture.cpp Texture.h
 	ThreadBudget.cpp ThreadBudget.h Watch.cpp Watch.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+# The cook's record names the cook by its program's build ID, so every program linking it has one.
+target_link_options(jettison_cook_tree PUBLIC "LINKER:--build-id")
 target_link_libraries(jettison_cook_tree
 	PUBLIC Jettison::Geometry
 	PRIVATE jettison_collision_bake Jettison::Animation Jettison::Jobs Jettison::Physics Jettison::Platform

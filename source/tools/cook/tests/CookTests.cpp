@@ -529,6 +529,39 @@ TEST_CASE(
 }
 
 
+TEST_CASE("An output deleted or changed since it was cooked, or a record of another cook, cooks again")
+{
+	const Fixture fixture{"stale"};
+	REQUIRE(fixture.Run().refusals.empty());
+	const auto model = Core::ReadFile(fixture.output / "models" / "terrain.glb");
+	const auto notes = Core::ReadFile(fixture.output / "notes" / "read-me.txt");
+
+	fs::remove(fixture.output / "models" / "terrain.meshlets");
+	WriteText(fixture.output / "notes" / "read-me.txt", "Not what the cook wrote.\n");
+	Cook::CookReport report = fixture.Run();
+	CHECK(report.cooked == std::vector<std::string>{"models/terrain.gltf", "notes/read-me.txt"});
+	CHECK(Core::ReadFile(fixture.output / "models" / "terrain.glb") == model);
+	CHECK(fs::exists(fixture.output / "models" / "terrain.meshlets"));
+	CHECK(Core::ReadFile(fixture.output / "notes" / "read-me.txt") == notes);
+
+	// The program cooking is named by its build ID; one built from other code finds this one's record.
+	const std::string record = ReadText(fixture.output / "cook-record.yaml");
+	const std::size_t cook = record.find("cook: ");
+	REQUIRE(cook != std::string::npos);
+	WriteText(
+	    fixture.output / "cook-record.yaml",
+	    record.substr(0, cook) + "cook: another\n" + record.substr(record.find('\n', cook) + 1));
+	report = fixture.Run();
+	CHECK(report.cooked.size() == 4);
+	CHECK(report.skipped.empty());
+	CHECK(ReadText(fixture.output / "cook-record.yaml") == record);
+
+	report = fixture.Run();
+	CHECK(report.cooked.empty());
+	CHECK(report.skipped.size() == 4);
+}
+
+
 TEST_CASE("An output whose source has gone is deleted, and no other file in the output is touched")
 {
 	const Fixture fixture{"lost"};

@@ -8,14 +8,12 @@
 
 namespace Jettison::Cook
 {
-// Part of every cook key, so a change to what the cook writes cooks every source again.
-inline constexpr std::uint32_t kCookVersion = 29;
-
 // The game's settings, at the source root (Settings.h).
 inline constexpr std::string_view kGameSettingsName = "cook.yaml";
 
-// The cook record, at the output root: each source by its path, with its cook key, its outputs, the
-// files it references and a model's material names, whose library files are in its key.
+// The cook record, at the output root: the cook that wrote it, by its build ID, and each source by its
+// path, with its cook key, its outputs and their bytes' hash, the files it references and a model's
+// material names, whose library files are in its key.
 inline constexpr std::string_view kRecordName = "cook-record.yaml";
 
 // What a run did, by paths relative to the trees' roots.
@@ -54,10 +52,12 @@ bool IsHidden(const std::filesystem::path &relative);
 // a file a model references. Hidden files and directories (a leading dot) are not sources.
 //
 // A source whose cook key, the hash of its bytes, of each file it references, of the library files
-// its materials' names find, of its settings layers and of kCookVersion, matches the record's, and
-// whose outputs are there, is skipped. An output the record names whose source has gone is deleted; no
-// other file in the output is touched. Each output is written durably, to a partial file renamed into
-// place (Core::WriteFileDurably), and the record last.
+// its materials' names find and of its settings layers, matches the record's, and whose outputs are
+// the bytes the record says were written, is skipped. A record another cook wrote, by the build ID of
+// the program cooking (the linker's hash of the whole binary, so any change to its code or a library
+// it links), skips nothing: every source is cooked again. An output the record names whose source has
+// gone is deleted; no other file in the output is touched. Each output is written durably, to a partial
+// file renamed into place (Core::WriteFileDurably), and the record last.
 //
 // A source the cook cannot take is refused, naming it, and the rest are cooked: a name that breaks
 // the content-file rule (docs/coding-standards.md, "Content files"), a model that does not read, a
