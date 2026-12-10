@@ -53,6 +53,8 @@ cannot silently change another field that shares its anchor.
 
 ### 6. [bug] [medium] The binary reader refuses the non-empty `std::vector<bool>` values its writer produces
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/serialise/src/BinaryArchive.cpp:244` (`Writer::Value`) and `:548`
   (`Reader::Value`). `source/engine/serialise/include/jettison/serialise/Archive.h:83` lists bool
   sequences among the field types.

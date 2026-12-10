@@ -548,12 +548,24 @@ class Reader
 				if (count == 0)
 					return;
 
-				// One shape for every element, each read where the container put it.
+				// One shape for every element, each read where the container put it; std::vector<bool>
+				// packs its elements as bits and hands out no reference to one, so each of its is read
+				// on its own and then inserted.
 				const Shape each = Detail::ShapeOf(type, m_path);
 				const entt::meta_any fresh = type.construct();
+				const bool packed = value.type() == entt::resolve<std::vector<bool>>();
 				for (std::uint32_t index = 0; index < count; ++index)
 				{
 					const auto scope = m_path.Element(index);
+					if (packed)
+					{
+						entt::meta_any element = fresh;
+						Value(element, each);
+						if (!elements.insert(elements.end(), element))
+							throw UnsupportedTypeError{std::format(
+							    "BinaryArchive: {}: the element could not be inserted", m_path.Text())};
+						continue;
+					}
 					auto at = elements.insert(elements.end(), fresh);
 					entt::meta_any slot = at ? *at : entt::meta_any{};
 					if (!slot || slot.base().policy() != entt::any_policy::ref)

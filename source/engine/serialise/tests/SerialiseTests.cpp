@@ -18,6 +18,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -119,6 +120,12 @@ struct Ledger
 	bool operator==(const Ledger &) const = default;
 };
 
+// std::vector<bool>, whose elements are bits with no address of their own.
+struct Switches
+{
+	std::vector<bool> flags;
+};
+
 struct HoldsSet
 {
 	std::set<std::string> names;
@@ -175,6 +182,8 @@ void RegisterTypes()
 		    .Field<&Ledger::routes>("routes", Attribute::Saved)
 		    .Field<&Ledger::weights>("weights", Attribute::Saved)
 		    .Field<&Ledger::log>("log", Attribute::Saved);
+		RegisterType<Switches>("SerialiseTests.Switches")
+		    .Field<&Switches::flags>("flags", Attribute::Saved);
 		RegisterType<HoldsSet>("SerialiseTests.HoldsSet")
 		    .Field<&HoldsSet::names>("names", Attribute::Saved);
 		RegisterType<HoldsIntegerKeys>("SerialiseTests.HoldsIntegerKeys")
@@ -521,6 +530,23 @@ TEST_CASE("Serialise: maps and the other sequences round-trip in both archives")
 	const std::vector<std::byte> bytes = BinaryArchive::Write(ledger, {});
 	CHECK(BinaryArchive::Read<Ledger>(bytes, {}) == ledger);
 	CHECK(BinaryArchive::Write(BinaryArchive::Read<Ledger>(bytes, {}), {}) == bytes);
+}
+
+
+TEST_CASE("Serialise: a std::vector<bool> round-trips in both archives, a byte an element in binary")
+{
+	RegisterTypes();
+	const Switches switches{{true, false, true}};
+	CHECK(YamlArchive::Read<Switches>(YamlArchive::Write(switches, {}), {}).flags == switches.flags);
+
+	// The payload's end: the field's length, its three elements' count, then a byte each.
+	const std::vector<std::byte> bytes = BinaryArchive::Write(switches, {});
+	const std::vector<std::byte> tail{std::byte{7}, std::byte{0}, std::byte{0}, std::byte{0},
+	                                  std::byte{3}, std::byte{0}, std::byte{0}, std::byte{0},
+	                                  std::byte{1}, std::byte{0}, std::byte{1}};
+	REQUIRE(bytes.size() > tail.size());
+	CHECK(std::ranges::equal(std::span{bytes}.last(tail.size()), tail));
+	CHECK(BinaryArchive::Read<Switches>(bytes, {}).flags == switches.flags);
 }
 
 
