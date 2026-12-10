@@ -148,6 +148,11 @@ void RegisterTypes()
 		    .Field<&BerthLapsed::platform>("platform", Attribute::Saved)
 		    .Field<&BerthLapsed::berth>("berth", Attribute::Saved)
 		    .Field<&BerthLapsed::number>("number", Attribute::Saved);
+		RegisterType<DepartureStalled>("Dock.DepartureStalled")
+		    .Field<&DepartureStalled::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&DepartureStalled::platform>("platform", Attribute::Saved)
+		    .Field<&DepartureStalled::berth>("berth", Attribute::Saved)
+		    .Field<&DepartureStalled::number>("number", Attribute::Saved);
 		RegisterType<BerthReleased>("Dock.BerthReleased")
 		    .Field<&BerthReleased::vehicle>("vehicle", Attribute::Saved)
 		    .Field<&BerthReleased::platform>("platform", Attribute::Saved);

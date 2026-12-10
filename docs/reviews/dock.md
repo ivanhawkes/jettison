@@ -74,6 +74,9 @@ change is to make command handlers share the step's checks for platforms and veh
 
 ### 4. [resilience] [medium] A blocked departure has no way to hand the ship back
 
+**Fixed 2026-12-10.** As the developer settled it: stalled after `kStallSeconds` without progress,
+the vehicle is let go with a `DepartureStalled` and the berth given up; the handover is the game's.
+
 - **Where:** `source/engine/dock/src/Docks.cpp:458-462` (`Release`), `:575-588` (`Step`), and
   `../manifest/source/game/travel/src/Travel.cpp:752-766` (`Advance`).
 - **Now:** An obstruction can bring a departing ship to a halt. The dock keeps steering it to

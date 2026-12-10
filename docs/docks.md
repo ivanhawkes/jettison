@@ -127,6 +127,7 @@ The docks answer with [events](glossary.md#event), each naming the vehicle and t
 | `Landed` | The vehicle is clamped to its berth. |
 | `Left` | A docked vehicle is let go. |
 | `BerthReleased` | A berth or a place is given up, or left behind once the vehicle has lifted clear. |
+| `DepartureStalled` | A vehicle leaving came no nearer its way out for `Dock::kStallSeconds` and was let go (with the berth and its number). |
 
 `BerthGiven`, `BerthRefused`, `Landed` and `Left` are also visible to [scripts](scripts.md). A
 refusal's reason is a `Dock::Reason`, worded by the string tables under `reason.dock.<name>`
@@ -292,6 +293,13 @@ berth stays held until the vehicle is clear, so no one else is given it meanwhil
   `Dock::kLiftHeight` from where it rested any way. A vehicle that gives up its place in a queue
   keeps the destination it had.
 
+A departure is kept while it makes progress, as a reservation is: each time the vehicle comes 1 m
+nearer where it leaves to (`Docks::LeavingTo`: the point the docks fly it to, or the point it is
+lifted to) than it has been, its stall is put off by `Dock::kStallSeconds` (30 s of simulation).
+One held back that long, behind a hoist or another hull, is let go where it is: the docks stop
+flying or lifting it, give the berth up and raise `DepartureStalled` rather than `BerthReleased`.
+What it does next is the game's, which flies it on by its own rules.
+
 ### What the step does
 
 Each step the system `dock` works through the entities in order:
@@ -302,8 +310,8 @@ Each step the system `dock` works through the entities in order:
    checks: a `ReleaseBerth` whose platform has gone gives the vehicle's business up as the step would,
    and a queue served by a command passes over a vehicle no longer waiting there.
 2. Lapses each reservation whose step has come.
-3. Moves each vehicle on: clamps one in reach, starts the next leg of one flown in or out, and gives
-   up the berth of one that has lifted clear.
+3. Moves each vehicle on: clamps one in reach, starts the next leg of one flown in or out, gives
+   up the berth of one that has lifted clear, and lets go one whose departure has stalled.
 4. Serves each platform's queue from the front.
 
 When every vehicle is docked, or queued with no berth free for it, and no reservation is held, the

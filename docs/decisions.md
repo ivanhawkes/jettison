@@ -228,6 +228,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   at every step in every build, and meets nothing kinematic, so a deck and its vehicles make no
   contacts; what holds it is a saved component. Let go, it is dynamic again where it lay, at rest in
   the platform's frame. Docking uses no sensor. [Docks](docks.md)
+- **A stalled departure is let go, and the game told** (2026-12-10, the user's, from the module
+  review's dock 4). A departure that comes no nearer its way out for 30 s of simulation time
+  (`Dock::kStallSeconds`) is let go where it is, its berth given up, with a `Dock::DepartureStalled`.
+  The engine does not retry or take the controls over: the game hands the vehicle to its own
+  policy. The progress is kept in the berth's lapse and nearest, as a reservation's is, so saves
+  change no layout. [Docks](docks.md#leaving)
 - **A clamp's motion is presentation's** (2026-11-13). The docks clamp a vehicle the moment it is
   within reach, and nothing in the simulation waits on a clamp; presentation animates the clamps
   from the snapshots, their sounds the clip's events ([Audio](#audio)). The motion changes nothing

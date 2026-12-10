@@ -78,6 +78,14 @@ constexpr double kWayOutReach = 1.0;
 
 constexpr Core::Category kDock{"dock"};
 
+
+// The steps a departure may make no progress for: kStallSeconds, rounded up as a reservation's are.
+std::uint64_t StallSteps(const Sim::SimWorld &world)
+{
+	return Time::StepsFor(kStallSeconds, world.FixedStep(), Time::StepRounding::Up)
+	    .value_or(Time::kMostSteps);
+}
+
 // How far past the point above a berth its corridor's mouth is, as a share of the platform's radius:
 // room out along the normal for a vehicle that came round the sphere to turn down the corridor.
 constexpr double kMouthShare = 1.0;
@@ -586,6 +594,23 @@ void Docks::Step(Sim::SimWorld &world)
 				break;
 			}
 			case Stage::Leaving:
+			{
+				// Put off while it comes nearer where it leaves to: one that does not is let go.
+				Berth &berth = registry.get<Berth>(docking.berth);
+				const double distance = glm::distance(
+				    registry.get<Sim::Transform>(vehicle).position, LeavingTo(registry, vehicle));
+				if (distance < berth.nearest - kProgress)
+				{
+					berth.nearest = distance;
+					berth.lapses = step + StallSteps(world);
+				}
+				else if (step >= berth.lapses)
+				{
+					world.Events().Emit(
+					    DepartureStalled{vehicle, docking.platform, docking.berth, berth.number});
+					GiveUp(world, vehicle, false);
+					break;
+				}
 				if (!docking.fly)
 				{
 					// Lifted again each step, as a SetFlightControls between would leave it.
@@ -597,6 +622,7 @@ void Docks::Step(Sim::SimWorld &world)
 				else if (destination ? destination->arrived : Cleared(registry, vehicle))
 					GiveUp(world, vehicle, true);
 				break;
+			}
 		}
 	}
 
@@ -697,8 +723,8 @@ std::vector<entt::entity> Docks::Ranked(const Sim::SimWorld &world, entt::entity
 	if (!m_control.rank)
 		return queue;
 
-	// Asked once a vehicle, not in a comparison, so a rule that answers differently twice cannot break
-	// the sort.
+	// Asked once a vehicle, not in a comparison, so a rule that answers differently twice cannot
+	// break the sort.
 	std::vector<std::pair<std::int64_t, entt::entity>> ranked;
 	ranked.reserve(queue.size());
 	for (const entt::entity vehicle : queue)
@@ -794,18 +820,19 @@ void Docks::FlyInbound(Sim::SimWorld &world, entt::entity vehicle)
 		else
 			Core::Log(
 			    Core::Severity::Warning, kDock,
-			    "No way in among the decks and piers to berth {} was found; it is flown straight to",
+			    "No way in among the decks and piers to berth {} was found; it is flown straight "
+			    "to",
 			    berth.number);
 		registry.emplace_or_replace<Ai::Destination>(vehicle, std::move(destination));
 		return;
 	}
 
-	// Round the platform's sphere to the corridor's mouth, out along the berth's normal past the point
-	// above it by the platform's radius again, and down the corridor onto the berth without stopping:
-	// the course at a speed that falls with the way left, the corridor flown along its line, the
-	// velocity across it damped (Ai::Destination::corridor), and the platform not an obstacle on it,
-	// as it is not on the way down (byShape). In the berth's axes, so it turns with the platform; it
-	// is plotted again if the vehicle has to be flown in again.
+	// Round the platform's sphere to the corridor's mouth, out along the berth's normal past the
+	// point above it by the platform's radius again, and down the corridor onto the berth without
+	// stopping: the course at a speed that falls with the way left, the corridor flown along its
+	// line, the velocity across it damped (Ai::Destination::corridor), and the platform not an
+	// obstacle on it, as it is not on the way down (byShape). In the berth's axes, so it turns with
+	// the platform; it is plotted again if the vehicle has to be flown in again.
 	const PlatformLayout &layout = m_layouts.at(registry.get<Platform>(berth.platform).layout);
 	const double radius = Radius(layout);
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(docking.berth);
@@ -982,6 +1009,12 @@ void Docks::Unclamp(Sim::SimWorld &world, entt::entity vehicle)
 	// Given up by the step if it is already as high as it is lifted.
 	else
 		(void)Lift(world, vehicle, world.Clock().Now());
+
+	// Stalled if it comes no nearer where it leaves to (Step).
+	Berth &berth = registry.get<Berth>(docking.berth);
+	berth.nearest =
+	    glm::distance(registry.get<Sim::Transform>(vehicle).position, LeavingTo(registry, vehicle));
+	berth.lapses = world.Clock().Step() + StallSteps(world);
 }
 
 
@@ -1004,9 +1037,9 @@ bool Docks::Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const
 		    std::sqrt(
 		        2.0 * Ai::BrakingAcceleration(handling) * std::max(0.0, lifting.to - lifting.height)));
 
-	// Clamped, the vehicle's axes are its berth's, in which the demand is: up at the lift's speed, and
-	// across as the place over the berth moves, so it rises straight off a berth on a turning deck.
-	// With assist, a demand is that share of maxSpeed.
+	// Clamped, the vehicle's axes are its berth's, in which the demand is: up at the lift's speed,
+	// and across as the place over the berth moves, so it rises straight off a berth on a turning
+	// deck. With assist, a demand is that share of maxSpeed.
 	const glm::dvec3 under = glm::conjugate(registry.get<Sim::Transform>(docking.berth).orientation) *
 	                         BerthVelocity(world, docking.berth, lifting.height, time);
 	glm::vec3 demand = glm::vec3{under} / handling.maxSpeed;
@@ -1037,6 +1070,16 @@ double Docks::HeightOver(const entt::registry &registry, entt::entity vehicle) c
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(registry.get<Docking>(vehicle).berth);
 	const Sim::Transform &vehicleAt = registry.get<Sim::Transform>(vehicle);
 	return Sim::ToLocal(berthAt, vehicleAt.position).y;
+}
+
+
+glm::dvec3 Docks::LeavingTo(const entt::registry &registry, entt::entity vehicle) const
+{
+	const Docking &docking = registry.get<Docking>(vehicle);
+	const Sim::Transform &berthAt = registry.get<Sim::Transform>(docking.berth);
+	if (const Ai::Destination *destination = DocksDestination(registry, vehicle, docking))
+		return Sim::ToWorld(berthAt, destination->offset);
+	return Sim::ToWorld(berthAt, glm::dvec3{0.0, LiftOf(registry, vehicle).to, 0.0});
 }
 
 
@@ -1109,8 +1152,8 @@ std::optional<Ai::Course> Docks::CourseAmong(
 	                         double{steered ? steered->clearance : Ai::Steered{}.clearance};
 
 	// Resting on a deck within half its hover of its resting height: nearer than any point over a
-	// berth is, which is a hover above it or more, so a course from there leaves it level. Never more
-	// than the clearance, which a small vehicle steered close may have less of.
+	// berth is, which is a hover above it or more, so a course from there leaves it level. Never
+	// more than the clearance, which a small vehicle steered close may have less of.
 	const double resting =
 	    std::min(clearance, RestingHeight(*VehicleOf(registry, vehicle)) + kHover * kRestingShare);
 	const Ai::Waypoints waypoints{

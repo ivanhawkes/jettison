@@ -650,3 +650,46 @@ TEST_CASE("Docks: a ship that gives up its place in the queue keeps the destinat
 	REQUIRE(registry.all_of<Ai::Destination>(waiting));
 	CHECK(registry.get<Ai::Destination>(waiting).offset == holding.offset);
 }
+
+
+TEST_CASE("Docks: a departure that comes no nearer its way out for half a minute lets the ship go")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity skiff = yard.Waiting("skiff");
+	const entt::entity berth = yard.BerthNumbered(yard.platform, 2);
+	yard.docks.Park(yard.world, skiff, berth);
+
+	// A hoist on the yard's rails, a frigate's hull 20 m over the pad, in the way of the lift.
+	const entt::entity hoist = registry.create();
+	Physics::OnRails rails = registry.get<Physics::OnRails>(berth);
+	rails.offset += rails.turn * glm::dvec3{0.0, 20.0, 0.0};
+	registry.emplace<Sim::Transform>(
+	    hoist, yard.physics.RailsPlace(DockTests::kHarbour, rails, yard.world.Clock().Now()));
+	registry.emplace<Sim::InFrame>(hoist, DockTests::kHarbour);
+	registry.emplace<Physics::LocalFrame>(hoist, registry.get<Physics::LocalFrame>(yard.platform));
+	registry.emplace<Physics::Body>(
+	    hoist, Physics::Body{Physics::BodyKind::Kinematic, Dock::Docks::VehicleShape("frigate")});
+	registry.emplace<Physics::OnRails>(hoist, rails);
+	registry.emplace<Physics::Velocity>(hoist);
+
+	// Lifted into it by its pilot, it holds the pad while the lift may yet get somewhere.
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, skiff, false});
+	yard.Run(25.0);
+	REQUIRE(registry.all_of<Dock::Docking>(skiff));
+	CHECK(registry.get<Dock::Docking>(skiff).stage == Dock::Stage::Leaving);
+	CHECK(yard.BerthOf(berth).state == Dock::BerthState::Holding);
+	CHECK(yard.Events<Dock::DepartureStalled>().empty());
+
+	// Half a minute without coming a metre nearer the point it is lifted to: let go, and said so.
+	yard.Run(Dock::kStallSeconds);
+	CHECK_FALSE(registry.all_of<Dock::Docking>(skiff));
+	CHECK(yard.BerthOf(berth).state == Dock::BerthState::Free);
+	const std::vector<Dock::DepartureStalled> stalled = yard.Events<Dock::DepartureStalled>();
+	REQUIRE(stalled.size() == 1);
+	CHECK(stalled[0].vehicle == skiff);
+	CHECK(stalled[0].platform == yard.platform);
+	CHECK(stalled[0].number == 2);
+	CHECK(yard.Events<Dock::BerthReleased>().empty());
+	CHECK(yard.collisions.size() >= 1);
+}

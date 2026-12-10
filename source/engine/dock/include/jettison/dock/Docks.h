@@ -88,8 +88,10 @@ enum class BerthState : std::uint8_t
 // (Physics::OnRails) and in its frame, so a vehicle's destination by it turns and moves with the
 // platform. The vehicle it is reserved for or holds; the step its reservation lapses at
 // (Time::SimClock::Step), put off each time the vehicle comes nearer it than it has been, so only a
-// vehicle that stops making progress loses it; and the nearest it has come, in metres. Registered with
-// Reflect, every field Saved, by RegisterTypes; Docks::Attach registers it with its chain (Migrations).
+// vehicle that stops making progress loses it, or, the vehicle leaving, the step its departure
+// stalls at, put off each time it comes nearer where it leaves to (Docks::LeavingTo); and the nearest
+// it has come, in metres. Registered with Reflect, every field Saved, by RegisterTypes; Docks::Attach
+// registers it with its chain (Migrations).
 struct Berth
 {
 	entt::entity platform{entt::null};
@@ -191,6 +193,11 @@ struct ReleaseBerth
 // and at the lift's 20 m/s about three seconds from the clamps opening.
 inline constexpr double kLiftHeight = 40.0;
 
+// How long, in simulated seconds, a vehicle leaving may come no kProgress nearer where it leaves to
+// (Docks::LeavingTo) before its departure is stalled: let go where it is, its berth given up, with a
+// DepartureStalled for the game, which flies it on by its own rules (docs/decisions.md, "Docks").
+inline constexpr double kStallSeconds = 30.0;
+
 // A berth's clamps (docs/docks.md, "Where the clamps grip"): two each side of the vehicle it holds, a
 // quarter of its length fore and aft of its middle, in the order starboard fore, starboard aft, port
 // fore, port aft. Each stands beside the vehicle's box, and its jaw comes in across the berth, at
@@ -270,6 +277,15 @@ struct BerthLapsed
 	entt::entity berth{entt::null};
 	std::uint32_t number{0};
 };
+// A vehicle leaving that came no nearer where it was leaving to for kStallSeconds: let go where it is,
+// its berth given up, for the game to fly on (docs/docks.md, "Leaving").
+struct DepartureStalled
+{
+	entt::entity vehicle{entt::null};
+	entt::entity platform{entt::null};
+	entt::entity berth{entt::null};
+	std::uint32_t number{0};
+};
 struct BerthReleased
 {
 	entt::entity vehicle{entt::null};
@@ -322,7 +338,8 @@ struct Control
 //      normal, its nose within 15° of the heading), and moving at under half a metre a second relative
 //      to where it would rest (Physics::PhysicsWorld::RailsVelocity), is clamped there, docked; one
 //      flown in that has reached the point above its berth comes down onto it; and one leaving that
-//      has reached the point above its berth gives it up.
+//      has reached the point above its berth gives it up, or, come no nearer it for kStallSeconds, is
+//      let go where it is with a DepartureStalled.
 //   4. Serves each platform's queue in the game's rank (Control) and then the order they asked,
 //      each vehicle the lowest-ranked free berth it fits.
 //
@@ -488,6 +505,10 @@ class Docks
 	};
 
 	Lifting LiftOf(const entt::registry &registry, entt::entity vehicle) const;
+
+	// Where a vehicle leaving is going: the docks' destination for it, or the point it is lifted to
+	// (LiftOf), which a vehicle flown by the game is clear at too.
+	glm::dvec3 LeavingTo(const entt::registry &registry, entt::entity vehicle) const;
 
 	// Whether a vehicle leaving, flown by the game or its pilot rather than the docks, is clear of its
 	// berth: lifted, or kLiftHeight from where it rested any way.
