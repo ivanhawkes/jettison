@@ -116,7 +116,9 @@ std::string LogTail();
 
 // The same, written to the descriptor. Async-signal-safe: it takes no lock and allocates nothing,
 // calling write(2) alone, so a signal handler can call it while another thread, or the thread it
-// interrupted, holds the log's lock; a line being written as it runs may be cut.
+// interrupted, holds the log's lock. What it writes is the whole lines the tail held as it began,
+// less any a writer overwrote as it copied them, never a line logged after. One call at a time: it
+// copies into one static buffer, as a crash handler's stack may be small.
 void WriteLogTail(int fileDescriptor) noexcept;
 
 // What a tool exits with when it is given arguments it does not take, once it has reported its usage

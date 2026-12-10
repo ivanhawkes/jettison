@@ -3,10 +3,14 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <chrono>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <sys/ioctl.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -171,6 +175,54 @@ TEST_CASE("Log: an error is in the file as soon as it is logged")
 	CHECK(ReadTextFile(path).find("[error] [test] flushed") != std::string::npos);
 	ShutdownLogging();
 	std::filesystem::remove_all(path.parent_path().parent_path());
+}
+
+
+TEST_CASE("Log: the tail written as more is logged holds only lines from before it began, whole")
+{
+	InitLogging(Severity::Trace);
+	const std::string filler(200, 'x');
+	for (int count = 0; count < 400; ++count)
+		Log(Severity::Info, kTestLog, "before {} {}", count, filler);
+
+	// A pipe of a page, which the tail overfills, so its write waits until the ring has been
+	// written over by the lines after.
+	std::array<int, 2> ends{};
+	REQUIRE(::pipe(ends.data()) == 0);
+	REQUIRE(::fcntl(ends[1], F_SETPIPE_SZ, 4096) >= 0);
+	std::thread writer{[&ends]
+	                   {
+		                   WriteLogTail(ends[1]);
+		                   ::close(ends[1]);
+	                   }};
+	int queued = 0;
+	for (int waited = 0; waited < 5000 && queued < 4096; ++waited)
+	{
+		::ioctl(ends[0], FIONREAD, &queued);
+		std::this_thread::sleep_for(std::chrono::milliseconds{1});
+	}
+	for (int count = 0; count < 400; ++count)
+		Log(Severity::Info, kTestLog, "after {} {}", count, filler);
+
+	std::string written;
+	std::array<char, 4096> buffer{};
+	for (ssize_t count = 0; (count = ::read(ends[0], buffer.data(), buffer.size())) > 0;)
+		written.append(buffer.data(), static_cast<std::size_t>(count));
+	writer.join();
+	::close(ends[0]);
+	CHECK(written.find("after") == std::string::npos);
+	CHECK(written.find("before 399 ") != std::string::npos);
+	for (std::size_t at = 0; at < written.size();)
+	{
+		const std::size_t end = written.find('\n', at);
+		REQUIRE(end != std::string::npos);
+		const std::string_view line{written.data() + at, end - at};
+		CAPTURE(line);
+		CHECK(line.find("] [info] [test] before ") != std::string_view::npos);
+		CHECK(line.ends_with(")"));
+		at = end + 1;
+	}
+	ShutdownLogging();
 }
 
 

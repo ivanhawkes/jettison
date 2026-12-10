@@ -89,9 +89,11 @@ standards](coding-standards.md#errors)). A tool given arguments it does not take
 and exits with `Core::kUsageExitCode`, 2.
 
 The log tail is a 64 KiB ring of lines in the file's format, filled whether or not there is a file.
-A crash handler reads it without the log's lock: `WriteLogTail` calls only `write(2)`, and the ring
-publishes its byte count after its bytes, so a reader sees whole data and skips to the first whole
-line.
+A crash handler reads it without the log's lock: `WriteLogTail` calls only `write(2)`. Each byte of
+the ring is an atomic, and a writer publishes how far it is about to write before it writes and how far
+it wrote after, so a reader copies what was written, drops what a writer reached as it copied, and
+writes the whole lines left: lines from before it began, never one logged after. The ring is
+constant-initialised apart from the sinks, so a signal before the first line reads it empty.
 
 ### Assertions
 

@@ -6,6 +6,7 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <ctime>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -106,43 +108,54 @@ std::shared_ptr<spdlog::sinks::sink> MakeFileSink(const std::filesystem::path &f
 }
 
 // The log's tail, a ring of bytes written under the log's lock and read by a crash handler without
-// it. The count of bytes ever written is published after the bytes, so a reader that loads it sees
-// them; a writer racing the reader can only overwrite the oldest, which the reader skips to a line
-// past.
+// it, so each byte is an atomic. A writer says how far it is about to write before it writes, and how
+// far it wrote after; a reader copies what was written, then drops what a writer has reached since,
+// so it never returns a byte written after it began. Constant-initialised, apart from the log's
+// state, so a signal before anything was logged reads it empty rather than building the sinks.
 class Tail
 {
   public:
 	void Append(std::string_view text) noexcept
 	{
 		std::uint64_t written = m_written.load(std::memory_order_relaxed);
+		m_reserved.store(written + text.size(), std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_release);
 		for (const char byte : text)
-			m_bytes[written++ % kLogTailBytes] = byte;
+			m_bytes[written++ % kLogTailBytes].store(byte, std::memory_order_relaxed);
 		m_written.store(written, std::memory_order_release);
 	}
 
 
-	// The two runs of the ring, oldest first, from the first line that is whole in it.
-	template <typename Write> void Read(Write write) const noexcept
+	// The whole lines the ring held as this began and still holds, oldest first, copied into the
+	// scratch, which the view is of. Takes no lock and allocates nothing.
+	std::string_view Read(std::span<char, kLogTailBytes> scratch) const noexcept
 	{
 		const std::uint64_t written = m_written.load(std::memory_order_acquire);
-		std::uint64_t begin = written > kLogTailBytes ? written - kLogTailBytes : 0;
-		if (begin != 0)
+		const std::uint64_t begin = written > kLogTailBytes ? written - kLogTailBytes : 0;
+		for (std::uint64_t at = begin; at < written; ++at)
+			scratch[at - begin] = m_bytes[at % kLogTailBytes].load(std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_acquire);
+
+		// What a writer has reserved since is gone, and the copy begins at the next whole line.
+		const std::uint64_t reserved = m_reserved.load(std::memory_order_relaxed);
+		const std::uint64_t kept = reserved > kLogTailBytes ? reserved - kLogTailBytes : 0;
+		std::uint64_t first = std::min(std::max(begin, kept), written);
+		if (first != 0)
 		{
-			while (begin < written && m_bytes[begin % kLogTailBytes] != '\n')
-				++begin;
-			begin += begin < written ? 1 : 0;
+			while (first < written && scratch[first - begin] != '\n')
+				++first;
+			first += first < written ? 1 : 0;
 		}
-		const std::size_t start = begin % kLogTailBytes;
-		const std::size_t count = written - begin;
-		const std::size_t first = count < kLogTailBytes - start ? count : kLogTailBytes - start;
-		write(m_bytes.data() + start, first);
-		write(m_bytes.data(), count - first);
+		return {scratch.data() + (first - begin), static_cast<std::size_t>(written - first)};
 	}
 
   private:
-	std::array<char, kLogTailBytes> m_bytes{};
+	std::array<std::atomic<char>, kLogTailBytes> m_bytes{};
+	std::atomic<std::uint64_t> m_reserved{0};
 	std::atomic<std::uint64_t> m_written{0};
 };
+
+constinit Tail gTail;
 
 struct Callback
 {
@@ -161,7 +174,6 @@ struct State
 	std::vector<Callback> callbacks;
 	LogCallbackId nextCallbackId{1};
 	std::unique_ptr<spdlog::formatter> tailFormatter{MakeFormatter(std::string{kFilePattern})};
-	Tail tail;
 };
 
 
@@ -191,7 +203,7 @@ std::optional<std::string> Deliver(
 	    category.name, ToSpdlog(severity), message};
 	spdlog::memory_buf_t line;
 	state.tailFormatter->format(record, line);
-	state.tail.Append({line.data(), line.size()});
+	gTail.Append({line.data(), line.size()});
 
 	std::optional<std::string> failure;
 	std::erase_if(
@@ -308,16 +320,17 @@ void FlushLogging() noexcept
 
 std::string LogTail()
 {
-	std::string text;
-	GetState().tail.Read([&text](const char *bytes, std::size_t count) { text.append(bytes, count); });
-	return text;
+	std::string scratch(kLogTailBytes, '\0');
+	return std::string{gTail.Read(std::span<char, kLogTailBytes>{scratch.data(), kLogTailBytes})};
 }
 
 
 void WriteLogTail(int fileDescriptor) noexcept
 {
-	GetState().tail.Read([fileDescriptor](const char *bytes, std::size_t count)
-	                     { WriteAll(fileDescriptor, bytes, count); });
+	// Static, as a crash handler's stack may be too small for it: one report at a time.
+	static std::array<char, kLogTailBytes> scratch;
+	const std::string_view tail = gTail.Read(scratch);
+	WriteAll(fileDescriptor, tail.data(), tail.size());
 }
 
 

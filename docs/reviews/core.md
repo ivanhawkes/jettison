@@ -10,6 +10,8 @@ can put later lines into an earlier snapshot.
 
 ### 4. [bug] [high] The crash tail can race with logging and mix old and new lines
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/core/src/Log.cpp:115-144` (`Tail`), `:156-171` (`State` and `GetState`),
   and `:309-332` (`LogTail` and `WriteLogTail`). The crash handler reads it at
   `source/engine/platform/src/Crash.cpp:752-757`.
@@ -66,6 +68,8 @@ can put later lines into an earlier snapshot.
 
 ### 2. [structure] [medium] Two of the three configuration layers are used only by tests
 
+**No longer holds 2026-12-10:** `176a1d18` left `Config` one map; its `Defaults` and `CommandLine` layers had only test callers, and the shell takes a flag over a setting over its default at the read.
+
 - **Where:** `source/engine/core/include/jettison/core/Config.h:21-26` (`ConfigLayer`) and
   `source/engine/core/src/Config.cpp:201-216`, `:237-251` (`Find` and `SaveUserLayer`).
 - **Now:** The shell and input always load and write `User`. The shell already applies precedence at
@@ -81,6 +85,8 @@ can put later lines into an earlier snapshot.
 - **Effort:** small, across core, app, input and the configuration section of `docs/runtime.md`.
 
 ### 3. [simplify] [medium] Six callers convert binary payloads to text views to hash them
+
+**No longer holds 2026-12-10:** `8fa4ab54` gave `Fnv1a64` a `std::span<const std::byte>` overload, pinned against the text overload, and the binary callers in Jettison hash their bytes through it; Manifest's two, its own repository's, can do the same.
 
 - **Where:** `source/engine/core/include/jettison/core/Hash.h:8-22` (`Fnv1a64`).
 - **Now:** Model, save, cook, world-content and journal code each casts bytes to `const char *` to call
