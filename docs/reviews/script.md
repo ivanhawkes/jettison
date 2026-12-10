@@ -10,6 +10,9 @@ The current loader accepts an old module even when it will silently read the wro
 
 ### 1. [bug] [high] An older mod can load and silently read the wrong event fields
 
+**Fixed 2026-12-10.** Each type's identifier, not one for the whole binding set: a game's bindings
+hold every type it shows scripts, and one for all of them would refuse every mod at any new event.
+
 - **Where:** `source/engine/script/src/ScriptHost.cpp:1140`, `Load`'s import and export checks, and
   `source/engine/script/src/ScriptHost.cpp:1328`, `Dispatch`. The generated assertions are in
   `source/engine/script/src/Bindings.cpp:616` and `:845`. The promise is in `docs/scripts.md:58`.

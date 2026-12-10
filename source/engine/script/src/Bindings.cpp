@@ -1,6 +1,7 @@
 #include "Bindings.h"
 
 #include <jettison/core/Bytes.h>
+#include <jettison/core/Hash.h>
 #include <jettison/math/Integer.h>
 #include <jettison/reflect/Reflect.h>
 
@@ -865,7 +866,30 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 }
 
 )";
+
+// The bytes of the layouts' section, each line with its newline.
+std::size_t LayoutBytes(std::span<const TypeLayout *const> layouts)
+{
+	std::size_t size = 0;
+	for (const TypeLayout *pLayout : layouts)
+		size += LayoutLine(*pLayout).size() + 1;
+	return size;
+}
 } // namespace
+
+
+std::uint64_t LayoutIdentifier(const TypeLayout &layout)
+{
+	HeaderWriter writer;
+	writer.Type(layout);
+	return Core::Fnv1a64(writer.Take());
+}
+
+
+std::string LayoutLine(const TypeLayout &layout)
+{
+	return std::format("{} {:016x}", layout.name, LayoutIdentifier(layout));
+}
 
 
 std::string Header(
@@ -873,7 +897,8 @@ std::string Header(
     std::span<const entt::meta_type> commands, std::span<const entt::meta_type> reads)
 {
 	HeaderWriter writer;
-	for (const TypeLayout *pLayout : Sorted(bindings, All(types, commands, reads)))
+	const std::vector<const TypeLayout *> declared = Sorted(bindings, All(types, commands, reads));
+	for (const TypeLayout *pLayout : declared)
 		writer.Type(*pLayout);
 
 	std::string text{kPreamble};
@@ -898,6 +923,23 @@ std::string Header(
 		    " * for one that has none there. It is the handler's until it returns. */\n"
 		    "JETTISON_IMPORT(\"{0}\") const {1} *jettison_read_{1}(jettison_entity entity);\n\n",
 		    ReadImport(pLayout->type), pLayout->cName);
+	if (declared.empty())
+		return text;
+	text += std::format(
+	    "/* The layout of each type above, which the host checks a module's against as it loads: one\n"
+	    " * built against other bindings is refused for a type it uses whose layout has changed. A "
+	    "custom\n"
+	    " * section, which only assembly makes for wasm32. */\n"
+	    R"(__asm__(".section .custom_section.{},\"\",@\n")"
+	    "\n",
+	    kLayoutsSection);
+	for (const TypeLayout *pLayout : declared)
+		text += std::format(
+		    R"(        "\t.ascii \"{}\\n\"\n")"
+		    "\n",
+		    LayoutLine(*pLayout));
+	text += R"(        "\t.text\n");)"
+	        "\n";
 	return text;
 }
 
@@ -907,7 +949,8 @@ std::string RustModule(
     std::span<const entt::meta_type> commands, std::span<const entt::meta_type> reads)
 {
 	RustWriter writer;
-	for (const TypeLayout *pLayout : Sorted(bindings, All(types, commands, reads)))
+	const std::vector<const TypeLayout *> declared = Sorted(bindings, All(types, commands, reads));
+	for (const TypeLayout *pLayout : declared)
 		writer.Type(*pLayout);
 	const std::vector<const TypeLayout *> sent = Sorted(bindings, commands);
 	const std::vector<const TypeLayout *> read = Sorted(bindings, reads);
@@ -984,6 +1027,17 @@ std::string RustModule(
 		    "    unsafe {{ jettison_read_{0}(entity).as_ref() }}.map(f)\n}}\n",
 		    pLayout->cName, Lifetime(Borrows(*pLayout), "for<'a> "), Lifetime(Borrows(*pLayout), "'a "),
 		    Lifetime(Borrows(*pLayout), "<'a>"));
+	if (declared.empty())
+		return text;
+	text += std::format(
+	    "\n/// The layout of each type above, which the host checks a module's against as it loads: "
+	    "one\n"
+	    "/// built against other bindings is refused for a type it uses whose layout has changed.\n"
+	    "#[used]\n#[unsafe(link_section = \"{}\")]\nstatic JETTISON_LAYOUTS: [u8; {}] = *b\"\\\n",
+	    kLayoutsSection, LayoutBytes(declared));
+	for (const TypeLayout *pLayout : declared)
+		text += std::format("    {}\\n\\\n", LayoutLine(*pLayout));
+	text += "\";\n";
 	return text;
 }
 } // namespace Jettison::Script

@@ -29,6 +29,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <ranges>
 #include <set>
 #include <thread>
 
@@ -820,6 +821,9 @@ namespace
 constexpr std::array<std::string_view, 3> kInstantiationCalls{
     "_initialize", "__post_instantiate", "__wasm_call_ctors"};
 
+// The id of a custom section (WebAssembly core specification, 5.5.3).
+constexpr std::uint8_t kCustomSection = 0;
+
 // The id of a module's start section (WebAssembly core specification, 5.5.10).
 constexpr std::uint8_t kStartSection = 8;
 
@@ -845,13 +849,22 @@ constexpr std::array<std::uint8_t, 10> kEntrySections{1, 2, 3, 4, 5, 6, 7, 9, 10
 constexpr std::size_t kMaxModuleBytes = 4 * Core::kMebibyte;
 
 
-// The ids of a module's sections, in order. Throws ScriptError naming the script and the module for
-// one larger than kMaxModuleBytes, whose header is not the binary format's, with a section that is
-// none of the format's or runs past the end, or with a section of entries that claims more of them
-// than it has bytes, since every entry takes one at least: WAMR allocates for the count before it
-// reads the entries, and a 29-byte module found by the script fuzz target claimed 250 million types
-// (2026-11-28). All before WAMR follows anything the module declares.
-std::vector<std::uint8_t> ReadSections(
+// A module's sections as the host reads them before WAMR does: their ids, in order, and the layouts'
+// section's text (kLayoutsSection), which a module built before modules carried one has none of.
+struct ModuleSections
+{
+	std::vector<std::uint8_t> ids;
+	std::optional<std::string> layouts;
+};
+
+
+// A module's sections. Throws ScriptError naming the script and the module for one larger than
+// kMaxModuleBytes, whose header is not the binary format's, with a section that is none of the
+// format's or runs past the end, or a custom section whose name does, or with a section of entries
+// that claims more of them than it has bytes, since every entry takes one at least: WAMR allocates for
+// the count before it reads the entries, and a 29-byte module found by the script fuzz target claimed
+// 250 million types (2026-11-28). All before WAMR follows anything the module declares.
+ModuleSections ReadSections(
     std::span<const std::uint8_t> module, std::string_view script, std::string_view path)
 {
 	const auto fail = [&](std::string_view problem) -> ScriptError
@@ -880,7 +893,7 @@ std::vector<std::uint8_t> ReadSections(
 	if (module.size() < kModuleHeader.size() ||
 	    !std::ranges::equal(module.first(kModuleHeader.size()), kModuleHeader))
 		throw fail("is not a WebAssembly module of version 1");
-	std::vector<std::uint8_t> sections;
+	ModuleSections sections;
 	std::size_t at = kModuleHeader.size();
 	while (at < module.size())
 	{
@@ -899,8 +912,21 @@ std::vector<std::uint8_t> ReadSections(
 				throw fail(
 				    std::format("has a section of {} entries in {} bytes", count, end - entries));
 		}
+		else if (id == kCustomSection)
+		{
+			std::size_t name = at;
+			const std::uint64_t length = readNumber(name, end);
+			if (length > end - name)
+				throw fail(
+				    std::format("has a custom section whose name of {} bytes runs past it", length));
+			const auto *pName = reinterpret_cast<const char *>(module.data() + name);
+			if (std::string_view{pName, static_cast<std::size_t>(length)} == kLayoutsSection)
+				sections.layouts =
+				    sections.layouts.value_or("") +
+				    std::string{pName + length, reinterpret_cast<const char *>(module.data() + end)};
+		}
 		at = end;
-		sections.push_back(id);
+		sections.ids.push_back(id);
 	}
 	return sections;
 }
@@ -1038,6 +1064,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	// The imports it may make: "log", "input" for a script that answers inputs, and a send for each
 	// command it is granted.
 	std::set<std::string, std::less<>> allowed;
+	std::vector<const TypeLayout *> used;
 	for (const std::string &capability : definition.capabilities)
 	{
 		if (capability == kLogCapability)
@@ -1059,7 +1086,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 				throw fail(std::format("'{}' grants a type scripts do not see", capability));
 			if (m_pWorld == nullptr || !m_pWorld->Shows(type.info().hash()))
 				throw fail(std::format("'{}' grants a component the world does not show", capability));
-			m_pImpl->bindings.Layout(type);
+			used.push_back(&m_pImpl->bindings.Layout(type));
 			Runtime::Get().EnsureRead(type);
 			allowed.insert(capability);
 			continue;
@@ -1075,7 +1102,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			throw fail(std::format("'{}' grants a type scripts do not see", capability));
 		if (m_pWorld == nullptr || !m_pWorld->Accepts(type))
 			throw fail(std::format("'{}' grants a command nothing applies", capability));
-		m_pImpl->bindings.Layout(type);
+		used.push_back(&m_pImpl->bindings.Layout(type));
 		Runtime::Get().EnsureSend(type);
 		allowed.insert(capability);
 	}
@@ -1098,6 +1125,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 			throw fail(std::format("its handler of '{}' names no function", handler.event));
 		pScript->handlers.push_back(
 		    {type.info().hash(), handler.function, &m_pImpl->bindings.Layout(type)});
+		used.push_back(pScript->handlers.back().pLayout);
 	}
 	std::set<std::string_view> inputs;
 	for (const InputFunction &input : definition.inputs)
@@ -1120,7 +1148,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	std::ranges::transform(
 	    *bytes, pScript->bytes.begin(),
 	    [](std::byte byte) { return std::to_integer<std::uint8_t>(byte); });
-	const std::vector<std::uint8_t> sections = ReadSections(pScript->bytes, name, definition.module);
+	const ModuleSections sections = ReadSections(pScript->bytes, name, definition.module);
 	std::array<char, 256> error{};
 	pScript->module = wasm_runtime_load(
 	    pScript->bytes.data(), static_cast<std::uint32_t>(pScript->bytes.size()), error.data(),
@@ -1130,7 +1158,7 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 
 	// WAMR runs a start function and these exports as it instantiates, before a call's fuel and time
 	// limit are set, so a module with any of them is refused rather than run unbounded.
-	if (std::ranges::find(sections, kStartSection) != sections.end())
+	if (std::ranges::find(sections.ids, kStartSection) != sections.ids.end())
 		throw fail(std::format("its module '{}' has a start function", definition.module));
 	pScript->memoryPages = definition.memoryPages;
 	const std::int32_t exports = wasm_runtime_get_export_count(pScript->module);
@@ -1175,6 +1203,35 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 		if (!import.linked)
 			throw fail(std::format("it imports '{}' with another signature than the host's", imported));
 	}
+
+	// Each type it uses laid out as the bindings it was built against laid it out (kLayoutsSection).
+	if (!sections.layouts)
+		Core::Log(
+		    Core::Severity::Warning, kScript,
+		    "Script '{}': its module '{}' carries no layouts, as one built before modules did: rebuild "
+		    "it against this build's bindings (script_bindings), so a type it uses that is laid out "
+		    "anew "
+		    "is refused rather than misread",
+		    name, definition.module);
+	else
+		for (const TypeLayout *pLayout : used)
+		{
+			bool named = false;
+			bool same = false;
+			for (const auto line : std::views::split(*sections.layouts, '\n'))
+			{
+				const std::string_view text{line.begin(), line.end()};
+				named = named || text.starts_with(pLayout->name + ' ');
+				same = same || text == LayoutLine(*pLayout);
+			}
+			if (!same)
+				throw fail(
+				    std::format(
+				        "its module '{}' was built against {} '{}': rebuild it against this build's "
+				        "bindings (script_bindings)",
+				        definition.module, named ? "another layout of" : "bindings without",
+				        pLayout->name));
+		}
 
 	pScript->pHandlers = Instantiate(*pScript, pScript->module);
 	for (const Script::Handler &handler : pScript->handlers)

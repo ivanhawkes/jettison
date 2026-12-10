@@ -10,6 +10,7 @@
 #include <array>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <vector>
 
@@ -263,4 +264,26 @@ TEST_CASE(
 			    written.string());
 		}
 	}
+}
+
+
+TEST_CASE(
+    "Script bindings: a layout's identifier is the same each time, and changes with its fields' order")
+{
+	ScriptTest::RegisterTypes();
+	Script::Bindings bindings;
+	const Script::TypeLayout &layout = bindings.Layout(entt::resolve<Ping>());
+	Script::Bindings again;
+	CHECK(
+	    Script::LayoutIdentifier(again.Layout(entt::resolve<Ping>())) ==
+	    Script::LayoutIdentifier(layout));
+	CHECK(
+	    Script::LayoutLine(layout) ==
+	    std::format("Test.Ping {:016x}", Script::LayoutIdentifier(layout)));
+
+	// Two fields the other way round, as an older build might have had them.
+	Script::TypeLayout swapped = layout;
+	REQUIRE(swapped.fields.size() >= 2);
+	std::swap(swapped.fields[0], swapped.fields[1]);
+	CHECK(Script::LayoutIdentifier(swapped) != Script::LayoutIdentifier(layout));
 }

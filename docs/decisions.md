@@ -397,6 +397,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   with wasm-ld, and nixpkgs' rustc) against bindings generated for each from the same layouts. The
   script suite runs its host API modules in both languages (`source/engine/script/tests/scripts`),
   so each stays proven; the engine's shell has no scripts of its own. [Scripts](scripts.md)
+- **A module carries the layouts it was built against** (2026-12-10, the user's, from the module
+  review's script 1). The bindings put each type's layout identifier (`Script::LayoutIdentifier`, a
+  hash of what the header declares for it and the types it holds) into a custom section of the
+  module, `jettison_layouts`; the host refuses a module whose identifier for a type it handles,
+  sends or reads differs from its own, naming the type, before installing any handler. A module
+  built before the section existed loads with a warning, not refused, so mods built earlier keep
+  working until they are rebuilt. [Scripts](scripts.md#what-a-script-sees-is-generated-from-reflection)
 - **An input call starts from the module as it was instantiated** (2026-11-13). An input is answered
   inside the step, so its answer may depend only on its inputs, never on anything a script kept,
   which a save does not hold. A handler, called outside the step, keeps its instance. A trap is not

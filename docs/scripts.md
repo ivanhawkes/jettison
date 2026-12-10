@@ -57,7 +57,13 @@ fields in registration order, each at its own alignment, the struct padded to it
 From the same layouts the host writes the bindings a script is compiled against, a C header
 (`jettison_script.h`) and a Rust module (`jettison_script.rs`), each asserting every struct's size
 and every field's offset, so a script built against another build's types fails to compile rather
-than misread memory. In Rust a string, an array and a struct that holds either carry the lifetime
+than misread memory. A module compiled from them carries each type's layout identifier in a custom
+section, `jettison_layouts` (`Script::LayoutIdentifier`: a hash of what the header declares for the
+type and every type it holds, so a field's name, order, type or offset, an enumerator or a nested
+layout changes it). As it loads, the host compares the identifier of each type a script handles,
+sends or reads with its own, and refuses a module built against another layout, naming the type to
+rebuild against. A module with no such section, built before modules carried one, loads with a
+warning. In Rust a string, an array and a struct that holds either carry the lifetime
 of the memory they point into, `'a`, with their pointer and count private: made from a `&str` or a
 slice, or from a raw pointer only in `unsafe` (`jettison_string::from_raw`).
 

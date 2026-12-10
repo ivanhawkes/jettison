@@ -91,7 +91,9 @@ the game's types ([scripts](scripts.md)).
 
 1. Run the build you are targeting and write its bindings, `jettison_script.h` and
    `jettison_script.rs`, with the console's `script_bindings <directory>`
-   ([what a script sees](scripts.md#what-a-script-sees-is-generated-from-reflection)).
+   ([what a script sees](scripts.md#what-a-script-sees-is-generated-from-reflection)). The module
+   carries the layouts it was built against, and a build whose layout of a type it uses differs
+   refuses it: write the bindings again and rebuild after each update of the game.
 2. Build the module with `jettison_add_script` (`source/CMakeLists.txt`) into the mod's
    `scripts/`:
 

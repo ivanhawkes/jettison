@@ -222,3 +222,11 @@ JETTISON_IMPORT("send:Test.Pong") void jettison_send_Test_Pong(const Test_Pong *
  * for one that has none there. It is the handler's until it returns. */
 JETTISON_IMPORT("read:Test.Hold") const Test_Hold *jettison_read_Test_Hold(jettison_entity entity);
 
+/* The layout of each type above, which the host checks a module's against as it loads: one
+ * built against other bindings is refused for a type it uses whose layout has changed. A custom
+ * section, which only assembly makes for wasm32. */
+__asm__(".section .custom_section.jettison_layouts,\"\",@\n"
+        "\t.ascii \"Test.Hold f76533c0b959c634\\n\"\n"
+        "\t.ascii \"Test.Ping d872d931b586c16b\\n\"\n"
+        "\t.ascii \"Test.Pong 8cbf7cf4ae90bf3b\\n\"\n"
+        "\t.text\n");

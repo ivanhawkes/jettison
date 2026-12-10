@@ -327,3 +327,13 @@ pub fn send_Test_Pong(command: &Test_Pong) {
 pub fn read_Test_Hold<R>(entity: jettison_entity, f: impl for<'a> FnOnce(&'a Test_Hold<'a>) -> R) -> Option<R> {
     unsafe { jettison_read_Test_Hold(entity).as_ref() }.map(f)
 }
+
+/// The layout of each type above, which the host checks a module's against as it loads: one
+/// built against other bindings is refused for a type it uses whose layout has changed.
+#[used]
+#[unsafe(link_section = "jettison_layouts")]
+static JETTISON_LAYOUTS: [u8; 81] = *b"\
+    Test.Hold f76533c0b959c634\n\
+    Test.Ping d872d931b586c16b\n\
+    Test.Pong 8cbf7cf4ae90bf3b\n\
+";

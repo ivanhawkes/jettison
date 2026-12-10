@@ -367,6 +367,55 @@ TEST_CASE("Script: a module is refused for what it imports and is not granted")
 }
 
 
+TEST_CASE(
+    "Script: a module built against another layout of a type it uses is refused, and one built before "
+    "modules carried their layouts loads with a warning")
+{
+	const std::filesystem::path scratch =
+	    std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / "layout-scripts";
+	for (const char *module : kEventModules)
+	{
+		CAPTURE(module);
+		std::filesystem::remove_all(scratch);
+		std::filesystem::create_directories(scratch);
+		const std::string bytes =
+		    Core::ReadTextFile(std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / module);
+		const auto put = [&](const char *name, const std::string &text)
+		{ std::ofstream{scratch / name, std::ios::binary} << text; };
+
+		// Built against another layout of the event it handles: a digit of Test.Ping's identifier
+		// changed, as a field reordered would change it, with the Wasm signatures the same.
+		std::string other = bytes;
+		const std::size_t entry = other.find("Test.Ping ", other.find("jettison_layouts"));
+		REQUIRE(entry != std::string::npos);
+		char &digit = other[entry + std::string_view{"Test.Ping "}.size()];
+		digit = digit == '0' ? '1' : '0';
+		put("other.wasm", other);
+
+		// Built before modules carried their layouts: the table's section under another name.
+		std::string before = bytes;
+		const std::size_t table = before.find("jettison_layouts");
+		REQUIRE(table != std::string::npos);
+		before[table + std::string_view{"jettison_layouts"}.size() - 1] = 'z';
+		put("before.wasm", before);
+
+		World world;
+		Vfs::FileSystem files = Modules();
+		files.AddMount({"scratch", scratch, false});
+		Script::ScriptHost host{files};
+		host.SendCommandsTo(world.world, kScripts);
+		CHECK_THROWS_WITH_AS(
+		    host.Load("events", Events("other.wasm")),
+		    doctest::Contains("was built against another layout of 'Test.Ping'"), Script::ScriptError);
+		CHECK(host.LoadedModules() == 0);
+		const Said said;
+		host.Load("events", Events("before.wasm"));
+		CHECK(host.LoadedModules() == 1);
+		CHECK(said.Contains("carries no layouts"));
+	}
+}
+
+
 TEST_CASE("Script: a definition is refused for what does not fit it")
 {
 	World world;

@@ -145,17 +145,31 @@ class Bindings
 	std::vector<entt::id_type> m_making;
 };
 
+// The custom section a module built against the bindings carries the layout identifier of each type
+// they declare in, a line of the type's registered name, a space and the identifier in sixteen hex
+// digits, so the host can refuse a module built against another layout of a type it uses.
+inline constexpr std::string_view kLayoutsSection = "jettison_layouts";
+
+// A type's layout identifier: a hash of what the header declares for it and every type it holds, so
+// a change to a field's name, order, type or offset, to an enumerator, or to a nested layout changes
+// it.
+std::uint64_t LayoutIdentifier(const TypeLayout &layout);
+
+// A type's line in the layouts' section, before its newline: "Test.Ping 0123456789abcdef".
+std::string LayoutLine(const TypeLayout &layout);
+
 // The C header a script author compiles against: the host's imports, every type given (and every
 // type their fields hold), in name order, each with its size and offsets asserted, an import to send
 // each command given, and one to read each component given from the newest snapshot. Commands and
 // components are among the types; each is declared once. Generated, so the same tables give the
-// same text.
+// same text. It ends with the layouts' section (kLayoutsSection).
 std::string Header(
     Bindings &bindings, std::span<const entt::meta_type> types,
     std::span<const entt::meta_type> commands, std::span<const entt::meta_type> reads = {});
 
 // The same, as a Rust module (jettison_script.rs) for a script written in Rust: the same names, the
-// same layouts asserted, the imports in an extern block, and a safe function over each.
+// same layouts asserted, the imports in an extern block, a safe function over each, and the same
+// layouts' section.
 std::string RustModule(
     Bindings &bindings, std::span<const entt::meta_type> types,
     std::span<const entt::meta_type> commands, std::span<const entt::meta_type> reads = {});
