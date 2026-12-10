@@ -129,7 +129,7 @@ one of a simulation event, a clip's event and a sequence's event:
 | `clip` | Instead of `event`: a clip's event by name (`clamp.closed`). |
 | `sequence` | Instead of `event`: a [sequence](animation.md#sequences)'s event by name (`dock.closing`). |
 | `sound` | The sound file's virtual path. |
-| `bus` | `Master`, `Music`, `Effects` (the default), `Ui` or `Voice`. |
+| `bus` | `master`, `music`, `effects` (the default), `ui` or `voice`: the names the settings and the console use. |
 | `at` | For a simulation event: the event's field holding the entity the sound is placed at. Empty: flat. |
 | `volume` | The sound's own gain (default 1). |
 | `minDistance`, `maxDistance` | The falloff, when the sound is placed (defaults 100 and 20 000). |

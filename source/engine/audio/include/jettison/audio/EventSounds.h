@@ -29,7 +29,7 @@ namespace Jettison::Audio
 //   version: 1
 //   event: Dock.Landed            # the event's type, as Reflect names it
 //   sound: audio/effects/docked.wav
-//   bus: Effects
+//   bus: effects
 //   at: berth                      # the event's entity field the sound is placed at; none: flat
 //   minDistance: 200
 //

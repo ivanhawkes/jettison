@@ -2,8 +2,10 @@
 
 #include "MiniaudioAllocator.h"
 
+#include <jettison/audio/EventSounds.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <miniaudio.h>
@@ -848,15 +850,8 @@ class AudioState
 
 std::string_view BusName(Bus bus)
 {
-	switch (bus)
-	{
-		case Bus::Master: return "master";
-		case Bus::Music: return "music";
-		case Bus::Effects: return "effects";
-		case Bus::Ui: return "ui";
-		case Bus::Voice: return "voice";
-	}
-	return "master";
+	RegisterTypes();
+	return Reflect::EnumName(bus);
 }
 
 

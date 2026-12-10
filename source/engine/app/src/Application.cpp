@@ -67,6 +67,7 @@
 
 #include "RunLog.h"
 #include "Saves.h"
+#include <jettison/app/Fonts.h>
 #include <jettison/app/Game.h>
 #include <jettison/app/Mounts.h>
 
@@ -188,22 +189,6 @@ class ShellComposition final : public Host::Game
 
 // How far a pick reaches: past any platform a vehicle is flown by.
 constexpr double kPickDistance = 50000.0;
-
-// The game UI's faces: Roboto for text and its italic for emphasis, Hack for figures, and Droid Sans
-// for a glyph none has. RmlUi gives a style no face of a family that lacks its style, so an em
-// with no italic would draw as nothing.
-constexpr std::array<std::pair<std::string_view, bool>, 4> kUiFonts{{
-    {"fonts/Roboto-Medium.ttf", false},
-    {"fonts/Roboto-Italic.ttf", false},
-    {"fonts/Hack-Regular.ttf", false},
-    {"fonts/DroidSans.ttf", true},
-}};
-
-// The faces a game or a mod supplies under fonts/, for the scripts the engine's fonts lack, are
-// fallback faces after the engine's; the engine's assets are the bottom mount (Mounts.h), so its own
-// fonts there are not read again.
-constexpr std::string_view kGameFontDirectory = "fonts";
-constexpr std::size_t kFirstGameMount = 1;
 
 // The names the console's view command takes, divided by the separator the usage shows.
 constexpr char kViewNameSeparator = '|';
@@ -1401,9 +1386,7 @@ void Application::InitUi()
 	m_pUi = std::make_unique<Ui::UiSystem>(
 	    m_assets, static_cast<int>(m_pRenderer->FrameWidth()),
 	    static_cast<int>(m_pRenderer->FrameHeight()), m_pResources.get());
-	for (const auto &[font, fallback] : kUiFonts)
-		m_pUi->LoadFont(font, fallback);
-	m_pUi->LoadFallbackFonts(kGameFontDirectory, kFirstGameMount);
+	LoadShellFonts(*m_pUi);
 
 	// The player's language: the setting; at the first start with none, the environment's locale's,
 	// kept as the setting from then on. A test's run (the smoke test, a fixed frame step) reads the

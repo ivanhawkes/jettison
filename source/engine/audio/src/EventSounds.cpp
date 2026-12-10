@@ -14,12 +14,13 @@ void RegisterTypes()
 	static const bool registered = []
 	{
 		using namespace Reflect;
+		// The buses' one table of names: what a sound file, the settings and the console all say.
 		RegisterEnum<Bus>("Audio.Bus")
-		    .Value<Bus::Master>("Master")
-		    .Value<Bus::Music>("Music")
-		    .Value<Bus::Effects>("Effects")
-		    .Value<Bus::Ui>("Ui")
-		    .Value<Bus::Voice>("Voice");
+		    .Value<Bus::Master>("master")
+		    .Value<Bus::Music>("music")
+		    .Value<Bus::Effects>("effects")
+		    .Value<Bus::Ui>("ui")
+		    .Value<Bus::Voice>("voice");
 		RegisterType<EventSound>("Audio.EventSound", Attribute::Moddable)
 		    .Field<&EventSound::event>("event", Attribute::Saved)
 		    .Field<&EventSound::clip>("clip", Attribute::Saved)

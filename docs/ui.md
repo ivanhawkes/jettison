@@ -154,7 +154,8 @@ counts as a problem.
 **A game's fonts.** The engine's faces cover Latin, Greek and Cyrillic, and no Chinese, Japanese or
 Korean. A game whose tables need another script ships the face itself: every `.ttf` and `.otf`
 under `fonts/` in its content or a mod is loaded as a fallback face after Droid Sans, in path order
-(`UiSystem::LoadFallbackFonts`, from the mount above the engine's), so RmlUi draws a character
+(`UiSystem::LoadFallbackFonts`, from the mount above the engine's; `App::LoadShellFonts` loads the
+engine's faces and then these, as the shell does and a game's own UI tests can), so RmlUi draws a character
 the document's own family lacks from the first of them that has it. A document names no game
 face: it keeps its family, and the fallback fills in. For Manifest's Japanese table that is a Noto
 Sans JP subset of Manifest's, whose licence travels with the game, not the engine. A character no face loaded has would draw as

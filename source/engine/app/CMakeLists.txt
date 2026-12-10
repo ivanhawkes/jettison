@@ -26,6 +26,7 @@ jettison_add_module(app
 		vfs
 	HEADERS
 		include/jettison/app/AppArguments.h
+		include/jettison/app/Fonts.h
 		include/jettison/app/Game.h
 		include/jettison/app/Mounts.h
 		include/jettison/app/RenderApplication.h
@@ -34,6 +35,7 @@ jettison_add_module(app
 		src/AppArguments.cpp
 		src/Application.cpp
 		src/Application.h
+		src/Fonts.cpp
 		src/Game.cpp
 		src/GlfwInput.cpp
 		src/GlfwInput.h
@@ -49,6 +51,7 @@ jettison_add_module(app
 		src/StepThread.h
 	TESTS
 		tests/AppArgumentsTests.cpp
+		tests/FontsTests.cpp
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp
 		tests/MountsTests.cpp

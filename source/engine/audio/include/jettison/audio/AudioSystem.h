@@ -34,7 +34,8 @@ enum class Bus : std::uint8_t
 };
 inline constexpr std::array kBuses{Bus::Master, Bus::Music, Bus::Effects, Bus::Ui, Bus::Voice};
 
-// "master", "music", "effects", "ui", "voice": the names settings and the console use.
+// "master", "music", "effects", "ui", "voice": the names a sound file, the settings and the console
+// use, the one table Audio.Bus is registered with Reflect by.
 std::string_view BusName(Bus bus);
 
 std::optional<Bus> BusFromName(std::string_view name);

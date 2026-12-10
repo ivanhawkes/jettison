@@ -174,6 +174,14 @@ TEST_CASE("Sequence: what a sequence cannot be is refused, naming the file")
 	CHECK_THROWS_AS(
 	    ReadSequence(OneShot(rail + "\n    easing: sideways"), "cinematics/test.sequence.yaml"),
 	    Serialise::FormatError);
+
+	// What the archive refuses names the file too, as a check of its own does.
+	CHECK(
+	    Refusal(OneShot(rail + "\n    easing: sideways"))
+	        .find("Sequence 'cinematics/test.sequence.yaml'") != std::string::npos);
+	CHECK(
+	    Refusal("version: 7\nshots: []\n").find("Sequence 'cinematics/test.sequence.yaml'") !=
+	    std::string::npos);
 }
 
 

@@ -380,8 +380,8 @@ float FadeAt(const Sequence &sequence, double time)
 Sequence ReadSequence(std::string_view text, std::string_view name)
 {
 	RegisterTypes();
-	const auto record =
-	    Serialise::YamlArchive::Read<SequenceRecord>(text, Serialise::FormatVersion{kSequenceVersion});
+	const auto record = Serialise::YamlArchive::ReadNamed<SequenceRecord>(
+	    text, Serialise::FormatVersion{kSequenceVersion}, std::format("Sequence '{}'", name));
 	Sequence sequence;
 	if (record.shots.empty())
 		Refuse(name, "it has no shots");

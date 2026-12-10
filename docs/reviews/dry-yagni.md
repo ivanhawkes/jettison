@@ -110,6 +110,10 @@ WriteFileDurably.
   "Music" in defs/sounds (EventSounds.cpp:19). Proposed: one table; formats rewritten in place.
 - A sequence's archive errors do not name the file, because Sequence.cpp has no catch around
   YamlArchive::Read; BlendSpace, ClipFile and ControlFile have one (j5).
+- **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** App::LoadShellFonts loads the shell's faces
+  and a game's fallbacks (ScreensTests follows Manifest's pin); Audio.Bus is registered with the lower-case
+  names, the one table BusName reads, and the sound files say "bus: effects"; ReadSequence reads through
+  YamlArchive::ReadNamed. The device-feature message is render's, lane D's.
 - DeviceContext::Unsuitable's message names all eight features whichever one is missing
   (J/source/engine/render/src/vulkan/DeviceContext.cpp:539-545; j6; not re-checked).
 
@@ -1063,6 +1067,10 @@ Proposed to remove (no compelling reason):
   - DevTools Rgba and ToImVec4: devtools links imgui PUBLIC anyway (j8).
   - The EnumName wrappers (m4; H13).
   - ClientModel `Whole` is llround, and Http's two-argument `Matches` (m4).
+  **Fixed in Jettison 2026-12-10 (lane C's part): dock Steer, Wire::Open, FrameWorld::Bodies, script Sequence and
+  FieldIn, DevTools Rgba and ToImVec4.** FieldIn's const form needed a cast, which is now Reflect::AddressOf's
+  const overload, used by the binary archive too. Script ObjectOf stays: EnTT's meta_any gives its object
+  only as const (base().data()), so the mutable form is a const_cast, kept in one place with its reason.
 - **W7. The Unreal `prop()` swallows every exception from Unreal [low]** (j9). A renamed property silently
   reads as its default. Call get_editor_property natively, and catch only the missing-property error where a
   property is optional on purpose.

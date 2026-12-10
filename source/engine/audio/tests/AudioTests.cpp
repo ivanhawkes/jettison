@@ -1101,10 +1101,10 @@ TEST_CASE("Audio: an event plays the sounds its definitions map it to, placed at
 	Scratch scratch;
 	scratch.Put(
 	    "defs/sounds/docked.yaml", "version: 1\nevent: AudioTests.Docked\nsound: effects/docked.wav\n"
-	                               "bus: Effects\nat: station\nminDistance: 10\n");
+	                               "bus: effects\nat: station\nminDistance: 10\n");
 	scratch.Put(
 	    "defs/sounds/docked-chime.yaml", "version: 1\nevent: AudioTests.Docked\nsound: "
-	                                     "ui/trade-filled.wav\nbus: Ui\nvolume: 0.5\n");
+	                                     "ui/trade-filled.wav\nbus: ui\nvolume: 0.5\n");
 	Sim::DefinitionRegistry definitions(scratch.Files());
 	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
 	const Audio::EventSounds sounds(definitions);
@@ -1163,16 +1163,16 @@ TEST_CASE("Audio: an event sound naming what does not exist is refused, naming t
 		}
 		return std::string();
 	};
-	const std::string event = refusal("version: 1\nevent: AudioTests.Dockd\nsound: a.wav\nbus: Ui\n");
+	const std::string event = refusal("version: 1\nevent: AudioTests.Dockd\nsound: a.wav\nbus: ui\n");
 	CHECK(event.find("defs/sounds/bad") != std::string::npos);
 	CHECK(event.find("AudioTests.Dockd") != std::string::npos);
 
 	// Not a field, and a field that holds no entity.
 	CHECK(
-	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: Ui\nat: port\n")
+	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: ui\nat: port\n")
 	        .find("no entity field port") != std::string::npos);
 	CHECK(
-	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: Ui\nat: count\n")
+	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: ui\nat: count\n")
 	        .find("no entity field count") != std::string::npos);
 
 	// A clip's event and a simulation event both, a clip's and a sequence's both, neither, and a clip's
@@ -1199,7 +1199,7 @@ TEST_CASE("Audio: a sequence's event plays its sounds flat, and a clip's of the 
 	Scratch scratch;
 	scratch.Put(
 	    "defs/sounds/closing.yaml",
-	    "version: 1\nsequence: dock.closing\nsound: effects/docked.wav\nbus: Effects\n");
+	    "version: 1\nsequence: dock.closing\nsound: effects/docked.wav\nbus: effects\n");
 	Sim::DefinitionRegistry definitions(scratch.Files());
 	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
 	const Audio::EventSounds sounds(definitions);
@@ -1225,7 +1225,7 @@ TEST_CASE("Audio: a clip's event plays its sounds from where its player is, or f
 	Scratch scratch;
 	scratch.Put(
 	    "defs/sounds/clamp.yaml",
-	    "version: 1\nclip: clamp.closed\nsound: effects/docked.wav\nbus: Effects\nminDistance: 10\n");
+	    "version: 1\nclip: clamp.closed\nsound: effects/docked.wav\nbus: effects\nminDistance: 10\n");
 	Sim::DefinitionRegistry definitions(scratch.Files());
 	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
 	const Audio::EventSounds sounds(definitions);
