@@ -49,6 +49,9 @@ persists.
 
 ### 3. [structure] [medium] The verifier admits Manifest's fourth session before it can refuse it
 
+**Fixed 2026-12-10:** a `Verifier` returns `std::optional<Reason>`, nullopt admitting, and `Reason`
+gained `LockedOut`; Manifest refuses its actor cap as `ServerFull` and keeps state only for an approval.
+
 - **Where:** `source/engine/net/include/jettison/net/Server.h:75-78` (`Verifier`),
   `source/engine/net/src/Server.cpp:146-164` (`Greet`), and
   `../manifest/source/game/remote/src/Server.cpp:145-159` (`Verify`) and `:187-203` (`Poll`).

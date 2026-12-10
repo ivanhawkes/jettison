@@ -49,8 +49,9 @@ std::string Text(std::span<const std::byte> bytes)
 }
 
 
-// A server on an ephemeral loopback port that admits the credential "good", recording each admitted
-// session's credential as the game's actor would be.
+// A server on an ephemeral loopback port that admits the credentials "good" and "other", recording each
+// admitted session's credential as the game's actor would be, and refuses "locked" and "full" with
+// those reasons, any other as BadCredential.
 struct Fixture
 {
 	explicit Fixture(ServerConfig config = {})
@@ -62,12 +63,17 @@ struct Fixture
 		config.secretKey = key.secretKey;
 		pServer = std::make_unique<Server>(
 		    config,
-		    [this](SessionId session, std::span<const std::byte> credential)
+		    [this](SessionId session, std::span<const std::byte> credential) -> std::optional<Reason>
 		    {
-			    if (Text(credential) != "good" && Text(credential) != "other")
-				    return false;
-			    actors[session] = Text(credential);
-			    return true;
+			    const std::string text = Text(credential);
+			    if (text == "locked")
+				    return Reason::LockedOut;
+			    if (text == "full")
+				    return Reason::ServerFull;
+			    if (text != "good" && text != "other")
+				    return Reason::BadCredential;
+			    actors[session] = text;
+			    return std::nullopt;
 		    });
 	}
 
@@ -158,7 +164,7 @@ TEST_CASE("a server key's public half is derived from its secret, and a malforme
 	ServerConfig server;
 	server.secretKey = "not a key";
 	CHECK_THROWS_AS(
-	    Server(server, [](SessionId, std::span<const std::byte>) { return true; }),
+	    Server(server, [](SessionId, std::span<const std::byte>) { return std::optional<Reason>{}; }),
 	    std::invalid_argument);
 	ClientConfig client;
 	client.port = 1;
@@ -787,7 +793,7 @@ TEST_CASE("a second disconnect leaves the first's close to finish, with what was
 }
 
 
-TEST_CASE("a hello is refused for its protocol, its version, its credential or a full server")
+TEST_CASE("a hello is refused for its protocol, its version, the verifier's reason or a full server")
 {
 	ServerConfig config;
 	config.maxSessions = 1;
@@ -803,6 +809,8 @@ TEST_CASE("a hello is refused for its protocol, its version, its credential or a
 
 	Client impostor{fixture.Config("bad")};
 	CHECK(fixture.ClosedWith(impostor) == Reason::BadCredential);
+	Client locked{fixture.Config("locked")};
+	CHECK(fixture.ClosedWith(locked) == Reason::LockedOut);
 	CHECK(fixture.actors.empty());
 	CHECK(fixture.serverEvents.empty());
 
@@ -823,13 +831,16 @@ TEST_CASE("an address refused too often is refused at once until its refusals ag
 	config.failedAttemptWindow = 500ms;
 	Fixture fixture{config};
 
-	// Neither an admission nor a full server counts against the address.
+	// Neither an admission nor a full server, the engine's or the verifier's, counts against the
+	// address.
 	Client player{fixture.Config()};
 	fixture.Until([&] { return player.Admitted(); }, {&player});
 	Client late{fixture.Config("other")};
 	CHECK(fixture.ClosedWith(late) == Reason::ServerFull);
 	player.Disconnect();
 	fixture.Until([&] { return fixture.pServer->Sessions().empty(); }, {&player});
+	Client capped{fixture.Config("full")};
+	CHECK(fixture.ClosedWith(capped) == Reason::ServerFull);
 
 	Client first{fixture.Config("bad")};
 	CHECK(fixture.ClosedWith(first) == Reason::BadCredential);
@@ -1178,6 +1189,7 @@ TEST_CASE("a disconnection's number is the server's reason, or Closed for one it
 	CHECK(
 	    Wire::ReceivedReason(static_cast<std::uint32_t>(Reason::TooManyAttempts)) ==
 	    Reason::TooManyAttempts);
+	CHECK(Wire::ReceivedReason(static_cast<std::uint32_t>(Reason::LockedOut)) == Reason::LockedOut);
 	CHECK(Wire::ReceivedReason(static_cast<std::uint32_t>(Reason::Unresolved)) == Reason::Closed);
 	CHECK(Wire::ReceivedReason(9999) == Reason::Closed);
 }

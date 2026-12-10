@@ -238,16 +238,17 @@ int Serve()
 	config.maxInbound = 2;
 	config.secretKey = key.secretKey;
 	Net::Server server{
-	    config, [&](Net::SessionId session, std::span<const std::byte> credential)
+	    config,
+	    [&](Net::SessionId session, std::span<const std::byte> credential) -> std::optional<Net::Reason>
 	    {
 		    const std::string token{Jettison::Core::AsText(credential)};
 		    for (const auto &[digest, piece] : digests)
 			    if (Net::TokenMatches(token, digest))
 			    {
 				    actors[session] = piece;
-				    return true;
+				    return std::nullopt;
 			    }
-		    return false;
+		    return Net::Reason::BadCredential;
 	    }};
 
 	Net::ClientConfig player;

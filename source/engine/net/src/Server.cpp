@@ -151,8 +151,8 @@ struct Server::Impl
 			return Close(session, Reason::VersionMismatch, nullptr);
 		if (admittedCount >= config.maxSessions)
 			return Close(session, Reason::ServerFull, nullptr);
-		if (!verifier(session.id, hello.credential))
-			return Close(session, Reason::BadCredential, nullptr);
+		if (const std::optional<Reason> refusal = verifier(session.id, hello.credential))
+			return Close(session, *refusal, nullptr);
 
 		ENetPacket *pWelcome = Wire::MakePacket(
 		    *session.keys, Channel::Reliable, static_cast<MessageKind>(Wire::EngineKind::Welcome), {},

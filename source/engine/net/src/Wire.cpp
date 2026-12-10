@@ -29,6 +29,7 @@ std::string_view ReasonName(Reason reason)
 		case Reason::KeyMismatch: return "key mismatch";
 		case Reason::Unresolved: return "host name did not resolve";
 		case Reason::TooManyAttempts: return "too many failed attempts";
+		case Reason::LockedOut: return "locked out";
 	}
 	return "unknown reason";
 }
@@ -243,7 +244,8 @@ Reason ReceivedReason(std::uint32_t number)
 		case Reason::Revoked:
 		case Reason::Shutdown:
 		case Reason::KeyMismatch:
-		case Reason::TooManyAttempts: return reason;
+		case Reason::TooManyAttempts:
+		case Reason::LockedOut: return reason;
 		case Reason::Unresolved: return Reason::Closed;
 	}
 	return Reason::Closed;

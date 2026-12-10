@@ -20,7 +20,7 @@ makes with the server's key, which the client pins, so a game may host on an ope
 | Server key | The server's key pair (`Net::ServerKey`): the secret stays with the server, and every client pins the public half. |
 | Protocol | The game's name for its protocol and a version number (`Net::Protocol`). A server lists the versions it accepts. A message's shape changing is a new version. |
 | Credential | Bytes the client sends in its hello, opaque to the engine. Usually a bearer token. |
-| Verifier | The game's function that judges a credential and admits or refuses the session. It records whom the session stands for, the game's *actor*. |
+| Verifier | The game's function that judges a credential and admits the session or refuses it with a reason. It records whom the session stands for, the game's *actor*. |
 | Channel | `Reliable` (reliable and ordered) or `Unreliable` (unreliable and sequenced: a packet older than one already delivered is dropped). |
 | Message | A `MessageKind` (the game's number for it, two bytes) and a body the game encodes, usually in the [binary archive](persistence.md#archives). |
 | Snapshot view | The game's function that encodes what one session may see, which `SendSnapshots` sends. A network snapshot is this encoded view, not a presentation [snapshot](glossary.md#snapshot). |
@@ -35,7 +35,7 @@ makes with the server's key, which the client pins, so a game may host on an ope
 | `UnknownProtocol` | The hello names another protocol. |
 | `VersionMismatch` | The hello's version is not one the server lists. |
 | `ServerFull` | `maxSessions` are already admitted. |
-| `BadCredential` | The verifier refused the credential. |
+| `BadCredential` | The verifier refused the credential as no one's. |
 | `HandshakeTimeout` | No hello within `handshakeTimeout` (2 s) of connecting. |
 | `BadMessage` | Anything but an offer and then a hello before admission, a hello that does not decode, a packet that does not open after admission, or a message of an engine kind. |
 | `InboundOverflow` | A message arrived while `maxInbound` were already waiting for the game. |
@@ -44,6 +44,7 @@ makes with the server's key, which the client pins, so a game may host on an ope
 | `KeyMismatch` | The client's hello was not sealed to the server's key: it pinned another server's. The client also closes so when the server's proof, or its welcome, does not open: a server that does not hold the key it pinned. |
 | `Unresolved` | The client's alone, never sent: the server's host name did not resolve. The name is looked up on a thread of its own, so a silent name server never holds the game's frame. |
 | `TooManyAttempts` | The client's address was refused `maxFailedAttempts` times within `failedAttemptWindow`. |
+| `LockedOut` | The verifier refused a good credential whose account the game bars for now. |
 
 ## How it works
 
@@ -93,7 +94,7 @@ stateDiagram-v2
     Offered --> Refused: a hello that does not open (KeyMismatch)
     Pending --> Refused: no hello in time (HandshakeTimeout)
     Offered --> Checking: hello
-    Checking --> Refused: UnknownProtocol, VersionMismatch, ServerFull, BadCredential
+    Checking --> Refused: UnknownProtocol, VersionMismatch, ServerFull, the verifier's reason
     Checking --> Admitted: verifier says yes, welcome sent
     Admitted --> Closed: client closes or times out (Closed)
     Admitted --> Closed: engine kind or bad packet (BadMessage)
@@ -125,7 +126,9 @@ on another connection does not open. The server checks, in this order:
 2. the protocol's name;
 3. the version, against `ServerConfig::versions`;
 4. that fewer than `maxSessions` are admitted;
-5. the game's verifier, called once per session inside `Poll`.
+5. the game's verifier, called once per session inside `Poll`, which admits or gives the reason it
+   refuses: `BadCredential` or `LockedOut` usually, or `ServerFull` for a cap of the game's own, which
+   does not count against the address as the others do.
 
 Each refusal closes the connection with its reason, which ENet's disconnect carries, so the client
 reads it in its `Closed` event. A refusal raises no `ServerEvent`: the

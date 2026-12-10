@@ -72,10 +72,11 @@ struct ServerEvent
 	Reason reason{Reason::Closed};
 };
 
-// The game's answer to a hello whose protocol and version the server accepts: true admits the
-// session. It is called inside Poll, once per session, and refusing is BadCredential. Called only
-// while a place is free, so admitting cannot exceed maxSessions.
-using Verifier = std::function<bool(SessionId, std::span<const std::byte> credential)>;
+// The game's answer to a hello whose protocol and version the server accepts: nullopt admits the
+// session, a reason refuses it with that reason, which counts as a failed attempt (maxFailedAttempts)
+// unless ServerFull or Closed. It is called inside Poll, once per session, and only while a place is
+// free, so admitting cannot exceed maxSessions.
+using Verifier = std::function<std::optional<Reason>(SessionId, std::span<const std::byte> credential)>;
 
 // A session's view of the world, encoded: what SendSnapshots sends it. Filtering happens here, on the
 // server. nullopt sends nothing, and the session is asked again at the next SendSnapshots.

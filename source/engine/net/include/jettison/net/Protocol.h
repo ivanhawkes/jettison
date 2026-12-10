@@ -24,8 +24,9 @@ enum class Channel : std::uint8_t
 inline constexpr std::size_t kChannelCount = 2;
 
 // Why a connection ended, as both ends report it. From UnknownProtocol to HandshakeTimeout, and
-// KeyMismatch, they are the handshake's refusals. The reason travels unsealed, so one on the path
-// could close a connection with any reason, though never read or forge a message.
+// KeyMismatch, they are the handshake's refusals; a verifier may refuse with any. The reason travels
+// unsealed, so one on the path could close a connection with any reason, though never read or forge a
+// message.
 enum class Reason : std::uint32_t
 {
 	// The other end closed it, or nothing was heard from it within the timeout.
@@ -48,7 +49,9 @@ enum class Reason : std::uint32_t
 	// The client's alone, never sent: the server's host name did not resolve.
 	Unresolved,
 	// The client's address was refused ServerConfig::maxFailedAttempts times within the window.
-	TooManyAttempts
+	TooManyAttempts,
+	// The game's: the credential's account is barred for now, the credential itself good.
+	LockedOut
 };
 
 std::string_view ReasonName(Reason reason);
