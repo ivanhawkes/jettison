@@ -74,6 +74,8 @@ the other lanes were building.
 
 ### 2. [simplify] [medium] The pool carries three defences against cases only its own suite can make
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/jobs/src/WorkerPool.cpp:111-116`, `:228`, `:206`, `:245`, `:253-255`, `:283`,
   `:28-30`, `:362-366`; `src/WorkerPoolSeams.h:18-27` and `:34-35`; `tests/JobsTests.cpp:354-409`,
   `:443-546`, `:560-566`.

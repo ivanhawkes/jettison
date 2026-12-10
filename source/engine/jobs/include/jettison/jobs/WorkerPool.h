@@ -40,10 +40,11 @@ class WorkerPool
 
 	WorkerPool &operator=(const WorkerPool &) = delete;
 
-	// Runs body over [0, count) in chunks of grain items, the last shorter, and waits for all of
-	// them, waking as many workers as there are chunks beside the caller's. The caller runs the first
-	// chunk itself, claimed before any worker wakes. The first exception a chunk throws is rethrown
-	// here, after the chunks under way have finished; the chunks not yet started are skipped.
+	// Runs body over [0, count) in chunks of grain items, the last shorter, at most 2^32 - 1 chunks
+	// (a debug build asserts it), and waits for all of them, waking as many workers as there are chunks
+	// beside the caller's. The caller runs the first chunk itself, claimed before any worker wakes. The
+	// first exception a chunk throws is rethrown here, after the chunks under way have finished; the
+	// chunks not yet started are skipped.
 	void ParallelFor(std::size_t count, std::size_t grain, const Body &body);
 
 	std::size_t Threads() const;

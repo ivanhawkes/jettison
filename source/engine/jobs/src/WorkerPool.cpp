@@ -13,10 +13,8 @@
 #include <cstdint>
 #include <exception>
 #include <format>
-#include <limits>
 #include <mutex>
 #include <optional>
-#include <stop_token>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -28,8 +26,8 @@ namespace
 constexpr unsigned kRangeBits = 32;
 constexpr std::uint64_t kRangeMask = (std::uint64_t{1} << kRangeBits) - 1;
 
-// The most chunks a pass of a loop shares out: a seat's range holds its ends in 32 bits each. A loop
-// of more runs in passes, so its grain is kept.
+// The most chunks a loop shares out: a seat's range holds its ends in 32 bits each. The engine's loops
+// are over entities and draws, in chunks of hundreds.
 constexpr std::size_t kMaxChunks = kRangeMask;
 constexpr unsigned kThreadsACore = 2;
 
@@ -74,15 +72,14 @@ constexpr std::uint64_t PackRange(std::uint64_t front, std::uint64_t back)
 
 struct WorkerPool::State
 {
-	// A pass of a loop: its body and items, its chunks [first, first + chunks) of the loop's, and
-	// the seats among which they are shared. The caller writes it only while the gate is shut and no
-	// worker is inside, so a worker inside reads it in place.
+	// A pass of a loop: its body and items, its chunks, and the seats among which they are shared. The
+	// caller writes it only while the gate is shut and no worker is inside, so a worker inside reads it
+	// in place.
 	struct Loop
 	{
 		const Body *pBody{nullptr};
 		std::size_t count{0};
 		std::size_t grain{1};
-		std::size_t first{0};
 		std::size_t chunks{0};
 		std::size_t seats{0};
 	};
@@ -92,8 +89,8 @@ struct WorkerPool::State
 	{
 		std::atomic<std::uint64_t> range{0};
 
-		// Its worker waits while this is kIdle. Admission is decided by the pass open when the worker
-		// looks, so a wake it took late admits it to nothing it has no seat in.
+		// Its worker waits while this is kIdle. A wake it took late lets it into the pass open when it
+		// looks, where, with no seat of its own, it takes the others' chunks.
 		std::atomic<std::uint32_t> wake{kIdle};
 	};
 
@@ -109,11 +106,7 @@ struct WorkerPool::State
 	std::mutex mutex;
 	std::exception_ptr error;
 
-	// The jobs suite's observer of admissions (WorkerPoolSeams), null outside it.
-	std::atomic<WorkerPoolSeams::AdmissionSeen> admissionSeen{nullptr};
-
-	// Declared last, so they are joined first: they use everything above. A stop request wakes its
-	// worker (Serve).
+	// Declared last, so they are joined first: they use everything above.
 	std::vector<std::jthread> threads;
 
 
@@ -124,14 +117,11 @@ struct WorkerPool::State
 	}
 
 
-	// Every worker is stopped before any thread is asked to stop or joined, as the jthreads are after
-	// this: a stop callback, or a worker's thread, that waits on a peer's ending finds it ended or
-	// ending, whether the pool is done with or its constructor failed part-way.
+	// Every worker is stopped before the jthreads are joined, whether the pool is done with or its
+	// constructor failed part-way.
 	~State()
 	{
 		StopAll();
-		for (std::jthread &thread : threads)
-			thread.request_stop();
 	}
 
 
@@ -199,7 +189,7 @@ struct WorkerPool::State
 	{
 		if (failed.load(std::memory_order_relaxed))
 			return;
-		const std::size_t begin = (work.first + chunk) * work.grain;
+		const std::size_t begin = chunk * work.grain;
 		try
 		{
 			(*work.pBody)(begin, begin + std::min(work.grain, work.count - begin));
@@ -222,7 +212,7 @@ struct WorkerPool::State
 		while (!failed.load(std::memory_order_relaxed))
 		{
 			std::size_t chunk = 0;
-			bool took = seat < work.seats && Take(seats[seat], true, chunk);
+			bool took = Take(seats[seat], true, chunk);
 			for (std::size_t step = 1; !took && step <= work.seats; ++step)
 				took = Take(seats[(seat + step) % work.seats], false, chunk);
 			if (!took)
@@ -232,7 +222,7 @@ struct WorkerPool::State
 	}
 
 
-	void Serve(const std::stop_token &stop, std::size_t seat, std::optional<unsigned> core)
+	void Serve(std::size_t seat, std::optional<unsigned> core)
 	{
 		const Platform::ThreadCrashStack crashStack;
 		Platform::NameThread(std::format("pool {}", seat));
@@ -241,11 +231,8 @@ struct WorkerPool::State
 		if (core)
 			Platform::PinThread(*core);
 
-		// Whoever stops this worker's thread stops every worker: the pool, or a starter that threw
-		// after starting it, whose thread may wait on a peer as it ends. A stop is a state of its own,
-		// which no wake overwrites, so none is lost.
+		// A stop is a state of its own, which no wake overwrites, so none is lost.
 		std::atomic<std::uint32_t> &wake = seats[seat].wake;
-		const std::stop_callback onStop{stop, [this] { StopAll(); }};
 		std::uint64_t served = 0;
 		for (;;)
 		{
@@ -256,8 +243,7 @@ struct WorkerPool::State
 			if (!wake.compare_exchange_strong(woken, kIdle, std::memory_order_acquire))
 				return;
 
-			// A wake can outlive its pass: one that has closed, one this worker has served, or a later
-			// one with fewer seats than this worker's, which it enters only to leave.
+			// A wake can outlive its pass: one that has closed, or one this worker has served.
 			bool entered = false;
 			for (std::uint64_t seen = gate.load(std::memory_order_acquire);
 			     !entered && (seen & kOpen) != 0 && Generation(seen) != served;)
@@ -266,13 +252,7 @@ struct WorkerPool::State
 				if (entered)
 					served = Generation(seen);
 			}
-			const bool admit = entered && seat < loop.seats;
-			if (entered && !admit)
-				Leave();
-			if (const WorkerPoolSeams::AdmissionSeen seen =
-			        admissionSeen.load(std::memory_order_acquire))
-				seen(seat - 1, admit);
-			if (!admit)
+			if (!entered)
 				continue;
 			{
 				ZoneScopedN("jobs.work");
@@ -295,16 +275,15 @@ struct WorkerPool::State
 	// Runs a pass on the caller and the workers it wakes: as many seats as chunks, up to every
 	// worker's and the caller's, since waking every worker for a few chunks costs more than they save.
 	// Each seat's home is its share of the chunks in order, the caller's first, and the caller claims
-	// the first chunk before any worker wakes.
-	void Pass(
-	    const Body &body, std::size_t count, std::size_t grain, std::size_t first, std::size_t chunks)
+	// the first chunk before any worker wakes. A worker with no seat in it finds its range empty.
+	void Pass(const Body &body, std::size_t count, std::size_t grain, std::size_t chunks)
 	{
 		// One caller at a time, and a body does not call ParallelFor (WorkerPool.h): a pass opened over
 		// another would rewrite the loop its workers are reading.
 		const std::uint64_t shut = gate.load(std::memory_order_acquire);
 		JETTISON_ASSERT((shut & kOpen) == 0);
 		const std::size_t seatCount = std::min(threads.size() + 1, chunks);
-		loop = {&body, count, grain, first, chunks, seatCount};
+		loop = {&body, count, grain, chunks, seatCount};
 		for (std::size_t seat = 0; seat <= threads.size(); ++seat)
 		{
 			const std::size_t front = seat == 0 ? 1 : chunks * seat / seatCount;
@@ -351,9 +330,8 @@ WorkerPool::WorkerPool(std::size_t threads, const Starter &start)
 	for (std::size_t worker = 0; worker < threads; ++worker)
 	{
 		const std::optional<unsigned> core = pin ? std::optional{cores[worker + 1]} : std::nullopt;
-		state.threads.push_back(start.start(
-		    worker, [&state, worker, core](const std::stop_token &stop)
-		    { state.Serve(stop, worker + 1, core); }));
+		state.threads.push_back(
+		    start.start(worker, [&state, worker, core] { state.Serve(worker + 1, core); }));
 	}
 }
 
@@ -364,12 +342,6 @@ WorkerPool::~WorkerPool() = default;
 std::unique_ptr<WorkerPool> WorkerPoolSeams::Started(std::size_t threads, Start start)
 {
 	return std::unique_ptr<WorkerPool>{new WorkerPool{threads, WorkerPool::Starter{std::move(start)}}};
-}
-
-
-void WorkerPoolSeams::SeeAdmissions(WorkerPool &pool, AdmissionSeen seen)
-{
-	pool.m_pState->admissionSeen.store(seen, std::memory_order_release);
 }
 
 
@@ -388,11 +360,8 @@ void WorkerPool::ParallelFor(std::size_t count, std::size_t grain, const Body &b
 	// No worker is inside a pass between loops, and one let into the next sees this through the gate.
 	state.failed.store(false, std::memory_order_relaxed);
 	const std::size_t chunks = Math::DivideUp(count, grain);
-	for (std::size_t first = 0, pass = 0; first < chunks && !state.error; first += pass)
-	{
-		pass = std::min(kMaxChunks, chunks - first);
-		state.Pass(body, count, grain, first, pass);
-	}
+	JETTISON_ASSERT(chunks <= kMaxChunks);
+	state.Pass(body, count, grain, chunks);
 	if (state.error)
 		std::rethrow_exception(std::exchange(state.error, nullptr));
 }

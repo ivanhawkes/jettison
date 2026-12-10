@@ -1113,6 +1113,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   constructing thread's own affinity mask, which its workers inherit, so a thread pinned before it
   makes the pool confines its workers to its one processor.
   [Architecture](architecture.md#threading)
+- **The worker pool guards only what its callers can do** (2026-12-10, the user's; jobs review,
+  finding 2). This takes back three answers given to Codex's rounds of J75's review on 2026-12-03:
+  a stop that reached every worker from any thread's stop, for a starter that throws after starting
+  a thread; three guards on a worker woken late for a pass with no seat for it; and loops of more
+  than 2^32 − 1 chunks, run in passes. Only the pool's own suite made those cases: its starter
+  returns the thread it starts, a worker with no seat finds its range empty and takes the others'
+  chunks, and the engine's loops are over entities and draws in chunks of hundreds. The pool stops
+  its workers and joins them; a loop of more chunks is a programming error, asserted.
+  [Architecture](architecture.md#threading)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
   not spdlog's bundled fmt as well. Engine code logs through `Core::Log`, never spdlog directly, so
