@@ -4,6 +4,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -80,6 +81,25 @@ struct PickSpace
 	bool statics{true};
 };
 
+// How a world the game shows in place of its session's (Shell::Show) is stepped: at the game's pace
+// and through its step rather than the wall clock and SimWorld::Step, as a networked client's
+// prediction steps at its server's measured rate (its --speed and catching up followed) and only
+// through its Sim::Predictor.
+struct ShownSteps
+{
+	// The simulation seconds a frame's real seconds make, not negative, which the shell's
+	// accumulator turns into the frame's steps and Alpha as it does its own (Sim::Stepper): once a
+	// frame, in the simulation phase, on the frame's thread, after the last frame's steps are taken
+	// in. The world is shown Alpha of a step past its clock's step, so (target - step - Alpha) fixed
+	// steps of seconds run the steps to a target the game counts, a fraction of a step past them shown.
+	std::function<double(double realSeconds)> seconds;
+
+	// One step of the world shown, such as Sim::Predictor::Step; on the thread beside the frame where
+	// the game asks for it (Game::StepsBesideFrame), so the game reaches the world only through
+	// Shell::World, which waits for it.
+	std::function<void()> step;
+};
+
 // What the shell shows and follows, as a game composed into it (Game) reads it. The shell outlives
 // what a hook registers with it (frame systems, console commands, smoke actions), which may keep a
 // reference to it; what it returns is not kept past the call.
@@ -91,13 +111,14 @@ class Shell
 	// shows in its place.
 	virtual Sim::SimWorld &World() = 0;
 
-	// A world the shell steps, shows and picks in from now on in place of its session's, or the
-	// session's again for null: one of the same content, whose entities the scene's proxies name, such
-	// as a networked client's prediction of its server's. The steps under way beside the frame are
-	// taken in first, and the snapshots are taken from the world given. The session's scripts act on
-	// the session's world, so they are not given its events. The shell holds the world until it is
-	// shown another or none, or the shell is shut down, so the game destroys it no sooner.
-	virtual void Show(Sim::SimWorld *world) = 0;
+	// A world the shell shows and picks in from now on in place of its session's, stepped as steps
+	// says (both given), or the session's again for null, which steps on as the shell paces it: one of
+	// the same content, whose entities the scene's proxies name, such as a networked client's
+	// prediction of its server's. The steps under way beside the frame are taken in first, and the
+	// snapshots are taken from the world given. The session's scripts act on the session's world, so
+	// they are not given its events. The shell holds the world and steps until it is shown another or
+	// none, or the shell is shut down, so the game destroys them no sooner.
+	virtual void Show(Sim::SimWorld *world, ShownSteps steps) = 0;
 
 	// The snapshots taken again from the world, after a game changed it outside a step.
 	virtual void Resync() = 0;

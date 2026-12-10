@@ -346,7 +346,7 @@ class Application final : private Shell
 	// The shell as the game reads it (Shell).
 	Sim::SimWorld &World() override;
 
-	void Show(Sim::SimWorld *world) override;
+	void Show(Sim::SimWorld *world, ShownSteps steps) override;
 
 	void Resync() override;
 
@@ -495,8 +495,9 @@ class Application final : private Shell
 	std::unique_ptr<Host::Session> m_pSession;
 	std::optional<Sim::Stepper> m_simStepper;
 
-	// A world the game shows in place of the session's (Shell::Show), or null.
+	// A world the game shows in place of the session's (Shell::Show), or null, and how it steps.
 	Sim::SimWorld *m_pShown{nullptr};
+	ShownSteps m_shownSteps;
 
 	// The thread the world steps on beside the frame, where the game asks for it and no script is
 	// loaded, and whether steps started there are not yet taken in. Before the stepper and the session

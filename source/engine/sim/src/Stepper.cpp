@@ -6,7 +6,8 @@
 
 namespace Jettison::Sim
 {
-Stepper::Stepper(SimWorld &world) : m_world{world}, m_accumulator{world.FixedStep()}
+Stepper::Stepper(SimWorld &world, std::function<void()> step)
+    : m_world{world}, m_step{std::move(step)}, m_accumulator{world.FixedStep()}
 {
 	Resync();
 }
@@ -37,7 +38,10 @@ void Stepper::RunSteps(int steps)
 		// the state the last frame ended on, which Current already holds.
 		if (step == steps - 1 && steps > 1)
 			Capture(m_world, m_nextPrevious);
-		m_world.Step();
+		if (m_step)
+			m_step();
+		else
+			m_world.Step();
 	}
 	if (steps > 0)
 		Capture(m_world, m_nextCurrent);

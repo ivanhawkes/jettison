@@ -772,9 +772,10 @@ void Application::RegisterFrameSystems()
 			         "it");
 			     m_stepThread.reset();
 		     }
+		     const double seconds = m_shownSteps.seconds ? m_shownSteps.seconds(deltaTime) : deltaTime;
 		     if (!m_stepThread)
 		     {
-			     const int steps = m_simStepper->Advance(deltaTime);
+			     const int steps = m_simStepper->Advance(seconds);
 			     JETTISON_PROFILE_PLOT("sim.steps", steps);
 			     return;
 		     }
@@ -782,7 +783,7 @@ void Application::RegisterFrameSystems()
 		     // The steps run on their own thread until the next frame begins, or something reaches the
 		     // world first (FinishStep); they are shown, even none, from the next frame's simulation
 		     // phase, so every frame shows the world one frame on.
-		     const int steps = m_simStepper->Accumulate(deltaTime);
+		     const int steps = m_simStepper->Accumulate(seconds);
 		     JETTISON_PROFILE_PLOT("sim.steps", steps);
 		     m_publishPending = true;
 		     if (steps == 0)
@@ -2581,6 +2582,7 @@ void Application::Shutdown() noexcept
 	m_stepping = false;
 	m_simStepper.reset();
 	m_pShown = nullptr;
+	m_shownSteps = {};
 	if (m_pSession)
 		m_pSession->Shutdown();
 
@@ -2780,10 +2782,13 @@ Sim::SimWorld &Application::World()
 }
 
 
-void Application::Show(Sim::SimWorld *world)
+void Application::Show(Sim::SimWorld *world, ShownSteps steps)
 {
+	Sim::SimWorld *pShown = world == &m_pSession->World() ? nullptr : world;
+	JETTISON_VERIFY(pShown == nullptr || (steps.seconds && steps.step));
 	PublishStep();
-	m_pShown = world == &m_pSession->World() ? nullptr : world;
+	m_pShown = pShown;
+	m_shownSteps = pShown != nullptr ? std::move(steps) : ShownSteps{};
 	FollowWorld();
 }
 
@@ -2791,7 +2796,7 @@ void Application::Show(Sim::SimWorld *world)
 void Application::FollowWorld()
 {
 	Sim::SimWorld &world = World();
-	m_simStepper.emplace(world);
+	m_simStepper.emplace(world, m_shownSteps.step);
 	m_pPicker.reset();
 	if (auto *physics = dynamic_cast<Physics::PhysicsWorld *>(
 	        world.FindService(Physics::PhysicsWorld::kServiceName)))

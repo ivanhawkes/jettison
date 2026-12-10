@@ -34,6 +34,7 @@
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/sim/Events.h>
+#include <jettison/sim/Predictor.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/test/LogCapture.h>
@@ -115,9 +116,9 @@ struct ApplicationProbe
 	}
 
 
-	static void Show(Application &shell, Sim::SimWorld *world)
+	static void Show(Application &shell, Sim::SimWorld *world, ShownSteps steps)
 	{
-		shell.Show(world);
+		shell.Show(world, std::move(steps));
 	}
 
 
@@ -1239,7 +1240,8 @@ TEST_CASE(
 }
 
 
-TEST_CASE("Game: a world the game shows is stepped and shown in place of the session's, and given back")
+TEST_CASE(
+    "Game: a world the game shows steps at its pace and through its step alone, and is given back")
 {
 	const auto user =
 	    std::filesystem::temp_directory_path() / ("jettison-shown-tests-" + std::to_string(getpid()));
@@ -1253,29 +1255,58 @@ TEST_CASE("Game: a world the game shows is stepped and shown in place of the ses
 		Sim::SimWorld &own = App::ApplicationProbe::World(shell);
 		Host::Session replica{
 		    {{{"engine", JETTISON_ASSET_SOURCE_DIR}}, 1.0 / 60.0, 0}, std::make_unique<BallsWorld>()};
+		Sim::SimWorld &predicted = replica.World();
+		Sim::Predictor predictor{predicted};
+		double paced = 2.0;
+		int stepped = 0;
+		App::ShownSteps steps{
+		    [&](double) { return paced * predicted.FixedStep(); },
+		    [&]
+		    {
+			    ++stepped;
+			    predictor.Step();
+		    }};
 
 		// The step under way beside the frame is taken in before the shell lets go of the world.
 		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
-		App::ApplicationProbe::Show(shell, &replica.World());
+		App::ApplicationProbe::Show(shell, &predicted, steps);
 		CHECK(own.Clock().Step() == 1);
-		CHECK(&App::ApplicationProbe::FinishedWorld(shell) == &replica.World());
+		CHECK(&App::ApplicationProbe::FinishedWorld(shell) == &predicted);
 		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 0);
 
-		// The replica steps, beside the frame and shown a frame later; the session's world waits.
-		for (int frame = 0; frame < 3; ++frame)
-			App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
-		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 2);
-		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 3);
+		// Two steps a frame as the game paces it, whatever the frame's seconds, each through its step,
+		// beside the frame and shown a frame later; the session's world waits.
+		for (const double seconds : {1.0 / 60.0, 0.25, 0.001})
+			App::ApplicationProbe::SimulationFrame(shell, seconds);
+		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 4);
+		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 6);
+		CHECK(stepped == 6);
 		CHECK(own.Clock().Step() == 1);
 
-		// Given back, the session's world steps on from where it was, and the replica is let go.
-		App::ApplicationProbe::Show(shell, nullptr);
+		// None while the game's pace makes none, however long the frame; part of a step is shown as
+		// the alpha.
+		paced = 0.0;
+		App::ApplicationProbe::SimulationFrame(shell, 0.25);
+		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 6);
+		paced = 1.5;
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		paced = 0.0;
+		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 7);
+		CHECK(App::ApplicationProbe::Stepper(shell).Alpha() == doctest::Approx(0.5));
+		CHECK(stepped == 7);
+
+		// Given back, the session's world steps on from where it was at the shell's pace, and the
+		// predicted world is let go, its steps kept by its predictor to go back to.
+		App::ApplicationProbe::Show(shell, nullptr, {});
 		CHECK(&App::ApplicationProbe::FinishedWorld(shell) == &own);
 		CHECK(App::ApplicationProbe::Stepper(shell).Current().step == 1);
 		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
 		App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
 		CHECK(App::ApplicationProbe::FinishedWorld(shell).Clock().Step() == 3);
-		CHECK(replica.World().Clock().Step() == 3);
+		CHECK(predicted.Clock().Step() == 7);
+		CHECK(stepped == 7);
+		CHECK(predictor.Correct(5, [](Sim::SimWorld &) {}) == 2);
 		App::ApplicationProbe::Shutdown(shell);
 	}
 	std::filesystem::remove_all(user, error);

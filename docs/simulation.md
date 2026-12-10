@@ -257,8 +257,13 @@ forward again. The server's world stays the truth and waits for no client (Manif
 A correction moves the client's vehicle outside a step: its proxy is drawn pulled back to it rather
 than jumping ([scenes](scene.md#proxies-of-the-simulation)), and the client resyncs its stepper
 (`Stepper::Resync`) so the snapshots are not interpolated across it. A client in the shell has it
-step and draw its predicted world in place of the session's with `App::Shell::Show`
-([the app shell](app-shell.md#the-game-a-program-composes)).
+draw its predicted world in place of the session's with `App::Shell::Show`
+([the app shell](app-shell.md#the-game-a-program-composes)), stepped at the game's pace and through
+its predictor: `App::ShownSteps` gives the seconds of simulation a frame's real seconds make, from
+the server's measured rate (so its `--speed` and catching up are followed), and the step,
+`Predictor::Step`, which the shell's `Sim::Stepper` runs in place of `SimWorld::Step`, beside the
+frame where the game steps there. The world is shown `Alpha` of a step past its clock's step, so
+`(target - step - Alpha)` fixed steps of seconds run the steps to a target the game counts.
 
 The ground sample's suite flies a client's rover against a server's world over a line in the
 process (`Net::DelayLine`, [networking](networking.md#simulated-conditions)), 150 to 183 ms each way

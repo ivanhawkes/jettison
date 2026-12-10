@@ -3,6 +3,8 @@
 #include <jettison/sim/Snapshot.h>
 #include <jettison/time/FixedStep.h>
 
+#include <functional>
+
 namespace Jettison::Sim
 {
 class SimWorld;
@@ -18,8 +20,10 @@ class SimWorld;
 class Stepper
 {
   public:
-	// Captures the world as both snapshots. The world outlives the stepper.
-	explicit Stepper(SimWorld &world);
+	// Captures the world as both snapshots. The world outlives the stepper. A step runs step in place
+	// of SimWorld::Step where it is given, such as Sim::Predictor::Step for a world that steps only
+	// through its predictor; it steps the world given, once.
+	explicit Stepper(SimWorld &world, std::function<void()> step = {});
 
 	// Runs the steps the frame's real seconds make, and returns how many: Accumulate, RunSteps and
 	// Publish in turn. An exception from a step propagates with the world part-way through it
@@ -65,6 +69,7 @@ class Stepper
 
   private:
 	SimWorld &m_world;
+	std::function<void()> m_step;
 	Time::FixedStepAccumulator m_accumulator;
 	Snapshot m_previous;
 	Snapshot m_current;

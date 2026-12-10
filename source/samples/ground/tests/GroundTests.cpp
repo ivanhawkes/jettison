@@ -188,7 +188,7 @@ class TestShell final : public App::Shell
 	}
 
 
-	void Show(Sim::SimWorld * /*world*/) override
+	void Show(Sim::SimWorld * /*world*/, App::ShownSteps /*steps*/) override
 	{
 		throw std::logic_error{"not read"};
 	}
