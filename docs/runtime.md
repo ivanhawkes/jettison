@@ -512,10 +512,11 @@ is under [build and platform](decisions.md#build-and-platform). The modules' his
 | --- | --- | --- |
 | `core` | `source/engine/core/include/jettison/core/Log.h`, `Assert.h`, `Config.h`, `Hash.h`, `StringId.h`, `Handle.h`, `Version.h`, `Descriptor.h` (and `File.h`, `FileLock.h`: [persistence](persistence.md)) | `source/engine/core/tests` |
 | `platform` | `source/engine/platform/include/jettison/platform/Paths.h`, `Cpu.h`, `Crash.h`, `DirectoryWatcher.h` | `source/engine/platform/tests` |
-| `jobs` | `source/engine/jobs/include/jettison/jobs/IoWorker.h` | `source/engine/jobs/tests` |
+| `jobs` | `source/engine/jobs/include/jettison/jobs/IoWorker.h`, `WorkerPool.h` | `source/engine/jobs/tests` |
 | `profile` | `source/engine/profile/include/jettison/profile/Profile.h` | `source/engine/profile/tests` |
 
-`core` links spdlog and yaml-cpp privately; `platform`, `jobs` and `profile` depend on `core`. The
+`core` links spdlog and yaml-cpp privately; `platform`, `jobs` and `profile` depend on `core`, and
+`jobs` on `platform`, `math` and `profile` too. The
 build settings are in each module's `CMakeLists.txt` (the CPU guard's flags in
 `source/engine/platform/CMakeLists.txt`) and Tracy's in `source/external/CMakeLists.txt`.
 `scripts/symbolise-crash.sh` names a report's frames after the fact.

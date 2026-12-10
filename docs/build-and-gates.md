@@ -411,10 +411,6 @@ ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure      # one
 build/clang-debug/source/engine/physics/jettison_physics_tests -tc='*contact*'  # one case
 ```
 
-One case is sensitive to load: `jobs`' "Jobs: a completion can enqueue more work" can read the next
-stage number when a starved worker runs the second item before `WaitIdle()`/`Drain()` returns. A
-gate that fails only that case is the load: run it again. The race is the suite's to fix.
-
 Formats change in place until player testing ([decided](decisions.md#persistence)), so the gate
 loads every file of a format the two repositories hold, and no old save is kept as a fixture.
 

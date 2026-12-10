@@ -51,7 +51,7 @@ jettison/
     │   ├── platform/           OS layer: paths, crash handling, CPU queries, directory watching
     │   ├── profile/            Tracy, and its plot (compiled out unless JETTISON_PROFILE is on)
     │   ├── time/               clocks, fixed-step accumulator, calendar
-    │   ├── jobs/               the I/O worker thread
+    │   ├── jobs/               the I/O worker thread and the worker pool
     │   ├── reflect/            EnTT meta registration helpers
     │   ├── vfs/                virtual file system, mounts, packs
     │   ├── geometry/           glTF models read, cooked or not; a model cooked: levels of detail,
@@ -125,20 +125,20 @@ own module (`Jettison::Devtools`), with no dependency on `ui`. The helper's argu
 | `HEADERS`, `SOURCES`, `TESTS` | The public header set, the sources and the suite's sources |
 | `PUBLIC_LIBRARIES`, `PRIVATE_LIBRARIES` | Third-party targets, public only where a public header needs them |
 
-A minimal module, `source/engine/jobs/CMakeLists.txt`:
+A minimal module, `source/engine/profile/CMakeLists.txt`:
 
 ```cmake
-jettison_add_module(jobs
+jettison_add_module(profile
 	DEPENDS
 		core
 	HEADERS
-		include/jettison/jobs/IoWorker.h
+		include/jettison/profile/Profile.h
 	SOURCES
-		src/IoWorker.cpp
+		src/Profile.cpp
 	TESTS
-		tests/JobsTests.cpp
-	PRIVATE_LIBRARIES
-		Threads::Threads
+		tests/ProfileTests.cpp
+	PUBLIC_LIBRARIES
+		Tracy::TracyClient
 )
 ```
 

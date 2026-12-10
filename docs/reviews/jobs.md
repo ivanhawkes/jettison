@@ -104,6 +104,8 @@ and leave a pass through one atomic word.
 
 ### 3. [docs] [medium] The gate's document excuses a failure that would now be a bug, and three more are stale
 
+**Fixed 2026-12-10.**
+
 - **Where:** `docs/build-and-gates.md:416-418`; `docs/architecture.md:54` and `:128-141`;
   `docs/runtime.md:496` and `:499`; `include/jettison/jobs/IoWorker.h:44`.
 - **Now:** Build and gates says the case "a completion can enqueue more work" fails under load, that a gate

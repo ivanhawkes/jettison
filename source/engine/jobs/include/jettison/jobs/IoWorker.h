@@ -41,7 +41,8 @@ class IoWorker
 	void Drain();
 
 	// Blocks until every item enqueued so far has run on the worker. Their completions wait for
-	// Drain(). Used by shutdown and by tests.
+	// Drain(). The resource manager waits so when loads are to be settled (a fixed-step run, the
+	// reference frames); shutdown drops what is queued instead.
 	void WaitIdle();
 
   private:
