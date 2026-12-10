@@ -350,11 +350,13 @@ std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh);
 // The authored levels of detail in a file's nodes: a node that draws a mesh and has "_lod<N>"
 // (kLevelNodeMark) in its name, followed by the name's end or by "_", is level N of the group named by
 // its name less that mark (head_lod0_mesh is level 0 of head_mesh), among the nodes with its parent, or
-// among the roots; a collision- node is none. A single node is no group. Groups are in name order, a
-// tie by their finest node, their nodes by level, their errors those of a file not cooked
-// (LevelGroups). Throws std::runtime_error naming name, the file, for a group that does not have each
-// of the levels from 0 to its last once, whose nodes differ in local transform by more than a
-// tolerance, or one of whose meshes is drawn by another node too. Nodes' children must be in range.
+// among the roots, of those the default scene draws (SceneNodes); a collision- node is none, and a
+// node another scene alone reaches neither joins a group nor counts as drawing its mesh. A single node
+// is no group. Groups are in name order, a tie by their finest node, their nodes by level, their errors
+// those of a file not cooked (LevelGroups). Throws std::runtime_error naming name, the file, for a
+// group that does not have each of the levels from 0 to its last once, whose nodes differ in local
+// transform by more than a tolerance, or one of whose meshes is drawn by another node too. Nodes'
+// children must be in range.
 std::vector<NodeLevelGroup> FindLevelGroups(const fastgltf::Asset &asset, std::string_view name);
 
 // The nodes the file's scene draws, by index: those its default scene reaches, or scene 0's when it

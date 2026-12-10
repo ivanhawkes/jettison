@@ -1626,20 +1626,25 @@ std::vector<NodeLevelGroup> FindLevelGroups(const fastgltf::Asset &asset, std::s
 		for (const std::size_t child : asset.nodes[node].children)
 			parents.at(child) = node;
 
-	// How many nodes draw each mesh; a collision- node draws none.
-	const auto draws = [](const fastgltf::Node &node)
-	{ return node.meshIndex && !std::string_view{node.name}.starts_with(kCollisionNodePrefix); };
+	// How many nodes of the scene draw each mesh; a collision- node draws none.
+	const std::vector<bool> inScene = SceneNodes(asset);
+	const auto draws = [&](std::size_t index)
+	{
+		const fastgltf::Node &node = asset.nodes[index];
+		return inScene[index] && node.meshIndex &&
+		       !std::string_view{node.name}.starts_with(kCollisionNodePrefix);
+	};
 	std::vector<std::size_t> drawn(asset.meshes.size(), 0);
-	for (const fastgltf::Node &node : asset.nodes)
-		if (draws(node))
-			++drawn.at(*node.meshIndex);
+	for (std::size_t index = 0; index < asset.nodes.size(); ++index)
+		if (draws(index))
+			++drawn.at(*asset.nodes[index].meshIndex);
 
 	using Member = std::pair<std::uint32_t, std::uint32_t>;
 	std::map<std::pair<std::size_t, std::string>, std::vector<Member>> members;
 	for (std::size_t index = 0; index < asset.nodes.size(); ++index)
 	{
 		const fastgltf::Node &node = asset.nodes[index];
-		if (!draws(node))
+		if (!draws(index))
 			continue;
 		if (auto level = ParseLevelName(node.name))
 			members[{parents[index], std::move(level->group)}].emplace_back(

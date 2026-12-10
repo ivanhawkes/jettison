@@ -1353,8 +1353,9 @@ and only as far as its buffers declare (`GltfFile.h` lists every refusal).
   less than the finer level's, are refused as malformed.
 - **Authored levels.** A node that draws a mesh and has `_lod<N>` in its name, at its end or before an
   `_`, is level N of the group its name less that mark names (`head_lod0_mesh` is level 0 of
-  `head_mesh`; Blender's object names give node names), among the nodes with its parent
-  (`Geometry::FindLevelGroups`). Each level is a node, mesh, skin and shapes of its own, which glTF
+  `head_mesh`; Blender's object names give node names), among the nodes with its parent, of those
+  the default scene draws (`Geometry::FindLevelGroups`, `SceneNodes`): a preview scene's nodes are
+  none. Each level is a node, mesh, skin and shapes of its own, which glTF
   needs, a mesh's primitives sharing their targets. A group has each level from 0 to its last once, at
   most `Geometry::kMaxGroupLevels` (16), in nodes of one local transform, none drawing a mesh another node draws too; the cook and the reader
   refuse one that does not, naming the file and the group. The cook makes each member's mesh one level,

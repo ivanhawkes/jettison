@@ -49,6 +49,9 @@ scenes. Sharing tangent generation across workers is still the biggest improveme
 
 ### 6. [bug] [medium] Authored levels in separate glTF scenes can prevent collision baking
 
+**Fixed 2026-12-10.** Cooked files are rewritten rather than migrated (formats stay in place until
+player testing), so no reading of older file-wide groups was added.
+
 - **Where:** `source/engine/geometry/src/GltfFile.cpp:1642` (`FindLevelGroups`) and `:1619`
   (`SceneNodes`), with the group consumed by `source/tools/collision/Bake.cpp:111`, `:121` and `:136`.
 - **Now:** All roots use one parent key, and the name scan includes nodes outside the default scene.

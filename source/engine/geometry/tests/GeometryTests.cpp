@@ -2678,6 +2678,7 @@ struct Piece
 	std::optional<std::size_t> parent;
 	std::optional<std::size_t> sharesMeshOf;
 	bool empty{false};
+	bool aside{false};
 	Shape shape{Shape::Cube};
 	float scale{1.0f};
 	glm::vec3 translation{0.0f};
@@ -2697,6 +2698,13 @@ struct Piece
 	Piece Empty() &&
 	{
 		empty = true;
+		return std::move(*this);
+	}
+
+	// A root of a second scene, which is not the default.
+	Piece Aside() &&
+	{
+		aside = true;
 		return std::move(*this);
 	}
 
@@ -2805,6 +2813,7 @@ std::vector<std::byte> MakePieces(const std::vector<Piece> &pieces)
 	buffer.data = fastgltf::sources::Vector{std::move(bytes)};
 	asset.buffers.push_back(std::move(buffer));
 	fastgltf::Scene scene{};
+	fastgltf::Scene asideScene{};
 	for (std::size_t index = 0; index < pieces.size(); ++index)
 	{
 		const Piece &piece = pieces[index];
@@ -2817,12 +2826,14 @@ std::vector<std::byte> MakePieces(const std::vector<Piece> &pieces)
 		node.transform = transform;
 		asset.nodes.push_back(std::move(node));
 		if (!piece.parent)
-			scene.nodeIndices.push_back(index);
+			(piece.aside ? asideScene : scene).nodeIndices.push_back(index);
 	}
 	for (std::size_t index = 0; index < pieces.size(); ++index)
 		if (pieces[index].parent)
 			asset.nodes[*pieces[index].parent].children.push_back(index);
 	asset.scenes.push_back(std::move(scene));
+	if (!asideScene.nodeIndices.empty())
+		asset.scenes.push_back(std::move(asideScene));
 	asset.defaultScene = 0;
 
 	fastgltf::Exporter exporter;
@@ -2917,6 +2928,26 @@ TEST_CASE("A level group is among the nodes of one parent, or one root")
 	CHECK(Nodes(groups[0]) == std::vector<std::uint32_t>{2, 3});
 	CHECK(groups[1].name == "arm");
 	CHECK(Nodes(groups[1]) == std::vector<std::uint32_t>{4, 5});
+}
+
+
+TEST_CASE("A level group is of the nodes the default scene draws")
+{
+	// A level in another scene, a preview, is no level of the drawn one's group: the drawn mesh is
+	// whole, and the mesh the preview shares with a drawn level is drawn once.
+	const auto file = Geometry::GltfFile::Parse(
+	    MakePieces({
+	        Piece{"panel_lod0"}.Aside(),
+	        Piece{"panel_lod1"},
+	        Piece{"rock_lod0"},
+	        Piece{"rock_lod1"}.Scaled(1.01f),
+	        Piece{"preview"}.Aside().Sharing(2),
+	    }),
+	    "scenes.glb");
+	const auto groups = file->LevelGroups();
+	REQUIRE(groups.size() == 1);
+	CHECK(groups[0].name == "rock");
+	CHECK(Nodes(groups[0]) == std::vector<std::uint32_t>{2, 3});
 }
 
 

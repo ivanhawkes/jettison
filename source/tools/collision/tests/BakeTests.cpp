@@ -202,6 +202,43 @@ TEST_CASE("Bake: a model is read as geometry reads one, its scene's nodes each o
 }
 
 
+TEST_CASE("Bake: a level group is of the default scene's nodes, and only its finest is baked")
+{
+	const std::filesystem::path directory =
+	    std::filesystem::temp_directory_path() / ("jettison-bake-levels-" + std::to_string(getpid()));
+	std::filesystem::remove_all(directory);
+	std::filesystem::create_directories(directory);
+
+	// Two meshes of a tetrahedron's four corners, as panel_lod0 and panel_lod1 at one place.
+	const auto model = [&](std::string_view name, std::string_view scenes)
+	{
+		const std::filesystem::path path = directory / name;
+		std::ofstream{path} << R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": )" << scenes
+		                    << R"(, "nodes": [{"name": "panel_lod0", "mesh": 0},
+			{"name": "panel_lod1", "mesh": 1}],
+			"buffers": [{"byteLength": 48, "uri": "data:application/octet-stream;base64,)"
+		                    << R"(AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/"}],
+			"bufferViews": [{"buffer": 0, "byteLength": 48}],
+			"accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"}],
+			"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]},
+				{"primitives": [{"attributes": {"POSITION": 0}}]}]})";
+		return path;
+	};
+
+	// The finest level in a preview scene is no level of the drawn panel, which is baked.
+	const ShapeDefinition apart =
+	    Bake::CollisionShape(model("apart.gltf", R"([{"nodes": [1]}, {"nodes": [0]}])"));
+	REQUIRE(apart.parts.size() == 1);
+	CHECK(apart.parts[0].points.size() == 4);
+
+	// Both levels drawn are one panel, baked once.
+	const ShapeDefinition together =
+	    Bake::CollisionShape(model("together.gltf", R"([{"nodes": [0, 1]}])"));
+	CHECK(together.parts.size() == 1);
+	std::filesystem::remove_all(directory);
+}
+
+
 TEST_CASE("Bake: primitives that share their vertices read them once, as geometry counts them")
 {
 	const std::filesystem::path path = std::filesystem::temp_directory_path() /
