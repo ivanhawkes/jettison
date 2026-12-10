@@ -645,8 +645,12 @@ TEST_CASE("Steering: the same start gives the same flight, and a save part-way c
 	// waypointsOnEntity, the saved bytes alone: with the field not saved, it hashes to
 	// 0xcae5d971cee21f0c; and for J09's corridor likewise, unsaved hashing to 0x160522fb8e1f5cf2.
 	// Pinned again when saves stopped holding Jolt's state, for the saved bytes alone: with layout 5,
-	// Jolt's version and its state written back, it hashes as before.
-	CHECK(first == 0xd595aca13a5c168dull);
+	// Jolt's version and its state written back, it hashes as before. Pinned again when a ship came to
+	// see what it may meet as far off as it takes to brake (docs/reviews/ai.md, 1): ships closing at up
+	// to 300 m/s, which it saw only within the 1.5 km two at 150 m/s close in the lookahead, are seen
+	// out to the 6 km it takes to brake from that, and braked for; the old hash was a flight that
+	// missed them.
+	CHECK(first == 0xa9d772f8192271a5ull);
 
 	// A load makes each ship's body again from its record, so the world steps on near the one saved,
 	// not to its bits: a picometre out over the 25 s after it (measured).
@@ -722,4 +726,24 @@ TEST_CASE("Steering benchmark: a lane of ships, each avoiding the others every s
 		    count, " ships: ", steered, " ms a step, steering ", steered - coasting, " ms of it, ",
 		    (steered - coasting) * 1000.0 / count, " us a ship; ", contacts, " contacts steered");
 	}
+}
+
+
+TEST_CASE("Steering: a ship holding a slow point sees fast traffic as far off as it takes to brake")
+{
+	// Holding still 3 km out at 2 m/s, with a ship coasting straight at it at 150 m/s from 1.2 km: in
+	// the lookahead two ships at 2 m/s close 20 m, and it would be seen inside 150 m, a second off.
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const glm::dvec3 at{3000.0, 0.0, 0.0};
+	const entt::entity holder = fixture.Ship(at, Point(at, 2.0f));
+	const entt::entity coaster = fixture.Ship(at + glm::dvec3{0.0, 0.0, -1200.0}, Point({}));
+	registry.remove<Ai::Steered, Ai::Destination, Physics::FlightControls, Physics::Handling>(coaster);
+	registry.replace<Physics::Velocity>(coaster, Physics::Velocity{{0.0f, 0.0f, 150.0f}, {}});
+	fixture.Step();
+
+	// It backs away from it at once, as fast as it holds the point.
+	const glm::vec3 demand = registry.get<Physics::FlightControls>(holder).linear;
+	CHECK(demand.z > 0.0f);
+	CHECK(glm::length(demand) <= 2.0f / 150.0f + 1.0e-6f);
 }

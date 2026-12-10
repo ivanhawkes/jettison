@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -47,6 +48,10 @@ constexpr double kFacingSpeed = 1.0;
 // still be going to its target rather than into what it meets: a landing's target hovers a little
 // above the deck.
 constexpr double kShapeSlack = 0.5;
+
+// The least braking a vehicle's reach for what it meets is reckoned with, in metres a second squared,
+// so one with no thrusters looks a long way ahead rather than without end.
+constexpr double kLeastBraking = 0.1;
 
 
 // A direction square to the vector, chosen by the vector alone: crossed with the axis least along
@@ -466,6 +471,25 @@ void Steering::Step(Sim::SimWorld &world)
 		return found->second;
 	};
 
+	// The fastest body in each local frame as the step begins, as it is asked for: the most anything
+	// there can close on a vehicle at, its own speed aside.
+	std::map<std::pair<std::uint64_t, std::string>, double> fastest;
+	const auto fastestIn = [&](std::uint64_t frame, std::string_view localFrame)
+	{
+		std::pair<std::uint64_t, std::string> key{frame, std::string{localFrame}};
+		auto found = fastest.find(key);
+		if (found == fastest.end())
+		{
+			double most = 0.0;
+			for (const auto [entity, velocity, inFrame] :
+			     registry.view<const Physics::Velocity, const Sim::InFrame>().each())
+				if (inFrame.frame == frame && Physics::LocalFrameOf(registry, entity) == localFrame)
+					most = std::max(most, glm::length(glm::dvec3{velocity.linear}));
+			found = fastest.emplace(std::move(key), most).first;
+		}
+		return found->second;
+	};
+
 	const double largest = m_physics.LargestShapeRadius();
 	const Physics::LayerDefinitions &layers = m_physics.Layers();
 	std::vector<entt::entity> near;
@@ -547,8 +571,16 @@ void Steering::Step(Sim::SimWorld &world)
 		const double separation = std::max(0.0, double{steered.separation});
 		if (const Spatial::Octree *index = m_indices.Find(frame))
 		{
-			const double reach =
-			    lookahead * 2.0 * maxSpeed + agent.radius + largest + std::max(clearance, separation);
+			// As far as two vehicles at its speed close in the lookahead, and as far as it and the
+			// fastest body near it, at its speed or as fast as it is going, close in the lookahead or
+			// it takes to brake from that: a slow destination does not hide fast traffic.
+			const double closing =
+			    std::max(maxSpeed, glm::length(agent.velocity)) + fastestIn(frame, localFrame);
+			const double braking = std::max(agent.maxAcceleration, kLeastBraking);
+			const double reach = std::max(
+			                         {lookahead * 2.0 * maxSpeed, lookahead * closing,
+			                          closing * closing / (2.0 * braking)}) +
+			                     agent.radius + largest + std::max(clearance, separation);
 			index->QuerySphere(agent.position, reach, near);
 			for (const entt::entity entity : near)
 			{

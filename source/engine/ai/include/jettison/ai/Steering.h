@@ -239,12 +239,15 @@ void StopSteering(entt::registry &registry, entt::entity vehicle);
 //   1. Where it is flying to: its next waypoint, or the destination, where it is as the step
 //      begins. A vehicle within the pass radius of its waypoint goes on to the next.
 //   2. What is near, from its frame's spatial index: every body in its frame within the distance
-//      two vehicles at its speed close in the lookahead, so one faster than it is seen later, widened
-//      by the largest shape (Physics::PhysicsWorld::LargestShapeRadius) and the larger of its
-//      clearance and separation. Bodies but sensors are obstacles, each the sphere of its shape's
-//      ShapeRadius, but for what a destination kept clear of by its shape leaves out (byShape) and
-//      what the vehicle would pass through: a body its layer does not meet (Physics::LayersMeet),
-//      or one of its own group. The dynamic bodies among them, vehicles, are its neighbours.
+//      two vehicles at its speed close in the lookahead, or, closing at its speed or as fast as it
+//      is going and as fast as the fastest body in its local frame is, the further of what they close
+//      in the lookahead and what it takes to brake from that, so neither a slow destination nor fast
+//      traffic hides what it has to brake for; widened by the largest shape
+//      (Physics::PhysicsWorld::LargestShapeRadius) and the larger of its clearance and separation.
+//      Bodies but sensors are obstacles, each the sphere of its shape's ShapeRadius, but for what a
+//      destination kept clear of by its shape leaves out (byShape) and what the vehicle would pass
+//      through: a body its layer does not meet (Physics::LayersMeet), or one of its own group. The
+//      dynamic bodies among them, vehicles, are its neighbours.
 //   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate, held to
 //      the destination's speed relative to how the place it flies to moves (Destination); and, kept
 //      clear by its shape, slowed to stop short of what its shape swept along the way meets.

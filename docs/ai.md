@@ -118,7 +118,10 @@ to their own right, so they part.
 1. Picks where it is flying to: its next waypoint, or the destination itself. A vehicle within the
    pass radius of a waypoint goes on to the next.
 2. Finds what is near from its frame's spatial index (`Spatial::FrameIndices`, see
-   [Scenes](scene.md)). Every body but a sensor within reach is an obstacle, taken as the sphere
+   [Scenes](scene.md)). Its reach is as far as it and what is near could close in its lookahead, or
+   it takes to brake from that, whichever is further: at its speed or as fast as it is going, and
+   as fast as the fastest body in its local frame is, so a slow destination does not hide fast
+   traffic. Every body but a sensor within reach is an obstacle, taken as the sphere
    that holds its shape (`PhysicsWorld::ShapeRadius`), but for what the vehicle would pass
    through: a body its [layer](physics.md#layers-and-groups) does not meet
    (`Physics::LayersMeet`), or one of its own group. The dynamic ones are also neighbours to

@@ -9,6 +9,8 @@ see fast traffic while flying a slow destination.
 
 ### 1. [bug] [high] A slow destination hides fast traffic until too late to steer clear
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/ai/src/Steering.cpp:537-554`, `Steering::Step`.
   `source/engine/ai/include/jettison/ai/Steering.h:234-240` describes the query's reach.
 - **Now:** The search radius assumes two vehicles closing at the steered vehicle's destination speed.
