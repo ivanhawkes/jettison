@@ -1141,8 +1141,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   `addr2line` a file and line; without a symboliser, `scripts/symbolise-crash.sh` names the offsets against the
   build. [Runtime: core and platform](runtime.md)
 - **A crash report stays on the machine until players outside development have the game**
-  (2026-11-13). Each module's GNU build ID in the report, and an upload on the next start with the
-  player's consent to an endpoint speaking Sentry's protocol, are the plan, not built
+  (2026-11-13). Each module's GNU build ID is in the report; an upload on the next start with the
+  player's consent to an endpoint speaking Sentry's protocol is the plan, not built
   ([J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md)). Crashpad and sentry-native are not used, since they would replace the
   handler with minidumps, unless the frames and the log's tail prove not to be enough. [Runtime:
   core and platform](runtime.md)

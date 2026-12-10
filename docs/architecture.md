@@ -48,7 +48,8 @@ jettison/
     │   ├── core/               assert, log, config, files, string IDs, handles, hashing
     │   ├── math/               GLM additions: bounds and their tests, integers, vectors, colour,
     │   │                       splines, easing, random numbers
-    │   ├── platform/           OS layer: paths, crash handling, CPU queries, directory watching
+    │   ├── platform/           OS layer: paths, crash handling, CPU queries, core topology,
+    │   │                       directory watching
     │   ├── profile/            Tracy, and its plot (compiled out unless JETTISON_PROFILE is on)
     │   ├── time/               clocks, fixed-step accumulator
     │   ├── jobs/               the I/O worker thread and the worker pool
@@ -196,6 +197,7 @@ flowchart TB
     app --> ui
     host --> script
     net --> serialise
+    physics --> platform
     physics --> profile
     physics --> sim
     ai --> physics

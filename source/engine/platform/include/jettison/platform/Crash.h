@@ -32,8 +32,8 @@ namespace Jettison::Platform
 // Each module in the frames is listed with its GNU build ID, read from its loaded ELF notes, so the
 // debug files kept for a stripped release are found by it (scripts/symbolise-crash.sh).
 //
-// Under the address sanitiser, whose report of a fatal signal names more than this one can, nothing
-// is installed.
+// Under the address or thread sanitiser, whose report of a fatal signal names more than this one
+// can, nothing is installed.
 struct CrashOptions
 {
 	// Where reports go, made as the handler is installed: crash-<UTC time>-<process id>.txt.
@@ -52,8 +52,8 @@ struct CrashOptions
 // Installs the handler for the fatal signals, and a std::terminate handler that logs the exception
 // that went uncaught at Fatal before it aborts. Installing again replaces the options. Throws
 // std::runtime_error naming the directory when it cannot be made, or a path too long for the
-// handler's buffers. Returns false, having installed nothing, under the address sanitiser, after the
-// directory is made. Call it from the main thread, before other threads are started.
+// handler's buffers. Returns false, having installed nothing, under the address or thread sanitiser,
+// after the directory is made. Call it from the main thread, before other threads are started.
 bool InstallCrashHandler(const CrashOptions &options);
 
 // The reports in the directory written since this was last asked, oldest first, which it marks seen
@@ -66,7 +66,7 @@ inline constexpr std::string_view kSeenReportsFile = "seen";
 
 // A stack of its own for the crash handler on the thread that makes it, so that thread's stack
 // overflowing is reported; given up as it is destroyed, on the same thread. Made first thing in a
-// thread the engine starts. Harmless with no handler installed, and under the address sanitiser.
+// thread the engine starts. Harmless with no handler installed, and under a sanitiser.
 class ThreadCrashStack
 {
   public:

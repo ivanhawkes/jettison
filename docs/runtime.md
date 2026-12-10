@@ -503,8 +503,9 @@ simulation system, in `source/engine/app/src/Application.cpp`, plots the steps a
 
 ## Limits and open work
 
-- Another thread's stack overflow goes unreported, and reports carry no build IDs, are sent nowhere
-  and have no minidump: [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md).
+- A thread with no `Platform::ThreadCrashStack`, one the engine did not start, goes unreported if its
+  stack overflows. Reports carry each module's build ID and the frames of the thread that crashed,
+  and are sent nowhere and have no minidump: [J11](kanban/01-to-do/runtime-and-platform/p3-ft-j11-crash-reports-sent-and-minidumps.md).
 - The shell fills only the user configuration layer. Defaults live in the code that reads each key;
   the console's variables are the `console` module's ([console variables](ui.md#console-variables)).
 - `StringId` is used little so far; most of the engine still keys on strings.

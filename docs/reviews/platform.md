@@ -120,6 +120,8 @@ of the crash file, so losing the log reader cannot cut the report short.
 
 ### 7. [docs] [medium] The runtime limits still list implemented crash diagnostics as open work
 
+**Fixed 2026-12-10.**
+
 - **Where:** `docs/runtime.md:481-482` and `:500`, `docs/decisions.md:1103-1106`,
   `docs/architecture.md:198-199` and `source/engine/platform/include/jettison/platform/Crash.h:35-36`.
 - **Now:** The limits and ledger place build IDs in future work, and the limits leave out the
