@@ -31,6 +31,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/lib/gpus.sh
 # shellcheck source=lib/gate.sh
 source scripts/lib/gate.sh
+# shellcheck source=lib/asan.sh
+source scripts/lib/asan.sh
 
 # The suites are separate processes, each writing only under a temporary directory named for its
 # process, so they run side by side, at the machine's core count; CTEST_PARALLEL_LEVEL overrides.
@@ -70,18 +72,10 @@ done
 options() {
 	echo "$preset $headless_preset $smoke $release $tidy $asan ${software[*]-} ${werror[*]-}"
 }
-gate_doc_checks source/tools/unreal/test_jettison_unreal.py
-
-key="$(gate_key "$(options)")"
-if [ "$force" -eq 0 ] && message="$(gate_passed_before "$key")"; then
-	[ -n "$log" ] && mkdir -p "$(dirname "$log")" && echo "$message" >"$log"
-	echo "$message"
-	exit 0
-fi
-
 # Each stage is timed, and the run ends with one line per stage whether it passed or not, so a
 # reader (or an agent) can see what ran without reading the build's output. With --log that output
 # goes to the file alone, and the terminal gets the stages, the summary and a failed stage's errors.
+# The log is opened first, so a check that fails early leaves its own text there, not a past run's.
 exec 3>&1
 if [ -n "$log" ]; then
 	mkdir -p "$(dirname "$log")"
@@ -154,6 +148,19 @@ finish() {
 	} | if [ -n "$log" ]; then tee -a "$log" >&3; else cat; fi
 }
 trap finish EXIT
+
+# The Markdown's links and the kanban's cards, and the scripts' own tests, on every run, the cache
+# below unread until they pass.
+stage "documents: markdown links, kanban cards, the scripts' tests"
+gate_doc_checks source/tools/unreal/test_jettison_unreal.py
+
+end_stage
+key="$(gate_key "$(options)")" || { echo "gate FAILED: the inputs have no key" >&2; exit 1; }
+if [ "$force" -eq 0 ] && message="$(gate_passed_before "$key")"; then
+	say "$message"
+	trap - EXIT
+	exit 0
+fi
 
 stage "format gate (.clang-format, clang-format $(clang-format --version | awk '{print $NF}'))"
 ./scripts/format-check.sh
@@ -229,28 +236,10 @@ if [ "$asan" -eq 1 ]; then
 	# loader reports, and LeakSanitizer then reports what it allocated before failing.
 	stage "smoke test: clang-asan (address + undefined sanitizers, lavapipe)"
 	./scripts/smoke-test.sh --preset clang-asan --build --xvfb --llvmpipe ${werror[@]+--werror}
-	# The suites whose state hashes are pinned, held to the same values under the sanitizers, and
-	# the spatial index steering reads; the file system's and the script host's, whose packs and
-	# modules are bytes from a mod; the archives', whose binary reader parses every save; the
-	# resource manager's, whose loaders' callbacks can move its slots; the host's, whose failed
-	# start-ups and teardowns release what each phase built; net's, which reads a peer's packets; and
-	# transit's, whose passages a cruise is built on, saved and loaded mid-way; geometry's, whose
-	# reader decodes a model file a mod can ship and whose cook copies vertices by index; and the
-	# rig loader's, the string tables', the collision baker's and render's, which refuse a mod's
-	# malformed clips, translations, models and textures; audio's, whose decoders read a mod's
-	# sounds; the cook's, which reads a source tree on threads of its own; and the platform's, whose
-	# crash handler answers differently under the sanitiser.
-	# The script suite's modules are built with the tree, not as its dependency, so they
-	# are named.
-	stage "unit tests: clang-asan (vfs, serialise, resource, sim, spatial, physics, transit, ai, dock, script, host, net, geometry, animation, ui, bake_collision, render, audio, cook and platform)"
-	cmake --build --preset clang-asan --target jettison_vfs_tests jettison_serialise_tests jettison_resource_tests \
-		jettison_sim_tests jettison_spatial_tests jettison_physics_tests jettison_transit_tests \
-		jettison_ai_tests jettison_dock_tests jettison_script_tests jettison_script_test_limits jettison_script_test_rogue \
-		jettison_script_test_events jettison_script_test_events_rs jettison_script_test_keys \
-		jettison_script_test_keys_rs jettison_script_test_reads jettison_script_test_reads_rs \
-		jettison_host_tests jettison_net_tests jettison_geometry_tests jettison_animation_tests \
-		jettison_ui_tests jettison_collision_bake_tests jettison_render_tests jettison_audio_tests \
-		jettison_cook_tests jettison_platform_tests
+	# The suites, and why each is there, are listed in scripts/lib/asan.sh.
+	stage "$(asan_title)"
+	mapfile -t asan_build < <(asan_build_targets)
+	cmake --build --preset clang-asan --target "${asan_build[@]}"
 	# On lavapipe alone, for the reason above: the render suite's device tests (tests/DeviceFixture.h)
 	# make an instance, which loads every driver the loader finds, and NVIDIA's leaks as it loads.
 	# With lavapipe given, a device test that cannot make its device fails rather than going unrun.
@@ -259,7 +248,7 @@ if [ "$asan" -eq 1 ]; then
 		source scripts/lib/headless.sh
 		headless_use_lavapipe || exit 1
 		export JETTISON_REQUIRE_DEVICE=1
-		ctest --test-dir build/clang-asan -R '^(vfs|serialise|resource|sim|spatial|physics|transit|ai|dock|script|host|net|geometry|animation|ui|bake_collision|render|audio|cook|platform)$' \
+		ctest --test-dir build/clang-asan -R "$(asan_pattern)" \
 			--output-on-failure --no-tests=error -j "$jobs"
 	)
 fi

@@ -13,21 +13,28 @@ gate_passed="build/gate-passed"
 # The inputs' key: the working tree's contents through a scratch copy of the index, which the real one
 # never sees, the toolchain, and the arguments, the options every stage depends on. The presets set
 # every option a stage reads, so a build's cache cannot hold one the key misses.
+#
+# A step that fails fails the key (status 1, nothing on stdout): a key made of less than the inputs
+# would match a pass recorded on other inputs.
 gate_key() {
-	local index tree
-	index="$(mktemp "${TMPDIR:-/tmp}/gate-index.XXXXXX")"
-	cp "$(git rev-parse --git-path index)" "$index"
-	GIT_INDEX_FILE="$index" git add -A
-	tree="$(GIT_INDEX_FILE="$index" git write-tree)"
-	rm -f "$index"
-	{
-		git ls-tree -r "$tree" | grep -v '\.md$'
-		clang --version
-		clang-format --version
-		clang-tidy --version
-		cmake --version
-		echo "$*"
-	} | sha256sum | cut -d' ' -f1
+	local index tree listing tools
+	index="$(mktemp "${TMPDIR:-/tmp}/gate-index.XXXXXX")" || return 1
+	if tree="$(cp "$(git rev-parse --git-path index)" "$index" &&
+		GIT_INDEX_FILE="$index" git add -A &&
+		GIT_INDEX_FILE="$index" git write-tree)"; then
+		rm -f "$index"
+	else
+		rm -f "$index"
+		echo "gate: could not fingerprint the working tree" >&2
+		return 1
+	fi
+	# The listing without its Markdown, which sed filters with a status of its own.
+	listing="$(git ls-tree -r "$tree" | sed '/\.md$/d')" || return 1
+	tools="$(clang --version && clang-format --version && clang-tidy --version && cmake --version)" || {
+		echo "gate: could not read the toolchain's versions" >&2
+		return 1
+	}
+	printf '%s\n%s\n%s\n' "$listing" "$tools" "$*" | sha256sum | cut -d' ' -f1
 }
 
 # Links between the repository's own files and to their headings (--offline leaves web links alone),
@@ -41,7 +48,7 @@ gate_doc_checks() {
 	fi
 	echo "==> kanban cards"
 	if ! python3 "$gate_scripts/kanban.py" --root "$PWD" check ||
-		! python3 -m pytest -q -p no:cacheprovider "$gate_scripts/test_kanban.py" "$@"; then
+		! python3 -m pytest -q -p no:cacheprovider "$gate_scripts"/test_*.py "$@"; then
 		echo "gate FAILED: kanban cards" >&2
 		return 1
 	fi
@@ -58,7 +65,8 @@ gate_passed_before() {
 gate_record_passed() {
 	local key="$1"
 	shift
-	if [ "$(gate_key "$@")" = "$key" ]; then
+	local now
+	if now="$(gate_key "$@")" && [ "$now" = "$key" ]; then
 		mkdir -p "$gate_passed" && touch "$gate_passed/$key"
 		echo "gate passed"
 	else
