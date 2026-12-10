@@ -62,6 +62,7 @@ The most valuable remaining change is to enforce closure on fields and enumerato
 - **Checked:** Searched both source trees for reads and registrations of the two attributes and read
   the definition registry's load path. The only reads of either bit are in Reflect's attribute tests.
 - **Effort:** small, spread across Reflect, registration files in both repositories and the two documents.
+- **Removed 2026-12-10**: `Moddable` went from Reflect, its registrations and the documents.
 
 ## Looked at and sound
 

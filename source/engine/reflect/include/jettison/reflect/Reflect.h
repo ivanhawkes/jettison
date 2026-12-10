@@ -13,18 +13,15 @@
 
 namespace Jettison::Reflect
 {
-// Attributes a registered type or field can carry, read by serialisation (Saved), Moddable (what a
-// mod may define, which nothing reads yet: the definition registry loads any registered type), the
-// console (Console) and the script host (Script: a type
-// scripts see, every field of it, as an event a handler is given or a command a script may be granted
-// to send; docs/scripts.md). They are EnTT meta traits under the hood, which leaves the user 15 bits of
-// a 32-bit word: the underlying type is 16 bits so a sixteenth attribute is a compile error, not a
-// wrapped value.
+// Attributes a registered type or field can carry, read by serialisation (Saved), the console
+// (Console) and the script host (Script: a type scripts see, every field of it, as an event a handler
+// is given or a command a script may be granted to send; docs/scripts.md). They are EnTT meta traits
+// under the hood, which leaves the user 15 bits of a 32-bit word: the underlying type is 16 bits so a
+// sixteenth attribute is a compile error, not a wrapped value.
 enum class Attribute : std::uint16_t
 {
 	None = 0,
 	Saved = 1u << 0,
-	Moddable = 1u << 2,
 	Console = 1u << 3,
 	Script = 1u << 4,
 };

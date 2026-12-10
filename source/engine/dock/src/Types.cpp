@@ -42,12 +42,12 @@ void RegisterTypes()
 		using namespace Reflect;
 		Physics::RegisterTypes();
 		Sim::RegisterTypes();
-		constexpr Attribute kDefined = Attribute::Saved | Attribute::Moddable;
-		RegisterType<BerthClassDefinition>("Dock.BerthClassDefinition", Attribute::Moddable)
+		constexpr Attribute kDefined = Attribute::Saved;
+		RegisterType<BerthClassDefinition>("Dock.BerthClassDefinition")
 		    .Field<&BerthClassDefinition::rank>("rank", kDefined)
 		    .Field<&BerthClassDefinition::largestVehicle>("largestVehicle", kDefined)
 		    .Field<&BerthClassDefinition::berthSize>("berthSize", kDefined);
-		RegisterType<VehicleDefinition>("Dock.VehicleDefinition", Attribute::Moddable)
+		RegisterType<VehicleDefinition>("Dock.VehicleDefinition")
 		    .Field<&VehicleDefinition::displayName>("displayName", kDefined)
 		    .Field<&VehicleDefinition::length>("length", kDefined)
 		    .Field<&VehicleDefinition::beam>("beam", kDefined)
@@ -66,7 +66,7 @@ void RegisterTypes()
 		    .Field<&BerthLayout::display>("display", kDefined)
 		    .Field<&BerthLayout::vehicle>("vehicle", kDefined)
 		    .Field<&BerthLayout::features>("features", kDefined);
-		RegisterType<PlatformLayout>("Dock.PlatformLayout", Attribute::Moddable)
+		RegisterType<PlatformLayout>("Dock.PlatformLayout")
 		    .Field<&PlatformLayout::displayName>("displayName", kDefined)
 		    .Field<&PlatformLayout::decks>("decks", kDefined)
 		    .Field<&PlatformLayout::piers>("piers", kDefined)

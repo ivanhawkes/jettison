@@ -12,7 +12,7 @@ namespace Jettison::Physics
 // cast as (CastOptions::layer): a definition the game loads with the definition registry, from a
 // directory of its choosing, and defines in the physics world with all its other layers at once
 // (PhysicsWorld::DefineLayers), or defines in code. Registered with Reflect as "Physics.Layer", its
-// field Saved and Moddable, by RegisterTypes.
+// field Saved, by RegisterTypes.
 //
 // Two layers meet if either names the other, so a mod's layer can meet the base game's without
 // editing theirs, and a layer meets itself only if it names itself. A body in no layer meets every

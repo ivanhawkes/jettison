@@ -11,14 +11,14 @@ void RegisterTypes()
 	static const bool registered = []
 	{
 		using namespace Reflect;
-		constexpr Attribute kDefined = Attribute::Saved | Attribute::Moddable;
-		RegisterType<EventHandler>("Script.EventHandler", Attribute::Moddable)
+		constexpr Attribute kDefined = Attribute::Saved;
+		RegisterType<EventHandler>("Script.EventHandler")
 		    .Field<&EventHandler::event>("event", kDefined)
 		    .Field<&EventHandler::function>("function", kDefined);
-		RegisterType<InputFunction>("Script.InputFunction", Attribute::Moddable)
+		RegisterType<InputFunction>("Script.InputFunction")
 		    .Field<&InputFunction::input>("input", kDefined)
 		    .Field<&InputFunction::function>("function", kDefined);
-		RegisterType<ScriptDefinition>("Script.ScriptDefinition", Attribute::Moddable)
+		RegisterType<ScriptDefinition>("Script.ScriptDefinition")
 		    .Field<&ScriptDefinition::module>("module", kDefined)
 		    .Field<&ScriptDefinition::fuel>("fuel", kDefined)
 		    .Field<&ScriptDefinition::memoryPages>("memoryPages", kDefined)

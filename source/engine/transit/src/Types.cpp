@@ -15,7 +15,7 @@ void RegisterTypes()
 	{
 		using namespace Reflect;
 		Physics::RegisterTypes();
-		constexpr Attribute kDefined = Attribute::Saved | Attribute::Moddable;
+		constexpr Attribute kDefined = Attribute::Saved;
 		RegisterType<MotionProfile>("Transit.MotionProfile")
 		    .Field<&MotionProfile::boostAcceleration>("boostAcceleration", kDefined)
 		    .Field<&MotionProfile::boostSeconds>("boostSeconds", kDefined)

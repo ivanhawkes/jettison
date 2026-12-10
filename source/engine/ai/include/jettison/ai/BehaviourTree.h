@@ -76,7 +76,7 @@ inline constexpr std::size_t kParallelChildren = 32;
 // A node as data, its children nested in it. What a node does not use it must not set: a count on
 // anything but a repeat or a parallel, seconds on anything but a wait, a task or arguments on anything
 // but a task, a tree on anything but a subtree, children on a wait, a task or a subtree. Registered
-// with Reflect as "Ai.BehaviourNode", every field Saved and Moddable.
+// with Reflect as "Ai.BehaviourNode", every field Saved.
 struct BehaviourNode
 {
 	NodeKind kind{NodeKind::Task};
@@ -93,7 +93,7 @@ struct BehaviourNode
 // A tree: defs/behaviours/<name>.yaml, loaded through Sim::DefinitionRegistry, so a mod changes how
 // a trader goes about its trade. Its interval is the seconds between its ticks, in whole steps rounded
 // up, for many entities whose decisions need not run every step; with none, every step. Registered as
-// "Ai.BehaviourDefinition", Moddable.
+// "Ai.BehaviourDefinition".
 struct BehaviourDefinition
 {
 	BehaviourNode root;

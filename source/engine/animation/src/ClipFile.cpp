@@ -73,7 +73,7 @@ void RegisterTypes()
 		    .Field<&ClipRecord::name>("name", Attribute::Saved)
 		    .Field<&ClipRecord::tracks>("tracks", Attribute::Saved)
 		    .Field<&ClipRecord::events>("events", Attribute::Saved);
-		RegisterType<ClipFileRecord>("Animation.ClipFile", Attribute::Moddable)
+		RegisterType<ClipFileRecord>("Animation.ClipFile")
 		    .Field<&ClipFileRecord::clips>("clips", Attribute::Saved);
 		return true;
 	}();

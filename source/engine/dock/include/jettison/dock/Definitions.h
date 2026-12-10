@@ -31,8 +31,8 @@ namespace Jettison::Dock
 // above it that holds it (Fits), the lowest ranked first: the rank orders the choice and the largest
 // vehicle is the limit, so a class ranked above a smaller one is never given the larger one's vehicles.
 // defs/berths/<name>.yaml; the dock suite's are the eleven size classes, shuttle to titan, each a size
-// whatever its vehicles do. Registered with Reflect as "Dock.BerthClassDefinition", every field Saved
-// and Moddable, by RegisterTypes.
+// whatever its vehicles do. Registered with Reflect as "Dock.BerthClassDefinition", every field Saved,
+// by RegisterTypes.
 struct BerthClassDefinition
 {
 	std::uint32_t rank{0};
@@ -57,7 +57,7 @@ const BerthClassDefinition &BerthClassOf(
 // on one. The model is presentation's alone, a glTF file by virtual path in the vehicle's axes and
 // metres, drawn in place of its class's proxy; the simulation never reads it. How it travels between
 // platforms is the game's, as a component the game gives its vehicles. Registered with Reflect as
-// "Dock.VehicleDefinition", every field Saved and Moddable, by RegisterTypes.
+// "Dock.VehicleDefinition", every field Saved, by RegisterTypes.
 struct VehicleDefinition
 {
 	std::string displayName;
@@ -72,7 +72,7 @@ struct VehicleDefinition
 };
 
 // A box of a platform's structure, in its axes, square to them: its centre and its whole size.
-// Registered with Reflect as "Dock.Box", both fields Saved and Moddable.
+// Registered with Reflect as "Dock.Box", both fields Saved.
 struct Box
 {
 	glm::dvec3 centre{0.0};
@@ -89,7 +89,7 @@ struct Box
 // A berth's features are what it offers besides a place to land, by names that are the game's (a
 // "dry-dock", where a vehicle is repaired): the docks give a vehicle that asks for one a
 // berth that offers it (RequestBerth::feature) and know nothing of what it is for.
-// Registered with Reflect as "Dock.BerthLayout", every field Saved and Moddable.
+// Registered with Reflect as "Dock.BerthLayout", every field Saved.
 struct BerthLayout
 {
 	// A berth class's name.
@@ -105,7 +105,7 @@ struct BerthLayout
 // A platform's layout: the decks (its hub and the blocks about it) and the piers that reach out from
 // them, both boxes, which the platform collides as (DeckShape); and its berths. A vehicle given a berth
 // that has not landed on it in the reservation's seconds loses it. defs/platforms/<name>.yaml.
-// Registered with Reflect as "Dock.PlatformLayout", every field Saved and Moddable.
+// Registered with Reflect as "Dock.PlatformLayout", every field Saved.
 struct PlatformLayout
 {
 	std::string displayName;

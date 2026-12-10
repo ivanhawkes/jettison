@@ -12,7 +12,7 @@ namespace Jettison::Transit
 // time the drive thrusts, above 0 and at most 1, half at each end, the boost first, and it coasts
 // between at the speed it reached: a share rather than seconds, so it means the same at any
 // distance. None, or 1, thrusts to the midpoint. At rest at both ends, unless a way gives it speeds
-// at its ends (EndSpeeds). Registered with Reflect, every field Saved and Moddable, by RegisterTypes;
+// at its ends (EndSpeeds). Registered with Reflect, every field Saved, by RegisterTypes;
 // a profile with no share saves as one did before.
 struct MotionProfile
 {

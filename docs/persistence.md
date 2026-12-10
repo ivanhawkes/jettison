@@ -19,7 +19,6 @@ pointer with attributes:
 | Attribute | Read by |
 | --- | --- |
 | `Saved` | The archives: only Saved fields are written and read. |
-| `Moddable` | The definition registry. |
 | `Console` | The console's variables. |
 | `Script` | The script host: a type scripts see, as an event or a command ([scripts](scripts.md)). |
 

@@ -1037,6 +1037,7 @@ Manifest:
     - **Removed 2026-12-10.**
   - Rig::SocketTransform and EvaluatePose (j5), against J60.
   - Reflect `Moddable` (j1): set everywhere, read nowhere.
+    - **Removed 2026-12-10**, the developer's; Manifest's sets go with its pin.
 - **Q5. Tools in scope with no use [low]** (j9). Flotsam (scope.md:316, against "ship with no editing tools");
   the jettison_bake_collision executable; the cook's rdo, zstdLevel and mipmaps settings (documented;
   untested).

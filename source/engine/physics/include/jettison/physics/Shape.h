@@ -23,7 +23,7 @@ enum class ShapeKind : std::uint8_t
 // definition registry (Sim::DefinitionRegistry, from a directory of its choosing) and defines in
 // the physics world by name, or defines in code. Bodies name it, so a save names it too and never
 // holds its geometry. Only the fields its kind reads are used. Registered with Reflect as
-// "Physics.Shape", every field Saved and Moddable, by RegisterTypes.
+// "Physics.Shape", every field Saved, by RegisterTypes.
 //
 // Floats, as Jolt keeps a shape: a shape is small beside the system it is in, and its body's
 // position is what is in double precision.

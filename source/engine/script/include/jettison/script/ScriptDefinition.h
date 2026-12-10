@@ -40,7 +40,7 @@ struct InputFunction
 	bool operator==(const InputFunction &) const = default;
 };
 
-// Registered as "Script.ScriptDefinition", Moddable, every field Saved.
+// Registered as "Script.ScriptDefinition", every field Saved.
 struct ScriptDefinition
 {
 	// The module's virtual path.

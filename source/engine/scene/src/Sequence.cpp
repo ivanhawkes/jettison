@@ -122,7 +122,7 @@ void RegisterTypes()
 		RegisterType<GradeRecord>("Scene.SequenceGrade")
 		    .Field<&GradeRecord::lut>("lut", Attribute::Saved)
 		    .Field<&GradeRecord::strength>("strength", Attribute::Saved);
-		RegisterType<SequenceRecord>("Scene.Sequence", Attribute::Moddable)
+		RegisterType<SequenceRecord>("Scene.Sequence")
 		    .Field<&SequenceRecord::letterbox>("letterbox", Attribute::Saved)
 		    .Field<&SequenceRecord::grade>("grade", Attribute::Saved)
 		    .Field<&SequenceRecord::blendOut>("blendOut", Attribute::Saved)

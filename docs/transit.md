@@ -76,7 +76,7 @@ distance. No share, or 1, thrusts to the midpoint.
 | `CheckEnds(profile, metres, ends)` | None when the profile meets the end speeds over the way, or why not (`EndsUnmet`) |
 
 All are in metres and seconds; `ends` is optional, at rest. The profile is registered with Reflect
-as `Transit.MotionProfile`, every field saved and moddable, so a game can define profiles in data.
+as `Transit.MotionProfile`, every field saved, so a game can define profiles in data.
 
 #### End speeds
 

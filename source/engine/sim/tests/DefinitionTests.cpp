@@ -49,7 +49,7 @@ void RegisterTypes()
 		RegisterEnum<Role>("DefinitionTests.Role")
 		    .Value<Role::Hauler>("Hauler")
 		    .Value<Role::Fighter>("Fighter");
-		RegisterType<ShipClass>("DefinitionTests.ShipClass", Attribute::Moddable)
+		RegisterType<ShipClass>("DefinitionTests.ShipClass")
 		    .Field<&ShipClass::displayName>("displayName", Attribute::Saved)
 		    .Field<&ShipClass::mass>("mass", Attribute::Saved)
 		    .Field<&ShipClass::cargo>("cargo", Attribute::Saved)

@@ -50,7 +50,7 @@ void RegisterTypes()
 		RegisterType<SampleRecord>("Animation.BlendSample")
 		    .Field<&SampleRecord::clip>("clip", Attribute::Saved)
 		    .Field<&SampleRecord::at>("at", Attribute::Saved);
-		RegisterType<BlendSpaceRecord>("Animation.BlendSpace", Attribute::Moddable)
+		RegisterType<BlendSpaceRecord>("Animation.BlendSpace")
 		    .Field<&BlendSpaceRecord::axes>("axes", Attribute::Saved)
 		    .Field<&BlendSpaceRecord::samples>("samples", Attribute::Saved);
 		return true;

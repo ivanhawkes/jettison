@@ -31,7 +31,7 @@ enum class Curve : std::uint8_t
 };
 
 // What an input in [0, 1] is worth, in [0, 1]: the curve's value, clamped, and with invert, one
-// less that. Registered with Reflect as "Ai.ResponseCurve", every field Saved and Moddable.
+// less that. Registered with Reflect as "Ai.ResponseCurve", every field Saved.
 struct ResponseCurve
 {
 	Curve kind{Curve::Linear};
@@ -70,7 +70,7 @@ struct UtilityAction
 };
 
 // A decision: defs/decisions/<name>.yaml, loaded through Sim::DefinitionRegistry, so a mod reweighs
-// a trader's choices or adds one. Registered as "Ai.DecisionDefinition", Moddable.
+// a trader's choices or adds one. Registered as "Ai.DecisionDefinition".
 struct DecisionDefinition
 {
 	std::vector<UtilityAction> actions;

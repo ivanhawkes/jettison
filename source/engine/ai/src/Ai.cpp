@@ -33,29 +33,29 @@ void RegisterTypes()
 		    .Value<Reason::HelmHeld>("helm_held")
 		    .Value<Reason::NotAtHelm>("not_at_helm")
 		    .Value<Reason::NoSuchTree>("no_such_tree");
-		constexpr Attribute kDefined = Attribute::Saved | Attribute::Moddable;
+		constexpr Attribute kDefined = Attribute::Saved;
 		RegisterEnum<Curve>("Ai.Curve")
 		    .Value<Curve::Linear>("Linear")
 		    .Value<Curve::Power>("Power")
 		    .Value<Curve::Logistic>("Logistic")
 		    .Value<Curve::Step>("Step");
-		RegisterType<ResponseCurve>("Ai.ResponseCurve", Attribute::Moddable)
+		RegisterType<ResponseCurve>("Ai.ResponseCurve")
 		    .Field<&ResponseCurve::kind>("kind", kDefined)
 		    .Field<&ResponseCurve::slope>("slope", kDefined)
 		    .Field<&ResponseCurve::exponent>("exponent", kDefined)
 		    .Field<&ResponseCurve::shift>("shift", kDefined)
 		    .Field<&ResponseCurve::offset>("offset", kDefined)
 		    .Field<&ResponseCurve::invert>("invert", kDefined);
-		RegisterType<Consideration>("Ai.Consideration", Attribute::Moddable)
+		RegisterType<Consideration>("Ai.Consideration")
 		    .Field<&Consideration::input>("input", kDefined)
 		    .Field<&Consideration::low>("low", kDefined)
 		    .Field<&Consideration::high>("high", kDefined)
 		    .Field<&Consideration::curve>("curve", kDefined);
-		RegisterType<UtilityAction>("Ai.UtilityAction", Attribute::Moddable)
+		RegisterType<UtilityAction>("Ai.UtilityAction")
 		    .Field<&UtilityAction::name>("name", kDefined)
 		    .Field<&UtilityAction::weight>("weight", kDefined)
 		    .Field<&UtilityAction::considerations>("considerations", kDefined);
-		RegisterType<DecisionDefinition>("Ai.DecisionDefinition", Attribute::Moddable)
+		RegisterType<DecisionDefinition>("Ai.DecisionDefinition")
 		    .Field<&DecisionDefinition::actions>("actions", kDefined);
 
 		RegisterEnum<Status>("Ai.Status")
@@ -75,7 +75,7 @@ void RegisterTypes()
 		    .Value<NodeKind::Wait>("Wait")
 		    .Value<NodeKind::Task>("Task")
 		    .Value<NodeKind::Subtree>("Subtree");
-		RegisterType<BehaviourNode>("Ai.BehaviourNode", Attribute::Moddable)
+		RegisterType<BehaviourNode>("Ai.BehaviourNode")
 		    .Field<&BehaviourNode::kind>("kind", kDefined)
 		    .Field<&BehaviourNode::task>("task", kDefined)
 		    .Field<&BehaviourNode::arguments>("arguments", kDefined)
@@ -83,7 +83,7 @@ void RegisterTypes()
 		    .Field<&BehaviourNode::seconds>("seconds", kDefined)
 		    .Field<&BehaviourNode::tree>("tree", kDefined)
 		    .Field<&BehaviourNode::children>("children", kDefined);
-		RegisterType<BehaviourDefinition>("Ai.BehaviourDefinition", Attribute::Moddable)
+		RegisterType<BehaviourDefinition>("Ai.BehaviourDefinition")
 		    .Field<&BehaviourDefinition::root>("root", kDefined)
 		    .Field<&BehaviourDefinition::interval>("interval", kDefined);
 		RegisterType<NodeState>("Ai.NodeState")

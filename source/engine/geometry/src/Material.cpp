@@ -77,7 +77,7 @@ void RegisterTypes()
 		    .Field<&AnimatedParameter::phase>("phase", Attribute::Saved)
 		    .Field<&AnimatedParameter::from>("from", Attribute::Saved)
 		    .Field<&AnimatedParameter::to>("to", Attribute::Saved);
-		RegisterType<MaterialDefinition>("Geometry.MaterialDefinition", Attribute::Moddable)
+		RegisterType<MaterialDefinition>("Geometry.MaterialDefinition")
 		    .Field<&MaterialDefinition::program>("program", Attribute::Saved)
 		    .Field<&MaterialDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&MaterialDefinition::textures>("textures", Attribute::Saved)

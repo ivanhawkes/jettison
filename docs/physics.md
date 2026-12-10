@@ -64,7 +64,7 @@ Bodies of two layers that do not meet, or of one group, pass through each other:
 contact, and a sensor does not report them. Static bodies still never meet each other. Changing a
 body's layer or group makes it again at the next step, as any change to its `Body` does.
 
-Layers are definitions: the registry type `Physics.Layer`, marked moddable, one file a layer, its
+Layers are definitions: the registry type `Physics.Layer`, one file a layer, its
 name the definition's. The game defines them all at once, before any body is made
 (`PhysicsWorld::DefineLayers`, from a map in code or from the registry), since each world's
 collision tables are made from them; a second definition, or one after a body, throws
@@ -109,7 +109,7 @@ offset's length, which holds it but not always closely.
 Shapes are [definitions](glossary.md#definition), not state. The game defines each by name at
 start-up, in code (`PhysicsWorld::DefineShape`) or from the
 [definition registry](glossary.md#definition-registry) (`DefineShapes`). The registry type is
-`Physics.Shape`, marked moddable, so a [mod](glossary.md#mod) can replace a shape. Each is built
+`Physics.Shape`, so a [mod](glossary.md#mod) can replace a shape. Each is built
 into a Jolt shape as it is defined, so a shape Jolt refuses throws there, naming it, as does one
 with a size, point or offset that is not finite or reaches past 10^7 m, before Jolt builds it: a
 float shape is held to a metre out there, and Jolt's convex builder overflows past it. Bodies and

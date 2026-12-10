@@ -21,7 +21,7 @@ void RegisterTypes()
 		    .Value<Bus::Effects>("effects")
 		    .Value<Bus::Ui>("ui")
 		    .Value<Bus::Voice>("voice");
-		RegisterType<EventSound>("Audio.EventSound", Attribute::Moddable)
+		RegisterType<EventSound>("Audio.EventSound")
 		    .Field<&EventSound::event>("event", Attribute::Saved)
 		    .Field<&EventSound::clip>("clip", Attribute::Saved)
 		    .Field<&EventSound::sequence>("sequence", Attribute::Saved)

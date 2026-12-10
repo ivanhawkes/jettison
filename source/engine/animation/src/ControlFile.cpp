@@ -67,7 +67,7 @@ void RegisterTypes()
 		    .Field<&RuleRecord::speed>("speed", Attribute::Saved)
 		    .Field<&RuleRecord::loop>("loop", Attribute::Saved)
 		    .Field<&RuleRecord::shapes>("shapes", Attribute::Saved);
-		RegisterType<ControlFileRecord>("Animation.ControlFile", Attribute::Moddable)
+		RegisterType<ControlFileRecord>("Animation.ControlFile")
 		    .Field<&ControlFileRecord::layers>("layers", Attribute::Saved)
 		    .Field<&ControlFileRecord::rules>("rules", Attribute::Saved);
 		return true;

@@ -568,8 +568,8 @@ gates](build-and-gates.md#reference-frames).
 ### Reflection
 
 The engine's type tables over EnTT's meta system (`Reflect`): types, fields and enumerations by
-name, with attributes. `Saved` marks what archives write; `Moddable`, `Console` and `Script`
-mark what mods, the console and scripts may see. Saves, definitions, commands,
+name, with attributes. `Saved` marks what archives write; `Console` and `Script` mark what
+the console and scripts may see. Saves, definitions, commands,
 events and data models all work through it. See [Persistence](persistence.md).
 
 ### Render space

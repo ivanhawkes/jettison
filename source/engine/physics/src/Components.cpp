@@ -144,8 +144,8 @@ void RegisterTypes()
 		    .Value<ShapeKind::ConvexHull>("ConvexHull")
 		    .Value<ShapeKind::Mesh>("Mesh")
 		    .Value<ShapeKind::Compound>("Compound");
-		constexpr Attribute kDefined = Attribute::Saved | Attribute::Moddable;
-		RegisterType<ShapeDefinition>("Physics.Shape", Attribute::Moddable)
+		constexpr Attribute kDefined = Attribute::Saved;
+		RegisterType<ShapeDefinition>("Physics.Shape")
 		    .Field<&ShapeDefinition::kind>("kind", kDefined)
 		    .Field<&ShapeDefinition::offset>("offset", kDefined)
 		    .Field<&ShapeDefinition::turn>("turn", kDefined)
@@ -156,7 +156,7 @@ void RegisterTypes()
 		    .Field<&ShapeDefinition::vertices>("vertices", kDefined)
 		    .Field<&ShapeDefinition::indices>("indices", kDefined)
 		    .Field<&ShapeDefinition::parts>("parts", kDefined);
-		RegisterType<LayerDefinition>("Physics.Layer", Attribute::Moddable)
+		RegisterType<LayerDefinition>("Physics.Layer")
 		    .Field<&LayerDefinition::meets>("meets", kDefined);
 		return true;
 	}();

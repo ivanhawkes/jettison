@@ -78,9 +78,9 @@ TEST_CASE("Reflect: attributes combine as a bit set, and None is in every set")
 	const Attribute set = Attribute::Saved | Attribute::Console;
 	CHECK(HasAll(set, Attribute::Saved));
 	CHECK(HasAll(set, Attribute::Saved | Attribute::Console));
-	CHECK_FALSE(HasAll(set, Attribute::Saved | Attribute::Moddable));
+	CHECK_FALSE(HasAll(set, Attribute::Saved | Attribute::Script));
 	CHECK(HasAll(Attribute::None, Attribute::None));
-	CHECK_FALSE(HasAll(Attribute::None, Attribute::Moddable));
+	CHECK_FALSE(HasAll(Attribute::None, Attribute::Script));
 }
 
 
@@ -96,7 +96,7 @@ TEST_CASE("Reflect: a registered type resolves by name, and lists its fields in 
 {
 	using namespace Jettison::Reflect;
 	RegisterType<Cargo>("Cargo", Attribute::Saved)
-	    .Field<&Cargo::good>("good", Attribute::Saved | Attribute::Moddable)
+	    .Field<&Cargo::good>("good", Attribute::Saved | Attribute::Script)
 	    .Field<&Cargo::quantity>("quantity", Attribute::Saved)
 	    .Field<&Cargo::mass>("mass", Attribute::Saved | Attribute::Console)
 	    .Field<&Cargo::reservedBy>("reservedBy");
@@ -121,7 +121,7 @@ TEST_CASE("Reflect: a registered type resolves by name, and lists its fields in 
 	const auto console = Fields(type, Attribute::Console);
 	REQUIRE(console.size() == 1);
 	CHECK(console[0].name() == "mass");
-	CHECK(AttributesOf(all[0]) == (Attribute::Saved | Attribute::Moddable));
+	CHECK(AttributesOf(all[0]) == (Attribute::Saved | Attribute::Script));
 	CHECK(AttributesOf(all[3]) == Attribute::None);
 
 	CHECK(FindField(type, "quantity") == all[1]);
