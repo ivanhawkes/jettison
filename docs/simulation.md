@@ -100,6 +100,7 @@ for its simulation phase. A system is an `Ecs::SystemDescription`:
 | `after` | Systems it runs after, in its phase. They must exist by `Validate()`. |
 | `run` | `void(entt::registry &, double deltaTime)`. |
 | `before` | Systems it runs before: how a module goes ahead of one that cannot name it. |
+| `afterIfRegistered` | Systems it runs after only if they are registered: how an optional module orders itself against another it does not depend on. |
 
 The order is a stable topological sort, the constraints first and then registration order, so it is
 the same every run. `Register` refuses a system with no name or no `run`, a duplicate name, a

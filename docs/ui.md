@@ -263,8 +263,7 @@ snapshot holds every entity's copy of it (`Snapshot::Components<T>`, `Snapshot::
 [simulation](simulation.md) for snapshots, [commands](glossary.md#command) and
 [events](glossary.md#event). Presentation tells the model only when what it shows has changed
 (`Changed`), so a still screen costs one comparison a step. An event a document raises carries its
-arguments as `Ui::EventArgument` values (a bool, a whole number, a double or text), read with
-`AsInteger` and `AsText`.
+arguments as RmlUi's own values (`Rml::VariantList`), read with `Rml::Variant::Get`.
 
 `UiSystem::Update` runs once a frame in the presentation phase: it applies the models' changes,
 lays the documents out, and draws them into the overlay, which it clears first.
@@ -569,9 +568,9 @@ Ui::DataModel &saves = m_pUi->CreateDataModel("saves");
 saves.Bind("screen", &m_savesScreen); // App::SavesScreen, registered with Reflect
 saves.BindEvent(
     "load",
-    [this](std::span<const Ui::EventArgument> arguments)
+    [this](const Rml::VariantList &arguments)
     {
-	    if (!arguments.empty() && LoadFrom(Ui::AsText(arguments[0])))
+	    if (!arguments.empty() && LoadFrom(arguments[0].Get<std::string>()))
 		    ShowSaves(false);
     });
 m_savesDocument = m_pUi->LoadDocument("ui/saves.rml");

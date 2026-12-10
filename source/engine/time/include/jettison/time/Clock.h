@@ -69,10 +69,6 @@ class SimClock
 	// Where a loaded save left the clock.
 	void Restore(std::uint64_t step);
 
-	// A frame's real seconds as simulation seconds for the accumulator: the same seconds. Kept only
-	// for Manifest's server, which calls it; it goes at Manifest's next pin of Jettison.
-	double ScaledDelta(double realSeconds) const;
-
 	// Steps forward. Called by the accumulator's owner once per step it hands out.
 	void Advance(std::uint64_t steps = 1);
 

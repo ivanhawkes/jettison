@@ -37,9 +37,6 @@ constexpr double PlotValue(double value)
 // Names are string literals: Tracy keeps the pointer, not a copy, and identifies a zone or a plot
 // by it.
 
-// Manifest's zones still name it; it goes at Manifest's next pin of Jettison, its sites ZoneScopedN.
-#define JETTISON_PROFILE_ZONE(name) ZoneScopedN(name)
-
 // A value plotted against time. Compiled out, the value is named in an unevaluated operand, so a
 // variable that only a plot reads does not become an unused-variable warning.
 #ifdef TRACY_ENABLE

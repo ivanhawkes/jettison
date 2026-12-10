@@ -930,8 +930,9 @@ Jettison:
   Profile::IsConnected; RealClock Elapsed and MaxTick; ecs Systems() and afterIfRegistered; vfs ReadRange and
   ReadInMount.
   **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Config is one map (Load, Set, SetNumber,
-  Unset, Save); the rest is gone. SimClock::ScaledDelta stays, now the seconds it is given, because
-  Manifest's server calls it: it goes with Manifest's pin.
+  Unset, Save); the rest is gone. SimClock::ScaledDelta, the seconds it was
+  given, went with Manifest's pin (2026-12-10). afterIfRegistered came back with that pin: Manifest's lanes
+  and gates order themselves by it against the docks and the cruise.
 - **Y4. Unused dependency edges [low]** (j1, j2, j3, j4, confirmed):
   - math in input, dock and physics; in ai, only the tests use it;
   - vfs and core in serialise;
@@ -1059,7 +1060,7 @@ Proposed to remove (no compelling reason):
   ZoneScoped and FrameMark natively. `_PLOT` is weak: it widens integers and keeps arguments "used"; casts at
   its sites would do the same.
   **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** Jettison calls Tracy's macros;
-  `JETTISON_PROFILE_ZONE` stays for Manifest's ten zones until its pin. `_PLOT` stays: compiled out, a value
+  `JETTISON_PROFILE_ZONE` went with Manifest's pin (2026-12-10), its zones ZoneScopedN. `_PLOT` stays: compiled out, a value
   only a plot reads (the shell's `steps`) would otherwise be an unused variable.
 - **W2. `Math::Noise` over FastNoiseLite [high]** (j2). No caller; goes with Y1.
   **Fixed 2026-12-10.** Noise and FastNoiseLite are gone, with its fetch and probe.
@@ -1116,8 +1117,8 @@ Weak (developer's call):
   - **Fixed in Jettison 2026-12-10; Manifest's sites follow its pin.** The user's call: exposed. RmlUi::Core is
     public through ui, UiSystem::Context gives its context, and Modifiers and the six input forwarders are
     gone; the shell feeds RmlUi itself (App::FeedRml, its key table on GLFW's names). decisions.md:906 is
-    corrected and the decision recorded. EventArgument, AsInteger and AsText stay until the pin: Manifest's
-    ClientGame binds its events through them.
+    corrected and the decision recorded. EventArgument, AsInteger and AsText went with Manifest's pin
+    (2026-12-10): an event's handler takes RmlUi's own Rml::VariantList.
 - **W10. Small ones**:
   - MANIFEST_CHECK_CONTAINS (m4): keep, and print the haystack on failure.
   - Wire::StartEnet (j3): keep, since it is where Windows start-up goes.

@@ -325,11 +325,12 @@ TEST_CASE("Ui: a document shows what its data model is bound to, and reads it ag
 	std::vector<std::string> bought;
 	model.BindEvent(
 	    "buy",
-	    [&bought](std::span<const Ui::EventArgument> arguments)
+	    [&bought](const Rml::VariantList &arguments)
 	    {
 		    REQUIRE(arguments.size() == 2);
 		    bought.push_back(
-		        Ui::AsText(arguments[0]) + " x" + std::to_string(Ui::AsInteger(arguments[1])));
+		        arguments[0].Get<std::string>() + " x" +
+		        std::to_string(arguments[1].Get<std::int64_t>()));
 	    });
 
 	const Ui::DocumentHandle document = ui.LoadDocument("ui/market.rml");
@@ -681,8 +682,8 @@ TEST_CASE("Ui: a document read again keeps its handle, its data model and the mo
 	model.Bind("venue", &venue);
 	std::vector<std::string> bought;
 	model.BindEvent(
-	    "buy", [&bought](std::span<const Ui::EventArgument> arguments)
-	    { bought.push_back(Ui::AsText(arguments[0])); });
+	    "buy", [&bought](const Rml::VariantList &arguments)
+	    { bought.push_back(arguments[0].Get<std::string>()); });
 	const Ui::DocumentHandle document = ui.LoadDocument("ui/market.rml");
 	ui.Show(document);
 	ui.Update(0.0);
@@ -891,27 +892,14 @@ TEST_CASE("Ui: what cannot work is refused when it is set up, by name")
 	Venue venue;
 	model.Bind("venue", &venue);
 	CHECK_THROWS_AS(model.Bind("venue", &venue), std::logic_error);
-	model.BindEvent("buy", [](std::span<const Ui::EventArgument>) {});
-	CHECK_THROWS_AS(
-	    model.BindEvent("buy", [](std::span<const Ui::EventArgument>) {}), std::logic_error);
+	model.BindEvent("buy", [](const Rml::VariantList &) {});
+	CHECK_THROWS_AS(model.BindEvent("buy", [](const Rml::VariantList &) {}), std::logic_error);
 
 	HoldsOpaque holds;
 	CHECK_THROWS_WITH_AS(
 	    model.Bind("holds", &holds),
 	    "DataModel: 'holds.opaque' is of a type the UI cannot show (one Reflect has not registered)",
 	    std::logic_error);
-}
-
-
-TEST_CASE("Ui: an event's arguments read as numbers and as text")
-{
-	CHECK(Ui::AsInteger(Ui::EventArgument{std::int64_t{40}}) == 40);
-	CHECK(Ui::AsInteger(Ui::EventArgument{10.0}) == 10);
-	CHECK(Ui::AsInteger(Ui::EventArgument{10.5}) == 0);
-	CHECK(Ui::AsInteger(Ui::EventArgument{std::string{"ten"}}) == 0);
-	CHECK(Ui::AsText(Ui::EventArgument{std::string{"ItemCopper"}}) == "ItemCopper");
-	CHECK(Ui::AsText(Ui::EventArgument{std::int64_t{7}}) == "7");
-	CHECK(Ui::AsText(Ui::EventArgument{true}) == "true");
 }
 
 

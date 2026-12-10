@@ -1414,9 +1414,9 @@ void Application::InitUi()
 	saves.Bind("screen", &m_savesScreen);
 	saves.BindEvent(
 	    "load",
-	    [this](std::span<const Ui::EventArgument> arguments)
+	    [this](const Rml::VariantList &arguments)
 	    {
-		    if (!arguments.empty() && LoadFrom(Ui::AsText(arguments[0])))
+		    if (!arguments.empty() && LoadFrom(arguments[0].Get<std::string>()))
 			    ShowSaves(false);
 	    });
 	m_savesDocument = m_pUi->LoadDocument("ui/saves.rml");

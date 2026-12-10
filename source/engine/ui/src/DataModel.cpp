@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstring>
 #include <format>
 #include <stdexcept>
@@ -19,34 +18,6 @@
 
 namespace Jettison::Ui
 {
-std::int64_t AsInteger(const EventArgument &argument)
-{
-	if (const auto *integer = std::get_if<std::int64_t>(&argument))
-		return *integer;
-	if (const auto *number = std::get_if<double>(&argument))
-		return std::trunc(*number) == *number ? static_cast<std::int64_t>(*number) : 0;
-	if (const auto *flag = std::get_if<bool>(&argument))
-		return *flag ? 1 : 0;
-	return 0;
-}
-
-
-std::string AsText(const EventArgument &argument)
-{
-	return std::visit(
-	    [](const auto &value) -> std::string
-	    {
-		    using Value = std::decay_t<decltype(value)>;
-		    if constexpr (std::is_same_v<Value, std::string>)
-			    return value;
-		    else if constexpr (std::is_same_v<Value, bool>)
-			    return value ? "true" : "false";
-		    else
-			    return std::format("{}", value);
-	    },
-	    argument);
-}
-
 namespace Detail
 {
 namespace
@@ -122,24 +93,6 @@ Kind KindOf(const entt::meta_type &type, const std::string &path)
 	throw std::logic_error(
 	    std::format(
 	        "DataModel: '{}' is of a type the UI cannot show (one Reflect has not registered)", path));
-}
-
-
-EventArgument FromVariant(const Rml::Variant &variant)
-{
-	switch (variant.GetType())
-	{
-		case Rml::Variant::BOOL: return variant.Get<bool>();
-		case Rml::Variant::BYTE:
-		case Rml::Variant::CHAR:
-		case Rml::Variant::INT:
-		case Rml::Variant::INT64:
-		case Rml::Variant::UINT:
-		case Rml::Variant::UINT64: return variant.Get<std::int64_t>();
-		case Rml::Variant::FLOAT:
-		case Rml::Variant::DOUBLE: return variant.Get<double>();
-		default: return variant.Get<std::string>();
-	}
 }
 } // namespace
 
@@ -374,24 +327,16 @@ void DataModel::BindValue(std::string_view name, const entt::meta_type &type, vo
 }
 
 
-void DataModel::BindEvent(
-    std::string_view name, std::function<void(std::span<const EventArgument>)> handler)
+void DataModel::BindEvent(std::string_view name, std::function<void(const Rml::VariantList &)> handler)
 {
 	const std::string key{name};
 	if (m_pState->bound.contains(key))
 		throw std::logic_error(
 		    std::format("DataModel '{}': '{}' is bound already", m_pState->name, name));
 	m_pState->constructor.BindEventCallback(
-	    key,
-	    [handler =
-	         std::move(handler)](Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &variants)
-	    {
-		    std::vector<EventArgument> arguments;
-		    arguments.reserve(variants.size());
-		    for (const Rml::Variant &variant : variants)
-			    arguments.push_back(Detail::FromVariant(variant));
-		    handler(arguments);
-	    });
+	    key, [handler = std::move(handler)](
+	             Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &arguments)
+	    { handler(arguments); });
 	m_pState->bound.insert(key);
 }
 

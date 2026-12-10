@@ -1,27 +1,15 @@
 #pragma once
 
+#include <RmlUi/Core/Variant.h>
 #include <entt/entt.hpp>
 
-#include <cstdint>
 #include <functional>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
-#include <variant>
 
 namespace Jettison::Ui
 {
-// A value a document hands an event: data-event-click="buy(good.id, 10)" calls "buy" with the
-// good's id as text and 10 as a whole number.
-using EventArgument = std::variant<bool, std::int64_t, double, std::string>;
-
-// The argument as a whole number, if it is one or a number with no fraction; 0 otherwise.
-std::int64_t AsInteger(const EventArgument &argument);
-
-// The argument as text, a number written as a document would write it.
-std::string AsText(const EventArgument &argument);
-
 namespace Detail
 {
 class DataModelState;
@@ -63,9 +51,10 @@ class DataModel
 		BindValue(name, entt::resolve<T>(), static_cast<void *>(pValue));
 	}
 
-	// Calls the function when a document raises the event of that name. Throws std::logic_error for
-	// a name bound twice.
-	void BindEvent(std::string_view name, std::function<void(std::span<const EventArgument>)> handler);
+	// Calls the function with the event's arguments, RmlUi's own values, when a document raises the
+	// event of that name: data-event-click="buy(good.id, 10)" gives "buy" the good's id as text and 10
+	// as a whole number. Throws std::logic_error for a name bound twice.
+	void BindEvent(std::string_view name, std::function<void(const Rml::VariantList &)> handler);
 
 	// The variable's value has moved: what reads it is updated as the UI next updates.
 	void Changed(std::string_view name);

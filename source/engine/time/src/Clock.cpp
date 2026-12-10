@@ -40,13 +40,6 @@ void SimClock::Restore(std::uint64_t step)
 }
 
 
-double SimClock::ScaledDelta(double realSeconds) const
-{
-	JETTISON_ASSERT(realSeconds >= 0.0);
-	return realSeconds;
-}
-
-
 void SimClock::Advance(std::uint64_t steps)
 {
 	m_step += steps;

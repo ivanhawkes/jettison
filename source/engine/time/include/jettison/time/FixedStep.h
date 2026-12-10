@@ -52,8 +52,7 @@ class FixedStepAccumulator
 	// fixedStep is positive, in simulation seconds; maxStepsPerFrame is at least 1.
 	explicit FixedStepAccumulator(double fixedStep, int maxStepsPerFrame = kMaxStepsPerFrame);
 
-	// Adds a frame's worth of simulation time (SimClock::ScaledDelta) and returns how many fixed
-	// steps to run.
+	// Adds a frame's worth of simulation time and returns how many fixed steps to run.
 	int Accumulate(double scaledDelta);
 
 	// The fraction of a step not yet simulated, in [0, 1), for interpolating presentation.
