@@ -57,7 +57,7 @@ void InputSystem::DefineContext(std::string name, bool opaque)
 	CheckName(name, "context");
 	if (std::ranges::find(m_contexts, name, &Context::name) != m_contexts.end())
 		throw std::logic_error{std::format("Input: context '{}' is already defined", name)};
-	m_contexts.push_back({std::move(name), opaque, {}, {}});
+	m_contexts.push_back({std::move(name), opaque, {}});
 }
 
 
@@ -73,6 +73,12 @@ const InputSystem::Context &InputSystem::ContextNamed(std::string_view name) con
 	if (found == m_contexts.end())
 		throw std::logic_error{std::format("Input: there is no context '{}'", name)};
 	return *found;
+}
+
+
+const std::vector<Binding> &InputSystem::Effective(const Bound &bound)
+{
+	return bound.chosen ? *bound.chosen : bound.defaults;
 }
 
 
@@ -101,7 +107,7 @@ void InputSystem::Check(ActionId action, const Binding &binding) const
 void InputSystem::Bind(std::string_view context, ActionId action, Binding binding)
 {
 	Check(action, binding);
-	ContextNamed(context).defaults[action.index].push_back(binding);
+	ContextNamed(context).bindings[action.index].defaults.push_back(binding);
 }
 
 
@@ -109,14 +115,16 @@ void InputSystem::Rebind(std::string_view context, ActionId action, std::vector<
 {
 	for (const Binding &binding : bindings)
 		Check(action, binding);
-	ContextNamed(context).overrides[action.index] = std::move(bindings);
+	ContextNamed(context).bindings[action.index].chosen = std::move(bindings);
 }
 
 
 void InputSystem::ResetBindings(std::string_view context, ActionId action)
 {
 	(void)State(action);
-	ContextNamed(context).overrides.erase(action.index);
+	Context &found = ContextNamed(context);
+	if (const auto bound = found.bindings.find(action.index); bound != found.bindings.end())
+		bound->second.chosen.reset();
 }
 
 
@@ -124,10 +132,8 @@ const std::vector<Binding> &InputSystem::Bindings(std::string_view context, Acti
 {
 	(void)State(action);
 	const Context &found = ContextNamed(context);
-	if (const auto overridden = found.overrides.find(action.index); overridden != found.overrides.end())
-		return overridden->second;
-	const auto bound = found.defaults.find(action.index);
-	return bound == found.defaults.end() ? kNoBindings : bound->second;
+	const auto bound = found.bindings.find(action.index);
+	return bound == found.bindings.end() ? kNoBindings : Effective(bound->second);
 }
 
 
@@ -167,17 +173,13 @@ void InputSystem::AddAxisDelta(InputCode input, float delta)
 
 namespace
 {
-void AddInputs(
-    std::vector<InputCode> &inputs, const std::map<std::uint32_t, std::vector<Binding>> &bindings)
+void AddInputs(std::vector<InputCode> &inputs, const std::vector<Binding> &bindings)
 {
-	for (const auto &[action, list] : bindings)
+	for (const Binding &binding : bindings)
 	{
-		for (const Binding &binding : list)
-		{
-			inputs.push_back(binding.input);
-			if (binding.negative)
-				inputs.push_back(*binding.negative);
-		}
+		inputs.push_back(binding.input);
+		if (binding.negative)
+			inputs.push_back(*binding.negative);
 	}
 }
 
@@ -196,8 +198,12 @@ std::vector<InputCode> InputSystem::BoundInputs() const
 	std::vector<InputCode> inputs;
 	for (const Context &context : m_contexts)
 	{
-		AddInputs(inputs, context.defaults);
-		AddInputs(inputs, context.overrides);
+		for (const auto &[action, bound] : context.bindings)
+		{
+			AddInputs(inputs, bound.defaults);
+			if (bound.chosen)
+				AddInputs(inputs, *bound.chosen);
+		}
 	}
 	SortUnique(inputs);
 	return inputs;
@@ -208,7 +214,9 @@ std::vector<InputCode> InputSystem::OverriddenInputs() const
 {
 	std::vector<InputCode> inputs;
 	for (const Context &context : m_contexts)
-		AddInputs(inputs, context.overrides);
+		for (const auto &[action, bound] : context.bindings)
+			if (bound.chosen)
+				AddInputs(inputs, *bound.chosen);
 	SortUnique(inputs);
 	return inputs;
 }
@@ -250,22 +258,10 @@ void InputSystem::Poll()
 	{
 		const Context &context = m_contexts[position];
 		std::vector<InputCode> claims;
-
-		// The actions this context binds, overridden or not, each once and in index order.
-		std::vector<std::uint32_t> actions;
-		actions.reserve(context.defaults.size() + context.overrides.size());
-		for (const auto &[index, bindings] : context.defaults)
-			actions.push_back(index);
-		for (const auto &[index, bindings] : context.overrides)
-			actions.push_back(index);
-		std::ranges::sort(actions);
-		const auto repeated = std::ranges::unique(actions);
-		actions.erase(repeated.begin(), repeated.end());
-
-		for (const std::uint32_t index : actions)
+		for (const auto &[index, bound] : context.bindings)
 		{
 			ActionState &action = m_actions[index];
-			for (const Binding &binding : Bindings(context.name, ActionId{index}))
+			for (const Binding &binding : Effective(bound))
 			{
 				claims.push_back(binding.input);
 				if (binding.negative)
@@ -338,8 +334,9 @@ void InputSystem::SaveBindings(Core::Config &config) const
 		for (std::uint32_t index = 0; index < m_actions.size(); ++index)
 		{
 			const std::string key = Key(context.name, m_actions[index].name);
-			if (const auto found = context.overrides.find(index); found != context.overrides.end())
-				config.Set(key, FormatBindings(found->second));
+			if (const auto found = context.bindings.find(index);
+			    found != context.bindings.end() && found->second.chosen)
+				config.Set(key, FormatBindings(*found->second.chosen));
 			else
 				config.Unset(key);
 		}
@@ -378,6 +375,6 @@ void InputSystem::LoadBindings(const Core::Config &config)
 		}
 	}
 	for (auto &[context, entry] : loaded)
-		m_contexts[context].overrides[entry.first] = std::move(entry.second);
+		m_contexts[context].bindings[entry.first].chosen = std::move(entry.second);
 }
 } // namespace Jettison::Input

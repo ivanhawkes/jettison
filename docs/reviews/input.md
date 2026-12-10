@@ -124,6 +124,8 @@ two joystick bugs, each of which leaves a binding reading the wrong device or no
 
 ### 6. [simplify] [medium] An action's defaults and its override are in two maps that every reader merges
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/input/include/jettison/input/Actions.h:135-137`; the readers at
   `src/Actions.cpp:127-135` (`Bindings`), `:198-218`, `:252-266` (`Poll`) and `:332-345`.
 - **Now:** `Poll` builds, for each context and every frame, a sorted and deduplicated list of the indices in

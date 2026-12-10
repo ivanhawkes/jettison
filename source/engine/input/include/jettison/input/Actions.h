@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -122,14 +123,20 @@ class InputSystem
 		bool pressed{false};
 		bool wasPressed{false};
 	};
+	// An action's bindings in a context: its defaults, and the override that replaces them if the
+	// player chose one.
+	struct Bound
+	{
+		std::vector<Binding> defaults;
+		std::optional<std::vector<Binding>> chosen;
+	};
 	struct Context
 	{
 		std::string name;
 		bool opaque{false};
 
 		// By action index; ordered so Poll and SaveBindings walk them the same way every time.
-		std::map<std::uint32_t, std::vector<Binding>> defaults;
-		std::map<std::uint32_t, std::vector<Binding>> overrides;
+		std::map<std::uint32_t, Bound> bindings;
 	};
 	struct Raw
 	{
@@ -143,6 +150,8 @@ class InputSystem
 	const Context &ContextNamed(std::string_view name) const;
 
 	const ActionState &State(ActionId action) const;
+
+	static const std::vector<Binding> &Effective(const Bound &bound);
 
 	void Check(ActionId action, const Binding &binding) const;
 
