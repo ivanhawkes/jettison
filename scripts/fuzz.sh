@@ -12,8 +12,8 @@
 #
 # --root is the repository, this one by default, and --sources its fuzz targets' directory from that
 # root, source/test/fuzz by default: Manifest calls this script with its own. A target is a name its
-# CMakeLists.txt gives *_add_fuzz_target, built as <project>_fuzz_<target> in that directory of the
-# tree, <project> the root's name (jettison, manifest); its dictionary, where it has one, is
+# CMakeLists.txt gives <project>_add_fuzz_target, built as <project>_fuzz_<target> in that directory of
+# the tree, <project> the prefix there (jettison, manifest); its dictionary, where it has one, is
 # dictionaries/<target>.dict there, and its seeds seeds/<target>, in the tree where the build writes
 # them and in the sources otherwise. A run is 60 seconds unless given.
 set -euo pipefail
@@ -30,9 +30,14 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$#" -ge 1 ] || usage
 cd "$root"
-project="$(basename "$PWD")"
-project="${project%%.*}"
-mapfile -t targets < <(sed -n 's/^[a-z_]*add_fuzz_target(\([a-z_]*\).*/\1/p' "$sources/CMakeLists.txt")
+# What the CMakeLists declares, as '<project> <target>' lines: the project is the prefix of the
+# function that declares them, whatever the checkout is called. A missing file or no declaration fails.
+[ -f "$sources/CMakeLists.txt" ] || { echo "fuzz: no $sources/CMakeLists.txt in $PWD" >&2; exit 2; }
+declared="$(sed -n 's/^\([a-z]*\)_add_fuzz_target(\([a-z_]*\).*/\1 \2/p' "$sources/CMakeLists.txt")"
+[ -n "$declared" ] || { echo "fuzz: $sources/CMakeLists.txt declares no fuzz target" >&2; exit 2; }
+project="${declared%% *}"
+targets=()
+while read -r _ name; do targets+=("$name"); done <<<"$declared"
 if [ "$1" = "--list" ]; then
 	printf '%s\n' "${targets[@]}"
 	exit 0
