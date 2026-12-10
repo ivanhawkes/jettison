@@ -1126,8 +1126,8 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 	{
 		const auto pMeshlets = meshlets();
 		REQUIRE(pMeshlets != nullptr);
-		CHECK_FALSE(pMeshlets->file.parts.empty());
-		CHECK(pMeshlets->file.pageData.empty());
+		CHECK_FALSE(pMeshlets->pFile->parts.empty());
+		CHECK(pMeshlets->pFile->pageData.empty());
 		CHECK(pMeshlets->path == "models/crate.meshlets");
 		CHECK(pMeshlets->info.mount == 0);
 		const Geometry::MeshletFile file = Geometry::ReadMeshletFile(pages, "crate.meshlets");
@@ -1257,6 +1257,57 @@ TEST_CASE("Model: a page file replaced since its model was read is refused, not 
 }
 
 
+TEST_CASE("Model: each mesh of a model file packs its own parts' tables, and shares the file's head")
+{
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	Vfs::FileSystem files;
+	files.AddMount({"base", cooked, false});
+	std::size_t meshesInOne = 0;
+	for (const std::string &path : files.Enumerate("models"))
+	{
+		if (!path.ends_with(".meshlets"))
+			continue;
+		CAPTURE(path);
+		const std::string glbPath = path.substr(0, path.size() - 8) + "glb";
+		const auto glb = Geometry::GltfFile::Parse(*files.Read(glbPath), glbPath);
+		const auto pMeshlets = ReadModelMeshlets(files, *glb);
+		REQUIRE(pMeshlets != nullptr);
+		const Geometry::MeshletFile &file = *pMeshlets->pFile;
+		const MeshletCullTables whole = MakeMeshletCullTables(file);
+		std::size_t meshes = 0;
+		for (std::size_t mesh = 0; mesh < glb->Asset().meshes.size(); ++mesh)
+		{
+			const MeshletGeometry geometry = PackMeshlets(*pMeshlets, *glb, mesh);
+			if (geometry.bytes.empty())
+				continue;
+			++meshes;
+			CHECK(geometry.source->pFile == pMeshlets->pFile);
+
+			// Its cull entries are its parts' meshlets', in the file's order, and its groups theirs.
+			std::size_t at = 0;
+			std::size_t groupAt = 0;
+			for (const Geometry::MeshletPart &part : file.parts)
+			{
+				if (part.mesh != mesh)
+					continue;
+				for (std::uint32_t index = 0; index < part.meshletCount; ++index)
+					CHECK(
+					    geometry.map.tables->meshlets.at(at++).sphere ==
+					    whole.meshlets[part.firstMeshlet + index].sphere);
+				for (std::uint32_t index = 0; index < part.groupCount; ++index)
+					CHECK(
+					    geometry.map.tables->groups.at(groupAt++).sphere ==
+					    whole.groups[part.firstGroup + index].sphere);
+			}
+			CHECK(at == geometry.map.tables->meshlets.size());
+			CHECK(groupAt == geometry.map.tables->groups.size());
+		}
+		meshesInOne = std::max(meshesInOne, meshes);
+	}
+	CHECK(meshesInOne > 1);
+}
+
+
 TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest level's triangles")
 {
 	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
@@ -1265,8 +1316,20 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	const auto pGlb = Geometry::GltfFile::Parse(glbBytes, "asteroid-small.glb");
 	REQUIRE(pGlb);
 	ModelMeshlets meshlets;
-	meshlets.file = Geometry::ReadMeshletFile(
-	    Core::ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"), "asteroid-small.meshlets");
+	meshlets.pFile = std::make_shared<const Geometry::MeshletFile>(Geometry::ReadMeshletFile(
+	    Core::ReadFile(cooked / "models/asteroids/asteroid-small.meshlets"),
+	    "asteroid-small.meshlets"));
+	const Geometry::MeshletFile &file = *meshlets.pFile;
+
+	// The meshlets with their file changed.
+	const auto changed = [&](const auto &change)
+	{
+		Geometry::MeshletFile copy = file;
+		change(copy);
+		ModelMeshlets with = meshlets;
+		with.pFile = std::make_shared<const Geometry::MeshletFile>(std::move(copy));
+		return with;
+	};
 	DecodeMeshletPages(meshlets, "asteroid-small.meshlets", true);
 	const MeshletGeometry geometry = PackMeshlets(meshlets, *pGlb, 0);
 	const fastgltf::Asset &asset = pGlb->Asset();
@@ -1274,11 +1337,11 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	REQUIRE(geometry.primitives.size() == finest);
 	const std::vector<std::byte> &bytes = geometry.bytes;
 	const auto header = At<GpuMeshletHeader>(bytes, 0);
-	CHECK(header.meshletCount == meshlets.file.meshlets.size());
+	CHECK(header.meshletCount == file.meshlets.size());
 	CHECK(header.pageCount == geometry.pages.size());
-	CHECK(header.pageCount == meshlets.file.pages.size());
+	CHECK(header.pageCount == file.pages.size());
 	std::uint32_t groups = 0;
-	for (const Geometry::MeshletPart &part : meshlets.file.parts)
+	for (const Geometry::MeshletPart &part : file.parts)
 		groups += part.groupCount;
 
 	// The page table, then the feedback: a word a page and a group.
@@ -1302,7 +1365,7 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	for (std::uint32_t page = 0; page < header.pageCount; ++page)
 	{
 		CAPTURE(page);
-		CHECK(geometry.map.pinned[page] == IsPinnedMeshletPage(meshlets.file, page));
+		CHECK(geometry.map.pinned[page] == IsPinnedMeshletPage(file, page));
 		const std::vector<std::byte> &head = geometry.source->heads[page];
 		CHECK(std::equal(head.begin(), head.end(), geometry.pages[page].begin()));
 		CHECK(geometry.pages[page].size() == head.size() + geometry.source->dataBytes[page]);
@@ -1319,7 +1382,7 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 		    streamed.pages[page] ==
 		    (geometry.map.pinned[page] ? geometry.pages[page] : std::vector<std::byte>{}));
 	ModelMeshlets none = meshlets;
-	none.decoded.assign(none.file.pages.size(), {});
+	none.decoded.assign(file.pages.size(), {});
 	CHECK_THROWS_WITH_AS(
 	    PackMeshlets(none, *pGlb, 0), doctest::Contains("pinned page"), std::runtime_error);
 
@@ -1395,17 +1458,20 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	}
 
 	// Meshlets past what the mesh stage draws, and a mesh with none.
-	ModelMeshlets larger = meshlets;
-	larger.file.settings.maxVertices = kMeshletMaxVertices * 2;
+	const ModelMeshlets larger = changed([](Geometry::MeshletFile &copy)
+	                                     { copy.settings.maxVertices = kMeshletMaxVertices * 2; });
 	CHECK_THROWS_WITH_AS(
 	    PackMeshlets(larger, *pGlb, 0), doctest::Contains("asteroid-small.glb"), std::runtime_error);
 	CHECK(PackMeshlets(meshlets, *pGlb, 1).bytes.empty());
 
 	// A set's stream wider than the stages read it (a float9 texture coordinate set) is not drawn.
-	ModelMeshlets wide = meshlets;
-	for (Geometry::MeshletStream &stream : wide.file.streams)
-		if (stream.name == "TEXCOORD_0")
-			stream.components = 9;
+	const ModelMeshlets wide = changed(
+	    [](Geometry::MeshletFile &copy)
+	    {
+		    for (Geometry::MeshletStream &stream : copy.streams)
+			    if (stream.name == "TEXCOORD_0")
+				    stream.components = 9;
+	    });
 	CHECK_THROWS_WITH_AS(
 	    PackMeshlets(wide, *pGlb, 0), doctest::Contains("TEXCOORD_0"), std::runtime_error);
 

@@ -124,11 +124,12 @@ void KeepDecoded(
 void DecodePinnedPagesByRange(
     const Vfs::FileSystem &files, ModelMeshlets &meshlets, std::string_view name)
 {
-	const std::vector<Geometry::MeshletPage> &pages = meshlets.file.pages;
+	const Geometry::MeshletFile &file = *meshlets.pFile;
+	const std::vector<Geometry::MeshletPage> &pages = file.pages;
 	meshlets.decoded.assign(pages.size(), {});
 	std::vector<std::size_t> pinned;
 	for (std::size_t page = 0; page < pages.size(); ++page)
-		if (IsPinnedMeshletPage(meshlets.file, page))
+		if (IsPinnedMeshletPage(file, page))
 			pinned.push_back(page);
 	std::ranges::sort(
 	    pinned, [&](std::size_t left, std::size_t right)
@@ -152,8 +153,8 @@ void DecodePinnedPagesByRange(
 			KeepDecoded(
 			    meshlets, pinned[index],
 			    Geometry::DecodeMeshletPage(
-			        meshlets.file, pinned[index],
-			        std::span{*bytes}.subspan(entry.offset - start, entry.size), name),
+			        file, pinned[index], std::span{*bytes}.subspan(entry.offset - start, entry.size),
+			        name),
 			    total, name);
 		}
 		first = last;
@@ -166,13 +167,13 @@ std::vector<std::byte> ReadMeshletPageSlot(
     const Vfs::FileSystem &files, const MeshletPageSource &source, std::uint32_t page)
 {
 	const std::uint32_t filePage = source.filePages.at(page);
-	const Geometry::MeshletPage &entry = source.file.pages.at(filePage);
+	const Geometry::MeshletPage &entry = source.pFile->pages.at(filePage);
 	const std::optional<std::vector<std::byte>> encoded =
 	    files.ReadRangeOf(source.info, source.path, source.dataOffset + entry.offset, entry.size);
 	if (!encoded)
 		throw std::runtime_error(std::format("{} has changed since its model was read", source.path));
 	const std::vector<std::byte> decoded =
-	    Geometry::DecodeMeshletPage(source.file, filePage, *encoded, source.path);
+	    Geometry::DecodeMeshletPage(*source.pFile, filePage, *encoded, source.path);
 	const std::size_t dataBytes = source.dataBytes.at(page);
 	if (decoded.size() < dataBytes)
 		throw std::runtime_error(
@@ -198,14 +199,14 @@ bool IsPinnedMeshletPage(const Geometry::MeshletFile &file, std::size_t page)
 
 void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name, bool all)
 {
-	meshlets.decoded.assign(meshlets.file.pages.size(), {});
+	const Geometry::MeshletFile &file = *meshlets.pFile;
+	meshlets.decoded.assign(file.pages.size(), {});
 	std::size_t total = 0;
-	for (std::size_t page = 0; page < meshlets.file.pages.size(); ++page)
+	for (std::size_t page = 0; page < file.pages.size(); ++page)
 	{
-		if (!all && !IsPinnedMeshletPage(meshlets.file, page))
+		if (!all && !IsPinnedMeshletPage(file, page))
 			continue;
-		KeepDecoded(
-		    meshlets, page, Geometry::DecodeMeshletPage(meshlets.file, page, name), total, name);
+		KeepDecoded(meshlets, page, Geometry::DecodeMeshletPage(file, page, name), total, name);
 	}
 }
 
@@ -213,7 +214,7 @@ void DecodeMeshletPages(ModelMeshlets &meshlets, std::string_view name, bool all
 MeshletGeometry PackMeshlets(
     const ModelMeshlets &meshlets, const Geometry::GltfFile &glb, std::size_t mesh)
 {
-	const Geometry::MeshletFile &file = meshlets.file;
+	const Geometry::MeshletFile &file = *meshlets.pFile;
 	const auto refuse = [&](std::string_view why)
 	{
 		return std::runtime_error(
@@ -235,7 +236,6 @@ MeshletGeometry PackMeshlets(
 		        kMeshletMaxTriangles));
 
 	// The cull entries of each part's meshlets in turn, their groups renumbered into this mesh's.
-	const MeshletCullTables tables = MakeMeshletCullTables(file);
 	MeshletGeometry geometry;
 	geometry.primitives.resize(glb.Levels(mesh).front().primitiveCount);
 	std::vector<GpuMeshletCull> culls;
@@ -255,14 +255,14 @@ MeshletGeometry PackMeshlets(
 		{ return group == kMeshletNoGroup ? group : group - pPart->firstGroup + groupBase; };
 		for (std::uint32_t index = 0; index < pPart->meshletCount; ++index)
 		{
-			GpuMeshletCull entry = tables.meshlets[pPart->firstMeshlet + index];
+			GpuMeshletCull entry = MeshletCullEntry(file.meshlets[pPart->firstMeshlet + index]);
 			entry.group = renumber(entry.group);
 			entry.refined = renumber(entry.refined);
 			culls.push_back(entry);
 		}
-		groups.insert(
-		    groups.end(), tables.groups.begin() + pPart->firstGroup,
-		    tables.groups.begin() + pPart->firstGroup + pPart->groupCount);
+		for (std::uint32_t group = pPart->firstGroup; group < pPart->firstGroup + pPart->groupCount;
+		     ++group)
+			groups.push_back(MeshletGroupEntry(file.groups[group]));
 	}
 	if (std::ranges::any_of(
 	        geometry.primitives, [](const MeshletRange &range) { return range.meshletCount == 0; }))
@@ -289,8 +289,7 @@ MeshletGeometry PackMeshlets(
 	pSource->path = meshlets.path;
 	pSource->info = meshlets.info;
 	pSource->dataOffset = meshlets.dataOffset;
-	pSource->file = file;
-	pSource->file.pageData = {};
+	pSource->pFile = meshlets.pFile;
 
 	const Geometry::MeshSets &sets = glb.Sets(mesh);
 	constexpr std::size_t kTableBytes = kMeshletPageStreams * sizeof(GpuVertexStream);
@@ -492,18 +491,20 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 			const std::vector<std::byte> rest = readRange(head.size(), headBytes - head.size());
 			head.insert(head.end(), rest.begin(), rest.end());
 		}
-		pMeshlets->file = Geometry::ReadMeshletHead(head, fileSize, pagePath);
+		pMeshlets->pFile = std::make_shared<const Geometry::MeshletFile>(
+		    Geometry::ReadMeshletHead(head, fileSize, pagePath));
+		const Geometry::MeshletFile &file = *pMeshlets->pFile;
 		pMeshlets->path = pagePath;
 		pMeshlets->info = *pageInfo;
 
 		// The page data is the file's last bytes (Geometry::WriteMeshletFile).
 		pMeshlets->dataOffset = headBytes;
-		if (pMeshlets->file.cookKey != glb.CookKey())
+		if (file.cookKey != glb.CookKey())
 			return indexed(
 			    std::format(
 			        "its page file {} in mount '{}' has cook key '{}', not the model's '{}'", pagePath,
-			        mount, pMeshlets->file.cookKey, glb.CookKey()));
-		if (const std::string mismatch = PartMismatch(glb.Asset(), pMeshlets->file); !mismatch.empty())
+			        mount, file.cookKey, glb.CookKey()));
+		if (const std::string mismatch = PartMismatch(glb.Asset(), file); !mismatch.empty())
 			return indexed(
 			    std::format(
 			        "its page file {} in mount '{}' is not its pair: {}", pagePath, mount, mismatch));

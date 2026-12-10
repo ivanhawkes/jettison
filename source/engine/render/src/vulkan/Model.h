@@ -100,15 +100,15 @@ struct MeshletRange
 // Where a model's meshlet pages are read from as the view wants them (MeshletStreamer), on the I/O
 // worker: its page file, the very file its head was read from (info, so a page file a cook has
 // replaced since is refused rather than read against the old head), whose page data starts dataOffset
-// bytes in; the file without that data; and for each of the model's pages, its page in the file, its
-// slot's bytes before its data (its stream table and the colour a set it lacks reads), and the bytes
-// of its data its meshlets read.
+// bytes in; the file's head, shared by every mesh of the model file; and for each of the model's
+// pages, its page in the file, its slot's bytes before its data (its stream table and the colour a
+// set it lacks reads), and the bytes of its data its meshlets read.
 struct MeshletPageSource
 {
 	std::string path;
 	Vfs::FileInfo info;
 	std::uint64_t dataOffset{0};
-	Geometry::MeshletFile file;
+	std::shared_ptr<const Geometry::MeshletFile> pFile;
 	std::vector<std::uint32_t> filePages;
 	std::vector<std::vector<std::byte>> heads;
 	std::vector<std::size_t> dataBytes;
@@ -486,13 +486,14 @@ class Model
 	std::string m_name;
 };
 
-// A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, whose
-// encoded page data is dropped once read, and its pages decoded, a vector a page of the file's, empty
-// for one left to stream; and where the page file is, for the rest: its virtual path, the file its
-// head was read from, and where its page data starts.
+// A cooked model file's meshlets (docs/rendering.md, "The meshlet page file"): its page file, read as
+// its head alone (a test's read whole keeps its page data) and shared with each mesh's page source;
+// its pages decoded, a vector a page of the file's, empty for one left to stream; and where the page
+// file is, for the rest: its virtual path, the file its head was read from, and where its page data
+// starts.
 struct ModelMeshlets
 {
-	Geometry::MeshletFile file;
+	std::shared_ptr<const Geometry::MeshletFile> pFile;
 	std::vector<std::vector<std::byte>> decoded;
 	std::string path;
 	Vfs::FileInfo info;

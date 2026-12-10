@@ -401,6 +401,8 @@ part's high finding comes first. Of those, a GPU upload that fails but is still 
 
 ### 22. [structure] [medium] Every mesh holds a copy of its file's whole meshlet header
 
+**Fixed 2026-12-10.**
+
 - **Where:** `source/engine/render/src/vulkan/ModelCache.cpp:73` (packing loop),
   `source/engine/render/src/vulkan/ModelMeshlets.cpp:221` and `:271` (`PackMeshlets`), and
   `source/engine/render/src/vulkan/MeshletStreamer.h:132` (the source retained by the streamer).

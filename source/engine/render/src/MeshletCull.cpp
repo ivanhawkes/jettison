@@ -89,17 +89,29 @@ MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file)
 	MeshletCullTables tables;
 	tables.meshlets.reserve(file.meshlets.size());
 	for (const Geometry::Meshlet &meshlet : file.meshlets)
-		tables.meshlets.push_back(
-		    {Sphere(meshlet.bounds),
-		     {meshlet.coneAxis, meshlet.coneCutoff},
-		     meshlet.group,
-		     meshlet.refined < 0 ? kMeshletNoGroup : static_cast<std::uint32_t>(meshlet.refined),
-		     0,
-		     0});
+		tables.meshlets.push_back(MeshletCullEntry(meshlet));
 	tables.groups.reserve(file.groups.size());
 	for (const Geometry::MeshletGroup &group : file.groups)
-		tables.groups.push_back({Sphere(group.bounds), {group.bounds.error, 1.0f, 1.0f, 0.0f}});
+		tables.groups.push_back(MeshletGroupEntry(group));
 	return tables;
+}
+
+
+GpuMeshletCull MeshletCullEntry(const Geometry::Meshlet &meshlet)
+{
+	return {
+	    Sphere(meshlet.bounds),
+	    {meshlet.coneAxis, meshlet.coneCutoff},
+	    meshlet.group,
+	    meshlet.refined < 0 ? kMeshletNoGroup : static_cast<std::uint32_t>(meshlet.refined),
+	    0,
+	    0};
+}
+
+
+GpuMeshletGroup MeshletGroupEntry(const Geometry::MeshletGroup &group)
+{
+	return {Sphere(group.bounds), {group.bounds.error, 1.0f, 1.0f, 0.0f}};
 }
 
 

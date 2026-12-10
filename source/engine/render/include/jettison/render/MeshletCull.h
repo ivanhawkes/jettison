@@ -14,8 +14,10 @@
 
 namespace Jettison::Geometry
 {
+struct Meshlet;
 struct MeshletFile;
-}
+struct MeshletGroup;
+} // namespace Jettison::Geometry
 
 namespace Jettison::Render
 {
@@ -91,6 +93,12 @@ struct MeshletCullTables
 
 // Every group resident.
 MeshletCullTables MakeMeshletCullTables(const Geometry::MeshletFile &file);
+
+// One meshlet's cull entry and one group's, as MakeMeshletCullTables makes them, for a table of some
+// of a file's.
+GpuMeshletCull MeshletCullEntry(const Geometry::Meshlet &meshlet);
+
+GpuMeshletGroup MeshletGroupEntry(const Geometry::MeshletGroup &group);
 
 // Marks the tables' groups resident or not (GpuMeshletGroup::error's y, and its z alike), given which
 // of their meshlets are, by index (ResidentGroups): a group is resident when every one of its meshlets
