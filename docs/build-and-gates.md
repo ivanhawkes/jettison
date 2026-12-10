@@ -852,7 +852,7 @@ The frame budgets are in [rendering](rendering.md).
 
 The spatial index has a benchmark of its own, a doctest case the gate skips: 1,000 to 100,000 points
 stepped 60 times, each moved in the index every step, timing each kind of query for several octree
-leaf sizes and loosenesses and a walk over every position. What it showed is in
+leaf sizes and a walk over every position. What it showed is in
 [decisions](decisions.md#scenes).
 
 ```bash

@@ -1,4 +1,4 @@
-#include <jettison/spatial/SpatialIndex.h>
+#include <jettison/spatial/Octree.h>
 
 #include <doctest/doctest.h>
 #include <entt/entt.hpp>
@@ -21,8 +21,8 @@ using namespace Jettison;
 // Each case is a system's traffic (Traffic.h) of the given size, stepped 60 times: every ship moved
 // in the index each step, then the queries a step of AI might make, from ships chosen at random.
 // Avoidance looks 5 km about a ship, sensors 500 km. The first table steps at 60 Hz; the
-// second steps a second at a time, sixty times as far, which is what looseness is for. "scan" is
-// a walk over every position, the floor any structure has to beat.
+// second steps a second at a time, sixty times as far. "scan" is a walk over every position, the
+// floor any structure has to beat.
 namespace
 {
 using Clock = std::chrono::steady_clock;
@@ -147,13 +147,12 @@ TEST_CASE("Spatial benchmark: the octree over a system's traffic" * doctest::ski
 		    "%s\n%-34s %7s %9s %10s %9s %9s %10s\n", title, "structure", "ships", "build ms",
 		    "update us", "avoid us", "sensor us", "found");
 	};
-	const auto octree = [](std::uint32_t capacity, double looseness, std::size_t count, double step)
+	const auto octree = [](std::uint32_t capacity, std::size_t count, double step)
 	{
 		Spatial::Octree::Settings settings;
 		settings.leafCapacity = capacity;
-		settings.looseness = looseness;
 		char name[64];
-		std::snprintf(name, sizeof name, "octree leaf %u loose %.1f", capacity, looseness);
+		std::snprintf(name, sizeof name, "octree leaf %u", capacity);
 		Print(name, count, Measure(Spatial::Octree(settings), count, step));
 	};
 
@@ -161,8 +160,7 @@ TEST_CASE("Spatial benchmark: the octree over a system's traffic" * doctest::ski
 	for (const std::size_t count : {1'000U, 10'000U, 100'000U})
 	{
 		for (const std::uint32_t capacity : {16U, 32U, 64U})
-			for (const double looseness : {1.0, 1.5, 2.0})
-				octree(capacity, looseness, count, 1.0 / 60.0);
+			octree(capacity, count, 1.0 / 60.0);
 		if (count <= 10'000U)
 			Print("scan", count, Measure(Scan{}, count, 1.0 / 60.0));
 		std::printf("\n");
@@ -171,8 +169,7 @@ TEST_CASE("Spatial benchmark: the octree over a system's traffic" * doctest::ski
 	header("Steps of 1 s");
 	for (const std::size_t count : {10'000U, 100'000U})
 	{
-		for (const double looseness : {1.0, 1.5, 2.0})
-			octree(64, looseness, count, 1.0);
+		octree(64, count, 1.0);
 		std::printf("\n");
 	}
 }

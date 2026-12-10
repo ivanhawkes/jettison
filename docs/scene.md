@@ -22,7 +22,7 @@ The two sit on opposite sides of the engine's split: the scene is
 | [Layer](glossary.md#layer) | `Scene::Layer`: environment, traffic or effects. Each layer can be hidden. |
 | [Proxy](glossary.md#proxy) | A scene entity that shows a simulation [entity](glossary.md#entity) (`SimProxyComponent`), placed from the simulation's [snapshots](glossary.md#snapshot). |
 | Camera rig | A piece of code that places a camera: orbit, chase, cockpit or map (`scene/CameraRigs.h`). |
-| Spatial index | `Spatial::SpatialIndex`: an octree over points, answering sphere and box queries. |
+| Spatial index | `Spatial::Octree`: an octree over points, answering sphere queries. |
 | Frame indices | `Spatial::FrameIndices`: one spatial index for each [frame](glossary.md#frame-coordinates), kept from the simulation's components every [step](glossary.md#step). |
 
 ## How it works
@@ -202,7 +202,7 @@ vehicle's way. Jolt's broadphase answers for physics alone. The spatial index is
 own answer, and deterministic: what a query returns depends on the positions alone, never on the
 order things were indexed in.
 
-`SpatialIndex` is an octree over points (`Spatial::Octree`). A node's cube splits into eight when it
+The spatial index is an octree over points (`Spatial::Octree`). A node's cube splits into eight when it
 holds more than a leaf's capacity (64), and its children merge back when their subtree holds half
 that. A crowded place is in small leaves and empty space in large ones. The root cube is a power of
 two metres on a side, so every node's centre and size are exact in double. A point outside the root
@@ -212,7 +212,6 @@ merge.
 | Query | Returns |
 | --- | --- |
 | `QuerySphere(centre, radius)` | Everything within the radius, on it included, in identifier order |
-| `QueryBox(box)` | Everything in the box, on its faces included, in identifier order |
 
 Every structure decides membership through the same functions (`Spatial::InSphere`,
 `Spatial::InBox`, `Spatial::DistanceSquared` in `spatial/Queries.h`), so the octree agrees to the
@@ -230,8 +229,8 @@ systems begin.
 flowchart LR
     reg["Simulation registry<br/>Transform + InFrame"]
     sys["system 'spatial'<br/>FrameIndices::Update"]
-    a["SpatialIndex<br/>frame A"]
-    b["SpatialIndex<br/>frame B"]
+    a["Octree<br/>frame A"]
+    b["Octree<br/>frame B"]
     readers["Readers ordered after 'spatial'<br/>(steering, a game's sensors)"]
     reg --> sys
     sys --> a
@@ -377,7 +376,7 @@ vehicle](ai.md#steering-a-vehicle)). A reader finds its frame's index and querie
 does (`source/engine/ai/src/Steering.cpp`):
 
 ```cpp
-if (const Spatial::SpatialIndex *index = m_indices.Find(frame))
+if (const Spatial::Octree *index = m_indices.Find(frame))
 	index->QuerySphere(agent.position, reach, near);
 ```
 
@@ -385,7 +384,7 @@ The results' order is fixed, as `source/engine/spatial/tests/SpatialTests.cpp` s
 order.
 
 ```cpp
-Spatial::SpatialIndex index;
+Spatial::Octree index;
 index.Insert(Entity(7), {100.0, 0.0, 0.0});
 index.Insert(Entity(3), {-100.0, 0.0, 0.0});
 index.Insert(Entity(5), {0.0, 100.0, 0.0});
@@ -411,7 +410,7 @@ The settled decisions on the spatial index (the octree, the index made each step
 | Module | Key headers |
 | --- | --- |
 | `engine/scene` | `scene/Scene.h` (the scene and its file), `scene/Components.h` (every component), `scene/SceneSystems.h` (the update, the camera systems, the sequence system), `scene/SimProxies.h`, `scene/CameraRigs.h`, `scene/Shape.h`, `scene/Wave.h`, `scene/Sequence.h` ([animation](animation.md)) |
-| `engine/spatial` | `spatial/SpatialIndex.h`, `spatial/Octree.h` (structure and settings), `spatial/Queries.h` (membership and order), `spatial/FrameIndices.h` |
+| `engine/spatial` | `spatial/Octree.h` (structure and settings), `spatial/Queries.h` (membership and order), `spatial/FrameIndices.h` |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
 `source/engine/scene/tests` and `source/engine/spatial/tests`; `SpatialBenchmark.cpp` measures the

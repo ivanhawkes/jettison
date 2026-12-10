@@ -8,7 +8,6 @@ jettison_add_module(spatial
 	HEADERS
 		include/jettison/spatial/Queries.h
 		include/jettison/spatial/Octree.h
-		include/jettison/spatial/SpatialIndex.h
 		include/jettison/spatial/FrameIndices.h
 	SOURCES
 		src/Queries.cpp

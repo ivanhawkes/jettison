@@ -45,7 +45,7 @@ inline double DistanceSquared(const glm::dvec3 &point, const Math::DAabb &box)
 	return gap.x * gap.x + gap.y * gap.y + gap.z * gap.z;
 }
 
-// A sphere query keeps what is at the radius; a box query keeps what is on its faces.
+// A sphere query keeps what is at the radius, and a node's cube what is on its faces.
 inline bool InSphere(const glm::dvec3 &point, const glm::dvec3 &centre, double radius)
 {
 	return DistanceSquared(point, centre) <= radius * radius;

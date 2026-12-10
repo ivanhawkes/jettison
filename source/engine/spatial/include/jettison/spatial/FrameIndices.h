@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include <jettison/spatial/SpatialIndex.h>
+#include <jettison/spatial/Octree.h>
 
 namespace Jettison::Sim
 {
@@ -17,7 +17,7 @@ class SimWorld;
 
 namespace Jettison::Spatial
 {
-// The spatial index kept from the simulation: one SpatialIndex for each frame, of every
+// The spatial index kept from the simulation: one Octree for each frame, of every
 // entity with a Sim::Transform and a Sim::InFrame naming that frame, at its Transform's position.
 // An entity in transit, in no frame, is in none. Kept by the system "spatial" (kSystemName),
 // which a system reading it runs after: it then sees every entity where the step found it, before
@@ -38,10 +38,7 @@ class FrameIndices
 	static FrameIndices &Attach(Sim::SimWorld &world, const Octree::Settings &settings = {});
 
 	// A frame's index, or nothing for a frame no entity is in.
-	const SpatialIndex *Find(std::uint64_t frame) const;
-
-	// The frames with entities, in identifier order.
-	std::vector<std::uint64_t> Frames() const;
+	const Octree *Find(std::uint64_t frame) const;
 
 	// Brings every index up to the registry: what the system does each step. An entity indexed
 	// that has gone, lost its Transform or its InFrame, or is in no frame is removed; one that
@@ -68,7 +65,7 @@ class FrameIndices
 
 	// The indices' one table, as an entity is in one frame at a time.
 	std::shared_ptr<Detail::EntitySlots> m_pSlots{std::make_shared<Detail::EntitySlots>()};
-	std::map<std::uint64_t, SpatialIndex> m_indices;
+	std::map<std::uint64_t, Octree> m_indices;
 	std::vector<Entry> m_entries;
 	std::uint64_t m_pass{0};
 };

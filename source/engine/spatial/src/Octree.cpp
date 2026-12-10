@@ -7,7 +7,6 @@
 #include <utility>
 
 #include <jettison/core/Assert.h>
-#include <jettison/math/Intersect.h>
 
 namespace Jettison::Spatial
 {
@@ -39,11 +38,6 @@ glm::dvec3 OctantDirection(std::uint32_t octant)
 	return {(octant & 1U) ? 1.0 : -1.0, (octant & 2U) ? 1.0 : -1.0, (octant & 4U) ? 1.0 : -1.0};
 }
 
-
-bool InCube(const glm::dvec3 &position, const glm::dvec3 &centre, double halfSize)
-{
-	return InBox(position, {centre - halfSize, centre + halfSize});
-}
 
 // A fixed stack, so a query allocates nothing but its results.
 class NodeStack
@@ -90,7 +84,6 @@ Octree::Octree(const Settings &settings, std::shared_ptr<Detail::EntitySlots> pS
 	JETTISON_VERIFY(settings.halfExtent > 0.0 && std::isfinite(settings.halfExtent));
 	JETTISON_VERIFY(settings.leafCapacity > 0);
 	JETTISON_VERIFY(settings.maxDepth <= kDeepestLevel);
-	JETTISON_VERIFY(settings.looseness >= 1.0);
 	m_settings.halfExtent = PowerOfTwoAtLeast(settings.halfExtent);
 	Clear();
 }
@@ -114,8 +107,7 @@ void Octree::MakeNode(
 	Node &node = m_nodes[index];
 	node.centre = centre;
 	node.halfSize = halfSize;
-	const double looseHalf = halfSize * m_settings.looseness;
-	node.loose = {centre - looseHalf, centre + looseHalf};
+	node.cube = {centre - halfSize, centre + halfSize};
 	node.parent = parent;
 	node.firstChild = kNone;
 	node.depth = parent == kNone ? 0 : m_nodes[parent].depth + 1;
@@ -134,7 +126,7 @@ bool Octree::Contains(entt::entity entity) const
 
 bool Octree::InRootCube(const glm::dvec3 &position) const
 {
-	return InCube(position, m_nodes[kRoot].centre, m_nodes[kRoot].halfSize);
+	return InBox(position, m_nodes[kRoot].cube);
 }
 
 
@@ -155,7 +147,7 @@ void Octree::Update(entt::entity entity, const glm::dvec3 &position)
 	const std::uint32_t index = m_pSlots->At(entity);
 	Item &item = m_items[index];
 	const bool stays =
-	    item.node == kOutside ? !InRootCube(position) : InBox(position, m_nodes[item.node].loose);
+	    item.node == kOutside ? !InRootCube(position) : InBox(position, m_nodes[item.node].cube);
 	if (stays)
 	{
 		item.position = position;
@@ -263,29 +255,13 @@ void Octree::Split(std::uint32_t node)
 		    childHalf);
 	m_nodes[node].firstChild = first;
 
+	// Every point is inside the leaf's cube, faces included, which its children cover.
 	const std::vector<std::uint32_t> items = std::exchange(m_nodes[node].items, {});
-	std::vector<std::uint32_t> wanderers;
 	for (const std::uint32_t item : items)
 	{
-		const glm::dvec3 &position = m_items[item].position;
-		if (InCube(position, m_nodes[node].centre, m_nodes[node].halfSize))
-		{
-			const std::uint32_t child = first + Octant(m_nodes[node].centre, position);
-			AddToNode(child, item);
-			++m_nodes[child].subtreeCount;
-		}
-		else
-			wanderers.push_back(item);
-	}
-
-	// A point that had wandered into this leaf's loose cube from outside its cube belongs to no
-	// child, so it is placed again, once the children are complete.
-	for (const std::uint32_t item : wanderers)
-	{
-		for (std::uint32_t above = node; above != kNone; above = m_nodes[above].parent)
-			--m_nodes[above].subtreeCount;
-		m_items[item].node = kNone;
-		Place(item);
+		const std::uint32_t child = first + Octant(m_nodes[node].centre, m_items[item].position);
+		AddToNode(child, item);
+		++m_nodes[child].subtreeCount;
 	}
 
 	for (std::uint32_t octant = 0; octant < 8; ++octant)
@@ -300,8 +276,6 @@ void Octree::Split(std::uint32_t node)
 
 void Octree::Collapse(std::uint32_t node)
 {
-	// Every point below the node is inside its loose cube, since a child's loose cube is inside its
-	// parent's for any looseness of 1 or more: h/2 + L·h/2 <= L·h.
 	NodeStack stack;
 	stack.Push(m_nodes[node].firstChild);
 	std::vector<std::uint32_t> gathered;
@@ -339,31 +313,6 @@ void Octree::FreeChildren(std::uint32_t node)
 }
 
 
-void Octree::QueryBox(const Math::DAabb &box, std::vector<entt::entity> &out) const
-{
-	out.clear();
-	NodeStack stack;
-	stack.Push(kRoot);
-	stack.Push(kOutside);
-	while (!stack.Empty())
-	{
-		const Node &node = m_nodes[stack.Pop()];
-		for (const std::uint32_t index : node.items)
-			if (InBox(m_items[index].position, box))
-				out.push_back(m_items[index].entity);
-		if (node.firstChild == kNone)
-			continue;
-		for (std::uint32_t octant = 0; octant < 8; ++octant)
-		{
-			const Node &child = m_nodes[node.firstChild + octant];
-			if (child.subtreeCount > 0 && Math::Intersects(child.loose, box))
-				stack.Push(node.firstChild + octant);
-		}
-	}
-	Detail::SortByIdentifier(out);
-}
-
-
 void Octree::QuerySphere(const glm::dvec3 &centre, double radius, std::vector<entt::entity> &out) const
 {
 	out.clear();
@@ -382,7 +331,7 @@ void Octree::QuerySphere(const glm::dvec3 &centre, double radius, std::vector<en
 		for (std::uint32_t octant = 0; octant < 8; ++octant)
 		{
 			const Node &child = m_nodes[node.firstChild + octant];
-			if (child.subtreeCount > 0 && DistanceSquared(centre, child.loose) <= radiusSquared)
+			if (child.subtreeCount > 0 && DistanceSquared(centre, child.cube) <= radiusSquared)
 				stack.Push(node.firstChild + octant);
 		}
 	}

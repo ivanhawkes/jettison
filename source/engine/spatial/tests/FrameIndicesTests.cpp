@@ -67,7 +67,7 @@ struct Fixture
 
 	std::vector<entt::entity> Found(std::uint64_t system, const glm::dvec3 &centre, double radius) const
 	{
-		const Spatial::SpatialIndex *index = indices.Find(system);
+		const Spatial::Octree *index = indices.Find(system);
 		return index ? index->QuerySphere(centre, radius) : std::vector<entt::entity>{};
 	}
 };
@@ -87,12 +87,12 @@ TEST_CASE("System indices: each system's entities are in its own index, as the s
 		    station + glm::dvec3{Coordinate(random), Coordinate(random), Coordinate(random)},
 		    ship % 3 == 0 ? kVesper : kHalcyon));
 	const entt::entity lane = fixture.Add(station, Sim::kNoFrame);
-	CHECK(fixture.indices.Frames().empty());
+	CHECK(fixture.indices.Find(kHalcyon) == nullptr);
+	CHECK(fixture.indices.Find(kVesper) == nullptr);
 
 	fixture.world.Step();
-	CHECK(
-	    fixture.indices.Frames() ==
-	    std::vector<std::uint64_t>{std::min(kHalcyon, kVesper), std::max(kHalcyon, kVesper)});
+	REQUIRE(fixture.indices.Find(kHalcyon) != nullptr);
+	REQUIRE(fixture.indices.Find(kVesper) != nullptr);
 	CHECK(
 	    fixture.indices.Find(kHalcyon)->Count() + fixture.indices.Find(kVesper)->Count() ==
 	    ships.size());
@@ -135,7 +135,6 @@ TEST_CASE("System indices: each system's entities are in its own index, as the s
 			inSystem.frame = kHalcyon;
 	fixture.world.Step();
 	CHECK(fixture.indices.Find(kVesper) == nullptr);
-	CHECK(fixture.indices.Frames() == std::vector<std::uint64_t>{kHalcyon});
 	CHECK(fixture.Found(kHalcyon, station, 1.0e5) == fixture.Expected(kHalcyon, station, 1.0e5));
 }
 
@@ -172,7 +171,7 @@ TEST_CASE("System indices: many systems' entities, interleaved, are each in thei
 		for (std::uint64_t system = 1; system <= kSystems; ++system)
 		{
 			CHECK(fixture.Found(system, {}, 1.0e5) == fixture.Expected(system, {}, 1.0e5));
-			const Spatial::SpatialIndex *pIndex = fixture.indices.Find(system);
+			const Spatial::Octree *pIndex = fixture.indices.Find(system);
 			REQUIRE(pIndex != nullptr);
 			CHECK(
 			    std::ranges::all_of(

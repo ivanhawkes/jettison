@@ -13,19 +13,21 @@
 
 namespace Jettison::Spatial
 {
-// An octree over points, the structure phase 6c kept as the spatial index (SpatialIndex.h). A
-// node's cube is split in eight when it holds more than a leaf's capacity, and its children are
-// gathered back into it when their subtree holds half that, so a crowded body's traffic is in small
-// leaves and the space between planets in large ones.
+// The per-frame index over simulation entities for the queries the simulation and AI make: vehicles
+// within sensor range, or an obstacle's neighbours. Separate from Jolt's broadphase, which serves
+// physics. Positions are frame doubles, and results never depend on the structure's internals
+// (Queries.h).
 //
-// It can be a loose octree: each node then has a loose cube, its own grown by the looseness about
-// its centre, a point stays in its leaf while it is inside the leaf's loose cube, and queries prune
-// by the loose cubes, which hold everything their nodes do. Measured in 6c, looseness bought nothing
-// for traffic stepped at 60 Hz and made every small query slower, as loose cubes overlap; it is
-// kept as a setting, at 1, for traffic that moves farther in a step.
+// An octree over points, chosen in phase 6c over a sorted grid by measurement over a system's traffic
+// (tests/SpatialBenchmark.cpp; docs/decisions.md, "Scenes"). At 100,000 vehicles it was faster on
+// every query but the 500 km sensor sweep, and cheaper to update each step. A node's cube is split in
+// eight when it holds more than a leaf's capacity, and its children are gathered back into it when
+// their subtree holds half that, so a crowded body's traffic is in small leaves and the space between
+// planets in large ones. A loose octree was measured in 6c too, and bought nothing for traffic
+// stepped at 60 Hz while making every small query slower, as loose cubes overlap.
 //
 // The root's cube is a power of two metres on a side, centred on the frame's origin, so that every
-// node's centre and size, and its loose cube, are exact in double: halving them never rounds. A
+// node's centre and size are exact in double: halving them never rounds. A
 // point outside the root's cube is in a node of its own apart from the tree, which every query visits
 // and which never splits, so it has no say in how the tree does.
 class Octree
@@ -43,11 +45,6 @@ class Octree
 
 		// 2^43 m halved 36 times is a leaf 256 m on a side.
 		std::uint32_t maxDepth{36};
-
-		// The loose cube's half side over the cube's: 1 is a plain octree. With steps of a second
-		// (sixty times the 60 Hz step's motion), 2 saved a quarter of the update and cost 2.5 to 4
-		// times as much on a 5 km avoidance query and on nearest queries.
-		double looseness{1.0};
 	};
 
 	Octree();
@@ -89,23 +86,14 @@ class Octree
 		return m_items.size();
 	}
 
-	// Everything within the radius of the centre (at it included), or in the box (on its faces
-	// included), in identifier order. The forms taking a vector clear it and reuse its storage.
+	// Everything within the radius of the centre (at it included), in identifier order. The form
+	// taking a vector clears it and reuses its storage.
 	void QuerySphere(const glm::dvec3 &centre, double radius, std::vector<entt::entity> &out) const;
-
-	void QueryBox(const Math::DAabb &box, std::vector<entt::entity> &out) const;
 
 	std::vector<entt::entity> QuerySphere(const glm::dvec3 &centre, double radius) const
 	{
 		std::vector<entt::entity> out;
 		QuerySphere(centre, radius, out);
-		return out;
-	}
-
-	std::vector<entt::entity> QueryBox(const Math::DAabb &box) const
-	{
-		std::vector<entt::entity> out;
-		QueryBox(box, out);
 		return out;
 	}
 
@@ -128,8 +116,8 @@ class Octree
 		glm::dvec3 centre{0.0};
 		double halfSize{0.0};
 
-		// Its cube grown by the looseness: what a query tests and what a point may wander in.
-		Math::DAabb loose{};
+		// Its cube as a box, from centre and half size: what a query tests.
+		Math::DAabb cube{};
 		std::uint32_t parent{kNone};
 
 		// The first of eight children, consecutive; kNone for a leaf.

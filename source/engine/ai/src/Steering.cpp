@@ -535,7 +535,7 @@ void Steering::Step(Sim::SimWorld &world)
 		const double lookahead = std::max(0.0, double{steered.lookahead});
 		const double clearance = std::max(0.0, double{steered.clearance});
 		const double separation = std::max(0.0, double{steered.separation});
-		if (const Spatial::SpatialIndex *index = m_indices.Find(frame))
+		if (const Spatial::Octree *index = m_indices.Find(frame))
 		{
 			const double reach =
 			    lookahead * 2.0 * maxSpeed + agent.radius + largest + std::max(clearance, separation);

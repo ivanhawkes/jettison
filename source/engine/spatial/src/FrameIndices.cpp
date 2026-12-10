@@ -27,20 +27,10 @@ FrameIndices &FrameIndices::Attach(Sim::SimWorld &world, const Octree::Settings 
 }
 
 
-const SpatialIndex *FrameIndices::Find(std::uint64_t frame) const
+const Octree *FrameIndices::Find(std::uint64_t frame) const
 {
 	const auto found = m_indices.find(frame);
 	return found == m_indices.end() ? nullptr : &found->second;
-}
-
-
-std::vector<std::uint64_t> FrameIndices::Frames() const
-{
-	std::vector<std::uint64_t> frames;
-	frames.reserve(m_indices.size());
-	for (const auto &[frame, index] : m_indices)
-		frames.push_back(frame);
-	return frames;
 }
 
 
@@ -75,7 +65,7 @@ void FrameIndices::Update(const entt::registry &registry)
 				remove(entry);
 			auto index = m_indices.find(inFrame.frame);
 			if (index == m_indices.end())
-				index = m_indices.emplace(inFrame.frame, SpatialIndex{m_settings, m_pSlots}).first;
+				index = m_indices.emplace(inFrame.frame, Octree{m_settings, m_pSlots}).first;
 			index->second.Insert(entity, transform.position);
 			entry.entity = entity;
 			entry.frame = inFrame.frame;

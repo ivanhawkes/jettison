@@ -907,6 +907,9 @@ Jettison:
   stay: YamlArchive now reads through Vfs and core's Bytes and Text.
 - **Y5. Spatial [medium, low]** (j2). Octree `looseness` and its unreachable wanderer path; QueryBox, Overlaps
   and FrameIndices::Frames; geometry's public constants used only inside it; the SpatialIndex alias.
+  **Fixed 2026-12-10.** Looseness, the wanderers, QueryBox, Frames and the alias are gone; Overlaps had gone
+  with Y1. Geometry's constants stay public: the ones only geometry reads (kMaxReadVertices, kMaxGroupLevels,
+  kMaxThickness, the settings' defaults) are limits and defaults its public contracts name.
 - **Y6. Sim, serialise and net [low]** (j3). **Fixed 2026-12-10.** Stepper's maxStepsPerFrame parameter becomes a named constant.
   DefinitionRegistry::Count goes. Migrations::Reaches becomes private.
 - **Y7. Ai and dock [low]** (j4). Four Waypoints accessors (Legs, Obstacles, Boxes, Clearance: rg finds no
