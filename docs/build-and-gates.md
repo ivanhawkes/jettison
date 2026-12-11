@@ -1020,11 +1020,10 @@ its tests pass; the review looks for what the tests miss, against `AGENTS.md`, t
 the design documents and the change's card. Git is the medium, not a chat: the reviewer reads
 the tree, builds, runs suites and writes reproductions.
 
-**When.** When a stage of work closes, over its commits, not after each task. Which model and
-effort, and how a large change is split, is the [model policy](model-policy.md)'s. When a major stage of
-development closes, a review of the whole codebase follows, Jettison's then Manifest's, its brief
-aimed at what cuts across stages (determinism and replay, save compatibility, trust boundaries,
-files and permissions, the documents against the code), which a review of one diff misses.
+**When.** Only when the user asks for one by name (the user's, 2026-12-11). Codex's review of the code is
+[the module review](#the-module-review), once a week; no change is cross-reviewed after its gate, at a stage's
+close or at a major stage's close. Which model and effort, and how a large change is split, is the
+[model policy](model-policy.md)'s.
 
 **How a review runs:**
 
@@ -1085,26 +1084,27 @@ every worktree, `~/.local/share/jettison/review-usage.tsv` (`JETTISON_REVIEW_USA
 
 ### The module review
 
-Every week, on the user's word ("run the module review"), Claude's Fable model reviews the code itself, not a
-change: each module in turn, the leaves of the dependency tree first, Jettison's and then Manifest's. It looks
-for what would make the core code stronger, simpler and better built, not for niggles or ways to break it with
-bad input (the user's, 2026-12-08). It suggests; the fixes are chosen afterwards.
+Codex's only review of the code (the user's, 2026-12-11): at the start of each week of Codex's allowance,
+Thursday morning when it resets, Codex reviews every module of both repositories, Jettison's and then
+Manifest's, each once. It reviews the code itself, not a change, and thoroughly, for what would make the core
+code stronger, simpler and better built, but not for niggles or ways to break it with malformed input or bad
+payloads (the user's, 2026-12-08). It suggests; the fixes are chosen with the user afterwards, and no module is
+reviewed again that week.
 
-1. `scripts/module-review.py` lists the modules due: those never reviewed, and those changed since the commit
-   their record names. `--all` lists every one, and `--repo ../manifest` Manifest's.
-2. In a lane at `feature-base`, for each module in the list's order, one at a time, the session starts a
-   `general-purpose` agent on `fable` at high effort (medium to save the week's tokens), told the repository's
-   root, the module and its path, and to follow `scripts/review-context.md` and
-   `scripts/module-review-prompt.md`. A module past some 8,000 lines is given in parts, by directory, to one
-   record.
-3. The agent writes `docs/reviews/<module>.md`. The session checks that nothing else in the tree changed, and
+1. `scripts/module-review.py --all` lists every module, the leaves of the dependency tree first, and
+   `--repo ../manifest --all` Manifest's. Those come before any of the week's other Codex work.
+2. In a lane at `feature-base`, one module at a time, never two (a usage limit would leave both partway), a
+   runner gives `codex exec` (`gpt-6.2-sol` at high effort, outside the sandbox, `workspace-write`)
+   `scripts/review-context.md`, `scripts/module-review-prompt.md` and the repository's root, the module and
+   its path. A module past some 8,000 lines is given in parts, by directory, to one record. A five-hour limit
+   is waited out and the same session resumed; at the week's limit the runner stops, and the rest wait for the
+   next week.
+3. Codex writes `docs/reviews/<module>.md`. The session checks that nothing else in the tree changed, and
    commits it.
-4. It goes on until no module is due, the week's tokens run out or the user says stop. The records say where it
-   stopped, so asking again carries on from there.
 
 ```bash
-./scripts/module-review.py                        # what is due, in order
-./scripts/module-review.py --repo ../manifest     # Manifest's
+./scripts/module-review.py --all                        # every module, in order
+./scripts/module-review.py --repo ../manifest --all     # Manifest's
 ```
 
 ### Reviews by the local model

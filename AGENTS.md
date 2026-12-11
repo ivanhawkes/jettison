@@ -95,9 +95,9 @@ Work happens in kept worktrees, the lanes (`jettison.lane-b`, `-c`, `-d`, and Ma
 likewise), cut from `feature-base` and merged back by fast-forward; the primary checkout stays on
 `feature-base` for merges. The gate runs as a background task, only when a large section of work is
 finished, and builds and runs only what the change since the last gate that passed reaches (`--full`:
-everything); before it, read `MemAvailable` if the user's local AI (`strata-host`) is up. After it,
-Codex cross-reviews the change in up to three rounds. All of it — lanes, batches, the gate's stages
-and timings, memory, clang-tidy for one unit, the presets and the cross-review — is in
+everything); before it, read `MemAvailable` if the user's local AI (`strata-host`) is up. Codex reviews
+no change: it reviews every module once a week, when its allowance resets. All of it — lanes, batches, the gate's stages
+and timings, memory, clang-tidy for one unit, the presets and the reviews — is in
 [build and gates](docs/build-and-gates.md).
 
 ## Finding things
