@@ -1154,10 +1154,13 @@ was not there.
 ./scripts/pi-review.sh build/reviews/pi 8cb44cc 01-physics 02-deform   # areas in turn
 ```
 
-While the local model is up it holds most of the memory, so nothing heavy runs beside it, by the
-model or the author: no gate, `ci.sh` or `tidy.sh`, no clean or full-width build. Builds and suites
-run at `-j 4`, clang-tidy on one file, and the smoke test on lavapipe, never `--offscreen`, which
-takes the GPU the model is on. The model's server can crash: the script checks it answers before
+The model is llama.cpp's, on port 9931 (`PI_SERVER` names another); the model and its thinking level are
+pi's own settings, which the script leaves alone. One pi runs at a time, never two, in any lane or
+repository. The model needs little memory but holds most of both GPUs', so pi's own builds and suites
+run at `-j 4`, beside the lanes' work, and its smoke test on lavapipe, never `--offscreen`. A whole
+module is reviewed as one area whose file says there is no diff and points at
+`scripts/module-review-prompt.md` (`build/reviews/pi-physics/01-physics.md`, 2026-12-12, was the
+first). The model's server can crash: the script checks it answers before
 each area and every minute, stops pi after three minutes of silence (exit 4), and checks the tree is
 unchanged after each area (exit 3), pi having no sandbox. Each finding is checked against the code
 before it is fixed, and answered in a reply beside the review.

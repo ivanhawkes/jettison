@@ -10,10 +10,10 @@ Earlier local reviews reported issues that were not in the code. So:
 2. **Quote it.** Every finding quotes the exact lines it is about, copied from the file, with `path:line`. If you cannot quote it, it is not a finding.
 3. **Check the quote.** Before you write a finding, run `rg -n '<a distinctive part of the quote>' <path>` and confirm the line number. A quote that rg cannot find is a hallucination: drop it.
 4. **Say how you know.** Each finding ends with "Verified:" and what you ran or read. Where you could not confirm it, write "unverified" and what would settle it; do not dress a guess up as a fact.
-5. **Prove what you can.** A suite run or a small reproduction beats an argument. You may build and run suites, lightly: the machine's memory is mostly the local model you run on, and a full-width build would starve it.
+5. **Prove what you can.** A suite run or a small reproduction beats an argument. You may build and run suites, lightly: other work shares the machine.
    - `scripts/heavy.sh cmake --build --preset clang-debug -j 4` (an incremental build; never without `-j 4`)
    - `scripts/heavy.sh ctest --test-dir build/clang-debug -j 4 -R '^<module>$' --output-on-failure` (modules: physics, render, animation, geometry, cook, audio, scene, vfs, app, ...)
-   - `scripts/smoke-test.sh` (lavapipe on an Xvfb of its own) if a finding needs a frame drawn; never `--offscreen`, which takes the GPU the local model is on.
+   - `scripts/smoke-test.sh` (lavapipe on an Xvfb of its own) if a finding needs a frame drawn; never `--offscreen`, which takes a GPU the local model is on.
    - clang-tidy on one file at most: `clang-tidy -p build/clang-debug <file>`.
    - Compile a probe with one compiler at a time.
    Put scratch files only under the review directory's scratch/.

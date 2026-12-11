@@ -14,7 +14,8 @@
 #  BASE  What the change is measured against.
 #  AREA  An area's file name without .md, its first two characters its number (03-materials-cook).
 #
-# PI_SERVER names the model's server (default http://127.0.0.1:8080). Exit status: 0 every area
+# PI_SERVER names the model's server (default http://127.0.0.1:9931, llama.cpp's). The model and its
+# thinking level are pi's own settings, not set here. Exit status: 0 every area
 # reviewed, 3 an area changed the tree, 4 the server stopped answering, else pi's own.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
@@ -34,7 +35,7 @@ mkdir -p "$dir/scratch" "$dir/sessions"
 	echo "Repository \`$(pwd)\`, branch \`$(git rev-parse --abbrev-ref HEAD)\`; <base> is \`$base\`;"
 	echo "the review's directory is \`$dir\`."
 } >"$dir/rules.md"
-server="${PI_SERVER:-http://127.0.0.1:8080}"
+server="${PI_SERVER:-http://127.0.0.1:9931}"
 
 # Any answer, 401 included, is a server alive; none within 10 s is one crashed or hung.
 health() { curl -sS -m 10 -o /dev/null "$server/v1/models" 2>/dev/null; }
@@ -44,7 +45,7 @@ for area in "$@"; do
 	health || { echo "$(date +%T) area $n: the model's server does not answer; stopping" >&2; exit 4; }
 	before="$(git status --porcelain | sha256sum)"
 	echo "$(date +%T) area $n: started"
-	pi -p --session-dir "$dir/sessions" --thinking high --exclude-tools edit \
+	pi -p --session-dir "$dir/sessions" --exclude-tools edit \
 		"@$dir/rules.md" "@$dir/$area.md" "Review area $n as these two files instruct." \
 		</dev/null >"$dir/review-$n.out" 2>"$dir/review-$n.log" &
 	pid=$!
